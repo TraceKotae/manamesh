@@ -31,12 +31,13 @@ Convergence is **periodic + push-triggered, not continuous.** Where re-imposing 
 ### Safety
 
 - The `deploy`-branch gate (`nix flake check` before fast-forward) keeps a broken `main` off the hosts.
+- Hosts pull `deploy` from the **external remote** (GitHub), never from in-house GitLab — a GitLab outage must not break the ability to deploy its own fix (no circular dependency).
 - NixOS atomic generations give instant rollback; optionally enable `autoUpgrade` health-check + auto-rollback per host.
 - Optional: stagger per-host pull offsets so a check-passing-but-runtime-broken deploy doesn't hit all three at once.
 
 ### Bootstrap
 
-The runner (build + `deploy`-branch advancer) is a Phase-6 deliverable, so Phases 1–5 advance `deploy` manually (`nix flake check` locally, fast-forward) and run Terraform by hand. The 5-minute host pull works from Phase 2 on; full automation arrives with the runner.
+The runner (build + `deploy`-branch advancer) arrives with **GitLab** — the GitOps-engine phase, and the last thing hand-deployed (the engine can't deploy itself). Until then, advance `deploy` manually (`nix flake check` locally, fast-forward) and run Terraform by hand. The 5-minute host pull works from Phase 2 on; from the first app (Nextcloud) onward, everything flows through the loop.
 
 ## Consequences
 

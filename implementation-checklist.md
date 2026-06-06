@@ -15,7 +15,7 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - [ ] One-time: create the NetBird **service-user API token** (the only manual dashboard step).
 - [ ] `netbird/` Terraform: groups (`host_msa2/nas/kopia`, `hosts`), per-host setup keys, the `manamesh.org` DNS zone, baseline policies (`srv_acc_nas_nfs→host_nas:2049`, `srv_acc_kopia→host_kopia:51515`, `admin→hosts:22`). `terraform apply`.
 - [ ] `modules/netbird-host.nix`: agent on each host, **WG port pinned 51820**; enroll via setup key.
-- [ ] Host pull loop (ADR-0018): `nixos-rebuild switch` every **5 min, 06:00–24:00 UTC**, deploying the **committed lock**. Tracks the flake-checked `deploy` branch once the runner exists (Phase 6); until then track `main` with a local `nix flake check` before merge.
+- [ ] Host pull loop (ADR-0018): `nixos-rebuild switch` every **5 min, 06:00–24:00 UTC**, deploying the **committed lock**. Tracks the flake-checked `deploy` branch once the runner exists (the GitLab phase); until then track `main` with a local `nix flake check` before merge.
 - [ ] Router: single-port rules (UDP 51820 between the storage subnets; outbound TCP 443 + UDP 3478).
 - **Gate:** all three on the mesh; with **microseg ON**, after `netbird down/up`, `netbird status -d` shows **Direct** + endpoint `:51820` (not Relayed) for msa2↔nas and msa2↔kopia, and `iperf3` is near line rate.
 
@@ -31,16 +31,19 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - [ ] Kopia repo dataset on kopia.
 - **Gate:** msa2 reads/writes `/tank` over the mesh; throughput benchmarked acceptable; kopia repo reachable from msa2.
 
-## Phase 5 — Nextcloud (first full vertical slice) (new-service-onboarding.md)
+## Phase 5 — GitLab + registry + runner: the GitOps engine (ADR-0017/0018)
+*The engine can't deploy itself, so this is the **last hand-deployed** phase (manual `nixos-rebuild` + manual `deploy`-branch advance). Everything after flows through the loop.*
+- [ ] Capacity check: confirm msa2 RAM headroom for the full co-resident stack (GitLab + Nextcloud + Matrix + 2× Foundry + LiveKit + Whisper + Python + Craig) before piling on.
+- [ ] `app/gitlab/` (omnibus; repos+DB on NVMe; registry/artifacts/LFS on NAS NFS); `acc_gitlab`, DNS.
+- [ ] Instance-wide **docker-executor runner**, `privileged=false`, BuildKit rootless; `scar_gitlab_runner` peer. Per ADR-0018 it does **not** SSH to hosts — its jobs are build-images, `terraform apply`, and fast-forward the `deploy` branch after `nix flake check`.
+- [ ] Point the host deploy-pull at the **external remote (GitHub)**, not in-house GitLab — a GitLab outage must not break the ability to deploy its own fix (no circular dependency).
+- **Gate:** GitLab reachable over the mesh; a CI job **builds + pushes** a test image **rootless** (no privileged/dind); a merge runs `nix flake check` → advances `deploy` → hosts converge on the next pull. **The loop is now live.**
+
+## Phase 6 — Nextcloud: first app driven by GitOps (new-service-onboarding.md)
+*First service deployed entirely through the loop — merge → flake-check → `deploy` → host pull, never hand-deployed — and the first full end-to-end exercise of the pod pattern.*
 - [ ] `app/nextcloud/` pod (app + db + redis + nginx + sidecar); NAS data; DB on NVMe; `scar_nextcloud`, `acc_nextcloud`, DNS, policy.
 - **Sub-gates:** pod up → TLS valid at `nextcloud.manamesh.org` → DB connected → NAS data mounted → a friend in `acc_nextcloud` logs in; one not in it is denied.
-- **Gate:** a friend uses Nextcloud over the mesh with valid TLS, ACL-enforced. *(Proves the whole pattern.)*
-
-## Phase 6 — GitLab + registry + runner (ADR-0017)
-- [ ] `app/gitlab/` (omnibus; repos+DB on NVMe; registry/artifacts/LFS on NAS NFS); `acc_gitlab`, DNS.
-- [ ] Capacity check: confirm msa2 RAM headroom for the full co-resident stack (GitLab + Nextcloud + Matrix + 2× Foundry + LiveKit + Whisper + Python + Craig) before piling on.
-- [ ] Instance-wide **docker-executor runner**, `privileged=false`, BuildKit rootless; `scar_gitlab_runner` peer. Per ADR-0018 it does **not** SSH to hosts — its jobs are build-images, `terraform apply`, and fast-forward the `deploy` branch after `nix flake check`.
-- **Gate:** GitLab reachable over the mesh; a CI job **builds + pushes** a test image **rootless** (no privileged/dind); a merge advances the `deploy` branch and the hosts converge on their next pull.
+- **Gate:** a friend uses Nextcloud over the mesh with valid TLS, ACL-enforced — and it got there via a merge through the loop, with **no manual deploy step**.
 
 ## Phase 7 — Custom services (ADR-0017)
 - [ ] `app/whisper/` (S2S, no nginx) built by the pipeline; `srv_acc_whisper`; CPU, capped ≈50% of cores.
