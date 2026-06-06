@@ -1,0 +1,54 @@
+# 17. Custom-image build & publish, and GitLab storage
+
+- Status: Accepted
+- Date: 2026-06-06
+- Deciders: Daniel
+
+## Context
+
+Several services are custom code (Whisper, the Python workers), so their images are built in-house, not pulled from a public registry — while keeping the pin-and-review discipline of ADR-0010. Builds must run on a **docker-executor** GitLab runner **without privileged or dind** (security). GitLab also stores large data (registry, artifacts, repos) and we want it on the existing disks, not new object storage.
+
+## Decision
+
+### Build mechanism — official BuildKit, rootless
+
+- Custom services keep their source in `app/<svc>/` (Dockerfile + src, ADR-0016).
+- The **GitLab instance-wide runner uses the docker executor with `privileged = false`**. Image builds use **BuildKit run rootless** — the official Docker build engine (since Docker 23, `docker build`/`buildx` *is* BuildKit), launched as a non-root standalone process (`buildkitd` rootless / `moby/buildkit:rootless`), driven by `docker buildx` (remote driver) or `buildctl`. **No dind, no `--privileged`, no host docker socket.**
+- Rootless BuildKit needs user namespaces + fuse-overlayfs and, depending on the kernel, `seccomp=unconfined`/`apparmor=unconfined` (far less than privileged). Because we own the runner, we grant exactly those per-job; the precise opts are **validated on our kernel at the GitLab phase**.
+- Built images push to the **GitLab container registry**, are **pinned by digest** in the service's `app/<svc>/compose.yaml`, and **Renovate** bumps them (ADR-0010).
+
+### Runner topology
+
+- The runner is its **own peer with its own sidecar** (`scar_gitlab_runner`) — source-only, tightly ACL'd: → `scar_gitlab` (pull jobs) and → `hosts:22` (it is also the deploy runner of ADR-0008, running `nixos-rebuild --target-host` + `terraform` as docker-executor jobs). It holds the deploy SSH key (sops).
+- **Ephemeral CI job containers get no per-job sidecar.** They reach the internet (pull base images) via NAT, and **push to the registry over a local msa2 path** — GitLab, the registry, the runner and the jobs are co-located on msa2, so CI uses local docker networking, not the mesh (a sidecar-less job can't resolve the mesh-only `registry.manamesh.org`). The mesh registry name is for the admin and for deploy-time pulls.
+
+### Bootstrapping order
+
+GitLab and the runner themselves use **pinned upstream images** (omnibus, the runner image, the BuildKit image) — no custom build — so they stand up first and then *become* the build pipeline for Whisper/Python. Hence the service order: GitLab → runner → custom services.
+
+### GitLab storage (no MinIO — NFS only for blobs)
+
+| GitLab data | Location | Why |
+|---|---|---|
+| Postgres DB | **msa2 NVMe** | DB-on-NFS breaks locking/fsync |
+| Git repos (Gitaly) | **msa2 NVMe** | GitLab dropped NFS support for repos |
+| Container registry | **NAS `/tank` via NFS** | bulk; single-instance load tolerates it |
+| Artifacts / LFS / packages / uploads | **NAS `/tank` via NFS** | bulk blobs |
+
+Registry-on-NFS caveat: run **registry garbage-collection carefully** (registry stopped/read-only during GC) and watch NFS locking; acceptable at single-instance homelab concurrency. No MinIO/object storage.
+
+## Consequences
+
+- Custom code follows the same pinned, reviewed, Renovate-bumped flow as upstream images; **no privileged build surface**.
+- One self-hosted runner covers builds **and** deploy/terraform (ADR-0008) — minimal moving parts; it is a sensitive, tightly-ACL'd peer holding the deploy key.
+- Repos/DB stay fast on NVMe; bulk stays on the big NAS disks; no new storage system to run.
+- The registry-on-NFS consistency caveat is the main operational watch-item.
+
+## Alternatives considered
+
+- **Kaniko** — rejected: unmaintained as of 2026.
+- **dind (`--privileged`)** — rejected: the privileged hole.
+- **Host docker socket** — rejected: gives build jobs root-equivalent control of the host daemon and every running service container.
+- **Buildah** — viable rootless fallback if BuildKit rootless fights the kernel; loses build caching.
+- **Nix `dockerTools` images** — reproducible and daemonless, the purist option, but requires Nix-packaging each app; deferred in favour of familiar Dockerfiles + BuildKit.
+- **MinIO/object storage for blobs** — rejected by preference; NFS only.

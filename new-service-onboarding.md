@@ -1,0 +1,63 @@
+# New-Service Onboarding
+
+**Read this before adding any service.** It is the repeatable recipe that turns the ADRs (`docs/adr/`) into steps. Follow it top to bottom; every rule links to the ADR that owns it.
+
+## 0. Classify the service — this decides its shape
+| If it is… | Class | Pod | ACL prefix | DNS + TLS? |
+|---|---|---|---|---|
+| HTTP, used by humans | H2S | app (+db) + **nginx** + sidecar | `acc_<svc>` | yes |
+| an internal API other services call | S2S | app (+db) + sidecar | `srv_acc_<svc>` | no |
+| an outbound bot/client | egress | app + sidecar | egress only | usually no |
+
+## 1. Folder (ADR-0016, 0007)
+- Create `app/<svc>/compose.yaml` — the real, runnable stack. `docker compose up` must work standalone.
+- Add `config/` for nginx/app config; for **custom** services add `Dockerfile` + `src/` (ADR-0017).
+- **Pin every image by tag + digest** (`name:tag@sha256:…`) (ADR-0010).
+
+## 2. Pod composition (ADR-0003, 0012)
+- **Sidecar: always.** It is the pod's mesh identity; the app joins its netns (`network_mode: "service:<sidecar>"`).
+- **nginx: only if it serves HTTP to humans** — it terminates TLS with the wildcard cert (read-only mount of `/var/lib/acme/manamesh.org`, ADR-0006) and proxies to the app on loopback. nginx is the only proxy we use (ADR-0012).
+- **db: on msa2 NVMe**, never on NFS (ADR-0014).
+- The whole pod is **one compose stack**; lifecycle is **stack-level, never per-container** (shared netns — ADR-0003).
+
+## 3. Data placement (ADR-0014, 0016)
+- Bulk/blobs/media → a NAS path `/tank/<svc>`, NFS-mounted by the host and bind-mounted into the pod.
+- DB + hot/latency-sensitive → msa2 NVMe. **Never a DB on NFS.**
+
+## 4. Secrets (ADR-0009)
+- Put DB passwords, API tokens, license keys in `secrets/` (sops-nix, age). Reference via env from `config.sops.secrets.*`.
+- Recipients are the host key + both YubiKeys + break-glass; `sops updatekeys` after changes. **Never commit a plaintext secret.**
+
+## 5. Mesh identity + access (ADR-0013; Terraform in `netbird/`)
+- Identity group `scar_<svc>` (the sidecar) — the **destination** of policies.
+- Setup key for the sidecar: `auto_groups = [scar_<svc>]` (+ any `srv_acc_*` it consumes as a client).
+- Capability group: `acc_<svc>` (human/mixed) or `srv_acc_<svc>` (server-only) — the **source**.
+- Policy **per protocol**, named `<capgroup>_<proto>`: source = capability group, destination = `scar_<svc>`, `bidirectional = false`, action `accept`. Posture checks on `acc_`/human policies.
+- If H2S: DNS record `<svc>.manamesh.org` → the sidecar's mesh IP in the `manamesh.org` zone (split-horizon, ADR-0005).
+- Grant a consumer access by adding the capability group to *its* setup key (re-key to change tier).
+
+## 6. Run it (ADR-0016)
+- `manamesh.pods.<svc>.enable = true;` in `hosts/msa2/services.nix` (+ `hostMounts`, `netbird.keyFile`).
+- Multi-instance (e.g. Foundry worlds): one folder, parametrised `instances`, each with its own `enable` — **declarative on/off only**, no runtime toggling.
+
+## 7. Custom image build (ADR-0017) — only for in-house code
+- Source in `app/<svc>/`; the GitLab instance-wide runner builds it with **rootless BuildKit** (no privileged/dind), pushes to the GitLab registry; pin the digest in `compose.yaml`; Renovate bumps it.
+
+## 8. Egress (ADR-0016)
+- Internet egress is **already available** to every pod — no action. Inbound stays mesh-only.
+
+## 9. Verify — the vertical-slice gates
+1. Pod up: `systemctl status manamesh-pod-<svc>`; `docker compose ps`.
+2. (H2S) TLS valid at `https://<svc>.manamesh.org` from a mesh peer.
+3. DB reachable; NAS data dir mounted.
+4. A peer **in** the capability group reaches it; a peer **not** in it is **denied** (test both — ADR-0013).
+5. (custom) the running image is the pinned digest the pipeline built.
+
+## Hard rules (non-negotiable)
+- All encryption peer-to-peer; **no third-party TLS termination** (no NetBird reverse proxy) — ADR-0002/0006.
+- **nginx** is the only proxy / TLS terminator — ADR-0012.
+- **DB never on NFS**; bulk on NAS, DB on NVMe — ADR-0014.
+- **Pin by digest**; updates via Renovate PRs — ADR-0010.
+- **Stack-level restart only** — ADR-0003.
+- Everything declarative + in git; **no dashboard clicking** (NetBird via Terraform) — ADR-0002/0013.
+- Secrets only via sops + YubiKeys — ADR-0009.

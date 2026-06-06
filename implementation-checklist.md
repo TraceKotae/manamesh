@@ -1,0 +1,62 @@
+# Implementation Checklist
+
+Phased build of manamesh. Each phase has a **gate** — a concrete, testable done-condition. Work the phases in order; a phase isn't done until its gate passes, and **any session resumes at the first unchecked gate**. Decisions are fixed in `docs/adr/`; the per-service recipe is `new-service-onboarding.md`.
+
+## Phase 0 — Foundation ✅ done
+- [x] Blank NixOS baseline (`flake.nix`/`base.nix`/`disko.nix`) on msa2/nas/kopia.
+- **Gate:** ✅ all three evaluate (`nix eval … toplevel`) and boot from the flake. *(commit 214aa5d)*
+
+## Phase 1 — Repo structure & pod module (ADR-0016/0017)
+- [ ] Restructure into `hosts/ modules/ app/ netbird/ secrets/` (move `base.nix`/`disko.nix` into `modules/`/`hosts/`).
+- [ ] Write `modules/service-pod.nix` (compose→systemd, sidecar wiring, `hostMounts`, `enable`, `instances`).
+- **Gate:** a throwaway trivial pod (`app/hello/`) comes up and down via `manamesh.pods.hello.enable` on msa2, as one compose stack.
+
+## Phase 2 — NetBird mesh + Terraform base (ADR-0013/0004)
+- [ ] One-time: create the NetBird **service-user API token** (the only manual dashboard step).
+- [ ] `netbird/` Terraform: groups (`host_msa2/nas/kopia`, `hosts`), per-host setup keys, the `manamesh.org` DNS zone, baseline policies (`srv_acc_nas_nfs→host_nas:2049`, `srv_acc_kopia→host_kopia:51515`, `admin→hosts:22`). `terraform apply`.
+- [ ] `modules/netbird-host.nix`: agent on each host, **WG port pinned 51820**; enroll via setup key.
+- [ ] Router: single-port rules (UDP 51820 between the storage subnets; outbound TCP 443 + UDP 3478).
+- **Gate:** all three on the mesh; with **microseg ON**, after `netbird down/up`, `netbird status -d` shows **Direct** + endpoint `:51820` (not Relayed) for msa2↔nas and msa2↔kopia, and `iperf3` is near line rate.
+
+## Phase 3 — Secrets (ADR-0009)
+- [ ] Interim: NetBird API token via env for Terraform.
+- [ ] sops-nix: per-host SSH→age recipients; both YubiKey recipients + break-glass; `.sops.yaml`.
+- [ ] Stop `scdaemon` from exclusively claiming the CCID (or route via pcscd) on the secrets box — verified gotcha.
+- **Gate:** a test secret decrypts **unattended on a host** at activation, **and** the admin decrypts it via a YubiKey touch.
+
+## Phase 4 — Storage (ADR-0014)
+- [ ] disko: ZFS mirror `tank` on nas + kopia (recreate on the blank data disks).
+- [ ] NFS export on nas (`no_root_squash`, to msa2's mesh IP); msa2 mounts (NFSv4.2, `nconnect`, no krb5p).
+- [ ] Kopia repo dataset on kopia.
+- **Gate:** msa2 reads/writes `/tank` over the mesh; throughput benchmarked acceptable; kopia repo reachable from msa2.
+
+## Phase 5 — Nextcloud (first full vertical slice) (new-service-onboarding.md)
+- [ ] `app/nextcloud/` pod (app + db + redis + nginx + sidecar); NAS data; DB on NVMe; `scar_nextcloud`, `acc_nextcloud`, DNS, policy.
+- **Sub-gates:** pod up → TLS valid at `nextcloud.manamesh.org` → DB connected → NAS data mounted → a friend in `acc_nextcloud` logs in; one not in it is denied.
+- **Gate:** a friend uses Nextcloud over the mesh with valid TLS, ACL-enforced. *(Proves the whole pattern.)*
+
+## Phase 6 — GitLab + registry + runner (ADR-0017)
+- [ ] `app/gitlab/` (omnibus; repos+DB on NVMe; registry/artifacts/LFS on NAS NFS); `acc_gitlab`, DNS.
+- [ ] Instance-wide **docker-executor runner**, `privileged=false`, BuildKit rootless; `scar_gitlab_runner` peer; deploy key in sops.
+- **Gate:** GitLab reachable over the mesh; a CI job **builds + pushes** a test image **rootless** (no privileged/dind); the deploy runner applies a NixOS change.
+
+## Phase 7 — Custom services (ADR-0017)
+- [ ] `app/whisper/` (S2S, no nginx) built by the pipeline; `srv_acc_whisper`; CPU, capped ≈50% of cores.
+- [ ] First Python worker; consumes Whisper.
+- **Gate:** a Python worker calls Whisper over the mesh (`srv_acc_whisper`); both images are pipeline-built + digest-pinned.
+
+## Phase 8 — Remaining services (new-service-onboarding.md)
+- [ ] LiveKit (UDP media range, `acc_livekit`, mesh-relayed).
+- [ ] Foundry ×2 worlds (one folder, two `enable`-toggled instances).
+- [ ] Synapse/Matrix (friends-only, **not federated**) + Element/LiveKit calls.
+- [ ] Craig (egress bot → Discord; recordings → NAS).
+- [ ] Remaining Python services.
+- **Gate:** each reachable/functional for its class; a Foundry world toggles on/off declaratively.
+
+## Phase 9 — Backups & observability (ADR-0011/0015)
+- [ ] Kopia stop/start orchestration on msa2 (03:00–07:00 UTC window; Nextcloud bulk via the NAS-resident client).
+- [ ] Observability (0015): self-hosted push + SMTP — backup success, `kopia snapshot verify`, `zpool status`, disk thresholds, failed units, per-host heartbeat.
+- **Gate:** a full backup window runs and a **test restore succeeds**; a deliberately-failed check produces an alert.
+
+---
+**Cross-cutting (every phase):** changes flow through git → the self-hosted runner deploys (ADR-0008); images pinned + Renovate (ADR-0010); secrets via sops + YubiKeys (ADR-0009); new services follow `new-service-onboarding.md`; nothing is configured by dashboard clicking.

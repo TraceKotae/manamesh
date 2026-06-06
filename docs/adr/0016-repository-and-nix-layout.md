@@ -1,0 +1,101 @@
+# 16. Repository and multi-host Nix layout
+
+- Status: Accepted
+- Date: 2026-06-06
+- Deciders: Daniel
+
+## Context
+
+One monorepo drives three NixOS hosts (msa2, nas, kopia) and every service. We need a layout that keeps "everything about a service in one place," lets each host declare only what it runs, and supports the pod model (ADR-0003) — including its variants — without per-service boilerplate. Services differ in shape: human-facing HTTP (Nextcloud, GitLab, Foundry, Matrix, LiveKit), internal server-to-server (Whisper, Python workers), and outbound bots (Craig). Several need internet egress; some need none.
+
+## Decision
+
+### Repository tree
+
+```
+manamesh/
+├── flake.nix                  # nixosConfigurations.{msa2,nas,kopia}; inputs: nixpkgs, disko, sops-nix
+├── hosts/<host>/              # per-host: hardware, disko, and the list of pods it runs
+│   ├── configuration.nix
+│   └── services.nix           # `manamesh.pods.<svc>.enable = true;` — one line per service
+├── modules/                   # reusable NixOS modules
+│   ├── base.nix               # the boot/ssh/nix baseline (today at repo root; moves here)
+│   ├── service-pod.nix        # runs an app/<svc>/compose.yaml as a managed unit
+│   ├── netbird-host.nix       # host-level NetBird agent (WG port pinned 51820)
+│   └── storage/               # zfs (disko) + nfs export/mount modules
+├── app/<svc>/                 # ⭐ everything for one service
+│   ├── compose.yaml           # the real, runnable source of truth (ADR-0007)
+│   ├── config/                # nginx.conf, app config, …
+│   ├── Dockerfile + src/      # only for custom-built services (ADR-0017)
+│   └── README.md
+├── netbird/                   # Terraform: groups, keys, policies, DNS (ADR-0013)
+├── secrets/                   # sops-nix encrypted secrets + .sops.yaml (ADR-0009)
+└── docs/adr/                  # decisions
+```
+
+### The `service-pod` module (thin by design)
+
+`modules/service-pod.nix` exposes `manamesh.pods.<name>`:
+
+```nix
+manamesh.pods.<name> = {
+  enable          = true;                                      # declarative on/off
+  dir             = ../app/<name>;                             # folder holding compose.yaml + config
+  hostMounts      = { "/srv/<name>" = "/tank/<name>"; };       # NAS paths (NFS-mounted by the host) bound into the pod
+  netbird.keyFile = config.sops.secrets."netbird/<name>".path; # the sidecar enrolls with this
+  instances       = { };                                       # optional parametrised copies (see Foundry)
+};
+```
+
+It generates one systemd unit per pod that runs `docker compose … up`/`down` for the **whole stack** (ADR-0003/0007: stack-level lifecycle, never per-container), wires the host bind-mounts and the sidecar's setup key, and is `enable`-gated. **Pod composition lives in the compose file, not in Nix** — so the module is identical whether the pod is `app+db+nginx+sidecar` or just `app+sidecar`.
+
+### Pod variants (composition is per-service, in the compose)
+
+| Class | compose contains | nginx? | ACL prefix (ADR-0013) | DNS name? |
+|---|---|---|---|---|
+| Human-facing HTTP | app (+db) + **nginx** + sidecar | yes (TLS, ADR-0006/0012) | `acc_<svc>` | yes |
+| Server-to-server | app (+db) + sidecar | no | `srv_acc_<svc>` | no (callers use the mesh zone) |
+| Egress bot (Craig) | app + sidecar | no | egress only | optional |
+
+### Multiple instances of one service (Foundry's two worlds)
+
+One folder (`app/foundryvtt/`) parametrised by env (data dir, port, instance name). The module instantiates it per world with its own sidecar key + NAS mount + **independent `enable`**:
+
+```nix
+manamesh.pods.foundryvtt.instances = {
+  worlda = { enable = true;  port = 30000; data = "/tank/foundry/worlda"; };
+  worldb = { enable = false; port = 30001; data = "/tank/foundry/worldb"; };
+};
+```
+
+A world is toggled by flipping `enable` and redeploying — **declarative only**, no runtime start/stop, so git is always the truth.
+
+### Host selection
+
+`hosts/msa2/services.nix` lists the service pods (all services run on msa2). `nas`/`kopia` run only their storage + host-NetBird modules. Adding a service to a host is one `enable = true` line.
+
+### Egress stance (deliberate)
+
+Every pod shares its sidecar's network namespace, and the sidecar needs the internet (NetBird signal/relay/STUN), so **every pod has open outbound internet egress by default**, direct via the host (not tunnelled). The security boundary is **inbound**: no docker port is published, so a pod is reachable only over the mesh, gated by NetBird ACLs. **Egress restriction is out of scope** — it can't be removed without breaking the sidecar, and most services need it (Craig→Discord, Foundry→modules, GitLab→deps, Python→APIs). If a specific pod ever needs an egress allowlist, that is future host/router-level firewalling.
+
+### Data placement
+
+| Data | Location | Why |
+|---|---|---|
+| Databases (Postgres/MariaDB), Git repos (Gitaly) | **msa2 NVMe** | NFS breaks DB locking/fsync; Gitaly unsupported on NFS |
+| Hot/scratch, Whisper models | **msa2 NVMe** | latency |
+| Bulk files: Nextcloud data, Foundry worlds, Matrix media, GitLab registry/artifacts/LFS | **NAS `/tank` via NFS** (ADR-0014) | size; bind-mounted by the host into pods |
+| Backups | **kopia `/tank`** | ADR-0011 |
+
+## Consequences
+
+- One folder per service, runnable standalone (`docker compose up`) for testing; the host config is a thin "what runs here" list.
+- The pod module is generic; adding a service is mostly authoring a compose file + one enable line + its NetBird/Terraform entry (ADR-0013) + secrets (ADR-0009). Codified in `new-service-onboarding.md`.
+- Declarative-only toggles mean git always reflects running state (no drift), at the cost of a redeploy to flip a Foundry world.
+- Inbound-only isolation + open egress is a conscious trade — simple and matches real needs — not silent.
+
+## Alternatives considered
+
+- **Per-instance folders for Foundry worlds** — rejected: duplicates the compose; env-parametrised instances stay DRY.
+- **Pod composition expressed in Nix** (oci-containers/arion) — rejected (ADR-0007): keeps the portable, testable compose file as the source of truth.
+- **Splitting this into two ADRs** (folder vs flake) — rejected: tightly coupled; one ADR fits the monorepo.

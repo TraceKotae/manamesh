@@ -19,5 +19,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
 | [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Proposed |
+| [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted |
+| [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted |
 
 All ADRs are Accepted except ADR-0015 (Proposed — a placeholder recording the planned observability work). New significant decisions are added here as numbered ADRs (ADR-0001 has the process).
