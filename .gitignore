@@ -16,9 +16,6 @@ crash.log
 .env.*
 !.env.example
 
-# Prior-setup reference / migration staging (may hold secrets — never commit)
-/old/
-
 # Editor / OS
 .DS_Store
 *.swp
