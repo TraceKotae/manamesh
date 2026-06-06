@@ -16,5 +16,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted |
 | [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted |
 | [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
+| [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
 
 All ADRs are Accepted. New significant decisions are added here as numbered ADRs (ADR-0001 has the process).
