@@ -25,8 +25,8 @@
 - DB + hot/latency-sensitive → msa2 NVMe. **Never a DB on NFS.**
 
 ## 4. Secrets (ADR-0009)
-- Put DB passwords, API tokens, license keys in `secrets/` (sops-nix, age). Reference via env from `config.sops.secrets.*`.
-- Recipients are the host key + both YubiKeys + break-glass; `sops updatekeys` after changes. **Never commit a plaintext secret.**
+- Put **this service's** secrets (DB passwords, API tokens, license keys) in **`app/<svc>/secrets.yaml`** (sops-nix, age) — co-located with the service. Reference via env from `config.sops.secrets.*`. (Host/shared-infra secrets go centrally instead.)
+- Recipients come from the central root **`.sops.yaml`** (host key + both YubiKeys + break-glass); `sops updatekeys` after changes. **Never commit a plaintext secret** — a pre-commit/CI guard enforces it; raw `.env` for local testing is gitignored.
 
 ## 5. Mesh identity + access (ADR-0013; Terraform in `netbird/`)
 - Identity group `scar_<svc>` (the sidecar) — the **destination** of policies.

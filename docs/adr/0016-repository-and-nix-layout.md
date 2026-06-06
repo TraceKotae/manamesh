@@ -26,10 +26,12 @@ manamesh/
 ├── app/<svc>/                 # ⭐ everything for one service
 │   ├── compose.yaml           # the real, runnable source of truth (ADR-0007)
 │   ├── config/                # nginx.conf, app config, …
+│   ├── secrets.yaml           # this service's sops-encrypted secrets (ADR-0009)
 │   ├── Dockerfile + src/      # only for custom-built services (ADR-0017)
 │   └── README.md
 ├── netbird/                   # Terraform: groups, keys, policies, DNS (ADR-0013)
-├── secrets/                   # sops-nix encrypted secrets + .sops.yaml (ADR-0009)
+├── .sops.yaml                 # central recipient policy: who decrypts what (ADR-0009)
+├── secrets/                   # shared / infra-only secrets (Cloudflare token, NetBird API token, deploy key)
 └── docs/adr/                  # decisions
 ```
 

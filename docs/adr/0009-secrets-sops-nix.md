@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
-- Amended: 2026-06-06 — break-glass air-gapped (not a password manager); reuse the existing YubiKey recipients; dropped the dangling `old/cockpit/SECRETS.md` reference
+- Amended: 2026-06-06 — break-glass air-gapped (not a password manager); reuse the existing YubiKey recipients; dropped the dangling `old/cockpit/SECRETS.md` reference; service secrets co-located in `app/<svc>/secrets.yaml` (recipient policy stays central in `.sops.yaml`)
 
 ## Context
 
@@ -20,6 +20,8 @@ Use **sops-nix** with **age**, with two kinds of recipient on every secret:
 **Reuse the existing YubiKey recipients — do not regenerate.** Both YubiKey 5s are physical and already enrolled with `age-plugin-yubikey` (PIV) identities — recipients `age1yubikey1qv08ychwt0rsjwqpdke26dv0k4mwxnrrmfp8mmkxd5kt62sjc378sf7yza2` and `age1yubikey1q2fku27rd49ywqyyh7ec28fms4lx5we8wzjhp9hr4er4mhgtnfgxua9j6dr`. Reusing them gives immediate two-key redundancy without needing both keys physically present; before relying on them, **verify the currently-connected key can decrypt a test secret** (re-enroll a slot only if it turns out wiped). The break-glass recipient `age1p7atw2crfsxvp7nty8wa5qmek6m2vuvtqes3wkaprmwznraxaucqrfzhmw` is reused **only if** its private key is confirmed air-gapped and in hand — otherwise generate a fresh break-glass age key and air-gap it. Only the per-host SSH→age keys are newly minted (one per fresh box).
 
 Any single recipient can decrypt, so hosts use their own key while the admin (or recovery) uses a Yubikey. `.sops.yaml` creation rules list, per path, the relevant host pubkeys + both Yubikey pubkeys + the break-glass pubkey; `sops updatekeys` re-encrypts when the recipient set changes. Secrets that CI/Terraform need (e.g. the NetBird API token) are decrypted on the self-hosted runner the same way.
+
+**Placement (co-located).** A service's encrypted secrets live **in its own folder** — `app/<svc>/secrets.yaml` (ADR-0016) — so everything for a service stays together. Host/shared-infra secrets (Cloudflare DNS-01 token, NetBird API token, deploy SSH key) are **not** a service's, so they stay central under `hosts/<host>/` or `secrets/`. The **recipient policy stays central**: one root `.sops.yaml` whose path rules (`app/.*/secrets\.ya?ml`, `hosts/.*`, …) map each path to its recipients — the security-critical "who decrypts what" matrix is auditable in one file even though the ciphertext is distributed. A pre-commit / CI guard rejects any secrets-path file missing sops metadata, so co-location can't leak a plaintext (raw `.env` for local testing is gitignored).
 
 ## Consequences
 
