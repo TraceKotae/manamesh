@@ -1,28 +1,35 @@
-# 9. Secrets via sops-nix
+# 9. Secrets via sops-nix, with Yubikey-backed admin & recovery keys
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
 
 ## Context
 
-Declarative hosts (NixOS) and Terraform need secrets: DB passwords, the Cloudflare DNS-01 token (ADR-0006), NetBird setup keys and the API token (ADR-0002), etc. Secrets must live in the monorepo (GitOps) without being readable, and be decrypted only on the target that needs them.
+Declarative hosts (NixOS) and Terraform need secrets: DB passwords, the Cloudflare DNS-01 token (ADR-0006), NetBird setup keys and the API token (ADR-0002), etc. Secrets must live in the monorepo (GitOps) **encrypted**, decrypt **unattended** on each host (the pull-based deploy has no human in the loop — ADR-0008), and be **recoverable** by the admin without a plaintext master key sitting on disk. Daniel has 2× Yubikey 5.
 
-## Decision (proposed)
+## Decision
 
-- Use **sops-nix** with **age**. Secrets are committed **encrypted**; each host decrypts at activation using a host age key derived from its SSH host key. Secrets that *hosts* need are decrypted in-place by sops-nix; secrets that *CI/Terraform* needs (e.g. the NetBird API token) are provided to the runner from the same encrypted store. `.sops.yaml` defines creation/access rules per path. An offline admin age key is kept as recovery.
+Use **sops-nix** with **age**, with two kinds of recipient on every secret:
+
+- **Host keys (unattended decryption).** Each host's SSH ed25519 host key (converted via `ssh-to-age`) is a recipient; the host decrypts at activation/boot with no intervention. This is what makes the pull model work.
+- **Yubikey identities (admin + recovery).** **Both** Yubikey 5s are enrolled as **`age-plugin-yubikey`** (PIV) identities and added as recipients. The private keys never leave the hardware and require a physical touch to decrypt. Two keys give redundancy — one in daily use, one stored offline / off-site.
+- **Break-glass key.** A vanilla `age` keypair, generated offline and kept on paper / in a password manager, is also a recipient — the last resort if both Yubikeys are lost.
+
+Any single recipient can decrypt, so hosts use their own key while the admin (or recovery) uses a Yubikey. `.sops.yaml` creation rules list, per path, the relevant host pubkeys + both Yubikey pubkeys + the break-glass pubkey; `sops updatekeys` re-encrypts when the recipient set changes. Secrets that CI/Terraform need (e.g. the NetBird API token) are decrypted on the self-hosted runner the same way.
 
 ## Consequences
 
-- Encrypted-at-rest in git; no plaintext secret is ever committed; decryption is scoped to the consumer.
-- Fits the declarative model and survives pull-based deploys (a host holds its own age key — ADR-0008).
-- Key management: each host's age key is provisioned at install; losing all keys loses access (mitigated by the recovery key).
-- Editing secrets requires the sops tooling.
+- Encrypted-at-rest in git; no plaintext secret is ever committed.
+- **Recovery is hardware-bound and simple:** plug in a Yubikey and touch it. No exfiltratable master-key file; the only on-paper key is the deliberately-offline break-glass key.
+- Hosts decrypt unattended, so pull-based deploys and reboots need no human.
+- Touch-to-decrypt adds friction to *editing* secrets — intended (the human-in-the-loop gate). A PIV PIN policy of `once` avoids re-prompting the PIN every operation within a session.
+- **Operational caveat:** rotating a host's SSH key invalidates its recipient — re-run `sops updatekeys` (and redeploy) or that host can't decrypt at boot.
+- A small toolchain dependency: `sops`, `age`, `age-plugin-yubikey`, `ssh-to-age` (all in nixpkgs).
 
 ## Alternatives considered
 
-- **agenix** — simpler, age-only, no SOPS multi-format. Comparable; sops-nix preferred for multi-format (YAML/JSON/env/binary) secrets and broader tooling. An acceptable substitute if you'd rather minimize moving parts.
-- **Forge secret store only** — works for CI, but doesn't cover host-side secrets in a pull model; rejected as the sole mechanism.
+- **agenix** — simpler, age-only. Comparable, but sops-nix gives multi-format secrets (YAML/JSON/env/binary), partial-file encryption, and the multi-recipient + Yubikey recovery model we want.
+- **Yubikey OpenPGP applet + sops PGP** — also well-supported; rejected in favour of the all-age path (age-plugin-yubikey) so there's one key ecosystem rather than age-for-hosts + GPG-for-humans.
+- **A single offline age key file as recovery** (previous draft) — superseded: a hardware-bound Yubikey can't be copied off the device, and two of them remove the single point of failure.
 - **Plaintext in a private repo / out-of-band** — rejected: defeats GitOps and leaks on any repo exposure.
-
-> Proposed (not yet Accepted): sops-nix vs. agenix is a genuine open choice — this records my recommendation, pending ratification.

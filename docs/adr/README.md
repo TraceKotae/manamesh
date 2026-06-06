@@ -9,11 +9,12 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0003](0003-per-service-pod.md) | Per-service pod: app + db + nginx (TLS) + NetBird sidecar | Accepted |
 | [0004](0004-all-mesh-connectivity.md) | All-mesh connectivity; host vs. sidecar planes; per-box subnets; pinned UDP 51820; microseg | Accepted |
 | [0005](0005-pure-mesh-exposure-split-horizon-dns.md) | Pure-mesh exposure + split-horizon private DNS | Accepted |
-| [0006](0006-in-house-tls-acme-dns01-wildcard.md) | In-house TLS via NixOS `security.acme` Cloudflare DNS-01 wildcard | Proposed |
+| [0006](0006-in-house-tls-acme-dns01-wildcard.md) | In-house TLS via NixOS `security.acme` Cloudflare DNS-01 wildcard | Accepted |
 | [0007](0007-container-runtime-compose-systemd.md) | Container runtime: plain compose run by a NixOS systemd module | Accepted |
 | [0008](0008-gitops-deploy-pull-runner.md) | GitOps / deploy: self-hosted runner pull + `autoUpgrade` heartbeat | Accepted |
-| [0009](0009-secrets-sops-nix.md) | Secrets via sops-nix | Proposed |
+| [0009](0009-secrets-sops-nix.md) | Secrets via sops-nix + Yubikey-backed admin & recovery keys | Accepted |
 | [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted |
-| [0011](0011-backups-kopia.md) | Backups with Kopia | Proposed |
+| [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted |
+| [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
 
-**Proposed** ADRs (0006, 0009, 0011) record my recommendation on a choice you haven't explicitly made yet — ratify or redirect and they move to Accepted.
+All ADRs are Accepted. New significant decisions are added here as numbered ADRs (ADR-0001 has the process).

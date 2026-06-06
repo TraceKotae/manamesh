@@ -1,6 +1,6 @@
 # 6. In-house TLS via NixOS `security.acme` Cloudflare DNS-01 wildcard
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
 
@@ -26,4 +26,4 @@ TLS must terminate on our own hardware (nginx in each pod, ADR-0003); services a
 - **Caddy with automatic ACME** instead of nginx — the user chose nginx as the terminator; `security.acme` keeps issuance declarative and out of the container.
 - **Self-signed / internal CA** — avoids a public CA but forces trust-store management on every friend device; rejected for friction.
 
-> Proposed (not yet Accepted): the core — in-house nginx TLS — is settled (ADR-0003); the issuance mechanism (security.acme + DNS-01 wildcard) and wildcard-vs-per-host are my recommendation, pending ratification.
+> Confirmed 2026-06-06: the wildcard via `security.acme` + Cloudflare DNS-01 is accepted. Per-host certs remain a future option if isolation needs grow. nginx is the terminator per ADR-0012.
