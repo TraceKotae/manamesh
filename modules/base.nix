@@ -26,4 +26,11 @@
   environment.systemPackages = with pkgs; [ git vim ];
   time.timeZone = "Europe/Berlin";
   system.stateVersion = "25.11";
+
+  # Every host joins the mesh on the infra plane (ADR-0004); each host's own
+  # one-off setup key sits at this path (interim — sops in Phase 3).
+  manamesh.netbirdHost = {
+    enable = true;
+    setupKeyFile = "/var/lib/secrets/netbird-setup-key";
+  };
 }
