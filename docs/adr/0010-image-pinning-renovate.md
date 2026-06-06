@@ -1,0 +1,27 @@
+# 10. Image version pinning + Renovate
+
+- Status: Accepted
+- Date: 2026-06-06
+- Deciders: Daniel
+
+## Context
+
+All services are version-pinned, and updates come from Renovate on the forge. We need reproducible, auditable image versions and an automated-but-reviewable bump flow.
+
+## Decision
+
+- Pin every container image by **tag + digest** (e.g. `image: nextcloud:30.0.2@sha256:…`).
+- Run **Renovate** on the forge to open PRs that bump tag+digest, with managers enabled for **docker-compose**, **Dockerfile**, **Nix flake inputs** (`flake.lock`), **Terraform** providers, and **CI workflow** actions.
+- Merging a Renovate PR flows through the deploy path (ADR-0008).
+
+## Consequences
+
+- Reproducible deployments; every change to a running version is a reviewable commit.
+- Updates are proposed automatically but applied **deliberately** (PR + merge), keeping a human in the loop on security-relevant bumps.
+- Digest pinning makes diffs noisier and depends on Renovate (or a manual step) to refresh digests. Accepted for reproducibility.
+- The Renovate config is itself a maintained artifact.
+
+## Alternatives considered
+
+- **Floating tags (`:latest`, `:30`)** — rejected: non-reproducible, surprise upgrades.
+- **Manual pin bumps only** — rejected: toil and drift; Renovate automates discovery while preserving review.
