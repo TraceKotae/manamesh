@@ -51,6 +51,8 @@ manamesh.pods.<name> = {
 
 It generates one systemd unit per pod that runs `docker compose … up`/`down` for the **whole stack** (ADR-0003/0007: stack-level lifecycle, never per-container), wires the host bind-mounts and the sidecar's setup key, and is `enable`-gated. **Pod composition lives in the compose file, not in Nix** — so the module is identical whether the pod is `app+db+nginx+sidecar` or just `app+sidecar`.
 
+The unit lists the compose file + its config as **`restartTriggers`**, so a changed `compose.yaml` (e.g. a Renovate digest bump) makes `nixos-rebuild switch` re-run `down && up` automatically — no watcher, no codegen. There is **no per-pod reconcile timer** (ADR-0018): crashes self-heal via the compose `restart:` policy, config/image changes apply via `restartTriggers`, the host pull loop carries git changes, and a container unexpectedly down is an observability alert (ADR-0015), not an auto-revert.
+
 ### Pod variants (composition is per-service, in the compose)
 
 | Class | compose contains | nginx? | ACL prefix (ADR-0013) | DNS name? |

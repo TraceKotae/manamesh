@@ -19,7 +19,7 @@ Several services are custom code (Whisper, the Python workers), so their images 
 
 ### Runner topology
 
-- The runner is its **own peer with its own sidecar** (`scar_gitlab_runner`) — source-only, tightly ACL'd: → `scar_gitlab` (pull jobs) and → `hosts:22` (it is also the deploy runner of ADR-0008, running `nixos-rebuild --target-host` + `terraform` as docker-executor jobs). It holds the deploy SSH key (sops).
+- The runner is its **own peer with its own sidecar** (`scar_gitlab_runner`) — source-only, tightly ACL'd: → `scar_gitlab` (pull jobs / push the registry). Per **ADR-0018** the host deploy is **pull-only**, so the runner does **not** SSH to hosts (no `hosts:22`, no deploy key) — a deliberate blast-radius cut. Its jobs are: build images, `terraform apply` the mesh, and fast-forward the `deploy` branch after `nix flake check`.
 - **Ephemeral CI job containers get no per-job sidecar.** They reach the internet (pull base images) via NAT, and **push to the registry over a local msa2 path** — GitLab, the registry, the runner and the jobs are co-located on msa2, so CI uses local docker networking, not the mesh (a sidecar-less job can't resolve the mesh-only `registry.manamesh.org`). The mesh registry name is for the admin and for deploy-time pulls.
 
 ### Bootstrapping order

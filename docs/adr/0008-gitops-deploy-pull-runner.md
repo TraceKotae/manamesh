@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-06-06 — host deploy is **pull-only** per ADR-0018 (`nixos-rebuild` every 5 min, 06:00–24:00 UTC, against a flake-checked `deploy` branch). The 5-min pull subsumes the runner→host push, so it is **dropped**: the runner builds images + applies Terraform + fast-forwards `deploy` after `nix flake check`, and **does not push or SSH to hosts** (no `hosts:22`, no deploy key).
 
 ## Context
 
