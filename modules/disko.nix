@@ -1,6 +1,8 @@
 { lib, ... }:
-# Single boot disk, GPT, ESP + ext4 root. No ZFS. `device` is set per host in flake.nix.
-# On nas/kopia this targets ONLY the boot SSD; the old tank disks are wiped separately.
+# Single boot disk, GPT, ESP + ext4 root. No ZFS here — the data ZFS mirrors on
+# nas/kopia arrive in Phase 4 (ADR-0014). `device` is set per host in
+# hosts/<host>/configuration.nix. On nas/kopia this targets ONLY the boot SSD;
+# the tank disks are handled separately.
 {
   disko.devices.disk.main = {
     type = "disk";

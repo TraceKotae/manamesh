@@ -16,6 +16,7 @@
 
 ## 2. Pod composition (ADR-0003, 0012)
 - **Sidecar: always.** It is the pod's mesh identity; the app joins its netns (`network_mode: "service:<sidecar>"`).
+- **Sidecar runs kernel-mode WireGuard.** Give it `cap_add: [NET_ADMIN]`, `devices: [/dev/net/tun]`, and `sysctls: { net.ipv4.conf.all.src_valid_mark: "1" }` so a real `wt0` exists in the shared netns for the app/nginx to bind on. **Netstack/userspace mode does NOT serve a netns-sharing sibling** (ICMP only, TCP refused) — proven by `app/hello` (ADR-0003). Copy the sidecar block from `app/hello/compose.yaml`.
 - **nginx: only if it serves HTTP to humans** — it terminates TLS with the wildcard cert (read-only mount of `/var/lib/acme/manamesh.org`, ADR-0006) and proxies to the app on loopback. nginx is the only proxy we use (ADR-0012).
 - **db: on msa2 NVMe**, never on NFS (ADR-0014).
 - The whole pod is **one compose stack**; lifecycle is **stack-level, never per-container** (shared netns — ADR-0003).

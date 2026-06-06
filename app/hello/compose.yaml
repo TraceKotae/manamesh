@@ -1,0 +1,51 @@
+# app/hello/ — Phase 1 gate spike (ADR-0016 pod pattern; ADR-0018 feasibility #1)
+#
+# Proves the load-bearing assumption every pod rides on:
+#   a NetBird sidecar shares its network namespace with nginx, and that nginx
+#   is reachable from another peer on the sidecar's MESH IP — with no published
+#   host port (inbound-only-over-mesh, ADR-0016).
+#
+# Two sidecar modes are exercised by flipping NB_USE_NETSTACK_MODE in .env:
+#   - kernel  (false, default): NET_ADMIN + /dev/net/tun -> a real `wt0` kernel
+#               interface in the shared netns. nginx binds 0.0.0.0 -> on wt0's IP.
+#   - netstack (true):          userspace WireGuard, NO kernel iface. Tests whether
+#               a *sibling* container can be served inbound at all in this mode.
+# The result decides whether the architecture's sidecars need NET_ADMIN+TUN.
+
+services:
+  sidecar:
+    # spike pins by digest (ADR-0010) — these are what `docker pull` fetched.
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: hello-sidecar
+    hostname: hello                      # peer name shown in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY in app/hello/.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: ${NB_USE_NETSTACK_MODE:-false}
+      NB_HOSTNAME: hello
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel mode: create wt0 (ignored by netstack)
+    devices:
+      - /dev/net/tun                     # kernel-mode TUN device
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine@sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb910ed2e621e589a
+    container_name: hello-nginx
+    network_mode: "service:sidecar"      # ⭐ the whole point: share the sidecar's netns
+    depends_on:
+      - sidecar
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./config/index.html:/usr/share/nginx/html/index.html:ro
+    restart: unless-stopped
+    # NOTE: no `ports:` — a netns guest can't publish, and we don't want to.
+    #       Reachability is over the mesh only.
+
+volumes:
+  nb-state:

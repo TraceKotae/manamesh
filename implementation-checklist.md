@@ -6,10 +6,13 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - [x] Blank NixOS baseline (`flake.nix`/`base.nix`/`disko.nix`) on msa2/nas/kopia.
 - **Gate:** ✅ all three evaluate (`nix eval … toplevel`) and boot from the flake. *(commit 214aa5d)*
 
-## Phase 1 — Repo structure & pod module (ADR-0016/0017)
-- [ ] Restructure into `hosts/ modules/ app/ netbird/ secrets/` (move `base.nix`/`disko.nix` into `modules/`/`hosts/`).
-- [ ] Write `modules/service-pod.nix` (compose→systemd, sidecar wiring, `hostMounts`, `enable`, `instances`, **`restartTriggers`** = compose+config → `down && up`; no reconcile timer — ADR-0018).
-- **Gate (proves the load-bearing assumption — ADR-0018 feasibility #1):** an `app/hello/` pod that is **`sidecar + nginx`** (netstack WireGuard in the sidecar; nginx sharing its netns) comes up/down via `manamesh.pods.hello.enable` and is reachable on the sidecar's mesh IP.
+## Phase 1 — Repo structure & pod module (ADR-0016/0017) ✅ done
+- [x] Restructured into `hosts/ modules/ app/ netbird/ secrets/` (moved `base.nix`/`disko.nix` → `modules/`; per-host `configuration.nix`/`services.nix`).
+- [x] Wrote `modules/service-pod.nix` — `enable`, `dir`, `netbird.keyFile`→`EnvironmentFile`, compose→oneshot systemd unit (`up -d`/`down`), **`restartTriggers`** = pod store path (compose+config → `down && up`), no reconcile timer (ADR-0018), raw `.env` filtered out of the store. *(`hostMounts` deferred to Phase 4, `instances` to Phase 8 — added with their own gates when testable.)*
+- **Gate ✅ PASSED** — `app/hello/` (kernel-mode sidecar + nginx):
+  - a **second mesh peer** fetched nginx on the sidecar's mesh IP over WireGuard (`:51820`); no published host port;
+  - the module's eval-verified `ExecStart`/`ExecStop` bring the pod up/down; `enable=false` ⇒ no unit; all three host toplevels evaluate on the new layout;
+  - **finding:** netstack (userspace) mode does **not** serve a netns-sharing sibling (ICMP only, TCP refused) ⇒ kernel-mode sidecars mandatory (ADR-0003 amended; onboarding §2 updated).
 
 ## Phase 2 — NetBird mesh + Terraform base (ADR-0013/0004)
 - [ ] One-time: create the NetBird **service-user API token** (the only manual dashboard step).

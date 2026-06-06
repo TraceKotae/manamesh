@@ -1,6 +1,8 @@
 { pkgs, lib, ... }:
-# Minimal "blank NixOS box" baseline (post-OpenZiti). Interim — the real repo layout
-# follows the new ADRs. Entry is the daniel@mainpc SSH key; NetBird is layered on later.
+# Baseline shared by every manamesh host: boot, key-only SSH, Nix flakes, basics.
+# Per-host hardware/hostname live in hosts/<host>/; service pods come from
+# modules/service-pod.nix. (Entry is the daniel@mainpc SSH key; NetBird is layered
+# on in Phase 2.)
 {
   boot.loader.systemd-boot.enable = true;
   boot.loader.efi.canTouchEfiVariables = true;
