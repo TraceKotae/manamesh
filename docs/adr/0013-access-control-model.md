@@ -73,6 +73,7 @@ group admin                   policy admin_tcp:           admin → hosts       
 - **Per-audience posture** falls out of the `srv_acc_` / `acc_` split; **per-machine revocation** falls out of `frd_<owner>_<machine>` (kill one friend's machine without touching others).
 - `scar_<name>` singleton groups are a little boilerplate, accepted because they keep policies referencing only static objects (no dynamic peer IDs) — better for pure-Terraform GitOps.
 - Changing a registered device's access tier requires a re-key (auto_groups are not retroactive). Accepted; capability/tier keys make this routine.
+- **Setup keys are one-off** — each registers exactly one peer, then is spent: least blast radius if a key's decrypted form leaks, and tamper-evident (a failed enrollment signals misuse). NetBird's recommended pattern for fixed machines. Cost: a state-wipe reinstall must re-mint the key (`tofu taint` + apply + redeploy) — rare, since normal rebuilds keep the peer identity in `/var/lib/netbird` and never re-enroll. (Volatile peers like service sidecars may instead use reusable keys — decided per service.)
 - This ADR governs **overlay** access (the 100.x mesh). The underlay UDP/51820 firewall rule (ADR-0004) is separate.
 
 ## Alternatives considered

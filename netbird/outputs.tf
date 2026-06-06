@@ -1,0 +1,19 @@
+# Setup-key values for wiring into each host's NetBird agent. Sensitive; surfaced
+# via `tofu output -raw setup_key_<host>`. Interim per ADR-0009 — these move into
+# sops in Phase 3 (the host reads NB_SETUP_KEY from a sops secret, not from here).
+output "setup_key_msa2" {
+  value     = netbird_setup_key.msa2.key
+  sensitive = true
+}
+output "setup_key_nas" {
+  value     = netbird_setup_key.nas.key
+  sensitive = true
+}
+output "setup_key_kopia" {
+  value     = netbird_setup_key.kopia.key
+  sensitive = true
+}
+output "setup_key_admin_nixmain" {
+  value     = netbird_setup_key.admin_nixmain.key
+  sensitive = true
+}

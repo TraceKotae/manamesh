@@ -13,6 +13,7 @@
           ./modules/base.nix
           ./modules/disko.nix
           ./modules/service-pod.nix
+          ./modules/netbird-host.nix
           ./hosts/${name}/configuration.nix
         ];
       };

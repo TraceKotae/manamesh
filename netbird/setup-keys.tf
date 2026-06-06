@@ -1,0 +1,68 @@
+# Per-peer setup keys (ADR-0013). ONE-OFF: each key registers exactly one peer and
+# is then spent — least blast radius if a key ever leaks, and tamper-evident (a
+# failed enrollment means someone else used it). NetBird's recommended pattern for a
+# fixed set of named machines.
+#
+# Trade-off (accepted): a disaster-recovery reinstall (NetBird state wiped) must
+# re-mint the key — `tofu taint netbird_setup_key.<h> && tofu apply`, refresh the sops
+# secret, redeploy. Rare for persistent servers, and normal rebuilds/reboots do NOT
+# re-enroll (identity persists in /var/lib/netbird), so a living host never needs the
+# key again.
+#
+# auto_groups seed at registration and are NOT retroactive — change tier by re-keying.
+# Each key's `key` value is exported (sensitively) for the host config / sops.
+
+locals {
+  key_expiry = 365 * 24 * 3600 # 1 year; bounds only the UNUSED window (spent at first use)
+}
+
+resource "netbird_setup_key" "msa2" {
+  name           = "host-msa2"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_msa2.id,
+    netbird_group.hosts.id,
+    netbird_group.srv_acc_nas_nfs.id, # mounts nas NFS
+    netbird_group.srv_acc_kopia.id,   # drives backups -> kopia
+  ]
+}
+
+resource "netbird_setup_key" "nas" {
+  name           = "host-nas"
+  type           = "one-off"
+  ephemeral      = false
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_nas.id,
+    netbird_group.hosts.id,
+    netbird_group.srv_acc_kopia.id, # nas-resident kopia client -> kopia (Nextcloud bulk)
+  ]
+}
+
+resource "netbird_setup_key" "kopia" {
+  name           = "host-kopia"
+  type           = "one-off"
+  ephemeral      = false
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_kopia.id,
+    netbird_group.hosts.id,
+  ]
+}
+
+resource "netbird_setup_key" "admin_nixmain" {
+  name           = "admin-nixmain"
+  type           = "one-off"
+  ephemeral      = false
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_me_nixmain.id,
+    netbird_group.admin.id,
+  ]
+}

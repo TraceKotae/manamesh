@@ -1,0 +1,52 @@
+# Explicit allow policies (ADR-0013): one per (capability, protocol), one-way
+# (bidirectional = false), action accept. These are also what cause the host
+# triangle to PEER under default-deny — NetBird only connects two peers that have
+# an allowing policy between them, so the Phase 2 gate (Direct on :51820) rides on
+# them: msa2->nas (nfs), msa2->kopia & nas->kopia (kopia).
+#
+# DEFAULT-DENY: NetBird ships an enabled allow-all "Default" policy. It MUST be
+# disabled or the model is moot — handled at apply time (see README); these
+# explicit policies are the only intended grants.
+
+resource "netbird_policy" "srv_acc_nas_nfs_tcp" {
+  name    = "srv_acc_nas_nfs_tcp"
+  enabled = true
+  rule {
+    name          = "nfs"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["2049"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_nas_nfs.id]
+    destinations  = [netbird_group.host_nas.id]
+  }
+}
+
+resource "netbird_policy" "srv_acc_kopia_tcp" {
+  name    = "srv_acc_kopia_tcp"
+  enabled = true
+  rule {
+    name          = "kopia"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["51515"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_kopia.id]
+    destinations  = [netbird_group.host_kopia.id]
+  }
+}
+
+resource "netbird_policy" "admin_tcp" {
+  name    = "admin_tcp"
+  enabled = true
+  # source_posture_checks = [netbird_posture_check.admin_strict.id]  # Phase 3
+  rule {
+    name          = "ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.admin.id]
+    destinations  = [netbird_group.hosts.id]
+  }
+}
