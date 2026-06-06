@@ -1,0 +1,24 @@
+# Nix build outputs
+result
+result-*
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+!*.tfvars.example
+
+# Secrets / local env
+# (sops/age-ENCRYPTED files ARE committed; raw env files are not)
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/
