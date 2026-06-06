@@ -37,6 +37,10 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
+    # CLI-only: the GUI wrapper breaks against the unstable-netbird overlay (and
+    # headless hosts don't need it). Required when `netbird` comes from unstable.
+    services.netbird.ui.enable = false;
+
     services.netbird.clients.mesh = {
       port = cfg.wireguardPort;
       interface = "wt0";

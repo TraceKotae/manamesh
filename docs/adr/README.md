@@ -22,5 +22,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted |
 | [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted |
 | [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted |
+| [0019](0019-netbird-from-unstable-overlay.md) | NetBird from nixpkgs-unstable via overlay, CLI-only | Accepted |
 
 All ADRs are Accepted except ADR-0015 (Proposed — a placeholder recording the planned observability work). New significant decisions are added here as numbered ADRs (ADR-0001 has the process).
