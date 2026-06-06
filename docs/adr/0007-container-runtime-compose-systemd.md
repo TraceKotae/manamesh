@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-06-06 — restarts are stack-level, never per-container
 
 ## Context
 
@@ -19,6 +20,7 @@ Each service's `app/<svc>/compose.yaml` is the **real, runnable source of truth*
 - Lifecycle, dependencies, and mounts remain declarative and managed by systemd/NixOS.
 - Nix doesn't introspect the compose contents (no Nix-level type-checking of the compose). Accepted — the trade is simplicity and testability.
 - Pod startup ordering (sidecar before app) needs care; the module encodes it once.
+- The unit manages the **whole compose stack** as one unit; lifecycle actions (including restarts) are **stack-level, never a single container** — the shared netns (ADR-0003) makes per-container restarts unsafe.
 
 ## Alternatives considered
 

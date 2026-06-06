@@ -17,5 +17,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted |
 | [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
+| [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
+| [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Proposed |
 
-All ADRs are Accepted. New significant decisions are added here as numbered ADRs (ADR-0001 has the process).
+All ADRs are Accepted except ADR-0015 (Proposed — a placeholder recording the planned observability work). New significant decisions are added here as numbered ADRs (ADR-0001 has the process).

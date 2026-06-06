@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-06-06 — break-glass air-gapped (not a password manager); reuse the existing YubiKey recipients; dropped the dangling `old/cockpit/SECRETS.md` reference
 
 ## Context
 
@@ -14,7 +15,9 @@ Use **sops-nix** with **age**, with two kinds of recipient on every secret:
 
 - **Host keys (unattended decryption).** Each host's SSH ed25519 host key (converted via `ssh-to-age`) is a recipient; the host decrypts at activation/boot with no intervention. This is what makes the pull model work.
 - **Yubikey identities (admin + recovery).** **Both** Yubikey 5s are enrolled as **`age-plugin-yubikey`** (PIV) identities and added as recipients. The private keys never leave the hardware and require a physical touch to decrypt. Two keys give redundancy — one in daily use, one stored offline / off-site.
-- **Break-glass key.** A vanilla `age` keypair, generated offline and kept on paper / in a password manager, is also a recipient — the last resort if both Yubikeys are lost.
+- **Break-glass key.** A vanilla `age` keypair, generated offline and kept **air-gapped** (paper / metal stamp), is also a recipient — the last resort if both Yubikeys are lost. It is **not** kept in a daily-reachable password manager: per the malware-key-theft threat model, the recovery path must be unreachable by software on a running machine.
+
+**Reuse the existing YubiKey recipients — do not regenerate.** Both YubiKey 5s are physical and already enrolled with `age-plugin-yubikey` (PIV) identities — recipients `age1yubikey1qv08ychwt0rsjwqpdke26dv0k4mwxnrrmfp8mmkxd5kt62sjc378sf7yza2` and `age1yubikey1q2fku27rd49ywqyyh7ec28fms4lx5we8wzjhp9hr4er4mhgtnfgxua9j6dr`. Reusing them gives immediate two-key redundancy without needing both keys physically present; before relying on them, **verify the currently-connected key can decrypt a test secret** (re-enroll a slot only if it turns out wiped). The break-glass recipient `age1p7atw2crfsxvp7nty8wa5qmek6m2vuvtqes3wkaprmwznraxaucqrfzhmw` is reused **only if** its private key is confirmed air-gapped and in hand — otherwise generate a fresh break-glass age key and air-gap it. Only the per-host SSH→age keys are newly minted (one per fresh box).
 
 Any single recipient can decrypt, so hosts use their own key while the admin (or recovery) uses a Yubikey. `.sops.yaml` creation rules list, per path, the relevant host pubkeys + both Yubikey pubkeys + the break-glass pubkey; `sops updatekeys` re-encrypts when the recipient set changes. Secrets that CI/Terraform need (e.g. the NetBird API token) are decrypted on the self-hosted runner the same way.
 

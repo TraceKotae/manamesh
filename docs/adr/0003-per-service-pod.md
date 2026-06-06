@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-06-06 — added the whole-stack restart consequence
 
 ## Context
 
@@ -23,6 +24,7 @@ Deploy each service as a **pod**: the application, its database (if any), an **n
 - The pod maps 1:1 onto a self-contained `app/<svc>/` folder (compose + config), matching the repo convention (ADR-0007).
 - One NetBird peer per service (plus host agents) consumes peer count — a non-issue on Business (ADR-0002). Multiple sidecars on msa2 use distinct WireGuard ports (ADR-0004).
 - Shared-netns means co-located containers can't independently bind the same port — acceptable, since a pod is one service unit.
+- **Operate the pod as one compose stack.** The components share the sidecar's network namespace, so restarting one alone (sidecar *or* app) breaks the others' networking. Bring the pod up and down as a whole `docker compose` stack — **only ever restart the entire stack, never individual components** (the `service-pod.nix` unit does `compose up`/`down` on the stack — ADR-0007).
 
 ## Alternatives considered
 
