@@ -14,13 +14,15 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
   - the module's eval-verified `ExecStart`/`ExecStop` bring the pod up/down; `enable=false` ⇒ no unit; all three host toplevels evaluate on the new layout;
   - **finding:** netstack (userspace) mode does **not** serve a netns-sharing sibling (ICMP only, TCP refused) ⇒ kernel-mode sidecars mandatory (ADR-0003 amended; onboarding §2 updated).
 
-## Phase 2 — NetBird mesh + Terraform base (ADR-0013/0004)
-- [ ] One-time: create the NetBird **service-user API token** (the only manual dashboard step).
-- [ ] `netbird/` Terraform: groups (`host_msa2/nas/kopia`, `hosts`), per-host setup keys, the `manamesh.org` DNS zone, baseline policies (`srv_acc_nas_nfs→host_nas:2049`, `srv_acc_kopia→host_kopia:51515`, `admin→hosts:22`). `terraform apply`.
-- [ ] `modules/netbird-host.nix`: agent on each host, **WG port pinned 51820**; enroll via setup key.
-- [ ] Host pull loop (ADR-0018): `nixos-rebuild switch` every **5 min, 06:00–24:00 UTC**, deploying the **committed lock**. Tracks the flake-checked `deploy` branch once the runner exists (the GitLab phase); until then track `main` with a local `nix flake check` before merge.
-- [ ] Router: single-port rules (UDP 51820 between the storage subnets; outbound TCP 443 + UDP 3478).
-- **Gate:** all three on the mesh; with **microseg ON**, after `netbird down/up`, `netbird status -d` shows **Direct** + endpoint `:51820` (not Relayed) for msa2↔nas and msa2↔kopia, and `iperf3` is near line rate.
+## Phase 2 — NetBird mesh + Terraform base (ADR-0013/0004) ✅ done (pull loop deferred)
+- [x] Service-user **API token** (Admin role — Network Admin lacks setup-key write). Supplied via gitignored `*.auto.tfvars` (sensitive), interim per ADR-0009.
+- [x] `netbird/` Terraform (OpenTofu, provider pinned `0.0.9`): 8 groups, 4 **one-off** per-host/admin setup keys, 3 one-way policies (`srv_acc_nas_nfs→host_nas:2049`, `srv_acc_kopia→host_kopia:51515`, `admin→hosts:22`). Applied; re-plan idempotent. *(manamesh.org DNS zone deferred to the first H2S service — Phase 5/6.)*
+- [x] `modules/netbird-host.nix`: agent on each host, **WG port pinned 51820**, declarative setup-key login. Deployed to msa2/nas/kopia; **nixmain enrolled** (admin → mesh-SSH).
+- [x] **netbird 0.60.2 → 0.71.4** on all hosts via a nixpkgs-unstable overlay (ADR-0019); state-compatible, boot-persisted.
+- [x] **Default-deny**: built-in allow-all imported into Terraform and `enabled=false` (ADR-0013); verified (ICMP denied, allowed tcp reachable, admin SSH intact, peering 3/3).
+- [ ] ~~Host pull loop (ADR-0018)~~ **deferred** — needs a git remote to pull from (none yet). Interim: push-deploy from nixmain (`nixos-rebuild --target-host`); the pull loop comes online with GitLab (Phase 5) or a remote.
+- [x] Router: single inter-subnet **UDP 51820** rule (done on the router by Daniel).
+- **Gate ✅ PASSED** — all three on the mesh (kernel WG); with **microseg ON**, a forced re-handshake left msa2↔nas and msa2↔kopia **Direct/P2P** on `:51820` (host/host, sub-ms latency, not Relayed); `iperf3` **~840 Mbit/s** over the encrypted overlay (NAS holds near line rate).
 
 ## Phase 3 — Secrets (ADR-0009)
 - [ ] Interim: NetBird API token via env for Terraform.
