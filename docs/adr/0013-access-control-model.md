@@ -12,56 +12,66 @@ Access on the mesh is managed entirely through NetBird groups and policies (ADR-
 
 ### Two kinds of group
 
-**Identity groups** — *what a peer is* (used as policy **destinations**). Auto-assigned to the peer by its setup key.
-- `host_msa2`, `host_nas`, `host_kopia`, and `hosts` (all three).
-- `svc_<name>` — one **singleton group per service sidecar** (`svc_foundryvtt`, `svc_whisper`, `svc_nextcloud`, …). This is how a sidecar is "targeted directly" while keeping policies free of dynamic peer IDs.
+**Identity groups** — *what a peer is.* Exactly one per peer, auto-assigned by its setup key.
 
-**Capability groups** — *what a peer may reach* (used as policy **sources**). Assigned to consumer peers by their setup key.
-- `srv_acc_<svc>` — server-to-server access only.
-- `acc_<svc>` — human access (or mixed human + server).
-- `admin` — special; SSH to all hosts.
-- **Group names carry the service only — no port, no protocol.**
+| Prefix | For | Used as | Examples |
+|---|---|---|---|
+| `host_<machine>` | physical server hosts | policy **destination** | `host_msa2`, `host_nas`, `host_kopia` |
+| `scar_<service>` | service **sidecar** peers (one singleton group per sidecar) | policy **destination** | `scar_whisper`, `scar_foundryvtt` |
+| `frd_<owner>_<machine>` | human machines (self + friends) | identity / per-machine revocation | `frd_me_nixmain`, `frd_jonas_jonaspchostname` |
+
+Plus `hosts` — a convenience aggregate every `host_*` machine also joins, so "all servers" rules (e.g. `admin`) don't need editing when a host is added.
+
+**Capability groups** — *what a peer may reach* (the groups that grant access to a target group:port). Used as policy **sources**; the suffix names the target.
+
+| Prefix | For | Examples |
+|---|---|---|
+| `acc_<target>` | human access (or mixed human + server) | `acc_foundryvtt`, `acc_nextcloud` |
+| `srv_acc_<target>` | server-to-server access only | `srv_acc_whisper`, `srv_acc_kopia` |
+| `admin` | SSH to all hosts (special) | `admin` |
+
+Group names carry the target **service only — no port, no protocol.** `frd_*` groups are identity/labelling (and the unit of per-machine revocation); access is always granted through `acc_*` / `srv_acc_*`, never by naming a `frd_*`/`host_*` group as a policy source.
 
 ### Policies
 
 - **One policy per (capability, protocol).** Same-protocol ports bundle into that policy's rule; different protocols are different policies. (`443` TCP+UDP → two policies; `445,555,444,111` TCP → one policy.)
 - **Name = `<capability-group>_<proto>`** — e.g. `acc_foundryvtt_tcp`, `acc_foundryvtt_udp`, `srv_acc_kopia_tcp`. Protocol is in the name because a shared port across TCP/UDP would otherwise collide.
-- Each policy: `source = <capability group>`, `destination = <identity group(s)>`, `bidirectional = false` (one-way: consumer → service), `action = accept`.
+- Each policy: `source = <capability group>`, `destination = <identity group(s)>` (`scar_*` / `host_*` / `hosts`), `bidirectional = false` (one-way: consumer → service), `action = accept`.
 - **Default-deny:** the built-in allow-all policy is disabled; only these explicit policies grant access.
-- **Posture checks** (Business tier, per-policy) attach to human-facing `acc_` / `admin` policies; `srv_acc_` policies use none or server-appropriate checks. A *mixed* `acc_` (humans + servers) cannot carry human-only posture without blocking the servers — if posture differentiation is needed there, split into `acc_<svc>` (humans) + `srv_acc_<svc>` (servers) pointing at the same destination.
+- **Posture checks** (Business tier, per-policy) attach to human-facing `acc_` / `admin` policies; `srv_acc_` policies use none or server-appropriate checks. A *mixed* `acc_` (humans + servers) cannot carry human-only posture without blocking the servers — if posture differentiation is needed there, split into `acc_<target>` (humans) + `srv_acc_<target>` (servers) pointing at the same destination.
 - **`admin`:** policy `admin_tcp`, `source = admin` → `destination = hosts`, `tcp [22]`, strict posture. (NetBird's `netbird-ssh` is deliberately **not** used — not production-ready / too fiddly to be a worthwhile admin tool yet.)
 
 ### Membership is declarative, via setup keys
 
-Terraform owns **groups + setup keys (`auto_groups`) + policies**; peers register dynamically into their groups via the key they used. Examples:
+Terraform owns **groups + setup keys (`auto_groups`) + policies**; peers register dynamically into their groups via the key they used. Each key assigns one identity group + any capability groups:
 
 | Peer | setup-key `auto_groups` |
 |---|---|
-| Foundry sidecar | `svc_foundryvtt` |
-| Python worker | `svc_pyworker`, `srv_acc_whisper` |
+| Foundry sidecar | `scar_foundryvtt` |
+| Python worker | `scar_pyworker`, `srv_acc_whisper` |
 | msa2 host | `host_msa2`, `hosts`, `srv_acc_nas_nfs`, `srv_acc_kopia` |
-| Admin laptop | `admin`, `acc_foundryvtt`, `acc_nextcloud`, … |
-| Friend (tier) | `acc_foundryvtt`, `acc_nextcloud` |
+| nixmain (your laptop) | `frd_me_nixmain`, `admin`, `acc_foundryvtt`, `acc_nextcloud` |
+| Jonas's PC | `frd_jonas_jonaspchostname`, `acc_foundryvtt` |
 
 `auto_groups` seed only at **registration** and are not retroactive, so access is granted via **capability/tier setup keys** — change a device's tier by re-keying, not by mutating a key in place. This keeps the whole model in Terraform without chasing dynamic peer IDs.
 
 ### Worked examples
 
 ```
-group acc_foundryvtt          policy acc_foundryvtt_tcp:  acc_foundryvtt → svc_foundryvtt   tcp [443]      one-way, posture
-                              policy acc_foundryvtt_udp:  acc_foundryvtt → svc_foundryvtt   udp [443]      one-way, posture
-group srv_acc_whisper         policy srv_acc_whisper_tcp: srv_acc_whisper → svc_whisper      tcp [<port>]   one-way
+group acc_foundryvtt          policy acc_foundryvtt_tcp:  acc_foundryvtt → scar_foundryvtt   tcp [443]      one-way, posture
+                              policy acc_foundryvtt_udp:  acc_foundryvtt → scar_foundryvtt   udp [443]      one-way, posture
+group srv_acc_whisper         policy srv_acc_whisper_tcp: srv_acc_whisper → scar_whisper      tcp [<port>]   one-way
 group srv_acc_kopia           policy srv_acc_kopia_tcp:   srv_acc_kopia (msa2,nas) → host_kopia  tcp [51515] one-way
 group srv_acc_nas_nfs         policy srv_acc_nas_nfs_tcp: srv_acc_nas_nfs (msa2) → host_nas   tcp [2049]    one-way
-group admin                   policy admin_tcp:           admin → hosts                      tcp [22]      one-way, posture: strict
+group admin                   policy admin_tcp:           admin → hosts                       tcp [22]      one-way, posture: strict
 ```
 
 ## Consequences
 
-- **Self-documenting both ways:** a peer's group list reads as "is X; may reach Y, Z"; a policy name reads as "who → on which protocol."
+- **Self-documenting both ways:** a peer's groups read as "is `host_msa2` / `scar_whisper` / `frd_jonas_*`; may reach Y, Z"; a policy name reads as "who → on which protocol."
 - **Cheap to evolve:** adding a port edits one rule; adding a protocol adds one policy; neither renames a group nor re-tags peers.
-- **Per-audience posture** falls out of the `srv_acc_` / `acc_` split.
-- `svc_<name>` singleton groups are a small amount of boilerplate, accepted because they keep policies referencing only static objects (no dynamic peer IDs) — better for pure-Terraform GitOps.
+- **Per-audience posture** falls out of the `srv_acc_` / `acc_` split; **per-machine revocation** falls out of `frd_<owner>_<machine>` (kill one friend's machine without touching others).
+- `scar_<name>` singleton groups are a little boilerplate, accepted because they keep policies referencing only static objects (no dynamic peer IDs) — better for pure-Terraform GitOps.
 - Changing a registered device's access tier requires a re-key (auto_groups are not retroactive). Accepted; capability/tier keys make this routine.
 - This ADR governs **overlay** access (the 100.x mesh). The underlay UDP/51820 firewall rule (ADR-0004) is separate.
 
