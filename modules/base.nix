@@ -33,4 +33,8 @@
     enable = true;
     setupKeyFile = "/var/lib/secrets/netbird-setup-key";
   };
+
+  # sops-nix: each host decrypts its own secrets unattended using its SSH host key
+  # (converted to an age identity); recipients live in the root .sops.yaml (ADR-0009).
+  sops.age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
 }

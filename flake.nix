@@ -6,8 +6,9 @@
     # 25.11 ships (0.60.2 lags upstream ~0.72 badly). See netbirdFromUnstable.
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
+    sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };
   };
-  outputs = { self, nixpkgs, nixpkgs-unstable, disko, ... }:
+  outputs = { self, nixpkgs, nixpkgs-unstable, disko, sops-nix, ... }:
     let
       # Overlay ONLY `netbird` (not netbird-ui) from unstable. The stable module
       # is kept; netbird-host.nix sets ui.enable = false so the GUI wrapper (which
@@ -20,6 +21,7 @@
         modules = [
           { nixpkgs.overlays = [ netbirdFromUnstable ]; }
           disko.nixosModules.disko
+          sops-nix.nixosModules.sops
           ./modules/base.nix
           ./modules/disko.nix
           ./modules/service-pod.nix
