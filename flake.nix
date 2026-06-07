@@ -43,6 +43,9 @@
         let pkgs = nixpkgs.legacyPackages.x86_64-linux;
         in pkgs.mkShell {
           packages = with pkgs; [ sops age ssh-to-age age-plugin-yubikey jq ];
+          shellHook = ''
+            git config --local core.hooksPath .githooks 2>/dev/null || true
+          '';
         };
     };
 }
