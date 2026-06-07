@@ -33,5 +33,14 @@
         nas   = mkHost "nas";
         kopia = mkHost "kopia";
       };
+
+      # `nix develop` — project tooling for the secrets workflow (declarative +
+      # reproducible vs ad-hoc `nix shell`). YubiKey decrypt also needs pcscd at
+      # the system level (handle the scdaemon/CCID gotcha when decrypting).
+      devShells.x86_64-linux.default =
+        let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        in pkgs.mkShell {
+          packages = with pkgs; [ sops age ssh-to-age age-plugin-yubikey jq ];
+        };
     };
 }
