@@ -27,9 +27,11 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 ## Phase 3 — Secrets (ADR-0009) ✅ core done
 - [x] NetBird Admin token → sops (`secrets/netbird-token.yaml`, 5 recipients); plaintext tfvars deleted; tofu runs via `sops exec-env secrets/netbird-token.yaml 'tofu …'`. (No longer "interim".)
 - [x] sops-nix on all hosts: root `.sops.yaml` — admin set (nixmain + both YubiKeys + break-glass) + per-host SSH→age keys; **unattended host decrypt at activation**. `nix develop` devShell holds the tooling.
-- [~] `scdaemon` CCID: handled per-op with `gpgconf --kill scdaemon`; a **durable** fix (pcscd config on nixmain/zaneyos) is still pending for routine YubiKey ops.
-- **Gate ✅ PASSED:** test secret decrypted (1) unattended on msa2 at activation, (2) by nixmain via its host key, (3) by YubiKey op-1 with a touch.
-- *Remaining (minor):* the spent host setup keys are still plaintext at `/var/lib/secrets/netbird-setup-key` (low-risk — spent one-off keys, useless if leaked). **Note:** sops'ing them buys no reinstall benefit — a host's SSH→age key changes on reinstall, so reinstall is inherently re-mint + re-key. Plan: delete the spent plaintext + make `setupKeyFile` optional. Also: verify op-2; durable scdaemon fix; consider a pre-commit guard against plaintext secrets.
+- [x] Host **setup keys → sops** (`secrets/hosts/<host>.yaml`, decrypted at activation to `/run/secrets/netbird_setup_key`); **plaintext deleted** from all hosts; login unit stays valid (avoids the `bad-setting` wart of `login.enable=false`). Note: keys are spent enrollment keys — reinstall is re-mint + re-key (host SSH→age key changes), not hands-off.
+- [x] **Both YubiKeys verified** (op-1 + op-2 each decrypt with a touch) — two-key redundancy is real.
+- [x] **Pre-commit guard** (`.githooks/pre-commit`, auto-activated by the `nix develop` shellHook) refuses plaintext secrets.
+- [ ] **Durable scdaemon fix** — *nixmain/zaneyos, not manamesh*: `services.pcscd.enable = true;` + `programs.gpg.scdaemonSettings.disable-ccid = true;` so age-plugin-yubikey and gpg coexist (no manual `gpgconf --kill scdaemon`).
+- **Gate ✅ PASSED:** test secret decrypted (1) unattended on msa2 at activation, (2) by nixmain via its host key, (3) by YubiKey (both op-1 and op-2) with a touch.
 
 ## Phase 4 — Storage (ADR-0014)
 - [ ] disko: ZFS mirror `tank` on nas + kopia (recreate on the blank data disks).
