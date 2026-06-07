@@ -1,27 +1,19 @@
 # modules/netbird-host.nix — the host-level NetBird agent (ADR-0004 "host plane":
 # NFS, backups, admin SSH over the overlay). Kernel WireGuard with the listen port
 # PINNED to 51820 so the storage triangle can hole-punch through the router's single
-# inter-subnet rule. This is distinct from the per-service sidecars (ADR-0003), which
-# are containers on msa2 with their own mesh identities.
+# inter-subnet rule. Distinct from the per-service sidecars (ADR-0003).
 #
-# Built on nixpkgs `services.netbird.clients.<name>`: declarative WG port + automated
-# login via a setup-key file. We do NOT set `services.netbird.enable` (that would add a
-# second "default" client on the same port) — defining the client is enough.
+# The setup key is a per-host sops secret (secrets/hosts/<host>.yaml: netbird_setup_key)
+# decrypted at activation by the host's own SSH->age key (ADR-0009). Login enrolls a
+# fresh host; once enrolled the host reconnects from persisted state and login no-ops.
+# (One-off keys are spent at first use and a host's SSH->age key changes on reinstall,
+# so the sops'd key is for the current host, not hands-off disaster recovery.)
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.netbirdHost;
 in {
   options.manamesh.netbirdHost = {
     enable = lib.mkEnableOption "the host-level NetBird agent (overlay infra plane)";
-
-    setupKeyFile = lib.mkOption {
-      type = lib.types.str;
-      description = ''
-        Path to a file containing ONLY the raw setup key (not `NB_SETUP_KEY=…`),
-        consumed by `netbird up --setup-key-file`. A sops secret in Phase 3;
-        interim, a root-only file placed out-of-band on the host.
-      '';
-    };
 
     wireguardPort = lib.mkOption {
       type = lib.types.port;
@@ -37,19 +29,20 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
-    # CLI-only: the GUI wrapper breaks against the unstable-netbird overlay (and
-    # headless hosts don't need it). Required when `netbird` comes from unstable.
     services.netbird.ui.enable = false;
+
+    # Per-host setup key from sops, decrypted via the host's SSH->age key (ADR-0009).
+    sops.secrets.netbird_setup_key.sopsFile = ../secrets/hosts/${config.networking.hostName}.yaml;
 
     services.netbird.clients.mesh = {
       port = cfg.wireguardPort;
       interface = "wt0";
       autoStart = true;
       hardened = true;
-      openFirewall = true; # inbound UDP 51820 for hole-punching (underlay; ADR-0004)
+      openFirewall = true; # inbound UDP 51820 for hole-punching (ADR-0004)
       login = {
         enable = true;
-        setupKeyFile = cfg.setupKeyFile;
+        setupKeyFile = config.sops.secrets.netbird_setup_key.path;
       };
       environment = lib.optionalAttrs (cfg.managementUrl != null) {
         NB_MANAGEMENT_URL = cfg.managementUrl;

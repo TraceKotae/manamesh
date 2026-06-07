@@ -29,10 +29,7 @@
 
   # Every host joins the mesh on the infra plane (ADR-0004); each host's own
   # one-off setup key sits at this path (interim — sops in Phase 3).
-  manamesh.netbirdHost = {
-    enable = true;
-    setupKeyFile = "/var/lib/secrets/netbird-setup-key";
-  };
+  manamesh.netbirdHost.enable = true;
 
   # sops-nix: each host decrypts its own secrets unattended using its SSH host key
   # (converted to an age identity); recipients live in the root .sops.yaml (ADR-0009).
