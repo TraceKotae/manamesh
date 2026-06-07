@@ -24,11 +24,12 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - [x] Router: single inter-subnet **UDP 51820** rule (done on the router by Daniel).
 - **Gate ✅ PASSED** — all three on the mesh (kernel WG); with **microseg ON**, a forced re-handshake left msa2↔nas and msa2↔kopia **Direct/P2P** on `:51820` (host/host, sub-ms latency, not Relayed); `iperf3` **~840 Mbit/s** over the encrypted overlay (NAS holds near line rate).
 
-## Phase 3 — Secrets (ADR-0009)
-- [ ] Interim: NetBird API token via env for Terraform.
-- [ ] sops-nix: per-host SSH→age recipients; both YubiKey recipients + break-glass; `.sops.yaml`.
-- [ ] Stop `scdaemon` from exclusively claiming the CCID (or route via pcscd) on the secrets box — verified gotcha.
-- **Gate:** a test secret decrypts **unattended on a host** at activation, **and** the admin decrypts it via a YubiKey touch.
+## Phase 3 — Secrets (ADR-0009) ✅ core done
+- [x] NetBird Admin token → sops (`secrets/netbird-token.yaml`, 5 recipients); plaintext tfvars deleted; tofu runs via `sops exec-env secrets/netbird-token.yaml 'tofu …'`. (No longer "interim".)
+- [x] sops-nix on all hosts: root `.sops.yaml` — admin set (nixmain + both YubiKeys + break-glass) + per-host SSH→age keys; **unattended host decrypt at activation**. `nix develop` devShell holds the tooling.
+- [~] `scdaemon` CCID: handled per-op with `gpgconf --kill scdaemon`; a **durable** fix (pcscd config on nixmain/zaneyos) is still pending for routine YubiKey ops.
+- **Gate ✅ PASSED:** test secret decrypted (1) unattended on msa2 at activation, (2) by nixmain via its host key, (3) by YubiKey op-1 with a touch.
+- *Remaining (minor):* the spent host setup keys are still plaintext at `/var/lib/secrets/netbird-setup-key` (low-risk — spent one-off keys, useless if leaked). **Note:** sops'ing them buys no reinstall benefit — a host's SSH→age key changes on reinstall, so reinstall is inherently re-mint + re-key. Plan: delete the spent plaintext + make `setupKeyFile` optional. Also: verify op-2; durable scdaemon fix; consider a pre-commit guard against plaintext secrets.
 
 ## Phase 4 — Storage (ADR-0014)
 - [ ] disko: ZFS mirror `tank` on nas + kopia (recreate on the blank data disks).
