@@ -11,17 +11,19 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0005](0005-pure-mesh-exposure-split-horizon-dns.md) | Pure-mesh exposure + split-horizon private DNS | Accepted |
 | [0006](0006-in-house-tls-acme-dns01-wildcard.md) | In-house TLS via NixOS `security.acme` Cloudflare DNS-01 wildcard | Accepted |
 | [0007](0007-container-runtime-compose-systemd.md) | Container runtime: plain compose run by a NixOS systemd module | Accepted |
-| [0008](0008-gitops-deploy-pull-runner.md) | GitOps / deploy: self-hosted runner pull + `autoUpgrade` heartbeat | Accepted |
+| [0008](0008-gitops-deploy-pull-runner.md) | GitOps / deploy: self-hosted runner pull + `autoUpgrade` heartbeat | Accepted (amended by 0020) |
 | [0009](0009-secrets-sops-nix.md) | Secrets via sops-nix + Yubikey-backed admin & recovery keys | Accepted |
 | [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted |
-| [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted |
+| [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted (amended by 0021) |
 | [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
 | [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Proposed |
 | [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted |
-| [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted |
-| [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted |
+| [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted (amended by 0020) |
+| [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021) |
 | [0019](0019-netbird-from-unstable-overlay.md) | NetBird from nixpkgs-unstable via overlay, CLI-only | Accepted |
+| [0020](0020-gitops-engine-decoupled-deploy-path.md) | GitOps engine: deploy path decoupled from the estate (Actions gate + pull loop + Pi terraform) | Accepted |
+| [0021](0021-reboot-required-updates-orchestration.md) | Reboot-required updates: staged boot + storage-aware orchestration | Proposed |
 
-All ADRs are Accepted except ADR-0015 (Proposed — a placeholder recording the planned observability work). New significant decisions are added here as numbered ADRs (ADR-0001 has the process).
+All ADRs are Accepted except ADR-0015 and ADR-0021 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

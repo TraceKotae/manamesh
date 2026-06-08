@@ -44,9 +44,37 @@ let
 
     old_gen=$(readlink -f /nix/var/nix/profiles/system)
 
-    # ATOMIC: a failed build/eval keeps old_gen running; quarantine the bad sha.
+    # Build the new toplevel first (cached after CI) so we can tell whether this change
+    # needs a reboot WITHOUT activating it. ATOMIC: a failed build never applies.
+    new=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths \
+            "$REPO#nixosConfigurations.$HOST.config.system.build.toplevel" 2>/dev/null) || true
+    if [ -z "$new" ]; then
+      log "build failed for $TARGET — staying on $old_gen; quarantining"
+      echo "$TARGET" > "$STATE/quarantined"; exit 1
+    fi
+
+    # Reboot-required? kernel/initrd/modules differ from the booted system (a dbus
+    # implementation change is likewise un-live-switchable). If so, STAGE with `boot`
+    # (no live activation → no dbus/critical-component false-fail) and stop — the change
+    # activates on the next orchestrated reboot, and the loop finalizes once booted into
+    # it (ADR-0021). No auto-reboot here (Increment 1).
+    reboot_required=0
+    for c in kernel initrd kernel-modules; do
+      [ "$(readlink -f /run/booted-system/$c 2>/dev/null)" != "$(readlink -f "$new/$c" 2>/dev/null)" ] && reboot_required=1
+    done
+    if [ "$reboot_required" = 1 ]; then
+      if ! ${pkgs.nixos-rebuild}/bin/nixos-rebuild boot --flake "$REPO#$HOST"; then
+        log "nixos-rebuild boot failed for $TARGET — staying on $old_gen; quarantining"
+        echo "$TARGET" > "$STATE/quarantined"; exit 1
+      fi
+      echo "$TARGET" > "$STATE/staged"; echo "$new" > "$STATE/staged_top"
+      log "reboot-required change STAGED ($TARGET) — an orchestrated reboot activates it (ADR-0021)"
+      exit 0
+    fi
+
+    # Live-switchable: activate now. ATOMIC: a failed switch keeps old_gen running.
     if ! ${pkgs.nixos-rebuild}/bin/nixos-rebuild switch --flake "$REPO#$HOST"; then
-      log "nixos-rebuild failed for $TARGET — staying on $old_gen; quarantining"
+      log "nixos-rebuild switch failed for $TARGET — staying on $old_gen; quarantining"
       echo "$TARGET" > "$STATE/quarantined"; exit 1
     fi
 
@@ -62,7 +90,7 @@ let
     done
 
     if [ "$healthy" = 1 ]; then
-      echo "$TARGET" > "$STATE/applied"; rm -f "$STATE/quarantined"
+      echo "$TARGET" > "$STATE/applied"; rm -f "$STATE/quarantined" "$STATE/staged" "$STATE/staged_top"
       log "switched to $TARGET and healthy"
     else
       log "UNHEALTHY after $TARGET — rolling back to $old_gen"
@@ -207,8 +235,17 @@ in {
         [ -n "$remote_sha" ] || { log "ls-remote failed"; exit 1; }
         applied=$(cat "$STATE/applied" 2>/dev/null || echo "")
         quarantined=$(cat "$STATE/quarantined" 2>/dev/null || echo "")
+        staged=$(cat "$STATE/staged" 2>/dev/null || echo "")
         if [ "$remote_sha" = "$applied" ]; then exit 0; fi
         if [ "$remote_sha" = "$quarantined" ]; then log "skip quarantined $remote_sha"; exit 0; fi
+        if [ "$remote_sha" = "$staged" ]; then
+          # Staged via `boot` (ADR-0021), pending reboot. Finalize only once we've
+          # actually rebooted into it; else keep waiting for the orchestrated reboot.
+          if [ "$(readlink -f /run/booted-system)" != "$(cat "$STATE/staged_top" 2>/dev/null)" ]; then
+            log "staged $remote_sha awaiting orchestrated reboot (ADR-0021)"; exit 0
+          fi
+          log "rebooted into staged $remote_sha — finalizing"
+        fi
         log "deploy moved -> $remote_sha (was ''${applied:-none})"
 
         # --- per-host splay so the three don't switch at the same instant ---

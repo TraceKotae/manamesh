@@ -39,13 +39,29 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - [x] **Kopia repo + server** on kopia (`hosts/kopia/kopia.nix`): repo on `tank/kopia`, `kopia server` over **self-signed TLS** (kopia's client mandates https; cert pinned by SHA-256 fingerprint — no CA, ADR-0006 untouched) bound to `:51515`, **wt0-only firewall**; creds in `secrets/kopia.yaml` (sops, 7 recipients incl. host_kopia/msa2/nas). Clients are repo **user accounts** (`root@msa2`, `root@nas` pre-provisioned for the Phase-9 NAS client).
 - **Gate ✅ PASSED**: msa2 read/writes `/tank` over the mesh at **~104 MB/s write / ~106 MB/s read** (4 GB, `fdatasync` / cache-dropped) — the WireGuard P2P line rate (Phase-2 iperf3 ≈ 840 Mbit/s ≈ 105 MB/s), so NFSv4.2+`nconnect` adds no overhead. **Both mirrors survive a reboot** (auto-import + mount). msa2 connected to the kopia repo over the mesh (TLS, fingerprint-pinned, as `root@msa2`) and **pushed a snapshot**. *(Backup orchestration — windows, retention, verify, restore — is Phase 9.)*
 
-## Phase 5 — GitLab + registry + runner: the GitOps engine (ADR-0017/0018)
-*The engine can't deploy itself, so this is the **last hand-deployed** phase (manual `nixos-rebuild` + manual `deploy`-branch advance). Everything after flows through the loop.*
-- [ ] Capacity check: confirm msa2 RAM headroom for the full co-resident stack (GitLab + Nextcloud + Matrix + 2× Foundry + LiveKit + Whisper + Python + Craig) before piling on.
-- [ ] `app/gitlab/` (omnibus; repos+DB on NVMe; registry/artifacts/LFS on NAS NFS); `acc_gitlab`, DNS.
-- [ ] Instance-wide **docker-executor runner**, `privileged=false`, BuildKit rootless; `scar_gitlab_runner` peer. Per ADR-0018 it does **not** SSH to hosts — its jobs are build-images, `terraform apply`, and fast-forward the `deploy` branch after `nix flake check`.
-- [ ] Point the host deploy-pull at the **external remote (GitHub)**, not in-house GitLab — a GitLab outage must not break the ability to deploy its own fix (no circular dependency).
-- **Gate:** GitLab reachable over the mesh; a CI job **builds + pushes** a test image **rootless** (no privileged/dind); a merge runs `nix flake check` → advances `deploy` → hosts converge on the next pull. **The loop is now live.**
+## Phase 5 — GitOps engine (ADR-0020 — supersedes the GitLab-engine model of 0008/0017/0018)
+The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate + advance `deploy`, each host pulls + converges, and the **Pi** runs terraform. GitLab is demoted to image-build + registry only (5.2). No part of the deploy path lives on a box the loop deploys.
+
+### Phase 5.0 — engine + pull loop ✅ done
+- [x] GitHub remote (`TraceKotae/manamesh`, **private**) + `deploy` branch (FF-only after the gate).
+- [x] `.github/workflows/flake-check.yml`: build-gate (`checks` *builds* all 3 toplevels — plain flake check only evals; sops validates keys at build) + FF `deploy` on a green push (`GITHUB_TOKEN`, `fetch-depth: 0`).
+- [x] `modules/deploy-pull.nix`: per-host **SSH-over-443** pull with read-only deploy keys (sops); detached-`systemd-run` apply (survives self-changing deploys), atomic switch, storage-aware health-check + auto-rollback, quarantine, per-host splay, pinned host keys. **Reboot-required changes staged via `boot`** (ADR-0021).
+- [x] **Pi control node** (`control/rpi5/`): always-on `terraform apply` runner (`frd_me_rpi5`, **not** admin); `manamesh-tofu` + daily drift `plan`; holds the NetBird admin token + state **off-estate**.
+- [x] **Renovate** self-hosted via our own GitHub App (`manamesh-renovate`); App-token PRs hit the gate.
+- **Gate ✅ PASSED:** commit → `nix flake check` → FF `deploy` → all 3 hosts **autonomously converge** (proven repeatedly; survived the 25.11→26.05 migration — the loop quarantined the failing live-switch on every host, nothing bricked).
+- *Side-quest done:* base migrated **nixos-25.11 → 26.05** (kernel 6.18.34, dbus-broker; netbird kept on the unstable overlay, ADR-0019); canary reboots validated ZFS-on-26.05 (ADR-0021 captures the dbus-broker live-switch lesson + the storage-aware reboot orchestration).
+
+### Phase 5.1 — TLS + DNS foundation (first H2S prerequisite) — next
+- [ ] `security.acme` `*.manamesh.org` wildcard via Cloudflare DNS-01 (ADR-0006); CF token → sops on msa2.
+- [ ] NetBird **Custom DNS Zone** `manamesh.org` in Terraform (ADR-0005); verify provider 0.0.9 supports zone A-records w/ group distribution (else provider bump / fallback resolver).
+- **Gate:** a mesh peer resolves a `*.manamesh.org` name; the wildcard is issued + auto-renewing.
+
+### Phase 5.2 — GitLab: image build + registry only (ADR-0017)
+*No longer the engine (ADR-0020) — just builds custom images for Phase 7.*
+- [ ] Capacity check (msa2 RAM headroom) before the co-resident stack.
+- [ ] `app/gitlab/` (omnibus; repos+DB on NVMe; registry/artifacts/LFS on NAS NFS); `scar_gitlab`/`acc_gitlab`, DNS, **omnibus-nginx TLS** with the wildcard.
+- [ ] Instance-wide **docker-executor runner**, `privileged=false`, rootless BuildKit; `scar_gitlab_runner` (source-only; no hosts:22, no deploy key).
+- **Gate:** GitLab reachable over the mesh with valid TLS; a CI job **builds + pushes** a test image **rootless** (no privileged/dind).
 
 ## Phase 6 — Nextcloud: first app driven by GitOps (new-service-onboarding.md)
 *First service deployed entirely through the loop — merge → flake-check → `deploy` → host pull, never hand-deployed — and the first full end-to-end exercise of the pod pattern.*
@@ -78,4 +94,4 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - **Gate:** kopia powers off on sustained idle after 07:00 and wakes via RTC at 03:00; a running snapshot (net/disk active) **never** triggers shutdown.
 
 ---
-**Cross-cutting (every phase):** changes flow through git → the self-hosted runner deploys (ADR-0008); images pinned + Renovate (ADR-0010); secrets via sops + YubiKeys (ADR-0009); new services follow `new-service-onboarding.md`; nothing is configured by dashboard clicking.
+**Cross-cutting (every phase):** changes flow through git → hosts pull the build-verified `deploy` branch (ADR-0020/0018); reboot-required changes are staged + orchestrated (ADR-0021); images pinned + Renovate (ADR-0010); secrets via sops + YubiKeys (ADR-0009); new services follow `new-service-onboarding.md`; nothing is configured by dashboard clicking.
