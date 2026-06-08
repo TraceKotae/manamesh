@@ -119,6 +119,13 @@ in {
 
     systemd.services.manamesh-deploy-pull = {
       description = "manamesh GitOps pull: converge on the deploy branch (ADR-0018)";
+      # CRITICAL: never let a switch restart THIS unit mid-run. A deploy that changes
+      # the deploy-pull unit itself (e.g. a nixpkgs bump changing its package refs, or
+      # an edit to this module) would otherwise have switch-to-configuration kill the
+      # in-progress pull — BEFORE its health-check/rollback — leaving the host switched
+      # but unvalidated. The timer starts a fresh instance each tick, so unit changes
+      # still take effect on the next run.
+      restartIfChanged = false;
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       path = with pkgs; [ git openssh nix nixos-rebuild config.systemd.package coreutils ];
