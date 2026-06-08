@@ -14,4 +14,8 @@
   # Stagger GitOps switches so a build-passing-but-runtime-broken deploy can't take
   # all three hosts down at once (ADR-0018). msa2=0, nas=90, kopia=180.
   manamesh.deployPull.splaySeconds = 90;
+
+  # Storage health gate (ADR-0014): if a deploy fails to import/mount the tank mirror,
+  # roll back rather than leave the NFS server brain-dead.
+  manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank";
 }

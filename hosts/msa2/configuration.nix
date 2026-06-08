@@ -8,4 +8,7 @@
 
   networking.hostName = "msa2";
   disko.devices.disk.main.device = "/dev/nvme0n1";
+
+  # Storage health gate (ADR-0014): the NAS tank automount must survive a deploy.
+  manamesh.deployPull.extraHealthChecks = "systemctl is-active --quiet tank.automount";
 }

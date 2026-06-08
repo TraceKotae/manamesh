@@ -13,4 +13,7 @@
 
   # Stagger GitOps switches (ADR-0018). msa2=0, nas=90, kopia=180.
   manamesh.deployPull.splaySeconds = 180;
+
+  # Storage health gate (ADR-0014): tank + the kopia repo dataset must import/mount.
+  manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank/kopia";
 }

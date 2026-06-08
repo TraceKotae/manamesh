@@ -76,6 +76,17 @@ in {
       '';
       description = "Shell run after a switch; non-zero exit ⇒ unhealthy ⇒ auto-rollback. Default: sshd + the mesh client are active.";
     };
+
+    extraHealthChecks = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      description = ''
+        Per-host health assertions appended to healthCheckCommand — e.g. ZFS `tank`
+        import on nas/kopia, the NFS automount on msa2. Run under `set -e` with the
+        base checks, so ANY non-zero line ⇒ unhealthy ⇒ auto-rollback. This is what
+        makes a storage-breaking deploy (e.g. a kernel/ZFS bump) self-heal.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -169,7 +180,12 @@ in {
         # --- health-check with retries (let services settle) ---
         healthy=0
         for _ in 1 2 3 4 5; do
-          if ( ${cfg.healthCheckCommand} ) >/dev/null 2>&1; then healthy=1; break; fi
+          # set -e so EVERY assertion counts (not just the last line's exit), and the
+          # per-host storage gates (extraHealthChecks) are part of the verdict.
+          if ( set -e
+               ${cfg.healthCheckCommand}
+               ${cfg.extraHealthChecks}
+             ) >/dev/null 2>&1; then healthy=1; break; fi
           sleep 10
         done
 
