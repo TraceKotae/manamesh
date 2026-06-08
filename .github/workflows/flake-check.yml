@@ -1,0 +1,56 @@
+# GitOps engine — the deploy-advance path, OFF the deployed estate (amends ADR-0008/0017/0018).
+#
+# GitHub-hosted runners run the build gate and advance the `deploy` branch the hosts
+# pull. Both jobs are SECRET-LESS by design:
+#   * `nix flake check` never decrypts sops — secrets decrypt at host *activation*
+#     with the host's own age key, never at eval/build — so zero plaintext touches
+#     GitHub (the encrypted files are already in the repo as ciphertext).
+#   * the fast-forward uses the built-in GITHUB_TOKEN (no external credential).
+#
+# `terraform apply` is deliberately NOT here: it needs the NetBird *admin* token and
+# in-house state, so it runs on a mesh peer (nixmain now; the Pi control node later),
+# never on third-party infra.
+name: flake-check
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Least privilege; the advance job widens to contents:write for itself only.
+permissions:
+  contents: read
+
+# A newer push to the same ref supersedes an in-flight run (saves Actions minutes).
+concurrency:
+  group: flake-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: nix flake check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: cachix/install-nix-action@8aa03977d8d733052d78f4e008a241fd1dbf36b3 # v31.10.6
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            accept-flake-config = true
+      - run: nix flake check --print-build-logs
+
+  advance-deploy:
+    name: fast-forward deploy
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      # Non-force push = fast-forward-or-fail. `deploy` only ever points at a
+      # previously-checked `main` commit, so it is always an ancestor of HEAD: this
+      # advances it on success and refuses anything that isn't a clean FF. The first
+      # successful run creates the branch.
+      - run: git push origin ${{ github.sha }}:refs/heads/deploy

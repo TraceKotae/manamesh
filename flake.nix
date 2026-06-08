@@ -26,6 +26,7 @@
           ./modules/disko.nix
           ./modules/service-pod.nix
           ./modules/netbird-host.nix
+          ./modules/deploy-pull.nix
           ./hosts/${name}/configuration.nix
         ];
       };
@@ -34,6 +35,16 @@
         msa2  = mkHost "msa2";
         nas   = mkHost "nas";
         kopia = mkHost "kopia";
+      };
+
+      # CI build gate (ADR-0018): `nix flake check` BUILDS each host's toplevel, not
+      # just evaluates it — so a commit that evaluates but fails to build (e.g. a sops
+      # manifest referencing a missing key) never fast-forwards `deploy`. Plain flake
+      # check only eval-checks nixosConfigurations, which is not enough.
+      checks.x86_64-linux = {
+        msa2  = self.nixosConfigurations.msa2.config.system.build.toplevel;
+        nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
+        kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
       };
 
       # Standalone disko layouts for the data mirrors (ADR-0014). Scoped to ONLY the

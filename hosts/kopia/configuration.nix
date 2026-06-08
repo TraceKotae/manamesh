@@ -10,4 +10,7 @@
 
   networking.hostName = "kopia";
   disko.devices.disk.main.device = "/dev/nvme0n1";
+
+  # Stagger GitOps switches (ADR-0018). msa2=0, nas=90, kopia=180.
+  manamesh.deployPull.splaySeconds = 180;
 }

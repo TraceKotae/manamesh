@@ -31,6 +31,12 @@
   # one-off setup key sits at this path (interim — sops in Phase 3).
   manamesh.netbirdHost.enable = true;
 
+  # GitOps pull loop (ADR-0018): every host converges on the `deploy` branch.
+  # OFF until the keyed bootstrap — flip to true ONLY once each host's read-only
+  # GitHub deploy key is in secrets/hosts/<host>.yaml, or sops activation fails
+  # (and an interim `nixos-rebuild --target-host` would break too). One-line switch.
+  manamesh.deployPull.enable = false;
+
   # sops-nix: each host decrypts its own secrets unattended using its SSH host key
   # (converted to an age identity); recipients live in the root .sops.yaml (ADR-0009).
   sops.age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];

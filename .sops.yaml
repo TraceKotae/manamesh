@@ -25,6 +25,17 @@ creation_rules:
   - path_regex: secrets/hosts/kopia\.yaml$
     key_groups:
       - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # GitHub read-only deploy keys (Phase 5.0): per-host file, same recipients as the
+  # host's other secrets so it decrypts unattended at activation (ADR-0009).
+  - path_regex: secrets/hosts/msa2-deploy\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  - path_regex: secrets/hosts/nas-deploy\.yaml$
+    key_groups:
+      - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  - path_regex: secrets/hosts/kopia-deploy\.yaml$
+    key_groups:
+      - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Kopia repo/server creds: the kopia host runs the server (repo + control pw); msa2
   # and nas are clients that connect over the mesh (server pw) — ADR-0011.
   - path_regex: secrets/kopia\.yaml$
