@@ -25,4 +25,4 @@ nixos-anywhere --flake .#<host> --target-host root@<ip>    # fresh box
 
 ## Status
 
-**Phase 1 done** — the per-service pod pattern is proven and codified: a NetBird **kernel-mode** sidecar shares its netns with nginx and is reachable on its mesh IP, driven declaratively by `manamesh.pods.<svc>.enable` (`modules/service-pod.nix`). Gate fixture: [`app/hello/`](app/hello/). Next is the NetBird mesh + Terraform (Phase 2) — see the checklist.
+**Phases 0–4 done** — the NixOS baseline; the per-service **pod pattern** (`modules/service-pod.nix`, gate fixture [`app/hello/`](app/hello/)); the NetBird **mesh as Terraform** (`netbird/`, default-deny, P2P storage triangle); **secrets** via sops-nix + YubiKeys (`secrets/`); and **storage** — ZFS mirrors on nas/kopia (standalone disko), **NFSv4.2** of `/tank` to msa2 over the mesh (~105 MB/s, the WireGuard line rate), and a **Kopia** repo server msa2 backs up to. Next is **GitLab — the GitOps engine** (Phase 5), the last hand-deployed phase — see [`implementation-checklist.md`](implementation-checklist.md).

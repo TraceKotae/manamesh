@@ -22,3 +22,6 @@ crash.log
 *~
 .idea/
 .vscode/
+
+# Claude Code session artifacts
+.claude/

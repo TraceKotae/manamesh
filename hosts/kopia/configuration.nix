@@ -2,6 +2,12 @@
 # kopia — weak CPU, ECC RAM, 2×8TB. Backup target: hosts the Kopia repo and runs
 # the host-NetBird agent only — no service pods (ADR-0011/0016).
 {
+  imports = [
+    ../../modules/storage-zfs.nix # ZFS module + hostId (ADR-0014)
+    ./tank.nix                    # the 2×8TB `tank` mirror + tank/kopia (disko)
+    ./kopia.nix                   # Kopia repository server on tank/kopia (ADR-0011)
+  ];
+
   networking.hostName = "kopia";
   disko.devices.disk.main.device = "/dev/nvme0n1";
 }

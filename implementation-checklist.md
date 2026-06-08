@@ -33,11 +33,11 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - [ ] **Durable scdaemon fix** — *nixmain/zaneyos, not manamesh*: `services.pcscd.enable = true;` + `programs.gpg.scdaemonSettings.disable-ccid = true;` so age-plugin-yubikey and gpg coexist (no manual `gpgconf --kill scdaemon`).
 - **Gate ✅ PASSED:** test secret decrypted (1) unattended on msa2 at activation, (2) by nixmain via its host key, (3) by YubiKey (both op-1 and op-2) with a touch.
 
-## Phase 4 — Storage (ADR-0014)
-- [ ] disko: ZFS mirror `tank` on nas + kopia (recreate on the blank data disks).
-- [ ] NFS export on nas (`no_root_squash`, to msa2's mesh IP); msa2 mounts (NFSv4.2, `nconnect`, no krb5p).
-- [ ] Kopia repo dataset on kopia.
-- **Gate:** msa2 reads/writes `/tank` over the mesh; throughput benchmarked acceptable; kopia repo reachable from msa2.
+## Phase 4 — Storage (ADR-0014) ✅ done
+- [x] **ZFS mirrors via standalone disko** on nas + kopia. `modules/storage-zfs.nix` = zfs module + per-host `hostId` (nas `45d480db`, kopia `feb543dc`) + monthly scrub; `hosts/<h>/tank.nix` = the `tank` layout, **also exposed as `diskoConfigurations.tank-<h>`** so the one-time create touches ONLY sda/sdb, never the boot NVMe. `ashift=12`, `lz4`, `xattr=sa`, `acltype=posixacl`; nas pool `recordsize=1M`→`/tank`; kopia adds `tank/kopia`→`/tank/kopia`. **Created with disko `--no-deps`** so the host's zfs (2.3.7, matching the running kmod) runs `zpool create`, not disko's bundled 2.4.2 — avoids a userland/kmod feature-flag skew. Module loaded live via `modprobe -d /run/current-system/kernel-modules zfs` (no first reboot needed).
+- [x] **NFS over the mesh** (`hosts/nas/nfs.nix`, `hosts/msa2/storage.nix`): nas exports `/tank` **NFSv4.2-only** (`rw,sync,no_subtree_check,no_root_squash,fsid=0,crossmnt`) to msa2's mesh IP, `nfsd threads=32`, **TCP 2049 on wt0 only**. msa2 **automounts** it (`nfsvers=4.2,nconnect=8,hard`, gated on `netbird-mesh.service` so boot never blocks). Pre-authorized by the existing `srv_acc_nas_nfs→host_nas:2049` policy.
+- [x] **Kopia repo + server** on kopia (`hosts/kopia/kopia.nix`): repo on `tank/kopia`, `kopia server` over **self-signed TLS** (kopia's client mandates https; cert pinned by SHA-256 fingerprint — no CA, ADR-0006 untouched) bound to `:51515`, **wt0-only firewall**; creds in `secrets/kopia.yaml` (sops, 7 recipients incl. host_kopia/msa2/nas). Clients are repo **user accounts** (`root@msa2`, `root@nas` pre-provisioned for the Phase-9 NAS client).
+- **Gate ✅ PASSED**: msa2 read/writes `/tank` over the mesh at **~104 MB/s write / ~106 MB/s read** (4 GB, `fdatasync` / cache-dropped) — the WireGuard P2P line rate (Phase-2 iperf3 ≈ 840 Mbit/s ≈ 105 MB/s), so NFSv4.2+`nconnect` adds no overhead. **Both mirrors survive a reboot** (auto-import + mount). msa2 connected to the kopia repo over the mesh (TLS, fingerprint-pinned, as `root@msa2`) and **pushed a snapshot**. *(Backup orchestration — windows, retention, verify, restore — is Phase 9.)*
 
 ## Phase 5 — GitLab + registry + runner: the GitOps engine (ADR-0017/0018)
 *The engine can't deploy itself, so this is the **last hand-deployed** phase (manual `nixos-rebuild` + manual `deploy`-branch advance). Everything after flows through the loop.*

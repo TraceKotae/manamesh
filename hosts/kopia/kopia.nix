@@ -1,0 +1,80 @@
+{ config, pkgs, lib, ... }:
+# Kopia repository server on the kopia host (ADR-0011). Clients (msa2, and later the
+# NAS-resident client for Nextcloud bulk) connect over the mesh and push
+# client-side-encrypted, deduplicated blobs — this box only ever stores opaque data.
+# Clients authenticate as repo user accounts (username@hostname) over a self-signed
+# TLS endpoint (kopia's client mandates https; the cert is pinned by fingerprint, not a
+# CA — ADR-0006 untouched); one port (51515) open on wt0 only, gated again by the
+# NetBird policy srv_acc_kopia→host_kopia:51515. The repo lives on tank/kopia (ECC +
+# scrubbed ZFS).
+#
+# Scope: this stands the repo + server up and proves reachability. Backup
+# ORCHESTRATION (stop/start windows, retention, verify, restore) is Phase 9.
+let
+  repoPath = "/tank/kopia";
+  port = 51515;
+  stateDir = "/var/lib/kopia";
+  kopia = "${pkgs.kopia}/bin/kopia";
+in {
+  sops.secrets = {
+    "kopia/repo_password" = { sopsFile = ../../secrets/kopia.yaml; key = "repo_password"; };
+    "kopia/server_password" = { sopsFile = ../../secrets/kopia.yaml; key = "server_password"; };
+    "kopia/server_control_password" = { sopsFile = ../../secrets/kopia.yaml; key = "server_control_password"; };
+  };
+
+  # Mesh-only: 51515 on wt0, nowhere else (ADR-0004).
+  networking.firewall.interfaces.wt0.allowedTCPPorts = [ port ];
+
+  systemd.services.kopia-server = {
+    description = "Kopia repository server (ADR-0011)";
+    after = [ "tank-kopia.mount" "network-online.target" ];
+    requires = [ "tank-kopia.mount" ];
+    wants = [ "network-online.target" ];
+    wantedBy = [ "multi-user.target" ];
+    environment = {
+      KOPIA_CONFIG_PATH = "${stateDir}/repository.config";
+      KOPIA_CACHE_DIRECTORY = "${stateDir}/cache";
+      KOPIA_LOG_DIR = "${stateDir}/logs";
+    };
+    serviceConfig = {
+      Type = "simple";
+      StateDirectory = "kopia";
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+    # Connect to the repo (create it on first boot), then serve it. Binds 0.0.0.0 so
+    # the listen socket never races wt0's address assignment; the firewall above is
+    # what restricts reachability to the mesh.
+    script = ''
+      set -euo pipefail
+      repo_pw="$(cat ${config.sops.secrets."kopia/repo_password".path})"
+      if ! ${kopia} repository connect filesystem --path=${repoPath} --password="$repo_pw" 2>/dev/null; then
+        ${kopia} repository create filesystem --path=${repoPath} --password="$repo_pw"
+      fi
+      # Client accounts are username@hostname; clients connect with this password.
+      # add-or-set keeps it idempotent across restarts. nas is pre-provisioned for the
+      # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client.
+      client_pw="$(cat ${config.sops.secrets."kopia/server_password".path})"
+      for u in root@msa2 root@nas; do
+        ${kopia} server user add "$u" --user-password="$client_pw" 2>/dev/null \
+          || ${kopia} server user set "$u" --user-password="$client_pw"
+      done
+      control_pw="$(cat ${config.sops.secrets."kopia/server_control_password".path})"
+      # Kopia's client (`repository connect server`) refuses plain http, so the server
+      # must speak TLS. WireGuard already encrypts the mesh (ADR-0004), so this is just
+      # a self-signed cert — generated once, persisted, and pinned by the client via its
+      # SHA-256 fingerprint. No third-party CA, so ADR-0006 is untouched. Reachability
+      # stays gated by the wt0 firewall + NetBird policy srv_acc_kopia→host_kopia:51515.
+      tls_args="--tls-cert-file=${stateDir}/tls.cert --tls-key-file=${stateDir}/tls.key"
+      if [ ! -e ${stateDir}/tls.cert ]; then
+        tls_args="--tls-generate-cert $tls_args"
+      fi
+      exec ${kopia} server start \
+        --address=https://0.0.0.0:${toString port} \
+        $tls_args \
+        --server-control-username=control \
+        --server-control-password="$control_pw" \
+        --no-ui
+    '';
+  };
+}

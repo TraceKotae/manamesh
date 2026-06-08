@@ -36,6 +36,15 @@
         kopia = mkHost "kopia";
       };
 
+      # Standalone disko layouts for the data mirrors (ADR-0014). Scoped to ONLY the
+      # tank disks (sda/sdb) so the one-time create on a LIVE host never touches the
+      # boot NVMe: `nix run github:nix-community/disko -- --mode … --flake .#tank-<h>`.
+      # The same files are imported by hosts/<h>/configuration.nix for mounting.
+      diskoConfigurations = {
+        tank-nas   = import ./hosts/nas/tank.nix;
+        tank-kopia = import ./hosts/kopia/tank.nix;
+      };
+
       # `nix develop` — project tooling for the secrets workflow (declarative +
       # reproducible vs ad-hoc `nix shell`). YubiKey decrypt also needs pcscd at
       # the system level (handle the scdaemon/CCID gotcha when decrypting).

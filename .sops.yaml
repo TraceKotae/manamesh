@@ -25,6 +25,11 @@ creation_rules:
   - path_regex: secrets/hosts/kopia\.yaml$
     key_groups:
       - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # Kopia repo/server creds: the kopia host runs the server (repo + control pw); msa2
+  # and nas are clients that connect over the mesh (server pw) — ADR-0011.
+  - path_regex: secrets/kopia\.yaml$
+    key_groups:
+      - age: [*host_kopia, *host_msa2, *host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Shared infra (e.g. the NetBird API token) -> msa2 (the future runner host) + admin set.
   - path_regex: secrets/.*\.yaml$
     key_groups:
