@@ -39,6 +39,12 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - [x] **Kopia repo + server** on kopia (`hosts/kopia/kopia.nix`): repo on `tank/kopia`, `kopia server` over **self-signed TLS** (kopia's client mandates https; cert pinned by SHA-256 fingerprint — no CA, ADR-0006 untouched) bound to `:51515`, **wt0-only firewall**; creds in `secrets/kopia.yaml` (sops, 7 recipients incl. host_kopia/msa2/nas). Clients are repo **user accounts** (`root@msa2`, `root@nas` pre-provisioned for the Phase-9 NAS client).
 - **Gate ✅ PASSED**: msa2 read/writes `/tank` over the mesh at **~104 MB/s write / ~106 MB/s read** (4 GB, `fdatasync` / cache-dropped) — the WireGuard P2P line rate (Phase-2 iperf3 ≈ 840 Mbit/s ≈ 105 MB/s), so NFSv4.2+`nconnect` adds no overhead. **Both mirrors survive a reboot** (auto-import + mount). msa2 connected to the kopia repo over the mesh (TLS, fingerprint-pinned, as `root@msa2`) and **pushed a snapshot**. *(Backup orchestration — windows, retention, verify, restore — is Phase 9.)*
 
+## Phase 4.5 — Kopia idle-shutdown + RTC wake (ADR-0011 amendment)
+*Small, standalone: make the backup repo a **scheduled-availability** box before services generate data to back up.*
+- [ ] `rtcwake`-on-shutdown: on poweroff, set the next **03:00 UTC** alarm (schedule in Nix, not BIOS).
+- [ ] Idle-watcher on kopia: from **07:00 UTC**, every 15 min, power off only on **sustained** idle (≥2 consecutive checks, averaged) — primary signal **Kopia's active-session/upload state**, backstop `wt0:51515` traffic + `tank` disk activity (CPU is not a signal — the server only stores blobs). No tight uptime ceiling.
+- **Gate:** kopia powers off on sustained idle after 07:00 and wakes via RTC at 03:00; a running snapshot (net/disk active) **never** triggers shutdown.
+
 ## Phase 5 — GitLab + registry + runner: the GitOps engine (ADR-0017/0018)
 *The engine can't deploy itself, so this is the **last hand-deployed** phase (manual `nixos-rebuild` + manual `deploy`-branch advance). Everything after flows through the loop.*
 - [ ] Capacity check: confirm msa2 RAM headroom for the full co-resident stack (GitLab + Nextcloud + Matrix + 2× Foundry + LiveKit + Whisper + Python + Craig) before piling on.
@@ -67,7 +73,7 @@ Phased build of manamesh. Each phase has a **gate** — a concrete, testable don
 - **Gate:** each reachable/functional for its class; a Foundry world toggles on/off declaratively.
 
 ## Phase 9 — Backups & observability (ADR-0011/0015)
-- [ ] Kopia stop/start orchestration on msa2 (03:00–07:00 UTC window; Nextcloud bulk via the NAS-resident client).
+- [ ] Kopia stop/start orchestration on msa2 — **staggered cron-style concurrent** starts from 03:05, **per-service isolated sources** with per-source GFS retention (ADR-0011 amendment); Nextcloud bulk via the NAS-resident client; measure the real full **and** incremental outage by hand first.
 - [ ] Observability (0015): self-hosted push + SMTP — backup success, `kopia snapshot verify`, `zpool status`, disk thresholds, failed units, per-host heartbeat.
 - **Gate:** a full backup window runs and a **test restore succeeds**; a deliberately-failed check produces an alert.
 

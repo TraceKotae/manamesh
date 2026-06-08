@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-06-08 — per-service **source isolation** (hard constraint + prune gate); Kopia as a **scheduled-availability** repo (RTC-wake 03:00 / idle-then-sleep); **staggered concurrent** stop/start. See the Amendment section.
 
 ## Context
 
@@ -18,6 +19,30 @@ The `kopia` host (capable-enough CPU, ECC RAM, 2×8TB) is the dedicated backup *
   - *Most services* — msa2 is the Kopia client: databases (msa2 NVMe) and modestly-sized data are snapshotted by msa2 → kopia box.
   - *Nextcloud (exception)* — its bulk data lives on the NAS and is **too large to hop through msa2**, so a **Kopia client runs on the NAS** and snapshots that data **directly NAS → kopia box**. msa2 still orchestrates: it stops the Nextcloud pod, triggers the NAS-side snapshot over the mesh (alongside the msa2-side DB snapshot), and restarts the pod only once both complete.
 - **Retention & verification:** a GFS-style policy (exact counts set at implementation) plus periodic `kopia snapshot verify` and occasional test restores.
+
+## Amendment (2026-06-08): source isolation + scheduled-availability repo
+
+Tightened **before any service is onboarded**, so each service is built backup-isolated from day one and the Phase-9 orchestrator is held to it.
+
+### Per-service source isolation — non-negotiable
+
+Each service is snapshotted from its own stable path(s), yielding a **distinct Kopia source** (`user@host:/path`) per service. Retention is **per-source**: one global GFS default that every source inherits, with a per-service override **only** when a service needs a different duration; a service's multiple sources (e.g. GitLab's NVMe repos+DB and its NAS registry) share **one** retention. **Never snapshot two services through a shared or reused path/source** — Kopia's per-source "keep newest N" lets the last-run service evict the others (the n8n/Nextcloud failure mode). **Gate: pruning one service's source must leave another's intact.**
+
+### Backup by default; exclusions are explicit
+
+Every **stateful** service gets a source. A service is exempt **only** if it is genuinely stateless (e.g. Whisper, LiveKit) or its state is fully reconstructible from git — and the exemption is **recorded in `app/<svc>/`**, never silent. Onboarding §10 forces the per-service decision.
+
+### Kopia is a scheduled-availability repo (off most of the day)
+
+The kopia box wakes on **RTC at 03:00 UTC**, runs the window's backups, then **powers itself off** — saving energy and, as a bonus, keeping the repository **air-gapped** from the live hosts the rest of the day (a compromised host can't reach what isn't powered on).
+
+- **Wake is declarative:** on shutdown the box sets the next 03:00 alarm via `rtcwake` and `poweroff`s — the schedule lives in Nix, not BIOS.
+- **Idle-then-sleep (Phase 4.5):** from **07:00 UTC** a watcher checks every 15 min and powers off only on **sustained** idle — averaged across the interval and held for **≥2 consecutive checks**, so a brief lull between services can't cut a run. Primary signal is **Kopia's own active-session/upload state** (authoritative); inbound on `wt0:51515` + `tank` disk activity are the backstop. (CPU is *not* a useful signal — the server only stores blobs; the clients do the crypto.) **No tight uptime ceiling** — the first full snapshot is long, by design.
+- The orchestrator (msa2) **waits for kopia to be reachable** and is **resumable**: a missed or partial night simply continues next window — never half-state.
+
+### Orchestration: staggered, concurrent, stop/start
+
+msa2 starts each service's backup on a **fixed cron-style stagger** (Nextcloud 03:05, GitLab 03:10, …) with **no completion-tracking**. Snapshots to distinct sources **run concurrently** — safe by the isolation rule above. Accepted costs: several services briefly **down at once** during overlaps, and shared P2P bandwidth (concurrency **interleaves**, it doesn't speed up). Method stays **stop → snapshot → start** (no per-engine dump logic). The `zfs snapshot`→upload-while-live optimisation for large bulk is available but **not adopted now** — first measure the real outage by hand (start one backup, time it; the steady-state *incremental* outage matters as much as the first full).
 
 ## Consequences
 

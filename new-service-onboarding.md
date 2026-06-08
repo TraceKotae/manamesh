@@ -57,6 +57,15 @@
 3. DB reachable; NAS data dir mounted.
 4. A peer **in** the capability group reaches it; a peer **not** in it is **denied** (test both — ADR-0013).
 5. (custom) the running image is the pinned digest the pipeline built.
+6. (stateful) a **distinct, isolated** Kopia source is declared per §10 (or a justified exclusion is recorded).
+
+## 10. Backup (ADR-0011) — backup-by-default
+Decide this **before** the service ships:
+- **Source(s):** the stable path(s) holding the service's state — its DB on **msa2 NVMe** and/or its **`tank/<svc>`** on the NAS. Each is a **distinct Kopia source** (`root@<host>:/<path>`). **Never reuse another service's path/source** — per-source retention would evict it (ADR-0011 source-isolation gate).
+- **Retention:** inherit the global GFS default unless this service needs a different duration; a service's multiple sources share **one** policy.
+- **Method:** stop → snapshot → start, msa2-orchestrated in the nightly window (RTC-wake 03:00 UTC). *Nextcloud's bulk is the exception* — a NAS-resident client snapshots `tank/nextcloud` directly, so it's a source on **nas**, not msa2.
+- **Or exempt — explicitly:** stateless (Whisper, LiveKit) or fully git-reconstructible services carry a one-line note in `app/<svc>/` recording the deliberate skip — never silent.
+- Orchestration itself (stagger, retention counts, verify/restore) is **Phase 9**; this step only guarantees the service is built **backup-isolated**.
 
 ## Hard rules (non-negotiable)
 - All encryption peer-to-peer; **no third-party TLS termination** (no NetBird reverse proxy) — ADR-0002/0006.
@@ -66,3 +75,4 @@
 - **Stack-level restart only** — ADR-0003.
 - Everything declarative + in git; **no dashboard clicking** (NetBird via Terraform) — ADR-0002/0013.
 - Secrets only via sops + YubiKeys — ADR-0009.
+- **Every stateful service has its own isolated Kopia source** — never a shared/reused path (last-writer eviction) — ADR-0011.
