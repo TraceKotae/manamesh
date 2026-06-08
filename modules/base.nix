@@ -35,7 +35,7 @@
   # OFF until the keyed bootstrap — flip to true ONLY once each host's read-only
   # GitHub deploy key is in secrets/hosts/<host>.yaml, or sops activation fails
   # (and an interim `nixos-rebuild --target-host` would break too). One-line switch.
-  manamesh.deployPull.enable = true;
+  manamesh.deployPull.enable = true; # gitops loop live on all hosts (bootstrapped 2026-06-08)
 
   # sops-nix: each host decrypts its own secrets unattended using its SSH host key
   # (converted to an age identity); recipients live in the root .sops.yaml (ADR-0009).
