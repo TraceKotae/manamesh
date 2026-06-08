@@ -28,6 +28,49 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.deployPull;
+
+  # The switch + health-check + rollback run HERE, in a transient systemd unit
+  # (systemd-run), DETACHED from manamesh-deploy-pull.service. A deploy that changes
+  # the deploy-pull unit itself (a nixpkgs bump changing its package refs, or an edit
+  # to this module) makes switch-to-configuration restart deploy-pull — which, if the
+  # rebuild ran inside that service, would kill it BEFORE its health-check/rollback,
+  # leaving the host switched-but-unvalidated. A transient unit isn't part of the
+  # NixOS config, so the switch never touches it: the rebuild + verdict always finish.
+  applyScript = pkgs.writeShellScript "manamesh-deploy-apply" ''
+    set -uo pipefail
+    export PATH=/run/current-system/sw/bin:$PATH HOME=/root
+    REPO="$1"; HOST="$2"; TARGET="$3"; STATE="$4"
+    log() { echo "[deploy-apply] $*"; }
+
+    old_gen=$(readlink -f /nix/var/nix/profiles/system)
+
+    # ATOMIC: a failed build/eval keeps old_gen running; quarantine the bad sha.
+    if ! ${pkgs.nixos-rebuild}/bin/nixos-rebuild switch --flake "$REPO#$HOST"; then
+      log "nixos-rebuild failed for $TARGET — staying on $old_gen; quarantining"
+      echo "$TARGET" > "$STATE/quarantined"; exit 1
+    fi
+
+    # Health-check with retries. `set -e` so EVERY assertion counts (incl. the
+    # per-host storage gates), not just the last line's exit.
+    healthy=0
+    for _ in 1 2 3 4 5; do
+      if ( set -e
+           ${cfg.healthCheckCommand}
+           ${cfg.extraHealthChecks}
+         ) >/dev/null 2>&1; then healthy=1; break; fi
+      sleep 10
+    done
+
+    if [ "$healthy" = 1 ]; then
+      echo "$TARGET" > "$STATE/applied"; rm -f "$STATE/quarantined"
+      log "switched to $TARGET and healthy"
+    else
+      log "UNHEALTHY after $TARGET — rolling back to $old_gen"
+      ${pkgs.nix}/bin/nix-env -p /nix/var/nix/profiles/system --set "$old_gen"
+      "$old_gen/bin/switch-to-configuration" switch || log "rollback returned nonzero"
+      echo "$TARGET" > "$STATE/quarantined"; exit 1
+    fi
+  '';
 in {
   options.manamesh.deployPull = {
     enable = lib.mkEnableOption "the GitOps deploy-branch pull loop (ADR-0018)";
@@ -175,36 +218,15 @@ in {
         git -C "$REPO" fetch --force origin "$BRANCH" || { log "fetch failed"; exit 1; }
         git -C "$REPO" checkout --force --detach "$remote_sha" || { log "checkout failed"; exit 1; }
 
-        # --- the generation we roll back to if the new one is unhealthy ---
-        old_gen=$(readlink -f /nix/var/nix/profiles/system)
-
-        # --- build + switch. ATOMIC: a failed build/eval keeps old_gen running. ---
-        if ! nixos-rebuild switch --flake "$REPO#$HOST"; then
-          log "nixos-rebuild failed for $remote_sha — staying on $old_gen; quarantining"
-          echo "$remote_sha" > "$STATE/quarantined"; exit 1
-        fi
-
-        # --- health-check with retries (let services settle) ---
-        healthy=0
-        for _ in 1 2 3 4 5; do
-          # set -e so EVERY assertion counts (not just the last line's exit), and the
-          # per-host storage gates (extraHealthChecks) are part of the verdict.
-          if ( set -e
-               ${cfg.healthCheckCommand}
-               ${cfg.extraHealthChecks}
-             ) >/dev/null 2>&1; then healthy=1; break; fi
-          sleep 10
-        done
-
-        if [ "$healthy" = 1 ]; then
-          echo "$remote_sha" > "$STATE/applied"; rm -f "$STATE/quarantined"
-          log "switched to $remote_sha and healthy"
-        else
-          log "UNHEALTHY after $remote_sha — rolling back to $old_gen"
-          nix-env -p /nix/var/nix/profiles/system --set "$old_gen"
-          "$old_gen/bin/switch-to-configuration" switch || log "rollback switch-to-configuration returned nonzero"
-          echo "$remote_sha" > "$STATE/quarantined"; exit 1
-        fi
+        # --- hand the switch + health-check + rollback to a DETACHED transient unit ---
+        # It runs outside this service's lifecycle, so a switch that restarts
+        # manamesh-deploy-pull can't kill the rebuild before it's verified. The fixed
+        # --unit makes a racing second pull a no-op (the duplicate systemd-run fails to
+        # start). `exec` so this transient run is the service's main process.
+        exec ${pkgs.systemd}/bin/systemd-run --wait --collect --quiet \
+          --unit=manamesh-deploy-apply \
+          --property=Type=oneshot --property=TimeoutStartSec=infinity \
+          ${applyScript} "$REPO" "$HOST" "$remote_sha" "$STATE"
       '';
     };
 
