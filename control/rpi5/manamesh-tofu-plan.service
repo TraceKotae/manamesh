@@ -1,0 +1,12 @@
+[Unit]
+Description=manamesh mesh drift check (tofu plan, alert-only — ADR-0018)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# -detailed-exitcode: 0 = in sync, 2 = drift detected, 1 = error.
+# A non-zero exit marks the unit failed -> hook OnFailure to alerting in Phase 9.
+# apply is NEVER automatic here (ADR-0018: mesh is plan-daily-alert, apply on merge
+# by a human running `manamesh-tofu apply`).
+ExecStart=/usr/local/bin/manamesh-tofu plan -detailed-exitcode -no-color

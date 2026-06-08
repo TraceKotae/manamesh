@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Provision the Pi (rpi5) control node — Raspberry Pi OS / Debian aarch64.
+#
+# The Pi is the always-on terraform-apply runner + (later) the observability node
+# (ADR-0008/0015). It is deliberately NOT NixOS (rpi5 NixOS is still rough) and is
+# the estate's one imperative box — so this script + README are its "IaC". Re-run is
+# idempotent for the tooling/units; the secret bootstrap steps are one-off (below).
+#
+# ONE-OFF BOOTSTRAP (done by hand from nixmain, not here — they move secrets):
+#   1. terraform `frd_me_rpi5` group + `control-rpi5` setup key (netbird/); apply.
+#   2. install netbird, `netbird up --setup-key <key>` (enroll on the mesh).
+#   3. .sops.yaml: add the Pi host-key age id; `sops updatekeys secrets/netbird-token.yaml`.
+#   4. mint a read-only `rpi5-ro` GitHub deploy key -> /root/.ssh/manamesh-deploy.
+#   5. seed /var/lib/manamesh/repo/netbird/terraform.tfstate from nixmain (one-time
+#      handoff; the Pi is the canonical applier thereafter).
+set -euo pipefail
+
+# --- tooling (binaries; the Pi is apt/standalone-managed, outside Nix) ---
+sudo apt-get update -qq
+sudo apt-get install -y -qq age git curl jq
+command -v tofu       >/dev/null || { curl -fsSL https://get.opentofu.org/install-opentofu.sh -o /tmp/it.sh && sudo bash /tmp/it.sh --install-method standalone; }
+command -v sops       >/dev/null || echo "INSTALL sops: getsops/sops releases (linux.arm64) -> /usr/local/bin/sops"
+command -v ssh-to-age >/dev/null || echo "INSTALL ssh-to-age: Mic92/ssh-to-age releases (linux-arm64) -> /usr/local/bin/ssh-to-age"
+
+# --- state dir + the Pi's age identity (host-key-derived, ADR-0009) ---
+sudo install -d -m 700 /var/lib/manamesh
+[ -s /var/lib/manamesh/age.key ] || sudo sh -c 'ssh-to-age -private-key -i /etc/ssh/ssh_host_ed25519_key > /var/lib/manamesh/age.key && chmod 600 /var/lib/manamesh/age.key'
+
+# --- wrapper + daily drift-plan timer ---
+HERE="$(cd "$(dirname "$0")" && pwd)"
+sudo install -m 755 "$HERE/manamesh-tofu" /usr/local/bin/manamesh-tofu
+sudo install -m 644 "$HERE/manamesh-tofu-plan.service" /etc/systemd/system/manamesh-tofu-plan.service
+sudo install -m 644 "$HERE/manamesh-tofu-plan.timer"   /etc/systemd/system/manamesh-tofu-plan.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now manamesh-tofu-plan.timer
+
+echo "control node ready: sudo manamesh-tofu plan"

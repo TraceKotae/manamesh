@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# manamesh terraform control wrapper — runs ON the Pi control node (rpi5), as root.
+#
+# The Pi is the always-on terraform-apply runner (ADR-0008): on our own hardware,
+# decoupled from the deployed estate, holding the NetBird admin token + state in-house.
+# This wrapper pulls the latest `deploy`, then runs tofu against netbird/ with the
+# token decrypted from sops by the Pi's host-key-derived age identity.
+#
+#   sudo manamesh-tofu plan
+#   sudo manamesh-tofu apply              # review the plan, then apply a mesh change
+#   sudo manamesh-tofu output -raw setup_key_<x>
+#
+# State is in-house on this box: /var/lib/manamesh/repo/netbird/terraform.tfstate.
+# This Pi is the SINGLE applier — do not also run tofu from nixmain (state would split).
+set -euo pipefail
+REPO=/var/lib/manamesh/repo
+export GIT_SSH_COMMAND="ssh -i /root/.ssh/manamesh-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/root/.ssh/known_hosts_github -o StrictHostKeyChecking=yes"
+export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
+export PATH="$PATH:/usr/local/bin:/opt/opentofu"
+
+git -C "$REPO" pull --quiet --ff-only origin deploy
+cd "$REPO"
+exec sops exec-env secrets/netbird-token.yaml "tofu -chdir=netbird ${*:-plan}"
