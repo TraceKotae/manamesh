@@ -18,11 +18,15 @@
 #   * atomic switch   — a commit that fails to eval/build aborts the switch with the
 #                       running generation untouched (inherent to nixos-rebuild). The
 #                       sha is quarantined so the loop doesn't rebuild it every tick.
-#   * health-check + auto-rollback — after a switch, probe liveness; on failure revert
-#                       to the prior generation via switch-to-configuration (needs no
-#                       network) and quarantine the sha. This is the ONLY remote
+#   * health-check + auto-rollback — after a LIVE switch, probe liveness; on failure
+#                       revert to the prior generation via switch-to-configuration (needs
+#                       no network) and quarantine the sha. This is the ONLY remote
 #                       recovery if a deploy breaks the mesh (microseg blocks LAN-SSH),
-#                       so it is on by default, not optional.
+#                       so it is on by default, not optional. NB: covers LIVE switches
+#                       only — a reboot-STAGED change (kernel/dbus, ADR-0021) has no
+#                       pre-activation check, and a post-reboot rollback is a no-op
+#                       (old_gen == the booted bad gen). A bad BOOT is console-recovery
+#                       until systemd-boot boot-counting lands (req. for Increment 2).
 #   * per-host splay  — hosts switch at staggered offsets, so a build-passing-but-
 #                       runtime-broken deploy never takes all three down at once.
 { config, lib, pkgs, ... }:
@@ -53,11 +57,16 @@ let
       echo "$TARGET" > "$STATE/quarantined"; exit 1
     fi
 
-    # Reboot-required? kernel/initrd/modules differ from the booted system (a dbus
-    # implementation change is likewise un-live-switchable). If so, STAGE with `boot`
-    # (no live activation → no dbus/critical-component false-fail) and stop — the change
-    # activates on the next orchestrated reboot, and the loop finalizes once booted into
-    # it (ADR-0021). No auto-reboot here (Increment 1).
+    # Reboot-required? kernel/initrd/kernel-modules differ from the booted system. NB:
+    # a bare dbus-implementation flip is NOT in this triad — it's caught transitively via
+    # the kernel bump that accompanies it in practice (25.11→26.05); a dbus-only swap
+    # falls through to the live switch below, hits the status-4 refusal, and is safely
+    # quarantined (stalled, not bricked). kernel-modules is mildly over-conservative — a
+    # pure modulePackages change on an unchanged kernel is live-switchable but we force a
+    # reboot for it (an ABI mismatch is nastier than a wasted reboot). ADR-0021.
+    # If so, STAGE with `boot` (no live activation → no dbus/critical-component
+    # false-fail) and stop — the change activates on the next orchestrated reboot, and
+    # the loop finalizes once booted into it. No auto-reboot here (Increment 1).
     reboot_required=0
     for c in kernel initrd kernel-modules; do
       [ "$(readlink -f /run/booted-system/$c 2>/dev/null)" != "$(readlink -f "$new/$c" 2>/dev/null)" ] && reboot_required=1
@@ -93,6 +102,9 @@ let
       echo "$TARGET" > "$STATE/applied"; rm -f "$STATE/quarantined" "$STATE/staged" "$STATE/staged_top"
       log "switched to $TARGET and healthy"
     else
+      # NB: on a post-reboot FINALIZE pass, old_gen was captured from the already-booted
+      # staged generation (`boot` made it the profile), so this reverts a bad USERLAND
+      # switch but NOT the booted kernel — a bad boot is console recovery (ADR-0021).
       log "UNHEALTHY after $TARGET — rolling back to $old_gen"
       ${pkgs.nix}/bin/nix-env -p /nix/var/nix/profiles/system --set "$old_gen"
       "$old_gen/bin/switch-to-configuration" switch || log "rollback returned nonzero"

@@ -45,11 +45,11 @@ The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate
 ### Phase 5.0 — engine + pull loop ✅ done
 - [x] GitHub remote (`TraceKotae/manamesh`, **private**) + `deploy` branch (FF-only after the gate).
 - [x] `.github/workflows/flake-check.yml`: build-gate (`checks` *builds* all 3 toplevels — plain flake check only evals; sops validates keys at build) + FF `deploy` on a green push (`GITHUB_TOKEN`, `fetch-depth: 0`).
-- [x] `modules/deploy-pull.nix`: per-host **SSH-over-443** pull with read-only deploy keys (sops); detached-`systemd-run` apply (survives self-changing deploys), atomic switch, storage-aware health-check + auto-rollback, quarantine, per-host splay, pinned host keys. **Reboot-required changes staged via `boot`** (ADR-0021).
+- [x] `modules/deploy-pull.nix`: per-host **SSH-over-443** pull with read-only deploy keys (sops); detached-`systemd-run` apply (survives self-changing deploys), atomic switch, storage-aware health-check + auto-rollback (live switches), quarantine, per-host splay, pinned host keys. **Reboot-required changes staged via `boot`** — Increment 1 is detect-and-stage only (no auto-reboot); that class is outside auto-rollback until boot-counting lands (ADR-0021).
 - [x] **Pi control node** (`control/rpi5/`): always-on `terraform apply` runner (`frd_me_rpi5`, **not** admin); `manamesh-tofu` + daily drift `plan`; holds the NetBird admin token + state **off-estate**.
 - [x] **Renovate** self-hosted via our own GitHub App (`manamesh-renovate`); App-token PRs hit the gate.
 - **Gate ✅ PASSED:** commit → `nix flake check` → FF `deploy` → all 3 hosts **autonomously converge** (proven repeatedly; survived the 25.11→26.05 migration — the loop quarantined the failing live-switch on every host, nothing bricked).
-- *Side-quest done:* base migrated **nixos-25.11 → 26.05** (kernel 6.18.34, dbus-broker; netbird kept on the unstable overlay, ADR-0019); canary reboots validated ZFS-on-26.05 (ADR-0021 captures the dbus-broker live-switch lesson + the storage-aware reboot orchestration).
+- *Side-quest done:* base migrated **nixos-25.11 → 26.05** (kernel 6.18.34, dbus-broker; netbird kept on the unstable overlay, ADR-0019); canary reboots validated ZFS-on-26.05 (ADR-0021 captures the dbus-broker live-switch lesson, the storage-aware reboot orchestration, and the reboot-class auto-rollback gap).
 
 ### Phase 5.1 — TLS + DNS foundation (first H2S prerequisite) — next
 - [ ] `security.acme` `*.manamesh.org` wildcard via Cloudflare DNS-01 (ADR-0006); CF token → sops on msa2.
