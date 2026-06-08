@@ -47,6 +47,6 @@ resource "netbird_policy" "admin_tcp" {
     ports         = ["22"]
     bidirectional = false
     sources       = [netbird_group.admin.id]
-    destinations  = [netbird_group.hosts.id]
+    destinations  = [netbird_group.hosts.id, netbird_group.frd_me_rpi5.id]
   }
 }

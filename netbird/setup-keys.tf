@@ -66,3 +66,17 @@ resource "netbird_setup_key" "admin_nixmain" {
     netbird_group.admin.id,
   ]
 }
+
+# Pi control node (terraform-apply runner). Control identity only — NOT admin, so it
+# never gets hosts:22. It reaches only the public NetBird API + GitHub for its job;
+# mesh membership is for management reach (admin -> rpi5:22) and future observability.
+resource "netbird_setup_key" "rpi5" {
+  name           = "control-rpi5"
+  type           = "one-off"
+  ephemeral      = false
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1
+  auto_groups = [
+    netbird_group.frd_me_rpi5.id,
+  ]
+}

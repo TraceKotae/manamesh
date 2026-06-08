@@ -9,6 +9,7 @@ resource "netbird_group" "host_kopia" { name = "host_kopia" }
 resource "netbird_group" "hosts" { name = "hosts" } # aggregate; every host_* also joins it
 
 resource "netbird_group" "frd_me_nixmain" { name = "frd_me_nixmain" } # admin workstation identity
+resource "netbird_group" "frd_me_rpi5" { name = "frd_me_rpi5" }       # Pi control node (terraform runner; NOT admin — off the deploy/host-SSH path)
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049

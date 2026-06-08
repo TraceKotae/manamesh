@@ -17,3 +17,7 @@ output "setup_key_admin_nixmain" {
   value     = netbird_setup_key.admin_nixmain.key
   sensitive = true
 }
+output "setup_key_rpi5" {
+  value     = netbird_setup_key.rpi5.key
+  sensitive = true
+}
