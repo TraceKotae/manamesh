@@ -22,8 +22,12 @@
 - The whole pod is **one compose stack**; lifecycle is **stack-level, never per-container** (shared netns — ADR-0003).
 
 ## 3. Data placement (ADR-0014, 0016)
-- Bulk/blobs/media → a NAS path `/tank/<svc>`, NFS-mounted by the host and bind-mounted into the pod.
-- DB + hot/latency-sensitive → msa2 NVMe. **Never a DB on NFS.**
+- **Bulk/blobs/media → a `tank/<svc>` dataset on the NAS**, surfaced to msa2 over NFS and bind-mounted into the pod (pods get no L3 reach to the NAS — ADR-0003). To add one:
+  1. `zfs create -o recordsize=1M tank/<svc>` on nas (1M suits bulk; override only for an unusual pattern), then declare it in `hosts/nas/tank.nix` (`zpool.tank.datasets.<svc>`) so a rebuild reproduces it.
+  2. **No NFS export or msa2 mount change** — `/tank` is exported `crossmnt`, so msa2 auto-traverses into `/tank/<svc>` under the existing automount (verified).
+  3. Bind-mount `/tank/<svc>` into the pod as a plain volume in `compose.yaml`.
+  - Live pool/dataset mechanics (scoped, version-matched disko): ADR-0014 → *Implementation notes*.
+- DB + hot/latency-sensitive → msa2 NVMe. **Never a DB on NFS** (breaks locking/fsync — ADR-0014).
 
 ## 4. Secrets (ADR-0009)
 - Put **this service's** secrets (DB passwords, API tokens, license keys) in **`app/<svc>/secrets.yaml`** (sops-nix, age) — co-located with the service. Reference via env from `config.sops.secrets.*`. (Host/shared-infra secrets go centrally instead.)

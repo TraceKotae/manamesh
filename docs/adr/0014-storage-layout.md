@@ -27,6 +27,47 @@ The Session-0 wipe (foundation switch) reinstalled all hosts to blank NixOS and 
 - **Why overlay is acceptable now (it wasn't under OpenZiti):** the old architecture called overlay storage "catastrophic" because Ziti **hairpinned LAN→VPS→LAN**. NetBird is **direct host-to-host P2P** for the nas–msa2–kopia triangle (ADR-0004) — LAN-speed, just `+`WireGuard crypto, no cloud hop. Benchmarked acceptable.
 - **Expand path:** `zpool add tank mirror <id3> <id4>`.
 
+## Implementation notes (Phase 4)
+
+How the above was realized on the live boxes, so future storage work doesn't re-derive it.
+
+**The pool layout lives in disko, but the one-time create is scoped and version-matched.**
+Each pool is described in `hosts/<h>/tank.nix` and **also** exported as a standalone flake
+output `diskoConfigurations.tank-<h>` holding ONLY the data disks (`sda`/`sdb`). The scoping
+is the point: `disko` acts on every disk in the config it is handed, so running it against a
+host's full nixosConfiguration would repartition the boot NVMe — the standalone output keeps
+the create on the mirror alone. A fresh `nixos-anywhere` install needs none of this; disko
+lays down boot + tank together at install time.
+
+Creating a pool on an **already-running** host:
+1. `nixos-rebuild switch` with `modules/storage-zfs.nix` — sets `networking.hostId` (required
+   by ZFS, unique per host) and installs the zfs module + tools.
+2. Load zfs into the *running* kernel without a reboot. The booted system's modules predate
+   zfs, so point modprobe at the *new* system: `modprobe -d /run/current-system/kernel-modules zfs`.
+3. Create with **`--no-deps`** so the script uses the host's zfs (which matches the loaded
+   kmod) rather than disko's bundled, newer zfs — a userland↔kmod version skew can fail
+   `zpool create` on default feature flags. `--mode format` creates without mounting:
+   ```
+   cd /root/manamesh   # repo rsync'd to the host
+   nix shell nixpkgs#jq nixpkgs#gptfdisk nixpkgs#parted nixpkgs#util-linux --command \
+     nix run github:nix-community/disko/<flake.lock rev> -- \
+       --mode format --flake .#tank-<h> --no-deps --yes-wipe-all-disks
+   ```
+   disko creates with altroot `-R /mnt`; `zpool export tank && zpool import tank` once to
+   settle the mountpoint to `/tank`.
+4. Add the `./tank.nix` import to the host and `nixos-rebuild switch` — NixOS now owns the
+   mount (`fileSystems` `fsType=zfs`, `zfsutil`). Reboot once to confirm a cold auto-import.
+
+**Per-service datasets (`tank/<svc>`)** are the same shape one level down, but cheap — plain
+`zfs create` with the host zfs (no disko/`--no-deps`):
+- `zfs create -o recordsize=<workload> tank/<svc>` on nas, then declare it in
+  `hosts/nas/tank.nix` (`zpool.tank.datasets.<svc>`) so a rebuild reproduces it.
+- **The NFS export and the msa2 mount do not change.** `/tank` is exported `fsid=0,crossmnt`,
+  so the NFSv4 client auto-traverses into a new child dataset (the server gives it its own
+  fsid) — verified: msa2 picks up `/tank/<svc>` as its own nfs4 sub-mount with no edit.
+- `recordsize` inherits the pool's `1M` (bulk/media — most services); override only for an
+  unusual access pattern. DBs never live here (NVMe — see Decision).
+
 ## Consequences
 
 - Redundancy + integrity everywhere (mirror; ECC + scrubbable ZFS on the backup repo).
