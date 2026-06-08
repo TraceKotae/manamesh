@@ -1,9 +1,10 @@
 {
   description = "manamesh — NetBird meshnet of self-hosted services on NixOS (GitOps)";
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
-    # Independent (no `follows`) — used ONLY to pull a fresher `netbird` than
-    # 25.11 ships (0.60.2 lags upstream ~0.72 badly). See netbirdFromUnstable.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # Independent (no `follows`) — pulls `netbird` from unstable to keep it current:
+    # any frozen release lags fast-moving netbird within weeks (26.05 ships 0.71.4 but
+    # then freezes it). The permanent pattern behind ADR-0019. See netbirdFromUnstable.
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };
