@@ -8,7 +8,6 @@
   "dependencyDashboard": true,
   "labels": ["dependencies"],
   "lockFileMaintenance": {
-    "comment": "Refresh flake.lock (nixpkgs et al.) — the OS-affecting bump that exercises the full loop.",
     "enabled": true,
     "schedule": ["at any time"]
   },
