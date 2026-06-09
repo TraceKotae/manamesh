@@ -56,21 +56,23 @@
     "d /var/lib/gitlab/logs 0750 root root -"
   ];
 
-  # Reload the pod's bundled nginx (web + registry) when the wildcard renews in place
-  # (~day 60) or when the 26.05 minica placeholder is replaced by the real lego cert. A
-  # systemd.path watcher fires as ROOT — the acme renew service runs as the unprivileged
-  # `acme` user (no docker-socket access) and reloadServices/postRun can't reach into a
-  # container. `gitlab-ctl hup nginx` does NOT reload the registry nginx, so do both.
+  # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
+  # 26.05 minica placeholder is replaced by the real lego cert. A systemd.path watcher fires
+  # as ROOT — the acme renew service runs as the unprivileged `acme` user (no docker-socket
+  # access) and reloadServices/postRun can't reach into a container. Omnibus runs ONE nginx
+  # (verified: `gitlab-ctl status` lists a single `nginx`) serving BOTH the gitlab and registry
+  # server blocks, so one `gitlab-ctl hup nginx` reloads the cert for both names. The `registry`
+  # runit service is the Go blob server on plaintext 127.0.0.1:5000 — it terminates no TLS and
+  # needs no reload.
   systemd.paths.gitlab-cert-reload = {
     wantedBy = [ "multi-user.target" ];
     pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
   };
   systemd.services.gitlab-cert-reload = {
-    description = "Reload GitLab bundled nginx + registry on *.manamesh.org renewal";
+    description = "Reload GitLab's bundled nginx (gitlab + registry vhosts) on *.manamesh.org renewal";
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec gitlab gitlab-ctl hup nginx || true
-      ${pkgs.docker}/bin/docker exec gitlab gitlab-ctl hup registry || true
     '';
   };
 }

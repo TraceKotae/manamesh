@@ -30,7 +30,10 @@ let
         src = pod.dir;
         filter = path: type:
           (lib.cleanSourceFilter path type)
-          && (! lib.hasPrefix ".env" (baseNameOf path));
+          && (! lib.hasPrefix ".env" (baseNameOf path))
+          # docs (README.md, …) are human-facing, never read by compose — exclude them so a
+          # doc edit can't rehash the pod src and trigger a needless stack down/up.
+          && (! lib.hasSuffix ".md" (baseNameOf path));
       };
       composeFile = "${src}/compose.yaml";
     in {

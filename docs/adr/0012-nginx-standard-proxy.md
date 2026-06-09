@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-06-09 — **monolith exception** for vendored bundled nginx (GitLab omnibus); see Decision.
 
 ## Context
 
@@ -11,6 +12,8 @@ Several places call for HTTP reverse-proxying / TLS termination — the per-serv
 ## Decision
 
 **Wherever a reverse proxy or TLS terminator is needed, use nginx.** No other proxy (Caddy, Traefik, HAProxy, …) is introduced unless a concrete need arises that nginx genuinely cannot meet — which would be its own ADR.
+
+**Monolith exception — vendored bundled nginx (added 2026-06-09, Phase 5.2).** A few large applications ship their own bundled nginx that is impractical to unbundle (canonical case: **GitLab omnibus**, which packages nginx + Postgres + Redis + Gitaly + registry as one image). For these, the *bundled* nginx terminates the in-house `*.manamesh.org` wildcard (mounted read-only, ADR-0006) — it is **still nginx, still on our hardware, still the only TLS terminator for that pod**; we simply do not stand a *second*, separate nginx in front of it. The rule holds (nginx is the only proxy / TLS terminator); the only deviation is that the nginx is vendored inside the app image rather than a distinct sidecar container. Normal services keep the standard pattern (a separate nginx terminating the wildcard) — `app/hello` is the reference; GitLab is the first and (so far) only exception. A bundled component that is *not* nginx (e.g. an app shipping Apache/Caddy) would need its own ADR.
 
 ## Consequences
 
