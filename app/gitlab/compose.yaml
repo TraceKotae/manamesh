@@ -1,0 +1,115 @@
+# app/gitlab/ — GitLab CE (omnibus) pod: image-build + container registry + git repos
+# for Phase 7's custom services (ADR-0017). A pure GitOps *consumer* — NOT in the deploy
+# path (ADR-0020): GitHub Actions gate + advance `deploy`, the Pi runs Terraform, hosts pull.
+#
+# MONOLITH EXCEPTION (ADR-0012): the omnibus image bundles its own nginx/Postgres/Redis/
+# Gitaly/registry, so this pod is `omnibus + netbird-sidecar` — no separate nginx/db
+# container. The bundled nginx terminates TLS with the in-house *.manamesh.org wildcard, so
+# nginx is still the only on-our-hardware terminator. Inbound is mesh-only on wt0:443.
+#
+# Storage split (ADR-0014/0017): DB + git repos + config on msa2 NVMe (bind-mounts under
+# /var/lib/gitlab); bulk blobs (registry/artifacts/LFS/packages/uploads) on the NAS
+# `tank/gitlab` over NFS. Tuned for ~8 users (puma 1 worker; bundled monitoring OFF).
+#
+# Secrets: NB_SETUP_KEY + GITLAB_ROOT_PASSWORD arrive at runtime from a sops template via
+# the systemd unit's EnvironmentFile (hosts/msa2/services.nix) — never in the Nix store.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `gitlab`). Kernel-mode WireGuard
+  # is MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/hello.
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: gitlab-sidecar
+    hostname: gitlab                     # mesh peer name → the netbird_peer "gitlab" data source resolves this
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: gitlab
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  gitlab:
+    image: gitlab/gitlab-ce:19.0.1-ce.0@sha256:c7082004a0f64123634fda345e849453d52956621893bed7d2218fa6f088247f
+    container_name: gitlab
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns; bundled nginx binds wt0:443
+    depends_on:
+      - sidecar
+    shm_size: "512m"                     # bundled Postgres needs more than docker's 64m default
+    environment:
+      GITLAB_ROOT_PASSWORD: ${GITLAB_ROOT_PASSWORD:?set GITLAB_ROOT_PASSWORD (sops -> EnvironmentFile in services.nix)}
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'https://gitlab.manamesh.org'
+        registry_external_url 'https://registry.manamesh.org'   # own subdomain on 443 via the bundled nginx
+
+        # TLS: the in-house LE *.manamesh.org wildcard, bind-mounted RO at /etc/tls. NO
+        # Let's Encrypt here (issued centrally on msa2, ADR-0006). A wildcard means the
+        # registry nginx won't auto-discover the cert, so point both nginx blocks at it.
+        letsencrypt['enable'] = false
+        nginx['redirect_http_to_https'] = true
+        nginx['ssl_certificate'] = "/etc/tls/fullchain.pem"
+        nginx['ssl_certificate_key'] = "/etc/tls/key.pem"
+        registry_nginx['redirect_http_to_https'] = true
+        registry_nginx['ssl_certificate'] = "/etc/tls/fullchain.pem"
+        registry_nginx['ssl_certificate_key'] = "/etc/tls/key.pem"
+
+        # Container registry (ships in CE). Must enable explicitly — disabling Let's
+        # Encrypt also disables the registry auto-enable.
+        registry['enable'] = true
+        gitlab_rails['registry_enabled'] = true
+
+        # Relocate ONLY bulk blobs to the NAS NFS mount; DB (postgresql) + git repos
+        # (gitaly) stay on the NVMe-backed /var/opt/gitlab default (ADR-0014/0017).
+        gitlab_rails['registry_path'] = "/mnt/gitlab-nfs/registry"
+        gitlab_rails['artifacts_path'] = "/mnt/gitlab-nfs/artifacts"
+        gitlab_rails['lfs_storage_path'] = "/mnt/gitlab-nfs/lfs-objects"
+        gitlab_rails['packages_storage_path'] = "/mnt/gitlab-nfs/packages"
+        gitlab_rails['uploads_directory'] = "/mnt/gitlab-nfs/uploads"
+
+        # ~8 users: keep it small. puma MUST be pinned — omnibus else auto-scales workers
+        # toward the 32-core count. 1 worker is plenty for this audience (Daniel's call).
+        puma['worker_processes'] = 1
+        puma['min_threads'] = 4
+        puma['max_threads'] = 4
+        sidekiq['max_concurrency'] = 10
+        postgresql['shared_buffers'] = "2GB"    # default = 25% RAM (~22 GiB on 91); cap it
+
+        # Kill the bundled monitoring stack — redundant with the Pi's observability
+        # (ADR-0015) and the single biggest RAM/CPU saver here.
+        prometheus_monitoring['enable'] = false
+        alertmanager['enable'] = false
+        node_exporter['enable'] = false
+        gitlab_exporter['enable'] = false
+        redis_exporter['enable'] = false
+        postgres_exporter['enable'] = false
+        puma['exporter_enabled'] = false
+        sidekiq['metrics_enabled'] = false
+
+        # Components unused by a build + registry + git instance.
+        gitlab_kas['enable'] = false
+        gitlab_pages['enable'] = false
+    volumes:
+      - /var/lib/gitlab/config:/etc/gitlab           # NVMe — omnibus config + gitlab-secrets.json
+      - /var/lib/gitlab/data:/var/opt/gitlab         # NVMe — Postgres + Gitaly repos + Redis
+      - /var/lib/gitlab/logs:/var/log/gitlab         # NVMe — logs
+      - /tank/gitlab:/mnt/gitlab-nfs                 # NFS  — registry/artifacts/lfs/packages/uploads
+      - /var/lib/acme/manamesh.org:/etc/tls:ro       # the wildcard (acme:acme 0640; nginx master=root reads it)
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/gitlab/bin/gitlab-ctl status > /dev/null 2>&1"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 600s                  # the first `gitlab-ctl reconfigure` is minutes
+    restart: unless-stopped
+    # NO ports: — a netns guest can't publish; reachability is mesh-only on wt0:443.
+
+volumes:
+  nb-state:
