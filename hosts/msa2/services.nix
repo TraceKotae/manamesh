@@ -34,9 +34,11 @@
   # pods.<svc>.environmentFiles option is the clean refactor once Nextcloud needs it (Phase 6).
   sops.secrets."gitlab_nb_setup_key".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.secrets."gitlab_root_password".sopsFile = ../../app/gitlab/secrets.yaml;
+  sops.secrets."gitlab_smtp_password".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.templates."gitlab-pod.env".content = ''
     NB_SETUP_KEY=${config.sops.placeholder."gitlab_nb_setup_key"}
     GITLAB_ROOT_PASSWORD=${config.sops.placeholder."gitlab_root_password"}
+    GITLAB_SMTP_PASSWORD=${config.sops.placeholder."gitlab_smtp_password"}
   '';
 
   manamesh.pods.gitlab = {
