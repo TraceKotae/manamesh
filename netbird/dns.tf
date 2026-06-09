@@ -29,6 +29,7 @@ resource "netbird_dns_zone" "manamesh" {
   distribution_groups = [
     netbird_group.admin.id,
     netbird_group.hosts.id,
+    netbird_group.acc_gitlab.id, # GitLab users resolve gitlab/registry.manamesh.org (trusted dev audience)
   ]
 }
 
@@ -66,4 +67,23 @@ resource "netbird_dns_record" "hello" {
   name    = "hello.manamesh.org"
   type    = "A"
   content = data.netbird_peer.hello.ip
+}
+
+# gitlab — the omnibus pod (Phase 5.2). Its sidecar enrolled in cycle 2 (peer `gitlab`), so
+# the data-source lookup resolves. Two names, one peer: the bundled nginx routes gitlab. and
+# registry. by SNI/Host on :443. Reachable via acc_gitlab -> scar_gitlab:443 (policies.tf).
+data "netbird_peer" "gitlab" { name = "gitlab" }
+
+resource "netbird_dns_record" "gitlab" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "gitlab.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.gitlab.ip
+}
+
+resource "netbird_dns_record" "gitlab_registry" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "registry.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.gitlab.ip
 }

@@ -69,3 +69,21 @@ resource "netbird_policy" "admin_hello_tcp" {
     destinations  = [netbird_group.scar_hello.id]
   }
 }
+
+# acc_gitlab -> scar_gitlab:443 — REGULAR GitLab access (web, API, git-over-HTTPS, registry)
+# for members of acc_gitlab (declarative; nixmain now, dev peers later). GitLab *admin* is
+# separate and unchanged: the existing admin -> hosts:22 grant covers SSHing msa2 to run
+# gitlab-ctl / gitlab-rails console / docker exec. nixmain holds both (use + administer).
+resource "netbird_policy" "acc_gitlab_tcp" {
+  name    = "acc_gitlab_tcp"
+  enabled = true
+  rule {
+    name          = "gitlab-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_gitlab.id]
+    destinations  = [netbird_group.scar_gitlab.id]
+  }
+}

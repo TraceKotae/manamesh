@@ -1,6 +1,7 @@
 # Groups (ADR-0013). Referenced by ID from setup keys (auto_groups) and policies
-# (sources/destinations). Group membership itself is seeded by setup keys at peer
-# registration — not set here.
+# (sources/destinations). Membership is seeded by setup keys at peer registration —
+# EXCEPT capability groups with an explicit `peers` list (e.g. acc_gitlab), whose members
+# are managed declaratively below (auto_groups can't reach an already-enrolled peer).
 
 # --- Identity groups: what a peer IS (exactly one per peer) ---
 resource "netbird_group" "host_msa2" { name = "host_msa2" }
@@ -15,7 +16,15 @@ resource "netbird_group" "frd_me_rpi5" { name = "frd_me_rpi5" }       # Pi contr
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
 resource "netbird_group" "srv_acc_kopia" { name = "srv_acc_kopia" }     # -> host_kopia:51515
 resource "netbird_group" "admin" { name = "admin" }                     # -> hosts:22
-resource "netbird_group" "acc_gitlab" { name = "acc_gitlab" }           # -> scar_gitlab:443 (GitLab web/API/registry, H2S)
+# acc_gitlab -> scar_gitlab:443 (GitLab web/API/registry). DECLARATIVE membership (the
+# Phase-5.2 decision the policies/dns comments deferred): already-enrolled peers join here,
+# since auto_groups only seed at enrollment. `peers` is optional+computed in provider 0.0.9,
+# so this manages ONLY acc_gitlab; setup-key-seeded groups (which omit `peers`) are untouched.
+data "netbird_peer" "nixmain" { name = "nixmain" }
+resource "netbird_group" "acc_gitlab" {
+  name  = "acc_gitlab"
+  peers = [data.netbird_peer.nixmain.id] # regular GitLab access; append dev peers here
+}
 
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }   # throwaway Phase-5.1 TLS/DNS e2e proof; remove with the hello pod
