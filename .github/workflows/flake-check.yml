@@ -40,9 +40,22 @@ jobs:
             accept-flake-config = true
       - run: nix flake check --print-build-logs
 
+  # Secret-less tofu gate: broken HCL must never reach `deploy`, because the Pi now
+  # auto-applies it (ADR-0022). fmt/validate need no token and no state — sops
+  # decrypts at host activation, and tofu state lives on the Pi, not here.
+  tofu-check:
+    name: tofu validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: opentofu/setup-opentofu@847eaa4afeb791b06daa46e8eafa8b1b68d7cfb4 # v2.0.1
+      - run: tofu -chdir=netbird fmt -check
+      - run: tofu -chdir=netbird init -backend=false
+      - run: tofu -chdir=netbird validate
+
   advance-deploy:
     name: fast-forward deploy
-    needs: check
+    needs: [check, tofu-check]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

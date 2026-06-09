@@ -1,0 +1,12 @@
+[Unit]
+Description=manamesh mesh auto-reconcile (tofu apply on diff from deploy — ADR-0022)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/manamesh-tofu-reconcile
+TimeoutStartSec=600
+# Phase 9: wire OnFailure= to the alerting unit. A failed reconcile means HCL that
+# slipped the CI `tofu validate` gate, an API/apply error, or a non-FF `deploy` —
+# all worth an alert (the same hook the daily drift-plan reserves).

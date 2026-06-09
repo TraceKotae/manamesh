@@ -21,9 +21,10 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Proposed |
 | [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted |
 | [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted (amended by 0020) |
-| [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021) |
+| [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021/0022) |
 | [0019](0019-netbird-from-unstable-overlay.md) | NetBird from nixpkgs-unstable via overlay, CLI-only | Accepted |
-| [0020](0020-gitops-engine-decoupled-deploy-path.md) | GitOps engine: deploy path decoupled from the estate (Actions gate + pull loop + Pi terraform) | Accepted |
+| [0020](0020-gitops-engine-decoupled-deploy-path.md) | GitOps engine: deploy path decoupled from the estate (Actions gate + pull loop + Pi terraform) | Accepted (amended by 0022) |
 | [0021](0021-reboot-required-updates-orchestration.md) | Reboot-required updates: staged boot + storage-aware orchestration | Proposed |
+| [0022](0022-mesh-auto-reconcile.md) | Mesh control plane auto-reconciles from git | Accepted |
 
 All ADRs are Accepted except ADR-0015 and ADR-0021 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

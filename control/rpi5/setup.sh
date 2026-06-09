@@ -26,12 +26,19 @@ command -v ssh-to-age >/dev/null || echo "INSTALL ssh-to-age: Mic92/ssh-to-age r
 sudo install -d -m 700 /var/lib/manamesh
 [ -s /var/lib/manamesh/age.key ] || sudo sh -c 'ssh-to-age -private-key -i /etc/ssh/ssh_host_ed25519_key > /var/lib/manamesh/age.key && chmod 600 /var/lib/manamesh/age.key'
 
-# --- wrapper + daily drift-plan timer ---
+# --- break-glass wrapper + daily drift plan + 5-min auto-reconcile (ADR-0018/0022) ---
 HERE="$(cd "$(dirname "$0")" && pwd)"
-sudo install -m 755 "$HERE/manamesh-tofu" /usr/local/bin/manamesh-tofu
-sudo install -m 644 "$HERE/manamesh-tofu-plan.service" /etc/systemd/system/manamesh-tofu-plan.service
-sudo install -m 644 "$HERE/manamesh-tofu-plan.timer"   /etc/systemd/system/manamesh-tofu-plan.timer
+sudo install -d -m 700 /var/lib/manamesh/state
+sudo install -m 755 "$HERE/manamesh-tofu"           /usr/local/bin/manamesh-tofu
+sudo install -m 755 "$HERE/manamesh-tofu-reconcile" /usr/local/bin/manamesh-tofu-reconcile
+sudo install -m 644 "$HERE/manamesh-tofu-plan.service"      /etc/systemd/system/manamesh-tofu-plan.service
+sudo install -m 644 "$HERE/manamesh-tofu-plan.timer"        /etc/systemd/system/manamesh-tofu-plan.timer
+sudo install -m 644 "$HERE/manamesh-tofu-reconcile.service" /etc/systemd/system/manamesh-tofu-reconcile.service
+sudo install -m 644 "$HERE/manamesh-tofu-reconcile.timer"   /etc/systemd/system/manamesh-tofu-reconcile.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now manamesh-tofu-plan.timer
+sudo systemctl enable --now manamesh-tofu-reconcile.timer
 
-echo "control node ready: sudo manamesh-tofu plan"
+echo "control node ready."
+echo "  mesh auto-reconciles from deploy every 5 min (manamesh-tofu-reconcile.timer)"
+echo "  break-glass:  sudo manamesh-tofu plan | apply"

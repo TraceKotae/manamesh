@@ -18,14 +18,31 @@ membership is for management reach (`admin → frd_me_rpi5:22`) and future obser
 
 ## Usage
 
+Mesh changes are **GitOps-driven** (ADR-0022): merge to `main` → CI gates + advances
+`deploy` → the Pi's `manamesh-tofu-reconcile.timer` pulls `deploy` every 5 min and
+`tofu apply`s any diff. No human in the apply path; the whole estate (hosts + mesh)
+converges ~5 min after a merge.
+
 ```sh
-sudo manamesh-tofu plan            # pulls deploy, shows the mesh diff
-sudo manamesh-tofu apply           # apply a merged mesh change (human-in-loop)
+# break-glass / inspection only — normal changes flow through git:
+sudo manamesh-tofu plan                                # pull deploy, show the mesh diff
+sudo manamesh-tofu apply                               # manually apply (e.g. recovering from an alert)
+sudo systemctl start manamesh-tofu-reconcile.service   # force a reconcile now (don't wait 5 min)
+journalctl -u manamesh-tofu-reconcile -n 50            # what the loop did
 ```
 
-`manamesh-tofu-plan.timer` runs `plan -detailed-exitcode` daily at 05:00 UTC; a
-non-zero exit (drift) fails the unit → wire `OnFailure` to alerting in Phase 9.
-**apply is never automatic** (ADR-0018: mesh = plan-daily-alert, apply on merge).
+Two timers run on the box:
+- **`manamesh-tofu-reconcile.timer`** — every 5 min: `plan -detailed-exitcode` →
+  `apply` only on a real diff (ADR-0022). The GitOps applier. Because `plan` refreshes
+  live state, it also **reverts out-of-band dashboard edits** to managed resources, so
+  the NetBird dashboard is break-glass-only.
+- **`manamesh-tofu-plan.timer`** — daily 05:00 UTC drift `plan -detailed-exitcode`,
+  alert-only; a redundant belt-and-suspenders detector (`OnFailure` → Phase 9).
+
+Safety (ADR-0022): a `tofu apply` has no rollback, so broken HCL is blocked by the CI
+`tofu validate` gate before it can reach `deploy`, and a bad-but-valid change is
+recovered by `git revert` (which the loop then auto-applies) — the Pi reaches the
+NetBird API + GitHub off the mesh data plane, so it can never lock itself out.
 
 ## Layout on the box
 
@@ -35,7 +52,9 @@ non-zero exit (drift) fails the unit → wire `OnFailure` to alerting in Phase 9
 | `/var/lib/manamesh/repo/netbird/terraform.tfstate` | **canonical** state — the Pi is the single applier (don't also run tofu from nixmain) |
 | `/var/lib/manamesh/age.key` | host-key-derived age identity; decrypts the sops'd NetBird token |
 | `/root/.ssh/manamesh-deploy` | `rpi5-ro` read-only GitHub deploy key |
-| `/usr/local/bin/manamesh-tofu` | the wrapper |
+| `/usr/local/bin/manamesh-tofu` | break-glass wrapper (manual plan/apply) |
+| `/usr/local/bin/manamesh-tofu-reconcile` | the 5-min auto-apply loop (ADR-0022) |
+| `/var/lib/manamesh/state/tofu-applied` | last reconciled `deploy` SHA (Phase-9 observability) |
 
 ## Provision
 

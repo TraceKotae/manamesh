@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# manamesh-tofu-reconcile — auto-apply mesh (NetBird) changes from `deploy` (ADR-0022).
+#
+# Runs ON the Pi as root via manamesh-tofu-reconcile.timer (every 5 min), mirroring
+# the host deploy-pull loop for the control plane: pull deploy -> plan -> apply ONLY
+# a real diff. `apply` is automatic here; the manual `manamesh-tofu apply` and the
+# NetBird dashboard are now break-glass (an out-of-band dashboard edit to a managed
+# resource is detected as drift on the next plan and reverted — git is the truth).
+#
+# A tofu apply has no per-host health-check/rollback like nixos-rebuild, so safety
+# rests on: (1) the CI `tofu validate` gate — broken HCL never reaches `deploy`;
+# (2) the applier cannot lock itself out — the Pi reaches api.netbird.io (token,
+# internet 443) and GitHub (ssh-443) off the mesh data plane, and THIS script runs
+# from /usr/local/bin (hand-installed), not the repo, so no merged change can break
+# the loop or its recovery; a bad-but-valid change is fixed by `git revert`, which
+# the loop then auto-applies. See ADR-0022.
+set -euo pipefail
+
+REPO=/var/lib/manamesh/repo
+STATE_DIR=/var/lib/manamesh/state
+PLAN=/run/manamesh/tfplan
+LOCK=/run/manamesh/tofu.lock
+export GIT_SSH_COMMAND="ssh -i /root/.ssh/manamesh-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/root/.ssh/known_hosts_github -o StrictHostKeyChecking=yes"
+export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
+export PATH="$PATH:/usr/local/bin:/opt/opentofu"
+
+# --- inner: runs UNDER `sops exec-env` with the NetBird token in env (self re-exec,
+#     so plan+apply share one decrypt and the apply is byte-identical to the plan) ---
+if [ "${1:-}" = "--apply-inner" ]; then
+  cd "$REPO"
+  set +e
+  tofu -chdir=netbird plan -input=false -lock-timeout=120s -detailed-exitcode -no-color -out="$PLAN"
+  rc=$?
+  set -e
+  case "$rc" in
+    0) echo "reconcile: no changes — mesh already matches deploy" ;;
+    2) echo "reconcile: diff detected — applying the planned change"
+       tofu -chdir=netbird apply -input=false -lock-timeout=120s -no-color "$PLAN" ;;
+    *) echo "reconcile: plan failed (exit $rc)" >&2; exit "$rc" ;;
+  esac
+  exit 0
+fi
+
+# --- outer: serialize, pull deploy, then run the inner inside one token-decrypt ---
+mkdir -p "$STATE_DIR" /run/manamesh
+
+# Skip (don't fail) if a manual `manamesh-tofu` or a previous tick is mid-flight;
+# tofu's own state lock is the hard guarantee, this just avoids redundant work.
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  echo "reconcile: another run holds the lock — skipping this tick"
+  exit 0
+fi
+
+git -C "$REPO" pull --quiet --ff-only origin deploy
+cd "$REPO"
+sops exec-env secrets/netbird-token.yaml "$0 --apply-inner"
+
+# Record the reconciled commit for Phase-9 observability (live mesh now == this SHA).
+git -C "$REPO" rev-parse HEAD > "$STATE_DIR/tofu-applied"
+rm -f "$PLAN"
+echo "reconcile: complete at $(git -C "$REPO" rev-parse --short HEAD)"
