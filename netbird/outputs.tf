@@ -26,3 +26,8 @@ output "setup_key_hello" {
   value     = netbird_setup_key.hello.key
   sensitive = true
 }
+
+output "setup_key_gitlab" {
+  value     = netbird_setup_key.gitlab.key
+  sensitive = true
+}

@@ -48,6 +48,12 @@ creation_rules:
   - path_regex: secrets/cloudflare\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /
+  # onboarding §4). Every service pod runs on msa2, so msa2 is the unattended decryptor;
+  # the admin set recovers. NOT rpi5 — the Pi has no business with app secrets.
+  - path_regex: app/.*/secrets\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Shared infra (e.g. the NetBird API token) -> the Pi terraform runner + msa2 + admin set.
   - path_regex: secrets/.*\.yaml$
     key_groups:

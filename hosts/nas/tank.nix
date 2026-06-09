@@ -45,6 +45,17 @@
         "com.sun:auto-snapshot" = "false";
       };
       mountpoint = "/tank";
+      # Phase 5.2 — GitLab bulk blobs (registry/artifacts/LFS/packages/uploads) served to
+      # msa2 over NFS; DB + git repos stay on msa2 NVMe, never here (ADR-0014/0017). The
+      # dataset inherits recordsize=1M from the pool; set explicitly to match tank/kopia.
+      # Create live first (`zfs create -o recordsize=1M tank/gitlab` on nas), then this
+      # declaration reproduces it on a rebuild; `/tank` is crossmnt so msa2 needs no mount
+      # change (new-service-onboarding.md §3).
+      datasets.gitlab = {
+        type = "zfs_fs";
+        mountpoint = "/tank/gitlab";
+        options.recordsize = "1M";
+      };
     };
   };
 }

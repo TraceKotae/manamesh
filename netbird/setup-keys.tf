@@ -94,3 +94,16 @@ resource "netbird_setup_key" "hello" {
     netbird_group.scar_hello.id,
   ]
 }
+
+# gitlab — Phase 5.2 image-build + registry engine (ADR-0017/0020). Omnibus pod;
+# persistent peer so its mesh IP stays stable for the gitlab + registry DNS records.
+resource "netbird_setup_key" "gitlab" {
+  name           = "scar-gitlab"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_gitlab.id,
+  ]
+}
