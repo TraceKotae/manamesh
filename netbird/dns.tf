@@ -31,6 +31,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.hosts.id,
     netbird_group.acc_gitlab.id,         # GitLab users resolve gitlab/registry.manamesh.org (trusted dev audience)
     netbird_group.scar_gitlab_runner.id, # the CI runner resolves gitlab.manamesh.org (coordinator); it has no A-record of its own
+    netbird_group.acc_nextcloud.id,      # Nextcloud users resolve nextcloud.manamesh.org (Phase 6)
   ]
 }
 
@@ -86,4 +87,16 @@ resource "netbird_dns_record" "gitlab_registry" {
   name    = "registry.manamesh.org"
   type    = "A"
   content = data.netbird_peer.gitlab.ip
+}
+
+# nextcloud — Phase 6, the first service deployed entirely through the loop. Its sidecar enrolled in
+# cycle 2 (peer `nextcloud`), so this data-source lookup resolves. Reachable on :443 via
+# acc_nextcloud -> scar_nextcloud (policies.tf); resolution distributed to acc_nextcloud (zone above).
+data "netbird_peer" "nextcloud" { name = "nextcloud" }
+
+resource "netbird_dns_record" "nextcloud" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "nextcloud.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.nextcloud.ip
 }
