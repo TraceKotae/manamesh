@@ -52,6 +52,9 @@ jobs:
       - run: tofu -chdir=netbird fmt -check
       - run: tofu -chdir=netbird init -backend=false
       - run: tofu -chdir=netbird validate
+      - run: tofu -chdir=dns fmt -check
+      - run: tofu -chdir=dns init -backend=false
+      - run: tofu -chdir=dns validate
 
   advance-deploy:
     name: fast-forward deploy

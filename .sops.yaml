@@ -48,6 +48,11 @@ creation_rules:
   - path_regex: secrets/cloudflare\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # Cloudflare token for the Pi's dns/ tofu (ADR-0023: public mg.manamesh.org email records).
+  # The Pi (IaC runner) + admin set — NOT msa2 (its acme uses cloudflare.yaml above).
+  - path_regex: secrets/cloudflare-tofu\.yaml$
+    key_groups:
+      - age: [*rpi5, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /
   # onboarding §4). Every service pod runs on msa2, so msa2 is the unattended decryptor;
   # the admin set recovers. NOT rpi5 — the Pi has no business with app secrets.
