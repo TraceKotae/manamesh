@@ -43,6 +43,9 @@ services:
     volumes:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./config/index.html:/usr/share/nginx/html/index.html:ro
+      # The in-house *.manamesh.org wildcard, bind-mounted RO from msa2's host ACME
+      # store (ADR-0006). nginx (master as root) reads the acme:acme 0640 files.
+      - /var/lib/acme/manamesh.org:/etc/tls:ro
     restart: unless-stopped
     # NOTE: no `ports:` — a netns guest can't publish, and we don't want to.
     #       Reachability is over the mesh only.
