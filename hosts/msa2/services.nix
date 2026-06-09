@@ -58,9 +58,11 @@
     "d /var/lib/gitlab-runner 0750 root root -"
     "d /var/lib/gitlab-runner/config 0750 root root -"
     # Nextcloud (Phase 6): parent 0751 so BOTH uid 33 (www-data) and uid 70 (postgres) can traverse
-    # to their own subdirs; html owned by www-data (code + config/ + apps); PGDATA strict 0700 / uid 70.
+    # to their own subdirs; html 0755 owned by www-data — the SEPARATE nginx container serves static
+    # assets as its worker uid 101 ("other"), so it needs traverse+read on the webroot (config.php
+    # stays 0640 / uid 33, so nginx still can't read it); PGDATA strict 0700 / uid 70.
     "d /var/lib/nextcloud 0751 root root -"
-    "d /var/lib/nextcloud/html 0750 33 33 -"
+    "d /var/lib/nextcloud/html 0755 33 33 -"
     "d /var/lib/nextcloud/db 0700 70 70 -"
   ];
 
