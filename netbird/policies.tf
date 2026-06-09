@@ -51,11 +51,11 @@ resource "netbird_policy" "admin_tcp" {
   }
 }
 
-# admin -> hello:443 — lets nixmain (admin) curl the throwaway hello pod for the
-# Phase 5.1 end-to-end TLS proof. A TEST grant via the admin group (NOT the real
-# acc_<svc> pattern) so it needs no re-key of the already-enrolled admin peer;
-# remove it with the hello pod. How *existing* peers reach *real* services
-# (declaratively via netbird_group.peers vs. re-key) is settled in Phase 5.2.
+# admin -> hello:443 — admin (nixmain) reaches the hello mesh/TLS canary. hello is a
+# trivial probe, not a real service, so it rides the admin group rather than a dedicated
+# acc_<svc> (it has no per-user audience). The "existing peer reaches a real service"
+# question this once flagged is now settled: acc_gitlab uses declarative
+# netbird_group.peers (groups.tf), no re-key.
 resource "netbird_policy" "admin_hello_tcp" {
   name    = "admin_hello_tcp"
   enabled = true

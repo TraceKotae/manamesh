@@ -81,9 +81,9 @@ resource "netbird_setup_key" "rpi5" {
   ]
 }
 
-# hello — throwaway pod proving the DNS->mesh->nginx->wildcard chain end-to-end
-# (Phase 5.1). Persistent peer so its mesh IP is stable for the DNS record; remove
-# after the proof (or keep as a tiny reachability/TLS canary — decide post-gate).
+# hello — the minimal-pod reference + a live mesh/TLS canary (kept ON deliberately; GitLab
+# is the monolith exception, so hello stays the standard sidecar+nginx+wildcard example).
+# Persistent peer so its mesh IP is stable for the hello.manamesh.org DNS record.
 resource "netbird_setup_key" "hello" {
   name           = "scar-hello"
   type           = "one-off"

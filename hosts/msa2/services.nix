@@ -8,18 +8,19 @@
 #     netbird.keyFile = config.sops.templates."<svc>-nb.env".path;
 #   };
 {
-  # hello — the Phase-1/5.1 spike + reference pod (DNS -> mesh -> nginx -> wildcard).
-  # OFF / standby via the canonical pod switch (ADR-0016: a disabled pod has no unit).
-  # Flip `enable` to true to re-run it; the sidecar keeps its identity in its nb-state
-  # volume, so it reconnects on the same mesh IP without re-enrollment. Its mesh
-  # footprint (scar_hello, the setup key, admin_hello_tcp, hello.manamesh.org) stays in
-  # netbird/ as standby scaffolding — tear it down once GitLab is the 5.2 baseline.
+  # hello — the canonical MINIMAL pod reference (sidecar + a *separate* nginx terminating
+  # the wildcard) AND a live mesh/TLS canary. GitLab (Phase 5.2) is the monolith EXCEPTION
+  # (bundled nginx), so hello stays the worked example of the standard H2S pattern that
+  # Nextcloud (Phase 6) and friends copy. As a canary it serves a trivial 200 over the mesh,
+  # isolating "mesh + split-DNS + wildcard-TLS + pod layer healthy" from any heavy app's
+  # health — and is a stable Phase-9 synthetic-probe target that never churns on deploys.
+  # Kept ON deliberately; reachable by admin via admin_hello_tcp (netbird/policies.tf).
   sops.secrets."hello_setup_key".sopsFile = ../../secrets/hello.yaml;
   sops.templates."hello-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."hello_setup_key"}";
 
   manamesh.pods.hello = {
-    enable = false; # OFF — flip to true to re-run the spike (see the note above)
+    enable = true; # ON — intentional mesh/TLS canary + the standard-pattern reference
     dir = ../../app/hello;
     netbird.keyFile = config.sops.templates."hello-nb.env".path;
   };

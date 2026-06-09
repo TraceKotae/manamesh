@@ -27,5 +27,5 @@ resource "netbird_group" "acc_gitlab" {
 }
 
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
-resource "netbird_group" "scar_hello" { name = "scar_hello" }   # throwaway Phase-5.1 TLS/DNS e2e proof; remove with the hello pod
+resource "netbird_group" "scar_hello" { name = "scar_hello" }   # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" } # GitLab omnibus pod (bundled nginx serves web + registry on :443)

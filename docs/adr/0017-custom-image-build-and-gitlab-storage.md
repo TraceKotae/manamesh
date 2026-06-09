@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- **Amended by ADR-0020 (2026-06-09):** the runner is **image-build ONLY**. The "Runner topology" below — runner also runs `terraform apply` + fast-forwards `deploy` — is **superseded**: the deploy path is decoupled from the estate (GitHub-hosted Actions gate + FF `deploy`; the Pi runs terraform). Read that section through ADR-0020; the **BuildKit-rootless build mechanism and the storage layout below still stand**.
 
 ## Context
 
