@@ -56,6 +56,15 @@
         mountpoint = "/tank/gitlab";
         options.recordsize = "1M";
       };
+      # Phase 6 — Nextcloud bulk user data (the pod's NEXTCLOUD_DATA_DIR), served to msa2 over NFS
+      # and bind-mounted into the pod; DB + config stay on msa2 NVMe (ADR-0014). Create live first
+      # (`zfs create -o recordsize=1M tank/nextcloud` + `chown 33:33 /tank/nextcloud` on nas), then
+      # this declaration reproduces it on a rebuild; /tank is crossmnt so msa2 needs no mount change.
+      datasets.nextcloud = {
+        type = "zfs_fs";
+        mountpoint = "/tank/nextcloud";
+        options.recordsize = "1M";
+      };
     };
   };
 }

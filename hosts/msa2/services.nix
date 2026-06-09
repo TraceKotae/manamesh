@@ -57,6 +57,11 @@
     "d /var/lib/gitlab/logs 0750 root root -"
     "d /var/lib/gitlab-runner 0750 root root -"
     "d /var/lib/gitlab-runner/config 0750 root root -"
+    # Nextcloud (Phase 6): parent 0751 so BOTH uid 33 (www-data) and uid 70 (postgres) can traverse
+    # to their own subdirs; html owned by www-data (code + config/ + apps); PGDATA strict 0700 / uid 70.
+    "d /var/lib/nextcloud 0751 root root -"
+    "d /var/lib/nextcloud/html 0750 33 33 -"
+    "d /var/lib/nextcloud/db 0700 70 70 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -107,5 +112,48 @@
     enable = true;
     dir = ../../app/gitlab-runner;
     netbird.keyFile = config.sops.templates."gitlab-runner-nb.env".path;
+  };
+
+  # nextcloud — Phase 6: the FIRST service deployed entirely through the loop, and the first
+  # multi-container shared-netns pod (sidecar + postgres + redis + nextcloud-fpm + nginx + cron;
+  # app/nextcloud/). DB + code/config/apps on NVMe (/var/lib/nextcloud, tmpfiles above); bulk user
+  # data on tank/nextcloud NFS. Mesh identity and app secrets are SEPARATED via the new
+  # service-pod.nix `environmentFiles` option (the clean refactor the gitlab note earmarked for
+  # Phase 6): netbird.keyFile carries NB_SETUP_KEY; environmentFiles carries the app passwords.
+  sops.secrets."nextcloud_nb_setup_key".sopsFile = ../../app/nextcloud/secrets.yaml;
+  sops.secrets."nextcloud_postgres_password".sopsFile = ../../app/nextcloud/secrets.yaml;
+  sops.secrets."nextcloud_admin_password".sopsFile = ../../app/nextcloud/secrets.yaml;
+  sops.secrets."nextcloud_redis_password".sopsFile = ../../app/nextcloud/secrets.yaml;
+
+  sops.templates."nextcloud-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."nextcloud_nb_setup_key"}";
+  sops.templates."nextcloud-app.env".content = ''
+    POSTGRES_PASSWORD=${config.sops.placeholder."nextcloud_postgres_password"}
+    NEXTCLOUD_ADMIN_PASSWORD=${config.sops.placeholder."nextcloud_admin_password"}
+    REDIS_PASSWORD=${config.sops.placeholder."nextcloud_redis_password"}
+  '';
+
+  manamesh.pods.nextcloud = {
+    enable = true;
+    dir = ../../app/nextcloud;
+    netbird.keyFile = config.sops.templates."nextcloud-nb.env".path;
+    environmentFiles = [ config.sops.templates."nextcloud-app.env".path ];
+  };
+
+  # Reload the pod's nginx when the wildcard renews in place (~day 60) or when the 26.05 minica
+  # placeholder is replaced by the real lego cert. A root systemd.path watcher fires the reload —
+  # the acme renew service runs as the unprivileged `acme` user (no docker-socket access) and
+  # reloadServices/postRun can't reach into a container. H2S variant of gitlab-cert-reload: a
+  # standalone nginx, so a plain `nginx -s reload` in the pod (vs gitlab's `gitlab-ctl hup nginx`).
+  systemd.paths.nextcloud-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.nextcloud-cert-reload = {
+    description = "Reload Nextcloud's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec nextcloud-nginx nginx -s reload || true
+    '';
   };
 }

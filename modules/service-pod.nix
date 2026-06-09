@@ -55,7 +55,9 @@ let
           WorkingDirectory = "${src}";
           # NB_SETUP_KEY (+ any per-pod env) for the sidecar; a runtime path
           # (sops /run/secrets/… in prod), never a store path.
-          EnvironmentFile = lib.optional (pod.netbird.keyFile != null) pod.netbird.keyFile;
+          EnvironmentFile =
+            (lib.optional (pod.netbird.keyFile != null) pod.netbird.keyFile)
+            ++ pod.environmentFiles;
           ExecStart = "${compose} -p ${project} -f ${composeFile} up -d --remove-orphans";
           ExecStop = "${compose} -p ${project} -f ${composeFile} down";
           TimeoutStartSec = "300";
@@ -87,6 +89,19 @@ in {
             Path to an EnvironmentFile providing NB_SETUP_KEY (and optional
             NB_MANAGEMENT_URL etc.) for the sidecar. A RUNTIME path — a sops
             secret at /run/secrets/… in production (ADR-0009), not a store path.
+          '';
+        };
+
+        environmentFiles = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          default = [ ];
+          description = ''
+            Additional EnvironmentFiles for the pod's compose (app secrets:
+            DB/admin passwords, …), appended after netbird.keyFile. RUNTIME
+            paths — sops secrets at /run/secrets/… (ADR-0009), never store
+            paths. Keeps the mesh-identity key (netbird.keyFile) separate from
+            app secrets instead of overloading one file (first used by Nextcloud,
+            Phase 6).
           '';
         };
 

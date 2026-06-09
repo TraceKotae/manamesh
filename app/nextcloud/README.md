@@ -1,0 +1,58 @@
+# app/nextcloud — Nextcloud (Phase 6)
+
+The **first service deployed entirely through the GitOps loop** (merge → `flake-check` → FF
+`deploy` → msa2 pulls; no hand-deploy) and the first true **multi-container shared-netns pod**. The
+stack is in `compose.yaml`; the host wiring is in `hosts/msa2/services.nix`.
+
+- Reachable mesh-only: `https://nextcloud.manamesh.org`, browser-trusted via the in-house LE
+  `*.manamesh.org` wildcard (ADR-0006/0012 — a dedicated nginx terminates TLS and fastcgi-proxies
+  php-fpm on loopback; the standard H2S shape, unlike GitLab's bundled-nginx monolith).
+- **Pod shape (ADR-0003):** `sidecar + db (postgres) + redis + app (nextcloud-fpm) + nginx + cron`.
+  All non-sidecar containers join the sidecar's **single** netns (`network_mode: service:sidecar`)
+  and talk over `127.0.0.1` — postgres `:5432`, redis `:6379`, php-fpm `:9000`, nginx `:443`.
+- **Storage (ADR-0014):** DB + Nextcloud code/`config`/apps on **msa2 NVMe** (`/var/lib/nextcloud`);
+  bulk user data on the **NAS** over NFS (`/tank/nextcloud`), relocated out of the web tree via
+  `NEXTCLOUD_DATA_DIR=/data`. DB never on NFS.
+
+## Access (ADR-0013) — two disjoint paths
+
+- **General / web** → `acc_nextcloud → :443`: the web UI, sync clients, WebDAV/CalDAV/CardDAV. The
+  Nextcloud **application-admin user** (`admin`) logs in here too — that is an *app* role.
+- **Box / infra admin** → the existing `admin → hosts:22`: SSH to msa2 for `occ`, pod lifecycle,
+  `docker exec`. Being in `acc_nextcloud` grants **no** box access, and `admin` grants **no**
+  Nextcloud web role (nixmain happens to hold both).
+
+## First boot
+
+On the first `up`, the app entrypoint rsyncs the code into the empty `/var/www/html` and runs
+`occ maintenance:install` against the DB (minutes). `docker compose up -d` does **not** block on
+this, so the systemd switch stays fast; nginx may return 5xx for ~1–3 min on the **first deploy
+only** (self-heals once php-fpm serves). Later boots find `version.php` and skip straight to serving.
+Watch with `docker logs -f nextcloud-app`.
+
+## Image pinning (ADR-0010)
+
+All images pinned by digest. **Renovate must step Nextcloud majors one at a time (31 → 32 → 33),
+never skip** — the entrypoint hard-refuses a >1-major jump. The `cron` container is pinned to the
+**same** nextcloud digest as `app` (a version skew between them re-triggers the upgrade path).
+
+## Backup (ADR-0011 / onboarding §10) — declared now, orchestrated in Phase 9
+
+Backup-isolated by construction — **two distinct, different-host Kopia sources** (per-source
+retention can't cross-evict because they're on different hosts):
+
+| Source | Path | Holds |
+|---|---|---|
+| `root@msa2:/var/lib/nextcloud` | msa2 **NVMe** | Postgres DB (`db/`) + `html/config/config.php` + apps |
+| `root@nas:/tank/nextcloud`     | NAS **NFS**, snapshotted by the **nas-resident** Kopia client (no msa2 hop) | bulk user data |
+
+- **`html/config/config.php` is the must-keep** within the msa2 source: it holds the `instanceid`,
+  `passwordsalt`, and `secret` — **the DB alone is not restorable without them.**
+- **The two sources are a restore PAIR**, not independent: restore the *same night's* snapshots of
+  both. The ADR-0011 stop → snapshot → start orchestration quiesces the whole pod before snapping
+  both, so they stay consistent (critical if server-side encryption is ever enabled — its keys live
+  under the NAS data source while their metadata lives in the DB).
+- **Redis is backup-exempt** — pure in-memory transactional file-locking + cache, fully
+  reconstructible; nothing to snapshot (deliberate exclusion per ADR-0011).
+- The nas-resident Kopia client and the stop/snapshot/start window itself are **Phase 9**; this pod
+  only guarantees the service ships **backup-isolated**.
