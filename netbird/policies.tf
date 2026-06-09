@@ -50,3 +50,22 @@ resource "netbird_policy" "admin_tcp" {
     destinations  = [netbird_group.hosts.id, netbird_group.frd_me_rpi5.id]
   }
 }
+
+# admin -> hello:443 — lets nixmain (admin) curl the throwaway hello pod for the
+# Phase 5.1 end-to-end TLS proof. A TEST grant via the admin group (NOT the real
+# acc_<svc> pattern) so it needs no re-key of the already-enrolled admin peer;
+# remove it with the hello pod. How *existing* peers reach *real* services
+# (declaratively via netbird_group.peers vs. re-key) is settled in Phase 5.2.
+resource "netbird_policy" "admin_hello_tcp" {
+  name    = "admin_hello_tcp"
+  enabled = true
+  rule {
+    name          = "hello-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.admin.id]
+    destinations  = [netbird_group.scar_hello.id]
+  }
+}

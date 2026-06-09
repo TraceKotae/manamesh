@@ -80,3 +80,17 @@ resource "netbird_setup_key" "rpi5" {
     netbird_group.frd_me_rpi5.id,
   ]
 }
+
+# hello — throwaway pod proving the DNS->mesh->nginx->wildcard chain end-to-end
+# (Phase 5.1). Persistent peer so its mesh IP is stable for the DNS record; remove
+# after the proof (or keep as a tiny reachability/TLS canary — decide post-gate).
+resource "netbird_setup_key" "hello" {
+  name           = "scar-hello"
+  type           = "one-off"
+  ephemeral      = false
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_hello.id,
+  ]
+}

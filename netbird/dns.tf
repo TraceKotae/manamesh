@@ -1,0 +1,56 @@
+# netbird/dns.tf — split-horizon DNS for manamesh.org (ADR-0005).
+#
+# NetBird's embedded resolver answers these names for peers in the zone's
+# distribution_groups ONLY; public Cloudflare DNS holds NO service A-records
+# (ADR-0006 uses Cloudflare purely for DNS-01 cert issuance). Resolution is NOT
+# the access boundary — the policies in policies.tf are. A peer that resolves a
+# name it has no policy to reach simply fails to connect; nothing is exposed.
+#
+# A-record content is each peer's mesh IP, read declaratively from the
+# netbird_peer data source — no hardcoded 100.x addresses. A peer must already be
+# enrolled for its IP to exist, so a service's record is added AFTER its sidecar
+# first joins the mesh (the host peers below have been enrolled since Phase 2).
+
+# Host peers, looked up by peer name (= the NixOS hostname set at enrollment).
+data "netbird_peer" "msa2" { name = "msa2" }
+data "netbird_peer" "nas" { name = "nas" }
+data "netbird_peer" "kopia" { name = "kopia" }
+
+# One zone for the whole domain. distribution_groups is per-ZONE (not per-record),
+# so every peer in these groups resolves every record here. For now that is admin
+# (nixmain) + the hosts. Friend/service-audience groups join this list as their
+# services land (Phase 5.2+) — at which point we decide whether friends should be
+# able to resolve names they cannot reach (a mild name-enumeration leak) or whether
+# such services get their own audience-scoped zones.
+resource "netbird_dns_zone" "manamesh" {
+  name    = "manamesh.org"
+  domain  = "manamesh.org"
+  enabled = true
+  distribution_groups = [
+    netbird_group.admin.id,
+    netbird_group.hosts.id,
+  ]
+}
+
+# Named admin reach for the hosts (e.g. `ssh root@msa2.manamesh.org`), and the
+# first proof of the zone + record + data-source pattern, independent of any pod.
+resource "netbird_dns_record" "msa2" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "msa2.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.msa2.ip
+}
+
+resource "netbird_dns_record" "nas" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "nas.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.nas.ip
+}
+
+resource "netbird_dns_record" "kopia" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "kopia.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.kopia.ip
+}

@@ -21,3 +21,8 @@ output "setup_key_rpi5" {
   value     = netbird_setup_key.rpi5.key
   sensitive = true
 }
+
+output "setup_key_hello" {
+  value     = netbird_setup_key.hello.key
+  sensitive = true
+}
