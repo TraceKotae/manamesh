@@ -51,10 +51,11 @@ The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate
 - **Gate ✅ PASSED:** commit → `nix flake check` → FF `deploy` → all 3 hosts **autonomously converge** (proven repeatedly; survived the 25.11→26.05 migration — the loop quarantined the failing live-switch on every host, nothing bricked).
 - *Side-quest done:* base migrated **nixos-25.11 → 26.05** (kernel 6.18.34, dbus-broker; netbird kept on the unstable overlay, ADR-0019); canary reboots validated ZFS-on-26.05 (ADR-0021 captures the dbus-broker live-switch lesson, the storage-aware reboot orchestration, and the reboot-class auto-rollback gap).
 
-### Phase 5.1 — TLS + DNS foundation (first H2S prerequisite) — next
-- [ ] `security.acme` `*.manamesh.org` wildcard via Cloudflare DNS-01 (ADR-0006); CF token → sops on msa2.
-- [ ] NetBird **Custom DNS Zone** `manamesh.org` in Terraform (ADR-0005); verify provider 0.0.9 supports zone A-records w/ group distribution (else provider bump / fallback resolver).
-- **Gate:** a mesh peer resolves a `*.manamesh.org` name; the wildcard is issued + auto-renewing.
+### Phase 5.1 — TLS + DNS foundation (first H2S prerequisite) ✅ done
+- [x] `security.acme` `*.manamesh.org` wildcard via Cloudflare DNS-01 (ADR-0006); CF token → sops on msa2 (`secrets/cloudflare.yaml`, msa2 + admin). **Real LE production wildcard issued + auto-renewing** (expires 2026-09-07). *26.05 nuance:* acme splits into a `minica` placeholder (`acme-<cert>.service`) + the timer-driven `acme-order-renew-<cert>.service` lego order, which auto-runs ~1 min post-switch.
+- [x] NetBird **Custom DNS Zone** `manamesh.org` in Terraform (ADR-0005). **Provider 0.0.9 already exposes `netbird_dns_zone`/`netbird_dns_record` with per-zone `distribution_groups` — no bump needed.** A-records `msa2/nas/kopia/hello.manamesh.org` via the `netbird_peer` data source (declarative IPs); zone distributed to `admin`+`hosts`.
+- [x] *Bonus (ADR-0022):* the mesh control plane now **auto-reconciles** from `deploy` on the Pi (5-min loop + CI `tofu validate` gate) — NetBird is fully GitOps'd; manual `manamesh-tofu apply` + the dashboard are break-glass. Proven by the loop autonomously applying the `hello` record.
+- **Gate ✅ PASSED** — end-to-end on `app/hello`: nixmain resolves `hello.manamesh.org`→`100.94.19.13` (split-horizon), and `curl https://hello.manamesh.org` returns **HTTP/2 200 browser-trusted** (Let's Encrypt `*.manamesh.org`) — the wildcard bind-mounted RO into a netns-shared nginx (ADR-0006/0012), i.e. the reusable cert-into-pod mechanism for 5.2/6.
 
 ### Phase 5.2 — GitLab: image build + registry only (ADR-0017)
 *No longer the engine (ADR-0020) — just builds custom images for Phase 7.*
@@ -94,4 +95,4 @@ The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate
 - **Gate:** kopia powers off on sustained idle after 07:00 and wakes via RTC at 03:00; a running snapshot (net/disk active) **never** triggers shutdown.
 
 ---
-**Cross-cutting (every phase):** changes flow through git → hosts pull the build-verified `deploy` branch (ADR-0020/0018); reboot-required changes are staged + orchestrated (ADR-0021); images pinned + Renovate (ADR-0010); secrets via sops + YubiKeys (ADR-0009); new services follow `new-service-onboarding.md`; nothing is configured by dashboard clicking.
+**Cross-cutting (every phase):** changes flow through git → hosts pull the build-verified `deploy` branch (ADR-0020/0018) and the mesh auto-reconciles from it on the Pi (ADR-0022); reboot-required changes are staged + orchestrated (ADR-0021); images pinned + Renovate (ADR-0010); secrets via sops + YubiKeys (ADR-0009); new services follow `new-service-onboarding.md`; nothing is configured by dashboard clicking.
