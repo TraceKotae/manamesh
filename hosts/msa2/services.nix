@@ -48,12 +48,15 @@
     netbird.keyFile = config.sops.templates."gitlab-pod.env".path;
   };
 
-  # NVMe homes for the omnibus config/data/logs bind-mounts (Postgres + Gitaly live here).
+  # NVMe homes for the omnibus config/data/logs bind-mounts (Postgres + Gitaly live here), plus the
+  # gitlab-runner's writable config dir (persists .runner_system_id across restarts — no UI churn).
   systemd.tmpfiles.rules = [
     "d /var/lib/gitlab 0750 root root -"
     "d /var/lib/gitlab/config 0750 root root -"
     "d /var/lib/gitlab/data 0750 root root -"
     "d /var/lib/gitlab/logs 0750 root root -"
+    "d /var/lib/gitlab-runner 0750 root root -"
+    "d /var/lib/gitlab-runner/config 0750 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -74,5 +77,35 @@
     script = ''
       ${pkgs.docker}/bin/docker exec gitlab gitlab-ctl hup nginx || true
     '';
+  };
+
+  # gitlab-runner — Phase 5.2b CI runner (ADR-0017/0020): builds custom-service images ROOTLESS
+  # (moby/buildkit:rootless; no privileged/dind) and pushes to registry.manamesh.org. Image-build
+  # ONLY — a pure GitOps consumer, never in the deploy path. Pod = gitlab-runner agent + sidecar
+  # (peer `gitlab-runner`). The agent reaches gitlab.manamesh.org over the mesh (scar_gitlab_runner
+  # -> scar_gitlab:443) and uses the docker executor: it mounts the host docker socket to spawn job
+  # containers (CONTROL PLANE only — build jobs never get the socket; they build rootless). See
+  # app/gitlab-runner/ + ADR-0017 (amended: no socket *in jobs*; runner control-plane socket accepted).
+  sops.secrets."gitlab_runner_nb_setup_key".sopsFile = ../../app/gitlab-runner/secrets.yaml;
+  sops.secrets."gitlab_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
+
+  # Sidecar NB_SETUP_KEY (the pod's EnvironmentFile via netbird.keyFile).
+  sops.templates."gitlab-runner-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."gitlab_runner_nb_setup_key"}";
+
+  # The runner config.toml with the glrt- auth token injected (replacing __RUNNER_TOKEN__ in the
+  # git-tracked app/gitlab-runner/config.toml). Rendered to a FIXED path that the pod bind-mounts
+  # READ-ONLY over /etc/gitlab-runner/config.toml — the token never touches git or the Nix store.
+  sops.templates."gitlab-runner-config.toml" = {
+    path = "/run/secrets/rendered/gitlab-runner-config.toml";
+    content = builtins.replaceStrings
+      [ "__RUNNER_TOKEN__" ] [ config.sops.placeholder."gitlab_runner_token" ]
+      (builtins.readFile ../../app/gitlab-runner/config.toml);
+  };
+
+  manamesh.pods.gitlab-runner = {
+    enable = true;
+    dir = ../../app/gitlab-runner;
+    netbird.keyFile = config.sops.templates."gitlab-runner-nb.env".path;
   };
 }

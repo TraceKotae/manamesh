@@ -1,0 +1,59 @@
+# app/gitlab-runner/ — GitLab CI runner pod: builds custom-service images ROOTLESS and pushes them
+# to the in-house registry (ADR-0017, amended by ADR-0020). Image-build ONLY — a pure GitOps
+# *consumer*, never in the deploy path: its only output into the estate is a registry push. No hook,
+# webhook, or pipeline stage advances `deploy`, rebuilds a host, or pokes the Pi reconcile.
+#
+# Shape: gitlab-runner agent + netbird sidecar (peer `gitlab-runner`). The agent registers to
+# gitlab.manamesh.org over the mesh (scar_gitlab_runner -> scar_gitlab:443) and uses the DOCKER
+# executor — it mounts the host docker socket to spawn job containers (CONTROL PLANE only; the build
+# JOBS never receive the socket). Jobs build with moby/buildkit:rootless (no privileged, no dind)
+# and reach the registry over the LOCAL `manamesh-ci` docker network, not the mesh (see app/gitlab).
+#
+# Secrets: NB_SETUP_KEY (sidecar) + the runner config.toml (carrying the glrt- auth token) arrive at
+# runtime from sops via the systemd unit (hosts/msa2/services.nix) — never in git or the Nix store.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer `gitlab-runner`). Kernel-mode WireGuard is
+  # MANDATORY to share a netns (ADR-0003). Block mirrors app/gitlab + app/hello.
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: gitlab-runner-sidecar
+    hostname: gitlab-runner              # mesh peer name -> the netbird_setup_key auto_groups scar_gitlab_runner
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: gitlab-runner
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  runner:
+    image: gitlab/gitlab-runner:v19.0.1@sha256:4b09c6507100f3f9cad1ca986f4ed3eeafac1ffaf5eba6db694663f33ed83e57
+    container_name: gitlab-runner
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns -> reach gitlab.manamesh.org over the mesh
+    depends_on:
+      - sidecar
+    volumes:
+      # CONTROL PLANE ONLY: the docker executor spawns job containers on msa2's rootful daemon. The
+      # build JOBS never receive this socket — they build rootless via moby/buildkit (ADR-0017, as
+      # amended this session: no socket *in jobs*; the runner's control-plane socket is accepted).
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Writable runner home — persists .runner_system_id across restarts (no UI "manager" churn).
+      - /var/lib/gitlab-runner/config:/etc/gitlab-runner
+      # The rendered config.toml (carries the glrt- auth token): sops-templated at activation and
+      # bind-mounted READ-ONLY over the file inside the writable dir above (hosts/msa2/services.nix).
+      - /run/secrets/rendered/gitlab-runner-config.toml:/etc/gitlab-runner/config.toml:ro
+    restart: unless-stopped
+    # NO ports: — a netns guest can't publish; the agent only makes OUTBOUND calls to the coordinator
+    # over the mesh. Job containers (with the socket-free rootless build) live on `manamesh-ci`.
+
+volumes:
+  nb-state:

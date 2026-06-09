@@ -1,0 +1,41 @@
+# GitLab Runner config — the LIVE file is RENDERED from this template at activation:
+# hosts/msa2/services.nix injects the glrt- authentication token (replacing __RUNNER_TOKEN__) from
+# sops and bind-mounts the result READ-ONLY over /etc/gitlab-runner/config.toml. This git copy
+# carries the PLACEHOLDER only — never a real secret.
+#
+# Pre-registered runner (GitLab 16+/19): a [[runners]] block with token + url is all that is needed;
+# `gitlab-runner run` bootstraps it. We deliberately do NOT `register` (which would mint a fresh
+# runner on every restart). The runner is image-build ONLY (ADR-0017/0020).
+
+concurrent = 2            # ~8 users; bounded so a fan-out pipeline can't swamp co-resident GitLab
+check_interval = 3
+
+[[runners]]
+  name = "manamesh-ci"
+  url = "https://gitlab.manamesh.org"
+  token = "__RUNNER_TOKEN__"
+  executor = "docker"
+
+  [runners.docker]
+    # Default image for jobs that omit `image:`. Pinned by digest (ADR-0010); Renovate bumps it.
+    image = "moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9"
+
+    # NEVER privileged, and NO docker.sock in jobs — image builds run ROOTLESS via moby/buildkit
+    # (ADR-0017). Rootless buildkit in an unprivileged container needs an unconfined seccomp profile
+    # (paired with BUILDKITD_FLAGS=--oci-worker-no-process-sandbox in the job). AppArmor is OFF
+    # host-wide, so apparmor=unconfined is a harmless no-op kept only for host-portability.
+    privileged = false
+    security_opt = ["seccomp=unconfined", "apparmor=unconfined"]
+
+    # /dev/fuse is a snapshotter FALLBACK only — on kernel 6.18 buildkit uses native rootless
+    # overlayfs (>=5.11). Harmless to plumb; needed only if a build forces the fuse-overlayfs driver.
+    devices = ["/dev/fuse"]
+
+    # Build JOBS have no mesh sidecar. They join the GitLab pod's `manamesh-ci` docker network to
+    # resolve registry.manamesh.org + gitlab.manamesh.org via docker DNS (aliases on the gitlab
+    # sidecar — app/gitlab/compose.yaml). Do NOT enable FF_NETWORK_PER_BUILD (conflicts with this).
+    network_mode = "manamesh-ci"
+
+    # Caps so a build can't starve co-resident GitLab on msa2 (32c / 91 GiB).
+    cpus = "8"
+    memory = "8g"

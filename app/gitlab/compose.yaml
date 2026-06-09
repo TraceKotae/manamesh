@@ -36,6 +36,12 @@ services:
     volumes:
       - nb-state:/var/lib/netbird        # persist the peer identity across down/up
     restart: unless-stopped
+    networks:
+      default: {}                        # keep existing connectivity (mgmt egress to api.netbird.io)
+      ci:                                # + the CI build network: the runner's sidecar-less jobs
+        aliases:                         #   resolve these names here via docker DNS (Phase 5.2b)
+          - registry.manamesh.org
+          - gitlab.manamesh.org
 
   gitlab:
     image: gitlab/gitlab-ce:19.0.1-ce.0@sha256:c7082004a0f64123634fda345e849453d52956621893bed7d2218fa6f088247f
@@ -129,3 +135,11 @@ services:
 
 volumes:
   nb-state:
+
+networks:
+  # Build-traffic network shared with the CI runner's jobs (app/gitlab-runner). Those jobs have NO
+  # mesh sidecar, so they resolve registry.manamesh.org + gitlab.manamesh.org here via docker DNS
+  # (the aliases on the sidecar above) and the bundled nginx routes them by Host/SNI. Explicit,
+  # stable name so the runner's [runners.docker] network_mode can join it (ADR-0017, Phase 5.2b).
+  ci:
+    name: manamesh-ci
