@@ -105,3 +105,22 @@ resource "netbird_policy" "gitlab_runner_tcp" {
     destinations  = [netbird_group.scar_gitlab.id]
   }
 }
+
+# acc_nextcloud -> scar_nextcloud:443 — GENERAL Nextcloud access (web UI, sync clients,
+# WebDAV/CalDAV/CardDAV) for members of acc_nextcloud (declarative; nixmain now, friends later). The
+# Nextcloud *application admin* user enters here too — an app role, NOT box admin. Box/infra admin
+# (occ, pod lifecycle, docker exec on msa2) stays on the separate admin -> hosts:22 grant (admin_tcp
+# above) — the two access paths are deliberately disjoint (Phase 6 / ADR-0013).
+resource "netbird_policy" "acc_nextcloud_tcp" {
+  name    = "acc_nextcloud_tcp"
+  enabled = true
+  rule {
+    name          = "nextcloud-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_nextcloud.id]
+    destinations  = [netbird_group.scar_nextcloud.id]
+  }
+}

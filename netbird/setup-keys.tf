@@ -122,3 +122,17 @@ resource "netbird_setup_key" "gitlab_runner" {
     netbird_group.scar_gitlab_runner.id,
   ]
 }
+
+# nextcloud — Phase 6, the FIRST service deployed entirely through the GitOps loop. Persistent peer
+# so its mesh IP stays stable for the nextcloud.manamesh.org DNS record (added in cycle 3, once the
+# sidecar has enrolled). Source-of-truth for NB_SETUP_KEY -> sops app/nextcloud/secrets.yaml.
+resource "netbird_setup_key" "nextcloud" {
+  name           = "scar-nextcloud"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_nextcloud.id,
+  ]
+}

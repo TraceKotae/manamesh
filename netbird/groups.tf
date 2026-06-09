@@ -26,7 +26,18 @@ resource "netbird_group" "acc_gitlab" {
   peers = [data.netbird_peer.nixmain.id] # regular GitLab access; append dev peers here
 }
 
+# acc_nextcloud -> scar_nextcloud:443 (Phase 6). GENERAL/web access: the Nextcloud web UI, sync
+# clients, and WebDAV/CalDAV/CardDAV. The Nextcloud *application admin* user logs in here too — that
+# is an app role, NOT box admin; box/infra admin stays on the separate admin -> hosts:22 grant
+# (ADR-0013), never conflated. Declarative membership like acc_gitlab (auto_groups can't retag the
+# already-enrolled nixmain); append friend peers here as they land.
+resource "netbird_group" "acc_nextcloud" {
+  name  = "acc_nextcloud"
+  peers = [data.netbird_peer.nixmain.id]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
 resource "netbird_group" "scar_gitlab_runner" { name = "scar_gitlab_runner" } # GitLab CI runner pod (image-build only, ADR-0017/0020); source-only -> scar_gitlab:443
+resource "netbird_group" "scar_nextcloud" { name = "scar_nextcloud" }         # Nextcloud pod sidecar (Phase 6) — nginx terminates the wildcard on :443; first loop-deployed service
