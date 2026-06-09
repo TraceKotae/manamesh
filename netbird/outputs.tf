@@ -31,3 +31,8 @@ output "setup_key_gitlab" {
   value     = netbird_setup_key.gitlab.key
   sensitive = true
 }
+
+output "setup_key_gitlab_runner" {
+  value     = netbird_setup_key.gitlab_runner.key
+  sensitive = true
+}

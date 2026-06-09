@@ -87,3 +87,21 @@ resource "netbird_policy" "acc_gitlab_tcp" {
     destinations  = [netbird_group.scar_gitlab.id]
   }
 }
+
+# scar_gitlab_runner -> scar_gitlab:443 — the CI runner agent reaches the GitLab coordinator
+# over the mesh (register + poll jobs). Machine-to-machine, so NO posture check. The runner is
+# image-build ONLY (ADR-0020): this is its ONLY mesh grant — no hosts:22, no deploy key. Build
+# JOBS get no sidecar and reach the registry via LOCAL docker networking, never a mesh policy.
+resource "netbird_policy" "gitlab_runner_tcp" {
+  name    = "gitlab_runner_tcp"
+  enabled = true
+  rule {
+    name          = "runner-to-gitlab"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.scar_gitlab_runner.id]
+    destinations  = [netbird_group.scar_gitlab.id]
+  }
+}

@@ -29,7 +29,8 @@ resource "netbird_dns_zone" "manamesh" {
   distribution_groups = [
     netbird_group.admin.id,
     netbird_group.hosts.id,
-    netbird_group.acc_gitlab.id, # GitLab users resolve gitlab/registry.manamesh.org (trusted dev audience)
+    netbird_group.acc_gitlab.id,         # GitLab users resolve gitlab/registry.manamesh.org (trusted dev audience)
+    netbird_group.scar_gitlab_runner.id, # the CI runner resolves gitlab.manamesh.org (coordinator); it has no A-record of its own
   ]
 }
 

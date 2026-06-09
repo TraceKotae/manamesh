@@ -107,3 +107,18 @@ resource "netbird_setup_key" "gitlab" {
     netbird_group.scar_gitlab.id,
   ]
 }
+
+# gitlab-runner — Phase 5.2b CI runner (ADR-0017/0020). SOURCE-ONLY peer: the runner agent
+# reaches scar_gitlab:443 over the mesh to register + pull jobs; build JOBS get no sidecar and
+# push to the registry via LOCAL docker networking, not the mesh. No hosts:22, no deploy key —
+# the deliberate blast-radius cut (ADR-0018/0020). Persistent peer.
+resource "netbird_setup_key" "gitlab_runner" {
+  name           = "scar-gitlab-runner"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_gitlab_runner.id,
+  ]
+}

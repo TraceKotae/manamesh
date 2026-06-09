@@ -27,5 +27,6 @@ resource "netbird_group" "acc_gitlab" {
 }
 
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
-resource "netbird_group" "scar_hello" { name = "scar_hello" }   # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
-resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" } # GitLab omnibus pod (bundled nginx serves web + registry on :443)
+resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
+resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
+resource "netbird_group" "scar_gitlab_runner" { name = "scar_gitlab_runner" } # GitLab CI runner pod (image-build only, ADR-0017/0020); source-only -> scar_gitlab:443
