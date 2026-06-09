@@ -32,9 +32,12 @@ Watch with `docker logs -f nextcloud-app`.
 
 ## Image pinning (ADR-0010)
 
-All images pinned by digest. **Renovate must step Nextcloud majors one at a time (31 → 32 → 33),
-never skip** — the entrypoint hard-refuses a >1-major jump. The `cron` container is pinned to the
-**same** nextcloud digest as `app` (a version skew between them re-triggers the upgrade path).
+All images pinned by digest. **Nextcloud in-place upgrades must step majors one at a time, never
+skip** — the entrypoint hard-refuses a >1-major jump (a data-ful upgrade goes e.g. 33 → 34 → 35).
+`renovate.json` sets `separateMultipleMajor` so a multi-major catch-up arrives as separate per-major
+PRs, not one skip; merge the lowest major first. *(A fresh install with no data can target any major
+directly — the step rule is only for upgrades that preserve data.)* The `cron` container is pinned to
+the **same** nextcloud digest as `app` (a version skew between them re-triggers the upgrade path).
 
 ## Backup (ADR-0011 / onboarding §10) — declared now, orchestrated in Phase 9
 

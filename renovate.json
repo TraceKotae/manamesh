@@ -5,6 +5,7 @@
     "helpers:pinGitHubActionDigests"
   ],
   "enabledManagers": ["nix", "github-actions", "docker-compose"],
+  "separateMultipleMajor": true,
   "dependencyDashboard": true,
   "labels": ["dependencies"],
   "lockFileMaintenance": {
