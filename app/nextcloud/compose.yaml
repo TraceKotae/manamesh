@@ -57,7 +57,10 @@ services:
       POSTGRES_USER: nextcloud
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (sops -> EnvironmentFile in services.nix)}
     volumes:
-      - /var/lib/nextcloud/db:/var/lib/postgresql/data   # NVMe
+      # pg18 moved its VOLUME to the parent /var/lib/postgresql and stores the cluster in a
+      # major-version subdir (PGDATA=/var/lib/postgresql/18/docker) — docker-library/postgres#1259.
+      # Mount the PARENT here, NOT the pre-18 /var/lib/postgresql/data, or pg18 refuses to start.
+      - /var/lib/nextcloud/db:/var/lib/postgresql        # NVMe (cluster lands in 18/docker subdir)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nextcloud -d nextcloud"]
       interval: 10s
