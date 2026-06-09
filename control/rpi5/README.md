@@ -44,6 +44,15 @@ Safety (ADR-0022): a `tofu apply` has no rollback, so broken HCL is blocked by t
 recovered by `git revert` (which the loop then auto-applies) — the Pi reaches the
 NetBird API + GitHub off the mesh data plane, so it can never lock itself out.
 
+**Break-glass (making an out-of-band change hold).** The loop reverts anything not in
+`deploy` within ~5 min, so an emergency dashboard edit / manual `apply` only sticks
+while the applier is **off**:
+1. **Power off the Pi** (power button) — kills the applier; `systemctl stop
+   manamesh-tofu-reconcile.timer` is the soft equivalent.
+2. Make the change (dashboard or local `manamesh-tofu apply`).
+3. **Codify it into git and land it on `deploy` before powering the Pi back on** — on
+   boot it reconciles after `OnBootSec=2min` and reverts anything un-codified.
+
 ## Layout on the box
 
 | Path | What |

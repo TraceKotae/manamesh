@@ -36,6 +36,26 @@ This **amends ADR-0018** (mesh moves from "alert-only" to "auto") and **ADR-0020
 (the Pi applier becomes autonomous). The daily drift `plan` (ADR-0018) is retained as
 a redundant out-of-band-drift detector and Phase-9 alert source.
 
+### Break-glass: making an out-of-band change *hold*
+
+The loop reverts any un-codified change within ~5 min, so a genuine emergency action —
+a NetBird dashboard edit, or a manual `manamesh-tofu apply` of an un-merged change —
+is undone on the next tick unless the applier is **stopped first**. "Break-glass"
+therefore means *break-glass while the applier is off*, and the procedure is:
+
+1. **Power off the Pi** (its physical power button) — the simplest, unambiguous kill of
+   the applier. `systemctl stop manamesh-tofu-reconcile.timer` is the soft equivalent
+   when the Pi is reachable.
+2. Make the out-of-band change (dashboard, or local `manamesh-tofu apply`).
+3. **Codify the equivalent change into git and land it on `deploy` BEFORE the Pi comes
+   back up.** On boot the loop reconciles after `OnBootSec=2min`; if the change isn't in
+   `deploy` by then, it is reverted (power-on-before-codify = your fix is undone ~2 min
+   later). The fast forward path is `git revert`/edit → merge → the loop applies it; the
+   faster path is to also `manamesh-tofu apply` locally once the Pi is back.
+
+So with the Pi **running**, git is the sole source of truth and all drift is reverted;
+the dashboard is authoritative **only while the Pi is off**.
+
 ## Why this is safe despite no mesh-state rollback
 
 A `tofu apply` cannot self-heal a bad change the way an atomic `nixos-rebuild switch`
