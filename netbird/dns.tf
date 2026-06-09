@@ -54,3 +54,16 @@ resource "netbird_dns_record" "kopia" {
   type    = "A"
   content = data.netbird_peer.kopia.ip
 }
+
+# hello — the throwaway pod proving the full DNS -> mesh -> nginx -> wildcard chain
+# (Phase 5.1). Its sidecar enrolled in cycle 2b, so its mesh IP now exists for the
+# data-source lookup. Resolves for admin (nixmain) via the zone distribution and is
+# reachable on :443 via the admin_hello_tcp policy. (Remove with the hello pod.)
+data "netbird_peer" "hello" { name = "hello" }
+
+resource "netbird_dns_record" "hello" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "hello.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.hello.ip
+}
