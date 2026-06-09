@@ -10,6 +10,17 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
 - Access (ADR-0013): **`acc_gitlab` → `:443`** = regular use (web/git/registry, declarative
   membership); **`admin` → `hosts:22`** = box admin (`gitlab-ctl` / `gitlab-rails console`).
 
+## CI runner + instance settings (Phase 5.2b)
+
+- The **image-build runner** is its own pod — `app/gitlab-runner/` (ADR-0017/0020). It is the only
+  consumer that pushes to the registry; build jobs run rootless (`moby/buildkit:rootless`).
+- **Auto DevOps is disabled instance-wide** (`auto_devops_enabled = false`). manamesh runs **only
+  explicit `.gitlab-ci.yml` pipelines** — left on, GitLab injects an Auto DevOps `build` (dind!) +
+  scanning jobs into every project. This is a GitLab **application setting** living in its **DB**
+  (no omnibus/gitlab.rb knob), so it is captured by the backup below, **not by git** — on a
+  from-scratch rebuild re-apply it headlessly: `PUT /api/v4/application/settings`
+  `auto_devops_enabled=false` (GitLab app-admin via the API, not an infra dashboard).
+
 ## Backup (ADR-0011 / onboarding §10) — declared now, orchestrated in Phase 9
 
 GitLab is backup-isolated by construction — **two distinct, isolated Kopia sources**:

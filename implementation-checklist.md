@@ -59,10 +59,10 @@ The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate
 
 ### Phase 5.2 — GitLab: image build + registry only (ADR-0017)
 *No longer the engine (ADR-0020) — just builds custom images for Phase 7.*
-- [ ] Capacity check (msa2 RAM headroom) before the co-resident stack.
-- [ ] `app/gitlab/` (omnibus; repos+DB on NVMe; registry/artifacts/LFS on NAS NFS); `scar_gitlab`/`acc_gitlab`, DNS, **omnibus-nginx TLS** with the wildcard.
-- [ ] Instance-wide **docker-executor runner**, `privileged=false`, rootless BuildKit; `scar_gitlab_runner` (source-only; no hosts:22, no deploy key).
-- **Gate:** GitLab reachable over the mesh with valid TLS; a CI job **builds + pushes** a test image **rootless** (no privileged/dind).
+- [x] Capacity check (msa2 RAM headroom) before the co-resident stack.
+- [x] `app/gitlab/` (omnibus; repos+DB on NVMe; registry/artifacts/LFS on NAS NFS); `scar_gitlab`/`acc_gitlab`, DNS, **omnibus-nginx TLS** with the wildcard.
+- [x] Instance-wide **docker-executor runner**, `privileged=false`, rootless BuildKit; `scar_gitlab_runner` (source-only; no hosts:22, no deploy key) — `app/gitlab-runner/`, control-plane socket only (ADR-0017 amended: no socket *in jobs*).
+- **Gate ✅ PASSED** — GitLab live over the mesh with browser-trusted TLS; the `manamesh-ci` runner (pod + `scar_gitlab_runner` sidecar, docker executor `privileged=false`) ran a CI job that built `alpine` with `moby/buildkit:rootless` (**no privileged/dind/socket-in-job**) and **pushed to `registry.manamesh.org`** — the sidecar-less job reached the registry via the `manamesh-ci` docker-DNS alias with JWT job-token auth; blobs landed on the NAS (`/tank/gitlab/registry`). Instance Auto DevOps disabled (explicit pipelines only).
 
 ## Phase 6 — Nextcloud: first app driven by GitOps (new-service-onboarding.md)
 *First service deployed entirely through the loop — merge → flake-check → `deploy` → host pull, never hand-deployed — and the first full end-to-end exercise of the pod pattern.*

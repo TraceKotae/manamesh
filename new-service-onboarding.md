@@ -49,6 +49,7 @@
 
 ## 7. Custom image build (ADR-0017) — only for in-house code
 - Source in `app/<svc>/`; the GitLab instance-wide runner builds it with **rootless BuildKit** (no privileged/dind), pushes to the GitLab registry; pin the digest in `compose.yaml`; Renovate bumps it.
+- The build runs from the service's **own `.gitlab-ci.yml`** — the instance has **Auto DevOps off** (no implicit pipelines; see `app/gitlab/README.md`). The `manamesh-ci` runner is instance-wide + untagged; use a `moby/buildkit:rootless` job (`entrypoint: [""]`, `BUILDKITD_FLAGS=--oci-worker-no-process-sandbox`, `buildctl-daemonless.sh build … --output …push=true`) with `$CI_REGISTRY_USER`/`$CI_REGISTRY_PASSWORD` auth — jobs reach the registry over the `manamesh-ci` docker network.
 
 ## 8. Egress (ADR-0016)
 - Internet egress is **already available** to every pod — no action. Inbound stays mesh-only.

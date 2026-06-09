@@ -4,6 +4,7 @@
 - Date: 2026-06-06
 - Deciders: Daniel
 - **Amended by ADR-0020 (2026-06-09):** the runner is **image-build ONLY**. The "Runner topology" below — runner also runs `terraform apply` + fast-forwards `deploy` — is **superseded**: the deploy path is decoupled from the estate (GitHub-hosted Actions gate + FF `deploy`; the Pi runs terraform). Read that section through ADR-0020; the **BuildKit-rootless build mechanism and the storage layout below still stand**.
+- **Amended 2026-06-09 (Phase 5.2b, implemented):** "no host docker socket" is narrowed to **no socket *in build jobs***. A runner-as-a-pod **docker executor** must reach a Docker daemon to spawn its (unprivileged, rootless-buildkit) job containers, so the **runner container** mounts the host `/var/run/docker.sock` for the *control plane only*; the build **jobs** never receive it (they build with `moby/buildkit:rootless`, `seccomp=unconfined`, native rootless overlayfs on the 6.18 kernel — no privileged, no dind, no socket). The socket is held by the trusted, pinned `gitlab-runner` agent, not by job code. The documented hardening *if a less-trusted contributor model arrives* is a **dedicated rootless dockerd** for the executor (a runner compromise would then yield an unprivileged user, not host root) — deferred as over-scoped for ~8 trusted devs building first-party images.
 
 ## Context
 
@@ -14,7 +15,7 @@ Several services are custom code (Whisper, the Python workers), so their images 
 ### Build mechanism — official BuildKit, rootless
 
 - Custom services keep their source in `app/<svc>/` (Dockerfile + src, ADR-0016).
-- The **GitLab instance-wide runner uses the docker executor with `privileged = false`**. Image builds use **BuildKit run rootless** — the official Docker build engine (since Docker 23, `docker build`/`buildx` *is* BuildKit), launched as a non-root standalone process (`buildkitd` rootless / `moby/buildkit:rootless`), driven by `docker buildx` (remote driver) or `buildctl`. **No dind, no `--privileged`, no host docker socket.**
+- The **GitLab instance-wide runner uses the docker executor with `privileged = false`**. Image builds use **BuildKit run rootless** — the official Docker build engine (since Docker 23, `docker build`/`buildx` *is* BuildKit), launched as a non-root standalone process (`buildkitd` rootless / `moby/buildkit:rootless`), driven by `docker buildx` (remote driver) or `buildctl`. **No dind, no `--privileged`, no docker socket *in jobs*** (the docker executor's control-plane socket is the amended exception in the header — jobs stay socket-free).
 - Rootless BuildKit needs user namespaces + fuse-overlayfs and, depending on the kernel, `seccomp=unconfined`/`apparmor=unconfined` (far less than privileged). Because we own the runner, we grant exactly those per-job; the precise opts are **validated on our kernel at the GitLab phase**.
 - Built images push to the **GitLab container registry**, are **pinned by digest** in the service's `app/<svc>/compose.yaml`, and **Renovate** bumps them (ADR-0010).
 
@@ -49,7 +50,7 @@ Registry-on-NFS caveat: run **registry garbage-collection carefully** (registry 
 
 - **Kaniko** — rejected: unmaintained as of 2026.
 - **dind (`--privileged`)** — rejected: the privileged hole.
-- **Host docker socket** — rejected: gives build jobs root-equivalent control of the host daemon and every running service container.
+- **Host docker socket** — rejected *for build jobs*: it would give a build job root-equivalent control of the host daemon and every running service container. (Amended 5.2b: the rejection is about **jobs**; the runner agent's own control-plane socket for the docker executor is accepted — see the header amendment.)
 - **Buildah** — viable rootless fallback if BuildKit rootless fights the kernel; loses build caching.
 - **Nix `dockerTools` images** — reproducible and daemonless, the purist option, but requires Nix-packaging each app; deferred in favour of familiar Dockerfiles + BuildKit.
 - **MinIO/object storage for blobs** — rejected by preference; NFS only.
