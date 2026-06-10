@@ -73,7 +73,7 @@ services:
   # state is transient/reconstructible, so it is BACKUP-EXEMPT (app/nextcloud/README). Must actually
   # require the password (else it's security theatre). Reached by the app at 127.0.0.1:6379.
   redis:
-    image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    image: redis:8-alpine@sha256:09160599abd229764c0fb44cb6be640294e1d360a54b19985ab4843dcf2d90f1
     container_name: nextcloud-redis
     network_mode: "service:sidecar"
     depends_on:
