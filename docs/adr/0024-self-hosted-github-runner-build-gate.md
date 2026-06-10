@@ -159,10 +159,18 @@ runners out of the *apply* path; 0024 adds one to the *build* path with a cloud 
   by merging the Phase 6.5 close-out itself with the runner deliberately stopped (gate ran
   on cloud, `deploy` advanced hands-off). Ephemeral cycle observed: job → deregister →
   fresh registration "Listening for Jobs".
+- **Maintenance switch:** `manamesh.ciRunner.enable` (default `true`) — the house GitOps
+  toggle idiom (pods, deploy-pull, the planned kopia idle-shutdown). OFF stops the unit,
+  which gracefully **deregisters** the ephemeral runner (box-verified: API listing drops
+  to zero), so `pick` falls to the cloud floor within one pull tick — registration state
+  IS the router interface, no second flag to keep coherent. Off also means the second
+  code-exec agent is *gone* from msa2, not merely unrouted. Both flip directions
+  self-apply through the loop (disable gates on msa2, enable gates on cloud).
 - **Housekeeping:** bounded weekly `nix.gc` on msa2 (`--delete-older-than 30d`, Mon 02:30
   Berlin = deploy quiet window) — CI churn writes into the store and nothing on the estate
   GC'd before; 30 d keeps a month of rollback generations while the system-profile root
-  keeps the warm majority.
+  keeps the warm majority. Deliberately outside the runner switch (deploy-pull churn
+  exists regardless).
 
 ## Alternatives considered
 
