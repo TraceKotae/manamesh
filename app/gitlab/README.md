@@ -21,6 +21,29 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   from-scratch rebuild re-apply it headlessly: `PUT /api/v4/application/settings`
   `auto_devops_enabled=false` (GitLab app-admin via the API, not an infra dashboard).
 
+## Monorepo mirror + registry pull (Phase 7, ADR-0025) — DB-side objects
+
+The custom-image pipeline builds from a **one-way mirror** of the monorepo: msa2 pushes its
+deployed checkout to the private project **`manamesh/manamesh`** every 5 min
+(`hosts/msa2/gitlab-mirror.nix`). GitHub stays the only source of truth; never push to the
+mirror directly (the mirror unit will then fail by design — plain push, no force).
+
+Like the runner registration and `auto_devops_enabled=false` above, these are **DB-side**
+objects — captured by the backup, not by git. On a from-scratch rebuild, re-provision
+headlessly with a short-lived admin PAT (mint via `gitlab-rails runner`, e.g.
+`user.personal_access_tokens.create!(scopes: ['api'], name: …, expires_at: 1.day.from_now)`,
+then **revoke after use** — no admin credential persists):
+
+| Object | API | Notes |
+|---|---|---|
+| Group `manamesh` + private project `manamesh/manamesh` | `POST /groups`, `POST /projects` | default branch `main` (created by the first mirror push) |
+| Project access token `monorepo-mirror` | `POST /projects/:id/access_tokens` | `write_repository`, access_level 40 (protected `main`); **expires 2027-06-01** — re-mint + re-sops before then; authenticates as the project bot user, not an admin |
+| Deploy token `msa2-registry-pull` | `POST /projects/:id/deploy_tokens` | `read_registry` only; registry-only identity (no GitLab login); no expiry |
+
+Both token values live sops-encrypted in `app/gitlab/secrets.yaml`
+(`gitlab_mirror_token`, `gitlab_registry_pull_user`/`_token`); msa2 renders the deploy token
+into `/run/secrets/rendered/docker/config.json` for `DOCKER_CONFIG`-opted pod units.
+
 ## Backup (ADR-0011 / onboarding §10) — declared now, orchestrated in Phase 9
 
 GitLab is backup-isolated by construction — **two distinct, isolated Kopia sources**:

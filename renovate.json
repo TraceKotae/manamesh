@@ -4,7 +4,7 @@
     "config:recommended",
     "helpers:pinGitHubActionDigests"
   ],
-  "enabledManagers": ["nix", "github-actions", "docker-compose"],
+  "enabledManagers": ["nix", "github-actions", "docker-compose", "dockerfile", "pip_requirements"],
   "separateMultipleMajor": true,
   "dependencyDashboard": true,
   "labels": ["dependencies"],
@@ -12,5 +12,13 @@
     "enabled": true,
     "schedule": ["at any time"]
   },
-  "nix": { "enabled": true }
+  "nix": { "enabled": true },
+  "packageRules": [
+    {
+      "description": "Mesh-only registry: GitHub-hosted Renovate cannot reach it, so custom-image digests are pinned manually (ADR-0025 two-PR cadence)",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["registry.manamesh.org/**"],
+      "enabled": false
+    }
+  ]
 }

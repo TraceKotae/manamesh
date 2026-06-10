@@ -3,9 +3,10 @@
 {
   imports = [
     ./services.nix
-    ./storage.nix   # NFS mount of the NAS tank over the mesh (ADR-0014)
-    ./tls.nix       # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
-    ./ci-runner.nix # self-hosted build-gate runner, fast lane w/ cloud fallback (ADR-0024)
+    ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
+    ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
+    ./ci-runner.nix     # self-hosted build-gate runner, fast lane w/ cloud fallback (ADR-0024)
+    ./gitlab-mirror.nix # one-way monorepo mirror into in-house GitLab (ADR-0025)
   ];
 
   networking.hostName = "msa2";
