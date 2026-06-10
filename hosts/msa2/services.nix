@@ -71,6 +71,10 @@
     "d /var/lib/nextcloud 0751 root root -"
     "d /var/lib/nextcloud/html 0755 33 33 -"
     "d /var/lib/nextcloud/db 0700 70 70 -"
+    # whisper (Phase 7): HF model cache on the NVMe hot tier; container runs as root and
+    # writes the cache itself, so root 0755 agrees with what the entrypoint produces.
+    "d /var/lib/whisper 0755 root root -"
+    "d /var/lib/whisper/model-cache 0755 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -183,4 +187,26 @@
       ${pkgs.docker}/bin/docker exec nextcloud-nginx nginx -s reload || true
     '';
   };
+
+  # whisper — Phase 7: the FIRST pipeline-built custom service (ADR-0017/0025) and the
+  # first S2S pod (sidecar + app, NO nginx/DNS/TLS — srv_acc_whisper -> scar_whisper:8000
+  # is the access boundary, WireGuard the encryption). Quality over speed by directive:
+  # float32 large-v3 on 8 pinned physical cores, one job at a time, FIFO queue
+  # (app/whisper/ — compose pins the pipeline-built image by digest).
+  sops.secrets."whisper_nb_setup_key".sopsFile = ../../app/whisper/secrets.yaml;
+  sops.templates."whisper-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."whisper_nb_setup_key"}";
+
+  manamesh.pods.whisper = {
+    enable = true;
+    dir = ../../app/whisper;
+    netbird.keyFile = config.sops.templates."whisper-nb.env".path;
+  };
+
+  # The pod's compose pulls registry.manamesh.org/… — point docker's CLIENT config at the
+  # deploy-token auth rendered above (docker-registry-config.json). The env scopes the
+  # credential to exactly this unit's docker/compose invocations; root's ~/.docker and
+  # every other pod stay untouched (ADR-0025).
+  systemd.services.manamesh-pod-whisper.environment.DOCKER_CONFIG =
+    "/run/secrets/rendered/docker";
 }

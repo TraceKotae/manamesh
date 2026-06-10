@@ -1,0 +1,60 @@
+# app/whisper — S2S pod: NetBird sidecar + whisper API sharing one netns (ADR-0003/0016).
+# No nginx, no DNS, no TLS: workers hit the sidecar's mesh IP on :8000; WireGuard is the
+# encryption, srv_acc_whisper -> scar_whisper:8000 is the access boundary (onboarding §0).
+#
+# The whisper image is the estate's FIRST pipeline-built artifact (ADR-0017/0025):
+# GitLab CI builds it rootless from app/whisper/ on the monorepo mirror and pushes
+# registry.manamesh.org/manamesh/manamesh/whisper:<short-sha>; the digest below is pinned
+# manually (two-PR cadence — Renovate can't reach the mesh registry). msa2's dockerd
+# authenticates via DOCKER_CONFIG on the pod unit (deploy token, hosts/msa2/services.nix).
+
+services:
+  sidecar:
+    # Same digest as the hello/nextcloud sidecars (ADR-0010).
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: whisper-sidecar
+    hostname: whisper                    # peer name in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template whisper-nb.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: whisper
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel-mode WG: netstack can't serve a netns sibling (ADR-0003)
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+
+  whisper:
+    image: registry.manamesh.org/manamesh/manamesh/whisper:6880a24d@sha256:d1a1c94c199811a6251115b9fe7910ed753728634a26fd548ad53de5b5c83558
+    container_name: whisper-api
+    network_mode: "service:sidecar"      # one mesh identity for the pod
+    depends_on:
+      - sidecar
+    environment:
+      # Quality over speed (deliberate, session-directive): float32 large-v3 on CPU.
+      # int8 / turbo stay available behind these envs but are never the default.
+      WHISPER_MODEL: large-v3
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: float32
+      # Matches cpuset below — ctranslate2 must not size itself for all 32 threads.
+      WHISPER_CPU_THREADS: "8"
+    # 8 PHYSICAL cores, explicitly pinned (msa2 SMT siblings are N/N+16, so 0-7 is one
+    # thread on each of 8 distinct cores — verified via lscpu). GitLab/Nextcloud keep
+    # the other 24 threads.
+    cpuset: "0-7"
+    # float32 large-v3 ≈ 6-7 GB weights + decode overhead; hard cap well clear of it.
+    mem_limit: 16g
+    volumes:
+      # Model cache on the NVMe hot tier (ADR-0014/0016) — NOT in the image; survives
+      # deploys, reconstructible from HF (backup-exempt, see README).
+      - /var/lib/whisper/model-cache:/root/.cache/huggingface
+    restart: unless-stopped
+    # No ports: — inbound is mesh-only via the shared netns (ADR-0016).
+
+volumes:
+  nb-state:
