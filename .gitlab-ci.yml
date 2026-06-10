@@ -1,0 +1,14 @@
+# Monorepo CI for the GitLab MIRROR (ADR-0025). This file is inert on GitHub —
+# only gitlab.manamesh.org/manamesh/manamesh runs it, on every mirror push of
+# the deployed monorepo (hosts/msa2/gitlab-mirror.nix).
+#
+# Per ADR-0016, each custom service keeps its own CI in app/<svc>/.gitlab-ci.yml
+# and is include:d here; its jobs gate themselves with rules:changes on the
+# service folder, so a push touching no custom service creates no pipeline at
+# all. Builds follow ADR-0017 (rootless BuildKit -> registry, tag = short SHA).
+stages:
+  - test
+  - build
+
+include:
+  - local: app/whisper/.gitlab-ci.yml

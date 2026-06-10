@@ -27,3 +27,8 @@ crash.log
 
 # Claude Code session artifacts
 .claude/
+
+# Python (whisper + future workers): local test runs must never enter the pod src hash
+__pycache__/
+*.py[cod]
+.pytest_cache/

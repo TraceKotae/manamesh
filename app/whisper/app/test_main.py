@@ -1,0 +1,385 @@
+"""Unit tests for the custom Whisper API wrapper.
+
+Tests parameter parsing, response formatting, and endpoint behavior.
+Does NOT require a loaded model — mocks WhisperModel where needed.
+
+The pre-Phase-7 tests are kept verbatim as the byte-compatibility oracle for
+the two existing workers (D&D pipeline parses verbose_json, obsidianai parses
+plain json); the Phase-7 additions cover the new queue semantics and params.
+"""
+
+import json
+import threading
+import time
+import unittest
+
+from app.main import (
+    format_json_response,
+    format_response,
+    format_srt,
+    format_verbose_json_response,
+    format_vtt,
+    parse_bool_form,
+    parse_temperature,
+    parse_vad_parameters,
+    _segments_to_text,
+)
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+class _FakeInfo:
+    """Mimics faster-whisper's TranscriptionInfo for response formatting."""
+    def __init__(self, language="en", duration=12.5):
+        self.language = language
+        self.duration = duration
+
+
+SAMPLE_SEGMENTS = [
+    {
+        "id": 0,
+        "start": 0.0,
+        "end": 3.5,
+        "text": " Hello, this is a test.",
+        "temperature": 0.0,
+        "avg_logprob": -0.25,
+        "compression_ratio": 1.1,
+        "no_speech_prob": 0.01,
+    },
+    {
+        "id": 1,
+        "start": 3.5,
+        "end": 7.2,
+        "text": " Second segment here.",
+        "temperature": 0.0,
+        "avg_logprob": -0.30,
+        "compression_ratio": 1.2,
+        "no_speech_prob": 0.02,
+    },
+]
+
+
+# ---------------------------------------------------------------------------
+# Temperature parsing
+# ---------------------------------------------------------------------------
+
+class TestParseTemperature(unittest.TestCase):
+    def test_single_value(self):
+        self.assertEqual(parse_temperature("0.0"), [0.0])
+
+    def test_comma_list(self):
+        self.assertEqual(
+            parse_temperature("0.0,0.2,0.4"),
+            [0.0, 0.2, 0.4],
+        )
+
+    def test_default_fallback_list(self):
+        result = parse_temperature("0.0,0.2,0.4,0.6,0.8,1.0")
+        self.assertEqual(result, [0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
+
+    def test_spaces_around_values(self):
+        self.assertEqual(parse_temperature(" 0.0 , 0.5 "), [0.0, 0.5])
+
+    def test_single_nonzero(self):
+        self.assertEqual(parse_temperature("0.7"), [0.7])
+
+    def test_empty_parts_ignored(self):
+        self.assertEqual(parse_temperature("0.0,,0.5"), [0.0, 0.5])
+
+
+# ---------------------------------------------------------------------------
+# Boolean form parsing
+# ---------------------------------------------------------------------------
+
+class TestParseBoolForm(unittest.TestCase):
+    def test_true_lowercase(self):
+        self.assertTrue(parse_bool_form("true"))
+
+    def test_true_mixed_case(self):
+        self.assertTrue(parse_bool_form("True"))
+
+    def test_true_one(self):
+        self.assertTrue(parse_bool_form("1"))
+
+    def test_true_yes(self):
+        self.assertTrue(parse_bool_form("yes"))
+
+    def test_false_lowercase(self):
+        self.assertFalse(parse_bool_form("false"))
+
+    def test_false_zero(self):
+        self.assertFalse(parse_bool_form("0"))
+
+    def test_false_empty_string(self):
+        self.assertFalse(parse_bool_form(""))
+
+    def test_false_no(self):
+        self.assertFalse(parse_bool_form("no"))
+
+
+# ---------------------------------------------------------------------------
+# Text extraction
+# ---------------------------------------------------------------------------
+
+class TestSegmentsToText(unittest.TestCase):
+    def test_joins_stripped(self):
+        text = _segments_to_text(SAMPLE_SEGMENTS)
+        self.assertEqual(text, "Hello, this is a test. Second segment here.")
+
+    def test_empty_segments(self):
+        self.assertEqual(_segments_to_text([]), "")
+
+    def test_single_segment(self):
+        text = _segments_to_text([SAMPLE_SEGMENTS[0]])
+        self.assertEqual(text, "Hello, this is a test.")
+
+
+# ---------------------------------------------------------------------------
+# JSON response format
+# ---------------------------------------------------------------------------
+
+class TestFormatJsonResponse(unittest.TestCase):
+    def test_has_text_key(self):
+        result = format_json_response(SAMPLE_SEGMENTS, _FakeInfo())
+        self.assertIn("text", result)
+        self.assertEqual(result["text"], "Hello, this is a test. Second segment here.")
+
+    def test_no_segments_key(self):
+        result = format_json_response(SAMPLE_SEGMENTS, _FakeInfo())
+        self.assertNotIn("segments", result)
+
+    def test_empty(self):
+        result = format_json_response([], _FakeInfo())
+        self.assertEqual(result["text"], "")
+
+
+# ---------------------------------------------------------------------------
+# Verbose JSON response format
+# ---------------------------------------------------------------------------
+
+class TestFormatVerboseJsonResponse(unittest.TestCase):
+    def test_has_all_fields(self):
+        result = format_verbose_json_response(SAMPLE_SEGMENTS, _FakeInfo("de", 42.0))
+        self.assertEqual(result["text"], "Hello, this is a test. Second segment here.")
+        self.assertEqual(result["language"], "de")
+        self.assertEqual(result["duration"], 42.0)
+        self.assertEqual(len(result["segments"]), 2)
+
+    def test_segments_structure(self):
+        result = format_verbose_json_response(SAMPLE_SEGMENTS, _FakeInfo())
+        seg = result["segments"][0]
+        self.assertEqual(seg["start"], 0.0)
+        self.assertEqual(seg["end"], 3.5)
+        self.assertIn("text", seg)
+
+    def test_none_info_fallback(self):
+        result = format_verbose_json_response(SAMPLE_SEGMENTS, None)
+        self.assertEqual(result["language"], "unknown")
+        self.assertEqual(result["duration"], 0.0)
+
+
+# ---------------------------------------------------------------------------
+# SRT format
+# ---------------------------------------------------------------------------
+
+class TestFormatSrt(unittest.TestCase):
+    def test_basic_format(self):
+        srt = format_srt(SAMPLE_SEGMENTS)
+        self.assertIn("1\n00:00:00,000 --> 00:00:03,500", srt)
+        self.assertIn("2\n00:00:03,500 --> 00:00:07,200", srt)
+        self.assertIn("Hello, this is a test.", srt)
+
+    def test_empty(self):
+        self.assertEqual(format_srt([]), "")
+
+    def test_long_timestamp(self):
+        seg = [{"start": 3661.5, "end": 3665.0, "text": " Hour mark."}]
+        srt = format_srt(seg)
+        self.assertIn("01:01:01,500 --> 01:01:05,000", srt)
+
+
+# ---------------------------------------------------------------------------
+# VTT format
+# ---------------------------------------------------------------------------
+
+class TestFormatVtt(unittest.TestCase):
+    def test_starts_with_webvtt(self):
+        vtt = format_vtt(SAMPLE_SEGMENTS)
+        self.assertTrue(vtt.startswith("WEBVTT"))
+
+    def test_dot_separator(self):
+        vtt = format_vtt(SAMPLE_SEGMENTS)
+        # VTT uses dot, not comma, for milliseconds
+        self.assertIn("00:00:00.000 --> 00:00:03.500", vtt)
+
+    def test_empty(self):
+        vtt = format_vtt([])
+        self.assertEqual(vtt, "WEBVTT\n")
+
+
+# ---------------------------------------------------------------------------
+# format_response dispatch
+# ---------------------------------------------------------------------------
+
+class TestFormatResponse(unittest.TestCase):
+    def test_json_default(self):
+        resp = format_response(SAMPLE_SEGMENTS, _FakeInfo(), "json")
+        body = json.loads(resp.body)
+        self.assertIn("text", body)
+        self.assertNotIn("segments", body)
+
+    def test_verbose_json(self):
+        resp = format_response(SAMPLE_SEGMENTS, _FakeInfo(), "verbose_json")
+        body = json.loads(resp.body)
+        self.assertIn("segments", body)
+        self.assertIn("language", body)
+        self.assertIn("duration", body)
+
+    def test_text_format(self):
+        resp = format_response(SAMPLE_SEGMENTS, _FakeInfo(), "text")
+        self.assertEqual(resp.media_type, "text/plain")
+        self.assertIn(b"Hello", resp.body)
+
+    def test_srt_format(self):
+        resp = format_response(SAMPLE_SEGMENTS, _FakeInfo(), "srt")
+        self.assertIn(b"-->", resp.body)
+
+    def test_vtt_format(self):
+        resp = format_response(SAMPLE_SEGMENTS, _FakeInfo(), "vtt")
+        self.assertIn(b"WEBVTT", resp.body)
+
+    def test_unknown_format_defaults_to_json(self):
+        resp = format_response(SAMPLE_SEGMENTS, _FakeInfo(), "unknown")
+        body = json.loads(resp.body)
+        self.assertIn("text", body)
+
+
+# ---------------------------------------------------------------------------
+# vad_parameters parsing (Phase 7 addition)
+# ---------------------------------------------------------------------------
+
+class TestParseVadParameters(unittest.TestCase):
+    def test_none_passthrough(self):
+        self.assertIsNone(parse_vad_parameters(None))
+
+    def test_blank_is_none(self):
+        self.assertIsNone(parse_vad_parameters("   "))
+
+    def test_valid_object(self):
+        self.assertEqual(
+            parse_vad_parameters('{"min_silence_duration_ms": 500, "speech_pad_ms": 400}'),
+            {"min_silence_duration_ms": 500, "speech_pad_ms": 400},
+        )
+
+    def test_malformed_json_raises(self):
+        with self.assertRaises(ValueError):
+            parse_vad_parameters("{not json")
+
+    def test_non_object_raises(self):
+        with self.assertRaises(ValueError):
+            parse_vad_parameters("[1, 2]")
+
+
+# ---------------------------------------------------------------------------
+# Queue semantics (Phase 7 addition): one job at a time, FIFO, /health live
+# ---------------------------------------------------------------------------
+
+class TestQueueSerialization(unittest.TestCase):
+    """Endpoint-level test with the model + blocking call faked: two
+    concurrent requests must execute strictly one-after-another while
+    /health stays responsive and reports busy/queue_depth. This is the
+    regression test for the original event-loop bug (a transcription used
+    to freeze /health for its whole duration).
+
+    All requests are driven on ONE event loop (httpx.ASGITransport), exactly
+    like the single-worker uvicorn in production — asyncio.Lock is loop-bound,
+    so a thread-per-request TestClient would test the wrong thing entirely.
+    The faked blocking call still runs on the real single-thread executor."""
+
+    def setUp(self):
+        import asyncio
+        import app.main as m
+        self._m = m
+        self._saved = (m._model, m._do_transcribe, m._transcribe_lock, m._inflight)
+        self.events = []
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+        def fake_do_transcribe(tmp_path, transcribe_kwargs, use_word_ts):
+            self.events.append("start")
+            self.started.set()
+            self.release.wait(timeout=10)
+            self.events.append("end")
+            return [], _FakeInfo()
+
+        m._model = object()  # pretend loaded; _do_transcribe never touches it
+        m._do_transcribe = fake_do_transcribe
+        m._transcribe_lock = asyncio.Lock()  # fresh lock, unbound to any prior loop
+        m._inflight = 0
+
+    def tearDown(self):
+        (self._m._model, self._m._do_transcribe,
+         self._m._transcribe_lock, self._m._inflight) = self._saved
+
+    def test_serialized_with_live_health(self):
+        import asyncio
+        import httpx  # CI test dep
+
+        m = self._m
+
+        async def scenario():
+            transport = httpx.ASGITransport(app=m.app)  # no lifespan -> model stays faked
+            async with httpx.AsyncClient(transport=transport, base_url="http://whisper") as client:
+                files = {"file": ("a.wav", b"RIFFxxxx")}
+
+                job1 = asyncio.create_task(
+                    client.post("/v1/audio/transcriptions", files=files)
+                )
+                ok = await asyncio.to_thread(self.started.wait, 10)
+                self.assertTrue(ok, "job 1 never started")
+
+                # While job 1 blocks in the executor, the loop must serve /health.
+                h = await client.get("/health")
+                self.assertEqual(h.status_code, 200)
+                self.assertTrue(h.json()["busy"])
+
+                # Queue a second request; it must show up in queue_depth and
+                # must NOT start while job 1 holds the lock.
+                self.started.clear()
+                job2 = asyncio.create_task(
+                    client.post("/v1/audio/transcriptions", files=files)
+                )
+                deadline = time.monotonic() + 10
+                while time.monotonic() < deadline:
+                    h = await client.get("/health")
+                    if h.json().get("queue_depth") == 1:
+                        break
+                    await asyncio.sleep(0.05)
+                else:
+                    self.fail("second request never showed up in queue_depth")
+                self.assertEqual(self.events, ["start"])
+
+                # Let job 1 finish; job 2 runs straight through the set gate.
+                self.release.set()
+                r1 = await job1
+                ok = await asyncio.to_thread(self.started.wait, 10)
+                self.assertTrue(ok, "job 2 never started")
+                r2 = await job2
+
+                self.assertEqual(self.events, ["start", "end", "start", "end"])
+                for r in (r1, r2):
+                    self.assertEqual(r.status_code, 200)
+                    self.assertEqual(r.json(), {"text": ""})
+
+                # Drained: idle again.
+                h = (await client.get("/health")).json()
+                self.assertFalse(h["busy"])
+                self.assertEqual(h["queue_depth"], 0)
+
+        asyncio.run(scenario())
+
+
+if __name__ == "__main__":
+    unittest.main()
