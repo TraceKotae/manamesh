@@ -4,6 +4,12 @@
 - Date: 2026-06-09
 - Deciders: Daniel
 - Amends: ADR-0008, ADR-0017, ADR-0018 (the "one GitLab runner builds images + applies terraform + advances `deploy`" model)
+- **Amended 2026-06-10: activation-failure rollback.** "Atomic switch" only ever covered
+  eval/build failures. A commit that *builds* but fails to *activate* (`nixos-rebuild switch`
+  nonzero — a unit refused to start, e.g. a pod's `compose up`) has already moved the profile
+  and torn down the old units: quarantine alone left the host live on the broken generation
+  until a fix-SHA arrived (2× ~20 min Nextcloud downtime, 2026-06-09). The loop now rolls
+  back to the prior generation (the health-check mechanism) before quarantining. See §2.
 
 ## Context
 
@@ -21,7 +27,8 @@ Split the one-runner role into three parts, **none of which depends on the deplo
 ### 2. Per-host convergence → the pull loop (`modules/deploy-pull.nix`)
 Each host pulls `deploy` from GitHub over **SSH-over-443** (`ssh.github.com:443` — the router allows outbound 443, not 22) with its own **read-only deploy key** (sops, per host, individually revocable), every 5 min in 06:00–24:00 UTC, `ls-remote`-gated to a near-no-op when unchanged. Safety, in layers:
 - the switch + health-check + rollback run in a **detached `systemd-run` transient unit** — a deploy that changes the loop's *own* unit (a nixpkgs bump, or an edit to this module) would otherwise have `switch-to-configuration` restart the loop mid-rebuild and kill it before verification (`restartIfChanged=false` is not sufficient when the script itself changes);
-- **atomic switch** (a failed eval/build cannot apply);
+- **atomic build** (the toplevel builds *before* any activation — a failed eval/build cannot apply);
+- **activation rollback** *(amendment 2026-06-10)* — a built commit whose **activation** fails (a unit refused to start; the ADR-0021 dbus-refusal class) is *not* atomic: the profile has moved and old units are down, so the loop rolls back to the prior generation before quarantining — never stranded live on an unvalidated generation. (For the dbus-refusal class the rollback's own activation may refuse again — best-effort, logged; no worse than a stall, and the profile pointer stays truthful.);
 - per-host **health-check incl. storage gates** (sshd + mesh + ZFS `tank` import on nas/kopia, NFS automount on msa2) → **auto-rollback** to the prior generation on failure;
 - **quarantine** of a bad sha so the loop doesn't rebuild it every tick;
 - **per-host splay** (0/90/180 s) so a build-passing-but-runtime-broken deploy can't take all three at once.

@@ -15,9 +15,19 @@
 # Safety in layers (recovery backstop = physical/USB console — accepted, fork C):
 #   * ls-remote gate  — an idle tick is one cheap `git ls-remote`; no fetch / eval /
 #                       build / switch while `deploy` is unchanged.
-#   * atomic switch   — a commit that fails to eval/build aborts the switch with the
-#                       running generation untouched (inherent to nixos-rebuild). The
-#                       sha is quarantined so the loop doesn't rebuild it every tick.
+#   * atomic build    — the toplevel is built BEFORE any activation, so a commit that
+#                       fails to eval/build changes nothing: the running generation is
+#                       untouched. The sha is quarantined so the loop doesn't rebuild it
+#                       every tick.
+#   * activation rollback — a commit that BUILDS but fails to ACTIVATE (`nixos-rebuild
+#                       switch` nonzero: a unit refused to start — e.g. a pod's `compose
+#                       up`, twice on 2026-06-09 — or an ADR-0021 critical-component
+#                       refusal) is NOT atomic: switch-to-configuration has already moved
+#                       the profile and partially activated, tearing the old units down.
+#                       Roll back to the prior generation (the same mechanism as the
+#                       health-check below), THEN quarantine — the old pod is restored in
+#                       seconds instead of the host stranded on the broken generation
+#                       until a fix-SHA lands (~20 min of Nextcloud downtime, twice).
 #   * health-check + auto-rollback — after a LIVE switch, probe liveness; on failure
 #                       revert to the prior generation via switch-to-configuration (needs
 #                       no network) and quarantine the sha. This is the ONLY remote
@@ -81,9 +91,20 @@ let
       exit 0
     fi
 
-    # Live-switchable: activate now. ATOMIC: a failed switch keeps old_gen running.
+    # Live-switchable: activate now. NOT atomic on failure: the toplevel already built
+    # above, so a nonzero exit here means ACTIVATION failed — switch-to-configuration has
+    # already moved the profile + /run/current-system and torn down/changed units (a pod
+    # unit whose `compose up` refuses lands exactly here, with the OLD pod already down).
+    # Quarantine alone would strand the host LIVE on the broken generation until a fix-SHA
+    # arrives, while the profile names a generation that never validated — so roll back
+    # first (the health-check mechanism below). For the ADR-0021 critical-component
+    # (dbus) refusal class the rollback's own switch-to-configuration may refuse again —
+    # logged best-effort; state ends no worse than the old stall, with the profile
+    # truthfully back on the prior generation either way.
     if ! ${pkgs.nixos-rebuild}/bin/nixos-rebuild switch --flake "$REPO#$HOST"; then
-      log "nixos-rebuild switch failed for $TARGET — staying on $old_gen; quarantining"
+      log "ACTIVATION failed for $TARGET — rolling back to $old_gen, then quarantining"
+      ${pkgs.nix}/bin/nix-env -p /nix/var/nix/profiles/system --set "$old_gen"
+      "$old_gen/bin/switch-to-configuration" switch || log "rollback returned nonzero"
       echo "$TARGET" > "$STATE/quarantined"; exit 1
     fi
 
