@@ -36,6 +36,17 @@ resource "netbird_group" "acc_nextcloud" {
   peers = [data.netbird_peer.nixmain.id]
 }
 
+# srv_acc_gitlab -> scar_gitlab:443 (Phase 7 / ADR-0025) — SERVER-only GitLab reach for hosts that
+# consume the build pipeline's outputs. msa2 needs it twice over: `docker pull` of custom images
+# from registry.manamesh.org at pod-deploy time, and the gitlab-mirror unit's `git push` of the
+# monorepo to gitlab.manamesh.org (one sidecar peer serves both names by SNI, so ONE grant covers
+# both). Declarative membership (msa2 enrolled long ago; auto_groups can't retag it) via the
+# data source declared in dns.tf. Humans stay on acc_gitlab — never conflated (ADR-0013).
+resource "netbird_group" "srv_acc_gitlab" {
+  name  = "srv_acc_gitlab"
+  peers = [data.netbird_peer.msa2.id]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)

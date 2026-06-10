@@ -106,6 +106,25 @@ resource "netbird_policy" "gitlab_runner_tcp" {
   }
 }
 
+# srv_acc_gitlab -> scar_gitlab:443 — server-side GitLab reach (Phase 7 / ADR-0025): msa2 pulls
+# custom images from registry.manamesh.org at deploy time and pushes the monorepo mirror to
+# gitlab.manamesh.org (same sidecar, SNI-routed — one policy covers both). Machine-to-machine,
+# so NO posture check; one-way like every grant here. Auth happens above L4 (deploy token for
+# the registry, project access token for the mirror push) — this only opens the path.
+resource "netbird_policy" "srv_acc_gitlab_tcp" {
+  name    = "srv_acc_gitlab_tcp"
+  enabled = true
+  rule {
+    name          = "gitlab-server-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_gitlab.id]
+    destinations  = [netbird_group.scar_gitlab.id]
+  }
+}
+
 # acc_nextcloud -> scar_nextcloud:443 — GENERAL Nextcloud access (web UI, sync clients,
 # WebDAV/CalDAV/CardDAV) for members of acc_nextcloud (declarative; nixmain now, friends later). The
 # Nextcloud *application admin* user enters here too — an app role, NOT box admin. Box/infra admin
