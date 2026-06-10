@@ -47,7 +47,14 @@
   systemd.timers.gitlab-mirror = {
     wantedBy = [ "timers.target" ];
     timerConfig = {
-      OnBootSec = "3min";
+      # OnActiveSec (NOT OnBootSec): relative to timer START, so the first run can
+      # never land inside the very switch that starts the timer. OnBootSec=3min was
+      # already elapsed at activation -> the service fired MID-SWITCH, hit a GitLab
+      # that the same switch was restarting (secrets.yaml changed -> pod
+      # restartTriggers), failed -> switch status 4 -> the #42 activation-rollback
+      # quarantined the whole deploy (2026-06-10). A failed mirror tick must only
+      # ever mean "retry in 5 min", never a failed deploy.
+      OnActiveSec = "2min";
       OnUnitActiveSec = "5min";
       RandomizedDelaySec = "30s";
     };
