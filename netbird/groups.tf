@@ -47,8 +47,18 @@ resource "netbird_group" "srv_acc_gitlab" {
   peers = [data.netbird_peer.msa2.id]
 }
 
+# srv_acc_whisper -> scar_whisper:8000 (Phase 7) — SERVER-only access to the whisper
+# transcription API (S2S: no nginx/DNS/TLS — WireGuard is the encryption, this policy the
+# boundary). nixmain is the gate tester / ad-hoc admin client; WORKER sidecars join via
+# their own setup keys' auto_groups (srv_acc_whisper in auto_groups), not this peers list.
+resource "netbird_group" "srv_acc_whisper" {
+  name  = "srv_acc_whisper"
+  peers = [data.netbird_peer.nixmain.id]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
 resource "netbird_group" "scar_gitlab_runner" { name = "scar_gitlab_runner" } # GitLab CI runner pod (image-build only, ADR-0017/0020); source-only -> scar_gitlab:443
 resource "netbird_group" "scar_nextcloud" { name = "scar_nextcloud" }         # Nextcloud pod sidecar (Phase 6) — nginx terminates the wildcard on :443; first loop-deployed service
+resource "netbird_group" "scar_whisper" { name = "scar_whisper" }             # whisper transcription pod (Phase 7) — S2S on :8000, first pipeline-built image

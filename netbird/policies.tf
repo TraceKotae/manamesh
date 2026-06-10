@@ -125,6 +125,24 @@ resource "netbird_policy" "srv_acc_gitlab_tcp" {
   }
 }
 
+# srv_acc_whisper -> scar_whisper:8000 — server-side access to the whisper transcription
+# API (Phase 7). S2S class (onboarding §0): plain HTTP on the WireGuard-encrypted mesh,
+# no TLS layer, no DNS record — consumers (Python workers; nixmain as gate tester) address
+# the sidecar's mesh IP directly. Machine-to-machine: NO posture check.
+resource "netbird_policy" "srv_acc_whisper_tcp" {
+  name    = "srv_acc_whisper_tcp"
+  enabled = true
+  rule {
+    name          = "whisper-api"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8000"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_whisper.id]
+    destinations  = [netbird_group.scar_whisper.id]
+  }
+}
+
 # acc_nextcloud -> scar_nextcloud:443 — GENERAL Nextcloud access (web UI, sync clients,
 # WebDAV/CalDAV/CardDAV) for members of acc_nextcloud (declarative; nixmain now, friends later). The
 # Nextcloud *application admin* user enters here too — an app role, NOT box admin. Box/infra admin

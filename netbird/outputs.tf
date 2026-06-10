@@ -41,3 +41,8 @@ output "setup_key_nextcloud" {
   value     = netbird_setup_key.nextcloud.key
   sensitive = true
 }
+
+output "setup_key_whisper" {
+  value     = netbird_setup_key.whisper.key
+  sensitive = true
+}
