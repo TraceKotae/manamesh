@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, lib, ... }:
 # msa2 — self-hosted GitHub Actions runner: the build gate's FAST LANE (ADR-0024).
 # 32c + a warm /nix/store vs the 2-vCPU cold cloud runner ≈ minutes → tens of seconds.
 # NOT a service pod (no sidecar, no mesh identity, no DNS): nothing dials a runner —
@@ -20,6 +20,12 @@
   # /run/secrets (0400 root), no docker socket (660 root:docker), nix-daemon socket
   # only. The service PATH already carries git + nix (checkout + flake check), and the
   # default nodeRuntimes ships node24 (actions/checkout@v6 declares node24).
+  #
+  # ONE runner attr ⇒ at most one CI job in flight on msa2, EVER: a GitHub runner takes
+  # one job at a time, and the pick router routes here whenever this runner is ONLINE —
+  # busy included — so gate runs QUEUE and execute strictly sequentially (Daniel's
+  # call: a queue on msa2 beats overflow-to-cloud; cloud is only for offline/absent).
+  # Scaling out would mean adding runner attrs — deliberately not done.
   services.github-runners.msa2 = {
     enable = true;
     url = "https://github.com/TraceKotae/manamesh";
@@ -27,6 +33,14 @@
     ephemeral = true; # one job per registration (ADR-0024): deregister + wipe state + re-register after EVERY job
     replace = true; # a crash mid-job leaves a stale same-name registration; never let it block the next one
     extraLabels = [ "msa2-nix" ]; # the label the workflow's pick router targets
+    serviceOverrides = {
+      # The module pins Restart=on-success (the ephemeral cycle). But with queue-on-busy
+      # routing a CRASHED listener strands every job already queued on msa2-nix — so
+      # restart on ANY exit, spaced enough that a broken registration (e.g. a revoked
+      # PAT) politely retries every 30s until a fix deploys instead of hammering GitHub.
+      Restart = lib.mkForce "always";
+      RestartSec = 30;
+    };
   };
 
   # CI churn now writes into the store and nothing on the estate GCs; bound it. 30d

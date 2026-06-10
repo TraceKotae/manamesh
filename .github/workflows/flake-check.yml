@@ -1,7 +1,10 @@
 # GitOps engine — the deploy-advance path, OFF the deployed estate (amends ADR-0008/0017/0018).
 #
-# GitHub-hosted runners run the build gate and advance the `deploy` branch the hosts
-# pull. Both jobs are SECRET-LESS by design:
+# The build gate prefers the self-hosted msa2 runner — the FAST LANE (32c, warm
+# /nix/store; ADR-0024) — with the GitHub-hosted runner as the always-available floor:
+# the `pick` job routes each run and FAILS OPEN to cloud, so the worst case is today's
+# cloud-only speed, never a blocked gate. tofu-check and the deploy advance stay
+# cloud-only (seconds; nothing local to gain). All gate jobs are SECRET-LESS by design:
 #   * `nix flake check` never decrypts sops — secrets decrypt at host *activation*
 #     with the host's own age key, never at eval/build — so zero plaintext touches
 #     GitHub (the encrypted files are already in the repo as ciphertext).
@@ -28,12 +31,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Fast-lane router (ADR-0024, amended). GitHub does NOT auto-reroute a self-hosted
+  # job to a hosted runner — targeting an offline runner queues the job until it times
+  # out. So the fallback is engineered: route to msa2 whenever an ONLINE msa2-nix
+  # runner is registered — busy INCLUDED, by design (Daniel, 2026-06-10): gate runs
+  # QUEUE on the single runner and execute strictly sequentially; overflow never goes
+  # to cloud. Cloud is reserved for the failure the floor exists for — runner
+  # offline/absent (box down, service stopped, registration broken) — plus FAIL-OPEN
+  # on any API error or missing/expired secret. The retry bridges the ephemeral
+  # re-registration gap (the runner deregisters for a few seconds after every job);
+  # its residual miss routes to cloud, the safe direction. A runner dying AFTER a job
+  # queued on it strands that job until a manual re-run (fresh pick → cloud) —
+  # accepted; Restart=always on the unit (hosts/msa2/ci-runner.nix) shrinks that to
+  # hard host failures.
+  # Credential: the workflow GITHUB_TOKEN cannot list runners (no `administration`
+  # scope exists in workflow `permissions:`), hence a READ-ONLY fine-grained PAT
+  # (Administration:read, this repo only) in MSA2_RUNNER_LIST_TOKEN — verified unable
+  # to mint registration tokens (403), a status oracle and nothing more.
+  pick:
+    name: pick gate runner
+    runs-on: ubuntu-latest
+    outputs:
+      runner: ${{ steps.choose.outputs.runner }}
+    steps:
+      - id: choose
+        env:
+          GH_TOKEN: ${{ secrets.MSA2_RUNNER_LIST_TOKEN }}
+        run: |
+          label=ubuntu-latest
+          for attempt in 1 2; do
+            if json=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" 2>/dev/null); then
+              if jq -e '[.runners[] | select(.status=="online") | .labels[].name] | index("msa2-nix")' <<<"$json" >/dev/null; then
+                label=msa2-nix
+                break
+              fi
+            fi
+            [ "$attempt" = 1 ] && sleep 6
+          done
+          echo "picked: $label"
+          echo "runner=$label" >> "$GITHUB_OUTPUT"
+
   check:
     name: nix flake check
-    runs-on: ubuntu-latest
+    needs: pick
+    runs-on: ${{ needs.pick.outputs.runner }}
+    # Bounds a runner that wedges or dies mid-job (fail fast; a manual re-run lands on
+    # cloud via a fresh pick). QUEUE time doesn't count toward this — queueing behind
+    # an in-flight build on msa2 is normal (strictly sequential by design); pick only
+    # keeps jobs off a runner that is offline outright.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      # msa2 is NixOS: nix + flakes are system-level there and the installer would
+      # fail. Cloud path only.
       - uses: cachix/install-nix-action@8aa03977d8d733052d78f4e008a241fd1dbf36b3 # v31.10.6
+        if: needs.pick.outputs.runner == 'ubuntu-latest'
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes

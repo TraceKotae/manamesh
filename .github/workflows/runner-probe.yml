@@ -1,0 +1,45 @@
+# Secret-less audit probe for the msa2 gate runner (ADR-0024 / Phase 6.5 gate).
+#
+# Proves ON DEMAND that a workflow job on the self-hosted runner cannot reach any
+# host secret: the host age key (the root of unattended sops decryption), the
+# runner's own registration PAT, any /run/secrets material, or the docker control
+# socket (the GitLab runner's surface, ADR-0017). The job FAILS if anything is
+# readable — so a green run is the property holding, re-checkable after any change
+# to the runner or sandbox. Manual dispatch only; targets msa2-nix directly (no
+# pick): if the runner is offline the run just queues — cancel it, that's fine for
+# an audit tool.
+name: runner-secretless-probe
+
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  probe:
+    name: probe msa2 runner isolation
+    runs-on: msa2-nix
+    timeout-minutes: 5
+    steps:
+      - name: assert host secrets unreachable
+        run: |
+          fail=0
+          # Readable-or-not is the whole test: EACCES and ENOENT (masked by the
+          # sandbox) are both "blocked". Any readable path fails the job.
+          for p in \
+            /etc/ssh/ssh_host_ed25519_key \
+            /run/secrets/github_runner_pat \
+            /run/secrets/github_deploy_key \
+            /run/secrets/cloudflare_dns_token \
+            /run/secrets/rendered/gitlab-runner-config.toml \
+          ; do
+            if [ -r "$p" ]; then echo "FAIL readable: $p"; fail=1; else echo "ok blocked: $p"; fi
+          done
+          # Unix-socket connect() requires WRITE permission on the socket inode, so
+          # -w is the faithful no-client-needed test (the runner PATH has no curl,
+          # and a curl-not-found "failure" would false-pass a real exposure).
+          if [ -w /var/run/docker.sock ]; then
+            echo "FAIL docker socket connectable"; fail=1
+          else
+            echo "ok blocked: /var/run/docker.sock"
+          fi
+          exit $fail
