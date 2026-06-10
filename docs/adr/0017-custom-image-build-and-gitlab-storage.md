@@ -25,8 +25,9 @@ The 5.2b amendment (header) accepts two reductions that are sound **only** under
 
 1. **The runner agent holds the host rootful `/var/run/docker.sock`** (docker-executor control plane). A compromise of the agent is host-root on msa2 — the box that also holds GitLab's Postgres, Gitaly, and the wildcard private key. Hardening: a **dedicated rootless dockerd** for the executor (a compromise then yields an unprivileged user, not host root).
 2. **Jobs are not network-isolated from each other or from GitLab.** `[runners.docker] network_mode = "manamesh-ci"` with `FF_NETWORK_PER_BUILD` deliberately off means concurrent jobs share L2 with each other and the gitlab pod. Hardening: per-build networks (requires replacing the static-network registry-reachability trick) and/or scoped egress.
+3. **(ADR-0024, Phase 6.5)** The **GitHub Actions gate runner** on msa2 — the second always-listening code-exec agent on the box, riding this same standing condition by design. The smaller surface of the two: secret-less (probe-verified — no host age key, no /run/secrets, no docker socket), ephemeral (one job per registration), DynamicUser-sandboxed, nix-daemon only. Residual: a gate job runs in msa2's host network namespace, so it could emit outbound packets under msa2's host mesh identity (it holds no credentials to authenticate to anything).
 
-**Revisit BOTH before either trigger fires:**
+**Revisit ALL THREE before either trigger fires:**
 - **(a)** the contributor circle widens beyond fully-trusted operators, **or**
 - **(b)** any pipeline runs **non-first-party / untrusted code** (a forked MR, a vendored build script, an unreviewed `.gitlab-ci.yml`).
 

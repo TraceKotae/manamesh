@@ -1,8 +1,14 @@
 # 24. Self-hosted GitHub runner on msa2 for a fast build gate (with cloud fallback)
 
-- Status: Proposed
+- Status: Accepted (2026-06-10 — Phase 6.5 implemented, gate passed)
 - Date: 2026-06-09
 - Deciders: Daniel
+- **Amended 2026-06-10 (Phase 6.5, implemented):** router semantics are **queue-on-busy**
+  (Daniel's call) — `pick` routes to msa2 whenever an **online** `msa2-nix` runner exists,
+  busy included, so gate runs queue and execute **strictly sequentially** on the single
+  runner; cloud is reserved for **offline/absent** (plus fail-open on any API/secret
+  error). This supersedes the `online && !busy` sketch under Decision. See
+  *Implementation notes* for the validated mechanism and evidence.
 
 ## Context
 
@@ -42,11 +48,13 @@ fallback. msa2 is the fast lane; the cloud is the guaranteed lane.
 **The fallback (the load-bearing piece):** GitHub does **not** auto-reroute a `self-hosted`
 job to a hosted runner — an offline self-hosted runner makes the job **queue until it times
 out and fails**. So fallback is engineered, not assumed: a tiny `ubuntu-latest` **`pick`**
-job queries the API for whether the msa2 runner is `online && !busy`, emits a label, and the
-build job consumes it via `runs-on: ${{ needs.pick.outputs.runner }}`, with a
-`timeout-minutes` so a runner that dies mid-job fails fast (a re-run, not an auto-reroute —
-accepted). *Implementation specifics — the exact API query, JIT registration, and the
-rootless sandbox mechanism — are validated on the box at Phase 6.5 and may amend this ADR.*
+job queries the API for whether the msa2 runner is `online && !busy` *(amended at
+implementation: `online` only — busy queues on msa2, strictly sequential; see header +
+Implementation notes)*, emits a label, and the build job consumes it via
+`runs-on: ${{ needs.pick.outputs.runner }}`, with a `timeout-minutes` so a runner that dies
+mid-job fails fast (a re-run, not an auto-reroute — accepted). *Implementation specifics —
+the exact API query, JIT registration, and the rootless sandbox mechanism — are validated
+on the box at Phase 6.5 and may amend this ADR.*
 
 ## Why this is safe — and doesn't re-couple the deploy path
 
@@ -104,6 +112,52 @@ runners out of the *apply* path; 0024 adds one to the *build* path with a cloud 
   no-socket, and tracked under the ADR-0017 trigger.
 - When implemented and validated, this flips to **Accepted** (amending its own
   implementation notes if the box reveals surprises).
+
+## Implementation notes (Phase 6.5, 2026-06-10 — the validation that flipped this to Accepted)
+
+- **Mechanism:** nixpkgs `services.github-runners.msa2` (`hosts/msa2/ci-runner.nix`),
+  `ephemeral = true` + `replace = true`. The unit exchanges a fine-grained PAT (this repo
+  only, Administration **RW**, sops `secrets/hosts/msa2-github-runner.yaml`, host_msa2 +
+  admin set) for a fresh registration token at every service start: register → one job →
+  deregister → wipe state → re-register. A root-only `ExecStartPre` copies the PAT and
+  `InaccessiblePaths` masks both copies from the running service. Sandbox = module
+  defaults: `DynamicUser` + `ProtectHome` + `ProtectSystem=strict`, no capabilities, no
+  docker group — nix-daemon socket only. Service PATH carries git + nix; the default
+  `nodeRuntimes = [node24]` matches `actions/checkout@v6`.
+- **Routing (amended — queue-on-busy):** one runner attr ⇒ at most one CI job in flight on
+  msa2, ever; `pick` routes to msa2 whenever an **online** `msa2-nix` runner exists, so
+  overflow **queues** there (strictly sequential pipeline) instead of spilling to cloud.
+  Cloud handles **offline/absent** + fail-open (API error, missing/expired secret). A
+  one-retry bridge in `pick` covers the ephemeral re-registration gap (runner deregisters
+  for seconds after each job); a residual miss fails open to cloud — the safe direction.
+  `Restart = always` (mkForce over the module's `on-success`) + `RestartSec = 30`: with
+  queue-on-busy a crashed listener would strand every queued job; now only hard host
+  failures can, and those leave the gate on the cloud floor. A runner dying *after* a job
+  queued on it strands that job until a manual re-run (fresh pick → cloud) — accepted.
+- **Exact API query** (`pick`): `gh api repos/$GITHUB_REPOSITORY/actions/runners` filtered
+  with `jq '[.runners[] | select(.status=="online") | .labels[].name] | index("msa2-nix")'`.
+  The workflow `GITHUB_TOKEN` **cannot** list runners (no `administration` scope exists in
+  workflow `permissions:`), so `pick` holds `MSA2_RUNNER_LIST_TOKEN` — a **read-only**
+  fine-grained PAT (Administration:read, this repo only), live-verified **403** on
+  registration-token mint: a status oracle, nothing more. Both PATs expire ≤366 d (GitHub
+  cap); rotation = re-mint then sops re-encrypt (RW) / `gh secret set` (RO). Both
+  expiry-failure directions are safe: dead RW ⇒ registration fails, gate degrades to cloud
+  (unit retries politely every 30 s); dead RO ⇒ pick fails open to cloud.
+- **Secret-less, proven by attempt:** `.github/workflows/runner-secretless-probe.yml`
+  (manual dispatch, re-runnable audit) runs ON the runner and asserts unreadable: host age
+  key (`/etc/ssh/ssh_host_ed25519_key`), the runner's own PAT, the deploy key, the CF
+  token, the rendered gitlab-runner config, and the docker socket (write-perm connect
+  test). Green on first run post-merge.
+- **Evidence:** cloud baseline 230–290 s (12-run sample) → **20 s** (PR) / **11 s** (merge)
+  on msa2; pick adds 3–5 s; merge→`deploy` ≈ 30 s end-to-end. Fail-open proven live before
+  cycle 1 deployed (no runner registered → `picked: ubuntu-latest`); forced-offline proven
+  by merging the Phase 6.5 close-out itself with the runner deliberately stopped (gate ran
+  on cloud, `deploy` advanced hands-off). Ephemeral cycle observed: job → deregister →
+  fresh registration "Listening for Jobs".
+- **Housekeeping:** bounded weekly `nix.gc` on msa2 (`--delete-older-than 30d`, Mon 02:30
+  Berlin = deploy quiet window) — CI churn writes into the store and nothing on the estate
+  GC'd before; 30 d keeps a month of rollback generations while the system-profile root
+  keeps the warm majority.
 
 ## Alternatives considered
 
