@@ -89,10 +89,12 @@ The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate
 - **Gate:** a Python worker calls Whisper over the mesh (`srv_acc_whisper`); both images are pipeline-built + digest-pinned. *(Whisper half met; closes with the worker session.)*
 
 ## Phase 8 — Remaining services (new-service-onboarding.md)
+*Ordered deliberately (2026-06-10): Craig first — it is the smallest service (egress-only bot + NAS recordings; no inbound/TLS/DNS) and it unblocks the production transcription pipeline, which is the highest-value consumer of the Phase-7 work. Synapse moves last of the comms stack — only obsidianai pulls it, nothing else waits on it.*
+- [ ] **Craig** (egress bot → Discord; recordings → NAS). Pre-staged in the canonical backup repo: branches `fix/craig-flock-nfs-rdwr` (NFS flock fixes for cook.sh) + `feat/craig-onboarding` — start there, not from upstream.
+- [ ] **Production D&D transcription pipeline** (`dnddiscordtranscriptionpipeline`): promote the Phase-7 worker from drop-folder to **Craig-triggered** (trigger mechanism — n8n vs watcher — decided here); the deliberately-descoped artifact decisions land with it (vault git home: in-house GitLab project vs monorepo; what serves the rendered site — an nginx pod per the H2S class; backup classification of the vault per onboarding §10). End-to-end criterion: a Craig recording session becomes a transcript with **no manual step**.
 - [ ] LiveKit (UDP media range, `acc_livekit`, mesh-relayed).
 - [ ] Foundry ×2 worlds (one folder, two `enable`-toggled instances).
-- [ ] Synapse/Matrix (friends-only, **not federated**) + Element/LiveKit calls.
-- [ ] Craig (egress bot → Discord; recordings → NAS).
+- [ ] Synapse/Matrix (friends-only, **not federated**) + Element/LiveKit calls; unlocks obsidianai (the later Whisper-pipeline consumer, per the Phase-7 handover).
 - [ ] Remaining Python services.
 - **Gate:** each reachable/functional for its class; a Foundry world toggles on/off declaratively.
 
