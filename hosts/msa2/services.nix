@@ -50,11 +50,18 @@
 
   # NVMe homes for the omnibus config/data/logs bind-mounts (Postgres + Gitaly live here), plus the
   # gitlab-runner's writable config dir (persists .runner_system_id across restarts — no UI churn).
+  #
+  # The three omnibus dir modes MUST match what the image's reconfigure enforces at container start
+  # (cookbook gitlab/recipes/default.rb: /etc/gitlab 0775, /var/opt/gitlab 0755, /var/log/gitlab
+  # 0755): tmpfiles re-asserts `d` modes on EVERY switch, so a stricter mode here chmods a RUNNING
+  # gitlab on any pod-untouched deploy — nginx (gitlab-www) and puma/sidekiq (git) lose traversal to
+  # the workhorse/redis sockets under /var/opt/gitlab and every request 502s ("Waiting for GitLab to
+  # boot") until the next pod restart heals it. Exactly that took GitLab down ~24h, 2026-06-09/10.
   systemd.tmpfiles.rules = [
-    "d /var/lib/gitlab 0750 root root -"
-    "d /var/lib/gitlab/config 0750 root root -"
-    "d /var/lib/gitlab/data 0750 root root -"
-    "d /var/lib/gitlab/logs 0750 root root -"
+    "d /var/lib/gitlab 0750 root root -" # host-side parent only — never mounted into the container
+    "d /var/lib/gitlab/config 0775 root root -" # -> /etc/gitlab
+    "d /var/lib/gitlab/data 0755 root root -" # -> /var/opt/gitlab (runtime sockets live below it)
+    "d /var/lib/gitlab/logs 0755 root root -" # -> /var/log/gitlab (rails logs written as `git`)
     "d /var/lib/gitlab-runner 0750 root root -"
     "d /var/lib/gitlab-runner/config 0750 root root -"
     # Nextcloud (Phase 6): parent 0751 so BOTH uid 33 (www-data) and uid 70 (postgres) can traverse
