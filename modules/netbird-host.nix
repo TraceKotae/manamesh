@@ -26,6 +26,18 @@ in {
       default = null;
       description = "Override the hosted default (api.netbird.io) only for a custom NetBird tenant.";
     };
+
+    hardened = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Run the agent sandboxed as a non-root user (upstream `hardened`). The sandbox
+        cannot bind :53 or program systemd-resolved (D-Bus/polkit denies the non-root
+        user), so a host that must RESOLVE mesh names (split-DNS) needs `false` — the
+        agent then runs as root, the same posture as nixmain's stock client. Keep
+        `true` wherever host-side mesh DNS isn't needed (nas/kopia).
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -38,7 +50,7 @@ in {
       port = cfg.wireguardPort;
       interface = "wt0";
       autoStart = true;
-      hardened = true;
+      hardened = cfg.hardened;
       openFirewall = true; # inbound UDP 51820 for hole-punching (ADR-0004)
       login = {
         enable = true;

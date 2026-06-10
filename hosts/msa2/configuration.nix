@@ -20,4 +20,9 @@
   # custom images and the gitlab-mirror push. Containers are unaffected: dockerd detects the
   # 127.0.0.53 stub and hands them the real upstreams (pods never needed mesh DNS).
   services.resolved.enable = true;
+  # The hardened (non-root) agent can't program resolved — polkit denies the D-Bus call and
+  # :53 needs CAP_NET_BIND_SERVICE (observed live: "failed to apply DNS host manager update …
+  # Permission denied"). Unharden msa2 ONLY — same root posture as nixmain's working client;
+  # nas/kopia keep the sandbox (no host-side mesh DNS need there).
+  manamesh.netbirdHost.hardened = false;
 }
