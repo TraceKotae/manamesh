@@ -36,10 +36,15 @@
     serviceOverrides = {
       # The module pins Restart=on-success (the ephemeral cycle). But with queue-on-busy
       # routing a CRASHED listener strands every job already queued on msa2-nix — so
-      # restart on ANY exit, spaced enough that a broken registration (e.g. a revoked
-      # PAT) politely retries every 30s until a fix deploys instead of hammering GitHub.
+      # restart on ANY exit. NB (box-verified): RestartSec paces the SUCCESS path too —
+      # every post-job re-registration. At 30s each job opened a deregistered gap that
+      # outlived pick's ~12s retry bridge and spilled back-to-back merges to cloud,
+      # defeating the queue. 5s keeps the gap inside the bridge; a broken registration
+      # (e.g. a revoked PAT) still retries at a polite one POST per 5s, and 5s spacing
+      # never trips the unit's start-limit (burst 5 in 10s — a tripped limit = failed
+      # unit = stranded queue, the worst outcome).
       Restart = lib.mkForce "always";
-      RestartSec = 30;
+      RestartSec = 5;
     };
   };
 

@@ -130,10 +130,15 @@ runners out of the *apply* path; 0024 adds one to the *build* path with a cloud 
   Cloud handles **offline/absent** + fail-open (API error, missing/expired secret). A
   one-retry bridge in `pick` covers the ephemeral re-registration gap (runner deregisters
   for seconds after each job); a residual miss fails open to cloud — the safe direction.
-  `Restart = always` (mkForce over the module's `on-success`) + `RestartSec = 30`: with
+  `Restart = always` (mkForce over the module's `on-success`) + `RestartSec = 5`: with
   queue-on-busy a crashed listener would strand every queued job; now only hard host
   failures can, and those leave the gate on the cloud floor. A runner dying *after* a job
   queued on it strands that job until a manual re-run (fresh pick → cloud) — accepted.
+  *(Box finding, post-gate: RestartSec also paces the success-path re-registration after
+  EVERY job — at 30 s each job opened a deregistered gap that outlived pick's ~12 s retry
+  bridge and spilled back-to-back merges to cloud, defeating the queue; 5 s sits inside
+  the bridge, remains a polite crash-retry pace, and never trips the start-limit — a
+  failed unit would strand the queue.)*
 - **Exact API query** (`pick`): `gh api repos/$GITHUB_REPOSITORY/actions/runners` filtered
   with `jq '[.runners[] | select(.status=="online") | .labels[].name] | index("msa2-nix")'`.
   The workflow `GITHUB_TOKEN` **cannot** list runners (no `administration` scope exists in
