@@ -32,6 +32,12 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-deploy\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # GitHub fine-grained PAT (Administration RW, manamesh repo only) for the msa2 CI
+  # runner (ADR-0024): mints per-job registration tokens — the ephemeral runner
+  # re-registers after every job. msa2 decrypts unattended; NOT the Pi (no business).
+  - path_regex: secrets/hosts/msa2-github-runner\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-deploy\.yaml$
     key_groups:
       - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
