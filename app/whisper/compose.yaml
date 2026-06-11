@@ -28,6 +28,12 @@ services:
     volumes:
       - nb-state:/var/lib/netbird        # persist peer identity across down/up
     restart: unless-stopped
+    networks:
+      default: {}                        # keep existing connectivity (mgmt egress to api.netbird.io)
+      ci:                                # + the CI network (Phase 8 item 2 / P1): sidecar-less
+        aliases:                         #   pipeline jobs POST audio to http://whisper:8000 here —
+          - whisper                      #   the same #22 trick as the gitlab/claude sidecars.
+                                         #   Mesh consumers (srv_acc_whisper) are unaffected.
 
   whisper:
     image: registry.manamesh.org/manamesh/manamesh/whisper:6880a24d@sha256:d1a1c94c199811a6251115b9fe7910ed753728634a26fd548ad53de5b5c83558
@@ -58,3 +64,10 @@ services:
 
 volumes:
   nb-state:
+
+networks:
+  # HOST-owned (hosts/msa2/services.nix `docker-network-manamesh-ci`, P0.2);
+  # every joiner references it external — compose must never own it.
+  ci:
+    external: true
+    name: manamesh-ci

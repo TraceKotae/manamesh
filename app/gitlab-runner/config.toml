@@ -7,7 +7,14 @@
 # `gitlab-runner run` bootstraps it. We deliberately do NOT `register` (which would mint a fresh
 # runner on every restart). The runner is image-build ONLY (ADR-0017/0020).
 
-concurrent = 1            # serial BY DESIGN — one job at a time, pipelines queue FIFO; CI can never contend with co-resident GitLab
+# TWO LANES since Phase 8 item 2 (P1, amends the #67 single-lane intent): the build lane
+# (untagged jobs, image builds — serial as ever) and the pipeline lane (jobs tagged
+# `pipeline`: 20h-class transcribes + publish jobs with the sites mount). concurrent=2 +
+# limit=1 per lane means ONE of each may run simultaneously — a multi-hour transcribe can
+# never block an image build, and builds stay serial among themselves. The pipeline
+# runner was created run_untagged=false (GitLab-side), so it can NEVER steal an untagged
+# build job (which would run it with the rw sites mount).
+concurrent = 2
 check_interval = 3
 
 [[runners]]
@@ -15,6 +22,7 @@ check_interval = 3
   url = "https://gitlab.manamesh.org"
   token = "__RUNNER_TOKEN__"
   executor = "docker"
+  limit = 1                # the build lane stays serial among itself
 
   [runners.docker]
     # Default image for jobs that omit `image:`. Pinned by digest (ADR-0010); Renovate bumps it.
@@ -39,3 +47,33 @@ check_interval = 3
     # Caps so a build can't starve co-resident GitLab on msa2 (32c / 91 GiB).
     cpus = "8"
     memory = "8g"
+
+# The PIPELINE lane (Phase 8 item 2 / P1): recording-pipeline jobs only — tagged
+# `pipeline`, created with run_untagged=false and a 72h max timeout (a 20h-class
+# transcribe must survive; the work is whisper-bound, this lane mostly waits on
+# HTTP). Same rootless hardening as the build lane. The ONE deliberate extra:
+# /var/lib/sites is mounted rw into its jobs — the publish stage writes built
+# Quartz sites + the landing there; the dndlog/vault pods serve them read-only
+# (content updates need no deploy and no pod restart).
+[[runners]]
+  name = "manamesh-pipeline"
+  url = "https://gitlab.manamesh.org"
+  token = "__PIPELINE_RUNNER_TOKEN__"
+  executor = "docker"
+  limit = 1                # one pipeline job at a time (whisper + claude are serial anyway)
+
+  [runners.docker]
+    # Default for jobs that omit `image:`; pipeline jobs always set their own
+    # (the dnd-worker tool image / node for publish), so this is just a sane floor.
+    image = "moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9"
+    privileged = false
+    security_opt = ["seccomp=unconfined", "apparmor=unconfined"]
+    devices = ["/dev/fuse"]
+    # Pipeline jobs reach whisper:8000 + claude:8200 (pod-sidecar aliases) and
+    # gitlab/registry.manamesh.org the same way build jobs do.
+    network_mode = "manamesh-ci"
+    volumes = ["/var/lib/sites:/var/lib/sites:rw"]
+    # Transcribe/notes jobs are HTTP-bound; publish is a short node build. Modest
+    # caps keep the lane from ever contending with GitLab or the whisper pod.
+    cpus = "8"
+    memory = "12g"

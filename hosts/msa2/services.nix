@@ -114,6 +114,12 @@
     "d /var/lib/craig 0751 root root -"
     "d /var/lib/craig/postgres 0700 999 999 -"
     "d /var/lib/craig/exporter 0750 33 33 -"
+    # sites (Phase 8 item 2 / P1): built Quartz sites + landing pages, WRITTEN by
+    # pipeline-lane CI jobs (run as root in their containers — the runner mounts this
+    # rw), SERVED read-only by the dndlog/vault pods' nginx as "other". 0755 root is
+    # therefore LOAD-BEARING both ways — never tighten it (the GitLab 0750-EACCES
+    # lesson; tmpfiles re-asserts on every switch). Derived artifacts: backup-exempt.
+    "d /var/lib/sites 0755 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -163,18 +169,25 @@
   # app/gitlab-runner/ + ADR-0017 (amended: no socket *in jobs*; runner control-plane socket accepted).
   sops.secrets."gitlab_runner_nb_setup_key".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
+  sops.secrets."gitlab_pipeline_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
 
   # Sidecar NB_SETUP_KEY (the pod's EnvironmentFile via netbird.keyFile).
   sops.templates."gitlab-runner-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."gitlab_runner_nb_setup_key"}";
 
-  # The runner config.toml with the glrt- auth token injected (replacing __RUNNER_TOKEN__ in the
-  # git-tracked app/gitlab-runner/config.toml). Rendered to a FIXED path that the pod bind-mounts
-  # READ-ONLY over /etc/gitlab-runner/config.toml — the token never touches git or the Nix store.
+  # The runner config.toml with BOTH lanes' glrt- auth tokens injected (replacing the
+  # placeholders in the git-tracked app/gitlab-runner/config.toml — build lane +
+  # pipeline lane since Phase 8 item 2 / P1). Rendered to a FIXED path that the pod
+  # bind-mounts READ-ONLY over /etc/gitlab-runner/config.toml — the tokens never touch
+  # git or the Nix store.
   sops.templates."gitlab-runner-config.toml" = {
     path = "/run/secrets/rendered/gitlab-runner-config.toml";
     content = builtins.replaceStrings
-      [ "__RUNNER_TOKEN__" ] [ config.sops.placeholder."gitlab_runner_token" ]
+      [ "__RUNNER_TOKEN__" "__PIPELINE_RUNNER_TOKEN__" ]
+      [
+        config.sops.placeholder."gitlab_runner_token"
+        config.sops.placeholder."gitlab_pipeline_runner_token"
+      ]
       (builtins.readFile ../../app/gitlab-runner/config.toml);
   };
 
@@ -249,9 +262,13 @@
   # The pod's compose pulls registry.manamesh.org/… — point docker's CLIENT config at the
   # deploy-token auth rendered above (docker-registry-config.json). The env scopes the
   # credential to exactly this unit's docker/compose invocations; root's ~/.docker and
-  # every other pod stay untouched (ADR-0025).
-  systemd.services.manamesh-pod-whisper.environment.DOCKER_CONFIG =
-    "/run/secrets/rendered/docker";
+  # every other pod stay untouched (ADR-0025). Since P1 the sidecar also joins the
+  # host-owned CI network (alias `whisper` for pipeline jobs) — order after the oneshot.
+  systemd.services.manamesh-pod-whisper = {
+    environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
+    after = [ "docker-network-manamesh-ci.service" ];
+    wants = [ "docker-network-manamesh-ci.service" ];
+  };
 
   # dnd-worker — Phase 7: the first Python WORKER (consumes whisper over the mesh; the
   # pod that closes the Phase-7 gate). Pure mesh CLIENT pod (sidecar + worker, no

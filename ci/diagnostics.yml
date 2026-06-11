@@ -1,0 +1,47 @@
+# Lane diagnostics (Phase 8 item 2 / P1) — permanent, manual-only probes for the
+# two-runner-lane substrate. Absent from push pipelines (web/api source only);
+# run from Pipelines -> Run pipeline -> play, or via the API (trigger + job play).
+#
+# The P1 gate runs BOTH simultaneously: lane:pipeline-probe holds its lane for
+# ~2 min while lane:build-probe runs UNBLOCKED on the build lane — proving
+# concurrent=2 + limit=1 (a 20h transcribe can never block an image build).
+# The pipeline probe also proves the three substrate facts every recording
+# pipeline job will rely on: whisper + claude reachable by docker-DNS alias,
+# and /var/lib/sites writable through the runner mount.
+
+lane:pipeline-probe:
+  stage: test
+  needs: []
+  tags: [pipeline]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
+      when: manual
+  image: python:3.12-alpine@sha256:236173eb74001afe2f60862de935b74fcbd00adfca247b2c27051a70a6a39a2d
+  script:
+    - |
+      python3 - <<'PY'
+      import json, urllib.request
+      for name, url in [("whisper", "http://whisper:8000/health"),
+                        ("claude",  "http://claude:8200/health")]:
+          h = json.load(urllib.request.urlopen(url, timeout=30))
+          print(f"{name} via alias: {json.dumps(h)}")
+          assert h.get("status") in ("ok",), f"{name} unhealthy: {h}"
+      PY
+    - touch /var/lib/sites/.lane-probe && rm /var/lib/sites/.lane-probe && echo "sites mount writable"
+    - echo "holding the pipeline lane 120s (run lane:build-probe NOW to prove the split)"
+    - sleep 120
+    - echo "lane:pipeline-probe PASS"
+
+lane:build-probe:
+  stage: test
+  needs: []
+  # untagged on purpose: must land on the BUILD lane while the pipeline probe
+  # holds the other one.
+  rules:
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
+      when: manual
+  image: python:3.12-alpine@sha256:236173eb74001afe2f60862de935b74fcbd00adfca247b2c27051a70a6a39a2d
+  script:
+    - echo "build lane running (check the pipeline probe is running simultaneously)"
+    - sleep 60
+    - echo "lane:build-probe PASS"
