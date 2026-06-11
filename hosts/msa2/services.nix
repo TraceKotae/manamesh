@@ -308,6 +308,34 @@
   systemd.services.manamesh-pod-craig.environment.DOCKER_CONFIG =
     "/run/secrets/rendered/docker";
 
+  # claude — Phase 8 item 2: Claude-as-a-service (app/claude/). whisper's S2S class
+  # with the manamesh-ci twist: consumers are sidecar-less CI JOBS reaching the
+  # sidecar's `claude` alias on the host-owned docker network — no mesh policy
+  # exists, scar_claude is identity-only. The 1-year CLAUDE_CODE_OAUTH_TOKEN enters
+  # the estate HERE and only here (never a GitLab CI variable). FIFO queue = the
+  # usage gate; the pod self-verifies a fable-5 round-trip at startup
+  # (/health.selftest — the P0 gate and the manual claude:gate CI job read it).
+  sops.secrets."claude_nb_setup_key".sopsFile = ../../app/claude/secrets.yaml;
+  sops.secrets."claude_code_oauth_token".sopsFile = ../../app/claude/secrets.yaml;
+  sops.templates."claude-pod.env".content = ''
+    NB_SETUP_KEY=${config.sops.placeholder."claude_nb_setup_key"}
+    CLAUDE_CODE_OAUTH_TOKEN=${config.sops.placeholder."claude_code_oauth_token"}
+  '';
+
+  manamesh.pods.claude = {
+    enable = true;
+    dir = ../../app/claude;
+    netbird.keyFile = config.sops.templates."claude-pod.env".path;
+  };
+
+  # Deploy-token scoping for the pipeline-built image (ADR-0025) + join-ordering
+  # on the host-owned CI network (P0.2: every joiner orders after the oneshot).
+  systemd.services.manamesh-pod-claude = {
+    environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
+    after = [ "docker-network-manamesh-ci.service" ];
+    wants = [ "docker-network-manamesh-ci.service" ];
+  };
+
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.craig-cert-reload = {
     wantedBy = [ "multi-user.target" ];
