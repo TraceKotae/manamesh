@@ -1,0 +1,27 @@
+# ci/recording-pipeline.yml — THE recording-pipeline template (Phase 8 item 2).
+#
+# Campaign repos in the GitLab `campaigns/` group include this file
+# CROSS-PROJECT from the monorepo mirror:
+#
+#   include:
+#     project: manamesh/manamesh
+#     ref: main
+#     file: ci/recording-pipeline.yml
+#   variables:
+#     CAMPAIGN: avernus        # prompt/routing identity (avernus|pirates|meetings)
+#     ANALYSIS_MODE: dm        # dm|player|none — dm_analysis stage gate
+#     SLUG: avernus            # site path: dndlog.manamesh.org/<SLUG>/
+#     SITE: dndlog             # target pod webroot: /var/lib/sites/<SITE>/
+#
+# and the include resolves at pipeline-creation time against the MIRROR's main
+# — so this file must exist here BEFORE any campaign repo references it (the
+# include-before-template race; this stub is P2.1 for exactly that reason).
+#
+# ── STUB (P2.1) ──────────────────────────────────────────────────────────────
+# Never creates a pipeline: ingest-pushed session/* branches queue INERT (no
+# jobs, no failure emails) until P3 replaces this stub with the real template
+# (transcribe → notes → wikilink → analysis → finalize, then publish in P4).
+# P3.3 then runs catch-up pipelines on every queued branch.
+workflow:
+  rules:
+    - when: never
