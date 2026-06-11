@@ -48,6 +48,33 @@
     netbird.keyFile = config.sops.templates."gitlab-pod.env".path;
   };
 
+  # The manamesh-ci docker network — HOST-owned (Phase 8 item 2 / P0.2). The gitlab pod's
+  # compose created it until now; that breaks the moment OTHER pods join permanently
+  # (whisper/claude sidecars carry CI-facing aliases so sidecar-less jobs can reach them):
+  # docker refuses to remove a network with active endpoints, so gitlab's own `compose down`
+  # would fail on every restart — and a joining pod started before gitlab would find no
+  # network. This oneshot creates it idempotently; every compose file references it
+  # `external: true`; nothing ever removes it (an idle bridge is free). Every pod that JOINS
+  # the network must order after/want this unit (gitlab below; whisper and claude follow).
+  systemd.services.docker-network-manamesh-ci = {
+    description = "Ensure the manamesh-ci docker network exists (CI jobs <-> pod sidecars)";
+    after = [ "docker.service" ];
+    requires = [ "docker.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      ${pkgs.docker}/bin/docker network inspect manamesh-ci >/dev/null 2>&1 \
+        || ${pkgs.docker}/bin/docker network create manamesh-ci
+    '';
+  };
+  systemd.services.manamesh-pod-gitlab = {
+    after = [ "docker-network-manamesh-ci.service" ];
+    wants = [ "docker-network-manamesh-ci.service" ];
+  };
+
   # NVMe homes for the omnibus config/data/logs bind-mounts (Postgres + Gitaly live here), plus the
   # gitlab-runner's writable config dir (persists .runner_system_id across restarts — no UI churn).
   #

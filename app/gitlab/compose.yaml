@@ -139,7 +139,15 @@ volumes:
 networks:
   # Build-traffic network shared with the CI runner's jobs (app/gitlab-runner). Those jobs have NO
   # mesh sidecar, so they resolve registry.manamesh.org + gitlab.manamesh.org here via docker DNS
-  # (the aliases on the sidecar above) and the bundled nginx routes them by Host/SNI. Explicit,
-  # stable name so the runner's [runners.docker] network_mode can join it (ADR-0017, Phase 5.2b).
+  # (the aliases on the sidecar above) and the bundled nginx routes them by Host/SNI (ADR-0017,
+  # Phase 5.2b).
+  #
+  # HOST-owned since Phase 8 item 2 (P0.2): a oneshot on msa2 creates it (hosts/msa2/services.nix,
+  # `docker-network-manamesh-ci`) and every compose file joins it as external. Compose must never
+  # own a network that outlives the pod — once other pod sidecars join permanently (whisper,
+  # claude: their CI-facing aliases are how sidecar-less jobs reach them), docker would refuse to
+  # remove the network at `compose down` (active endpoints) and this pod's every stop would fail;
+  # a joining pod started before gitlab would find no network at all.
   ci:
+    external: true
     name: manamesh-ci
