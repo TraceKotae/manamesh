@@ -33,7 +33,17 @@ share — zero credentials, the mount is occ-declared config). Future sources
 user scoping; the `.tmp` staging dir at the share root sits OUTSIDE every
 mount. The Phase-8 dnd pipeline will watch its campaign channels' subtrees on
 the share directly. The visible checkpoint between "Craig recorded it" and "a
-pipeline consumed it" is *the folder is on Nextcloud*.
+pipeline consumed it" is *the folder is on Nextcloud* — and since Phase 8
+item 2 the pipeline DOES consume it: `recording-ingest` (hosts/msa2/) routes
+each session folder by channel-name substring (avernus → descent-into-avernus,
+pirate → pirate-campaign, else → meeting-minutes), pushes it as a `session/*`
+branch, and removes it from the share once the push is verified.
+
+**Manual ingest door:** drop a session folder onto the Nextcloud mount as
+`craig-recordings/manual/<channel-hint>/<YYYY-MM-DD>_<some-id>/` (the
+channel-hint segment drives the routing; the folder name must keep the
+date_id shape). The ingest waits until the newest file is >10 min old, so a
+trickling WebDAV upload can't be half-consumed.
 
 State: `exported.txt` (one id/line; `# reason` marks permanent skips —
 expired rec files, rejected keys) plus target-folder existence. Transient
@@ -48,7 +58,7 @@ id stays in the state file.
 | `/var/lib/craig/postgres` (msa2 NVMe) | accounts, recording metadata/keys | **declared Kopia source** — coordinated stop→snapshot→start (tiny; losing it kills download keys, not archives) |
 | `/var/lib/craig/exporter` (msa2 NVMe) | exporter state file | rides with the postgres source |
 | `/tank/craig` (NAS) | raw rec dir (`<id>.ogg.*`) | **exempt** — transient cache, Craig's cleanup task expires it (tier-0 default 168 h) |
-| `/tank/recordings` (NAS) | the cooked archive | **declared Kopia source** — the durable artifact, live snapshots fine (append-mostly) |
+| `/tank/recordings` (NAS) | the cooked **staging window** | **exempt** (reclassified Phase 8 item 2 / P2.4) — `recording-ingest` on msa2 pushes every completed session into its campaign repo (`session/<date>_<id>`, audio in LFS on /tank/gitlab = existing Kopia coverage) and then DELETES the folder. A folder that lingers on the Nextcloud share is the stuck-state alarm, not an archive. |
 
 ## Secrets (`secrets.yaml`, sops)
 

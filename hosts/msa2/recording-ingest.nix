@@ -1,0 +1,138 @@
+{ config, pkgs, ... }:
+# recording-ingest — the share→GitLab staging engine (Phase 8 item 2 / P2.4,
+# docs/plan-phase8-recording-pipeline.md decision #4/#6).
+#
+# Scans the craig exporter's archive tree (/tank/recordings/craig/<guild>/
+# <channel>/<YYYY-MM-DD>_<id>/), routes each completed session folder by
+# CHANNEL-NAME SUBSTRING (avernus → descent-into-avernus, pirate →
+# pirate-campaign, anything else → meeting-minutes), pushes it as a
+# `session/<date>_<id>` branch into the campaign repo (audio via LFS), and —
+# only after the branch is VERIFIED on the remote — deletes the share folder.
+# That delete is the staging reclassification: /tank/recordings is a WINDOW,
+# the campaign repos (on /tank/gitlab, existing Kopia coverage) are the durable
+# home. A folder that lingers on the Nextcloud share IS the stuck-state alarm.
+#
+# The push is the pipeline trigger (the campaign repo's stub includes
+# ci/recording-pipeline.yml from the mirror; inert until P3 lands the real
+# template — branches queue, P3.3 catches up).
+#
+# Host-side like gitlab-mirror.nix and for the same reasons: Craig stays Craig
+# (routing-map changes never touch the craig pod), msa2 already holds the
+# GitLab reach (srv_acc_gitlab), and a HAND-DROPPED folder on the Nextcloud
+# mount (craig/manual/<channel-hint>/<date>_<id>/) ingests exactly like a cook.
+# Craig's cooks arrive by atomic mv (folder appearance = complete), but manual
+# drops trickle in over WebDAV — the quiescence gate (newest mtime > 10 min)
+# covers both.
+#
+# Idempotence: remote branch exists ⇒ the push landed ⇒ delete the folder and
+# move on. A crash between push and delete re-enters there. A re-export under
+# the SAME id after its branch exists is silently dropped (manual case: delete
+# the remote branch to re-ingest). Clone/push failures are transient — retry
+# next tick, the folder stays. No state file: the share tree + the remote refs
+# ARE the state.
+{
+  # The campaigns-group bot token (api + write_repository, Maintainer; minted
+  # P2.2, renewal ~2027-06 — see docs/runbook-phase8-campaigns.md). Shared by
+  # this unit and nothing else host-side; pipeline jobs use the group CI var.
+  sops.secrets."gitlab_campaigns_token".sopsFile = ../../app/gitlab/secrets.yaml;
+
+  systemd.services.recording-ingest = {
+    description = "Ingest cooked recordings from /tank/recordings into campaign repos (session/* branches)";
+    path = [ pkgs.git pkgs.git-lfs pkgs.coreutils pkgs.findutils pkgs.gnugrep ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      set -euo pipefail
+      share=/tank/recordings/craig
+      workroot=/var/lib/recording-ingest
+      url_base=https://gitlab.manamesh.org/campaigns
+      helper='!f() { echo username=oauth2; echo "password=$(cat ${config.sops.secrets.gitlab_campaigns_token.path})"; }; f'
+
+      # NFS automount guard (mesh-gated like every /tank consumer): a nas-down
+      # tick is a clean no-op, never a hang or a failure.
+      timeout 10 ls "$share" >/dev/null 2>&1 || { echo "share unavailable, skipping tick"; exit 0; }
+
+      now=$(date +%s)
+      # NUL-safe walk; depth 3 = craig/<guild>/<channel>/<session>
+      find "$share" -mindepth 3 -maxdepth 3 -type d -print0 | while IFS= read -r -d "" dir; do
+        session=$(basename "$dir")
+        channel=$(basename "$(dirname "$dir")")
+
+        # Only <YYYY-MM-DD>_<id> folders are sessions; anything else is noise.
+        case "$session" in
+          [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_?*) ;;
+          *) echo "skip (not a session folder): $dir"; continue ;;
+        esac
+
+        # Quiescence: newest file mtime must be >10 min old. Craig cooks land
+        # atomically but freshly-written; manual WebDAV drops trickle. Both
+        # just wait out one or two ticks.
+        newest=$(find "$dir" -type f -printf "%T@\n" | sort -rn | head -1 | cut -d. -f1)
+        if [ -z "$newest" ]; then echo "skip (empty): $dir"; continue; fi
+        if [ $((now - newest)) -lt 600 ]; then echo "not quiescent yet: $session"; continue; fi
+
+        # The routing map (plan decision #6; the old CHANNEL_CAMPAIGN_MAP as
+        # substring rules, fallback included).
+        case "$channel" in
+          *avernus*) repo=descent-into-avernus ;;
+          *pirate*)  repo=pirate-campaign ;;
+          *)         repo=meeting-minutes ;;
+        esac
+        url=$url_base/$repo.git
+        branch=session/$session
+
+        # Idempotence short-circuit (also the crash-between-push-and-delete heal).
+        if git -c credential.helper="$helper" ls-remote --exit-code "$url" "refs/heads/$branch" >/dev/null 2>&1; then
+          echo "$branch already on $repo — removing share folder"
+          rm -rf "$dir"
+          continue
+        fi
+
+        echo "ingesting $session (#$channel -> $repo)"
+        work=$(mktemp -d "$workroot/work.XXXXXX")
+        ok=0
+        # Shallow + skip-smudge: we add audio, we never need historical LFS blobs.
+        if GIT_LFS_SKIP_SMUDGE=1 git -c credential.helper="$helper" clone -q --depth 1 "$url" "$work/repo"; then
+          git -C "$work/repo" lfs install --local >/dev/null
+          git -C "$work/repo" checkout -q -b "$branch"
+          mkdir -p "$work/repo/recordings/$session"
+          cp -a "$dir"/. "$work/repo/recordings/$session/"
+          git -C "$work/repo" add -A
+          git -C "$work/repo" -c user.name="recording-ingest" -c user.email="ingest@msa2.manamesh.org" \
+            commit -q -m "session $session: audio from #$channel (craig cook -> recordings/$session)"
+          if git -C "$work/repo" -c credential.helper="$helper" push -q origin "$branch"; then
+            ok=1
+          else
+            echo "push failed (transient) for $session — retrying next tick"
+          fi
+        else
+          echo "clone failed (transient) for $repo — retrying next tick"
+        fi
+        rm -rf "$work"
+
+        # Delete from the share ONLY after the remote VERIFIES the branch.
+        if [ "$ok" = 1 ] && git -c credential.helper="$helper" ls-remote --exit-code "$url" "refs/heads/$branch" >/dev/null 2>&1; then
+          rm -rf "$dir"
+          echo "ingested + share folder removed: $session"
+        elif [ "$ok" = 1 ]; then
+          echo "VERIFY FAILED for $session — share folder kept"
+        fi
+      done
+      echo "ingest tick complete"
+    '';
+  };
+
+  systemd.timers.recording-ingest = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      # OnActiveSec (NOT OnBootSec): never fire into a mid-switch window — the
+      # gitlab-mirror #47 lesson, same shape.
+      OnActiveSec = "3min";
+      OnUnitActiveSec = "5min";
+      RandomizedDelaySec = "30s";
+    };
+  };
+
+  # Transient clone+LFS staging on the NVMe (a session copy is a few GB for
+  # the minutes of one tick). 0750 root: nothing else reads it.
+  systemd.tmpfiles.rules = [ "d /var/lib/recording-ingest 0750 root root -" ];
+}
