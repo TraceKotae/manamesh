@@ -1,4 +1,5 @@
-# ci/recording-pipeline.yml — THE recording-pipeline template (Phase 8 item 2).
+# ci/recording-pipeline.yml — THE recording-pipeline template (Phase 8 item 2,
+# P3.2 — docs/plan-phase8-recording-pipeline.md).
 #
 # Campaign repos in the GitLab `campaigns/` group include this file
 # CROSS-PROJECT from the monorepo mirror:
@@ -9,19 +10,113 @@
 #     file: ci/recording-pipeline.yml
 #   variables:
 #     CAMPAIGN: avernus        # prompt/routing identity (avernus|pirates|meetings)
-#     ANALYSIS_MODE: dm        # dm|player|none — dm_analysis stage gate
-#     SLUG: avernus            # site path: dndlog.manamesh.org/<SLUG>/
-#     SITE: dndlog             # target pod webroot: /var/lib/sites/<SITE>/
+#     ANALYSIS_MODE: dm        # dm|player|none — analyze stage gate
+#     SLUG: avernus            # site path: dndlog.manamesh.org/<SLUG>/   (P4)
+#     SITE: dndlog             # target pod webroot: /var/lib/sites/<SITE>/ (P4)
 #
-# and the include resolves at pipeline-creation time against the MIRROR's main
-# — so this file must exist here BEFORE any campaign repo references it (the
-# include-before-template race; this stub is P2.1 for exactly that reason).
+# The include resolves at pipeline-creation time against the MIRROR's main —
+# template changes here go live for campaign pipelines only after the mirror
+# syncs (force: `systemctl start gitlab-mirror.service` on msa2).
 #
-# ── STUB (P2.1) ──────────────────────────────────────────────────────────────
-# Never creates a pipeline: ingest-pushed session/* branches queue INERT (no
-# jobs, no failure emails) until P3 replaces this stub with the real template
-# (transcribe → notes → wikilink → analysis → finalize, then publish in P4).
-# P3.3 then runs catch-up pipelines on every queued branch.
+# How a session runs (one job per stage, app/dnd-worker is the tool image —
+# its README documents the stage contract; the repo is the checkpoint store):
+#
+#   ingest pushes session/<date>_<id>  (hosts/msa2/recording-ingest.nix)
+#     -> transcribe   flacs -> per-track checkpoints -> transcripts/<s>/transcript.txt
+#     -> notes        session notes + entities (or meeting summary)  [fable/max]
+#     -> wikilink     additive [[links]] pass, own commit            [sonnet/high]
+#     -> analyze      DM/player analysis -> avernus-dm-vault MR      [fable/max]
+#     -> finalize     MR session/* -> main + immediate merge (405-race retry)
+#
+# Load-bearing choices (hazards #4/#5/#6 of the plan):
+#   - every job: tags [pipeline] (the 72h lane with the manamesh-ci network +
+#     /var/lib/sites mount; run_untagged=false keeps build jobs out),
+#     rules-gated to session/* so a main pipeline has ZERO jobs until P4 adds
+#     publish — GitLab then creates no pipeline at all for main pushes.
+#   - GIT_LFS_SKIP_SMUDGE=1 everywhere: the tool image HAS git-lfs, and an
+#     unguarded checkout would smudge EVERY historical recording; stages pull
+#     exactly the audio they need.
+#   - GIT_DEPTH=50: stage-done detection reads recent commit subjects from the
+#     branch tip (see app/gitrepo.py) — the window must cover one session's
+#     ingest + track + stage commits.
+#   - checkpoint pushes carry `-o ci.skip` (inside the tool, never commit-
+#     message tags); the finalize MERGE commit is unskipped on purpose — it is
+#     P4's publish trigger.
+#   - CAMPAIGNS_BOT_TOKEN (group CI var, masked) does every push/API call;
+#     CI_JOB_TOKEN can read the repo + pull this image (campaigns is on the
+#     monorepo's job-token allowlist) but cannot push.
+#   - analyze is allow_failure: the notes merge must never be hostage to the
+#     auxiliary stage (the old worker treated analysis as non-fatal too).
+#   - timeouts: effective = min(job, runner=72h); transcribe owns the long
+#     budget, LLM stages get hours (claude long-poll may sit behind the pod's
+#     FIFO + usage gate), finalize is API-only.
+
 workflow:
   rules:
-    - when: never
+    - if: '$CI_COMMIT_BRANCH =~ /^session\//'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+stages: [transcribe, notes, wikilink, analyze, finalize]
+
+variables:
+  GIT_LFS_SKIP_SMUDGE: "1"
+  GIT_DEPTH: "50"
+  WHISPER_URL: "http://whisper:8000/v1/audio/transcriptions"
+  CLAUDE_URL: "http://claude:8200/v1/generate"
+
+.recording-stage:
+  # The tool image (app/dnd-worker), digest-pinned per ADR-0025 two-PR cadence.
+  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:7b5ec898@sha256:0fb765100523f86dec1f85a0ee44756893afb2ec14a62bb1cbd42da316c7c0fb
+  tags: [pipeline]
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^session\//'
+
+transcribe:
+  extends: .recording-stage
+  stage: transcribe
+  timeout: 70h
+  retry: 2
+  script:
+    - python -m app.cli transcribe
+
+notes:
+  extends: .recording-stage
+  stage: notes
+  needs: [transcribe]
+  timeout: 10h
+  script:
+    - python -m app.cli notes
+
+wikilink:
+  extends: .recording-stage
+  stage: wikilink
+  needs: [notes]
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^session\// && $CAMPAIGN != "meetings"'
+  timeout: 10h
+  script:
+    - python -m app.cli wikilink
+
+analyze:
+  extends: .recording-stage
+  stage: analyze
+  needs: [notes]
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^session\// && ($ANALYSIS_MODE == "dm" || $ANALYSIS_MODE == "player")'
+  allow_failure: true
+  timeout: 10h
+  script:
+    - python -m app.cli analyze
+
+finalize:
+  extends: .recording-stage
+  stage: finalize
+  needs:
+    - job: notes
+    - job: wikilink
+      optional: true
+    - job: analyze
+      optional: true
+  timeout: 1h
+  script:
+    - python -m app.cli finalize
