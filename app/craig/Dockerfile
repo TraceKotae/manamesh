@@ -45,12 +45,26 @@ RUN grep -q 'exec 9< "' apps/download/api/src/util/cook.ts && \
     sed -i 's/exec 9< "/exec 9<> "/' cook.sh && \
     grep -q 'exec 9<> "' cook.sh
 
-# Everything below is config-independent (verified against install.sh):
-# deps, prisma client generation (schema-only, no DB), all four app builds
-# (bot/tasks tsc, dashboard next, download rollup).
-RUN yarn install --frozen-lockfile && \
+# Everything below is config-independent — with ONE asterisk: `next build`'s
+# page-data collection EXECUTES the dashboard's module graph, whose
+# validateEnv (utils/config.ts) throws if the env keys are absent. Both pages
+# are getServerSideProps (nothing is baked); at `next start` the config
+# re-initializes from the runtime .env the entrypoint renders — so the build
+# gets THROWAWAY values, deleted right after. bot/tasks (tsc) and download
+# (rollup) only compile, no execution — no env needed.
+RUN printf '%s\n' \
+      'CLIENT_ID=build-dummy' 'CLIENT_SECRET=build-dummy' \
+      'PATREON_CLIENT_ID=build-dummy' 'PATREON_CLIENT_SECRET=build-dummy' \
+      'PATRON_TIER_MAP={"00001":2,"0002":3}' 'PATREON_WEBHOOK_SECRET=build-dummy' \
+      'GOOGLE_CLIENT_ID=build-dummy' 'GOOGLE_CLIENT_SECRET=build-dummy' \
+      'MICROSOFT_CLIENT_ID=build-dummy' 'MICROSOFT_CLIENT_SECRET=build-dummy' \
+      'DROPBOX_CLIENT_ID=build-dummy' 'DROPBOX_CLIENT_SECRET=build-dummy' \
+      'APP_URI=http://localhost:3000' 'JWT_SECRET=build-dummy' \
+      > apps/dashboard/.env && \
+    yarn install --frozen-lockfile && \
     yarn prisma:generate && \
-    yarn run build
+    yarn run build && \
+    rm apps/dashboard/.env
 
 # node-config: ship upstream's _default.js as the live default.js (build-time,
 # config-independent — upstream's install.sh does the same cp, then sed-injects
