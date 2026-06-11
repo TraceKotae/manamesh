@@ -7,7 +7,7 @@
 # `gitlab-runner run` bootstraps it. We deliberately do NOT `register` (which would mint a fresh
 # runner on every restart). The runner is image-build ONLY (ADR-0017/0020).
 
-concurrent = 2            # ~8 users; bounded so a fan-out pipeline can't swamp co-resident GitLab
+concurrent = 1            # serial BY DESIGN — one job at a time, pipelines queue FIFO; CI can never contend with co-resident GitLab
 check_interval = 3
 
 [[runners]]
