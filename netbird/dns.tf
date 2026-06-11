@@ -101,3 +101,17 @@ resource "netbird_dns_record" "nextcloud" {
   type    = "A"
   content = data.netbird_peer.nextcloud.ip
 }
+
+# craig — Phase 8. Its sidecar enrolled in cycle C1 (peer `craig`), so this data-source
+# lookup resolves. ONE name for both apps (the pod's nginx path-splits dashboard vs the
+# download API); it is also the domain in the bot's DM download links (downloadDomain).
+# Reachable on :443 via acc_craig -> scar_craig (policies.tf); resolution distributed to
+# acc_craig (zone above).
+data "netbird_peer" "craig" { name = "craig" }
+
+resource "netbird_dns_record" "craig" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "craig.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.craig.ip
+}

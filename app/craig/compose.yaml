@@ -69,6 +69,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       JWT_SECRET: ${JWT_SECRET:?}
       CRAIG_DOMAIN: craig.manamesh.org   # OAuth base (APP_URI) + the bot's DM download-link domain
+      # The prisma CLIENT (bot/tasks/download at runtime) reads env("DATABASE_URL")
+      # from PROCESS env only — unlike the CLI it never loads prisma/.env. Upstream's
+      # install.sh leaked it via the spawning shell into pm2; in a container the env
+      # must come in here (pm2 children inherit PID1's environment).
+      DATABASE_URL: postgresql://craig:${POSTGRES_PASSWORD}@127.0.0.1:5432/craig?schema=public
     volumes:
       - /tank/craig:/app/rec             # NFS rec dir — bot writes, cook reads, expiry task prunes
     restart: unless-stopped
