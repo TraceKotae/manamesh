@@ -48,9 +48,25 @@ resource "netbird_group" "acc_gitlab" {
 # is an app role, NOT box admin; box/infra admin stays on the separate admin -> hosts:22 grant
 # (ADR-0013), never conflated. Declarative membership like acc_gitlab (auto_groups can't retag the
 # already-enrolled nixmain); append friend peers here as they land.
+#
+# Robin's peers (first friend, PR-2 of new-user-onboarding.md, 2026-06-11) — looked up by
+# the names the devices enrolled under (peer name = device hostname: "oriole" is the
+# Pixel 6's Android codename). By-name lookups must stay UNIQUE on the mesh: if a second
+# "iPad" ever enrolls, rename one (runtime act) and update the lookup. All three passed
+# the acc_baseline floors at enrollment (iPadOS 26.5/NB 0.70.4, Android 16/0.71.0,
+# Win11/0.72.3).
+data "netbird_peer" "robin_ipad" { name = "iPad" }
+data "netbird_peer" "robin_pixel6" { name = "oriole" }
+data "netbird_peer" "robin_mainpc" { name = "RobinsPC" }
+
 resource "netbird_group" "acc_nextcloud" {
-  name  = "acc_nextcloud"
-  peers = [data.netbird_peer.nixmain.id]
+  name = "acc_nextcloud"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.robin_ipad.id,
+    data.netbird_peer.robin_pixel6.id,
+    data.netbird_peer.robin_mainpc.id,
+  ]
 }
 
 # srv_acc_gitlab -> scar_gitlab:443 (Phase 7 / ADR-0025) — SERVER-only GitLab reach for hosts that
