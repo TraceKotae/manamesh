@@ -25,12 +25,15 @@ recordings share:
         info.txt                guild/channel/requester/start time
         raw.dat                 the raw multiplexed ogg
 
-**Every** recording, no selection — consumers select: Nextcloud mounts
-`/tank/recordings` as external storage **"Recordings"** (the human view:
-browse, manage, share — zero credentials, the mount is occ-declared config),
-and the Phase-8 dnd pipeline will watch its campaign channels' subtrees. The
-visible checkpoint between "Craig recorded it" and "a pipeline consumed it"
-is *the folder is on Nextcloud*.
+**Every** recording, no selection — consumers select: Nextcloud mounts the
+share's `craig/` subdir as external storage at **`/recordings/craig-recordings`**
+(nested mount point; scoped to named users — the human view: browse, manage,
+share — zero credentials, the mount is occ-declared config). Future sources
+(meeting recordings, …) get sibling mounts under `/recordings/` with their own
+user scoping; the `.tmp` staging dir at the share root sits OUTSIDE every
+mount. The Phase-8 dnd pipeline will watch its campaign channels' subtrees on
+the share directly. The visible checkpoint between "Craig recorded it" and "a
+pipeline consumed it" is *the folder is on Nextcloud*.
 
 State: `exported.txt` (one id/line; `# reason` marks permanent skips —
 expired rec files, rejected keys) plus target-folder existence. Transient
@@ -59,9 +62,14 @@ guild; portal *Reset Token* if ever lost), `discord_app_id` + `client_id`
 
 - Discord portal: OAuth2 redirect URI `https://craig.manamesh.org/api/login`
   (the dashboard's only login path; APP_URI is set by the entrypoint).
-- Nextcloud: `occ app:enable files_external` + the "Recordings" Local mount of
-  `/tank/recordings` with `filesystem_check_changes=1` and its available-for
-  list (documented in app/nextcloud/README.md once mounted).
+- Nextcloud (DB-side, gate-applied 2026-06-11): `occ app:enable files_external`,
+  then `occ files_external:create "/recordings/craig-recordings" local
+  null::null -c datadir=/mnt/recordings/craig` +
+  `occ files_external:option <id> filesystem_check_changes 1` +
+  `occ files_external:applicable <id> --add-user admin --add-user daniel`
+  (the bind of /tank/recordings into the nextcloud pod is declarative,
+  app/nextcloud/compose.yaml). Per-mount sharing stays off until needed
+  (`enable_sharing` option).
 - Bot invite to a new guild: standard OAuth2 bot-invite URL with `client_id`
   — slash commands are registered globally by the entrypoint on every boot.
 
