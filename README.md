@@ -10,6 +10,7 @@ hosts/<host>/          # per-host hardware + the pods it runs (services.nix)
 modules/               # base.nix, disko.nix, service-pod.nix (reusable)
 app/<svc>/             # one self-contained pod per service (compose + config)
 netbird/               # Terraform: mesh groups, keys, policies, DNS  (Phase 2)
+control/<device>/      # off-estate control Pis: rpi5 (tofu applier, ADR-0020/0022), rpi3-reaper (kill switch, ADR-0026)
 secrets/               # sops infra secrets                           (Phase 3)
 docs/adr/              # decisions
 ```

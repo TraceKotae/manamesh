@@ -9,6 +9,10 @@
 #   <reaper_ed25519>  the Pi's SSH private key (public half is pinned in
 #                     modules/reaper-target.nix). MOVED onto the card: the source
 #                     file is shredded after a successful bake.
+#
+# --bake-only (first arg): re-apply the bake to an ALREADY-flashed card — no wipe/dd,
+# image not required (pass any path). Pass `-` as the key to keep the card's existing
+# reaper_ed25519 (the original was shredded by design); configs/units/Wi-Fi refresh.
 #   [setup-key-file]  optional: the NetBird setup key (netbird output
 #                     setup_key_reaper). Can also be staged later: put it on the
 #                     card's boot partition as `reaper-setup-key` from any machine.
@@ -36,8 +40,10 @@ ADMIN_PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILBnQGQv6COYBStsceXIwuGEFytR/I
 
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 [ -b "$DEV" ] || { echo "$DEV is not a block device" >&2; exit 1; }
-[ -s "$IMG" ] || { echo "$IMG missing/empty" >&2; exit 1; }
-[ -s "$PRIVKEY" ] || { echo "$PRIVKEY missing/empty" >&2; exit 1; }
+if [ "$BAKE_ONLY" = 0 ]; then # a fresh flash needs both; a re-bake needs neither
+  [ -s "$IMG" ] || { echo "$IMG missing/empty" >&2; exit 1; }
+  [ -s "$PRIVKEY" ] || { echo "$PRIVKEY missing/empty" >&2; exit 1; }
+fi
 
 # Only ever write a removable/USB device, and never one with mounted partitions.
 tran=$(lsblk -ndo TRAN "$DEV" || true)
@@ -108,8 +114,11 @@ PermitRootLogin prohibit-password
 EOF
 
 # The Pi's mesh-kill identity (public half pinned in modules/reaper-target.nix).
-install -m 600 "$PRIVKEY" "$R/root/.ssh/reaper_ed25519"
-[ -f "${PRIVKEY}.pub" ] && install -m 644 "${PRIVKEY}.pub" "$R/root/.ssh/reaper_ed25519.pub"
+# Absent on a re-bake (`-`): the card's existing key is kept.
+if [ -s "$PRIVKEY" ]; then
+  install -m 600 "$PRIVKEY" "$R/root/.ssh/reaper_ed25519"
+  [ -f "${PRIVKEY}.pub" ] && install -m 644 "${PRIVKEY}.pub" "$R/root/.ssh/reaper_ed25519.pub"
+fi
 
 # Wi-Fi (optional): NetworkManager keyfile + regulatory domain via cmdline + the
 # rfkill unblock unit (headless images ship Wi-Fi soft-blocked until a country is set).
@@ -169,7 +178,9 @@ fi
 rm -f "$B/reaper-armed"
 
 sync
-shred -u "$PRIVKEY" 2>/dev/null || rm -f "$PRIVKEY"
-rm -f "${PRIVKEY}.pub"
+if [ -s "$PRIVKEY" ]; then
+  shred -u "$PRIVKEY" 2>/dev/null || rm -f "$PRIVKEY"
+  rm -f "${PRIVKEY}.pub"
+fi
 echo "done — card is DISARMED. First boot: provision + enroll + update, then stays up."
 echo "console password: reaper-console-password.txt on the boot partition (read, then delete)."

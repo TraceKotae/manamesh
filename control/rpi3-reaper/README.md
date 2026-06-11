@@ -72,5 +72,8 @@ nas before msa2** (kopia wakes itself at 03:00 once Phase 10 lands — accepted
 - **Wiped/lost Pi:** `tofu taint netbird_setup_key.reaper && sudo manamesh-tofu apply`
   on the rpi5 (standard DR re-mint), generate a fresh keypair, update
   `manamesh.reaperTarget.publicKey`, re-run `flash.sh`.
+- **Re-bake without re-flashing:** `sudo ./flash.sh --bake-only /dev/sdX - -` skips the
+  wipe/dd and refreshes configs/units/Wi-Fi on an already-flashed card, keeping its
+  existing key — the path after editing the scripts here.
 - **A new host:** reachable automatically via the `hosts` aggregate policy — add it to
   the mission script's ordered `TARGETS` in dependency order.
