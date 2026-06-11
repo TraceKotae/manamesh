@@ -80,6 +80,13 @@
     # 0750-EACCES lesson). uid 1000 from day one = no root-squash surprises when the
     # tree moves to the NAS share in Phase 8. Drops landed as root need chown 1000.
     "d /var/lib/dnd-worker 0750 1000 1000 -"
+    # craig (Phase 8): parent 0751 so postgres (999) and the exporter (33) traverse to
+    # their own subdirs; PGDATA strict 0700/999 (official postgres image uid); exporter
+    # state 0750/33. Parent-only beyond that — containers own their interiors (the
+    # GitLab 0750-EACCES lesson). The rec dir + archive live on /tank (nas-side perms).
+    "d /var/lib/craig 0751 root root -"
+    "d /var/lib/craig/postgres 0700 999 999 -"
+    "d /var/lib/craig/exporter 0750 33 33 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -235,4 +242,51 @@
   # image from registry.manamesh.org (ADR-0025).
   systemd.services.manamesh-pod-dnd-worker.environment.DOCKER_CONFIG =
     "/run/secrets/rendered/docker";
+
+  # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked
+  # image, + the universal exporter archiving every recording onto /tank/recordings
+  # (Nextcloud external storage; pipelines consume the share). H2S pod: nginx
+  # terminates the wildcard at craig.manamesh.org (acc_craig -> scar_craig:443 is
+  # the entire mesh surface). app/craig/README.md carries the contracts; verify the
+  # bot shows ONLINE in Discord after every deploy that touches this pod — neither
+  # the loop nor the container healthcheck can see Discord-side health.
+  sops.secrets."craig_nb_setup_key".sopsFile = ../../app/craig/secrets.yaml;
+  sops.secrets."craig_discord_bot_token".sopsFile = ../../app/craig/secrets.yaml;
+  sops.secrets."craig_discord_app_id".sopsFile = ../../app/craig/secrets.yaml;
+  sops.secrets."craig_client_id".sopsFile = ../../app/craig/secrets.yaml;
+  sops.secrets."craig_client_secret".sopsFile = ../../app/craig/secrets.yaml;
+  sops.secrets."craig_postgres_password".sopsFile = ../../app/craig/secrets.yaml;
+  sops.secrets."craig_jwt_secret".sopsFile = ../../app/craig/secrets.yaml;
+  sops.templates."craig-pod.env".content = ''
+    NB_SETUP_KEY=${config.sops.placeholder."craig_nb_setup_key"}
+    DISCORD_BOT_TOKEN=${config.sops.placeholder."craig_discord_bot_token"}
+    DISCORD_APP_ID=${config.sops.placeholder."craig_discord_app_id"}
+    CLIENT_ID=${config.sops.placeholder."craig_client_id"}
+    CLIENT_SECRET=${config.sops.placeholder."craig_client_secret"}
+    POSTGRES_PASSWORD=${config.sops.placeholder."craig_postgres_password"}
+    JWT_SECRET=${config.sops.placeholder."craig_jwt_secret"}
+  '';
+
+  manamesh.pods.craig = {
+    enable = true;
+    dir = ../../app/craig;
+    netbird.keyFile = config.sops.templates."craig-pod.env".path;
+  };
+
+  # Deploy-token scoping for the two pipeline-built images (craig, craig-export).
+  systemd.services.manamesh-pod-craig.environment.DOCKER_CONFIG =
+    "/run/secrets/rendered/docker";
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
+  systemd.paths.craig-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.craig-cert-reload = {
+    description = "Reload craig's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec craig-nginx nginx -s reload || true
+    '';
+  };
 }

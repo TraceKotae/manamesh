@@ -126,6 +126,10 @@ services:
     volumes:
       - /var/lib/nextcloud/html:/var/www/html   # NVMe — code + config/ (instance secret) + apps
       - /tank/nextcloud:/data                    # NFS  — bulk user data (NEXTCLOUD_DATA_DIR)
+      # The recordings archive (Phase 8): surfaced as EXTERNAL STORAGE "Recordings"
+      # (occ files_external, app/craig/README.md) — Nextcloud is a VIEW onto the
+      # share; the craig exporter writes it (uid 33 = this php-fpm's uid).
+      - /tank/recordings:/mnt/recordings
     healthcheck:                          # readiness = install finished (gates nothing on `up`, used for ops/visibility)
       test: ["CMD-SHELL", "php /var/www/html/occ status 2>/dev/null | grep -q 'installed: true'"]
       interval: 15s
@@ -167,6 +171,7 @@ services:
     volumes:
       - /var/lib/nextcloud/html:/var/www/html
       - /tank/nextcloud:/data
+      - /tank/recordings:/mnt/recordings  # background jobs see the external storage too
     restart: unless-stopped
 
 volumes:

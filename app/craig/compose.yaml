@@ -1,0 +1,124 @@
+# app/craig — Craig pod: NetBird sidecar + nginx (H2S wildcard terminator) +
+# craig (bot/dashboard/download/tasks under pm2) + postgres + redis + the
+# universal exporter, all sharing ONE netns (ADR-0003/0016). Mesh surface =
+# acc_craig -> :443 only; Discord is plain egress; postgres/redis/the app
+# ports bind loopback-or-default and nothing else is reachable (default-deny).
+#
+# Both custom images are pipeline-built (ADR-0017/0025) and digest-pinned;
+# msa2's dockerd authenticates via the unit-scoped DOCKER_CONFIG
+# (hosts/msa2/services.nix). Secrets arrive from sops via the unit's
+# EnvironmentFile (craig-pod.env) — never in the Nix store.
+#
+# Storage (ADR-0014, README): rec dir on NFS /tank/craig (transient, expiry-
+# managed — the flock patches exist FOR this mount); the cooked archive on
+# /tank/recordings (durable, Nextcloud external storage); postgres on NVMe.
+# nas-down classes apply: an msa2 boot without nas strands this pod (restart
+# after `ls /tank`), and a nas outage mid-recording loses that tail.
+
+services:
+  sidecar:
+    # Same digest as the other pod sidecars (ADR-0010).
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: craig-sidecar
+    hostname: craig                      # peer name in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template craig-pod.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: craig
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel-mode WG: netstack can't serve a netns sibling (ADR-0003)
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+
+  # The pod's only mesh-facing surface: terminates the wildcard on :443 and
+  # path-splits dashboard vs download app (config/nginx.conf).
+  nginx:
+    image: nginx:alpine@sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb910ed2e621e589a
+    container_name: craig-nginx
+    network_mode: "service:sidecar"
+    depends_on:
+      app:
+        condition: service_started       # app boots in seconds (baked image); brief 502s while pm2 settles are fine
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+  app:
+    image: registry.manamesh.org/manamesh/manamesh/craig:c98b49bc@sha256:d92bfcb8b4da73a8172101718920201a53aa7ae03f6c22913cf1dd73cc2f4f7d
+    container_name: craig
+    network_mode: "service:sidecar"
+    stop_grace_period: 30s               # SIGTERM -> pm2 -> bot finalizes an in-flight recording
+    depends_on:
+      db:
+        condition: service_healthy       # prisma migrate at boot wants a live DB (entrypoint retries anyway)
+      redis:
+        condition: service_started
+    environment:
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?set via sops template craig-pod.env}
+      DISCORD_APP_ID: ${DISCORD_APP_ID:?}
+      CLIENT_ID: ${CLIENT_ID:?}
+      CLIENT_SECRET: ${CLIENT_SECRET:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      JWT_SECRET: ${JWT_SECRET:?}
+      CRAIG_DOMAIN: craig.manamesh.org   # OAuth base (APP_URI) + the bot's DM download-link domain
+    volumes:
+      - /tank/craig:/app/rec             # NFS rec dir — bot writes, cook reads, expiry task prunes
+    restart: unless-stopped
+
+  db:
+    image: postgres:15@sha256:67d4ae1588f5a4170a8480fa0bd55a6e0de359830cc2fbed0cf6677ef194eec9
+    container_name: craig-db
+    network_mode: "service:sidecar"
+    # Shared netns = 0.0.0.0 would sit on the mesh IP too (default-deny covers
+    # it; loopback bind removes the surface entirely — pg_isready uses the socket).
+    command: ["-c", "listen_addresses=127.0.0.1"]
+    environment:
+      POSTGRES_USER: craig
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: craig
+    volumes:
+      - /var/lib/craig/postgres:/var/lib/postgresql/data # NVMe (ADR-0014: DBs never on NFS)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U craig"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  redis:
+    # redis:7 = the bee1/upstream contract (estate nextcloud runs 8; craig
+    # follows upstream — Renovate proposes the major, decided like any other).
+    image: redis:7@sha256:18a3d98ccee3b996ec4e79400904322b160b08dd063c71b5f46cea9ebc287bbb
+    container_name: craig-redis
+    network_mode: "service:sidecar"
+    restart: unless-stopped
+
+  # The universal archiver (exporter/export-recordings.sh): every ended
+  # recording -> cook -> /tank/recordings/craig/<guild>/<channel>/<date>_<id>/.
+  # uid 33 so Nextcloud's php-fpm co-owns the archive (share root 33:33 2775).
+  exporter:
+    image: registry.manamesh.org/manamesh/manamesh/craig-export:c98b49bc@sha256:3c50ab808b0869ac1c42f3b44c6071f9c3ff03163855787dd5d4e0852b8c24d1
+    container_name: craig-exporter
+    network_mode: "service:sidecar"
+    user: "33:33"
+    depends_on:
+      app:
+        condition: service_started      # cook API; the script retries any gap itself
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - /tank/craig:/rec:ro             # .ogg.info reads (guild/channel names)
+      - /tank/recordings:/recordings    # the archive share (Nextcloud external storage)
+      - /var/lib/craig/exporter:/state  # exported-IDs file (NVMe, rides the pg Kopia source)
+    restart: unless-stopped
+
+volumes:
+  nb-state:
