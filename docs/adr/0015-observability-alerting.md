@@ -14,6 +14,32 @@ Observability and alerting are **explicitly planned**, to be built on a **self-h
 
 Likely first signals (non-binding): Kopia snapshot success + `kopia snapshot verify`, `zpool status`, disk-usage thresholds, failed systemd units, per-host heartbeat.
 
+### Captured candidate: msa2 storage-dependency guard ("stop") + nas-down alert
+
+Raised 2026-06-11 after nas dropped to emergency mode on a reboot (the `zfs-mount`
+double-mount race, fixed in `modules/storage-zfs.nix`). msa2's service pods bind-mount
+`/tank`, an NFS export from nas (`hard` automount), so a nas that never comes back leaves
+those pods hung on storage rather than cleanly stopped. Two pieces were scoped here rather
+than built ad hoc:
+
+- **The "stop" (gate pods on nas presence).** A oneshot `nas-online` precondition on msa2
+  that *bounded*-probes nas (a TCP connect to `100.94.1.94:2049` with a hard timeout — **not**
+  a `stat /tank`, which would hang on the `hard` mount); `/tank`-dependent pods get
+  `Requires=`/`After=` it, so an absent nas means the pods don't start instead of hanging.
+  Small, self-contained, no new infra — a correctness guard that could land independently of
+  alerting.
+- **The "alert" (email "msa2 is online, nas is not, msa2 cannot act").** The mechanism is
+  trivial — `programs.msmtp` → the Mailgun relay GitLab already uses (`smtp.eu.mailgun.org:587`,
+  STARTTLS, sops password) fired from an `OnFailure=` handler. The hard part is **dedup / flap
+  control**: the deploy-pull loop and pod restarts retry every few minutes, so a naive
+  `OnFailure` email re-fires every tick while nas is down. Doing it without spamming needs the
+  fire-once-per-incident state that this alerting design exists to provide. The truly robust
+  form (nas itself down, nobody local to send from) wants the central push/notification server,
+  not a peer-local handler — i.e. it belongs to this ADR, not a one-off.
+
+Decision (Daniel, 2026-06-11): both deferred into this ADR's scope; pick them up when the
+alerting design is built rather than bolting on an un-deduplicated stopgap now.
+
 ## Consequences
 
 - Until built, there is **no automated alerting** — a consciously accepted gap. NetBird's dashboard shows mesh connectivity only, never service or backup health.
