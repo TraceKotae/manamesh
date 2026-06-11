@@ -188,6 +188,26 @@ resource "netbird_setup_key" "craig" {
   ]
 }
 
+# claude — Phase 8 item 2. The Claude AI-service pod (whisper's S2S class, with a twist):
+# scar_claude is identity-only — NO inbound mesh policy targets it and it consumes nothing
+# over the mesh (Anthropic API is plain egress through the sidecar netns, like craig's
+# Discord traffic). Its consumers are sidecar-less GitLab CI jobs reaching the sidecar's
+# `claude` alias on the LOCAL manamesh-ci docker network, so no policy can ever grant that
+# path — the network join in app/claude/compose.yaml does. Future mesh consumers get a
+# srv_acc_claude group+policy when they exist. Persistent peer; identity survives pod
+# down/up via the nb-state volume. Source-of-truth for NB_SETUP_KEY -> sops
+# app/claude/secrets.yaml.
+resource "netbird_setup_key" "claude" {
+  name           = "scar-claude"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_claude.id,
+  ]
+}
+
 # reaper — ADR-0026 break-glass kill-switch Pi (control/rpi3-reaper/). Control-class
 # like rpi5: one-off, PERSISTENT (the Pi is off for months at a time — must not
 # auto-remove), enrolled once at commissioning. auto_groups carry its identity + its
