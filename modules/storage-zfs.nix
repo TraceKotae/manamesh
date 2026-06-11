@@ -19,6 +19,18 @@ in {
 
   networking.hostId = hostIds.${config.networking.hostName};
 
+  # Single mounter for the data pool (ADR-0014). disko emits fstab/`zfsutil` mount
+  # units for every declared dataset (tank, tank/<svc>), and systemd orders them by
+  # path nesting. NixOS ALSO ships `zfs-mount.service` (`zfs mount -a`), which mounts
+  # the same canmount=on datasets — the two race at boot. When `zfs mount -a` wins,
+  # the fstab `tank.mount` hits "dataset is busy", fails, and takes down local-fs.target
+  # → emergency mode (nas, 2026-06-11: a kernel/ZFS bump's reboot tipped the latent race).
+  # Disabling the generic mounter leaves the deterministic per-dataset units as the only
+  # mounter. Every dataset must be declared in tank.nix (it already is) — a live-created
+  # but undeclared dataset would no longer auto-mount, which matches the create-then-declare
+  # onboarding flow (new-service-onboarding.md §3).
+  systemd.services.zfs-mount.enable = false;
+
   # Integrity hygiene (scrub/self-heal the mirror), NOT off-host durability — that
   # is Kopia (ADR-0011). Monthly is ample for a 2-disk mirror.
   services.zfs.autoScrub = {
