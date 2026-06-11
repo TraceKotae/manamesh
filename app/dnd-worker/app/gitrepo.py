@@ -11,12 +11,21 @@ Conventions this module owns:
     same id, and the fresh ingest commit at the tip hides the previous run's
     stage commits that are now part of main's history.
 
-  - Checkpoint pushes go over a one-shot credential helper that reads
-    CAMPAIGNS_BOT_TOKEN from the environment at helper-run time, so the token
-    never appears in argv or in any .git/config. Always ``-o ci.skip`` for
-    session-branch pushes (commit-message tags would survive merges; the push
-    option dies with the push — plan decision #8) — the CI_JOB_TOKEN the
-    runner cloned with cannot push, which is why the bot token exists.
+  - Writes authenticate by EMBEDDING the bot token in the URL
+    (https://oauth2:<token>@...). Not negotiable, verified live (pipeline 34):
+    gitlab-runner 19 includes a ``url.<job-token-embedded>.insteadOf =
+    https://<host>`` rewrite into the checkout's git config, so ANY clean
+    https URL — and any credential helper behind it — is silently replaced
+    with CI_JOB_TOKEN credentials, and the job token cannot push. A
+    credential-prefixed URL does not match the insteadOf prefix and survives.
+    The token therefore appears in argv/.git/config INSIDE the single-tenant
+    throwaway job container only — never in job logs (subprocess, not script
+    echo; the CI variable is masked besides). Host-side units (recording-
+    ingest) keep the credential-helper pattern; this trade is jobs-only.
+    Always ``-o ci.skip`` for session-branch pushes (commit-message tags
+    would survive merges; the push option dies with the push — plan decision
+    #8) — CI_JOB_TOKEN reads (fetch/lfs via origin) stay on the runner's
+    rewrite, which is exactly what it is for.
 
   - GitLab checks out the pipeline's SHA, but earlier stages have pushed
     since: every stage starts with fetch_checkout_tip().
@@ -32,12 +41,6 @@ from app import config
 logger = logging.getLogger(__name__)
 
 TOKEN_ENV = "CAMPAIGNS_BOT_TOKEN"
-
-# The token expands inside the helper subshell git spawns — from the job
-# environment, at run time. It is never an argument to git itself.
-_CREDENTIAL_HELPER = (
-    '!f() { echo username=oauth2; echo "password=${' + TOKEN_ENV + '}"; }; f'
-)
 
 
 class GitError(Exception):
@@ -58,9 +61,22 @@ def run_git(args: list[str], cwd: Path, check: bool = True) -> subprocess.Comple
 
 
 def remote_url(project_path: str) -> str:
-    """Clean https URL for a project (credentials come from the helper)."""
+    """Clean https URL for a project."""
     host = os.environ.get("CI_SERVER_HOST", "gitlab.manamesh.org")
     return f"https://{host}/{project_path}.git"
+
+
+def authed_url(project_path: str) -> str:
+    """The write URL: bot token embedded (see module docstring for why).
+
+    Without the token in the environment the clean URL passes through —
+    which is also what keeps the local-bare test fixtures working.
+    """
+    token = os.environ.get(TOKEN_ENV, "")
+    base = remote_url(project_path)
+    if token and base.startswith("https://"):
+        return base.replace("https://", f"https://oauth2:{token}@", 1)
+    return base
 
 
 def fetch_checkout_tip(repo: Path, branch: str) -> None:
@@ -101,23 +117,27 @@ def commit(repo: Path, message: str, paths: list[str] | None = None) -> bool:
 
 
 def push(repo: Path, project_path: str, branch: str, ci_skip: bool = True) -> None:
-    """Push HEAD to the branch via the bot-token credential helper."""
-    args = ["-c", f"credential.helper={_CREDENTIAL_HELPER}", "push"]
+    """Push HEAD to the branch as the bot (token-in-URL beats the insteadOf)."""
+    args = ["push"]
     if ci_skip:
         args += ["-o", "ci.skip"]
-    args += [remote_url(project_path), f"HEAD:refs/heads/{branch}"]
+    args += [authed_url(project_path), f"HEAD:refs/heads/{branch}"]
     run_git(args, cwd=repo)
     logger.info(f"Pushed {branch} -> {project_path}{' (ci.skip)' if ci_skip else ''}")
 
 
 def clone_shallow(project_path: str, dest: Path, branch: str = "main") -> Path:
-    """Depth-1, smudge-skipped clone via the bot token; returns the repo path."""
+    """Depth-1, smudge-skipped clone as the bot; returns the repo path.
+
+    The embedded credential persists in the clone's origin URL — confined to
+    the throwaway job container, and it is what lets the later push() inside
+    this clone work from a directory the runner's rewrite never touched.
+    """
     env = dict(os.environ, GIT_LFS_SKIP_SMUDGE="1")
     proc = subprocess.run(
         [
-            "git", "-c", f"credential.helper={_CREDENTIAL_HELPER}",
-            "clone", "-q", "--depth", "1", "-b", branch,
-            remote_url(project_path), str(dest),
+            "git", "clone", "-q", "--depth", "1", "-b", branch,
+            authed_url(project_path), str(dest),
         ],
         capture_output=True, text=True, env=env,
     )

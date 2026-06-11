@@ -501,6 +501,14 @@ def test_glapi_hard_error_no_retry(monkeypatch):
 # Small pure helpers
 # ---------------------------------------------------------------------------
 
+def test_authed_url_embeds_token_only_when_present(monkeypatch):
+    monkeypatch.setenv("CI_SERVER_HOST", "gitlab.example.org")
+    monkeypatch.delenv("CAMPAIGNS_BOT_TOKEN", raising=False)
+    assert gitrepo.authed_url("campaigns/x") == "https://gitlab.example.org/campaigns/x.git"
+    monkeypatch.setenv("CAMPAIGNS_BOT_TOKEN", "sekret")
+    assert gitrepo.authed_url("campaigns/x") == "https://oauth2:sekret@gitlab.example.org/campaigns/x.git"
+
+
 def test_parse_channel_from_info(tmp_path):
     info = tmp_path / "info.txt"
     info.write_text("Recording x\n\nGuild:\t\tG (1)\nChannel:\t\tTrace (1514678652691021995)\n")

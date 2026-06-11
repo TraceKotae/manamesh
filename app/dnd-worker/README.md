@@ -59,8 +59,12 @@ claude pod's, server-side.
   (the imported-repo layout). A campaign repo's own
   `prompts/session-notes-prompt.txt` overrides the baked default
   (`app/prompts/`) — that's where the player→character maps live.
-- `app/gitrepo.py` / `app/glapi.py` — checkpoint-git plumbing (token via
-  credential helper from env, never argv) and the MR create/merge door.
+- `app/gitrepo.py` / `app/glapi.py` — checkpoint-git plumbing and the MR
+  create/merge door. Writes embed the bot token in the URL: the runner's
+  `url.<job-token>.insteadOf` rewrite (gitlab-runner 19) silently replaces
+  any clean host URL — credential helpers never get asked — and CI_JOB_TOKEN
+  cannot push. Confined to the throwaway job container; the CI variable is
+  masked in logs.
 - `app/cli.py` — the stage entrypoints wiring it all together.
 - `app/main.py` — the Phase-7 drop-folder watcher (unchanged; retires P3.4).
 
