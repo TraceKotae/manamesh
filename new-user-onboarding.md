@@ -35,8 +35,8 @@ Check: the peer appears in the peers API with its `frd_*` group attached (and no
 - DNS rides along: `acc_<svc>` is already in the zone's `distribution_groups`, so resolution and reachability land together at merge. (Friends then resolve *all* zone names — accepted name-enumeration, see `dns.tf`.)
 - Posture: human `acc_*` policies carry the `acc_baseline` floor (`posture-checks.tf`) — NetBird ≥ 0.60 on a non-EOL OS, or the policy refuses the peer even in-group. Floors are tightened from peer-reported versions, not guesses.
 
-## 5. App account (per service, runtime act)
-- **Nextcloud:** `ssh root@msa2.manamesh.org`, then `docker exec -u 33 nextcloud-app php occ user:add --display-name "<Name>" <user>`; set their email (`occ user:setting <user> settings email <addr>`) and send the invite (`occ user:welcome <user>` — outbound mail is live).
+## 5. App account
+- **Nextcloud — DECLARATIVE:** add the person to the user list in `hosts/msa2/nextcloud-users.nix` (uid, email, displayName, groups, `enabled`) — ideally in the same PR as their `acc_<svc>.peers` append, so one PR answers both halves of the access matrix (reach + account). On the next switch the `nextcloud-users` unit creates the account with a random throwaway password and sends the `occ user:welcome` invite; the user sets their own password from the link. **No account secret ever exists in git or sops**; display name and password are user-owned after creation. Revoke = `enabled = false` (declarative); `occ user:delete` destroys data and stays a deliberate human act.
 - **GitLab:** create the user in-app (app-admin act, not infra). **Craig:** Discord OAuth — nothing to provision.
 
 ## 6. Verify — the gate
