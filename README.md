@@ -1,6 +1,6 @@
 # manamesh
 
-Single repository for the home estate — declarative **NixOS + Docker** services on a **hosted NetBird** mesh. Architecture and rationale live in [`docs/adr/`](docs/adr/) (start at [ADR-0001](docs/adr/0001-record-architecture-decisions.md)); the build runs through [`implementation-checklist.md`](implementation-checklist.md) and adding a service follows [`new-service-onboarding.md`](new-service-onboarding.md).
+Single repository for the home estate — declarative **NixOS + Docker** services on a **hosted NetBird** mesh. Architecture and rationale live in [`docs/adr/`](docs/adr/) (start at [ADR-0001](docs/adr/0001-record-architecture-decisions.md)); the build runs through [`implementation-checklist.md`](implementation-checklist.md); adding a service follows [`new-service-onboarding.md`](new-service-onboarding.md) and onboarding a friend's devices follows [`new-user-onboarding.md`](new-user-onboarding.md).
 
 ## Layout
 

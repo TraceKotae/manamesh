@@ -205,3 +205,46 @@ resource "netbird_setup_key" "reaper" {
     netbird_group.srv_acc_hosts_ssh.id, # the reaper's one capability: hosts:22 (poweroff-only above L4)
   ]
 }
+
+# robin-* — the FIRST FRIEND's devices (2026-06-11; new-user-onboarding.md). One-off like
+# every fixed machine (one key = one device, then spent — ADR-0013) and PERSISTENT
+# (phones/tablets sit offline daily; must not auto-remove). auto_groups carry the frd_*
+# identity ONLY — deliberately NO acc_nextcloud: that group is peers-MANAGED, so an
+# auto_groups seed there is un-codified drift the reconcile strips within ~5 min (the
+# srv_acc_whisper lesson). Until the PR-2 merge appends the enrolled peer to
+# acc_nextcloud.peers, the device is INERT (default-deny + no DNS distribution) — that
+# reviewed merge IS the manual-approval gate (ADR-0002 amendment 2026-06-11). Key values
+# are read on the applier (`sudo manamesh-tofu output -raw setup_key_robin_<machine>`)
+# and handed over out-of-band.
+resource "netbird_setup_key" "robin_mainpc" {
+  name           = "frd-robin-mainpc"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_robin_mainpc.id,
+  ]
+}
+
+resource "netbird_setup_key" "robin_ipad" {
+  name           = "frd-robin-ipad"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_robin_ipad.id,
+  ]
+}
+
+resource "netbird_setup_key" "robin_pixel6" {
+  name           = "frd-robin-pixel6"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_robin_pixel6.id,
+  ]
+}

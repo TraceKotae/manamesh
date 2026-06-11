@@ -1,0 +1,57 @@
+# New-User Onboarding (friend devices)
+
+**Read this before onboarding any human device.** Companion to `new-service-onboarding.md`: that recipe adds services; this one adds the people who reach them. Owned by ADR-0002/0013 (+ the 2026-06-11 ADR-0002 amendment); first worked example: Robin, three devices, Nextcloud.
+
+## 0. The model — peers, not logins
+A friend is a set of **machines** (peers), never a NetBird *user* (setup keys only, no SSO/login — ADR-0013). Each machine gets:
+- an **identity group** `frd_<owner>_<machine>` — the unit of per-machine revocation, never a policy source;
+- a **one-off setup key** — registers exactly one device, then spent: least blast radius, tamper-evident (a failed/duplicate enrollment means someone else used it);
+- capability via the service's **`acc_<svc>.peers` list** — granted *after* enrollment, by PR.
+
+**Approval-as-code** (ADR-0002 amendment): between enrollment and the PR-2 merge the device is **inert** — default-deny gives it zero reach and `frd_*` is in no DNS distribution group. The reviewed PR-2 merge IS the manual approval. The NetBird account-wide peer-approval toggle stays OFF (account-global — it would gate every sidecar enrollment too); device hygiene is enforced by posture instead (§4).
+
+## 1. PR-1 — mint identity (`netbird/`)
+Per device:
+- `groups.tf`: `resource "netbird_group" "frd_<owner>_<machine>"` — attribute-less (no `peers`), so it never fights its key's seed on reconcile.
+- `setup-keys.tf`: one-off key, `ephemeral = false` (phones sit offline daily — must not auto-remove), `usage_limit = 1`, `auto_groups = [the frd group ONLY]`. **Never seed `acc_*` via auto_groups** — those are `peers`-managed; the reconcile strips un-codified seeds within ~5 min (the srv_acc_whisper lesson).
+- `outputs.tf`: sensitive `setup_key_<owner>_<machine>` output.
+
+Merge → gate → the Pi reconciles ≤5 min → the keys exist.
+
+## 2. Read the keys + deliver out-of-band
+On the applier (the canonical state): `ssh daniel@100.94.131.135 'sudo manamesh-tofu output -raw setup_key_<owner>_<machine>'`. Hand each key to the friend over an existing trusted channel (in person / Signal — never email). A key is spent at first use and expires unused after 1 y; delivery is the trust boundary the one-off type bounds.
+
+## 3. Friend installs + enrolls (per OS)
+Only the client's **setup key** path is used — no login, ever (ADR-0013).
+- **Windows / macOS / Linux:** install from netbird.io/download; CLI: `netbird up --setup-key <KEY>`. GUI: the setup-key option lives under Settings/Advanced.
+- **Android / iOS:** install the NetBird app (Play Store / App Store) → Settings/Advanced → enter the **setup key** → connect. Recommend Android's *Always-on VPN* for the NetBird profile. One VPN at a time: NetBird occupies the device's single VPN slot. *(Menu naming drifts between app releases — verify on the first device and update this line if it moved.)*
+- The device's **hostname becomes the peer name** — PR-2 looks the peer up by that exact name, so make sure it is unique on the mesh (rename the device first if it's a generic default).
+- Services need the NetBird client *connected* to work; that is expected, not a bug to support away.
+
+Check: the peer appears in the peers API with its `frd_*` group attached (and nothing else but `All`).
+
+## 4. PR-2 — grant capability (the approval gate)
+- `groups.tf`: `data "netbird_peer" "<owner>_<machine>" { name = "<actual peer name>" }` + append `.id` to each granted `acc_<svc>.peers` list.
+- DNS rides along: `acc_<svc>` is already in the zone's `distribution_groups`, so resolution and reachability land together at merge. (Friends then resolve *all* zone names — accepted name-enumeration, see `dns.tf`.)
+- Posture: human `acc_*` policies carry the `acc_baseline` floor (`posture-checks.tf`) — NetBird ≥ 0.60 on a non-EOL OS, or the policy refuses the peer even in-group. Floors are tightened from peer-reported versions, not guesses.
+
+## 5. App account (per service, runtime act)
+- **Nextcloud:** `ssh root@msa2.manamesh.org`, then `docker exec -u 33 nextcloud-app php occ user:add --display-name "<Name>" <user>`; set their email (`occ user:setting <user> settings email <addr>`) and send the invite (`occ user:welcome <user>` — outbound mail is live).
+- **GitLab:** create the user in-app (app-admin act, not infra). **Craig:** Discord OAuth — nothing to provision.
+
+## 6. Verify — the gate
+1. Each device resolves `<svc>.manamesh.org` (split-horizon) and loads it with **browser-trusted TLS** (LE wildcard, no warnings).
+2. An out-group peer still **fails to connect** — access is the policy, not reachability (test both, ADR-0013).
+3. The peers API shows the expected groups and sane client/OS versions (posture actually passing, not vacuously).
+
+## 7. Lifecycle
+- **Grant another service:** append the peer to that `acc_<svc>.peers` — a one-line PR, live ≤5 min. No re-key: declarative membership supersedes ADR-0013's "re-key to change tier" for friend capability.
+- **Revoke one machine:** remove it from every `acc_*.peers` list (merge = access gone ≤5 min); then delete the peer (runtime act — same class as registration, ADR-0018) and drop its `frd_*` group + key + output in a cleanup PR.
+- **Lost / reinstalled device:** revoke as above, then `sudo manamesh-tofu taint netbird_setup_key.<x>` on the Pi (the loop re-mints on its next tick) and re-run from §2.
+- **Friend leaves:** all their machines, same steps.
+
+## Hard rules
+- Friend keys: **one-off, one device, identity group only** — capability never rides `auto_groups` for friends.
+- `frd_*` is never a policy source; friend capability is **declarative `acc_*.peers` only**.
+- Posture stays on human `acc_*` policies, never on `srv_acc_*` (ADR-0013).
+- No NetBird dashboard config — peer delete/rename are the only sanctioned runtime acts; everything else is the repo.

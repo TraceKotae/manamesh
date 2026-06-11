@@ -151,6 +151,9 @@ resource "netbird_policy" "srv_acc_whisper_tcp" {
 resource "netbird_policy" "acc_nextcloud_tcp" {
   name    = "acc_nextcloud_tcp"
   enabled = true
+  # Human-facing policy => the acc_baseline hygiene floor applies to its SOURCES
+  # (posture-checks.tf): client/OS floors gate admission alongside group membership.
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
   rule {
     name          = "nextcloud-https"
     action        = "accept"

@@ -17,11 +17,12 @@ data "netbird_peer" "nas" { name = "nas" }
 data "netbird_peer" "kopia" { name = "kopia" }
 
 # One zone for the whole domain. distribution_groups is per-ZONE (not per-record),
-# so every peer in these groups resolves every record here. For now that is admin
-# (nixmain) + the hosts. Friend/service-audience groups join this list as their
-# services land (Phase 5.2+) — at which point we decide whether friends should be
-# able to resolve names they cannot reach (a mild name-enumeration leak) or whether
-# such services get their own audience-scoped zones.
+# so every peer in these groups resolves every record here — including names it has
+# no policy to reach. DECIDED at first-friend onboarding (2026-06-11): that mild
+# name-enumeration leak is ACCEPTED — resolution is not the boundary (an allowing
+# policy is; a resolvable name without one doesn't even connect), the leaked
+# names/mesh-IPs are unreachable trivia, and per-audience zones would be a standing
+# config tax. Friend-facing acc_* groups simply join this list as their services land.
 resource "netbird_dns_zone" "manamesh" {
   name    = "manamesh.org"
   domain  = "manamesh.org"

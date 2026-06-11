@@ -13,6 +13,15 @@ resource "netbird_group" "frd_me_nixmain" { name = "frd_me_nixmain" } # admin wo
 resource "netbird_group" "frd_me_rpi5" { name = "frd_me_rpi5" }       # Pi control node (terraform runner; NOT admin — off the deploy/host-SSH path)
 resource "netbird_group" "frd_me_reaper" { name = "frd_me_reaper" }   # reaper Pi — break-glass kill switch (ADR-0026); control-class like rpi5, NOT admin
 
+# Friend machines (ADR-0013): one identity group per HUMAN DEVICE — the unit of
+# per-machine revocation. Identity ONLY, never a policy source: capability is granted by
+# appending the enrolled peer to acc_<svc>.peers (new-user-onboarding.md, PR-2), so these
+# stay attribute-less (no `peers`) and never fight their key's seed on reconcile.
+# First friend: Robin, three devices (2026-06-11), Nextcloud audience.
+resource "netbird_group" "frd_robin_mainpc" { name = "frd_robin_mainpc" } # Robin's Windows PC
+resource "netbird_group" "frd_robin_ipad" { name = "frd_robin_ipad" }     # Robin's iPad
+resource "netbird_group" "frd_robin_pixel6" { name = "frd_robin_pixel6" } # Robin's Pixel 6 (Android)
+
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
 resource "netbird_group" "srv_acc_kopia" { name = "srv_acc_kopia" }     # -> host_kopia:51515

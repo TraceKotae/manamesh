@@ -61,3 +61,16 @@ output "setup_key_reaper" {
   value     = netbird_setup_key.reaper.key
   sensitive = true
 }
+
+output "setup_key_robin_mainpc" {
+  value     = netbird_setup_key.robin_mainpc.key
+  sensitive = true
+}
+output "setup_key_robin_ipad" {
+  value     = netbird_setup_key.robin_ipad.key
+  sensitive = true
+}
+output "setup_key_robin_pixel6" {
+  value     = netbird_setup_key.robin_pixel6.key
+  sensitive = true
+}

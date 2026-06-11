@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-06-11 — first-friend implementation (Robin; `new-user-onboarding.md`). **Posture checks** land as the `acc_baseline` hygiene floor on human `acc_*` policies (`netbird/posture-checks.tf`). **"Manual approval" is realized as a git gate, not the dashboard toggle**: friend setup keys seed identity (`frd_*`) only, so an enrolled device is inert under default-deny (no allowing policy, no DNS distribution) until a reviewed PR appends its peer to the target `acc_<svc>.peers` list — approval-as-code, in the audit trail. The account-wide `peer_approval_enabled` toggle stays **off** deliberately: it is account-global, so it would put a dashboard click in front of every future service-sidecar enrollment (anti admin-light, anti declarative). Revisit if setup-key delivery ever becomes less trusted than an out-of-band handoff to a known friend.
 
 ## Context
 
