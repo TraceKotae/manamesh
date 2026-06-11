@@ -161,3 +161,21 @@ resource "netbird_policy" "acc_nextcloud_tcp" {
     destinations  = [netbird_group.scar_nextcloud.id]
   }
 }
+
+# acc_craig -> scar_craig:443 — GENERAL Craig access (dashboard via Discord OAuth, the bot's DM
+# download links, manual cooks) for mesh members (Phase 8). The bot needs NO inbound: Discord is
+# egress via the sidecar netns, and the exporter consumes postgres + the cook API inside the pod
+# — this one rule is craig's entire mesh surface.
+resource "netbird_policy" "acc_craig_tcp" {
+  name    = "acc_craig_tcp"
+  enabled = true
+  rule {
+    name          = "craig-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_craig.id]
+    destinations  = [netbird_group.scar_craig.id]
+  }
+}

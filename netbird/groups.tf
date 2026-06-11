@@ -62,6 +62,17 @@ resource "netbird_group" "srv_acc_whisper" {
   peers = [data.netbird_peer.dnd_worker.id]
 }
 
+# acc_craig -> scar_craig:443 (Phase 8) — GENERAL Craig access: the dashboard (Discord-OAuth
+# login), the bot's DM download links (/rec/<id>?key=...) and manual cook/downloads. Mesh-only is
+# the FEATURE (Daniel, 2026-06-11): the bot records on any Discord guild (pure egress), but only
+# mesh members fetch recordings. Declarative membership like acc_nextcloud (auto_groups can't
+# retag the already-enrolled nixmain); append friend peers as they land. Box/infra admin stays on
+# admin -> hosts:22, never conflated (ADR-0013).
+resource "netbird_group" "acc_craig" {
+  name  = "acc_craig"
+  peers = [data.netbird_peer.nixmain.id]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
@@ -69,3 +80,4 @@ resource "netbird_group" "scar_gitlab_runner" { name = "scar_gitlab_runner" } # 
 resource "netbird_group" "scar_nextcloud" { name = "scar_nextcloud" }         # Nextcloud pod sidecar (Phase 6) — nginx terminates the wildcard on :443; first loop-deployed service
 resource "netbird_group" "scar_whisper" { name = "scar_whisper" }             # whisper transcription pod (Phase 7) — S2S on :8000, first pipeline-built image
 resource "netbird_group" "scar_dnd_worker" { name = "scar_dnd_worker" }       # D&D transcription worker pod (Phase 7) — SOURCE-ONLY whisper consumer (gitlab-runner precedent); no inbound policy
+resource "netbird_group" "scar_craig" { name = "scar_craig" }                 # Craig pod (Phase 8) — nginx terminates the wildcard on :443 (H2S); Discord egress + exporter stay pod-internal

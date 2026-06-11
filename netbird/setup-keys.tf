@@ -170,3 +170,20 @@ resource "netbird_setup_key" "dnd_worker" {
     netbird_group.srv_acc_whisper.id, # the worker's one capability: whisper:8000
   ]
 }
+
+# craig — Phase 8. H2S pod (the hello/nextcloud class): inbound is acc_craig -> :443 only;
+# Discord traffic is plain egress through the sidecar netns, and the exporter never leaves
+# the pod (postgres + cook API on 127.0.0.1; the rec dir and the recordings share are
+# bind-mounts). scar_craig is its only group — the pod consumes nothing over the mesh.
+# Persistent peer; identity survives pod down/up via the nb-state volume. Source-of-truth
+# for NB_SETUP_KEY -> sops app/craig/secrets.yaml.
+resource "netbird_setup_key" "craig" {
+  name           = "scar-craig"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_craig.id,
+  ]
+}
