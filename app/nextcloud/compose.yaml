@@ -15,8 +15,8 @@
 #
 # TLS (ADR-0006/0012): a dedicated nginx terminates the in-house *.manamesh.org wildcard and
 # fastcgi-proxies php-fpm on loopback — the standard H2S shape (gitlab's bundled nginx is the
-# monolith exception). Secrets (NB key + DB/admin/redis passwords) arrive at runtime from sops via
-# the systemd unit's EnvironmentFile (hosts/msa2/services.nix) — never in the Nix store.
+# monolith exception). Secrets (NB key + DB/admin/redis/SMTP passwords) arrive at runtime from sops
+# via the systemd unit's EnvironmentFile (hosts/msa2/services.nix) — never in the Nix store.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `nextcloud`). Kernel-mode WireGuard is
@@ -123,6 +123,20 @@ services:
       TRUSTED_PROXIES: 127.0.0.1         # the proxy is nginx on loopback (NOT the mesh peer)
       PHP_MEMORY_LIMIT: 512M
       PHP_UPLOAD_LIMIT: 512M
+      # Outbound mail via Mailgun SMTP (EU region), submission 587 + STARTTLS — the gitlab
+      # shape (app/gitlab/compose.yaml), sending as nextcloud@mg.manamesh.org under the
+      # ADR-0023 public SPF/DKIM. Consumed by the image's config/smtp.config.php overlay:
+      # it activates only when SMTP_HOST + MAIL_FROM_ADDRESS + MAIL_DOMAIN are ALL set and
+      # reads getenv() PER PROCESS (hence the same block on cron below). Its port fallback
+      # maps ANY truthy SMTP_SECURE to 465 (implicit TLS), so 587 stays explicit.
+      # MAIL_FROM_ADDRESS is the LOCAL PART only; Nextcloud joins it with MAIL_DOMAIN.
+      SMTP_HOST: smtp.eu.mailgun.org
+      SMTP_PORT: "587"
+      SMTP_SECURE: tls                   # STARTTLS on the submission port (NOT implicit-TLS 465)
+      SMTP_NAME: nextcloud@mg.manamesh.org
+      SMTP_PASSWORD: ${NEXTCLOUD_SMTP_PASSWORD:?set NEXTCLOUD_SMTP_PASSWORD (sops -> EnvironmentFile in services.nix)}
+      MAIL_FROM_ADDRESS: nextcloud
+      MAIL_DOMAIN: mg.manamesh.org
     volumes:
       - /var/lib/nextcloud/html:/var/www/html   # NVMe — code + config/ (instance secret) + apps
       - /tank/nextcloud:/data                    # NFS  — bulk user data (NEXTCLOUD_DATA_DIR)
@@ -168,6 +182,19 @@ services:
       redis:
         condition: service_healthy
     entrypoint: /cron.sh
+    environment:
+      # Background jobs send mail too (activity digests, calendar reminders, share
+      # invites) and smtp.config.php reads env PER PROCESS — without this mirror of the
+      # app's SMTP block, cron-sent mail would silently go unconfigured while interactive
+      # mail works. (Redis/DB need no mirror here: the installer persisted those into
+      # config.php at install; mail_* keys exist ONLY through the env overlay.)
+      SMTP_HOST: smtp.eu.mailgun.org
+      SMTP_PORT: "587"
+      SMTP_SECURE: tls
+      SMTP_NAME: nextcloud@mg.manamesh.org
+      SMTP_PASSWORD: ${NEXTCLOUD_SMTP_PASSWORD:?}
+      MAIL_FROM_ADDRESS: nextcloud
+      MAIL_DOMAIN: mg.manamesh.org
     volumes:
       - /var/lib/nextcloud/html:/var/www/html
       - /tank/nextcloud:/data

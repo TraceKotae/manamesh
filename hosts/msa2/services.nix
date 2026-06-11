@@ -167,6 +167,9 @@
   sops.secrets."nextcloud_postgres_password".sopsFile = ../../app/nextcloud/secrets.yaml;
   sops.secrets."nextcloud_admin_password".sopsFile = ../../app/nextcloud/secrets.yaml;
   sops.secrets."nextcloud_redis_password".sopsFile = ../../app/nextcloud/secrets.yaml;
+  # Mailgun SMTP login for nextcloud@mg.manamesh.org — a DEDICATED credential (revocable
+  # without touching gitlab's); the gitlab smtp shape, see app/nextcloud/README.md (Mail).
+  sops.secrets."nextcloud_smtp_password".sopsFile = ../../app/nextcloud/secrets.yaml;
 
   sops.templates."nextcloud-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."nextcloud_nb_setup_key"}";
@@ -174,6 +177,7 @@
     POSTGRES_PASSWORD=${config.sops.placeholder."nextcloud_postgres_password"}
     NEXTCLOUD_ADMIN_PASSWORD=${config.sops.placeholder."nextcloud_admin_password"}
     REDIS_PASSWORD=${config.sops.placeholder."nextcloud_redis_password"}
+    NEXTCLOUD_SMTP_PASSWORD=${config.sops.placeholder."nextcloud_smtp_password"}
   '';
 
   manamesh.pods.nextcloud = {

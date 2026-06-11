@@ -59,3 +59,25 @@ retention can't cross-evict because they're on different hosts):
   reconstructible; nothing to snapshot (deliberate exclusion per ADR-0011).
 - The nas-resident Kopia client and the stop/snapshot/start window itself are **Phase 9**; this pod
   only guarantees the service ships **backup-isolated**.
+
+## Mail (outbound) — Mailgun SMTP
+
+Transactional mail (password resets, shares, activity digests, calendar reminders) goes out via
+**Mailgun EU** as `nextcloud@mg.manamesh.org` — the gitlab shape, under the ADR-0023 public
+SPF/DKIM/DMARC for `mg.manamesh.org` (`dns/mailgun.tf`): `smtp.eu.mailgun.org:587` + STARTTLS,
+authenticated with a **dedicated SMTP credential** (revocable in Mailgun without touching
+gitlab's). The password is sops-carried as `nextcloud_smtp_password` (`secrets.yaml` → the
+`nextcloud-app.env` template in `hosts/msa2/services.nix` → compose `${NEXTCLOUD_SMTP_PASSWORD}`).
+
+Mechanics: the image's `config/smtp.config.php` overlay maps `SMTP_*`/`MAIL_*` env → `mail_*`
+config. It activates only when `SMTP_HOST` + `MAIL_FROM_ADDRESS` + `MAIL_DOMAIN` are ALL set and
+reads `getenv()` **per process** — so the SMTP block sits on BOTH `app` and `cron` (background
+jobs send the digest/reminder mail). Unlike redis/DB (persisted into `config.php` by the
+installer), mail config exists ONLY through this overlay: drop the env and mail silently
+unconfigures. The overlay's port fallback maps any truthy `SMTP_SECURE` to 465, so `SMTP_PORT=587`
+stays explicit.
+
+Smoke test (from msa2, after a deploy that touches this): set the admin's address once, then send
+the welcome mail —
+`docker exec -u 33 nextcloud-app php occ user:setting admin settings email <addr>`, then
+`docker exec -u 33 nextcloud-app php occ user:welcome admin`.
