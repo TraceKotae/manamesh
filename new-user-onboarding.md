@@ -23,7 +23,7 @@ On the applier (the canonical state): `ssh daniel@100.94.131.135 'sudo manamesh-
 
 ## 3. Friend installs + enrolls (per OS)
 Only the client's **setup key** path is used — no login, ever (ADR-0013).
-- **Windows / macOS / Linux:** install from netbird.io/download; CLI: `netbird up --setup-key <KEY>`. GUI: the setup-key option lives under Settings/Advanced.
+- **Windows / macOS / Linux:** install from netbird.io/download, then enroll via **CLI** — desktop GUIs have no setup-key field. Windows: PowerShell **as Administrator**, `netbird up --setup-key <KEY>` (if not on PATH: `& "C:\Program Files\NetBird\netbird.exe" up --setup-key <KEY>`); macOS/Linux: `sudo netbird up --setup-key <KEY>`. ⚠️ The GUI's **"Pre-shared key" field is NOT the setup key** — it's an optional WireGuard PSK and rejects a setup key as "invalid token" (live-confirmed on Windows, 2026-06-11); leave it empty. Don't use the GUI's SSO/browser login either — friends have no IdP user (ADR-0013). After the one CLI enrollment the GUI connect/disconnect works normally; the key is never needed again.
 - **Android / iOS:** install the NetBird app (Play Store / App Store) → Settings/Advanced → enter the **setup key** → connect. Recommend Android's *Always-on VPN* for the NetBird profile. One VPN at a time: NetBird occupies the device's single VPN slot. *(Menu naming drifts between app releases — verify on the first device and update this line if it moved.)*
 - The device's **hostname becomes the peer name** — PR-2 looks the peer up by that exact name, so make sure it is unique on the mesh (rename the device first if it's a generic default).
 - Services need the NetBird client *connected* to work; that is expected, not a bug to support away.
