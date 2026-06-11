@@ -107,3 +107,55 @@ Channel-name substring → repo: `*avernus*` → descent-into-avernus,
 `*pirate*` → pirate-campaign, anything else → meeting-minutes. Manual
 Nextcloud drops use `craig/manual/<channel-hint>/<YYYY-MM-DD>_<id>/` and ride
 the same routing (quiescence gate: newest mtime > 10 min).
+
+**Scripted/preserved-mtime drops** (rsync/scp `-p`, `cp -a`): old mtimes make
+the folder quiescent IMMEDIATELY — a tick firing mid-copy ingests a partial
+session. Stage on the same filesystem first, then atomic-rename (the
+exporter's own pattern):
+
+    scp -rp <session-dir> root@msa2:/tank/recordings/.tmp/
+    ssh root@msa2 'mv /tank/recordings/.tmp/<session-dir> \
+        /tank/recordings/craig/manual/<channel-hint>/'
+
+Human WebDAV drops trickle with FRESH mtimes — the quiescence gate covers
+those; this staging dance is for tooling only.
+
+## Pipeline operations (P3)
+
+The template is `ci/recording-pipeline.yml` (mirror main resolves the
+include at pipeline-creation time — force `systemctl start
+gitlab-mirror.service` on msa2 after template merges). The ingest PUSH is the
+trigger; branches pushed before the template went live need a manual kick:
+
+    curl -X POST -H "PRIVATE-TOKEN: $PAT" \
+      "$API/projects/campaigns%2F<repo>/pipeline?ref=session/<date>_<id>"
+
+- **Job retries reuse the pipeline's original image pin.** After a tool-image
+  re-pin, create a NEW pipeline (above) — do not retry jobs of a pipeline
+  born under the old digest.
+- A cancelled/failed `transcribe` resumes from its per-track checkpoint
+  commits; to force a full re-transcribe of a merged session, delete
+  `transcripts/<session>/` on main and re-ingest (delete the remote branch
+  first). Stage-done markers are windowed by the ingest commit
+  (app/dnd-worker/app/gitrepo.py docstring).
+- **In-job pushes embed the bot token in the URL** — gitlab-runner 19 writes
+  a `url.<job-token>.insteadOf=https://<host>` rewrite into every checkout,
+  so credential helpers are never consulted and clean-URL pushes authenticate
+  as CI_JOB_TOKEN (which cannot push). Host-side units keep the
+  credential-helper pattern; the full why lives in gitrepo.py.
+
+## Failure-email wiring (one-shot, done 2026-06-12)
+
+GitLab mails pipeline failures to the pipeline AUTHOR — for ingest-pushed
+branches that is the campaigns bot, which has no inbox; the `watch`
+notification level does NOT cover pipeline events. Daniel's own user
+(id 2) is therefore Owner of the campaigns group with notification level
+**custom + failed_pipeline + fixed_pipeline**:
+
+    # as admin (PAT lacks sudo scope → one-shot impersonation token):
+    POST /users/2/impersonation_tokens  name=...&scopes[]=api&expires_at=<+1d>
+    PUT  /groups/9/notification_settings?level=custom&failed_pipeline=true&fixed_pipeline=true   (as Daniel)
+    DELETE /users/2/impersonation_tokens/<id>   # revoke immediately
+
+Root's notification address is a dead placeholder (@example.com) by design —
+do not point estate mail at root.
