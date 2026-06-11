@@ -52,8 +52,65 @@
       timeout 10 ls "$share" >/dev/null 2>&1 || { echo "share unavailable, skipping tick"; exit 0; }
 
       now=$(date +%s)
+
+      # One session, fully isolated: any failure returns 1 and the TICK
+      # continues with the next folder (P2.4b — a single bad session used to
+      # abort the whole tick under set -e: the avernus whitelist-.gitignore
+      # 'nothing to commit' incident, 2026-06-12).
+      ingest_one() {
+        local dir=$1 session=$2 channel=$3 repo=$4
+        local url=$url_base/$repo.git branch=session/$session work ok=0
+
+        # Idempotence short-circuit (also the crash-between-push-and-delete heal).
+        if git -c credential.helper="$helper" ls-remote --exit-code "$url" "refs/heads/$branch" >/dev/null 2>&1; then
+          echo "$branch already on $repo — removing share folder"
+          rm -rf "$dir"
+          return 0
+        fi
+
+        echo "ingesting $session (#$channel -> $repo)"
+        work=$(mktemp -d "$workroot/work.XXXXXX")
+        # Shallow + skip-smudge: we add audio, we never need historical LFS blobs.
+        if GIT_LFS_SKIP_SMUDGE=1 git -c credential.helper="$helper" clone -q --depth 1 "$url" "$work/repo"; then
+          git -C "$work/repo" lfs install --local >/dev/null
+          git -C "$work/repo" checkout -q -b "$branch"
+          mkdir -p "$work/repo/recordings/$session"
+          cp -a "$dir"/. "$work/repo/recordings/$session/"
+          git -C "$work/repo" add -A
+          # Whitelist-.gitignore alarm: if nothing staged, the repo's ignore
+          # rules ate the files — a repo-side bug, not a transient. Loud log;
+          # the folder stays on the share (the visible stuck-state alarm).
+          if [ -z "$(git -C "$work/repo" status --porcelain)" ]; then
+            echo "ERROR: $repo staged NOTHING for $session — its .gitignore ignores recordings/ (fix the repo); folder kept"
+            rm -rf "$work"
+            return 1
+          fi
+          git -C "$work/repo" -c user.name="recording-ingest" -c user.email="ingest@msa2.manamesh.org" \
+            commit -q -m "session $session: audio from #$channel (craig cook -> recordings/$session)"
+          if git -C "$work/repo" -c credential.helper="$helper" push -q origin "$branch"; then
+            ok=1
+          else
+            echo "push failed (transient) for $session — retrying next tick"
+          fi
+        else
+          echo "clone failed (transient) for $repo — retrying next tick"
+        fi
+        rm -rf "$work"
+
+        # Delete from the share ONLY after the remote VERIFIES the branch.
+        if [ "$ok" = 1 ] && git -c credential.helper="$helper" ls-remote --exit-code "$url" "refs/heads/$branch" >/dev/null 2>&1; then
+          rm -rf "$dir"
+          echo "ingested + share folder removed: $session"
+          return 0
+        elif [ "$ok" = 1 ]; then
+          echo "VERIFY FAILED for $session — share folder kept"
+        fi
+        return 1
+      }
+
+      failures=0
       # NUL-safe walk; depth 3 = craig/<guild>/<channel>/<session>
-      find "$share" -mindepth 3 -maxdepth 3 -type d -print0 | while IFS= read -r -d "" dir; do
+      while IFS= read -r -d "" dir; do
         session=$(basename "$dir")
         channel=$(basename "$(dirname "$dir")")
 
@@ -77,47 +134,14 @@
           *pirate*)  repo=pirate-campaign ;;
           *)         repo=meeting-minutes ;;
         esac
-        url=$url_base/$repo.git
-        branch=session/$session
 
-        # Idempotence short-circuit (also the crash-between-push-and-delete heal).
-        if git -c credential.helper="$helper" ls-remote --exit-code "$url" "refs/heads/$branch" >/dev/null 2>&1; then
-          echo "$branch already on $repo — removing share folder"
-          rm -rf "$dir"
-          continue
-        fi
+        ingest_one "$dir" "$session" "$channel" "$repo" || failures=$((failures + 1))
+      done < <(find "$share" -mindepth 3 -maxdepth 3 -type d -print0)
 
-        echo "ingesting $session (#$channel -> $repo)"
-        work=$(mktemp -d "$workroot/work.XXXXXX")
-        ok=0
-        # Shallow + skip-smudge: we add audio, we never need historical LFS blobs.
-        if GIT_LFS_SKIP_SMUDGE=1 git -c credential.helper="$helper" clone -q --depth 1 "$url" "$work/repo"; then
-          git -C "$work/repo" lfs install --local >/dev/null
-          git -C "$work/repo" checkout -q -b "$branch"
-          mkdir -p "$work/repo/recordings/$session"
-          cp -a "$dir"/. "$work/repo/recordings/$session/"
-          git -C "$work/repo" add -A
-          git -C "$work/repo" -c user.name="recording-ingest" -c user.email="ingest@msa2.manamesh.org" \
-            commit -q -m "session $session: audio from #$channel (craig cook -> recordings/$session)"
-          if git -C "$work/repo" -c credential.helper="$helper" push -q origin "$branch"; then
-            ok=1
-          else
-            echo "push failed (transient) for $session — retrying next tick"
-          fi
-        else
-          echo "clone failed (transient) for $repo — retrying next tick"
-        fi
-        rm -rf "$work"
-
-        # Delete from the share ONLY after the remote VERIFIES the branch.
-        if [ "$ok" = 1 ] && git -c credential.helper="$helper" ls-remote --exit-code "$url" "refs/heads/$branch" >/dev/null 2>&1; then
-          rm -rf "$dir"
-          echo "ingested + share folder removed: $session"
-        elif [ "$ok" = 1 ]; then
-          echo "VERIFY FAILED for $session — share folder kept"
-        fi
-      done
-      echo "ingest tick complete"
+      echo "ingest tick complete ($failures failure(s))"
+      # Failures stay visible (journal + lingering folders) but never mark the
+      # unit failed — the tick DID run; transients retry on the next one.
+      exit 0
     '';
   };
 
