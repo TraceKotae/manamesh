@@ -66,7 +66,7 @@ variables:
 
 .recording-stage:
   # The tool image (app/dnd-worker), digest-pinned per ADR-0025 two-PR cadence.
-  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:aaa89b2a@sha256:6e6916d5c10224ae48a07b8888b670bdb49553bb9b1a120288b8fea44baaa5f2
+  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:93a6a06d@sha256:7378a8ae94129b9f2192f8168d634b88c471f6107bf7cb27ed76574e05daaeae
   tags: [pipeline]
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^session\//'
