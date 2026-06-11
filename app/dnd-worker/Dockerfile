@@ -23,6 +23,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
 
+# Pipeline jobs run `python -m app.cli` from the campaign-repo CHECKOUT
+# (cwd = CI_PROJECT_DIR, not /app) — the module must resolve from anywhere.
+ENV PYTHONPATH=/app
+
 # Fixed uid 1000: the host data dir's tmpfiles rule matches it (hosts/msa2),
 # and the Phase-8 NAS share must be writable without root (NFS root squash).
 RUN useradd --uid 1000 --create-home worker
