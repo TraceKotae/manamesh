@@ -1,0 +1,56 @@
+# craig CI — TWO images, NO test stage: there is no first-party code to pytest
+# (craig is pinned upstream + substrate patches; the exporter is one bash
+# script). The build itself is the gate — the Dockerfile's grep guards fail it
+# if upstream's flock idiom drifted under the pin. Rootless BuildKit per
+# ADR-0017 (the whisper/dnd-worker pattern, onboarding §7); tag = short SHA,
+# digests pinned manually in compose.yaml (ADR-0025 two-PR cadence).
+
+craig:build:
+  stage: build
+  image:
+    name: moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/craig/**/*
+  before_script:
+    # GitLab 19 CI_JOB_TOKEN is a JWT — username/password JSON, NOT base64
+    # (base64 line-wraps and corrupts it; Phase 5.2b gotcha #2).
+    - mkdir -p ~/.docker
+    - printf '{"auths":{"%s":{"username":"%s","password":"%s"}}}'
+      "$CI_REGISTRY" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" > ~/.docker/config.json
+  script:
+    - >-
+      buildctl-daemonless.sh build
+      --frontend dockerfile.v0
+      --local context=app/craig
+      --local dockerfile=app/craig
+      --output type=image,name=$CI_REGISTRY_IMAGE/craig:$CI_COMMIT_SHORT_SHA,push=true
+
+craig-export:build:
+  stage: build
+  image:
+    name: moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/craig/**/*
+  before_script:
+    - mkdir -p ~/.docker
+    - printf '{"auths":{"%s":{"username":"%s","password":"%s"}}}'
+      "$CI_REGISTRY" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" > ~/.docker/config.json
+  script:
+    - >-
+      buildctl-daemonless.sh build
+      --frontend dockerfile.v0
+      --local context=app/craig/exporter
+      --local dockerfile=app/craig/exporter
+      --output type=image,name=$CI_REGISTRY_IMAGE/craig-export:$CI_COMMIT_SHORT_SHA,push=true

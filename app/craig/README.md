@@ -1,0 +1,86 @@
+# app/craig — Craig, the Discord voice recorder (+ universal exporter)
+
+Self-hosted [CraigChat/craig](https://github.com/CraigChat/craig) (pinned
+`b03e1f51`, see Dockerfile) serving any Discord guild the bot is invited to,
+plus the estate's **universal recording archiver**. H2S class: the pod's nginx
+terminates the wildcard on **`craig.manamesh.org`** (`acc_craig →
+scar_craig:443`) — dashboard login, the bot's DM download links and manual
+downloads all work for mesh members (mesh-only by design; non-mesh guild
+members get recordings via whatever a mesh member exports/shares).
+
+**Craig is Craig** (Daniel, 2026-06-11): the craig image is bog-standard
+upstream + two substrate patches (NFS flock fds, see Dockerfile) — no campaign
+logic, no pipeline knowledge. The one estate-specific departure lives in a
+separate pod container, the exporter.
+
+## The exporter (the Craig → pipelines seam)
+
+`exporter/export-recordings.sh` polls Craig's Postgres for ended recordings
+(2-min settle), cooks each via the pod-local download API (per-track FLAC,
+zip, dynaudnorm — the bee1 contract) and unpacks it atomically onto the
+recordings share:
+
+    /tank/recordings/craig/<guild>/<channel>/<YYYY-MM-DD>_<id>/
+        1-<speaker>.flac ...    one track per speaker
+        info.txt                guild/channel/requester/start time
+        raw.dat                 the raw multiplexed ogg
+
+**Every** recording, no selection — consumers select: Nextcloud mounts
+`/tank/recordings` as external storage **"Recordings"** (the human view:
+browse, manage, share — zero credentials, the mount is occ-declared config),
+and the Phase-8 dnd pipeline will watch its campaign channels' subtrees. The
+visible checkpoint between "Craig recorded it" and "a pipeline consumed it"
+is *the folder is on Nextcloud*.
+
+State: `exported.txt` (one id/line; `# reason` marks permanent skips —
+expired rec files, rejected keys) plus target-folder existence. Transient
+failures retry every sweep forever; a recording that vanishes from the share
+while its rec files still exist (≤7d retention) gets re-exported unless its
+id stays in the state file.
+
+## Storage & backup (ADR-0011/0014, onboarding §10)
+
+| Path | What | Class |
+|---|---|---|
+| `/var/lib/craig/postgres` (msa2 NVMe) | accounts, recording metadata/keys | **declared Kopia source** — coordinated stop→snapshot→start (tiny; losing it kills download keys, not archives) |
+| `/var/lib/craig/exporter` (msa2 NVMe) | exporter state file | rides with the postgres source |
+| `/tank/craig` (NAS) | raw rec dir (`<id>.ogg.*`) | **exempt** — transient cache, Craig's cleanup task expires it (tier-0 default 168 h) |
+| `/tank/recordings` (NAS) | the cooked archive | **declared Kopia source** — the durable artifact, live snapshots fine (append-mostly) |
+
+## Secrets (`secrets.yaml`, sops)
+
+`discord_bot_token` (the only Discord credential — identity persists on the
+guild; portal *Reset Token* if ever lost), `discord_app_id` + `client_id`
+(public ids, kept together for one render), `client_secret`, `postgres_password`,
+`jwt_secret` (stable → dashboard sessions survive restarts),
+`craig_nb_setup_key`.
+
+## App-side (not infra) config to re-apply on a from-scratch rebuild
+
+- Discord portal: OAuth2 redirect URI `https://craig.manamesh.org/api/login`
+  (the dashboard's only login path; APP_URI is set by the entrypoint).
+- Nextcloud: `occ app:enable files_external` + the "Recordings" Local mount of
+  `/tank/recordings` with `filesystem_check_changes=1` and its available-for
+  list (documented in app/nextcloud/README.md once mounted).
+- Bot invite to a new guild: standard OAuth2 bot-invite URL with `client_id`
+  — slash commands are registered globally by the entrypoint on every boot.
+
+## Ops notes
+
+- **After every deploy that touches this pod: verify the bot is online in
+  Discord** — the deploy loop and even the container healthcheck (download
+  app `/health`) cannot see Discord-side health (the bot has no HTTP).
+  `docker exec craig pm2 status` / `pm2 logs bot` for a quick look.
+- Boot is seconds (build is baked at image build — config render + prisma
+  migrate + pm2; the bee1/talos shape re-ran the whole yarn build each start).
+- A pod stop mid-recording: pm2 forwards SIGTERM, the bot finalizes the
+  recording within the compose grace period; cooks abort and the exporter
+  re-cooks on its next sweep.
+- nas-down classes apply (`/tank` bind-mounts): msa2 booting while nas is
+  down leaves this pod failed until `ls /tank` + pod restart; a nas outage
+  mid-recording loses that recording's tail — accepted, as on every prior
+  deployment.
+- Retention knob (if 7 days ever feels short): `rewardTiers[0]
+  .downloadExpiryHours` via an entrypoint-rendered override in
+  `apps/bot/config/local.js` — but the archive makes long rec retention
+  mostly pointless.
