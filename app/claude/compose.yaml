@@ -1,0 +1,78 @@
+# app/claude — Claude-as-a-service pod (Phase 8 item 2 / P0): NetBird sidecar +
+# the claude-api FastAPI queue sharing one netns (ADR-0003/0016).
+#
+# S2S with a twist: NO inbound mesh policy exists (scar_claude is identity-only)
+# because the consumers are sidecar-less GitLab CI jobs on the LOCAL manamesh-ci
+# docker network — the sidecar joins it with the alias `claude` (the #22 trick,
+# exactly how jobs already reach registry.manamesh.org on the gitlab sidecar).
+# Anthropic API traffic is plain egress. Future MESH consumers get a
+# srv_acc_claude policy when they exist (netbird/setup-keys.tf comment).
+#
+# The CLAUDE_CODE_OAUTH_TOKEN (1-year subscription token) enters ONLY here, from
+# sops via the pod's EnvironmentFile (hosts/msa2/services.nix) — never a GitLab
+# CI variable, never in git or the Nix store. CI jobs get Claude THROUGH this
+# pod's queue and never see the credential.
+#
+# The image is pipeline-built (ADR-0017/0025): GitLab CI pushes
+# registry.manamesh.org/manamesh/manamesh/claude:<short-sha>; the digest below
+# is pinned manually (two-PR cadence — P0.3 builds, P0.4 pins + enables).
+
+services:
+  sidecar:
+    # Same digest as the hello/gitlab/whisper sidecars (ADR-0010).
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: claude-sidecar
+    hostname: claude                     # peer name in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template claude-pod.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: claude
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel-mode WG: netstack can't serve a netns sibling (ADR-0003)
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+    networks:
+      default: {}                        # mgmt egress to api.netbird.io + Anthropic API egress
+      ci:                                # CI jobs reach the pod here: http://claude:8200
+        aliases:
+          - claude
+
+  claude:
+    image: registry.manamesh.org/manamesh/manamesh/claude:PINNED-IN-P0.4
+    container_name: claude-api
+    network_mode: "service:sidecar"      # one netns: the API binds in the sidecar's namespaces
+    depends_on:
+      - sidecar
+    environment:
+      # The credential boundary (sops -> EnvironmentFile -> here, nowhere else).
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?set via sops template claude-pod.env}
+      # Policy defaults (main.py): fable/max default, sonnet floor at high —
+      # overridable per request within the server-enforced floor.
+      CLAUDE_MODEL_DEFAULT: claude-fable-5
+      CLAUDE_EFFORT_DEFAULT: max
+    # The CLI is a node process chewing large prompts; cap well clear of need.
+    mem_limit: 4g
+    volumes:
+      # CLI state (~/.claude: session files, settings) — survives pod down/up,
+      # reconstructible, backup-exempt. uid 1000 ownership inherited from the
+      # image's pre-created dir (Dockerfile).
+      - claude-state:/home/claude/.claude
+    restart: unless-stopped
+    # No ports: — CI jobs use the manamesh-ci alias; nothing is published.
+
+volumes:
+  nb-state:
+  claude-state:
+
+networks:
+  # HOST-owned (hosts/msa2/services.nix `docker-network-manamesh-ci`, P0.2);
+  # every joiner references it external — compose must never own it.
+  ci:
+    external: true
+    name: manamesh-ci

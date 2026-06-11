@@ -14,3 +14,4 @@ include:
   - local: app/whisper/.gitlab-ci.yml
   - local: app/dnd-worker/.gitlab-ci.yml
   - local: app/craig/.gitlab-ci.yml
+  - local: app/claude/.gitlab-ci.yml
