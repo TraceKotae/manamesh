@@ -1,10 +1,20 @@
-# dnd-worker — drop-folder transcription worker (Phase 7). A pure mesh
-# CLIENT: no listening port, no inbound policy; the sidecar exists only to
-# give the pod a mesh identity to reach whisper from. Built rootless by the
-# manamesh-ci runner per app/dnd-worker/.gitlab-ci.yml (ADR-0017).
+# dnd-worker — the recording-pipeline TOOL IMAGE (Phase 8 item 2) and, until
+# P3.4 retires it, still the Phase-7 drop-folder watcher pod. CI jobs run
+# `python -m app.cli <stage>` inside campaign-repo checkouts; the watcher CMD
+# stays the default. Built rootless by the manamesh-ci runner per
+# app/dnd-worker/.gitlab-ci.yml (ADR-0017).
 #
 # Same pinned base as app/whisper (base discipline + shared layer cache).
 FROM python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0
+
+# Pipeline stages live in git: checkout fetches/commits/pushes (git), audio is
+# LFS (git-lfs). The runner helper clones /builds as root while jobs run as
+# uid-1000 worker — safe.directory at system level or every git call dies on
+# the dubious-ownership check.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git git-lfs ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && git config --system safe.directory '*'
 
 WORKDIR /app
 

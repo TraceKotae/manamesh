@@ -1,0 +1,369 @@
+"""Pipeline stage entrypoints — ``python -m app.cli <stage>``.
+
+One invocation = one CI job of ci/recording-pipeline.yml, running inside a
+campaign-repo checkout on a ``session/<date>_<id>`` branch. The repo is the
+checkpoint store: every stage starts by moving to the branch TIP, checks
+whether its artifact/commit already exists, does only the missing work, and
+pushes its own commit with ``-o ci.skip``. A cancelled job re-run therefore
+redoes at most the one track/call that was in flight.
+
+Environment contract (set by the template + the per-repo stub + GitLab):
+
+    CI_COMMIT_BRANCH    session/<date>_<id>      (the branch IS the job id)
+    CI_PROJECT_DIR      the checkout             (cwd fallback)
+    CI_PROJECT_PATH     campaigns/<repo>
+    CI_SERVER_HOST / CI_API_V4_URL
+    CAMPAIGN            avernus|pirates|meetings (stub variable)
+    ANALYSIS_MODE       dm|player|none           (stub variable)
+    CAMPAIGNS_BOT_TOKEN the campaigns group bot  (group CI variable, masked)
+    WHISPER_URL / CLAUDE_URL                     (manamesh-ci aliases)
+
+Stages:
+    transcribe  flacs -> per-track checkpoint JSONs -> merged transcript.txt
+    notes       transcript -> session notes + entities (or meeting summary)
+    wikilink    additive [[links]] over the files the notes commit touched
+    analyze     DM/player analysis -> avernus-dm-vault via branch + MR
+    finalize    MR session branch -> main, immediate merge (retry the race)
+"""
+
+import argparse
+import json
+import logging
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+from app import config, dm_analysis, gitrepo, glapi, notes, transcribe, wikilinker
+from app.main import find_audio_tracks
+from app.whisperclient import result_from_dict, result_to_dict
+
+logger = logging.getLogger("pipeline")
+
+TRANSCRIPT_NAME = "transcript.txt"
+
+
+class StageError(Exception):
+    """The stage cannot proceed; message is the operator-facing reason."""
+
+
+# ---------------------------------------------------------------------------
+# Environment plumbing
+# ---------------------------------------------------------------------------
+
+def _require_env(name: str) -> str:
+    value = os.environ.get(name, "")
+    if not value:
+        raise StageError(f"required environment variable {name} is not set")
+    return value
+
+
+def repo_root() -> Path:
+    return Path(os.environ.get("CI_PROJECT_DIR") or os.getcwd())
+
+
+def session_from_branch() -> tuple[str, str, str]:
+    """(session, date_str, recording_id) from CI_COMMIT_BRANCH."""
+    branch = _require_env("CI_COMMIT_BRANCH")
+    if not branch.startswith("session/"):
+        raise StageError(f"not a session branch: {branch}")
+    session = branch.removeprefix("session/")
+    date_str, _, recording_id = session.partition("_")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str) or not recording_id:
+        raise StageError(f"branch does not carry <YYYY-MM-DD>_<id>: {branch}")
+    return session, date_str, recording_id
+
+
+def parse_channel_from_info(info_path: Path) -> str:
+    """The channel name from Craig's info.txt, trailing (id) stripped.
+
+    Format observed live:  ``Channel:\\t\\tTrace (1514678652691021995)``.
+    """
+    try:
+        text = info_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "unknown"
+    for line in text.splitlines():
+        if line.startswith("Channel:"):
+            value = line.partition(":")[2].strip()
+            value = re.sub(r"\s*\(\d+\)\s*$", "", value)
+            return value or "unknown"
+    return "unknown"
+
+
+def _write_atomic(path: Path, content: str) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.rename(path)
+
+
+# ---------------------------------------------------------------------------
+# transcribe
+# ---------------------------------------------------------------------------
+
+def cmd_transcribe() -> None:
+    repo = repo_root()
+    session, _, _ = session_from_branch()
+    branch = f"session/{session}"
+    project = _require_env("CI_PROJECT_PATH")
+
+    gitrepo.fetch_checkout_tip(repo, branch)
+
+    tdir = repo / "transcripts" / session
+    transcript_path = tdir / TRANSCRIPT_NAME
+    if transcript_path.is_file() and transcript_path.stat().st_size > 0:
+        logger.info(f"{session}: merged transcript already committed — nothing to do")
+        return
+
+    rec_dir = repo / "recordings" / session
+    if not rec_dir.is_dir():
+        raise StageError(f"recordings/{session}/ missing — was this branch ingested?")
+
+    # Audio only; raw.dat (the opus original) stays a pointer.
+    gitrepo.lfs_pull(
+        repo,
+        include=f"recordings/{session}/*",
+        exclude=f"recordings/{session}/raw.dat",
+    )
+
+    tracks = find_audio_tracks(rec_dir)
+    if not tracks:
+        raise StageError(f"recordings/{session}/ holds no audio tracks")
+
+    tracks_sub = tdir / "tracks"
+    tracks_sub.mkdir(parents=True, exist_ok=True)
+
+    results = []
+    total = len(tracks)
+    for i, track in enumerate(tracks, start=1):
+        ckpt = tracks_sub / f"{track.stem}.json"
+        if ckpt.is_file():
+            logger.info(f"{session}: track {track.stem} already transcribed, skipping [{i}/{total}]")
+            results.append(result_from_dict(json.loads(ckpt.read_text(encoding="utf-8"))))
+            continue
+        speaker = transcribe.parse_speaker_from_filename(track.name)
+        result = transcribe.transcribe_track(track, speaker)
+        _write_atomic(ckpt, json.dumps(result_to_dict(result), ensure_ascii=False))
+        rel = str(ckpt.relative_to(repo))
+        gitrepo.commit(repo, f"transcribe({session}): track {track.stem} [{i}/{total}]", [rel])
+        gitrepo.push(repo, project, branch)
+        results.append(result)
+
+    merged = transcribe.merge_transcripts(results)
+    _write_atomic(transcript_path, merged + "\n")
+    rel = str(transcript_path.relative_to(repo))
+    gitrepo.commit(
+        repo,
+        f"transcribe({session}): merged transcript ({len(merged)} chars, {total} tracks)",
+        [rel],
+    )
+    gitrepo.push(repo, project, branch)
+    logger.info(f"{session}: transcription complete")
+
+
+# ---------------------------------------------------------------------------
+# notes
+# ---------------------------------------------------------------------------
+
+def _read_transcript(repo: Path, session: str) -> str:
+    transcript_path = repo / "transcripts" / session / TRANSCRIPT_NAME
+    if not transcript_path.is_file():
+        raise StageError(f"transcripts/{session}/{TRANSCRIPT_NAME} missing — transcribe did not run?")
+    return transcript_path.read_text(encoding="utf-8")
+
+
+def _speaker_count(repo: Path, session: str) -> int:
+    return len(list((repo / "transcripts" / session / "tracks").glob("*.json")))
+
+
+def cmd_notes() -> None:
+    repo = repo_root()
+    session, date_str, recording_id = session_from_branch()
+    branch = f"session/{session}"
+    project = _require_env("CI_PROJECT_PATH")
+    campaign = _require_env("CAMPAIGN")
+
+    gitrepo.fetch_checkout_tip(repo, branch)
+    if gitrepo.stage_done(repo, "notes", session):
+        logger.info(f"{session}: notes commit already on this run — skipping")
+        return
+
+    transcript = _read_transcript(repo, session)
+
+    if campaign in config.SIMPLE_CAMPAIGNS:
+        info = repo / "recordings" / session / "info.txt"
+        if info.is_file():
+            gitrepo.lfs_pull(repo, include=f"recordings/{session}/info.txt")
+        channel = parse_channel_from_info(info)
+        summary = notes.generate_meeting_summary(transcript, channel, date_str)
+        rel = f"{config.VAULT_DIR}/{date_str}_{notes.sanitize_channel(channel)}.md"
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(summary, encoding="utf-8")
+        message = f"notes({session}): meeting summary (#{channel})"
+        written = [rel]
+    else:
+        existing = notes.load_existing_content(repo, date_str, recording_id)
+        session_notes = notes.generate_session_notes(
+            transcript,
+            campaign=campaign,
+            date_str=date_str,
+            repo_path=repo,
+            speaker_count=_speaker_count(repo, session),
+            existing_content=existing,
+        )
+        session_rel = notes.write_session_notes(
+            repo, session_notes.markdown, date_str, recording_id, title=session_notes.title,
+        )
+        entity_rels = notes.update_entity_files(repo, session_notes.entities)
+        title = session_notes.title or "session notes"
+        message = f"notes({session}): {title} + {len(entity_rels)} entities"
+        written = [session_rel, *entity_rels]
+
+    if not gitrepo.commit(repo, message, written):
+        raise StageError(f"{session}: notes stage produced no changes — refusing to continue silently")
+    gitrepo.push(repo, project, branch)
+    logger.info(f"{session}: notes committed ({len(written)} file(s))")
+
+
+# ---------------------------------------------------------------------------
+# wikilink
+# ---------------------------------------------------------------------------
+
+def cmd_wikilink() -> None:
+    repo = repo_root()
+    session, _, _ = session_from_branch()
+    branch = f"session/{session}"
+    project = _require_env("CI_PROJECT_PATH")
+    campaign = _require_env("CAMPAIGN")
+
+    if campaign in config.SIMPLE_CAMPAIGNS:
+        logger.info(f"{session}: {campaign} carries no entities — linker skipped")
+        return
+
+    gitrepo.fetch_checkout_tip(repo, branch)
+    if gitrepo.stage_done(repo, "wikilink", session):
+        logger.info(f"{session}: wikilink commit already on this run — skipping")
+        return
+
+    notes_sha = gitrepo.find_stage_commit(repo, "notes", session)
+    if not notes_sha:
+        raise StageError(f"{session}: no notes commit found to link")
+
+    touched = [
+        p for p in gitrepo.changed_files_of_commit(repo, notes_sha)
+        if p.startswith(f"{config.VAULT_DIR}/") and p.endswith(".md")
+    ]
+    if not touched:
+        logger.info(f"{session}: notes commit touched no vault files — nothing to link")
+        return
+
+    lookup = wikilinker.build_entity_lookup(repo)
+    if not lookup:
+        logger.info(f"{session}: no entities in vault yet — linker skipped")
+        return
+
+    logger.info(f"{session}: linking {len(touched)} file(s)")
+    changed = wikilinker.link_files(repo, touched, lookup)
+    if not changed:
+        logger.info(f"{session}: linker modified nothing")
+        return
+
+    gitrepo.commit(repo, f"wikilink({session}): linked {len(changed)} file(s)", changed)
+    gitrepo.push(repo, project, branch)
+    logger.info(f"{session}: wikilink committed ({len(changed)} file(s))")
+
+
+# ---------------------------------------------------------------------------
+# analyze
+# ---------------------------------------------------------------------------
+
+def cmd_analyze() -> None:
+    repo = repo_root()
+    session, date_str, _ = session_from_branch()
+    branch = f"session/{session}"
+    campaign = _require_env("CAMPAIGN")
+    mode = os.environ.get("ANALYSIS_MODE", "none")
+
+    if mode not in ("dm", "player"):
+        logger.info(f"{session}: ANALYSIS_MODE={mode!r} requests no analysis")
+        return
+
+    gitrepo.fetch_checkout_tip(repo, branch)
+    transcript = _read_transcript(repo, session)
+
+    with tempfile.TemporaryDirectory(prefix="dm-vault.") as tmp:
+        vault = gitrepo.clone_shallow(config.DM_VAULT_PROJECT, Path(tmp) / "vault")
+
+        adir = dm_analysis.analysis_dir_name(campaign)
+        primary, dynamics = dm_analysis.analysis_filenames(date_str, mode)
+        base = vault / config.VAULT_DIR / "session-analysis" / adir
+        if (base / primary).is_file() and (base / dynamics).is_file():
+            logger.info(f"{session}: analysis already in the vault — skipping")
+            return
+
+        written = dm_analysis.run_analysis_stage(transcript, campaign, date_str, mode, vault)
+
+        analysis_branch = f"analysis/{campaign}-{session}"
+        gitrepo.checkout_new_branch(vault, analysis_branch)
+        if not gitrepo.commit(
+            vault,
+            f"analysis({campaign} {session}): {mode} analysis + table dynamics",
+            written,
+        ):
+            raise StageError(f"{session}: analysis stage produced no changes")
+        gitrepo.push(vault, config.DM_VAULT_PROJECT, analysis_branch, ci_skip=False)
+
+    outcome = glapi.ensure_merged(
+        config.DM_VAULT_PROJECT,
+        analysis_branch,
+        title=f"Analysis: {campaign} session {session}",
+    )
+    logger.info(f"{session}: analysis {outcome}")
+
+
+# ---------------------------------------------------------------------------
+# finalize
+# ---------------------------------------------------------------------------
+
+def cmd_finalize() -> None:
+    session, _, _ = session_from_branch()
+    branch = f"session/{session}"
+    project = _require_env("CI_PROJECT_PATH")
+
+    outcome = glapi.ensure_merged(project, branch, title=f"Session {session}")
+    logger.info(f"{session}: {outcome}")
+
+
+# ---------------------------------------------------------------------------
+
+STAGES = {
+    "transcribe": cmd_transcribe,
+    "notes": cmd_notes,
+    "wikilink": cmd_wikilink,
+    "analyze": cmd_analyze,
+    "finalize": cmd_finalize,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=[logging.StreamHandler(sys.stdout)],
+    )
+    parser = argparse.ArgumentParser(prog="app.cli", description=__doc__)
+    parser.add_argument("stage", choices=sorted(STAGES))
+    args = parser.parse_args(argv)
+
+    try:
+        STAGES[args.stage]()
+    except StageError as e:
+        logger.error(f"{args.stage}: {e}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

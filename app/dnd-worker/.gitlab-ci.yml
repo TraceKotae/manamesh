@@ -9,7 +9,10 @@
 # ---- Stage 1: blocking quality gate -----------------------------------------
 # test_transcribe.py is the compatibility ORACLE: the collapse/correction/
 # speaker-parse functions are ported verbatim from the old worker and a red
-# test means the port drifted. test_main.py covers the drop-folder contract.
+# test means the port drifted. test_main.py covers the drop-folder contract;
+# the pipeline-stage suites (cli/notes/wikilinker/dm_analysis/claudeclient)
+# are hermetic — claude/whisper mocked, git exercised against local repos
+# (hence the git install).
 dnd-worker:test:
   stage: test
   image: python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0
@@ -19,6 +22,7 @@ dnd-worker:test:
         paths:
           - app/dnd-worker/**/*
   script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
     - pip install --no-cache-dir -r app/dnd-worker/app/requirements.txt pytest
     - cd app/dnd-worker && python -m pytest app/ -v
 

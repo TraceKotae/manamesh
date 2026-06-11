@@ -1,4 +1,6 @@
-"""Configuration for the D&D transcription worker (env-driven, set in compose)."""
+"""Configuration for the D&D transcription worker and pipeline tool image
+(env-driven; the watcher gets its env from compose, pipeline stages from
+ci/recording-pipeline.yml)."""
 
 import os
 from pathlib import Path
@@ -36,3 +38,68 @@ WHISPER_VAD_PARAMETERS = os.getenv("WHISPER_VAD_PARAMETERS", "")
 # the job interface (README). /data is the pod mount of /var/lib/dnd-worker.
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 POLL_INTERVAL = int(os.getenv("POLL_INTERVAL", "30"))
+
+# ---------------------------------------------------------------------------
+# Pipeline stages (Phase 8 item 2, P3 — docs/plan-phase8-recording-pipeline.md)
+# ---------------------------------------------------------------------------
+
+# The claude pod (app/claude) — reached by manamesh-ci alias from CI jobs; the
+# localhost default only suits a manual dev run. Model floor is enforced
+# SERVER-side (fable any effort, sonnet ≥ high); the values here are the
+# ratified per-stage assignments, env-overridable as experiment levers.
+CLAUDE_URL = os.getenv("CLAUDE_URL", "http://localhost:8200/v1/generate")
+CLAUDE_NOTES_MODEL = os.getenv("CLAUDE_NOTES_MODEL", "fable")
+CLAUDE_NOTES_EFFORT = os.getenv("CLAUDE_NOTES_EFFORT", "max")
+CLAUDE_LINKER_MODEL = os.getenv("CLAUDE_LINKER_MODEL", "sonnet")
+CLAUDE_LINKER_EFFORT = os.getenv("CLAUDE_LINKER_EFFORT", "high")
+CLAUDE_ANALYSIS_MODEL = os.getenv("CLAUDE_ANALYSIS_MODEL", "fable")
+CLAUDE_ANALYSIS_EFFORT = os.getenv("CLAUDE_ANALYSIS_EFFORT", "max")
+
+# Server-side wall clock for one generation (request `timeout`; the pod caps
+# at CLAUDE_TIMEOUT_MAX=7200). The linker gets a tighter per-file budget.
+CLAUDE_GEN_TIMEOUT = int(os.getenv("CLAUDE_GEN_TIMEOUT", "3600"))
+CLAUDE_LINKER_TIMEOUT = int(os.getenv("CLAUDE_LINKER_TIMEOUT", "1200"))
+
+# Client socket timeout: the pod holds the long-poll through its FIFO queue
+# AND the usage gate (≤ 18000s at the queue head) before the generation
+# (≤ 7200s) even starts. 27000 = gate + generation + slack.
+CLAUDE_READ_TIMEOUT = int(os.getenv("CLAUDE_READ_TIMEOUT", "27000"))
+# A claude pod deploy drops in-flight long-polls; re-POSTing re-queues. 503
+# (usage window) is NEVER retried — the job fails carrying the reset time.
+CLAUDE_RETRIES = int(os.getenv("CLAUDE_RETRIES", "3"))
+CLAUDE_RETRY_BACKOFF = int(os.getenv("CLAUDE_RETRY_BACKOFF", "120"))  # seconds
+
+# Campaign-repo layout (post-import migration): vault/ is the Quartz+Obsidian
+# root; recordings/ + transcripts/ live OUTSIDE it.
+VAULT_DIR = "vault"
+SESSIONS_SUBDIR = "Sessions"  # vault/Sessions/Session_<date>_<slug>.md
+ENTITY_CATEGORIES = [
+    "PlayerCharacter",
+    "NPC",
+    "Location",
+    "Organisation",
+    "Quest",
+    "Item",
+]
+
+# CAMPAIGN values whose sessions get a simple meeting summary instead of full
+# session notes + entities (the per-repo stub CI sets CAMPAIGN).
+SIMPLE_CAMPAIGNS = {"meetings"}
+
+# DM/player analysis lands in the private vault repo via its own branch + MR
+# (main is protected everywhere). Analysis dirs keep the PRE-pipeline campaign
+# names so delta tracking reads the analyses already in the vault.
+DM_VAULT_PROJECT = os.getenv("DM_VAULT_PROJECT", "campaigns/avernus-dm-vault")
+ANALYSIS_DIRS = {
+    "avernus": "descent-into-avernus",
+    "pirates": "pirate-campaign",
+}
+
+# Identity on pipeline commits (the ingest commits are "recording-ingest").
+GIT_USER_NAME = "recording-pipeline"
+GIT_USER_EMAIL = "pipeline@ci.manamesh.org"
+
+# Baked prompt defaults; a campaign repo's own prompts/session-notes-prompt.txt
+# OVERRIDES the baked session-notes prompt (the old load_prompt_template
+# behavior — avernus and pirates carry their player→character maps there).
+PROMPTS_DIR = Path(__file__).parent / "prompts"

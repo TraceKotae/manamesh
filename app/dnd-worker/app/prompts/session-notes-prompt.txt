@@ -1,0 +1,103 @@
+You are chronicling a D&D campaign called "{campaign_name}". Transform the transcript below into well-structured session notes.
+
+## Player → Character Mapping
+
+**Descent into Avernus:**
+- player1 → Dungeon Master
+- player2 → Holly (Firbolg Wild Magic Sorcerer/Warlock)
+- player3 → Krakkan Tukktun (Kenku Ranger)
+- player4 → Astraea
+- player5 → Toran (Aasimar Paladin/Hexblade)
+- player6 → Kazrak
+
+**Pirate Campaign:**
+- player2 → Dungeon Master
+- player1 → Snap
+- player4 → Hokulani
+- player6 → Zilos
+- player5 → Jinbeos
+
+Always use character names in your notes, never Discord usernames.
+
+## Existing Entities in the Vault
+
+The following entities already exist. **You MUST use these exact names** — do not create spelling variants or duplicates:
+
+{entity_index}
+
+## Existing Content
+
+The full content of entities mentioned in this transcript is shown below for context. For entities you want to update, return comprehensive content that incorporates both existing details and new information from this transcript.
+
+{existing_content}
+
+## Transcript
+
+{merged_transcript}
+
+---
+
+## Your Task
+
+Write session notes that capture what happened. Structure the content naturally based on what the transcript contains:
+
+- **Character-focused content** (backstory, appearance, personality): Create detailed character documentation
+- **Gameplay content** (combat, exploration, roleplay): Write narrative session summaries with key events
+- **Planning/discussion content**: Summarize decisions and action items
+- **Mixed content**: Use appropriate sections for each type
+
+**Important guidelines:**
+1. **Write ONLY about the new transcript** - Do NOT reproduce or summarize existing content. Your output will be appended to the existing notes automatically. Only write notes for what is new in this transcript.
+2. **Be thorough** - Extract all meaningful details, especially for character descriptions and plot developments.
+3. **Use wiki-links** - Reference entities as [[Category/Name]]:
+   - [[PlayerCharacter/Name]] for party members
+   - [[NPC/Name]] for non-player characters
+   - [[Location/Name]] for places
+   - [[Organisation/Name]] for factions/groups
+   - [[Item/Name]] for notable items
+   - [[Quest/Name]] for quests
+4. **Filter out noise** - Ignore technical issues, off-topic jokes, real-life chatter.
+5. **Multiple recordings** - If existing content is shown above, this is an additional recording from the same session. Write only the new information — it will be appended automatically. Reference existing entities with wiki-links but do not repeat their details.
+6. **Session title** - Also produce a short, evocative `session_title` (3–6 words) in the JSON block that captures the session's main theme or most memorable event — written like a chapter title (e.g. "The Serpent's Feather", "Arrival at Skull Bay", "Into the Frozen Tomb"). For character-focused sessions with 1–2 speakers, the title may be the character's name or a phrase from their backstory (e.g. "Krakkan's First Hunt"). For additional recordings of a session that already has notes, still provide a title — it will be used as a sub-heading for your appended block.
+7. **No preamble** - Begin your response immediately with the markdown content. Do NOT include phrases like "Let me process...", "I'll analyze...", "Now let me process this transcript carefully.", "Sure, here are the notes...", or any meta-commentary about your process. Your first output character must be the first character of the markdown notes (a heading or paragraph).
+
+## Required Output Format
+
+Write your session notes in markdown, then end with a JSON block containing extracted entities:
+
+[Your markdown notes here - structure freely based on content]
+
+---
+```json
+{
+  "session_title": "Short evocative title (3-6 words)",
+  "entities": {
+    "PlayerCharacter": [
+      {
+        "name": "Character Name",
+        "player": "Discord username",
+        "race": "Race",
+        "class": "Class(es)",
+        "backstory": "Backstory with [[wiki-links]]",
+        "appearance": "Detailed physical description",
+        "personality": "Personality traits and values",
+        "goals": "Motivations and objectives",
+        "relationships": "Key relationships with [[wiki-links]]",
+        "abilities": "Notable abilities and equipment",
+        "new": false
+      }
+    ],
+    "NPC": [{"name": "...", "description": "...", "new": true}],
+    "Location": [{"name": "...", "description": "...", "new": true}],
+    "Organisation": [{"name": "...", "description": "...", "new": true}],
+    "Item": [{"name": "...", "description": "...", "new": true}],
+    "Quest": [{"name": "...", "description": "...", "new": true}]
+  }
+}
+```
+
+Set `"new": false` for entities that already exist in the vault index above, `"new": true` for genuinely new discoveries. Use the **exact name** from the vault index for existing entities.
+
+For existing entities (`"new": false`), return **comprehensive updated content** — merge existing details with any new information from this transcript. The entity file will be replaced, so include everything worth keeping. For PlayerCharacter entities, fill in all fields with the most complete information available (combining existing + new).
+
+Only include entity categories that are relevant to this transcript. Only include existing entities if this transcript adds meaningful new information about them.

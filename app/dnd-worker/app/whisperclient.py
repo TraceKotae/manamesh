@@ -113,3 +113,34 @@ def parse_verbose_json(result: dict, speaker: str) -> TranscriptionResult:
         language=result.get("language", "unknown"),
         duration=result.get("duration", 0),
     )
+
+
+def result_to_dict(result: TranscriptionResult) -> dict:
+    """JSON-serializable form — the per-track checkpoint artifact."""
+    return {
+        "speaker": result.speaker,
+        "text": result.text,
+        "language": result.language,
+        "duration": result.duration,
+        "segments": [
+            {"start": s.start, "end": s.end, "text": s.text, "speaker": s.speaker}
+            for s in result.segments
+        ],
+    }
+
+
+def result_from_dict(data: dict) -> TranscriptionResult:
+    """Rebuild a TranscriptionResult from its checkpoint dict."""
+    return TranscriptionResult(
+        speaker=data["speaker"],
+        text=data.get("text", ""),
+        segments=[
+            Segment(
+                start=s["start"], end=s["end"], text=s["text"],
+                speaker=s.get("speaker", data["speaker"]),
+            )
+            for s in data.get("segments", [])
+        ],
+        language=data.get("language", "unknown"),
+        duration=data.get("duration", 0),
+    )
