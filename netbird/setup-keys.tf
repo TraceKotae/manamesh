@@ -151,3 +151,22 @@ resource "netbird_setup_key" "whisper" {
     netbird_group.scar_whisper.id,
   ]
 }
+
+# dnd-worker — Phase 7, the first Python WORKER (consumes whisper over the mesh). Pure
+# mesh CLIENT: scar_dnd_worker is identity only — no inbound policy targets it (the
+# gitlab-runner source-only precedent); srv_acc_whisper in auto_groups grants its ONLY
+# capability (-> scar_whisper:8000). S2S consumer side: no DNS record — WHISPER_URL
+# carries the whisper sidecar's mesh IP. Persistent peer; identity survives pod
+# down/up via the nb-state volume. Source-of-truth for NB_SETUP_KEY -> sops
+# app/dnd-worker/secrets.yaml.
+resource "netbird_setup_key" "dnd_worker" {
+  name           = "scar-dnd-worker"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_dnd_worker.id,
+    netbird_group.srv_acc_whisper.id, # the worker's one capability: whisper:8000
+  ]
+}

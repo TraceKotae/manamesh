@@ -62,3 +62,4 @@ resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # 
 resource "netbird_group" "scar_gitlab_runner" { name = "scar_gitlab_runner" } # GitLab CI runner pod (image-build only, ADR-0017/0020); source-only -> scar_gitlab:443
 resource "netbird_group" "scar_nextcloud" { name = "scar_nextcloud" }         # Nextcloud pod sidecar (Phase 6) — nginx terminates the wildcard on :443; first loop-deployed service
 resource "netbird_group" "scar_whisper" { name = "scar_whisper" }             # whisper transcription pod (Phase 7) — S2S on :8000, first pipeline-built image
+resource "netbird_group" "scar_dnd_worker" { name = "scar_dnd_worker" }       # D&D transcription worker pod (Phase 7) — SOURCE-ONLY whisper consumer (gitlab-runner precedent); no inbound policy
