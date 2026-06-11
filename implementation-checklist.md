@@ -110,5 +110,12 @@ The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate
 - [ ] Idle-watcher on kopia: from **07:00 UTC**, every 15 min, power off only on **sustained** idle (≥2 consecutive checks, averaged) — primary signal **Kopia's active-session/upload state**, backstop `wt0:51515` traffic + `tank` disk activity (CPU is not a signal — the server only stores blobs). No tight uptime ceiling.
 - **Gate:** kopia powers off on sustained idle after 07:00 and wakes via RTC at 03:00; a running snapshot (net/disk active) **never** triggers shutdown.
 
+## Side-quest — the reaper: break-glass fleet shutdown (ADR-0026) — out-of-band
+*Out of the phase ladder (nothing depends on it). A normally-off Pi 3 on a controlled power source; **power-on = mission**: gracefully down msa2 → nas → kopia (verified dark, ADR-0021 order), self-update, power off. Mesh-only path (ADR-0004 microseg); on-Pi tooling is the second sanctioned imperative island (`control/rpi3-reaper/`, rpi5 precedent).*
+- [x] Mesh identity declared: `frd_me_reaper`, `srv_acc_hosts_ssh → hosts:22` (no posture, no `peers` attr), one-off persistent key `control-reaper`, admin reach to the Pi; poweroff-only forced-command user on all hosts (`modules/reaper-target.nix` — **never auth-test the reaper key: any auth = poweroff**).
+- [x] SD card reproducible via `control/rpi3-reaper/flash.sh` (disarmed; arming = `reaper-armed` on the boot partition); first boot self-enrolls + updates; Wi-Fi/console secrets live only on the card.
+- [ ] Commissioned: peer `reaper` enrolled + admin-SSH reachable; hosts show the user (static check).
+- **Gate:** an **armed** power-on gracefully downs msa2 → nas → kopia in order with probe-confirmed dark-verification, self-updates, powers itself off (first armed run = supervised drill); a **disarmed** boot enrolls/updates and stays up.
+
 ---
 **Cross-cutting (every phase):** changes flow through git → hosts pull the build-verified `deploy` branch (ADR-0020/0018) and the mesh auto-reconciles from it on the Pi (ADR-0022); reboot-required changes are staged + orchestrated (ADR-0021); images pinned + Renovate (ADR-0010); secrets via sops + YubiKeys (ADR-0009); new services follow `new-service-onboarding.md`; nothing is configured by dashboard clicking.

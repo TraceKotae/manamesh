@@ -11,11 +11,19 @@ resource "netbird_group" "hosts" { name = "hosts" } # aggregate; every host_* al
 
 resource "netbird_group" "frd_me_nixmain" { name = "frd_me_nixmain" } # admin workstation identity
 resource "netbird_group" "frd_me_rpi5" { name = "frd_me_rpi5" }       # Pi control node (terraform runner; NOT admin — off the deploy/host-SSH path)
+resource "netbird_group" "frd_me_reaper" { name = "frd_me_reaper" }   # reaper Pi — break-glass kill switch (ADR-0026); control-class like rpi5, NOT admin
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
 resource "netbird_group" "srv_acc_kopia" { name = "srv_acc_kopia" }     # -> host_kopia:51515
 resource "netbird_group" "admin" { name = "admin" }                     # -> hosts:22
+# srv_acc_hosts_ssh -> hosts:22 (ADR-0026) — the reaper's ONLY capability; machine-class
+# SSH whose real privilege is bounded on the hosts (forced command = poweroff,
+# modules/reaper-target.nix). NO `peers` attribute on purpose: membership is seeded
+# solely by the reaper key's auto_groups at enrollment, and an attribute-less group
+# never fights the seed on reconcile (the srv_acc_whisper lesson). If `peers` is ever
+# added here, the reaper must be in the list or the next tick strips it.
+resource "netbird_group" "srv_acc_hosts_ssh" { name = "srv_acc_hosts_ssh" }
 # acc_gitlab -> scar_gitlab:443 (GitLab web/API/registry). DECLARATIVE membership (the
 # Phase-5.2 decision the policies/dns comments deferred): already-enrolled peers join here,
 # since auto_groups only seed at enrollment. `peers` is optional+computed in provider 0.0.9,

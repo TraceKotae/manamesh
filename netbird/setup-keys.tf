@@ -187,3 +187,21 @@ resource "netbird_setup_key" "craig" {
     netbird_group.scar_craig.id,
   ]
 }
+
+# reaper — ADR-0026 break-glass kill-switch Pi (control/rpi3-reaper/). Control-class
+# like rpi5: one-off, PERSISTENT (the Pi is off for months at a time — must not
+# auto-remove), enrolled once at commissioning. auto_groups carry its identity + its
+# single capability. The key value is pulled on the rpi5 applier
+# (`sudo manamesh-tofu output -raw setup_key_reaper`) and staged on the SD's boot
+# partition for first-boot self-enrollment (spent there; the Pi deletes the file).
+resource "netbird_setup_key" "reaper" {
+  name           = "control-reaper"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_me_reaper.id,
+    netbird_group.srv_acc_hosts_ssh.id, # the reaper's one capability: hosts:22 (poweroff-only above L4)
+  ]
+}

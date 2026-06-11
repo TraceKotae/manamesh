@@ -1,0 +1,76 @@
+# control/rpi3-reaper — the break-glass fleet kill switch (ADR-0026)
+
+A Raspberry Pi 3 ("**reaper**") that is normally **powered off** on a controlled power
+source. **Power-on is the trigger**: an armed boot gracefully powers off
+**msa2 → nas → kopia** (dependency order, each verified dark before the next —
+ADR-0021), self-updates, and powers itself off. A disarmed boot provisions/updates and
+stays up. Like `control/rpi5/`, this is a sanctioned imperative island (ADR-0020/0022):
+Raspberry Pi OS, everything here repo-tracked, the SD fully reproducible via
+`flash.sh`. Everything off the Pi (mesh identity, the hosts' poweroff-only user) is
+declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
+
+## How it works
+
+- **Arming flag:** `reaper-armed` on the **FAT boot partition** (editable from any
+  machine, or `touch /boot/firmware/reaper-armed` over SSH). Present → power-on runs
+  the mission. Absent → maintenance boot (enroll/update, stays up). The card is
+  produced **disarmed**.
+- **Mission invariant:** an armed boot always ends powered off (script EXIT trap +
+  unit `ExecStopPost`), success or failure. Idempotent — already-dark hosts are
+  skipped; re-powering re-runs it.
+- **Kill mechanism:** SSH as user `reaper` to each host's mesh IP. On the hosts, a
+  forced command + scoped sudo make **any successful auth exactly
+  `systemctl poweroff`** (`modules/reaper-target.nix`). Probes are tcp/22 connects
+  (default-deny mesh: no ICMP).
+- **Bench flags** (boot partition): `reaper-no-poweroff` (don't power the Pi off at
+  the end — bench tests), `reaper-no-update` (skip the apt step).
+- **Feedback:** `reaper-log.txt` + `reaper-status.txt` on the boot partition;
+  journal on the card.
+
+## ⚠ Never auth-test the reaper key
+
+Any successful authentication with `reaper_ed25519` against a host **powers that host
+off** — that is the entire point of the forced command. Verify membership statically
+(`ssh root@<host> cat ~reaper/.ssh/authorized_keys`) and test end-to-end only as a
+deliberate drill.
+
+## Commissioning (one-time)
+
+1. Land the PR (mesh identity + host user). The rpi5 reconcile loop applies the mesh
+   ≤5 min after `deploy` advances; the hosts pull the `reaper` user on their next tick.
+2. Mint nothing — the key already exists. Pull it **on the rpi5** (the only state
+   holder): `sudo manamesh-tofu output -raw setup_key_reaper`.
+3. Flash: `sudo WIFI_SSID=… WIFI_PSK=… ./flash.sh /dev/sdX <raspios-lite-arm64.img.xz> <reaper_ed25519> [key-file]`
+   (the setup key can also be staged later: drop it on the boot partition as
+   `reaper-setup-key`). Wi-Fi credentials land only on the card (NM keyfile, WPA2-PSK,
+   regdom DE + rfkill unblock for headless) — never in the repo. Ethernet works with
+   no extra config.
+4. First boot (Wi-Fi or ethernet): provisioning installs netbird, enrolls (peer `reaper`,
+   groups `frd_me_reaper` + `srv_acc_hosts_ssh` via the key's auto_groups), runs a
+   full update, writes `reaper-status.txt`. NetBird **peer approval** may need a
+   one-time dashboard approval (enrollment provisioning, not config — nothing for
+   tofu to revert).
+5. Verify: peer `reaper` connected; `ssh root@reaper-mesh-ip` works from nixmain
+   (admin policy); hosts show the user (static check above).
+6. Read + delete `reaper-console-password.txt` (console fallback login `daniel`).
+7. **Arm it** (`touch reaper-armed` on the boot partition), power off, place it on the
+   controlled power source. Confirm the power source restores to **OFF** after an
+   outage (accepted-risk boundary, ADR-0026).
+
+## Drills (the update mechanism)
+
+Once or twice a year, deliberately power it on while present: a real mission is the
+test, the package refresh, and the rot check in one. The mission's own apt step at run
+N covers run N+1. After a drill/mission, power the fleet back up **in reverse order:
+nas before msa2** (kopia wakes itself at 03:00 once Phase 10 lands — accepted
+"let-wake", ADR-0026).
+
+## Recovery
+
+- **Re-pin mesh IPs** in `reaper-mission.sh` if a host ever re-enrolls (currently
+  msa2 100.94.12.253, nas 100.94.1.94, kopia 100.94.4.51).
+- **Wiped/lost Pi:** `tofu taint netbird_setup_key.reaper && sudo manamesh-tofu apply`
+  on the rpi5 (standard DR re-mint), generate a fresh keypair, update
+  `manamesh.reaperTarget.publicKey`, re-run `flash.sh`.
+- **A new host:** reachable automatically via the `hosts` aggregate policy — add it to
+  the mission script's ordered `TARGETS` in dependency order.

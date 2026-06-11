@@ -1,0 +1,14 @@
+# Headless raspios ships Wi-Fi soft-blocked until a wireless country is set (normally
+# done interactively via raspi-config / the Imager). The reaper is headless on Wi-Fi:
+# the regulatory domain comes from cmdline.txt (cfg80211.ieee80211_regdom, baked by
+# flash.sh) and this unit clears the rfkill soft-block before NetworkManager starts.
+[Unit]
+Description=unblock wifi rfkill (headless reaper)
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/rfkill unblock wifi
+
+[Install]
+WantedBy=multi-user.target

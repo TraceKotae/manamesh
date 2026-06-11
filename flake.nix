@@ -28,6 +28,7 @@
           ./modules/service-pod.nix
           ./modules/netbird-host.nix
           ./modules/deploy-pull.nix
+          ./modules/reaper-target.nix
           ./hosts/${name}/configuration.nix
         ];
       };

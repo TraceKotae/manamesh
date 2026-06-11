@@ -1,0 +1,17 @@
+# reaper first-boot provisioning (ADR-0026): netbird install + mesh enrollment +
+# first full update. Idempotent — gated on the stamp file; retries each boot until it
+# has succeeded once. Ordered before the mission so an armed-but-unprovisioned boot
+# (not the shipped state) still provisions first.
+[Unit]
+Description=manamesh reaper first-boot provisioning
+ConditionPathExists=!/var/lib/reaper/provisioned
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/reaper-provision
+TimeoutStartSec=3600
+
+[Install]
+WantedBy=multi-user.target

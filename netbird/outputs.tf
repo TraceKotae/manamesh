@@ -56,3 +56,8 @@ output "setup_key_craig" {
   value     = netbird_setup_key.craig.key
   sensitive = true
 }
+
+output "setup_key_reaper" {
+  value     = netbird_setup_key.reaper.key
+  sensitive = true
+}
