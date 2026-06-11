@@ -1,5 +1,9 @@
 # Handover: Phase 7 second half — the D&D worker (consumes Whisper)
 
+> **CLOSED 2026-06-11 — gate PASSED.** The worker is live (`app/dnd-worker/`, #53/#56/#59);
+> evidence in `implementation-checklist.md` Phase 7. This document stays as the design
+> record; the Phase-8 directions ratified at close live in the checklist's pipeline item.
+
 *Written at the close of the whisper-server session (2026-06-10). Audience: the session that
 builds the first Python worker (the D&D transcription pipeline). obsidianai is the LATER
 consumer — it depends on Matrix-Synapse (Phase 8), not yet live.*

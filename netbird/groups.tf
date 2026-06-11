@@ -49,11 +49,17 @@ resource "netbird_group" "srv_acc_gitlab" {
 
 # srv_acc_whisper -> scar_whisper:8000 (Phase 7) — SERVER-only access to the whisper
 # transcription API (S2S: no nginx/DNS/TLS — WireGuard is the encryption, this policy the
-# boundary). nixmain is the gate tester / ad-hoc admin client; WORKER sidecars join via
-# their own setup keys' auto_groups (srv_acc_whisper in auto_groups), not this peers list.
+# boundary). Membership is DECLARATIVE: a `peers`-managed group fully owns its member
+# list, so a worker's auto_groups seed (which lands in the same list at enrollment) must
+# be codified here or a reconcile tick may see it as drift and strip it. The setup key
+# keeps srv_acc_whisper in auto_groups anyway: on a DR re-enrollment the seed restores
+# access instantly and the by-NAME data lookup self-heals the new peer id next tick.
+# nixmain (the Phase-7 gate tester / debug path) was removed at gate close — consumers
+# only.
+data "netbird_peer" "dnd_worker" { name = "dnd-worker" }
 resource "netbird_group" "srv_acc_whisper" {
   name  = "srv_acc_whisper"
-  peers = [data.netbird_peer.nixmain.id]
+  peers = [data.netbird_peer.dnd_worker.id]
 }
 
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
