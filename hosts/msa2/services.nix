@@ -75,6 +75,11 @@
     # writes the cache itself, so root 0755 agrees with what the entrypoint produces.
     "d /var/lib/whisper 0755 root root -"
     "d /var/lib/whisper/model-cache 0755 root root -"
+    # dnd-worker (Phase 7): drop-folder tree, owned by the image's uid 1000 — the worker
+    # creates Inbox/Processed/Failed itself (no subdir rules to fight; the GitLab
+    # 0750-EACCES lesson). uid 1000 from day one = no root-squash surprises when the
+    # tree moves to the NAS share in Phase 8. Drops landed as root need chown 1000.
+    "d /var/lib/dnd-worker 0750 1000 1000 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -208,5 +213,26 @@
   # credential to exactly this unit's docker/compose invocations; root's ~/.docker and
   # every other pod stay untouched (ADR-0025).
   systemd.services.manamesh-pod-whisper.environment.DOCKER_CONFIG =
+    "/run/secrets/rendered/docker";
+
+  # dnd-worker — Phase 7: the first Python WORKER (consumes whisper over the mesh; the
+  # pod that closes the Phase-7 gate). Pure mesh CLIENT pod (sidecar + worker, no
+  # nginx/DNS/TLS; scar_dnd_worker is identity-only — nothing reaches it). Drop-folder
+  # contract on /var/lib/dnd-worker: Inbox/ -> transcript.txt INTO the session folder
+  # -> Processed/ (app/dnd-worker/README.md). The LLM notes stage + campaign-repo
+  # commit slot in here in Phase 8.
+  sops.secrets."dnd_worker_nb_setup_key".sopsFile = ../../app/dnd-worker/secrets.yaml;
+  sops.templates."dnd-worker-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."dnd_worker_nb_setup_key"}";
+
+  manamesh.pods.dnd-worker = {
+    enable = true;
+    dir = ../../app/dnd-worker;
+    netbird.keyFile = config.sops.templates."dnd-worker-nb.env".path;
+  };
+
+  # Same deploy-token scoping as whisper: this unit pulls the pipeline-built worker
+  # image from registry.manamesh.org (ADR-0025).
+  systemd.services.manamesh-pod-dnd-worker.environment.DOCKER_CONFIG =
     "/run/secrets/rendered/docker";
 }

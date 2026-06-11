@@ -1,0 +1,55 @@
+# app/dnd-worker — pure mesh CLIENT pod: NetBird sidecar + worker sharing one netns
+# (ADR-0003/0016). No ports, no DNS, no TLS, no inbound policy — the worker reaches
+# whisper at the scar_whisper sidecar's mesh IP over srv_acc_whisper_tcp; nothing
+# reaches the worker (scar_dnd_worker is identity-only, the gitlab-runner precedent).
+#
+# The worker image is pipeline-built (ADR-0017/0025): GitLab CI (pytest oracle gate ->
+# rootless BuildKit) pushes registry.manamesh.org/manamesh/manamesh/dnd-worker:<short-sha>;
+# the digest below is pinned manually (two-PR cadence — Renovate can't reach the mesh
+# registry). msa2's dockerd authenticates via DOCKER_CONFIG on the pod unit (deploy
+# token, hosts/msa2/services.nix).
+
+services:
+  sidecar:
+    # Same digest as the hello/nextcloud/whisper sidecars (ADR-0010).
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: dnd-worker-sidecar
+    hostname: dnd-worker                 # peer name in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template dnd-worker-nb.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: dnd-worker
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel-mode WG: netstack can't serve a netns sibling (ADR-0003)
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+
+  worker:
+    image: registry.manamesh.org/manamesh/manamesh/dnd-worker:801dae09@sha256:b3e5586df2ca651d78c72a10ac12a6fcbaaa03131e8813542b77228af3432f60
+    container_name: dnd-worker
+    network_mode: "service:sidecar"      # one mesh identity for the pod
+    depends_on:
+      - sidecar
+    environment:
+      # The whisper sidecar's mesh IP — deliberately no DNS record (S2S; see
+      # docs/handover-phase7-dnd-worker.md). Stable across pod restarts via whisper's
+      # nb-state volume; re-resolve only after a whisper re-enrollment.
+      WHISPER_URL: http://100.94.144.18:8000/v1/audio/transcriptions
+      DATA_DIR: /data
+      # Quality levers stay at the old worker's exact contract: hotwords/vad off
+      # (unsent). Flip WHISPER_HOTWORDS=auto here for a corrections-biased experiment.
+    volumes:
+      # Drop-folder tree (Inbox/Processed/Failed + transcripts) — uid 1000 owns it
+      # (tmpfiles, hosts/msa2/services.nix). Phase 8 swaps this to the NAS share.
+      - /var/lib/dnd-worker:/data
+    restart: unless-stopped
+    # No ports: — egress-only via the shared netns (ADR-0016).
+
+volumes:
+  nb-state:
