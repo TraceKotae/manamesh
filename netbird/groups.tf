@@ -115,6 +115,27 @@ resource "netbird_group" "acc_craig" {
   peers = [data.netbird_peer.nixmain.id]
 }
 
+# acc_dndlog -> scar_dndlog:443 (Phase 8 item 2, P4) — the PLAYER-facing campaign sites:
+# dndlog.manamesh.org serves the avernus + pirates Quartz vaults (session notes, shared
+# world wiki) path-routed under one name. Daniel-only at birth; PLAYERS join here as they
+# onboard — one reviewed peer-append per person (the acc_nextcloud/Robin pattern, ADR-0002
+# approval-as-code). Deliberately DISJOINT from acc_vault below: a dndlog member never
+# implicitly sees the private vault.
+resource "netbird_group" "acc_dndlog" {
+  name  = "acc_dndlog"
+  peers = [data.netbird_peer.nixmain.id]
+}
+
+# acc_vault -> scar_vault:443 (Phase 8 item 2, P4) — Daniel's PRIVATE vault site:
+# vault.manamesh.org serves avernus-dm-vault (DM prep, session analyses, table dynamics)
+# and the meeting-minutes summaries. This group stays Daniel's devices ONLY — never
+# players (the analyses discuss the table); the P4 gate proves an out-group peer
+# connect-fails.
+resource "netbird_group" "acc_vault" {
+  name  = "acc_vault"
+  peers = [data.netbird_peer.nixmain.id]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
@@ -124,3 +145,5 @@ resource "netbird_group" "scar_whisper" { name = "scar_whisper" }             # 
 resource "netbird_group" "scar_dnd_worker" { name = "scar_dnd_worker" }       # D&D transcription worker pod (Phase 7) — SOURCE-ONLY whisper consumer (gitlab-runner precedent); no inbound policy
 resource "netbird_group" "scar_craig" { name = "scar_craig" }                 # Craig pod (Phase 8) — nginx terminates the wildcard on :443 (H2S); Discord egress + exporter stay pod-internal
 resource "netbird_group" "scar_claude" { name = "scar_claude" }               # Claude AI-service pod (Phase 8 item 2) — IDENTITY-ONLY, no inbound mesh policy: its consumers are sidecar-less CI jobs on the local manamesh-ci docker network (the #22 trick); a srv_acc_claude policy gets added when a real MESH consumer exists. Anthropic API traffic is plain egress.
+resource "netbird_group" "scar_dndlog" { name = "scar_dndlog" }               # dndlog pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/dndlog RO (player-facing campaign Quartz sites + landing)
+resource "netbird_group" "scar_vault" { name = "scar_vault" }                 # vault pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)

@@ -183,6 +183,45 @@ resource "netbird_policy" "acc_craig_tcp" {
   }
 }
 
+# acc_dndlog -> scar_dndlog:443 — the player-facing campaign sites (Phase 8 item 2, P4):
+# dndlog.manamesh.org, path-routed Quartz vaults (/avernus/, /pirates/) + the landing page.
+# Human-facing => the acc_baseline hygiene floor applies (the nextcloud pattern). Content
+# privacy note: only the campaign repos' vault/ trees render here — recordings/ and
+# transcripts/ never leave the repos, and everything DM-private lives behind acc_vault.
+resource "netbird_policy" "acc_dndlog_tcp" {
+  name                  = "acc_dndlog_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "dndlog-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_dndlog.id]
+    destinations  = [netbird_group.scar_dndlog.id]
+  }
+}
+
+# acc_vault -> scar_vault:443 — Daniel's private vault site (Phase 8 item 2, P4):
+# vault.manamesh.org (/avernus-dm/, /meetings/). Same human-facing posture floor; the
+# audience boundary is the acc_vault membership itself (Daniel's devices only — the
+# session analyses discuss the table and must never be player-reachable).
+resource "netbird_policy" "acc_vault_tcp" {
+  name                  = "acc_vault_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "vault-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_vault.id]
+    destinations  = [netbird_group.scar_vault.id]
+  }
+}
+
 # srv_acc_hosts_ssh -> hosts:22 — the reaper's kill path (ADR-0026). Machine-to-machine,
 # so NO posture check; one-way like every grant. L4 opens the same port as admin_tcp,
 # but the real capability is far narrower: on the hosts, the reaper user's forced

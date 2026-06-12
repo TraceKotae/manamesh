@@ -34,6 +34,8 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.scar_gitlab_runner.id, # the CI runner resolves gitlab.manamesh.org (coordinator); it has no A-record of its own
     netbird_group.acc_nextcloud.id,      # Nextcloud users resolve nextcloud.manamesh.org (Phase 6)
     netbird_group.acc_craig.id,          # Craig users resolve craig.manamesh.org (Phase 8) — dashboard + DM download links
+    netbird_group.acc_dndlog.id,         # campaign-site readers resolve dndlog.manamesh.org (Phase 8 item 2, P4)
+    netbird_group.acc_vault.id,          # Daniel resolves vault.manamesh.org (Phase 8 item 2, P4; private audience)
   ]
 }
 

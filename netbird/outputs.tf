@@ -62,6 +62,16 @@ output "setup_key_claude" {
   sensitive = true
 }
 
+output "setup_key_dndlog" {
+  value     = netbird_setup_key.dndlog.key
+  sensitive = true
+}
+
+output "setup_key_vault" {
+  value     = netbird_setup_key.vault.key
+  sensitive = true
+}
+
 output "setup_key_reaper" {
   value     = netbird_setup_key.reaper.key
   sensitive = true
