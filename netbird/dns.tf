@@ -140,3 +140,17 @@ resource "netbird_dns_record" "vault" {
   type    = "A"
   content = data.netbird_peer.vault.ip
 }
+
+# livekit — Phase 8 (ADR-0028). Its sidecar enrolled at the pod deploy (peer `livekit`),
+# so this lookup resolves. The name serves DOUBLE duty: the wss signal URL in every
+# avclient-livekit module config AND the address whose IP the server itself advertises
+# as rtc.node_ip — both resolve to the same sidecar, :443 via nginx, :7881/:7882 direct
+# (acc_livekit policies). Resolution distributed to acc_livekit (zone above).
+data "netbird_peer" "livekit" { name = "livekit" }
+
+resource "netbird_dns_record" "livekit" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "livekit.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.livekit.ip
+}
