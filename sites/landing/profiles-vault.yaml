@@ -1,0 +1,15 @@
+# Cards on vault.manamesh.org/ — Daniel's PRIVATE landing (Phase 8 item 2).
+# Audience is acc_vault (Daniel only); slugs sync with the repos' SLUG vars
+# (publish writes /var/lib/sites/vault/<SLUG>/).
+
+- display_name: "DM — Avernus"
+  quartz_slug: "avernus-dm"
+  tagline: "DM-only campaign vault — prep, lore, session analyses"
+  quartz_accent: "#e85d3f"   # ember orange, carried from the original card
+  quartz_image: "dm_avernus.webp"
+
+- display_name: "Meeting Minutes"
+  quartz_slug: "meetings"
+  tagline: "Working notes & action items"
+  quartz_accent: "#8fc2c3"   # soft teal, carried from the original card
+  quartz_image: "daily.webp"

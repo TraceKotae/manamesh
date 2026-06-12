@@ -1,0 +1,29 @@
+# sites/landing CI — renders BOTH umbrella landing pages straight into the
+# served webroots (Phase 8 item 2, P4). Runs on the manamesh-pipeline lane:
+# that runner mounts /var/lib/sites rw (app/gitlab-runner/config.toml); the
+# dndlog/vault pods serve the same trees RO, so a render is live on next
+# request — no deploy, no restart. Near-static content: a plain job, no image
+# build, no artifact (the webroot IS the output).
+landing:render:
+  stage: build
+  needs: []
+  tags: [pipeline]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - sites/landing/**/*
+  image: python:3.12-alpine@sha256:236173eb74001afe2f60862de935b74fcbd00adfca247b2c27051a70a6a39a2d
+  script:
+    - pip install --no-cache-dir --quiet pyyaml
+    - python sites/landing/render.py
+      --template sites/landing/template.html
+      --profiles sites/landing/profiles-dndlog.yaml
+      --assets sites/landing/assets
+      --out /var/lib/sites/dndlog
+      --eyebrow "Manamesh" --heading "Campaign Chronicles"
+    - python sites/landing/render.py
+      --template sites/landing/template.html
+      --profiles sites/landing/profiles-vault.yaml
+      --assets sites/landing/assets
+      --out /var/lib/sites/vault

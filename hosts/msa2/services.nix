@@ -120,6 +120,11 @@
     # therefore LOAD-BEARING both ways — never tighten it (the GitLab 0750-EACCES
     # lesson; tmpfiles re-asserts on every switch). Derived artifacts: backup-exempt.
     "d /var/lib/sites 0755 root root -"
+    # Per-site webroots (Phase 8 item 2, P4): written by root-running pipeline-lane
+    # jobs (landing:render, publish), served RO by the dndlog/vault pods. 0755 root
+    # like the parent — NEVER tighten (the GitLab 0750-EACCES lesson).
+    "d /var/lib/sites/dndlog 0755 root root -"
+    "d /var/lib/sites/vault 0755 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -363,6 +368,56 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec craig-nginx nginx -s reload || true
+    '';
+  };
+
+  # dndlog + vault — Phase 8 item 2, P4: the two static-site pods (app/dndlog,
+  # app/vault — hello-class H2S, upstream nginx:alpine, NOT pipeline-built so no
+  # DOCKER_CONFIG and no 2-PR cadence). They serve /var/lib/sites/<site> RO; the
+  # pipeline lane writes the content, so deploys here are pod-definition-only —
+  # publishing never restarts anything. Disjoint audiences by design: acc_dndlog
+  # (players, as onboarded) vs acc_vault (Daniel ONLY — analyses live there).
+  sops.secrets."dndlog_nb_setup_key".sopsFile = ../../app/dndlog/secrets.yaml;
+  sops.templates."dndlog-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."dndlog_nb_setup_key"}";
+
+  manamesh.pods.dndlog = {
+    enable = true;
+    dir = ../../app/dndlog;
+    netbird.keyFile = config.sops.templates."dndlog-nb.env".path;
+  };
+
+  sops.secrets."vault_nb_setup_key".sopsFile = ../../app/vault/secrets.yaml;
+  sops.templates."vault-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."vault_nb_setup_key"}";
+
+  manamesh.pods.vault = {
+    enable = true;
+    dir = ../../app/vault;
+    netbird.keyFile = config.sops.templates."vault-nb.env".path;
+  };
+
+  systemd.paths.dndlog-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.dndlog-cert-reload = {
+    description = "Reload dndlog's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec dndlog-nginx nginx -s reload || true
+    '';
+  };
+
+  systemd.paths.vault-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.vault-cert-reload = {
+    description = "Reload vault's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec vault-nginx nginx -s reload || true
     '';
   };
 }

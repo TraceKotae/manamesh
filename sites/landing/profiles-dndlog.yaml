@@ -1,0 +1,16 @@
+# Cards on dndlog.manamesh.org/ — the PLAYER-facing landing (Phase 8 item 2).
+# Each entry renders one card linking to /{quartz_slug}/; keep quartz_slug in
+# sync with the campaign repo's SLUG CI variable (the publish job writes the
+# Quartz build to /var/lib/sites/dndlog/<SLUG>/).
+
+- display_name: "Descent into Avernus"
+  quartz_slug: "avernus"
+  tagline: "Session chronicles & world wiki — down into the Nine Hells"
+  quartz_accent: "#e85d3f"   # ember orange — the hellish accent, carried from the old DM card
+  quartz_image: "dm_avernus.webp"
+
+- display_name: "Pirate Campaign"
+  quartz_slug: "pirates"
+  tagline: "Snap, Hokulani, Zilos & Jinbeos — logs from the high seas"
+  quartz_accent: "#3fa7c9"   # sea blue
+  # quartz_image: pirates art pending (Daniel supplies; card degrades to text-only)
