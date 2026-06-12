@@ -73,13 +73,36 @@ HOST's wt0 is a different peer and sees nothing (gate lesson).
   module settings re-pointed from the dead manahelm URL to
   `livekit.manamesh.org` in the train's in-world steps.
 
-## Gate evidence (the Phase-8 line items)
+## Recovering a forgotten world-user password
 
-- LiveKit (#114): split-horizon + browser-trusted TLS + `lk load-test`
-  cross-peer 1.2mbps/0% loss + udp-7882-mux tcpdump INSIDE the pod netns +
-  nas denial. Estate green.
-- Foundry (#118–#121): offline-from-cache boot as uid 1000; toggle BOTH
-  directions (unit removed + compose down + containers gone + nb-state kept +
-  same mesh IP on re-enable); browser world login over TLS; in-world two-
-  device A/V on the SFU; negative assertion test (both-on → flake check
-  FAILS); out-group denial; estate green after every switch.
+The ADMIN key (sops `foundryvtt_admin_key`) unlocks /setup and /license — it
+is NOT a world user's password. v14 stores user passwords as
+**pbkdf2Sync(password, salt, 1000, 64, "sha512") hex** with a per-user 64-hex
+salt (`resources/app/dist/core/auth.mjs createPassword()`); blanking the
+stored hash can NEVER match (empty ≠ 64-byte digest — learned live), so
+recovery means writing a real hash:
+
+1. `systemctl stop manamesh-pod-foundryvtt-<inst>` (NEVER edit LevelDB under a
+   running world) + tar-backup the world's `data/` to /root first.
+2. One-off node container (uid 1000, `npm i classic-level`) against
+   `/var/lib/foundry/<inst>/Data/worlds/<world>/data/users`: find the doc by
+   `name`, set `password` = the pbkdf2 hex of the new password and
+   `passwordSalt` = the fresh 64-hex salt (exactly createPassword's shape).
+3. `systemctl start …` — performed live 2026-06-12 (pirates/Gamemaster).
+
+## Gate evidence (the Phase-8 line items — both ✅ PASSED 2026-06-12)
+
+- LiveKit (#112–#114): split-horizon + browser-trusted TLS; `lk load-test`
+  cross-peer 1.2mbps / 0% loss ×2; udp-7882-mux tcpdump INSIDE the pod netns
+  (nsenter — the host wt0 is a different peer and sees nothing); nas denial;
+  in-world A/V from both worlds. Estate green.
+- Foundry (#115/#117/#118/#121/#124/#125/#128): offline-from-cache boots as
+  uid 1000; toggle BOTH directions through the loop (unit removed + compose
+  down from the old store path + containers gone + nb-state kept + identical
+  mesh IP on return — records never flapped); browser GM login over TLS on
+  both worlds; in-world two-device A/V on the SFU from both worlds; negative
+  assertion test (both-on → `nix flake check` FAILS with the license
+  message); cert-reload fire test clean ×3; out-group denial; estate green
+  after every switch — including the #125 quarantine recovery (matrix
+  lk-jwt extra_hosts on a netns guest; the pin block belongs on the SIDECAR),
+  which proved rollback+quarantine live on a real failure.
