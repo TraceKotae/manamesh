@@ -38,6 +38,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_vault.id,          # Daniel resolves vault.manamesh.org (Phase 8 item 2, P4; private audience)
     netbird_group.acc_livekit.id,        # A/V participants resolve livekit.manamesh.org (Phase 8, ADR-0028)
     netbird_group.acc_matrix.id,         # Matrix users resolve matrix.manamesh.org (Phase 8, ADR-0029); call-capable members resolve the SFU via their acc_livekit membership above
+    netbird_group.acc_foundryvtt.id,     # players resolve avernus./pirates.manamesh.org (Phase 8, ADR-0028)
   ]
 }
 

@@ -284,6 +284,30 @@ resource "netbird_policy" "srv_acc_livekit_tcp" {
   }
 }
 
+# acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 — the game table (Phase 8,
+# ADR-0028). ONE policy, TWO destinations (the admin_tcp multi-destination precedent):
+# players hold one capability and reach whichever world is currently enabled — at most
+# one pod RUNS (maxEnabledInstances=1), so the second destination is an offline peer,
+# not a parallel grant. Pure HTTPS/WS on :443 (A/V rides acc_livekit, never this
+# policy). Human-facing => the acc_baseline floor applies.
+resource "netbird_policy" "acc_foundryvtt_tcp" {
+  name                  = "acc_foundryvtt_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "foundry-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_foundryvtt.id]
+    destinations = [
+      netbird_group.scar_foundryvtt_avernus.id,
+      netbird_group.scar_foundryvtt_pirates.id,
+    ]
+  }
+}
+
 # srv_acc_hosts_ssh -> hosts:22 — the reaper's kill path (ADR-0026). Machine-to-machine,
 # so NO posture check; one-way like every grant. L4 opens the same port as admin_tcp,
 # but the real capability is far narrower: on the hosts, the reaper user's forced

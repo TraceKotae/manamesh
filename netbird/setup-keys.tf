@@ -255,6 +255,34 @@ resource "netbird_setup_key" "matrix" {
   ]
 }
 
+# foundryvtt instances — Phase 8 (ADR-0028): one key per WORLD sidecar (the instances
+# mechanism gives each world its own pod + peer). Both keys minted up front even though
+# only one world runs at a time: identities are permanent, the pods flip. Persistent
+# peers — a disabled world sits offline for weeks and must not auto-remove (its
+# A-record + re-enable depend on the stable identity in its nb-state volume).
+# Source-of-truth for NB_SETUP_KEY -> sops app/foundryvtt/secrets.yaml (one per instance).
+resource "netbird_setup_key" "foundryvtt_avernus" {
+  name           = "scar-foundryvtt-avernus"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_foundryvtt_avernus.id,
+  ]
+}
+
+resource "netbird_setup_key" "foundryvtt_pirates" {
+  name           = "scar-foundryvtt-pirates"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_foundryvtt_pirates.id,
+  ]
+}
+
 # reaper — ADR-0026 break-glass kill-switch Pi (control/rpi3-reaper/). Control-class
 # like rpi5: one-off, PERSISTENT (the Pi is off for months at a time — must not
 # auto-remove), enrolled once at commissioning. auto_groups carry its identity + its

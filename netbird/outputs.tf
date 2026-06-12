@@ -77,6 +77,15 @@ output "setup_key_matrix" {
   sensitive = true
 }
 
+output "setup_key_foundryvtt_avernus" {
+  value     = netbird_setup_key.foundryvtt_avernus.key
+  sensitive = true
+}
+output "setup_key_foundryvtt_pirates" {
+  value     = netbird_setup_key.foundryvtt_pirates.key
+  sensitive = true
+}
+
 output "setup_key_reaper" {
   value     = netbird_setup_key.reaper.key
   sensitive = true

@@ -171,6 +171,21 @@ resource "netbird_group" "acc_matrix" {
 # the list or the next tick strips it.
 resource "netbird_group" "srv_acc_livekit" { name = "srv_acc_livekit" }
 
+# acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 (Phase 8, ADR-0028) — the game
+# table: ONE audience, TWO destinations (the policy lists both scars), because players
+# reach whichever world is currently enabled — the worlds swap, the people don't. Distinct
+# from acc_livekit (A/V is per-person-all-devices; the game client is per-SEAT): Robin
+# plays from her PC only. Split into per-world groups only if player sets ever diverge
+# (the one-acc_dndlog precedent).
+resource "netbird_group" "acc_foundryvtt" {
+  name = "acc_foundryvtt"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id,
+    data.netbird_peer.robin_mainpc.id,
+  ]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
@@ -183,3 +198,10 @@ resource "netbird_group" "scar_dndlog" { name = "scar_dndlog" }               # 
 resource "netbird_group" "scar_vault" { name = "scar_vault" }                 # vault pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)
 resource "netbird_group" "scar_livekit" { name = "scar_livekit" }             # LiveKit SFU pod (Phase 8, ADR-0028) — nginx terminates the wildcard on :443 (wss signal); media is DIRECT to this sidecar on :7881 tcp / :7882 udp mux
 resource "netbird_group" "scar_matrix" { name = "scar_matrix" }               # Matrix pod (Phase 8, ADR-0029) — nginx terminates the wildcard on :443 (synapse client API + lk-jwt + well-knowns); federation is off IN the homeserver, not merely unexposed. The pod is also a mesh CLIENT of the SFU via srv_acc_livekit
+# foundryvtt instances (Phase 8, ADR-0028) — TWO sidecar identities for ONE app folder
+# (the service-pod `instances` mechanism): peers foundry-avernus / foundry-pirates, each
+# nginx-terminating the wildcard on :443 for its world's name. At most one pod RUNS at a
+# time (one license — maxEnabledInstances=1), but both identities exist permanently: a
+# disabled world is an offline persistent peer whose A-record stays valid.
+resource "netbird_group" "scar_foundryvtt_avernus" { name = "scar_foundryvtt_avernus" }
+resource "netbird_group" "scar_foundryvtt_pirates" { name = "scar_foundryvtt_pirates" }
