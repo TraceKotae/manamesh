@@ -169,3 +169,12 @@ resource "netbird_dns_record" "foundry_pirates" {
   type    = "A"
   content = data.netbird_peer.foundry_pirates.ip
 }
+
+data "netbird_peer" "foundry_avernus" { name = "foundry-avernus" }
+
+resource "netbird_dns_record" "foundry_avernus" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "avernus.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.foundry_avernus.ip
+}
