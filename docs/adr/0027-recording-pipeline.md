@@ -94,6 +94,9 @@ Analyses never touch dndlog. Sites are backup-exempt derivations; the repos
 - Renewals (~2026-06 mints, 12-month lifetimes): `gitlab_campaigns_token`
   (group bot) and the claude pod's OAuth token come due **~2027-06** —
   re-mint, re-encrypt sops, restart the consumers.
-- The dnd-worker mesh identity (`scar_dnd_worker`, `srv_acc_whisper`, its
-  spent key and peer) outlives the retired watcher pod; retiring the peer is
-  deliberate future netbird surgery, not part of this close-out.
+- The dnd-worker mesh identity was retired same-day (2026-06-12, follow-up
+  PR): `scar_dnd_worker`, `srv_acc_whisper` + its policy, the spent key and
+  the output removed from terraform FIRST (the by-name peer data-lookup must
+  leave the code before the peer leaves the mesh, or reconcile breaks), then
+  the offline peer deleted via API. Nothing consumes whisper over the mesh —
+  a future mesh consumer re-adds a srv_acc group+policy with its own identity.

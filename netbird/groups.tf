@@ -89,20 +89,11 @@ resource "netbird_group" "srv_acc_gitlab" {
   peers = [data.netbird_peer.msa2.id]
 }
 
-# srv_acc_whisper -> scar_whisper:8000 (Phase 7) — SERVER-only access to the whisper
-# transcription API (S2S: no nginx/DNS/TLS — WireGuard is the encryption, this policy the
-# boundary). Membership is DECLARATIVE: a `peers`-managed group fully owns its member
-# list, so a worker's auto_groups seed (which lands in the same list at enrollment) must
-# be codified here or a reconcile tick may see it as drift and strip it. The setup key
-# keeps srv_acc_whisper in auto_groups anyway: on a DR re-enrollment the seed restores
-# access instantly and the by-NAME data lookup self-heals the new peer id next tick.
-# nixmain (the Phase-7 gate tester / debug path) was removed at gate close — consumers
-# only.
-data "netbird_peer" "dnd_worker" { name = "dnd-worker" }
-resource "netbird_group" "srv_acc_whisper" {
-  name  = "srv_acc_whisper"
-  peers = [data.netbird_peer.dnd_worker.id]
-}
+# srv_acc_whisper + the dnd-worker peer were RETIRED 2026-06-12 (ADR-0027): the
+# watcher pod's mesh path to whisper is dead — pipeline jobs reach whisper via the
+# local manamesh-ci docker alias, never the mesh. The whisper pod itself
+# (scar_whisper) stays; a future mesh consumer re-adds a srv_acc_whisper
+# group+policy alongside its own identity.
 
 # acc_craig -> scar_craig:443 (Phase 8) — GENERAL Craig access: the dashboard (Discord-OAuth
 # login), the bot's DM download links (/rec/<id>?key=...) and manual cook/downloads. Mesh-only is
@@ -142,7 +133,6 @@ resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # 
 resource "netbird_group" "scar_gitlab_runner" { name = "scar_gitlab_runner" } # GitLab CI runner pod (image-build only, ADR-0017/0020); source-only -> scar_gitlab:443
 resource "netbird_group" "scar_nextcloud" { name = "scar_nextcloud" }         # Nextcloud pod sidecar (Phase 6) — nginx terminates the wildcard on :443; first loop-deployed service
 resource "netbird_group" "scar_whisper" { name = "scar_whisper" }             # whisper transcription pod (Phase 7) — S2S on :8000, first pipeline-built image
-resource "netbird_group" "scar_dnd_worker" { name = "scar_dnd_worker" }       # D&D transcription worker pod (Phase 7) — SOURCE-ONLY whisper consumer (gitlab-runner precedent); no inbound policy
 resource "netbird_group" "scar_craig" { name = "scar_craig" }                 # Craig pod (Phase 8) — nginx terminates the wildcard on :443 (H2S); Discord egress + exporter stay pod-internal
 resource "netbird_group" "scar_claude" { name = "scar_claude" }               # Claude AI-service pod (Phase 8 item 2) — IDENTITY-ONLY, no inbound mesh policy: its consumers are sidecar-less CI jobs on the local manamesh-ci docker network (the #22 trick); a srv_acc_claude policy gets added when a real MESH consumer exists. Anthropic API traffic is plain egress.
 resource "netbird_group" "scar_dndlog" { name = "scar_dndlog" }               # dndlog pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/dndlog RO (player-facing campaign Quartz sites + landing)

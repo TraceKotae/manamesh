@@ -125,23 +125,8 @@ resource "netbird_policy" "srv_acc_gitlab_tcp" {
   }
 }
 
-# srv_acc_whisper -> scar_whisper:8000 — server-side access to the whisper transcription
-# API (Phase 7). S2S class (onboarding §0): plain HTTP on the WireGuard-encrypted mesh,
-# no TLS layer, no DNS record — consumers (Python workers; nixmain as gate tester) address
-# the sidecar's mesh IP directly. Machine-to-machine: NO posture check.
-resource "netbird_policy" "srv_acc_whisper_tcp" {
-  name    = "srv_acc_whisper_tcp"
-  enabled = true
-  rule {
-    name          = "whisper-api"
-    action        = "accept"
-    protocol      = "tcp"
-    ports         = ["8000"]
-    bidirectional = false
-    sources       = [netbird_group.srv_acc_whisper.id]
-    destinations  = [netbird_group.scar_whisper.id]
-  }
-}
+# srv_acc_whisper_tcp RETIRED 2026-06-12 with the dnd-worker peer (ADR-0027):
+# nothing consumes whisper over the mesh — pipeline jobs use the manamesh-ci alias.
 
 # acc_nextcloud -> scar_nextcloud:443 — GENERAL Nextcloud access (web UI, sync clients,
 # WebDAV/CalDAV/CardDAV) for members of acc_nextcloud (declarative; nixmain now, friends later). The

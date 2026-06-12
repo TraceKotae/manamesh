@@ -47,11 +47,6 @@ output "setup_key_whisper" {
   sensitive = true
 }
 
-output "setup_key_dnd_worker" {
-  value     = netbird_setup_key.dnd_worker.key
-  sensitive = true
-}
-
 output "setup_key_craig" {
   value     = netbird_setup_key.craig.key
   sensitive = true
