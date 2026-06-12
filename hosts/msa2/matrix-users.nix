@@ -11,6 +11,10 @@
 #     synapse's own "Forgot password" flow against the asserted email (Mailgun reset
 #     mail) — no account secret ever exists in git or sops. Display name is set at
 #     creation and then USER-OWNED — never re-asserted.
+#   * EMAILS MUST BE UNIQUE PER ACCOUNT (gate lesson 2026-06-12): the reset flow
+#     resolves the user BY ADDRESS, so a shared email makes only one account
+#     recoverable — the nextcloud-users "duplicates are fine" rule does NOT port.
+#     The reset itself needs Element Web/Desktop once (Element X has no reset UI).
 #   * NO AUTO-DELETE. Dropping a list entry does nothing; `enabled = false` flips
 #     the admin-API `locked` flag — the NON-destructive login block (deactivation
 #     strips threepids/tokens and is a manual act, like `occ user:delete`).
@@ -32,15 +36,19 @@ let
       email = "daniel@example.org";
       enabled = true;
     };
-    # yeet — Daniel's secondary (the nextcloud-users yeet precedent, same contact
-    # email). Born at the gate: Element X refuses a call in a 1-member room
-    # ("you cannot place a call with yourself"), so the two-party SFU proof needs
-    # a second USER — and yeet doubles as the locked-flip revocation subject, so
-    # the kill switch gets proven without locking Daniel out of his own gate.
+    # yeet — the gate's second user (two-party SFU call) and now the LOCKED-FLIP
+    # revocation proof: this very flip is the gate's kill-switch evidence (login
+    # probe must refuse with M_USER_LOCKED after the switch). Daniel logged out
+    # 2026-06-12 and authorized deletion — next: drop this entry (so the unit
+    # can't resurrect it via its deactivated:false assert), THEN deactivate via
+    # the admin API (the manual act the contract reserves for humans). Gate-era
+    # manual acts on this account, recorded: admin-API password set (shared
+    # email made the reset flow unusable — see EMAILS MUST BE UNIQUE above) and
+    # room-admin promotion in the gate room.
     yeet = {
       displayName = "Yeet";
       email = "daniel@example.org";
-      enabled = true;
+      enabled = false; # locked: true — the declarative kill switch, proven here
     };
   };
 in

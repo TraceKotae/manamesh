@@ -59,6 +59,37 @@ decision: friends use Element X (mobile) / Element Desktop pointed at
   pod up. The **signing key lives in sops**, not only on disk — DR of the
   homeserver identity is a secrets restore, not a file rescue.
 
+## Rooms & calls (the 2026-06-12 gate lessons)
+
+- **New rooms are call-capable at birth**: `default_power_level_content_override`
+  (homeserver.yaml) grants `org.matrix.msc3401.call.member` + `m.rtc.member` at
+  PL 0 for every preset — without it, plain client-created rooms deny every
+  non-creator's call membership (`state_default: 50` -> 403 -> Element Call
+  "Connection lost"). Rooms created BEFORE this override (or imported) need a
+  one-shot retrofit: any room admin's session PUTs `m.room.power_levels` with
+  the two event types added at 0 (the gate room was instead fixed by promoting
+  the member — both work; the PL-entry route avoids handing out moderator).
+- **Classic Element Desktop starts LEGACY 1:1 calls in 2-member rooms** — which
+  Element X refuses ("ask the caller to use the new Element X app") and the
+  mesh could not carry anyway (no device↔device policy, no TURN). Caveats that
+  make calls "just work": start DM calls FROM the phone (Element X always
+  speaks MatrixRTC), or keep shared rooms at 3+ members (forces Desktop onto
+  the Element Call path). Element-X↔Element-X DMs are unaffected — and DMs use
+  the `trusted_private_chat` preset, which promotes the invitee to PL 100
+  anyway.
+- **Element Desktop minimum**: the 1.12.18-stable bundled Element Call CRASHES
+  (React boundary in `useReactionsSender`) when an Element X participant is in
+  the call — use a newer Desktop (nixpkgs-unstable build verified working
+  2026-06-12). Element X bundles its own call UI and needs nothing.
+- **Email threepids are identity here, not contact**: password reset resolves
+  the USER BY ADDRESS, so every account needs a UNIQUE email — the
+  nextcloud-users "duplicate emails are fine" rule does NOT port to Matrix.
+- **Element X cannot set/reset passwords** (upstream gap, element-meta#3176):
+  the invite flow's "Forgot password" runs through Element Web/Desktop once;
+  after that Element X logs in normally. Mobile-only friends need a desktop
+  browser/app for that single step (or revisit the element.manamesh.org
+  contingency, ADR-0029).
+
 ## Backup decision (onboarding §10)
 
 Stateful — **two isolated Kopia sources** (never reuse another service's path):

@@ -41,6 +41,26 @@ Ratified with Daniel at session start: `server_name = matrix.manamesh.org` (perm
 - Apps-only contingency: if Element Desktop's bundled Element Call disappoints at the gate, a `call.manamesh.org` static SPA on this pod is a small follow-up — recorded here so it isn't re-litigated.
 - No MAS/OIDC: password login for ~8 friends. Revisit trigger: Element X dropping legacy login.
 
+## Field amendments (gate day, 2026-06-12)
+
+- **Rooms are born call-capable by server policy**: client-created plain rooms seed no
+  power-level entry for the MatrixRTC membership state events, so `state_default: 50`
+  denies every non-creator's call join. `default_power_level_content_override` now bakes
+  `org.matrix.msc3401.call.member` + `m.rtc.member` at 0 into every creation preset
+  (restating the full default events map — the override replaces, not merges).
+- **Classic-Desktop DM-call caveat**: Element Web/Desktop starts *legacy 1:1* calls in
+  2-member rooms, which Element X refuses and the mesh cannot carry. Documented posture:
+  DM calls start from the phone; shared rooms run 3+ members. Element-X↔Element-X DMs are
+  unaffected (and `trusted_private_chat` promotes the invitee to PL 100 regardless).
+- **Email threepids are identity**: password reset resolves users by address — one unique
+  email per account (the nextcloud duplicate-email habit does not port).
+- **Element X has no password set/reset UI** (element-meta#3176): the invite flow runs
+  through Element Web/Desktop once per person. Strengthens the recorded
+  `element.manamesh.org` contingency (a hosted web client would double as permanent
+  password self-service for mobile-only friends).
+- **Desktop client floor**: the Element Desktop 1.12.18-stable bundled Element Call
+  crashes against Element X participants; newer builds verified working.
+
 ## Alternatives considered
 
 - **Dendrite / conduwuit-family** — rejected: Synapse is the reference implementation and the only first-class target of the Element X + MatrixRTC stream this design depends on; the estate optimizes for compatibility, not RAM.
