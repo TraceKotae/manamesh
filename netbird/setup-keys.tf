@@ -258,6 +258,19 @@ resource "netbird_setup_key" "robin_ipad" {
   ]
 }
 
+resource "netbird_setup_key" "daniel_pixel6" {
+  # Daniel's own Pixel 6 (the oriole-DNS-debug twin; identity-only like every
+  # friend-class device, acc_* membership lands declaratively post-enrollment).
+  name           = "frd-me-pixel6"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_me_pixel6.id,
+  ]
+}
+
 resource "netbird_setup_key" "robin_pixel6" {
   name           = "frd-robin-pixel6"
   type           = "one-off"

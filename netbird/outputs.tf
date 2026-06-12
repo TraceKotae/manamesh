@@ -79,3 +79,7 @@ output "setup_key_robin_pixel6" {
   value     = netbird_setup_key.robin_pixel6.key
   sensitive = true
 }
+output "setup_key_daniel_pixel6" {
+  value     = netbird_setup_key.daniel_pixel6.key
+  sensitive = true
+}

@@ -21,6 +21,11 @@ resource "netbird_group" "frd_me_reaper" { name = "frd_me_reaper" }   # reaper P
 resource "netbird_group" "frd_robin_mainpc" { name = "frd_robin_mainpc" } # Robin's Windows PC
 resource "netbird_group" "frd_robin_ipad" { name = "frd_robin_ipad" }     # Robin's iPad
 resource "netbird_group" "frd_robin_pixel6" { name = "frd_robin_pixel6" } # Robin's Pixel 6 (Android)
+# Daniel's Pixel 6 (2026-06-12) — same model as Robin's: the controlled twin for the
+# oriole Android-DNS investigation, and his personal mobile access after. NOTE: Pixel 6s
+# enroll as the board codename "oriole" — the peer is RENAMED to daniel-pixel6 right at
+# enrollment (runtime act) so the by-name peer lookups stay unique.
+resource "netbird_group" "frd_me_pixel6" { name = "frd_me_pixel6" }
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
