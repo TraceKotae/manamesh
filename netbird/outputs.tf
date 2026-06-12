@@ -72,6 +72,11 @@ output "setup_key_livekit" {
   sensitive = true
 }
 
+output "setup_key_matrix" {
+  value     = netbird_setup_key.matrix.key
+  sensitive = true
+}
+
 output "setup_key_reaper" {
   value     = netbird_setup_key.reaper.key
   sensitive = true

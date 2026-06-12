@@ -234,6 +234,27 @@ resource "netbird_setup_key" "livekit" {
   ]
 }
 
+# matrix — Phase 8 (ADR-0029): the friends-only Synapse homeserver pod (H2S: acc_matrix ->
+# :443 is the entire inbound surface; federation is off inside the homeserver). TWO
+# auto_groups: the scar identity PLUS srv_acc_livekit — the pod's lk-jwt-service is a mesh
+# CLIENT of the SFU (room-service calls at token issue), and key-seeded membership is the
+# codified path for an attribute-less srv_acc group (the reaper precedent; never
+# half-manage via `peers`). Persistent peer; identity survives pod down/up via the
+# nb-state volume, and its stable mesh IP matters twice: the matrix.manamesh.org A-record
+# AND the extra_hosts pin lk-jwt uses to reach livekit.manamesh.org (pods have no mesh
+# DNS). Source-of-truth for NB_SETUP_KEY -> sops app/matrix/secrets.yaml.
+resource "netbird_setup_key" "matrix" {
+  name           = "scar-matrix"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_matrix.id,
+    netbird_group.srv_acc_livekit.id, # lk-jwt -> scar_livekit:443 (room-service; ADR-0029)
+  ]
+}
+
 # reaper — ADR-0026 break-glass kill-switch Pi (control/rpi3-reaper/). Control-class
 # like rpi5: one-off, PERSISTENT (the Pi is off for months at a time — must not
 # auto-remove), enrolled once at commissioning. auto_groups carry its identity + its

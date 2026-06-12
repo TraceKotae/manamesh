@@ -244,6 +244,46 @@ resource "netbird_policy" "acc_livekit_udp" {
   }
 }
 
+# acc_matrix -> scar_matrix:443 — GENERAL Matrix access (Phase 8, ADR-0029): the synapse
+# client API, the lk-jwt MatrixRTC token endpoint (/livekit/jwt) and the two well-knowns,
+# all behind the pod's nginx on one port. Human-facing => the acc_baseline hygiene floor
+# applies (the nextcloud pattern). There is deliberately NO federation port anywhere on
+# the mesh — federation is disabled inside the homeserver (client+openid listener
+# resources only, empty federation whitelist), not merely left unexposed.
+resource "netbird_policy" "acc_matrix_tcp" {
+  name                  = "acc_matrix_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "matrix-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_matrix.id]
+    destinations  = [netbird_group.scar_matrix.id]
+  }
+}
+
+# srv_acc_livekit -> scar_livekit:443 — the matrix pod's lk-jwt-service reaches the SFU's
+# HTTPS surface (room-service API: it ensures the LiveKit room exists when issuing a join
+# token — ADR-0029). Machine-to-machine, so NO posture check; one-way like every grant.
+# Control-plane only: call MEDIA never flows here — participants are humans in acc_livekit
+# (tcp 7881 / udp 7882 above). Auth above L4 is the matrix-scoped LIVEKIT_KEYS pair.
+resource "netbird_policy" "srv_acc_livekit_tcp" {
+  name    = "srv_acc_livekit_tcp"
+  enabled = true
+  rule {
+    name          = "lkjwt-to-sfu"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_livekit.id]
+    destinations  = [netbird_group.scar_livekit.id]
+  }
+}
+
 # srv_acc_hosts_ssh -> hosts:22 — the reaper's kill path (ADR-0026). Machine-to-machine,
 # so NO posture check; one-way like every grant. L4 opens the same port as admin_tcp,
 # but the real capability is far narrower: on the hosts, the reaper user's forced

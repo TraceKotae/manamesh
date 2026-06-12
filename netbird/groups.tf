@@ -145,6 +145,32 @@ resource "netbird_group" "acc_livekit" {
   ]
 }
 
+# acc_matrix -> scar_matrix:443 (Phase 8, ADR-0029) — the friends-only Matrix homeserver
+# audience (synapse client API + the lk-jwt MatrixRTC token endpoint, one nginx, one port).
+# Daniel-only at birth (ratified 2026-06-12); friends join per the Robin two-PR flow — a
+# reviewed peer-append here PLUS their account entry in hosts/msa2/matrix-users.nix (the
+# other half of the access matrix, the nextcloud-users precedent). CALLS are deliberately
+# NOT this group's concern: A/V membership lives in acc_livekit above (per-person, shared
+# with Foundry — ADR-0028), so a chat-only member without acc_livekit simply has no call
+# path. Declarative membership like every acc_* group.
+resource "netbird_group" "acc_matrix" {
+  name = "acc_matrix"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id,
+  ]
+}
+
+# srv_acc_livekit -> scar_livekit:443 (Phase 8, ADR-0029) — SERVER-side SFU reach for the
+# matrix pod's lk-jwt-service: it calls the SFU's room-service API (room ensure/auto-create
+# at token issue) over the same :443 the wss signal rides. Machine-to-machine; humans stay
+# on acc_livekit, never conflated (ADR-0013). NO `peers` attribute on purpose: membership
+# is seeded solely by the scar-matrix key's auto_groups at enrollment, and an
+# attribute-less group never fights the seed on reconcile (the srv_acc_whisper lesson —
+# see srv_acc_hosts_ssh above). If `peers` is ever added here, the matrix peer must be in
+# the list or the next tick strips it.
+resource "netbird_group" "srv_acc_livekit" { name = "srv_acc_livekit" }
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
@@ -156,3 +182,4 @@ resource "netbird_group" "scar_claude" { name = "scar_claude" }               # 
 resource "netbird_group" "scar_dndlog" { name = "scar_dndlog" }               # dndlog pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/dndlog RO (player-facing campaign Quartz sites + landing)
 resource "netbird_group" "scar_vault" { name = "scar_vault" }                 # vault pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)
 resource "netbird_group" "scar_livekit" { name = "scar_livekit" }             # LiveKit SFU pod (Phase 8, ADR-0028) — nginx terminates the wildcard on :443 (wss signal); media is DIRECT to this sidecar on :7881 tcp / :7882 udp mux
+resource "netbird_group" "scar_matrix" { name = "scar_matrix" }               # Matrix pod (Phase 8, ADR-0029) — nginx terminates the wildcard on :443 (synapse client API + lk-jwt + well-knowns); federation is off IN the homeserver, not merely unexposed. The pod is also a mesh CLIENT of the SFU via srv_acc_livekit
