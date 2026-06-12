@@ -1,0 +1,99 @@
+# 27. The recording pipeline: Craig → campaign repos → published sites
+
+- Status: Accepted
+- Date: 2026-06-12
+- Deciders: Daniel
+- Plan: `docs/plan-phase8-recording-pipeline.md` (the ratified architecture this ADR
+  records post-build); runbook: `docs/runbook-phase8-campaigns.md`
+
+## Context
+
+The old transcription pipeline (dnddiscordtranscriptionpipeline: n8n + Nextcloud
+job files + a long-running processor on a pet host) died with the ManahelmEnd
+estate. Phase 7/8 rebuilt its substrate as estate primitives — whisper pod,
+Craig + universal exporter onto `/tank/recordings`, the in-house GitLab with a
+build runner — and the Phase-7 dnd-worker proved the transcription contract as
+a drop-folder watcher. What remained was the production shape: how sessions
+become notes and published sites with **zero manual steps**, durable artifacts,
+and the LLM notes stage (the single biggest value step — never cut) inside the
+estate's security model (mesh-only, P2P encryption, no third-party TLS).
+
+## Decision
+
+**GitLab CI is the pipeline engine.** One template in the monorepo mirror
+(`ci/recording-pipeline.yml`), included cross-project by four campaign repos
+(`campaigns/` group) that carry only identity variables (CAMPAIGN /
+ANALYSIS_MODE / SLUG / SITE). Jobs run on a SECOND instance-runner lane
+(`manamesh-pipeline`: `run_untagged=false`, 72h timeouts, `concurrent = 2` with
+`limit = 1` per lane — amends the #67 serialization note) in the dnd-worker
+image, which lives on as the **pipeline tool image** (`python -m app.cli
+{transcribe|notes|wikilink|analyze|finalize}`) after P3.4 retired the watcher
+pod. Jobs reach whisper and the claude pod by docker-DNS alias on the
+host-owned `manamesh-ci` network — no mesh policies for S2S consumers.
+
+**Campaign repos are the durable artifact store.** Audio lives as git-LFS
+(`recordings/** filter=lfs` — covers `raw.dat`, the opus original, kept as
+cheap insurance), transcripts and notes as plain git, `vault/` as the
+Quartz+Obsidian root with recordings/transcripts deliberately OUTSIDE it
+(published sites can never leak them). `/tank/recordings` is reclassified from
+archive to **staging window**: the host-side `recording-ingest` timer (msa2)
+routes cooked sessions by channel substring, pushes `session/<date>_<id>`
+branches (the push IS the trigger), verifies the remote ref, then deletes the
+share folder — a lingering folder is the stuck-state alarm. Manual drops ride
+the same door (`craig/manual/<channel-hint>/…`, mtime-quiescence-gated).
+
+**The session branch is the unit of work and the record.** The repo is the
+checkpoint store: per-track commits + stage-marker subjects (windowed by the
+ingest commit — deliberate re-ingest starts fresh) make every stage
+crash/cancel-resumable at ≤1 track. Stage pushes carry `-o ci.skip`; `finalize`
+creates the MR and immediately merges it via API (retrying GitLab's async-
+mergeability 405 race) — the MR is the session record and the conflict gate
+(a real conflict leaves it open and mails Daniel: author-only pipeline mail
+means his user holds custom failed+fixed-pipeline notifications on the group).
+The merge commit is deliberately unskipped: it triggers `publish`.
+
+**The claude pod is the AI boundary.** All LLM stages (notes fable/max,
+wikilinker sonnet/high as its own revertable commit, DM analysis fable/max into
+avernus-dm-vault via its own branch+MR) consume `app/claude` — a whisper-shaped
+FIFO queue around the CLI holding the 1-year `CLAUDE_CODE_OAUTH_TOKEN` in sops
+and NOWHERE else (never a CI variable). The model floor (sonnet-4-6 @ high) is
+enforced server-side; the usage gate fails open (the endpoint rejects
+setup-tokens) and a 503 fails the job carrying the reset time.
+
+**Publishing is write-to-webroot, never deploy.** `publish` builds `vault/`
+with a fresh pinned Quartz v4.5.2 (repo config/layout overlaid; repo
+`quartz-plugins/` are transformer plugins vendored INTO
+`quartz/plugins/transformers/`; the pipeline OWNS `baseUrl` by sed — repo
+configs carried tailscale-era hardcodes) and rsyncs into `/var/lib/sites/
+$SITE/$SLUG/` through the pipeline lane's rw mount. Two hello-class H2S pods
+serve those trees RO under the wildcard, **path-routed under one name per
+audience** (reversing the earlier "no landing-pages renderer" cut — the
+`sites/landing` generator is its port): `dndlog.manamesh.org` (players:
+avernus, pirates; `acc_dndlog`, members appended per reviewed PR) and
+`vault.manamesh.org` (Daniel ONLY: avernus-dm, meetings; `acc_vault`).
+Analyses never touch dndlog. Sites are backup-exempt derivations; the repos
+(on /tank/gitlab, existing Kopia coverage) are the durable home.
+
+## Consequences
+
+- A Craig recording becomes published notes with no manual step; every
+  intermediate is a reviewable commit/MR, and "regenerate" is a deliberate
+  pipeline re-trigger. The whole back-catalog (14 sessions, 20¼ h of audio)
+  was backfilled through the front door in one afternoon (whisper ≈ 5.4×
+  realtime aggregate; dense speech ≈ 3.6×, floor 1.6×).
+- Concurrent same-campaign branches conflict on regenerated entity files —
+  the conflict gate catches it; resolution is delete-branch + sequential
+  re-drop (runbook). Normal one-session cadence never forks concurrently.
+- Sessions whose notes carry hand-added content the audio lacks (the casino
+  pair) use **archive-only ingest** (ci.skip branch: audio + original
+  transcript, no regeneration) — recorded in the runbook and the archive
+  commits themselves.
+- In-job git writes must embed the bot token in the URL: gitlab-runner 19
+  injects a `url.<job-token>.insteadOf` rewrite into every checkout that
+  silently defeats credential helpers (`app/dnd-worker/app/gitrepo.py`).
+- Renewals (~2026-06 mints, 12-month lifetimes): `gitlab_campaigns_token`
+  (group bot) and the claude pod's OAuth token come due **~2027-06** —
+  re-mint, re-encrypt sops, restart the consumers.
+- The dnd-worker mesh identity (`scar_dnd_worker`, `srv_acc_whisper`, its
+  spent key and peer) outlives the retired watcher pod; retiring the peer is
+  deliberate future netbird surgery, not part of this close-out.

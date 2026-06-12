@@ -102,11 +102,6 @@
     # writes the cache itself, so root 0755 agrees with what the entrypoint produces.
     "d /var/lib/whisper 0755 root root -"
     "d /var/lib/whisper/model-cache 0755 root root -"
-    # dnd-worker (Phase 7): drop-folder tree, owned by the image's uid 1000 — the worker
-    # creates Inbox/Processed/Failed itself (no subdir rules to fight; the GitLab
-    # 0750-EACCES lesson). uid 1000 from day one = no root-squash surprises when the
-    # tree moves to the NAS share in Phase 8. Drops landed as root need chown 1000.
-    "d /var/lib/dnd-worker 0750 1000 1000 -"
     # craig (Phase 8): parent 0751 so postgres (999) and the exporter (33) traverse to
     # their own subdirs; PGDATA strict 0700/999 (official postgres image uid); exporter
     # state 0750/33. Parent-only beyond that — containers own their interiors (the
@@ -275,26 +270,13 @@
     wants = [ "docker-network-manamesh-ci.service" ];
   };
 
-  # dnd-worker — Phase 7's drop-folder watcher pod, RETIRED at Phase 8 P3.4:
-  # the recording pipeline (ci/recording-pipeline.yml) supersedes it — sessions
-  # now flow share -> recording-ingest -> session/* branch -> pipeline jobs
-  # running the SAME image (it lives on as the pipeline tool, ADR-0025-built).
-  # enable=false rather than deletion: sops key + tmpfiles + this block go in
-  # the P5 tidy once the E2E gate closes; /var/lib/dnd-worker still holds the
-  # Phase-7 gate artifacts until then.
-  sops.secrets."dnd_worker_nb_setup_key".sopsFile = ../../app/dnd-worker/secrets.yaml;
-  sops.templates."dnd-worker-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."dnd_worker_nb_setup_key"}";
-
-  manamesh.pods.dnd-worker = {
-    enable = false;
-    dir = ../../app/dnd-worker;
-    netbird.keyFile = config.sops.templates."dnd-worker-nb.env".path;
-  };
-
-  # (P3.4) DOCKER_CONFIG scoping for the retired pod unit removed with it — an
-  # environment= on a unit the pod module no longer renders would materialize
-  # an empty skeleton service. Restore alongside enable=true if ever revived.
+  # dnd-worker — Phase 7's drop-folder watcher pod, retired at Phase 8 P3.4 and
+  # fully tidied at P5 (ADR-0027): the recording pipeline supersedes it; the
+  # IMAGE lives on as the pipeline tool (app/dnd-worker, ci/recording-pipeline.yml).
+  # The spent setup key stays in app/dnd-worker/secrets.yaml (history); the mesh
+  # identity (scar_dnd_worker / srv_acc_whisper / the peer) is deliberate future
+  # netbird surgery. /var/lib/dnd-worker (Phase-7 gate artifacts) is unmanaged
+  # now — delete by hand when sentimental value runs out.
 
   # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked
   # image, + the universal exporter archiving every recording onto /tank/recordings

@@ -1,5 +1,11 @@
 # Plan — Phase 8 item 2: the recording pipeline (Craig → Quartz), on GitLab CI
 
+**BUILT — all gates passed 2026-06-12** (P0–P5, #76–#105 + the backfill; ADR-0027
+is the post-build record, `docs/runbook-phase8-campaigns.md` the ops manual).
+Kept as the ratified decision register; deviations are documented in ADR-0027
+("intent-preserving" calls: immediate-API-merge for MWPS, landing renderer
+reversal, archive-only ingest for curated-note sessions).
+
 Ratified with Daniel 2026-06-11/12 across the Craig close-out session. This doc
 BINDS the agreed architecture; build sessions enter plan mode against it and
 resume at the first unpassed gate (the implementation-checklist convention).
