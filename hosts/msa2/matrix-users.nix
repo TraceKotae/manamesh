@@ -25,10 +25,20 @@
 # perfectly good deploy — the NC lesson).
 let
   users = {
-    # Daniel — the only account at birth (ratified 2026-06-12). Deliberately NOT a
+    # Daniel — the only HUMAN at birth (ratified 2026-06-12). Deliberately NOT a
     # synapse admin (the role split above).
     daniel = {
       displayName = "Daniel";
+      email = "daniel@example.org";
+      enabled = true;
+    };
+    # yeet — Daniel's secondary (the nextcloud-users yeet precedent, same contact
+    # email). Born at the gate: Element X refuses a call in a 1-member room
+    # ("you cannot place a call with yourself"), so the two-party SFU proof needs
+    # a second USER — and yeet doubles as the locked-flip revocation subject, so
+    # the kill switch gets proven without locking Daniel out of his own gate.
+    yeet = {
+      displayName = "Yeet";
       email = "daniel@example.org";
       enabled = true;
     };
