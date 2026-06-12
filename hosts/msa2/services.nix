@@ -130,6 +130,13 @@
     "d /var/lib/foundry 0751 root root -"
     "d /var/lib/foundry/avernus 0750 1000 1000 -"
     "d /var/lib/foundry/pirates 0750 1000 1000 -"
+    # matrix (Phase 8, ADR-0029): parent 0751 so postgres (70) and synapse (991)
+    # traverse to their own subdirs; interiors strict + container-owned (the GitLab
+    # 0750-EACCES lesson). The media store lives on /tank/matrix (nas-side perms,
+    # uid 991 — set at the one-time zfs create, hosts/nas/tank.nix).
+    "d /var/lib/matrix 0751 root root -"
+    "d /var/lib/matrix/db 0700 70 70 -"
+    "d /var/lib/matrix/synapse 0700 991 991 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -516,6 +523,60 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec foundryvtt-pirates-nginx nginx -s reload || true
+    '';
+  };
+
+  # matrix — Phase 8 (ADR-0029): the friends-only Synapse homeserver + lk-jwt-service
+  # (the MatrixRTC auth bridge) behind one nginx (app/matrix/). H2S: acc_matrix -> :443
+  # is the ENTIRE inbound surface — federation is off inside the homeserver, not merely
+  # unexposed. The pod is also a mesh CLIENT of the SFU (srv_acc_livekit -> :443,
+  # lk-jwt's room-service calls); the matrix-scoped LIVEKIT_KEYS pair below is what the
+  # SFU's key list gains in the wiring PR (ADR-0028's reserved hook). Secrets flow
+  # sops -> EnvironmentFiles -> the pod's config-render one-shot (synapse cannot read
+  # env vars); the SIGNING KEY lives in sops, so homeserver-identity DR is a secrets
+  # restore, never a file rescue. Upstream images, NOT pipeline-built — no DOCKER_CONFIG.
+  sops.secrets."matrix_nb_setup_key".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_postgres_password".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_signing_key".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_registration_shared_secret".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_macaroon_secret_key".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_form_secret".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_smtp_password".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_livekit_api_key".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_livekit_api_secret".sopsFile = ../../app/matrix/secrets.yaml;
+
+  sops.templates."matrix-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."matrix_nb_setup_key"}";
+  # The signing key is one line WITH SPACES ("ed25519 a_xxxx <base64>") — quoted so
+  # systemd's EnvironmentFile carries it verbatim into compose (the LIVEKIT_KEYS idiom).
+  sops.templates."matrix-app.env".content = ''
+    POSTGRES_PASSWORD=${config.sops.placeholder."matrix_postgres_password"}
+    MATRIX_SIGNING_KEY="${config.sops.placeholder."matrix_signing_key"}"
+    MATRIX_REGISTRATION_SHARED_SECRET=${config.sops.placeholder."matrix_registration_shared_secret"}
+    MATRIX_MACAROON_SECRET_KEY=${config.sops.placeholder."matrix_macaroon_secret_key"}
+    MATRIX_FORM_SECRET=${config.sops.placeholder."matrix_form_secret"}
+    MATRIX_SMTP_PASSWORD=${config.sops.placeholder."matrix_smtp_password"}
+    MATRIX_LIVEKIT_KEY=${config.sops.placeholder."matrix_livekit_api_key"}
+    MATRIX_LIVEKIT_SECRET=${config.sops.placeholder."matrix_livekit_api_secret"}
+  '';
+
+  manamesh.pods.matrix = {
+    enable = true;
+    dir = ../../app/matrix;
+    netbird.keyFile = config.sops.templates."matrix-nb.env".path;
+    environmentFiles = [ config.sops.templates."matrix-app.env".path ];
+  };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
+  systemd.paths.matrix-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.matrix-cert-reload = {
+    description = "Reload matrix's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec matrix-nginx nginx -s reload || true
     '';
   };
 }

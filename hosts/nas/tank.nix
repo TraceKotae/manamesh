@@ -65,6 +65,17 @@
         mountpoint = "/tank/nextcloud";
         options.recordsize = "1M";
       };
+      # Phase 8 — Matrix media store (synapse media_store_path, ADR-0029), served to
+      # msa2 over NFS and bind-mounted into the pod (/tank/matrix -> /media); DB +
+      # synapse state stay on msa2 NVMe (ADR-0014). Create live first
+      # (`zfs create -o recordsize=1M tank/matrix` + `chown 991:991 /tank/matrix` on
+      # nas — synapse runs as 991), then this declaration reproduces it on a rebuild;
+      # /tank is crossmnt so msa2 needs no mount change (new-service-onboarding.md §3).
+      datasets.matrix = {
+        type = "zfs_fs";
+        mountpoint = "/tank/matrix";
+        options.recordsize = "1M";
+      };
     };
   };
 }

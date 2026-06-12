@@ -1,0 +1,87 @@
+# matrix — the friends-only homeserver (Phase 8, ADR-0029)
+
+Synapse + lk-jwt-service behind one nginx: chat for the friend circle, **never
+federated**, with calls riding the estate LiveKit SFU (ADR-0028). Apps-only by
+decision: friends use Element X (mobile) / Element Desktop pointed at
+`matrix.manamesh.org`; nothing web is hosted here.
+
+## Contract
+
+- **Name / IDs**: `matrix.manamesh.org` is the server_name — user IDs are
+  `@<name>:matrix.manamesh.org`, **permanent** (a server_name change resets the
+  homeserver). `acc_matrix -> scar_matrix:443` is the entire inbound surface.
+- **Federation: off, three belts** — listener resources `client`+`openid` only
+  (`openid` exists so lk-jwt can verify OpenID tokens federation-free), empty
+  `federation_domain_whitelist`, and nginx routes only `/_matrix/`,
+  `/_synapse/client/`, `/livekit/jwt/` + the two well-knowns. `/_synapse/admin`
+  stays loopback-only (the matrix-users unit drives it via `docker exec`).
+- **Calls (MatrixRTC)**: Element X discovers the auth service via the well-known
+  `org.matrix.msc4143.rtc_foci` AND synapse's `matrix_rtc.transports`
+  (`/rtc/transports`); lk-jwt swaps the user's OpenID token for a LiveKit JWT
+  (matrix-scoped `LIVEKIT_KEYS` pair) and the client connects to
+  `wss://livekit.manamesh.org` — so a caller needs **both** `acc_matrix` (chat)
+  and `acc_livekit` (A/V; per-person, shared with Foundry). Legacy 1:1 P2P calls
+  are structurally dead on the mesh (default-deny has no device↔device policy,
+  no TURN) — the SFU path is THE call path.
+  - **SFU dependencies** (land with the PR-3 wiring): the matrix keypair appended
+    to the SFU's `LIVEKIT_KEYS`, and `room.auto_create: false` in livekit.yaml —
+    without it the SFU creates rooms for ANY key holder regardless of lk-jwt's
+    full-access verdict (upstream README warning).
+  - **Pods have no mesh DNS** (ADR-0025): lk-jwt pins `matrix.manamesh.org ->
+    127.0.0.1` (OpenID verify loops through our own nginx; the server well-known
+    pins discovery to :443, never :8448) and `livekit.manamesh.org ->
+    100.94.249.247` (the SFU sidecar's stable mesh IP; a re-enrollment changes
+    it — update `compose.yaml` extra_hosts).
+- **E2EE default-off, opt-in** (ratified 2026-06-12): the `io.element.e2ee
+  {"default": false}` well-known hint + `encryption_enabled_by_default_for_room_type:
+  "off"`. Any room can still opt in — opted-in history is lost with lost keys,
+  which is the member's trade to make.
+- **Accounts**: declarative via `hosts/msa2/matrix-users.nix` (the
+  nextcloud-users contract): ensure-exists + assert, human passwords never
+  managed (the invite = "Forgot password" -> Mailgun reset mail to the declared
+  email), `locked: true` = the kill switch, no auto-delete. Friend onboarding =
+  the Robin two-PR flow (peer -> `acc_matrix.peers`, + `acc_livekit` for calls)
+  plus one users-entry.
+- **Mail**: Mailgun EU submission as `matrix@mg.manamesh.org` (dedicated
+  credential, ADR-0023 / the nextcloud shape). Password-reset mail only;
+  notification mail off.
+- **Push privacy**: `push.include_content: false` — mobile push rides FCM/APNs
+  (unavoidable metadata), but message content never transits a third party.
+- **Storage** (ADR-0014): postgres + synapse state on NVMe
+  (`/var/lib/matrix/{db,synapse}`); media blobs on `tank/matrix` over NFS
+  (`/tank/matrix -> /media`).
+- **Secrets**: `app/matrix/secrets.yaml` (sops) -> pod EnvironmentFiles -> the
+  `config-render` one-shot writes synapse's `*_path` secret files + substitutes
+  the two non-path values (db/smtp) into `/rendered/homeserver.yaml` at every
+  pod up. The **signing key lives in sops**, not only on disk — DR of the
+  homeserver identity is a secrets restore, not a file rescue.
+
+## Backup decision (onboarding §10)
+
+Stateful — **two isolated Kopia sources** (never reuse another service's path):
+
+| Source | Holds | Method |
+|---|---|---|
+| `root@msa2:/var/lib/matrix` | postgres cluster + synapse residual state | stop -> snapshot -> start, msa2-orchestrated (Phase 9) |
+| `root@nas:/tank/matrix` | media store | NAS-resident client (the nextcloud-bulk pattern) |
+
+Config/keys are sops+git; the `rendered` volume is derived — both exempt.
+
+## Gate / debug snippets
+
+    # from a mesh peer in acc_matrix
+    curl -sS https://matrix.manamesh.org/_matrix/client/versions | head -c 200
+    curl -sS https://matrix.manamesh.org/.well-known/matrix/client
+    curl -sS https://matrix.manamesh.org/livekit/jwt/healthz   # lk-jwt liveness
+
+    # on msa2 — admin API stays pod-internal
+    docker exec matrix-synapse python -c \
+      'import urllib.request as u; print(u.urlopen("http://127.0.0.1:8008/health").read())'
+
+    # media-path proof during a two-party call (gate): SFU media on the mesh
+    tcpdump -i wt0 udp port 7882
+
+First boot runs the full schema migration (~1 min); nginx may 5xx briefly —
+self-heals (the nextcloud first-boot shape). Verify the peer enrolled:
+`matrix` must appear in the NetBird peer list with the scar_matrix +
+srv_acc_livekit groups.

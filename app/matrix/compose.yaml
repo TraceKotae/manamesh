@@ -1,0 +1,183 @@
+# app/matrix/ — the friends-only Matrix homeserver (Phase 8, ADR-0029): Synapse +
+# lk-jwt-service behind one nginx, the nextcloud-class shared-netns H2S pod.
+#
+# SHARED NETNS (ADR-0003): everything joins the sidecar's netns and talks loopback —
+# postgres :5432, synapse :8008, lk-jwt :8080, nginx :443. Only nginx is reachable
+# inbound (wt0:443 via acc_matrix -> scar_matrix; the acc_baseline floor applies).
+#
+# FEDERATION IS OFF IN THE HOMESERVER, not merely unexposed (ADR-0029 three belts):
+# the listener carries client+openid resources only (openid exists precisely so
+# lk-jwt can verify OpenID tokens without federation), the federation whitelist is
+# empty, and nginx routes only /_matrix/, /_synapse/client/ + the two well-knowns.
+#
+# CALLS (MatrixRTC): lk-jwt-service swaps a Matrix OpenID token for a LiveKit JWT
+# against the estate SFU (ADR-0028) using the matrix-scoped LIVEKIT_KEYS pair. Pods
+# have no mesh DNS (ADR-0025), so lk-jwt pins both names via extra_hosts: matrix ->
+# loopback (OpenID verify loops through our own nginx; /.well-known/matrix/server
+# keeps discovery on :443) and livekit -> its stable mesh IP (room-service API over
+# srv_acc_livekit; the dnd-worker by-IP precedent — TLS still verifies the NAME).
+#
+# STORAGE (ADR-0014): postgres + synapse state on msa2 NVMe (/var/lib/matrix); media
+# blobs on /tank/matrix NFS. Backup: two isolated Kopia sources (README §Backup).
+#
+# SECRETS: sops -> the pod's EnvironmentFiles (services.nix); the config-render
+# one-shot writes synapse's *_path secret files + the two non-path values into the
+# `rendered` volume at every pod start. homeserver.yaml stays static in git.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `matrix`). Kernel-mode
+  # WireGuard is MANDATORY to serve netns-sharing siblings (ADR-0003).
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: matrix-sidecar
+    hostname: matrix                     # mesh peer name -> the netbird_peer "matrix" data source (PR-3 A-record)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: matrix
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1" # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # One-shot: write synapse's secret files (signing key, registration/macaroon/form —
+  # the *_path config options) and substitute the two values without a _path variant
+  # (db password, smtp) into homeserver.yaml, all owned by synapse's uid 991 in the
+  # `rendered` volume. Secrets never touch git, the Nix store, or a host path.
+  # Reruns on every pod up; synapse gates on it COMPLETING, so a bad render fails the
+  # `up` loudly and the deploy loop rolls back (the app/livekit render precedent).
+  config-render:
+    image: alpine:3.22@sha256:310c62b5e7ca5b08167e4384c68db0fd2905dd9c7493756d356e893909057601
+    container_name: matrix-config-render
+    restart: "no"                        # one-shot
+    environment:
+      SIGNING_KEY: ${MATRIX_SIGNING_KEY:?set via sops template matrix-app.env}
+      REGISTRATION_SHARED_SECRET: ${MATRIX_REGISTRATION_SHARED_SECRET:?}
+      MACAROON_SECRET_KEY: ${MATRIX_MACAROON_SECRET_KEY:?}
+      FORM_SECRET: ${MATRIX_FORM_SECRET:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      SMTP_PASSWORD: ${MATRIX_SMTP_PASSWORD:?}
+    volumes:
+      - ./config/homeserver.yaml:/template/homeserver.yaml:ro
+      - ./config/render.sh:/render.sh:ro
+      - rendered:/rendered
+    command: ["sh", "/render.sh"]
+
+  # PostgreSQL — synapse's DB on msa2 NVMe (ADR-0014: never a DB on NFS). Synapse
+  # REFUSES non-C collation, hence the explicit initdb args (first boot only; the
+  # cluster keeps them). pg18 mounts the PARENT dir (the nextcloud #1259 lesson).
+  db:
+    image: postgres:18-alpine@sha256:96d56f7f57c6aacd1fcb908bc83b345ec5f83231ee486dd66a1baadce274db88
+    container_name: matrix-db
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    shm_size: "256m"
+    environment:
+      POSTGRES_DB: synapse
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD (sops -> EnvironmentFile in services.nix)}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C --lc-collate=C --lc-ctype=C"
+    volumes:
+      - /var/lib/matrix/db:/var/lib/postgresql   # NVMe (cluster lands in the 18/docker subdir)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U synapse -d synapse"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # Synapse — the homeserver (server_name matrix.manamesh.org). Listener: loopback
+  # :8008, resources client+openid, x_forwarded (nginx is the TLS edge). Runs as
+  # 991:991; /data (NVMe) holds residual state, /media (NFS) the media store. First
+  # boot runs the full schema migration (~1 min); `up -d` does not wait for health.
+  synapse:
+    image: ghcr.io/element-hq/synapse:v1.154.0@sha256:6ae909ac2d5017824de86b2e06ed1e60ec53ffafcd2322c2f3e30c653ed921fa
+    container_name: matrix-synapse
+    network_mode: "service:sidecar"
+    depends_on:
+      sidecar:
+        condition: service_started
+      config-render:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      SYNAPSE_CONFIG_PATH: /rendered/homeserver.yaml
+      UID: "991"
+      GID: "991"
+    volumes:
+      - rendered:/rendered:ro
+      - /var/lib/matrix/synapse:/data    # NVMe — residual synapse state
+      - /tank/matrix:/media              # NFS  — media_store_path (bulk blobs)
+    healthcheck:                         # ops visibility only (gates nothing on `up`)
+      test: ["CMD-SHELL", "python -c 'import urllib.request as u; u.urlopen(\"http://127.0.0.1:8008/health\", timeout=5)'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    restart: unless-stopped
+
+  # lk-jwt-service — the MatrixRTC authorization bridge (ADR-0029): Matrix OpenID
+  # token in, LiveKit JWT out; full-access (= room auto-create) only for our own
+  # homeserver. NOTE the SFU side must run room.auto_create=false or it would create
+  # rooms regardless of this service's verdict (lands with the PR-3 LIVEKIT_KEYS
+  # line). Loopback bind: nginx (same netns) is the only intended caller. No
+  # healthcheck — the image is a bare Go binary, no shell to probe with.
+  lk-jwt:
+    image: ghcr.io/element-hq/lk-jwt-service:latest@sha256:29918567e6b7cd920e2853b4cd6848ce01b79947c3d19a9f1ed5b74f0a2a88bf
+    container_name: matrix-lk-jwt
+    network_mode: "service:sidecar"
+    depends_on:
+      sidecar:
+        condition: service_started
+      synapse:
+        condition: service_started       # it verifies tokens against synapse at request time
+    environment:
+      LIVEKIT_URL: wss://livekit.manamesh.org          # returned to clients AND used for its own room-service calls
+      LIVEKIT_KEY: ${MATRIX_LIVEKIT_KEY:?set via sops template matrix-app.env}
+      LIVEKIT_SECRET: ${MATRIX_LIVEKIT_SECRET:?}
+      LIVEKIT_FULL_ACCESS_HOMESERVERS: matrix.manamesh.org
+      LIVEKIT_JWT_BIND: 127.0.0.1:8080
+    extra_hosts:
+      # Pods have no mesh DNS (ADR-0025) — pin, don't resolve. TLS still verifies the
+      # NAMES against the wildcard. matrix -> loopback: OpenID verification loops
+      # through our own nginx (the server well-known keeps discovery on :443).
+      # livekit -> the SFU sidecar's stable mesh IP (persistent peer; a re-enrollment
+      # would change it — update here AND netbird/dns.tf would already churn).
+      - "matrix.manamesh.org:127.0.0.1"
+      - "livekit.manamesh.org:100.94.249.247"
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount, ADR-0006/0012) and
+  # routes: client API + /_synapse/client -> synapse, /livekit/jwt/ -> lk-jwt
+  # (prefix-stripped, the upstream README idiom), the two well-knowns as static
+  # JSON. The admin API (/_synapse/admin) is deliberately NOT routed — it stays
+  # loopback-only for the matrix-users unit (docker exec).
+  nginx:
+    image: nginx:alpine@sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb910ed2e621e589a
+    container_name: matrix-nginx
+    network_mode: "service:sidecar"
+    depends_on:
+      synapse:
+        condition: service_started      # NOT healthy — a slow first migration must not block `up -d`
+      lk-jwt:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./config/well-known:/etc/nginx/well-known:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:
+  rendered:
