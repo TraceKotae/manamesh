@@ -36,6 +36,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_craig.id,          # Craig users resolve craig.manamesh.org (Phase 8) — dashboard + DM download links
     netbird_group.acc_dndlog.id,         # campaign-site readers resolve dndlog.manamesh.org (Phase 8 item 2, P4)
     netbird_group.acc_vault.id,          # Daniel resolves vault.manamesh.org (Phase 8 item 2, P4; private audience)
+    netbird_group.acc_livekit.id,        # A/V participants resolve livekit.manamesh.org (Phase 8, ADR-0028)
   ]
 }
 

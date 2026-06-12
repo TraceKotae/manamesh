@@ -207,6 +207,43 @@ resource "netbird_policy" "acc_vault_tcp" {
   }
 }
 
+# acc_livekit -> scar_livekit — the estate A/V SFU (Phase 8, ADR-0028). ONE capability,
+# TWO protocols, THREE ports: tcp 443 is the wss SIGNAL path (through the pod's nginx,
+# the only TLS terminator — ADR-0012) and tcp 7881 the ICE-over-TCP fallback; udp 7882
+# is the MEDIA single-port mux, DIRECT to the sidecar's mesh IP — there is deliberately
+# no nginx in the media path: SRTP rides WireGuard (ADR-0004), nothing to TLS-terminate.
+# First udp policy and first multi-port list in the estate. Human-facing => the
+# acc_baseline floor applies to both (the nextcloud pattern).
+resource "netbird_policy" "acc_livekit_tcp" {
+  name                  = "acc_livekit_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "livekit-signal-and-ice-tcp"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443", "7881"]
+    bidirectional = false
+    sources       = [netbird_group.acc_livekit.id]
+    destinations  = [netbird_group.scar_livekit.id]
+  }
+}
+
+resource "netbird_policy" "acc_livekit_udp" {
+  name                  = "acc_livekit_udp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "livekit-media-udp"
+    action        = "accept"
+    protocol      = "udp"
+    ports         = ["7882"]
+    bidirectional = false
+    sources       = [netbird_group.acc_livekit.id]
+    destinations  = [netbird_group.scar_livekit.id]
+  }
+}
+
 # srv_acc_hosts_ssh -> hosts:22 — the reaper's kill path (ADR-0026). Machine-to-machine,
 # so NO posture check; one-way like every grant. L4 opens the same port as admin_tcp,
 # but the real capability is far narrower: on the hosts, the reaper user's forced

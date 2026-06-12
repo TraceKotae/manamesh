@@ -217,6 +217,23 @@ resource "netbird_setup_key" "vault" {
   ]
 }
 
+# livekit — Phase 8 (ADR-0028): the estate A/V SFU (one pod for every Foundry world,
+# later Element/Synapse). H2S-with-a-twist: inbound is acc_livekit -> :443 (wss signal
+# via nginx) PLUS :7881/:7882 media DIRECT to this sidecar's mesh IP — which the server
+# advertises as rtc.node_ip, so the peer's stable identity matters twice over (DNS
+# record AND every ICE candidate). Persistent peer; identity survives pod down/up via
+# the nb-state volume. Source-of-truth for NB_SETUP_KEY -> sops app/livekit/secrets.yaml.
+resource "netbird_setup_key" "livekit" {
+  name           = "scar-livekit"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_livekit.id,
+  ]
+}
+
 # reaper — ADR-0026 break-glass kill-switch Pi (control/rpi3-reaper/). Control-class
 # like rpi5: one-off, PERSISTENT (the Pi is off for months at a time — must not
 # auto-remove), enrolled once at commissioning. auto_groups carry its identity + its

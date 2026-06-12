@@ -1,0 +1,42 @@
+# 28. The A/V stack: LiveKit SFU + Foundry world instances
+
+- Status: Accepted
+- Date: 2026-06-12
+- Deciders: Daniel
+- Runbook: `docs/runbook-foundry-livekit.md` (world switching, version bumps, in-world A/V config — lands with the Foundry pod)
+
+## Context
+
+The last linked Phase-8 services: **FoundryVTT** — two D&D worlds (`descent-into-avernus`, `pirate-campaign`), restored from the ManahelmEnd backups — and **LiveKit**, the SFU behind Foundry's `avclient-livekit` A/V module (and later Element/Synapse calls). The constraints that shape the design: the estate is mesh-only with split-horizon DNS (ADR-0004/0005) and nginx as the only TLS terminator (ADR-0012); WebRTC media is UDP and cannot ride an HTTP proxy; **both Foundry backups carry the SAME license key**, and the Foundry EULA ties one key to one *concurrently running* server; Foundry world data is LevelDB — a database in ADR-0014 terms; and toggles must be declarative-only (ADR-0016/0018), so "which world runs" has to be a git fact.
+
+## Decision
+
+**One stateless LiveKit SFU pod serves the whole estate.** Every Foundry world points its avclient module at `livekit.manamesh.org` with one shared API keypair (sops); rooms are namespaced per world, so even two parallel worlds could not collide. Synapse/Element later joins the same SFU (a second `LIVEKIT_KEYS` line at most). Stateless — the canonical ADR-0011 backup exemption, recorded in `app/livekit/README.md`.
+
+**Signal and media split at the pod boundary.** The signal path is the standard H2S shape: nginx terminates the wildcard at :443 and proxies wss to `127.0.0.1:7880`. The media path is **direct to the sidecar's mesh IP** — a single-port UDP mux on :7882 plus an ICE-over-TCP fallback on :7881 (this refines the checklist's "UDP media range" to two policy lines). nginx is deliberately **not** in the media path: SRTP rides WireGuard (ADR-0004), there is nothing to TLS-terminate, and ADR-0012 governs HTTP. First UDP policy and first multi-port list in the estate (`acc_livekit_tcp` ["443","7881"], `acc_livekit_udp` ["7882"], both posture-floored).
+
+**The mesh is the NAT traversal: no STUN, no TURN.** `rtc.use_external_ip: false`; `rtc.node_ip` = the sidecar's `wt0` IP, injected at every pod start by a config-render one-shot inside the pod netns (the IP exists only at runtime). Clients receive exactly one host candidate — the mesh IP — reachable iff an allowing policy exists. External candidates would only leak addresses nothing can reach.
+
+**Foundry: one folder, two enable-toggled instances.** Implements ADR-0016's deferred `instances` mechanism in `modules/service-pod.nix`: per *enabled* instance one systemd unit (`manamesh-pod-foundryvtt-<inst>`) and compose project, parametrised purely by env (`INSTANCE`) — per-instance sidecar peer (`foundry-avernus`/`foundry-pirates`), hostname (`avernus.`/`pirates.manamesh.org`), and data dir; shared secrets (the license) ride pod-level `environmentFiles`. Both instances stay fully plumbed (groups, keys, records, data) whether enabled or not; a disabled world is just an offline persistent peer, so its A-record stays valid. Flipping worlds = a two-boolean PR.
+
+**One license, one running world — enforced as code.** `maxEnabledInstances = 1` plus a NixOS assertion: enabling both worlds fails `nix flake check` and never reaches `deploy`. The EULA constraint becomes machine-checked instead of remembered. Parallel hosting later = buy a second license, bump the bound — the plumbing is already symmetric.
+
+**Foundry data lives on msa2 NVMe** (`/var/lib/foundry/<instance>`), not the NAS: worlds are LevelDB databases, and ADR-0014's "never a DB on NFS" prevails over ADR-0016's bulk-placement line (amended there). At ~7.5 GB total this is not bulk. Stateful → two distinct per-instance Kopia sources, wired in Phase 9.
+
+**The public felddy image, digest-pinned, cache-seeded — no custom bake.** Craig was baked because upstream cooked for minutes at every boot and needed source patches; Foundry needs neither, and dndlog's "not pipeline-built → no 2-PR cadence" reasoning applies. The v14 entrypoint installs **offline** from the pre-seeded `/data/container_cache` zip (carried in the backups); foundry.com credentials live in sops and are wired in only for version bumps. Renovate is capped to the **14.x stream** — a core major is a one-way world migration, never a bot bump. The v13+ image runs **non-root and never chowns `/data`**: compose `user: "1000:1000"`, the tmpfiles rules, and the restore chown together form the ownership contract (the GitLab 0750-EACCES lesson, applied in advance).
+
+## Consequences
+
+- Players bookmark per-world names; "the table" (`avernus.`/`pirates.manamesh.org`) and "the notes" (`dndlog.manamesh.org/<slug>/`) share campaign slugs estate-wide.
+- No third-party server ever carries a media packet — A/V is WireGuard peer-to-peer to our own SFU, which is the point of the security model.
+- Switching worlds costs a PR + loop latency (~10 min) — the ADR-0016 declarative-only trade, accepted again here.
+- The flipped-off world's sidecar peer sits offline in the mesh (persistent, identity in its per-instance `nb-state` volume); NetBird tolerates long-offline peers, and re-enabling reuses the same mesh IP, so DNS never flaps.
+- `acc_livekit` membership is per-person-all-devices (A/V follows the human); `acc_foundryvtt` is per-seat (the game client). The groups stay separate even though audiences overlap.
+
+## Alternatives considered
+
+- **Baked Foundry image** (ADR-0017 lane) — rejected: the proprietary zip as a CI input needs its own artifact plumbing (no secrets in CI variables), and every update becomes a 2-PR dance, for zero gain over the seeded cache. Revisit if Foundry ever needs source patches.
+- **Foundry's native multi-world single instance** (one server, `FOUNDRY_WORLD` flips) — rejected: merges both `Data/` trees (both backups carry colliding top-level dirs like `assets/`), unions module sets, and makes parallel hosting structurally impossible. ADR-0016 already chose per-instance.
+- **UDP media port range** — rejected for the single-port mux: one ACL line, upstream-supported, nothing lost at this scale.
+- **LiveKit embedded TURN / public STUN** — rejected: the mesh already solves reachability; external candidates add attack surface and confusion, never a working path.
+- **Per-world acc groups** — deferred: one `acc_foundryvtt` mirrors the one-`acc_dndlog` precedent (player sets overlap); split only if audiences actually diverge.

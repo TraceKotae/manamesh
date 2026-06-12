@@ -127,6 +127,24 @@ resource "netbird_group" "acc_vault" {
   peers = [data.netbird_peer.nixmain.id]
 }
 
+# acc_livekit -> scar_livekit (Phase 8) — the estate A/V audience: everyone who joins a
+# Foundry session's voice/video (and later Element/Synapse calls — same SFU, same group).
+# THREE ports under one capability: 443 (wss signal via the pod nginx) + 7881/7882 (ICE
+# tcp fallback / udp media mux, DIRECT to the sidecar — no nginx in the media path,
+# ADR-0028). Robin joins with ALL devices from birth (she already passed the acc_baseline
+# floors at Nextcloud onboarding): A/V is per-person, not per-seat — she may sit at the
+# table from any of them.
+resource "netbird_group" "acc_livekit" {
+  name = "acc_livekit"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id,
+    data.netbird_peer.robin_mainpc.id,
+    data.netbird_peer.robin_ipad.id,
+    data.netbird_peer.robin_pixel6.id,
+  ]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
@@ -137,3 +155,4 @@ resource "netbird_group" "scar_craig" { name = "scar_craig" }                 # 
 resource "netbird_group" "scar_claude" { name = "scar_claude" }               # Claude AI-service pod (Phase 8 item 2) — IDENTITY-ONLY, no inbound mesh policy: its consumers are sidecar-less CI jobs on the local manamesh-ci docker network (the #22 trick); a srv_acc_claude policy gets added when a real MESH consumer exists. Anthropic API traffic is plain egress.
 resource "netbird_group" "scar_dndlog" { name = "scar_dndlog" }               # dndlog pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/dndlog RO (player-facing campaign Quartz sites + landing)
 resource "netbird_group" "scar_vault" { name = "scar_vault" }                 # vault pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)
+resource "netbird_group" "scar_livekit" { name = "scar_livekit" }             # LiveKit SFU pod (Phase 8, ADR-0028) — nginx terminates the wildcard on :443 (wss signal); media is DIRECT to this sidecar on :7881 tcp / :7882 udp mux
