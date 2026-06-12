@@ -58,6 +58,10 @@ services:
       # /data safety net. ONE key serves both instances (ADR-0028).
       FOUNDRY_LICENSE_KEY: ${FOUNDRY_LICENSE_KEY:?set via sops template foundryvtt-shared.env}
       FOUNDRY_ADMIN_KEY: ${FOUNDRY_ADMIN_KEY:?set via sops template foundryvtt-shared.env}
+      # auto-launch the instance's world (id from instances.<inst>.environment):
+      # a flip ends with the world LIVE, not parked at the setup screen. Empty =
+      # setup screen (debug escape hatch: blank it in services.nix).
+      FOUNDRY_WORLD: ${FOUNDRY_WORLD:-}
       FOUNDRY_TELEMETRY: "false"
       TZ: Europe/Berlin                  # TIMEZONE is deprecated in v13+
       # Deliberately NO FOUNDRY_USERNAME/PASSWORD: install comes offline from

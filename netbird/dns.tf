@@ -156,3 +156,16 @@ resource "netbird_dns_record" "livekit" {
   type    = "A"
   content = data.netbird_peer.livekit.ip
 }
+
+# foundryvtt worlds — Phase 8 (ADR-0028). PER-WORLD names on PER-WORLD sidecars; each
+# record lands in the cycle after ITS peer first enrolls (pirates at the #118 deploy,
+# avernus at the #120 flip). Persistent peers: a record stays valid while its world is
+# flipped OFF (offline peer, same IP on return) — DNS never flaps on a world switch.
+data "netbird_peer" "foundry_pirates" { name = "foundry-pirates" }
+
+resource "netbird_dns_record" "foundry_pirates" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "pirates.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.foundry_pirates.ip
+}

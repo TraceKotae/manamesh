@@ -23,10 +23,13 @@ re-enrolls nothing: its peer identity lives in its own nb-state volume, so it
 returns with the SAME mesh IP and its A-record (`<inst>.manamesh.org`) is
 already correct. The offline world's record stays valid (persistent peer).
 
-Post-flip: open `https://<inst>.manamesh.org`, admin-login (admin key:
-`sops decrypt app/foundryvtt/secrets.yaml` → `foundryvtt_admin_key`), launch
-the world. Verify the estate after every switch (the standing lesson — the
-loop can't see post-start breakage).
+Post-flip: the world AUTO-LAUNCHES (`FOUNDRY_WORLD` per instance) — open
+`https://<inst>.manamesh.org` and play. Two one-time gates can precede it:
+a fresh-restored data dir's first boot stops at `/license` (EULA re-accept —
+the key is already installed; admin key: `sops decrypt
+app/foundryvtt/secrets.yaml` → `foundryvtt_admin_key`), and a core-gen bump
+prompts a world migration. Verify the estate after every switch (the
+standing lesson — the loop can't see post-start breakage).
 
 ## Player access
 

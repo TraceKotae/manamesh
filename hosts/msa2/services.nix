@@ -490,14 +490,18 @@
     environmentFiles = [ config.sops.templates."foundryvtt-shared.env".path ];
     maxEnabledInstances = 1; # ONE license = ONE running world (ADR-0028)
     instances.pirates = {
-      enable = true; # the active campaign (steady state per Daniel, 2026-06-12)
+      enable = false; # toggle-gate dir 1 (#120): pirates down, avernus up — steady state returns at the gate close
       netbird.keyFile = config.sops.templates."foundryvtt-pirates-nb.env".path;
       environment.INSTANCE = "pirates";
+      # auto-launch: a flip ends with the world LIVE, not at the setup screen
+      # (one-time /license EULA re-accept gates a fresh-restore's first boot).
+      environment.FOUNDRY_WORLD = "pirate-campaign";
     };
     instances.avernus = {
-      enable = false; # flip = swap this boolean with pirates' (assertion guards)
+      enable = true; # flip = swap this boolean with pirates' (assertion guards)
       netbird.keyFile = config.sops.templates."foundryvtt-avernus-nb.env".path;
       environment.INSTANCE = "avernus";
+      environment.FOUNDRY_WORLD = "descent-into-avernus";
     };
   };
 
