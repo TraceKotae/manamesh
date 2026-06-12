@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-06-12 — `instances` implemented (Phase 8 / ADR-0028); see the note under *Multiple instances*.
 
 ## Context
 
@@ -73,6 +74,29 @@ manamesh.pods.foundryvtt.instances = {
 ```
 
 A world is toggled by flipping `enable` and redeploying — **declarative only**, no runtime start/stop, so git is always the truth.
+
+> **Amended 2026-06-12 (implemented, Phase 8 / ADR-0028):** the sketch's
+> per-instance `port`/`data` options became a generic `environment` map —
+> instances live in separate netns's behind their own sidecars, so the port
+> never needs to differ (every world is :30000 behind its own peer), and
+> compose interpolates `${INSTANCE}` into container names, the peer hostname
+> and the data path. Per-instance `netbird.keyFile`/`environmentFiles` carry
+> the identity and instance secrets; pod-level `environmentFiles` carry the
+> SHARED secrets (the one Foundry license). New pod-level
+> `maxEnabledInstances` (default unlimited) asserts the license bound at eval
+> time — enabling both worlds fails `nix flake check` (ADR-0028). The
+> implemented shape:
+>
+> ```nix
+> manamesh.pods.foundryvtt = {
+>   enable = true;                # master switch
+>   dir = ../../app/foundryvtt;   # ONE folder, ONE compose.yaml
+>   environmentFiles = [ /* shared: license, admin key */ ];
+>   maxEnabledInstances = 1;      # one license, one running world
+>   instances.avernus = { enable = true;  netbird.keyFile = /* sops */; environment.INSTANCE = "avernus"; };
+>   instances.pirates = { enable = false; netbird.keyFile = /* sops */; environment.INSTANCE = "pirates"; };
+> };
+> ```
 
 ### Host selection
 

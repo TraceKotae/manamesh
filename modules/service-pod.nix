@@ -1,12 +1,15 @@
 # modules/service-pod.nix — run an app/<svc>/compose.yaml as a managed systemd unit.
 #
-# ADR-0003/0007/0016/0018:
+# ADR-0003/0007/0016/0018/0028:
 #   * one systemd unit per pod; WHOLE-STACK lifecycle only (never per-container):
 #       up   = `docker compose up -d`     down = `docker compose down`
 #   * a changed compose/config triggers `down && up` on `nixos-rebuild switch`
 #     via restartTriggers — no watcher, no codegen, NO reconcile timer (ADR-0018);
 #     crashes self-heal via the compose `restart:` policy.
 #   * declarative `enable` is the canonical on/off; a disabled pod has no unit.
+#   * `instances` (ADR-0016, Phase 8): one folder, N env-parametrised copies —
+#     one unit per ENABLED instance, each its own compose project + mesh peer;
+#     `maxEnabledInstances` asserts the license bound (ADR-0028).
 #
 # Pod composition lives in the compose file, not here (ADR-0007), so this module
 # is identical whether the pod is app+db+nginx+sidecar or just app+sidecar.
@@ -36,34 +39,58 @@ let
           && (! lib.hasSuffix ".md" (baseNameOf path));
       };
       composeFile = "${src}/compose.yaml";
-    in {
-      "manamesh-pod-${name}" = {
-        description = "manamesh pod: ${name}";
-        wantedBy = [ "multi-user.target" ];
-        after = [ "docker.service" "network-online.target" ];
-        requires = [ "docker.service" ];
-        wants = [ "network-online.target" ];
-        path = [ pkgs.docker pkgs.docker-compose ];
 
-        # ANY change under the pod folder rehashes `src`, so this single trigger
-        # covers compose.yaml + everything in config/ → switch does down && up.
-        restartTriggers = [ src ];
+      # One systemd unit running the stack. suffix = "" is the classic
+      # single-unit pod (expression-identical to the pre-instances output, so
+      # landing this refactor restarts NOTHING); "-<inst>" is one unit per
+      # ENABLED instance (ADR-0016/0028 — first user: foundryvtt's two worlds).
+      # `env` renders as systemd Environment= — the non-secret per-instance
+      # parameters (e.g. INSTANCE=avernus) that compose ''${VAR}-interpolates.
+      mkUnit = suffix: keyFile: envFiles: env:
+        {
+          description = "manamesh pod: ${name}${suffix}";
+          wantedBy = [ "multi-user.target" ];
+          after = [ "docker.service" "network-online.target" ];
+          requires = [ "docker.service" ];
+          wants = [ "network-online.target" ];
+          path = [ pkgs.docker pkgs.docker-compose ];
 
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          WorkingDirectory = "${src}";
-          # NB_SETUP_KEY (+ any per-pod env) for the sidecar; a runtime path
-          # (sops /run/secrets/… in prod), never a store path.
-          EnvironmentFile =
-            (lib.optional (pod.netbird.keyFile != null) pod.netbird.keyFile)
-            ++ pod.environmentFiles;
-          ExecStart = "${compose} -p ${project} -f ${composeFile} up -d --remove-orphans";
-          ExecStop = "${compose} -p ${project} -f ${composeFile} down";
-          TimeoutStartSec = "300";
-        };
-      };
-    };
+          # ANY change under the pod folder rehashes `src`, so this single trigger
+          # covers compose.yaml + everything in config/ → switch does down && up.
+          restartTriggers = [ src ];
+
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            WorkingDirectory = "${src}";
+            # NB_SETUP_KEY (+ any per-pod env) for the sidecar; a runtime path
+            # (sops /run/secrets/… in prod), never a store path.
+            EnvironmentFile =
+              (lib.optional (keyFile != null) keyFile)
+              ++ envFiles;
+            ExecStart = "${compose} -p ${project}${suffix} -f ${composeFile} up -d --remove-orphans";
+            ExecStop = "${compose} -p ${project}${suffix} -f ${composeFile} down";
+            TimeoutStartSec = "300";
+          };
+        }
+        // lib.optionalAttrs (env != { }) { environment = env; };
+    in
+    if pod.instances == { } then {
+      "manamesh-pod-${name}" =
+        mkUnit "" pod.netbird.keyFile pod.environmentFiles { };
+    } else
+      # Per-instance units for the ENABLED instances only — a disabled
+      # instance has no unit, and the switch stops the removed unit (its
+      # ExecStop runs `compose down` from the OLD store path), which IS the
+      # declarative world flip. Shared EnvironmentFiles (pod-level: e.g. the
+      # one Foundry license) come first; the instance's own follow.
+      lib.mapAttrs'
+        (iname: inst:
+          lib.nameValuePair "manamesh-pod-${name}-${iname}"
+            (mkUnit "-${iname}" inst.netbird.keyFile
+              (pod.environmentFiles ++ inst.environmentFiles)
+              inst.environment))
+        (lib.filterAttrs (_: i: i.enable) pod.instances);
 
   enabledPods = lib.filterAttrs (_: p: p.enable) cfg.pods;
 in {
@@ -105,17 +132,100 @@ in {
           '';
         };
 
+        maxEnabledInstances = lib.mkOption {
+          type = lib.types.nullOr lib.types.ints.positive;
+          default = null;
+          description = ''
+            Upper bound on simultaneously ENABLED instances, asserted at eval
+            time — a violation fails `nix flake check` and never reaches
+            `deploy`. The canonical use is licensing: foundryvtt owns ONE
+            license, so at most ONE world may run (ADR-0028); buying a second
+            license = bumping this bound. null = unlimited.
+          '';
+        };
+
+        instances = lib.mkOption {
+          default = { };
+          description = ''
+            Parametrised copies of this pod (ADR-0016, implemented Phase 8;
+            first user: foundryvtt's two worlds — ADR-0028). Empty = the
+            classic single-unit pod, byte-identical to before this option
+            existed. Non-empty = one unit per ENABLED instance
+            (manamesh-pod-<svc>-<inst>, compose project manamesh-<svc>-<inst>)
+            sharing the same `dir`: ONE compose.yaml, parametrised purely by
+            environment — compose interpolates ''${VAR} from the instance's
+            `environment` (non-secret, e.g. INSTANCE=avernus) and from the
+            EnvironmentFiles (pod-level `environmentFiles` first — shared
+            secrets like the one Foundry license — then the instance's own).
+            Pod-level `enable` stays the master switch; pod-level
+            `netbird.keyFile` is UNUSED with instances (each instance is its
+            own mesh peer). Named volumes are namespaced by the per-instance
+            project, so nb-state (the mesh identity) survives disable/enable
+            flips per instance.
+          '';
+          type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
+            options = {
+              enable = lib.mkEnableOption "the ${name} instance";
+
+              netbird.keyFile = lib.mkOption {
+                type = lib.types.nullOr lib.types.str;
+                default = null;
+                description = ''
+                  Per-instance NB_SETUP_KEY EnvironmentFile — each instance is
+                  its own sidecar peer. A RUNTIME sops path (ADR-0009), never
+                  a store path.
+                '';
+              };
+
+              environmentFiles = lib.mkOption {
+                type = lib.types.listOf lib.types.str;
+                default = [ ];
+                description = ''
+                  Per-instance extra EnvironmentFiles, appended AFTER the
+                  pod-level (shared) ones. RUNTIME sops paths (ADR-0009).
+                '';
+              };
+
+              environment = lib.mkOption {
+                type = lib.types.attrsOf lib.types.str;
+                default = { };
+                description = ''
+                  Non-secret per-instance variables, rendered as systemd
+                  Environment= and consumed by compose ''${VAR} interpolation
+                  (container names, hostnames, data-dir paths — e.g.
+                  INSTANCE=avernus). Secrets stay in EnvironmentFiles.
+                '';
+              };
+            };
+          }));
+        };
+
         # NOTE — deliberately not implemented yet (test-first; ADR-0016):
-        #   * hostMounts : NAS/NFS bind-mounts into the pod — added in Phase 4
-        #                  (Storage), where there is a real mount to test.
-        #   * instances  : parametrised copies (Foundry's two worlds) — added in
-        #                  Phase 8, where there is a real second instance to test.
-        # Each lands with its own gate rather than as untested surface now.
+        #   * hostMounts : NAS/NFS bind-mounts into the pod — pods bind-mount
+        #                  host paths directly in compose for now; revisit if
+        #                  a pod ever needs mount-unit ordering.
+        # Lands with its own gate rather than as untested surface now.
       };
     }));
   };
 
   config = lib.mkIf (enabledPods != { }) {
+    # The license guard (ADR-0028): counts ENABLED instances per pod against
+    # maxEnabledInstances. Eval-time, so the flake-check gate catches a
+    # both-worlds-on PR before it can ever reach `deploy`.
+    assertions = lib.mapAttrsToList
+      (name: pod:
+        let n = lib.count (i: i.enable) (lib.attrValues pod.instances);
+        in {
+          assertion = pod.maxEnabledInstances == null || n <= pod.maxEnabledInstances;
+          message = ''
+            manamesh.pods.${name}: ${toString n} instances enabled, but
+            maxEnabledInstances = ${toString pod.maxEnabledInstances} (Foundry: ONE
+            license = ONE running world — ADR-0028; a second license bumps the bound).
+          '';
+        })
+      enabledPods;
+
     virtualisation.docker.enable = lib.mkDefault true;
     systemd.services = lib.mkMerge (lib.mapAttrsToList mkPod enabledPods);
   };
