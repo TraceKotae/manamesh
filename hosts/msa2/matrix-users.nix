@@ -90,7 +90,9 @@ in
           try:
               return req("POST", "/_matrix/client/v3/login", body={
                   "type": "m.login.password",
-                  "identifier": {"type": "m.user", "user": SVC_USER},
+                  # m.id.user — the spec's identifier type ("m.user" is 400
+                  # "Unknown login identifier type"; quarantined sha 988ee95)
+                  "identifier": {"type": "m.id.user", "user": SVC_USER},
                   "password": SVC_PASS,
               })["access_token"]
           except urllib.error.HTTPError as e:
