@@ -63,6 +63,9 @@ resource "netbird_group" "acc_gitlab" {
 data "netbird_peer" "robin_ipad" { name = "iPad" }
 data "netbird_peer" "robin_pixel6" { name = "oriole" }
 data "netbird_peer" "robin_mainpc" { name = "RobinsPC" }
+# Daniel's Pixel 6 — renamed from its second-"oriole" enrollment name at registration
+# (2026-06-12, the codename-collision protocol in the frd_me_pixel6 comment above).
+data "netbird_peer" "daniel_pixel6" { name = "daniel-pixel6" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
@@ -71,6 +74,7 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.robin_ipad.id,
     data.netbird_peer.robin_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
+    data.netbird_peer.daniel_pixel6.id, # the oriole-DNS-debug twin + Daniel's mobile NC access
   ]
 }
 
