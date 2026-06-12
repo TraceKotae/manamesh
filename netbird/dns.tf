@@ -178,3 +178,18 @@ resource "netbird_dns_record" "foundry_avernus" {
   type    = "A"
   content = data.netbird_peer.foundry_avernus.ip
 }
+
+# matrix — Phase 8 (ADR-0029). Its sidecar enrolled at the pod deploy (peer `matrix`),
+# so this lookup resolves. ONE name carries the whole comms surface: synapse client
+# API, the lk-jwt MatrixRTC token endpoint and both well-knowns ride :443 via the
+# pod's nginx (acc_matrix policy) — and the name doubles as the homeserver's
+# server_name, so user IDs are @x:matrix.manamesh.org (permanent). Resolution
+# distributed to acc_matrix (zone above); callers resolve the SFU via acc_livekit.
+data "netbird_peer" "matrix" { name = "matrix" }
+
+resource "netbird_dns_record" "matrix" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "matrix.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.matrix.ip
+}

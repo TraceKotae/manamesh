@@ -23,10 +23,13 @@ decision: friends use Element X (mobile) / Element Desktop pointed at
   and `acc_livekit` (A/V; per-person, shared with Foundry). Legacy 1:1 P2P calls
   are structurally dead on the mesh (default-deny has no device↔device policy,
   no TURN) — the SFU path is THE call path.
-  - **SFU dependencies** (land with the PR-3 wiring): the matrix keypair appended
-    to the SFU's `LIVEKIT_KEYS`, and `room.auto_create: false` in livekit.yaml —
-    without it the SFU creates rooms for ANY key holder regardless of lk-jwt's
-    full-access verdict (upstream README warning).
+  - **SFU dependency** (lands with the wiring PR): the matrix keypair appended to
+    the SFU's `LIVEKIT_KEYS`. The upstream README's second hardening —
+    `room.auto_create: false` — is **waived deliberately**: it defends against
+    *foreign-homeserver* users triggering room creation, which is structurally
+    impossible here (mesh-only, federation off, `LIVEKIT_FULL_ACCESS_HOMESERVERS`
+    = the only homeserver that can reach lk-jwt at all), while flipping it would
+    break Foundry's avclient join-time room creation on the shared SFU.
   - **Pods have no mesh DNS** (ADR-0025): lk-jwt pins `matrix.manamesh.org ->
     127.0.0.1` (OpenID verify loops through our own nginx; the server well-known
     pins discovery to :443, never :8448) and `livekit.manamesh.org ->

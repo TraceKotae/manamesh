@@ -58,9 +58,17 @@ services:
       config-render:
         condition: service_completed_successfully
     environment:
-      # "<key>: <secret>" — the space is part of LiveKit's format; merges over
-      # the config file, so the secret never touches the lk-config volume.
-      LIVEKIT_KEYS: ${LIVEKIT_KEYS:?set via sops template livekit-app.env}
+      # NEWLINE-separated "<key>: <secret>" pairs (the space is part of LiveKit's
+      # format), composed HERE from single-line sops vars — systemd's EnvironmentFile
+      # can't carry a multi-line value. Pair 1 = Foundry/worlds (avclient settings),
+      # pair 2 = the matrix pod's lk-jwt-service (ADR-0029; the ADR-0028 reserved
+      # hook — drop a line to revoke that consumer). Merges over the config file,
+      # so no secret ever touches the lk-config volume. room.auto_create stays ON
+      # deliberately: Foundry's avclient creates rooms at join-time, and the
+      # lk-jwt-README hardening (auto_create=false) defends against foreign-
+      # homeserver users — structurally impossible here (mesh-only, federation off,
+      # one full-access homeserver). Recorded in app/matrix/README.md.
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?}: ${LIVEKIT_API_SECRET:?}\n${MATRIX_LIVEKIT_KEY:?}: ${MATRIX_LIVEKIT_SECRET:?}"
     command: ["--config", "/etc/livekit/livekit.yaml"]
     volumes:
       - lk-config:/etc/livekit:ro

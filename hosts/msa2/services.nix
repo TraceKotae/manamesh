@@ -431,11 +431,17 @@
   sops.secrets."livekit_api_secret".sopsFile = ../../app/livekit/secrets.yaml;
   sops.templates."livekit-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."livekit_nb_setup_key"}";
-  # LIVEKIT_KEYS is "<key>: <secret>" — the SPACE is part of LiveKit's format; quoted so
-  # systemd's EnvironmentFile carries it verbatim into compose's ${LIVEKIT_KEYS}. A future
-  # Synapse consumer appends its own "key: secret" line here (newline-separated pairs).
+  # The SFU's key list (LIVEKIT_KEYS, NEWLINE-separated "key: secret" pairs — verified
+  # against the v1.13.1 flag parser) is COMPOSED in app/livekit/compose.yaml from the
+  # single-line vars below, because systemd's EnvironmentFile cannot carry a multi-line
+  # value. Two consumers since ADR-0029 (the ADR-0028 reserved hook, revocable per
+  # consumer): the Foundry/worlds pair (app/livekit/secrets.yaml) + the matrix pod's
+  # lk-jwt pair (app/matrix/secrets.yaml — the SAME pair its lk-jwt-service signs with).
   sops.templates."livekit-app.env".content = ''
-    LIVEKIT_KEYS="${config.sops.placeholder."livekit_api_key"}: ${config.sops.placeholder."livekit_api_secret"}"
+    LIVEKIT_API_KEY=${config.sops.placeholder."livekit_api_key"}
+    LIVEKIT_API_SECRET=${config.sops.placeholder."livekit_api_secret"}
+    MATRIX_LIVEKIT_KEY=${config.sops.placeholder."matrix_livekit_api_key"}
+    MATRIX_LIVEKIT_SECRET=${config.sops.placeholder."matrix_livekit_api_secret"}
   '';
 
   manamesh.pods.livekit = {
