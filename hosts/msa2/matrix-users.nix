@@ -36,20 +36,14 @@ let
       email = "daniel@example.org";
       enabled = true;
     };
-    # yeet — the gate's second user (two-party SFU call) and now the LOCKED-FLIP
-    # revocation proof: this very flip is the gate's kill-switch evidence (login
-    # probe must refuse with M_USER_LOCKED after the switch). Daniel logged out
-    # 2026-06-12 and authorized deletion — next: drop this entry (so the unit
-    # can't resurrect it via its deactivated:false assert), THEN deactivate via
-    # the admin API (the manual act the contract reserves for humans). Gate-era
-    # manual acts on this account, recorded: admin-API password set (shared
-    # email made the reset flow unusable — see EMAILS MUST BE UNIQUE above) and
-    # room-admin promotion in the gate room.
-    yeet = {
-      displayName = "Yeet";
-      email = "daniel@example.org";
-      enabled = false; # locked: true — the declarative kill switch, proven here
-    };
+    # (yeet — the gate's second user — RETIRED 2026-06-12: locked-flip proven
+    # live (login probe refused M_USER_LOCKED, the close-out deploy), entry
+    # dropped here FIRST because the unit's deactivated:false assert would
+    # resurrect a deactivated account, then deactivated manually via the admin
+    # API — the destruction act the contract reserves for humans. The @svc-admin
+    # principal remains the standing third member of Daniel's gate room: a
+    # 2-member room makes classic Element Desktop start LEGACY 1:1 calls that
+    # Element X refuses — see app/matrix/README.md §Rooms & calls.)
   };
 in
 {
