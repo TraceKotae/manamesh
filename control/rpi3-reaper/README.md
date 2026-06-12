@@ -25,6 +25,12 @@ declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
 - **Patch window:** after the shutdowns + self-update, an armed run stays **online for
   1 hour** (mesh-reachable via `admin → reaper:22`) before powering off — time to fix
   the reaper itself, read logs, or disarm while the estate is down.
+- **Armed-run timeline (measured, 2026-06-12 gate drill):** first kill ~30 s after
+  power-on; msa2 → nas → kopia each confirm dark in ~60–70 s; whole fleet mesh-dark in
+  **~3 min**. Chassis-off lags mesh-dark by a few minutes — that's local halt work and
+  dependency-safe ("confirmed dark" = mesh death = storage provably released, which is
+  what the ordering needs). Then the self-update and the 1 h window: total ≈ 75 min
+  plus whatever apt has pending.
 - **Bench flags** (boot partition): `reaper-no-poweroff` (don't power the Pi off at
   the end — bench tests), `reaper-no-update` (skip the apt step), `reaper-no-linger`
   (skip the 1h patch window — fast drills).
@@ -68,6 +74,10 @@ test, the package refresh, and the rot check in one. The mission's own apt step 
 N covers run N+1. After a drill/mission, power the fleet back up **in reverse order:
 nas before msa2** (kopia wakes itself at 03:00 once Phase 10 lands — accepted
 "let-wake", ADR-0026).
+
+To make the **next** power-on a maintenance boot instead of a mission, disarm during
+the patch window (`ssh root@<mesh-ip> rm /boot/firmware/reaper-armed`) — or pull the
+card and delete the flag from any machine. Re-arm with `touch` when done.
 
 ## Recovery
 
