@@ -270,26 +270,26 @@
     wants = [ "docker-network-manamesh-ci.service" ];
   };
 
-  # dnd-worker — Phase 7: the first Python WORKER (consumes whisper over the mesh; the
-  # pod that closes the Phase-7 gate). Pure mesh CLIENT pod (sidecar + worker, no
-  # nginx/DNS/TLS; scar_dnd_worker is identity-only — nothing reaches it). Drop-folder
-  # contract on /var/lib/dnd-worker: Inbox/ -> transcript.txt INTO the session folder
-  # -> Processed/ (app/dnd-worker/README.md). The LLM notes stage + campaign-repo
-  # commit slot in here in Phase 8.
+  # dnd-worker — Phase 7's drop-folder watcher pod, RETIRED at Phase 8 P3.4:
+  # the recording pipeline (ci/recording-pipeline.yml) supersedes it — sessions
+  # now flow share -> recording-ingest -> session/* branch -> pipeline jobs
+  # running the SAME image (it lives on as the pipeline tool, ADR-0025-built).
+  # enable=false rather than deletion: sops key + tmpfiles + this block go in
+  # the P5 tidy once the E2E gate closes; /var/lib/dnd-worker still holds the
+  # Phase-7 gate artifacts until then.
   sops.secrets."dnd_worker_nb_setup_key".sopsFile = ../../app/dnd-worker/secrets.yaml;
   sops.templates."dnd-worker-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."dnd_worker_nb_setup_key"}";
 
   manamesh.pods.dnd-worker = {
-    enable = true;
+    enable = false;
     dir = ../../app/dnd-worker;
     netbird.keyFile = config.sops.templates."dnd-worker-nb.env".path;
   };
 
-  # Same deploy-token scoping as whisper: this unit pulls the pipeline-built worker
-  # image from registry.manamesh.org (ADR-0025).
-  systemd.services.manamesh-pod-dnd-worker.environment.DOCKER_CONFIG =
-    "/run/secrets/rendered/docker";
+  # (P3.4) DOCKER_CONFIG scoping for the retired pod unit removed with it — an
+  # environment= on a unit the pod module no longer renders would materialize
+  # an empty skeleton service. Restore alongside enable=true if ever revived.
 
   # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked
   # image, + the universal exporter archiving every recording onto /tank/recordings
