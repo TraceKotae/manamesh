@@ -12,7 +12,8 @@
 #
 # CALLS (MatrixRTC): lk-jwt-service swaps a Matrix OpenID token for a LiveKit JWT
 # against the estate SFU (ADR-0028) using the matrix-scoped LIVEKIT_KEYS pair. Pods
-# have no mesh DNS (ADR-0025), so lk-jwt pins both names via extra_hosts: matrix ->
+# have no mesh DNS (ADR-0025), so the SIDECAR pins both names via extra_hosts (it owns
+# the pod's /etc/hosts; a netns guest may not set them): matrix ->
 # loopback (OpenID verify loops through our own nginx; /.well-known/matrix/server
 # keeps discovery on :443) and livekit -> its stable mesh IP (room-service API over
 # srv_acc_livekit; the dnd-worker by-IP precedent — TLS still verifies the NAME).
@@ -43,6 +44,19 @@ services:
       - /dev/net/tun
     sysctls:
       net.ipv4.conf.all.src_valid_mark: "1" # kernel WireGuard fwmark routing
+    extra_hosts:
+      # The pod's name pins live HERE because the sidecar OWNS the shared netns:
+      # docker refuses extra_hosts on a network_mode:"service:…" guest
+      # ("conflicting options" — the 2026-06-12 quarantine), and /etc/hosts
+      # belongs to the netns owner, so every container in the pod sees these.
+      # Pods have no mesh DNS (ADR-0025) — pin, don't resolve. TLS still
+      # verifies the NAMES against the wildcard. matrix -> loopback: OpenID
+      # verification loops through our own nginx (the server well-known keeps
+      # discovery on :443). livekit -> the SFU sidecar's stable mesh IP
+      # (persistent peer; a re-enrollment would change it — update here AND
+      # netbird/dns.tf would already churn).
+      - "matrix.manamesh.org:127.0.0.1"
+      - "livekit.manamesh.org:100.94.249.247"
     volumes:
       - nb-state:/var/lib/netbird        # persist the peer identity across down/up
     restart: unless-stopped
@@ -147,14 +161,6 @@ services:
       LIVEKIT_SECRET: ${MATRIX_LIVEKIT_SECRET:?}
       LIVEKIT_FULL_ACCESS_HOMESERVERS: matrix.manamesh.org
       LIVEKIT_JWT_BIND: 127.0.0.1:8080
-    extra_hosts:
-      # Pods have no mesh DNS (ADR-0025) — pin, don't resolve. TLS still verifies the
-      # NAMES against the wildcard. matrix -> loopback: OpenID verification loops
-      # through our own nginx (the server well-known keeps discovery on :443).
-      # livekit -> the SFU sidecar's stable mesh IP (persistent peer; a re-enrollment
-      # would change it — update here AND netbird/dns.tf would already churn).
-      - "matrix.manamesh.org:127.0.0.1"
-      - "livekit.manamesh.org:100.94.249.247"
     restart: unless-stopped
 
   # nginx — terminates the *.manamesh.org wildcard (RO mount, ADR-0006/0012) and
