@@ -73,8 +73,11 @@ if netbird status 2>&1 | grep -q 'NeedsLogin'; then
 fi
 
 log "first full update"
+# A prior run cut mid-install (poweroff, unit timeout) leaves dpkg interrupted and
+# apt refusing to work until configured — recover first (live finding, 2026-06-12).
+dpkg --configure -a >>"$LOG" 2>&1 || true
 timeout 900 apt-get -qq update >>"$LOG" 2>&1 || true
-timeout 2700 apt-get -y \
+timeout 4500 apt-get -y \
   -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
   full-upgrade >>"$LOG" 2>&1 || log "full-upgrade failed (continuing)"
 

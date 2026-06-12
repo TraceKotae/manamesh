@@ -11,7 +11,9 @@ After=network-online.target time-sync.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/reaper-provision
-TimeoutStartSec=3600
+# The first full update on a Pi 3 can exceed an hour (live finding, 2026-06-12: the
+# 3600s ceiling killed it mid-dpkg); the script's own apt timeouts stay the real caps.
+TimeoutStartSec=7200
 
 [Install]
 WantedBy=multi-user.target
