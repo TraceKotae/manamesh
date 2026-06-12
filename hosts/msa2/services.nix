@@ -402,4 +402,42 @@
       ${pkgs.docker}/bin/docker exec vault-nginx nginx -s reload || true
     '';
   };
+
+  # livekit — Phase 8 (ADR-0028): the estate A/V SFU (every Foundry world's avclient
+  # module; later Element/Synapse). Signal = nginx wss :443 -> 127.0.0.1:7880; media =
+  # DIRECT to the sidecar mesh IP (udp 7882 mux + tcp 7881 fallback) — the pod's
+  # config-render one-shot injects the wt0 IP as rtc.node_ip at every start, no
+  # STUN/TURN (mesh-only by construction). Stateless: backup-exempt by declaration
+  # (app/livekit/README.md §10). Upstream image, NOT pipeline-built — no DOCKER_CONFIG.
+  sops.secrets."livekit_nb_setup_key".sopsFile = ../../app/livekit/secrets.yaml;
+  sops.secrets."livekit_api_key".sopsFile = ../../app/livekit/secrets.yaml;
+  sops.secrets."livekit_api_secret".sopsFile = ../../app/livekit/secrets.yaml;
+  sops.templates."livekit-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."livekit_nb_setup_key"}";
+  # LIVEKIT_KEYS is "<key>: <secret>" — the SPACE is part of LiveKit's format; quoted so
+  # systemd's EnvironmentFile carries it verbatim into compose's ${LIVEKIT_KEYS}. A future
+  # Synapse consumer appends its own "key: secret" line here (newline-separated pairs).
+  sops.templates."livekit-app.env".content = ''
+    LIVEKIT_KEYS="${config.sops.placeholder."livekit_api_key"}: ${config.sops.placeholder."livekit_api_secret"}"
+  '';
+
+  manamesh.pods.livekit = {
+    enable = true;
+    dir = ../../app/livekit;
+    netbird.keyFile = config.sops.templates."livekit-nb.env".path;
+    environmentFiles = [ config.sops.templates."livekit-app.env".path ];
+  };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
+  systemd.paths.livekit-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.livekit-cert-reload = {
+    description = "Reload livekit's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec livekit-nginx nginx -s reload || true
+    '';
+  };
 }

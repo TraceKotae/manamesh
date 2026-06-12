@@ -1,0 +1,12 @@
+# LiveKit server config TEMPLATE — config-render seds __NODE_IP__ to the
+# sidecar's wt0 IPv4 at every pod start (ADR-0028). API keys arrive via the
+# LIVEKIT_KEYS env (sops), never this file. Signal :7880 stays unproxied-but-
+# unreachable from the mesh (no policy opens it — nginx fronts it on :443).
+port: 7880
+rtc:
+  tcp_port: 7881         # ICE-over-TCP fallback (acc_livekit_tcp)
+  udp_port: 7882         # single-port UDP mux — all media through one port (acc_livekit_udp)
+  use_external_ip: false # NEVER STUN-discover: peers are mesh-only (ADR-0028)
+  node_ip: __NODE_IP__   # the wt0 mesh IP — the ONLY address we advertise
+logging:
+  level: info

@@ -1,0 +1,93 @@
+# app/livekit/ — LiveKit SFU (Phase 8, ADR-0028): ONE pod serves A/V for every
+# Foundry world (and later Element/Synapse calls). H2S-with-a-twist:
+#   * SIGNAL — nginx terminates the wildcard on :443 and proxies wss to
+#     127.0.0.1:7880 (the standard ADR-0012 shape).
+#   * MEDIA  — DIRECT to this sidecar's mesh IP: udp :7882 (single-port mux) +
+#     tcp :7881 (ICE fallback). No nginx in the media path — SRTP rides
+#     WireGuard (ADR-0004); acc_livekit_udp/_tcp are the boundary.
+# The server must advertise the wt0 mesh IP and nothing else (peers are
+# mesh-only; STUN-discovered or interface-guessed addresses would be
+# unreachable trivia): use_external_ip=false and rtc.node_ip is injected at
+# every pod start by the config-render one-shot below — the IP exists only at
+# runtime. Stateless: backup-exempt (README §10).
+services:
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: livekit-sidecar
+    hostname: livekit                    # peer name -> netbird_peer "livekit" data source (A-record cycle)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template livekit-nb.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: livekit
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1" # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # One-shot in the sidecar netns: wait for wt0, sed its IPv4 into the config
+  # template as rtc.node_ip. livekit gates on it COMPLETING (below), so a pod
+  # where enrollment never produces wt0 fails loudly at `up` instead of
+  # advertising a dead address.
+  config-render:
+    image: alpine:3.22@sha256:310c62b5e7ca5b08167e4384c68db0fd2905dd9c7493756d356e893909057601
+    container_name: livekit-config-render
+    network_mode: "service:sidecar"      # must see wt0
+    depends_on:
+      - sidecar
+    restart: "no"                        # one-shot; reruns on every pod up (re-reads wt0)
+    volumes:
+      - ./config/livekit.yaml:/template/livekit.yaml:ro
+      - ./config/render.sh:/render.sh:ro
+      - lk-config:/out
+    command: ["sh", "/render.sh"]
+
+  livekit:
+    image: livekit/livekit-server:v1.13.1@sha256:2c6869d2d5ff6c9c0166f47be1c92dad6928bfecfa5e4060a6ece48db8accfa3
+    container_name: livekit-server
+    network_mode: "service:sidecar"
+    depends_on:
+      sidecar:
+        condition: service_started
+      config-render:
+        condition: service_completed_successfully
+    environment:
+      # "<key>: <secret>" — the space is part of LiveKit's format; merges over
+      # the config file, so the secret never touches the lk-config volume.
+      LIVEKIT_KEYS: ${LIVEKIT_KEYS:?set via sops template livekit-app.env}
+    command: ["--config", "/etc/livekit/livekit.yaml"]
+    volumes:
+      - lk-config:/etc/livekit:ro
+    healthcheck:                         # ops visibility (upstream's helm chart probes GET / on :7880)
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7880/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine@sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb910ed2e621e589a
+    container_name: livekit-nginx
+    network_mode: "service:sidecar"
+    depends_on:
+      livekit:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # The in-house *.manamesh.org wildcard, bind-mounted RO from msa2's host
+      # ACME store (ADR-0006). nginx (master as root) reads the acme:acme 0640 files.
+      - /var/lib/acme/manamesh.org:/etc/tls:ro
+    restart: unless-stopped
+    # NOTE: no `ports:` — a netns guest can't publish, and we don't want to.
+    #       Reachability is over the mesh only.
+
+volumes:
+  nb-state:
+  lk-config:
