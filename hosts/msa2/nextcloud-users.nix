@@ -46,6 +46,16 @@ let
       groups = [ ];
       enabled = true;
     };
+    # yeet — Daniel-requested secondary account (2026-06-12). Account only, no mesh
+    # side: it has no frd_* devices of its own; reach comes from Daniel's existing
+    # peers. Invite lands in Daniel's inbox (same address as admin/daniel — the
+    # email field is contact, not identity, so duplicates are fine).
+    yeet = {
+      displayName = "Yeet";
+      email = "daniel@example.org";
+      groups = [ ];
+      enabled = true;
+    };
   };
 
   occ = "${pkgs.docker}/bin/docker exec -u 33 nextcloud-app php occ";
