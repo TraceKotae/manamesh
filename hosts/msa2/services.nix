@@ -120,6 +120,16 @@
     # like the parent — NEVER tighten (the GitLab 0750-EACCES lesson).
     "d /var/lib/sites/dndlog 0755 root root -"
     "d /var/lib/sites/vault 0755 root root -"
+    # foundryvtt (Phase 8, ADR-0028): felddy v13+ runs NON-ROOT as 1000:1000 and never
+    # chowns /data — these rules ARE the ownership contract (re-asserted every switch;
+    # the restore pre-chowned the trees to match — the GitLab 0750-EACCES lesson, applied
+    # in advance). Parent 0751 root; per-instance /data roots owned by the container uid.
+    # BOTH dirs exist regardless of which instance is enabled (world state survives
+    # flips). NOTE: uid 1000 on msa2 incidentally = the `reaper` login (forced-command-
+    # only, runs nothing) — numeric coincidence, accepted + documented (app/foundryvtt/).
+    "d /var/lib/foundry 0751 root root -"
+    "d /var/lib/foundry/avernus 0750 1000 1000 -"
+    "d /var/lib/foundry/pirates 0750 1000 1000 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -438,6 +448,74 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec livekit-nginx nginx -s reload || true
+    '';
+  };
+
+  # foundryvtt — Phase 8 (ADR-0028): TWO worlds, ONE folder — the first user of the
+  # service-pod `instances` mechanism (#115). Per instance: own sidecar peer
+  # (foundry-avernus/foundry-pirates), own vhost (<inst>.manamesh.org), own NVMe data
+  # dir (worlds are LevelDB — ADR-0014 beats ADR-0016's old worlds->NAS line; both
+  # amended). ONE license => maxEnabledInstances = 1: the eval-time assertion makes a
+  # both-worlds-on PR fail `nix flake check`. THE WORLD FLIP = swapping the two enable
+  # booleans below in one PR (docs/runbook-foundry-livekit.md). Boots are offline
+  # (cache-seeded); the sops foundry.com creds are version-bump-only placeholders.
+  sops.secrets."foundryvtt_avernus_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
+  sops.secrets."foundryvtt_pirates_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
+  sops.secrets."foundryvtt_license_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
+  sops.secrets."foundryvtt_admin_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
+
+  sops.templates."foundryvtt-avernus-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."foundryvtt_avernus_nb_setup_key"}";
+  sops.templates."foundryvtt-pirates-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."foundryvtt_pirates_nb_setup_key"}";
+  # Shared across instances (pod-level environmentFiles): the ONE license + the
+  # admin key. The foundry.com creds stay sops-only and are NOT rendered here —
+  # compose doesn't forward them (offline boots); a version-bump PR wires them
+  # in temporarily (app/foundryvtt/README.md).
+  sops.templates."foundryvtt-shared.env".content = ''
+    FOUNDRY_LICENSE_KEY=${config.sops.placeholder."foundryvtt_license_key"}
+    FOUNDRY_ADMIN_KEY=${config.sops.placeholder."foundryvtt_admin_key"}
+  '';
+
+  manamesh.pods.foundryvtt = {
+    enable = true; # master switch; the per-world toggles are the instances below
+    dir = ../../app/foundryvtt;
+    environmentFiles = [ config.sops.templates."foundryvtt-shared.env".path ];
+    maxEnabledInstances = 1; # ONE license = ONE running world (ADR-0028)
+    instances.pirates = {
+      enable = true; # the active campaign (steady state per Daniel, 2026-06-12)
+      netbird.keyFile = config.sops.templates."foundryvtt-pirates-nb.env".path;
+      environment.INSTANCE = "pirates";
+    };
+    instances.avernus = {
+      enable = false; # flip = swap this boolean with pirates' (assertion guards)
+      netbird.keyFile = config.sops.templates."foundryvtt-avernus-nb.env".path;
+      environment.INSTANCE = "avernus";
+    };
+  };
+
+  # H2S cert-reload on wildcard renewal, one watcher PER INSTANCE — `|| true`
+  # makes the disabled world's watcher a no-op (its container doesn't exist).
+  systemd.paths.foundryvtt-avernus-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.foundryvtt-avernus-cert-reload = {
+    description = "Reload foundryvtt-avernus' nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec foundryvtt-avernus-nginx nginx -s reload || true
+    '';
+  };
+  systemd.paths.foundryvtt-pirates-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.foundryvtt-pirates-cert-reload = {
+    description = "Reload foundryvtt-pirates' nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec foundryvtt-pirates-nginx nginx -s reload || true
     '';
   };
 }

@@ -19,6 +19,12 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["registry.manamesh.org/**"],
       "enabled": false
+    },
+    {
+      "description": "Foundry core majors are a one-way world migration (backup + module-compat audit first — ADR-0028): hold felddy to the 14.x stream; in-stream bumps still arrive as normal PRs",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/felddy/foundryvtt"],
+      "allowedVersions": "/^14\\./"
     }
   ]
 }

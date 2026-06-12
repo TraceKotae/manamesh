@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
-- Amended: 2026-06-12 — `instances` implemented (Phase 8 / ADR-0028); see the note under *Multiple instances*.
+- Amended: 2026-06-12 — `instances` implemented + Foundry worlds moved off the NAS (Phase 8 / ADR-0028); see the notes under *Multiple instances* and *Data placement*.
 
 ## Context
 
@@ -112,8 +112,15 @@ Every pod shares its sidecar's network namespace, and the sidecar needs the inte
 |---|---|---|
 | Databases (Postgres/MariaDB), Git repos (Gitaly) | **msa2 NVMe** | NFS breaks DB locking/fsync; Gitaly unsupported on NFS |
 | Hot/scratch, Whisper models | **msa2 NVMe** | latency |
-| Bulk files: Nextcloud data, Foundry worlds, Matrix media, GitLab registry/artifacts/LFS | **NAS `/tank` via NFS** (ADR-0014) | size; bind-mounted by the host into pods |
+| Bulk files: Nextcloud data, ~~Foundry worlds~~, Matrix media, GitLab registry/artifacts/LFS | **NAS `/tank` via NFS** (ADR-0014) | size; bind-mounted by the host into pods |
 | Backups | **kopia `/tank`** | ADR-0011 |
+
+> **Amended 2026-06-12 (Phase 8 / ADR-0028):** Foundry worlds struck from the
+> bulk row — a world IS a LevelDB database, so ADR-0014's "never a DB on NFS"
+> rule (the row above) prevails: the whole per-instance tree lives on **msa2
+> NVMe** (`/var/lib/foundry/<inst>`, ~4.5 GB total — not bulk). The world dir
+> is inseparable from its assets in Foundry's layout, so the entire `/data`
+> stays local; revisit a worlds-local/assets-NAS split only if assets balloon.
 
 ## Consequences
 

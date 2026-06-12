@@ -1,0 +1,92 @@
+# app/foundryvtt/ — FoundryVTT, instantiated per WORLD by the service-pod
+# `instances` mechanism (ADR-0016/0028): systemd sets INSTANCE (avernus|pirates)
+# per unit and compose interpolates it file-wide — container names, the peer
+# hostname, the data path, the vhost. First compose in the estate to use ${} in
+# container_name (interpolation is ordinary compose behavior; just new here).
+#
+# Each instance = its own sidecar peer (foundry-${INSTANCE}) + the felddy app +
+# nginx, data on msa2 NVMe /var/lib/foundry/${INSTANCE} (worlds are LevelDB —
+# ADR-0014's never-a-DB-on-NFS prevails; ADR-0016 amended). ONE license: at most
+# one instance enabled (maxEnabledInstances = 1 asserts it at eval time).
+# Boots are OFFLINE: the restored /data/container_cache carries the release zip,
+# so no foundry.com credentials are wired in (version bumps: README).
+services:
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: foundryvtt-${INSTANCE:?set via pods.foundryvtt.instances.<inst>.environment}-sidecar
+    hostname: foundry-${INSTANCE}        # peer name -> the per-world A-record data source
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template foundryvtt-<inst>-nb.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: foundry-${INSTANCE}
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1" # kernel WireGuard fwmark routing
+    volumes:
+      # project-namespaced PER INSTANCE (manamesh-foundryvtt-<inst>_nb-state):
+      # each world's mesh identity survives its own disable/enable flips.
+      - nb-state:/var/lib/netbird
+    restart: unless-stopped
+
+  foundry:
+    # ghcr is felddy's primary registry since v14 (Docker Hub only mirrors :14).
+    # Renovate is held to the 14.x stream (renovate.json): a core major is a
+    # one-way world migration — always a deliberate PR, never a bot bump.
+    image: ghcr.io/felddy/foundryvtt:14.363.0@sha256:6e357ceec7fed43e7b910e336ad1e4f5a4f5d50e94d2d1d07cbc188cfd5b4ab4
+    container_name: foundryvtt-${INSTANCE}-app
+    network_mode: "service:sidecar"
+    depends_on:
+      - sidecar
+    # v13+ felddy runs NON-ROOT and never chowns /data — this uid:gid is the
+    # ownership CONTRACT with the tmpfiles rules + the restore chown
+    # (hosts/msa2/services.nix). 1000 is the image's blessed node uid; on msa2
+    # the same number happens to belong to the `reaper` login (forced-command-
+    # only, runs no processes) — a documented numeric coincidence, not shared
+    # privilege. (FOUNDRY_UID/FOUNDRY_GID are deprecated no-ops in v13+.)
+    user: "1000:1000"
+    environment:
+      FOUNDRY_HOSTNAME: ${INSTANCE}.manamesh.org
+      FOUNDRY_PROXY_SSL: "true"          # nginx terminates TLS -> Foundry emits https/wss URLs
+      FOUNDRY_PROXY_PORT: "443"
+      # Reapplied every start; the restored Config/license.json WINS (the
+      # entrypoint writes license.json only if absent) — this is the fresh-
+      # /data safety net. ONE key serves both instances (ADR-0028).
+      FOUNDRY_LICENSE_KEY: ${FOUNDRY_LICENSE_KEY:?set via sops template foundryvtt-shared.env}
+      FOUNDRY_ADMIN_KEY: ${FOUNDRY_ADMIN_KEY:?set via sops template foundryvtt-shared.env}
+      FOUNDRY_TELEMETRY: "false"
+      TZ: Europe/Berlin                  # TIMEZONE is deprecated in v13+
+      # Deliberately NO FOUNDRY_USERNAME/PASSWORD: install comes offline from
+      # the pre-seeded /data/container_cache zip (CONTAINER_CACHE default).
+      # The sops creds exist for version bumps only — see README.
+    volumes:
+      - /var/lib/foundry/${INSTANCE}:/data
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine@sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb910ed2e621e589a
+    container_name: foundryvtt-${INSTANCE}-nginx
+    network_mode: "service:sidecar"
+    depends_on:
+      foundry:
+        condition: service_started
+    environment:
+      INSTANCE: ${INSTANCE}              # consumed by the image's envsubst template step
+    volumes:
+      # TEMPLATE, not conf: the official entrypoint envsubsts /etc/nginx/templates/
+      # *.template -> conf.d/*.conf substituting ONLY defined env vars, so
+      # ${INSTANCE} resolves while nginx runtime $vars ($host, $http_upgrade)
+      # survive; the rendered default.conf replaces the image's stock one.
+      - ./config/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      # The in-house *.manamesh.org wildcard, bind-mounted RO from msa2's host
+      # ACME store (ADR-0006).
+      - /var/lib/acme/manamesh.org:/etc/tls:ro
+    restart: unless-stopped
+    # NOTE: no `ports:` — reachability is over the mesh only (acc_foundryvtt -> :443).
+
+volumes:
+  nb-state:

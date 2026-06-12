@@ -1,0 +1,39 @@
+# Rendered by the nginx image's envsubst entrypoint: only DEFINED container env
+# vars are substituted, so ${INSTANCE} resolves and nginx runtime $vars
+# ($host, $http_upgrade, …) survive untouched. Discipline: never name a
+# per-instance env var after an nginx variable.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${INSTANCE}.manamesh.org;
+
+    # In-house wildcard (ADR-0006), bind-mounted RO by compose.
+    ssl_certificate     /etc/tls/fullchain.pem;
+    ssl_certificate_key /etc/tls/key.pem;
+
+    add_header X-Manamesh-Pod "foundryvtt-${INSTANCE}" always;
+
+    # Foundry asset uploads (maps, tokens, music) — nextcloud's 512M precedent.
+    client_max_body_size 512M;
+
+    location / {
+        proxy_pass http://127.0.0.1:30000;
+        proxy_http_version 1.1;
+        # the game session IS a websocket — upgrade everywhere
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;   # Foundry proxySSL
+        proxy_buffering off;
+        # idle game websockets must survive long table pauses
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}
