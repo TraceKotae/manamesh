@@ -35,8 +35,13 @@ if ! command -v netbird >/dev/null 2>&1; then
   log "installing netbird"
   apt-get -qq update >>"$LOG" 2>&1 || { log "apt update failed — retrying next boot"; exit 1; }
   apt-get -y install ca-certificates curl gnupg >>"$LOG" 2>&1
-  curl -fsSL https://pkgs.netbird.io/debian/public.key |
-    gpg --dearmor --yes --output /usr/share/keyrings/netbird-archive-keyring.gpg
+  # Fetch-then-dearmor with hard failure: a piped `curl | gpg` left a CORRUPT keyring
+  # behind when the first boot's stale clock broke TLS (live finding, 2026-06-12) —
+  # Trixie's sqv then fails apt with "Missing key" until the keyring is rewritten.
+  curl -fsSL -m 60 https://pkgs.netbird.io/debian/public.key -o /tmp/netbird-public.key ||
+    { log "netbird key fetch failed — retrying next boot"; exit 1; }
+  gpg --dearmor --yes --output /usr/share/keyrings/netbird-archive-keyring.gpg /tmp/netbird-public.key ||
+    { log "netbird key dearmor failed — retrying next boot"; exit 1; }
   echo 'deb [signed-by=/usr/share/keyrings/netbird-archive-keyring.gpg] https://pkgs.netbird.io/debian stable main' \
     >/etc/apt/sources.list.d/netbird.list
   apt-get -qq update >>"$LOG" 2>&1 &&
@@ -44,10 +49,15 @@ if ! command -v netbird >/dev/null 2>&1; then
     { log "netbird install failed — retrying next boot"; exit 1; }
 fi
 systemctl enable --now netbird >/dev/null 2>&1 || true
+for _ in $(seq 1 15); do # daemon socket can lag the service start
+  netbird status >/dev/null 2>&1 && break
+  sleep 2
+done
 
-# Enroll exactly once: enrolled state lives in /var/lib/netbird (survives reboots;
-# never re-run `netbird up --setup-key` against an enrolled peer).
-if [ ! -s /var/lib/netbird/config.json ]; then
+# Enroll exactly once. netbird >= 0.72 uses a profiles state layout (no config.json —
+# live finding, 2026-06-12), so the daemon's own verdict is the check: NeedsLogin =
+# unenrolled. Never re-run `netbird up --setup-key` against an enrolled peer.
+if netbird status 2>&1 | grep -q 'NeedsLogin'; then
   if [ -s "$BOOTFS/reaper-setup-key" ]; then
     log "enrolling on the mesh"
     if netbird up --setup-key "$(tr -d ' \r\n' <"$BOOTFS/reaper-setup-key")" >>"$LOG" 2>&1; then
@@ -58,7 +68,7 @@ if [ ! -s /var/lib/netbird/config.json ]; then
       exit 1
     fi
   else
-    log "no setup key staged and not enrolled — stage netbird output setup_key_reaper as ${BOOTFS}/reaper-setup-key"
+    log "needs login but no setup key staged — stage netbird output setup_key_reaper as ${BOOTFS}/reaper-setup-key (DR: tofu taint netbird_setup_key.reaper)"
   fi
 fi
 

@@ -150,7 +150,19 @@ EOF
   chmod 600 "$NMFILE"
   grep -q 'ieee80211_regdom' "$B/cmdline.txt" ||
     sed -i "s/\$/ cfg80211.ieee80211_regdom=${WIFI_COUNTRY:-DE}/" "$B/cmdline.txt"
-  echo "wifi baked: ${WIFI_SSID} (regdom ${WIFI_COUNTRY:-DE})"
+  # The image ships Wi-Fi DOUBLY soft-disabled (live findings, 2026-06-12): a
+  # persisted rfkill block and NM's own WirelessEnabled=false. Neutralize both:
+  ln -sf /dev/null "$R/etc/systemd/system/systemd-rfkill.service" # mask (this appliance never wants persisted radio state)
+  ln -sf /dev/null "$R/etc/systemd/system/systemd-rfkill.socket"
+  rm -f "$R/var/lib/systemd/rfkill/"*
+  install -d "$R/var/lib/NetworkManager"
+  cat >"$R/var/lib/NetworkManager/NetworkManager.state" <<'EOF'
+[main]
+NetworkingEnabled=true
+WirelessEnabled=true
+WWANEnabled=true
+EOF
+  echo "wifi baked: ${WIFI_SSID} (regdom ${WIFI_COUNTRY:-DE}; rfkill + NM soft-switches cleared)"
 fi
 
 # Mission + provisioning (+ wifi unblock), enabled by symlink (offline equivalent of

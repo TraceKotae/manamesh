@@ -1,14 +1,17 @@
-# Headless raspios ships Wi-Fi soft-blocked until a wireless country is set (normally
-# done interactively via raspi-config / the Imager). The reaper is headless on Wi-Fi:
-# the regulatory domain comes from cmdline.txt (cfg80211.ieee80211_regdom, baked by
-# flash.sh) and this unit clears the rfkill soft-block before NetworkManager starts.
+# Headless raspios ships Wi-Fi DOUBLY soft-disabled (both live findings, 2026-06-12):
+# a persisted rfkill block (/var/lib/systemd/rfkill/*:wlan = 1) and NetworkManager's
+# own WirelessEnabled=false state. flash.sh neutralizes both at bake time (masks
+# systemd-rfkill, clears its state, seeds NetworkManager.state enabled); this unit is
+# the runtime belt-and-suspenders. It waits for the wlan rfkill device — the brcmfmac
+# driver loads late, and an early `rfkill unblock` hits nothing (the original bug:
+# Before=NetworkManager fired pre-driver, then systemd-rfkill restored the block).
+# No NetworkManager ordering needed: NM reacts to rfkill changes at runtime.
 [Unit]
 Description=unblock wifi rfkill (headless reaper)
-Before=NetworkManager.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/sbin/rfkill unblock wifi
+ExecStart=/bin/sh -c 'for i in $(seq 1 60); do if rfkill list wifi 2>/dev/null | grep -q .; then rfkill unblock wifi; exit 0; fi; sleep 2; done; exit 0'
 
 [Install]
 WantedBy=multi-user.target

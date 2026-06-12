@@ -10,10 +10,10 @@ After=network-online.target time-sync.target netbird.service reaper-provision.se
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/reaper-mission
-# Hard ceiling on the whole mission (waits + self-update). If the script wedges or is
-# killed, ExecStopPost still powers the box off — the device's one invariant: an armed
-# boot always ends powered off.
-TimeoutStartSec=3900
+# Hard ceiling on the whole mission (waits + self-update + the 1h patch window). If
+# the script wedges or is killed, ExecStopPost still powers the box off — the device's
+# one invariant: an armed boot always ends powered off.
+TimeoutStartSec=10800
 ExecStopPost=/bin/sh -c '[ -e /boot/firmware/reaper-no-poweroff ] || systemctl poweroff'
 
 [Install]

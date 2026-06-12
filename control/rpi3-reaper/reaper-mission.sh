@@ -9,6 +9,7 @@
 # Bench flags (files on the boot partition, editable from any machine):
 #   reaper-no-poweroff  finish without powering the Pi off (bench/test only)
 #   reaper-no-update    skip the apt self-update
+#   reaper-no-linger    skip the 1h post-mission patch window (fast drills)
 set -uo pipefail
 
 BOOTFS=/boot/firmware
@@ -117,6 +118,18 @@ else
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
     upgrade >>"$LOG" 2>&1 || log "apt-get upgrade failed (rc=$?)"
   log "self-update done"
+fi
+
+# 5) Patch window (Daniel, 2026-06-12): stay online for 1h after the work is done.
+# The estate is down but the Pi is mesh-reachable (admin -> reaper:22) — time to fix
+# the reaper itself, read logs, or disarm before the final poweroff. Abort the
+# poweroff entirely during the window by touching reaper-no-poweroff.
+LINGER=3600
+if [ -e "$BOOTFS/reaper-no-linger" ]; then
+  log "reaper-no-linger present — skipping the patch window"
+else
+  log "patch window: online for ${LINGER}s (ssh root@<mesh-ip>; touch $BOOTFS/reaper-no-poweroff to stay up)"
+  sleep "$LINGER"
 fi
 
 # EXIT trap powers off.

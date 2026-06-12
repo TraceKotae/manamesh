@@ -22,8 +22,12 @@ declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
   forced command + scoped sudo make **any successful auth exactly
   `systemctl poweroff`** (`modules/reaper-target.nix`). Probes are tcp/22 connects
   (default-deny mesh: no ICMP).
+- **Patch window:** after the shutdowns + self-update, an armed run stays **online for
+  1 hour** (mesh-reachable via `admin → reaper:22`) before powering off — time to fix
+  the reaper itself, read logs, or disarm while the estate is down.
 - **Bench flags** (boot partition): `reaper-no-poweroff` (don't power the Pi off at
-  the end — bench tests), `reaper-no-update` (skip the apt step).
+  the end — bench tests), `reaper-no-update` (skip the apt step), `reaper-no-linger`
+  (skip the 1h patch window — fast drills).
 - **Feedback:** `reaper-log.txt` + `reaper-status.txt` on the boot partition;
   journal on the card.
 

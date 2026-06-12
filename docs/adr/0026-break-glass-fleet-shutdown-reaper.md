@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-11
 - Deciders: Daniel
+- Amended: 2026-06-12 — armed missions end with a **1-hour online patch window** after the self-update (mesh-reachable, `admin → reaper:22`) before the final poweroff, so the reaper itself can be fixed/disarmed while the estate is down; skippable via `reaper-no-linger` on the boot partition. The ends-powered-off invariant stands, shifted by the window (unit ceiling raised accordingly).
 
 ## Context
 
