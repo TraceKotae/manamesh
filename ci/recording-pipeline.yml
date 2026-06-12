@@ -153,7 +153,13 @@ publish:
     - git clone -q --depth 1 -b v4.5.2 https://github.com/jackyzha0/quartz.git /tmp/quartz
     - 'if [ -f quartz.config.ts ]; then cp quartz.config.ts /tmp/quartz/quartz.config.ts; else sed -i "s|pageTitle:.*|pageTitle: \"$CAMPAIGN\",|" /tmp/quartz/quartz.config.ts; fi'
     - if [ -f quartz.layout.ts ]; then cp quartz.layout.ts /tmp/quartz/quartz.layout.ts; fi
-    - if [ -d quartz-plugins ]; then cp -r quartz-plugins /tmp/quartz/quartz-plugins; fi
+    # Repo plugins are TRANSFORMER plugins written to live INSIDE the quartz
+    # tree (their relative imports — ../../types, ../../../util/resources —
+    # prove it: the old setup vendored them into its quartz submodule). Land
+    # them at quartz/plugins/transformers/ and barrel-export, so configs can
+    # keep the stock `import * as Plugin from "./quartz/plugins"` shape
+    # (avernus: Plugin.ObsidianLeaflet()).
+    - 'if [ -d quartz-plugins ]; then cp quartz-plugins/*.ts /tmp/quartz/quartz/plugins/transformers/; for f in quartz-plugins/*.ts; do echo "export * from \"./$(basename "$f" .ts)\"" >> /tmp/quartz/quartz/plugins/transformers/index.ts; done; fi'
     - 'sed -i "s|baseUrl:.*|baseUrl: \"$HOST/$SLUG\",|" /tmp/quartz/quartz.config.ts'
     - cd /tmp/quartz && npm ci --no-audit --no-fund --loglevel=error
     - npx quartz build -d "$CI_PROJECT_DIR/vault" -o /tmp/quartz/public
