@@ -77,6 +77,8 @@ services:
       MACAROON_SECRET_KEY: ${MATRIX_MACAROON_SECRET_KEY:?}
       FORM_SECRET: ${MATRIX_FORM_SECRET:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      # Real dedicated Mailgun credential since 2026-06-12 (placeholder until the
+      # gate); rendered at pod start, so a rotation needs a pod bump — like this line.
       SMTP_PASSWORD: ${MATRIX_SMTP_PASSWORD:?}
     volumes:
       - ./config/homeserver.yaml:/template/homeserver.yaml:ro
