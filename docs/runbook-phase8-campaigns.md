@@ -143,6 +143,38 @@ trigger; branches pushed before the template went live need a manual kick:
   so credential helpers are never consulted and clean-URL pushes authenticate
   as CI_JOB_TOKEN (which cannot push). Host-side units keep the
   credential-helper pattern; the full why lives in gitrepo.py.
+- Every `-o ci.skip` checkpoint push leaves a **"skipped" pipeline record** —
+  cosmetic, but it drowns `pipelines?per_page=` listings and fools naive
+  per-ref status polls (always filter `status != skipped`).
+
+## Concurrent same-campaign branches conflict on entity files (by design)
+
+Mass backfill (2026-06-12) forked five pirates `session/*` branches from one
+main snapshot; each notes stage rewrites shared entity files, so after the
+first merges the rest may genuinely conflict — finalize then fails with a
+PERSISTENT 405 (≠ the transient mergeability race), the MR sits open as the
+conflict gate, and the failure mail fires. Normal one-session-a-night
+operation does not hit this.
+
+Resolution (pipeline-native, no UI surgery): delete the conflicted remote
+branch (auto-closes its MR), re-drop the session folder from the source
+archive, **one at a time per campaign** — the fresh branch forks from the
+NOW-current main, regenerates notes against the up-to-date entities, and
+merges clean.
+
+## Archive-only ingest (curated notes must survive)
+
+For recordings whose notes are CURATED (hand-added content the audio does not
+contain — e.g. the 2026-05-30 casino pair, whose cut-off recording lacks the
+hand-written ending), never let the pipeline regenerate: it matches by
+recording_id and REPLACES the note. Instead push an archive branch by hand
+(host-side, ingest's helper pattern): `recordings/<s>/` (audio, LFS) +
+`transcripts/<s>/transcript.txt` (the original transcript), commit subject
+`session <s>: audio from #<channel> (manual archive -> recordings/<s>)`,
+push `-o ci.skip` (NO pipeline is created), MR + immediate merge. Deliberate
+regeneration later stays one `POST /pipeline?ref=session/<s>` away —
+transcribe skips off the committed transcript, but notes WILL replace the
+curated file; the archive commit body carries this warning in-repo.
 
 ## Failure-email wiring (one-shot, done 2026-06-12)
 
