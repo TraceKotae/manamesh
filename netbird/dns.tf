@@ -118,3 +118,24 @@ resource "netbird_dns_record" "craig" {
   type    = "A"
   content = data.netbird_peer.craig.ip
 }
+
+# dndlog + vault — Phase 8 item 2, P4 cycle B: the site pods enrolled (P4.2 switch), so
+# the lookups resolve. Single labels under the existing wildcard — no cert change.
+# Path-routing carries every campaign under ONE name per audience: the policies
+# (acc_dndlog/acc_vault -> :443) are the boundary, these records just name it.
+data "netbird_peer" "dndlog" { name = "dndlog" }
+data "netbird_peer" "vault" { name = "vault" }
+
+resource "netbird_dns_record" "dndlog" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "dndlog.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.dndlog.ip
+}
+
+resource "netbird_dns_record" "vault" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "vault.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.vault.ip
+}
