@@ -12,11 +12,11 @@ DONE with gates passed (PRs #76–#84, all merged, estate green, `main` =
 - **app/claude** (P0): `http://claude:8200` from any CI job (alias on
   `manamesh-ci`); from msa2 via the sidecar's bridge IP. Contract:
   `POST /v1/generate {prompt, model, effort, timeout?}` long-poll →
-  `{text, model, duration_s, session_id, usage}`; aliases `fable`/`sonnet`;
-  floor server-side (fable any effort, sonnet high|max, else 400); 503 =
+  `{text, model, duration_s, session_id, usage}`; aliases `opus`/`sonnet`;
+  floor server-side (opus any effort, sonnet high|max, else 400); 503 =
   usage window with reset time in the message (usage endpoint is 403 for
   setup-tokens → gate permanently fail-open, CLI error IS the handling);
-  `GET /health` carries `selftest` (startup fable-5 round-trip) — currently
+  `GET /health` carries `selftest` (startup opus-4-8 round-trip) — currently
   `pass`. Image `claude:e6f446f5`, CLI pinned 2.1.170. Manual diagnostic:
   `claude:gate` job on any web/api-source pipeline.
 - **Runner lanes** (P1): build lane (untagged, serial) + `manamesh-pipeline`
@@ -100,7 +100,7 @@ template:
   verbose_json — whisperclient.py does this), per-track checkpoint commit,
   merge+corrections+collapse → `transcripts/<session>/`; `retry: 2`;
   `timeout: 70h`.
-- `notes` (fable/max) → `wikilink` (sonnet/high, own commit) → `analysis`
+- `notes` (opus/max) → `wikilink` (sonnet/high, own commit) → `analysis`
   (rules: `$ANALYSIS_MODE == "dm"`) → `finalize`: create MR
   (`remove_source_branch=false` — deleting the branch cancels this very
   pipeline) then **PUT /merge with RETRY (~6×5s): the immediate PUT 405s on

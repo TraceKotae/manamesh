@@ -24,7 +24,7 @@ from app.main import (
 )
 
 
-def cli_result(text="hello", model="claude-fable-5", **extra):
+def cli_result(text="hello", model="claude-opus-4-8", **extra):
     """A result dict shaped like `claude -p --output-format json` output."""
     out = {
         "type": "result",
@@ -45,26 +45,26 @@ def cli_result(text="hello", model="claude-fable-5", **extra):
 # ---------------------------------------------------------------------------
 
 class TestResolveModel(unittest.TestCase):
-    def test_alias_fable(self):
-        self.assertEqual(resolve_model("fable"), "claude-fable-5")
+    def test_alias_opus(self):
+        self.assertEqual(resolve_model("opus"), "claude-opus-4-8")
 
     def test_alias_sonnet(self):
         self.assertEqual(resolve_model("sonnet"), "claude-sonnet-4-6")
 
     def test_alias_case_insensitive(self):
-        self.assertEqual(resolve_model("Fable"), "claude-fable-5")
+        self.assertEqual(resolve_model("Opus"), "claude-opus-4-8")
 
     def test_canonical_passthrough(self):
-        self.assertEqual(resolve_model("claude-fable-5"), "claude-fable-5")
+        self.assertEqual(resolve_model("claude-opus-4-8"), "claude-opus-4-8")
 
     def test_unknown_passthrough(self):
         self.assertEqual(resolve_model("gpt-4"), "gpt-4")
 
 
 class TestCheckPolicy(unittest.TestCase):
-    def test_fable_any_effort(self):
+    def test_opus_any_effort(self):
         for effort in ("low", "medium", "high", "max"):
-            self.assertIsNone(check_policy("claude-fable-5", effort))
+            self.assertIsNone(check_policy("claude-opus-4-8", effort))
 
     def test_sonnet_high_and_max_ok(self):
         self.assertIsNone(check_policy("claude-sonnet-4-6", "high"))
@@ -79,7 +79,7 @@ class TestCheckPolicy(unittest.TestCase):
         self.assertIsNotNone(check_policy("gpt-4", "high"))
 
     def test_unknown_effort_rejected(self):
-        self.assertIsNotNone(check_policy("claude-fable-5", "ultra"))
+        self.assertIsNotNone(check_policy("claude-opus-4-8", "ultra"))
 
 
 # ---------------------------------------------------------------------------
@@ -88,11 +88,11 @@ class TestCheckPolicy(unittest.TestCase):
 
 class TestBuildCmd(unittest.TestCase):
     def test_flags_present(self):
-        cmd = _build_cmd("claude-fable-5", "max")
+        cmd = _build_cmd("claude-opus-4-8", "max")
         self.assertIn("-p", cmd)
         self.assertIn("--output-format", cmd)
         self.assertEqual(cmd[cmd.index("--output-format") + 1], "json")
-        self.assertEqual(cmd[cmd.index("--model") + 1], "claude-fable-5")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "claude-opus-4-8")
         self.assertEqual(cmd[cmd.index("--effort") + 1], "max")
         self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "bypassPermissions")
 
@@ -110,13 +110,13 @@ class TestBuildCmd(unittest.TestCase):
 
 class TestModelUsed(unittest.TestCase):
     def test_requested_model_preferred(self):
-        result = cli_result(model="claude-fable-5")
+        result = cli_result(model="claude-opus-4-8")
         result["modelUsage"]["claude-haiku-4-5"] = {"outputTokens": 999}
-        self.assertEqual(model_used(result, "claude-fable-5"), "claude-fable-5")
+        self.assertEqual(model_used(result, "claude-opus-4-8"), "claude-opus-4-8")
 
     def test_dated_id_matches_prefix(self):
-        result = cli_result(model="claude-fable-5-20260101")
-        self.assertEqual(model_used(result, "claude-fable-5"), "claude-fable-5-20260101")
+        result = cli_result(model="claude-opus-4-8-20260101")
+        self.assertEqual(model_used(result, "claude-opus-4-8"), "claude-opus-4-8-20260101")
 
     def test_heaviest_fallback(self):
         result = cli_result(model="claude-x")
@@ -167,15 +167,15 @@ class TestGenerateEndpoint(EndpointBase):
     def test_success_path(self):
         def fake(prompt, model, effort, timeout):
             self.assertEqual(prompt, "Reply with exactly: ok")
-            self.assertEqual(model, "claude-fable-5")
+            self.assertEqual(model, "claude-opus-4-8")
             self.assertEqual(effort, "max")
             return cli_result(text="ok")
 
-        r = self.post({"prompt": "Reply with exactly: ok", "model": "fable", "effort": "max"}, fake)
+        r = self.post({"prompt": "Reply with exactly: ok", "model": "opus", "effort": "max"}, fake)
         self.assertEqual(r.status_code, 200)
         body = r.json()
         self.assertEqual(body["text"], "ok")
-        self.assertEqual(body["model"], "claude-fable-5")
+        self.assertEqual(body["model"], "claude-opus-4-8")
         self.assertIn("session_id", body)
 
     def test_below_floor_400(self):
@@ -215,7 +215,7 @@ class TestGenerateEndpoint(EndpointBase):
 
         r = self.post({"prompt": "x"}, fake)
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(seen["model"], "claude-fable-5")
+        self.assertEqual(seen["model"], "claude-opus-4-8")
         self.assertEqual(seen["effort"], "max")
 
 
@@ -377,7 +377,7 @@ class TestRunClaude(unittest.TestCase):
             return self.FakeProc(stdout=json.dumps(cli_result(text="hi")))
 
         self._subprocess.run = fake_run
-        result = m._run_claude("the prompt", "claude-fable-5", "max", 60)
+        result = m._run_claude("the prompt", "claude-opus-4-8", "max", 60)
         self.assertEqual(result["result"], "hi")
         self.assertEqual(seen["input"], "the prompt")
         self.assertNotIn("the prompt", seen["cmd"])
@@ -388,7 +388,7 @@ class TestRunClaude(unittest.TestCase):
 
         self._subprocess.run = fake_run
         with self.assertRaises(ClaudeError) as ctx:
-            m._run_claude("x", "claude-fable-5", "max", 60)
+            m._run_claude("x", "claude-opus-4-8", "max", 60)
         self.assertEqual(ctx.exception.status, 503)
         self.assertIn("limit", ctx.exception.message)
 
@@ -398,7 +398,7 @@ class TestRunClaude(unittest.TestCase):
 
         self._subprocess.run = fake_run
         with self.assertRaises(ClaudeError) as ctx:
-            m._run_claude("x", "claude-fable-5", "max", 60)
+            m._run_claude("x", "claude-opus-4-8", "max", 60)
         self.assertEqual(ctx.exception.status, 502)
 
     def test_is_error_result_502(self):
@@ -407,7 +407,7 @@ class TestRunClaude(unittest.TestCase):
 
         self._subprocess.run = fake_run
         with self.assertRaises(ClaudeError) as ctx:
-            m._run_claude("x", "claude-fable-5", "max", 60)
+            m._run_claude("x", "claude-opus-4-8", "max", 60)
         self.assertEqual(ctx.exception.status, 502)
 
 

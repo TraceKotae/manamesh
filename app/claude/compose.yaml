@@ -52,9 +52,9 @@ services:
     environment:
       # The credential boundary (sops -> EnvironmentFile -> here, nowhere else).
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?set via sops template claude-pod.env}
-      # Policy defaults (main.py): fable/max default, sonnet floor at high —
+      # Policy defaults (main.py): opus/max default, sonnet floor at high —
       # overridable per request within the server-enforced floor.
-      CLAUDE_MODEL_DEFAULT: claude-fable-5
+      CLAUDE_MODEL_DEFAULT: claude-opus-4-8
       CLAUDE_EFFORT_DEFAULT: max
     # The CLI is a node process chewing large prompts; cap well clear of need.
     mem_limit: 4g

@@ -15,11 +15,11 @@ exact semantics of whisper's busy queue. Requires --workers 1 (Dockerfile CMD):
 the queue lives in-process.
 
 Model policy (Daniel, ratified): the floor is claude-sonnet-4-6 at effort
-"high". Enforced HERE, server-side — claude-fable-5 at any effort, sonnet only
+"high". Enforced HERE, server-side — claude-opus-4-8 at any effort, sonnet only
 at high/max, anything else is a 400. The model is pinned per-call via the
 CLI --model flag (env-based pinning proved unreliable historically) and the
 response carries the model id the CLI actually used (modelUsage metadata);
-a startup selftest asserts a real fable-5 round-trip and /health reports it.
+a startup selftest asserts a real opus-4-8 round-trip and /health reports it.
 """
 
 import asyncio
@@ -49,7 +49,7 @@ logging.basicConfig(
 # ---------------------------------------------------------------------------
 CLAUDE_CLI = os.getenv("CLAUDE_CLI", "claude")
 # Defaults match the heaviest consumer (session notes): quality ceiling.
-CLAUDE_MODEL_DEFAULT = os.getenv("CLAUDE_MODEL_DEFAULT", "claude-fable-5")
+CLAUDE_MODEL_DEFAULT = os.getenv("CLAUDE_MODEL_DEFAULT", "claude-opus-4-8")
 CLAUDE_EFFORT_DEFAULT = os.getenv("CLAUDE_EFFORT_DEFAULT", "max")
 # Per-request wall clock for one CLI run; requests may lower it, or raise it
 # up to the hard cap (a generation is minutes, never hours — the cap exists so
@@ -62,11 +62,11 @@ SELFTEST_TIMEOUT = int(os.getenv("CLAUDE_SELFTEST_TIMEOUT", "300"))
 # The policy table: model id -> efforts allowed by the floor (Daniel: "never
 # below Sonnet at default (high) effort"). Aliases keep call sites readable.
 MODEL_ALIASES = {
-    "fable": "claude-fable-5",
+    "opus": "claude-opus-4-8",
     "sonnet": "claude-sonnet-4-6",
 }
 ALLOWED_MODELS = {
-    "claude-fable-5": {"low", "medium", "high", "max"},
+    "claude-opus-4-8": {"low", "medium", "high", "max"},
     "claude-sonnet-4-6": {"high", "max"},
 }
 VALID_EFFORTS = {"low", "medium", "high", "max"}
@@ -215,7 +215,7 @@ async def lifespan(app: FastAPI):
 
 
 async def _run_selftest():
-    """One tiny real fable-5 round-trip; result lands in /health.
+    """One tiny real opus-4-8 round-trip; result lands in /health.
 
     Proves token + CLI flags + model pinning end-to-end at every pod start —
     the P0 gate reads this. Runs through the same lock as real work, so an
@@ -229,18 +229,18 @@ async def _run_selftest():
                 _generate_executor,
                 _run_claude,
                 "Reply with exactly: ok",
-                "claude-fable-5",
-                "high",
+                "claude-opus-4-8",
+                "max",
                 SELFTEST_TIMEOUT,
             )
-        used = model_used(result, "claude-fable-5")
-        if used.startswith("claude-fable-5"):
+        used = model_used(result, "claude-opus-4-8")
+        if used.startswith("claude-opus-4-8"):
             _selftest = {"status": "pass", "model": used}
             logger.info("selftest PASS: model=%s", used)
         else:
             _selftest = {"status": "fail", "model": used,
                          "detail": "CLI ran a different model than pinned"}
-            logger.error("selftest FAIL: pinned fable-5, CLI used %s", used)
+            logger.error("selftest FAIL: pinned opus-4-8, CLI used %s", used)
     except ClaudeError as e:
         _selftest = {"status": "fail", "detail": e.message}
         logger.error("selftest FAIL: %s", e.message)

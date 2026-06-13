@@ -334,7 +334,7 @@
   # sidecar's `claude` alias on the host-owned docker network — no mesh policy
   # exists, scar_claude is identity-only. The 1-year CLAUDE_CODE_OAUTH_TOKEN enters
   # the estate HERE and only here (never a GitLab CI variable). FIFO queue = the
-  # usage gate; the pod self-verifies a fable-5 round-trip at startup
+  # usage gate; the pod self-verifies an opus-4-8 round-trip at startup
   # (/health.selftest — the P0 gate and the manual claude:gate CI job read it).
   sops.secrets."claude_nb_setup_key".sopsFile = ../../app/claude/secrets.yaml;
   sops.secrets."claude_code_oauth_token".sopsFile = ../../app/claude/secrets.yaml;

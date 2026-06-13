@@ -6,7 +6,7 @@ processing-service/ollama.py + the session-file logic of processor.py
 structural changes are:
 
   - transport: the claude pod (app.claudeclient) instead of a local CLI /
-    Ollama — model + effort per stage from app.config (fable/max for notes).
+    Ollama — model + effort per stage from app.config (opus/max for notes).
   - layout: the imported campaign repos renamed content/ -> vault/, so the
     entity walk, session files, and meeting summaries all live under vault/.
   - load_previous_sessions reads vault/Sessions/ — the old code globbed a

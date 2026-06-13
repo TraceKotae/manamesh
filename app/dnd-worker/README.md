@@ -25,9 +25,9 @@ one track or LLM call that was in flight.
 | Stage | does | skip-when | commit subject |
 |---|---|---|---|
 | `transcribe` | targeted LFS pull (audio, never raw.dat) → one whisper POST per track → per-track JSON checkpoint → merge+corrections+collapse | `transcripts/<s>/transcript.txt` committed; per track: its `tracks/<track>.json` | `transcribe(<s>): …` |
-| `notes` | transcript → session notes + entity files (fable/max) — or a meeting summary for `CAMPAIGN=meetings` (channel from info.txt) | `notes(<s>):` commit on this run | `notes(<s>): <title> + N entities` |
+| `notes` | transcript → session notes + entity files (opus/max) — or a meeting summary for `CAMPAIGN=meetings` (channel from info.txt) | `notes(<s>):` commit on this run | `notes(<s>): <title> + N entities` |
 | `wikilink` | additive `[[Category/Name]]` pass (sonnet/high) over exactly the files the notes commit touched — separate commit so a `git revert` undoes an over-eager linker | `wikilink(<s>):` commit; skipped entirely for meetings | `wikilink(<s>): linked N file(s)` |
-| `analyze` | DM/player analysis + table dynamics (fable/max) → avernus-dm-vault via `analysis/*` branch + MR + immediate merge | both files already in the vault; `ANALYSIS_MODE` ∉ {dm,player} | `analysis(<campaign> <s>): …` |
+| `analyze` | DM/player analysis + table dynamics (opus/max) → avernus-dm-vault via `analysis/*` branch + MR + immediate merge | both files already in the vault; `ANALYSIS_MODE` ∉ {dm,player} | `analysis(<campaign> <s>): …` |
 | `finalize` | MR `session/*` → main, immediate `PUT /merge` (≤6×5s retry around GitLab's async-mergeability 405 race); conflict ⇒ job fails ⇒ Mailgun email | MR already merged | *(merge commit, unskipped — triggers publish)* |
 
 "Stage commit on this run" is bounded by the session's **ingest commit**

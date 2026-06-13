@@ -100,3 +100,15 @@ Analyses never touch dndlog. Sites are backup-exempt derivations; the repos
   leave the code before the peer leaves the mesh, or reconcile breaks), then
   the offline peer deleted via API. Nothing consumes whisper over the mesh —
   a future mesh consumer re-adds a srv_acc group+policy with its own identity.
+
+## Addendum 2026-06-13 — Fable 5 → Opus 4.8
+
+Anthropic removed access to Claude Fable 5. The two LLM stages that ran on it —
+session `notes` and DM/player `analysis` — were repointed to **`claude-opus-4-8`**
+at the same effort (**max**): the `app/claude` pod's `fable` alias became `opus`,
+its default model is now `claude-opus-4-8`, and the consumer assignments in
+`app/dnd-worker/app/config.py` follow. Unchanged: the **Sonnet-4-6 @ high floor**,
+the wikilinker (`claude-sonnet-4-6` @ high), Opus being floor-exempt (any effort,
+mirroring how Fable was treated), and the startup selftest (a one-shot
+`claude-opus-4-8` round-trip at `max`). The Decision/stage text above records the
+original 2026-06-12 build on Fable 5 and is left as the historical record.

@@ -61,8 +61,9 @@ Rough by design — mechanics get planned per phase, decisions here are settled.
     server-side (window exhausted ⇒ requests held, like whisper's busy queue).
     CI jobs reach it via a `manamesh-ci` network alias (the #22 trick — no
     mesh policy); future mesh consumers get a srv_acc policy when they exist.
-11. **Models** (verified current 2026-06-12): notes + dm_analysis =
-    `claude-fable-5` at effort **max**; wikilinker = `claude-sonnet-4-6`.
+11. **Models** (verified 2026-06-12 on Fable 5; Opus 4.8 since 2026-06-13 —
+    Fable access removed): notes + dm_analysis = `claude-opus-4-8` at effort
+    **max**; wikilinker = `claude-sonnet-4-6`.
     **FLOOR (Daniel): never below Sonnet at default (high) effort** — the pod
     enforces the floor server-side. Model pinned via the `--model` CLI flag
     (deterministic; env vars proved unreliable historically); effort via pod

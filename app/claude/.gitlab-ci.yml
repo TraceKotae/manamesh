@@ -57,7 +57,7 @@ claude:build:
 
 # ---- Permanent diagnostic: the P0 gate, runnable forever ---------------------
 # Manual-only on web/api-source pipelines (absent from push pipelines): proves
-# a CI job gets a real Fable-5 response from the LIVE pod via the manamesh-ci
+# a CI job gets a real Opus 4.8 response from the LIVE pod via the manamesh-ci
 # alias and that a below-floor request is rejected. Useless until P0.4 enables
 # the pod; priceless every time after ("is claude-from-CI healthy?" = one
 # click, or one pipeline-trigger API call + job play).
@@ -83,12 +83,12 @@ claude:gate:
       req = urllib.request.Request(
           f"{BASE}/v1/generate",
           data=json.dumps({"prompt": "Reply with exactly: ok",
-                           "model": "fable", "effort": "high"}).encode(),
+                           "model": "opus", "effort": "high"}).encode(),
           headers={"Content-Type": "application/json"},
       )
       r = json.load(urllib.request.urlopen(req, timeout=900))
       print("generate:", json.dumps({k: r.get(k) for k in ("model", "duration_s", "text")}, indent=2))
-      assert r["model"].startswith("claude-fable-5"), f"wrong model: {r['model']}"
+      assert r["model"].startswith("claude-opus-4-8"), f"wrong model: {r['model']}"
 
       try:
           urllib.request.urlopen(urllib.request.Request(

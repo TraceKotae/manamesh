@@ -207,7 +207,7 @@ def test_notes_dnd_writes_session_and_entities(campaign, monkeypatch):
 
     def fake_generate(prompt, **kw):
         prompts.append(prompt)
-        return GenerateResult(text=LLM_NOTES, model="claude-fable-5-x", duration_s=1.0)
+        return GenerateResult(text=LLM_NOTES, model="claude-opus-4-8-x", duration_s=1.0)
 
     monkeypatch.setattr(claudeclient, "generate", fake_generate)
     cli.cmd_notes()

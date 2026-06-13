@@ -1,7 +1,7 @@
 """DM/player analysis post-processing stage.
 
 After session notes are committed, this stage sends the full merged transcript
-to the claude pod (fable/max — the old worker used its heaviest model here
+to the claude pod (opus/max — the old worker used its heaviest model here
 too) to produce:
   - DM Analysis (mode "dm") or Player-Side Analysis (mode "player")
   - Table Dynamics (always)
@@ -243,7 +243,7 @@ def _build_analysis_prompt(
 
 
 def _call_claude_for_analysis(prompt: str) -> str:
-    """One analysis generation against the claude pod (fable/max)."""
+    """One analysis generation against the claude pod (opus/max)."""
     logger.info(f"Calling claude pod for analysis (prompt length={len(prompt)})")
     result = claudeclient.generate(
         prompt,

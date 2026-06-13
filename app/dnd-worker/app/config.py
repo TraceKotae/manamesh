@@ -45,14 +45,14 @@ POLL_INTERVAL = int(os.getenv("POLL_INTERVAL", "30"))
 
 # The claude pod (app/claude) — reached by manamesh-ci alias from CI jobs; the
 # localhost default only suits a manual dev run. Model floor is enforced
-# SERVER-side (fable any effort, sonnet ≥ high); the values here are the
+# SERVER-side (opus any effort, sonnet ≥ high); the values here are the
 # ratified per-stage assignments, env-overridable as experiment levers.
 CLAUDE_URL = os.getenv("CLAUDE_URL", "http://localhost:8200/v1/generate")
-CLAUDE_NOTES_MODEL = os.getenv("CLAUDE_NOTES_MODEL", "fable")
+CLAUDE_NOTES_MODEL = os.getenv("CLAUDE_NOTES_MODEL", "opus")
 CLAUDE_NOTES_EFFORT = os.getenv("CLAUDE_NOTES_EFFORT", "max")
 CLAUDE_LINKER_MODEL = os.getenv("CLAUDE_LINKER_MODEL", "sonnet")
 CLAUDE_LINKER_EFFORT = os.getenv("CLAUDE_LINKER_EFFORT", "high")
-CLAUDE_ANALYSIS_MODEL = os.getenv("CLAUDE_ANALYSIS_MODEL", "fable")
+CLAUDE_ANALYSIS_MODEL = os.getenv("CLAUDE_ANALYSIS_MODEL", "opus")
 CLAUDE_ANALYSIS_EFFORT = os.getenv("CLAUDE_ANALYSIS_EFFORT", "max")
 
 # Server-side wall clock for one generation (request `timeout`; the pod caps

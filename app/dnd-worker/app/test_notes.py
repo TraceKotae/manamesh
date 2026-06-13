@@ -227,7 +227,7 @@ def test_generate_session_notes_substitutes_and_parses(tmp_path, monkeypatch):
     def fake_generate(prompt, **kwargs):
         captured["prompt"] = prompt
         captured["kwargs"] = kwargs
-        return GenerateResult(text=NOTES_RESPONSE, model="claude-fable-5-x", duration_s=1.0)
+        return GenerateResult(text=NOTES_RESPONSE, model="claude-opus-4-8-x", duration_s=1.0)
 
     monkeypatch.setattr(claudeclient, "generate", fake_generate)
 

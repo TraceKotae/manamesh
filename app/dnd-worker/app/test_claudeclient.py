@@ -28,7 +28,7 @@ class FakeResponse:
         return self._body
 
 
-def _ok_body(text="hello", model="claude-fable-5-20260120", duration=4.2):
+def _ok_body(text="hello", model="claude-opus-4-8-20260120", duration=4.2):
     return {"text": text, "model": model, "duration_s": duration, "session_id": "s", "usage": {}}
 
 
@@ -42,14 +42,14 @@ def test_success_returns_result(monkeypatch):
     monkeypatch.setattr(claudeclient.requests, "post", fake_post)
     result = generate(
         "a prompt", url="http://claude:8200/v1/generate",
-        model="fable", effort="max", gen_timeout=1234, read_timeout=99,
+        model="opus", effort="max", gen_timeout=1234, read_timeout=99,
     )
     assert result.text == "hello"
-    assert result.model.startswith("claude-fable-5")
+    assert result.model.startswith("claude-opus-4-8")
     assert result.duration_s == 4.2
     # The payload carries the server-side wall clock; the socket timeout is local.
     url, payload, timeout = calls[0]
-    assert payload == {"prompt": "a prompt", "model": "fable", "effort": "max", "timeout": 1234}
+    assert payload == {"prompt": "a prompt", "model": "opus", "effort": "max", "timeout": 1234}
     assert timeout == 99
 
 
@@ -75,7 +75,7 @@ def test_503_usage_window_no_retry_carries_message(monkeypatch):
 
     monkeypatch.setattr(claudeclient.requests, "post", fake_post)
     with pytest.raises(UsageWindowError, match="resets 4pm"):
-        generate("p", url="u", model="fable", effort="max", retries=3, backoff=0)
+        generate("p", url="u", model="opus", effort="max", retries=3, backoff=0)
     assert len(calls) == 1
 
 
@@ -86,7 +86,7 @@ def test_5xx_retries_then_succeeds(monkeypatch):
         claudeclient.requests, "post", lambda url, json=None, timeout=None: responses.pop(0)
     )
     monkeypatch.setattr(claudeclient.time, "sleep", lambda s: None)
-    result = generate("p", url="u", model="fable", effort="max", retries=3, backoff=120)
+    result = generate("p", url="u", model="opus", effort="max", retries=3, backoff=120)
     assert result.text == "ok"
 
 
@@ -100,7 +100,7 @@ def test_connection_errors_exhaust_retries(monkeypatch):
     monkeypatch.setattr(claudeclient.requests, "post", fake_post)
     monkeypatch.setattr(claudeclient.time, "sleep", lambda s: None)
     with pytest.raises(RetriesExhaustedError):
-        generate("p", url="u", model="fable", effort="max", retries=3, backoff=120)
+        generate("p", url="u", model="opus", effort="max", retries=3, backoff=120)
     assert len(calls) == 3
 
 
@@ -110,4 +110,4 @@ def test_non_json_error_body_falls_back_to_text(monkeypatch):
         lambda url, json=None, timeout=None: FakeResponse(400, None, text="plain failure"),
     )
     with pytest.raises(PermanentGenerationError, match="plain failure"):
-        generate("p", url="u", model="fable", effort="max", retries=1, backoff=0)
+        generate("p", url="u", model="opus", effort="max", retries=1, backoff=0)

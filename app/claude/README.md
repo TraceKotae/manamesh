@@ -10,7 +10,7 @@ ever holds a credential.
 
 | | |
 |---|---|
-| `POST /v1/generate` | `{prompt, model?, effort?, timeout?}` → long-poll → `{text, model, duration_s, session_id, usage}`. `model` accepts `fable`/`sonnet` aliases or canonical ids. |
+| `POST /v1/generate` | `{prompt, model?, effort?, timeout?}` → long-poll → `{text, model, duration_s, session_id, usage}`. `model` accepts `opus`/`sonnet` aliases or canonical ids. |
 | `GET /health` | `{status, busy, queue_depth, window, selftest}` — answers during a running generation. |
 | `GET /v1/models` | the allowlist with permitted efforts. |
 | Reach | `http://claude:8200` from any CI job (`manamesh-ci` alias — the #22 trick); from msa2 via the sidecar's bridge IP. No mesh policy exists (scar_claude is identity-only) until a real mesh consumer appears. |
@@ -23,14 +23,14 @@ exhausted (message carries the CLI's reset time), `504` per-request timeout.
 
 Never below **claude-sonnet-4-6 at effort `high`** — enforced HERE, server-side:
 
-- `claude-fable-5`: any effort (default consumer: notes + dm-analysis at `max`)
+- `claude-opus-4-8`: any effort (default consumer: notes + dm-analysis at `max`)
 - `claude-sonnet-4-6`: `high` | `max` only (default consumer: wikilinker at `high`)
 - anything else → 400.
 
 The model is pinned per call via `--model` (env pinning proved unreliable in
 the bee1 era); the response's `model` field is read back from the CLI's JSON
 metadata (`modelUsage`), so a caller can ASSERT what actually ran. A **startup
-selftest** does one tiny fable-5 round-trip and `/health.selftest` carries the
+selftest** does one tiny opus-4-8 round-trip and `/health.selftest` carries the
 verdict — the P0 gate (and the permanent manual `claude:gate` CI job) reads it.
 
 ## Queue = usage gate
@@ -69,7 +69,7 @@ variable, never in git, never in the Nix store. Renewal: mint a fresh token
 - **State**: `claude-state` named volume (CLI session files). Reconstructible,
   backup-exempt. The netbird identity persists in `nb-state` (standard).
 - **Diagnostics**: GitLab → manamesh/manamesh → Pipelines → Run pipeline
-  (main) → start `claude:gate` manually: health + a real fable-5 generation +
+  (main) → start `claude:gate` manually: health + a real opus-4-8 generation +
   below-floor rejection, from inside a CI job.
 - **Pod restarts kill in-flight long-polls** (any edit under app/claude/
   restart-triggers the pod at the next switch) — merge such changes when

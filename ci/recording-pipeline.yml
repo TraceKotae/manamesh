@@ -23,9 +23,9 @@
 #
 #   ingest pushes session/<date>_<id>  (hosts/msa2/recording-ingest.nix)
 #     -> transcribe   flacs -> per-track checkpoints -> transcripts/<s>/transcript.txt
-#     -> notes        session notes + entities (or meeting summary)  [fable/max]
+#     -> notes        session notes + entities (or meeting summary)  [opus/max]
 #     -> wikilink     additive [[links]] pass, own commit            [sonnet/high]
-#     -> analyze      DM/player analysis -> avernus-dm-vault MR      [fable/max]
+#     -> analyze      DM/player analysis -> avernus-dm-vault MR      [opus/max]
 #     -> finalize     MR session/* -> main + immediate merge (405-race retry)
 #
 # Load-bearing choices (hazards #4/#5/#6 of the plan):
