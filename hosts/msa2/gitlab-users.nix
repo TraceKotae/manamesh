@@ -141,12 +141,14 @@ in
       USERS.each do |uid, u|
         user = User.find_by_username(uid)   # case-insensitive: adopts a differently-cased name
         if user.nil?
-          # CREATE path — future friends only (root + daniel already exist, so it does not run on
-          # the first deploy). VALIDATE this plain-model idiom with a transaction-rollback probe
-          # before the first friend grant: GitLab 19's Organizations may want assign_personal_namespace.
+          # CREATE path — future friends only (root + daniel already exist, so it did NOT run on
+          # the first deploy). Verified end-to-end via a transaction-rollback probe (2026-06-13).
           puts "+ #{uid}: creating (throwaway password; the reset-password invite sets the real one)"
           user = User.new(username: uid, email: u["email"], name: (u["name"] || uid),
                           password: SecureRandom.hex(32))
+          # GitLab 19 (Organizations): the personal namespace must be assigned before save, or
+          # plain User.new+save! raises "Namespace can't be blank" (verified). Default org = id 1.
+          user.assign_personal_namespace(Organizations::Organization.default_organization)
           user.skip_confirmation!            # the invite link is the welcome; mark the email confirmed
           user.save!
           created = true

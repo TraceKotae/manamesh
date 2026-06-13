@@ -1,6 +1,6 @@
 # New-User Onboarding (friend devices)
 
-**Read this before onboarding any human device.** Companion to `new-service-onboarding.md`: that recipe adds services; this one adds the people who reach them. Owned by ADR-0002/0013 (+ the 2026-06-11 ADR-0002 amendment); first worked example: Robin, three devices, Nextcloud.
+**Read this before onboarding any human device.** Companion to `new-service-onboarding.md`: that recipe adds services; this one adds the people who reach them. Owned by ADR-0002/0013 (+ the 2026-06-11 ADR-0002 amendment); first worked example: Robin, three devices, Nextcloud. For the cross-service model — the access matrix, the shared `*-users.nix` contract, and per-service drivers — see `docs/declarative-services.md`.
 
 ## 0. The model — peers, not logins
 A friend is a set of **machines** (peers), never a NetBird *user* (setup keys only, no SSO/login — ADR-0013). Each machine gets:
