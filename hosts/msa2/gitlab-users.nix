@@ -1,0 +1,218 @@
+{ lib, pkgs, ... }:
+# Declarative GitLab ACCOUNTS + ACCESS (Phase 8) — the nextcloud-users.nix / matrix-users.nix
+# contract ported to GitLab. Mesh reach lives in netbird/groups.tf (acc_gitlab.peers), account
+# existence + project access live here — one PR answers both halves of the access matrix
+# (new-user-onboarding.md §5, which this unit supersedes: GitLab is no longer "create the user
+# in-app").
+#
+# GitLab's EXTRA dimension over NC/Matrix — account != access:
+#   * MEMBERSHIPS: each user carries a declared list [{group|project, access}] asserted to the
+#     declared level every run. ADDITIVE — undeclared memberships are left alone (pruning is a
+#     human act, like deletion). Membership revocation = drop the level here AND remove by hand,
+#     or block the whole account (below).
+#   * one-time INSTANCE asserts (signups off, private default visibility, no personal projects,
+#     Auto DevOps off) — the surface where imperative GitLab quietly rots between rebuilds.
+#
+# Boundaries (deliberate — the verbatim NC/Matrix contract):
+#   * ENSURE-EXISTS + ASSERT: creates missing users; re-asserts email / admin flag / lockdown /
+#     state / memberships every run. Nothing else.
+#   * PASSWORDS ARE NEVER MANAGED. Creation sets a random throwaway + fires
+#     `send_reset_password_instructions` ONCE — the human sets their own from the invite link.
+#     No account secret ever lives in git or sops. Display name is set at creation and then
+#     USER-OWNED — never re-asserted (so `root`'s "Administrator" and the existing "Daniel
+#     Moron" are left untouched).
+#   * NO AUTO-DELETE. Dropping a list entry does nothing; `enabled = false` flips the account to
+#     `state: blocked` — the NON-destructive, reversible kill switch (mirrors NC enabled=false /
+#     matrix locked). `User#destroy` deletes data and stays a deliberate human act.
+#   * ADR-0013 role split: humans stay `admin = false` (app use only); box/infra admin is the
+#     separate admin -> hosts:22 grant. `root` (the omnibus installer admin) is ADOPTED in place:
+#     asserted admin + active, never recreated, never welcomed, email/name left untouched.
+#
+# Driver = `docker exec -i gitlab gitlab-rails runner -` — ZERO new credentials (the runner has
+# full model access; no admin PAT, no expiry; the ~40s spawn is fine for a rarely-changing list).
+# Stay on PLAIN User/Member/ApplicationSetting model calls: the Phase-5.2b lesson is that *service
+# objects* flake in the rails runner while plain model code works (REST only if unavoidable —
+# which would reintroduce a credential, so it is avoided here entirely).
+#
+# Failure posture: any instance/account/membership assert failure is FATAL (Ruby raises -> the
+# runner exits non-zero -> the unit fails -> the deploy loop rolls back). The welcome mail is the
+# ONLY non-fatal step — an SMTP hiccup must never quarantine a deploy. Pod down / not yet healthy
+# => SKIP (converge next switch — a failed unit at switch time would trip the rollback for a
+# perfectly good slow first boot; the NC/Matrix lesson).
+let
+  # access-level names map to Gitlab::Access in the driver (guest 10 .. owner 50).
+  users = {
+    # root — the omnibus installer admin (GITLAB_ROOT_PASSWORD, app/gitlab/compose.yaml).
+    # ADOPTED in place: asserted admin + active, never recreated/welcomed. Email is the install
+    # placeholder and is LEFT UNTOUCHED (recovery is the sops root password, not a reset mail).
+    root = {
+      name = null; # pre-existing; never asserted
+      email = null; # null => not asserted (keep the installer placeholder)
+      admin = true;
+      enabled = true;
+      memberships = [ ]; # an admin reaches every project already
+    };
+    # Daniel — personal account, ADOPTED in place (2026-06-13: it pre-existed imperatively with
+    # live access — Owner of the campaigns group + Reporter on the monorepo mirror — so it is
+    # adopted, not recreated). Deliberately NON-admin (the role split); box admin is hosts:22.
+    # The existing username is "Daniel" — find_by_username is case-insensitive, so this adopts it.
+    daniel = {
+      name = "Daniel"; # only used IF ever recreated; the live account's name is user-owned
+      email = "daniel@example.org";
+      admin = false;
+      # Exempt from the non-admin lockdown below (Daniel's call 2026-06-13): keeps personal
+      # projects + top-level group creation. Friends OMIT this field, so they get the lockdown.
+      # Does NOT grant admin and does not touch group-Owner rights.
+      unrestricted = true;
+      enabled = true;
+      memberships = [
+        { group = "campaigns"; access = "owner"; } # the DM owns the campaign repos
+        { project = "manamesh/manamesh"; access = "reporter"; } # reads the deployed monorepo mirror
+      ];
+    };
+  };
+
+  docker = "${pkgs.docker}/bin/docker";
+in
+{
+  systemd.services.gitlab-users = {
+    description = "Declarative GitLab accounts + access (ensure-exists + assert; passwords never managed)";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "docker.service" "manamesh-pod-gitlab.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true; # changed list => changed unit => re-runs on switch
+      # GitLab is the estate's slowest boot (compose start_period 600s; a DR rebuild reconfigures
+      # + migrates for minutes). The wait loop below bounds at 1200s, so the unit timeout must
+      # clear it — else systemd would kill a perfectly good slow first deploy and trip rollback.
+      TimeoutStartSec = 1500;
+    };
+    script = ''
+      # Pod disabled or down: converge on the next activation instead of failing this one.
+      if ! ${docker} inspect -f '{{.State.Running}}' gitlab 2>/dev/null | grep -q true; then
+        echo "gitlab not running; skipping (re-runs on next switch/boot)"
+        exit 0
+      fi
+      # Wait for a HEALTHY gitlab (the compose healthcheck = `gitlab-ctl status`). Generous bound
+      # so a DR rebuild's first reconfigure isn't rolled back; running-but-unhealthy after it IS
+      # fatal (the runner would fail to boot anyway).
+      for i in $(seq 1 240); do
+        [ "$(${docker} inspect -f '{{.State.Health.Status}}' gitlab 2>/dev/null)" = healthy ] && break
+        [ "$i" = 240 ] && { echo "gitlab not healthy after 1200s" >&2; exit 1; }
+        sleep 5
+      done
+      # The declared list travels as a shell-escaped env var (quote-safe for any name/email) and
+      # is read from ENV inside the runner — the Ruby source never embeds it.
+      ${docker} exec -i \
+        -e USERS_JSON=${lib.escapeShellArg (builtins.toJSON users)} \
+        gitlab gitlab-rails runner - <<'RUBY'
+      require "json"
+      require "securerandom"
+
+      LEVELS = {
+        "guest" => Gitlab::Access::GUEST, "reporter" => Gitlab::Access::REPORTER,
+        "developer" => Gitlab::Access::DEVELOPER, "maintainer" => Gitlab::Access::MAINTAINER,
+        "owner" => Gitlab::Access::OWNER
+      }.freeze
+
+      USERS = JSON.parse(ENV.fetch("USERS_JSON"))
+
+      # --- one-time INSTANCE asserts (idempotent; only writes on drift) ---
+      s = ApplicationSetting.current
+      priv = Gitlab::VisibilityLevel::PRIVATE
+      want = {
+        signup_enabled: false,                # friends-only: the public sign-up page stays shut
+        default_project_visibility: priv,
+        default_group_visibility: priv,
+        default_snippet_visibility: priv,
+        default_projects_limit: 0,            # new users get no personal-namespace projects
+        auto_devops_enabled: false            # explicit pipelines only (kills a manual rebuild step)
+      }
+      drift = want.reject { |k, v| s.public_send(k) == v }
+      if drift.empty?
+        puts "instance settings already converged"
+      else
+        drift.each { |k, v| s.public_send("#{k}=", v) }
+        s.save!
+        puts "instance settings asserted: #{drift.keys.join(", ")}"
+      end
+
+      # --- ACCOUNTS: ensure-exists + assert ---
+      USERS.each do |uid, u|
+        user = User.find_by_username(uid)   # case-insensitive: adopts a differently-cased name
+        if user.nil?
+          # CREATE path — future friends only (root + daniel already exist, so it does not run on
+          # the first deploy). VALIDATE this plain-model idiom with a transaction-rollback probe
+          # before the first friend grant: GitLab 19's Organizations may want assign_personal_namespace.
+          puts "+ #{uid}: creating (throwaway password; the reset-password invite sets the real one)"
+          user = User.new(username: uid, email: u["email"], name: (u["name"] || uid),
+                          password: SecureRandom.hex(32))
+          user.skip_confirmation!            # the invite link is the welcome; mark the email confirmed
+          user.save!
+          created = true
+        else
+          puts "~ #{uid} exists (asserting)"
+          created = false
+        end
+
+        # email — only when declared (root keeps its installer placeholder) and only on drift
+        if u["email"] && user.email != u["email"]
+          user.skip_reconfirmation!
+          user.email = u["email"]
+          user.save!
+        end
+
+        # admin flag (the ADR-0013 role split)
+        if user.admin? != u["admin"]
+          user.admin = u["admin"]
+          user.save!
+        end
+
+        # non-admin lockdown: no personal projects, no new top-level groups. Skipped for admins
+        # and for `unrestricted` users (daniel). It touches ONLY personal-namespace project
+        # creation + top-level group creation — never group-Owner rights (verified live).
+        if !u["admin"] && !u["unrestricted"] && (user.projects_limit != 0 || user.can_create_group != false)
+          user.projects_limit = 0
+          user.can_create_group = false
+          user.save!
+        end
+
+        # enabled => state. `block` is the declarative KILL SWITCH (reversible); DELETION stays a
+        # deliberate human act.
+        if u["enabled"]
+          user.activate if user.blocked?
+        else
+          user.block unless user.blocked?
+        end
+
+        # memberships — account != access. Asserted to the declared level; ADDITIVE (undeclared
+        # memberships left alone — pruning is a human act).
+        (u["memberships"] || []).each do |e|
+          path = e["project"] || e["group"]
+          level = LEVELS.fetch(e["access"])
+          src = e["project"] ? Project.find_by_full_path(e["project"]) : Group.find_by_full_path(e["group"])
+          raise "membership source not found: #{path}" if src.nil?
+          m = src.members.find_or_initialize_by(user_id: user.id)
+          if m.access_level != level
+            m.access_level = level
+            m.save!
+            puts "  membership: #{uid} -> #{path} = #{e["access"]}"
+          end
+        end
+
+        # welcome invite (set-your-own-password mail) — CREATE only, and NON-fatal.
+        if created
+          begin
+            user.send_reset_password_instructions
+            puts "  welcome mail sent to #{uid}"
+          rescue => e
+            warn "WARN: welcome mail for #{uid} failed (#{e.class}: #{e.message}) — resend by hand"
+          end
+        end
+      end
+
+      puts "declared users converged"
+      RUBY
+    '';
+  };
+}

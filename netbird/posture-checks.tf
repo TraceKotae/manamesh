@@ -17,8 +17,9 @@
 # geo_location_check is deliberately omitted: friends travel, and a country allowlist
 # trades a rare stolen-key scenario for recurring lockouts — revocation is per-machine
 # anyway (frd_* group + acc_*.peers removal). Machine policies (srv_acc_*) stay
-# posture-free (ADR-0013); extend this check to acc_craig_tcp/acc_gitlab_tcp when those
-# gain friend members.
+# posture-free (ADR-0013); extend this check to acc_craig_tcp when it gains friend members
+# (acc_gitlab_tcp already carries it as of the Phase-8 declarative-accounts work — added ahead
+# of its first friend grant; nixmain already passes).
 resource "netbird_posture_check" "acc_baseline" {
   name        = "acc_baseline"
   description = "Hygiene floor for human acc_* policies: NetBird >= 0.60.0; Android >= 13, iOS >= 15, macOS >= 13, Linux kernel >= 5.15, Windows >= 10.0.19045 (Win10 22H2)"

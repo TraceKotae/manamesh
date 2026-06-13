@@ -10,6 +10,7 @@
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
     ./recording-ingest.nix # share -> campaign-repo session branches (Phase 8 item 2)
     ./matrix-users.nix # declarative Matrix accounts — same access-matrix split (ADR-0029)
+    ./gitlab-users.nix # declarative GitLab accounts + project access — the access-matrix split (Phase 8)
   ];
 
   networking.hostName = "msa2";

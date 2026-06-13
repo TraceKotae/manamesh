@@ -9,6 +9,12 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   sidecar peer, two server blocks on `:443` by SNI), browser-trusted via the in-house LE wildcard.
 - Access (ADR-0013): **`acc_gitlab` → `:443`** = regular use (web/git/registry, declarative
   membership); **`admin` → `hosts:22`** = box admin (`gitlab-ctl` / `gitlab-rails console`).
+- **Accounts + access + instance hygiene are DECLARATIVE** (`hosts/msa2/gitlab-users.nix`, Phase 8):
+  user existence + per-user project/group memberships + the instance asserts below (signups off,
+  private default visibility, no personal projects, Auto DevOps off) converge on every switch via
+  `gitlab-rails runner` (zero credentials — no admin PAT). `root` is adopted in place; humans stay
+  non-admin (the role split). Passwords never managed (the invite is `send_reset_password_instructions`);
+  `enabled = false` ⇒ `state: blocked`; no auto-delete.
 
 ## CI runner + instance settings (Phase 5.2b)
 
@@ -17,9 +23,10 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
 - **Auto DevOps is disabled instance-wide** (`auto_devops_enabled = false`). manamesh runs **only
   explicit `.gitlab-ci.yml` pipelines** — left on, GitLab injects an Auto DevOps `build` (dind!) +
   scanning jobs into every project. This is a GitLab **application setting** living in its **DB**
-  (no omnibus/gitlab.rb knob), so it is captured by the backup below, **not by git** — on a
-  from-scratch rebuild re-apply it headlessly: `PUT /api/v4/application/settings`
-  `auto_devops_enabled=false` (GitLab app-admin via the API, not an infra dashboard).
+  (no omnibus/gitlab.rb knob), but `hosts/msa2/gitlab-users.nix` now **asserts it declaratively**
+  on every switch (alongside signups-off, private default visibility, and `default_projects_limit=0`),
+  so a from-scratch rebuild re-applies it automatically — no headless `PUT /api/v4/application/settings`
+  step. (The DB-side groups/projects/tokens in `docs/runbook-phase8-campaigns.md` are still manual.)
 
 ## Monorepo mirror + registry pull (Phase 7, ADR-0025) — DB-side objects
 

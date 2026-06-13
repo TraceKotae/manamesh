@@ -77,6 +77,11 @@ resource "netbird_policy" "admin_hello_tcp" {
 resource "netbird_policy" "acc_gitlab_tcp" {
   name    = "acc_gitlab_tcp"
   enabled = true
+  # Human-facing policy => the acc_baseline hygiene floor applies to its SOURCES
+  # (posture-checks.tf), like every other acc_*_tcp. Added with the declarative-accounts work
+  # (Phase 8): nixmain/linux already passes it, and it becomes friend-facing with the first
+  # acc_gitlab.peers grant (the account half lands in hosts/msa2/gitlab-users.nix).
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
   rule {
     name          = "gitlab-https"
     action        = "accept"
