@@ -1,9 +1,9 @@
-# app/gitlab — GitLab CE (omnibus) pod
+# app/gitlab — GitLab EE (omnibus, unlicensed = GitLab Free) pod
 
 Image-build + container-registry + git-repo engine for the custom services in Phase 7
 (ADR-0017/0020). A pure GitOps *consumer* — never in the deploy path. The pod itself is in
 `compose.yaml` (the **monolith exception** to ADR-0012 — omnibus's bundled nginx terminates the
-wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/services.nix`.
+wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/services.nix`. Migrated CE→EE at 19.0.1 on 2026-06-13 (ADR-0032) — a one-line image swap, everything else preserved by the bind-mounts; EE-Free (no licence) until one is ever applied.
 
 - Reachable mesh-only: `https://gitlab.manamesh.org` + `https://registry.manamesh.org` (one
   sidecar peer, two server blocks on `:443` by SNI), browser-trusted via the in-house LE wildcard.
