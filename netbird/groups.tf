@@ -192,14 +192,24 @@ resource "netbird_group" "acc_matrix" {
 # the list or the next tick strips it.
 resource "netbird_group" "srv_acc_livekit" { name = "srv_acc_livekit" }
 
-# srv_acc_matrix -> scar_matrix:443 (Phase 8, ADR-0030) — SERVER-side Matrix reach for the
-# obsidianai bot pod: it long-polls /sync, downloads voice-message media, posts replies,
-# and drives the admin-API ephemeral-room lifecycle (create/kick/purge — the bot is a
-# Synapse admin service account), all behind the pod nginx on :443 (the same surface
-# acc_matrix humans use). Machine-to-machine; the bot is never conflated with the human
-# acc_matrix audience (ADR-0013). Attribute-less, seeded solely by the obsidianai key's
-# auto_groups (the srv_acc_livekit pattern).
-resource "netbird_group" "srv_acc_matrix" { name = "srv_acc_matrix" }
+# srv_acc_matrix -> scar_matrix:443 (Phase 8, ADR-0030) — SERVER-side Matrix reach. TWO machine
+# consumers now, so DECLARATIVE peers (the acc_gitlab pattern), not attribute-less:
+#   - obsidianai bot: long-polls /sync, downloads voice-message media, posts replies, and drives
+#     the admin-API ephemeral-room lifecycle (a Synapse admin service account);
+#   - n8n: workflow automation calling the Synapse client API (2026-06-13).
+# Both reach it behind the pod nginx on :443 (the same surface acc_matrix humans use); machine-to-
+# machine, never conflated with the human acc_matrix audience (ADR-0013). NOTE obsidianai is ALSO
+# seeded by its setup-key auto_groups — harmless ONLY because it is listed here too: an
+# attribute-less group is stripped just when `peers` OMITS an auto_groups member (the
+# srv_acc_whisper lesson), and obsidianai is included here.
+data "netbird_peer" "obsidianai" { name = "obsidianai" }
+resource "netbird_group" "srv_acc_matrix" {
+  name = "srv_acc_matrix"
+  peers = [
+    data.netbird_peer.obsidianai.id,
+    data.netbird_peer.n8n.id, # n8n workflows -> Synapse client API (data source in dns.tf)
+  ]
+}
 
 # acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 (Phase 8, ADR-0028) — the game
 # table: ONE audience, TWO destinations (the policy lists both scars), because players
