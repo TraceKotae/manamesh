@@ -11,7 +11,8 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
   membership); **`admin` → `hosts:22`** = box admin (`gitlab-ctl` / `gitlab-rails console`).
 - **Accounts + access + instance hygiene are DECLARATIVE** (`hosts/msa2/gitlab-users.nix`, Phase 8):
   user existence + per-user project/group memberships + the instance asserts below (signups off,
-  private default visibility, no personal projects, Auto DevOps off) converge on every switch via
+  private default visibility, no personal projects, Auto DevOps off) + instance-wide OAuth apps
+  (e.g. the glab CLI public client) converge on every switch via
   `gitlab-rails runner` (zero credentials — no admin PAT). `root` is adopted in place; humans stay
   non-admin (the role split). Passwords never managed (the invite is `send_reset_password_instructions`);
   `enabled = false` ⇒ `state: blocked`; no auto-delete.

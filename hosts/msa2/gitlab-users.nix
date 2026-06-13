@@ -12,6 +12,8 @@
 #     or block the whole account (below).
 #   * one-time INSTANCE asserts (signups off, private default visibility, no personal projects,
 #     Auto DevOps off) — the surface where imperative GitLab quietly rots between rebuilds.
+#   * INSTANCE-WIDE OAUTH APPS (public/PKCE clients, e.g. the glab CLI) — asserted with a STABLE
+#     uid so a from-scratch rebuild reproduces the same client_id (glab's local config stays valid).
 #
 # Boundaries (deliberate — the verbatim NC/Matrix contract):
 #   * ENSURE-EXISTS + ASSERT: creates missing users; re-asserts email / admin flag / lockdown /
@@ -72,6 +74,21 @@ let
     };
   };
 
+  # Instance-wide OAuth applications (public/PKCE clients). The glab CLI needs a registered
+  # client_id to run `glab auth login` (web) against a self-managed instance; codified here so a
+  # from-scratch rebuild reproduces it with a STABLE uid — glab's local config stays valid (the
+  # uid is NOT a secret for a public client). Keyed on uid (find-or-initialize). Set locally once:
+  #   glab config set client_id <uid> -g --host gitlab.manamesh.org
+  oauthApps = [
+    {
+      name = "manamesh glab CLI";
+      uid = "44a591bb7a29545a3f8fcf34bd93387438bfe5cd58f007d43f2763bd0c78e69a";
+      redirect_uri = "http://localhost:7171/auth/redirect";
+      scopes = "openid profile read_user write_repository api";
+      confidential = false; # glab is a public client (PKCE) — confidential=true => invalid_client
+    }
+  ];
+
   docker = "${pkgs.docker}/bin/docker";
 in
 {
@@ -105,6 +122,7 @@ in
       # is read from ENV inside the runner — the Ruby source never embeds it.
       ${docker} exec -i \
         -e USERS_JSON=${lib.escapeShellArg (builtins.toJSON users)} \
+        -e OAUTH_APPS_JSON=${lib.escapeShellArg (builtins.toJSON oauthApps)} \
         gitlab gitlab-rails runner - <<'RUBY'
       require "json"
       require "securerandom"
@@ -116,6 +134,7 @@ in
       }.freeze
 
       USERS = JSON.parse(ENV.fetch("USERS_JSON"))
+      OAUTH_APPS = JSON.parse(ENV.fetch("OAUTH_APPS_JSON"))
 
       # --- one-time INSTANCE asserts (idempotent; only writes on drift) ---
       s = ApplicationSetting.current
@@ -135,6 +154,21 @@ in
         drift.each { |k, v| s.public_send("#{k}=", v) }
         s.save!
         puts "instance settings asserted: #{drift.keys.join(", ")}"
+      end
+
+      # --- instance-wide OAuth applications (public/PKCE clients; e.g. the glab CLI) ---
+      OAUTH_APPS.each do |a|
+        app = Doorkeeper::Application.find_or_initialize_by(uid: a["uid"])  # stable uid => stable client_id
+        app.name         = a["name"]
+        app.redirect_uri = a["redirect_uri"]
+        app.scopes       = a["scopes"]
+        app.confidential = a["confidential"]
+        app.owner = nil if app.respond_to?(:owner=)                                                                  # instance-wide
+        app.organization_id = Organizations::Organization.default_organization.id if app.respond_to?(:organization_id=) # GitLab 19: NOT NULL
+        if app.new_record? || app.changed?
+          app.save!
+          puts "oauth app asserted: #{a["name"]}"
+        end
       end
 
       # --- ACCOUNTS: ensure-exists + assert ---

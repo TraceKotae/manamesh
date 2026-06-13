@@ -42,6 +42,7 @@ Three services are declarative today — **Nextcloud**, **Matrix**, **GitLab** �
 GitLab is the only one where having an account ≠ having access, so its unit also asserts:
 - **Memberships** per user — `[{group|project, access}]` (e.g. `campaigns = owner`), set to the declared level every run, **additive** (undeclared memberships are left alone; un-granting is manual, like deletion).
 - **Instance asserts** (idempotent, on switch) — signups OFF, private default visibility, `default_projects_limit = 0`, Auto DevOps off. The surface where imperative GitLab quietly rots between rebuilds.
+- **Instance-wide OAuth apps** — public/PKCE clients (e.g. the `glab` CLI) asserted with a **stable uid**, so a rebuild reproduces the same `client_id` and the local `glab config set client_id …` stays valid.
 - **Non-admin lockdown** — `projects_limit = 0` + `can_create_group = false` for friends; opt out per user with `unrestricted = true` (e.g. `daniel`). Touches only personal-namespace projects + top-level group creation, never group-Owner rights.
 - Stay on **plain `User` / `Member` / `ApplicationSetting` model calls** — service objects flake in the rails runner (the Phase-5.2b lesson); REST only if unavoidable (which would reintroduce a credential).
 
