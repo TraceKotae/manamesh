@@ -13,8 +13,8 @@
 # agent over the vault clones; the bot is matrix-nio WITHOUT olm, so its rooms MUST
 # stay unencrypted (the bot self-provisions them unencrypted — bot/bootstrap.py).
 #
-# Image pipeline-built (ADR-0017/0025); the digest is pinned manually (two-PR
-# cadence — Renovate can't reach the mesh registry). CLAUDE_CODE_OAUTH_TOKEN
+# Image pipeline-built (ADR-0017/0025); the digest is bumped by the CI pin-bot
+# (obsidianai:pin opens a GitHub pin-PR you merge; ADR-0031). CLAUDE_CODE_OAUTH_TOKEN
 # (SHARED with app/claude), OBSIDIANAI_GITLAB_TOKEN (the dedicated obsidianai-bot),
 # MATRIX_ACCESS_TOKEN, TODOIST_API_TOKEN and NB_SETUP_KEY all arrive via the pod
 # EnvironmentFile (sops, hosts/msa2/services.nix) — never baked, never in git or

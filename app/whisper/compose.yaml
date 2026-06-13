@@ -4,8 +4,9 @@
 #
 # The whisper image is the estate's FIRST pipeline-built artifact (ADR-0017/0025):
 # GitLab CI builds it rootless from app/whisper/ on the monorepo mirror and pushes
-# registry.manamesh.org/manamesh/manamesh/whisper:<short-sha>; the digest below is pinned
-# manually (two-PR cadence — Renovate can't reach the mesh registry). msa2's dockerd
+# registry.manamesh.org/manamesh/manamesh/whisper:<short-sha>; the digest below is bumped
+# by the CI pin-bot (whisper:pin opens a GitHub pin-PR you merge; ADR-0031 — Renovate
+# can't reach the mesh registry). msa2's dockerd
 # authenticates via DOCKER_CONFIG on the pod unit (deploy token, hosts/msa2/services.nix).
 
 services:

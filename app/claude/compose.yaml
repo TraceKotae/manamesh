@@ -15,7 +15,7 @@
 #
 # The image is pipeline-built (ADR-0017/0025): GitLab CI pushes
 # registry.manamesh.org/manamesh/manamesh/claude:<short-sha>; the digest below
-# is pinned manually (two-PR cadence — P0.3 builds, P0.4 pins + enables).
+# is bumped by the CI pin-bot (claude:pin opens a GitHub pin-PR you merge; ADR-0031).
 
 services:
   sidecar:

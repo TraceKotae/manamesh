@@ -5,8 +5,9 @@
 #
 # The worker image is pipeline-built (ADR-0017/0025): GitLab CI (pytest oracle gate ->
 # rootless BuildKit) pushes registry.manamesh.org/manamesh/manamesh/dnd-worker:<short-sha>;
-# the digest below is pinned manually (two-PR cadence — Renovate can't reach the mesh
-# registry). msa2's dockerd authenticates via DOCKER_CONFIG on the pod unit (deploy
+# the digest below is bumped by the CI pin-bot (dnd-worker:pin opens a GitHub pin-PR you
+# merge; ADR-0031 — GitHub-hosted Renovate can't reach the mesh registry). msa2's dockerd
+# authenticates via DOCKER_CONFIG on the pod unit (deploy
 # token, hosts/msa2/services.nix).
 
 services:
