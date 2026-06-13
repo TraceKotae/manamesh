@@ -155,6 +155,27 @@ resource "netbird_policy" "acc_nextcloud_tcp" {
   }
 }
 
+# acc_n8n -> scar_n8n:443 — the n8n editor / REST API / webhook endpoints, for Daniel's devices
+# ONLY (n8n holds all his stored credentials; the acc_vault posture, never friends). Human-facing
+# => the acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf). The n8n app
+# "owner" account logs in here — an app role, NOT box admin (admin -> hosts:22 stays separate,
+# ADR-0013). This one rule is n8n's entire INBOUND mesh surface; its outbound reach to other
+# pods is a separate grant, not yet wired (app/n8n/README.md).
+resource "netbird_policy" "acc_n8n_tcp" {
+  name                  = "acc_n8n_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "n8n-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_n8n.id]
+    destinations  = [netbird_group.scar_n8n.id]
+  }
+}
+
 # acc_craig -> scar_craig:443 — GENERAL Craig access (dashboard via Discord OAuth, the bot's DM
 # download links, manual cooks) for mesh members (Phase 8). The bot needs NO inbound: Discord is
 # egress via the sidecar netns, and the exporter consumes postgres + the cook API inside the pod

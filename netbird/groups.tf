@@ -130,6 +130,21 @@ resource "netbird_group" "acc_vault" {
   peers = [data.netbird_peer.nixmain.id]
 }
 
+# acc_n8n -> scar_n8n:443 (n8n migration) — Daniel's PERSONAL automation backend: the n8n
+# editor / REST API / webhook endpoints. Daniel's devices ONLY (nixmain + daniel-pixel6) —
+# n8n holds ALL of Daniel's stored credentials, so this takes the acc_vault posture, NOT a
+# friend-facing service; friends are NEVER added here. n8n's OUTBOUND mesh reach (to the
+# nextcloud/matrix pods, for the workflows that used those creds) is a separate, not-yet-wired
+# grant (app/n8n/README.md "Access"). Declarative membership (both peers enrolled long ago;
+# auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
+resource "netbird_group" "acc_n8n" {
+  name = "acc_n8n"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id,
+  ]
+}
+
 # acc_livekit -> scar_livekit (Phase 8) — the estate A/V audience: everyone who joins a
 # Foundry session's voice/video (and later Element/Synapse calls — same SFU, same group).
 # THREE ports under one capability: 443 (wss signal via the pod nginx) + 7881/7882 (ICE
@@ -208,3 +223,4 @@ resource "netbird_group" "scar_matrix" { name = "scar_matrix" }               # 
 # disabled world is an offline persistent peer whose A-record stays valid.
 resource "netbird_group" "scar_foundryvtt_avernus" { name = "scar_foundryvtt_avernus" }
 resource "netbird_group" "scar_foundryvtt_pirates" { name = "scar_foundryvtt_pirates" }
+resource "netbird_group" "scar_n8n" { name = "scar_n8n" } # n8n pod sidecar (migration) — nginx terminates the wildcard on :443 (H2S); Daniel-only automation backend
