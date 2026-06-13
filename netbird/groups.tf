@@ -73,6 +73,12 @@ data "netbird_peer" "robin_mainpc" { name = "RobinsPC" }
 # Daniel's Pixel 6 — renamed from its second-"oriole" enrollment name at registration
 # (2026-06-12, the codename-collision protocol in the frd_me_pixel6 comment above).
 data "netbird_peer" "daniel_pixel6" { name = "daniel-pixel6" }
+# Second friend Kira — enrolled 2026-06-13 as the Windows DEFAULT hostname (never
+# renamed; unique on the mesh, so no rename was needed). FoundryVTT + dndlog + livekit
+# audience (PR-2 of her onboarding). NOTE: her client needed --management-url
+# https://api.netbird.io:443 — a current netbird build defaults to app.netbird.io, which
+# does not negotiate the gRPC h2 ALPN (new-user-onboarding.md §3).
+data "netbird_peer" "kira_mainpc" { name = "DESKTOP-EXAMPLE2" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
@@ -129,8 +135,11 @@ resource "netbird_group" "acc_craig" {
 # approval-as-code). Deliberately DISJOINT from acc_vault below: a dndlog member never
 # implicitly sees the private vault.
 resource "netbird_group" "acc_dndlog" {
-  name  = "acc_dndlog"
-  peers = [data.netbird_peer.nixmain.id]
+  name = "acc_dndlog"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.kira_mainpc.id, # first player onboarded to the campaign sites (2026-06-13)
+  ]
 }
 
 # acc_vault -> scar_vault:443 (Phase 8 item 2, P4) — Daniel's PRIVATE vault site:
@@ -173,6 +182,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.robin_ipad.id,
     data.netbird_peer.robin_pixel6.id,
+    data.netbird_peer.kira_mainpc.id, # in-Foundry A/V (acc_foundryvtt alone has no media path)
   ]
 }
 
@@ -233,6 +243,7 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
+    data.netbird_peer.kira_mainpc.id, # second player at the table (per-seat: her PC)
   ]
 }
 
