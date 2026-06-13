@@ -49,6 +49,7 @@ REGISTRY = "registry.manamesh.org/manamesh/manamesh"
 PIN_MAP = {
     "claude": {"claude": ["app/claude/compose.yaml"]},
     "whisper": {"whisper": ["app/whisper/compose.yaml"]},
+    "obsidianai": {"obsidianai": ["app/obsidianai/compose.yaml"]},
     "dnd-worker": {"dnd-worker": ["ci/recording-pipeline.yml", "app/dnd-worker/compose.yaml"]},
     "craig": {
         "craig": ["app/craig/compose.yaml"],
