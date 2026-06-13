@@ -137,6 +137,14 @@
     "d /var/lib/matrix 0751 root root -"
     "d /var/lib/matrix/db 0700 70 70 -"
     "d /var/lib/matrix/synapse 0700 991 991 -"
+    # n8n: parent 0751 so postgres (70) and node (1000) traverse to their own subdirs;
+    # PGDATA strict 0700/70; n8n state 0700/1000 — the `node` uid the n8n image runs as,
+    # holding the encryption-key config + community nodes (uid 1000 on msa2 is also the
+    # reaper login, the documented foundry coincidence — numeric only). Interiors
+    # container-owned (the GitLab 0750-EACCES lesson). Both on NVMe (ADR-0014).
+    "d /var/lib/n8n 0751 root root -"
+    "d /var/lib/n8n/db 0700 70 70 -"
+    "d /var/lib/n8n/data 0700 1000 1000 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -587,6 +595,45 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec matrix-nginx nginx -s reload || true
+    '';
+  };
+
+  # n8n — workflow automation, a FRESH install on the newest stable n8n (the old
+  # Manahelm instance's workflows/credentials are NOT migrated — app/n8n/). H2S app+db
+  # pod (the nextcloud shape: sidecar + postgres + app + nginx). DB + n8n state on NVMe
+  # (/var/lib/n8n, tmpfiles above); nothing on the NAS. Daniel-only inbound
+  # (acc_n8n -> :443; no outbound mesh grant yet — README "Access"). N8N_ENCRYPTION_KEY
+  # is a fresh random value PINNED in sops (stable across restarts/data-loss; the
+  # must-keep companion to the DB backup — app/n8n/README.md). Upstream image
+  # (Renovate-bumped) — NOT pipeline-built, so no DOCKER_CONFIG.
+  sops.secrets."n8n_nb_setup_key".sopsFile = ../../app/n8n/secrets.yaml;
+  sops.secrets."n8n_postgres_password".sopsFile = ../../app/n8n/secrets.yaml;
+  sops.secrets."n8n_encryption_key".sopsFile = ../../app/n8n/secrets.yaml;
+
+  sops.templates."n8n-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."n8n_nb_setup_key"}";
+  sops.templates."n8n-app.env".content = ''
+    N8N_DB_PASSWORD=${config.sops.placeholder."n8n_postgres_password"}
+    N8N_ENCRYPTION_KEY=${config.sops.placeholder."n8n_encryption_key"}
+  '';
+
+  manamesh.pods.n8n = {
+    enable = true;
+    dir = ../../app/n8n;
+    netbird.keyFile = config.sops.templates."n8n-nb.env".path;
+    environmentFiles = [ config.sops.templates."n8n-app.env".path ];
+  };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
+  systemd.paths.n8n-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.n8n-cert-reload = {
+    description = "Reload n8n's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec n8n-nginx nginx -s reload || true
     '';
   };
 }

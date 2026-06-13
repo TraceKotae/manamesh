@@ -1,0 +1,152 @@
+# app/n8n/ — n8n (workflow automation). FRESH install on the manamesh estate (the old
+# Manahelm instance's workflows + credentials are intentionally NOT carried over — they
+# needed a redo anyway), so this starts on the newest n8n with an empty database.
+# H2S pod (the hello/nextcloud pattern): sidecar + db (postgres) + app + nginx, all
+# sharing the sidecar's ONE network namespace (ADR-0003) so they reach each other over
+# 127.0.0.1 — postgres :5432, n8n :5678, nginx :443. Only nginx is reachable inbound
+# (wt0:443 over the mesh); a netns guest can't publish a host port. Lifecycle is
+# whole-stack (ADR-0003).
+#
+# WHY POSTGRES (not the n8n default SQLite): Postgres is the estate standard (matches
+# nextcloud/matrix/craig) — robust, backup-friendly, and the supported backend for any
+# future scale-out. DB on msa2 NVMe (ADR-0014: never a DB on NFS); n8n's own state dir
+# (~/.n8n: encryption-key config, installed community nodes, filesystem binary-data) on
+# NVMe too. n8n is small + latency-sensitive and has no bulk media, so NOTHING lives on
+# the NAS.
+#
+# SINGLE-INSTANCE "regular" mode: one n8n process runs the editor, the webhook listener
+# AND the scheduler — no queue/Redis, no separate workers (a personal automation backend,
+# ~1 user). Task runners run IN-PROCESS (N8N_RUNNERS_ENABLED=true spawns an internal
+# broker on 127.0.0.1:5679 + a runner child), so no extra container.
+#
+# TLS (ADR-0006/0012): a dedicated nginx terminates the in-house *.manamesh.org wildcard
+# and reverse-proxies n8n on loopback, with WebSocket upgrade for the editor push channel
+# (config/nginx.conf). Secrets (NB key + DB password + the n8n ENCRYPTION KEY) arrive at
+# runtime from sops via the systemd unit's EnvironmentFiles (hosts/msa2/services.nix) —
+# never in the Nix store. The encryption key is a fresh random value PINNED in sops so it
+# stays stable across pod restarts / data-dir loss (credentials saved later stay
+# decryptable — app/n8n/README.md); it is not user-facing.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `n8n`). Kernel-mode WireGuard is
+  # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/nextcloud.
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: n8n-sidecar
+    hostname: n8n                        # mesh peer name -> the netbird_peer "n8n" data source resolves this (DNS record)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: n8n
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+    # NO `networks:` and NO `ports:` — this is the only container with the mesh interface;
+    # the rest share its netns. Default network stays for the sidecar's mgmt egress.
+
+  # PostgreSQL — n8n's DB. On msa2 NVMe (ADR-0014). uid 70 in alpine, so the PGDATA bind is
+  # owned 70:70 0700 by tmpfiles (services.nix). Reached by n8n at 127.0.0.1:5432. Starts
+  # EMPTY; n8n creates + migrates its schema on first boot (no restore — fresh install).
+  db:
+    image: postgres:18-alpine@sha256:96d56f7f57c6aacd1fcb908bc83b345ec5f83231ee486dd66a1baadce274db88
+    container_name: n8n-db
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    shm_size: "256m"
+    environment:
+      POSTGRES_DB: n8n
+      POSTGRES_USER: n8n
+      POSTGRES_PASSWORD: ${N8N_DB_PASSWORD:?set N8N_DB_PASSWORD (sops -> EnvironmentFile in services.nix)}
+    volumes:
+      # pg18 moved its VOLUME to the parent /var/lib/postgresql and stores the cluster in a
+      # major-version subdir (PGDATA=/var/lib/postgresql/18/docker) — docker-library/postgres#1259.
+      # Mount the PARENT here, NOT the pre-18 /var/lib/postgresql/data (the nextcloud lesson).
+      - /var/lib/n8n/db:/var/lib/postgresql           # NVMe (cluster lands in 18/docker subdir)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U n8n -d n8n"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # n8n — the workflow engine (newest stable). Runs as uid 1000 (node), HOME=/home/node,
+  # state in /home/node/.n8n (bound to NVMe). Behind the TLS-terminating nginx:
+  # N8N_PROTOCOL=https + N8N_PROXY_HOPS=1 + the X-Forwarded-Proto header let it build
+  # correct https editor/webhook URLs and attribute the real client IP. Reaches postgres at
+  # 127.0.0.1:5432 (shared netns). First boot creates an empty schema + the owner-setup
+  # screen (app/n8n/README.md).
+  app:
+    image: n8nio/n8n:2.25.7@sha256:761374d4eb841b0a22771d6bd68f0e8d827b4979ae4e490045517b13fc1259dd
+    container_name: n8n-app
+    network_mode: "service:sidecar"
+    depends_on:
+      sidecar:
+        condition: service_started
+      db:
+        condition: service_healthy      # works across the shared netns (compose-level, not a net probe)
+    environment:
+      # --- database ---
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: 127.0.0.1      # shared netns -> loopback
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n
+      DB_POSTGRESDB_SCHEMA: public
+      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:?}
+      # --- credential encryption: a fresh random key PINNED in sops (stable across
+      #     restarts / data-dir loss); never the n8n-generated ephemeral one ---
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY (sops -> EnvironmentFile; pinned so saved credentials stay decryptable)}
+      # --- external identity behind the TLS-terminating nginx (ADR-0006/0012) ---
+      N8N_HOST: n8n.manamesh.org
+      N8N_PORT: "5678"                   # internal listen port (nginx proxies to it on loopback)
+      N8N_PROTOCOL: https                # for URL generation + secure cookie (nginx does the TLS)
+      N8N_PROXY_HOPS: "1"                # trust exactly one proxy hop (our nginx)
+      WEBHOOK_URL: https://n8n.manamesh.org/
+      N8N_EDITOR_BASE_URL: https://n8n.manamesh.org/
+      N8N_SECURE_COOKIE: "true"
+      # --- engine / runtime ---
+      N8N_RUNNERS_ENABLED: "true"        # in-process task runner (broker on 127.0.0.1:5679) — no extra container
+      GENERIC_TIMEZONE: Europe/Berlin    # schedule/cron evaluation TZ
+      TZ: Europe/Berlin
+      # --- privacy / noise (Daniel posture) ---
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_HIRING_BANNER_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+    volumes:
+      - /var/lib/n8n/data:/home/node/.n8n   # NVMe — encryption-key config, community nodes, fs binary-data
+    healthcheck:                            # readiness for ops/visibility; nothing gates on app *healthy*
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz | grep -q ok"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies n8n on
+  # loopback with WebSocket upgrade (ADR-0006/0012; config/nginx.conf). Gated on app
+  # *started* (NOT healthy) so a slow boot can't block `up -d` past TimeoutStartSec.
+  nginx:
+    image: nginx:alpine@sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb910ed2e621e589a
+    container_name: n8n-nginx
+    network_mode: "service:sidecar"
+    depends_on:
+      app:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:
