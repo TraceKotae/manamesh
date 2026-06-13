@@ -39,6 +39,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_livekit.id,        # A/V participants resolve livekit.manamesh.org (Phase 8, ADR-0028)
     netbird_group.acc_matrix.id,         # Matrix users resolve matrix.manamesh.org (Phase 8, ADR-0029); call-capable members resolve the SFU via their acc_livekit membership above
     netbird_group.acc_foundryvtt.id,     # players resolve avernus./pirates.manamesh.org (Phase 8, ADR-0028)
+    netbird_group.acc_n8n.id,            # Daniel resolves n8n.manamesh.org (migration; Daniel-only automation backend)
   ]
 }
 
@@ -106,6 +107,18 @@ resource "netbird_dns_record" "nextcloud" {
   name    = "nextcloud.manamesh.org"
   type    = "A"
   content = data.netbird_peer.nextcloud.ip
+}
+
+# n8n — workflow automation (migrated from the retired Manahelm cluster). Its sidecar enrolls at
+# the pod deploy (peer `n8n`), so this data-source lookup resolves once it is up. Reachable on
+# :443 via acc_n8n -> scar_n8n (policies.tf); resolution distributed to acc_n8n (zone above).
+data "netbird_peer" "n8n" { name = "n8n" }
+
+resource "netbird_dns_record" "n8n" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "n8n.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.n8n.ip
 }
 
 # craig — Phase 8. Its sidecar enrolled in cycle C1 (peer `craig`), so this data-source
