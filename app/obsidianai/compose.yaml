@@ -52,7 +52,7 @@ services:
     restart: unless-stopped
 
   obsidianai:
-    image: registry.manamesh.org/manamesh/manamesh/obsidianai:61136b77@sha256:2f532ffe0728550cc94fe7debfde83c68f0d3384291a98430cb8f51c20ffc14f
+    image: registry.manamesh.org/manamesh/manamesh/obsidianai:eee32bbb@sha256:23ba2fa46975211c2ad06319e9fe310d7085ac50152bd42efd02e588b158c869
     container_name: obsidianai
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
@@ -84,8 +84,9 @@ services:
       VAULT_PROFILES_PATH: /config/vault-profiles.yaml
       # --- the bot links the live Quartz page in its reply footers. ---
       QUARTZ_BASE_URL: https://vault.manamesh.org
-      # --- worker -> backend, in-pod loopback (shared netns). ---
-      BEE1_API_URL: http://localhost:8100
+      # --- worker -> backend, in-pod loopback (shared netns). The /api suffix is
+      #     the backend's router prefix (main.py: include_router(prefix="/api")). ---
+      BEE1_API_URL: http://localhost:8100/api
     mem_limit: 4g                        # the claude CLI is a node process chewing large prompts
     volumes:
       # State: the SQLite job queue + FTS5 index + audio/attachments + the vault
