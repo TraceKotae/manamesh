@@ -88,8 +88,14 @@ resource "netbird_group" "acc_nextcloud" {
 # both). Declarative membership (msa2 enrolled long ago; auto_groups can't retag it) via the
 # data source declared in dns.tf. Humans stay on acc_gitlab — never conflated (ADR-0013).
 resource "netbird_group" "srv_acc_gitlab" {
-  name  = "srv_acc_gitlab"
-  peers = [data.netbird_peer.msa2.id]
+  name = "srv_acc_gitlab"
+  peers = [
+    data.netbird_peer.msa2.id,
+    # the obsidianai bot pod — clone/pull/push the vault repos over the mesh
+    # (ADR-0030). Post-enrollment append: the setup key can't seed a peers-managed
+    # group (the srv_acc_whisper lesson), so it lands here once the peer exists.
+    data.netbird_peer.obsidianai.id,
+  ]
 }
 
 # srv_acc_whisper -> scar_whisper:8000 — RE-ADDED 2026-06-13 by obsidianai (ADR-0030), the
