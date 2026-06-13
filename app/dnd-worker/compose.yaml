@@ -32,7 +32,9 @@ services:
     restart: unless-stopped
 
   worker:
-    image: registry.manamesh.org/manamesh/manamesh/dnd-worker:801dae09@sha256:b3e5586df2ca651d78c72a10ac12a6fcbaaa03131e8813542b77228af3432f60
+    # Lockstep with the live consumer ci/recording-pipeline.yml (the pin-bot bumps
+    # both; this pod is retired — P3.4, hosts/msa2/services.nix — but kept in sync).
+    image: registry.manamesh.org/manamesh/manamesh/dnd-worker:60e1bf40@sha256:fcfd37d76864f6faa242a9dd38721aeea89f6842a22e6918853a725cb384c1b7
     container_name: dnd-worker
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
