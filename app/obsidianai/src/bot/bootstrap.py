@@ -113,17 +113,23 @@ async def ensure_room(
         "Creating %s for alias %s (owner=%s)",
         "space" if is_space else "room", full_alias, owner_mxid,
     )
-    # power_level_override: hand the owner PL 100. The creator (the bot) is
-    # already PL 100 by default, so this co-owns the room. We intentionally do
-    # NOT pass initial_state with m.room.encryption — the room stays
-    # unencrypted (load-bearing: the bot has no olm).
+    # power_level_override: hand BOTH the creator (the bot) and the owner PL 100.
+    # A power_level_content_override REPLACES the default power levels, so synapse
+    # REJECTS it ("not a valid power_level_content_override: 'users' did not
+    # contain <creator>") unless the creator is listed explicitly — the default
+    # "creator is PL 100" does NOT survive an override. We intentionally do NOT
+    # pass initial_state with m.room.encryption — the room stays unencrypted
+    # (load-bearing: the bot has no olm).
+    pl_users = {owner_mxid: _OWNER_POWER_LEVEL}
+    if client.user_id:
+        pl_users[client.user_id] = _OWNER_POWER_LEVEL
     resp = await client.room_create(
         visibility=nio.RoomVisibility.private,
         alias=alias_localpart,
         name=name,
         preset=nio.RoomPreset.trusted_private_chat,
         invite=[owner_mxid],
-        power_level_override={"users": {owner_mxid: _OWNER_POWER_LEVEL}},
+        power_level_override={"users": pl_users},
         space=is_space,
     )
     if isinstance(resp, nio.RoomCreateResponse):

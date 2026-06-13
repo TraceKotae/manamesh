@@ -7,6 +7,25 @@ from db.database import Database
 
 logger = logging.getLogger(__name__)
 
+_TOKEN_ENV = "OBSIDIANAI_GITLAB_TOKEN"
+_CRED_RE = re.compile(r"(https?://)[^@/]+:[^@/]+@")
+
+
+def _authed(url: str) -> str:
+    """Embed the GitLab token as oauth2 userinfo so the FTS5 index clone/pull can
+    read the PRIVATE campaign repos. Without the token the clean URL passes
+    through. Mirrors worker/vault/git_ops._authed; origin is reset to the clean
+    URL after clone so the token never persists in .git/config."""
+    token = os.environ.get(_TOKEN_ENV, "")
+    if token and url.startswith("https://"):
+        return url.replace("https://", f"https://oauth2:{token}@", 1)
+    return url
+
+
+def _scrub(message: str) -> str:
+    """Strip embedded oauth2 credentials from git output (the git_ops pattern)."""
+    return _CRED_RE.sub(r"\1***@", message)
+
 
 class VaultIndexer:
     """Per-vault FTS5 indexer.
@@ -24,20 +43,23 @@ class VaultIndexer:
     async def clone_or_pull(self) -> None:
         if os.path.isdir(os.path.join(self.local_path, ".git")):
             logger.info("Pulling vault %s at %s", self.vault_id, self.local_path)
-            await self._run_git("pull", "--ff-only")
+            # Pull from the authed URL explicitly — origin is kept clean.
+            await self._run_git("pull", "--ff-only", _authed(self.git_url))
         else:
             logger.info("Cloning vault %s to %s", self.vault_id, self.local_path)
             os.makedirs(self.local_path, exist_ok=True)
             proc = await asyncio.create_subprocess_exec(
-                "git", "clone", "--depth", "1", self.git_url, self.local_path,
+                "git", "clone", "--depth", "1", _authed(self.git_url), self.local_path,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
             if proc.returncode != 0:
                 raise RuntimeError(
-                    f"git clone failed: {stderr.decode()}"
+                    f"git clone failed: {_scrub(stderr.decode())}"
                 )
+            # Reset origin to the clean URL so the token never lands in .git/config.
+            await self._run_git("remote", "set-url", "origin", self.git_url)
 
     async def reindex(self, db: Database) -> None:
         logger.info(
@@ -85,9 +107,9 @@ class VaultIndexer:
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=60)
         if proc.returncode != 0:
-            raise RuntimeError(
+            raise RuntimeError(_scrub(
                 f"git {' '.join(args)} failed: {stderr.decode()}"
-            )
+            ))
         return stdout.decode()
 
 

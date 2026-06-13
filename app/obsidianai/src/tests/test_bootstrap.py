@@ -100,6 +100,9 @@ class FakeClient:
     """
 
     def __init__(self, resolved=None, create_results=None):
+        # The bot's own mxid: ensure_room must put the CREATOR in the
+        # power_level_content_override (synapse rejects an override without it).
+        self.user_id = "@obsidianai:matrix.manamesh.org"
         self.resolved = dict(resolved or {})
         # Optional override: full_alias -> RoomCreateError to force the race
         # path. Default is a fresh successful create with a synthetic room id.
@@ -181,8 +184,11 @@ class TestEnsureRoomDecision:
         assert call["alias"] == "obsidianai-daily"
         # owner invited
         assert call["invite"] == [OWNER]
-        # owner at power level 100
+        # owner AND the creator (the bot) both at PL 100 — synapse rejects a
+        # power_level_content_override that omits the creator (the live bug #156
+        # hit: "'users' did not contain @obsidianai").
         assert call["power_level_override"]["users"][OWNER] == 100
+        assert call["power_level_override"]["users"]["@obsidianai:matrix.manamesh.org"] == 100
         # private
         assert call["visibility"] == nio.RoomVisibility.private
         # a plain room, not a space
