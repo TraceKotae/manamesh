@@ -145,6 +145,12 @@
     "d /var/lib/n8n 0751 root root -"
     "d /var/lib/n8n/db 0700 70 70 -"
     "d /var/lib/n8n/data 0700 1000 1000 -"
+    # obsidianai: the agent's state — SQLite job queue + FTS5 index + audio /
+    # attachments + the vault clones (under /data/vaults — config/vault-profiles.yaml).
+    # uid 1000 = the `claude` user the image runs as; interiors container-owned (the
+    # GitLab 0750-EACCES lesson). Backup-exempt (vaults live in git — the
+    # whisper/claude precedent). NVMe (ADR-0014).
+    "d /var/lib/obsidianai 0700 1000 1000 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -364,6 +370,35 @@
     after = [ "docker-network-manamesh-ci.service" ];
     wants = [ "docker-network-manamesh-ci.service" ];
   };
+
+  # obsidianai — the agentic Matrix->Claude-Code vault assistant (ADR-0030). Pure
+  # mesh CLIENT pod (sidecar + the app, no inbound). Its dedicated secrets live in
+  # app/obsidianai/secrets.yaml; the SHARED claude_code_oauth_token is REUSED from
+  # the claude pod's declaration above (one token, two AI pods — never a 2nd
+  # credential, ADR-0030 exception #2; a single sops.secret, referenced by both
+  # templates). MATRIX_ACCESS_TOKEN is minted out-of-band from the @obsidianai
+  # admin account (hosts/msa2/matrix-users.nix) into sops.
+  sops.secrets."obsidianai_nb_setup_key".sopsFile = ../../app/obsidianai/secrets.yaml;
+  sops.secrets."obsidianai_matrix_access_token".sopsFile = ../../app/obsidianai/secrets.yaml;
+  sops.secrets."obsidianai_gitlab_token".sopsFile = ../../app/obsidianai/secrets.yaml;
+  sops.secrets."obsidianai_todoist_token".sopsFile = ../../app/obsidianai/secrets.yaml;
+  sops.templates."obsidianai-pod.env".content = ''
+    NB_SETUP_KEY=${config.sops.placeholder."obsidianai_nb_setup_key"}
+    MATRIX_ACCESS_TOKEN=${config.sops.placeholder."obsidianai_matrix_access_token"}
+    CLAUDE_CODE_OAUTH_TOKEN=${config.sops.placeholder."claude_code_oauth_token"}
+    OBSIDIANAI_GITLAB_TOKEN=${config.sops.placeholder."obsidianai_gitlab_token"}
+    TODOIST_API_TOKEN=${config.sops.placeholder."obsidianai_todoist_token"}
+  '';
+
+  manamesh.pods.obsidianai = {
+    enable = true;
+    dir = ../../app/obsidianai;
+    netbird.keyFile = config.sops.templates."obsidianai-pod.env".path;
+  };
+
+  # Pipeline-built image -> msa2's dockerd pulls via the deploy token (the craig
+  # precedent). No manamesh-ci join: obsidianai has no CI consumers (unlike claude).
+  systemd.services.manamesh-pod-obsidianai.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.craig-cert-reload = {

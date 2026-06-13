@@ -1,0 +1,44 @@
+# obsidianai vault profiles — the single source of truth (VAULT_PROFILES_PATH).
+# MOUNTED read-only into the pod (compose: ./config/vault-profiles.yaml), NOT baked
+# (the Dockerfile COPYs only src/). Both the FastAPI backend and the worker load it.
+#
+# matrix_room_id / matrix_space_id are OMITTED on every profile: the bot
+# self-provisions its orchestrator room + Space on startup from the stable alias
+# #obsidianai-<id>:matrix.manamesh.org and invites MATRIX_OWNER_ID at PL 100
+# (bot/bootstrap.ensure_orchestrator_rooms, ADR-0030), then fills the ids in memory.
+#
+# git_url is the CLEAN https URL — NO embedded token. The dedicated obsidianai-bot
+# WRITE token is injected at call time from OBSIDIANAI_GITLAB_TOKEN
+# (worker/vault/git_ops.py), never stored here or in .git/config.
+#
+# quartz_slug matches each repo's OWN publish SLUG (the campaign repo's
+# .gitlab-ci.yml SLUG/SITE own which Quartz host the page lands on — this schema
+# has no `site` field). With QUARTZ_BASE_URL=https://vault.manamesh.org the bot's
+# reply footers link the live page.
+
+- id: daily
+  display_name: Daily
+  git_url: "https://gitlab.manamesh.org/campaigns/obsidianbuddy.git"
+  worker_vault_path: /data/vaults/daily/work
+  index_path: /data/vaults/daily/index
+  system_prompt_file: daily.md
+  taxonomy: freeform
+  quartz_render: true
+  quartz_slug: buddy            # -> vault.manamesh.org/buddy/ (repo SLUG=buddy SITE=vault)
+
+- id: dnd
+  display_name: DM Avernus
+  git_url: "https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git"
+  worker_vault_path: /data/vaults/dnd/work
+  index_path: /data/vaults/dnd/index
+  system_prompt_file: dm_avernus.md
+  taxonomy: dnd
+  read_only_mounts:
+    # The player-facing book, cloned READ-ONLY outside the writable clone and
+    # symlinked to <avernus-dm-vault clone>/_player so the DM assistant reads
+    # player canon without ever writing it (dm_avernus.md expects _player/).
+    - git_url: "https://gitlab.manamesh.org/campaigns/descent-into-avernus.git"
+      local_path: /data/vaults/dnd/ro/descent-into-avernus
+      mount_into: _player
+  quartz_render: true
+  quartz_slug: avernus-dm       # -> vault.manamesh.org/avernus-dm/ (repo SLUG=avernus-dm SITE=vault)

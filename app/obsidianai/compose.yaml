@@ -1,0 +1,107 @@
+# app/obsidianai — the agentic Matrix->Claude-Code vault assistant pod (ADR-0030).
+#
+# Pure mesh CLIENT (NetBird sidecar + the app sharing one netns, ADR-0003/0016):
+# NO inbound (scar_obsidianai is identity-only — the dnd-worker/gitlab-runner
+# precedent). The app reaches matrix.manamesh.org + gitlab.manamesh.org (:443)
+# over the mesh by PINNED IP (the sidecar owns extra_hosts — pods have no mesh DNS,
+# ADR-0025; TLS still verifies the names against the *.manamesh.org wildcard) and
+# whisper at the scar_whisper sidecar's mesh IP (srv_acc_whisper -> :8000). The
+# Anthropic API + Todoist are plain egress.
+#
+# ONE container runs BOTH the FastAPI backend (:8100, in-pod only) and the serial
+# worker (the image entrypoint's `wait -n`). The worker drives Claude Code as an
+# agent over the vault clones; the bot is matrix-nio WITHOUT olm, so its rooms MUST
+# stay unencrypted (the bot self-provisions them unencrypted — bot/bootstrap.py).
+#
+# Image pipeline-built (ADR-0017/0025); the digest is pinned manually (two-PR
+# cadence — Renovate can't reach the mesh registry). CLAUDE_CODE_OAUTH_TOKEN
+# (SHARED with app/claude), OBSIDIANAI_GITLAB_TOKEN (the dedicated obsidianai-bot),
+# MATRIX_ACCESS_TOKEN, TODOIST_API_TOKEN and NB_SETUP_KEY all arrive via the pod
+# EnvironmentFile (sops, hosts/msa2/services.nix) — never baked, never in git or
+# the Nix store. msa2's dockerd pulls via DOCKER_CONFIG.
+
+services:
+  sidecar:
+    # Same digest as the hello/nextcloud/whisper/claude sidecars (ADR-0010).
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: obsidianai-sidecar
+    hostname: obsidianai                 # peer name in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template obsidianai-pod.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: obsidianai
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel-mode WG: netstack can't serve a netns sibling (ADR-0003)
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    extra_hosts:
+      # Pods have no mesh DNS (ADR-0025): pin matrix + gitlab to their sidecars'
+      # stable mesh IPs. The sidecar OWNS /etc/hosts for the shared netns (docker
+      # refuses extra_hosts on a network_mode:service guest), so every container in
+      # the pod sees these. TLS still verifies the NAMES against the *.manamesh.org
+      # wildcard (the lk-jwt / matrix precedent). IPs are stable via the targets'
+      # nb-state; re-resolve only after a matrix/gitlab re-enrollment
+      # (`getent hosts <name>` on a mesh host: matrix + gitlab below, 2026-06-13).
+      - "matrix.manamesh.org:100.94.188.76"
+      - "gitlab.manamesh.org:100.94.197.53"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+
+  obsidianai:
+    image: registry.manamesh.org/manamesh/manamesh/obsidianai:61136b77@sha256:2f532ffe0728550cc94fe7debfde83c68f0d3384291a98430cb8f51c20ffc14f
+    container_name: obsidianai
+    network_mode: "service:sidecar"      # one mesh identity for the pod
+    depends_on:
+      - sidecar
+    environment:
+      # --- Matrix: a STATIC access token (config.py requires it; the bot never
+      #     password-logs-in). Minted out-of-band from the @obsidianai admin
+      #     account (matrix-users.nix) into sops. ---
+      MATRIX_HOMESERVER: https://matrix.manamesh.org
+      MATRIX_USER_ID: "@obsidianai:matrix.manamesh.org"
+      MATRIX_ACCESS_TOKEN: ${MATRIX_ACCESS_TOKEN:?set via sops template obsidianai-pod.env}
+      MATRIX_OWNER_ID: "@daniel:matrix.manamesh.org"   # invited to the bot's rooms at PL 100
+      # --- the agent credential, SHARED with app/claude (one token, two AI pods —
+      #     never a 2nd credential, ADR-0030 exception #2). ---
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?set via sops template obsidianai-pod.env}
+      # --- git push token: the DEDICATED obsidianai-bot (read+write_repository,
+      #     separate identity from campaigns-bot; injected at call time, never in
+      #     .git/config — worker/vault/git_ops.py). ---
+      OBSIDIANAI_GITLAB_TOKEN: ${OBSIDIANAI_GITLAB_TOKEN:?set via sops template obsidianai-pod.env}
+      # --- Todoist (daily vault only; optional — the todoist CLI no-ops if unset). ---
+      TODOIST_API_TOKEN: ${TODOIST_API_TOKEN:-}
+      # --- whisper over the mesh: the BASE url; the worker appends
+      #     /v1/audio/transcriptions (transcribe.py). The scar_whisper sidecar's
+      #     mesh IP — no DNS record (S2S, like dnd-worker); stable via whisper's
+      #     nb-state. VERIFY at E2E; re-resolve only on a whisper re-enrollment. ---
+      WHISPER_URL: http://100.94.144.18:8000
+      WHISPER_REQUEST_TIMEOUT: "86400"   # long sessions; the live pipeline's value
+      # --- vault profiles: MOUNTED, not baked (the Dockerfile COPYs only src/). ---
+      VAULT_PROFILES_PATH: /config/vault-profiles.yaml
+      # --- the bot links the live Quartz page in its reply footers. ---
+      QUARTZ_BASE_URL: https://vault.manamesh.org
+      # --- worker -> backend, in-pod loopback (shared netns). ---
+      BEE1_API_URL: http://localhost:8100
+    mem_limit: 4g                        # the claude CLI is a node process chewing large prompts
+    volumes:
+      # State: the SQLite job queue + FTS5 index + audio/attachments + the vault
+      # clones (worker_vault_path / index_path under /data/vaults — see
+      # config/vault-profiles.yaml). uid 1000 owns /var/lib/obsidianai (tmpfiles,
+      # hosts/msa2/services.nix); interiors container-owned. NVMe (ADR-0014).
+      - /var/lib/obsidianai:/data
+      # claude CLI state (~/.claude: --resume session files, settings) — survives
+      # pod down/up, reconstructible. uid 1000 from the image's pre-created dir.
+      - claude-state:/home/claude/.claude
+      # the vault profiles, read-only from the Nix-managed store copy (the
+      # service-pod module copies config/; editing it = new store path = restart).
+      - ./config/vault-profiles.yaml:/config/vault-profiles.yaml:ro
+    restart: unless-stopped
+    # No ports: egress-only via the shared netns (ADR-0016).
+
+volumes:
+  nb-state:
+  claude-state:
