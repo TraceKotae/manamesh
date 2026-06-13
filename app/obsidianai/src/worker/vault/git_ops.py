@@ -1,0 +1,289 @@
+"""Vault git plumbing — clone / pull / push the campaign repos the worker
+operates on, with the GitLab write token injected from the environment at
+runtime (never stored on disk).
+
+Token injection (the estate's proven approach — app/dnd-worker/app/gitrepo.py):
+
+  - The vault `git_url` (from the vault-profiles YAML) is a CLEAN https URL
+    with NO embedded credential — e.g.
+    https://gitlab.manamesh.org/campaigns/obsidianbuddy.git.
+  - The write token lives ONLY in the env var OBSIDIANAI_GITLAB_TOKEN
+    (a sops secret reaching the pod's environment) — never in the URL,
+    never in the YAML, never persisted into a clone's .git/config.
+  - Every network operation (clone/fetch/pull/push/ls-remote) is run
+    against an explicitly-constructed `https://oauth2:<token>@host/…` URL
+    built at call time, and origin is reset to the CLEAN url right after
+    clone — so the token never lands in .git/config (where a stray
+    `git remote -v` or a backup would expose it).
+
+    The dnd-worker pipeline embeds the token in the URL because the
+    gitlab-runner-19 `url.<job-token>.insteadOf` rewrite would otherwise
+    silently swap any clean host URL for the unpushable CI_JOB_TOKEN. The
+    worker is NOT a CI job (no runner rewrite), so here the only reason to
+    inject-at-call-time is to keep the token off disk; same mechanism,
+    simpler motive.
+
+  - sanitize_git_error() scrubs any `https://user:secret@` that leaks into
+    git stderr before it reaches a log line or a Matrix reply — the token
+    is never logged.
+"""
+import logging
+import os
+import re
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+logger = logging.getLogger(__name__)
+
+GIT_TIMEOUT = 60
+
+TOKEN_ENV = "OBSIDIANAI_GITLAB_TOKEN"
+
+
+@dataclass
+class PushResult:
+    success: bool
+    conflict_branch: str | None = None
+    message: str = ""
+
+
+def _authed(url: str) -> str:
+    """Return `url` with the env GitLab token embedded as oauth2 userinfo.
+
+    Without the token in the environment the clean URL passes through —
+    which is also what keeps the local-bare test fixtures working. Only
+    https URLs are rewritten.
+    """
+    token = os.environ.get(TOKEN_ENV, "")
+    if token and url.startswith("https://"):
+        return url.replace("https://", f"https://oauth2:{token}@", 1)
+    return url
+
+
+def _origin_url(path: str) -> str:
+    """The clean origin URL recorded in this clone's .git/config."""
+    return _run_git(path, "remote", "get-url", "origin").strip()
+
+
+def ensure_vault(url: str, path: str, *, latest_branch: bool = False) -> None:
+    """Clone the vault if it doesn't exist, otherwise pull.
+
+    `url` is the CLEAN repo URL (no token). The clone runs against the
+    token-injected URL but origin is then reset to the clean URL, so the
+    token never persists in .git/config.
+
+    If *latest_branch* is True, checks out whichever of main/develop is
+    ahead instead of always tracking main.  Used for read-only mounts.
+    """
+    pull_fn = pull_latest_branch if latest_branch else pull
+    if os.path.isdir(os.path.join(path, ".git")):
+        pull_fn(path)
+    else:
+        logger.info("Cloning vault to %s", path)
+        _run_git(None, "clone", _authed(url), path)
+        # Scrub the token: point origin at the clean URL. Network ops below
+        # re-inject the token at call time against this stored clean URL.
+        _run_git(path, "remote", "set-url", "origin", url)
+        # Set git identity for this repo
+        _run_git(path, "config", "user.name", "ObsidianAI")
+        _run_git(path, "config", "user.email", "bot@obsidianai")
+        # Enable LFS for this clone (best-effort — git-lfs may not be installed in dev)
+        try:
+            _run_git(path, "lfs", "install", "--local")
+        except GitError:
+            logger.warning("git lfs setup failed (LFS may not be installed)")
+        _lfs_pull(path)
+        # Fresh clone defaults to main; switch if develop is ahead
+        if latest_branch:
+            pull_latest_branch(path)
+
+
+def _lfs_pull(path: str) -> None:
+    """Best-effort git lfs pull; warn on failure."""
+    try:
+        _run_git(path, "lfs", "pull", _authed(_origin_url(path)))
+    except GitError:
+        logger.warning("git lfs pull failed (LFS may not be configured yet)")
+
+
+def pull(path: str) -> None:
+    """Pull latest changes from origin main (token injected at call time)."""
+    authed = _authed(_origin_url(path))
+    try:
+        _run_git(path, "pull", "--ff-only", authed, "main")
+    except GitError as e:
+        if "not something we can merge" in str(e) or "divergent" in str(e):
+            logger.warning("Pull failed with divergence, resetting to origin/main")
+            _run_git(path, "fetch", authed, "main")
+            _run_git(path, "reset", "--hard", "FETCH_HEAD")
+        else:
+            raise
+    _lfs_pull(path)
+
+
+def pull_latest_branch(path: str) -> None:
+    """Fetch and check out whichever of main/develop has the most recent commit.
+
+    For read-only mounts where we want the freshest content regardless
+    of branch.  Falls back to main if develop doesn't exist or on any
+    error during branch comparison.
+    """
+    authed = _authed(_origin_url(path))
+    _run_git(path, "fetch", authed, "+refs/heads/*:refs/remotes/origin/*")
+
+    # Check if develop exists on the remote
+    try:
+        _run_git(path, "rev-parse", "--verify", "origin/develop")
+    except GitError:
+        logger.info("Read-only mount %s: no develop branch, using main", path)
+        _run_git(path, "reset", "--hard", "origin/main")
+        _lfs_pull(path)
+        return
+
+    # Compare tip commit timestamps — pick the branch with the newest content.
+    # Tie-break: prefer develop (Obsidian Sync pushes there first).
+    try:
+        main_ts = int(_run_git(
+            path, "log", "-1", "--format=%ct", "origin/main",
+        ).strip())
+        dev_ts = int(_run_git(
+            path, "log", "-1", "--format=%ct", "origin/develop",
+        ).strip())
+        target = "origin/develop" if dev_ts >= main_ts else "origin/main"
+    except (GitError, ValueError) as exc:
+        logger.warning(
+            "Read-only mount %s: failed to compare branches (%s), "
+            "falling back to main", path, exc,
+        )
+        target = "origin/main"
+
+    logger.info(
+        "Read-only mount %s: checking out %s", path, target,
+    )
+    _run_git(path, "reset", "--hard", target)
+    _lfs_pull(path)
+
+
+def commit_and_push(path: str, message: str) -> PushResult:
+    """Stage all changes, commit, and push. Handle conflicts by branching."""
+    # Check if there are any changes
+    status = _run_git(path, "status", "--porcelain")
+    if not status.strip():
+        return PushResult(success=True, message="No changes to commit")
+
+    _run_git(path, "add", ".")
+    _run_git(path, "commit", "-m", message)
+
+    authed = _authed(_origin_url(path))
+    try:
+        _run_git(path, "push", authed, "HEAD:refs/heads/main")
+        return PushResult(success=True, message="Pushed to main")
+    except GitError:
+        logger.warning("Push to main failed, creating conflict branch")
+        return _create_conflict_branch(path, authed)
+
+
+def get_changed_files(path: str) -> list[dict]:
+    """Get list of files changed in the last commit."""
+    try:
+        output = _run_git(path, "diff", "--name-status", "HEAD~1", "HEAD")
+    except GitError:
+        return []
+
+    changes = []
+    for line in output.strip().split("\n"):
+        if not line.strip():
+            continue
+        parts = line.split("\t", 1)
+        if len(parts) == 2:
+            status_code, filepath = parts
+            action = {"A": "create", "M": "modify", "D": "delete"}.get(
+                status_code, "modify"
+            )
+            changes.append({"action": action, "path": filepath})
+    return changes
+
+
+def has_uncommitted_changes(path: str) -> bool:
+    """Check if there are uncommitted changes in the vault."""
+    status = _run_git(path, "status", "--porcelain")
+    return bool(status.strip())
+
+
+def check_remote(path: str) -> bool:
+    """Return True if the git remote is reachable and authenticated.
+
+    Runs ``git ls-remote --exit-code <authed-url> HEAD`` which verifies
+    network connectivity, TLS, auth, and repo existence without
+    transferring objects.  Returns False on any failure.
+    """
+    try:
+        _run_git(path, "ls-remote", "--exit-code", _authed(_origin_url(path)), "HEAD")
+        return True
+    except GitError:
+        return False
+
+
+def _create_conflict_branch(path: str, authed_url: str) -> PushResult:
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    branch_name = f"ai/conflict-{timestamp}"
+    _run_git(path, "checkout", "-b", branch_name)
+    _run_git(path, "push", authed_url, f"HEAD:refs/heads/{branch_name}")
+    # Go back to main
+    _run_git(path, "checkout", "main")
+    _run_git(path, "fetch", authed_url, "main")
+    _run_git(path, "reset", "--hard", "FETCH_HEAD")
+
+    return PushResult(
+        success=False,
+        conflict_branch=branch_name,
+        message=(
+            f"I couldn't push to main (someone else changed it). "
+            f"I've saved my changes to branch `{branch_name}`. "
+            f"You can merge it manually when ready."
+        ),
+    )
+
+
+class GitError(Exception):
+    pass
+
+
+_GIT_URL_CRED_RE = re.compile(r"(https?://)[^@/]+:[^@/]+@")
+
+
+def sanitize_git_error(message: str) -> str:
+    """Strip embedded credentials from git error messages.
+
+    The worker injects the GitLab token as ``https://oauth2:TOKEN@host/…``
+    at call time. When git commands fail, stderr often includes the full
+    URL.  This replaces the credentials portion with ``***@`` to prevent
+    token leaks in Matrix error messages and log output.
+    """
+    return _GIT_URL_CRED_RE.sub(r"\1***@", message)
+
+
+def _run_git(cwd: str | None, *args: str) -> str:
+    cmd = ["git"]
+    if cwd:
+        cmd.extend(["-C", cwd])
+    cmd.extend(args)
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=GIT_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise GitError(sanitize_git_error(f"git {' '.join(args)} timed out")) from e
+
+    if result.returncode != 0:
+        raise GitError(
+            sanitize_git_error(
+                f"git {' '.join(args)} failed (rc={result.returncode}): "
+                f"{result.stderr}"
+            )
+        )
+    return result.stdout

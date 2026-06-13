@@ -1,0 +1,248 @@
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+import web_allowlist
+from bot.session_cleanup import cleanup_sessions_for_conversations
+from db.database import Database
+
+CREDENTIALS_PATH = Path.home() / ".claude" / ".credentials.json"
+USAGE_API_URL = "https://api.anthropic.com/api/oauth/usage"
+
+logger = logging.getLogger(__name__)
+
+
+async def handle_new(db: Database, vault_id: str = "daily") -> str:
+    """Archive the current conversation in this vault and start a new one.
+    Legacy: used by the orchestrator room (no-op there now) and kept for
+    backward compat. See handle_new_ephemeral for the ephemeral room version.
+    """
+    active = await db.get_active_conversation(vault_id=vault_id)
+    if active:
+        await db.archive_conversation(active.id)
+        logger.info("Archived conversation %s in vault %s", active.id, vault_id)
+
+    conv = await db.create_conversation(vault_id=vault_id)
+    logger.info("Created new conversation %s in vault %s", conv.id, vault_id)
+    return "Started a new conversation. What's on your mind?"
+
+
+async def handle_new_ephemeral(db: Database, room_id: str) -> str:
+    """Reset the session in an ephemeral room. Archives current conversation,
+    creates a new one with the same matrix_room_id but no claude_session_id."""
+    conv = await db.get_conversation_by_room(room_id)
+    vault_id = conv.vault_id if conv else "daily"
+    if conv:
+        await db.archive_conversation(conv.id)
+        logger.info("Archived conversation %s in room %s", conv.id, room_id)
+    new_conv = await db.create_conversation(
+        vault_id=vault_id, matrix_room_id=room_id,
+    )
+    logger.info(
+        "Created new conversation %s in room %s", new_conv.id, room_id,
+    )
+    return "Context cleared. Starting fresh in this room."
+
+
+async def handle_end(db: Database, bot, room_id: str, sender: str) -> None:
+    """Close an ephemeral room: delete all conversations and their data,
+    kick the user, then delete the Matrix room via Synapse admin API.
+
+    The caller should NOT send any further messages after this returns —
+    the room is gone.
+    """
+    convs = await db.get_all_conversations_for_room(room_id)
+    cleanup_sessions_for_conversations(convs, bot.vault_profiles)
+    for conv in convs:
+        await db.delete_conversation_cascade(conv.id)
+    logger.info("Deleted %d conversations for room %s", len(convs), room_id)
+
+    bot._ephemeral_rooms.pop(room_id, None)
+    await bot.send_message("Closing workspace. Goodbye.", room_id)
+
+    # Kick the user before deleting so their client exits cleanly
+    import asyncio
+    try:
+        resp = await bot.client.room_kick(room_id, sender, reason="Workspace closed")
+        if hasattr(resp, "message"):
+            logger.warning("Kick %s from %s failed: %s", sender, room_id, resp.message)
+        else:
+            logger.info("Kicked %s from %s", sender, room_id)
+        # Brief delay so Element processes the kick event before room deletion
+        await asyncio.sleep(1)
+    except Exception:
+        logger.exception("Failed to kick %s from %s", sender, room_id)
+
+    await bot.delete_ephemeral_room(room_id)
+
+
+async def handle_status(
+    db: Database, heartbeat_timeout: int = 60, vault_id: str = "daily"
+) -> str:
+    """Report worker status and list active ephemeral rooms for this vault."""
+    worker_online = await db.is_worker_online(heartbeat_timeout)
+    pending = await db.count_pending_jobs(vault_id=vault_id)
+    rooms = await db.get_active_rooms_for_vault(vault_id)
+
+    status = "online" if worker_online else "offline"
+    parts = [f"Worker: **{status}**"]
+    if pending > 0:
+        parts.append(f"Pending jobs: **{pending}**")
+
+    if rooms:
+        parts.append(f"\n**Active workspaces ({len(rooms)}):**")
+        now = datetime.now(timezone.utc)
+        for conv in rooms:
+            title = conv.room_title or "Untitled"
+            try:
+                updated = datetime.fromisoformat(conv.updated_at)
+                delta = now - updated
+                if delta.days > 0:
+                    ago = f"{delta.days}d ago"
+                elif delta.seconds > 3600:
+                    ago = f"{delta.seconds // 3600}h ago"
+                else:
+                    ago = f"{delta.seconds // 60}m ago"
+            except (ValueError, TypeError):
+                ago = "unknown"
+            parts.append(f"- {title} (last active {ago})")
+    else:
+        parts.append("No active workspaces")
+
+    return "\n".join(parts)
+
+
+async def handle_allow(raw_arg: str, allowlist_path: str) -> str:
+    """Add a host to the web fetch allowlist (global, not per-vault)."""
+    ok, msg = web_allowlist.add_to_allowlist(allowlist_path, raw_arg)
+    if ok:
+        logger.info("Added to web allowlist: %r", raw_arg)
+    return msg
+
+
+async def handle_disallow(raw_arg: str, allowlist_path: str) -> str:
+    """Remove a host from the web fetch allowlist (global, not per-vault)."""
+    ok, msg = web_allowlist.remove_from_allowlist(allowlist_path, raw_arg)
+    if ok:
+        logger.info("Removed from web allowlist: %r", raw_arg)
+    return msg
+
+
+async def handle_allowlist(allowlist_path: str) -> str:
+    """Show the current web fetch allowlist (global, not per-vault)."""
+    return web_allowlist.format_allowlist(allowlist_path)
+
+
+def _format_reset_delta(resets_at: str) -> str:
+    """Convert an ISO reset timestamp to a human-readable 'resets in Xh Ym'."""
+    try:
+        reset_dt = datetime.fromisoformat(resets_at)
+        delta = reset_dt - datetime.now(timezone.utc)
+        total_seconds = max(0, int(delta.total_seconds()))
+        hours, remainder = divmod(total_seconds, 3600)
+        minutes = remainder // 60
+        if hours > 0:
+            return f"resets in {hours}h {minutes}m"
+        return f"resets in {minutes}m"
+    except (ValueError, TypeError):
+        return ""
+
+
+async def handle_usage() -> str:
+    """Fetch Claude Code subscription usage from the Anthropic API."""
+    try:
+        raw = CREDENTIALS_PATH.read_text()
+        creds = json.loads(raw)
+        oauth = creds.get("claudeAiOauth", {})
+    except (FileNotFoundError, json.JSONDecodeError):
+        return "Claude Code credentials not found."
+
+    access_token = oauth.get("accessToken")
+    if not access_token:
+        return "No OAuth token in credentials file."
+
+    expires_at = oauth.get("expiresAt", 0)
+    now_ms = datetime.now(timezone.utc).timestamp() * 1000
+    if expires_at < now_ms:
+        return (
+            "OAuth token expired. Send any message to a vault to refresh it, "
+            "then retry `!usage`."
+        )
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+        "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": "claude-code/2.1.91",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(USAGE_API_URL, headers=headers)
+        if resp.status_code != 200:
+            return f"Could not fetch usage: HTTP {resp.status_code}"
+        data = resp.json()
+    except httpx.TimeoutException:
+        return "Could not reach Anthropic API (timeout)."
+    except Exception as exc:
+        logger.exception("Usage API call failed")
+        return f"Could not fetch usage: {exc}"
+
+    parts = ["**Claude Code usage**\n"]
+
+    # Standard rate-limit windows
+    windows = [
+        ("five_hour", "5-hour"),
+        ("seven_day", "7-day"),
+        ("seven_day_sonnet", "7-day Sonnet"),
+        ("seven_day_opus", "7-day Opus"),
+    ]
+    for key, label in windows:
+        window = data.get(key)
+        if window is None:
+            continue
+        util = window.get("utilization")
+        if util is None:
+            continue
+        reset_str = ""
+        if window.get("resets_at"):
+            reset_str = _format_reset_delta(window["resets_at"])
+            if reset_str:
+                reset_str = f" ({reset_str})"
+        parts.append(f"{label}: **{util:.0f}%**{reset_str}")
+
+    # Extra usage (overage credits)
+    extra = data.get("extra_usage")
+    if extra and extra.get("is_enabled"):
+        used = extra.get("used_credits", 0)
+        limit = extra.get("monthly_limit")
+        currency = (extra.get("currency") or "USD").upper()
+        util = extra.get("utilization", 0)
+        if limit:
+            parts.append(
+                f"\nExtra usage: **{used:,.0f} / {limit:,.0f} {currency}** "
+                f"({util:.1f}%)"
+            )
+        else:
+            parts.append(f"\nExtra usage: **unlimited** ({used:,.0f} {currency} used)")
+
+    return "\n".join(parts)
+
+
+UNPAUSE_FILE = Path("/data/usage-unpause")
+UNPAUSE_DURATION_HOURS = 6
+
+
+async def handle_unpause() -> str:
+    """Set a 6-hour override that bypasses usage gating."""
+    expires = datetime.now(timezone.utc) + timedelta(hours=UNPAUSE_DURATION_HOURS)
+    try:
+        UNPAUSE_FILE.write_text(expires.isoformat())
+    except OSError as exc:
+        return f"Failed to write override file: {exc}"
+    return (
+        f"Usage override active until **{expires.strftime('%H:%M UTC')}** (6h). "
+        "Queued jobs will resume immediately using extra credits."
+    )

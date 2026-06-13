@@ -1,0 +1,157 @@
+import logging
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+
+class Bee1Client:
+    def __init__(self, base_url: str, timeout: int = 10) -> None:
+        self.session = requests.Session()
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+
+    # --- Jobs ---
+
+    def get_pending_job(self) -> dict | None:
+        try:
+            resp = self.session.get(
+                f"{self.base_url}/jobs/pending", timeout=self.timeout
+            )
+            if resp.status_code == 204:
+                return None
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException:
+            logger.exception("Failed to get pending job")
+            return None
+
+    def claim_job(self, job_id: str) -> bool:
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/jobs/{job_id}/claim", timeout=self.timeout
+            )
+            if resp.status_code == 409:
+                logger.warning("Job %s already claimed", job_id)
+                return False
+            resp.raise_for_status()
+            return True
+        except requests.RequestException:
+            logger.exception("Failed to claim job %s", job_id)
+            return False
+
+    def complete_job(self, job_id: str, result: dict) -> None:
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/jobs/{job_id}/complete",
+                json={"result": result},
+                timeout=30,
+            )
+            resp.raise_for_status()
+        except requests.RequestException:
+            logger.exception("Failed to complete job %s", job_id)
+            raise
+
+    def fail_job(self, job_id: str, error: str) -> None:
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/jobs/{job_id}/fail",
+                json={"error": error},
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+        except requests.RequestException:
+            logger.exception("Failed to report job %s failure", job_id)
+
+    # --- Conversations ---
+
+    def get_conversation(self, conv_id: str) -> dict | None:
+        try:
+            resp = self.session.get(
+                f"{self.base_url}/conversations/{conv_id}", timeout=self.timeout
+            )
+            if resp.status_code == 404:
+                return None
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException:
+            logger.exception("Failed to get conversation %s", conv_id)
+            return None
+
+    # --- Messages ---
+
+    def create_message(self, message: dict) -> dict | None:
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/messages",
+                json=message,
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException:
+            logger.exception("Failed to create message")
+            return None
+
+    # --- Vault ---
+
+    def search_vault(self, query: str, vault_id: str | None = None) -> list[dict]:
+        """Search the FTS5 vault index. If `vault_id` is given, results
+        are scoped to that vault; if omitted, the legacy global search
+        is used (still works because phase 0's default behavior is
+        cross-vault search when no vault_id filter is set)."""
+        params = {"q": query}
+        if vault_id is not None:
+            params["vault_id"] = vault_id
+        try:
+            resp = self.session.get(
+                f"{self.base_url}/vault/search",
+                params=params,
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException:
+            logger.exception("Failed to search vault")
+            return []
+
+    def trigger_reindex(self, vault_id: str | None = None) -> None:
+        """Trigger a reindex on bee1. If `vault_id` is given, only that
+        vault is reindexed; otherwise all vaults."""
+        params = {}
+        if vault_id is not None:
+            params["vault_id"] = vault_id
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/vault/reindex",
+                params=params,
+                timeout=60,
+            )
+            resp.raise_for_status()
+        except requests.RequestException:
+            logger.exception("Failed to trigger reindex")
+
+    # --- Worker heartbeat ---
+
+    def send_heartbeat(self) -> None:
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/worker/heartbeat", timeout=5
+            )
+            resp.raise_for_status()
+        except requests.RequestException:
+            logger.warning("Failed to send heartbeat")
+
+    # --- Notifications ---
+
+    def send_notification(self, message: str) -> None:
+        """Send a notification to all orchestrator rooms via the bee1 API."""
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/notify",
+                json={"message": message},
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+        except requests.RequestException:
+            logger.warning("Failed to send notification: %s", message[:80])

@@ -1,0 +1,541 @@
+import json
+import logging
+import os
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import FileResponse
+
+from api.schemas import (
+    ConversationResponse,
+    HealthResponse,
+    JobCompleteRequest,
+    JobFailRequest,
+    JobResponse,
+    MessageCreate,
+    MessageResponse,
+    NotifyRequest,
+    VaultSearchResult,
+)
+from vault_profiles import get_profile_by_id
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+def _db(request: Request):
+    return request.app.state.db
+
+
+def _bot(request: Request):
+    return request.app.state.bot
+
+
+def _vault_profiles(request: Request):
+    """Returns the configured vault profiles list, or [] if the app
+    state doesn't have one (test fixtures that don't bother)."""
+    return getattr(request.app.state, "vault_profiles", []) or []
+
+
+def _room_for_vault(request: Request, vault_id: str) -> str | None:
+    """Resolve the orchestrator room ID for a vault."""
+    profiles = _vault_profiles(request)
+    profile = get_profile_by_id(profiles, vault_id)
+    return profile.matrix_room_id if profile else None
+
+
+async def _room_for_job(request: Request, job) -> str | None:
+    """Resolve the Matrix room to send a response to.
+
+    For jobs with a conversation that has a matrix_room_id (ephemeral
+    room), use that. Otherwise fall back to the profile's orchestrator
+    room.
+    """
+    db = _db(request)
+    conv = await db.get_conversation(job.conversation_id)
+    if conv and conv.matrix_room_id:
+        return conv.matrix_room_id
+    return _room_for_vault(request, job.vault_id)
+
+
+async def _safe_redact(bot, event_id: str | None, room_id: str | None) -> None:
+    """Redact a Matrix message, swallowing errors. No-op if any arg is None."""
+    if not bot or not event_id or not room_id:
+        return
+    try:
+        await bot.redact_message(event_id, room_id)
+    except Exception:
+        logger.warning("Failed to redact ack message %s", event_id)
+
+
+# --- Jobs ---
+
+
+@router.get("/jobs/pending")
+async def get_pending_job(request: Request) -> JobResponse | None:
+    job = await _db(request).get_pending_job()
+    if job is None:
+        return Response(status_code=204)
+    return _job_to_response(job)
+
+
+@router.post("/jobs/{job_id}/claim")
+async def claim_job(job_id: str, request: Request) -> dict:
+    job = await _db(request).get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    success = await _db(request).claim_job(job_id)
+    if not success:
+        raise HTTPException(status_code=409, detail="Job already claimed")
+    return {"claimed": True}
+
+
+@router.post("/jobs/{job_id}/complete")
+async def complete_job(
+    job_id: str, body: JobCompleteRequest, request: Request
+) -> dict:
+    db = _db(request)
+    job = await db.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    success = await db.complete_job(job_id, body.result)
+    if not success:
+        raise HTTPException(status_code=409, detail="Job not in processing state")
+
+    bot = _bot(request)
+    ack_event_id = json.loads(job.payload).get("ack_event_id")
+
+    if job.type == "create_room":
+        await _complete_create_room(job, body, request, db, bot, ack_event_id)
+    elif job.type == "transcribe":
+        await _complete_transcribe(job, body, request, db, bot, ack_event_id)
+    else:
+        await _complete_ask_claude(job, body, request, db, bot, ack_event_id)
+
+    return {"completed": True}
+
+
+async def _complete_create_room(job, body, request, db, bot, ack_event_id) -> None:
+    """Handle completion of a create_room job: create the Matrix room and chain
+    a follow-up ask_claude job."""
+    orchestrator_room = _room_for_vault(request, job.vault_id)
+
+    if body.result.get("rejected"):
+        await _safe_redact(bot, ack_event_id, orchestrator_room)
+        if bot and orchestrator_room:
+            await bot.send_message(
+                "I couldn't make out what you said. Could you try again?",
+                orchestrator_room,
+            )
+        return
+
+    title = body.result.get("title", "Untitled")
+    context = body.result.get("context", "")
+    sender = body.result.get("sender")
+    mode = body.result.get("mode")
+    attachments = body.result.get("attachments")
+
+    if not bot or not sender:
+        return
+
+    # Room naming: {display_name} -- #{n} -- {title}
+    active_count = await db.count_active_rooms_for_vault(job.vault_id)
+    profile = get_profile_by_id(_vault_profiles(request), job.vault_id)
+    display_name = profile.display_name if profile else job.vault_id
+    room_name = f"{display_name} \u2014 #{active_count + 1} \u2014 {title}"
+
+    ephemeral_room_id = await bot.create_ephemeral_room(
+        profile, room_name, sender,
+    )
+    if ephemeral_room_id is None:
+        await _safe_redact(bot, ack_event_id, orchestrator_room)
+        if orchestrator_room:
+            await bot.send_message(
+                "Sorry, I couldn't create the workspace room.",
+                orchestrator_room,
+            )
+        return
+
+    session_id = str(uuid.uuid4())
+    await db.update_conversation_room(
+        job.conversation_id, ephemeral_room_id, title, session_id,
+    )
+    bot.register_ephemeral_room(ephemeral_room_id, job.vault_id)
+
+    await _safe_redact(bot, ack_event_id, orchestrator_room)
+
+    if orchestrator_room:
+        await bot.send_message(
+            f"Workspace created: **{title}**", orchestrator_room,
+        )
+
+    # Display voice transcription in the new ephemeral room
+    display_text = body.result.get("display_transcription")
+    if display_text:
+        try:
+            await bot.send_message(
+                f'\U0001f3a4 *"{display_text}"*', ephemeral_room_id,
+            )
+        except Exception:
+            logger.warning("Failed to send transcription display")
+
+    # Create follow-up ask_claude job
+    followup_payload = {"text": context}
+    if mode:
+        followup_payload["mode"] = mode
+    if attachments:
+        followup_payload["attachments"] = attachments
+    ack_event_id_2 = await bot.send_message("\u23f3", ephemeral_room_id)
+    followup_payload["ack_event_id"] = ack_event_id_2
+
+    await db.create_job(
+        conversation_id=job.conversation_id,
+        job_type="ask_claude",
+        payload=followup_payload,
+        message_id=job.message_id,
+        vault_id=job.vault_id,
+    )
+
+
+async def _complete_transcribe(job, body, request, db, bot, ack_event_id) -> None:
+    """Handle completion of a transcribe job: display transcription and chain
+    a follow-up ask_claude job."""
+    room_id = await _room_for_job(request, job)
+
+    if body.result.get("rejected"):
+        await _safe_redact(bot, ack_event_id, room_id)
+        if bot:
+            await bot.send_message(
+                "I couldn't make out what you said. Could you try again?",
+                room_id,
+            )
+        return
+
+    if not body.result.get("transcription"):
+        return
+
+    # Display the transcription in the room
+    display_text = body.result.get(
+        "display_transcription", body.result["transcription"]
+    )
+    if bot:
+        try:
+            await bot.send_message(
+                f'\U0001f3a4 *"{display_text}"*', room_id,
+            )
+        except Exception:
+            logger.warning("Failed to send transcription display")
+
+    followup_payload = {"text": body.result["transcription"]}
+    if ack_event_id:
+        followup_payload["ack_event_id"] = ack_event_id
+    await db.create_job(
+        conversation_id=job.conversation_id,
+        job_type="ask_claude",
+        payload=followup_payload,
+        message_id=job.message_id,
+        vault_id=job.vault_id,
+    )
+
+
+async def _complete_ask_claude(job, body, request, db, bot, ack_event_id) -> None:
+    """Handle completion of an ask_claude job: store message, format response,
+    send to Matrix."""
+    room_id = await _room_for_job(request, job)
+    await _safe_redact(bot, ack_event_id, room_id)
+
+    response_text = body.result.get("response_text", "")
+    vault_changes = body.result.get("vault_changes")
+    vault_context = body.result.get("vault_context_used")
+
+    if not response_text:
+        return
+
+    await db.create_message(
+        conversation_id=job.conversation_id,
+        role="assistant",
+        content_text=response_text,
+        vault_changes=vault_changes,
+        vault_context=vault_context,
+        vault_id=job.vault_id,
+    )
+
+    message = _format_ask_claude_message(
+        response_text, body.result, request, job.vault_id
+    )
+
+    if bot:
+        try:
+            await bot.send_message(message, room_id)
+        except Exception:
+            logger.exception("Failed to send Matrix message for job %s", job.id)
+
+
+def _format_ask_claude_message(
+    response_text: str, result: dict, request: Request, vault_id: str
+) -> str:
+    """Format the Matrix message for an ask_claude response, including
+    vault change footers, fetched URL footers, and plan approval prompts."""
+    message = response_text
+    vault_changes = result.get("vault_changes")
+
+    if vault_changes:
+        quartz_url_prefix = ""
+        settings = request.app.state.settings
+        if settings.quartz_base_url and vault_id:
+            profile = get_profile_by_id(_vault_profiles(request), vault_id)
+            if profile and profile.quartz_render and profile.quartz_slug:
+                quartz_url_prefix = (
+                    f"{settings.quartz_base_url.rstrip('/')}"
+                    f"/{profile.quartz_slug}"
+                )
+
+        message += "\n\n"
+        for change in vault_changes:
+            action = change.get("action", "modified")
+            path = change.get("path", "")
+            icon = {"create": "\U0001f4dd", "modify": "\u270f\ufe0f"}.get(
+                action, "\U0001f4c1"
+            )
+            name = path.rsplit("/", 1)[-1].replace(".md", "") if path else ""
+            message += f"{icon} {action.title()}: [[{name}]]\n"
+            message += f"\U0001f4c1 Location: {path}\n"
+            if (
+                quartz_url_prefix
+                and path.endswith(".md")
+                and action != "delete"
+            ):
+                slug_path = path[:-3]
+                message += f"\U0001f517 [{slug_path}]({quartz_url_prefix}/{slug_path})\n"
+
+    fetched_urls = result.get("fetched_urls")
+    if fetched_urls:
+        if not vault_changes:
+            message += "\n"
+        for url in fetched_urls:
+            message += f"\U0001f310 Fetched: `{url}`\n"
+
+    if result.get("plan_file"):
+        message += (
+            "\n---\n*Reply \"do it\" to execute this plan, "
+            "or describe changes you'd like.*"
+        )
+
+    return message
+
+
+@router.post("/jobs/{job_id}/fail")
+async def fail_job(job_id: str, body: JobFailRequest, request: Request) -> dict:
+    db = _db(request)
+    job = await db.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    success = await db.fail_job(job_id, body.error)
+    if not success:
+        raise HTTPException(status_code=409, detail="Job not in processing state")
+
+    room_id = await _room_for_job(request, job)
+    bot = _bot(request)
+    ack_event_id = json.loads(job.payload).get("ack_event_id")
+    await _safe_redact(bot, ack_event_id, room_id)
+
+    if bot:
+        try:
+            await bot.send_message(
+                f"Sorry, I ran into an error: {body.error}", room_id
+            )
+        except Exception:
+            logger.exception("Failed to send failure notification for job %s", job_id)
+
+    return {"failed": True}
+
+
+# --- Conversations ---
+
+
+@router.get("/conversations/{conv_id}")
+async def get_conversation(conv_id: str, request: Request) -> ConversationResponse:
+    db = _db(request)
+    conv = await db.get_conversation(conv_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    messages = await db.get_conversation_messages(conv_id)
+    return ConversationResponse(
+        id=conv.id,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+        status=conv.status,
+        vault_id=conv.vault_id,
+        claude_session_id=conv.claude_session_id,
+        messages=[
+            MessageResponse(
+                id=m.id,
+                conversation_id=m.conversation_id,
+                role=m.role,
+                content_text=m.content_text,
+                timestamp=m.timestamp,
+                matrix_event_id=m.matrix_event_id,
+                vault_id=m.vault_id,
+            )
+            for m in messages
+        ],
+    )
+
+
+# --- Messages ---
+
+
+@router.post("/messages")
+async def create_message(body: MessageCreate, request: Request) -> MessageResponse:
+    db = _db(request)
+    conv = await db.get_conversation(body.conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    msg = await db.create_message(
+        conversation_id=body.conversation_id,
+        role=body.role,
+        content_text=body.content_text,
+        vault_context=body.vault_context,
+        vault_changes=body.vault_changes,
+        matrix_event_id=body.matrix_event_id,
+        vault_id=body.vault_id or conv.vault_id,
+    )
+    return MessageResponse(
+        id=msg.id,
+        conversation_id=msg.conversation_id,
+        role=msg.role,
+        content_text=msg.content_text,
+        timestamp=msg.timestamp,
+        matrix_event_id=msg.matrix_event_id,
+        vault_id=msg.vault_id,
+    )
+
+
+# --- Vault ---
+
+
+@router.get("/vault/search")
+async def search_vault(
+    q: str, request: Request, vault_id: str | None = None
+) -> list[VaultSearchResult]:
+    """Search the FTS5 vault index. If `vault_id` is omitted the search
+    spans all vaults (preserves legacy behavior); if given, results are
+    scoped to that vault. The worker passes the active job's vault_id."""
+    results = await _db(request).vault_search(q, vault_id=vault_id)
+    return [VaultSearchResult(**r) for r in results]
+
+
+@router.post("/vault/reindex")
+async def reindex_vault(
+    request: Request, vault_id: str | None = None
+) -> dict:
+    """Reindex one vault (if `vault_id` given) or all vaults (default)."""
+    indexers: dict = getattr(request.app.state, "indexers", None) or {}
+    if not indexers:
+        raise HTTPException(status_code=503, detail="Indexer not available")
+
+    if vault_id is not None:
+        indexer = indexers.get(vault_id)
+        if indexer is None:
+            raise HTTPException(
+                status_code=404, detail=f"Unknown vault_id: {vault_id}"
+            )
+        targets = [indexer]
+    else:
+        targets = list(indexers.values())
+
+    try:
+        for indexer in targets:
+            await indexer.clone_or_pull()
+            await indexer.reindex(_db(request))
+        return {"reindexed": True, "count": len(targets)}
+    except Exception as e:
+        logger.exception("Reindex failed")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# --- Audio ---
+
+
+@router.get("/audio/{filename}")
+async def get_audio(filename: str, request: Request):
+    audio_path = request.app.state.settings.audio_path
+    file_path = os.path.join(audio_path, filename)
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Audio file not found")
+    return FileResponse(file_path, media_type="audio/ogg")
+
+
+@router.post("/audio")
+async def upload_audio(request: Request):
+    raise HTTPException(status_code=501, detail="Audio upload not implemented yet")
+
+
+# --- Health ---
+
+
+@router.get("/health")
+async def health(request: Request) -> HealthResponse:
+    db = _db(request)
+    settings = request.app.state.settings
+    worker_online = await db.is_worker_online(settings.worker_heartbeat_timeout)
+    pending = await db.count_pending_jobs()
+    return HealthResponse(
+        status="ok",
+        worker_online=worker_online,
+        pending_jobs=pending,
+    )
+
+
+# --- Worker heartbeat ---
+
+
+@router.post("/worker/heartbeat")
+async def worker_heartbeat(request: Request) -> dict:
+    await _db(request).set_worker_state(
+        "last_heartbeat_at", datetime.now(timezone.utc).isoformat()
+    )
+    return {"ok": True}
+
+
+# --- Notifications ---
+
+
+@router.post("/notify")
+async def send_notification(body: NotifyRequest, request: Request) -> dict:
+    """Send a message to orchestrator rooms. If room_ids is omitted,
+    sends to all orchestrator rooms across all vault profiles."""
+    bot = _bot(request)
+    if not bot:
+        raise HTTPException(status_code=503, detail="Bot not available")
+    room_ids = body.room_ids
+    if room_ids is None:
+        room_ids = [p.matrix_room_id for p in _vault_profiles(request)]
+    for room_id in room_ids:
+        try:
+            await bot.send_message(body.message, room_id)
+        except Exception:
+            logger.exception("Failed to notify room %s", room_id)
+    return {"ok": True}
+
+
+# --- Helpers ---
+
+
+def _job_to_response(job) -> JobResponse:
+    return JobResponse(
+        id=job.id,
+        conversation_id=job.conversation_id,
+        message_id=job.message_id,
+        type=job.type,
+        status=job.status,
+        payload=json.loads(job.payload),
+        result=json.loads(job.result) if job.result else None,
+        error=job.error,
+        created_at=job.created_at,
+        picked_up_at=job.picked_up_at,
+        completed_at=job.completed_at,
+        vault_id=job.vault_id,
+    )

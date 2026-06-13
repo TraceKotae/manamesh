@@ -1,0 +1,116 @@
+# app/obsidianai — the agentic Matrix→Claude-Code vault assistant
+
+Phase 8's last service line (ADR-0030, `docs/plan-phase8-obsidianai.md`): the
+bee1-era personal assistant, faithfully re-platformed onto the estate. Daniel
+chats — text and **voice** — into Matrix and an agent drives its **own** Claude
+Code CLI over his Obsidian vaults (read/write `[[wikilinked]]` notes, guarded
+web research, plan mode, Todoist), commits, and the existing Quartz pipeline
+publishes the result.
+
+## Class — a pure mesh-CLIENT pod (the app/dnd-worker shape)
+
+A NetBird `sidecar` (peer `obsidianai`) + a `worker` sharing its netns
+(`network_mode: service:sidecar`). **No nginx, no DNS record, no TLS, no inbound
+policy** — `scar_obsidianai` is identity-only (the gitlab-runner / dnd-worker
+precedent). Nothing reaches the bot; the bot reaches out: to `scar_matrix:443`
+(client API + media + admin API), `scar_whisper:8000`, and `scar_gitlab:443`.
+The pod `extra_hosts`-pins `matrix.manamesh.org` / `gitlab.manamesh.org` to
+their sidecars' mesh IPs (pods have no mesh DNS, ADR-0025); TLS still verifies
+the public names against the wildcard.
+
+Unlike `app/claude` (single-shot, no-tools, sonnet-floored, FIFO — a *pipeline*
+door), obsidianai is **agentic**: tools, `--resume` sessions, plan mode, opus at
+the assistant's discretion. The two pods share one OAuth token but never one
+runtime (ADR-0030).
+
+## The runtime loop
+
+Two standing **orchestrator rooms** Daniel messages — **daily** and **dnd** —
+each a vault profile with its own Matrix Space:
+
+```
+orchestrator room msg ─▶ create_room job ─▶ Claude extracts {title,context}
+        │                      bot (admin API) creates a PRIVATE ephemeral
+        │                      room in that profile's Space ─▶ ask_claude job
+        ▼
+ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
+        ├─ voice? download mxc ─▶ whisper ─▶ anti-halluc + Haiku echo "🎤 …"
+        ├─ pre-flight `git ls-remote`; `git pull --ff-only`; re-link ro mounts
+        ├─ build context (turn 1: search-extract + FTS5 notes; resume: changed paths)
+        ├─ run Claude Code: cwd=vault clone, --allowedTools, --resume, plan mode, opus
+        ├─ worker commits + pushes (ai/conflict-* on race); reindex FTS5
+        └─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
+```
+
+A **serial worker behind a SQLite job queue** drives it (offline-tolerant:
+messages queue when the worker is down, drain FIFO). The 30-day ephemeral-room
+cleanup and `!end` (purge the room, drop the CLI transcript, keep `memory/`)
+are kept verbatim. The worker commits and pushes — Claude is told not to.
+
+### Repository / room map
+
+| Room (Space) | Repo | Access | Publishes |
+|---|---|---|---|
+| **daily** | `campaigns/obsidianbuddy` (new, seeded) | rw | `vault.manamesh.org/buddy/` |
+| **dnd** | `campaigns/avernus-dm-vault` (live) | rw — `content/`,`plans/`,`scenes/`,`brainstorms/` | `vault.manamesh.org/avernus-dm/` |
+| **dnd** | `campaigns/descent-into-avernus` (live) | **ro** mount → `avernus-dm-vault/_player/` | (players: `dndlog/avernus/`) |
+
+The worker clones/pulls/pushes the vaults itself (faithful to the original; not
+via CI). Each push to a repo's `main` touching `vault/**` triggers the existing
+publish job — obsidianai's edits auto-publish with no new machinery. **Pirates
+is out of scope**: the recording pipeline's `session-analysis/` in the DM vault
+already covers it, and that subtree is disjoint from obsidianai's prep subtrees.
+
+## Deliberate ADR-0030 exceptions
+
+1. **`@obsidianai` is a second Synapse admin** (ephemeral-room lifecycle —
+   create / kick / purge via the admin API), amending ADR-0029: the only admins
+   are now the service principals `@svc-admin` + `@obsidianai`; humans stay
+   unprivileged. `locked: true` is the kill switch.
+2. **Shared OAuth token** — the same `claude setup-token` the `app/claude` pod
+   uses (`config.sops.placeholder."claude_code_oauth_token"`), amending
+   ADR-0027 to "the token lives only in the estate's AI pods, never in a CI
+   variable, git, or the Nix store".
+3. **Co-writes `avernus-dm-vault`** with the recording pipeline — subtree split
+   (`session-analysis/` vs the prep subtrees) + `ai/conflict-*` on a push race
+   keep them apart; a genuine same-file race surfaces as a conflict branch,
+   never a clobber.
+4. **Bot rooms are unencrypted** (the bot has no olm) — exactly the use
+   ADR-0029's E2EE-default-off protects.
+
+## Secrets it needs (sops → pod env)
+
+- `CLAUDE_CODE_OAUTH_TOKEN` — the SHARED subscription token (also app/claude);
+  passed through to the `claude` subprocess. Renewal ~2027-06.
+- `OBSIDIANAI_GITLAB_TOKEN` — the vault **write** token. Injected into the git
+  remote URL **at call time** (`worker/vault/git_ops.py`), never embedded in the
+  YAML `git_url` and never persisted into a clone's `.git/config`; scrubbed from
+  any git stderr by `sanitize_git_error`.
+- the Matrix bot password (`m.login.password` → access token) and the NetBird
+  setup key.
+- `OBSIDIANAI_TODOIST_TOKEN` (optional) — the `todoist` wrapper.
+
+The web-research SSRF guard is **`safe-curl`** (root-owned, the `claude` user
+runs but cannot modify it): a domain allowlist + an IP denylist that refuses the
+private / loopback / link-local / **`100.64.0.0/10` (the NetBird mesh / CGNAT)**
+ranges — so the agent's fetches can never reach estate services. That mesh block
+is load-bearing; the hermetic test suite gates it.
+
+## Build & ops
+
+- **Image**: pipeline-built (pytest gate → rootless BuildKit →
+  `registry.manamesh.org/manamesh/manamesh/obsidianai:<short-sha>`,
+  `.gitlab-ci.yml`); digest pinned in `compose.yaml` (two-PR cadence). The CLI
+  version is pinned in the Dockerfile (its print-mode flags are the contract).
+  The pytest gate runs `cd app/obsidianai/src && PYTHONPATH=.:worker python -m
+  pytest tests/ -q`.
+- **State**: the SQLite job/conversation/FTS5 DB + the CLI `--resume` session
+  files on `/var/lib/obsidianai` (msa2 NVMe, uid 1000, never NFS — ADR-0014);
+  the `claude-state` volume + the netbird identity in `nb-state`.
+- **Backup**: state is **Kopia-exempt** — it is reconstructible (the vaults are
+  the durable record, in git; CLI sessions are ephemeral by design). The vault
+  *content* is backed up as the `campaigns/*` repos already are
+  (whisper/livekit precedent, onboarding §10).
+- **Diagnostics / recovery / token renewals / co-write coordination / the kill
+  switch**: see `docs/runbook-obsidianai.md` (written at close-out, P5) and
+  ADR-0030.

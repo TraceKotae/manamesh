@@ -1,0 +1,581 @@
+import json
+import logging
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import aiosqlite
+
+from db.models import Conversation, Job, Message
+
+logger = logging.getLogger(__name__)
+
+MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+
+
+class Database:
+    def __init__(self, db_path: str) -> None:
+        self.db_path = db_path
+        self.db: aiosqlite.Connection | None = None
+
+    async def init(self) -> None:
+        self.db = await aiosqlite.connect(self.db_path)
+        self.db.row_factory = aiosqlite.Row
+        await self.db.execute("PRAGMA journal_mode=WAL")
+        await self.db.execute("PRAGMA foreign_keys=ON")
+        await self._run_migrations()
+
+    async def close(self) -> None:
+        if self.db:
+            await self.db.close()
+
+    # --- Migration runner ---
+
+    async def _run_migrations(self) -> None:
+        await self.db.execute(
+            "CREATE TABLE IF NOT EXISTS _migrations ("
+            "name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        await self.db.commit()
+
+        applied = {
+            row["name"]
+            for row in await self.db.execute_fetchall("SELECT name FROM _migrations")
+        }
+
+        for sql_file in sorted(MIGRATIONS_DIR.glob("*.sql")):
+            if sql_file.name in applied:
+                continue
+            logger.info("Applying migration: %s", sql_file.name)
+            sql = sql_file.read_text()
+            # Split on semicolons to handle multiple statements
+            for statement in sql.split(";"):
+                statement = statement.strip()
+                if statement and not statement.startswith("CREATE TABLE IF NOT EXISTS _migrations"):
+                    await self.db.execute(statement)
+            await self.db.execute(
+                "INSERT INTO _migrations (name, applied_at) VALUES (?, ?)",
+                (sql_file.name, _now()),
+            )
+            await self.db.commit()
+
+    # --- Conversations ---
+
+    async def create_conversation(
+        self, vault_id: str = "daily", matrix_room_id: str | None = None
+    ) -> Conversation:
+        conv = Conversation(
+            id=_uuid(),
+            created_at=_now(),
+            updated_at=_now(),
+            status="active",
+            vault_id=vault_id,
+            matrix_room_id=matrix_room_id,
+        )
+        await self.db.execute(
+            "INSERT INTO conversations "
+            "(id, created_at, updated_at, status, vault_id, matrix_room_id) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (conv.id, conv.created_at, conv.updated_at, conv.status,
+             conv.vault_id, conv.matrix_room_id),
+        )
+        await self.db.commit()
+        return conv
+
+    async def get_active_conversation(
+        self, vault_id: str = "daily"
+    ) -> Conversation | None:
+        row = await self.db.execute_fetchall(
+            "SELECT * FROM conversations WHERE status='active' AND vault_id=? "
+            "ORDER BY created_at DESC LIMIT 1",
+            (vault_id,),
+        )
+        return _row_to_conversation(row[0]) if row else None
+
+    async def get_conversation(self, conv_id: str) -> Conversation | None:
+        row = await self.db.execute_fetchall(
+            "SELECT * FROM conversations WHERE id=?", (conv_id,)
+        )
+        return _row_to_conversation(row[0]) if row else None
+
+    async def archive_conversation(self, conv_id: str) -> None:
+        await self.db.execute(
+            "UPDATE conversations SET status='done', updated_at=? WHERE id=?",
+            (_now(), conv_id),
+        )
+        await self.db.commit()
+
+    # --- Ephemeral room queries ---
+
+    async def get_conversation_by_room(
+        self, matrix_room_id: str
+    ) -> Conversation | None:
+        """Get the active conversation for an ephemeral room."""
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM conversations WHERE matrix_room_id=? AND status='active' "
+            "ORDER BY created_at DESC LIMIT 1",
+            (matrix_room_id,),
+        )
+        return _row_to_conversation(rows[0]) if rows else None
+
+    async def get_active_rooms_for_vault(
+        self, vault_id: str
+    ) -> list[Conversation]:
+        """All active conversations with a matrix_room_id for a vault.
+        Used by !status and the ephemeral room cache loader."""
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM conversations WHERE vault_id=? AND status='active' "
+            "AND matrix_room_id IS NOT NULL ORDER BY updated_at DESC",
+            (vault_id,),
+        )
+        return [_row_to_conversation(r) for r in rows]
+
+    async def count_active_rooms_for_vault(self, vault_id: str) -> int:
+        """Count active ephemeral rooms for room naming."""
+        rows = await self.db.execute_fetchall(
+            "SELECT COUNT(*) as cnt FROM conversations "
+            "WHERE vault_id=? AND status='active' AND matrix_room_id IS NOT NULL",
+            (vault_id,),
+        )
+        return rows[0]["cnt"]
+
+    async def get_all_conversations_for_room(
+        self, matrix_room_id: str
+    ) -> list[Conversation]:
+        """All conversations (active and done) for a room. For cascade delete."""
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM conversations WHERE matrix_room_id=?",
+            (matrix_room_id,),
+        )
+        return [_row_to_conversation(r) for r in rows]
+
+    # --- Session management ---
+
+    async def update_conversation_room(
+        self,
+        conv_id: str,
+        matrix_room_id: str,
+        room_title: str,
+        claude_session_id: str,
+    ) -> None:
+        """Set room details after the Matrix room is created."""
+        await self.db.execute(
+            "UPDATE conversations SET matrix_room_id=?, room_title=?, "
+            "claude_session_id=?, updated_at=? WHERE id=?",
+            (matrix_room_id, room_title, claude_session_id, _now(), conv_id),
+        )
+        await self.db.commit()
+
+    async def clear_session(self, conv_id: str) -> None:
+        """Clear claude_session_id so the next ask_claude job starts fresh."""
+        await self.db.execute(
+            "UPDATE conversations SET claude_session_id=NULL, updated_at=? "
+            "WHERE id=?",
+            (_now(), conv_id),
+        )
+        await self.db.commit()
+
+    async def touch_conversation(self, conv_id: str) -> None:
+        """Bump updated_at and clear cleanup_warned_at (resets inactivity clock)."""
+        await self.db.execute(
+            "UPDATE conversations SET updated_at=?, cleanup_warned_at=NULL "
+            "WHERE id=?",
+            (_now(), conv_id),
+        )
+        await self.db.commit()
+
+    # --- Cleanup ---
+
+    async def delete_conversation_cascade(self, conv_id: str) -> None:
+        """Hard-delete a conversation, its messages, and its jobs."""
+        await self.db.execute(
+            "DELETE FROM jobs WHERE conversation_id=?", (conv_id,)
+        )
+        await self.db.execute(
+            "DELETE FROM messages WHERE conversation_id=?", (conv_id,)
+        )
+        await self.db.execute(
+            "DELETE FROM conversations WHERE id=?", (conv_id,)
+        )
+        await self.db.commit()
+
+    async def get_stale_rooms(
+        self, stale_days: int = 30, warn_days: int = 23
+    ) -> tuple[list[Conversation], list[Conversation]]:
+        """Find rooms needing warnings and rooms needing deletion.
+        Returns (to_warn, to_delete)."""
+        from datetime import timedelta
+        now = datetime.now(timezone.utc)
+        warn_cutoff = (now - timedelta(days=warn_days)).isoformat()
+        delete_cutoff = (now - timedelta(days=stale_days)).isoformat()
+
+        warn_rows = await self.db.execute_fetchall(
+            "SELECT * FROM conversations WHERE status='active' "
+            "AND matrix_room_id IS NOT NULL "
+            "AND updated_at < ? AND cleanup_warned_at IS NULL",
+            (warn_cutoff,),
+        )
+        delete_rows = await self.db.execute_fetchall(
+            "SELECT * FROM conversations WHERE status='active' "
+            "AND matrix_room_id IS NOT NULL AND updated_at < ?",
+            (delete_cutoff,),
+        )
+        return (
+            [_row_to_conversation(r) for r in warn_rows],
+            [_row_to_conversation(r) for r in delete_rows],
+        )
+
+    async def mark_cleanup_warned(self, conv_id: str) -> None:
+        """Record that the cleanup warning was sent."""
+        await self.db.execute(
+            "UPDATE conversations SET cleanup_warned_at=? WHERE id=?",
+            (_now(), conv_id),
+        )
+        await self.db.commit()
+
+    # --- Messages ---
+
+    async def create_message(
+        self,
+        conversation_id: str,
+        role: str,
+        content_text: str | None = None,
+        audio_path: str | None = None,
+        transcription: str | None = None,
+        vault_context: list | None = None,
+        vault_changes: list | None = None,
+        matrix_event_id: str | None = None,
+        vault_id: str = "daily",
+    ) -> Message:
+        msg = Message(
+            id=_uuid(),
+            conversation_id=conversation_id,
+            role=role,
+            content_text=content_text,
+            timestamp=_now(),
+            audio_path=audio_path,
+            transcription=transcription,
+            vault_context=json.dumps(vault_context) if vault_context else None,
+            vault_changes=json.dumps(vault_changes) if vault_changes else None,
+            matrix_event_id=matrix_event_id,
+            vault_id=vault_id,
+        )
+        await self.db.execute(
+            "INSERT INTO messages "
+            "(id, conversation_id, role, content_text, audio_path, transcription, "
+            "tts_audio_path, vault_context, vault_changes, timestamp, matrix_event_id, "
+            "vault_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                msg.id, msg.conversation_id, msg.role, msg.content_text,
+                msg.audio_path, msg.transcription, msg.tts_audio_path,
+                msg.vault_context, msg.vault_changes, msg.timestamp,
+                msg.matrix_event_id, msg.vault_id,
+            ),
+        )
+        await self.db.commit()
+        return msg
+
+    async def get_conversation_messages(
+        self, conversation_id: str, limit: int = 20
+    ) -> list[Message]:
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM messages WHERE conversation_id=? "
+            "ORDER BY timestamp DESC LIMIT ?",
+            (conversation_id, limit),
+        )
+        # Return in chronological order
+        return [_row_to_message(r) for r in reversed(rows)]
+
+    # --- Jobs ---
+
+    async def create_job(
+        self,
+        conversation_id: str,
+        job_type: str,
+        payload: dict,
+        message_id: str | None = None,
+        vault_id: str = "daily",
+    ) -> Job:
+        job = Job(
+            id=_uuid(),
+            conversation_id=conversation_id,
+            type=job_type,
+            status="pending",
+            payload=json.dumps(payload),
+            created_at=_now(),
+            message_id=message_id,
+            vault_id=vault_id,
+        )
+        await self.db.execute(
+            "INSERT INTO jobs "
+            "(id, conversation_id, message_id, type, status, payload, created_at, "
+            "vault_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (job.id, job.conversation_id, job.message_id, job.type,
+             job.status, job.payload, job.created_at, job.vault_id),
+        )
+        await self.db.commit()
+        return job
+
+    async def get_pending_job(self) -> Job | None:
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM jobs WHERE status='pending' ORDER BY created_at ASC LIMIT 1"
+        )
+        return _row_to_job(rows[0]) if rows else None
+
+    async def claim_job(self, job_id: str) -> bool:
+        cursor = await self.db.execute(
+            "UPDATE jobs SET status='processing', picked_up_at=? "
+            "WHERE id=? AND status='pending'",
+            (_now(), job_id),
+        )
+        await self.db.commit()
+        return cursor.rowcount == 1
+
+    async def complete_job(self, job_id: str, result: dict) -> bool:
+        cursor = await self.db.execute(
+            "UPDATE jobs SET status='done', result=?, completed_at=? "
+            "WHERE id=? AND status='processing'",
+            (json.dumps(result), _now(), job_id),
+        )
+        await self.db.commit()
+        return cursor.rowcount == 1
+
+    async def fail_job(self, job_id: str, error: str) -> bool:
+        cursor = await self.db.execute(
+            "UPDATE jobs SET status='failed', error=?, completed_at=? "
+            "WHERE id=? AND status='processing'",
+            (error, _now(), job_id),
+        )
+        await self.db.commit()
+        return cursor.rowcount == 1
+
+    async def reap_stale_processing_jobs(
+        self, max_retries: int
+    ) -> tuple[list[Job], list[Job]]:
+        """Recover jobs stuck in 'processing' state from a previous worker run.
+
+        Called once at bee1 backend startup (from main.lifespan), before
+        the bot starts sending messages. For each row with status='processing':
+          - If retry_count < max_retries: increment retry_count, reset
+            status to 'pending', clear picked_up_at. Returned in the first
+            list so the worker's polling loop will pick it up again.
+          - Else: mark status='failed' with a clear error message and
+            set completed_at. Returned in the second list so the bot
+            drainer can post a "please resend" notification in the
+            corresponding vault's Matrix room.
+
+        Note on the audio file lifecycle: when a transcribe job hits the
+        retry cap and is marked failed, its `.ogg` at /data/audio/<uuid>.ogg
+        is NOT cleaned up by this method. Audio orphaning at the retry cap
+        is an explicit non-goal of this fix — same behavior as the existing
+        fail_job path.
+
+        The caller is responsible for all logging and notifications. This
+        method only mutates rows and returns the changes.
+        """
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM jobs WHERE status='processing' ORDER BY created_at ASC"
+        )
+        requeued: list[Job] = []
+        failed: list[Job] = []
+        for row in rows:
+            job = _row_to_job(row)
+            if job.retry_count < max_retries:
+                await self.db.execute(
+                    "UPDATE jobs SET status='pending', "
+                    "retry_count=retry_count+1, picked_up_at=NULL "
+                    "WHERE id=?",
+                    (job.id,),
+                )
+                job.status = "pending"
+                job.retry_count += 1
+                job.picked_up_at = None
+                requeued.append(job)
+            else:
+                error_msg = (
+                    f"worker restarted mid-job after {job.retry_count} "
+                    f"auto-retries; resend to try again"
+                )
+                completed_at = _now()
+                await self.db.execute(
+                    "UPDATE jobs SET status='failed', error=?, completed_at=? "
+                    "WHERE id=?",
+                    (error_msg, completed_at, job.id),
+                )
+                job.status = "failed"
+                job.error = error_msg
+                job.completed_at = completed_at
+                failed.append(job)
+        await self.db.commit()
+        return requeued, failed
+
+    async def get_job(self, job_id: str) -> Job | None:
+        rows = await self.db.execute_fetchall(
+            "SELECT * FROM jobs WHERE id=?", (job_id,)
+        )
+        return _row_to_job(rows[0]) if rows else None
+
+    async def count_pending_jobs(self, vault_id: str | None = None) -> int:
+        if vault_id is None:
+            rows = await self.db.execute_fetchall(
+                "SELECT COUNT(*) as cnt FROM jobs WHERE status='pending'"
+            )
+        else:
+            rows = await self.db.execute_fetchall(
+                "SELECT COUNT(*) as cnt FROM jobs WHERE status='pending' AND vault_id=?",
+                (vault_id,),
+            )
+        return rows[0]["cnt"]
+
+    # --- Worker state ---
+
+    async def set_worker_state(self, key: str, value: str) -> None:
+        await self.db.execute(
+            "INSERT INTO worker_state (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+        await self.db.commit()
+
+    async def get_worker_state(self, key: str) -> str | None:
+        rows = await self.db.execute_fetchall(
+            "SELECT value FROM worker_state WHERE key=?", (key,)
+        )
+        return rows[0]["value"] if rows else None
+
+    async def is_worker_online(self, timeout: int = 60) -> bool:
+        last_hb = await self.get_worker_state("last_heartbeat_at")
+        if not last_hb:
+            return False
+        last_dt = datetime.fromisoformat(last_hb)
+        now_dt = datetime.now(timezone.utc)
+        return (now_dt - last_dt).total_seconds() < timeout
+
+    # --- Vault index ---
+
+    async def vault_index_clear(self, vault_id: str | None = None) -> None:
+        """Clear FTS5 vault index. If vault_id is None, clears all vaults
+        (legacy behavior). If a vault_id is given, only that vault's rows
+        are removed."""
+        if vault_id is None:
+            await self.db.execute("DELETE FROM vault_index")
+        else:
+            await self.db.execute(
+                "DELETE FROM vault_index WHERE vault_id=?", (vault_id,)
+            )
+        await self.db.commit()
+
+    async def vault_index_add(
+        self,
+        path: str,
+        title: str,
+        content: str,
+        tags: str,
+        vault_id: str = "daily",
+    ) -> None:
+        await self.db.execute(
+            "INSERT INTO vault_index (vault_id, path, title, content, tags) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (vault_id, path, title, content, tags),
+        )
+
+    async def vault_index_commit(self) -> None:
+        await self.db.commit()
+
+    async def vault_search(
+        self, query: str, limit: int = 10, vault_id: str | None = None
+    ) -> list[dict]:
+        """FTS5 search across the vault index.
+
+        If vault_id is None, searches across all vaults (legacy behavior).
+        If a vault_id is given, results are scoped to that vault only.
+        """
+        # Sanitize: keep only alphanumeric words, skip FTS5 operators
+        fts5_operators = {"AND", "OR", "NOT", "NEAR"}
+        words = []
+        for word in query.split():
+            cleaned = "".join(c for c in word if c.isalnum())
+            if cleaned and cleaned.upper() not in fts5_operators:
+                words.append(cleaned)
+        if not words:
+            return []
+        fts_query = " OR ".join(words)
+        if vault_id is None:
+            rows = await self.db.execute_fetchall(
+                "SELECT path, title, "
+                "snippet(vault_index, 2, '>>>', '<<<', '...', 32) as snippet, "
+                "rank FROM vault_index WHERE vault_index MATCH ? "
+                "ORDER BY rank LIMIT ?",
+                (fts_query, limit),
+            )
+        else:
+            rows = await self.db.execute_fetchall(
+                "SELECT path, title, "
+                "snippet(vault_index, 2, '>>>', '<<<', '...', 32) as snippet, "
+                "rank FROM vault_index WHERE vault_index MATCH ? AND vault_id=? "
+                "ORDER BY rank LIMIT ?",
+                (fts_query, vault_id, limit),
+            )
+        return [dict(r) for r in rows]
+
+
+# --- Helpers ---
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _row_to_conversation(row: aiosqlite.Row) -> Conversation:
+    return Conversation(
+        id=row["id"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        status=row["status"],
+        matrix_thread_id=row["matrix_thread_id"],
+        vault_id=row["vault_id"],
+        matrix_room_id=row["matrix_room_id"],
+        claude_session_id=row["claude_session_id"],
+        room_title=row["room_title"],
+        cleanup_warned_at=row["cleanup_warned_at"],
+    )
+
+
+def _row_to_message(row: aiosqlite.Row) -> Message:
+    return Message(
+        id=row["id"],
+        conversation_id=row["conversation_id"],
+        role=row["role"],
+        content_text=row["content_text"],
+        timestamp=row["timestamp"],
+        audio_path=row["audio_path"],
+        transcription=row["transcription"],
+        tts_audio_path=row["tts_audio_path"],
+        vault_context=row["vault_context"],
+        vault_changes=row["vault_changes"],
+        matrix_event_id=row["matrix_event_id"],
+        vault_id=row["vault_id"],
+    )
+
+
+def _row_to_job(row: aiosqlite.Row) -> Job:
+    return Job(
+        id=row["id"],
+        conversation_id=row["conversation_id"],
+        type=row["type"],
+        status=row["status"],
+        payload=row["payload"],
+        created_at=row["created_at"],
+        message_id=row["message_id"],
+        result=row["result"],
+        error=row["error"],
+        picked_up_at=row["picked_up_at"],
+        completed_at=row["completed_at"],
+        vault_id=row["vault_id"],
+        retry_count=row["retry_count"],
+    )

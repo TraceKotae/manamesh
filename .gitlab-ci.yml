@@ -15,5 +15,6 @@ include:
   - local: app/dnd-worker/.gitlab-ci.yml
   - local: app/craig/.gitlab-ci.yml
   - local: app/claude/.gitlab-ci.yml
+  - local: app/obsidianai/.gitlab-ci.yml
   - local: sites/landing/.gitlab-ci.yml
   - local: ci/diagnostics.yml

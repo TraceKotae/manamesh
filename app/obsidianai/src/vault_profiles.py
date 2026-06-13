@@ -1,0 +1,261 @@
+"""Multi-vault profile abstraction.
+
+A VaultProfile bundles all the per-vault state: which Matrix room belongs
+to it, where the vault repo is, where the local clones live, which system
+prompt file to load, which Claude Code knobs to apply, and any read-only
+mirror mounts (used by the DM creative assistant to read the player-facing
+campaign vault).
+
+The list of profiles is loaded from a YAML file (path given by env var
+`VAULT_PROFILES_PATH`), which is mandatory on manamesh. Both the backend
+process and the worker process load the same YAML file, so they always
+agree on the profile set.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, Field, field_validator
+
+VAULT_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+QUARTZ_SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+
+# A room alias localpart is the part between the leading '#' and the ':server'
+# (e.g. in '#obsidianai-daily:matrix.manamesh.org' the localpart is
+# 'obsidianai-daily'). Synapse accepts a fairly broad grammar, but we derive
+# ours from VAULT_ID_RE (lowercase ascii + underscore) plus a fixed prefix and
+# suffix, so the result is always a conservative, legal localpart. This regex
+# is the guard for that derived value.
+ALIAS_LOCALPART_RE = re.compile(r"^[a-z0-9._=/+-]+$")
+
+# Prefix for the bot-provisioned orchestrator room / Space aliases. The
+# orchestrator room for vault `daily` is `#obsidianai-daily:<server>` and its
+# Space is `#obsidianai-daily-space:<server>`.
+ALIAS_PREFIX = "obsidianai-"
+ALIAS_SPACE_SUFFIX = "-space"
+
+
+class ReadOnlyMount(BaseModel):
+    """A read-only mirror of another git repository, mounted into the
+    writable vault as a symlink. Used by the DM bot to read the player-
+    facing campaign vault without ever writing to it.
+
+    Phase 1 ships the schema only — the actual symlink machinery and
+    pull-on-job logic land in phase 3.
+    """
+
+    git_url: str
+    local_path: Path
+    mount_into: Path  # symlink path inside the writable vault clone
+
+
+class VaultProfile(BaseModel):
+    """Per-vault state. The list of profiles is the only multi-vault
+    knob the rest of the codebase needs to read.
+
+    Field reference:
+
+    - id: stable slug used as the vault_id column value and as a path
+      component. Must match VAULT_ID_RE (lowercase ascii, snake_case,
+      starts with a letter, max 32 chars).
+    - display_name: human-readable name for log lines and bot replies.
+    - matrix_room_id: the Matrix room this profile is bound to. Strict
+      1:1 — the bot routes incoming events by room_id to the matching
+      profile. Two profiles cannot share a room.
+      OPTIONAL: the bot self-provisions its orchestrator room on startup
+      (see bot/bootstrap.ensure_orchestrator_rooms) and fills this field
+      in-memory from the resolved alias. When it is set (either pinned in
+      the YAML or filled at runtime) the room routing works identically;
+      the only requirement is that it is populated before the sync loop
+      begins, which the bootstrap guarantees.
+    - git_url: writable vault repo URL — a CLEAN https URL with NO embedded
+      token (e.g. https://gitlab.manamesh.org/campaigns/obsidianbuddy.git).
+      The GitLab write token is injected at runtime from OBSIDIANAI_GITLAB_TOKEN
+      (see worker/vault/git_ops.py), never stored in the URL or this YAML.
+    - worker_vault_path: full clone the worker uses as Claude Code's
+      cwd. Per-profile so the daily and DM vaults don't collide.
+    - index_path: shallow clone the bee1 backend uses to populate the
+      FTS5 vault_index. Per-profile.
+    - system_prompt_file: path to the per-profile system prompt
+      markdown file. Relative paths are resolved against the worker's
+      prompts directory (bee1/worker/claude/prompts/). Absolute paths
+      pass through.
+    - taxonomy: "freeform" (default) keeps the existing daily-bot
+      behavior. "dnd" enables phase 3 features (entity-index injection,
+      content/<Category>/ structure awareness).
+    - read_only_mounts: list of read-only mirrors symlinked into the
+      writable vault. Phase 3 wires these up; phase 1 ships the schema
+      only.
+    - allowed_tools / max_turns / model / effort: per-profile overrides
+      of the global Claude Code defaults. None means "use the global
+      default", which keeps the daily profile on opus / max / 25 turns.
+    - quartz_render: whether this vault publishes to a Quartz site.
+    - quartz_slug: URL path component for the Quartz site (e.g. "buddy"
+      serves at /buddy/). Also the subdirectory name under the sites
+      base path. Must be set when quartz_render is true. Hyphens allowed
+      (URL-friendly), distinct from vault ID regex which uses underscores.
+    """
+
+    id: str
+    display_name: str
+    matrix_room_id: str | None = None
+    git_url: str
+    worker_vault_path: Path
+    index_path: Path
+    system_prompt_file: Path
+    taxonomy: Literal["freeform", "dnd"] = "freeform"
+    read_only_mounts: list[ReadOnlyMount] = Field(default_factory=list)
+    allowed_tools: list[str] | None = None
+    max_turns: int | None = None
+    model: str | None = None
+    effort: str | None = None
+    quartz_render: bool = False
+    quartz_slug: str | None = None
+    matrix_space_id: str | None = None  # Space to add ephemeral rooms to
+
+    @field_validator("id")
+    @classmethod
+    def _validate_id(cls, v: str) -> str:
+        if not VAULT_ID_RE.match(v):
+            raise ValueError(
+                f"vault id {v!r} must match {VAULT_ID_RE.pattern} "
+                f"(lowercase ascii, starts with letter, snake_case, max 32 chars)"
+            )
+        return v
+
+    @field_validator("quartz_slug")
+    @classmethod
+    def _validate_quartz_slug(cls, v: str | None) -> str | None:
+        if v is not None and not QUARTZ_SLUG_RE.match(v):
+            raise ValueError(
+                f"quartz_slug {v!r} must match {QUARTZ_SLUG_RE.pattern} "
+                f"(lowercase ascii, starts with letter, hyphens ok, max 32 chars)"
+            )
+        return v
+
+    # --- Self-provisioned alias derivation ---
+    #
+    # The bot owns its two orchestrator-side rooms (the orchestrator room and
+    # its Space) and addresses them by a *stable* alias derived from the
+    # profile id, so a second boot resolves the same alias and reuses the same
+    # room (idempotency). Because `id` is already constrained to VAULT_ID_RE
+    # (lowercase ascii, snake_case), the derived localpart is always legal; we
+    # assert that with ALIAS_LOCALPART_RE so a future loosening of VAULT_ID_RE
+    # can't silently produce an illegal alias.
+
+    def room_alias_localpart(self) -> str:
+        """Stable alias localpart for this profile's orchestrator room,
+        e.g. 'obsidianai-daily'. Does NOT include the leading '#' or the
+        ':server' suffix (matrix-nio's room_create `alias` kwarg wants the
+        localpart only)."""
+        return _validate_alias_localpart(f"{ALIAS_PREFIX}{self.id}")
+
+    def space_alias_localpart(self) -> str:
+        """Stable alias localpart for this profile's Space,
+        e.g. 'obsidianai-daily-space'."""
+        return _validate_alias_localpart(
+            f"{ALIAS_PREFIX}{self.id}{ALIAS_SPACE_SUFFIX}"
+        )
+
+    def room_alias(self, server_name: str) -> str:
+        """Full room alias including '#' and ':server',
+        e.g. '#obsidianai-daily:matrix.manamesh.org'."""
+        return f"#{self.room_alias_localpart()}:{server_name}"
+
+    def space_alias(self, server_name: str) -> str:
+        """Full Space alias, e.g. '#obsidianai-daily-space:matrix.manamesh.org'."""
+        return f"#{self.space_alias_localpart()}:{server_name}"
+
+
+def _validate_alias_localpart(localpart: str) -> str:
+    """Assert a derived alias localpart is legal, then return it. Raises
+    ValueError otherwise. Pure + cheap so callers (the alias-derivation
+    methods) can call it on every access without caching."""
+    if not ALIAS_LOCALPART_RE.match(localpart):
+        raise ValueError(
+            f"derived alias localpart {localpart!r} is not a legal Matrix "
+            f"alias localpart (must match {ALIAS_LOCALPART_RE.pattern})"
+        )
+    return localpart
+
+
+def load_profiles(yaml_path: Path | str | None) -> list[VaultProfile]:
+    """Load vault profiles from the YAML file at `yaml_path` (mandatory).
+
+    `yaml_path` must point to a YAML file that lists all profiles
+    explicitly. Raises RuntimeError if it is unset/missing, or ValueError
+    if the YAML is malformed or has duplicate IDs / rooms / slugs.
+    """
+    if yaml_path is None or not Path(yaml_path).exists():
+        raise RuntimeError(
+            f"vault profiles YAML not found (VAULT_PROFILES_PATH={yaml_path!r}); "
+            "set VAULT_PROFILES_PATH to a readable YAML file"
+        )
+    return _load_from_yaml(Path(yaml_path))
+
+
+def _load_from_yaml(path: Path) -> list[VaultProfile]:
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        raise ValueError(
+            f"vault profiles YAML at {path} must be a list at the top level"
+        )
+    profiles = [VaultProfile(**entry) for entry in raw]
+    seen_ids: set[str] = set()
+    seen_rooms: set[str] = set()
+    seen_slugs: set[str] = set()
+    for p in profiles:
+        if p.id in seen_ids:
+            raise ValueError(f"duplicate vault profile id: {p.id!r}")
+        # matrix_room_id is optional (the bot self-provisions and fills it at
+        # runtime). Only pinned, non-None values are checked for the strict
+        # 1:1 binding — two profiles still cannot share an explicit room. The
+        # derived aliases are unique by construction (prefix + unique id), so
+        # bootstrap-provisioned rooms never collide.
+        if p.matrix_room_id is not None:
+            if p.matrix_room_id in seen_rooms:
+                raise ValueError(
+                    f"duplicate matrix_room_id {p.matrix_room_id!r} "
+                    f"(profiles must have a strict 1:1 room binding)"
+                )
+            seen_rooms.add(p.matrix_room_id)
+        if p.quartz_slug and p.quartz_slug in seen_slugs:
+            raise ValueError(
+                f"duplicate quartz_slug {p.quartz_slug!r} "
+                f"(each Quartz site needs a unique URL path)"
+            )
+        seen_ids.add(p.id)
+        if p.quartz_slug:
+            seen_slugs.add(p.quartz_slug)
+    if not profiles:
+        raise ValueError(
+            f"vault profiles YAML at {path} is empty — at least one profile required"
+        )
+    return profiles
+
+
+def get_profile_by_room(
+    profiles: list[VaultProfile], room_id: str
+) -> VaultProfile | None:
+    """Look up a profile by its bound Matrix room ID. Returns None if no
+    profile owns that room — the bot uses this to silently drop events
+    from rooms it isn't configured for."""
+    for p in profiles:
+        if p.matrix_room_id == room_id:
+            return p
+    return None
+
+
+def get_profile_by_id(
+    profiles: list[VaultProfile], vault_id: str
+) -> VaultProfile | None:
+    """Look up a profile by its id. Returns None if not found — used by
+    the worker to resolve a profile from a job's vault_id field, and by
+    the API router to resolve a profile when sending bot replies."""
+    for p in profiles:
+        if p.id == vault_id:
+            return p
+    return None

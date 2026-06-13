@@ -1,0 +1,75 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from vault_profiles import VaultProfile, load_profiles
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # Matrix
+    matrix_homeserver: str
+    matrix_user_id: str
+    matrix_access_token: str
+    # The human who co-owns the self-provisioned orchestrator rooms + Spaces.
+    # On startup the bot creates each profile's room/Space (as a Synapse
+    # admin) and invites this mxid at power level 100, so there is zero manual
+    # room creation. Read from env MATRIX_OWNER_ID, e.g.
+    # "@daniel:matrix.manamesh.org".
+    matrix_owner_id: str
+
+    # Server
+    api_host: str = "0.0.0.0"
+    api_port: int = 8100
+
+    # Database
+    db_path: str = "/data/assistant.db"
+
+    # Vault profiles — the single source of truth (mandatory on manamesh,
+    # set via VAULT_PROFILES_PATH). Per-vault rooms, repos, paths, Spaces
+    # and slugs all come from this YAML; there is no singleton fallback.
+    vault_profiles_path: str | None = None
+
+    # Reindex every profile's FTS5 index on startup.
+    vault_reindex_on_startup: bool = True
+
+    # Audio
+    audio_path: str = "/data/audio"
+
+    # Attachments (staging area for files downloaded from Matrix)
+    attachments_path: str = "/data/attachments/incoming"
+
+    # Web allowlist (Phase: web search & downloads — managed via !allow / !disallow)
+    web_allowlist_path: str = "/data/web-allowlist.txt"
+
+    # Quartz-rendered sites (multi-site: one subdirectory per vault slug)
+    quartz_base_url: str = ""  # e.g. "https://vault.manamesh.org"
+    gitlab_api_url: str = "https://gitlab.manamesh.org/api/v4"
+    gitlab_project_id: str = ""  # Numeric project ID of obsidianbuddy
+    gitlab_token: str = ""  # Token for GitLab API (read_api scope)
+
+    # Worker
+    worker_heartbeat_timeout: int = 60
+
+    # Ephemeral room cleanup
+    room_stale_days: int = 30
+    room_warn_days: int = 23
+
+    # Stale-job recovery: max number of automatic retries for a job stuck
+    # in 'processing' state at bee1 backend startup. Each restart bumps a
+    # job's retry_count; once it hits this cap the job is marked failed
+    # and the bot posts a "please resend" notification in the matching
+    # vault's room. Default 2 — one is too parsimonious, more risks
+    # poison-message loops on a genuinely broken payload.
+    job_max_auto_retries: int = 2
+
+    # Logging
+    log_level: str = "INFO"
+
+    def get_vault_profiles(self) -> list[VaultProfile]:
+        """Load and return the list of configured vault profiles.
+
+        Reads the YAML at `vault_profiles_path` (mandatory). Each call
+        re-reads the file — main.py calls this once at startup and stores
+        the result on app.state.
+        """
+        return load_profiles(self.vault_profiles_path)

@@ -1,0 +1,230 @@
+import logging
+import os
+import signal
+import sys
+import threading
+from pathlib import Path
+
+from api_client import Bee1Client
+from config import Settings
+from handlers.ask_claude import handle_ask_claude
+from handlers.create_room import handle_create_room
+from handlers.transcribe import handle_transcribe
+from usage_gate import UsageGate
+from vault.git_ops import ensure_vault
+from vault_profiles import ReadOnlyMount, VaultProfile, get_profile_by_id
+
+logger = logging.getLogger(__name__)
+
+HANDLERS = {
+    "ask_claude": handle_ask_claude,
+    "transcribe": handle_transcribe,
+    "create_room": handle_create_room,
+}
+
+_shutdown = threading.Event()
+
+
+def heartbeat_loop(client: Bee1Client, interval: int) -> None:
+    """Send heartbeats to bee1 on a regular interval."""
+    while not _shutdown.is_set():
+        client.send_heartbeat()
+        _shutdown.wait(interval)
+
+
+def _setup_read_only_mount(
+    writable_vault_path: Path, mount: ReadOnlyMount
+) -> None:
+    """Clone (or pull) a read-only mirror at mount.local_path and symlink
+    it into the writable vault at mount.mount_into.
+
+    The result is that the writable vault has a directory entry like
+    `_player/` that points at the cloned mirror, so Claude can read it
+    as part of its cwd. The mount.local_path lives outside the writable
+    vault so it survives `git status` and `git clean`.
+
+    The symlink is idempotent: if it already exists and points at the
+    correct target, no-op. If it points at the wrong target, recreate.
+    If a non-symlink file/dir blocks the path, refuse loudly rather than
+    deleting it.
+    """
+    # 1. Clone or pull the read-only mirror
+    mount_local = str(mount.local_path)
+    logger.info(
+        "Ensuring read-only mount %s at %s", mount.git_url, mount_local
+    )
+    ensure_vault(mount.git_url, mount_local, latest_branch=True)
+
+    # 2. Resolve the symlink path inside the writable vault. Relative
+    # mount_into paths are interpreted relative to the writable vault.
+    if mount.mount_into.is_absolute():
+        link_path = mount.mount_into
+    else:
+        link_path = writable_vault_path / mount.mount_into
+    target = mount.local_path
+
+    # 3. Create the parent dir if needed (e.g. for mount_into=foo/_player)
+    link_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # 4. Idempotent symlink creation
+    if link_path.is_symlink():
+        try:
+            current_target = os.readlink(link_path)
+        except OSError:
+            current_target = None
+        if current_target and Path(current_target).resolve() == target.resolve():
+            return  # already correct
+        link_path.unlink()
+    elif link_path.exists():
+        raise RuntimeError(
+            f"refusing to replace non-symlink at {link_path} "
+            f"(read-only mount target was {target})"
+        )
+
+    link_path.symlink_to(target, target_is_directory=True)
+    logger.info("Symlinked %s -> %s", link_path, target)
+
+
+def polling_loop(
+    client: Bee1Client,
+    config: Settings,
+    profiles: list[VaultProfile],
+    usage_gate: UsageGate,
+) -> None:
+    """Main job processing loop.
+
+    Each claimed job carries a `vault_id`. The dispatcher resolves it to
+    a VaultProfile from the configured list and passes the profile to the
+    handler. Jobs whose vault_id has no matching profile are failed with a
+    clear error rather than running against the wrong vault.
+    """
+    while not _shutdown.is_set():
+        job = None
+        try:
+            job = client.get_pending_job()
+            if job is None:
+                _shutdown.wait(config.poll_interval)
+                continue
+
+            # Usage gate: check before claiming. Job stays pending if paused.
+            if not usage_gate.allows_processing():
+                _shutdown.wait(config.poll_interval)
+                continue
+
+            job_id = job["id"]
+            job_type = job["type"]
+            job_vault_id = job.get("vault_id", "daily")
+            logger.info(
+                "Picked up job %s (type=%s, vault=%s)",
+                job_id, job_type, job_vault_id,
+            )
+
+            if not client.claim_job(job_id):
+                logger.warning("Failed to claim job %s, skipping", job_id)
+                continue
+
+            profile = get_profile_by_id(profiles, job_vault_id)
+            if profile is None:
+                msg = (
+                    f"job {job_id} references unknown vault_id={job_vault_id!r}; "
+                    f"configured profiles: {[p.id for p in profiles]}"
+                )
+                logger.error(msg)
+                client.fail_job(job_id, msg)
+                continue
+
+            handler = HANDLERS.get(job_type)
+            if handler is None:
+                client.fail_job(job_id, f"Unknown job type: {job_type}")
+                continue
+
+            result = handler(job, client, config, profile)
+            client.complete_job(job_id, result)
+            logger.info("Completed job %s", job_id)
+
+        except KeyboardInterrupt:
+            break
+        except Exception as e:
+            logger.exception("Error processing job")
+            if job:
+                try:
+                    client.fail_job(job["id"], str(e))
+                except Exception:
+                    logger.exception("Failed to report job failure")
+            _shutdown.wait(config.poll_interval)
+
+
+def main() -> None:
+    settings = Settings()
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        stream=sys.stdout,
+    )
+
+    client = Bee1Client(settings.bee1_api_url)
+
+    # Set up graceful shutdown
+    def shutdown_handler(signum, frame):
+        logger.info("Received signal %s, shutting down", signum)
+        _shutdown.set()
+
+    signal.signal(signal.SIGTERM, shutdown_handler)
+    signal.signal(signal.SIGINT, shutdown_handler)
+
+    # Load profiles (YAML or compat-shim from legacy env vars). Same source
+    # of truth as the bee1 backend — both processes read the same file.
+    profiles = settings.get_vault_profiles()
+    logger.info(
+        "Loaded %d vault profile(s): %s",
+        len(profiles), ", ".join(p.id for p in profiles),
+    )
+
+    # Ensure each profile's full clone is available before processing jobs.
+    # The worker uses these as cwd for Claude Code. Failures here are
+    # tolerated (lazy retry on first job for that vault). Read-only mounts
+    # are also cloned and symlinked into the writable vault here so Claude
+    # can read them as part of its working directory.
+    for profile in profiles:
+        worker_path = str(profile.worker_vault_path)
+        logger.info(
+            "Ensuring vault %s available at %s", profile.id, worker_path
+        )
+        try:
+            ensure_vault(profile.git_url, worker_path)
+        except Exception:
+            logger.exception(
+                "Failed to initialize vault %s (will retry on first job)",
+                profile.id,
+            )
+
+        for mount in profile.read_only_mounts:
+            try:
+                _setup_read_only_mount(profile.worker_vault_path, mount)
+            except Exception:
+                logger.exception(
+                    "Failed to set up read-only mount %s for vault %s",
+                    mount.local_path, profile.id,
+                )
+
+    # Start heartbeat thread
+    heartbeat_thread = threading.Thread(
+        target=heartbeat_loop,
+        args=(client, settings.heartbeat_interval),
+        daemon=True,
+    )
+    heartbeat_thread.start()
+    logger.info("Heartbeat thread started (interval=%ds)", settings.heartbeat_interval)
+
+    # Start polling
+    usage_gate = UsageGate(client)
+    logger.info("Worker started, polling %s every %ds",
+                settings.bee1_api_url, settings.poll_interval)
+    polling_loop(client, settings, profiles, usage_gate)
+
+    logger.info("Worker shut down")
+
+
+if __name__ == "__main__":
+    main()
