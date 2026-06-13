@@ -4,8 +4,8 @@
 # monorepo mirror (ADR-0025); both jobs gate on app/whisper/** changes so an
 # unrelated mirror push creates no whisper jobs.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The digest
-# is then pinned manually in app/whisper/compose.yaml (ADR-0025 two-PR cadence).
+# Tag = short commit SHA (deterministic + traceable, never :latest). The digest is
+# bumped by the CI pin-bot (ADR-0031, whisper:pin below) — a GitHub pin-PR you merge.
 
 # ---- Stage 1: blocking quality gate -----------------------------------------
 # A red test stops the image from ever reaching the registry. The suite is also
@@ -53,3 +53,15 @@ whisper:build:
       --local context=app/whisper
       --local dockerfile=app/whisper
       --output type=image,name=$CI_REGISTRY_IMAGE/whisper:$CI_COMMIT_SHORT_SHA,push=true
+
+# ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) -------------
+whisper:pin:
+  extends: .open-pin-pr
+  needs: ["whisper:build"]
+  variables:
+    SVC: whisper
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/whisper/**/*

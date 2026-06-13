@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Custom-image digest pin-bot (ADR-0031, supersedes ADR-0025's manual two-PR cadence).
+
+Runs as a GitLab CI ``<svc>:pin`` job right after ``<svc>:build`` pushes
+``registry.manamesh.org/manamesh/manamesh/<img>:<short-sha>``. For the service named
+in ``$SVC`` it:
+
+  1. reads the just-built image digest from the GitLab registry API (``JOB-TOKEN``),
+  2. rewrites the matching ``<img>:<tag>@sha256:<digest>`` pin line(s) in this
+     checkout's compose / CI files,
+  3. if anything changed, opens/updates a GitHub PR ``pin/<svc>`` against ``main``,
+     authored by the manamesh-pinbot GitHub App (whose PRs trigger the flake-check
+     gate, unlike a raw ``GITHUB_TOKEN``).
+
+A human merges the PR; the existing GitOps loop (ADR-0018) deploys it. The bot never
+deploys and never merges — ``main`` is protected + gated. A no-op (already pinned to
+this digest) opens no PR.
+
+Why GitLab CI + a GitHub App: only on-mesh CI can read the mesh-only registry, and the
+deploy hosts stay read-only toward GitHub (the write credential lives in disposable CI).
+See ADR-0031. Best-effort: the ``:pin`` jobs are ``allow_failure: true`` so a hiccup (or
+missing credentials) never blocks the build that pushed the image — hand-pinning stays
+available as the fallback.
+
+Local dry-run (no GitHub creds needed):
+    SVC=claude CI_COMMIT_SHORT_SHA=60e1bf40 PINBOT_GITLAB_TOKEN=<read_api> \\
+        python3 ci/pin-bot/open-pin-pr.py --dry-run
+    # or skip the registry too, to exercise the rewrite/no-op logic:
+    SVC=claude CI_COMMIT_SHORT_SHA=60e1bf40 \\
+        python3 ci/pin-bot/open-pin-pr.py --dry-run --digest sha256:<known>
+"""
+
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+REPO = os.environ.get("GITHUB_REPO", "TraceKotae/manamesh")
+OWNER = REPO.split("/", 1)[0]
+REGISTRY = "registry.manamesh.org/manamesh/manamesh"
+
+# Service -> {image: [files the image is pinned in]}. One PR per service; craig bumps
+# two images in one compose. This map is the single source of truth for pin locations.
+PIN_MAP = {
+    "claude": {"claude": ["app/claude/compose.yaml"]},
+    "whisper": {"whisper": ["app/whisper/compose.yaml"]},
+    "dnd-worker": {"dnd-worker": ["ci/recording-pipeline.yml", "app/dnd-worker/compose.yaml"]},
+    "craig": {
+        "craig": ["app/craig/compose.yaml"],
+        "craig-export": ["app/craig/compose.yaml"],
+    },
+}
+
+
+def _api(url: str, headers: dict, data: bytes | None = None, method: str | None = None):
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        body = r.read().decode()
+    return json.loads(body) if body else {}
+
+
+# --- GitLab: resolve <img>:<tag> -> sha256 digest ------------------------------------
+
+def registry_digest(img: str, tag: str) -> str:
+    api = os.environ.get("CI_API_V4_URL", "https://gitlab.manamesh.org/api/v4").rstrip("/")
+    proj = os.environ.get("CI_PROJECT_ID", "3")
+    if os.environ.get("CI_JOB_TOKEN"):
+        h = {"JOB-TOKEN": os.environ["CI_JOB_TOKEN"]}
+    elif os.environ.get("PINBOT_GITLAB_TOKEN"):  # local dry-run: a read_api token
+        h = {"PRIVATE-TOKEN": os.environ["PINBOT_GITLAB_TOKEN"]}
+    else:
+        sys.exit("pin-bot: no GitLab token (CI_JOB_TOKEN / PINBOT_GITLAB_TOKEN)")
+    repos = _api(f"{api}/projects/{proj}/registry/repositories?per_page=100", h)
+    rid = next((r["id"] for r in repos if r["path"].rsplit("/", 1)[-1] == img), None)
+    if rid is None:
+        sys.exit(f"pin-bot: no registry repository for image '{img}'")
+    meta = _api(f"{api}/projects/{proj}/registry/repositories/{rid}/tags/{urllib.parse.quote(tag)}", h)
+    digest = meta.get("digest", "")
+    if not digest.startswith("sha256:"):
+        sys.exit(f"pin-bot: no digest for {img}:{tag} (got {digest!r})")
+    return digest
+
+
+# --- rewrite the pin line(s) ---------------------------------------------------------
+
+def repin(path: str, img: str, tag: str, digest: str) -> bool:
+    """Repoint every ``<REGISTRY>/<img>:<anytag>@sha256:<any>`` in `path` to tag+digest.
+
+    The trailing ``:`` in the pattern keeps ``craig`` from matching ``craig-export``.
+    Returns True if the file changed.
+    """
+    with open(path) as f:
+        text = f.read()
+    pat = re.compile(rf"({re.escape(REGISTRY)}/{re.escape(img)}:)[^@\s]+@sha256:[0-9a-f]+")
+    new = pat.sub(rf"\g<1>{tag}@{digest}", text)
+    if new == text:
+        return False
+    with open(path, "w") as f:
+        f.write(new)
+    return True
+
+
+# --- GitHub App auth + PR ------------------------------------------------------------
+
+def _load_key() -> str:
+    """The App private key, however it was delivered: file-type CI var (path), raw PEM, or base64."""
+    v = os.environ["PINBOT_GH_APP_PRIVATE_KEY"]
+    if os.path.isfile(v):
+        return open(v).read()
+    if "BEGIN" in v:
+        return v
+    return base64.b64decode(v).decode()
+
+
+def gh_token() -> str:
+    import jwt  # PyJWT[crypto]; lazy so dry-run / no-op needs no crypto dep
+
+    now = int(time.time())
+    assertion = jwt.encode(
+        {"iat": now - 30, "exp": now + 540, "iss": os.environ["PINBOT_GH_APP_ID"]},
+        _load_key(), algorithm="RS256",
+    )
+    out = _api(
+        f"https://api.github.com/app/installations/{os.environ['PINBOT_GH_APP_INSTALL_ID']}/access_tokens",
+        {"Authorization": f"Bearer {assertion}", "Accept": "application/vnd.github+json",
+         "User-Agent": "manamesh-pinbot"},
+        data=b"", method="POST",
+    )
+    return out["token"]
+
+
+def gh_open_or_get_pr(token: str, branch: str, title: str, body: str) -> str:
+    h = {"Authorization": f"token {token}", "Accept": "application/vnd.github+json",
+         "User-Agent": "manamesh-pinbot"}
+    head = urllib.parse.quote(f"{OWNER}:{branch}", safe=":")
+    existing = _api(f"https://api.github.com/repos/{REPO}/pulls?head={head}&base=main&state=open", h)
+    if existing:  # force-push already refreshed it
+        return existing[0]["html_url"]
+    out = _api(f"https://api.github.com/repos/{REPO}/pulls", h,
+               data=json.dumps({"title": title, "head": branch, "base": "main", "body": body}).encode(),
+               method="POST")
+    return out["html_url"]
+
+
+def _git(*args):
+    subprocess.run(["git", *args], check=True)
+
+
+def main():
+    svc = os.environ["SVC"]
+    if svc not in PIN_MAP:
+        sys.exit(f"pin-bot: unknown SVC '{svc}' (known: {sorted(PIN_MAP)})")
+    tag = os.environ["CI_COMMIT_SHORT_SHA"]
+    dry = "--dry-run" in sys.argv
+    override = next((a.split("=", 1)[1] if "=" in a else sys.argv[sys.argv.index("--digest") + 1]
+                     for a in sys.argv if a.startswith("--digest")), None)
+
+    changed, summary = False, []
+    for img, files in PIN_MAP[svc].items():
+        digest = override or registry_digest(img, tag)
+        for path in files:
+            if repin(path, img, tag, digest):
+                changed = True
+        summary.append(f"- `{img}` → `{tag}@{digest}`")
+
+    if not changed:
+        print(f"pin-bot: {svc} already pinned to {tag} — nothing to do")
+        return
+    if dry:
+        print(f"pin-bot (dry-run): would open/update pin/{svc}:\n" + "\n".join(summary))
+        subprocess.run(["git", "--no-pager", "diff"])
+        return
+
+    # Credentials are a prerequisite (ADR-0031); absent ⇒ clean skip (hand-pin fallback).
+    if not os.environ.get("PINBOT_GH_APP_ID"):
+        print("pin-bot: WARNING PINBOT_GH_APP_* not set — skipping PR (hand-pin remains the fallback)")
+        return
+
+    branch = f"pin/{svc}"
+    token = gh_token()
+    _git("config", "user.name", "manamesh-pinbot[bot]")
+    _git("config", "user.email", "manamesh-pinbot@users.noreply.github.com")
+    _git("checkout", "-B", branch)
+    _git("commit", "-am", f"chore(pin): {svc} → {tag}")
+    _git("remote", "add", "gh", f"https://x-access-token:{token}@github.com/{REPO}.git")
+    _git("push", "-f", "gh", branch)
+    body = (f"Automated digest pin (ADR-0031). Built by {os.environ.get('CI_PIPELINE_URL', 'CI')}.\n\n"
+            + "\n".join(summary) + "\n\nMerge to roll out via the GitOps deploy loop.")
+    print(f"pin-bot: {gh_open_or_get_pr(token, branch, f'chore(pin): {svc} images → {tag}', body)}")
+
+
+if __name__ == "__main__":
+    main()

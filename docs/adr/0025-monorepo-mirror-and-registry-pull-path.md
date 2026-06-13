@@ -61,6 +61,10 @@ pipeline. Builds follow ADR-0017 (rootless BuildKit → registry, tag = short SH
 
 ### Digest bumps stay manual (two-PR cadence)
 
+> **Superseded by ADR-0031 (2026-06-13):** an on-mesh CI **pin-bot** now opens the digest pin-PR
+> automatically (you still merge it) — the "revisit … tiny digest-pin PR bot on the mesh" exit
+> below. The manual hand-edit is no longer the path; the rationale here is retained as the record.
+
 Renovate is disabled for `registry.manamesh.org/**` (it cannot reach the registry). Shipping
 a custom-image change is therefore two PRs: (1) source change → mirror → pipeline pushes the
 new image; (2) pin the new digest in `compose.yaml` → loop deploys it. Revisit only if the

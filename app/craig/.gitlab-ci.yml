@@ -3,7 +3,7 @@
 # script). The build itself is the gate — the Dockerfile's grep guards fail it
 # if upstream's flock idiom drifted under the pin. Rootless BuildKit per
 # ADR-0017 (the whisper/dnd-worker pattern, onboarding §7); tag = short SHA,
-# digests pinned manually in compose.yaml (ADR-0025 two-PR cadence).
+# digests bumped by the CI pin-bot (ADR-0031, craig:pin below) — a GitHub pin-PR you merge.
 
 craig:build:
   stage: build
@@ -54,3 +54,16 @@ craig-export:build:
       --local context=app/craig/exporter
       --local dockerfile=app/craig/exporter
       --output type=image,name=$CI_REGISTRY_IMAGE/craig-export:$CI_COMMIT_SHORT_SHA,push=true
+
+# ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) -------------
+# One PR bumps both images (craig + craig-export) in app/craig/compose.yaml; needs both builds.
+craig:pin:
+  extends: .open-pin-pr
+  needs: ["craig:build", "craig-export:build"]
+  variables:
+    SVC: craig
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/craig/**/*

@@ -4,9 +4,8 @@
 # jobs gate on app/claude/** changes so an unrelated mirror push creates no
 # claude jobs.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The digest
-# is then pinned manually in app/claude/compose.yaml (ADR-0025 two-PR cadence —
-# P0.3 builds, P0.4 pins + enables the pod).
+# Tag = short commit SHA (deterministic + traceable, never :latest). The digest is
+# bumped by the CI pin-bot (ADR-0031, claude:pin below) — a GitHub pin-PR you merge.
 
 # ---- Stage 1: blocking quality gate -----------------------------------------
 # Hermetic suite (CLI subprocess + usage endpoint faked): the floor policy,
@@ -103,3 +102,15 @@ claude:gate:
 
       print("claude:gate PASS")
       PY
+
+# ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) -------------
+claude:pin:
+  extends: .open-pin-pr
+  needs: ["claude:build"]
+  variables:
+    SVC: claude
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/claude/**/*

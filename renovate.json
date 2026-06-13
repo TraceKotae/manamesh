@@ -15,7 +15,7 @@
   "nix": { "enabled": true },
   "packageRules": [
     {
-      "description": "Mesh-only registry: GitHub-hosted Renovate cannot reach it, so custom-image digests are pinned manually (ADR-0025 two-PR cadence)",
+      "description": "Mesh-only registry: GitHub-hosted Renovate cannot reach it; custom-image digests are bumped by the on-mesh CI pin-bot instead (ADR-0031, supersedes ADR-0025's manual two-PR cadence)",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["registry.manamesh.org/**"],
       "enabled": false

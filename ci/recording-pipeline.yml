@@ -65,7 +65,7 @@ variables:
   CLAUDE_URL: "http://claude:8200/v1/generate"
 
 .recording-stage:
-  # The tool image (app/dnd-worker), digest-pinned per ADR-0025 two-PR cadence.
+  # The tool image (app/dnd-worker), digest-pinned; bumped by the CI pin-bot (ADR-0031).
   image: registry.manamesh.org/manamesh/manamesh/dnd-worker:60e1bf40@sha256:fcfd37d76864f6faa242a9dd38721aeea89f6842a22e6918853a725cb384c1b7
   tags: [pipeline]
   rules:

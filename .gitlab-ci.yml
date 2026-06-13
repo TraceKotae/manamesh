@@ -9,6 +9,7 @@
 stages:
   - test
   - build
+  - pin
 
 include:
   - local: app/whisper/.gitlab-ci.yml
@@ -18,3 +19,4 @@ include:
   - local: app/obsidianai/.gitlab-ci.yml
   - local: sites/landing/.gitlab-ci.yml
   - local: ci/diagnostics.yml
+  - local: ci/pin-bot/pin.gitlab-ci.yml

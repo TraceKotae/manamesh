@@ -1,0 +1,23 @@
+# pin-bot template (ADR-0031). Each app/<svc>/.gitlab-ci.yml defines a `<svc>:pin`
+# job that `extends: .open-pin-pr`, sets `SVC`, and `needs:` its build job(s). After a
+# service's image is built+pushed, the bot reads the new digest from the registry and
+# opens/updates a GitHub PR bumping that service's digest pin(s) — the on-mesh
+# equivalent of a Renovate bump (Renovate is GitHub-hosted and can't reach the mesh-only
+# registry; ADR-0025/0010). A human merges the PR; the GitOps loop deploys it. The PR is
+# authored by the manamesh-pinbot GitHub App so it triggers flake-check.
+#
+# allow_failure: best-effort — a pin hiccup never fails the build that pushed the image;
+# hand-pinning stays the fallback. INERT until the PINBOT_GH_APP_* CI variables exist
+# (the script logs a skip and exits clean). Reuses the same pinned python image as :test.
+.open-pin-pr:
+  stage: pin
+  image: python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0
+  allow_failure: true
+  variables:
+    GIT_DEPTH: "20"                  # need the build SHA present to branch + push to GitHub
+    GITHUB_REPO: "TraceKotae/manamesh"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
+    - pip install --no-cache-dir 'pyjwt[crypto]' >/dev/null
+  script:
+    - python3 ci/pin-bot/open-pin-pr.py

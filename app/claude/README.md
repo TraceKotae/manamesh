@@ -63,7 +63,7 @@ variable, never in git, never in the Nix store. Renewal: mint a fresh token
 ## Operations
 
 - **Image**: pipeline-built (`claude:<short-sha>`), digest-pinned in
-  compose.yaml (two-PR cadence). The CLI version is pinned in the Dockerfile —
+  compose.yaml — the CI pin-bot (ADR-0031) opens the bump PR. The CLI version is pinned in the Dockerfile —
   its print-mode flags are the API contract; bump deliberately, the selftest
   + `claude:gate` catch drift.
 - **State**: `claude-state` named volume (CLI session files). Reconstructible,

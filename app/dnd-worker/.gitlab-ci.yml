@@ -3,8 +3,8 @@
 # Included by the ROOT .gitlab-ci.yml of the monorepo mirror (ADR-0025); both
 # jobs gate on app/dnd-worker/** changes.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The digest
-# is then pinned manually in app/dnd-worker/compose.yaml (ADR-0025 two-PR cadence).
+# Tag = short commit SHA (deterministic + traceable, never :latest). The digest is
+# bumped by the CI pin-bot (ADR-0031, dnd-worker:pin below) — a GitHub pin-PR you merge.
 
 # ---- Stage 1: blocking quality gate -----------------------------------------
 # test_transcribe.py is the compatibility ORACLE: the collapse/correction/
@@ -56,3 +56,16 @@ dnd-worker:build:
       --local context=app/dnd-worker
       --local dockerfile=app/dnd-worker
       --output type=image,name=$CI_REGISTRY_IMAGE/dnd-worker:$CI_COMMIT_SHORT_SHA,push=true
+
+# ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) -------------
+# Bumps BOTH dnd-worker pins: ci/recording-pipeline.yml (stages) + app/dnd-worker/compose.yaml (watcher).
+dnd-worker:pin:
+  extends: .open-pin-pr
+  needs: ["dnd-worker:build"]
+  variables:
+    SVC: dnd-worker
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/dnd-worker/**/*
