@@ -41,6 +41,15 @@ def test_scrubs_double_injected_token(monkeypatch):
     assert _TOK not in sanitize_git_error(msg)
 
 
+def test_scrubs_any_glpat_token_even_when_not_env(monkeypatch):
+    # 2026-06-13 residual: a stale clone's origin held an OLD (rotated) token that
+    # the env-token scrub (now the NEW token) missed. The glpat- regex catches any.
+    monkeypatch.setenv("OBSIDIANAI_GITLAB_TOKEN", "glpat-CURRENTtokenvalue00")
+    old = "glpat-OLDrevoked0123456789ab"
+    msg = f"fatal: unable to access 'https://oauth2:{old}@gitlab.manamesh.org/x.git/'"
+    assert old not in sanitize_git_error(msg)
+
+
 def test_noop_without_token(monkeypatch):
     monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
     msg = "fatal: some unrelated git error with no credentials"

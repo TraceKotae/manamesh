@@ -1,0 +1,87 @@
+# Runbook — obsidianai (agentic Matrix→Claude-Code vault assistant)
+
+**Record:** ADR-0030 · **Plan:** `docs/plan-phase8-obsidianai.md` · **Code:** `app/obsidianai/` · **Live since:** 2026-06-13 (#135–#163).
+
+obsidianai is the bee1-era personal assistant, re-platformed onto the estate. You
+chat (text + **voice**) into Matrix; it drives **Claude Code as an agent** over
+your Obsidian vaults (read/write notes with `[[wikilinks]]`, web research, plan
+mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
+
+## The loop
+
+1. Message in an **orchestrator room** (`#obsidianai-daily` or `#obsidianai-dnd`)
+   → `create_room` job → Claude extracts `{title, context}` → the bot (Synapse
+   admin) **creates a private ephemeral room** under that profile's Space and
+   invites you (you **auto-join** — `auto_accept_invites`).
+2. Message in an **ephemeral room** → `ask_claude` job → the worker `git pull`s
+   the vault, builds context (FTS5 search + the entity index for dnd), runs the
+   **Claude Code CLI** (vault clone as cwd, full tools, plan mode, opus/max,
+   `--resume` per room), then **commits & pushes** (`ai/conflict-*` on a race),
+   reindexes, and replies with footers (`📝/✏️ [[note]]`, `🔗 url`).
+3. Voice → whisper (mesh, by-IP) → app-side anti-hallucination + Haiku
+   display-cleanup → same flow.
+4. Ephemeral rooms older than 30 days (`ROOM_STALE_DAYS`) are kicked + purged;
+   `!end` ends one immediately.
+
+## Layout
+
+| Thing | Where |
+|---|---|
+| Pod | `app/obsidianai/compose.yaml` — sidecar + one app container (FastAPI `:8100` **in-pod only** + the serial worker, entrypoint `wait -n`), `network_mode: service:sidecar`, no inbound. msa2. |
+| Host wiring | `hosts/msa2/services.nix` (`manamesh.pods.obsidianai`, the `obsidianai-pod.env` sops template, `DOCKER_CONFIG`, `/var/lib/obsidianai` tmpfiles uid 1000). |
+| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy, `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`. |
+| Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |
+| Mesh | `scar_obsidianai` (identity) + `srv_acc_matrix` (→matrix:443) + `srv_acc_whisper` (→whisper:8000), seeded by the one-off setup key; **`srv_acc_gitlab`** (→gitlab:443) is a **post-enrollment `.peers` append** in `netbird/groups.tf` (peers-managed group — the key can't seed it). |
+| State | `/var/lib/obsidianai` (msa2 NVMe, uid 1000): SQLite job queue, FTS5 index, audio/attachments, the vault clones under `vaults/<id>/`. Backup-exempt (vaults live in git). |
+
+## Secrets (`app/obsidianai/secrets.yaml`, sops; rendered into `obsidianai-pod.env`)
+
+| Key | Use | Rotate |
+|---|---|---|
+| `obsidianai_nb_setup_key` | sidecar mesh enrollment | one-off; spent at first enrollment, sidecar reuses `nb-state` after. DR only: `manamesh-tofu taint`+apply on the Pi, refresh sops. |
+| `obsidianai_matrix_access_token` | the bot's Matrix login (static token) | re-mint via the **synapse admin "login as user"** API as `svc-admin` (see below), `sops set`. |
+| `obsidianai_gitlab_token` | git clone/pull/push the vaults | **dedicated `obsidianai-bot` group-9 token** (read+write_repository). `glab api --method POST groups/9/access_tokens/<id>/rotate`, `sops set`. |
+| `obsidianai_todoist_token` | the `todoist` CLI (daily vault) | Todoist UI → `sops set`. |
+| `claude_code_oauth_token` | the agent credential — **SHARED**, declared from `app/claude/secrets.yaml`, NOT duplicated here | renew once for both AI pods (~2027-06). |
+
+**Mint/re-mint the matrix access token (no YubiKey — runs on msa2):**
+```
+ssh root@msa2 'docker exec -i -e SVC_PASS="$(cat /run/secrets/matrix_svc_admin_password)" matrix-synapse python3 -' <<'PY'
+import json,os,urllib.request
+B="http://127.0.0.1:8008"; mx="@obsidianai:matrix.manamesh.org"
+def r(m,p,t=None,b=None):
+    q=urllib.request.Request(B+p,method=m)
+    if t: q.add_header("Authorization","Bearer "+t)
+    d=json.dumps(b).encode() if b is not None else None
+    if d: q.add_header("Content-Type","application/json")
+    return json.loads(urllib.request.urlopen(q,d,timeout=30).read() or b"{}")
+tok=r("POST","/_matrix/client/v3/login",b={"type":"m.login.password","identifier":{"type":"m.id.user","user":"svc-admin"},"password":os.environ["SVC_PASS"]})["access_token"]
+print(r("POST","/_synapse/admin/v1/users/"+mx+"/login",tok,{})["access_token"])
+PY
+```
+Capture stdout → `nix develop -c sops set app/obsidianai/secrets.yaml '["obsidianai_matrix_access_token"]' '"<token>"'`. (Each re-mint leaves an orphan device; prune with the admin `delete_devices` API when they pile up.)
+
+## Image cadence (two-PR, ADR-0025)
+
+Pipeline-built (GitLab CI: pytest gate → rootless BuildKit → `registry.manamesh.org/manamesh/manamesh/obsidianai:<short-sha>`). Renovate can't reach the mesh registry, so the digest is **pinned by hand**:
+1. Merge the code change → the mirror builds `obsidianai:<sha>`.
+2. Get the digest: `glab api projects/manamesh%2Fmanamesh/registry/repositories/8/tags/<sha>` → `.digest`.
+3. Re-pin `app/obsidianai/compose.yaml` `image:` → merge → msa2 redeploys.
+
+## Ops
+
+- **Logs:** `ssh root@msa2 'docker logs obsidianai'`. Healthy startup: `Indexed N notes for vault daily/dnd`, `Bootstrapped profile …`, `Initial sync complete, now listening`.
+- **Restart (re-index, recover stale clones):** `ssh root@msa2 systemctl restart manamesh-pod-obsidianai.service`.
+- **VERIFY AFTER EVERY DEPLOY** (the deploy-loop lesson — rollback covers *activation* failures, not post-start breakage): check `docker logs` for room creation, the worker polling `/api/jobs/pending` (→ `204`, never `404`), git pushes landing as `ObsidianAI`-authored commits, and `grep -ciE 'error|traceback|glpat-|syt_'` → 0.
+- **Reach checks from the pod:** `docker exec obsidianai curl -sk -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/` (expect `302`); whisper `http://<whisper-ip>:8000/health` (`200`); matrix `https://matrix.manamesh.org/` (`404` is fine — a response).
+
+## DR
+
+The vaults live in GitLab; `/var/lib/obsidianai` is reconstructible (re-clone + reindex on next start). A full rebuild needs: the setup key re-minted (one-off), the matrix token re-minted, the gitlab token present, the shared claude token. `@obsidianai` + its rooms self-heal on boot (the bootstrap resolves the stable aliases; rooms reused).
+
+## Field lessons (2026-06-13 bring-up)
+
+- **Tokens leak through git URLs.** Two incidents: (1) `git lfs push` echoed a token-in-URL remote on the obsidianbuddy seed; (2) a **timed-out ro-mount clone** left origin authed → the next pull **double-injected** the token → malformed URL + leak (single-pass scrub missed the 2nd cred). Fixes: use a credential helper / call-time injection, reset origin to clean, **clean up partial clones**, and `sanitize_git_error` scrubs the **literal token + any `glpat-` pattern**. Both leaked tokens were **rotated**.
+- **The `_player/` ro-mount skips LFS.** descent-into-avernus is 28 MB git + **466 MB LFS** (maps the text agent never reads). Smudging it on clone blew past the 60s default; the ro-mount now sets `GIT_LFS_SKIP_SMUDGE=1` and skips `git lfs pull` (writable vaults keep LFS). `CLONE_TIMEOUT=900` as a backstop.
+- **Verify after deploy caught 3 bugs hermetic tests can't:** synapse rejects a `power_level_content_override` without the creator (rooms didn't create); `BEE1_API_URL` needed the `/api` router prefix (worker 404s); the FTS5 indexer cloned without the token (401). All now tested + fixed.
+- **The bot uses a static access token, not password login** (matrix-nio, no device churn). The matrix-users.nix entry sets only the admin flag; the token is minted out-of-band (above).

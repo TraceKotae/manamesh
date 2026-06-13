@@ -47,7 +47,7 @@ The worker clones/pulls/pushes these itself (faithful to the original; not via C
 
 ## Alternatives considered
 
-- **Single-shot pipeline (consume `app/claude`, worker orchestrates the writes)** — rejected by Daniel: it discards the agentic exploration that was the original's whole value (Claude reading the vault and deciding what to link/update), and `app/claude` can't run tools/opus/resume regardless.
+- **Single-shot pipeline (consume `app/claude`, worker orchestrates the writes)** — rejected by Daniel: it discards the agentic exploration that was the original's whole value (Claude reading the vault and deciding what to link/update), and `app/claude` is single-shot regardless — no tools, no `--resume` (the model is not the constraint: post-#142 it defaults to opus; the agentic *loop* is what it lacks).
 - **Extend `app/claude` into an agentic door** — rejected: it would mount the vaults into the pipeline's Claude pod and let long interactive sessions contend with pipeline stages on its single FIFO slot; two runtimes sharing one token is cleaner than one runtime serving two very different lifecycles.
 - **A second, dedicated OAuth token** — rejected: unnecessary; one `claude setup-token` serves both pods, halving renewal toil, and the CI-isolation property is unaffected.
 - **A full appservice registration** instead of a bot account — rejected: it adds `app_service_config_files`, a rendered registration, an inbound transaction route, and a reverse mesh policy — breaking the no-inbound client-pod shape — for nothing a `/sync` bot lacks at this scale (the simple-bot path is viable precisely because rooms are unencrypted).

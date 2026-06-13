@@ -86,8 +86,12 @@ def ensure_vault(url: str, path: str, *, latest_branch: bool = False) -> None:
         pull_fn(path)
     else:
         logger.info("Cloning vault to %s", path)
+        # Read-only mounts (latest_branch) skip LFS — the text agent reads markdown,
+        # never the LFS blobs (descent-into-avernus carries 466 MB of maps it can't
+        # use), and smudging them on clone is what blew past the old timeout.
+        clone_env = {"GIT_LFS_SKIP_SMUDGE": "1"} if latest_branch else None
         try:
-            _run_git(None, "clone", _authed(url), path, timeout=CLONE_TIMEOUT)
+            _run_git(None, "clone", _authed(url), path, timeout=CLONE_TIMEOUT, env_extra=clone_env)
         except GitError:
             # A timed-out / partial clone leaves origin at the AUTHED url (the
             # set-url reset below never ran). The next pull would _authed() it a
@@ -102,12 +106,14 @@ def ensure_vault(url: str, path: str, *, latest_branch: bool = False) -> None:
         # Set git identity for this repo
         _run_git(path, "config", "user.name", "ObsidianAI")
         _run_git(path, "config", "user.email", "bot@obsidianai")
-        # Enable LFS for this clone (best-effort — git-lfs may not be installed in dev)
-        try:
-            _run_git(path, "lfs", "install", "--local")
-        except GitError:
-            logger.warning("git lfs setup failed (LFS may not be installed)")
-        _lfs_pull(path)
+        # Writable vaults need LFS (e.g. obsidianbuddy attachments); ro-mounts skip
+        # it (clone_env above). Best-effort — git-lfs may not be installed in dev.
+        if not latest_branch:
+            try:
+                _run_git(path, "lfs", "install", "--local")
+            except GitError:
+                logger.warning("git lfs setup failed (LFS may not be installed)")
+            _lfs_pull(path)
         # Fresh clone defaults to main; switch if develop is ahead
         if latest_branch:
             pull_latest_branch(path)
@@ -152,7 +158,6 @@ def pull_latest_branch(path: str) -> None:
     except GitError:
         logger.info("Read-only mount %s: no develop branch, using main", path)
         _run_git(path, "reset", "--hard", "origin/main")
-        _lfs_pull(path)
         return
 
     # Compare tip commit timestamps — pick the branch with the newest content.
@@ -176,7 +181,6 @@ def pull_latest_branch(path: str) -> None:
         "Read-only mount %s: checking out %s", path, target,
     )
     _run_git(path, "reset", "--hard", target)
-    _lfs_pull(path)
 
 
 def commit_and_push(path: str, message: str) -> PushResult:
@@ -265,6 +269,7 @@ class GitError(Exception):
 
 
 _GIT_URL_CRED_RE = re.compile(r"(https?://)[^@/]+:[^@/]+@")
+_GITLAB_TOKEN_RE = re.compile(r"glpat-[A-Za-z0-9._-]+")
 
 
 def sanitize_git_error(message: str) -> str:
@@ -281,10 +286,12 @@ def sanitize_git_error(message: str) -> str:
     token = os.environ.get(TOKEN_ENV, "")
     if token:
         message = message.replace(token, "***")
+    message = _GITLAB_TOKEN_RE.sub("***", message)  # any glpat- token, env or not (defense)
     return _GIT_URL_CRED_RE.sub(r"\1***@", message)
 
 
-def _run_git(cwd: str | None, *args: str, timeout: int = GIT_TIMEOUT) -> str:
+def _run_git(cwd: str | None, *args: str, timeout: int = GIT_TIMEOUT,
+             env_extra: dict | None = None) -> str:
     cmd = ["git"]
     if cwd:
         cmd.extend(["-C", cwd])
@@ -295,6 +302,7 @@ def _run_git(cwd: str | None, *args: str, timeout: int = GIT_TIMEOUT) -> str:
             capture_output=True,
             text=True,
             timeout=timeout,
+            env={**os.environ, **env_extra} if env_extra else None,
         )
     except subprocess.TimeoutExpired as e:
         raise GitError(sanitize_git_error(f"git {' '.join(args)} timed out")) from e
