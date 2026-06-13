@@ -27,10 +27,36 @@ is **Daniel's devices only** (the `acc_vault` posture, not a friend-facing servi
   n8n **owner** account logs in here — an *app* role.
 - **Box / infra admin** → the existing `admin → hosts:22`: SSH to msa2 for `docker exec`, pod
   lifecycle. Being in `acc_n8n` grants **no** box access (ADR-0013).
-- **Outbound mesh reach: not wired yet.** Reaching estate pods (e.g. `nextcloud`/`matrix`) over
-  the mesh from a workflow needs `n8n`'s sidecar added to the relevant `acc_*` group (an
-  additive grant in `netbird/`) — deferred until a workflow actually needs it. Pure egress to
-  the public internet (Gmail, Notion, …) already works with no grant.
+- **Outbound mesh reach: Matrix is wired; others on demand.** A workflow reaches the **Matrix**
+  Synapse API over the mesh — `n8n`'s sidecar is in `srv_acc_matrix → scar_matrix:443` and the
+  zone distribution (see *Matrix integration* below). Reaching another estate pod (e.g.
+  `nextcloud`) is the same additive grant in `netbird/`, added when a workflow needs it. Pure
+  egress to the public internet (Gmail, Notion, …) already works with no grant.
+
+## Matrix integration
+
+A workflow can post to / read estate Matrix rooms as the **`@n8n` bot**:
+
+- **Account** — `@n8n:matrix.manamesh.org` (display "n8n"), a **non-admin** service account,
+  declarative in `hosts/msa2/matrix-users.nix` (the obsidianai-bot pattern, least-privilege:
+  posting/reading needs no admin API). Created ensure-exists on the `matrix-users` activation.
+- **Mesh + DNS** — `srv_acc_matrix → scar_matrix:443` (a declarative `peers` group shared with the
+  obsidianai bot), and `srv_acc_matrix` sits in the `manamesh.org` zone so the sidecar resolves
+  `matrix.manamesh.org` (`netbird/`).
+- **Credential** — n8n's **`matrixApi`** credential: Homeserver `https://matrix.manamesh.org` + an
+  **access token**. The token is **not** in sops / pod-env — n8n stores credentials encrypted in
+  its own DB (so it rides the DB backup, not git); it's minted out-of-band and pasted into the
+  credential in the n8n UI.
+- **Runtime** — **invite `@n8n` to any room** it works in (a normal membership act; non-admin, so
+  it can't self-add to others' rooms).
+
+**Mint / re-mint the access token** (non-expiring; re-runnable any time): inside the
+`matrix-synapse` container (the admin API is internal-only, reached via `docker exec`; the same
+login the `matrix-users` unit uses), log in as `@svc-admin` (sops `matrix_svc_admin_password`) at
+`POST http://127.0.0.1:8008/_matrix/client/v3/login`, then with that admin token
+`POST /_synapse/admin/v1/users/@n8n:matrix.manamesh.org/login` → the response `access_token` is
+`@n8n`'s. Paste it into the credential and shred any temp copy. *Verified 2026-06-13:* `@n8n`
+created a room, posted, and read its own message back over the mesh from the n8n pod.
 
 ## Encryption key
 
