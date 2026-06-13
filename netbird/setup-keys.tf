@@ -393,3 +393,24 @@ resource "netbird_setup_key" "robin_pixel6" {
     netbird_group.frd_robin_pixel6.id,
   ]
 }
+
+# kira-* — the SECOND FRIEND (2026-06-13; new-user-onboarding.md). One device, the
+# FoundryVTT + dndlog audience. Same contract as the robin-* keys above: one-off (one key =
+# one device, then spent — ADR-0013) and PERSISTENT (a desktop that sits offline must not
+# auto-remove). auto_groups carry the frd_* identity ONLY — deliberately NO acc_*: those
+# groups are peers-managed, so an auto_groups seed there is un-codified drift the reconcile
+# strips within ~5 min (the srv_acc_whisper lesson). Until the PR-2 merge appends the
+# enrolled peer to acc_foundryvtt.peers + acc_dndlog.peers the device is INERT (default-deny
+# + no DNS distribution) — that reviewed merge IS the manual-approval gate (ADR-0002
+# amendment). Value is read on the applier
+# (`sudo manamesh-tofu output -raw setup_key_kira_mainpc`) and handed over out-of-band.
+resource "netbird_setup_key" "kira_mainpc" {
+  name           = "frd-kira-mainpc"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_kira_mainpc.id,
+  ]
+}

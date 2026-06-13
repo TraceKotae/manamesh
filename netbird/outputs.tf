@@ -116,3 +116,8 @@ output "setup_key_daniel_pixel6" {
   value     = netbird_setup_key.daniel_pixel6.key
   sensitive = true
 }
+
+output "setup_key_kira_mainpc" {
+  value     = netbird_setup_key.kira_mainpc.key
+  sensitive = true
+}

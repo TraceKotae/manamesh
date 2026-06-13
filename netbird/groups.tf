@@ -26,6 +26,10 @@ resource "netbird_group" "frd_robin_pixel6" { name = "frd_robin_pixel6" } # Robi
 # enroll as the board codename "oriole" — the peer is RENAMED to daniel-pixel6 right at
 # enrollment (runtime act) so the by-name peer lookups stay unique.
 resource "netbird_group" "frd_me_pixel6" { name = "frd_me_pixel6" }
+# Second friend: Kira, one device (2026-06-13), FoundryVTT + dndlog audience. Identity
+# only like every frd_* group — capability lands declaratively in PR-2 (acc_foundryvtt /
+# acc_dndlog .peers) once "MainPC" is enrolled (new-user-onboarding.md).
+resource "netbird_group" "frd_kira_mainpc" { name = "frd_kira_mainpc" } # Kira's Windows PC ("MainPC")
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
