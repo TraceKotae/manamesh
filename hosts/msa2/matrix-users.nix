@@ -36,6 +36,20 @@ let
       email = "daniel@example.org";
       enabled = true;
     };
+    # obsidianai — the vault-assistant BOT (ADR-0030). The ONE exception to the
+    # "humans only, never admin" rule above: a synapse ADMIN, required to create
+    # and purge the ephemeral per-topic rooms (cleanup kicks/purges via the admin
+    # API). It logs in with a MINTED access token (sops: obsidianai_matrix_access_token,
+    # wired into the pod), never password login — so its account password stays the
+    # standard throwaway and the token is (re)minted out-of-band via the admin API,
+    # not from this entry. Email is a unique placeholder (threepid assert only; the
+    # bot never uses the reset flow).
+    obsidianai = {
+      displayName = "Obsidian AI";
+      email = "obsidianai@manamesh.org";
+      enabled = true;
+      admin = true;
+    };
     # (yeet — the gate's second user — RETIRED 2026-06-12: locked-flip proven
     # live (login probe refused M_USER_LOCKED, the close-out deploy), entry
     # dropped here FIRST because the unit's deactivated:false assert would
@@ -134,15 +148,18 @@ in
       for uid, u in USERS.items():
           mxid = "@" + uid + ":" + SERVER
           # PUT v2 is a partial update: omitted fields stay untouched, threepids
-          # REPLACE (declared email = the asserted truth).
+          # REPLACE (declared email = the asserted truth). admin is PER-USER
+          # (default off, the human rule) and re-asserted every run, so flipping
+          # the flag promotes/demotes on the next reconcile — only accounts that
+          # explicitly set `admin = true;` (the obsidianai bot) become admins.
           body = {
               "threepids": [{"medium": "email", "address": u["email"]}],
               "locked": not u["enabled"],
               "deactivated": False,
-              "admin": False,
+              "admin": u.get("admin", False),
           }
           if mxid in existing:
-              print("~ " + uid + " exists (asserting email/locked)")
+              print("~ " + uid + " exists (asserting email/locked/admin)")
           else:
               print("+ " + uid + ": creating (throwaway password; the invite is "
                     + "the Forgot-password email flow)")
