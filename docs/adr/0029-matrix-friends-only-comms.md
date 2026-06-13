@@ -3,6 +3,8 @@
 - Status: Accepted
 - Date: 2026-06-12
 - Deciders: Daniel
+- Amended by: 0030 (Synapse admins are now the service principals @svc-admin +
+  @obsidianai — the bot needs the admin API for ephemeral-room lifecycle; humans stay unprivileged)
 
 ## Context
 

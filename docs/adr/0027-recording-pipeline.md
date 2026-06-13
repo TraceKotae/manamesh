@@ -5,6 +5,8 @@
 - Deciders: Daniel
 - Plan: `docs/plan-phase8-recording-pipeline.md` (the ratified architecture this ADR
   records post-build); runbook: `docs/runbook-phase8-campaigns.md`
+- Amended by: 0030 (the Claude-token boundary now spans the estate's AI pods —
+  `app/claude` + `app/obsidianai` share the one token; CI still never holds it)
 
 ## Context
 
