@@ -30,6 +30,7 @@ Token injection (the estate's proven approach — app/dnd-worker/app/gitrepo.py)
 import logging
 import os
 import re
+import shutil
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -37,6 +38,10 @@ from datetime import datetime, timezone
 logger = logging.getLogger(__name__)
 
 GIT_TIMEOUT = 60
+# Clones (and LFS pulls) — especially the read-only book mirrors like
+# descent-into-avernus — far exceed the per-op default. A one-time cost (the mount
+# persists), so allow generously rather than time out into a half-cloned state.
+CLONE_TIMEOUT = 900
 
 TOKEN_ENV = "OBSIDIANAI_GITLAB_TOKEN"
 
@@ -81,7 +86,16 @@ def ensure_vault(url: str, path: str, *, latest_branch: bool = False) -> None:
         pull_fn(path)
     else:
         logger.info("Cloning vault to %s", path)
-        _run_git(None, "clone", _authed(url), path)
+        try:
+            _run_git(None, "clone", _authed(url), path, timeout=CLONE_TIMEOUT)
+        except GitError:
+            # A timed-out / partial clone leaves origin at the AUTHED url (the
+            # set-url reset below never ran). The next pull would _authed() it a
+            # SECOND time -> a malformed double-injected URL that also slips past
+            # single-pass error scrubbing (the 2026-06-13 leak). Remove the
+            # partial so the retry is a clean re-clone.
+            shutil.rmtree(path, ignore_errors=True)
+            raise
         # Scrub the token: point origin at the clean URL. Network ops below
         # re-inject the token at call time against this stored clean URL.
         _run_git(path, "remote", "set-url", "origin", url)
@@ -102,7 +116,7 @@ def ensure_vault(url: str, path: str, *, latest_branch: bool = False) -> None:
 def _lfs_pull(path: str) -> None:
     """Best-effort git lfs pull; warn on failure."""
     try:
-        _run_git(path, "lfs", "pull", _authed(_origin_url(path)))
+        _run_git(path, "lfs", "pull", _authed(_origin_url(path)), timeout=CLONE_TIMEOUT)
     except GitError:
         logger.warning("git lfs pull failed (LFS may not be configured yet)")
 
@@ -261,10 +275,16 @@ def sanitize_git_error(message: str) -> str:
     URL.  This replaces the credentials portion with ``***@`` to prevent
     token leaks in Matrix error messages and log output.
     """
+    # Scrub the LITERAL token value first — bulletproof against any URL shape,
+    # including the double-injected `…@oauth2:TOKEN@…` (a partial-clone retry bug)
+    # that the anchored regex below, matching only right after `https://`, misses.
+    token = os.environ.get(TOKEN_ENV, "")
+    if token:
+        message = message.replace(token, "***")
     return _GIT_URL_CRED_RE.sub(r"\1***@", message)
 
 
-def _run_git(cwd: str | None, *args: str) -> str:
+def _run_git(cwd: str | None, *args: str, timeout: int = GIT_TIMEOUT) -> str:
     cmd = ["git"]
     if cwd:
         cmd.extend(["-C", cwd])
@@ -274,7 +294,7 @@ def _run_git(cwd: str | None, *args: str) -> str:
             cmd,
             capture_output=True,
             text=True,
-            timeout=GIT_TIMEOUT,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired as e:
         raise GitError(sanitize_git_error(f"git {' '.join(args)} timed out")) from e
