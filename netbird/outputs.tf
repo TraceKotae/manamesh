@@ -81,6 +81,10 @@ output "setup_key_matrix" {
   value     = netbird_setup_key.matrix.key
   sensitive = true
 }
+output "setup_key_obsidianai" {
+  value     = netbird_setup_key.obsidianai.key
+  sensitive = true
+}
 
 output "setup_key_foundryvtt_avernus" {
   value     = netbird_setup_key.foundryvtt_avernus.key

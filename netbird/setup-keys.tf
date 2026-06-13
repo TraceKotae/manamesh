@@ -269,6 +269,29 @@ resource "netbird_setup_key" "matrix" {
   ]
 }
 
+# obsidianai — Phase 8 (ADR-0030): the agentic Matrix->Claude-Code vault assistant bot.
+# Pure mesh CLIENT pod (the dnd-worker shape): scar_obsidianai is identity-only (nothing
+# reaches it) and it CONSUMES three pods. TWO grants are attribute-less srv_acc groups
+# seeded right here (the matrix-key precedent — key-seeded membership is the codified path):
+# srv_acc_matrix (synapse client+admin API) + srv_acc_whisper (voice transcription). The
+# THIRD, srv_acc_gitlab (vault-repo clone/push), is peers-MANAGED, so it is NOT seeded here
+# — it lands as a post-enrollment append to srv_acc_gitlab.peers (the Robin PR-2 pattern), or
+# the reconcile strips an auto_groups seed within ~5 min (the srv_acc_whisper lesson).
+# Persistent peer; identity survives pod down/up via the nb-state volume. Source-of-truth
+# for NB_SETUP_KEY -> sops app/obsidianai/secrets.yaml.
+resource "netbird_setup_key" "obsidianai" {
+  name           = "scar-obsidianai"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_obsidianai.id,
+    netbird_group.srv_acc_matrix.id,  # bot -> scar_matrix:443 (synapse client+admin API)
+    netbird_group.srv_acc_whisper.id, # bot -> scar_whisper:8000 (voice transcription)
+  ]
+}
+
 # foundryvtt instances — Phase 8 (ADR-0028): one key per WORLD sidecar (the instances
 # mechanism gives each world its own pod + peer). Both keys minted up front even though
 # only one world runs at a time: identities are permanent, the pods flip. Persistent

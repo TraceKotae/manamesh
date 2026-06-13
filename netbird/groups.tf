@@ -92,11 +92,14 @@ resource "netbird_group" "srv_acc_gitlab" {
   peers = [data.netbird_peer.msa2.id]
 }
 
-# srv_acc_whisper + the dnd-worker peer were RETIRED 2026-06-12 (ADR-0027): the
-# watcher pod's mesh path to whisper is dead — pipeline jobs reach whisper via the
-# local manamesh-ci docker alias, never the mesh. The whisper pod itself
-# (scar_whisper) stays; a future mesh consumer re-adds a srv_acc_whisper
-# group+policy alongside its own identity.
+# srv_acc_whisper -> scar_whisper:8000 — RE-ADDED 2026-06-13 by obsidianai (ADR-0030), the
+# "future mesh consumer" the 2026-06-12 retirement anticipated. The dnd-worker peer that
+# originally held this was retired with the watcher pod (ADR-0027 — pipeline jobs reach
+# whisper via the local manamesh-ci docker alias, never the mesh); obsidianai is a pure
+# mesh CLIENT and transcribes voice messages over this grant. Attribute-less, seeded
+# solely by the obsidianai key's auto_groups (the srv_acc_livekit pattern — never
+# half-manage via `peers`, or the reconcile strips the seed within ~5 min).
+resource "netbird_group" "srv_acc_whisper" { name = "srv_acc_whisper" }
 
 # acc_craig -> scar_craig:443 (Phase 8) — GENERAL Craig access: the dashboard (Discord-OAuth
 # login), the bot's DM download links (/rec/<id>?key=...) and manual cook/downloads. Mesh-only is
@@ -189,6 +192,15 @@ resource "netbird_group" "acc_matrix" {
 # the list or the next tick strips it.
 resource "netbird_group" "srv_acc_livekit" { name = "srv_acc_livekit" }
 
+# srv_acc_matrix -> scar_matrix:443 (Phase 8, ADR-0030) — SERVER-side Matrix reach for the
+# obsidianai bot pod: it long-polls /sync, downloads voice-message media, posts replies,
+# and drives the admin-API ephemeral-room lifecycle (create/kick/purge — the bot is a
+# Synapse admin service account), all behind the pod nginx on :443 (the same surface
+# acc_matrix humans use). Machine-to-machine; the bot is never conflated with the human
+# acc_matrix audience (ADR-0013). Attribute-less, seeded solely by the obsidianai key's
+# auto_groups (the srv_acc_livekit pattern).
+resource "netbird_group" "srv_acc_matrix" { name = "srv_acc_matrix" }
+
 # acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 (Phase 8, ADR-0028) — the game
 # table: ONE audience, TWO destinations (the policy lists both scars), because players
 # reach whichever world is currently enabled — the worlds swap, the people don't. Distinct
@@ -224,3 +236,9 @@ resource "netbird_group" "scar_matrix" { name = "scar_matrix" }               # 
 resource "netbird_group" "scar_foundryvtt_avernus" { name = "scar_foundryvtt_avernus" }
 resource "netbird_group" "scar_foundryvtt_pirates" { name = "scar_foundryvtt_pirates" }
 resource "netbird_group" "scar_n8n" { name = "scar_n8n" } # n8n pod sidecar (migration) — nginx terminates the wildcard on :443 (H2S); Daniel-only automation backend
+# obsidianai bot pod (Phase 8, ADR-0030) — IDENTITY-ONLY, no inbound mesh policy targets it
+# (the dnd-worker / gitlab-runner precedent): nothing reaches the bot. It is a pure mesh
+# CLIENT (srv_acc_matrix -> scar_matrix:443, srv_acc_whisper -> scar_whisper:8000, and
+# srv_acc_gitlab -> scar_gitlab:443 appended to that group's peers post-enrollment).
+# Anthropic API + web egress is plain through the sidecar netns. Persistent peer.
+resource "netbird_group" "scar_obsidianai" { name = "scar_obsidianai" }
