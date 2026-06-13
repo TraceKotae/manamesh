@@ -1,0 +1,18 @@
+# obsidianbuddy — obsidianai's DAILY vault (ADR-0030). This file lives in the
+# campaigns/obsidianbuddy repo ROOT (restructure.sh drops it in), NOT in the
+# monorepo. Publish-only: obsidianai's worker pushes notes to `main`, and this
+# include's `publish` job rebuilds the Quartz site into vault.manamesh.org/buddy/.
+# The session stages (transcribe/notes/wikilink/analyze/finalize) are
+# session/*-gated and never run here — there is no Craig ingest for this repo.
+include:
+  project: manamesh/manamesh
+  ref: main
+  file: ci/recording-pipeline.yml
+
+variables:
+  CAMPAIGN: obsidianbuddy   # publish pageTitle FALLBACK only; this repo ships its
+                            # own quartz.config.ts (pageTitle "Obsidian Buddy"), so
+                            # the fallback is unused — kept for the stub contract.
+  ANALYSIS_MODE: none       # no DM/player analysis stage
+  SLUG: buddy               # -> vault.manamesh.org/buddy/
+  SITE: vault               # -> /var/lib/sites/vault/buddy/  (acc_vault, Daniel-only)

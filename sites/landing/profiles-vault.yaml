@@ -2,6 +2,12 @@
 # Audience is acc_vault (Daniel only); slugs sync with the repos' SLUG vars
 # (publish writes /var/lib/sites/vault/<SLUG>/).
 
+- display_name: "Obsidian Buddy"
+  quartz_slug: "buddy"
+  tagline: "Personal knowledge base & journal — obsidianai's daily vault"
+  quartz_accent: "#284b63"   # secondary blue from the buddy theme (ADR-0030)
+  quartz_image: "daily.webp"
+
 - display_name: "DM — Avernus"
   quartz_slug: "avernus-dm"
   tagline: "DM-only campaign vault — prep, lore, session analyses"
