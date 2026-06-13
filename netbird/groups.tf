@@ -44,8 +44,11 @@ resource "netbird_group" "srv_acc_hosts_ssh" { name = "srv_acc_hosts_ssh" }
 # so this manages ONLY acc_gitlab; setup-key-seeded groups (which omit `peers`) are untouched.
 data "netbird_peer" "nixmain" { name = "nixmain" }
 resource "netbird_group" "acc_gitlab" {
-  name  = "acc_gitlab"
-  peers = [data.netbird_peer.nixmain.id] # regular GitLab access; append dev peers here
+  name = "acc_gitlab"
+  peers = [
+    data.netbird_peer.nixmain.id,     # admin workstation (use + administer)
+    data.netbird_peer.robin_mainpc.id, # Robin's PC — Developer on pirate-campaign + descent-into-avernus (hosts/msa2/gitlab-users.nix)
+  ]
 }
 
 # acc_nextcloud -> scar_nextcloud:443 (Phase 6). GENERAL/web access: the Nextcloud web UI, sync

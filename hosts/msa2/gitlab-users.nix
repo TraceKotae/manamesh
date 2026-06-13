@@ -72,6 +72,21 @@ let
         { project = "manamesh/manamesh"; access = "reporter"; } # reads the deployed monorepo mirror
       ];
     };
+    # Roberta (Robin) — first FRIEND with GitLab access (2026-06-13; mainpc only, acc_gitlab.peers).
+    # Developer on exactly two campaign repos via PROJECT-level memberships — deliberately NOT a
+    # `campaigns` group member, so meeting-minutes + avernus-dm-vault stay INVISIBLE (private, no
+    # membership = no access). Non-admin, locked down (no `unrestricted`): no personal projects,
+    # no top-level groups. The unit CREATES this account on first switch + sends the welcome invite.
+    roberta = {
+      name = "Roberta";
+      email = "roberta@example.org";
+      admin = false;
+      enabled = true;
+      memberships = [
+        { project = "campaigns/pirate-campaign"; access = "developer"; }
+        { project = "campaigns/descent-into-avernus"; access = "developer"; }
+      ];
+    };
   };
 
   # Instance-wide OAuth applications (public/PKCE clients). The glab CLI needs a registered
