@@ -1,4 +1,4 @@
-# app/gitlab/ — GitLab CE (omnibus) pod: image-build + container registry + git repos
+# app/gitlab/ — GitLab EE (omnibus, unlicensed = GitLab Free) pod: image-build + container registry + git repos
 # for Phase 7's custom services (ADR-0017). A pure GitOps *consumer* — NOT in the deploy
 # path (ADR-0020): GitHub Actions gate + advance `deploy`, the Pi runs Terraform, hosts pull.
 #
@@ -44,7 +44,7 @@ services:
           - gitlab.manamesh.org
 
   gitlab:
-    image: gitlab/gitlab-ce:19.0.1-ce.0@sha256:c7082004a0f64123634fda345e849453d52956621893bed7d2218fa6f088247f
+    image: gitlab/gitlab-ee:19.0.1-ee.0@sha256:6a7fd7d917a76a4cbedd3c3d9f5abba0a5d198c4637dc7916e5a466611f21439
     container_name: gitlab
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns; bundled nginx binds wt0:443
     depends_on:
