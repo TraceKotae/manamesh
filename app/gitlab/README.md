@@ -74,3 +74,11 @@ sources in unsynchronised windows.
 users, push state). The NAS blob source is largely **reconstructible** — registry images rebuild
 from the Dockerfiles in git via the pipeline (ADR-0017), artifacts are ephemeral — so it may take
 lighter retention or, with a recorded note, be excluded. Decided at Phase 9 against real sizes.
+
+**Registry note (GitLab 19 — verified 2026-06-14).** The container registry **spans both
+sources**: its blobs are on the NAS (`/tank/gitlab/registry`, ~16 G) but the registry
+**metadata database is enabled** (`database.enabled: prefer`) and lives as a dedicated
+`registry` DB in the **bundled postgres** on the NVMe source (beside `gitlabhq_production`,
+captured by the whole-cluster snapshot). So the two halves of the registry land on different
+sources — restoring mismatched halves = orphaned blobs / dangling tags. This is *the* reason
+the gitlab window is coordinated; always restore the **same night's** pair.

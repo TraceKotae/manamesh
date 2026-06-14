@@ -143,3 +143,31 @@ nightlies are seconds. This is the ADR-0011 "steady-state incremental outage" fi
 - **Deploy during the window:** timers have no `Persistent` and the window is short; a deploy
   that changes a pod mid-snapshot is rare but possible — for long/manual runs, pause
   deploy-pull (above).
+
+## Coverage audit (verified 2026-06-14 — `docker inspect` + snapshot-content listing)
+
+Confirmed the state is at the snapshotted **bind-mount** paths, not in an un-snapshotted
+named volume (the failure mode of "snapshot ran, but it was an empty dir"):
+
+- **Databases are all bind-mounts under the snapshotted paths** → really in the snapshots:
+  nextcloud `db/` postgres 383M · gitlab bundled postgres `data/postgresql/data/` 505M
+  (holds **both** `gitlabhq_production` **and** the `registry` metadata DB) · matrix `db/` 79M ·
+  n8n `db/` 72M · craig `postgres/` (base/+pg_wal/+PG_VERSION). All snapshotted pod-stopped = clean.
+- **Must-keeps present:** gitlab `config/gitlab-secrets.json` (decrypts the DB + registry),
+  nextcloud `html/config/config.php` (instanceid).
+- **Container registry = two parts on two sources, one window** (GitLab 19 metadata DB is
+  on): blobs `/tank/gitlab/registry` (15.85 G, NAS) + the `registry` DB in the bundled
+  postgres (msa2). Captured together → restore the same night's gitlab pair = registry intact.
+- **NAS bulk has real content:** `/tank/nextcloud` 732 G (per-user dirs), `/tank/gitlab` 17 G
+  (registry/lfs/artifacts/packages/uploads), `/tank/matrix` media.
+
+### NOT backed up — verified reconstructible (deliberate, not silent loss)
+`nb-state` (every sidecar = mesh identity → re-enroll from the sops setup key) · `claude-state`,
+matrix `rendered`, livekit `lk-config` (Claude runtime / config-render, derived from sops+git) ·
+craig-redis + gitlab-runner cache (ephemeral) · `/var/lib/obsidianai` (vault working copies —
+the real state is the git repos, which ARE backed up) · whisper model-cache (re-pullable).
+
+### Out-of-scope DR deps (NOT data, but needed for a bare-metal rebuild)
+Each host's `ssh_host_ed25519_key` = its sops age identity (a from-scratch host gets a new key
+→ re-key secrets with the YubiKeys/admin set + re-enroll) · rpi5 terraform state (off-estate).
+Neither is in the Kopia repo by design; both are the path to true 3-2-1 later.
