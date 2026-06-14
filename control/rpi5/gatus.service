@@ -1,0 +1,20 @@
+[Unit]
+Description=Gatus — estate healthcheck engine (ADR-0033, the observability node)
+After=network-online.target
+Wants=network-online.target
+# Skip until the deploy checkout has the config (fresh-Pi bootstrap ordering) — the
+# manamesh-tofu-reconcile guard idiom.
+ConditionPathExists=/var/lib/manamesh/repo/control/rpi5/gatus/config.yaml
+
+[Service]
+Type=simple
+# The container runs in the foreground; systemd owns its lifecycle. A crash (or an OOM, or a
+# transient mesh outage that kills the run) self-heals; config changes are hot-reloaded by Gatus
+# itself, so a `deploy` pull does NOT need a restart here.
+ExecStart=/usr/local/bin/manamesh-gatus
+Restart=always
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

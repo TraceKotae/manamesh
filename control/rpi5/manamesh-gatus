@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# manamesh-gatus — run the estate healthcheck engine (ADR-0033) as a pinned Podman container.
+#
+# Gatus on the Pi is the OUTSIDE observer (always-on, NO hosts:22): it black-box-probes every
+# H2S service over the mesh and routes alerts to email (Mailgun) + ntfy. The config rides
+# `deploy` — the reconcile loop pulls control/rpi5/gatus/config.yaml, and Gatus hot-reloads it.
+# Secrets (the Mailgun alerts@ password) are decrypted at RUN time via `sops exec-env` and passed
+# through as container env — never written to disk. Run by gatus.service (Type=simple, Restart).
+set -euo pipefail
+REPO=/var/lib/manamesh/repo
+IMAGE='ghcr.io/twin/gatus:stable@sha256:c5f210d095fa78e6efaa20ffeb14803f2ba4f10615e16a6d12087697149617f0'
+
+export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
+export PATH="$PATH:/usr/local/bin:/opt/opentofu"
+cd "$REPO"
+
+# --network=host: reach the mesh (wt0 + *.manamesh.org via the Pi's netbird resolver — the Pi is
+#   in srv_acc_monitor, which is a zone distribution_group) AND Mailgun/ntfy egress.
+# TZ=UTC: the maintenance window (03:00-07:00) then aligns with the UTC Kopia backup window.
+# Named volume `gatus-data`: sqlite history survives restarts; podman owns the perms (no host chown).
+# sops exec-env injects MAILGUN_ALERTS_PASSWORD; podman -e passes it through to the container.
+exec sops exec-env secrets/monitoring.yaml "exec podman run --rm --replace --name gatus \
+  --network=host \
+  -e TZ=UTC \
+  -e GATUS_CONFIG_PATH=/config/config.yaml \
+  -e MAILGUN_ALERTS_PASSWORD \
+  -v $REPO/control/rpi5/gatus/config.yaml:/config/config.yaml:ro \
+  -v gatus-data:/data \
+  $IMAGE"

@@ -429,3 +429,36 @@ resource "netbird_policy" "acc_ntfy_tcp" {
     destinations  = [netbird_group.scar_ntfy.id]
   }
 }
+
+# srv_acc_monitor -> [every H2S scar_]:443 (Phase 9, ADR-0033) — Gatus on the Pi (peer
+# `githubpi`) black-box-probes each service's HTTPS surface and publishes alerts to ntfy.
+# Machine-to-machine, so NO posture check; one-way. ONE policy, many destinations (the
+# acc_foundryvtt multi-destination precedent). Both foundry worlds are reachable here, but only
+# the ENABLED world is in the Gatus config — so a flipped-off world never reads as "down".
+# New H2S services join this destinations list (new-service-onboarding.md §9).
+resource "netbird_policy" "srv_acc_monitor_tcp" {
+  name    = "srv_acc_monitor_tcp"
+  enabled = true
+  rule {
+    name          = "monitor-probe-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_monitor.id]
+    destinations = [
+      netbird_group.scar_hello.id,
+      netbird_group.scar_gitlab.id,
+      netbird_group.scar_nextcloud.id,
+      netbird_group.scar_craig.id,
+      netbird_group.scar_dndlog.id,
+      netbird_group.scar_vault.id,
+      netbird_group.scar_livekit.id,
+      netbird_group.scar_matrix.id,
+      netbird_group.scar_foundryvtt_avernus.id,
+      netbird_group.scar_foundryvtt_pirates.id,
+      netbird_group.scar_n8n.id,
+      netbird_group.scar_ntfy.id,
+    ]
+  }
+}

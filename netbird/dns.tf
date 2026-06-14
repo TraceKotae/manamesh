@@ -42,6 +42,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_n8n.id,            # Daniel resolves n8n.manamesh.org (migration; Daniel-only automation backend)
     netbird_group.srv_acc_matrix.id,     # server consumers (obsidianai bot + n8n) resolve matrix.manamesh.org (ADR-0030; per-zone, so they resolve the whole zone)
     netbird_group.acc_ntfy.id,           # Daniel resolves ntfy.manamesh.org (Phase 9, ADR-0033; alert push server)
+    netbird_group.srv_acc_monitor.id,    # the Pi (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
   ]
 }
 

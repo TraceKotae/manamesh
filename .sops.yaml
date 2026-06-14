@@ -70,6 +70,12 @@ creation_rules:
   - path_regex: app/.*/secrets\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # Pi-side observability secrets (ADR-0033): the Mailgun alerts@ password (+ future ntfy/
+  # NetBird-API tokens) for Gatus on the rpi5 control node. The Pi (Gatus host) + admin set —
+  # NOT msa2 (Gatus runs on the Pi, the cloudflare-tofu precedent above).
+  - path_regex: secrets/monitoring\.yaml$
+    key_groups:
+      - age: [*rpi5, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Shared infra (e.g. the NetBird API token) -> the Pi terraform runner + msa2 + admin set.
   - path_regex: secrets/.*\.yaml$
     key_groups:

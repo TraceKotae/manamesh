@@ -35,10 +35,20 @@ sudo install -m 644 "$HERE/manamesh-tofu-plan.service"      /etc/systemd/system/
 sudo install -m 644 "$HERE/manamesh-tofu-plan.timer"        /etc/systemd/system/manamesh-tofu-plan.timer
 sudo install -m 644 "$HERE/manamesh-tofu-reconcile.service" /etc/systemd/system/manamesh-tofu-reconcile.service
 sudo install -m 644 "$HERE/manamesh-tofu-reconcile.timer"   /etc/systemd/system/manamesh-tofu-reconcile.timer
+
+# --- Gatus healthcheck engine (ADR-0033) — the observability node, a digest-pinned Podman
+#     container (official Gatus is Docker-only — no release binary — so the Pi gains podman) ---
+command -v podman >/dev/null || sudo apt-get install -y -qq podman
+sudo podman pull 'ghcr.io/twin/gatus:stable@sha256:c5f210d095fa78e6efaa20ffeb14803f2ba4f10615e16a6d12087697149617f0' >/dev/null
+sudo install -m 755 "$HERE/manamesh-gatus" /usr/local/bin/manamesh-gatus
+sudo install -m 644 "$HERE/gatus.service"  /etc/systemd/system/gatus.service
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now manamesh-tofu-plan.timer
 sudo systemctl enable --now manamesh-tofu-reconcile.timer
+sudo systemctl enable --now gatus.service
 
 echo "control node ready."
 echo "  mesh auto-reconciles from deploy every 5 min (manamesh-tofu-reconcile.timer)"
+echo "  gatus healthcheck engine running (podman); status: sudo systemctl status gatus"
 echo "  break-glass:  sudo manamesh-tofu plan | apply"

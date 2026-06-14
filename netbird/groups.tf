@@ -267,6 +267,17 @@ resource "netbird_group" "acc_ntfy" {
   ]
 }
 
+# srv_acc_monitor -> [every H2S scar_]:443 (Phase 9, ADR-0033) — the Pi's PROBER reach. Gatus on
+# the rpi5 control node (peer `githubpi`) black-box-checks each service's HTTPS surface (200 +
+# cert-expiry) and PUBLISHES alerts to ntfy. Machine-to-machine (no posture). peers-MANAGED (the
+# Pi enrolled long ago; auto_groups can't retag it — the acc_gitlab pattern), so the data source
+# is declared here and the Pi is the lone member.
+data "netbird_peer" "rpi5" { name = "githubpi" } # the rpi5 control node enrolled as hostname `githubpi`
+resource "netbird_group" "srv_acc_monitor" {
+  name  = "srv_acc_monitor"
+  peers = [data.netbird_peer.rpi5.id]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)

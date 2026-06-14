@@ -1,0 +1,189 @@
+# control/rpi5/gatus/config.yaml — the estate's healthcheck engine (ADR-0033).
+#
+# Read by Gatus running as a Podman container on the rpi5 control node (peer `githubpi`, in
+# srv_acc_monitor). The Pi is the OUTSIDE observer: always-on, NO hosts:22 — it can only READ
+# the estate over the mesh (ADR-0013/0020), so it survives msa2/nas being down and still emails.
+# This file rides `deploy` (the Pi pulls it), so a change is a normal GitOps PR. Secrets arrive
+# as ${VARS} via `sops exec-env` in gatus.service (never written to disk).
+#
+# Two probe directions:
+#   - PULL (here): black-box GET each H2S service over the mesh — [STATUS] (+ wildcard cert expiry
+#     on the `hello` canary, one place not N). Conditions use each service's REAL observed code.
+#   - PUSH (external-endpoints, Increment 3): msa2/nas POST their own zpool/disk/failed-unit health;
+#     a missing heartbeat is the dead-man's-switch.
+# The `backups_nightly` external-endpoint (the Kopia seam, ADR-0011/0033) lands when the backup
+# session signals — deliberately NOT here yet.
+
+storage:
+  type: sqlite
+  path: /data/gatus.sqlite          # persisted on a Podman volume (history survives restarts)
+
+ui:
+  title: "manamesh — estate status"
+  header: "manamesh"
+
+# Maintenance window = the nightly Kopia backup window (ADR-0011). Each service blips down for
+# its stop->snapshot->start slot (staggered 03:05-03:55 UTC); that downtime is INTENDED. Gatus
+# keeps probing (the page shows the blips) but does NOT page during the window. Deliberately wide
+# (03:00-07:00) to cover stagger + a slow night. NOTE: Gatus reads `start` in the host's local
+# time — gatus.service sets TZ=UTC so 03:00 here == the 03:00 UTC backup window.
+maintenance:
+  start: "03:00"
+  duration: 4h
+
+alerting:
+  # Email via Mailgun — the LOAD-BEARING channel: sent by the Pi, off-estate, so it works even
+  # when msa2 itself is down. Dedicated alerts@mg credential (the per-purpose pattern). Pages
+  # only on a SUSTAINED failure (4 misses ~8 min at the 2m interval) to ride out transient blips.
+  email:
+    from: "alerts@mg.manamesh.org"
+    username: "alerts@mg.manamesh.org"
+    password: "${MAILGUN_ALERTS_PASSWORD}"
+    host: "smtp.eu.mailgun.org"
+    port: 587
+    to: "daniel@example.org"
+    default-alert:
+      failure-threshold: 4
+      success-threshold: 2
+      send-on-resolved: true
+  # ntfy — the fast mobile nudge (the estate push server, mesh-gated so no token). Fires sooner
+  # (2 misses) than email; email remains the durable record.
+  ntfy:
+    url: "https://ntfy.manamesh.org"
+    topic: "manamesh-alerts"
+    priority: 4
+    default-alert:
+      failure-threshold: 2
+      success-threshold: 2
+      send-on-resolved: true
+
+# Every endpoint probes every 2 min over the mesh and alerts via BOTH channels. Conditions use the
+# REAL status each service returns (probed 2026-06-14), so a 5xx/000 (backend down / TLS dead /
+# unreachable) trips the alert while the normal redirect/auth response stays green.
+endpoints:
+  # The hello canary also carries the SHARED *.manamesh.org wildcard-expiry check (all services use
+  # one cert — checking it here once avoids N simultaneous cert alerts; a real expiry also trips
+  # every service's [STATUS] when TLS dies, so this is the proactive 10-day early warning).
+  - name: hello
+    group: estate
+    url: "https://hello.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[CERTIFICATE_EXPIRATION] > 240h"
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: nextcloud
+    group: services
+    url: "https://nextcloud.manamesh.org/status.php"   # returns {"installed":true,"maintenance":false,...}
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].maintenance == false"                  # also catches NC stuck in maintenance mode
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: gitlab
+    group: services
+    url: "https://gitlab.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 302"                              # / -> redirect to /users/sign_in (up)
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: matrix
+    group: services
+    url: "https://matrix.manamesh.org/_matrix/client/versions"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: n8n
+    group: services
+    url: "https://n8n.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: craig
+    group: services
+    url: "https://craig.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == any(200, 307)"                    # / -> 307 (dashboard/login redirect)
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: dndlog
+    group: services
+    url: "https://dndlog.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: vault
+    group: services
+    url: "https://vault.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: livekit
+    group: services
+    url: "https://livekit.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
+  # Foundry: only the ENABLED world is probed (ADR-0028 — one license, one running world). A flip
+  # to avernus is a one-line change here alongside the world-toggle PR (the disabled world's peer
+  # is offline, so probing it would false-alarm — that is why both are reachable in the policy but
+  # only this one is listed).
+  - name: foundry-pirates
+    group: services
+    url: "https://pirates.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 302"                              # / -> redirect to /join|/setup (up)
+    alerts:
+      - type: email
+      - type: ntfy
+
+  - name: ntfy
+    group: services
+    url: "https://ntfy.manamesh.org/v1/health"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].healthy == true"
+    alerts:
+      - type: email
+      - type: ntfy
+
+# FOLLOW-UP (the "monitor the mesh" ask): a `netbird-mesh` endpoint hitting the NetBird API
+# (https://api.netbird.io/api/peers with the admin token the Pi already holds) and asserting
+# every peer is Connected — alerting on a peer dropping off or going Relayed. Deferred from v1
+# only to (a) confirm the gjson condition against the live JSON shape and (b) decide the token
+# source (reuse secrets/netbird-token.yaml vs duplicate into monitoring.yaml). The service probes
+# above already fail if the mesh path to a service breaks, so this is a refinement, not a gap.
