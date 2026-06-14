@@ -43,6 +43,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.srv_acc_matrix.id,     # server consumers (obsidianai bot + n8n) resolve matrix.manamesh.org (ADR-0030; per-zone, so they resolve the whole zone)
     netbird_group.acc_ntfy.id,           # Daniel resolves ntfy.manamesh.org (Phase 9, ADR-0033; alert push server)
     netbird_group.srv_acc_monitor.id,    # the Pi (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
+    netbird_group.acc_status.id,         # Daniel resolves status.manamesh.org (Phase 9, ADR-0033, Increment 4; the dashboard)
   ]
 }
 
@@ -220,4 +221,16 @@ resource "netbird_dns_record" "ntfy" {
   name    = "ntfy.manamesh.org"
   type    = "A"
   content = data.netbird_peer.ntfy.ip
+}
+
+# status — Phase 9 (ADR-0033, Increment 4). Its sidecar enrolls at the pod deploy (peer `status`),
+# so this lookup resolves once it is up. Reachable on :443 via acc_status -> scar_status
+# (policies.tf); resolution distributed to acc_status (zone above). nginx reverse-proxies Gatus.
+data "netbird_peer" "status" { name = "status" }
+
+resource "netbird_dns_record" "status" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "status.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.status.ip
 }
