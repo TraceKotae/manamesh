@@ -181,6 +181,30 @@ endpoints:
       - type: email
       - type: ntfy
 
+# --- Host-health PUSH (Increment 3): msa2 + nas compute what only they can see (zpool / disk %
+#     / failed units / the /tank mount) and POST success|failure here every ~5 min. The host
+#     computes; the Pi only RECEIVES. Two ways to alert: a success=false push (a real host
+#     problem), OR a MISSED heartbeat (host fully down / publisher wedged) = the dead-man's-switch.
+#     token = ${GATUS_PUSH_TOKEN} (sops, shared with the publishers). Pushed to keys hosts_msa2 /
+#     hosts_nas. The backups_nightly endpoint (the Kopia seam) lands when that push is wired.
+external-endpoints:
+  - name: msa2
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 11m          # publisher pushes every ~5m; a >11m gap = host down / publisher wedged
+    alerts:
+      - type: email
+      - type: ntfy
+  - name: nas
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 11m
+    alerts:
+      - type: email
+      - type: ntfy
+
 # FOLLOW-UP (the "monitor the mesh" ask): a `netbird-mesh` endpoint hitting the NetBird API
 # (https://api.netbird.io/api/peers with the admin token the Pi already holds) and asserting
 # every peer is Connected — alerting on a peer dropping off or going Relayed. Deferred from v1

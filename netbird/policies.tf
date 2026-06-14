@@ -462,3 +462,23 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
     ]
   }
 }
+
+# hosts -> frd_me_rpi5:8080 (Phase 9, ADR-0033, Increment 3) — the host-health publishers on msa2
+# + nas POST their zpool/disk/failed-unit status to Gatus's push API on the Pi (the dead-man's-
+# switch receiver). Source is the `hosts` aggregate (msa2 + nas; kopia too — harmless, and
+# forward-covers a future backups_nightly push). Machine-to-machine, NO posture; one-way. Auth
+# above L4 is the GATUS_PUSH_TOKEN bearer (sops). This is the only inbound grant the Pi has
+# besides admin -> rpi5:22.
+resource "netbird_policy" "srv_acc_gatus_tcp" {
+  name    = "srv_acc_gatus_tcp"
+  enabled = true
+  rule {
+    name          = "host-health-push"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8080"]
+    bidirectional = false
+    sources       = [netbird_group.hosts.id]
+    destinations  = [netbird_group.frd_me_rpi5.id]
+  }
+}

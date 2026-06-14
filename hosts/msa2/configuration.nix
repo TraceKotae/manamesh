@@ -12,6 +12,7 @@
     ./matrix-users.nix # declarative Matrix accounts — same access-matrix split (ADR-0029)
     ./gitlab-users.nix # declarative GitLab accounts + project access — the access-matrix split (Phase 8)
     ./backups.nix # Kopia stop->snapshot->start orchestrator + nas-side trigger (ADR-0011 Phase 9)
+    ./health-publisher.nix # push host health to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
   ];
 
   networking.hostName = "msa2";

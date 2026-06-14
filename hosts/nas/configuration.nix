@@ -7,6 +7,7 @@
     ./tank.nix                    # the 2×8TB `tank` mirror (disko) → mounts /tank
     ./nfs.nix                     # NFSv4.2 export of /tank to msa2 (ADR-0014)
     ./backups.nix                 # nas-resident Kopia snapshot units + msa2 forced-command trigger (ADR-0011)
+    ./health-publisher.nix        # push host health (ZFS) to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
   ];
 
   networking.hostName = "nas";
