@@ -118,7 +118,7 @@ The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate
 
 ## Phase 10 — Kopia idle-shutdown + RTC wake (ADR-0011 amendment)
 *Deferred to LAST on purpose: during build-out kopia auto-sleeping is more annoying than useful (you want it on-demand), and the idle-watcher needs Phase 9's orchestration to exist first so it can recognise a real backup session. Small + standalone.*
-- [ ] `rtcwake`-on-shutdown: on poweroff, set the next **03:00 UTC** alarm (schedule in Nix, not BIOS).
+- [x] **RTC wake — DONE 2026-06-14 (#192, `hosts/kopia/power.nix`):** arms the next **02:55 UTC** alarm from Linux (`rtcwake -m no -u -t`, no BIOS) on boot (`OnBootSec=2min`) + daily 03:02 UTC; toggle `manamesh.kopia.rtcWake.enable`. Verified live (`wakealarm` == next 02:55 UTC). Brought forward (ahead of the idle-watcher) because the kopia box's BIOS 6am-UTC alarm is GPU-less/inaccessible AND only arms at POST → the register was empty on the running box (no standing wake). The single RTC alarm register means this overrides the 6am (last write wins). *(boot+daily variant rather than the original "on-poweroff" sketch — same goal, and it covers the always-on box too; the on-shutdown hook folds in with the idle-watcher.)*
 - [ ] Idle-watcher on kopia: from **07:00 UTC**, every 15 min, power off only on **sustained** idle (≥2 consecutive checks, averaged) — primary signal **Kopia's active-session/upload state**, backstop `wt0:51515` traffic + `tank` disk activity (CPU is not a signal — the server only stores blobs). No tight uptime ceiling.
 - **Gate:** kopia powers off on sustained idle after 07:00 and wakes via RTC at 03:00; a running snapshot (net/disk active) **never** triggers shutdown.
 
