@@ -121,3 +121,8 @@ output "setup_key_kira_mainpc" {
   value     = netbird_setup_key.kira_mainpc.key
   sensitive = true
 }
+
+output "setup_key_me_winmain" {
+  value     = netbird_setup_key.me_winmain.key
+  sensitive = true
+}

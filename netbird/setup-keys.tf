@@ -414,3 +414,25 @@ resource "netbird_setup_key" "kira_mainpc" {
     netbird_group.frd_kira_mainpc.id,
   ]
 }
+
+# winmain — Daniel's OWN PC, Windows side (2026-06-14; new-user-onboarding.md). The dual-boot
+# twin of nixmain (NixOS = the admin workstation): same physical host, separate OS install, so a
+# SEPARATE peer/WireGuard identity that is offline whenever Daniel is booted into NixOS. Onboarded
+# with the FRIEND contract, NOT the admin_nixmain key: one-off (one key = one device, then spent —
+# ADR-0013) and PERSISTENT (must not auto-remove while offline). auto_groups carry the frd_*
+# identity ONLY — admin is deliberately WITHHELD (host-SSH stays on the hardened NixOS side), and
+# acc_* are peers-managed, so an auto_groups seed there is drift the reconcile strips within ~5 min
+# (the srv_acc_whisper lesson). Until PR-2 appends the enrolled peer to acc_{nextcloud,gitlab,
+# dndlog,vault,matrix,livekit,foundryvtt}.peers the device is INERT (default-deny + no DNS
+# distribution) — that reviewed merge IS the approval gate (ADR-0002 amendment). Value is read on
+# the applier (`sudo manamesh-tofu output -raw setup_key_me_winmain`) and carried across the reboot.
+resource "netbird_setup_key" "me_winmain" {
+  name           = "frd-me-winmain"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (offline whenever Daniel is booted into NixOS)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_me_winmain.id,
+  ]
+}

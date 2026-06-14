@@ -30,6 +30,13 @@ resource "netbird_group" "frd_me_pixel6" { name = "frd_me_pixel6" }
 # only like every frd_* group — capability lands declaratively in PR-2 (acc_foundryvtt /
 # acc_dndlog .peers) once "MainPC" is enrolled (new-user-onboarding.md).
 resource "netbird_group" "frd_kira_mainpc" { name = "frd_kira_mainpc" } # Kira's Windows PC ("MainPC")
+# Daniel's OWN PC, Windows side ("WinMain"), 2026-06-14 — the dual-boot twin of nixmain
+# (NixOS = the admin workstation): same physical host, separate OS install, so a separate
+# peer that is offline whenever Daniel is booted into NixOS. Identity only like every frd_*
+# group; capability lands declaratively in PR-2 (acc_* .peers) once "winmain" is enrolled.
+# Deliberately NOT admin — host-SSH stays confined to the hardened NixOS side (least
+# privilege, new-user-onboarding.md).
+resource "netbird_group" "frd_me_winmain" { name = "frd_me_winmain" } # Daniel's Windows PC ("WinMain"), nixmain's dual-boot twin
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
