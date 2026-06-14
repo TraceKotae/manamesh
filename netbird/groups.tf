@@ -272,7 +272,7 @@ resource "netbird_group" "acc_ntfy" {
 # cert-expiry) and PUBLISHES alerts to ntfy. Machine-to-machine (no posture). peers-MANAGED (the
 # Pi enrolled long ago; auto_groups can't retag it — the acc_gitlab pattern), so the data source
 # is declared here and the Pi is the lone member.
-data "netbird_peer" "rpi5" { name = "githubpi" } # the rpi5 control node enrolled as hostname `githubpi`
+data "netbird_peer" "rpi5" { name = "GitHubPi" } # the rpi5 control node — peer name is the hostname (CASE-SENSITIVE: GitHubPi, not the lowercased githubpi.netbird.cloud FQDN)
 resource "netbird_group" "srv_acc_monitor" {
   name  = "srv_acc_monitor"
   peers = [data.netbird_peer.rpi5.id]
