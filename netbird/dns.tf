@@ -41,6 +41,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_foundryvtt.id,     # players resolve avernus./pirates.manamesh.org (Phase 8, ADR-0028)
     netbird_group.acc_n8n.id,            # Daniel resolves n8n.manamesh.org (migration; Daniel-only automation backend)
     netbird_group.srv_acc_matrix.id,     # server consumers (obsidianai bot + n8n) resolve matrix.manamesh.org (ADR-0030; per-zone, so they resolve the whole zone)
+    netbird_group.acc_ntfy.id,           # Daniel resolves ntfy.manamesh.org (Phase 9, ADR-0033; alert push server)
   ]
 }
 
@@ -206,4 +207,16 @@ resource "netbird_dns_record" "matrix" {
   name    = "matrix.manamesh.org"
   type    = "A"
   content = data.netbird_peer.matrix.ip
+}
+
+# ntfy — Phase 9 (ADR-0033). Its sidecar enrolls at the pod deploy (peer `ntfy`), so this
+# lookup resolves once it is up. Reachable on :443 via acc_ntfy -> scar_ntfy (policies.tf);
+# resolution distributed to acc_ntfy (zone above). Gatus on the Pi publishes to this name.
+data "netbird_peer" "ntfy" { name = "ntfy" }
+
+resource "netbird_dns_record" "ntfy" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "ntfy.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.ntfy.ip
 }
