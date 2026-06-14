@@ -18,4 +18,17 @@
   # Storage health gate (ADR-0014): if a deploy fails to import/mount the tank mirror,
   # roll back rather than leave the NFS server brain-dead.
   manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank";
+
+  # Auto-heal the Craig dataset ownership on every switch (the msa2 tmpfiles pattern,
+  # ported to the NAS). Nothing else re-asserts these dataset roots, so a silent drift
+  # of /tank/recordings to root:root stalled the uid-33 exporter on 2026-06-14
+  # ("/recordings/.tmp: Permission denied"). 33:33 2775 = the exporter + Nextcloud
+  # co-own the share, setgid so the cooked <guild>/<channel>/<session> subfolders
+  # inherit gid 33 (NC read). /tank/craig stays root:root 0755 (bot writes as root, the
+  # exporter reads ro). tmpfiles runs after local-fs.target, i.e. after the zfs mounts —
+  # it adjusts the mounted datasets, never a pre-mount shadow dir.
+  systemd.tmpfiles.rules = [
+    "d /tank/recordings 2775 33 33 -"
+    "d /tank/craig 0755 root root -"
+  ];
 }

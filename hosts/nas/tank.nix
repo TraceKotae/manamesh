@@ -76,6 +76,29 @@
         mountpoint = "/tank/matrix";
         options.recordsize = "1M";
       };
+      # Phase 8 — Craig recording archive (ADR-0027): the universal exporter's cooked
+      # output, a Nextcloud external storage; recording-ingest stages it into the
+      # campaign repos. Served to msa2 over NFS. Create live first
+      # (`zfs create -o recordsize=1M tank/recordings` on nas), then this declaration
+      # reproduces it on a rebuild. Ownership is 33:33 2775 (uid 33 = the exporter +
+      # Nextcloud php-fpm co-own the share) — RE-ASSERTED every switch by the tmpfiles
+      # rule in configuration.nix so it can't silently drift to root: that drift stalled
+      # the exporter on 2026-06-14 ("/recordings/.tmp: Permission denied", uid 33 on a
+      # root:root share). /tank is crossmnt so msa2 needs no mount change.
+      datasets.recordings = {
+        type = "zfs_fs";
+        mountpoint = "/tank/recordings";
+        options.recordsize = "1M";
+      };
+      # Phase 8 — Craig's transient rec dir (ADR-0014 / app/craig): the bot writes .ogg
+      # cooks as ROOT, the exporter reads it read-only as uid 33 (other-read), an expiry
+      # task prunes. root:root 0755 (the zfs default) is correct and reproduced here.
+      # Create live first (`zfs create -o recordsize=1M tank/craig` on nas).
+      datasets.craig = {
+        type = "zfs_fs";
+        mountpoint = "/tank/craig";
+        options.recordsize = "1M";
+      };
     };
   };
 }
