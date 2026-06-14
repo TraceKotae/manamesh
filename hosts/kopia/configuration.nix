@@ -6,6 +6,7 @@
     ../../modules/storage-zfs.nix # ZFS module + hostId (ADR-0014)
     ./tank.nix                    # the 2×8TB `tank` mirror + tank/kopia (disko)
     ./kopia.nix                   # Kopia repository server on tank/kopia (ADR-0011)
+    ./power.nix                   # declarative RTC wake for the backup window (ADR-0011, no BIOS)
   ];
 
   networking.hostName = "kopia";
