@@ -59,6 +59,7 @@ resource "netbird_group" "acc_gitlab" {
   peers = [
     data.netbird_peer.nixmain.id,     # admin workstation (use + administer)
     data.netbird_peer.robin_mainpc.id, # Robin's PC — Developer on pirate-campaign + descent-into-avernus (hosts/msa2/gitlab-users.nix)
+    data.netbird_peer.me_winmain.id,  # Daniel's WinMain (his GitLab account, from the Windows desktop)
   ]
 }
 
@@ -86,6 +87,12 @@ data "netbird_peer" "daniel_pixel6" { name = "daniel-pixel6" }
 # https://api.netbird.io:443 — a current netbird build defaults to app.netbird.io, which
 # does not negotiate the gRPC h2 ALPN (new-user-onboarding.md §3).
 data "netbird_peer" "kira_mainpc" { name = "DESKTOP-EXAMPLE2" }
+# Daniel's WinMain — the Windows side of his dual-boot PC, enrolled 2026-06-14 as "WinMain"
+# (100.94.194.89; in frd_me_winmain only at enrollment, inert). PR-2 of its onboarding grants the
+# audience Daniel chose (no admin, no n8n/craig). WinMain and nixmain (the NixOS side) are separate
+# peers that never run at once. No *-users.nix half: WinMain is Daniel's own device and his app
+# accounts already exist — this is mesh reach only.
+data "netbird_peer" "me_winmain" { name = "WinMain" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
@@ -95,6 +102,7 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.robin_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.daniel_pixel6.id, # the oriole-DNS-debug twin + Daniel's mobile NC access
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop Nextcloud access)
   ]
 }
 
@@ -146,6 +154,7 @@ resource "netbird_group" "acc_dndlog" {
   peers = [
     data.netbird_peer.nixmain.id,
     data.netbird_peer.kira_mainpc.id, # first player onboarded to the campaign sites (2026-06-13)
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM reads the player campaign sites)
   ]
 }
 
@@ -155,8 +164,11 @@ resource "netbird_group" "acc_dndlog" {
 # players (the analyses discuss the table); the P4 gate proves an out-group peer
 # connect-fails.
 resource "netbird_group" "acc_vault" {
-  name  = "acc_vault"
-  peers = [data.netbird_peer.nixmain.id]
+  name = "acc_vault"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.me_winmain.id, # Daniel's WinMain (private vault — Daniel's devices only)
+  ]
 }
 
 # acc_n8n -> scar_n8n:443 (n8n migration) — Daniel's PERSONAL automation backend: the n8n
@@ -190,6 +202,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.robin_ipad.id,
     data.netbird_peer.robin_pixel6.id,
     data.netbird_peer.kira_mainpc.id, # in-Foundry A/V (acc_foundryvtt alone has no media path)
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (at-the-table A/V)
   ]
 }
 
@@ -206,6 +219,7 @@ resource "netbird_group" "acc_matrix" {
   peers = [
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
+    data.netbird_peer.me_winmain.id, # Daniel's WinMain (desktop Matrix/Element client)
   ]
 }
 
@@ -251,6 +265,7 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.kira_mainpc.id, # second player at the table (per-seat: her PC)
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM's game client, per-seat)
   ]
 }
 
