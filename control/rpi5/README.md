@@ -71,3 +71,20 @@ while the applier is **off**:
 bootstrap (enroll, deploy key, age recipient, state handoff) is listed at the top of
 `setup.sh`. Tooling is apt/standalone-managed (outside Nix) — the trade-off of a
 non-NixOS node; bump it by hand and pin in this README if drift matters.
+
+## Gatus — the observability node (ADR-0033)
+
+Realized 2026-06-14: Gatus runs here as a **digest-pinned Podman container** (`manamesh-gatus`
+wrapper → `gatus.service`), the estate's OUTSIDE observer — always-on, no `hosts:22`, READ-only
+over the mesh, so it survives msa2/nas being down and still emails. It black-box-probes every H2S
+service (`config.yaml` `endpoints`), RECEIVES host-health pushes from msa2/nas (`external-endpoints`
++ heartbeat dead-man's-switch), and alerts to **email (Mailgun)** + **ntfy**.
+
+- Config: `control/rpi5/gatus/config.yaml` — rides `deploy` (the reconcile pulls it); a change is
+  picked up by **`gatus-reload.path`** → a Gatus restart (its fsnotify reload can't cross the
+  Podman bind-mount, so the Pi watches the file host-side; the msa2 `*-cert-reload` precedent).
+- Secrets via `sops exec-env` at run time (never on disk): `secrets/monitoring.yaml` (Mailgun pw)
+  + `secrets/gatus-push.yaml` (the host-push token). History in the `gatus-data` Podman volume.
+- Served to humans at `status.manamesh.org` (an msa2 reverse-proxy pod, `app/status/`).
+- `journalctl -u gatus -n 50` for probe results; `sudo podman inspect gatus` for the env (the
+  image has no `printenv`).

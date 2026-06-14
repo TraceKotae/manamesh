@@ -119,3 +119,34 @@ window. A skipped night alerts. This is the one wire between this work and the p
 - **Healthchecks.io self-hosted** (a dead-man's-switch specialist) — a strong fit for the backup-ran
   signal specifically, but a second tool (Django + Postgres) for what Gatus's external-endpoint
   heartbeat already covers. Kept in mind for richer backup-job tracking later, not adopted now.
+
+## Field amendments (built 2026-06-14, #186–#201)
+
+Built + verified live in four increments (ntfy → Gatus → host-health → status.manamesh.org). Six
+bugs caught by verify-after-deploy — recorded so the next mesh service avoids them:
+
+- **NetBird peer names are case-sensitive.** The Pi enrolled as `GitHubPi` (its hostname); the
+  `data.netbird_peer.rpi5` lookup must match exactly — the lowercased `githubpi.netbird.cloud`
+  FQDN 404s ("Peer not found") and the reconcile fails.
+- **Gatus config auto-reload can't cross the bind-mount.** Its fsnotify watcher runs *inside* the
+  container and never sees a host `git pull` (inotify events don't cross a Podman bind-mount). So a
+  Pi-side **`gatus-reload.path`** restarts Gatus on a config change (a fresh `podman run`
+  re-resolves the mount) — the msa2 `*-cert-reload` precedent. This corrects the Consequences note
+  above ("a config edit reloads Gatus"): it reloads via a *restart*, not in-process.
+- **Gatus follows redirects** by default → conditions are `[STATUS] == 200` (the followed page),
+  not the raw 302/307, for gitlab/foundry/craig.
+- **sops secret key-names must match** the `sops.secrets."NAME"` declaration; the mismatch is
+  caught by `nix build` (the sops-install-secrets manifest), **NOT `nix eval`** — always build for
+  sops changes.
+- The `ghcr.io/twin/gatus` image has **no `printenv`** — verify container env with `podman inspect`,
+  not `podman exec … printenv` (which silently produces nothing).
+- **Split-horizon DNS quirks:** a host's resolver **negative-caches** a mesh name looked up before
+  its record existed (`resolvectl flush-caches`); and a browser with **DoH/"secure DNS"** bypasses
+  the NetBird mesh resolver entirely (a public resolver returns NXDOMAIN for the mesh-only name) —
+  the shell/phone reach the page while that browser cannot.
+
+Open follow-ups (not blockers): the **`backups_nightly`** external-endpoint (the Kopia dead-man
+push, this ADR's seam — pairs with the Kopia orchestrator emitting a success POST after each
+window); a live **stop-a-pod alert drill** (the channels are independently verified — email
+received, ntfy published — but a Gatus-*triggered* alert end-to-end is unrun); and the deferred
+**`netbird-mesh`** peer-status check (the "monitor the mesh" refinement).
