@@ -254,6 +254,19 @@ resource "netbird_group" "acc_foundryvtt" {
   ]
 }
 
+# acc_ntfy -> scar_ntfy:443 (Phase 9, ADR-0033) — the alert PUSH server. Daniel's devices
+# ONLY (nixmain + daniel-pixel6): ntfy is his ops channel, never friend-facing (the acc_n8n /
+# acc_vault audience + posture). The Pi publishes alerts here too, but as a MACHINE via
+# srv_acc_monitor -> scar_ntfy:443 (Increment 2), not in this human group. Declarative
+# membership (both peers enrolled long ago; auto_groups can't retag them).
+resource "netbird_group" "acc_ntfy" {
+  name = "acc_ntfy"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id,
+  ]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
@@ -280,3 +293,4 @@ resource "netbird_group" "scar_n8n" { name = "scar_n8n" } # n8n pod sidecar (mig
 # srv_acc_gitlab -> scar_gitlab:443 appended to that group's peers post-enrollment).
 # Anthropic API + web egress is plain through the sidecar netns. Persistent peer.
 resource "netbird_group" "scar_obsidianai" { name = "scar_obsidianai" }
+resource "netbird_group" "scar_ntfy" { name = "scar_ntfy" } # ntfy push-notification pod (Phase 9, ADR-0033) — nginx terminates the wildcard on :443 (H2S); Gatus on the Pi publishes alerts, Daniel's devices subscribe

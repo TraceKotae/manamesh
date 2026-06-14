@@ -18,7 +18,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
 | [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
-| [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Proposed |
+| [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Superseded by 0033 |
 | [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted |
 | [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted (amended by 0020) |
 | [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021/0022) |
@@ -36,5 +36,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted |
 | [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Accepted |
 | [0032](0032-gitlab-ce-to-ee-migration.md) | GitLab CE → EE migration (same version, EE-Free) | Accepted |
+| [0033](0033-observability-gatus-ntfy.md) | Observability & alerting: Gatus on the Pi + ntfy + Mailgun | Accepted (supersedes 0015) |
 
 All ADRs are Accepted except ADR-0015 and ADR-0021 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

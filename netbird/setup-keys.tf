@@ -151,6 +151,20 @@ resource "netbird_setup_key" "n8n" {
   ]
 }
 
+# ntfy — Phase 9 (ADR-0033): the alert push-notification pod. H2S like n8n; persistent peer
+# so its mesh IP stays stable for the ntfy.manamesh.org DNS record (added once the sidecar
+# enrolls). Source-of-truth for NB_SETUP_KEY -> sops app/ntfy/secrets.yaml.
+resource "netbird_setup_key" "ntfy" {
+  name           = "scar-ntfy"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_ntfy.id,
+  ]
+}
+
 # whisper — Phase 7, the FIRST pipeline-built custom service (ADR-0017/0025). S2S: no DNS
 # record, so the stable mesh IP matters only to its consumers' WHISPER_URL env (workers).
 # Persistent peer; identity survives pod down/up via the nb-state volume. Source-of-truth

@@ -1,0 +1,121 @@
+# 33. Observability & alerting: Gatus on the Pi + ntfy + Mailgun
+
+- Status: Accepted
+- Date: 2026-06-14
+- Deciders: Daniel
+- Amends: 0015 (supersedes its deferred design; ADR-0015 → Superseded by 0033)
+
+## Context
+
+ADR-0015 captured the *intent* — a **minimal operational safety net** (above all "did the backup
+run, and is a host/disk healthy?") on a **self-hosted push server + SMTP**, explicitly **not** a full
+metrics/log stack (Prometheus + Grafana + Loki, torn down in the foundation switch as over-built for
+the actual threat model) — but **deferred the detailed design to a future ADR**. This is that ADR.
+Until now the estate has had **zero automated alerting**: NetBird's dashboard shows mesh connectivity
+only, never service, host, or backup health (a consciously-accepted, tracked gap).
+
+Daniel's instinct was Uptime Kuma (his prior tool), but Kuma is configured by **clicking** into a
+SQLite DB — wrong for an estate where *nothing* is configured by dashboard (ADR-0002/0013), everything
+is git. The requirement is Kuma's three jobs — black-box probing, a status page, and alerting — but
+**as code**.
+
+This is the first half of **Phase 9** (`implementation-checklist.md`); the second half (Kopia backup
+orchestration, ADR-0011) is built in parallel. The two meet at one seam (below).
+
+## Decision
+
+**Gatus is the engine.** A single declarative YAML (`control/rpi5/gatus/config.yaml`, in git, pulled
+via `deploy`) defines every check, the status page, and alert routing with **failure/success
+thresholds** — which give flap-control/dedup for free (the "hard part" ADR-0015 flagged). It is *not*
+Prom/Graf/Loki: a ~single-binary uptime/health checker + status page, the minimal net wanted.
+
+**It runs on the rpi5 Pi — the outside observer.** The Pi is already named "the observability node"
+(ADR-0008, its README); it is always-on, holds **no `hosts:22`** (`frd_me_rpi5`, not `admin`), and
+reaches the estate **read-only over the mesh** plus the internet/NetBird-API off the data plane
+(ADR-0020). The observer *must* outlive msa2/nas being down — a msa2-resident observer is blind
+exactly when needed, and could not send the "msa2 is down" alert (the ADR-0015 nas-down candidate).
+The Pi's inability to log into what it watches is the **correct** role split (ADR-0013), not a
+limitation.
+
+**Packaging: a digest-pinned Podman container** (`ghcr.io/twin/gatus@sha256:…`). Upstream Gatus ships
+**no release binaries** (Docker-only); the Pi had no container runtime, so Podman (apt, daemonless)
+is added — consistent with the imperative-island model (`control/rpi5/`, bump-by-hand, the rpi5
+precedent). Secrets reach it via `sops exec-env` → passthrough env, substituted into the config with
+Gatus's `${VAR}` support (no plaintext on disk; the Pi's existing age-key pattern). *Fallback if
+Podman ever bites: a `go install` static binary — same config, same unit.*
+
+**Two probe directions.**
+- **Pull (black-box).** Gatus fetches each H2S service over the mesh — `https://<svc>.manamesh.org`
+  → `[STATUS]` + `[CERTIFICATE_EXPIRATION] > 240h` (a free, genuinely useful watch on the ACME
+  wildcard). Because every H2S pod lives on msa2, a probe sweep also catches msa2-down.
+- **Push (white-box).** Each always-on host (msa2, nas) runs a declarative `OnActiveSec` timer
+  (the gitlab-mirror #47 mid-switch-quarantine lesson) computing what only it can see — `zpool status`
+  / disk % / `systemctl --failed` / `/tank` mount — and POSTs success/failure to a Gatus
+  **external-endpoint**. The host computes and publishes; the observer needs no exec rights. A
+  **missing push** (`heartbeat.interval`) is the dead-man's-switch for a host that is fully down.
+
+**Channels: email (independent) + ntfy (push).**
+- **Email via Mailgun** is the load-bearing channel — a dedicated `alerts@mg.manamesh.org` SMTP
+  credential (the per-purpose-credential pattern, e.g. `nextcloud@mg`), sent **by the Pi**, off-estate.
+  It is the *only* channel that still works when msa2 itself is down.
+- **ntfy** is the self-hosted push server (the ADR-0015 "custom notification server") — an H2S pod on
+  msa2 (`ntfy.manamesh.org`, `acc_ntfy`), mobile-app push for the common "one service hiccuped" case.
+  It lives on msa2, so email backs up the estate-down case. *(A Matrix alert room was considered —
+  Daniel already lives in Element X — but deferred: it is estate-dependent like ntfy, and email +
+  ntfy already cover the independent + push axes. The Gatus→ntfy path is a plain POST, trivially
+  swapped/added later.)*
+
+**Status page = a dedicated `app/status/` reverse-proxy pod** on msa2 (sidecar + nginx → the Pi's
+Gatus over the mesh). This gives `status.manamesh.org` browser-trusted TLS + `acc_status` + split-DNS
+exactly like every H2S service (the Pi cannot easily hold the wildcard cert). The page is unreachable
+during an msa2 outage — acceptable, because that is precisely when the email is doing its job; you do
+not need a dashboard to learn msa2 is down when your inbox already told you.
+
+**Access (no re-key).** The Pi, msa2, and nas are already enrolled, so `auto_groups` cannot retag
+them (the groups.tf seed-only-at-enrollment rule). Therefore:
+- Pi prober reach = a new **`srv_acc_monitor`** group (`peers = [<pi>]`, machine ⇒ no posture floor),
+  policy `srv_acc_monitor → [all H2S scar_*]:443`.
+- Host→Pi push reach = the existing **`hosts`** aggregate as source, policy `hosts → frd_me_rpi5:8080`
+  (also forward-covers a future kopia backup-status push).
+- ntfy/status are ordinary H2S onboardings (`scar_*`/`acc_*`/setup-key/DNS/posture'd `acc_*_tcp`).
+
+**Secrets (sops).** `secrets/monitoring.yaml` (Pi + admin): `mailgun_alerts_password`,
+`ntfy_publish_token`. `secrets/gatus-push.yaml` (Pi + msa2 + nas + admin): the shared
+`gatus_push_token` external-endpoint bearer. ntfy/status sidecar keys are co-located
+`app/<svc>/secrets.yaml` (the `app/.*` rule).
+
+**The backup seam (Phase 9).** Gatus defines a `backups_nightly` external-endpoint
+(`heartbeat.interval ≈ 26h`, the `gatus_push_token`); the Kopia orchestrator on msa2 — already in
+`hosts`, already permitted to `frd_me_rpi5:8080` — POSTs `…/external?success=true` after each nightly
+window. A skipped night alerts. This is the one wire between this work and the parallel Kopia session.
+
+## Consequences
+
+- The estate gains its **first automated alerting**: service-down, host-down (dead-man's-switch),
+  TLS-cert-expiry, zpool/disk, and (Phase 9) backup-skipped — to email + push, with flap control,
+  all declarative and verifiable through the loop.
+- **Residual gap (accepted, tracked):** who watches the Pi? If the Pi dies, nothing alerts.
+  Mitigation: Gatus emails a **daily all-clear digest**, so a silent day ⇒ the watcher is down
+  (human-noticed). Upgradeable later to one off-site dead-man ping; not built now.
+- Monitoring must **keep pace with new services**: `new-service-onboarding.md` gains a step to
+  register each new H2S service in `gatus/config.yaml` + the `srv_acc_monitor` destinations.
+- The Pi grows a **container runtime** (Podman) and read-prober reach to every H2S service — a modest
+  footprint increase on a node that already holds the NetBird admin token. Reach is `srv_acc_*`
+  (machine, posture-free), scoped to `:443` health probes, never credentials.
+- The Gatus config rides `deploy` like all config; a config edit reloads Gatus (verified, else the
+  Pi's reconcile loop restarts it on change).
+
+## Alternatives considered
+
+- **Uptime Kuma** — Daniel's prior tool; rejected: imperative (clicked into SQLite), no config-in-git.
+  Gatus is the declarative equivalent and does the same three jobs.
+- **Prometheus + Grafana + Loki** (ADR-0015's named alternative) — out of scope for the minimal net;
+  the previous estate's full stack was deliberately torn down. Revisit only if needs genuinely grow.
+- **Push-only, no dashboard** (pure systemd `OnFailure` + msmtp/ntfy) — the most minimal, but
+  reinvents Gatus's thresholds and gives no glanceable page; and the host-down case still needs the
+  Pi's poll regardless, so it does not actually remove the poller. Gatus subsumes it.
+- **Gatus on msa2 (a normal pod)** — rejected outright: the observer would die with the estate it is
+  meant to watch, and could not send the outage alert.
+- **Healthchecks.io self-hosted** (a dead-man's-switch specialist) — a strong fit for the backup-ran
+  signal specifically, but a second tool (Django + Postgres) for what Gatus's external-endpoint
+  heartbeat already covers. Kept in mind for richer backup-job tracking later, not adopted now.

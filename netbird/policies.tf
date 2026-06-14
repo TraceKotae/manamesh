@@ -409,3 +409,23 @@ resource "netbird_policy" "srv_acc_hosts_ssh_tcp" {
     destinations  = [netbird_group.hosts.id]
   }
 }
+
+# acc_ntfy -> scar_ntfy:443 — the alert push server (Phase 9, ADR-0033): ntfy's HTTP API
+# (publish + the subscribe stream) behind the pod's nginx. Human-facing => the acc_baseline
+# hygiene floor applies to its SOURCES (the n8n/vault pattern). Daniel's devices subscribe;
+# the Pi PUBLISHES via the separate machine grant srv_acc_monitor -> scar_ntfy:443 (Increment
+# 2), never this human group. This one rule is ntfy's entire inbound mesh surface.
+resource "netbird_policy" "acc_ntfy_tcp" {
+  name                  = "acc_ntfy_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "ntfy-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_ntfy.id]
+    destinations  = [netbird_group.scar_ntfy.id]
+  }
+}

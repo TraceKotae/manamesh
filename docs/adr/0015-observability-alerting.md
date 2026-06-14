@@ -1,8 +1,12 @@
 # 15. Observability and alerting (planned)
 
-- Status: Proposed
+- Status: Superseded by [ADR-0033](0033-observability-gatus-ntfy.md) (2026-06-14)
 - Date: 2026-06-06
 - Deciders: Daniel
+
+> **Superseded.** This record captured the *intent* and deferred the design. ADR-0033 is that
+> design (Gatus on the Pi + ntfy + Mailgun). The captured nas-down candidate below is carried into
+> 0033's push/dead-man's-switch model; kept here for the reasoning trail.
 
 ## Context
 

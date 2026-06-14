@@ -126,3 +126,10 @@ output "setup_key_me_winmain" {
   value     = netbird_setup_key.me_winmain.key
   sensitive = true
 }
+
+# ntfy — Phase 9 (ADR-0033). Read on the Pi (`sudo manamesh-tofu output -raw setup_key_ntfy`)
+# after the identity applies, then placed into app/ntfy/secrets.yaml (sops) for the pod deploy.
+output "setup_key_ntfy" {
+  value     = netbird_setup_key.ntfy.key
+  sensitive = true
+}
