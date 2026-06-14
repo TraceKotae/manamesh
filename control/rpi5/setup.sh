@@ -42,11 +42,16 @@ command -v podman >/dev/null || sudo apt-get install -y -qq podman
 sudo podman pull 'ghcr.io/twin/gatus:stable@sha256:c5f210d095fa78e6efaa20ffeb14803f2ba4f10615e16a6d12087697149617f0' >/dev/null
 sudo install -m 755 "$HERE/manamesh-gatus" /usr/local/bin/manamesh-gatus
 sudo install -m 644 "$HERE/gatus.service"  /etc/systemd/system/gatus.service
+# gatus-reload: a host-side path-watcher restarts gatus when the config changes on a deploy pull
+# (Gatus's own fsnotify reload can't cross the bind-mount — see gatus-reload.path).
+sudo install -m 644 "$HERE/gatus-reload.path"    /etc/systemd/system/gatus-reload.path
+sudo install -m 644 "$HERE/gatus-reload.service" /etc/systemd/system/gatus-reload.service
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now manamesh-tofu-plan.timer
 sudo systemctl enable --now manamesh-tofu-reconcile.timer
 sudo systemctl enable --now gatus.service
+sudo systemctl enable --now gatus-reload.path
 
 echo "control node ready."
 echo "  mesh auto-reconciles from deploy every 5 min (manamesh-tofu-reconcile.timer)"

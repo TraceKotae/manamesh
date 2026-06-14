@@ -1,0 +1,14 @@
+[Unit]
+Description=Watch the Gatus config (deploy pull) and restart Gatus to reload it
+# WHY a host-side watcher + restart, not Gatus's own auto-reload: Gatus reloads via fsnotify
+# INSIDE the container, but inotify events do not cross a Podman/Docker bind-mount from the host
+# — so a `git pull` that rewrites the host config never reaches the container's watcher (proven
+# locally: dir-mount + atomic replace, no reload). The Pi (host) CAN watch its own file, and a
+# Gatus restart re-runs `podman run`, which re-resolves the bind-mount to the new file. This is
+# the msa2 `*-cert-reload` systemd.path precedent, applied on the Pi.
+
+[Path]
+PathChanged=/var/lib/manamesh/repo/control/rpi5/gatus/config.yaml
+
+[Install]
+WantedBy=multi-user.target

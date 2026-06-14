@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart Gatus to pick up a changed config (triggered by gatus-reload.path)
+
+[Service]
+Type=oneshot
+# A fresh `podman run` (via gatus.service ExecStart) re-resolves the config bind-mount to the
+# new file. Gatus history persists in the `gatus-data` named volume, so the restart is cheap.
+ExecStart=/usr/bin/systemctl restart gatus.service
