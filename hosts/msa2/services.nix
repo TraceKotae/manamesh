@@ -703,4 +703,29 @@
       ${pkgs.docker}/bin/docker exec ntfy-nginx nginx -s reload || true
     '';
   };
+
+  # status — the estate health dashboard (ADR-0033, Increment 4). H2S pod: sidecar + nginx-only,
+  # reverse-proxying Gatus on the Pi. Stateless (no DB / data dir, so no tmpfiles) — backup-exempt
+  # (app/status/README.md). Upstream images, not pipeline-built.
+  sops.secrets."status_nb_setup_key".sopsFile = ../../app/status/secrets.yaml;
+  sops.templates."status-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."status_nb_setup_key"}";
+
+  manamesh.pods.status = {
+    enable = true;
+    dir = ../../app/status;
+    netbird.keyFile = config.sops.templates."status-nb.env".path;
+  };
+
+  systemd.paths.status-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.status-cert-reload = {
+    description = "Reload status's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec status-nginx nginx -s reload || true
+    '';
+  };
 }

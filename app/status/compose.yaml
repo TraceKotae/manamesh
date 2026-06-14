@@ -1,0 +1,51 @@
+# app/status/ — status.manamesh.org: the estate health DASHBOARD (ADR-0033, Increment 4).
+#
+# Gatus (the healthcheck engine) runs on the rpi5 Pi and serves its dashboard on :8080 plain-HTTP
+# over the mesh. This pod is JUST sidecar + nginx (no app, no db): it terminates the *.manamesh.org
+# wildcard (browser-trusted TLS) and reverse-proxies to the Pi's Gatus — so the status page is a
+# normal H2S service (acc_status, split-DNS) like everything else, even though the engine lives
+# off-msa2. The page is unreachable during an msa2 outage — fine: that is exactly when the email/
+# ntfy alert is doing its job (you do not need a dashboard to learn msa2 is down).
+#
+# Stateless (a pure proxy) — backup-EXEMPT (README; the whisper/livekit precedent). Upstream
+# images (Renovate-bumped), not pipeline-built.
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `status`). Kernel-mode WireGuard is
+  # MANDATORY to serve a netns-sharing sibling (ADR-0003). It also carries the route to the Pi
+  # (scar_status -> frd_me_rpi5:8080, srv_acc_gatus_tcp) that nginx proxies over.
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: status-sidecar
+    hostname: status                     # mesh peer name -> the netbird_peer "status" data source (DNS record)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: status
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies status.manamesh.org
+  # to Gatus on the Pi at 100.94.131.135:8080 over the mesh (config/nginx.conf; ADR-0006/0012).
+  nginx:
+    image: nginx:alpine@sha256:8b1e78743a03dbb2c95171cc58639fef29abc8816598e27fb910ed2e621e589a
+    container_name: status-nginx
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns (its wt0 reaches the Pi)
+    depends_on:
+      - sidecar
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:
