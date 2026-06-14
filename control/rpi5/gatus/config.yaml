@@ -91,7 +91,7 @@ endpoints:
     url: "https://gitlab.manamesh.org/"
     interval: 2m
     conditions:
-      - "[STATUS] == 302"                              # / -> redirect to /users/sign_in (up)
+      - "[STATUS] == 200"                              # Gatus follows the sign_in redirect -> 200 (the login page renders)
     alerts:
       - type: email
       - type: ntfy
@@ -165,7 +165,7 @@ endpoints:
     url: "https://pirates.manamesh.org/"
     interval: 2m
     conditions:
-      - "[STATUS] == 302"                              # / -> redirect to /join|/setup (up)
+      - "[STATUS] == 200"                              # Gatus follows the /join|/setup redirect -> 200
     alerts:
       - type: email
       - type: ntfy
