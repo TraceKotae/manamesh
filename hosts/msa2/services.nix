@@ -151,6 +151,10 @@
     # GitLab 0750-EACCES lesson). Backup-exempt (vaults live in git — the
     # whisper/claude precedent). NVMe (ADR-0014).
     "d /var/lib/obsidianai 0700 1000 1000 -"
+    # ntfy (Phase 9, ADR-0033): the push server's SQLite cache + (empty) auth db. ntfy runs
+    # as root (image default), so root 0700 agrees with what it writes. Backup-exempt (rolling
+    # message cache — app/ntfy/README.md). NVMe (ADR-0014).
+    "d /var/lib/ntfy 0700 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -669,6 +673,34 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec n8n-nginx nginx -s reload || true
+    '';
+  };
+
+  # ntfy — self-hosted push notification server (ADR-0033, Phase 9 observability). H2S pod:
+  # sidecar + ntfy + nginx. Gatus (on the Pi) publishes alerts here; Daniel's devices subscribe
+  # via the ntfy app. NO app-level auth — the acc_ntfy mesh policy is the SOLE gate (the whisper
+  # / static-site precedent). Upstream image (Renovate-bumped), not pipeline-built, so no
+  # DOCKER_CONFIG. Backup-EXEMPT: state is a rolling message cache only (app/ntfy/README.md).
+  sops.secrets."ntfy_nb_setup_key".sopsFile = ../../app/ntfy/secrets.yaml;
+  sops.templates."ntfy-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."ntfy_nb_setup_key"}";
+
+  manamesh.pods.ntfy = {
+    enable = true;
+    dir = ../../app/ntfy;
+    netbird.keyFile = config.sops.templates."ntfy-nb.env".path;
+  };
+
+  # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
+  systemd.paths.ntfy-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.ntfy-cert-reload = {
+    description = "Reload ntfy's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec ntfy-nginx nginx -s reload || true
     '';
   };
 }

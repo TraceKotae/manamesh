@@ -1,0 +1,31 @@
+# ntfy server config (ADR-0033). Mesh-only push server behind the pod's nginx.
+# Reachability is gated by the acc_ntfy NetBird policy — the SOLE access boundary
+# (ADR-0004/0013); there is deliberately NO app-level auth (the whisper / static-site
+# precedent). Daniel's devices subscribe; Gatus (on the Pi) publishes.
+
+# Public identity (behind the TLS-terminating nginx — ADR-0006/0012).
+base-url: "https://ntfy.manamesh.org"
+
+# Bind loopback inside the shared netns; nginx (same netns) proxies wt0:443 -> here.
+# NOT :80 — nginx owns :80 (redirect) + :443 in this netns.
+listen-http: "127.0.0.1:2586"
+
+# Trust the pod's nginx for X-Forwarded-* (real client IP, rate-limit attribution).
+behind-proxy: true
+
+# Durable state on NVMe (bind-mounted /var/lib/ntfy). The cache is a rolling buffer of
+# recently-published messages (delivery retry / brief history) — backup-exempt (README).
+cache-file: "/var/lib/ntfy/cache.db"
+cache-duration: "12h"
+
+# No per-topic auth: the mesh (acc_ntfy) is the boundary, so unauthenticated reach == a
+# trusted peer. The (empty) auth db exists only so a per-user tightening is a later, purely
+# additive change if ntfy ever gains a friend audience.
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "read-write"
+
+# No iOS upstream relay: Daniel's subscriber is Android (Pixel 6), which gets instant
+# delivery from this server directly. Omitting upstream-base-url keeps push fully on-estate
+# (no topic hashes leave to ntfy.sh). Add it only if an iOS subscriber ever needs it.
+
+log-level: "info"

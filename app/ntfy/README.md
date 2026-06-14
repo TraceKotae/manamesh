@@ -1,0 +1,35 @@
+# app/ntfy — self-hosted push notifications (ADR-0033, Phase 9 observability)
+
+The estate's **push channel** for alerts. [Gatus](../../control/rpi5/) on the Pi POSTs alerts
+to a topic here; Daniel's devices subscribe with the ntfy app. Email (Mailgun, sent by the Pi)
+is the independent companion channel that survives msa2 being down — ntfy is the nicer push for
+the common case (see ADR-0033).
+
+## Shape (H2S — the hello/n8n pattern)
+`sidecar + ntfy + nginx`, one shared netns (ADR-0003). ntfy binds `127.0.0.1:2586`; nginx
+terminates the `*.manamesh.org` wildcard on `wt0:443` and reverse-proxies it (ADR-0006/0012).
+`ntfy.manamesh.org` resolves split-horizon for `acc_ntfy` (ADR-0005).
+
+## Access — the mesh is the only gate
+There is **no app-level auth** (`auth-default-access: read-write`). The `acc_ntfy` NetBird
+policy (`acc_ntfy → scar_ntfy:443`, posture-floored) is the sole boundary — the whisper /
+static-site precedent (ADR-0004/0013). `acc_ntfy` is **Daniel's devices only** (`nixmain`,
+`daniel-pixel6`) plus the Pi publisher (which reaches `:443` via `srv_acc_monitor`,
+Increment 2). Friends are never added here — it is Daniel's ops channel. If that ever
+changes, the empty `user.db` makes per-topic auth a purely additive tightening.
+
+## Subscribing (Daniel, Android)
+ntfy Android app → add server `https://ntfy.manamesh.org` (over the mesh) → subscribe to the
+alert topic (set in the Gatus config, Increment 2). Instant delivery is direct from this
+server (Android foreground service); **no `upstream-base-url`** is set, so nothing leaves to
+ntfy.sh. (An iOS subscriber would need the upstream relay — add it then.)
+
+## Data & backup
+State on msa2 NVMe at `/var/lib/ntfy` (`cache.db` + an empty `user.db`). The cache is a
+**rolling 12h buffer** of recently-published messages (delivery retry / brief history), and
+there are no user accounts to preserve — so this pod is **backup-EXEMPT** (onboarding §10; the
+whisper/livekit precedent). Already-delivered alerts are not worth a Kopia source.
+
+## Image
+`binwiederhier/ntfy` (upstream, Renovate-bumped — not pipeline-built, so no `DOCKER_CONFIG`),
+pinned by digest in `compose.yaml`.
