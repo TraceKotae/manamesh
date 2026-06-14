@@ -38,5 +38,5 @@
   # — held OFF until the supervised initial population is done, so an unattended 03:05 can't
   # fire the multi-hour 647G Nextcloud full as a surprise. Flipped to true in PR B.
   manamesh.kopiaClient.enable = true;
-  manamesh.backups.enable = false;
+  manamesh.backups.enable = true; # PR B: nightly timers armed after the supervised initial population (2026-06-14)
 }

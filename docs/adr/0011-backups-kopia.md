@@ -53,6 +53,41 @@ msa2 starts each service's backup on a **fixed cron-style stagger** (Nextcloud 0
 - Requires an orchestrator on msa2 that sequences stop → snapshot(s) → start within the window and coordinates the NAS-side run for Nextcloud.
 - 3-2-1 is reachable later by adding an off-site Kopia target (also over the mesh).
 
+## Implementation (Phase 9 — backups, 2026-06-14, #185 — ops: `docs/runbook-backups.md`)
+
+The backup half of Phase 9, built + initially populated + gated by hand. (Observability is
+a parallel workstream; Phase 10 idle-shutdown stays last.)
+
+- **Client connect (`modules/kopia-client.nix`):** a `kopia-mesh` wrapper (connect-if-needed)
+  on msa2 + nas. Pinned by the server's **mesh IP `100.94.4.51`** + cert fingerprint —
+  **IP-pinned, no DNS in the backup path** (Daniel's call): keeps the hardened nas (no mesh
+  DNS) unchanged and matches the already-IP-pinned nas↔msa2 NFS link. Repo identity is the
+  OS `root@<host>` → distinct sources `root@msa2:…` / `root@nas:…`.
+- **Orchestrator (`hosts/msa2/backups.nix`) + job table (`modules/backup-jobs.nix`):**
+  per-service `kopia-backup-<svc>` oneshot — **trap-guarded** stop → snapshot msa2 source(s)
+  → (if nas sources) trigger the nas snapshot over SSH and wait → **always** restart the pod
+  (exit nonzero on failure for alerting). Staggered nightly timers gated by
+  `manamesh.backups.enable`, no `Persistent`.
+- **nas-resident side (`hosts/nas/backups.nix`):** `kopia-backup-nas-<svc>` units +
+  a least-privilege **forced-command** trigger (`kopiatrigger` user, allowlist + scoped
+  sudo — the `reaper-target.nix` shape). New mesh grant `srv_acc_nas_ssh` (`host_msa2 →
+  host_nas:22`).
+- **Retention (`hosts/kopia/kopia.nix`), declarative + global:** latest 10 / daily 7 /
+  weekly 4 / monthly 24 / **annual 4** (hourly 0). annual=4 preserves a ~3-year-old restore
+  point across the calendar-year boundary (Daniel's requirement).
+- **Initial population (full-outage, Daniel's choice — no live-seed exception):** measured
+  first-full stop→snapshot→start outages — craig 22s · n8n 12s · matrix 19s · foundry 42s ·
+  gitlab 199s (16.2G nas, ~92 MB/s) · nextcloud 1h56m (716G logical nas, ~90 MB/s). The
+  **steady-state nightly incremental**, measured under realistic conditions (both boxes
+  rebooted → cold NAS ARC; warm on-disk kopia cache): **nextcloud ~8m43s** — tree-walk bound
+  (stat-ing the millions of small preview-cache files), NOT hash/upload (~15 MB with no
+  churn); small services are seconds. So the nightly window's dominant cost is Nextcloud's
+  ~9–15 min, well within 03:00–07:00 UTC.
+- **Gate evidence (backup half):** all sources seeded; n8n **test-restore** clean (exact
+  tree); **isolation gate** — pruning craig left n8n untouched; `snapshot verify` 0 errors;
+  **failure path** — an induced snapshot failure still restarts the pod + exits nonzero;
+  forced-command rejects an unknown service. Pods verified healthy after every restart.
+
 ## Alternatives considered
 
 - **Cold logical dumps (`pg_dump`, etc.) before snapshot** (previous draft) — superseded: stop/start gives whole-stack consistency (DB + app state) without engine-specific tooling, at the cost of a short outage we accept.

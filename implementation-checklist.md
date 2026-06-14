@@ -112,9 +112,9 @@ The engine is **decoupled from the deployed estate**: GitHub-hosted Actions gate
 - **Gate:** each reachable/functional for its class; a Foundry world toggles on/off declaratively.
 
 ## Phase 9 — Backups & observability (ADR-0011/0015)
-- [ ] Kopia stop/start orchestration on msa2 — **staggered cron-style concurrent** starts from 03:05, **per-service isolated sources** with per-source GFS retention (ADR-0011 amendment); Nextcloud bulk via the NAS-resident client; measure the real full **and** incremental outage by hand first.
-- [ ] Observability (0015): self-hosted push + SMTP — backup success, `kopia snapshot verify`, `zpool status`, disk thresholds, failed units, per-host heartbeat.
-- **Gate:** a full backup window runs and a **test restore succeeds**; a deliberately-failed check produces an alert.
+- [x] Kopia stop/start orchestration on msa2 — **DONE 2026-06-14** (#185, ADR-0011 Implementation, `docs/runbook-backups.md`): per-service `kopia-backup-<svc>` units (trap-guarded stop→snapshot→start; msa2 client + nas-resident client via a forced-command SSH trigger), **staggered nightly timers** (`manamesh.backups.enable`), **per-service isolated sources**, declarative **global GFS retention** (latest10/daily7/weekly4/monthly24/annual4 — annual=4 ⇒ ~3yr restore point). Kopia IP-pinned (no DNS in the backup path). Initial population by hand, **measured outages** (craig 22s/n8n 12s/matrix 19s/foundry 42s/gitlab 199s/nextcloud ~2h-647G); steady-state incrementals far shorter.
+- [ ] Observability (0015): self-hosted push + SMTP — backup success, `kopia snapshot verify`, `zpool status`, disk thresholds, failed units, per-host heartbeat. *(parallel workstream)*
+- **Gate (backup half ✅ 2026-06-14):** a full backup window ran and a **test restore succeeded** — all sources seeded; n8n restore reproduced the exact tree; **source isolation** proven (pruning craig left n8n intact); `kopia snapshot verify` 0 errors; an induced snapshot failure still restarted the pod + exited nonzero; forced-command rejects unknown services; pods healthy after every restart. *(observability half — "a deliberately-failed check produces an alert" — is the parallel workstream.)*
 
 ## Phase 10 — Kopia idle-shutdown + RTC wake (ADR-0011 amendment)
 *Deferred to LAST on purpose: during build-out kopia auto-sleeping is more annoying than useful (you want it on-demand), and the idle-watcher needs Phase 9's orchestration to exist first so it can recognise a real backup session. Small + standalone.*

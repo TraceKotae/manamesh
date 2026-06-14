@@ -39,7 +39,7 @@ PRs, not one skip; merge the lowest major first. *(A fresh install with no data 
 directly — the step rule is only for upgrades that preserve data.)* The `cron` container is pinned to
 the **same** nextcloud digest as `app` (a version skew between them re-triggers the upgrade path).
 
-## Backup (ADR-0011 / onboarding §10) — declared now, orchestrated in Phase 9
+## Backup (ADR-0011 / onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
 Backup-isolated by construction — **two distinct, different-host Kopia sources** (per-source
 retention can't cross-evict because they're on different hosts):

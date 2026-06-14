@@ -82,7 +82,7 @@ forward; n8n migrations are forward-only and run automatically on a version bump
 major, don't skip across a known-breaking one. Postgres, nginx and the NetBird sidecar share
 the estate-wide pinned digests.
 
-## Backup (ADR-0011 / onboarding §10) — declared now, orchestrated in Phase 9
+## Backup (ADR-0011 / onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
 One **isolated** Kopia source — n8n's entire state is on msa2 NVMe under one parent:
 

@@ -51,7 +51,7 @@ failures retry every sweep forever; a recording that vanishes from the share
 while its rec files still exist (≤7d retention) gets re-exported unless its
 id stays in the state file.
 
-## Storage & backup (ADR-0011/0014, onboarding §10)
+## Storage & backup (ADR-0011/0014, onboarding §10) — backup LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
 | Path | What | Class |
 |---|---|---|

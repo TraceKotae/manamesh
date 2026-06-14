@@ -39,7 +39,7 @@ needs the new zip — either fill `foundryvtt_username`/`foundryvtt_password` in
 them in compose `environment:` for one boot (revert PR after), or pre-place
 the zip into `/var/lib/foundry/<inst>/container_cache/` by hand.
 
-## Backup decision (onboarding §10)
+## Backup decision (onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
 **Stateful — backed up.** Two distinct Kopia sources (per-instance restore
 granularity), wired in Phase 9:

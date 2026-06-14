@@ -52,7 +52,7 @@ Both token values live sops-encrypted in `app/gitlab/secrets.yaml`
 (`gitlab_mirror_token`, `gitlab_registry_pull_user`/`_token`); msa2 renders the deploy token
 into `/run/secrets/rendered/docker/config.json` for `DOCKER_CONFIG`-opted pod units.
 
-## Backup (ADR-0011 / onboarding §10) — declared now, orchestrated in Phase 9
+## Backup (ADR-0011 / onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
 GitLab is backup-isolated by construction — **two distinct, isolated Kopia sources**:
 

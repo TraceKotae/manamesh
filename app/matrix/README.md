@@ -90,7 +90,7 @@ decision: friends use Element X (mobile) / Element Desktop pointed at
   browser/app for that single step (or revisit the element.manamesh.org
   contingency, ADR-0029).
 
-## Backup decision (onboarding §10)
+## Backup decision (onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
 Stateful — **two isolated Kopia sources** (never reuse another service's path):
 
