@@ -51,6 +51,14 @@ in {
       if ! ${kopia} repository connect filesystem --path=${repoPath} --password="$repo_pw" 2>/dev/null; then
         ${kopia} repository create filesystem --path=${repoPath} --password="$repo_pw"
       fi
+      # Declarative GFS retention (ADR-0011 Phase 9): set on the repo as the global default
+      # every source inherits; idempotent on each restart. keep-annual=4 guarantees a
+      # ~3-year-old restore point survives the calendar-year boundary (Daniel 2026-06-14);
+      # hourly=0 (we snapshot nightly). Maintenance (hourly quick / daily full) GCs the
+      # expired snapshots' unreferenced blobs.
+      ${kopia} policy set --global \
+        --keep-latest=10 --keep-hourly=0 --keep-daily=7 \
+        --keep-weekly=4 --keep-monthly=24 --keep-annual=4
       # Client accounts are username@hostname; clients connect with this password.
       # add-or-set keeps it idempotent across restarts. nas is pre-provisioned for the
       # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client.

@@ -11,6 +11,7 @@
     ./recording-ingest.nix # share -> campaign-repo session branches (Phase 8 item 2)
     ./matrix-users.nix # declarative Matrix accounts — same access-matrix split (ADR-0029)
     ./gitlab-users.nix # declarative GitLab accounts + project access — the access-matrix split (Phase 8)
+    ./backups.nix # Kopia stop->snapshot->start orchestrator + nas-side trigger (ADR-0011 Phase 9)
   ];
 
   networking.hostName = "msa2";
@@ -30,4 +31,12 @@
   # Permission denied"). Unharden msa2 ONLY — same root posture as nixmain's working client;
   # nas/kopia keep the sandbox (no host-side mesh DNS need there).
   manamesh.netbirdHost.hardened = false;
+
+  # Kopia backups (ADR-0011 Phase 9): msa2 is the orchestrator + a client (DB/app state on
+  # NVMe). The per-service stop->snapshot->start UNITS always exist (so the initial
+  # population / restore drills run by hand); `backups.enable` only ARMS the nightly timers
+  # — held OFF until the supervised initial population is done, so an unattended 03:05 can't
+  # fire the multi-hour 647G Nextcloud full as a surprise. Flipped to true in PR B.
+  manamesh.kopiaClient.enable = true;
+  manamesh.backups.enable = false;
 }

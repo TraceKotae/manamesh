@@ -38,6 +38,11 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-github-runner\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # msa2 -> nas Kopia backup-trigger SSH private key (ADR-0011 Phase 9): a forced command on
+  # the NAS bounds it to running one snapshot unit. msa2 decrypts unattended at activation.
+  - path_regex: secrets/hosts/msa2-nas-backup\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-deploy\.yaml$
     key_groups:
       - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]

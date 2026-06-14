@@ -22,6 +22,25 @@ resource "netbird_policy" "srv_acc_nas_nfs_tcp" {
   }
 }
 
+# msa2 -> nas:22 — the Phase-9 backup orchestrator (hosts/msa2/backups.nix) triggers the
+# nas-resident Kopia snapshot over SSH. host_msa2 is the ONLY source (reuses the per-host
+# group msa2 already joins — no new group, no re-enrollment). Real privilege is bounded ON
+# the NAS by a forced command (run exactly one snapshot unit; hosts/nas/backups.nix), the
+# same shape as the reaper's hosts:22 grant (ADR-0011/0026). Machine-to-machine.
+resource "netbird_policy" "srv_acc_nas_ssh_tcp" {
+  name    = "srv_acc_nas_ssh_tcp"
+  enabled = true
+  rule {
+    name          = "nas-backup-trigger-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_nas.id]
+  }
+}
+
 resource "netbird_policy" "srv_acc_kopia_tcp" {
   name    = "srv_acc_kopia_tcp"
   enabled = true

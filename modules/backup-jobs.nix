@@ -1,0 +1,65 @@
+{ lib, ... }:
+# modules/backup-jobs.nix — the canonical per-service backup job table (ADR-0011 Phase 9).
+#
+# SINGLE SOURCE OF TRUTH for both sides of the orchestration:
+#   * hosts/msa2/backups.nix — stop pod -> snapshot msa2Paths -> (if nasPaths) trigger the
+#     nas-resident snapshot over SSH and wait -> start pod; one staggered timer per service.
+#   * hosts/nas/backups.nix  — one snapshot unit per service that HAS nasPaths, plus the
+#     forced-command SSH trigger msa2 calls.
+#
+# Source-isolation gate (ADR-0011, non-negotiable): every path here is its OWN Kopia
+# source (root@<host>:/path). NEVER reuse a path across services — per-source retention
+# would let one service's prune evict another's.
+#
+# Exempt services carry NO entry here (recorded in app/<svc>/README.md): claude, dndlog,
+# dnd-worker, gitlab-runner, hello, livekit, obsidianai, vault, whisper.
+{
+  options.manamesh.backups = {
+    enable = lib.mkEnableOption ''
+      the nightly Kopia backup TIMERS on msa2. The per-service units always exist (so they
+      can be run by hand for the initial population / restore drills); this only ARMS the
+      schedule. rtcwake/idle-shutdown of the kopia box stays Phase 10.
+    '';
+
+    jobs = lib.mkOption {
+      description = ''
+        Per-service backup sources + nightly slot (ADR-0011). msa2Paths live on msa2 NVMe
+        (root@msa2:); nasPaths live on the NAS tank (root@nas:) and are snapshotted by the
+        nas-resident client. A service with BOTH is a restore PAIR captured in one
+        pod-stopped window. `at` is the OnCalendar time (UTC) — staggered, concurrent,
+        no completion-tracking BETWEEN services (ADR-0011 amendment).
+      '';
+      type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
+        options = {
+          msa2Paths = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "msa2 NVMe source path(s) for ${name} (each a distinct root@msa2: source).";
+          };
+          nasPaths = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "NAS tank source path(s) for ${name} (each a distinct root@nas: source; snapshotted nas-side, no msa2 hop).";
+          };
+          at = lib.mkOption {
+            type = lib.types.str;
+            description = "OnCalendar time (UTC, HH:MM) for ${name}'s nightly window slot.";
+          };
+        };
+      }));
+      default = {
+        # Multi-source (msa2 DB/state + nas bulk = restore pair, same stopped window):
+        nextcloud = { msa2Paths = [ "/var/lib/nextcloud" ]; nasPaths = [ "/tank/nextcloud" ]; at = "03:05"; };
+        gitlab    = { msa2Paths = [ "/var/lib/gitlab" ];    nasPaths = [ "/tank/gitlab" ];    at = "03:20"; };
+        matrix    = { msa2Paths = [ "/var/lib/matrix" ];    nasPaths = [ "/tank/matrix" ];    at = "03:35"; };
+        # msa2-only:
+        n8n   = { msa2Paths = [ "/var/lib/n8n" ];   at = "03:45"; };
+        craig = { msa2Paths = [ "/var/lib/craig" ]; at = "03:50"; };
+        # foundry: two worlds = two distinct sources (per-instance restore); only the
+        # ENABLED instance's pod is stopped (computed in hosts/msa2/backups.nix), the
+        # disabled world's tree is cold and snapshots trivially.
+        foundryvtt = { msa2Paths = [ "/var/lib/foundry/avernus" "/var/lib/foundry/pirates" ]; at = "03:55"; };
+      };
+    };
+  };
+}

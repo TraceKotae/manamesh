@@ -6,10 +6,16 @@
     ../../modules/storage-zfs.nix # ZFS module + hostId (ADR-0014)
     ./tank.nix                    # the 2×8TB `tank` mirror (disko) → mounts /tank
     ./nfs.nix                     # NFSv4.2 export of /tank to msa2 (ADR-0014)
+    ./backups.nix                 # nas-resident Kopia snapshot units + msa2 forced-command trigger (ADR-0011)
   ];
 
   networking.hostName = "nas";
   disko.devices.disk.main.device = "/dev/nvme0n1";
+
+  # nas-resident Kopia client (ADR-0011 Phase 9): snapshots the Nextcloud/GitLab/Matrix
+  # bulk on /tank DIRECTLY nas -> kopia (too large to hop through msa2). The snapshot
+  # units + msa2 forced-command trigger live in ./backups.nix.
+  manamesh.kopiaClient.enable = true;
 
   # Stagger GitOps switches so a build-passing-but-runtime-broken deploy can't take
   # all three hosts down at once (ADR-0018). msa2=0, nas=90, kopia=180.
