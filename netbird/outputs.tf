@@ -133,3 +133,10 @@ output "setup_key_ntfy" {
   value     = netbird_setup_key.ntfy.key
   sensitive = true
 }
+
+# status — Phase 9 (ADR-0033, Increment 4). Read on the Pi (`sudo manamesh-tofu output -raw
+# setup_key_status`) after the identity applies, then into app/status/secrets.yaml (sops).
+output "setup_key_status" {
+  value     = netbird_setup_key.status.key
+  sensitive = true
+}

@@ -478,7 +478,25 @@ resource "netbird_policy" "srv_acc_gatus_tcp" {
     protocol      = "tcp"
     ports         = ["8080"]
     bidirectional = false
-    sources       = [netbird_group.hosts.id]
+    sources       = [netbird_group.hosts.id, netbird_group.scar_status.id] # + the status pod reverse-proxies the Gatus dashboard (Increment 4)
     destinations  = [netbird_group.frd_me_rpi5.id]
+  }
+}
+
+# acc_status -> scar_status:443 (Phase 9, ADR-0033, Increment 4) — the status.manamesh.org
+# dashboard. Human-facing => the acc_baseline hygiene floor applies (the n8n/ntfy pattern). The
+# page is a thin nginx reverse-proxy to Gatus on the Pi; this rule is its entire inbound surface.
+resource "netbird_policy" "acc_status_tcp" {
+  name                  = "acc_status_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "status-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_status.id]
+    destinations  = [netbird_group.scar_status.id]
   }
 }

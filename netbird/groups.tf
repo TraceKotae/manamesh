@@ -267,6 +267,18 @@ resource "netbird_group" "acc_ntfy" {
   ]
 }
 
+# acc_status -> scar_status:443 (Phase 9, ADR-0033, Increment 4) — the status DASHBOARD
+# (status.manamesh.org, a thin nginx reverse-proxy to Gatus on the Pi). Daniel's devices ONLY
+# (the ops audience, like acc_ntfy): the page exposes estate health, never friend-facing.
+# Declarative membership (both peers enrolled long ago; auto_groups can't retag them).
+resource "netbird_group" "acc_status" {
+  name = "acc_status"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id,
+  ]
+}
+
 # srv_acc_monitor -> [every H2S scar_]:443 (Phase 9, ADR-0033) — the Pi's PROBER reach. Gatus on
 # the rpi5 control node (peer `githubpi`) black-box-checks each service's HTTPS surface (200 +
 # cert-expiry) and PUBLISHES alerts to ntfy. Machine-to-machine (no posture). peers-MANAGED (the
@@ -304,4 +316,5 @@ resource "netbird_group" "scar_n8n" { name = "scar_n8n" } # n8n pod sidecar (mig
 # srv_acc_gitlab -> scar_gitlab:443 appended to that group's peers post-enrollment).
 # Anthropic API + web egress is plain through the sidecar netns. Persistent peer.
 resource "netbird_group" "scar_obsidianai" { name = "scar_obsidianai" }
-resource "netbird_group" "scar_ntfy" { name = "scar_ntfy" } # ntfy push-notification pod (Phase 9, ADR-0033) — nginx terminates the wildcard on :443 (H2S); Gatus on the Pi publishes alerts, Daniel's devices subscribe
+resource "netbird_group" "scar_ntfy" { name = "scar_ntfy" }     # ntfy push-notification pod (Phase 9, ADR-0033) — nginx terminates the wildcard on :443 (H2S); Gatus on the Pi publishes alerts, Daniel's devices subscribe
+resource "netbird_group" "scar_status" { name = "scar_status" } # status dashboard pod (Phase 9, ADR-0033, Increment 4) — nginx terminates the wildcard on :443 (H2S) + reverse-proxies Gatus on the Pi (scar_status -> frd_me_rpi5:8080)

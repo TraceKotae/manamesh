@@ -165,6 +165,20 @@ resource "netbird_setup_key" "ntfy" {
   ]
 }
 
+# status — Phase 9 (ADR-0033, Increment 4): the status.manamesh.org dashboard pod (nginx
+# reverse-proxy to Gatus on the Pi). H2S like ntfy; persistent peer so its mesh IP stays stable
+# for the DNS record. Source-of-truth for NB_SETUP_KEY -> sops app/status/secrets.yaml.
+resource "netbird_setup_key" "status" {
+  name           = "scar-status"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_status.id,
+  ]
+}
+
 # whisper — Phase 7, the FIRST pipeline-built custom service (ADR-0017/0025). S2S: no DNS
 # record, so the stable mesh IP matters only to its consumers' WHISPER_URL env (workers).
 # Persistent peer; identity survives pod down/up via the nb-state volume. Source-of-truth
