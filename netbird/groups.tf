@@ -37,6 +37,12 @@ resource "netbird_group" "frd_kira_mainpc" { name = "frd_kira_mainpc" } # Kira's
 # Deliberately NOT admin — host-SSH stays confined to the hardened NixOS side (least
 # privilege, new-user-onboarding.md).
 resource "netbird_group" "frd_me_winmain" { name = "frd_me_winmain" } # Daniel's Windows PC ("WinMain"), nixmain's dual-boot twin
+# Daniel's Arch Linux LAPTOP (2026-06-17) — a SEPARATE physical machine from the nixmain/WinMain
+# dual-boot desktop, so it can be online ALONGSIDE them (unlike WinMain, the mutually-exclusive twin).
+# Onboarded with the friend contract like every personal device (frd_me_*): identity ONLY, no admin
+# (host-SSH stays on the hardened nixmain side). Capability lands declaratively in PR-2 (acc_* .peers)
+# once "laptop" enrolls.
+resource "netbird_group" "frd_me_laptop" { name = "frd_me_laptop" } # Daniel's Arch Linux laptop
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
