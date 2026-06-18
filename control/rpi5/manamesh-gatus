@@ -15,12 +15,15 @@ export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
 export PATH="$PATH:/usr/local/bin:/opt/opentofu"
 cd "$REPO"
 
-# Decrypt both secret files into the env (set -a exports each sourced var); podman -e passes them
+# Decrypt the secret files into the env (set -a exports each sourced var); podman -e passes them
 # through. monitoring.yaml = Mailgun pw (Pi-only); gatus-push.yaml = the external-endpoint push
-# token shared with the msa2/nas health publishers (Increment 3).
+# token shared with the msa2/nas health publishers (Increment 3); netbird-token.yaml = the NetBird
+# admin token (REUSED — the reconcile loop already holds it) for the netbird-mesh check.
 set -a
 . <(sops -d --output-type dotenv secrets/monitoring.yaml)
 . <(sops -d --output-type dotenv secrets/gatus-push.yaml)
+. <(sops -d --output-type dotenv secrets/netbird-token.yaml)
+NETBIRD_API_TOKEN="$TF_VAR_netbird_token"   # alias the TF_VAR name to a monitoring-friendly one
 set +a
 
 # --network=host: reach the mesh (wt0 + *.manamesh.org via the Pi's netbird resolver — the Pi is
@@ -34,6 +37,7 @@ exec podman run --rm --replace --name gatus \
   -e GATUS_CONFIG_PATH=/config/config.yaml \
   -e MAILGUN_ALERTS_PASSWORD \
   -e GATUS_PUSH_TOKEN \
+  -e NETBIRD_API_TOKEN \
   -v "$REPO/control/rpi5/gatus/config.yaml:/config/config.yaml:ro" \
   -v gatus-data:/data \
   "$IMAGE"
