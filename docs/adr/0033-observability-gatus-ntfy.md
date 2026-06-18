@@ -162,5 +162,7 @@ conditions use a limited internal jsonpath, NOT gjson — `#(...)` array-filter 
 return the whole `[BODY]`, and `len([BODY])` returns the body's byte length, not the element count.
 So filter server-side with `?name=` (a single-element array) and read `[BODY][0]` by index.
 
-Open follow-up (not a blocker): a live **stop-a-pod alert drill** — the channels are independently
-verified (email received, ntfy published) but a Gatus-*triggered* alert end-to-end is unrun.
+Drill ✅ 2026-06-18: a stopped `hello` pod drove Gatus through detect→alert→resolve end-to-end —
+ntfy published + email sent on the way **down** (09:47/09:51 UTC) and **resolved** on the way **up**
+(09:57), each confirmed landing on **both** Daniel's phone (the ntfy app on the Pixel 6 — the first
+live subscriber, set up during this drill) **and** email. **All ADR-0033 follow-ups are now closed.**

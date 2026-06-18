@@ -18,11 +18,13 @@ static-site precedent (ADR-0004/0013). `acc_ntfy` is **Daniel's devices only** (
 Increment 2). Friends are never added here — it is Daniel's ops channel. If that ever
 changes, the empty `user.db` makes per-topic auth a purely additive tightening.
 
-## Subscribing (Daniel, Android)
-ntfy Android app → add server `https://ntfy.manamesh.org` (over the mesh) → subscribe to the
-alert topic (set in the Gatus config, Increment 2). Instant delivery is direct from this
-server (Android foreground service); **no `upstream-base-url`** is set, so nothing leaves to
-ntfy.sh. (An iOS subscriber would need the upstream relay — add it then.)
+## Subscribing (Daniel, Android) — LIVE since 2026-06-18
+ntfy Android app → add server `https://ntfy.manamesh.org` (over the mesh) → subscribe to topic
+`manamesh-alerts`, **no login** (mesh-gated). Instant delivery is direct from this server (Android
+foreground service); **no `upstream-base-url`** is set, so nothing leaves to ntfy.sh. (An iOS
+subscriber would need the upstream relay — add it then.) **First live subscriber set up + proven
+2026-06-18** via the stop-a-pod drill — both the *down* alert and the *resolved* push landed on the
+Pixel 6. Push works only while NetBird is up (the server is mesh-only); **email is the backup**.
 
 ## Data & backup
 State on msa2 NVMe at `/var/lib/ntfy` (`cache.db` + an empty `user.db`). The cache is a
