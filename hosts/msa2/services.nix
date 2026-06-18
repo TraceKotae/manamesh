@@ -151,6 +151,12 @@
     # GitLab 0750-EACCES lesson). Backup-exempt (vaults live in git — the
     # whisper/claude precedent). NVMe (ADR-0014).
     "d /var/lib/obsidianai 0700 1000 1000 -"
+    # claude-usage (the usage meter): the user:profile OAuth login lives here
+    # (CLAUDE_CONFIG_DIR=/data/usage-claude), seeded once + rotated in place by the CLI. uid 1000 =
+    # the image's `claude` user (== the reaper login on msa2 — the documented numeric coincidence).
+    # 0700 (an OAuth credential, like obsidianai). Backup-exempt (re-seedable via `claude auth
+    # login`). NVMe (ADR-0014).
+    "d /var/lib/claude-usage 0700 1000 1000 -"
     # ntfy (Phase 9, ADR-0033): the push server's SQLite cache + (empty) auth db. ntfy runs
     # as root (image default), so root 0700 agrees with what it writes. Backup-exempt (rolling
     # message cache — app/ntfy/README.md). NVMe (ADR-0014).
@@ -403,6 +409,27 @@
   # Pipeline-built image -> msa2's dockerd pulls via the deploy token (the craig
   # precedent). No manamesh-ci join: obsidianai has no CI consumers (unlike claude).
   systemd.services.manamesh-pod-obsidianai.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
+
+  # claude-usage — the Claude subscription-usage meter (app/claude-usage/). whisper's S2S class:
+  # sidecar + a tiny FastAPI app, no nginx/DNS/TLS — srv_acc_claude_usage -> scar_claude_usage:8080
+  # is the access boundary (obsidianai's usage gate + !usage now; the dnd pipeline later). The
+  # user:profile OAuth login is NOT a sops secret — it lives on /var/lib/claude-usage (seeded once
+  # via `claude auth login`, refreshed/rotated IN PLACE by the CLI; verified). The ONLY sops secret
+  # is the sidecar's NB_SETUP_KEY. Anthropic usage-API + OAuth-refresh egress is plain through the
+  # sidecar netns (the claude pattern). Gatus probes /healthz for OAuth-expiry alerting (ADR-0033).
+  sops.secrets."claude_usage_nb_setup_key".sopsFile = ../../app/claude-usage/secrets.yaml;
+  sops.templates."claude-usage-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."claude_usage_nb_setup_key"}";
+
+  manamesh.pods.claude-usage = {
+    enable = true;
+    dir = ../../app/claude-usage;
+    netbird.keyFile = config.sops.templates."claude-usage-nb.env".path;
+  };
+
+  # Pipeline-built image -> msa2's dockerd pulls via the deploy token (the obsidianai precedent).
+  # No manamesh-ci join: claude-usage's consumers reach it over the MESH, not the CI docker network.
+  systemd.services.manamesh-pod-claude-usage.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.craig-cert-reload = {
