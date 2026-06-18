@@ -71,3 +71,38 @@ stays (Renovate still can't reach the registry); the pin-bot is its on-mesh stan
   read-only-deploy-key posture (ADR-0018).
 - **Scheduled drift reconcile** (a periodic re-pin of every service) — deferred; build-triggered
   covers the need, and the same script can later run on a schedule per service.
+
+## Addendum (2026-06-18): the churn loop — scope `:build`/`:pin` to image inputs
+
+**Symptom.** Merging a `pin/<svc>` PR re-triggered that service's `:build`, which produced a
+fresh (cosmetic) `pin/<svc>` PR — every time. "Merge the pin" never converged; only *closing*
+the PR ended it (counter-intuitive). Nothing auto-merges, so it never ran away, but it was a
+standing annoyance and PR-list noise.
+
+**Root cause.** `:build`/`:pin` gated on the whole `app/<svc>/**/*`, which includes
+`compose.yaml` — the very file the pin rewrites. The build tags by commit SHA
+(`$CI_COMMIT_SHORT_SHA`), so each re-trigger yielded a new tag → a new pin even when the image
+was byte-identical.
+
+**Decision.** Scope the `:build` and `:pin` `changes:` to the real **image inputs** — the
+`Dockerfile` + the COPYed code (`app/**`, or `src/**` for obsidianai; for craig the build's
+`entrypoint.sh` / `ecosystem.docker.config.js` and the exporter's `exporter/**`). `compose.yaml`
+is a *deploy* spec, never COPYed into the image, so excluding it cannot block a real image bump
+(Renovate base bumps land in the `Dockerfile`; code/dep changes are under the code dir — both
+still watched). Merging a pin now changes only `compose.yaml` → no rebuild → **`merge` is
+terminal again.** `:test` deliberately stays broad (`app/<svc>/**/*`) as a safety net.
+
+The commit-SHA **tag is kept** (image→commit traceability; registry GC reaps *untagged*
+manifests first), so "pin by digest only" / "content-hash tag" were rejected — the fix is at the
+*trigger*, not the tag.
+
+**Accepted risks (deliberate):**
+1. **Under-trigger.** GitLab `changes:` can't negate ("everything except compose.yaml"), so the
+   inputs are *listed*. Adding a new image-input path to a service without adding it here means
+   that change won't rebuild. Mitigation: `:test` stays broad, so for the five services with a
+   test job a missed code path still *runs the suite* (visible). **craig has no test job**, so its
+   list is the sole guard — keep it matched to the Dockerfile's `COPY`s.
+2. **CI-recipe / compose changes don't rebuild.** Editing `app/<svc>/.gitlab-ci.yml` or
+   `compose.yaml` no longer rebuilds the image; re-run the pipeline manually if a build-script
+   change must take effect immediately. (This is why *this* change — which edits only the CI
+   files — triggers no rebuilds on merge.)

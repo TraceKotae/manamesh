@@ -36,10 +36,12 @@ claude:build:
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
   rules:
+    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
-          - app/claude/**/*
+          - app/claude/Dockerfile
+          - app/claude/app/**/*
   before_script:
     # GitLab 19 CI_JOB_TOKEN is a JWT — username/password JSON, NOT base64
     # (base64 line-wraps and corrupts it; Phase 5.2b gotcha #2).
@@ -110,7 +112,9 @@ claude:pin:
   variables:
     SVC: claude
   rules:
+    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
-          - app/claude/**/*
+          - app/claude/Dockerfile
+          - app/claude/app/**/*
