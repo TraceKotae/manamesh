@@ -48,6 +48,7 @@ REGISTRY = "registry.manamesh.org/manamesh/manamesh"
 # two images in one compose. This map is the single source of truth for pin locations.
 PIN_MAP = {
     "claude": {"claude": ["app/claude/compose.yaml"]},
+    "claude-usage": {"claude-usage": ["app/claude-usage/compose.yaml"]},
     "whisper": {"whisper": ["app/whisper/compose.yaml"]},
     "obsidianai": {"obsidianai": ["app/obsidianai/compose.yaml"]},
     "dnd-worker": {"dnd-worker": ["ci/recording-pipeline.yml", "app/dnd-worker/compose.yaml"]},

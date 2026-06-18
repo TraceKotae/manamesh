@@ -1,0 +1,55 @@
+# app/claude-usage — S2S pod: NetBird sidecar + the usage meter sharing one netns
+# (ADR-0003/0016). No nginx, no DNS, no TLS: consumers hit the sidecar's mesh IP on
+# :8080; WireGuard is the encryption, srv_acc_claude_usage -> scar_claude_usage:8080 is
+# the access boundary. Pipeline-built image (ADR-0017/0025); the digest below is bumped
+# by the CI pin-bot (claude-usage:pin opens a GitHub pin-PR you merge; ADR-0031).
+#
+# The user:profile OAuth login is NOT a sops secret — it lives on the /data bind-mount
+# (/var/lib/claude-usage on msa2, uid 1000), seeded once via `claude auth login` and
+# refreshed/rotated in place by the CLI (verified Phase 0). The ONLY sops secret is the
+# sidecar's NB_SETUP_KEY. Anthropic usage-API + OAuth-refresh traffic is plain egress
+# through the sidecar netns (the claude/craig pattern).
+
+services:
+  sidecar:
+    # Same digest as the other estate sidecars (ADR-0010).
+    image: netbirdio/netbird:latest@sha256:22038909f0dfb7fec7d6353ab42a949fd4af41627b6a8866be75078b396e00f5
+    container_name: claude-usage-sidecar
+    hostname: claude-usage               # peer name in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template claude-usage-nb.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: claude-usage
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel-mode WG (ADR-0003)
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+    networks:
+      default: {}                        # mgmt egress to api.netbird.io + Anthropic API egress
+
+  claude-usage:
+    # Pipeline-built; pinned by the CI pin-bot. The bootstrap placeholder below is rewritten
+    # by the first claude-usage:pin run (ADR-0031) — the pod is enabled only after that pin
+    # lands, so it never tries to pull this fake digest.
+    image: registry.manamesh.org/manamesh/manamesh/claude-usage:bootstrap@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: claude-usage-api
+    network_mode: "service:sidecar"      # one mesh identity for the pod
+    depends_on:
+      - sidecar
+    volumes:
+      # The OAuth login + the CLI's state on the NVMe hot tier (uid 1000 via tmpfiles);
+      # CLAUDE_CONFIG_DIR=/data/usage-claude (Dockerfile). Survives deploys; Kopia-exempt
+      # (reconstructible by `claude auth login`).
+      - /var/lib/claude-usage:/data
+    mem_limit: 1g                        # FastAPI is tiny; headroom for the node CLI during a refresh
+    restart: unless-stopped
+    # No ports: — inbound is mesh-only via the shared netns.
+
+volumes:
+  nb-state:
