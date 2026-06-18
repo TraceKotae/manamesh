@@ -151,12 +151,16 @@ after the window (07:10 UTC, just outside the maintenance mute so a failure page
 heartbeat catches a skipped night. A failed `kopia-backup-<svc>` oneshot stays `failed` until its
 next run, so it is still visible to the post-window check → `success=false`.
 
-Also implemented 2026-06-18: the **`netbird-mesh`** check — a PULL endpoint hitting
-`https://api.netbird.io/api/peers` (NetBird admin token reused from `secrets/netbird-token.yaml`,
-which the Pi already holds) asserting the always-on infra peers (msa2/nas/kopia) are `connected`.
-Scoped to those three deliberately — friend/laptop/reaper/disabled-world peers are legitimately
-off, so a blanket check would page constantly — and it is kopia's ONLY mesh-level monitor (no
-service probe, no host-health publisher). Connection-only (the API exposes no per-peer relay flag).
+Also implemented 2026-06-18: the **mesh peer check** — one Gatus endpoint per always-on infra host
+(`netbird-{msa2,nas,kopia}`, group `mesh`) hitting `https://api.netbird.io/api/peers?name=<h>`
+(NetBird admin token reused from `secrets/netbird-token.yaml`, which the Pi already holds) and
+asserting `[BODY][0].connected == true`. Scoped to those three deliberately — friend/laptop/reaper/
+disabled-world peers are legitimately off, so a blanket check would page constantly — and it is
+kopia's ONLY mesh-level monitor (no service probe, no host-health publisher). Connection-only (the
+API exposes no per-peer relay flag). **Gatus-jsonpath lesson** (cost a fix-forward): Gatus
+conditions use a limited internal jsonpath, NOT gjson — `#(...)` array-filter queries silently
+return the whole `[BODY]`, and `len([BODY])` returns the body's byte length, not the element count.
+So filter server-side with `?name=` (a single-element array) and read `[BODY][0]` by index.
 
 Open follow-up (not a blocker): a live **stop-a-pod alert drill** — the channels are independently
 verified (email received, ntfy published) but a Gatus-*triggered* alert end-to-end is unrun.

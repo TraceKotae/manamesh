@@ -181,24 +181,51 @@ endpoints:
       - type: email
       - type: ntfy
 
-  # Mesh control-plane check (the "monitor the mesh" ask): GET the NetBird API and assert the
-  # ALWAYS-ON infra peers are connected. Scoped to msa2/nas/kopia ONLY — friend devices, the
-  # dual-boot WinMain, the archsurfer laptop, the disabled Foundry world, and the (off) reaper are
-  # all legitimately disconnected, so a blanket "all peers connected" check would page constantly.
-  # This is also the ONLY mesh-level monitor for kopia (no service probe, no host-health publisher).
-  # /api/peers exposes `connected` but no per-peer relay flag, so this is connection-only. Token
-  # reused from secrets/netbird-token.yaml (the Pi already holds it for tofu) as ${NETBIRD_API_TOKEN}.
-  - name: netbird-mesh
+  # Mesh control-plane check (the "monitor the mesh" ask): GET the NetBird API filtered to ONE
+  # always-on infra peer (the API's ?name= filter returns a single-element array) and assert it is
+  # connected. One endpoint per infra host — Gatus's jsonpath reads [BODY][0]; it does NOT support
+  # gjson #(...) array queries, so we filter server-side instead. Scoped to msa2/nas/kopia ONLY:
+  # friend devices, the dual-boot WinMain, the archsurfer laptop, the disabled Foundry world and the
+  # (off) reaper are legitimately disconnected, so a blanket check would page constantly. This is
+  # also kopia's ONLY mesh-level monitor (no service probe, no host-health publisher). Connection-
+  # only (the API exposes no per-peer relay flag). Token = ${NETBIRD_API_TOKEN} (reused from
+  # secrets/netbird-token.yaml; the Pi already holds it for tofu).
+  - name: netbird-msa2
     group: mesh
-    url: "https://api.netbird.io/api/peers"
+    url: "https://api.netbird.io/api/peers?name=msa2"
     interval: 5m
     headers:
       Authorization: "Token ${NETBIRD_API_TOKEN}"
     conditions:
       - "[STATUS] == 200"
-      - '[BODY].#(name=="msa2").connected == true'
-      - '[BODY].#(name=="nas").connected == true'
-      - '[BODY].#(name=="kopia").connected == true'
+      - "[BODY][0].name == msa2"               # the ?name= filter returned the expected peer (exists)
+      - "[BODY][0].connected == true"
+    alerts:
+      - type: email
+      - type: ntfy
+  - name: netbird-nas
+    group: mesh
+    url: "https://api.netbird.io/api/peers?name=nas"
+    interval: 5m
+    headers:
+      Authorization: "Token ${NETBIRD_API_TOKEN}"
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY][0].name == nas"
+      - "[BODY][0].connected == true"
+    alerts:
+      - type: email
+      - type: ntfy
+  - name: netbird-kopia
+    group: mesh
+    url: "https://api.netbird.io/api/peers?name=kopia"
+    interval: 5m
+    headers:
+      Authorization: "Token ${NETBIRD_API_TOKEN}"
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY][0].name == kopia"
+      - "[BODY][0].connected == true"
     alerts:
       - type: email
       - type: ntfy
