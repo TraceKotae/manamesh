@@ -168,6 +168,24 @@ resource "netbird_policy" "srv_acc_whisper_tcp" {
   }
 }
 
+# srv_acc_claude_usage -> scar_claude_usage:8080 — consumers query the Claude usage meter (obsidianai's
+# worker gate + the !usage command GET /usage; the dnd pipeline later). Machine-to-machine, so NO
+# posture check; one-way like every grant. The meter is read-only and mesh-gated (no token above L4) —
+# this only opens the path. The whisper S2S precedent.
+resource "netbird_policy" "srv_acc_claude_usage_tcp" {
+  name    = "srv_acc_claude_usage_tcp"
+  enabled = true
+  rule {
+    name          = "claude-usage-s2s"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8080"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_claude_usage.id]
+    destinations  = [netbird_group.scar_claude_usage.id]
+  }
+}
+
 # acc_nextcloud -> scar_nextcloud:443 — GENERAL Nextcloud access (web UI, sync clients,
 # WebDAV/CalDAV/CardDAV) for members of acc_nextcloud (declarative; nixmain now, friends later). The
 # Nextcloud *application admin* user enters here too — an app role, NOT box admin. Box/infra admin
@@ -460,6 +478,25 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_n8n.id,
       netbird_group.scar_ntfy.id,
     ]
+  }
+}
+
+# srv_acc_monitor -> scar_claude_usage:8080 — Gatus on the Pi probes the usage meter's /healthz (200
+# when the OAuth credential is valid; 503 once it has expired -> reauth needed), feeding the existing
+# email + ntfy alert (ADR-0033). A DEDICATED policy rather than widening the shared :443
+# srv_acc_monitor_tcp above — the meter is S2S on :8080, not an H2S :443 surface. Machine-to-machine,
+# so NO posture check; one-way.
+resource "netbird_policy" "srv_acc_monitor_claude_usage_tcp" {
+  name    = "srv_acc_monitor_claude_usage_tcp"
+  enabled = true
+  rule {
+    name          = "monitor-probe-claude-usage"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8080"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_monitor.id]
+    destinations  = [netbird_group.scar_claude_usage.id]
   }
 }
 

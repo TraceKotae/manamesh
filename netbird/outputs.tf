@@ -62,6 +62,13 @@ output "setup_key_claude" {
   sensitive = true
 }
 
+# claude-usage — Read on the Pi (`sudo manamesh-tofu output -raw setup_key_claude_usage`) after the
+# identity applies, then placed into app/claude-usage/secrets.yaml (sops) for the pod deploy.
+output "setup_key_claude_usage" {
+  value     = netbird_setup_key.claude_usage.key
+  sensitive = true
+}
+
 output "setup_key_dndlog" {
   value     = netbird_setup_key.dndlog.key
   sensitive = true

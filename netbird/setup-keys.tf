@@ -233,6 +233,23 @@ resource "netbird_setup_key" "claude" {
   ]
 }
 
+# claude-usage — the Claude subscription-usage meter (S2S, the whisper/claude class). scar_claude_usage
+# is its only group: consumers reach it inbound (srv_acc_claude_usage -> :8080) and it consumes nothing
+# over the mesh — the Anthropic usage API + OAuth refresh are plain egress through the sidecar netns
+# (the claude pattern). The user:profile OAuth credential lives on /data (seeded once by `claude auth
+# login`), NOT in this key. Persistent peer; identity survives pod down/up via the nb-state volume.
+# Source-of-truth for NB_SETUP_KEY -> sops app/claude-usage/secrets.yaml.
+resource "netbird_setup_key" "claude_usage" {
+  name           = "scar-claude-usage"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_claude_usage.id,
+  ]
+}
+
 # dndlog + vault — Phase 8 item 2, P4: the two static-site pods (hello-class H2S — nginx +
 # wildcard + RO bind of /var/lib/sites/<site>; upstream nginx:alpine, NOT pipeline-built).
 # Persistent peers so the dndlog./vault.manamesh.org A-records (cycle B) stay stable.

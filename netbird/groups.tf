@@ -269,6 +269,18 @@ resource "netbird_group" "srv_acc_matrix" {
   ]
 }
 
+# srv_acc_claude_usage -> scar_claude_usage:8080 — consumers of the usage meter. PEERS-MANAGED (the
+# srv_acc_gitlab pattern): obsidianai is already enrolled and auto_groups only seed at registration,
+# so its membership is declared here, NOT seeded by the claude-usage key. v1 consumer is obsidianai
+# (its worker's usage gate + the !usage command GET /usage); the dnd transcription pipeline joins
+# later (a one-line peers append). Machine-to-machine; humans never here (ADR-0013).
+resource "netbird_group" "srv_acc_claude_usage" {
+  name = "srv_acc_claude_usage"
+  peers = [
+    data.netbird_peer.obsidianai.id, # obsidianai worker gate + !usage -> claude-usage:8080
+  ]
+}
+
 # acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 (Phase 8, ADR-0028) — the game
 # table: ONE audience, TWO destinations (the policy lists both scars), because players
 # reach whichever world is currently enabled — the worlds swap, the people don't. Distinct
@@ -350,3 +362,10 @@ resource "netbird_group" "scar_n8n" { name = "scar_n8n" } # n8n pod sidecar (mig
 resource "netbird_group" "scar_obsidianai" { name = "scar_obsidianai" }
 resource "netbird_group" "scar_ntfy" { name = "scar_ntfy" }     # ntfy push-notification pod (Phase 9, ADR-0033) — nginx terminates the wildcard on :443 (H2S); Gatus on the Pi publishes alerts, Daniel's devices subscribe
 resource "netbird_group" "scar_status" { name = "scar_status" } # status dashboard pod (Phase 9, ADR-0033, Increment 4) — nginx terminates the wildcard on :443 (H2S) + reverse-proxies Gatus on the Pi (scar_status -> frd_me_rpi5:8080)
+# claude-usage — the Claude subscription-usage meter (the whisper/claude S2S class). Serves the
+# account-wide 5h/7d usage % over the mesh (GET /usage) + a credential-health probe (GET /healthz)
+# on :8080. Holds the lone user:profile OAuth login on /data (NOT sops — refresh tokens rotate +
+# write back); the Anthropic usage API + OAuth refresh are plain egress through the sidecar netns
+# (the claude/craig pattern). Identity-only group — the policy DESTINATION; the pod consumes nothing
+# over the mesh. v1 consumer is obsidianai's usage gate (ADR-0030).
+resource "netbird_group" "scar_claude_usage" { name = "scar_claude_usage" }
