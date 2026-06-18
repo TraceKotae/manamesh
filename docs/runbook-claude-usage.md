@@ -1,0 +1,101 @@
+# Runbook — claude-usage (the Claude subscription-usage meter)
+
+A standalone mesh service (`app/claude-usage/`, pod on msa2) that holds ONE
+`user:profile` Claude OAuth login and serves the estate's **real account-wide**
+5h/7d subscription usage over the mesh — `GET http://<mesh-ip>:8080/usage`.
+Consumers gate on it; today: obsidianai's worker usage-gate (queues jobs at
+≥95% 5h / ≥98% 7d) and the `!usage` Matrix command. The dnd transcription
+pipeline is a planned second consumer.
+
+Why it exists: the estate's long-lived `claude setup-token` is **inference-only**
+(no `user:profile` scope), so it cannot read `/api/oauth/usage`. This service
+holds the one login that can — in one place, for the whole estate (the ADR-0030
+usage-gate follow-up).
+
+Mesh IP: **`100.94.234.125`** (stable via the sidecar's `nb-state`; only changes
+on a re-enrollment — see "Mesh IP changed" below).
+
+## The credential — and why it (eventually) needs re-auth
+
+- Lives at **`/var/lib/claude-usage/usage-claude/.credentials.json`** on msa2
+  (the pod's `/data`, i.e. `CLAUDE_CONFIG_DIR`, uid 1000). It is **NOT a sops
+  secret** — refresh tokens rotate and must be written back, which sops can't
+  do — and it is **Kopia-exempt** (re-seedable, so there's nothing to restore).
+- It stays fresh on its own: the access token lasts ~8 h, and the official
+  `claude` CLI auto-refreshes + rotates + writes it back whenever the service's
+  fetch gets a 401 (verified in prod). So there is **no routine maintenance** —
+  it runs for as long as the long-lived **refresh** token stays valid
+  (weeks–months).
+- It eventually dies when the **refresh token** expires or is revoked — most
+  likely if the *same* Claude account login is used interactively elsewhere and
+  rotates the token out from under this one (the rotating-refresh-token
+  conflict). Then the CLI can no longer refresh and usage reads fail.
+
+## How you'll know (the alert)
+
+- **Gatus** probes `/healthz` every 2 min (`control/rpi5/gatus/config.yaml`).
+  Healthy = `200`; a dead credential = **`503`** → the standard **email
+  (`alerts@`) + ntfy (`manamesh-alerts`)** alert for service `claude-usage`.
+- `!usage` in a channel replies *"Usage unavailable — the claude-usage
+  credential needs re-auth …"*.
+- **This is not an outage.** obsidianai's gate **fails open** (jobs keep
+  running, just ungated) when the meter is unavailable. So re-seed at your
+  convenience — there's no fire.
+
+## The fix — re-seed the login (the routine you'll do)
+
+On a terminal where you can open a URL in a browser:
+
+```bash
+ssh root@msa2
+# The pod has NO setup-token env, and CLAUDE_CONFIG_DIR=/data/usage-claude is
+# baked into the image, so the new login lands in the right place automatically.
+docker exec -it claude-usage-api claude auth login --claudeai
+```
+
+Follow the printed URL → approve → paste the code back (overwrites the dead
+credential). Then force the service to pick it up immediately — otherwise it
+recovers only on the next `/usage` call or the ~3 h baseline refresh, and
+`/healthz` stays `503` until a refresh actually runs:
+
+```bash
+docker restart claude-usage-api
+docker exec claude-usage-api curl -fsS http://localhost:8080/healthz; echo      # -> ok
+docker exec claude-usage-api curl -fsS http://localhost:8080/usage | head -c 200; echo
+```
+
+`/healthz` `200` + `/usage` returning percentages = recovered; Gatus clears the
+alert on its next probe (and obsidianai resumes gating on real numbers).
+
+> Keep this login dedicated to the pod. Don't reuse this exact session
+> interactively on another machine, or its rotating refresh token can be
+> invalidated (which is the most likely cause of an expiry in the first place).
+
+## Less-common recovery
+
+- **Pod re-created / NetBird identity wiped** (the one-off setup key is spent —
+  rare, since identity persists in the `nb-state` volume across restarts). On
+  the Pi: re-mint and redeploy —
+  `sudo manamesh-tofu taint netbird_setup_key.claude_usage && sudo manamesh-tofu apply`,
+  then `sops app/claude-usage/secrets.yaml` with the new
+  `setup_key_claude_usage` output, then deploy. (sops to a yubikey recipient
+  needs `age-plugin-yubikey` on `$PATH`.)
+- **Mesh IP changed** (only on a re-enrollment): update the pinned IP in **two**
+  places — `CLAUDE_USAGE_URL` in `app/obsidianai/compose.yaml` and the probe URL
+  in `control/rpi5/gatus/config.yaml` — then redeploy both. Read the new IP with
+  `ssh root@msa2 'docker exec claude-usage-sidecar netbird status | grep "NetBird IP"'`.
+- **Quick health check any time:**
+  `ssh root@msa2 'docker exec claude-usage-api curl -fsS localhost:8080/usage'`.
+
+## Notes
+
+- The service serves **raw** usage (5h/7d utilization + `extra_usage` + the raw
+  `limits`); each consumer applies its own thresholds.
+- `/usage` is cached ~5 min and force-refreshed at most every ~3 h; on a
+  transient (non-auth) error it serves the last-good value with `stale:true`.
+- `/livez` (always 200 while the process is up) is the Docker healthcheck;
+  `/healthz` (credential-aware) is the Gatus signal — a dead credential must not
+  mark the container unhealthy, only the meter.
+- Image, CI, and the digest pin follow the standard pipeline (`app/claude-usage/
+  .gitlab-ci.yml` + the pin-bot); the pinned `claude` CLI version must stay in
+  lockstep with `app/claude` (the OAuth refresh rides on it).
