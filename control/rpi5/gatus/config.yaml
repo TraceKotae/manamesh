@@ -181,6 +181,22 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # claude-usage: the Claude subscription-usage meter (ADR-0030 follow-up). S2S, mesh-only — no DNS,
+  # so it is probed by the sidecar's mesh IP on :8080 (the first non-:443 PULL probe), via the
+  # srv_acc_monitor -> scar_claude_usage:8080 grant. /healthz returns 200 when the user:profile
+  # OAuth credential is valid, 503 once it has expired and needs a re-`claude auth login` on the pod
+  # — THIS is the proactive credential-expiry alert. Re-resolve the IP on a claude-usage
+  # re-enrollment (stable via its nb-state). Not in the Kopia rotation, so it never blips the window.
+  - name: claude-usage
+    group: services
+    url: "http://100.94.234.125:8080/healthz"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   # Mesh control-plane check (the "monitor the mesh" ask): GET the NetBird API filtered to ONE
   # always-on infra peer (the API's ?name= filter returns a single-element array) and assert it is
   # connected. One endpoint per infra host — Gatus's jsonpath reads [BODY][0]; it does NOT support

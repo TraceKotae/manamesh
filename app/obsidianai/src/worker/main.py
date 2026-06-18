@@ -218,7 +218,7 @@ def main() -> None:
     logger.info("Heartbeat thread started (interval=%ds)", settings.heartbeat_interval)
 
     # Start polling
-    usage_gate = UsageGate(client)
+    usage_gate = UsageGate(client, settings.claude_usage_url)
     logger.info("Worker started, polling %s every %ds",
                 settings.bee1_api_url, settings.poll_interval)
     polling_loop(client, settings, profiles, usage_gate)

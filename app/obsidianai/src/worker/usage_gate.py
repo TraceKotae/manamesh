@@ -1,15 +1,14 @@
 """Usage-gated job processing.
 
-Checks Claude Code subscription utilization via the Anthropic OAuth API
-and pauses job processing when thresholds are exceeded. The gate is
-checked once per pending job, with results cached for 5 minutes. The
-bearer token is resolved by ``claude_oauth`` (CLAUDE_CODE_OAUTH_TOKEN env
-var first, login-credentials file as a dev fallback) — the same source
-the ``!usage`` command uses.
+Queries the estate ``claude-usage`` mesh service (GET ${CLAUDE_USAGE_URL}/usage)
+for the account-wide 5h/7d Claude subscription utilization and pauses job
+processing when thresholds are exceeded; checked once per pending job, cached
+for 5 minutes. (claude-usage holds the user:profile OAuth login the estate
+setup-token lacks; obsidianai just reads the number over the mesh.)
 
-An override file at /data/usage-unpause (written by the !unpause bot
-command) bypasses gating for 6 hours when the user explicitly wants to
-consume extra credits.
+Fail-open: if claude-usage is unreachable or reports the credential unavailable
+(ok:false), jobs run. An override file at /data/usage-unpause (written by the
+!unpause bot command) bypasses gating for 6 hours.
 """
 
 import logging
@@ -18,8 +17,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
-
-from claude_oauth import USAGE_API_URL, resolve_oauth_token, usage_request_headers
 
 logger = logging.getLogger(__name__)
 
@@ -51,8 +48,9 @@ def _format_reset_delta(resets_at: str) -> str:
 class UsageGate:
     """Checks Claude Code usage and gates job processing."""
 
-    def __init__(self, client):
+    def __init__(self, client, claude_usage_url: str = ""):
         self._client = client
+        self._claude_usage_url = claude_usage_url.rstrip("/")
         self._cached: dict | None = None
         self._cached_at: float = 0
         self._paused: bool = False
@@ -69,28 +67,25 @@ class UsageGate:
             return False
 
     def _fetch_usage(self) -> dict | None:
-        """Call the usage API. Returns the parsed response or None on failure."""
-        token = resolve_oauth_token()
-        if token is None:
-            logger.warning(
-                "No Claude Code OAuth token available for usage check "
-                "(checked $CLAUDE_CODE_OAUTH_TOKEN and the login credentials)"
-            )
+        """Fetch usage from the claude-usage mesh service. Returns its body
+        (five_hour/seven_day/...) on success, or None on any failure or when
+        the credential is unavailable (ok:false) — the gate then fails open."""
+        if not self._claude_usage_url:
+            logger.warning("CLAUDE_USAGE_URL not set — usage gate fails open")
             return None
-
         try:
-            resp = requests.get(
-                USAGE_API_URL,
-                headers=usage_request_headers(token),
-                timeout=10,
-            )
+            resp = requests.get(f"{self._claude_usage_url}/usage", timeout=10)
             if resp.status_code != 200:
-                logger.warning("Usage API returned %d", resp.status_code)
+                logger.warning("claude-usage returned %d", resp.status_code)
                 return None
-            return resp.json()
+            body = resp.json()
         except requests.RequestException:
-            logger.warning("Usage API call failed", exc_info=True)
+            logger.warning("claude-usage request failed", exc_info=True)
             return None
+        if not body.get("ok"):
+            logger.warning("claude-usage usage unavailable: %s", body.get("error"))
+            return None
+        return body
 
     def _get_usage(self) -> dict | None:
         """Return cached usage data, refreshing if stale."""

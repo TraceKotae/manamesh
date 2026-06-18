@@ -43,6 +43,8 @@ class Settings(BaseSettings):
 
     # Quartz-rendered sites (multi-site: one subdirectory per vault slug)
     quartz_base_url: str = ""  # e.g. "https://vault.manamesh.org"
+    # claude-usage meter mesh service (GET ${url}/usage), for the !usage command.
+    claude_usage_url: str = ""
     gitlab_api_url: str = "https://gitlab.manamesh.org/api/v4"
     gitlab_project_id: str = ""  # Numeric project ID of obsidianbuddy
     gitlab_token: str = ""  # Token for GitLab API (read_api scope)

@@ -6,7 +6,6 @@ import httpx
 
 import web_allowlist
 from bot.session_cleanup import cleanup_sessions_for_conversations
-from claude_oauth import USAGE_API_URL, resolve_oauth_token, usage_request_headers
 from db.database import Database
 
 logger = logging.getLogger(__name__)
@@ -148,29 +147,31 @@ def _format_reset_delta(resets_at: str) -> str:
         return ""
 
 
-async def handle_usage() -> str:
-    """Fetch Claude Code subscription usage from the Anthropic API."""
-    token = resolve_oauth_token()
-    if token is None:
-        return (
-            "Claude Code OAuth token not available — checked "
-            "$CLAUDE_CODE_OAUTH_TOKEN and the on-disk login credentials."
-        )
-
-    headers = usage_request_headers(token)
+async def handle_usage(claude_usage_url: str) -> str:
+    """Fetch Claude subscription usage from the estate claude-usage mesh service."""
+    if not claude_usage_url:
+        return "Usage unavailable: CLAUDE_USAGE_URL is not configured."
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(USAGE_API_URL, headers=headers)
+            resp = await client.get(f"{claude_usage_url.rstrip('/')}/usage")
         if resp.status_code != 200:
-            return f"Could not fetch usage: HTTP {resp.status_code}"
+            return f"Could not fetch usage: claude-usage HTTP {resp.status_code}"
         data = resp.json()
     except httpx.TimeoutException:
-        return "Could not reach Anthropic API (timeout)."
+        return "Could not reach the claude-usage service (timeout)."
     except Exception as exc:
-        logger.exception("Usage API call failed")
+        logger.exception("claude-usage request failed")
         return f"Could not fetch usage: {exc}"
 
+    if not data.get("ok"):
+        return (
+            "Usage unavailable — the claude-usage credential needs re-auth "
+            f"({data.get('error')}); see docs/runbook-obsidianai.md."
+        )
+
     parts = ["**Claude Code usage**\n"]
+    if data.get("stale"):
+        parts.append("_(cached — claude-usage couldn't refresh just now)_\n")
 
     # Standard rate-limit windows
     windows = [

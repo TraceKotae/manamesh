@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     # Claude Code
     claude_code_path: str = "claude"
     quartz_base_url: str = ""  # Public URL for Quartz sites, used in system prompt
+    # claude-usage — the estate usage-meter mesh service (GET ${url}/usage). Empty =>
+    # the usage gate fails open. Set via compose to http://<claude-usage mesh-ip>:8080.
+    claude_usage_url: str = ""
 
     # Whisper — the estate's single FIFO transcription server (ADR-0027).
     # Full base URL, e.g. http://<mesh-ip>:8000; the code appends

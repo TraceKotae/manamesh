@@ -79,6 +79,10 @@ services:
       #     mesh IP — no DNS record (S2S, like dnd-worker); stable via whisper's
       #     nb-state. VERIFY at E2E; re-resolve only on a whisper re-enrollment. ---
       WHISPER_URL: http://100.94.144.18:8000
+      # --- claude-usage meter over the mesh: the worker's usage gate + the !usage
+      #     command read GET /usage here. scar_claude_usage's mesh IP (S2S, no DNS;
+      #     stable via its nb-state). VERIFY at E2E; re-resolve on re-enrollment. ---
+      CLAUDE_USAGE_URL: http://100.94.234.125:8080
       WHISPER_REQUEST_TIMEOUT: "86400"   # long sessions; the live pipeline's value
       # --- vault profiles: MOUNTED, not baked (the Dockerfile COPYs only src/). ---
       VAULT_PROFILES_PATH: /config/vault-profiles.yaml

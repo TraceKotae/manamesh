@@ -541,7 +541,7 @@ class MatrixBot:
             return await handle_allowlist(self.settings.web_allowlist_path)
 
         if text_lower == "!usage":
-            return await handle_usage()
+            return await handle_usage(self.settings.claude_usage_url)
 
         if text_lower == "!unpause":
             if not is_orchestrator:
