@@ -132,6 +132,29 @@ of small preview/thumbnail files), NOT hashing/upload. Real nights add a little 
 user changes (hash+upload of new files), so budget **~9–15 min**. The small services'
 nightlies are seconds. This is the ADR-0011 "steady-state incremental outage" figure.
 
+## Monitoring (the Gatus seam — ADR-0033)
+
+Backup health is surfaced to Gatus on the Pi. msa2's `backup-reporter` unit
+(`hosts/msa2/backup-reporter.nix`) runs **once per night at 07:10 UTC** (just outside the
+03:00–07:00 Gatus maintenance mute, so a failure pages) and POSTs to the `backups_nightly`
+external-endpoint:
+
+- any `kopia-backup-<svc>` left in `failed` state → `success=false&error=<svc>,` → **email + ntfy**;
+- backups not running at all (msa2 down / reporter wedged → no push) → the endpoint's **26h
+  heartbeat** trips (the dead-man's-switch).
+
+Check it on `status.manamesh.org` (group **backups**), or hand-run it and watch the push:
+
+```sh
+# on msa2:
+systemctl start backup-reporter.service
+journalctl -u backup-reporter.service -n 20 --no-pager
+```
+
+The finer "did each service actually *run* tonight?" check is deliberately deferred (simplicity)
+— the heartbeat already covers a whole skipped night; add per-service timestamp checks to the
+reporter only if a single timer is ever seen to silently miss.
+
 ## Gotchas
 
 - **A client can't see another client's snapshots** (server-mode isolates per user) — this

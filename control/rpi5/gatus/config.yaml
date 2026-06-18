@@ -11,8 +11,8 @@
 #     on the `hello` canary, one place not N). Conditions use each service's REAL observed code.
 #   - PUSH (external-endpoints, Increment 3): msa2/nas POST their own zpool/disk/failed-unit health;
 #     a missing heartbeat is the dead-man's-switch.
-# The `backups_nightly` external-endpoint (the Kopia seam, ADR-0011/0033) lands when the backup
-# session signals — deliberately NOT here yet.
+# The `backups_nightly` external-endpoint (the Kopia seam, ADR-0011/0033) receives msa2's
+# post-window backup-status push (the `backup-reporter` unit); a 26h heartbeat catches a skipped night.
 
 storage:
   type: sqlite
@@ -186,7 +186,7 @@ endpoints:
 #     computes; the Pi only RECEIVES. Two ways to alert: a success=false push (a real host
 #     problem), OR a MISSED heartbeat (host fully down / publisher wedged) = the dead-man's-switch.
 #     token = ${GATUS_PUSH_TOKEN} (sops, shared with the publishers). Pushed to keys hosts_msa2 /
-#     hosts_nas. The backups_nightly endpoint (the Kopia seam) lands when that push is wired.
+#     hosts_nas. The backups_nightly endpoint (the Kopia seam) receives msa2's post-window push.
 external-endpoints:
   - name: msa2
     group: hosts
@@ -201,6 +201,19 @@ external-endpoints:
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
       interval: 11m
+    alerts:
+      - type: email
+      - type: ntfy
+
+  # The Kopia backup seam (ADR-0033 §"The backup seam" / ADR-0011): msa2's `backup-reporter` unit
+  # POSTs success|failure here once per night at 07:10 UTC (just OUTSIDE the maintenance mute, so a
+  # failure pages). A FAILED snapshot -> success=false; backups not running at all (no push) ->
+  # the 26h heartbeat trips. Push key = <group>_<name> = backups_nightly.
+  - name: nightly
+    group: backups
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 26h          # one push/night (~07:10 UTC); >24h so the normal daily cadence stays green
     alerts:
       - type: email
       - type: ntfy

@@ -145,8 +145,12 @@ bugs caught by verify-after-deploy — recorded so the next mesh service avoids 
   the NetBird mesh resolver entirely (a public resolver returns NXDOMAIN for the mesh-only name) —
   the shell/phone reach the page while that browser cannot.
 
-Open follow-ups (not blockers): the **`backups_nightly`** external-endpoint (the Kopia dead-man
-push, this ADR's seam — pairs with the Kopia orchestrator emitting a success POST after each
-window); a live **stop-a-pod alert drill** (the channels are independently verified — email
-received, ntfy published — but a Gatus-*triggered* alert end-to-end is unrun); and the deferred
-**`netbird-mesh`** peer-status check (the "monitor the mesh" refinement).
+Implemented 2026-06-18: the **`backups_nightly`** seam — msa2's `backup-reporter` unit
+(`hosts/msa2/backup-reporter.nix`) POSTs the night's backup status to the external-endpoint once
+after the window (07:10 UTC, just outside the maintenance mute so a failure pages); the 26h
+heartbeat catches a skipped night. A failed `kopia-backup-<svc>` oneshot stays `failed` until its
+next run, so it is still visible to the post-window check → `success=false`.
+
+Open follow-ups (not blockers): a live **stop-a-pod alert drill** (the channels are independently
+verified — email received, ntfy published — but a Gatus-*triggered* alert end-to-end is unrun);
+and the deferred **`netbird-mesh`** peer-status check (the "monitor the mesh" refinement).
