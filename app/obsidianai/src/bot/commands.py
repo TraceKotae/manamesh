@@ -1,4 +1,3 @@
-import json
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -7,10 +6,8 @@ import httpx
 
 import web_allowlist
 from bot.session_cleanup import cleanup_sessions_for_conversations
+from claude_oauth import USAGE_API_URL, resolve_oauth_token, usage_request_headers
 from db.database import Database
-
-CREDENTIALS_PATH = Path.home() / ".claude" / ".credentials.json"
-USAGE_API_URL = "https://api.anthropic.com/api/oauth/usage"
 
 logger = logging.getLogger(__name__)
 
@@ -153,31 +150,14 @@ def _format_reset_delta(resets_at: str) -> str:
 
 async def handle_usage() -> str:
     """Fetch Claude Code subscription usage from the Anthropic API."""
-    try:
-        raw = CREDENTIALS_PATH.read_text()
-        creds = json.loads(raw)
-        oauth = creds.get("claudeAiOauth", {})
-    except (FileNotFoundError, json.JSONDecodeError):
-        return "Claude Code credentials not found."
-
-    access_token = oauth.get("accessToken")
-    if not access_token:
-        return "No OAuth token in credentials file."
-
-    expires_at = oauth.get("expiresAt", 0)
-    now_ms = datetime.now(timezone.utc).timestamp() * 1000
-    if expires_at < now_ms:
+    token = resolve_oauth_token()
+    if token is None:
         return (
-            "OAuth token expired. Send any message to a vault to refresh it, "
-            "then retry `!usage`."
+            "Claude Code OAuth token not available — checked "
+            "$CLAUDE_CODE_OAUTH_TOKEN and the on-disk login credentials."
         )
 
-    headers = {
-        "Authorization": f"Bearer {access_token}",
-        "Content-Type": "application/json",
-        "anthropic-beta": "oauth-2025-04-20",
-        "User-Agent": "claude-code/2.1.91",
-    }
+    headers = usage_request_headers(token)
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(USAGE_API_URL, headers=headers)

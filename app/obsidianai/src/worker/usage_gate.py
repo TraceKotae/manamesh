@@ -2,14 +2,16 @@
 
 Checks Claude Code subscription utilization via the Anthropic OAuth API
 and pauses job processing when thresholds are exceeded. The gate is
-checked once per pending job, with results cached for 5 minutes.
+checked once per pending job, with results cached for 5 minutes. The
+bearer token is resolved by ``claude_oauth`` (CLAUDE_CODE_OAUTH_TOKEN env
+var first, login-credentials file as a dev fallback) — the same source
+the ``!usage`` command uses.
 
 An override file at /data/usage-unpause (written by the !unpause bot
 command) bypasses gating for 6 hours when the user explicitly wants to
 consume extra credits.
 """
 
-import json
 import logging
 import time
 from datetime import datetime, timezone
@@ -17,10 +19,10 @@ from pathlib import Path
 
 import requests
 
+from claude_oauth import USAGE_API_URL, resolve_oauth_token, usage_request_headers
+
 logger = logging.getLogger(__name__)
 
-CREDENTIALS_PATH = Path.home() / ".claude" / ".credentials.json"
-USAGE_API_URL = "https://api.anthropic.com/api/oauth/usage"
 UNPAUSE_FILE = Path("/data/usage-unpause")
 
 # Thresholds (utilization percentage)
@@ -68,32 +70,20 @@ class UsageGate:
 
     def _fetch_usage(self) -> dict | None:
         """Call the usage API. Returns the parsed response or None on failure."""
+        token = resolve_oauth_token()
+        if token is None:
+            logger.warning(
+                "No Claude Code OAuth token available for usage check "
+                "(checked $CLAUDE_CODE_OAUTH_TOKEN and the login credentials)"
+            )
+            return None
+
         try:
-            raw = CREDENTIALS_PATH.read_text()
-            creds = json.loads(raw)
-            oauth = creds.get("claudeAiOauth", {})
-        except (FileNotFoundError, json.JSONDecodeError):
-            logger.warning("Cannot read OAuth credentials for usage check")
-            return None
-
-        access_token = oauth.get("accessToken")
-        if not access_token:
-            return None
-
-        expires_at = oauth.get("expiresAt", 0)
-        now_ms = time.time() * 1000
-        if expires_at < now_ms:
-            logger.debug("OAuth token expired, skipping usage check")
-            return None
-
-        headers = {
-            "Authorization": f"Bearer {access_token}",
-            "Content-Type": "application/json",
-            "anthropic-beta": "oauth-2025-04-20",
-            "User-Agent": "claude-code/2.1.91",
-        }
-        try:
-            resp = requests.get(USAGE_API_URL, headers=headers, timeout=10)
+            resp = requests.get(
+                USAGE_API_URL,
+                headers=usage_request_headers(token),
+                timeout=10,
+            )
             if resp.status_code != 200:
                 logger.warning("Usage API returned %d", resp.status_code)
                 return None
