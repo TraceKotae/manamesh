@@ -99,9 +99,10 @@ services:
     restart: unless-stopped
 
   redis:
-    # redis:7 = the bee1/upstream contract (estate nextcloud runs 8; craig
-    # follows upstream — Renovate proposes the major, decided like any other).
-    image: redis:7@sha256:18a3d98ccee3b996ec4e79400904322b160b08dd063c71b5f46cea9ebc287bbb
+    # redis:8 — our explicit pin. Upstream CraigChat/craig floats a bare `image: redis`
+    # (no major tracked), so this is our own choice; estate-consistent with nextcloud's
+    # redis 8. Ephemeral (no volume, not backed up) → a major is just a recreate.
+    image: redis:8@sha256:0a972391db0b24ec336e35d1bc98b237237e26f82bf5120cf2f6b1688d1df973
     container_name: craig-redis
     network_mode: "service:sidecar"
     restart: unless-stopped
