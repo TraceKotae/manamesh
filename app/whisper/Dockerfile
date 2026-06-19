@@ -2,7 +2,7 @@
 # is gone: msa2 is the only deploy target and quality-first means float32 on
 # CPU, ADR-0025 / Phase 7). Built rootless by the manamesh-ci runner per
 # app/whisper/.gitlab-ci.yml (ADR-0017).
-FROM python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0
+FROM python:3.14-slim@sha256:44dd04494ee8f3b538294360e7c4b3acb87c8268e4d0a4828a6500b1eff50061
 
 WORKDIR /app
 

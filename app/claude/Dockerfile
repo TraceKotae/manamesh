@@ -3,7 +3,7 @@
 # CLI from npm, pinned exactly (the CLI's print-mode flags ARE the API contract
 # — --effort/--model/--output-format verified against this version). Built
 # rootless by the manamesh-ci runner per app/claude/.gitlab-ci.yml (ADR-0017).
-FROM python:3.12-alpine@sha256:236173eb74001afe2f60862de935b74fcbd00adfca247b2c27051a70a6a39a2d
+FROM python:3.14-alpine@sha256:26730869004e2b9c4b9ad09cab8625e81d256d1ce97e72df5520e806b1709f92
 
 # nodejs+npm: the claude CLI runtime; curl: healthcheck.
 RUN apk add --no-cache nodejs npm curl
