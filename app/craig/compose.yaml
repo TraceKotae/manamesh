@@ -52,7 +52,7 @@ services:
     # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
 
   app:
-    image: registry.manamesh.org/manamesh/manamesh/craig:c98b49bc@sha256:d92bfcb8b4da73a8172101718920201a53aa7ae03f6c22913cf1dd73cc2f4f7d
+    image: registry.manamesh.org/manamesh/manamesh/craig:e5fe5bf0@sha256:a738cb41e0621baf2f8b58382b95510a19bd375a00cbc1f6e3e6f0820f6f7c1a
     container_name: craig
     network_mode: "service:sidecar"
     stop_grace_period: 30s               # SIGTERM -> pm2 -> bot finalizes an in-flight recording
@@ -110,7 +110,7 @@ services:
   # recording -> cook -> /tank/recordings/craig/<guild>/<channel>/<date>_<id>/.
   # uid 33 so Nextcloud's php-fpm co-owns the archive (share root 33:33 2775).
   exporter:
-    image: registry.manamesh.org/manamesh/manamesh/craig-export:c98b49bc@sha256:3c50ab808b0869ac1c42f3b44c6071f9c3ff03163855787dd5d4e0852b8c24d1
+    image: registry.manamesh.org/manamesh/manamesh/craig-export:e5fe5bf0@sha256:a6b5767255ac6057b5fbcde2fb25763f96573332c142819ad6272f37f3af0d64
     container_name: craig-exporter
     network_mode: "service:sidecar"
     user: "33:33"
