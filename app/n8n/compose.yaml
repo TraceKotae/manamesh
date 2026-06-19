@@ -56,7 +56,7 @@ services:
   # owned 70:70 0700 by tmpfiles (services.nix). Reached by n8n at 127.0.0.1:5432. Starts
   # EMPTY; n8n creates + migrates its schema on first boot (no restore — fresh install).
   db:
-    image: postgres:18-alpine@sha256:96d56f7f57c6aacd1fcb908bc83b345ec5f83231ee486dd66a1baadce274db88
+    image: postgres:18-alpine@sha256:1b1689b20d16a014a3d195653381cf2caa75a41a92d93b255a9d6ea29fd353aa
     container_name: n8n-db
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
