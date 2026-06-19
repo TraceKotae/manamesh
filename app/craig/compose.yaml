@@ -18,7 +18,7 @@
 services:
   sidecar:
     # Same digest as the other pod sidecars (ADR-0010).
-    image: netbirdio/netbird:latest@sha256:38923854c2e45293c1349b563dd659708216eaccf22d74aecf3fe64f360b0e1a
+    image: netbirdio/netbird:latest@sha256:55fb10920e133a654a7d3cb771166709c45c0940c77b73f281425ed139a17d16
     container_name: craig-sidecar
     hostname: craig                      # peer name in the mesh
     environment:

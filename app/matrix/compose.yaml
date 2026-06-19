@@ -29,7 +29,7 @@ services:
   # NetBird sidecar — the pod's mesh identity (peer name `matrix`). Kernel-mode
   # WireGuard is MANDATORY to serve netns-sharing siblings (ADR-0003).
   sidecar:
-    image: netbirdio/netbird:latest@sha256:38923854c2e45293c1349b563dd659708216eaccf22d74aecf3fe64f360b0e1a
+    image: netbirdio/netbird:latest@sha256:55fb10920e133a654a7d3cb771166709c45c0940c77b73f281425ed139a17d16
     container_name: matrix-sidecar
     hostname: matrix                     # mesh peer name -> the netbird_peer "matrix" data source (PR-3 A-record)
     environment:
