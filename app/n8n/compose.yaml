@@ -86,7 +86,7 @@ services:
   # 127.0.0.1:5432 (shared netns). First boot creates an empty schema + the owner-setup
   # screen (app/n8n/README.md).
   app:
-    image: n8nio/n8n:2.25.7@sha256:761374d4eb841b0a22771d6bd68f0e8d827b4979ae4e490045517b13fc1259dd
+    image: n8nio/n8n:2.27.2@sha256:77a649a752e07c417c3dad8ac094611f0e4aa79674964ad338ef702752a5988c
     container_name: n8n-app
     network_mode: "service:sidecar"
     depends_on:
