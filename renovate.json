@@ -26,6 +26,13 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/felddy/foundryvtt"],
       "allowedVersions": "/^14\\./"
+    },
+    {
+      "description": "craig's builder+runtime base (the only ubuntu image in the repo): hold the OS MAJOR (24.04/26.04) — it's tied to upstream CraigChat/craig's Node 18 / build toolchain (upstream still pins ubuntu:22.04 + Node 18.18.2), adopted deliberately when upstream moves, not a routine PR. Digest refreshes (the security stream) still flow; the re-trigger is the docs/craig-update-mechanism.md §7 upstream-SHA drift nudge",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["ubuntu"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }

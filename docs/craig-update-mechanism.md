@@ -5,6 +5,13 @@
 > digests). This doc is the standing reference for *how craig is built, how it
 > should have been built from the start, and how every layer updates from here.*
 > It supersedes the original "DEFERRED recommendation" note.
+>
+> **Update 2026-06-19 (later):** craig's datastore majors were actioned too —
+> **redis 7→8** (#253) and **postgres 15→18** (#254, hand-run dump/restore). The
+> "follow upstream" framing for the DB/cache below was **corrected**: upstream
+> `CraigChat/craig` pins *neither* postgres nor redis (bare floating images), so
+> these were always *our own* explicit pins. ubuntu base-major is now held in
+> `renovate.json`. Full record + the reusable pg-major runbook = **§8**.
 
 ## TL;DR
 
@@ -84,7 +91,7 @@ non-circular** rebuild (a real input changed), and it is welcome — see §6.
 | Base images (`ubuntu`, `debian`) | ❌ bare tags → **no** refresh, no CVE signal, ADR-0010 violation | ✅ tag+digest, Renovate-refreshed on the normal cadence + `docker:pinDigests` enforces it |
 | Upstream Craig (git SHA) | ⚙️ manual, by design | ⚙️ manual, by design (Renovate can't track a git checkout) |
 | Node/yarn/pm2 | ⚙️ manual, locked to upstream | ⚙️ manual, locked to upstream |
-| `postgres:15`, `redis:7` (digest) | ✅ pinned; majors held | ✅ pinned; majors held (see §5) |
+| `postgres`, `redis` (digest+major) | ✅ pinned; majors held | ✅ **postgres 18 / redis 8** — majors actioned 2026-06-19 (§8); digests Renovate-refreshed |
 | `nginx` / `netbird` sidecar | ✅ Renovate (shared estate digests) | ✅ unchanged |
 
 ## 4. How craig should have been implemented from the start
@@ -123,11 +130,11 @@ Short list — craig is otherwise exemplary:
 | Layer | Pin | How it updates | Cadence / decision |
 |---|---|---|---|
 | **Base images** `ubuntu:22.04` ×2, `debian:bookworm-slim` | tag+digest ✅ + `docker:pinDigests` enforced | Renovate refreshes the digest → `craig:build` re-triggers → pin-bot opens `pin/craig` → you merge | **Routine, normal cadence** — *not* throttled; the rebuild is legitimate (§6) |
-| **Base MAJOR** (ubuntu 24.04/26.04, debian trixie) | — | Renovate surfaces a major PR | **Deliberate** — tied to upstream Craig's Node/build toolchain; adopt when upstream supports it, not as a routine merge |
+| **Base MAJOR** (ubuntu 24.04/26.04, debian trixie) | — | ubuntu-major **held in `renovate.json`** (no PR/noise); debian-major still surfaces | **Deliberate** — tied to upstream Craig's Node 18 / build toolchain (upstream still on `ubuntu:22.04` + Node 18.18.2); adopt when upstream moves. Re-trigger = the §7 SHA-drift nudge |
 | **Upstream Craig** (git SHA) | raw SHA | Manual bump: re-run the Dockerfile `grep` patch-guards, then **verify the bot is ONLINE in Discord** after deploy | **Deliberate, reviewed event** — when a Discord-API compat break forces it; optional dashboard drift-nudge for visibility |
 | **Node 18.18.2 / yarn 1.22.22 / pm2 5.4.3** | ENV/RUN pins | Manual, in lockstep with the upstream-Craig bump (matched to its `install.config`) | **Deliberate** — moves only when the SHA moves |
-| **`postgres:15`** | tag+digest | Renovate refreshes the 15-line digest | Digest = routine; **major = a backup-first `pg_upgrade`/dump-restore migration** (ADR-0032 pattern), held until done |
-| **`redis:7`** | tag+digest | Renovate refreshes the 7-line digest | Digest = routine; **major (8) = follow upstream Craig's choice, decided deliberately** (compose comment: "the bee1/upstream contract") |
+| **`postgres:18`** (was 15) | tag+digest | Renovate refreshes the 18-line digest | Digest = routine; **major = a backup-first dump/restore migration** (ADR-0032 pattern). 15→18 done 2026-06-19 (§8 = the runbook); a future 18→19 follows it |
+| **`redis:8`** (was 7) | tag+digest | Renovate refreshes the 8-line digest | Digest = routine; major is **our own call** (upstream floats a bare `redis`, no major to track) — 7→8 done 2026-06-19 (§8); ephemeral ⇒ a recreate, estate-consistent with nextcloud |
 | **`nginx` / `netbird` sidecar** | tag+digest | Renovate (shared estate digests) | Routine |
 | **`craig` / `craig-export`** (custom) | tag+digest | pin-bot on rebuild (ADR-0031) | Merge the `pin/craig` PR (terminal since #224) |
 
@@ -164,6 +171,65 @@ see Discord-side health. That argues for *building the smoke test*, not for
    self-verifying.
 2. **Upstream-Craig SHA drift nudge** — Renovate custom-regex manager →
    dependency dashboard (visibility only).
-3. **postgres-major migration runbook** — when 15 eventually must move, follow
-   the ADR-0032 controlled pattern (pre-pull, pause the deploy loop, backup,
-   hand-run, verify).
+3. ~~**postgres-major migration runbook**~~ — **DONE 2026-06-19** (§8): the
+   15→18 migration is recorded as the reusable runbook (pause deploy + kopia
+   timers, hot dump, out-of-band restore into a fresh pgN volume, verify).
+
+## 8. Datastore-major migration record (2026-06-19)
+
+Both craig datastore majors were actioned in the Renovate non-routine sweep.
+
+**Premise correction.** Upstream `CraigChat/craig` (our pinned SHA `b03e1f51`)
+pins *neither* postgres nor redis — its `docker-compose.yml` uses bare
+`image: postgres` / `image: redis` (float to `:latest`). So craig's `postgres:15`
+/ `redis:7` were always **our own explicit pins** (ADR-0010), not an upstream
+contract (the old "bee1/upstream contract" compose comment was wrong). The only
+hard upstream pins to actually mirror are `ubuntu:22.04` + Node `18.18.2` — which
+is why the ubuntu base-major is held (renovate.json) until upstream moves.
+
+**redis 7→8 (#253)** — a plain digest-pinned tag bump. craig-redis is ephemeral
+(no volume, not backed up, reconstructible — `docs/runbook-backups.md`), so a
+major is just a container recreate; redis 8 is estate-consistent (nextcloud).
+Loop-driven, verified by the bot reconnecting cleanly (no manual steps).
+
+**postgres 15→18 (#254)** — a hand-run **out-of-band dump/restore** (a newer
+major refuses to open an old-major data dir, so a bare tag-bump PR would crash
+the pod → rollback). **18 (Debian)** chosen: estate-consistent (n8n runs pg18);
+Debian keeps **uid 999** (matches the tmpfiles rule + restored ownership) and
+ships glibc **`en_US.utf8`** (the DB locale) — **never alpine** (uid 70, musl, no
+`en_US.utf8`). pg18's version-scoped `PGDATA` (`/var/lib/postgresql/18/docker`) +
+relocated `VOLUME` is why the compose mount became the **parent**
+`/var/lib/postgresql`, not `…/data`.
+
+### The reusable pg-major runbook (closes §7.3)
+
+1. **Author** the compose PR (Debian `postgres:N@digest` + parent mount) — don't merge yet.
+2. **Pause both** timers on msa2: `manamesh-deploy-pull.timer` *and*
+   `kopia-backup-craig.timer` (the kopia job also stop→snapshots→starts the pod, so
+   pausing only the deploy loop is **not** enough). Confirm neither has a next-elapse.
+3. **Hot `pg_dumpall`** from the running `craig-db` → `/root/*.sql`; record per-table
+   row counts as the reference (`information_schema.tables` + `query_to_xml` count).
+   **Also capture the live pw** (`docker exec craig-db printenv POSTGRES_PASSWORD`
+   → a root-only file, `shred` after) for the step-6 auth test — no sops/YubiKey.
+4. **Stop the pod** (`systemctl stop manamesh-pod-craig.service`); confirm no craig
+   containers remain *before* touching the data dir.
+5. **Move** `/var/lib/craig/postgres` → `…postgres.pg15.bak`; recreate the dir empty
+   `0700 999:999`.
+6. **Restore out of band** into a standalone `postgres:N` (throwaway bootstrap pw —
+   note `openssl` is absent on msa2, use `/dev/urandom`+`sha256sum`), mounting the
+   **parent** `…/postgres:/var/lib/postgresql`. Restore with
+   `psql -U postgres -v ON_ERROR_STOP=1` (else a failed `CREATE DATABASE` silently
+   exits 0). Verify: uid 999, `en_US.utf8`, table count, per-table counts ==
+   reference, craig role superuser, and **SCRAM auth as craig over TCP** with the
+   step-3 pw. Stop+rm the standalone (data persists in the bind-mount).
+7. **Merge** the PR → gate → `deploy` FF.
+8. **One-shot manual deploy** (timer still paused): `systemctl start
+   manamesh-deploy-pull.service`; the switch starts the pod on the populated pgN
+   dir → `prisma migrate deploy` is a **no-op** (`_prisma_migrations` restored).
+9. **Verify** — the deploy loop's health-check does **not** probe the craig pod (msa2
+   `extraHealthChecks` = `tank.automount` only), so *you* are the health check:
+   `craig-db` healthy on pgN, bot ONLINE in Discord, prisma "no pending migrations",
+   exporter writes, `craig.manamesh.org` serves, Gatus green.
+10. **Resume** both timers. Keep `postgres.pg15.bak` + the dump (+ Kopia) a few days
+    as rollback, then remove. **Rollback is manual** — move `.bak` back and `git revert`
+    the PR on `deploy` *before* resuming the loop, or the next tick re-applies pgN.
