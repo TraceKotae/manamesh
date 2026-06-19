@@ -61,8 +61,10 @@
       };
 
       # `nix develop` — project tooling for the secrets workflow (declarative +
-      # reproducible vs ad-hoc `nix shell`). YubiKey decrypt also needs pcscd at
-      # the system level (handle the scdaemon/CCID gotcha when decrypting).
+      # reproducible vs ad-hoc `nix shell`). REQUIRED for sops: a bare `sops` OUTSIDE
+      # this shell FAILS ("age-plugin-yubikey: executable file not found") — the plugin
+      # is only on PATH here and the YubiKeys are the recipients (README §Secrets).
+      # YubiKey decrypt also needs pcscd at the system level (the scdaemon/CCID gotcha).
       devShells.x86_64-linux.default =
         let pkgs = nixpkgs.legacyPackages.x86_64-linux;
         in pkgs.mkShell {
