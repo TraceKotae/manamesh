@@ -10,7 +10,7 @@ name: renovate
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 4 * * *" # daily 04:00 UTC
+    - cron: "0 5 * * 4" # weekly Thursday 05:00 UTC
 
 permissions:
   contents: read
