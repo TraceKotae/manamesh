@@ -544,24 +544,34 @@
   # dir (worlds are LevelDB — ADR-0014 beats ADR-0016's old worlds->NAS line; both
   # amended). ONE license => maxEnabledInstances = 1: the eval-time assertion makes a
   # both-worlds-on PR fail `nix flake check`. THE WORLD FLIP = swapping the two enable
-  # booleans below in one PR (docs/runbook-foundry-livekit.md). Boots are offline
-  # (cache-seeded); the sops foundry.com creds are version-bump-only placeholders.
+  # booleans below in one PR (docs/runbook-foundry-livekit.md). The sops foundry.com
+  # creds are rendered into the pod env so felddy AUTO-DOWNLOADS the pinned version
+  # on a bump (no manual cache seeding — ADR-0028 amended 2026-06-19); downloads
+  # still cache to /var/lib/foundry/<inst>/container_cache so steady-state boots
+  # don't re-fetch.
   sops.secrets."foundryvtt_avernus_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
   sops.secrets."foundryvtt_pirates_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
   sops.secrets."foundryvtt_license_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
   sops.secrets."foundryvtt_admin_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
+  # foundry.com account creds — felddy fetches the pinned distribution with these
+  # (ADR-0028 amended), so no pre-seeded zip is needed. Empty ⇒ the pod refuses to
+  # start (compose's `${FOUNDRY_USERNAME:?}` guard) — the fail-safe.
+  sops.secrets."foundryvtt_username".sopsFile = ../../app/foundryvtt/secrets.yaml;
+  sops.secrets."foundryvtt_password".sopsFile = ../../app/foundryvtt/secrets.yaml;
 
   sops.templates."foundryvtt-avernus-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."foundryvtt_avernus_nb_setup_key"}";
   sops.templates."foundryvtt-pirates-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."foundryvtt_pirates_nb_setup_key"}";
-  # Shared across instances (pod-level environmentFiles): the ONE license + the
-  # admin key. The foundry.com creds stay sops-only and are NOT rendered here —
-  # compose doesn't forward them (offline boots); a version-bump PR wires them
-  # in temporarily (app/foundryvtt/README.md).
+  # Shared across instances (pod-level environmentFiles): the ONE license + admin
+  # key + the foundry.com account creds. The creds let felddy fetch the pinned
+  # distribution on a version bump (ADR-0028 amended) — compose forwards them into
+  # the container; downloads cache so steady-state boots don't re-fetch.
   sops.templates."foundryvtt-shared.env".content = ''
     FOUNDRY_LICENSE_KEY=${config.sops.placeholder."foundryvtt_license_key"}
     FOUNDRY_ADMIN_KEY=${config.sops.placeholder."foundryvtt_admin_key"}
+    FOUNDRY_USERNAME=${config.sops.placeholder."foundryvtt_username"}
+    FOUNDRY_PASSWORD=${config.sops.placeholder."foundryvtt_password"}
   '';
 
   manamesh.pods.foundryvtt = {

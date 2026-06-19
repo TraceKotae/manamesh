@@ -49,13 +49,18 @@ then `tcpdump` INSIDE the pod netns (`nsenter -t $(docker inspect -f
 '{{.State.Pid}}' livekit-sidecar) -n tcpdump -ni wt0 udp port 7882`) — the
 HOST's wt0 is a different peer and sees nothing (gate lesson).
 
-## Foundry version bumps (within v14)
+## Foundry version bumps (within v14) — ADR-0028 amended 2026-06-19
 
-1. PR: bump the image tag+digest in `app/foundryvtt/compose.yaml`.
-2. The new zip must be obtainable: either fill `foundryvtt_username/_password`
-   in sops AND temporarily forward both in the compose `environment:` (revert
-   PR once cached), or pre-place `foundryvtt-14.xxx.zip` into
-   `/var/lib/foundry/<inst>/container_cache/`.
+1. Merge the Renovate PR that bumps the image tag+digest in
+   `app/foundryvtt/compose.yaml`. felddy **auto-downloads** the matching zip on
+   the next boot using the sopsed foundry.com creds (`foundryvtt_username/_password`,
+   rendered via the `foundryvtt-shared.env` template) — no manual cache step — then
+   caches it. Prerequisite: those creds are populated in sops (empty ⇒ the pod
+   refuses to start, the `${FOUNDRY_USERNAME:?}` guard).
+2. **Verify after deploy** (the loop can't see post-start breakage — the standing
+   lesson): open `https://<inst>.manamesh.org` and confirm the world launches. A
+   download failure shows as a felddy "Unable to install" restart loop → Gatus red;
+   the fallback is to revert the tag (the 14.364 #237→#241 case, 2026-06-19).
 3. Core MAJORS (v15+) are blocked from Renovate (renovate.json): one-way world
    migration — take a Kopia snapshot first, audit module compat (avclient-
    livekit!), bump deliberately, launch each world once to migrate.

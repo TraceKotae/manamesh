@@ -4,6 +4,7 @@
 - Date: 2026-06-12
 - Deciders: Daniel
 - Runbook: `docs/runbook-foundry-livekit.md` (world switching, version bumps, in-world A/V config — lands with the Foundry pod)
+- Amended: 2026-06-19 — Foundry installs by **creds-based auto-download**, superseding the offline-cache-no-runtime-creds contract (see the *Decision* felddy paragraph). Version bumps no longer need a manually-seeded zip. See the Amendment section.
 
 ## Context
 
@@ -40,3 +41,54 @@ The last linked Phase-8 services: **FoundryVTT** — two D&D worlds (`descent-in
 - **UDP media port range** — rejected for the single-port mux: one ACL line, upstream-supported, nothing lost at this scale.
 - **LiveKit embedded TURN / public STUN** — rejected: the mesh already solves reachability; external candidates add attack surface and confusion, never a working path.
 - **Per-world acc groups** — deferred: one `acc_foundryvtt` mirrors the one-`acc_dndlog` precedent (player sets overlap); split only if audiences actually diverge.
+
+## Amendment (2026-06-19): creds-based auto-download supersedes the offline-cache contract
+
+**What changed.** The *Decision*'s "digest-pinned, cache-seeded — no custom bake …
+the v14 entrypoint installs **offline** from the pre-seeded `/data/container_cache`
+zip … with no runtime `FOUNDRY_*` creds by design; foundry.com credentials live in
+sops and are wired in only for version bumps" is **superseded** on the credentials
+point: the foundry.com account creds (`foundryvtt_username`/`foundryvtt_password`)
+are now rendered **permanently** into the pod env (the `foundryvtt-shared.env` sops
+template, alongside the license + admin keys, forwarded by `compose.yaml`), so
+felddy **auto-downloads** the pinned distribution itself. The "no custom bake"
+decision is untouched (still the stock felddy image).
+
+**Why.** The offline-cache contract made every version bump a manual cache-seeding
+step (place `foundryvtt-<ver>.zip` by hand, or temporarily wire creds then revert).
+On 2026-06-19 the 14.364.0 Renovate bump (#237) merged with no matching cached zip
+→ felddy looped "Unable to install Foundry Virtual Tabletop!" → never healthy →
+Gatus red → reverted to 14.363.0 (#241). Daniel's call: felddy should obtain the
+distribution itself rather than depend on a manually-cached file.
+
+**Mechanism (preserves the rest of the model).**
+- felddy's install precedence is presigned-URL → username/password → cache (felddy
+  docs). With creds set and the image tag pinned, `FOUNDRY_VERSION` (its baked
+  default = the image's version) drives the download; a bump fetches the matching
+  zip automatically.
+- **Pinning is unchanged (ADR-0010):** still tag+digest, *not* a floating `:14`;
+  Renovate stays capped to the 14.x stream. "Auto-download the newest" = merge the
+  Renovate PR → felddy fetches that exact pinned version. A core major (v15+) stays
+  a deliberate one-way migration.
+- **`CONTAINER_CACHE` is retained:** downloads cache to
+  `/var/lib/foundry/<inst>/container_cache`, so steady-state boots re-use the cache
+  and never re-fetch — creds are exercised only when felddy must obtain a
+  distribution (a version change or fresh `/data`), not every boot. New
+  `CONTAINER_CACHE_SIZE=3` bounds cache growth.
+- **Fail-safe:** compose uses `${FOUNDRY_USERNAME:?}` / `${FOUNDRY_PASSWORD:?}`, so
+  empty creds stop the pod at `compose up` (a clean activation failure the loop
+  rolls back) rather than a confusing felddy download loop.
+
+**Security trade-off (accepted).** The foundry.com account creds now sit
+permanently in the pod's env — rendered to a root-only sops-template path (an
+`EnvironmentFile`), never in git or the Nix store, exactly as the license/admin
+keys already are. It is a marginal increase over the secrets the pod already holds;
+the pod stays inbound-isolated (mesh-only, `acc_foundryvtt → :443`, no published
+ports). The original "no runtime creds" posture bought a smaller standing credential
+surface at the cost of recurring manual toil + the restart-loop fragility above —
+the trade is reversed here in favour of hands-off, gate-driven version bumps.
+
+**Verify-after-deploy still required.** The build gate and the deploy-pull
+health-check do not exercise the container, so a download/credential failure is
+invisible to the loop (the standing post-start-breakage lesson) — confirm
+`https://<inst>.manamesh.org` after a bump; the revert is the fallback.

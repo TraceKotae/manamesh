@@ -24,20 +24,37 @@ incidentally belongs to the `reaper` login (ADR-0026; forced-command-only — it
 runs no processes and can never act on these files): a numeric coincidence,
 documented here so nobody "fixes" it.
 
-## Offline boots + version bumps
+## Auto-download + version bumps (ADR-0028 amended 2026-06-19)
 
-`/data/container_cache` (restored from ManahelmEnd) holds the release zips —
-with the image-matching `foundryvtt-14.363.zip` present and NO credentials
-set, the entrypoint installs fully offline. The image tag IS the Foundry
-version pin; Renovate is capped to the **14.x stream** (renovate.json) because
-a core major is a one-way world migration (backup + module-compat audit, e.g.
+The pod carries the foundry.com account creds — `foundryvtt_username` /
+`foundryvtt_password` in `secrets.yaml`, rendered into the pod env via the
+`foundryvtt-shared.env` sops template (the `FOUNDRY_LICENSE_KEY` pattern). felddy
+installs by **downloading the pinned distribution itself** (felddy precedence:
+presigned URL → username/password → cache): on a version bump it fetches the zip
+matching the image tag (`FOUNDRY_VERSION` defaults to the image's version) and
+**caches** it under `/var/lib/foundry/<inst>/container_cache/`, so steady-state
+boots re-use the cache and never re-fetch. `CONTAINER_CACHE_SIZE=3` bounds the
+cache (keeps the 3 newest zips).
+
+The image tag IS the Foundry version pin (tag+digest, ADR-0010 — *not* a floating
+`:14`); Renovate is capped to the **14.x stream** (renovate.json) because a core
+major is a one-way world migration (backup + module-compat audit, e.g.
 avclient-livekit), never a bot bump.
 
-**Version bump within v14:** bump the image tag+digest; the entrypoint then
-needs the new zip — either fill `foundryvtt_username`/`foundryvtt_password` in
-`secrets.yaml` (sops; currently empty placeholders) AND temporarily forward
-them in compose `environment:` for one boot (revert PR after), or pre-place
-the zip into `/var/lib/foundry/<inst>/container_cache/` by hand.
+**Version bump within v14:** just bump the image tag+digest in `compose.yaml`
+(a normal Renovate PR) and merge — felddy auto-downloads the new zip on the next
+boot; no manual cache step. Prerequisite: the creds are populated in sops (empty
+⇒ the pod refuses to start, by compose's `${FOUNDRY_USERNAME:?}` guard — the
+fail-safe). Then **verify after deploy** (the loop can't see post-start breakage):
+open `https://<inst>.manamesh.org` and confirm the world launches. A download
+failure shows as a felddy "Unable to install" restart loop → Gatus red; the
+fallback is to revert the tag (the 14.364 #237→#241 case, 2026-06-19).
+
+> Historical: through 2026-06-18 the pod booted **offline** from a pre-seeded
+> `/data/container_cache` zip with NO runtime creds (the original ADR-0028
+> contract). That made every bump a manual cache-seeding step, and the 14.364
+> bump merged without its zip → restart-loop → Gatus red → revert. Switched to
+> creds-based auto-download to remove that toil + fragility.
 
 ## Backup decision (onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
