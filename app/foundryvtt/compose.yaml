@@ -37,7 +37,7 @@ services:
     # ghcr is felddy's primary registry since v14 (Docker Hub only mirrors :14).
     # Renovate is held to the 14.x stream (renovate.json): a core major is a
     # one-way world migration — always a deliberate PR, never a bot bump.
-    image: ghcr.io/felddy/foundryvtt:14.364.0@sha256:097f876d9c79f074380e219bf93753fa1916f31624637776fcf23c2dd3bb07fa
+    image: ghcr.io/felddy/foundryvtt:14.363.0@sha256:6e357ceec7fed43e7b910e336ad1e4f5a4f5d50e94d2d1d07cbc188cfd5b4ab4
     container_name: foundryvtt-${INSTANCE}-app
     network_mode: "service:sidecar"
     depends_on:
