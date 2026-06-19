@@ -96,7 +96,7 @@ services:
   # systemd switch stays fast; nginx may 5xx for ~1-3 min on the FIRST deploy only (self-heals — see
   # README). On later boots version.php exists and the entrypoint skips straight to serving.
   app:
-    image: nextcloud:33-fpm@sha256:49477dbb0b158402d17e06584ed785a25db20a70f8155ed973fbdb02155b223b
+    image: nextcloud:34-fpm@sha256:043ad29d7423bc750c3bff8210413d8ca591f971c98680ee1edd1367b950cc49
     container_name: nextcloud-app
     network_mode: "service:sidecar"
     depends_on:
@@ -173,7 +173,7 @@ services:
   # /cron.sh (busybox crond -> php cron.php every 5 min). Needs the DB + the data dir; shares the
   # same html + /data as the app. Same image DIGEST as app (version skew re-triggers the upgrade path).
   cron:
-    image: nextcloud:33-fpm@sha256:49477dbb0b158402d17e06584ed785a25db20a70f8155ed973fbdb02155b223b
+    image: nextcloud:34-fpm@sha256:043ad29d7423bc750c3bff8210413d8ca591f971c98680ee1edd1367b950cc49
     container_name: nextcloud-cron
     network_mode: "service:sidecar"
     depends_on:
