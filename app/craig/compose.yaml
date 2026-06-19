@@ -79,7 +79,7 @@ services:
     restart: unless-stopped
 
   db:
-    image: postgres:15@sha256:67d4ae1588f5a4170a8480fa0bd55a6e0de359830cc2fbed0cf6677ef194eec9
+    image: postgres:18@sha256:29ee7bb30d804447dc9a91fd0d74322ae1dc3a4072cc6346f70a5ed6e783b565
     container_name: craig-db
     network_mode: "service:sidecar"
     # Shared netns = 0.0.0.0 would sit on the mesh IP too (default-deny covers
@@ -90,7 +90,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
       POSTGRES_DB: craig
     volumes:
-      - /var/lib/craig/postgres:/var/lib/postgresql/data # NVMe (ADR-0014: DBs never on NFS)
+      # pg18 uses a version-scoped PGDATA (/var/lib/postgresql/18/docker) and moves the
+      # image VOLUME to /var/lib/postgresql — mount the parent, not /data. NVMe (ADR-0014:
+      # DBs never on NFS). Migrated 15→18 via out-of-band dump/restore (runbook: craig-update).
+      - /var/lib/craig/postgres:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U craig"]
       interval: 5s
