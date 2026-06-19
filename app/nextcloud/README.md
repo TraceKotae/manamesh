@@ -60,6 +60,15 @@ retention can't cross-evict because they're on different hosts):
 - The nas-resident Kopia client and the stop/snapshot/start window itself are **Phase 9**; this pod
   only guarantees the service ships **backup-isolated**.
 
+### Pre-34-upgrade rollback artifacts — TRANSIENT (remove once 34 is proven stable)
+
+Before the **33 → 34** in-place upgrade (2026-06-19, #244) a Kopia-independent rollback pair was
+parked on **`msa2:/root`** (first-line fast restore; Kopia stays the last resort): two
+`nextcloud-pre34-*.sql.gz` DB dumps + `nextcloud-pre34-html-*.tar.gz` (the `html` tree — code +
+`config/config.php` + apps; the DB dump alone can't roll back a major, see above). **Keep ~a few
+days, then delete** once 34 is stable. Restore = re-pin the old digest, untar `html`, then
+`zcat … | psql` with the pg18 client (the dump wraps in pg18 `\restrict`/`\unrestrict`).
+
 ## Mail (outbound) — Mailgun SMTP
 
 Transactional mail (password resets, shares, activity digests, calendar reminders) goes out via
