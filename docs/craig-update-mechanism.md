@@ -1,52 +1,169 @@
-# craig — update mechanism & recommended fix (DEFERRED)
+# craig — build & update mechanism (deepdive)
 
-> **Status:** recommendation only — NOT applied. To be picked up later (Daniel, week of 2026-06-18).
-> Surfaced 2026-06-18 while wiring `claude-usage` and fixing the pin-bot churn (#224): unlike
-> whisper (Renovate covers the base digest + every pip dep incl. the faster-whisper engine),
-> craig receives almost no automatic updates.
+> **Status:** base-image digest pinning **ACTIONED 2026-06-19** (the deferred
+> 2026-06-18 recommendation is now done — `docker:pinDigests` + the three `FROM`
+> digests). This doc is the standing reference for *how craig is built, how it
+> should have been built from the start, and how every layer updates from here.*
+> It supersedes the original "DEFERRED recommendation" note.
 
-## Current state — what craig actually receives
+## TL;DR
 
-| Layer | Pinning | Auto-updates? |
+craig is, in almost every respect, the estate's most *carefully* built custom
+image — a baked multi-stage build, cook helpers compiled from source (not the
+upstream blob download), substrate patches guarded by `grep` so a silent
+upstream drift fails the build, postgres on NVMe, both custom images covered by
+the pin-bot. It had **one real defect**: its base images (`ubuntu:22.04` ×2,
+`debian:bookworm-slim`) were the *only* un-digest-pinned container images in the
+whole repo — so craig was the lone image outside ADR-0010's "pin every image by
+tag+digest," and the only one receiving **no base-OS security-refresh stream**.
+
+That defect is now fixed: the three `FROM` lines carry digests, and
+`docker:pinDigests` is in `renovate.json` `extends` to **enforce** the discipline
+estate-wide forever (a no-op today — craig's were the last bare tags). craig's
+bases now refresh on Renovate's **normal cadence**, exactly like every other
+image. We deliberately do **not** throttle that to "save" rebuilds — see §6.
+
+## 1. How craig is built today (and what is deliberately correct)
+
+`app/craig/Dockerfile` is a two-stage build:
+
+- **builder** (`ubuntu:22.04`): clones `CraigChat/craig` at a pinned git SHA
+  (`b03e1f51`, upstream HEAD at onboarding), applies two NFS-`flock` substrate
+  patches, installs Node 18.18.2 (official dist tarball) + yarn 1.22.22, runs
+  `yarn install --frozen-lockfile && yarn run build`, and compiles the `cook/*.c`
+  helpers **from source** (deliberately *not* `downloadCookBuilds.sh`, which
+  fetches non-deterministic prebuilt blobs).
+- **runtime** (`ubuntu:22.04`): audio toolchain (ffmpeg/flac/opus/…) + pm2 5.4.3
+  + the baked `/app` tree copied from the builder. Boot is config-render +
+  `prisma migrate deploy` + pm2 — *seconds*, because the heavy work is baked.
+
+`app/craig/exporter/Dockerfile` is a thin `debian:bookworm-slim` + bash/curl/jq/
+`postgresql-client`; the `export-recordings.sh` poll loop **is** the service.
+
+Things craig gets **right** (do not "fix" these):
+
+| Decision | Why it's correct |
+|---|---|
+| Baked multi-stage build | The bee1/talos shape re-ran the full `yarn build` on every container start (minutes). Baking makes boot seconds. |
+| Cook helpers built from source | `downloadCookBuilds.sh` pulls unauditable prebuilt binaries from an external blob host. Local `gcc` build is deterministic. |
+| `grep`-guarded substrate patches | The two `exec 9< → 9<>` flock patches (NFS read-only-fd `EBADF` fix) are guarded so that if upstream changes the idiom under the pin, the **build fails** — forcing re-review, never a silent no-op. craig's one genuine build-time test. |
+| postgres on NVMe (`/var/lib/craig/postgres`) | ADR-0014: DBs never on NFS (locking/fsync). |
+| postgres bound to `127.0.0.1` | Shared-netns pod; loopback bind removes the surface entirely. |
+| exporter runs as uid 33 | Nextcloud php-fpm co-owns the archive share (`33:33` setgid). |
+| Both custom images in the pin-bot `PIN_MAP` | `craig` + `craig-export` digests in `app/craig/compose.yaml` are bumped by the on-mesh pin-bot (ADR-0031). |
+
+## 2. Two digest layers — the distinction that makes this subtle
+
+craig is a *custom* image, so there are **two** independent digest contracts that
+do different jobs. Conflating them is the easy mistake:
+
+| | **Deploy contract** | **Build-input contract** |
 |---|---|---|
-| **Upstream Craig** (the bot) | `git checkout b03e1f51e8844dda0b236656c3ca0b959da03256` (raw SHA; 2026-05-18 = upstream HEAD at onboarding) | **No** — Renovate can't track a git-checkout SHA. Deliberate (Dockerfile comment: *"a deliberate follow-up, never implicit"*). |
-| **node 18.18.2 / yarn 1.22.22 / pm2 5.4.3** | pinned in `ENV`/`RUN`, matched to upstream | **No** — manual, tied to upstream Craig. |
-| **Base images** `ubuntu:22.04` ×2, `debian:bookworm-slim` | plain tags, **no `@sha256`** | **Partial** — Renovate's `dockerfile` manager is enabled, so a major distro rollover (ubuntu 24.04 / debian trixie) would surface, but with no digest there are **no routine digest/security-patch refresh PRs** (the stream whisper gets, e.g. #96). |
+| **What** | `registry.manamesh.org/.../craig:<sha>@sha256:…` in `compose.yaml` | `FROM ubuntu:22.04@sha256:…` in the `Dockerfile` |
+| **Pins** | the *built artifact* the hosts pull | the *base* craig is built **from** |
+| **Maintained by** | the **pin-bot** (ADR-0031), on rebuild | **Renovate** (digest refresh) |
+| **Purpose** | build once in CI, store in the registry, **pull by digest — never rebuild on a host** | reproducible builds + a base-OS security-refresh signal |
 
-Net: the running craig image keeps whatever `ubuntu:22.04` snapshot it last built against; the base never gets security refreshes unless craig is rebuilt for some other reason — and craig rebuilds rarely (it's pinned upstream).
+The pin-bot/registry path (the deploy contract) is *why craig isn't rebuilt
+constantly* — hosts pull the stored artifact, they don't build. Pinning the
+**base** images does **not** change that: the base digest is a *build input*. Its
+only effects are (a) `docker build` is now reproducible, and (b) when Renovate
+refreshes the base digest it edits the `Dockerfile`, which re-triggers
+`craig:build` → a new artifact → a `pin/craig` PR. That is a **legitimate,
+non-circular** rebuild (a real input changed), and it is welcome — see §6.
 
-## Two issues, two verdicts
+> **Net:** the deploy path stays "build once, pull by digest." Base pinning adds
+> a reproducibility guarantee and a real base-patch rebuild stream. It does **not**
+> turn craig into a rebuilt-on-every-deploy image.
 
-### 1. Base images not digest-pinned — the real gap (FIX THIS)
+## 3. What craig received vs. lacked (update streams)
 
-No `@sha256` ⇒ no Renovate digest-refresh ⇒ no security-patch stream. Also violates **ADR-0010** ("pin every image by tag+digest"); craig is the lone custom image not following it.
+| Layer | Before | After (this change) |
+|---|---|---|
+| Custom image digests (`craig`, `craig-export`) | ✅ pin-bot | ✅ pin-bot (unchanged) |
+| Base images (`ubuntu`, `debian`) | ❌ bare tags → **no** refresh, no CVE signal, ADR-0010 violation | ✅ tag+digest, Renovate-refreshed on the normal cadence + `docker:pinDigests` enforces it |
+| Upstream Craig (git SHA) | ⚙️ manual, by design | ⚙️ manual, by design (Renovate can't track a git checkout) |
+| Node/yarn/pm2 | ⚙️ manual, locked to upstream | ⚙️ manual, locked to upstream |
+| `postgres:15`, `redis:7` (digest) | ✅ pinned; majors held | ✅ pinned; majors held (see §5) |
+| `nginx` / `netbird` sidecar | ✅ Renovate (shared estate digests) | ✅ unchanged |
 
-**Recommended — declarative, one line:** add `"docker:pinDigests"` to `renovate.json` `extends`:
+## 4. How craig should have been implemented from the start
 
-```json
-"extends": [
-  "config:recommended",
-  "docker:pinDigests",
-  "helpers:pinGitHubActionDigests"
-],
-```
+Short list — craig is otherwise exemplary:
 
-Effect: Renovate opens a one-time PR pinning craig's `ubuntu:22.04` / `debian:bookworm-slim` by digest, then keeps those digests refreshed exactly like whisper's `python:3.11-slim` base — and enforces tag+digest on any future image.
+1. **Base images digest-pinned from day one.** Every `FROM` should have been
+   `…@sha256:…`. Root cause: the `FROM` lines were authored as bare tags and the
+   initial digest was never added; Renovate's `dockerfile` manager only
+   *refreshes* an existing digest (the `docker:pinDigests` preset is what *adds*
+   one to a bare tag), so nothing ever pinned them. The python-based siblings
+   (whisper/dnd-worker/claude/…) were pinned at onboarding and got the refresh
+   stream for free; craig slipped through. **`docker:pinDigests` is now in
+   `extends`** so this class of miss cannot recur silently.
+2. **A minimal test/smoke gate.** craig is the *only* custom image with **no
+   `:test` job** (ADR-0031 addendum flags this — its `:build` change-list is the
+   sole guard against under-trigger). The `grep` guards catch *one* upstream
+   drift (the flock idiom); nothing checks the entrypoint's config rendering or
+   the exporter's `psql`/cook flow. At minimum `shellcheck`/`bash -n` on
+   `entrypoint.sh` + `export-recordings.sh` (free, catches quoting/syntax
+   regressions); ideally a boot-smoke that runs the image against a throwaway
+   postgres and asserts `prisma migrate deploy` succeeds and the download
+   `/health` answers. This is the single highest-value craig improvement.
+3. **Upstream-SHA drift visibility.** The git-SHA pin is correct (manual by
+   design) but *invisible* — nothing signals when `CraigChat/craig` has moved
+   ahead. A Renovate **custom-regex manager** (or a tiny scheduled check) could
+   watch the pinned SHA against upstream and post drift to the dependency
+   dashboard (visibility, no auto-PR).
+4. **A recorded postgres-major path.** `postgres:15` is pinned on a persistent
+   NVMe volume; postgres refuses to start across a major on an older data dir, so
+   15→16/17/18 is a `pg_upgrade`/dump-restore migration, not a Renovate merge.
+   That expectation should be written down (it now is — §5).
 
-- **Caveat: estate-wide.** It also pins *any other* currently-unpinned docker image — **audit the resulting PR** (likely just craig; nextcloud/gitlab/n8n/netbird/foundry are already digest-pinned per Renovate #54/#55/#182/#183).
-- Once pinned, bumps flow the normal way: Renovate PR → `craig:build` re-triggers (the `Dockerfile` is an image input under the #224 scoping) → pin-bot opens `pin/craig` → merge → deploy.
+## 5. The way forward — per-layer update policy
 
-**Alternative — targeted (no global change):** hand-add the current digests to craig's three `FROM` lines (`app/craig/Dockerfile` ×2 + `app/craig/exporter/Dockerfile` ×1). Renovate then maintains the *existing* digests without `docker:pinDigests`. Less complete (doesn't enforce future discipline), zero estate-wide change.
+| Layer | Pin | How it updates | Cadence / decision |
+|---|---|---|---|
+| **Base images** `ubuntu:22.04` ×2, `debian:bookworm-slim` | tag+digest ✅ + `docker:pinDigests` enforced | Renovate refreshes the digest → `craig:build` re-triggers → pin-bot opens `pin/craig` → you merge | **Routine, normal cadence** — *not* throttled; the rebuild is legitimate (§6) |
+| **Base MAJOR** (ubuntu 24.04/26.04, debian trixie) | — | Renovate surfaces a major PR | **Deliberate** — tied to upstream Craig's Node/build toolchain; adopt when upstream supports it, not as a routine merge |
+| **Upstream Craig** (git SHA) | raw SHA | Manual bump: re-run the Dockerfile `grep` patch-guards, then **verify the bot is ONLINE in Discord** after deploy | **Deliberate, reviewed event** — when a Discord-API compat break forces it; optional dashboard drift-nudge for visibility |
+| **Node 18.18.2 / yarn 1.22.22 / pm2 5.4.3** | ENV/RUN pins | Manual, in lockstep with the upstream-Craig bump (matched to its `install.config`) | **Deliberate** — moves only when the SHA moves |
+| **`postgres:15`** | tag+digest | Renovate refreshes the 15-line digest | Digest = routine; **major = a backup-first `pg_upgrade`/dump-restore migration** (ADR-0032 pattern), held until done |
+| **`redis:7`** | tag+digest | Renovate refreshes the 7-line digest | Digest = routine; **major (8) = follow upstream Craig's choice, decided deliberately** (compose comment: "the bee1/upstream contract") |
+| **`nginx` / `netbird` sidecar** | tag+digest | Renovate (shared estate digests) | Routine |
+| **`craig` / `craig-export`** (custom) | tag+digest | pin-bot on rebuild (ADR-0031) | Merge the `pin/craig` PR (terminal since #224) |
 
-### 2. Upstream Craig SHA — keep manual (by design)
+## 6. On rebuilds — circular vs. legitimate
 
-Auto-bumping a whole app's HEAD is risky; bumping the SHA stays a reviewed event (re-run the build's `grep` patch-guards; verify the bot shows **ONLINE in Discord** after deploy — `app/craig/README.md`). Real-world risk = gradual drift from Discord-API compat; remedy = a manual SHA bump when it eventually breaks.
+A fair question when pinning the bases: *doesn't the pin-bot/registry exist so
+craig **isn't** rebuilt constantly?* Yes — but that targets **circular** rebuilds,
+not legitimate ones. Two kinds were eliminated:
 
-- **Optional polish:** a Renovate **custom-regex manager** can watch the pinned SHA against `CraigChat/craig` and post drift to the dependency dashboard (visibility, no auto-PR). Nice-to-have.
+1. **Rebuild-per-deploy** — solved by the registry: hosts pull the stored
+   artifact by digest, they never `docker build`.
+2. **The pin-churn loop** (#224) — merging a `pin/craig` PR used to re-trigger
+   `craig:build`, producing another pin PR, forever. Fixed by scoping
+   `:build`/`:pin` to *image inputs* only (Dockerfile + COPYed code, **not**
+   `compose.yaml`), so a pin merge changes only `compose.yaml` → no rebuild.
 
-## When you pick this up
+A base-digest refresh is **neither**. It's a real change to a real build input
+(the OS layer craig compiles on), and rebuilding is the correct, desired response
+— that *is* the security stream. So the policy is deliberate: **prefer the clean,
+standard process (pin → normal Renovate refresh → rebuild → pin) over contriving
+to avoid a non-circular rebuild.** We do not group/throttle craig's base refreshes
+to shave rebuilds; an extra honest rebuild beats a bespoke exception to the
+estate's standard update flow.
 
-1. Choose: `docker:pinDigests` (recommended) vs targeted hand-pin.
-2. If `docker:pinDigests`: add the line → let Renovate open the pin PR → **audit it** (only craig + any intended images) → merge → then merge the resulting `pin/craig`.
-3. (Optional) add the upstream-Craig dashboard-nudge regex manager.
-4. Consider a one-line **ADR-0010** note recording craig brought into tag+digest compliance.
+The one caveat is craig's missing test net (§4.2): every `pin/craig` merge still
+needs the manual **bot-ONLINE-in-Discord** check, because the deploy loop can't
+see Discord-side health. That argues for *building the smoke test*, not for
+*throttling the rebuilds*.
+
+## 7. Open follow-ups (not in this change)
+
+1. **craig smoke/test gate** — `shellcheck`/`bash -n` first, boot-smoke later.
+   The highest-value craig improvement; makes the routine base-refresh rebuilds
+   self-verifying.
+2. **Upstream-Craig SHA drift nudge** — Renovate custom-regex manager →
+   dependency dashboard (visibility only).
+3. **postgres-major migration runbook** — when 15 eventually must move, follow
+   the ADR-0032 controlled pattern (pre-pull, pause the deploy loop, backup,
+   hand-run, verify).

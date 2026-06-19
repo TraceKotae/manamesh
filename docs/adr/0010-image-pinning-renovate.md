@@ -25,3 +25,12 @@ All services are version-pinned, and updates come from Renovate on the forge. We
 
 - **Floating tags (`:latest`, `:30`)** — rejected: non-reproducible, surprise upgrades.
 - **Manual pin bumps only** — rejected: toil and drift; Renovate automates discovery while preserving review.
+
+## Addendum (2026-06-19): craig brought into tag+digest compliance + `docker:pinDigests`
+
+craig was the lone image outside this ADR — its base `FROM`s (`ubuntu:22.04` ×2,
+`debian:bookworm-slim`) were bare tags, so it received no digest-refresh/security
+stream. They are now pinned, and **`docker:pinDigests` was added to
+`renovate.json` `extends`** to *enforce* tag+digest on any future bare-tag image
+(a no-op the day it landed — craig's were the last unpinned). Rationale + the
+full per-layer craig update policy: `docs/craig-update-mechanism.md`.

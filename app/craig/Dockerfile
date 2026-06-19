@@ -11,7 +11,7 @@
 # follow-up, never implicit (ADR-0010 spirit; Renovate cannot manage a git pin).
 
 # ---- builder: clone, patch, install, build everything config-independent ----
-FROM ubuntu:22.04 AS builder
+FROM ubuntu:22.04@sha256:4f838adc7181d9039ac795a7d0aba05a9bd9ecd480d294483169c5def983b64d AS builder
 ENV DEBIAN_FRONTEND=noninteractive TZ=UTC
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git ca-certificates curl xz-utils \
@@ -79,7 +79,7 @@ RUN cp apps/bot/config/_default.js apps/bot/config/default.js && \
 RUN bash scripts/buildCook.sh && mkdir -p rec
 
 # ---- runtime: audio toolchain + node + the built tree, no compilers ---------
-FROM ubuntu:22.04
+FROM ubuntu:22.04@sha256:4f838adc7181d9039ac795a7d0aba05a9bd9ecd480d294483169c5def983b64d
 ENV DEBIAN_FRONTEND=noninteractive TZ=UTC LANG=C.UTF-8 NODE_ENV=production
 # cook.sh's runtime toolchain (the bee1-proven set; 'at' is deliberately absent
 # there and here — cook.sh's `| at 'now + 2 hours'` tmp-sweep degrades to its
