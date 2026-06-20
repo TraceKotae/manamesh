@@ -11,7 +11,11 @@ git_ops lives under worker/vault/, but the backend's src/vault/ shadows the
 path to test it unambiguously.
 """
 import importlib.util
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 _GITOPS = Path(__file__).resolve().parents[1] / "worker" / "vault" / "git_ops.py"
 _spec = importlib.util.spec_from_file_location("obsidianai_git_ops", _GITOPS)
@@ -52,5 +56,150 @@ def test_scrubs_any_glpat_token_even_when_not_env(monkeypatch):
 
 def test_noop_without_token(monkeypatch):
     monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("OBSIDIANAI_INFRA_GITLAB_TOKEN", raising=False)
     msg = "fatal: some unrelated git error with no credentials"
     assert sanitize_git_error(msg) == msg
+
+
+# --- per-profile token selection ---------------------------------------------
+
+_URL = "https://gitlab.manamesh.org/manamesh/manamesh.git"
+
+
+def test_authed_uses_named_token_env(monkeypatch):
+    monkeypatch.setenv("OBSIDIANAI_GITLAB_TOKEN", "WRITE_TOK")
+    monkeypatch.setenv("OBSIDIANAI_INFRA_GITLAB_TOKEN", "READ_TOK")
+    assert git_ops._authed(_URL) == f"https://oauth2:WRITE_TOK@{_URL[len('https://'):]}"
+    assert (
+        git_ops._authed(_URL, "OBSIDIANAI_INFRA_GITLAB_TOKEN")
+        == f"https://oauth2:READ_TOK@{_URL[len('https://'):]}"
+    )
+
+
+def test_authed_noop_when_named_env_absent(monkeypatch):
+    monkeypatch.delenv("OBSIDIANAI_INFRA_GITLAB_TOKEN", raising=False)
+    assert git_ops._authed(_URL, "OBSIDIANAI_INFRA_GITLAB_TOKEN") == _URL
+
+
+def test_sanitize_scrubs_infra_token_literal(monkeypatch):
+    # A non-glpat token, double-injected (the 2026-06-13 shape): only the
+    # literal-value scrub over EVERY token env catches the second copy.
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    tok = "infra-NoGlpat-Secret-123"
+    monkeypatch.setenv("OBSIDIANAI_INFRA_GITLAB_TOKEN", tok)
+    msg = (
+        "fatal: unable to access "
+        f"'https://oauth2:{tok}@oauth2:{tok}@gitlab.manamesh.org/manamesh/manamesh.git/'"
+    )
+    assert tok not in sanitize_git_error(msg)
+
+
+# --- sparse-checkout pattern builder (pure) ----------------------------------
+
+
+def test_sparse_patterns_builder():
+    assert git_ops._sparse_patterns(["secrets/", ".sops.yaml", "secrets.yaml"]) == [
+        "/*", "!/secrets/", "!.sops.yaml", "!secrets.yaml",
+    ]
+
+
+def test_sparse_patterns_anchors_nested_but_not_bare():
+    assert git_ops._sparse_patterns(["app/foo/secrets", "bare.txt", "  "]) == [
+        "/*", "!/app/foo/secrets", "!bare.txt",
+    ]
+
+
+# --- sparse-checkout behaviour against a real local repo ---------------------
+
+_HAS_GIT = shutil.which("git") is not None
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", "-C", str(cwd), *args], check=True,
+                   capture_output=True, text=True)
+
+
+@pytest.fixture
+def origin_repo(tmp_path):
+    """A bare origin (single-branch main) with secret + non-secret files, and a
+    seed worktree wired to push to it. Returns (work, bare)."""
+    work = tmp_path / "seed"
+    (work / "app" / "foo").mkdir(parents=True)
+    (work / "app" / "bar" / "deep").mkdir(parents=True)
+    (work / "README.md").write_text("hello\n")
+    (work / "flake.nix").write_text("{}\n")
+    (work / ".sops.yaml").write_text("keys: []\n")
+    (work / "secrets").mkdir()
+    (work / "secrets" / "cloudflare.yaml").write_text("ENC[AES256_GCM,data:xxx]\n")
+    (work / "app" / "foo" / "compose.yaml").write_text("services: {}\n")
+    (work / "app" / "foo" / "secrets.yaml").write_text("ENC[AES256_GCM,data:yyy]\n")
+    (work / "app" / "bar" / "deep" / "secrets.yaml").write_text("ENC[AES256_GCM,data:zzz]\n")
+    _git(work, "init", "-q", "-b", "main")
+    _git(work, "config", "user.email", "t@t")
+    _git(work, "config", "user.name", "t")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "seed")
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(bare)],
+                   check=True, capture_output=True, text=True)
+    _git(work, "remote", "add", "origin", str(bare))
+    return work, bare
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_sparse_clone_excludes_secrets(origin_repo, tmp_path, monkeypatch):
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("OBSIDIANAI_INFRA_GITLAB_TOKEN", raising=False)
+    _work, bare = origin_repo
+    clone = tmp_path / "clone"
+    git_ops.ensure_vault(
+        f"file://{bare}", str(clone),
+        sparse_exclude=("secrets/", ".sops.yaml", "secrets.yaml"),
+    )
+    assert (clone / "README.md").exists()
+    assert (clone / "flake.nix").exists()
+    assert (clone / "app" / "foo" / "compose.yaml").exists()
+    assert not (clone / "secrets").exists()
+    assert not (clone / ".sops.yaml").exists()
+    assert not (clone / "app" / "foo" / "secrets.yaml").exists()
+    assert not (clone / "app" / "bar" / "deep" / "secrets.yaml").exists()
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_sparse_persists_across_refresh(origin_repo, tmp_path, monkeypatch):
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("OBSIDIANAI_INFRA_GITLAB_TOKEN", raising=False)
+    work, bare = origin_repo
+    clone = tmp_path / "clone"
+    excl = ("secrets/", ".sops.yaml", "secrets.yaml")
+    git_ops.ensure_vault(f"file://{bare}", str(clone), sparse_exclude=excl)
+    # Upstream rotates a secret AND updates a normal file, then pushes.
+    (work / "secrets" / "cloudflare.yaml").write_text("ENC[AES256_GCM,data:ROT]\n")
+    (work / "README.md").write_text("hello v2\n")
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "rotate")
+    _git(work, "push", "-q", "origin", "main")
+    git_ops.refresh_readonly(str(clone), sparse_exclude=excl)
+    assert (clone / "README.md").read_text() == "hello v2\n"   # non-secret updated
+    assert not (clone / "secrets").exists()                    # secret still gone
+    assert not (clone / "app" / "foo" / "secrets.yaml").exists()
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_sparse_reasserted_on_nonsparse_existing_clone(origin_repo, tmp_path, monkeypatch):
+    monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
+    monkeypatch.delenv("OBSIDIANAI_INFRA_GITLAB_TOKEN", raising=False)
+    _work, bare = origin_repo
+    clone = tmp_path / "clone"
+    # A PRE-feature full clone: secrets materialised on disk.
+    subprocess.run(["git", "clone", "-q", f"file://{bare}", str(clone)],
+                   check=True, capture_output=True, text=True)
+    assert (clone / "secrets" / "cloudflare.yaml").exists()
+    # ensure_vault on the existing clone must re-assert sparse + scrub.
+    git_ops.ensure_vault(
+        f"file://{bare}", str(clone),
+        sparse_exclude=("secrets/", ".sops.yaml", "secrets.yaml"),
+    )
+    assert (clone / "README.md").exists()
+    assert not (clone / "secrets").exists()
+    assert not (clone / "app" / "foo" / "secrets.yaml").exists()

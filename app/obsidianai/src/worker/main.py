@@ -11,7 +11,7 @@ from handlers.ask_claude import handle_ask_claude
 from handlers.create_room import handle_create_room
 from handlers.transcribe import handle_transcribe
 from usage_gate import UsageGate
-from vault.git_ops import ensure_vault
+from vault.git_ops import TOKEN_ENV, ensure_vault
 from vault_profiles import ReadOnlyMount, VaultProfile, get_profile_by_id
 
 logger = logging.getLogger(__name__)
@@ -192,7 +192,12 @@ def main() -> None:
             "Ensuring vault %s available at %s", profile.id, worker_path
         )
         try:
-            ensure_vault(profile.git_url, worker_path)
+            ensure_vault(
+                profile.git_url,
+                worker_path,
+                token_env=profile.git_token_env or TOKEN_ENV,
+                sparse_exclude=tuple(profile.sparse_exclude),
+            )
         except Exception:
             logger.exception(
                 "Failed to initialize vault %s (will retry on first job)",

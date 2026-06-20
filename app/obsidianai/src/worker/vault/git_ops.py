@@ -44,6 +44,11 @@ GIT_TIMEOUT = 60
 CLONE_TIMEOUT = 900
 
 TOKEN_ENV = "OBSIDIANAI_GITLAB_TOKEN"
+# Read-only profiles (e.g. the infra config mirror) authenticate with a
+# separate, least-privilege read token named here. A profile selects its env
+# via VaultProfile.git_token_env; sanitize_git_error scrubs every known token.
+INFRA_TOKEN_ENV = "OBSIDIANAI_INFRA_GITLAB_TOKEN"
+_TOKEN_ENVS = (TOKEN_ENV, INFRA_TOKEN_ENV)
 
 
 @dataclass
@@ -53,14 +58,17 @@ class PushResult:
     message: str = ""
 
 
-def _authed(url: str) -> str:
-    """Return `url` with the env GitLab token embedded as oauth2 userinfo.
+def _authed(url: str, token_env: str = TOKEN_ENV) -> str:
+    """Return `url` with the named env GitLab token embedded as oauth2 userinfo.
 
-    Without the token in the environment the clean URL passes through —
-    which is also what keeps the local-bare test fixtures working. Only
-    https URLs are rewritten.
+    `token_env` names the environment variable holding the token (defaults to
+    OBSIDIANAI_GITLAB_TOKEN). Read-only profiles pass a different name (e.g.
+    OBSIDIANAI_INFRA_GITLAB_TOKEN) so they authenticate with a least-privilege
+    read token. Without the token in the environment the clean URL passes
+    through — which is also what keeps the local-bare test fixtures working.
+    Only https URLs are rewritten.
     """
-    token = os.environ.get(TOKEN_ENV, "")
+    token = os.environ.get(token_env, "")
     if token and url.startswith("https://"):
         return url.replace("https://", f"https://oauth2:{token}@", 1)
     return url
@@ -71,65 +79,165 @@ def _origin_url(path: str) -> str:
     return _run_git(path, "remote", "get-url", "origin").strip()
 
 
-def ensure_vault(url: str, path: str, *, latest_branch: bool = False) -> None:
+def ensure_vault(
+    url: str,
+    path: str,
+    *,
+    latest_branch: bool = False,
+    token_env: str = TOKEN_ENV,
+    sparse_exclude: tuple[str, ...] = (),
+) -> None:
     """Clone the vault if it doesn't exist, otherwise pull.
 
     `url` is the CLEAN repo URL (no token). The clone runs against the
-    token-injected URL but origin is then reset to the clean URL, so the
-    token never persists in .git/config.
+    token-injected URL (from `token_env`) but origin is then reset to the
+    clean URL, so the token never persists in .git/config.
 
     If *latest_branch* is True, checks out whichever of main/develop is
     ahead instead of always tracking main.  Used for read-only mounts.
+
+    If *sparse_exclude* is non-empty, a non-cone sparse-checkout keeps those
+    paths out of the worktree (a read-only config mirror must never materialise
+    secret files), re-asserted on every call and backed by a scrub.
     """
-    pull_fn = pull_latest_branch if latest_branch else pull
     if os.path.isdir(os.path.join(path, ".git")):
-        pull_fn(path)
-    else:
-        logger.info("Cloning vault to %s", path)
-        # Read-only mounts (latest_branch) skip LFS — the text agent reads markdown,
-        # never the LFS blobs (descent-into-avernus carries 466 MB of maps it can't
-        # use), and smudging them on clone is what blew past the old timeout.
-        clone_env = {"GIT_LFS_SKIP_SMUDGE": "1"} if latest_branch else None
-        try:
-            _run_git(None, "clone", _authed(url), path, timeout=CLONE_TIMEOUT, env_extra=clone_env)
-        except GitError:
-            # A timed-out / partial clone leaves origin at the AUTHED url (the
-            # set-url reset below never ran). The next pull would _authed() it a
-            # SECOND time -> a malformed double-injected URL that also slips past
-            # single-pass error scrubbing (the 2026-06-13 leak). Remove the
-            # partial so the retry is a clean re-clone.
-            shutil.rmtree(path, ignore_errors=True)
-            raise
-        # Scrub the token: point origin at the clean URL. Network ops below
-        # re-inject the token at call time against this stored clean URL.
-        _run_git(path, "remote", "set-url", "origin", url)
-        # Set git identity for this repo
-        _run_git(path, "config", "user.name", "ObsidianAI")
-        _run_git(path, "config", "user.email", "bot@obsidianai")
-        # Writable vaults need LFS (e.g. obsidianbuddy attachments); ro-mounts skip
-        # it (clone_env above). Best-effort — git-lfs may not be installed in dev.
-        if not latest_branch:
-            try:
-                _run_git(path, "lfs", "install", "--local")
-            except GitError:
-                logger.warning("git lfs setup failed (LFS may not be installed)")
-            _lfs_pull(path)
-        # Fresh clone defaults to main; switch if develop is ahead
+        # Existing clone. Re-assert sparse BEFORE pulling so a clone made before
+        # this config (or with stale patterns) can't re-materialise excluded
+        # paths on the pull.
+        if sparse_exclude:
+            _apply_sparse(path, sparse_exclude)
         if latest_branch:
-            pull_latest_branch(path)
+            pull_latest_branch(path, token_env=token_env)
+        else:
+            pull(path, token_env=token_env, lfs=not bool(sparse_exclude))
+        if sparse_exclude:
+            _scrub_excluded(path, sparse_exclude)
+        return
+
+    logger.info("Cloning vault to %s", path)
+    # Read-only mounts (latest_branch) and sparse read-only mirrors skip LFS —
+    # the text agent reads markdown, never the LFS blobs (descent-into-avernus
+    # carries 466 MB of maps it can't use), and smudging them on clone is what
+    # blew past the old timeout.
+    clone_env = (
+        {"GIT_LFS_SKIP_SMUDGE": "1"} if (latest_branch or sparse_exclude) else None
+    )
+    clone_args = ["clone"]
+    if sparse_exclude:
+        # --no-checkout so sparse is configured BEFORE any worktree write — so
+        # excluded (secret) paths never materialise, not even transiently.
+        clone_args.append("--no-checkout")
+    clone_args += [_authed(url, token_env), path]
+    try:
+        _run_git(None, *clone_args, timeout=CLONE_TIMEOUT, env_extra=clone_env)
+    except GitError:
+        # A timed-out / partial clone leaves origin at the AUTHED url (the
+        # set-url reset below never ran). The next pull would _authed() it a
+        # SECOND time -> a malformed double-injected URL that also slips past
+        # single-pass error scrubbing (the 2026-06-13 leak). Remove the
+        # partial so the retry is a clean re-clone.
+        shutil.rmtree(path, ignore_errors=True)
+        raise
+    # Scrub the token: point origin at the clean URL. Network ops below
+    # re-inject the token at call time against this stored clean URL.
+    _run_git(path, "remote", "set-url", "origin", url)
+    # Set git identity for this repo
+    _run_git(path, "config", "user.name", "ObsidianAI")
+    _run_git(path, "config", "user.email", "bot@obsidianai")
+    if sparse_exclude:
+        # Configure sparse, do the first checkout (excluded paths skipped), then
+        # scrub as belt-and-braces against any sparse edge case.
+        _apply_sparse(path, sparse_exclude)
+        _run_git(path, "checkout", "main")
+        _scrub_excluded(path, sparse_exclude)
+        return
+    # Writable vaults need LFS (e.g. obsidianbuddy attachments); ro-mounts skip
+    # it (clone_env above). Best-effort — git-lfs may not be installed in dev.
+    if not latest_branch:
+        try:
+            _run_git(path, "lfs", "install", "--local")
+        except GitError:
+            logger.warning("git lfs setup failed (LFS may not be installed)")
+        _lfs_pull(path, token_env=token_env)
+    # Fresh clone defaults to main; switch if develop is ahead
+    if latest_branch:
+        pull_latest_branch(path, token_env=token_env)
 
 
-def _lfs_pull(path: str) -> None:
+def _sparse_patterns(sparse_exclude) -> list[str]:
+    """Build non-cone sparse-checkout patterns: include everything at the top
+    level, then negate each exclude. A bare name (no '/') is left UNANCHORED so
+    it excludes that name at any depth (e.g. 'secrets.yaml' -> every
+    app/*/secrets.yaml); anything with a '/' (incl. a trailing one) is anchored
+    to the repo root (e.g. 'secrets/' -> '/secrets/'). Pure + unit-testable."""
+    patterns = ["/*"]
+    for raw in sparse_exclude:
+        e = raw.strip()
+        if not e:
+            continue
+        if "/" in e.rstrip("/"):
+            patterns.append("!/" + e.lstrip("/"))   # nested path, root-anchored
+        elif e.endswith("/"):
+            patterns.append("!/" + e)               # root dir, e.g. 'secrets/'
+        else:
+            patterns.append("!" + e)                # bare name, any depth
+    return patterns
+
+
+def _apply_sparse(path: str, sparse_exclude) -> None:
+    """(Re-)assert a non-cone sparse-checkout that excludes `sparse_exclude`.
+    Idempotent — safe to call on every job. `set --no-cone` enables
+    sparse-checkout and writes the patterns in one step (git >= 2.37)."""
+    _run_git(path, "sparse-checkout", "set", "--no-cone", *_sparse_patterns(sparse_exclude))
+
+
+def _remove(p: str) -> None:
+    """Remove a file, symlink, or directory tree; ignore if absent."""
+    try:
+        if os.path.islink(p) or os.path.isfile(p):
+            os.remove(p)
+        elif os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+    except OSError:
+        logger.warning("scrub: failed to remove %s", p)
+
+
+def _scrub_excluded(path: str, sparse_exclude) -> None:
+    """Defence-in-depth: ensure excluded paths are absent from the worktree,
+    even if a sparse-checkout edge case materialised them. Never touches .git.
+
+    For each exclude entry, removes the anchored path under the worktree root
+    (root dir/file case) and any matching basename at any depth (the unanchored
+    'secrets.yaml' case)."""
+    names: set[str] = set()
+    for raw in sparse_exclude:
+        e = raw.strip().strip("/")
+        if not e or any(part == ".." for part in e.split("/")):
+            continue
+        _remove(os.path.join(path, e))
+        names.add(os.path.basename(e))
+    if not names:
+        return
+    for root, dirs, files in os.walk(path):
+        if ".git" in root.split(os.sep):
+            dirs[:] = []
+            continue
+        for name in list(dirs) + list(files):
+            if name in names:
+                _remove(os.path.join(root, name))
+
+
+def _lfs_pull(path: str, token_env: str = TOKEN_ENV) -> None:
     """Best-effort git lfs pull; warn on failure."""
     try:
-        _run_git(path, "lfs", "pull", _authed(_origin_url(path)), timeout=CLONE_TIMEOUT)
+        _run_git(path, "lfs", "pull", _authed(_origin_url(path), token_env), timeout=CLONE_TIMEOUT)
     except GitError:
         logger.warning("git lfs pull failed (LFS may not be configured yet)")
 
 
-def pull(path: str) -> None:
+def pull(path: str, token_env: str = TOKEN_ENV, *, lfs: bool = True) -> None:
     """Pull latest changes from origin main (token injected at call time)."""
-    authed = _authed(_origin_url(path))
+    authed = _authed(_origin_url(path), token_env)
     try:
         _run_git(path, "pull", "--ff-only", authed, "main")
     except GitError as e:
@@ -139,17 +247,18 @@ def pull(path: str) -> None:
             _run_git(path, "reset", "--hard", "FETCH_HEAD")
         else:
             raise
-    _lfs_pull(path)
+    if lfs:
+        _lfs_pull(path, token_env=token_env)
 
 
-def pull_latest_branch(path: str) -> None:
+def pull_latest_branch(path: str, token_env: str = TOKEN_ENV) -> None:
     """Fetch and check out whichever of main/develop has the most recent commit.
 
     For read-only mounts where we want the freshest content regardless
     of branch.  Falls back to main if develop doesn't exist or on any
     error during branch comparison.
     """
-    authed = _authed(_origin_url(path))
+    authed = _authed(_origin_url(path), token_env)
     _run_git(path, "fetch", authed, "+refs/heads/*:refs/remotes/origin/*")
 
     # Check if develop exists on the remote
@@ -229,7 +338,7 @@ def has_uncommitted_changes(path: str) -> bool:
     return bool(status.strip())
 
 
-def check_remote(path: str) -> bool:
+def check_remote(path: str, token_env: str = TOKEN_ENV) -> bool:
     """Return True if the git remote is reachable and authenticated.
 
     Runs ``git ls-remote --exit-code <authed-url> HEAD`` which verifies
@@ -237,10 +346,29 @@ def check_remote(path: str) -> bool:
     transferring objects.  Returns False on any failure.
     """
     try:
-        _run_git(path, "ls-remote", "--exit-code", _authed(_origin_url(path)), "HEAD")
+        _run_git(path, "ls-remote", "--exit-code", _authed(_origin_url(path), token_env), "HEAD")
         return True
     except GitError:
         return False
+
+
+def refresh_readonly(
+    path: str,
+    *,
+    token_env: str = TOKEN_ENV,
+    sparse_exclude: tuple[str, ...] = (),
+) -> None:
+    """Per-job refresh of a read-only mirror: re-assert sparse-checkout, pull
+    origin/main with the profile's token, then scrub excluded paths. The one
+    auditable place for the read-only secret-exclusion invariant.
+
+    Read-only mirrors are single-branch (origin/main) and carry no LFS, so this
+    uses the plain ff-only ``pull`` with LFS skipped."""
+    if sparse_exclude:
+        _apply_sparse(path, sparse_exclude)
+    pull(path, token_env=token_env, lfs=False)
+    if sparse_exclude:
+        _scrub_excluded(path, sparse_exclude)
 
 
 def _create_conflict_branch(path: str, authed_url: str) -> PushResult:
@@ -280,12 +408,15 @@ def sanitize_git_error(message: str) -> str:
     URL.  This replaces the credentials portion with ``***@`` to prevent
     token leaks in Matrix error messages and log output.
     """
-    # Scrub the LITERAL token value first — bulletproof against any URL shape,
-    # including the double-injected `…@oauth2:TOKEN@…` (a partial-clone retry bug)
-    # that the anchored regex below, matching only right after `https://`, misses.
-    token = os.environ.get(TOKEN_ENV, "")
-    if token:
-        message = message.replace(token, "***")
+    # Scrub the LITERAL token value(s) first — bulletproof against any URL
+    # shape, including the double-injected `…@oauth2:TOKEN@…` (a partial-clone
+    # retry bug) that the anchored regex below, matching only right after
+    # `https://`, misses. Scrub EVERY known token env (write + read-only),
+    # not just the default — a leaked infra read token must be scrubbed too.
+    for env_name in _TOKEN_ENVS:
+        token = os.environ.get(env_name, "")
+        if token:
+            message = message.replace(token, "***")
     message = _GITLAB_TOKEN_RE.sub("***", message)  # any glpat- token, env or not (defense)
     return _GIT_URL_CRED_RE.sub(r"\1***@", message)
 

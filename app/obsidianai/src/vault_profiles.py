@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 VAULT_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 QUARTZ_SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
@@ -89,6 +89,17 @@ class VaultProfile(BaseModel):
     - read_only_mounts: list of read-only mirrors symlinked into the
       writable vault. Phase 3 wires these up; phase 1 ships the schema
       only.
+    - read_only: when True this profile is never committed/pushed (the
+      worker skips commit_and_push and the backend skips FTS indexing).
+      Used to expose a repo for read-only Q&A (e.g. the infra config repo).
+    - git_token_env: NAMES the environment variable holding this profile's
+      git token (not the token value). None -> the default
+      OBSIDIANAI_GITLAB_TOKEN. Lets a read-only profile use a separate,
+      least-privilege read token (e.g. OBSIDIANAI_INFRA_GITLAB_TOKEN).
+    - sparse_exclude: gitignore-style paths NEVER materialised in the
+      worker clone (non-cone sparse-checkout + a belt-and-braces scrub).
+      Keeps secret files (e.g. secrets/, *secrets.yaml) out of a read-only
+      mirror of the config repo, even though they are sops ciphertext.
     - allowed_tools / max_turns / model / effort: per-profile overrides
       of the global Claude Code defaults. None means "use the global
       default", which keeps the daily profile on opus / max / 25 turns.
@@ -99,6 +110,10 @@ class VaultProfile(BaseModel):
       (URL-friendly), distinct from vault ID regex which uses underscores.
     """
 
+    # Forward/backward-compatible: an image must not crash loading a profiles
+    # YAML that carries fields it doesn't model yet (and vice versa).
+    model_config = ConfigDict(extra="ignore")
+
     id: str
     display_name: str
     matrix_room_id: str | None = None
@@ -108,6 +123,9 @@ class VaultProfile(BaseModel):
     system_prompt_file: Path
     taxonomy: Literal["freeform", "dnd"] = "freeform"
     read_only_mounts: list[ReadOnlyMount] = Field(default_factory=list)
+    read_only: bool = False
+    git_token_env: str | None = None
+    sparse_exclude: list[str] = Field(default_factory=list)
     allowed_tools: list[str] | None = None
     max_turns: int | None = None
     model: str | None = None
@@ -135,6 +153,28 @@ class VaultProfile(BaseModel):
                 f"(lowercase ascii, starts with letter, hyphens ok, max 32 chars)"
             )
         return v
+
+    @field_validator("sparse_exclude")
+    @classmethod
+    def _validate_sparse_exclude(cls, v: list[str]) -> list[str]:
+        for entry in v:
+            if not entry or not entry.strip():
+                raise ValueError("sparse_exclude entries must be non-empty")
+            if any(part == ".." for part in entry.split("/")):
+                raise ValueError(
+                    f"sparse_exclude entry {entry!r} must not contain '..' "
+                    f"(no path traversal outside the worktree)"
+                )
+        return v
+
+    @model_validator(mode="after")
+    def _validate_read_only(self) -> "VaultProfile":
+        if self.read_only and self.quartz_render:
+            raise ValueError(
+                "read_only profiles must not set quartz_render=true "
+                "(a read-only mirror of the config repo does not publish)"
+            )
+        return self
 
     # --- Self-provisioned alias derivation ---
     #

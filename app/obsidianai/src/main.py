@@ -24,6 +24,23 @@ def setup_logging(level: str) -> None:
     )
 
 
+def build_indexers(vault_profiles) -> dict[str, VaultIndexer]:
+    """Per-profile FTS indexers, skipping read_only profiles. A read_only
+    profile (e.g. the infra config mirror) has no FTS slice — the worker's
+    agent explores the repo directly with Read/Glob/Grep — so it gets no
+    indexer and no second clone (which would need a token + secret exclusion)."""
+    indexers: dict[str, VaultIndexer] = {}
+    for profile in vault_profiles:
+        if profile.read_only:
+            continue
+        indexers[profile.id] = VaultIndexer(
+            vault_id=profile.id,
+            git_url=profile.git_url,
+            local_path=str(profile.index_path),
+        )
+    return indexers
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
@@ -76,24 +93,19 @@ async def lifespan(app: FastAPI):
         ", ".join(p.id for p in vault_profiles),
     )
 
-    # Per-profile indexer: clone the vault, reindex into the FTS5 slice
-    # for that profile. Sequential — see plan §"Reindex policy".
-    indexers: dict[str, VaultIndexer] = {}
-    for profile in vault_profiles:
-        indexer = VaultIndexer(
-            vault_id=profile.id,
-            git_url=profile.git_url,
-            local_path=str(profile.index_path),
-        )
-        indexers[profile.id] = indexer
-        if settings.vault_reindex_on_startup:
+    # Per-profile indexer: clone the vault, reindex into the FTS5 slice for that
+    # profile. Sequential — see plan §"Reindex policy". read_only profiles are
+    # skipped (build_indexers) — they have no FTS slice.
+    indexers = build_indexers(vault_profiles)
+    if settings.vault_reindex_on_startup:
+        for vault_id, indexer in indexers.items():
             try:
                 await indexer.clone_or_pull()
                 await indexer.reindex(db)
             except Exception:
                 logger.exception(
                     "Vault indexing failed for profile %s (continuing anyway)",
-                    profile.id,
+                    vault_id,
                 )
     app.state.indexers = indexers
 
