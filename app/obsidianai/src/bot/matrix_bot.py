@@ -29,6 +29,10 @@ from vault_profiles import (
 
 logger = logging.getLogger(__name__)
 
+# Backoff between orchestrator-room provisioning attempts at startup — the
+# same cadence sync_forever uses for its own reconnects.
+_ORCHESTRATOR_BOOTSTRAP_RETRY_SECONDS = 5
+
 
 class MatrixBot:
     """The single Matrix bot instance, joined to N profile rooms.
@@ -75,6 +79,12 @@ class MatrixBot:
         self.client.device_id = "OBSIDIANAI_BOT"
         # Track whether we've done initial sync (to skip old messages)
         self._initial_sync_done = False
+        # Whether the orchestrator rooms have been provisioned (resolved/created
+        # and written back onto the profiles). Set once, by sync_forever, AFTER
+        # the first successful sync — never in lifespan, so a NetBird sidecar
+        # still peering at container start can't permanently strand the bot
+        # with matrix_room_id == None (see _provision_orchestrator_rooms).
+        self._orchestrator_rooms_ready = False
         # Ephemeral room cache: room_id -> vault_id.
         # Loaded from DB at startup, updated on room creation/deletion.
         self._ephemeral_rooms: dict[str, str] = {}
@@ -125,6 +135,46 @@ class MatrixBot:
             self.settings.matrix_owner_id,
         )
 
+    async def _provision_orchestrator_rooms(
+        self, *, retry_delay: float = _ORCHESTRATOR_BOOTSTRAP_RETRY_SECONDS
+    ) -> None:
+        """Resolve-or-create every profile's orchestrator room + Space,
+        RETRYING until each profile has a matrix_room_id.
+
+        Call only after a successful sync (matrix proven reachable). This
+        provisioning used to be a single best-effort call in main.lifespan
+        that ran BEFORE the NetBird sidecar had finished peering: when it lost
+        that race it left every profile.matrix_room_id == None for the whole
+        container lifetime, and the bot then synced normally while
+        _profile_for() matched nothing — so every orchestrator-room message
+        (text AND voice) was silently dropped. Resolving an existing alias is
+        a plain read that succeeds whenever matrix is reachable, so the only
+        way to stay unresolved is matrix being unreachable, in which case the
+        bot can do nothing useful anyway and retrying is correct. Idempotent:
+        ensure_orchestrator_rooms() reuses existing rooms, creating nothing on
+        a warm boot.
+        """
+        attempt = 0
+        while True:
+            attempt += 1
+            await self.ensure_orchestrator_rooms()
+            if all(p.matrix_room_id for p in self.vault_profiles):
+                logger.info(
+                    "Orchestrator rooms provisioned for all %d profile(s) "
+                    "(attempt %d)",
+                    len(self.vault_profiles), attempt,
+                )
+                return
+            unresolved = [
+                p.id for p in self.vault_profiles if not p.matrix_room_id
+            ]
+            logger.warning(
+                "Orchestrator rooms still unprovisioned for %s after attempt "
+                "%d (matrix not reachable over the mesh yet?); retrying in %.0fs",
+                unresolved, attempt, retry_delay,
+            )
+            await asyncio.sleep(retry_delay)
+
     async def _on_sync_response(self, response: nio.SyncResponse) -> None:
         """Safety-net handler: after each sync response, check for any
         new pending invites to configured profile rooms and accept
@@ -142,31 +192,54 @@ class MatrixBot:
         return get_profile_by_room(self.vault_profiles, room_id)
 
     async def sync_forever(self) -> None:
-        """Run the sync loop with auto-restart on errors."""
+        """Run the sync loop with auto-restart on errors.
+
+        Startup ordering is load-bearing for the mesh-not-ready race (the
+        NetBird sidecar may still be peering when this task first runs):
+
+          1. Initial sync — retried until it succeeds. A SyncResponse is our
+             proof that matrix is actually reachable over the mesh.
+          2. Orchestrator-room provisioning + one-time post-sync setup that
+             needs the resolved room IDs. Provisioning is retried until every
+             profile resolves (see _provision_orchestrator_rooms) — this used
+             to be a one-shot best-effort call in main.lifespan that ran
+             BEFORE any connectivity, so a single failure left every
+             matrix_room_id == None for the container's whole life and the bot
+             silently dropped every orchestrator-room message (text AND voice).
+
+        Each step is gated by its own flag so a sync reconnect (the outer
+        except) re-runs whichever step has not completed, never the ones that
+        have. Handlers gate on _initial_sync_done, so the events replayed by
+        the initial sync are ignored (no history re-processing).
+        """
         while True:
             try:
-                # Do an initial sync to get the current state
-                # (we ignore messages from this sync to avoid replaying history)
+                # 1. Initial sync — proves matrix reachability.
                 if not self._initial_sync_done:
                     resp = await self.client.sync(timeout=10000)
-                    if isinstance(resp, nio.SyncResponse):
-                        self._initial_sync_done = True
-                        # Accept any invites that were already pending when
-                        # the bot started — the configured profile rooms
-                        # might have been invited before the bot was running.
-                        await self._accept_configured_invites()
-                        await self._load_ephemeral_room_cache()
-                        # Drain any "please resend" notifications for jobs
-                        # that the startup sweep failed at the retry cap.
-                        # Runs exactly once per container lifetime — gated
-                        # by _initial_sync_done so reconnects don't re-fire.
-                        await self._drain_startup_reaped_failures()
-                        logger.info("Initial sync complete, now listening for messages")
-                    else:
+                    if not isinstance(resp, nio.SyncResponse):
                         logger.error("Initial sync failed: %s", resp)
                         await asyncio.sleep(5)
                         continue
+                    self._initial_sync_done = True
 
+                # 2. Provision orchestrator rooms (now reachable) + post-sync
+                #    setup. If anything here raises, the flag stays False and
+                #    the outer loop retries the whole block on reconnect.
+                if not self._orchestrator_rooms_ready:
+                    await self._provision_orchestrator_rooms()
+                    # Accept any invites that were already pending when the bot
+                    # started — the configured profile rooms might have been
+                    # invited before the bot was running.
+                    await self._accept_configured_invites()
+                    await self._load_ephemeral_room_cache()
+                    # Drain any "please resend" notifications for jobs that the
+                    # startup sweep failed at the retry cap.
+                    await self._drain_startup_reaped_failures()
+                    self._orchestrator_rooms_ready = True
+                    logger.info("Initial sync complete, now listening for messages")
+
+                # 3. Live loop.
                 await self.client.sync_forever(timeout=30000)
             except asyncio.CancelledError:
                 raise

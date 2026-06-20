@@ -110,11 +110,12 @@ async def lifespan(app: FastAPI):
     cleanup_task = None
     try:
         await bot.start()
-        # Self-provision the orchestrator rooms + Spaces (create + own them,
-        # invite the owner) and fill each profile's matrix_room_id /
-        # matrix_space_id BEFORE the sync loop begins, so event routing and
-        # invite auto-accept see the resolved IDs. Idempotent across boots.
-        await bot.ensure_orchestrator_rooms()
+        # The orchestrator rooms + Spaces are self-provisioned by the sync loop
+        # AFTER its first successful sync (MatrixBot._provision_orchestrator_rooms),
+        # not here. Doing it here ran BEFORE the NetBird sidecar had peered: a
+        # single failure left every profile.matrix_room_id == None for the whole
+        # container lifetime and the bot silently dropped every orchestrator-room
+        # message. sync_forever now provisions with proven connectivity + retry.
         bot_task = asyncio.create_task(bot.sync_forever())
         logger.info("Matrix bot started")
 
