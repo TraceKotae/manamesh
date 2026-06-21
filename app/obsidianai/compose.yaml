@@ -72,6 +72,11 @@ services:
       #     separate identity from campaigns-bot; injected at call time, never in
       #     .git/config — worker/vault/git_ops.py). ---
       OBSIDIANAI_GITLAB_TOKEN: ${OBSIDIANAI_GITLAB_TOKEN:?set via sops template obsidianai-pod.env}
+      # --- read-only token for the `infra` profile (ADR-0034): read_repository +
+      #     Reporter on manamesh/manamesh, a separate least-privilege identity.
+      #     Optional (:-): a missing infra token degrades to a failed infra clone,
+      #     it must never take down daily/dnd. ---
+      OBSIDIANAI_INFRA_GITLAB_TOKEN: ${OBSIDIANAI_INFRA_GITLAB_TOKEN:-}
       # --- Todoist (daily vault only; optional — the todoist CLI no-ops if unset). ---
       TODOIST_API_TOKEN: ${TODOIST_API_TOKEN:-}
       # --- whisper over the mesh: the BASE url; the worker appends
