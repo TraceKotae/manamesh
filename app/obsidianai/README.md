@@ -52,6 +52,7 @@ are kept verbatim. The worker commits and pushes — Claude is told not to.
 | Room (Space) | Repo | Access | Publishes |
 |---|---|---|---|
 | **daily** | `campaigns/obsidianbuddy` (new, seeded) | rw | `vault.manamesh.org/buddy/` |
+| **daily** | `manamesh/manamesh` (the monorepo mirror) | **ro** mount → `obsidianbuddy/_infra/` — sparse, secret-excluded, never pushes/publishes (ADR-0034) | (none — config cross-reference) |
 | **dnd** | `campaigns/avernus-dm-vault` (live) | rw — `content/`,`plans/`,`scenes/`,`brainstorms/` | `vault.manamesh.org/avernus-dm/` |
 | **dnd** | `campaigns/descent-into-avernus` (live) | **ro** mount → `avernus-dm-vault/_player/` | (players: `dndlog/avernus/`) |
 | **infra** | `manamesh/manamesh` (the monorepo mirror) | **ro** — sparse, secret-excluded, never pushes (ADR-0034) | (none — config Q&A only) |

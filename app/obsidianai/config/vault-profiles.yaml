@@ -23,6 +23,21 @@
   index_path: /data/vaults/daily/index
   system_prompt_file: daily.md
   taxonomy: freeform
+  read_only_mounts:
+    # The manamesh estate config (the SAME secret-free view as #obsidianai-infra,
+    # ADR-0034) mounted READ-ONLY at _infra/ so the daily assistant can
+    # proactively cross-reference how the homelab is configured (daily.md). It is
+    # the deployed-SHA mirror (single-branch main, ≤5 min behind); the dedicated
+    # read token (git_token_env) + sparse_exclude keep it read-only + secret-free,
+    # and the worker adds _infra to the daily clone's .git/info/exclude so it is
+    # NEVER committed, pushed, or Quartz-published (daily stays writable +
+    # published for the user's OWN notes — the mount is reference only).
+    - git_url: "https://gitlab.manamesh.org/manamesh/manamesh.git"
+      local_path: /data/vaults/daily/ro/manamesh-config
+      mount_into: _infra
+      git_token_env: OBSIDIANAI_INFRA_GITLAB_TOKEN
+      sparse_exclude: ["secrets/", ".sops.yaml", "secrets.yaml"]
+      latest_branch: false      # single-branch main mirror (like the infra profile)
   quartz_render: true
   quartz_slug: buddy            # -> vault.manamesh.org/buddy/ (repo SLUG=buddy SITE=vault)
 

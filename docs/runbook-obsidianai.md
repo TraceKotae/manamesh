@@ -29,7 +29,7 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 |---|---|
 | Pod | `app/obsidianai/compose.yaml` — sidecar + one app container (FastAPI `:8100` **in-pod only** + the serial worker, entrypoint `wait -n`), `network_mode: service:sidecar`, no inbound. msa2. |
 | Host wiring | `hosts/msa2/services.nix` (`manamesh.pods.obsidianai`, the `obsidianai-pod.env` sops template, `DOCKER_CONFIG`, `/var/lib/obsidianai` tmpfiles uid 1000). |
-| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy, `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, **`infra`→manamesh/manamesh READ-ONLY** (ADR-0034, sparse-excludes secrets, never pushes). |
+| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, **`infra`→manamesh/manamesh READ-ONLY** (ADR-0034, sparse-excludes secrets, never pushes). |
 | Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |
 | Mesh | `scar_obsidianai` (identity) + `srv_acc_matrix` (→matrix:443) + `srv_acc_whisper` (→whisper:8000), seeded by the one-off setup key; **`srv_acc_gitlab`** (→gitlab:443) is a **post-enrollment `.peers` append** in `netbird/groups.tf` (peers-managed group — the key can't seed it). |
 | State | `/var/lib/obsidianai` (msa2 NVMe, uid 1000): SQLite job queue, FTS5 index, audio/attachments, the vault clones under `vaults/<id>/`. Backup-exempt (vaults live in git). |
@@ -87,6 +87,15 @@ RB
 - `ssh root@msa2 'docker logs obsidianai'` | `grep -E 'infra|rooms=\[None'` — the infra clone + `#obsidianai-infra` provisioned, no `None` room IDs.
 - `ssh root@msa2 'docker exec obsidianai sh -lc "ls /data/vaults/infra/work && ! find /data/vaults/infra/work -path \"*/.git\" -prune -o \( -name \"*secrets.yaml\" -o -name .sops.yaml \) -print | grep . && ! test -e /data/vaults/infra/work/secrets"'` — normal files present, **no secret files** in the worktree.
 - In `#obsidianai-infra`, ask "how is the backup system structured?" → a cited answer from `docs/runbook-backups.md` + `hosts/kopia/`; ask it to change a file → it declines (read-only).
+
+### Read-only config mount in the daily vault
+
+`daily` also mounts the **same** secret-free config view read-only at `_infra/` (a `read_only_mounts` entry on the daily profile), so the daily assistant can **proactively cross-reference** how the estate is configured while working on notes. It reuses `obsidianai_infra_read_token` (no new secret), `ensure_vault` clones/refreshes it with the same sparse-exclusion + scrub, and the worker adds `_infra` to the daily clone's `.git/info/exclude` so the config tree is **never committed, pushed, or Quartz-published** (daily stays a normal writable + published vault for the user's own notes; the backend FTS indexer clones `index_path` separately so it isn't indexed either).
+
+**Verify after deploy:**
+- `ssh root@msa2 'docker exec obsidianai sh -lc "ls -ld /data/vaults/daily/work/_infra && ! find /data/vaults/daily/ro/manamesh-config -path \"*/.git\" -prune -o \( -name \"*secrets.yaml\" -o -name .sops.yaml \) -print | grep . && ! test -e /data/vaults/daily/ro/manamesh-config/secrets"'` — `_infra` symlink present, **no secret files** in the mount.
+- `ssh root@msa2 'docker exec obsidianai sh -lc "grep -qx /_infra /data/vaults/daily/work/.git/info/exclude && echo git-excluded"'` — the symlink is excluded from the daily repo (never committed/pushed/published).
+- In `#obsidianai-daily`, ask something that touches infra (e.g. "how is my backup system set up?") → it cross-references `_infra/…` and cites it; it never edits `_infra/`.
 
 ## Image cadence (two-PR, ADR-0025)
 

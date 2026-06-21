@@ -102,3 +102,30 @@ live.
 - **Expose the whole repo (no exclusion)** — safe in principle (ciphertext only,
   no decryption keys in the pod) but pointless for the agent and weaker
   defence-in-depth. Rejected; the user chose exclusion.
+
+## Amendment (2026-06-21): the daily vault also reads the config (read-only mount)
+
+After the infra profile shipped, the daily assistant was given read access to the
+**same** secret-free config view, so it can **proactively cross-reference** how
+the estate is configured while working on notes (e.g. "how is my backup set up?"
+cites the real `hosts/kopia/`).
+
+Rather than a second standalone profile, this reuses the existing
+`read_only_mounts` mechanism (the dnd `_player` precedent): the `manamesh/manamesh`
+mirror is mounted read-only at `_infra/` inside the writable daily vault.
+`ReadOnlyMount` gained `git_token_env` / `sparse_exclude` / `latest_branch`, so the
+mount uses the **same** least-privilege `obsidianai_infra_read_token` and secret
+exclusion as the infra profile — no new credential, no NixOS/compose change.
+`ensure_vault` clones/refreshes the mount (clone-if-missing → self-heal; re-assert
+sparse; scrub).
+
+The new wrinkle vs. the standalone profile is that the daily vault is **writable
+and Quartz-published**, so the mount must never leak into either. The worker adds
+`_infra` to the daily clone's `.git/info/exclude`, so the symlink is never staged
+by `git add .` — therefore never committed, pushed, or Quartz-published —
+independent of obsidianbuddy's tracked `.gitignore`. The backend FTS indexer
+clones `index_path` separately, so the config is never indexed. Read-only is thus
+enforced the same four ways (read token can't push; never committed/pushed;
+secrets sparse-excluded; prompt rule), and the same two-PR rollout (mechanism
+image-baked, then the `vault-profiles.yaml` mount entry) avoids the schema/image
+ordering trap.
