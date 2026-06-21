@@ -134,11 +134,6 @@ output "setup_key_me_winmain" {
   sensitive = true
 }
 
-output "setup_key_me_laptop" {
-  value     = netbird_setup_key.me_laptop.key
-  sensitive = true
-}
-
 output "setup_key_me_nixsurfer" {
   value     = netbird_setup_key.me_nixsurfer.key
   sensitive = true

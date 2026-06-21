@@ -37,20 +37,13 @@ resource "netbird_group" "frd_kira_mainpc" { name = "frd_kira_mainpc" } # Kira's
 # Deliberately NOT admin — host-SSH stays confined to the hardened NixOS side (least
 # privilege, new-user-onboarding.md).
 resource "netbird_group" "frd_me_winmain" { name = "frd_me_winmain" } # Daniel's Windows PC ("WinMain"), nixmain's dual-boot twin
-# Daniel's Arch Linux LAPTOP (2026-06-17) — a SEPARATE physical machine from the nixmain/WinMain
-# dual-boot desktop, so it can be online ALONGSIDE them (unlike WinMain, the mutually-exclusive twin).
-# Onboarded with the friend contract like every personal device (frd_me_*): identity ONLY, no admin
-# (host-SSH stays on the hardened nixmain side). Capability lands declaratively in PR-2 (acc_* .peers)
-# once "laptop" enrolls.
-resource "netbird_group" "frd_me_laptop" { name = "frd_me_laptop" } # Daniel's Arch Linux laptop
-# Daniel's laptop after its Arch Linux -> NixOS rebuild (2026-06-21) — a fresh OS install on the SAME
-# physical machine as "archsurfer", so a fresh WireGuard identity / NEW peer ("nixsurfer"), NOT a
-# re-enroll (the spent one-off key can't register it; the WinMain-vs-nixmain precedent — a new OS
-# install on shared hardware is its own peer/group/key). Same friend contract as every personal device
-# (frd_me_*): identity ONLY, no admin (host-SSH stays on the hardened nixmain side). archsurfer stays
-# live through the cutover; capability lands in PR-2 (acc_* .peers) once "nixsurfer" enrolls — that
-# same PR-2 retires frd_me_laptop + the archsurfer grants.
-resource "netbird_group" "frd_me_nixsurfer" { name = "frd_me_nixsurfer" } # Daniel's NixOS laptop (replaces archsurfer)
+# Daniel's NixOS laptop, mesh peer "nixsurfer" (2026-06-21) — a SEPARATE physical machine from the
+# nixmain/WinMain dual-boot desktop, so it can be online ALONGSIDE them. It REPLACED the Arch install
+# "archsurfer" via an in-place OS rebuild on the same hardware (fresh OS = fresh WireGuard identity =
+# a new peer; the WinMain-vs-nixmain precedent). Friend contract like every personal device (frd_me_*):
+# identity ONLY, no admin (host-SSH stays on the hardened nixmain side). Capability is the acc_* .peers
+# appends below (granted in PR-2, the approval gate).
+resource "netbird_group" "frd_me_nixsurfer" { name = "frd_me_nixsurfer" } # Daniel's NixOS laptop (was archsurfer/Arch)
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
@@ -71,10 +64,10 @@ data "netbird_peer" "nixmain" { name = "nixmain" }
 resource "netbird_group" "acc_gitlab" {
   name = "acc_gitlab"
   peers = [
-    data.netbird_peer.nixmain.id,     # admin workstation (use + administer)
-    data.netbird_peer.robin_mainpc.id, # Robin's PC — Developer on pirate-campaign + descent-into-avernus (hosts/msa2/gitlab-users.nix)
-    data.netbird_peer.me_winmain.id,  # Daniel's WinMain (his GitLab account, from the Windows desktop)
-    data.netbird_peer.me_laptop.id,   # Daniel's archsurfer laptop (his GitLab account, from Arch)
+    data.netbird_peer.nixmain.id,      # admin workstation (use + administer)
+    data.netbird_peer.robin_mainpc.id,  # Robin's PC — Developer on pirate-campaign + descent-into-avernus (hosts/msa2/gitlab-users.nix)
+    data.netbird_peer.me_winmain.id,   # Daniel's WinMain (his GitLab account, from the Windows desktop)
+    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (his GitLab account, from NixOS)
   ]
 }
 
@@ -108,12 +101,12 @@ data "netbird_peer" "kira_mainpc" { name = "DESKTOP-EXAMPLE2" }
 # peers that never run at once. No *-users.nix half: WinMain is Daniel's own device and his app
 # accounts already exist — this is mesh reach only.
 data "netbird_peer" "me_winmain" { name = "WinMain" }
-# Daniel's Arch Linux LAPTOP — enrolled 2026-06-17 as "archsurfer" (100.94.195.126; in
-# frd_me_laptop + All only, inert, until this PR). A SEPARATE physical machine from the
-# nixmain/WinMain dual-boot desktop, so it can be online alongside them. PR-2 grants the audience
-# Daniel chose: nextcloud, n8n, gitlab, matrix, livekit. No *-users.nix half — Daniel's own device,
+# Daniel's NixOS laptop — enrolled 2026-06-21 as "nixsurfer" (100.94.87.62; it replaced the Arch
+# "archsurfer" install on the same machine via an OS rebuild). A SEPARATE physical machine from the
+# nixmain/WinMain dual-boot desktop, so it can be online alongside them. Granted the same audience
+# archsurfer had: nextcloud, n8n, gitlab, matrix, livekit. No *-users.nix half — Daniel's own device,
 # his app accounts already exist, so this is mesh reach only (the WinMain precedent).
-data "netbird_peer" "me_laptop" { name = "archsurfer" }
+data "netbird_peer" "me_nixsurfer" { name = "nixsurfer" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
@@ -124,7 +117,7 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.daniel_pixel6.id, # the oriole-DNS-debug twin + Daniel's mobile NC access
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop Nextcloud access)
-    data.netbird_peer.me_laptop.id,     # Daniel's archsurfer laptop (Nextcloud web/sync from Arch)
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (Nextcloud web/sync from NixOS)
   ]
 }
 
@@ -194,7 +187,7 @@ resource "netbird_group" "acc_vault" {
 }
 
 # acc_n8n -> scar_n8n:443 (n8n migration) — Daniel's PERSONAL automation backend: the n8n
-# editor / REST API / webhook endpoints. Daniel's devices ONLY (nixmain + daniel-pixel6 + archsurfer) —
+# editor / REST API / webhook endpoints. Daniel's devices ONLY (nixmain + daniel-pixel6 + nixsurfer) —
 # n8n holds ALL of Daniel's stored credentials, so this takes the acc_vault posture, NOT a
 # friend-facing service; friends are NEVER added here. n8n's OUTBOUND mesh reach (to the
 # nextcloud/matrix pods, for the workflows that used those creds) is a separate, not-yet-wired
@@ -205,7 +198,7 @@ resource "netbird_group" "acc_n8n" {
   peers = [
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-    data.netbird_peer.me_laptop.id, # Daniel's archsurfer laptop (n8n editor/API from Arch — his device; friends NEVER here)
+    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (n8n editor/API from NixOS — his device; friends NEVER here)
   ]
 }
 
@@ -226,7 +219,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.robin_pixel6.id,
     data.netbird_peer.kira_mainpc.id, # in-Foundry A/V (acc_foundryvtt alone has no media path)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (at-the-table A/V)
-    data.netbird_peer.me_laptop.id,     # Daniel's archsurfer laptop (at-the-table A/V from Arch)
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (at-the-table A/V from NixOS)
   ]
 }
 
@@ -243,8 +236,8 @@ resource "netbird_group" "acc_matrix" {
   peers = [
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-    data.netbird_peer.me_winmain.id, # Daniel's WinMain (desktop Matrix/Element client)
-    data.netbird_peer.me_laptop.id,  # Daniel's archsurfer laptop (Matrix/Element client from Arch)
+    data.netbird_peer.me_winmain.id,   # Daniel's WinMain (desktop Matrix/Element client)
+    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (Matrix/Element client from NixOS)
   ]
 }
 
