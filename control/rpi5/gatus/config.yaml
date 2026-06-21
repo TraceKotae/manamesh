@@ -116,6 +116,16 @@ endpoints:
       - type: email
       - type: ntfy
 
+  - name: vaultwarden
+    group: services
+    url: "https://vaultwarden.manamesh.org/alive"      # returns 200 + a JSON timestamp (Vaultwarden's liveness probe)
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: craig
     group: services
     url: "https://craig.manamesh.org/"
