@@ -8,6 +8,7 @@
     ./ci-runner.nix     # self-hosted build-gate runner, fast lane w/ cloud fallback (ADR-0024)
     ./gitlab-mirror.nix # one-way monorepo mirror into in-house GitLab (ADR-0025)
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
+    ./nextcloud-previews.nix # server-side preview providers (images+video, on-demand) for the laptop fleet (ADR-0036)
     ./recording-ingest.nix # share -> campaign-repo session branches (Phase 8 item 2)
     ./matrix-users.nix # declarative Matrix accounts — same access-matrix split (ADR-0029)
     ./gitlab-users.nix # declarative GitLab accounts + project access — the access-matrix split (Phase 8)

@@ -30,14 +30,24 @@ this, so the systemd switch stays fast; nginx may return 5xx for ~1–3 min on t
 only** (self-heals once php-fpm serves). Later boots find `version.php` and skip straight to serving.
 Watch with `docker logs -f nextcloud-app`.
 
-## Image pinning (ADR-0010)
+## Image pinning (ADR-0010) — CUSTOM image since ADR-0036
 
-All images pinned by digest. **Nextcloud in-place upgrades must step majors one at a time, never
-skip** — the entrypoint hard-refuses a >1-major jump (a data-ful upgrade goes e.g. 33 → 34 → 35).
-`renovate.json` sets `separateMultipleMajor` so a multi-major catch-up arrives as separate per-major
-PRs, not one skip; merge the lowest major first. *(A fresh install with no data can target any major
-directly — the step rule is only for upgrades that preserve data.)* The `cron` container is pinned to
-the **same** nextcloud digest as `app` (a version skew between them re-triggers the upgrade path).
+`app`/`cron` no longer run upstream `nextcloud:fpm` directly: they run an in-house
+`registry.manamesh.org/manamesh/manamesh/nextcloud:<sha>@sha256:…` built from `app/nextcloud/Dockerfile`
+(a thin `FROM nextcloud:34-fpm` + **ffmpeg**, for video previews — ADR-0036). Consequences for upgrades:
+
+- **The Nextcloud VERSION now lives in the Dockerfile `FROM` digest**, not in `compose.yaml`. Renovate
+  bumps that `FROM` (its `dockerfile` manager); `separateMultipleMajor` still splits a multi-major
+  catch-up into per-major PRs — **merge the lowest major first** (the entrypoint hard-refuses a >1-major
+  jump on a data-ful upgrade, e.g. 33 → 34 → 35). *(A fresh install with no data can target any major
+  directly — the step rule is only for data-preserving upgrades.)*
+- **The compose digests are pin-bot-maintained** (ADR-0031, `PIN_MAP["nextcloud"]`): a `FROM` bump
+  rebuilds the image and the bot opens `pin/nextcloud` rewriting **both** the `app` and `cron` image
+  lines in one pass — so they always share the **same** digest (a version skew between them re-triggers
+  the upgrade path). Don't hand-edit one line.
+- ffmpeg is the ONLY addition — deliberately **no** ghostscript (no PDF previews) and **no** libreoffice
+  (no office previews). Preview *config* (providers incl. video, on-demand) lives in
+  `hosts/msa2/nextcloud-previews.nix`. See ADR-0036.
 
 ## Backup (ADR-0011 / onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
