@@ -44,6 +44,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_ntfy.id,           # Daniel resolves ntfy.manamesh.org (Phase 9, ADR-0033; alert push server)
     netbird_group.srv_acc_monitor.id,    # the Pi (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
     netbird_group.acc_status.id,         # Daniel resolves status.manamesh.org (Phase 9, ADR-0033, Increment 4; the dashboard)
+    netbird_group.acc_vaultwarden.id,    # Daniel resolves vaultwarden.manamesh.org (the password manager; Daniel-only)
   ]
 }
 
@@ -123,6 +124,19 @@ resource "netbird_dns_record" "n8n" {
   name    = "n8n.manamesh.org"
   type    = "A"
   content = data.netbird_peer.n8n.ip
+}
+
+# vaultwarden — the password manager (Vaultwarden). Its sidecar enrolled at the Cycle-2 pod deploy
+# (peer `vaultwarden`), so this lookup resolves. Reachable on :443 via acc_vaultwarden ->
+# scar_vaultwarden (policies.tf); resolution distributed to acc_vaultwarden (zone above). NOT the
+# `vault` record (the private Quartz SITE) — distinct peer, distinct name.
+data "netbird_peer" "vaultwarden" { name = "vaultwarden" }
+
+resource "netbird_dns_record" "vaultwarden" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "vaultwarden.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.vaultwarden.ip
 }
 
 # craig — Phase 8. Its sidecar enrolled in cycle C1 (peer `craig`), so this data-source
