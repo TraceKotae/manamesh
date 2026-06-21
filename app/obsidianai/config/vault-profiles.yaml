@@ -58,34 +58,30 @@
   quartz_render: true
   quartz_slug: avernus-dm       # -> vault.manamesh.org/avernus-dm/ (repo SLUG=avernus-dm SITE=vault)
 
-# READ-ONLY infra profile (ADR-0034): chat about how the estate is configured.
-# Reads the EXISTING manamesh/manamesh GitLab mirror (kept fresh 5-minly by
-# hosts/msa2/gitlab-mirror.nix). read_only => the worker NEVER commits/pushes and
-# the backend skips FTS indexing; the bot authenticates with a dedicated
-# least-privilege READ token (git_token_env, NOT the write token), and
-# sparse_exclude keeps secret files out of the worktree (they are sops ciphertext
-# anyway — defence in depth). The #obsidianai-infra room self-provisions from id.
+# obsidianai's INFRA vault (ADR-0034 amendment): a WRITABLE notes vault for
+# brainstorming + architecture notes about the estate, with the live manamesh
+# config mounted READ-ONLY at _config/. The MIRROR of the daily profile — notes
+# are written to campaigns/manamesh-vault (the default campaigns write token,
+# like daily/dnd) and publish to vault.manamesh.org/infra; the config is NEVER
+# written. The #obsidianai-infra room self-provisions from id.
 - id: infra
-  display_name: Manamesh Infra
-  git_url: "https://gitlab.manamesh.org/manamesh/manamesh.git"
+  display_name: Manamesh Vault
+  git_url: "https://gitlab.manamesh.org/campaigns/manamesh-vault.git"
   worker_vault_path: /data/vaults/infra/work
-  index_path: /data/vaults/infra/index    # unused: read_only skips indexing (schema still requires it)
+  index_path: /data/vaults/infra/index
   system_prompt_file: infra.md
-  read_only: true
-  git_token_env: OBSIDIANAI_INFRA_GITLAB_TOKEN
-  sparse_exclude: ["secrets/", ".sops.yaml", "secrets.yaml"]
-  allowed_tools:
-    - "Bash(git log*)"
-    - "Bash(git show*)"
-    - "Bash(git diff*)"
-    - "Bash(git grep*)"
-    - "Bash(git ls-files*)"
-    - "Bash(cat*)"
-    - "Bash(ls*)"
-    - "Bash(grep*)"
-    - "Bash(rg*)"
-    - "Read"
-    - "Glob"
-    - "Grep"
-    - "WebSearch"
-  quartz_render: false
+  taxonomy: freeform
+  read_only_mounts:
+    # The live manamesh config mounted READ-ONLY at _config/ (the SAME secret-free
+    # view as the daily _infra mount): the dedicated READ token (git_token_env) +
+    # sparse_exclude keep it read-only + secret-free, and the worker adds _config
+    # to this clone's .git/info/exclude so it is never committed/pushed/published.
+    # It sits OUTSIDE vault/ too, so the Quartz publish (builds vault/) never sees it.
+    - git_url: "https://gitlab.manamesh.org/manamesh/manamesh.git"
+      local_path: /data/vaults/infra/ro/manamesh-config
+      mount_into: _config
+      git_token_env: OBSIDIANAI_INFRA_GITLAB_TOKEN
+      sparse_exclude: ["secrets/", ".sops.yaml", "secrets.yaml"]
+      latest_branch: false      # single-branch main mirror
+  quartz_render: true
+  quartz_slug: infra            # -> vault.manamesh.org/infra/ (repo SLUG=infra SITE=vault)

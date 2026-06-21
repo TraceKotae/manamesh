@@ -129,3 +129,29 @@ enforced the same four ways (read token can't push; never committed/pushed;
 secrets sparse-excluded; prompt rule), and the same two-PR rollout (mechanism
 image-baked, then the `vault-profiles.yaml` mount entry) avoids the schema/image
 ordering trap.
+
+## Amendment (2026-06-21): the infra room becomes a writable notes vault
+
+The `#obsidianai-infra` room was reworked from a read-only config profile into a
+WRITABLE "infra notes" vault — the mirror of the daily setup. The `infra` profile
+now points at `campaigns/manamesh-vault` (writable, the default campaigns write
+token like daily/dnd) and mounts the manamesh config READ-ONLY at `_config/` (the
+same read token + sparse-exclusion + `.git/info/exclude` as the daily mount; it
+also sits outside `vault/`, which is what Quartz builds, so it cannot be
+published). Daniel brainstorms and captures architecture notes there; they
+commit, push, and publish to `vault.manamesh.org/infra`. The config stays
+strictly read-only — proposed changes are captured as notes and applied via
+GitOps, never written from the bot.
+
+The read-only-config surface is now uniform: BOTH rooms read the config through a
+read-only mount (`infra`'s `_config/`, `daily`'s `_infra/`) and neither can write
+it. The only new GitLab object is `campaigns/manamesh-vault` — a publish-only
+vault repo seeded like obsidianbuddy (Quartz config + the
+`ci/recording-pipeline.yml` publish stub, `SLUG=infra SITE=vault`). The standalone
+read-only-*profile* mechanism (the `read_only` flag, the `build_indexers` skip,
+the ask_claude read-only guards) is retained in code for a future
+read-only-only profile, but no live profile uses it now. Writing to the campaigns
+group (rather than a dedicated namespace + token) was the deliberate
+simplification — it reuses the existing write token and the indexer's existing
+access, so no new secret, `services.nix`, `compose.yaml`, or indexer change was
+needed.
