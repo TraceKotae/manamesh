@@ -60,7 +60,15 @@ services:
       SIGNUPS_ALLOWED: "false"                    # CLOSED 2026-06-21 — Daniel's account exists (verified on Pixel); mesh ACL also gates the page
       PUSH_ENABLED: "false"                       # no push.bitwarden.com relay (on-ethos; app syncs on open/interval)
       SHOW_PASSWORD_HINT: "false"                 # don't leak which emails exist
-      # ADMIN_TOKEN deliberately UNSET -> /admin disabled. SMTP intentionally not wired yet (follow-up).
+      # ADMIN_TOKEN deliberately UNSET -> /admin disabled.
+      # --- SMTP (Mailgun EU, STARTTLS) — new-device-login alerts + Emergency Access invites ---
+      SMTP_HOST: smtp.eu.mailgun.org
+      SMTP_PORT: "587"
+      SMTP_SECURITY: starttls                     # STARTTLS on 587 (the estate nextcloud/matrix Mailgun shape)
+      SMTP_FROM: vaultwarden@mg.manamesh.org
+      SMTP_FROM_NAME: manamesh Vaultwarden
+      SMTP_USERNAME: vaultwarden@mg.manamesh.org  # dedicated, independently-revocable Mailgun credential
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?set SMTP_PASSWORD (sops -> EnvironmentFile in services.nix)}
     volumes:
       - /var/lib/vaultwarden:/data        # NVMe — db.sqlite3 + attachments/ + sends/ + rsa_key (ADR-0014)
     healthcheck:

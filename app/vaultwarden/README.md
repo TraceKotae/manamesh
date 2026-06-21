@@ -20,15 +20,17 @@ acc_vault posture). The Pixel is in from birth (mobile autofill is the point). D
 `acc_vault` / `scar_vault` (the private Quartz *site*) — do not conflate.
 
 ## Secrets & posture
-- The ONLY secret is `vaultwarden_nb_setup_key` (the sidecar's enrolment key). The DB has no password.
+- Two secrets: `vaultwarden_nb_setup_key` (sidecar enrolment) + `vaultwarden_smtp_password` (the Mailgun
+  sender). The DB itself has no password (SQLite).
 - **Mobile push OFF** (`PUSH_ENABLED=false`): no `push.bitwarden.com` relay, no bitwarden.com
   installation id — on-ethos. The app syncs on open / interval instead of instant push.
 - **/admin DISABLED** (`ADMIN_TOKEN` unset): smaller surface; not needed for a solo declarative vault.
   To enable later: `docker run --rm --entrypoint /vaultwarden vaultwarden/server:<ver> hash`, store the
   Argon2 PHC string as a sops `vaultwarden_admin_token`, and pass it via an EnvironmentFile — NEVER
   inline in compose (the `$` in the PHC string would need `$$` escaping).
-- **SMTP not wired yet** (follow-up): wiring the estate Mailgun sender enables new-device-login alerts
-  and **emergency access** (a trusted contact can recover access after a delay).
+- **SMTP WIRED** (Mailgun EU `smtp.eu.mailgun.org:587` STARTTLS, a dedicated `vaultwarden@mg.manamesh.org`
+  credential): powers new-device-login alerts and **Emergency Access** invites. Emergency Access also
+  needs a *grantee* account on this server, so it's opt-in; the written master password stays primary.
 - **The master password is the irreplaceable key.** Vault blobs are encrypted client-side; backups
   protect against *server* loss, never against forgetting the master password (no recovery — same as
   bitwarden.com). Mitigate: a written master password in a physical safe + emergency access.

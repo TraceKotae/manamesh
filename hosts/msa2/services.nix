@@ -751,16 +751,21 @@
   # (the ntfy/n8n shape: sidecar + app + nginx). SQLite backend, so NO db container + NO db secret —
   # the ONLY secret is the NB setup key. State (db.sqlite3 + attachments + the JWT rsa_key) on msa2
   # NVMe at /var/lib/vaultwarden (tmpfiles above), backed up nightly (modules/backup-jobs.nix).
-  # Daniel-only inbound (acc_vaultwarden -> :443); /admin disabled + push OFF + SMTP unwired
-  # (app/vaultwarden/README.md). Upstream image (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  # Daniel-only inbound (acc_vaultwarden -> :443); /admin disabled + push OFF. SMTP via Mailgun (a
+  # dedicated vaultwarden@mg credential) for new-device alerts + Emergency Access — app/vaultwarden/README.md.
+  # Upstream image (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
   sops.secrets."vaultwarden_nb_setup_key".sopsFile = ../../app/vaultwarden/secrets.yaml;
+  sops.secrets."vaultwarden_smtp_password".sopsFile = ../../app/vaultwarden/secrets.yaml;
   sops.templates."vaultwarden-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."vaultwarden_nb_setup_key"}";
+  sops.templates."vaultwarden-app.env".content =
+    "SMTP_PASSWORD=${config.sops.placeholder."vaultwarden_smtp_password"}";
 
   manamesh.pods.vaultwarden = {
     enable = true;
     dir = ../../app/vaultwarden;
     netbird.keyFile = config.sops.templates."vaultwarden-nb.env".path;
+    environmentFiles = [ config.sops.templates."vaultwarden-app.env".path ];
   };
 
   # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
