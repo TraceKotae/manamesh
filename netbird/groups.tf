@@ -43,6 +43,14 @@ resource "netbird_group" "frd_me_winmain" { name = "frd_me_winmain" } # Daniel's
 # (host-SSH stays on the hardened nixmain side). Capability lands declaratively in PR-2 (acc_* .peers)
 # once "laptop" enrolls.
 resource "netbird_group" "frd_me_laptop" { name = "frd_me_laptop" } # Daniel's Arch Linux laptop
+# Daniel's laptop after its Arch Linux -> NixOS rebuild (2026-06-21) — a fresh OS install on the SAME
+# physical machine as "archsurfer", so a fresh WireGuard identity / NEW peer ("nixsurfer"), NOT a
+# re-enroll (the spent one-off key can't register it; the WinMain-vs-nixmain precedent — a new OS
+# install on shared hardware is its own peer/group/key). Same friend contract as every personal device
+# (frd_me_*): identity ONLY, no admin (host-SSH stays on the hardened nixmain side). archsurfer stays
+# live through the cutover; capability lands in PR-2 (acc_* .peers) once "nixsurfer" enrolls — that
+# same PR-2 retires frd_me_laptop + the archsurfer grants.
+resource "netbird_group" "frd_me_nixsurfer" { name = "frd_me_nixsurfer" } # Daniel's NixOS laptop (replaces archsurfer)
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049

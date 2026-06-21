@@ -144,6 +144,11 @@ services:
       # (occ files_external, app/craig/README.md) — Nextcloud is a VIEW onto the
       # share; the craig exporter writes it (uid 33 = this php-fpm's uid).
       - /tank/recordings:/mnt/recordings
+      # PHP-FPM www-pool tuning: high burst ceiling + low idle floor. Overrides the image
+      # default pm.max_children=5, which the Files web uploader (up to 5 PARALLEL chunk PUTs
+      # per large file) exhausts — starving /status.php and real clients (false outage,
+      # 2026-06-21). Sorts after www.conf, so it wins. See config/php-fpm-tuning.conf.
+      - ./config/php-fpm-tuning.conf:/usr/local/etc/php-fpm.d/zz-tuning.conf:ro
     healthcheck:                          # readiness = install finished (gates nothing on `up`, used for ops/visibility)
       test: ["CMD-SHELL", "php /var/www/html/occ status 2>/dev/null | grep -q 'installed: true'"]
       interval: 15s
