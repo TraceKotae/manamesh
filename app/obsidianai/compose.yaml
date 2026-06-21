@@ -52,7 +52,7 @@ services:
     restart: unless-stopped
 
   obsidianai:
-    image: registry.manamesh.org/manamesh/manamesh/obsidianai:418da4d4@sha256:bdebe36854998eabe69a0dfb84e737cb54abf9ff16b1d878b892c01a5238a97a
+    image: registry.manamesh.org/manamesh/manamesh/obsidianai:bf650879@sha256:8049070141ba6b5dc91518e4886ac7be67b2f36ecdb11d8439db4196ee07fd53
     container_name: obsidianai
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
