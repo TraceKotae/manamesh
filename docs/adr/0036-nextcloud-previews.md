@@ -69,3 +69,25 @@ the pull and quarantine the running pod.
   `OC\Preview\Movie` is unusable without `ffmpeg` in the image.
 - **Imaginary preview microservice** — rejected: covers images / PDF but NOT video (no ffmpeg), so it
   wouldn't avoid the custom image; extra moving parts for no net gain here.
+
+## Addendum (2026-06-22): a running-pod conversion also needs the pod's `DOCKER_CONFIG`
+
+The "Conversion sequence" above missed a step, and #287's deploy **quarantined** for it: the nextcloud
+pod could not pull the custom image — `error from registry: access forbidden`. A pod that ran an
+*upstream* (Docker Hub) image never needed registry auth, so — unlike every other pipeline-built pod —
+it never set `DOCKER_CONFIG`; the mesh-registry pull is then unauthenticated → 403 → activation fails →
+deploy-pull rolls back + quarantines (the estate stayed up on the old image throughout). The one-line
+fix (#288), now part of the conversion:
+
+```nix
+systemd.services.manamesh-pod-<svc>.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
+```
+
+(the host-global deploy-token creds in `hosts/msa2/services.nix` — the whisper / craig / claude /
+obsidianai / claude-usage pods all set it). Recovery was automatic: the fix is a *new* sha, and
+deploy-pull skips only the **exact** quarantined sha (`modules/deploy-pull.nix`), so it applied on its
+own and the clean switch cleared the quarantine — no manual `rm quarantined` when advancing to a fix
+commit.
+
+**Conversion checklist (amends the sequence above):** PR-2 of a running upstream→custom conversion must
+add the `DOCKER_CONFIG` opt-in **alongside** the compose digest flip.
