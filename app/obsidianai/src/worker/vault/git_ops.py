@@ -98,7 +98,10 @@ def ensure_vault(
 
     If *sparse_exclude* is non-empty, a non-cone sparse-checkout keeps those
     paths out of the worktree (a read-only config mirror must never materialise
-    secret files), re-asserted on every call and backed by a scrub.
+    secret files), re-asserted on every call and backed by a scrub. Read-only
+    profiles call this both at startup AND per-job (the single clone-or-refresh
+    entry point + the one auditable place for the secret-exclusion invariant),
+    so the first job self-heals a clone the startup mesh race never made.
     """
     if os.path.isdir(os.path.join(path, ".git")):
         # Existing clone. Re-assert sparse BEFORE pulling so a clone made before
@@ -350,25 +353,6 @@ def check_remote(path: str, token_env: str = TOKEN_ENV) -> bool:
         return True
     except GitError:
         return False
-
-
-def refresh_readonly(
-    path: str,
-    *,
-    token_env: str = TOKEN_ENV,
-    sparse_exclude: tuple[str, ...] = (),
-) -> None:
-    """Per-job refresh of a read-only mirror: re-assert sparse-checkout, pull
-    origin/main with the profile's token, then scrub excluded paths. The one
-    auditable place for the read-only secret-exclusion invariant.
-
-    Read-only mirrors are single-branch (origin/main) and carry no LFS, so this
-    uses the plain ff-only ``pull`` with LFS skipped."""
-    if sparse_exclude:
-        _apply_sparse(path, sparse_exclude)
-    pull(path, token_env=token_env, lfs=False)
-    if sparse_exclude:
-        _scrub_excluded(path, sparse_exclude)
 
 
 def _create_conflict_branch(path: str, authed_url: str) -> PushResult:

@@ -44,11 +44,11 @@ _stub(
     TOKEN_ENV="OBSIDIANAI_GITLAB_TOKEN",
     check_remote=lambda *a, **k: True,
     commit_and_push=lambda *a, **k: None,
+    ensure_vault=lambda *a, **k: None,
     get_changed_files=lambda *a, **k: [],
     has_uncommitted_changes=lambda *a, **k: False,
     pull=lambda *a, **k: None,
     pull_latest_branch=lambda *a, **k: None,
-    refresh_readonly=lambda *a, **k: None,
 )
 
 from handlers import ask_claude  # noqa: E402 — must follow the stub injection
@@ -111,15 +111,18 @@ def test_commit_and_push_inspects_worktree_for_writable(monkeypatch):
     assert changes == [] and conflict is None
 
 
-def test_sync_vault_read_only_uses_refresh_with_infra_token(monkeypatch):
+def test_sync_vault_read_only_uses_ensure_vault_with_infra_token(monkeypatch):
     rec = {}
-    monkeypatch.setattr(ask_claude, "refresh_readonly",
-                        lambda path, **k: rec.update(path=path, **k))
+    monkeypatch.setattr(ask_claude, "ensure_vault",
+                        lambda url, path, **k: rec.update(url=url, path=path, **k))
     monkeypatch.setattr(ask_claude, "pull",
                         lambda *a, **k: rec.setdefault("pull_called", True))
     out = ask_claude._sync_vault(_profile(), "/data/vaults/infra/work", [], "hi")
     assert out == "hi"
     assert "pull_called" not in rec                         # writable pull NOT used
+    # ensure_vault (clone-if-missing) so the first job self-heals a clone the
+    # startup mesh race never made — it needs the git_url, not just the path.
+    assert rec["url"] == "https://gitlab.manamesh.org/manamesh/manamesh.git"
     assert rec["path"] == "/data/vaults/infra/work"
     assert rec["token_env"] == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
     assert rec["sparse_exclude"] == ("secrets/", "secrets.yaml")
@@ -127,12 +130,12 @@ def test_sync_vault_read_only_uses_refresh_with_infra_token(monkeypatch):
 
 def test_sync_vault_writable_uses_pull(monkeypatch):
     rec = {}
-    monkeypatch.setattr(ask_claude, "refresh_readonly",
-                        lambda *a, **k: rec.setdefault("refresh_called", True))
+    monkeypatch.setattr(ask_claude, "ensure_vault",
+                        lambda *a, **k: rec.setdefault("ensure_called", True))
     monkeypatch.setattr(ask_claude, "pull",
                         lambda path, *a, **k: rec.update(pull_path=path))
     ask_claude._sync_vault(_writable(), "/w", [], "hey")
-    assert "refresh_called" not in rec
+    assert "ensure_called" not in rec
     assert rec["pull_path"] == "/w"
 
 

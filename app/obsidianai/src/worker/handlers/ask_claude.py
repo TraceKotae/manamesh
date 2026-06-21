@@ -14,11 +14,11 @@ from vault.git_ops import (
     TOKEN_ENV,
     check_remote,
     commit_and_push,
+    ensure_vault,
     get_changed_files,
     has_uncommitted_changes,
     pull,
     pull_latest_branch,
-    refresh_readonly,
 )
 from vault_profiles import VaultProfile
 
@@ -116,12 +116,16 @@ def _sync_vault(
 ) -> str:
     """Pull the writable vault, fix read-only mount symlinks, pull mounts,
     and stage any attachments. Returns the (possibly updated) user_text."""
-    # Pull the vault. Read-only profiles use refresh_readonly (re-assert sparse
-    # exclusion + pull origin/main with the profile's token + scrub secret
-    # files); writable profiles pull normally.
+    # Pull the vault. Read-only profiles use ensure_vault (clone-if-missing,
+    # else re-assert sparse exclusion + pull origin/main with the profile's
+    # token + scrub secret files); writable profiles pull normally. ensure_vault
+    # (not a bare pull) so the FIRST job self-clones when the startup clone lost
+    # the sidecar mesh race or a volume wipe removed it — the mesh is reachable
+    # by job time (the preflight check_remote above already proved it).
     try:
         if profile.read_only:
-            refresh_readonly(
+            ensure_vault(
+                profile.git_url,
                 vault_path,
                 token_env=profile.git_token_env or TOKEN_ENV,
                 sparse_exclude=tuple(profile.sparse_exclude),

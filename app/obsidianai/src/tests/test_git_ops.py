@@ -166,7 +166,7 @@ def test_sparse_clone_excludes_secrets(origin_repo, tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
-def test_sparse_persists_across_refresh(origin_repo, tmp_path, monkeypatch):
+def test_sparse_persists_across_reensure(origin_repo, tmp_path, monkeypatch):
     monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
     monkeypatch.delenv("OBSIDIANAI_INFRA_GITLAB_TOKEN", raising=False)
     work, bare = origin_repo
@@ -179,7 +179,9 @@ def test_sparse_persists_across_refresh(origin_repo, tmp_path, monkeypatch):
     _git(work, "add", "-A")
     _git(work, "commit", "-q", "-m", "rotate")
     _git(work, "push", "-q", "origin", "main")
-    git_ops.refresh_readonly(str(clone), sparse_exclude=excl)
+    # A second ensure_vault on the existing clone (the per-job read-only path):
+    # re-assert sparse -> pull -> scrub. Secrets stay gone across the pull.
+    git_ops.ensure_vault(f"file://{bare}", str(clone), sparse_exclude=excl)
     assert (clone / "README.md").read_text() == "hello v2\n"   # non-secret updated
     assert not (clone / "secrets").exists()                    # secret still gone
     assert not (clone / "app" / "foo" / "secrets.yaml").exists()
