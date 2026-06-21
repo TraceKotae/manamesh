@@ -8,6 +8,12 @@
   quartz_accent: "#284b63"   # secondary blue from the buddy theme (ADR-0030)
   quartz_image: "daily.webp"
 
+- display_name: "Manamesh Vault"
+  quartz_slug: "infra"
+  tagline: "Infra brainstorms & architecture notes — the live config mounted read-only"
+  quartz_accent: "#3a7ca5"   # steel blue — the infra/estate card (ADR-0034)
+  quartz_image: "manamesh-vault.webp"
+
 - display_name: "DM — Avernus"
   quartz_slug: "avernus-dm"
   tagline: "DM-only campaign vault — prep, lore, session analyses"
