@@ -1,0 +1,104 @@
+# 34. obsidianai read-only "infra" profile
+
+Date: 2026-06-21
+
+## Status
+
+Accepted. Amends [ADR-0030](0030-obsidianai-assistant.md) (adds a third vault
+profile, the first read-only one). Builds on
+[ADR-0025](0025-monorepo-mirror-and-registry-pull-path.md) (the monorepo mirror
+it reads) and [ADR-0031](0031-custom-image-pin-bot.md) (the image-pin gate that
+shaped the rollout).
+
+## Context
+
+Daniel wants to chat with obsidianai about *how the manamesh estate is
+configured* — "how does the backup system work", "where is the kill switch",
+"why is GitLab the monolith exception" — reading the config repo and **never
+writing to it**. obsidianai already drives Claude Code over git repos
+(ADR-0030); the missing piece is a profile that exposes the manamesh monorepo
+read-only.
+
+The monorepo carries secrets, but only as **sops ciphertext** — the dangerous
+plaintext (`*.tfstate` with setup keys, `.env`, age keys) is gitignored and
+never committed. The estate already mirrors the deployed checkout to the private
+GitLab project `manamesh/manamesh` every 5 minutes (ADR-0025,
+`hosts/msa2/gitlab-mirror.nix`), so a fresh clone of that mirror is the safe,
+already-maintained surface to expose.
+
+## Decision
+
+Add a `read_only` vault profile, `infra`, that reads the existing
+`manamesh/manamesh` mirror and never writes.
+
+- **Reuse the existing mirror.** No new mirror, no GitHub read token, and
+  pull-mirroring stays rejected (ADR-0025). The bot reads the *deployed* SHA —
+  "what is actually running" — which is the most useful view for infra Q&A.
+- **Dedicated read-only credential.** A project access token on
+  `manamesh/manamesh`, scope `read_repository`, role Reporter
+  (`access_level=20`): `obsidianai_infra_read_token`, the read-only sibling of
+  `gitlab_mirror_token`. Least privilege — it cannot write anything, anywhere,
+  even if the read-only code path regresses. obsidianai selects it per-profile
+  via a new `git_token_env` field (the existing write token is scoped to the
+  `campaigns` group and can't reach `manamesh/manamesh` anyway).
+- **Secret exclusion via sparse-checkout.** The worker clones with a non-cone
+  sparse-checkout that never materialises `secrets/`, `*secrets.yaml`, or
+  `.sops.yaml`, re-asserted every job and backed by a belt-and-braces scrub.
+  Secrets never touch the worktree, not even transiently.
+
+**Read-only is enforced in four independent layers:**
+
+1. *Credential* — `read_repository` + Reporter cannot push.
+2. *Code* — `_commit_and_push` no-ops for read_only; the agent subprocess gets
+   no git token (`_CLAUDE_ENV_PASSTHROUGH`); origin is the clean tokenless URL,
+   so an agent `git push` has no credential.
+3. *Tools* — the profile's `allowed_tools` drop Edit/Write and narrow git to
+   read-only subcommands.
+4. *Content* — sparse-checkout keeps secrets out of the worktree; the agent has
+   no decryption keys.
+
+The orchestrator room `#obsidianai-infra` (and its Space) self-provision from
+the profile id (ADR-0030's bootstrap); no Matrix or mesh change is needed (the
+bot already reaches `gitlab.manamesh.org`). The backend skips FTS indexing for
+read_only profiles — the agent explores a code repo with its own
+Read/Glob/Grep, the right fit — so `index_path` is set-but-unused.
+
+**Two-PR rollout** to avoid an ordering trap. The image is pin-bot-gated
+(ADR-0031) but `vault-profiles.yaml` deploys via NixOS, and an old image's
+schema would reject the whole profiles file (taking daily + dnd down with it).
+PR1 (#261) shipped the mechanism — the schema fields with `extra="ignore"`, the
+git_ops token/sparse plumbing, the read-only guards, tests — image-baked. PR2
+adds the profile entry, the token, and these docs, only after the new image is
+live.
+
+## Consequences
+
+- A new Daniel-only `#obsidianai-infra` room answers questions about the estate,
+  citing `file:line`, sourced from the deployed config (≤ ~5 min behind `main`).
+- One more long-lived GitLab credential (`obsidianai_infra_read_token`, expires
+  ~2027-06) to track and rotate — recorded in `app/gitlab/README.md` (DB-side
+  objects) and `docs/runbook-obsidianai.md` beside `gitlab_mirror_token`.
+- The profile reads the deployed lineage, not GitHub `main` tip — intentional
+  (it describes the running estate), with up to a 5-minute mirror lag.
+- daily/dnd are untouched: the new schema fields default off and all git_ops
+  changes are backward-compatible.
+
+## Alternatives considered
+
+- **Bind-mount the on-host checkout `:ro`** — smallest surface, no GitLab
+  credential, kernel-enforced read-only; but a special case in obsidianai's
+  clone-from-`git_url` model and couples the pod to msa2's filesystem layout.
+  Rejected in favour of staying consistent with the bot's existing repo
+  mechanism and access-controlling via GitLab.
+- **Reuse the `campaigns` write token + cross-group membership** — avoids a
+  second credential, but a write-scoped token touching the config repo is a
+  weaker "cannot write" story, and group-access-token bot membership across
+  groups is finicky on GitLab 19. Rejected for the dedicated least-privilege
+  token.
+- **clone + `rm`-every-sync instead of sparse-checkout** — simpler, and
+  defensible for a ciphertext repo, but allows brief on-disk materialisation of
+  secret files between checkout and scrub. Sparse-checkout (never materialise) is
+  the cleaner invariant; the scrub is kept as belt-and-braces.
+- **Expose the whole repo (no exclusion)** — safe in principle (ciphertext only,
+  no decryption keys in the pod) but pointless for the agent and weaker
+  defence-in-depth. Rejected; the user chose exclusion.

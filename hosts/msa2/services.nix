@@ -391,12 +391,14 @@
   sops.secrets."obsidianai_nb_setup_key".sopsFile = ../../app/obsidianai/secrets.yaml;
   sops.secrets."obsidianai_matrix_access_token".sopsFile = ../../app/obsidianai/secrets.yaml;
   sops.secrets."obsidianai_gitlab_token".sopsFile = ../../app/obsidianai/secrets.yaml;
+  sops.secrets."obsidianai_infra_read_token".sopsFile = ../../app/obsidianai/secrets.yaml;  # read-only infra profile (ADR-0034)
   sops.secrets."obsidianai_todoist_token".sopsFile = ../../app/obsidianai/secrets.yaml;
   sops.templates."obsidianai-pod.env".content = ''
     NB_SETUP_KEY=${config.sops.placeholder."obsidianai_nb_setup_key"}
     MATRIX_ACCESS_TOKEN=${config.sops.placeholder."obsidianai_matrix_access_token"}
     CLAUDE_CODE_OAUTH_TOKEN=${config.sops.placeholder."claude_code_oauth_token"}
     OBSIDIANAI_GITLAB_TOKEN=${config.sops.placeholder."obsidianai_gitlab_token"}
+    OBSIDIANAI_INFRA_GITLAB_TOKEN=${config.sops.placeholder."obsidianai_infra_read_token"}
     TODOIST_API_TOKEN=${config.sops.placeholder."obsidianai_todoist_token"}
   '';
 

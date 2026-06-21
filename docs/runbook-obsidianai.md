@@ -29,7 +29,7 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 |---|---|
 | Pod | `app/obsidianai/compose.yaml` — sidecar + one app container (FastAPI `:8100` **in-pod only** + the serial worker, entrypoint `wait -n`), `network_mode: service:sidecar`, no inbound. msa2. |
 | Host wiring | `hosts/msa2/services.nix` (`manamesh.pods.obsidianai`, the `obsidianai-pod.env` sops template, `DOCKER_CONFIG`, `/var/lib/obsidianai` tmpfiles uid 1000). |
-| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy, `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`. |
+| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy, `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, **`infra`→manamesh/manamesh READ-ONLY** (ADR-0034, sparse-excludes secrets, never pushes). |
 | Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |
 | Mesh | `scar_obsidianai` (identity) + `srv_acc_matrix` (→matrix:443) + `srv_acc_whisper` (→whisper:8000), seeded by the one-off setup key; **`srv_acc_gitlab`** (→gitlab:443) is a **post-enrollment `.peers` append** in `netbird/groups.tf` (peers-managed group — the key can't seed it). |
 | State | `/var/lib/obsidianai` (msa2 NVMe, uid 1000): SQLite job queue, FTS5 index, audio/attachments, the vault clones under `vaults/<id>/`. Backup-exempt (vaults live in git). |
@@ -41,6 +41,7 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 | `obsidianai_nb_setup_key` | sidecar mesh enrollment | one-off; spent at first enrollment, sidecar reuses `nb-state` after. DR only: `manamesh-tofu taint`+apply on the Pi, refresh sops. |
 | `obsidianai_matrix_access_token` | the bot's Matrix login (static token) | re-mint via the **synapse admin "login as user"** API as `svc-admin` (see below), `sops set`. |
 | `obsidianai_gitlab_token` | git clone/pull/push the vaults | **dedicated `obsidianai-bot` group-9 token** (read+write_repository). `glab api --method POST groups/9/access_tokens/<id>/rotate`, `sops set`. |
+| `obsidianai_infra_read_token` | clone/pull the `manamesh/manamesh` mirror for the READ-ONLY `infra` profile (ADR-0034) | **project** access token on `manamesh/manamesh`, `read_repository` + Reporter (access_level 20) — the read sibling of `gitlab_mirror_token`. Re-mint per §Read-only infra profile, `sops set`. Expires ~2027-06. |
 | `obsidianai_todoist_token` | the `todoist` CLI (daily vault) | Todoist UI → `sops set`. |
 | `claude_code_oauth_token` | the agent credential — **SHARED**, declared from `app/claude/secrets.yaml`, NOT duplicated here | renew once for both AI pods (~2027-06). |
 
@@ -60,6 +61,32 @@ print(r("POST","/_synapse/admin/v1/users/"+mx+"/login",tok,{})["access_token"])
 PY
 ```
 Capture stdout → `nix develop -c sops set app/obsidianai/secrets.yaml '["obsidianai_matrix_access_token"]' '"<token>"'`. (Each re-mint leaves an orphan device; prune with the admin `delete_devices` API when they pile up.)
+
+## Read-only infra profile (ADR-0034)
+
+`infra` exposes the `manamesh/manamesh` mirror **read-only** so you can chat about how the estate is configured in `#obsidianai-infra`. It never commits/pushes, the backend skips its FTS index, secret files are sparse-excluded from the clone (`secrets/`, `*secrets.yaml`, `.sops.yaml`), and it authenticates with `obsidianai_infra_read_token` — a dedicated least-privilege token, NOT the write token.
+
+**Mint / re-mint the read token** — a project access token on `manamesh/manamesh`, the read-only sibling of `gitlab_mirror_token` (same pattern as `app/gitlab/README.md` §Monorepo mirror, but `read_repository` + Reporter). Run from a mesh peer:
+```
+# short-lived admin PAT (rails on msa2) → create the read-only project token (API) → revoke the PAT
+PAT=$(ssh root@msa2 'docker exec -i gitlab gitlab-rails runner -' <<'RB'
+u=User.find_by(username:"root")
+puts u.personal_access_tokens.create!(scopes:["api"],name:"infra-ro-mint",expires_at:1.day.from_now).token
+RB
+)
+TOKEN=$(curl -s --header "PRIVATE-TOKEN: $PAT" \
+  --data "name=obsidianai-infra-ro&scopes[]=read_repository&access_level=20&expires_at=2027-06-01" \
+  "https://gitlab.manamesh.org/api/v4/projects/manamesh%2Fmanamesh/access_tokens" | jq -r .token)
+nix develop -c sops set app/obsidianai/secrets.yaml '["obsidianai_infra_read_token"]' "\"$TOKEN\""
+ssh root@msa2 'docker exec -i gitlab gitlab-rails runner -' <<'RB'
+User.find_by(username:"root").personal_access_tokens.find_by(name:"infra-ro-mint")&.revoke!
+RB
+```
+
+**Verify after deploy:**
+- `ssh root@msa2 'docker logs obsidianai'` | `grep -E 'infra|rooms=\[None'` — the infra clone + `#obsidianai-infra` provisioned, no `None` room IDs.
+- `ssh root@msa2 'docker exec obsidianai sh -lc "ls /data/vaults/infra/work && ! find /data/vaults/infra/work -path \"*/.git\" -prune -o \( -name \"*secrets.yaml\" -o -name .sops.yaml \) -print | grep . && ! test -e /data/vaults/infra/work/secrets"'` — normal files present, **no secret files** in the worktree.
+- In `#obsidianai-infra`, ask "how is the backup system structured?" → a cited answer from `docs/runbook-backups.md` + `hosts/kopia/`; ask it to change a file → it declines (read-only).
 
 ## Image cadence (two-PR, ADR-0025)
 

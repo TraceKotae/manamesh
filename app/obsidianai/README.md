@@ -54,6 +54,7 @@ are kept verbatim. The worker commits and pushes — Claude is told not to.
 | **daily** | `campaigns/obsidianbuddy` (new, seeded) | rw | `vault.manamesh.org/buddy/` |
 | **dnd** | `campaigns/avernus-dm-vault` (live) | rw — `content/`,`plans/`,`scenes/`,`brainstorms/` | `vault.manamesh.org/avernus-dm/` |
 | **dnd** | `campaigns/descent-into-avernus` (live) | **ro** mount → `avernus-dm-vault/_player/` | (players: `dndlog/avernus/`) |
+| **infra** | `manamesh/manamesh` (the monorepo mirror) | **ro** — sparse, secret-excluded, never pushes (ADR-0034) | (none — config Q&A only) |
 
 The worker clones/pulls/pushes the vaults itself (faithful to the original; not
 via CI). Each push to a repo's `main` touching `vault/**` triggers the existing
@@ -86,6 +87,10 @@ already covers it, and that subtree is disjoint from obsidianai's prep subtrees.
   remote URL **at call time** (`worker/vault/git_ops.py`), never embedded in the
   YAML `git_url` and never persisted into a clone's `.git/config`; scrubbed from
   any git stderr by `sanitize_git_error`.
+- `OBSIDIANAI_INFRA_GITLAB_TOKEN` — the **read-only** token for the `infra`
+  profile (`read_repository` + Reporter on `manamesh/manamesh`); selected
+  per-profile via `git_token_env` and injected at call time exactly like the
+  write token (ADR-0034). Cannot push; the agent subprocess never sees it.
 - the Matrix bot password (`m.login.password` → access token) and the NetBird
   setup key.
 - `OBSIDIANAI_TODOIST_TOKEN` (optional) — the `todoist` wrapper.
