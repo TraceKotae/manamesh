@@ -201,39 +201,11 @@ class TestLookups:
         assert get_profile_by_id([a, b], "zzz") is None
 
 
-class TestReadOnlyProfile:
-    def test_fields_default(self):
-        p = _profile()
-        assert p.read_only is False
-        assert p.git_token_env is None
-        assert p.sparse_exclude == []
-
-    def test_fields_round_trip(self):
-        p = _profile(
-            read_only=True,
-            git_token_env="OBSIDIANAI_INFRA_GITLAB_TOKEN",
-            sparse_exclude=["secrets/", ".sops.yaml", "secrets.yaml"],
-        )
-        assert p.read_only is True
-        assert p.git_token_env == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
-        assert p.sparse_exclude == ["secrets/", ".sops.yaml", "secrets.yaml"]
-
+class TestProfileAliasesAndExtras:
     def test_infra_id_aliases(self):
         p = _profile(id="infra")
         assert p.room_alias_localpart() == "obsidianai-infra"
         assert p.space_alias_localpart() == "obsidianai-infra-space"
-
-    def test_rejects_read_only_with_quartz_render(self):
-        with pytest.raises(ValueError, match="read_only"):
-            _profile(read_only=True, quartz_render=True, quartz_slug="infra")
-
-    def test_rejects_sparse_exclude_dotdot(self):
-        with pytest.raises(ValueError, match=r"\.\."):
-            _profile(sparse_exclude=["../../etc"])
-
-    def test_rejects_sparse_exclude_empty(self):
-        with pytest.raises(ValueError, match="non-empty"):
-            _profile(sparse_exclude=[""])
 
     def test_extra_fields_ignored(self):
         # extra='ignore' lets an image load a profiles YAML carrying fields it
@@ -316,6 +288,5 @@ class TestReadOnlyMountConfigFields:
         assert m.git_token_env == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
         assert m.sparse_exclude == ["secrets/", ".sops.yaml", "secrets.yaml"]
         assert m.latest_branch is False
-        # daily stays writable + published; the mount carries the read-only view.
-        assert profiles[0].read_only is False
+        # the vault is writable + published; the mount carries the read-only view.
         assert profiles[0].quartz_render is True

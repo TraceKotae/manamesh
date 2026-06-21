@@ -202,12 +202,7 @@ def main() -> None:
             "Ensuring vault %s available at %s", profile.id, worker_path
         )
         try:
-            ensure_vault(
-                profile.git_url,
-                worker_path,
-                token_env=profile.git_token_env or TOKEN_ENV,
-                sparse_exclude=tuple(profile.sparse_exclude),
-            )
+            ensure_vault(profile.git_url, worker_path)
         except Exception:
             logger.exception(
                 "Failed to initialize vault %s (will retry on first job)",

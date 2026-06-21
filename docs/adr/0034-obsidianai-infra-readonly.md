@@ -147,11 +147,17 @@ The read-only-config surface is now uniform: BOTH rooms read the config through 
 read-only mount (`infra`'s `_config/`, `daily`'s `_infra/`) and neither can write
 it. The only new GitLab object is `campaigns/manamesh-vault` — a publish-only
 vault repo seeded like obsidianbuddy (Quartz config + the
-`ci/recording-pipeline.yml` publish stub, `SLUG=infra SITE=vault`). The standalone
-read-only-*profile* mechanism (the `read_only` flag, the `build_indexers` skip,
-the ask_claude read-only guards) is retained in code for a future
-read-only-only profile, but no live profile uses it now. Writing to the campaigns
-group (rather than a dedicated namespace + token) was the deliberate
+`ci/recording-pipeline.yml` publish stub, `SLUG=infra SITE=vault`). Writing to the
+campaigns group (rather than a dedicated namespace + token) was the deliberate
 simplification — it reuses the existing write token and the indexer's existing
 access, so no new secret, `services.nix`, `compose.yaml`, or indexer change was
 needed.
+
+Once no live profile was read-only, the standalone read-only-*profile* mechanism
+from the original design (the `VaultProfile.read_only` flag + its validator, the
+profile-level `git_token_env`/`sparse_exclude`, the `build_indexers` skip, and the
+ask_claude read-only guards) was **removed as dead code** — both rooms get their
+read-only config view from a `read_only_mounts` entry, not a read-only profile.
+The mount-level machinery (`ReadOnlyMount`'s `git_token_env`/`sparse_exclude`/
+`latest_branch`, `ensure_vault`'s sparse-checkout, `add_local_exclude`) is what
+remains and is exercised by daily + infra.

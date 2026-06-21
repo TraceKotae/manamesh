@@ -339,15 +339,9 @@ class TestEnsureOrchestratorRooms:
             profiles, p_daily.matrix_room_id) is p_daily
 
 
-def test_read_only_profile_bootstraps_like_others():
-    # A read_only profile (infra) self-provisions its room + Space exactly like
-    # a writable one — read-only changes nothing about bootstrap.
-    profile = _profile(
-        id="infra",
-        read_only=True,
-        git_token_env="OBSIDIANAI_INFRA_GITLAB_TOKEN",
-        sparse_exclude=["secrets/"],
-    )
+def test_infra_profile_bootstraps_like_others():
+    # The infra profile self-provisions its room + Space exactly like daily/dnd.
+    profile = _profile(id="infra")
     client = FakeClient(resolved={})
     _run(ensure_orchestrator_rooms(client, [profile], SERVER, OWNER))
     assert len(client.create_calls) == 2              # space + room

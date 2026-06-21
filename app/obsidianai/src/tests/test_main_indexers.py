@@ -1,4 +1,4 @@
-"""Backend skips FTS indexing for read_only profiles (main.build_indexers).
+"""build_indexers makes one FTS indexer per profile (main.build_indexers).
 
 The backend module pulls in fastapi/uvicorn/nio; importorskip keeps this test
 from erroring in a venv without the full backend deps (the CI gate has them).
@@ -20,15 +20,8 @@ def _profile(**overrides):
     return VaultProfile(**base)
 
 
-def test_build_indexers_skips_read_only():
-    profiles = [
-        _profile(id="daily"),
-        _profile(
-            id="infra", read_only=True,
-            git_token_env="OBSIDIANAI_INFRA_GITLAB_TOKEN",
-            sparse_exclude=["secrets/"],
-        ),
-    ]
+def test_build_indexers_one_per_profile():
+    profiles = [_profile(id="daily"), _profile(id="dnd"), _profile(id="infra")]
     indexers = main.build_indexers(profiles)
-    assert "daily" in indexers          # writable profile is indexed
-    assert "infra" not in indexers      # read_only profile is skipped
+    assert set(indexers) == {"daily", "dnd", "infra"}   # every profile gets an indexer
+    assert indexers["infra"].vault_id == "infra"

@@ -59,10 +59,9 @@ def handle_ask_claude(
     attachments = payload.get("attachments", [])
     mode = payload.get("mode")  # None, "plan", or "execute"
     vault_path = str(profile.worker_vault_path)
-    token_env = profile.git_token_env or TOKEN_ENV
 
     # Pre-flight: verify GitLab is reachable before spending API credits.
-    if not check_remote(vault_path, token_env=token_env):
+    if not check_remote(vault_path):
         raise RuntimeError(
             "GitLab is unreachable \u2014 skipping this request to avoid "
             "wasting API calls on work that can't be saved. "
@@ -116,22 +115,9 @@ def _sync_vault(
 ) -> str:
     """Pull the writable vault, fix read-only mount symlinks, pull mounts,
     and stage any attachments. Returns the (possibly updated) user_text."""
-    # Pull the vault. Read-only profiles use ensure_vault (clone-if-missing,
-    # else re-assert sparse exclusion + pull origin/main with the profile's
-    # token + scrub secret files); writable profiles pull normally. ensure_vault
-    # (not a bare pull) so the FIRST job self-clones when the startup clone lost
-    # the sidecar mesh race or a volume wipe removed it — the mesh is reachable
-    # by job time (the preflight check_remote above already proved it).
+    # Pull the writable vault.
     try:
-        if profile.read_only:
-            ensure_vault(
-                profile.git_url,
-                vault_path,
-                token_env=profile.git_token_env or TOKEN_ENV,
-                sparse_exclude=tuple(profile.sparse_exclude),
-            )
-        else:
-            pull(vault_path)
+        pull(vault_path)
     except Exception:
         logger.exception("Failed to pull vault for profile %s", profile.id)
 
@@ -322,10 +308,6 @@ def _commit_and_push(
     profile: VaultProfile,
 ) -> tuple[list[dict], str | None]:
     """Commit and push vault changes. Returns (vault_changes, conflict_message)."""
-    # Read-only profiles (e.g. the infra config mirror) never write back —
-    # bail before inspecting the worktree or triggering a reindex.
-    if profile.read_only:
-        return [], None
     if not has_uncommitted_changes(vault_path):
         return [], None
 

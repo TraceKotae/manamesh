@@ -44,9 +44,10 @@ GIT_TIMEOUT = 60
 CLONE_TIMEOUT = 900
 
 TOKEN_ENV = "OBSIDIANAI_GITLAB_TOKEN"
-# Read-only profiles (e.g. the infra config mirror) authenticate with a
-# separate, least-privilege read token named here. A profile selects its env
-# via VaultProfile.git_token_env; sanitize_git_error scrubs every known token.
+# Read-only MOUNTS (e.g. the manamesh config mounted at _config/ / _infra/)
+# authenticate with a separate, least-privilege read token named here. A mount
+# selects its env via ReadOnlyMount.git_token_env; sanitize_git_error scrubs
+# every known token.
 INFRA_TOKEN_ENV = "OBSIDIANAI_INFRA_GITLAB_TOKEN"
 _TOKEN_ENVS = (TOKEN_ENV, INFRA_TOKEN_ENV)
 

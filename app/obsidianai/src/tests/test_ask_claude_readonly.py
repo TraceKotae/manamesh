@@ -1,4 +1,4 @@
-"""Read-only profile guards in the ask_claude handler.
+"""ask_claude handler: vault sync, read-only config mounts, and tool curation.
 
 Import note: ask_claude is a WORKER module that imports worker-only
 ``vault.context`` / ``vault.entities`` / ``vault.git_ops``. Under the test
@@ -60,13 +60,10 @@ def _profile(**overrides):
         id="infra",
         display_name="Infra",
         matrix_room_id="!r:matrix.manamesh.org",
-        git_url="https://gitlab.manamesh.org/manamesh/manamesh.git",
+        git_url="https://gitlab.manamesh.org/campaigns/manamesh-vault.git",
         worker_vault_path="/data/vaults/infra/work",
         index_path="/data/vaults/infra/index",
         system_prompt_file="infra.md",
-        read_only=True,
-        git_token_env="OBSIDIANAI_INFRA_GITLAB_TOKEN",
-        sparse_exclude=["secrets/", "secrets.yaml"],
     )
     base.update(overrides)
     return VaultProfile(**base)
@@ -76,85 +73,33 @@ def _writable(**overrides):
     return _profile(
         id="daily", display_name="Daily",
         git_url="https://gitlab.manamesh.org/campaigns/obsidianbuddy.git",
-        worker_vault_path="/w", read_only=False, git_token_env=None,
-        sparse_exclude=[], **overrides,
+        worker_vault_path="/w", **overrides,
     )
 
 
-def test_commit_and_push_noop_for_read_only(monkeypatch):
-    called = {"huc": False, "cap": False, "reindex": False}
-    monkeypatch.setattr(ask_claude, "has_uncommitted_changes",
-                        lambda *a, **k: called.__setitem__("huc", True) or True)
-    monkeypatch.setattr(ask_claude, "commit_and_push",
-                        lambda *a, **k: called.__setitem__("cap", True))
-
-    class FakeClient:
-        def trigger_reindex(self, **k):
-            called["reindex"] = True
-
-    changes, conflict = ask_claude._commit_and_push(
-        "/data/vaults/infra/work", "explain backups", None, FakeClient(), _profile(),
-    )
-    assert changes == [] and conflict is None
-    # The early return fires BEFORE any of these are touched.
-    assert called == {"huc": False, "cap": False, "reindex": False}
-
-
-def test_commit_and_push_inspects_worktree_for_writable(monkeypatch):
+def test_commit_and_push_inspects_worktree(monkeypatch):
     seen = {"huc": False}
     monkeypatch.setattr(ask_claude, "has_uncommitted_changes",
                         lambda *a, **k: seen.__setitem__("huc", True) or False)
     changes, conflict = ask_claude._commit_and_push(
         "/w", "x", None, object(), _writable(),
     )
-    assert seen["huc"] is True            # control: writable path is NOT short-circuited
+    assert seen["huc"] is True
     assert changes == [] and conflict is None
 
 
-def test_sync_vault_read_only_uses_ensure_vault_with_infra_token(monkeypatch):
-    rec = {}
-    monkeypatch.setattr(ask_claude, "ensure_vault",
-                        lambda url, path, **k: rec.update(url=url, path=path, **k))
-    monkeypatch.setattr(ask_claude, "pull",
-                        lambda *a, **k: rec.setdefault("pull_called", True))
-    out = ask_claude._sync_vault(_profile(), "/data/vaults/infra/work", [], "hi")
-    assert out == "hi"
-    assert "pull_called" not in rec                         # writable pull NOT used
-    # ensure_vault (clone-if-missing) so the first job self-heals a clone the
-    # startup mesh race never made — it needs the git_url, not just the path.
-    assert rec["url"] == "https://gitlab.manamesh.org/manamesh/manamesh.git"
-    assert rec["path"] == "/data/vaults/infra/work"
-    assert rec["token_env"] == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
-    assert rec["sparse_exclude"] == ("secrets/", "secrets.yaml")
-
-
-def test_sync_vault_writable_uses_pull(monkeypatch):
+def test_sync_vault_uses_pull(monkeypatch):
     rec = {}
     monkeypatch.setattr(ask_claude, "ensure_vault",
                         lambda *a, **k: rec.setdefault("ensure_called", True))
     monkeypatch.setattr(ask_claude, "pull",
                         lambda path, *a, **k: rec.update(pull_path=path))
     ask_claude._sync_vault(_writable(), "/w", [], "hey")
-    assert "ensure_called" not in rec
-    assert rec["pull_path"] == "/w"
+    assert rec["pull_path"] == "/w"          # the vault is pulled
+    assert "ensure_called" not in rec        # no mounts -> ensure_vault not called
 
 
-def test_preflight_uses_infra_token(monkeypatch):
-    rec = {}
-
-    def fake_check_remote(path, token_env="OBSIDIANAI_GITLAB_TOKEN"):
-        rec["token_env"] = token_env
-        return False  # force the "unreachable" bail before any heavy work
-
-    monkeypatch.setattr(ask_claude, "check_remote", fake_check_remote)
-    job = {"id": "j1", "type": "ask_claude",
-           "payload": {"text": "hi"}, "conversation_id": "c1"}
-    with pytest.raises(RuntimeError, match="unreachable"):
-        ask_claude.handle_ask_claude(job, object(), object(), _profile())
-    assert rec["token_env"] == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
-
-
-def test_run_claude_code_allowed_tools_read_only(monkeypatch):
+def test_run_claude_code_allowed_tools(monkeypatch):
     tools = ["Bash(git log*)", "Bash(cat*)", "Read", "Glob", "Grep", "WebSearch"]
     captured = {}
 
@@ -176,11 +121,11 @@ def test_run_claude_code_allowed_tools_read_only(monkeypatch):
     assert "Edit" not in val and "Write" not in val
 
 
-def test_sync_vault_refreshes_config_mount_read_only(monkeypatch, tmp_path):
-    """A WRITABLE profile with a config read_only_mount (daily + _infra, ADR-0034):
-    the mount refreshes via ensure_vault (clone-if-missing) with the
-    least-privilege read token + sparse exclusion + single-branch main, and its
-    symlink is excluded from the writable vault's git (never committed/published)."""
+def test_sync_vault_refreshes_config_mount(monkeypatch, tmp_path):
+    """A profile with a config read_only_mount (the _config/_infra mount, ADR-0034):
+    the mount refreshes via ensure_vault (clone-if-missing) with the least-privilege
+    read token + sparse exclusion + single-branch main, and its symlink is excluded
+    from the writable vault's git (never committed/published)."""
     calls = []
     monkeypatch.setattr(ask_claude, "ensure_vault",
                         lambda url, path, **k: calls.append((url, path, k)))
@@ -192,7 +137,7 @@ def test_sync_vault_refreshes_config_mount_read_only(monkeypatch, tmp_path):
     work = tmp_path / "work"; work.mkdir()
     ro = tmp_path / "ro" / "manamesh-config"
     prof = _profile(
-        id="daily", read_only=False, git_token_env=None, sparse_exclude=[],
+        id="daily",
         git_url="https://gitlab.manamesh.org/campaigns/obsidianbuddy.git",
         worker_vault_path=str(work),
         read_only_mounts=[{
