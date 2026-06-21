@@ -1,0 +1,52 @@
+# nextcloud (custom image) CI — rootless-BuildKit build+push of a thin
+# `FROM nextcloud:34-fpm` + ffmpeg image (app/nextcloud/Dockerfile). ffmpeg backs the
+# OC\Preview\Movie video-preview provider (docs/adr/0036). Included by the ROOT
+# .gitlab-ci.yml of the monorepo mirror (ADR-0025).
+#
+# The ONLY image input is the Dockerfile (the image is FROM + apt, nothing is COPYed),
+# so both jobs gate on `app/nextcloud/Dockerfile` ALONE — a compose.yaml / nginx.conf /
+# php-fpm-tuning edit must NOT rebuild a byte-identical image (ADR-0031 §Churn). There
+# is intentionally NO :test stage (nothing to unit-test); if a COPYed asset is ever
+# added, add its path to BOTH `changes:` blocks below.
+#
+# Tag = short commit SHA (deterministic, never :latest). The digest is bumped by the CI
+# pin-bot (ADR-0031, nextcloud:pin below) — a GitHub pin-PR you merge. The NC version is
+# bumped by Renovate on the Dockerfile FROM (one major at a time).
+
+# ---- Stage: rootless BuildKit build + push -----------------------------------
+nextcloud:build:
+  stage: build
+  image:
+    name: moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/nextcloud/Dockerfile
+  before_script:
+    # GitLab 19 CI_JOB_TOKEN is a JWT — username/password JSON, NOT base64.
+    - mkdir -p ~/.docker
+    - printf '{"auths":{"%s":{"username":"%s","password":"%s"}}}'
+      "$CI_REGISTRY" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" > ~/.docker/config.json
+  script:
+    - >-
+      buildctl-daemonless.sh build
+      --frontend dockerfile.v0
+      --local context=app/nextcloud
+      --local dockerfile=app/nextcloud
+      --output type=image,name=$CI_REGISTRY_IMAGE/nextcloud:$CI_COMMIT_SHORT_SHA,push=true
+
+# ---- Stage: pin-bot — open/update the digest pin-PR (ADR-0031) ---------------
+nextcloud:pin:
+  extends: .open-pin-pr
+  needs: ["nextcloud:build"]
+  variables:
+    SVC: nextcloud
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/nextcloud/Dockerfile

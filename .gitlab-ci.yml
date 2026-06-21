@@ -18,6 +18,7 @@ include:
   - local: app/claude/.gitlab-ci.yml
   - local: app/claude-usage/.gitlab-ci.yml
   - local: app/obsidianai/.gitlab-ci.yml
+  - local: app/nextcloud/.gitlab-ci.yml
   - local: sites/landing/.gitlab-ci.yml
   - local: ci/diagnostics.yml
   - local: ci/pin-bot/pin.gitlab-ci.yml
