@@ -57,7 +57,7 @@ services:
       DOMAIN: https://vaultwarden.manamesh.org   # REQUIRED — WebAuthn/2FA origin + attachment/Send URLs
       ROCKET_ADDRESS: 127.0.0.1                   # loopback only; reachable solely via the sibling nginx
       ROCKET_PORT: "8080"                         # nginx proxies to this (nginx owns :80/:443 in the netns)
-      SIGNUPS_ALLOWED: "true"                     # BOOTSTRAP ONLY -> flip to "false" once Daniel's account exists
+      SIGNUPS_ALLOWED: "false"                    # CLOSED 2026-06-21 — Daniel's account exists (verified on Pixel); mesh ACL also gates the page
       PUSH_ENABLED: "false"                       # no push.bitwarden.com relay (on-ethos; app syncs on open/interval)
       SHOW_PASSWORD_HINT: "false"                 # don't leak which emails exist
       # ADMIN_TOKEN deliberately UNSET -> /admin disabled. SMTP intentionally not wired yet (follow-up).
