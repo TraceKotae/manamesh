@@ -144,11 +144,14 @@ services:
       # (occ files_external, app/craig/README.md) — Nextcloud is a VIEW onto the
       # share; the craig exporter writes it (uid 33 = this php-fpm's uid).
       - /tank/recordings:/mnt/recordings
-      # PHP-FPM www-pool tuning: high burst ceiling + low idle floor. Overrides the image
-      # default pm.max_children=5, which the Files web uploader (up to 5 PARALLEL chunk PUTs
-      # per large file) exhausts — starving /status.php and real clients (false outage,
-      # 2026-06-21). Sorts after www.conf, so it wins. See config/php-fpm-tuning.conf.
+      # Worker-pool tuning (config/php-fpm-tuning.conf): raise pm.max_children 5 -> 10,
+      # mounted as zz-tuning.conf so it sorts after www.conf and wins. Paired with the
+      # upload cap below — both close the 2026-06-21 worker-starvation false outage.
       - ./config/php-fpm-tuning.conf:/usr/local/etc/php-fpm.d/zz-tuning.conf:ro
+      # System-config overlay (config/manamesh.config.php, merged with config.php): cap the
+      # WEB uploader to 1 parallel chunk/file PUT per client, so one client can't monopolize
+      # the pool the way it did on 2026-06-21 (desktop sync is already 1-sequential).
+      - ./config/manamesh.config.php:/var/www/html/config/manamesh.config.php:ro
     healthcheck:                          # readiness = install finished (gates nothing on `up`, used for ops/visibility)
       test: ["CMD-SHELL", "php /var/www/html/occ status 2>/dev/null | grep -q 'installed: true'"]
       interval: 15s
