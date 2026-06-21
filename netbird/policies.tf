@@ -229,6 +229,27 @@ resource "netbird_policy" "acc_n8n_tcp" {
   }
 }
 
+# acc_vaultwarden -> scar_vaultwarden:443 — the Vaultwarden web vault + Bitwarden-client API (sync,
+# attachments, the same-port WebSocket live-sync), for Daniel's devices ONLY (it holds every credential
+# he has; the acc_n8n / acc_vault posture, never friends). Human-facing => the acc_baseline hygiene
+# floor applies to its SOURCES (posture-checks.tf). This one rule is the vault's entire INBOUND mesh
+# surface; outbound (favicon fetch, SMTP) is plain egress through the sidecar netns, and push is OFF so
+# there is no push.bitwarden.com path.
+resource "netbird_policy" "acc_vaultwarden_tcp" {
+  name                  = "acc_vaultwarden_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "vaultwarden-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_vaultwarden.id]
+    destinations  = [netbird_group.scar_vaultwarden.id]
+  }
+}
+
 # acc_craig -> scar_craig:443 — GENERAL Craig access (dashboard via Discord OAuth, the bot's DM
 # download links, manual cooks) for mesh members (Phase 8). The bot needs NO inbound: Discord is
 # egress via the sidecar netns, and the exporter consumes postgres + the cook API inside the pod
@@ -477,6 +498,7 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_foundryvtt_pirates.id,
       netbird_group.scar_n8n.id,
       netbird_group.scar_ntfy.id,
+      netbird_group.scar_vaultwarden.id, # the password vault's HTTPS surface (200 on /alive + cert-expiry)
     ]
   }
 }

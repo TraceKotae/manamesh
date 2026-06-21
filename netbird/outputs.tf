@@ -152,3 +152,10 @@ output "setup_key_status" {
   value     = netbird_setup_key.status.key
   sensitive = true
 }
+
+# vaultwarden — the password manager. Read on the Pi (`sudo manamesh-tofu output -raw
+# setup_key_vaultwarden`) after the identity applies, then into app/vaultwarden/secrets.yaml (sops).
+output "setup_key_vaultwarden" {
+  value     = netbird_setup_key.vaultwarden.key
+  sensitive = true
+}

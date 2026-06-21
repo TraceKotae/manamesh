@@ -202,6 +202,24 @@ resource "netbird_group" "acc_n8n" {
   ]
 }
 
+# acc_vaultwarden -> scar_vaultwarden:443 (password manager) — Daniel's PRIVATE password vault: the
+# Vaultwarden web vault + Bitwarden-client API. Daniel's devices ONLY (nixmain + daniel-pixel6 +
+# winmain + nixsurfer) — it holds EVERY credential he has, so this takes the acc_n8n / acc_vault
+# posture, NEVER friend-facing; friends are NEVER added here. The Pixel is in FROM BIRTH (a password
+# manager must reach every device he logs in from — that is the whole point). Declarative membership
+# (all peers enrolled long ago; auto_groups can't retag them) via the data sources declared above for
+# acc_nextcloud. NOTE the name disambiguates from acc_vault (the private Quartz SITE, scar_vault) —
+# distinct service, distinct group; do not conflate.
+resource "netbird_group" "acc_vaultwarden" {
+  name = "acc_vaultwarden"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id, # the password vault on his phone (mobile autofill — the whole point)
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop password client)
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (password client from NixOS; archsurfer retired in #279)
+  ]
+}
+
 # acc_livekit -> scar_livekit (Phase 8) — the estate A/V audience: everyone who joins a
 # Foundry session's voice/video (and later Element/Synapse calls — same SFU, same group).
 # THREE ports under one capability: 443 (wss signal via the pod nginx) + 7881/7882 (ICE
@@ -370,3 +388,7 @@ resource "netbird_group" "scar_status" { name = "scar_status" } # status dashboa
 # (the claude/craig pattern). Identity-only group — the policy DESTINATION; the pod consumes nothing
 # over the mesh. v1 consumer is obsidianai's usage gate (ADR-0030).
 resource "netbird_group" "scar_claude_usage" { name = "scar_claude_usage" }
+# vaultwarden — the password-manager pod sidecar (the n8n H2S class). nginx terminates the wildcard on
+# :443; Daniel-only password vault, mesh-only. NOT scar_vault (the private Quartz SITE) — distinct pod,
+# distinct identity. SQLite backend, no DB container.
+resource "netbird_group" "scar_vaultwarden" { name = "scar_vaultwarden" }
