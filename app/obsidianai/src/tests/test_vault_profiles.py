@@ -245,3 +245,77 @@ class TestReadOnlyProfile:
             some_future_field="whatever",
         )
         assert not hasattr(p, "some_future_field")
+
+
+class TestReadOnlyMountConfigFields:
+    """The config-mirror fields on ReadOnlyMount (ADR-0034) that let the daily
+    vault mount the secret-free manamesh config read-only at _infra/."""
+
+    def _mount(self, **overrides):
+        base = dict(
+            git_url="https://gitlab.manamesh.org/manamesh/manamesh.git",
+            local_path="/data/vaults/daily/ro/manamesh-config",
+            mount_into="_infra",
+        )
+        base.update(overrides)
+        return ReadOnlyMount(**base)
+
+    def test_defaults_preserve_book_mount_behavior(self):
+        m = self._mount()
+        assert m.git_token_env is None          # -> default write token
+        assert m.sparse_exclude == []
+        assert m.latest_branch is True          # the player book tracks main/develop
+
+    def test_config_mount_round_trips(self):
+        m = self._mount(
+            git_token_env="OBSIDIANAI_INFRA_GITLAB_TOKEN",
+            sparse_exclude=["secrets/", ".sops.yaml", "secrets.yaml"],
+            latest_branch=False,
+        )
+        assert m.git_token_env == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
+        assert m.sparse_exclude == ["secrets/", ".sops.yaml", "secrets.yaml"]
+        assert m.latest_branch is False
+
+    def test_rejects_sparse_exclude_dotdot(self):
+        with pytest.raises(ValueError, match=r"\.\."):
+            self._mount(sparse_exclude=["../secrets"])
+
+    def test_rejects_sparse_exclude_empty(self):
+        with pytest.raises(ValueError, match="non-empty"):
+            self._mount(sparse_exclude=[" "])
+
+    def test_extra_fields_ignored(self):
+        m = ReadOnlyMount(
+            git_url="https://gitlab.manamesh.org/manamesh/manamesh.git",
+            local_path="/x", mount_into="_infra", future_knob="whatever",
+        )
+        assert not hasattr(m, "future_knob")
+
+    def test_daily_with_config_mount_loads_from_yaml(self, tmp_path):
+        f = tmp_path / "profiles.yaml"
+        f.write_text(textwrap.dedent("""
+            - id: daily
+              display_name: Daily
+              git_url: "https://gitlab.manamesh.org/campaigns/obsidianbuddy.git"
+              worker_vault_path: /data/vaults/daily/work
+              index_path: /data/vaults/daily/index
+              system_prompt_file: daily.md
+              quartz_render: true
+              quartz_slug: buddy
+              read_only_mounts:
+                - git_url: "https://gitlab.manamesh.org/manamesh/manamesh.git"
+                  local_path: /data/vaults/daily/ro/manamesh-config
+                  mount_into: _infra
+                  git_token_env: OBSIDIANAI_INFRA_GITLAB_TOKEN
+                  sparse_exclude: ["secrets/", ".sops.yaml", "secrets.yaml"]
+                  latest_branch: false
+        """), encoding="utf-8")
+        profiles = load_profiles(f)
+        assert len(profiles) == 1
+        m = profiles[0].read_only_mounts[0]
+        assert m.git_token_env == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
+        assert m.sparse_exclude == ["secrets/", ".sops.yaml", "secrets.yaml"]
+        assert m.latest_branch is False
+        # daily stays writable + published; the mount carries the read-only view.
+        assert profiles[0].read_only is False
+        assert profiles[0].quartz_render is True

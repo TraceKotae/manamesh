@@ -42,13 +42,13 @@ _stub(
 _stub(
     "vault.git_ops",
     TOKEN_ENV="OBSIDIANAI_GITLAB_TOKEN",
+    add_local_exclude=lambda *a, **k: None,
     check_remote=lambda *a, **k: True,
     commit_and_push=lambda *a, **k: None,
     ensure_vault=lambda *a, **k: None,
     get_changed_files=lambda *a, **k: [],
     has_uncommitted_changes=lambda *a, **k: False,
     pull=lambda *a, **k: None,
-    pull_latest_branch=lambda *a, **k: None,
 )
 
 from handlers import ask_claude  # noqa: E402 — must follow the stub injection
@@ -174,3 +174,45 @@ def test_run_claude_code_allowed_tools_read_only(monkeypatch):
     val = cmd[cmd.index("--allowedTools") + 1]
     assert val == ",".join(tools)
     assert "Edit" not in val and "Write" not in val
+
+
+def test_sync_vault_refreshes_config_mount_read_only(monkeypatch, tmp_path):
+    """A WRITABLE profile with a config read_only_mount (daily + _infra, ADR-0034):
+    the mount refreshes via ensure_vault (clone-if-missing) with the
+    least-privilege read token + sparse exclusion + single-branch main, and its
+    symlink is excluded from the writable vault's git (never committed/published)."""
+    calls = []
+    monkeypatch.setattr(ask_claude, "ensure_vault",
+                        lambda url, path, **k: calls.append((url, path, k)))
+    monkeypatch.setattr(ask_claude, "pull", lambda *a, **k: None)
+    excludes = []
+    monkeypatch.setattr(ask_claude, "add_local_exclude",
+                        lambda repo, pat: excludes.append((repo, pat)))
+
+    work = tmp_path / "work"; work.mkdir()
+    ro = tmp_path / "ro" / "manamesh-config"
+    prof = _profile(
+        id="daily", read_only=False, git_token_env=None, sparse_exclude=[],
+        git_url="https://gitlab.manamesh.org/campaigns/obsidianbuddy.git",
+        worker_vault_path=str(work),
+        read_only_mounts=[{
+            "git_url": "https://gitlab.manamesh.org/manamesh/manamesh.git",
+            "local_path": str(ro),
+            "mount_into": "_infra",
+            "git_token_env": "OBSIDIANAI_INFRA_GITLAB_TOKEN",
+            "sparse_exclude": ["secrets/", ".sops.yaml", "secrets.yaml"],
+            "latest_branch": False,
+        }],
+    )
+    ask_claude._sync_vault(prof, str(work), [], "hi")
+
+    assert len(calls) == 1                      # the vault used pull(), only the MOUNT used ensure_vault
+    url, path, k = calls[0]
+    assert url == "https://gitlab.manamesh.org/manamesh/manamesh.git"
+    assert path == str(ro)
+    assert k["token_env"] == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
+    assert k["sparse_exclude"] == ("secrets/", ".sops.yaml", "secrets.yaml")
+    assert k["latest_branch"] is False
+    # symlink created AND excluded from the writable vault's git.
+    assert (work / "_infra").is_symlink()
+    assert (str(work), "_infra") in excludes

@@ -109,6 +109,43 @@ def test_sparse_patterns_anchors_nested_but_not_bare():
     ]
 
 
+# --- add_local_exclude: keep mount symlinks out of git (no git binary needed) -
+
+
+def test_add_local_exclude_writes_anchored(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git" / "info").mkdir(parents=True)
+    git_ops.add_local_exclude(str(repo), "_infra")
+    lines = (repo / ".git" / "info" / "exclude").read_text().splitlines()
+    assert "/_infra" in lines            # root-anchored so it matches the dir exactly
+
+
+def test_add_local_exclude_idempotent_and_preserves_existing(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git" / "info").mkdir(parents=True)
+    (repo / ".git" / "info" / "exclude").write_text("# pre-existing\n")
+    for _ in range(3):
+        git_ops.add_local_exclude(str(repo), "_infra")
+    lines = (repo / ".git" / "info" / "exclude").read_text().splitlines()
+    assert lines.count("/_infra") == 1   # added once, not thrice
+    assert "# pre-existing" in lines      # existing content untouched
+
+
+def test_add_local_exclude_preserves_leading_slash(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git" / "info").mkdir(parents=True)
+    git_ops.add_local_exclude(str(repo), "/_player")
+    lines = (repo / ".git" / "info" / "exclude").read_text().splitlines()
+    assert lines.count("/_player") == 1   # not double-slashed
+
+
+def test_add_local_exclude_creates_info_dir(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)   # .git exists but info/ doesn't yet
+    git_ops.add_local_exclude(str(repo), "_infra")
+    assert "/_infra" in (repo / ".git" / "info" / "exclude").read_text().splitlines()
+
+
 # --- sparse-checkout behaviour against a real local repo ---------------------
 
 _HAS_GIT = shutil.which("git") is not None

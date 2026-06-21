@@ -12,13 +12,13 @@ from vault.context import build_vault_context, extract_search_terms_with_claude,
 from vault.entities import build_entity_index_from_vault, format_entity_index
 from vault.git_ops import (
     TOKEN_ENV,
+    add_local_exclude,
     check_remote,
     commit_and_push,
     ensure_vault,
     get_changed_files,
     has_uncommitted_changes,
     pull,
-    pull_latest_branch,
 )
 from vault_profiles import VaultProfile
 
@@ -151,6 +151,11 @@ def _sync_vault(
                     link_path.symlink_to(
                         mount.local_path, target_is_directory=True
                     )
+                    if not mount.mount_into.is_absolute():
+                        add_local_exclude(
+                            str(profile.worker_vault_path),
+                            str(mount.mount_into),
+                        )
                     logger.info(
                         "Recreated read-only mount symlink %s -> %s",
                         link_path, mount.local_path,
@@ -161,13 +166,20 @@ def _sync_vault(
                     link_path, mount.local_path,
                 )
 
-    # Pull each read-only mount so the bot sees the latest mirror.
+    # Refresh each read-only mount so the bot sees the latest mirror. ensure_vault
+    # (clone-if-missing) so a wiped mount self-heals; for a config mirror it also
+    # re-asserts sparse exclusion + scrub with the least-privilege read token.
     for mount in profile.read_only_mounts:
         try:
-            pull_latest_branch(str(mount.local_path))
+            ensure_vault(
+                mount.git_url, str(mount.local_path),
+                latest_branch=mount.latest_branch,
+                token_env=mount.git_token_env or TOKEN_ENV,
+                sparse_exclude=tuple(mount.sparse_exclude),
+            )
         except Exception:
             logger.exception(
-                "Failed to pull read-only mount %s for profile %s",
+                "Failed to refresh read-only mount %s for profile %s",
                 mount.local_path, profile.id,
             )
 

@@ -355,6 +355,34 @@ def check_remote(path: str, token_env: str = TOKEN_ENV) -> bool:
         return False
 
 
+def add_local_exclude(repo_path: str, pattern: str) -> None:
+    """Idempotently add `pattern` to a clone's .git/info/exclude — a LOCAL
+    gitignore that is never committed.
+
+    Used to keep a read-only mount's symlink out of ``git add .``, so it is
+    never committed, pushed, or Quartz-published, WITHOUT modifying the upstream
+    repo's tracked .gitignore. The pattern is root-anchored (a leading '/' is
+    added) so it matches the mount dir exactly. Best-effort: a failure here only
+    risks the symlink showing up in ``git status``, so it warns, never raises."""
+    line = pattern if pattern.startswith("/") else "/" + pattern
+    exclude_file = os.path.join(repo_path, ".git", "info", "exclude")
+    try:
+        existing = ""
+        if os.path.exists(exclude_file):
+            with open(exclude_file, encoding="utf-8") as fh:
+                existing = fh.read()
+        if line in existing.splitlines():
+            return
+        os.makedirs(os.path.dirname(exclude_file), exist_ok=True)
+        with open(exclude_file, "a", encoding="utf-8") as fh:
+            if existing and not existing.endswith("\n"):
+                fh.write("\n")
+            fh.write(line + "\n")
+        logger.info("Added local git exclude %s to %s", line, repo_path)
+    except OSError:
+        logger.warning("Failed to add local git exclude %s to %s", pattern, repo_path)
+
+
 def _create_conflict_branch(path: str, authed_url: str) -> PushResult:
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     branch_name = f"ai/conflict-{timestamp}"

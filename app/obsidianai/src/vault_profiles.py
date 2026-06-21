@@ -38,18 +38,58 @@ ALIAS_PREFIX = "obsidianai-"
 ALIAS_SPACE_SUFFIX = "-space"
 
 
-class ReadOnlyMount(BaseModel):
-    """A read-only mirror of another git repository, mounted into the
-    writable vault as a symlink. Used by the DM bot to read the player-
-    facing campaign vault without ever writing to it.
+def _check_sparse_exclude(v: list[str]) -> list[str]:
+    """Validate sparse-exclude entries: non-empty, no '..' traversal (the
+    worktree must never be escaped). Shared by VaultProfile and ReadOnlyMount."""
+    for entry in v:
+        if not entry or not entry.strip():
+            raise ValueError("sparse_exclude entries must be non-empty")
+        if any(part == ".." for part in entry.split("/")):
+            raise ValueError(
+                f"sparse_exclude entry {entry!r} must not contain '..' "
+                f"(no path traversal outside the worktree)"
+            )
+    return v
 
-    Phase 1 ships the schema only — the actual symlink machinery and
-    pull-on-job logic land in phase 3.
+
+class ReadOnlyMount(BaseModel):
+    """A read-only mirror of another git repository, mounted into the writable
+    vault as a symlink so the agent READS it as part of its cwd without ever
+    writing it. Two uses:
+
+    - the DM bot reads the player-facing campaign vault (descent-into-avernus);
+    - the daily bot reads the secret-free manamesh config mirror (ADR-0034) to
+      proactively cross-reference how the estate is configured.
+
+    The mount clone lives at `local_path` (OUTSIDE the writable vault, so it
+    survives the vault's git status/clean), symlinked in at `mount_into`. That
+    symlink is added to the writable clone's .git/info/exclude, so it is never
+    committed, pushed, or Quartz-published — independent of the upstream repo's
+    tracked .gitignore.
     """
+
+    # Forward/backward-compatible (a sibling image must not crash on a mount
+    # field it doesn't model yet) — matches VaultProfile.
+    model_config = ConfigDict(extra="ignore")
 
     git_url: str
     local_path: Path
     mount_into: Path  # symlink path inside the writable vault clone
+    # NAMES the env var holding this mirror's git token (not the value); None ->
+    # the default OBSIDIANAI_GITLAB_TOKEN. Lets a mount use a separate,
+    # least-privilege read token (e.g. OBSIDIANAI_INFRA_GITLAB_TOKEN).
+    git_token_env: str | None = None
+    # Non-cone sparse-checkout excludes (+ scrub) — keeps secret files out of a
+    # config mirror's worktree (same mechanism as VaultProfile.sparse_exclude).
+    sparse_exclude: list[str] = Field(default_factory=list)
+    # True: track whichever of main/develop is freshest (the player book is
+    # edited on develop). False: single-branch main (the config mirror).
+    latest_branch: bool = True
+
+    @field_validator("sparse_exclude")
+    @classmethod
+    def _validate_sparse_exclude(cls, v: list[str]) -> list[str]:
+        return _check_sparse_exclude(v)
 
 
 class VaultProfile(BaseModel):
@@ -157,15 +197,7 @@ class VaultProfile(BaseModel):
     @field_validator("sparse_exclude")
     @classmethod
     def _validate_sparse_exclude(cls, v: list[str]) -> list[str]:
-        for entry in v:
-            if not entry or not entry.strip():
-                raise ValueError("sparse_exclude entries must be non-empty")
-            if any(part == ".." for part in entry.split("/")):
-                raise ValueError(
-                    f"sparse_exclude entry {entry!r} must not contain '..' "
-                    f"(no path traversal outside the worktree)"
-                )
-        return v
+        return _check_sparse_exclude(v)
 
     @model_validator(mode="after")
     def _validate_read_only(self) -> "VaultProfile":

@@ -11,7 +11,7 @@ from handlers.ask_claude import handle_ask_claude
 from handlers.create_room import handle_create_room
 from handlers.transcribe import handle_transcribe
 from usage_gate import UsageGate
-from vault.git_ops import TOKEN_ENV, ensure_vault
+from vault.git_ops import TOKEN_ENV, add_local_exclude, ensure_vault
 from vault_profiles import ReadOnlyMount, VaultProfile, get_profile_by_id
 
 logger = logging.getLogger(__name__)
@@ -48,12 +48,19 @@ def _setup_read_only_mount(
     If a non-symlink file/dir blocks the path, refuse loudly rather than
     deleting it.
     """
-    # 1. Clone or pull the read-only mirror
+    # 1. Clone or pull the read-only mirror. A config mirror passes a
+    # least-privilege read token (git_token_env) and sparse_exclude so secret
+    # files never materialise; the player book uses the defaults.
     mount_local = str(mount.local_path)
     logger.info(
         "Ensuring read-only mount %s at %s", mount.git_url, mount_local
     )
-    ensure_vault(mount.git_url, mount_local, latest_branch=True)
+    ensure_vault(
+        mount.git_url, mount_local,
+        latest_branch=mount.latest_branch,
+        token_env=mount.git_token_env or TOKEN_ENV,
+        sparse_exclude=tuple(mount.sparse_exclude),
+    )
 
     # 2. Resolve the symlink path inside the writable vault. Relative
     # mount_into paths are interpreted relative to the writable vault.
@@ -61,6 +68,9 @@ def _setup_read_only_mount(
         link_path = mount.mount_into
     else:
         link_path = writable_vault_path / mount.mount_into
+        # Keep the symlink out of the writable vault's git (never committed,
+        # pushed, or Quartz-published) regardless of the upstream .gitignore.
+        add_local_exclude(str(writable_vault_path), str(mount.mount_into))
     target = mount.local_path
 
     # 3. Create the parent dir if needed (e.g. for mount_into=foo/_player)
