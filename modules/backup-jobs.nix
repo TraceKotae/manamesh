@@ -59,6 +59,10 @@
         # ENABLED instance's pod is stopped (computed in hosts/msa2/backups.nix), the
         # disabled world's tree is cold and snapshots trivially.
         foundryvtt = { msa2Paths = [ "/var/lib/foundry/avernus" "/var/lib/foundry/pirates" ]; at = "03:55"; };
+        # vaultwarden (the password manager): SQLite db + attachments + the JWT rsa_key, all under
+        # /var/lib/vaultwarden. The pod is stopped during the snapshot so SQLite is quiesced
+        # (consistent); tiny tree. 04:00 = the next slot after foundry, inside the 03-07 UTC window.
+        vaultwarden = { msa2Paths = [ "/var/lib/vaultwarden" ]; at = "04:00"; };
       };
     };
   };

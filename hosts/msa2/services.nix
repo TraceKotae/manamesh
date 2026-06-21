@@ -161,6 +161,10 @@
     # as root (image default), so root 0700 agrees with what it writes. Backup-exempt (rolling
     # message cache — app/ntfy/README.md). NVMe (ADR-0014).
     "d /var/lib/ntfy 0700 root root -"
+    # vaultwarden (the password manager): SQLite db + attachments + the JWT rsa_key under /data.
+    # Vaultwarden runs as root (image default), so root 0700 agrees with what it writes — and 0700
+    # keeps the vault tree private. Backed up nightly (modules/backup-jobs.nix). NVMe (ADR-0014).
+    "d /var/lib/vaultwarden 0700 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -740,6 +744,35 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec ntfy-nginx nginx -s reload || true
+    '';
+  };
+
+  # vaultwarden — the password manager (app/vaultwarden/), replacing web-only bitwarden.com. H2S pod
+  # (the ntfy/n8n shape: sidecar + app + nginx). SQLite backend, so NO db container + NO db secret —
+  # the ONLY secret is the NB setup key. State (db.sqlite3 + attachments + the JWT rsa_key) on msa2
+  # NVMe at /var/lib/vaultwarden (tmpfiles above), backed up nightly (modules/backup-jobs.nix).
+  # Daniel-only inbound (acc_vaultwarden -> :443); /admin disabled + push OFF + SMTP unwired
+  # (app/vaultwarden/README.md). Upstream image (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  sops.secrets."vaultwarden_nb_setup_key".sopsFile = ../../app/vaultwarden/secrets.yaml;
+  sops.templates."vaultwarden-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."vaultwarden_nb_setup_key"}";
+
+  manamesh.pods.vaultwarden = {
+    enable = true;
+    dir = ../../app/vaultwarden;
+    netbird.keyFile = config.sops.templates."vaultwarden-nb.env".path;
+  };
+
+  # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
+  systemd.paths.vaultwarden-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.vaultwarden-cert-reload = {
+    description = "Reload vaultwarden's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec vaultwarden-nginx nginx -s reload || true
     '';
   };
 
