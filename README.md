@@ -1,23 +1,85 @@
 # manamesh
 
-Single repository for the home estate — declarative **NixOS + Docker** services on a **hosted NetBird** mesh. Architecture and rationale live in [`docs/adr/`](docs/adr/) (start at [ADR-0001](docs/adr/0001-record-architecture-decisions.md)); the build runs through [`implementation-checklist.md`](implementation-checklist.md); adding a service follows [`new-service-onboarding.md`](new-service-onboarding.md) and onboarding a friend's devices follows [`new-user-onboarding.md`](new-user-onboarding.md).
+One repository for a small home estate of self-hosted services — Nextcloud, GitLab, Matrix, a D&D recording pipeline, an AI vault assistant, and more — shared with a handful of friends over a private **NetBird** mesh. There is **no public attack surface**: services publish no public DNS and open no ports, and you reach them only as an authorized peer on the mesh. Everything is **declarative NixOS + Docker** and **GitOps** — the estate is changed by merging to `main`, after which the hardware converges itself.
 
-## Layout
+Every load-bearing choice — with its reasoning, alternatives, and consequences — is written down as an **Architecture Decision Record** in [`docs/adr/`](docs/adr/) ([index](docs/adr/README.md); 34 records and counting; start at [ADR-0001](docs/adr/0001-record-architecture-decisions.md)). This README summarizes those decisions and maps the repo; **the ADRs are the source of truth.**
+
+## Architecture
+
+### Mesh, not the internet
+
+- The mesh is **NetBird (hosted, Business)**, configured entirely as Terraform — groups, setup keys, policies, DNS, and posture checks ([ADR-0002](docs/adr/0002-netbird-hosted-business-as-code.md)). The dashboard is break-glass only and is auto-reverted on the next reconcile ([ADR-0022](docs/adr/0022-mesh-auto-reconcile.md)).
+- Services are reachable **only over the mesh**, under friendly `*.manamesh.org` names served by **split-horizon** NetBird DNS to authorized groups — no public records, no open ports ([ADR-0005](docs/adr/0005-pure-mesh-exposure-split-horizon-dns.md)). The estate's single standing public footprint is transactional-email DNS ([ADR-0023](docs/adr/0023-public-dns-transactional-email.md)).
+- Access is a **capability-group model** over default-deny: identity groups (`host_*`, `scar_*`, `frd_*`) are granted reach through capability groups (`acc_*`, `srv_acc_*`), one policy per protocol, with per-audience device **posture floors** ([ADR-0013](docs/adr/0013-access-control-model.md)). Traffic rides two planes — host agents for infrastructure, per-service sidecars for service traffic — over pinned WireGuard, with a micro-segmented underlay beneath the overlay ([ADR-0004](docs/adr/0004-all-mesh-connectivity.md)).
+
+### Services are pods
+
+- Each service is a **pod**: the app + its database + an nginx TLS terminator + a NetBird **sidecar**, sharing one network namespace; the sidecar is that service's only mesh peer ([ADR-0003](docs/adr/0003-per-service-pod.md)). nginx is the one reverse proxy and TLS terminator everywhere ([ADR-0012](docs/adr/0012-nginx-standard-proxy.md)).
+- TLS is **browser-trusted but never public**: a single in-house `*.manamesh.org` wildcard from Let's Encrypt via ACME **DNS-01**, bind-mounted read-only into each pod ([ADR-0006](docs/adr/0006-in-house-tls-acme-dns01-wildcard.md)).
+- Containers run as **plain `compose.yaml`** driven by a generic NixOS systemd module — the compose file is the real, runnable source of truth, and a host turns a service on with one `enable` line ([ADR-0007](docs/adr/0007-container-runtime-compose-systemd.md), [ADR-0016](docs/adr/0016-repository-and-nix-layout.md)).
+
+### GitOps that can't brick itself
+
+- The deploy path is deliberately **decoupled from the estate it deploys** ([ADR-0020](docs/adr/0020-gitops-engine-decoupled-deploy-path.md)): a **secret-less** GitHub Actions gate runs `nix flake check` — which *builds* every host's toplevel, not just evaluates it — and fast-forwards a `deploy` branch (fast build on a self-hosted msa2 runner, cloud fallback; [ADR-0024](docs/adr/0024-self-hosted-github-runner-build-gate.md)). Each host then **pulls and rebuilds** that branch on a ~5-minute timer with a detached apply, storage-aware health-check, and **auto-rollback** ([ADR-0008](docs/adr/0008-gitops-deploy-pull-runner.md)). The always-on Pi applies the mesh Terraform on its own timer ([ADR-0022](docs/adr/0022-mesh-auto-reconcile.md)). No part of the loop depends on a box it deploys.
+- Reconciliation is tiered: **hosts pull-only**, **mesh plan-then-apply**, **containers self-heal** via restart policy ([ADR-0018](docs/adr/0018-gitops-reconciliation-model.md)). Reboot-required changes (kernel, initrd, dbus) are **staged and orchestrated** in a maintenance window — never live-switched ([ADR-0021](docs/adr/0021-reboot-required-updates-orchestration.md)).
+- Every image is **pinned by tag + digest**; Renovate proposes upstream bumps ([ADR-0010](docs/adr/0010-image-pinning-renovate.md)). Custom images **build in-house** on GitLab CI with rootless BuildKit and publish to the GitLab registry, fed by a write-only monorepo mirror ([ADR-0017](docs/adr/0017-custom-image-build-and-gitlab-storage.md), [ADR-0025](docs/adr/0025-monorepo-mirror-and-registry-pull-path.md)); a **pin-bot** opens their digest-bump PRs ([ADR-0031](docs/adr/0031-custom-image-pin-bot.md)). You merge; the loop ships.
+
+  > `merge → CI builds every host & fast-forwards deploy → each host pulls + rebuilds (≤5 min, auto-rollback on failure); the Pi applies the mesh Terraform (≤5 min)`
+
+### Secrets
+
+- **sops-nix**: secrets are encrypted at rest in git, decrypted **unattended at boot** by each host's age key, and edited via **two YubiKeys** (admin + recovery) plus an offline break-glass key ([ADR-0009](docs/adr/0009-secrets-sops-nix.md)). Per-service secrets live in `app/<svc>/secrets.yaml`; shared/infra secrets in `secrets/`.
+
+### Storage & backups
+
+- **ZFS mirrors** on `nas` and `kopia` (declarative via disko); `/tank` is served to `msa2` over the mesh by **NFSv4.2**. Databases and latency-sensitive data sit on msa2 NVMe; bulk and media on the NAS ([ADR-0014](docs/adr/0014-storage-layout.md)).
+- Backups are **Kopia** with no per-engine dump logic: each service is gracefully stopped → snapshotted → started, orchestrated from msa2 into the ECC-protected `kopia` repo, on a scheduled-availability window ([ADR-0011](docs/adr/0011-backups-kopia.md)).
+
+### Eyes, and a kill switch
+
+- **Observability** is an *outside* observer: **Gatus** on the Pi black-box-probes every service over the mesh and watches cert expiry, while hosts push white-box health to it behind a **dead-man's switch**; alerts fan out to email (Mailgun) and self-hosted **ntfy** ([ADR-0033](docs/adr/0033-observability-gatus-ntfy.md), supersedes ADR-0015).
+- **Break-glass shutdown** is physical: a normally-off **reaper Pi** that, on power-on, gracefully powers the whole fleet down in order ([ADR-0026](docs/adr/0026-break-glass-fleet-shutdown-reaper.md)).
+
+## Services
+
+The bread-and-butter apps — **Nextcloud**, **n8n**, **ntfy**, and static sites (`dndlog`, `vault`) — are plain pods on the pattern above. The rest have their own ADRs:
+
+- **GitLab** — also runs as **EE-Free** ([ADR-0032](docs/adr/0032-gitlab-ce-to-ee-migration.md)) and doubles as the in-house image-build + registry engine ([ADR-0017](docs/adr/0017-custom-image-build-and-gitlab-storage.md)).
+- **Matrix** — friends-only Synapse with federation off and Element Call routed to the estate's own SFU ([ADR-0029](docs/adr/0029-matrix-friends-only-comms.md)).
+- **A/V stack** — a LiveKit SFU plus Foundry VTT world instances, with no third-party media path ([ADR-0028](docs/adr/0028-livekit-foundry-av-stack.md)).
+- **Recording pipeline** — Craig records D&D sessions; GitLab CI turns each session into transcripts, LLM notes, and published sites ([ADR-0027](docs/adr/0027-recording-pipeline.md)).
+- **obsidianai** — an agentic Matrix→Claude-Code assistant over the campaign vaults, with a read-only **infra** profile that answers questions about this very repo ([ADR-0030](docs/adr/0030-obsidianai-assistant.md), [ADR-0034](docs/adr/0034-obsidianai-infra-readonly.md)).
+
+## Repository layout
 
 ```
-flake.nix              # nixosConfigurations.{msa2,nas,kopia}
-hosts/<host>/          # per-host hardware + the pods it runs (services.nix)
-modules/               # base.nix, disko.nix, service-pod.nix (reusable)
-app/<svc>/             # one self-contained pod per service (compose + config)
-netbird/               # Terraform: mesh groups, keys, policies, DNS  (Phase 2)
-control/<device>/      # off-estate control Pis: rpi5 (tofu applier, ADR-0020/0022), rpi3-reaper (kill switch, ADR-0026)
-secrets/               # sops infra secrets                           (Phase 3)
-docs/adr/              # decisions
+flake.nix              nixosConfigurations.{msa2,nas,kopia}; netbird-only unstable overlay; sops devShell  (ADR-0016, 0019)
+hosts/<host>/          per-host hardware + the pods and users it runs (services.nix, *-users.nix)
+modules/               reusable NixOS: service-pod, netbird-host, deploy-pull, kopia-client, backup-jobs, …
+app/<svc>/             one self-contained pod per service — runnable compose.yaml + config + secrets.yaml  (ADR-0003, 0007)
+netbird/               Terraform for the mesh: groups, setup keys, policies, split-horizon DNS, posture     (ADR-0002, 0013)
+dns/                   Terraform for the one public footprint: transactional-email DNS                      (ADR-0023)
+ci/                    GitLab CI: the recording pipeline + the custom-image pin-bot                         (ADR-0027, 0031)
+control/<device>/      off-estate Pis: rpi5 (mesh tofu applier + Gatus observer), rpi3-reaper (kill switch) (ADR-0022, 0033, 0026)
+secrets/               sops-encrypted shared/infra secrets (per-service secrets live in app/<svc>/)         (ADR-0009)
+sites/                 static site sources published by the recording pipeline
+docs/adr/              the decisions — start here
+docs/                  runbooks, plans, handovers
 ```
 
-## Hosts
+## Hosts & deploying
 
-All three run the NixOS baseline (systemd-boot, key-only SSH, single-disk GPT ESP+ext4). Deploy:
+Three NixOS hosts, plus two off-estate control Pis (not part of the flake):
+
+| Host | Role |
+|------|------|
+| **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab, hosts the fast CI runner |
+| **nas** | ZFS mirror + NFS server; serves `/tank` over the mesh |
+| **kopia** | ZFS mirror holding the ECC-protected Kopia backup repo; wakes on a schedule |
+| **rpi5** (`control/`) | always-on — applies the mesh Terraform and runs Gatus, the outside observer |
+| **rpi3** (`control/`) | the reaper — normally off; power-on = graceful fleet shutdown |
+
+All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:
 
 ```sh
 nixos-rebuild switch --flake .#<host>                      # existing box
@@ -36,6 +98,9 @@ nix develop --command sops updatekeys app/<svc>/secrets.yaml          # re-key a
 
 The devShell also brings `age` / `ssh-to-age` / `jq`; system-level `pcscd` must be up for the YubiKey (see `flake.nix`).
 
-## Status
+## Where to look next
 
-**Phases 0–4 done** — the NixOS baseline; the per-service **pod pattern** (`modules/service-pod.nix`, gate fixture [`app/hello/`](app/hello/)); the NetBird **mesh as Terraform** (`netbird/`, default-deny, P2P storage triangle); **secrets** via sops-nix + YubiKeys (`secrets/`); and **storage** — ZFS mirrors on nas/kopia (standalone disko), **NFSv4.2** of `/tank` to msa2 over the mesh (~105 MB/s, the WireGuard line rate), and a **Kopia** repo server msa2 backs up to. **Phase 5 (GitOps engine) done** — and **decoupled from the deployed estate** (ADR-0020): a GitHub-Actions build-gate that fast-forwards a `deploy` branch, a per-host pull loop (`modules/deploy-pull.nix` — detached apply, storage-aware health-check + auto-rollback), the always-on **Pi control node** running terraform off-estate (`control/rpi5/`), and self-hosted Renovate. The loop is live and the fleet runs **NixOS 26.05** (reboot-required updates staged + orchestrated, ADR-0021). **Phase 5.1/5.2 done** — in-house `*.manamesh.org` wildcard TLS (ACME DNS-01) + the NetBird split-horizon DNS zone, and GitLab as an image-build + registry engine. **Phase 6 done** — **Nextcloud** is live at `nextcloud.manamesh.org`: the first service deployed *entirely through the loop* (no hand-deploy) and the first multi-container shared-netns pod (`sidecar + postgres + redis + nextcloud-fpm + nginx + cron`), with browser-trusted TLS and ACL-enforced access via `acc_nextcloud`. Next is **Phase 7** (custom, pipeline-built services) — see [`implementation-checklist.md`](implementation-checklist.md).
+- **[`docs/adr/`](docs/adr/)** — the decisions and their rationale ([index](docs/adr/README.md)).
+- **[`implementation-checklist.md`](implementation-checklist.md)** — the phased build plan and gates.
+- **[`new-service-onboarding.md`](new-service-onboarding.md)** — adding a service pod; **[`new-user-onboarding.md`](new-user-onboarding.md)** — enrolling a friend's devices.
+- **`docs/runbook-*.md`** — operating the live services (backups, Foundry/LiveKit, obsidianai, claude-usage, campaigns).
