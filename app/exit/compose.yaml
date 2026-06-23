@@ -40,7 +40,7 @@ services:
   egress:
     # Pipeline-built (app/exit/Dockerfile); pinned by the CI pin-bot. BOOTSTRAP placeholder — the
     # first exit:pin run rewrites it (ADR-0031); the pod is enabled only after that pin lands.
-    image: registry.manamesh.org/manamesh/manamesh/exit:bootstrap@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: registry.manamesh.org/manamesh/manamesh/exit:70bfeca4@sha256:17272510016511c6160b3b4b34d78904cf1a1bddbb1c24ec16d30259d0e4fe0a
     container_name: exit-egress
     network_mode: "service:sidecar"      # share the sidecar's netns (wt0 + the routing)
     cap_add:
