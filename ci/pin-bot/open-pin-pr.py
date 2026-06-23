@@ -52,6 +52,7 @@ PIN_MAP = {
     "whisper": {"whisper": ["app/whisper/compose.yaml"]},
     "obsidianai": {"obsidianai": ["app/obsidianai/compose.yaml"]},
     "nextcloud": {"nextcloud": ["app/nextcloud/compose.yaml"]},
+    "exit": {"exit": ["app/exit/compose.yaml"]},
     "dnd-worker": {"dnd-worker": ["ci/recording-pipeline.yml", "app/dnd-worker/compose.yaml"]},
     "craig": {
         "craig": ["app/craig/compose.yaml"],
