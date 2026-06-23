@@ -264,6 +264,22 @@ resource "netbird_setup_key" "claude_usage" {
   ]
 }
 
+# exit — the Mullvad exit-node pod (ADR-0037). The sidecar is the ROUTING PEER; scar_exit is its only
+# group (identity-only — nothing reaches it inbound, and it consumes nothing over the mesh: the egress
+# sidecar's Mullvad WireGuard handshake + the forwarded devices' traffic are plain egress through the
+# netns). Persistent peer; identity survives pod down/up via the nb-state volume. Source-of-truth for
+# NB_SETUP_KEY -> sops app/exit/secrets.yaml.
+resource "netbird_setup_key" "exit" {
+  name           = "scar-exit"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_exit.id,
+  ]
+}
+
 # dndlog + vault — Phase 8 item 2, P4: the two static-site pods (hello-class H2S — nginx +
 # wildcard + RO bind of /var/lib/sites/<site>; upstream nginx:alpine, NOT pipeline-built).
 # Persistent peers so the dndlog./vault.manamesh.org A-records (cycle B) stay stable.

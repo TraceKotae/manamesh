@@ -1,0 +1,85 @@
+# 37. Mullvad exit node: opt-in egress obfuscation for Daniel's devices
+
+- Status: Accepted
+- Date: 2026-06-23
+- Deciders: Daniel
+
+## Context
+
+Every estate peer reaches the internet by *plain* outbound through its own (sidecar) network
+namespace — there is no traffic steering, no NAT, no routing layer. ADR-0005 is deliberately
+pure-mesh: mesh-internal exposure only, with unsteered egress. Daniel wants his *own* devices to be
+able to send their internet traffic out through **Mullvad** for obfuscation — destinations should see
+a Mullvad IP instead of the device's, and the local network / ISP should see only encrypted
+WireGuard, not the destinations. This is the estate's first deliberate egress-steering requirement.
+
+NetBird (the mesh, ADR-0002) implements this natively as an **exit node**: a peer that advertises a
+default route (`0.0.0.0/0`, and `::/0` since NetBird 0.68 — the estate runs 0.71.4) which client
+peers in the route's *distribution groups* may opt into. The provider (`netbirdio/netbird` 0.0.9)
+already exposes `netbird_route` and `netbird_nameserver_group`, so the whole thing stays declarative
+under ADR-0022 (the Pi auto-reconciles tofu; the dashboard is break-glass) — no provider bump, no
+dashboard management.
+
+## Decision
+
+Add the exit node as a **per-service pod on msa2** (ADR-0003) — never host-installed software, so the
+routing layer is contained to one network namespace and cannot touch the host, the deploy loop, or
+any other service. The pod is two containers sharing the sidecar's netns:
+
+- **`sidecar`** — the stock pinned `netbird` image, unchanged. It is the pod's sole mesh peer and the
+  **routing peer**: a `netbird_route` for `0.0.0.0/0` (+ `::/0`) names this peer, so an opted-in
+  device's default route tunnels here over the mesh.
+- **`egress`** — a small custom image (ADR-0017: alpine + wireguard-tools + iproute2 + nftables). Its
+  entrypoint, inside the shared netns, runs **Mullvad as a raw WireGuard interface** (`mlv0`; the
+  private key is the pod's only new secret, sops per ADR-0009 — no Mullvad app or daemon) and chains
+  the forwarded mesh traffic into it: per-netns IP forwarding, a dedicated routing table reached by an
+  `iif wt0` rule (only *forwarded* traffic is steered — the sidecar's own NetBird underlay and
+  Mullvad's handshake keep the real WAN, so devices still hole-punch Direct rather than relay), its
+  own SNAT onto `mlv0`, and a **kill-switch** that drops forwarded traffic when the tunnel is down so
+  nothing ever leaks out msa2's WAN.
+
+Access is **opt-in per device** (the NetBird client's exit-node toggle; account-wide Auto-Apply stays
+OFF) and scoped to one consumer group `acc_exit`. The NetBird-minimum policy (`acc_exit → scar_exit`
+over ICMP, posture-gated like every human grant) makes the routing peer usable; the route itself
+carries no `access_control_groups`, so a device's internet egress is not per-destination filtered —
+by design, it is an exit node. **Full leak prevention:** a `netbird_nameserver_group` pushes Mullvad's
+public no-log DNS (`194.242.2.2`) to `acc_exit`, IPv6 is routed (`::/0`), and the kill-switch fails
+closed.
+
+Pilot scope: the distribution group `acc_exit` holds **one device — Daniel's phone
+(`daniel-pixel6`)**. Adding more of his devices later is a one-line `peers` append; friends are never
+added (this is personal egress obfuscation, the acc_vault / acc_n8n posture).
+
+## Consequences
+
+- **First deliberate egress-steering in the estate — a scoped exception to ADR-0005**, limited to
+  Daniel's own devices, opt-in, and contained to a single pod netns (the host, deploy loop, and other
+  services live in different namespaces and are untouched).
+- Throughput is bounded by msa2's home upload bandwidth and the egress container's WireGuard; a mobile
+  device backhauls to home then out Mullvad (inherent to self-hosted-exit + commercial VPN).
+  Mesh-internal traffic (the 100.x overlay) is unaffected — only `0.0.0.0/0` / `::/0` is steered.
+- The NetBird underlay stays Direct because only forwarded traffic is policy-routed into Mullvad.
+- Adds one always-on pod and a Mullvad-account dependency (a generated WireGuard key, rotatable in
+  sops). The pod has no inbound mesh surface (identity-only `scar_exit`); nothing reaches it.
+- Verification is on the phone: `am.i.mullvad.net` shows the Mullvad exit IP, a DNS-leak check shows
+  Mullvad's resolver, toggling the exit off restores the real IP (no off-state DNS breakage — the
+  resolver is reachable both ways), and dropping `mlv0` proves the kill-switch (traffic fails rather
+  than leaking msa2's IP).
+
+## Alternatives considered
+
+- **Host-level routing on msa2** — rejected: violates "nothing is host-installed on msa2"; welds a
+  recovery-hostile routing / second-VPN layer onto the most critical box, where a mistake can sever
+  the mesh / deploy path used to fix it.
+- **A dedicated exit box or VM** — rejected for now: the pod netns already provides the isolation a
+  dedicated box would buy, with no new hardware or infra concept. Revisit if throughput outgrows
+  msa2's uplink or the exit role needs its own failure domain.
+- **Mullvad's app / daemon in the container** — rejected: a stateful, account-login daemon is
+  heavyweight and non-declarative next to a raw WireGuard interface with the key in sops, which gives
+  the identical tunnel.
+- **Setting the pod's default route to Mullvad (no policy routing)** — rejected: it would force the
+  NetBird underlay through Mullvad too, so devices could no longer hole-punch Direct to the exit
+  (relay-capped throughput) and Mullvad's own handshake would need a routing exception.
+- **In-tunnel Mullvad DNS (`10.64.0.1`)** — rejected in favour of the public `194.242.2.2`: the
+  in-tunnel resolver is only reachable while the exit is on, so it would break DNS whenever a device
+  toggles the exit off.

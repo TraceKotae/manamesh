@@ -353,6 +353,21 @@ resource "netbird_group" "srv_acc_monitor" {
   peers = [data.netbird_peer.rpi5.id]
 }
 
+# acc_exit -> the Mullvad exit node (ADR-0037) — the DISTRIBUTION group for the 0.0.0.0/0 + ::/0
+# routes (routes.tf, cycle C): its members are the devices that may OPT IN to route their internet
+# traffic out through Mullvad (NetBird's per-device exit-node toggle; account-wide Auto-Apply stays
+# OFF). NOT a service-access group — there is no scar_exit:443 surface; the only policy is the
+# NetBird-minimum acc_exit -> scar_exit ICMP routing-peer reachability (policies.tf), posture-gated
+# like every human grant. Pilot: Daniel's phone ONLY; more of his devices are a one-line peers
+# append — friends are NEVER added here (this is personal egress obfuscation, the acc_vault/acc_n8n
+# posture). Declarative membership (the phone enrolled long ago; auto_groups can't retag it).
+resource "netbird_group" "acc_exit" {
+  name = "acc_exit"
+  peers = [
+    data.netbird_peer.daniel_pixel6.id, # pilot device (ADR-0037); opts in via the NetBird app
+  ]
+}
+
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
 resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
 resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
@@ -392,3 +407,11 @@ resource "netbird_group" "scar_claude_usage" { name = "scar_claude_usage" }
 # :443; Daniel-only password vault, mesh-only. NOT scar_vault (the private Quartz SITE) — distinct pod,
 # distinct identity. SQLite backend, no DB container.
 resource "netbird_group" "scar_vaultwarden" { name = "scar_vaultwarden" }
+# exit — the Mullvad exit-node pod (ADR-0037). scar_exit is IDENTITY-ONLY but plays a role no other
+# scar_ does: it is the ROUTING PEER (routes.tf names it as the 0.0.0.0/0 + ::/0 route `peer`) and
+# the policy DESTINATION of the ICMP routing-peer reachability grant (acc_exit -> scar_exit). NO
+# inbound service surface, and the pod consumes nothing over the mesh — the egress sidecar runs a
+# Mullvad WireGuard tunnel and forwards opted-in devices' traffic out, all inside the pod netns (the
+# isolation boundary, ADR-0003). Attribute-less, seeded solely by the exit key's auto_groups (the
+# scar_* convention). Persistent peer; identity survives pod down/up via the nb-state volume.
+resource "netbird_group" "scar_exit" { name = "scar_exit" }

@@ -559,3 +559,25 @@ resource "netbird_policy" "acc_status_tcp" {
     destinations  = [netbird_group.scar_status.id]
   }
 }
+
+# acc_exit -> scar_exit (ICMP) (ADR-0037) — the NetBird-MINIMUM policy that lets a distribution-group
+# device USE the exit node: a route is only usable by peers that have an allowing policy to the
+# routing peer, and ICMP (source -> routing peer) is the documented minimum
+# (docs.netbird.io/how-to/configuring-default-routes-for-internet-traffic). The forwarded internet
+# traffic itself is NOT gated here — the route (routes.tf, cycle C) carries no access_control_groups,
+# so an opted-in device's egress is unfiltered BY DESIGN (it IS an exit node). Human source => the
+# acc_baseline hygiene floor applies (every acc_* grant), so a device below baseline fails CLOSED
+# (can't use the exit). One-way; posture-gated.
+resource "netbird_policy" "acc_exit_icmp" {
+  name                  = "acc_exit_icmp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "exit-routing-peer-reachability"
+    action        = "accept"
+    protocol      = "icmp"
+    bidirectional = false
+    sources       = [netbird_group.acc_exit.id]
+    destinations  = [netbird_group.scar_exit.id]
+  }
+}

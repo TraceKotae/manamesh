@@ -69,6 +69,14 @@ output "setup_key_claude_usage" {
   sensitive = true
 }
 
+# exit — the Mullvad exit-node pod (ADR-0037). Read on the Pi (`sudo manamesh-tofu output -raw
+# setup_key_exit`) after the identity applies, then placed into app/exit/secrets.yaml (sops) for the
+# pod deploy.
+output "setup_key_exit" {
+  value     = netbird_setup_key.exit.key
+  sensitive = true
+}
+
 output "setup_key_dndlog" {
   value     = netbird_setup_key.dndlog.key
   sensitive = true
