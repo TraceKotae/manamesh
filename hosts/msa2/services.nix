@@ -443,6 +443,29 @@
   # No manamesh-ci join: claude-usage's consumers reach it over the MESH, not the CI docker network.
   systemd.services.manamesh-pod-claude-usage.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
 
+  # exit — the Mullvad exit-node pod (ADR-0037): a NetBird sidecar (the ROUTING PEER, advertising
+  # 0.0.0.0/0 + ::/0 via netbird/routes.tf) + a Mullvad raw-WireGuard egress container, sharing one
+  # netns (app/exit/). The forwarding/SNAT/kill-switch live INSIDE the pod netns — never on msa2's
+  # host (ADR-0037). S2S-shaped (no nginx/DNS/TLS), exposes nothing inbound (scar_exit is identity-
+  # only; the sole policy is acc_exit -> scar_exit ICMP) and consumes nothing over the mesh. TWO sops
+  # secrets: the sidecar's NB_SETUP_KEY + the lone Mullvad WireGuard private key (the non-secret server
+  # selection is git-visible in app/exit/compose.yaml). Pipeline-built egress image, so the unit needs
+  # the registry deploy token (DOCKER_CONFIG, the claude-usage/whisper pattern).
+  sops.secrets."exit_nb_setup_key".sopsFile = ../../app/exit/secrets.yaml;
+  sops.secrets."exit_mullvad_private_key".sopsFile = ../../app/exit/secrets.yaml;
+  sops.templates."exit-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."exit_nb_setup_key"}";
+  sops.templates."exit-mullvad.env".content =
+    "MULLVAD_PRIVATE_KEY=${config.sops.placeholder."exit_mullvad_private_key"}";
+
+  manamesh.pods.exit = {
+    enable = true;
+    dir = ../../app/exit;
+    netbird.keyFile = config.sops.templates."exit-nb.env".path;
+    environmentFiles = [ config.sops.templates."exit-mullvad.env".path ];
+  };
+  systemd.services.manamesh-pod-exit.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
+
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.craig-cert-reload = {
     wantedBy = [ "multi-user.target" ];
