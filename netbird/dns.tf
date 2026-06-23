@@ -45,6 +45,25 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.srv_acc_monitor.id,    # the Pi (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
     netbird_group.acc_status.id,         # Daniel resolves status.manamesh.org (Phase 9, ADR-0033, Increment 4; the dashboard)
     netbird_group.acc_vaultwarden.id,    # Daniel resolves vaultwarden.manamesh.org (the password manager; Daniel-only)
+    netbird_group.acc_exit.id,           # exit-node users resolve mesh names via the zone, NOT Mullvad (ADR-0037)
+  ]
+}
+
+# Mullvad public no-log DNS for the exit-node users (ADR-0037). Pushed to acc_exit so a device
+# routing through the exit resolves names via Mullvad (no DNS leak); primary = true makes it the
+# resolver for all NON-manamesh.org domains (the zone above wins for mesh names, as a custom zone).
+# 194.242.2.x is Mullvad's PUBLIC resolver — reachable both THROUGH the tunnel and DIRECTLY — so DNS
+# still works when the device toggles the exit OFF (unlike the in-tunnel 10.64.0.1). Consequence: an
+# acc_exit device always uses Mullvad DNS, on- or off-exit (the "full leak prevention" choice).
+resource "netbird_nameserver_group" "mullvad_dns" {
+  name        = "mullvad-dns"
+  description = "Mullvad public DNS for exit-node users (ADR-0037)"
+  enabled     = true
+  primary     = true # resolves every non-manamesh.org domain for acc_exit (domains list is empty)
+  groups      = [netbird_group.acc_exit.id]
+  nameservers = [
+    { ip = "194.242.2.2", ns_type = "udp", port = 53 },
+    { ip = "194.242.2.3", ns_type = "udp", port = 53 },
   ]
 }
 
