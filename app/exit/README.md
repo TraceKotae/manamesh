@@ -50,6 +50,43 @@ race). Then: `am.i.mullvad.net` shows the Mullvad IP (`mullvad_exit_ip: true`); 
 shows Mullvad's resolver; toggling the exit off restores the real IP;
 `docker exec exit-egress ip link set mlv0 down` must make traffic **fail**, never show msa2's home IP.
 
+## Enable / disable for a device
+
+Two independent layers — *availability* (declared in git, the approval gate) and *use* (a runtime
+toggle on the device):
+
+**Make it available to a device** (one-line PR — the approval gate, ADR-0002):
+- Append the device's enrolled peer to `acc_exit.peers` in `netbird/groups.tf` (it must already be a
+  mesh peer). After the next Pi reconcile (~5 min) it receives the `0.0.0.0/0` + `::/0` route as a
+  *selectable* exit node, plus the Mullvad DNS.
+- Revoke: remove it from `acc_exit.peers` — the route + Mullvad DNS drop on the next reconcile.
+
+**Use it on the device** (runtime, opt-in — account Auto-Apply is OFF, so it is NEVER automatic):
+- NetBird client → *Exit nodes* / *Use exit node* → select `exit`. On Android, disconnect +
+  reconnect once (the DNS-at-establishment race).
+- Stop using it: toggle the exit node **off** in the client — immediate, no config change.
+
+Only `0.0.0.0/0` + `::/0` (internet) is steered; mesh traffic (`100.x`) never goes through the exit.
+
+## Availability — do NOT put the admin machine (nixmain) on it
+
+The exit is a **single routing peer** (no HA) and the pod runs **on msa2**, so it is *down* whenever
+the pod crashes/redeploys, the Mullvad tunnel drops, a deploy quarantines, **or msa2 itself is down**.
+
+A device with the exit *enabled* when it goes down loses general internet until it recovers or you
+toggle the exit off: the `0.0.0.0/0` route points at a dead peer and the kill-switch fails **closed**
+(no leak, but no internet either). Mesh traffic (`100.x`) and DNS still work (Mullvad's public
+resolver is reachable directly) — but web/egress is gone.
+
+⚠️ **`nixmain` (the admin workstation) must NOT be in `acc_exit` for now.** It is the machine you
+would use to diagnose and fix the estate, and because the pod lives on msa2 a *msa2-down* incident
+takes the exit down at the same moment — so an exit-dependent nixmain could lose internet exactly
+when you need it to fix things. Keep the admin machine's egress independent and reliable.
+
+The phone pilot is safe because using the exit is **opt-in and occasional**: if it's down you simply
+don't enable it. Before any device *relies* on the exit continuously, add HA (a second routing peer
+on another box) and/or move the exit off msa2.
+
 ## Notes
 
 - IPv6 is routed best-effort; if the pod netns lacks IPv6, v6 fails **closed** (kill-switch), never

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-23
 - Deciders: Daniel
+- Amended: 2026-06-23 — availability/SPOF caveat. The exit is a SINGLE routing peer and the pod runs on msa2, so it is down whenever msa2/the pod is; a device that has it enabled then loses egress until recovery (the kill-switch fails closed — no leak, no internet). Keep the admin workstation (`nixmain`) OUT of `acc_exit`; before any device relies on the exit continuously, add a second routing peer (HA) and/or move the exit off msa2. Enable/disable how-to + this caveat are in `app/exit/README.md`.
 
 ## Context
 

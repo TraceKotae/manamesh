@@ -360,7 +360,10 @@ resource "netbird_group" "srv_acc_monitor" {
 # NetBird-minimum acc_exit -> scar_exit ICMP routing-peer reachability (policies.tf), posture-gated
 # like every human grant. Pilot: Daniel's phone ONLY; more of his devices are a one-line peers
 # append — friends are NEVER added here (this is personal egress obfuscation, the acc_vault/acc_n8n
-# posture). Declarative membership (the phone enrolled long ago; auto_groups can't retag it).
+# posture); NEITHER is nixmain — the admin workstation must keep INDEPENDENT egress, since a down
+# exit pod = no internet for an exit-USING device and the pod is on msa2 (so msa2-down kills both;
+# app/exit/README.md "Availability"). Declarative membership (the phone enrolled long ago;
+# auto_groups can't retag it).
 resource "netbird_group" "acc_exit" {
   name = "acc_exit"
   peers = [
