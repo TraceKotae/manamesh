@@ -332,6 +332,7 @@ def test_stage_done_hidden_by_fresh_ingest_commit(campaign):
 def dm_vault(campaign, tmp_path):
     bare = tmp_path / "dmvault.git"
     _git(["init", "-q", "--bare", str(bare)], cwd=tmp_path)
+    _git(["config", "receive.advertisePushOptions", "true"], cwd=bare)  # land+enqueue pushes -o ci.skip
     seed = tmp_path / "dmseed"
     _git(["clone", "-q", str(bare), str(seed)], cwd=tmp_path)
     adir = seed / "vault" / "session-analysis" / "descent-into-avernus"
@@ -437,7 +438,7 @@ def content_repo(campaign, tmp_path):
     return bare
 
 
-def test_land_enqueue_lands_and_writes_job_file(campaign, content_repo, monkeypatch):
+def test_land_enqueue_lands_and_writes_job_file(campaign, content_repo, dm_vault, monkeypatch):
     monkeypatch.setenv("CAMPAIGN", "avernus")
     merges = []
     monkeypatch.setattr(
@@ -463,14 +464,52 @@ def test_land_enqueue_lands_and_writes_job_file(campaign, content_repo, monkeypa
     assert payload["transcript_path"] == f"_recordings/transcripts/{SESSION}/transcript.txt"
     assert payload["job_file"] == f"recording-jobs/pending/{SESSION}__notes.json"
 
+    # 3. recording_analysis job-file committed to the DM vault (avernus -> dm mode)
+    assert _bare_log_subjects(dm_vault, "main")[0] == f"enqueue({SESSION}): recording_analysis job"
+    ap = json.loads(subprocess.run(
+        ["git", "show", f"main:recording-jobs/pending/{SESSION}__analysis.json"],
+        cwd=dm_vault, check=True, capture_output=True, text=True,
+    ).stdout)
+    assert ap["analysis_mode"] == "dm"
+    assert ap["analysis_dir"] == "descent-into-avernus"
+    assert ap["transcript_path"] == f"_recordings_avernus/transcripts/{SESSION}/transcript.txt"
+    assert ap["job_file"] == f"recording-jobs/pending/{SESSION}__analysis.json"
 
-def test_land_enqueue_idempotent_when_job_file_present(campaign, content_repo, monkeypatch):
+
+def test_land_enqueue_pirates_uses_player_mode(campaign, content_repo, dm_vault, monkeypatch):
+    # reuse the content_repo bare for pirates' content so the notes enqueue lands
+    monkeypatch.setitem(config.CONTENT_REPOS, "pirates", "campaigns/descent-into-avernus")
+    monkeypatch.setenv("CAMPAIGN", "pirates")
+    monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: "merged (!1)")
+    cli.cmd_land_enqueue()
+    ap = json.loads(subprocess.run(
+        ["git", "show", f"main:recording-jobs/pending/{SESSION}__analysis.json"],
+        cwd=dm_vault, check=True, capture_output=True, text=True,
+    ).stdout)
+    assert ap["analysis_mode"] == "player"
+    assert ap["analysis_dir"] == "pirate-campaign"
+    assert ap["transcript_path"] == f"_recordings_pirates/transcripts/{SESSION}/transcript.txt"
+
+
+def test_land_enqueue_skips_analysis_when_no_mode(campaign, content_repo, monkeypatch):
+    # A campaign with a content repo but no analysis mode enqueues notes only — and
+    # must NOT try to clone the DM vault (no dm_vault fixture here proves the skip).
+    monkeypatch.setenv("CAMPAIGN", "avernus")
+    monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: "merged (!1)")
+    monkeypatch.setattr(config, "ANALYSIS_MODES", {})
+    cli.cmd_land_enqueue()
+    assert _bare_log_subjects(content_repo, "main")[0] == f"enqueue({SESSION}): recording_notes job"
+
+
+def test_land_enqueue_idempotent_when_job_file_present(campaign, content_repo, dm_vault, monkeypatch):
     monkeypatch.setenv("CAMPAIGN", "avernus")
     monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: "already merged (!1)")
     cli.cmd_land_enqueue()
-    before = _bare_log_subjects(content_repo, "main")
-    cli.cmd_land_enqueue()  # same job-file -> gitrepo.commit returns False -> no new commit
-    assert _bare_log_subjects(content_repo, "main") == before
+    before_content = _bare_log_subjects(content_repo, "main")
+    before_dm = _bare_log_subjects(dm_vault, "main")
+    cli.cmd_land_enqueue()  # same job-files -> gitrepo.commit returns False -> no new commit
+    assert _bare_log_subjects(content_repo, "main") == before_content
+    assert _bare_log_subjects(dm_vault, "main") == before_dm
 
 
 def test_land_enqueue_rejects_unknown_campaign(campaign, monkeypatch):
@@ -512,7 +551,7 @@ def content_repo_ignore_all(campaign, tmp_path):
     return bare
 
 
-def test_land_enqueue_commits_under_ignore_all_gitignore(campaign, content_repo_ignore_all, monkeypatch):
+def test_land_enqueue_commits_under_ignore_all_gitignore(campaign, content_repo_ignore_all, dm_vault, monkeypatch):
     """Hardening regression: even when the content repo's ignore-all .gitignore
     forgot `!recording-jobs/**`, land+enqueue force-adds the job-file so it lands
     in the committed tree (without `force=True` the stage would crash on a

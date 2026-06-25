@@ -144,3 +144,45 @@
   effort: high
   max_turns: 50
   quartz_render: false
+
+# Stage 2b (ADR-0038): the DM's PRIVATE analysis vault (avernus-dm-vault),
+# HEADLESS. The CI land+enqueue drops recording-jobs/pending/<s>__analysis.json
+# here (avernus -> dm mode, pirates -> player mode); this profile's scanner
+# consumes it and the recording_analysis handler writes
+# vault/session-analysis/<dir>/<date>_{dm,player}-analysis.md + _table-dynamics.md,
+# direct-pushed to main (push: Maintainers — loosened from "No one" for ADR-0038;
+# obsidianai-bot is a campaigns Maintainer, so the DEFAULT token writes it). A
+# main + vault/** push fires the repo's OWN publish CI -> vault.manamesh.org/
+# avernus-dm, so quartz_render is false. It mounts BOTH campaigns' -recordings
+# repos (the analysis reads whichever campaign's transcript) at
+# _recordings_<campaign>; NO _player mount and NO entity index — analysis reads
+# only the transcript + prior analyses. Separate from the interactive `dnd`
+# assistant profile (its own clone of the same repo).
+- id: dm_analysis
+  display_name: DM Analysis
+  git_url: "https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git"
+  worker_vault_path: /data/vaults/dm-analysis/work
+  index_path: /data/vaults/dm-analysis/index    # unused (headless: no FTS index)
+  system_prompt_file: recording_analysis.md      # the handler loads this directly
+  taxonomy: dnd
+  matrix_presence: false
+  scan_recording_jobs: true
+  read_only_mounts:
+    # Both campaigns' transcript homes, mounted READ-ONLY at _recordings_<campaign>
+    # (audio sparse-excluded). The analysis job's transcript_path names the right
+    # one. Default OBSIDIANAI_GITLAB_TOKEN reads them (campaigns Maintainer).
+    - git_url: "https://gitlab.manamesh.org/campaigns/descent-into-avernus-recordings.git"
+      local_path: /data/vaults/dm-analysis/ro/avernus-recordings
+      mount_into: _recordings_avernus
+      sparse_exclude: ["recordings/"]
+      latest_branch: false
+    - git_url: "https://gitlab.manamesh.org/campaigns/pirate-campaign-recordings.git"
+      local_path: /data/vaults/dm-analysis/ro/pirates-recordings
+      mount_into: _recordings_pirates
+      sparse_exclude: ["recordings/"]
+      latest_branch: false
+  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  model: opus
+  effort: high
+  max_turns: 50
+  quartz_render: false

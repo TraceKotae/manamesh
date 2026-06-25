@@ -1,9 +1,18 @@
-"""Agentic recording-notes job handler (ADR-0038).
+"""Agentic recording job handlers (ADR-0038): recording_notes + recording_analysis.
 
 A recording job hands a transcribed D&D session to a Claude Code agent running
-INSIDE the campaign content vault: the agent reads the transcript, writes the
-session note, and MERGE-updates the entity files the session touches — reading
-each file before it edits it. The worker then commits the agent's diff.
+INSIDE a campaign vault, and the worker commits the agent's diff. Two job types
+share the `_run_recording_job` core (differing only in prompt / write-roots /
+task-block / entity-index toggle):
+  - **recording_notes** — in a player content vault: write the session note +
+    MERGE-update the entity files the session touches (read-before-write).
+  - **recording_analysis** (Stage 2b) — in the DM's private avernus-dm-vault:
+    write the DM/player session analysis + table dynamics (reads prior analyses
+    for deltas; touches nothing but vault/session-analysis/).
+
+For notes the agent reads the transcript, writes the session note, and
+MERGE-updates the entity files the session touches — reading each file before it
+edits it. The worker then commits the agent's diff.
 
 This structurally dissolves the entity-overwrite data-loss bug of the old
 single-shot pipeline (`app/dnd-worker/app/notes.py`): there, the model picked
@@ -55,6 +64,11 @@ WEB_FETCHES_DIR = "/data/web-fetches"
 # violation — the guard rejects it before the commit.
 NOTES_WRITE_ROOTS = ("vault", "recording-jobs")
 
+# Analysis writes ONLY the two session-analysis docs (+ the queue archive) — it
+# must never touch the DM's prep, entities, scenes, or world-state. Tighter than
+# notes: the diff-scope guard matches these as path PREFIXES (Stage 2b).
+ANALYSIS_WRITE_ROOTS = ("vault/session-analysis", "recording-jobs")
+
 # The queue dir is portal infra that must commit regardless of the content
 # repo's ignore-all .gitignore — force-staged in commit_and_push so a forgotten
 # `!recording-jobs/**` whitelist can't silently drop the pending->done archive
@@ -80,9 +94,30 @@ def handle_recording_notes(
     )
 
 
+def handle_recording_analysis(
+    job: dict,
+    api_client: Bee1Client,
+    config: Settings,
+    profile: VaultProfile,
+) -> dict:
+    """Process a recording_analysis job (ADR-0038 Stage 2b): write the DM-side
+    (or player-side) session analysis + table dynamics into the DM's PRIVATE
+    avernus-dm-vault. The agent reads the transcript + recent prior analyses (for
+    deltas) and writes the two date-stable docs under vault/session-analysis/."""
+    return _run_recording_job(
+        job, api_client, config, profile,
+        prompt_file="recording_analysis.md",
+        write_roots=ANALYSIS_WRITE_ROOTS,
+        index_mounts=False,
+        build_index=False,             # analysis reads transcript + prior analyses,
+                                       # never the DM entity index
+        commit_kind="analysis",
+    )
+
+
 # ---------------------------------------------------------------------------
-# Shared core (recording_analysis, Stage 2b, reuses this with a different
-# prompt / write-root / index-mounts).
+# Shared core (recording_notes + recording_analysis reuse this with a different
+# prompt / write-roots / task-block / entity-index toggle).
 # ---------------------------------------------------------------------------
 
 
@@ -96,6 +131,7 @@ def _run_recording_job(
     write_roots: tuple[str, ...],
     index_mounts: bool,
     commit_kind: str,
+    build_index: bool = True,
 ) -> dict:
     payload = job["payload"]
     if isinstance(payload, str):
@@ -129,9 +165,15 @@ def _run_recording_job(
         )
         return {"status": "already_done", "session": session, "vault_id": profile.id}
 
-    # 3. Assemble the prompt: own system prompt + entity index + task block.
+    # 3. Assemble the prompt: own system prompt + (notes only) entity index + task.
+    task_block = (
+        _build_analysis_task_block(payload)
+        if commit_kind == "analysis"
+        else _build_task_block(payload)
+    )
     prompt_text = _assemble_recording_prompt(
         payload, profile, prompt_file=prompt_file, index_mounts=index_mounts,
+        build_index=build_index, task_block=task_block,
     )
 
     # 4. Run the agent inside the content vault (cwd = worker_vault_path).
@@ -157,7 +199,7 @@ def _run_recording_job(
     #    force_paths keeps the recording-jobs/ archive committing even if a repo
     #    forgot the `!recording-jobs/**` whitelist (see FORCE_STAGE_ROOTS).
     push = commit_and_push(
-        vault_path, f"notes: session {session} (agentic, ADR-0038)",
+        vault_path, f"{commit_kind}: session {session} (agentic, ADR-0038)",
         token_env=token_env, force_paths=FORCE_STAGE_ROOTS,
     )
     if not push.success:
@@ -230,30 +272,35 @@ def _assemble_recording_prompt(
     *,
     prompt_file: str,
     index_mounts: bool,
+    build_index: bool,
+    task_block: str,
 ) -> str:
     """Build the single -p prompt: the recording system prompt (loaded STANDALONE
     — no _base.md, whose WEB/QUARTZ/GIT sections don't apply to a closed
-    transcript->vault job; validated in the Stage-1 spike), the entity index,
-    and the task block. Mirrors assemble_prompt's tag structure exactly."""
+    transcript->vault job; validated in the Stage-1 spike), the entity index (notes
+    only — analysis passes build_index=False), and the task block. Mirrors
+    assemble_prompt's tag structure exactly."""
     system_prompt = (PROMPTS_DIR / prompt_file).read_text(encoding="utf-8")
 
-    extra_roots = (
-        [m.local_path for m in profile.read_only_mounts] if index_mounts else []
-    )
-    entity_index = build_entity_index_from_vault(
-        profile.worker_vault_path, extra_roots=extra_roots,
-    )
-    entity_index_text = format_entity_index(entity_index)
-    logger.info(
-        "Recording entity index for %s: %d categories, %d names",
-        profile.id, len(entity_index), sum(len(v) for v in entity_index.values()),
-    )
+    entity_index_text = ""
+    if build_index:
+        extra_roots = (
+            [m.local_path for m in profile.read_only_mounts] if index_mounts else []
+        )
+        entity_index = build_entity_index_from_vault(
+            profile.worker_vault_path, extra_roots=extra_roots,
+        )
+        entity_index_text = format_entity_index(entity_index)
+        logger.info(
+            "Recording entity index for %s: %d categories, %d names",
+            profile.id, len(entity_index), sum(len(v) for v in entity_index.values()),
+        )
 
     return assemble_prompt(
         system_prompt,
         conversation=None,
         vault_context=[],
-        current_message=_build_task_block(payload),
+        current_message=task_block,
         entity_index_text=entity_index_text,
         plan_mode=False,
     )
@@ -276,17 +323,42 @@ def _build_task_block(payload: dict) -> str:
     )
 
 
+def _build_analysis_task_block(payload: dict) -> str:
+    """The per-session analysis task (Stage 2b). Carries the mode (dm|player) and
+    the analysis dir; the agent reads the transcript at the mount path + prior
+    analyses, then writes the two date-stable docs under vault/session-analysis/."""
+    adir = payload["analysis_dir"]
+    date = payload["date"]
+    mode = payload["analysis_mode"]
+    return (
+        "Analyze this recorded session for the DM's private analysis vault.\n\n"
+        f"- campaign: {payload['campaign']}\n"
+        f"- session: {payload['session']}\n"
+        f"- date: {date}\n"
+        f"- recording_id: {payload['recording_id']}\n"
+        f"- mode: {mode}\n"
+        f"- analysis dir: vault/session-analysis/{adir}/\n\n"
+        f"The transcript is at `{payload['transcript_path']}` — read it in full "
+        "first. Then read the recent prior analyses in that dir for deltas, and "
+        "write the two documents per your instructions:\n"
+        f"- vault/session-analysis/{adir}/{date}_{mode}-analysis.md\n"
+        f"- vault/session-analysis/{adir}/{date}_table-dynamics.md"
+    )
+
+
 def _assert_diff_in_scope(
     vault_path: str, write_roots: tuple[str, ...], session: str
 ) -> None:
-    """Reject (raise) if the agent wrote any path outside `write_roots`. The
-    top-level path component must be one of the allowed roots — a stray edit to
-    quartz.config.ts, ci/, or the repo root is a scope violation. The read-only
-    mount symlinks are .git/info/exclude'd, so they never show up here."""
-    offenders = [
-        p for p in changed_paths(vault_path)
-        if p.split("/", 1)[0] not in write_roots
-    ]
+    """Reject (raise) if the agent wrote any path outside `write_roots`. Each root
+    is a path PREFIX — a top-level dir like 'vault' (notes) or a deeper prefix
+    like 'vault/session-analysis' (analysis, which must not touch DM prep). A path
+    is in scope if it equals a root or sits beneath it. A stray edit to
+    quartz.config.ts, ci/, vault/content/, etc. is a scope violation. The
+    read-only mount symlinks are .git/info/exclude'd, so they never show up here."""
+    def in_scope(p: str) -> bool:
+        return any(p == root or p.startswith(root + "/") for root in write_roots)
+
+    offenders = [p for p in changed_paths(vault_path) if not in_scope(p)]
     if offenders:
         raise RuntimeError(
             f"recording agent for session {session} wrote outside "

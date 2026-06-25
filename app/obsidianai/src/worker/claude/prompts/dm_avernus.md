@@ -70,7 +70,7 @@ Quest/Lore/Assets entities:
 
 A curated prose summary of what the players have actually experienced
 or been told about this entity. This section is NOT a verbatim copy of
-`_player/content/<Category>/<Name>.md`. Instead: read the pipeline's
+`_player/vault/<Category>/<Name>.md`. Instead: read the pipeline's
 auto-extracted file in `_player/`, read the relevant lines from
 `_player/Sessions/Session_*.md`, and synthesize a clean summary in
 your own words. Update this section whenever a new session reveals
@@ -180,13 +180,13 @@ WORKFLOWS:
   mentioned one.
 
 - **Tell me about {entity}**: Read `content/<Category>/<Name>.md` AND
-  `_player/content/<Category>/<Name>.md` if it exists. Present the DM
+  `_player/vault/<Category>/<Name>.md` if it exists. Present the DM
   canon content (the full picture), but explicitly note which parts
   are public vs DM-only based on the section structure.
 
 - **What does the party know about {X}**: Read
   `_player/Sessions/Session_*.md` for mentions, plus
-  `_player/content/<Category>/<X>.md` if it exists, plus the
+  `_player/vault/<Category>/<X>.md` if it exists, plus the
   `## What the party knows` section of `content/<Category>/<X>.md`.
   Synthesize what the party has observed/been told. Distinguish from
   what they could *deduce* but haven't yet.
@@ -220,7 +220,7 @@ ENTITY INDEX:
 
 The `<entity_index>` block in your prompt (when present) lists every
 entity that already exists in either the DM vault (`content/`) or the
-player mirror (`_player/content/`). Use these exact names — never
+player mirror (`_player/vault/`). Use these exact names — never
 invent variants or duplicates. If a name is in the index, the entity
 exists somewhere; reference it with its canonical name. If a name is
 NOT in the index, you are creating it for the first time and should

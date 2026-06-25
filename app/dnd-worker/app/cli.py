@@ -344,14 +344,15 @@ def cmd_finalize() -> None:
 # ---------------------------------------------------------------------------
 
 def cmd_land_enqueue() -> None:
-    """Land the transcript on the -recordings repo's main, then drop a
-    recording_notes job-file into the CONTENT repo's main for the obsidianai
-    portal to pick up (the git-as-queue trigger). Replaces notes/wikilink/
-    analyze/finalize for the player campaigns after the ADR-0038 split.
+    """Land the transcript on the -recordings repo's main, then drop the agentic
+    job-files into the portal's git-as-queue: a recording_notes job into the
+    CONTENT repo, and — for campaigns with an analysis mode — a recording_analysis
+    job into the DM analysis vault. Replaces notes/wikilink/analyze/finalize for
+    the player campaigns after the ADR-0038 split.
 
     Runs in the -recordings repo (CI_PROJECT_PATH), on a session/* branch.
     Idempotent: re-running re-merges (no-op if already merged) and re-writes the
-    same job-file (gitrepo.commit returns False when unchanged → no push).
+    same job-files (gitrepo.commit returns False when unchanged → no push).
     """
     session, date_str, recording_id = session_from_branch()
     branch = f"session/{session}"
@@ -366,46 +367,69 @@ def cmd_land_enqueue() -> None:
         )
 
     # 1. Land the transcript (+ audio) on the -recordings repo's main, so the
-    #    portal's read-only _recordings/ mount (tracking main) sees it.
+    #    portal's read-only _recordings mounts (tracking main) see it.
     outcome = glapi.ensure_merged(project, branch, title=f"Session {session}")
     logger.info(f"{session}: landed transcript on {project} main -> {outcome}")
 
-    # 2. Enqueue a recording_notes job-file in the content repo's main. The path
-    #    is outside vault/, so it does NOT trip the content repo's publish CI;
-    #    ci.skip avoids creating an empty pipeline. The portal scanner consumes it.
-    job_file = f"recording-jobs/pending/{session}__notes.json"
-    payload = {
+    # 2. Enqueue a recording_notes job into the content repo's main. The agent
+    #    reads the transcript via the content vault's own _recordings/ mount.
+    notes_job = f"recording-jobs/pending/{session}__notes.json"
+    _enqueue_job_file(content_project, notes_job, "recording_notes", session, {
         "session": session,
         "date": date_str,
         "recording_id": recording_id,
         "campaign": campaign,
         "transcript_path": f"_recordings/transcripts/{session}/{TRANSCRIPT_NAME}",
-        "job_file": job_file,
-    }
-    with tempfile.TemporaryDirectory(prefix="content.") as tmp:
-        content = gitrepo.clone_shallow(content_project, Path(tmp) / "content")
-        target = content / job_file
+        "job_file": notes_job,
+    })
+
+    # 3. Enqueue a recording_analysis job into the DM analysis vault for campaigns
+    #    that get one (avernus→dm, pirates→player). The DM vault mounts each
+    #    campaign's transcripts at _recordings_<campaign>/.
+    mode = config.ANALYSIS_MODES.get(campaign)
+    if not mode:
+        logger.info(f"{session}: CAMPAIGN={campaign!r} requests no analysis — done")
+        return
+    analysis_job = f"recording-jobs/pending/{session}__analysis.json"
+    _enqueue_job_file(config.DM_VAULT_PROJECT, analysis_job, "recording_analysis", session, {
+        "session": session,
+        "date": date_str,
+        "recording_id": recording_id,
+        "campaign": campaign,
+        "analysis_mode": mode,
+        "analysis_dir": config.ANALYSIS_DIRS.get(campaign, campaign),
+        "transcript_path": f"_recordings_{campaign}/transcripts/{session}/{TRANSCRIPT_NAME}",
+        "job_file": analysis_job,
+    })
+
+
+def _enqueue_job_file(
+    project: str, job_file: str, kind: str, session: str, payload: dict
+) -> None:
+    """Drop one git-as-queue job-file onto `project`'s main: clone shallow, write
+    the JSON, commit (force — recording-jobs/ may be gitignored) + push (ci.skip,
+    so no empty pipeline; the path is outside vault/ so it never trips publish),
+    and assert it landed. Idempotent: an unchanged job-file no-ops (commit→False).
+
+    force=True + the post-condition exist because the queue is the ONLY handoff to
+    the portal — a content repo whose ignore-all .gitignore forgot the
+    `!recording-jobs/**` whitelist would otherwise silently (or cryptically) drop
+    the job and strand the session."""
+    with tempfile.TemporaryDirectory(prefix="enqueue.") as tmp:
+        repo = gitrepo.clone_shallow(project, Path(tmp) / "repo")
+        target = repo / job_file
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        # force=True: the job-file is under recording-jobs/, which a content
-        # repo's ignore-all .gitignore must whitelist (`!recording-jobs/**`). We
-        # don't depend on that being remembered on a freshly-split repo — force-
-        # stage so the enqueue is robust, and assert below that it actually
-        # landed (the queue is the only handoff to the portal — a silent miss
-        # would strand the session un-noted).
-        if gitrepo.commit(content, f"enqueue({session}): recording_notes job",
-                          [job_file], force=True):
-            gitrepo.push(content, content_project, "main", ci_skip=True)
-            logger.info(f"{session}: enqueued recording_notes job -> {content_project}")
+        if gitrepo.commit(repo, f"enqueue({session}): {kind} job", [job_file], force=True):
+            gitrepo.push(repo, project, "main", ci_skip=True)
+            logger.info(f"{session}: enqueued {kind} job -> {project}")
         else:
-            logger.info(
-                f"{session}: job-file already in {content_project} — nothing to enqueue"
-            )
-        if not gitrepo.is_tracked(content, job_file):
+            logger.info(f"{session}: {kind} job-file already in {project} — nothing to enqueue")
+        if not gitrepo.is_tracked(repo, job_file):
             raise StageError(
-                f"{session}: {job_file} did not land in {content_project} — is "
-                f"recording-jobs/ whitelisted in its .gitignore? The git-as-queue "
-                f"needs `!recording-jobs/` + `!recording-jobs/**`."
+                f"{session}: {job_file} did not land in {project} — is recording-jobs/ "
+                f"whitelisted in its .gitignore? The git-as-queue needs `!recording-jobs/` "
+                f"+ `!recording-jobs/**`."
             )
 
 

@@ -182,6 +182,88 @@ def test_archive_job_file_moves_pending_to_done(tmp_path):
     assert (work / "recording-jobs" / "done" / "s__notes.json").exists()
 
 
+# --- handler: recording_analysis (Stage 2b) ------------------------------------
+
+
+def _analysis_payload(**overrides):
+    base = dict(
+        session="2026-03-29_lChSYKIUxyBz", date="2026-03-29",
+        recording_id="lChSYKIUxyBz", campaign="avernus",
+        analysis_mode="dm", analysis_dir="descent-into-avernus",
+        transcript_path="_recordings_avernus/transcripts/2026-03-29_lChSYKIUxyBz/transcript.txt",
+        job_file="recording-jobs/pending/2026-03-29_lChSYKIUxyBz__analysis.json",
+    )
+    base.update(overrides)
+    return base
+
+
+def test_analysis_task_block_carries_mode_dir_and_exact_paths():
+    block = recording._build_analysis_task_block(_analysis_payload())
+    assert "mode: dm" in block
+    assert "_recordings_avernus/transcripts/2026-03-29_lChSYKIUxyBz/transcript.txt" in block
+    # the two EXACT date-stable paths the agent must produce
+    assert "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md" in block
+    assert "vault/session-analysis/descent-into-avernus/2026-03-29_table-dynamics.md" in block
+
+
+def test_analysis_diff_scope_is_prefix_session_analysis_only(monkeypatch):
+    roots = recording.ANALYSIS_WRITE_ROOTS
+    # in scope: the two analysis docs + the queue archive
+    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
+        "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md",
+        "vault/session-analysis/descent-into-avernus/2026-03-29_table-dynamics.md",
+        "recording-jobs/done/s__analysis.json",
+    ])
+    recording._assert_diff_in_scope("/x", roots, "s")     # no raise
+
+    # out of scope: a stray edit to DM prep/entities — vault/ but NOT session-analysis/
+    # (this is the tighter guard: notes would allow vault/content/, analysis must not)
+    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
+        "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md",
+        "vault/content/NPC/Zariel.md",
+    ])
+    with pytest.raises(RuntimeError, match="outside"):
+        recording._assert_diff_in_scope("/x", roots, "s")
+
+
+def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, monkeypatch):
+    prof = _profile(
+        tmp_path, id="dm_analysis", system_prompt_file="recording_analysis.md",
+        git_url="https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git",
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    payload = _analysis_payload()
+    _seed_job_file(work, payload)
+
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
+    ran = {}
+    monkeypatch.setattr(recording, "run_claude_code",
+                        lambda prompt, *a, **k: ran.update(prompt=prompt) or "wrote analysis")
+    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
+        "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md",
+        "vault/session-analysis/descent-into-avernus/2026-03-29_table-dynamics.md",
+    ])
+    pushes = {}
+    monkeypatch.setattr(recording, "commit_and_push",
+                        lambda path, msg, **k: pushes.update(msg=msg) or _push_ok())
+    monkeypatch.setattr(recording, "get_changed_files", lambda *a, **k: [])
+    # build_index=False for analysis: the entity-index builder must NOT be called
+    monkeypatch.setattr(recording, "build_entity_index_from_vault",
+                        lambda *a, **k: pytest.fail("analysis must not build the entity index"))
+
+    job = {"id": "ja", "type": "recording_analysis", "payload": payload}
+    out = recording.handle_recording_analysis(job, object(), _config(), prof)
+
+    assert out["status"] == "ok"
+    assert pushes["msg"].startswith("analysis: session")     # commit_kind drives the message
+    assert "mode: dm" in ran["prompt"]                       # the analysis task block was assembled
+    assert not (work / payload["job_file"]).exists()         # archived pending -> done
+    assert (work / "recording-jobs" / "done"
+            / "2026-03-29_lChSYKIUxyBz__analysis.json").exists()
+
+
 # --- scanner: job-type parsing, payload read, enqueue, escalation --------------
 
 

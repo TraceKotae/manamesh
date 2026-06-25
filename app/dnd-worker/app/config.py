@@ -95,6 +95,16 @@ ANALYSIS_DIRS = {
     "pirates": "pirate-campaign",
 }
 
+# ADR-0038 Stage 2b: which campaigns get an agentic recording_analysis job, and
+# in which mode. avernus -> dm (player1 is the DM); pirates -> player (player1
+# plays Snap). A campaign absent here gets no analysis. The land+enqueue step
+# drops recording-jobs/pending/<s>__analysis.json into DM_VAULT_PROJECT for these,
+# and the obsidianai dm_analysis profile's scanner consumes them.
+ANALYSIS_MODES = {
+    "avernus": "dm",
+    "pirates": "player",
+}
+
 # ADR-0038: each player campaign's CONTENT repo (campaigns/ group) — where the
 # obsidianai git-as-queue scanner reads recording-jobs/pending/ and the agent
 # writes the session notes. The `land+enqueue` stage (in the -recordings repo)
