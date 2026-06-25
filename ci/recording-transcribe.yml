@@ -1,0 +1,51 @@
+# ci/recording-transcribe.yml — transcription template for the `<campaign>-recordings`
+# repos (the audio + transcript home after the ADR-0038 content/pipeline split).
+#
+# A `-recordings` repo includes this CROSS-PROJECT from the monorepo mirror:
+#
+#   include:
+#     project: manamesh/manamesh
+#     ref: main
+#     file: ci/recording-transcribe.yml
+#   variables:
+#     CAMPAIGN: avernus        # routing identity (avernus|pirates) — used by land+enqueue
+#
+# Flow (the repo is the checkpoint store; app/dnd-worker is the tool image):
+#   recording-ingest (msa2) pushes session/<date>_<id>   (audio via LFS)
+#     -> transcribe     flacs -> per-track checkpoints -> transcripts/<s>/transcript.txt
+#     -> land+enqueue   [ADDED IN ADR-0038 STAGE 2] land the transcript on main + write
+#                       a recording-jobs/pending/<s>__*.json job-file into the CONTENT
+#                       repo; the obsidianai portal polls + runs the agent.
+#
+# Stage 0 (the split) ships transcribe ONLY — the notes/wikilink/analyze stages move
+# off CI to the agentic portal; `land+enqueue` lands in Stage 2.
+#
+# Load-bearing (unchanged from the old ci/recording-pipeline.yml):
+#   - tags [pipeline]: the 72h lane with the manamesh-ci network; run_untagged=false.
+#   - GIT_LFS_SKIP_SMUDGE=1: the tool image has git-lfs; an unguarded checkout would
+#     smudge EVERY historical recording. transcribe pulls only the audio it needs.
+#   - GIT_DEPTH=50: stage-done detection reads recent commit subjects (app/gitrepo.py).
+#   - the image is digest-pinned by the CI pin-bot (ADR-0031) — add THIS file to the
+#     pin-bot PIN_MAP for dnd-worker so re-pins keep it current.
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^session\//'
+
+stages: [transcribe]
+
+variables:
+  GIT_LFS_SKIP_SMUDGE: "1"
+  GIT_DEPTH: "50"
+  WHISPER_URL: "http://whisper:8000/v1/audio/transcriptions"
+
+transcribe:
+  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:1d6efbda@sha256:001896762c19ef20bc32e16791a296858565f730896f77a1d931d3d376ea00d2
+  tags: [pipeline]
+  stage: transcribe
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^session\//'
+  timeout: 70h
+  retry: 2
+  script:
+    - python -m app.cli transcribe

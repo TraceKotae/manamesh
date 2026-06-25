@@ -4,8 +4,8 @@
 #
 # Scans the craig exporter's archive tree (/tank/recordings/craig/<guild>/
 # <channel>/<YYYY-MM-DD>_<id>/), routes each completed session folder by
-# CHANNEL-NAME SUBSTRING (avernus → descent-into-avernus, pirate →
-# pirate-campaign, anything else → meeting-minutes), pushes it as a
+# CHANNEL-NAME SUBSTRING (avernus → descent-into-avernus-recordings, pirate →
+# pirate-campaign-recordings, anything else → meeting-minutes), pushes it as a
 # `session/<date>_<id>` branch into the campaign repo (audio via LFS), and —
 # only after the branch is VERIFIED on the remote — deletes the share folder.
 # That delete is the staging reclassification: /tank/recordings is a WINDOW,
@@ -128,10 +128,12 @@
         if [ $((now - newest)) -lt 600 ]; then echo "not quiescent yet: $session"; continue; fi
 
         # The routing map (plan decision #6; the old CHANNEL_CAMPAIGN_MAP as
-        # substring rules, fallback included).
+        # substring rules, fallback included). Player audio now lands in the
+        # `<campaign>-recordings` repos (ADR-0038 content/pipeline split); meetings
+        # stay single-repo until ADR-0038 Stage 3.
         case "$channel" in
-          *avernus*) repo=descent-into-avernus ;;
-          *pirate*)  repo=pirate-campaign ;;
+          *avernus*) repo=descent-into-avernus-recordings ;;
+          *pirate*)  repo=pirate-campaign-recordings ;;
           *)         repo=meeting-minutes ;;
         esac
 

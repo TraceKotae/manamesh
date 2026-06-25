@@ -53,7 +53,7 @@ PIN_MAP = {
     "obsidianai": {"obsidianai": ["app/obsidianai/compose.yaml"]},
     "nextcloud": {"nextcloud": ["app/nextcloud/compose.yaml"]},
     "exit": {"exit": ["app/exit/compose.yaml"]},
-    "dnd-worker": {"dnd-worker": ["ci/recording-pipeline.yml", "app/dnd-worker/compose.yaml"]},
+    "dnd-worker": {"dnd-worker": ["ci/recording-pipeline.yml", "ci/recording-transcribe.yml", "app/dnd-worker/compose.yaml"]},
     "craig": {
         "craig": ["app/craig/compose.yaml"],
         "craig-export": ["app/craig/compose.yaml"],
