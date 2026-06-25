@@ -412,6 +412,74 @@ def test_finalize_calls_ensure_merged(campaign, monkeypatch):
     assert calls == [(PROJECT, BRANCH, f"Session {SESSION}")]
 
 
+# ---------------------------------------------------------------------------
+# land+enqueue (ADR-0038)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def content_repo(campaign, tmp_path):
+    """A bare content repo (campaigns/descent-into-avernus) for land+enqueue's
+    job-file push, mapped into the campaign's remote table."""
+    bare = tmp_path / "content.git"
+    _git(["init", "-q", "--bare", str(bare)], cwd=tmp_path)
+    _git(["config", "receive.advertisePushOptions", "true"], cwd=bare)
+    seed = tmp_path / "contentseed"
+    _git(["clone", "-q", str(bare), str(seed)], cwd=tmp_path)
+    (seed / "vault" / "Sessions").mkdir(parents=True)
+    (seed / "vault" / "Sessions" / ".gitkeep").touch()
+    (seed / "recording-jobs" / "pending").mkdir(parents=True)
+    (seed / "recording-jobs" / "pending" / ".gitkeep").touch()
+    _git(["add", "-A"], seed)
+    _git(["commit", "-qm", "seed content"], seed)
+    _git(["branch", "-M", "main"], seed)
+    _git(["push", "-q", "origin", "main"], seed)
+    campaign.remotes["campaigns/descent-into-avernus"] = str(bare)
+    return bare
+
+
+def test_land_enqueue_lands_and_writes_job_file(campaign, content_repo, monkeypatch):
+    monkeypatch.setenv("CAMPAIGN", "avernus")
+    merges = []
+    monkeypatch.setattr(
+        glapi, "ensure_merged",
+        lambda project, branch, title: merges.append((project, branch, title)) or "merged (!4)",
+    )
+    cli.cmd_land_enqueue()
+
+    # 1. landed the transcript on the -recordings repo (PROJECT) main
+    assert merges == [(PROJECT, BRANCH, f"Session {SESSION}")]
+
+    # 2. recording_notes job-file committed to the content repo's main
+    subjects = _bare_log_subjects(content_repo, "main")
+    assert subjects[0] == f"enqueue({SESSION}): recording_notes job"
+    blob = subprocess.run(
+        ["git", "show", f"main:recording-jobs/pending/{SESSION}__notes.json"],
+        cwd=content_repo, check=True, capture_output=True, text=True,
+    ).stdout
+    payload = json.loads(blob)
+    assert payload["session"] == SESSION
+    assert payload["date"] == "2026-06-11" and payload["recording_id"] == "testid01"
+    assert payload["campaign"] == "avernus"
+    assert payload["transcript_path"] == f"_recordings/transcripts/{SESSION}/transcript.txt"
+    assert payload["job_file"] == f"recording-jobs/pending/{SESSION}__notes.json"
+
+
+def test_land_enqueue_idempotent_when_job_file_present(campaign, content_repo, monkeypatch):
+    monkeypatch.setenv("CAMPAIGN", "avernus")
+    monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: "already merged (!1)")
+    cli.cmd_land_enqueue()
+    before = _bare_log_subjects(content_repo, "main")
+    cli.cmd_land_enqueue()  # same job-file -> gitrepo.commit returns False -> no new commit
+    assert _bare_log_subjects(content_repo, "main") == before
+
+
+def test_land_enqueue_rejects_unknown_campaign(campaign, monkeypatch):
+    monkeypatch.setenv("CAMPAIGN", "meetings")  # no content repo
+    monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: pytest.fail("must not land"))
+    with pytest.raises(cli.StageError, match="no content repo"):
+        cli.cmd_land_enqueue()
+
+
 class FakeResponse:
     def __init__(self, status_code, body=None):
         self.status_code = status_code

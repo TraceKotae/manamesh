@@ -17,35 +17,54 @@
 #                       a recording-jobs/pending/<s>__*.json job-file into the CONTENT
 #                       repo; the obsidianai portal polls + runs the agent.
 #
-# Stage 0 (the split) ships transcribe ONLY — the notes/wikilink/analyze stages move
-# off CI to the agentic portal; `land+enqueue` lands in Stage 2.
+# Stage 0 split the pipeline; ADR-0038 Stage 2 adds `land+enqueue` here — the
+# notes/wikilink/analyze stages moved OFF CI to the agentic obsidianai portal.
+# This template now runs: transcribe -> land+enqueue.
 #
 # Load-bearing (unchanged from the old ci/recording-pipeline.yml):
 #   - tags [pipeline]: the 72h lane with the manamesh-ci network; run_untagged=false.
 #   - GIT_LFS_SKIP_SMUDGE=1: the tool image has git-lfs; an unguarded checkout would
 #     smudge EVERY historical recording. transcribe pulls only the audio it needs.
 #   - GIT_DEPTH=50: stage-done detection reads recent commit subjects (app/gitrepo.py).
-#   - the image is digest-pinned by the CI pin-bot (ADR-0031) — add THIS file to the
+#   - the image is digest-pinned by the CI pin-bot (ADR-0031) — THIS file is in the
 #     pin-bot PIN_MAP for dnd-worker so re-pins keep it current.
 
 workflow:
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^session\//'
 
-stages: [transcribe]
+stages: [transcribe, land-enqueue]
 
 variables:
   GIT_LFS_SKIP_SMUDGE: "1"
   GIT_DEPTH: "50"
   WHISPER_URL: "http://whisper:8000/v1/audio/transcriptions"
 
-transcribe:
+.recording-job:
+  # The tool image (app/dnd-worker), digest-pinned; bumped by the CI pin-bot (ADR-0031).
   image: registry.manamesh.org/manamesh/manamesh/dnd-worker:1d6efbda@sha256:001896762c19ef20bc32e16791a296858565f730896f77a1d931d3d376ea00d2
   tags: [pipeline]
-  stage: transcribe
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^session\//'
+
+transcribe:
+  extends: .recording-job
+  stage: transcribe
   timeout: 70h
   retry: 2
   script:
     - python -m app.cli transcribe
+
+# land+enqueue (ADR-0038): land the transcript on the -recordings repo's main
+# (so the portal's read-only _recordings/ mount sees it), then drop a
+# recording_notes job-file into the player CONTENT repo's main — the obsidianai
+# git-as-queue scanner polls it and runs the agent. CAMPAIGNS_BOT_TOKEN (group
+# var, Maintainer) merges here + pushes the job-file cross-repo; CAMPAIGN (the
+# per-repo stub var) selects the content repo.
+land-enqueue:
+  extends: .recording-job
+  stage: land-enqueue
+  needs: [transcribe]
+  timeout: 1h
+  script:
+    - python -m app.cli land-enqueue

@@ -95,6 +95,16 @@ ANALYSIS_DIRS = {
     "pirates": "pirate-campaign",
 }
 
+# ADR-0038: each player campaign's CONTENT repo (campaigns/ group) — where the
+# obsidianai git-as-queue scanner reads recording-jobs/pending/ and the agent
+# writes the session notes. The `land+enqueue` stage (in the -recordings repo)
+# drops a recording_notes job-file here. Keyed by CAMPAIGN; meetings has no
+# content repo (it keeps the in-CI generate path, ADR-0038 out-of-scope).
+CONTENT_REPOS = {
+    "avernus": "campaigns/descent-into-avernus",
+    "pirates": "campaigns/pirate-campaign",
+}
+
 # Identity on pipeline commits (the ingest commits are "recording-ingest").
 GIT_USER_NAME = "recording-pipeline"
 GIT_USER_EMAIL = "pipeline@ci.manamesh.org"

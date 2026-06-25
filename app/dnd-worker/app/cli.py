@@ -19,11 +19,14 @@ Environment contract (set by the template + the per-repo stub + GitLab):
     WHISPER_URL / CLAUDE_URL                     (manamesh-ci aliases)
 
 Stages:
-    transcribe  flacs -> per-track checkpoint JSONs -> merged transcript.txt
-    notes       transcript -> session notes + entities (or meeting summary)
-    wikilink    additive [[links]] over the files the notes commit touched
-    analyze     DM/player analysis -> avernus-dm-vault via branch + MR
-    finalize    MR session branch -> main, immediate merge (retry the race)
+    transcribe    flacs -> per-track checkpoint JSONs -> merged transcript.txt
+    notes         transcript -> session notes + entities (or meeting summary)
+    wikilink      additive [[links]] over the files the notes commit touched
+    analyze       DM/player analysis -> avernus-dm-vault via branch + MR
+    finalize      MR session branch -> main, immediate merge (retry the race)
+    land-enqueue  (ADR-0038) land transcript on -recordings/main + drop a
+                  recording_notes job-file into the content repo for the portal
+                  (replaces notes/wikilink/analyze/finalize for player campaigns)
 """
 
 import argparse
@@ -337,6 +340,63 @@ def cmd_finalize() -> None:
 
 
 # ---------------------------------------------------------------------------
+# land+enqueue (ADR-0038) — the agentic-notes trigger, in the -recordings repo
+# ---------------------------------------------------------------------------
+
+def cmd_land_enqueue() -> None:
+    """Land the transcript on the -recordings repo's main, then drop a
+    recording_notes job-file into the CONTENT repo's main for the obsidianai
+    portal to pick up (the git-as-queue trigger). Replaces notes/wikilink/
+    analyze/finalize for the player campaigns after the ADR-0038 split.
+
+    Runs in the -recordings repo (CI_PROJECT_PATH), on a session/* branch.
+    Idempotent: re-running re-merges (no-op if already merged) and re-writes the
+    same job-file (gitrepo.commit returns False when unchanged → no push).
+    """
+    session, date_str, recording_id = session_from_branch()
+    branch = f"session/{session}"
+    project = _require_env("CI_PROJECT_PATH")     # the -recordings repo
+    campaign = _require_env("CAMPAIGN")
+
+    content_project = config.CONTENT_REPOS.get(campaign)
+    if not content_project:
+        raise StageError(
+            f"no content repo for CAMPAIGN={campaign!r} — land+enqueue is for the "
+            f"player campaigns ({', '.join(sorted(config.CONTENT_REPOS))})"
+        )
+
+    # 1. Land the transcript (+ audio) on the -recordings repo's main, so the
+    #    portal's read-only _recordings/ mount (tracking main) sees it.
+    outcome = glapi.ensure_merged(project, branch, title=f"Session {session}")
+    logger.info(f"{session}: landed transcript on {project} main -> {outcome}")
+
+    # 2. Enqueue a recording_notes job-file in the content repo's main. The path
+    #    is outside vault/, so it does NOT trip the content repo's publish CI;
+    #    ci.skip avoids creating an empty pipeline. The portal scanner consumes it.
+    job_file = f"recording-jobs/pending/{session}__notes.json"
+    payload = {
+        "session": session,
+        "date": date_str,
+        "recording_id": recording_id,
+        "campaign": campaign,
+        "transcript_path": f"_recordings/transcripts/{session}/{TRANSCRIPT_NAME}",
+        "job_file": job_file,
+    }
+    with tempfile.TemporaryDirectory(prefix="content.") as tmp:
+        content = gitrepo.clone_shallow(content_project, Path(tmp) / "content")
+        target = content / job_file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        if gitrepo.commit(content, f"enqueue({session}): recording_notes job", [job_file]):
+            gitrepo.push(content, content_project, "main", ci_skip=True)
+            logger.info(f"{session}: enqueued recording_notes job -> {content_project}")
+        else:
+            logger.info(
+                f"{session}: job-file already in {content_project} — nothing to enqueue"
+            )
+
+
+# ---------------------------------------------------------------------------
 
 STAGES = {
     "transcribe": cmd_transcribe,
@@ -344,6 +404,7 @@ STAGES = {
     "wikilink": cmd_wikilink,
     "analyze": cmd_analyze,
     "finalize": cmd_finalize,
+    "land-enqueue": cmd_land_enqueue,
 }
 
 
