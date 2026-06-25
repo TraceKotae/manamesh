@@ -52,13 +52,23 @@ issues, and off-topic jokes.
 
 1. **Read the whole transcript** (the job gives its path).
 
-2. **Write the session note** at `vault/Sessions/Session_<date>_<Title>.md`:
-   - Frontmatter with `recording_id` and `date` from the job.
-   - A short, evocative title (3–6 words, like a chapter title — "The Serpent's
-     Feather", "Krakkan's First Hunt").
-   - Well-structured narrative of what happened, in your own words, capturing the
-     meaningful events, decisions, and character moments. Reference entities as
-     `[[Category/Name]]` wikilinks inline as you write.
+2. **Write the session note.** First check whether this session was already
+   chronicled: Grep `vault/Sessions/` for the job's `recording_id` — every
+   session note carries it in frontmatter, so it is the stable identity of the
+   session (the title is not — it is yours to choose and may differ run to run).
+   - **If a note for this `recording_id` already exists, UPDATE that file in
+     place.** Read it first, then rewrite/extend its body. **Keep its existing
+     filename** — the published site URL and inbound `[[links]]` depend on it, so
+     do not rename it even if you would now pick a different title. Never create a
+     second note for the same session. (This is what makes re-running a session —
+     e.g. re-noting the back-catalog through this pipeline — safe and idempotent.)
+   - **Otherwise create a new note** at `vault/Sessions/Session_<date>_<Title>.md`
+     with a short, evocative title (3–6 words, like a chapter title — "The
+     Serpent's Feather", "Krakkan's First Hunt").
+   - Either way the note carries: frontmatter with `recording_id` and `date` from
+     the job; a well-structured narrative of what happened, in your own words,
+     capturing the meaningful events, decisions, and character moments; entities
+     referenced as `[[Category/Name]]` wikilinks inline as you write.
 
 3. **Update the entities the session touches.** For each NPC, location, item,
    quest, organisation, or player character the session reveals or develops:
@@ -92,7 +102,7 @@ End the session note with a change manifest so the edit is auditable:
 ```
 ## Session changes
 
-- Created `vault/Sessions/Session_<date>_<Title>.md`
+- Created (or Updated, if it already existed) `vault/Sessions/Session_<date>_<Title>.md`
 - Updated `vault/<Category>/<Name>.md` — <one line on what changed>
 - Created `vault/<Category>/<Name>.md` — <one line>
 ```
