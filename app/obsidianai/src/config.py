@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     # Worker
     worker_heartbeat_timeout: int = 60
 
+    # Agentic recording jobs (ADR-0038). The backend's POST /jobs/recording
+    # endpoint enqueues a job-file only if no active job exists for it and it
+    # hasn't already failed this many times; past the cap it returns
+    # "escalated" and the scanner moves the file to recording-jobs/failed/.
+    # Keep in sync with the worker's recording_max_attempts.
+    recording_max_attempts: int = 3
+
     # Ephemeral room cleanup
     room_stale_days: int = 30
     room_warn_days: int = 23

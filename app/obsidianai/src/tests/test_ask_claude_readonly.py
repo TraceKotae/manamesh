@@ -51,6 +51,7 @@ _stub(
     pull=lambda *a, **k: None,
 )
 
+from claude import runner  # noqa: E402 — the lifted Claude Code runner
 from handlers import ask_claude  # noqa: E402 — must follow the stub injection
 from vault_profiles import VaultProfile  # noqa: E402
 
@@ -100,18 +101,21 @@ def test_sync_vault_uses_pull(monkeypatch):
 
 
 def test_run_claude_code_allowed_tools(monkeypatch):
+    # run_claude_code now lives in claude.runner (shared by ask_claude and the
+    # recording handlers); the allowed-tools curation is unchanged.
     tools = ["Bash(git log*)", "Bash(cat*)", "Read", "Glob", "Grep", "WebSearch"]
     captured = {}
 
     def fake_run(cmd, **kwargs):
         captured["cmd"] = cmd
+        captured["timeout"] = kwargs.get("timeout")
         return types.SimpleNamespace(
             stdout='{"type":"result","result":"ok"}\n', stderr="", returncode=0,
         )
 
-    monkeypatch.setattr(ask_claude.subprocess, "run", fake_run)
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
     config = types.SimpleNamespace(claude_code_path="claude")
-    out = ask_claude._run_claude_code(
+    out = runner.run_claude_code(
         "prompt", config, _profile(allowed_tools=tools), "/tmp/fetch.log",
     )
     assert out == "ok"
@@ -119,6 +123,25 @@ def test_run_claude_code_allowed_tools(monkeypatch):
     val = cmd[cmd.index("--allowedTools") + 1]
     assert val == ",".join(tools)
     assert "Edit" not in val and "Write" not in val
+    assert captured["timeout"] == runner.DEFAULT_CLAUDE_TIMEOUT  # default when unset
+
+
+def test_run_claude_code_honors_timeout(monkeypatch):
+    # The recording handlers pass a multi-hour timeout; verify it reaches subprocess.
+    captured = {}
+
+    def fake_run(cmd, **kwargs):
+        captured["timeout"] = kwargs.get("timeout")
+        return types.SimpleNamespace(
+            stdout='{"type":"result","result":"ok"}\n', stderr="", returncode=0,
+        )
+
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+    config = types.SimpleNamespace(claude_code_path="claude")
+    runner.run_claude_code(
+        "prompt", config, _profile(), "/tmp/fetch.log", timeout=14400,
+    )
+    assert captured["timeout"] == 14400
 
 
 def test_sync_vault_refreshes_config_mount(monkeypatch, tmp_path):

@@ -26,6 +26,21 @@ class JobFailRequest(BaseModel):
     error: str
 
 
+# Recording jobs (ADR-0038): the worker's git-as-queue scanner POSTs one of
+# these per pending job-file; the backend owns the conversation + dedup +
+# escalation and replies with the outcome.
+class RecordingJobCreate(BaseModel):
+    vault_id: str
+    job_type: str         # recording_notes | recording_analysis
+    payload: dict         # {session, date, recording_id, campaign, transcript_path, job_file}
+
+
+class RecordingJobResult(BaseModel):
+    status: str           # created | exists | escalated
+    job_id: str | None = None
+    failed_attempts: int = 0
+
+
 # --- Messages ---
 
 class MessageCreate(BaseModel):

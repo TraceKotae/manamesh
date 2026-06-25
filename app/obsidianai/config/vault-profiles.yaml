@@ -85,3 +85,62 @@
       latest_branch: false      # single-branch main mirror
   quartz_render: true
   quartz_slug: infra            # -> vault.manamesh.org/infra/ (repo SLUG=infra SITE=vault)
+
+# --- Agentic recording-notes content vaults (ADR-0038) ------------------------
+# HEADLESS, job-only profiles: NO Matrix room (matrix_presence: false -> the bot
+# skips its orchestrator room/Space and the completeness check excludes them), NO
+# FTS index (build_indexers skips them). They exist purely so the git-as-queue
+# scanner (scan_recording_jobs: true) polls each player CONTENT repo's
+# recording-jobs/pending/ queue and the recording_notes handler runs the agent in
+# a clone of that repo. The agent reads the transcript from the read-only
+# _recordings/ mount (the <campaign>-recordings repo, audio sparse-excluded) and
+# writes vault/Sessions/ + vault/<Category>/, which the worker commits to main
+# (push: Maintainers — the obsidianai-bot is a campaigns-group Maintainer, so the
+# DEFAULT OBSIDIANAI_GITLAB_TOKEN writes them; no per-vault git_token_env). The
+# commit triggers the content repo's OWN publish CI, so quartz_render is false.
+- id: avernus
+  display_name: Descent into Avernus
+  git_url: "https://gitlab.manamesh.org/campaigns/descent-into-avernus.git"
+  worker_vault_path: /data/vaults/avernus/work
+  index_path: /data/vaults/avernus/index      # unused (headless: no FTS index)
+  system_prompt_file: recording_notes.md       # the handler loads this directly
+  taxonomy: dnd
+  matrix_presence: false
+  scan_recording_jobs: true
+  read_only_mounts:
+    # The transcript home (the -recordings repo), mounted READ-ONLY at _recordings.
+    # Audio (recordings/, LFS) is sparse-excluded — the agent reads only
+    # transcripts/<session>/transcript.txt. Default OBSIDIANAI_GITLAB_TOKEN reads it
+    # (obsidianai-bot is a campaigns Maintainer). Single-branch main (the transcript
+    # lands there via the CI land+enqueue step).
+    - git_url: "https://gitlab.manamesh.org/campaigns/descent-into-avernus-recordings.git"
+      local_path: /data/vaults/avernus/ro/recordings
+      mount_into: _recordings
+      sparse_exclude: ["recordings/"]
+      latest_branch: false
+  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  model: opus
+  effort: high                  # the Stage-1 spike validated high (725-word note, $0.86)
+  max_turns: 50
+  quartz_render: false          # the content repo's own publish CI renders Quartz
+
+- id: pirates
+  display_name: Pirate Campaign
+  git_url: "https://gitlab.manamesh.org/campaigns/pirate-campaign.git"
+  worker_vault_path: /data/vaults/pirates/work
+  index_path: /data/vaults/pirates/index
+  system_prompt_file: recording_notes.md
+  taxonomy: dnd
+  matrix_presence: false
+  scan_recording_jobs: true
+  read_only_mounts:
+    - git_url: "https://gitlab.manamesh.org/campaigns/pirate-campaign-recordings.git"
+      local_path: /data/vaults/pirates/ro/recordings
+      mount_into: _recordings
+      sparse_exclude: ["recordings/"]
+      latest_branch: false
+  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  model: opus
+  effort: high
+  max_turns: 50
+  quartz_render: false

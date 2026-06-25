@@ -158,15 +158,18 @@ class MatrixBot:
         while True:
             attempt += 1
             await self.ensure_orchestrator_rooms()
-            if all(p.matrix_room_id for p in self.vault_profiles):
+            # Only chat profiles get a room; headless recording vaults
+            # (matrix_presence=False) are excluded so they never block this gate.
+            chat_profiles = [p for p in self.vault_profiles if p.matrix_presence]
+            if all(p.matrix_room_id for p in chat_profiles):
                 logger.info(
-                    "Orchestrator rooms provisioned for all %d profile(s) "
+                    "Orchestrator rooms provisioned for all %d chat profile(s) "
                     "(attempt %d)",
-                    len(self.vault_profiles), attempt,
+                    len(chat_profiles), attempt,
                 )
                 return
             unresolved = [
-                p.id for p in self.vault_profiles if not p.matrix_room_id
+                p.id for p in chat_profiles if not p.matrix_room_id
             ]
             logger.warning(
                 "Orchestrator rooms still unprovisioned for %s after attempt "

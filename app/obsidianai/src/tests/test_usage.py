@@ -99,6 +99,16 @@ class TestAllowsProcessing:
         g = self._gate(monkeypatch, SAMPLE)  # 5h=5%, 7d=9%
         assert g.allows_processing() is True and g._paused is False
 
+    def test_thresholds_lowered_for_recording_jobs(self):
+        # ADR-0038 yields top headroom to interactive chat + the estate.
+        assert G.THRESHOLD_5H == 80 and G.THRESHOLD_7D == 95
+
+    def test_pauses_at_new_5h_boundary(self, monkeypatch):
+        # 85% 5h: under the OLD 95 cap this ran; under the new 80 cap it pauses.
+        g = self._gate(monkeypatch, {**SAMPLE, "five_hour": {
+            "utilization": 85, "resets_at": SAMPLE["five_hour"]["resets_at"]}})
+        assert g.allows_processing() is False
+
     def test_fails_open_when_no_data(self, monkeypatch):
         g = self._gate(monkeypatch, None)
         assert g.allows_processing() is True

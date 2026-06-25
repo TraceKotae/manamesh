@@ -114,3 +114,45 @@ Settled parameters (decided with Daniel 2026-06-24):
 - Out of scope: the `meetings` pipeline (flat summary, no entities) keeps the CI
   generate path for now; it can later become a `freeform`-taxonomy portal job,
   at which point the generate pod's retirement completes for it too.
+
+## Implementation amendments (Stage 2, 2026-06-25)
+
+What the build settled, refining/superseding the parameters above:
+
+- **Trigger = git-as-queue polling (CI-only stays CI-only).** Rather than an
+  inbound call, CI drops a declarative job-file
+  `recording-jobs/pending/<session>__notes.json` in the **content** repo; a new
+  worker scanner thread polls each scan-enabled repo's queue hourly (its own
+  lightweight clone, never the job clone) and enqueues via a backend
+  `POST /jobs/recording` that owns a stable per-vault recording conversation +
+  dedup + escalation (move to `failed/` + notify after N attempts). The serial
+  `polling_loop` still RUNS jobs, so the usage gate + FIFO are honoured. Only
+  ENQUEUEING is new.
+- **Repo split first (Stage 0, ADR-0038 split).** Each player campaign is now a
+  **content** repo (`vault/` + the `recording-jobs/` queue, publish-only CI) +
+  a **`<campaign>-recordings`** repo (audio LFS + `transcripts/` + transcribe
+  CI). The agent reads the transcript through a read-only `_recordings/` mount
+  (audio sparse-excluded); it writes only `vault/` + `recording-jobs/`.
+- **Direct push, not the MR door.** The content repos' `main` was loosened from
+  push:"No one" to push:**Maintainers** (matching obsidianbuddy/manamesh-vault),
+  so the obsidianai-bot — a campaigns-group Maintainer — **direct-pushes** the
+  agent's commit (the way it already writes its other vaults). This supersedes
+  "the MR/automerge door semantics unchanged" for the content repos. Players
+  stay Developers → still land hand-edits via MR. The `ai/conflict-*` fallback
+  still guards races. Write credential = the **default** `OBSIDIANAI_GITLAB_TOKEN`
+  (no new sops secret — the bot already covers the campaigns group).
+- **Usage thresholds lowered to 80% (5h) / 95% (7d)** (was 95/98): the agentic
+  jobs share the account-wide budget, so the portal yields top headroom to chat
+  + the estate. `!unpause` (global, 6h) is the "process now" lever for
+  back-catalog runs.
+- **Headless profiles.** The content vaults are `matrix_presence: false` (no
+  orchestrator room/Space; excluded from the room-completeness check; no FTS
+  index) — driven purely by the queue. Knobs: opus / effort **high** (the
+  Stage-1 spike validated high) / Read,Write,Edit,Glob,Grep / generous
+  `max_turns`.
+- **Scope shipped:** `recording_notes` end-to-end (subsumes the old
+  `notes` + `wikilink` — the agent wikilinks inline). **Deferred:**
+  `recording_analysis` (Stage 2b, after inspecting the live DM-vault layout) and
+  the CI `land+enqueue` step (a focused `app/dnd-worker` follow-up — its own
+  image/pin cycle). `app/claude` retires in Stage 3 once analysis + meetings
+  also move.

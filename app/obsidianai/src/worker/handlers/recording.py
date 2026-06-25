@@ -1,0 +1,295 @@
+"""Agentic recording-notes job handler (ADR-0038).
+
+A recording job hands a transcribed D&D session to a Claude Code agent running
+INSIDE the campaign content vault: the agent reads the transcript, writes the
+session note, and MERGE-updates the entity files the session touches — reading
+each file before it edits it. The worker then commits the agent's diff.
+
+This structurally dissolves the entity-overwrite data-loss bug of the old
+single-shot pipeline (`app/dnd-worker/app/notes.py`): there, the model picked
+content and the harness picked which files to overwrite, on two different keys,
+so a hand-edited entity file the model never saw could be clobbered. Here the
+agent reads-then-edits in place, so read-before-write is the contract — see the
+system prompt `claude/prompts/recording_notes.md` and its one invariant.
+
+Lifecycle (the git-as-queue, authoritative in docs/plan-agentic-recording-notes):
+  pull content main -> idempotency guard (job-file still in recording-jobs/
+  pending/?) -> assemble prompt (recording_notes.md + entity index + task) ->
+  run the agent (Read/Write/Edit/Glob/Grep, opus, multi-hour timeout) ->
+  diff-scope guard (reject any write outside vault/ + recording-jobs/) ->
+  archive the job-file pending->done -> commit_and_push (one commit: vault edits
+  + the archived job-file) -> the content repo's publish CI fires.
+
+The job-file leaving pending/ on success is what stops the scanner re-enqueuing
+it. A push conflict or any failure leaves it in pending/, so the next hourly
+scan re-enqueues; after repeated failures the scanner escalates (Part E).
+"""
+import json
+import logging
+import os
+
+from api_client import Bee1Client
+from claude.prompt import PROMPTS_DIR, assemble_prompt
+from claude.runner import run_claude_code
+from config import Settings
+from vault.entities import build_entity_index_from_vault, format_entity_index
+from vault.git_ops import (
+    TOKEN_ENV,
+    add_local_exclude,
+    changed_paths,
+    check_remote,
+    commit_and_push,
+    ensure_vault,
+    get_changed_files,
+    pull,
+)
+from vault_profiles import VaultProfile
+
+logger = logging.getLogger(__name__)
+
+WEB_FETCHES_DIR = "/data/web-fetches"
+
+# The session note + entity edits land under vault/; the handler itself archives
+# the job-file under recording-jobs/. Anything the agent writes OUTSIDE these
+# roots (CI files, quartz config, the read-only transcript mount) is a scope
+# violation — the guard rejects it before the commit.
+NOTES_WRITE_ROOTS = ("vault", "recording-jobs")
+
+
+def handle_recording_notes(
+    job: dict,
+    api_client: Bee1Client,
+    config: Settings,
+    profile: VaultProfile,
+) -> dict:
+    """Process a recording_notes job for a player campaign content vault."""
+    return _run_recording_job(
+        job, api_client, config, profile,
+        prompt_file="recording_notes.md",
+        write_roots=NOTES_WRITE_ROOTS,
+        index_mounts=False,            # entity index = the content vault alone
+        commit_kind="notes",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Shared core (recording_analysis, Stage 2b, reuses this with a different
+# prompt / write-root / index-mounts).
+# ---------------------------------------------------------------------------
+
+
+def _run_recording_job(
+    job: dict,
+    api_client: Bee1Client,
+    config: Settings,
+    profile: VaultProfile,
+    *,
+    prompt_file: str,
+    write_roots: tuple[str, ...],
+    index_mounts: bool,
+    commit_kind: str,
+) -> dict:
+    payload = job["payload"]
+    if isinstance(payload, str):
+        payload = json.loads(payload)
+
+    session = payload["session"]
+    job_file = payload["job_file"]  # recording-jobs/pending/<session>__<type>.json
+    vault_path = str(profile.worker_vault_path)
+    token_env = profile.git_token_env or TOKEN_ENV
+
+    # Pre-flight: don't spend API credits if we can't save the result. A
+    # transient unreachable GitLab raises -> job fails -> re-enqueued next scan.
+    if not check_remote(vault_path, token_env=token_env):
+        raise RuntimeError(
+            "GitLab is unreachable — deferring this recording job so the "
+            "transcript isn't processed against a vault that can't be pushed."
+        )
+
+    # 1. Sync the writable content vault to fresh main + refresh read-only mounts
+    #    (the _recordings transcript mirror).
+    _sync_recording_vault(profile, vault_path, token_env)
+
+    # 2. Idempotency guard. On fresh main, if the job-file is no longer in
+    #    pending/, a prior run already handled it (duplicate enqueue, scanner
+    #    restart, a manual edit) — complete as a no-op rather than re-noting.
+    job_file_abs = os.path.join(vault_path, job_file)
+    if not os.path.isfile(job_file_abs):
+        logger.info(
+            "Recording job-file %s no longer pending; completing as no-op",
+            job_file,
+        )
+        return {"status": "already_done", "session": session, "vault_id": profile.id}
+
+    # 3. Assemble the prompt: own system prompt + entity index + task block.
+    prompt_text = _assemble_recording_prompt(
+        payload, profile, prompt_file=prompt_file, index_mounts=index_mounts,
+    )
+
+    # 4. Run the agent inside the content vault (cwd = worker_vault_path).
+    logger.info(
+        "Running recording_%s agent for session %s (vault=%s)",
+        commit_kind, session, profile.id,
+    )
+    fetch_log_path = os.path.join(WEB_FETCHES_DIR, f"{job['id']}.log")
+    response_text = run_claude_code(
+        prompt_text, config, profile, fetch_log_path,
+        timeout=config.recording_job_timeout,
+    )
+
+    # 5. Diff-scope guard: the agent must only have written inside write_roots.
+    _assert_diff_in_scope(vault_path, write_roots, session)
+
+    # 6. Archive the job-file pending -> done (committed atomically with the
+    #    vault edits below), so on success it leaves pending/ and is never
+    #    re-enqueued.
+    _archive_job_file(vault_path, job_file)
+
+    # 7. Commit + push everything in one commit; the content repo's publish fires.
+    push = commit_and_push(
+        vault_path, f"notes: session {session} (agentic, ADR-0038)",
+        token_env=token_env,
+    )
+    if not push.success:
+        # A conflict-branch was made and main was reset; the job-file is back in
+        # pending/ on the reset main, so the next scan re-enqueues. Surface as a
+        # failure so the SQLite job records it.
+        raise RuntimeError(push.message)
+
+    changes = get_changed_files(vault_path)
+    logger.info(
+        "Recording_%s for session %s committed (%d file(s) changed)",
+        commit_kind, session, len(changes),
+    )
+    return {
+        "status": "ok",
+        "session": session,
+        "vault_id": profile.id,
+        "changes": changes,
+        "response": response_text[:1000],
+    }
+
+
+def _sync_recording_vault(
+    profile: VaultProfile, vault_path: str, token_env: str
+) -> None:
+    """Bring the writable content clone to fresh main and refresh the read-only
+    mounts (the transcript mirror). Self-heals a missing clone (first job after
+    a startup-clone failure). Pulls markdown only (lfs=False) — the agent reads
+    notes, never the LFS map blobs."""
+    if not os.path.isdir(os.path.join(vault_path, ".git")):
+        logger.info("Recording vault %s not yet cloned; cloning", profile.id)
+        ensure_vault(profile.git_url, vault_path, token_env=token_env, skip_lfs=True)
+    else:
+        try:
+            pull(vault_path, token_env=token_env, lfs=False)
+        except Exception:
+            logger.exception("Failed to pull recording vault %s", profile.id)
+
+    # Refresh each read-only mount (the _recordings transcript mirror) and
+    # re-assert its symlink if a pull removed it.
+    for mount in profile.read_only_mounts:
+        link_path = profile.worker_vault_path / mount.mount_into
+        if not link_path.is_symlink() and not link_path.exists():
+            try:
+                link_path.parent.mkdir(parents=True, exist_ok=True)
+                link_path.symlink_to(mount.local_path, target_is_directory=True)
+                if not mount.mount_into.is_absolute():
+                    add_local_exclude(str(profile.worker_vault_path), str(mount.mount_into))
+            except OSError:
+                logger.exception(
+                    "Failed to recreate mount symlink %s", link_path,
+                )
+        try:
+            ensure_vault(
+                mount.git_url, str(mount.local_path),
+                latest_branch=mount.latest_branch,
+                token_env=mount.git_token_env or TOKEN_ENV,
+                sparse_exclude=tuple(mount.sparse_exclude),
+            )
+        except Exception:
+            logger.exception(
+                "Failed to refresh read-only mount %s for %s",
+                mount.local_path, profile.id,
+            )
+
+
+def _assemble_recording_prompt(
+    payload: dict,
+    profile: VaultProfile,
+    *,
+    prompt_file: str,
+    index_mounts: bool,
+) -> str:
+    """Build the single -p prompt: the recording system prompt (loaded STANDALONE
+    — no _base.md, whose WEB/QUARTZ/GIT sections don't apply to a closed
+    transcript->vault job; validated in the Stage-1 spike), the entity index,
+    and the task block. Mirrors assemble_prompt's tag structure exactly."""
+    system_prompt = (PROMPTS_DIR / prompt_file).read_text(encoding="utf-8")
+
+    extra_roots = (
+        [m.local_path for m in profile.read_only_mounts] if index_mounts else []
+    )
+    entity_index = build_entity_index_from_vault(
+        profile.worker_vault_path, extra_roots=extra_roots,
+    )
+    entity_index_text = format_entity_index(entity_index)
+    logger.info(
+        "Recording entity index for %s: %d categories, %d names",
+        profile.id, len(entity_index), sum(len(v) for v in entity_index.values()),
+    )
+
+    return assemble_prompt(
+        system_prompt,
+        conversation=None,
+        vault_context=[],
+        current_message=_build_task_block(payload),
+        entity_index_text=entity_index_text,
+        plan_mode=False,
+    )
+
+
+def _build_task_block(payload: dict) -> str:
+    """The per-session task (the <current_message>). The transcript path is
+    relative to the agent's cwd (the content vault) — for notes it resolves
+    through the read-only _recordings/ mount."""
+    return (
+        "Chronicle this recorded session into the campaign vault.\n\n"
+        f"- campaign: {payload['campaign']}\n"
+        f"- session: {payload['session']}\n"
+        f"- date: {payload['date']}\n"
+        f"- recording_id: {payload['recording_id']}\n\n"
+        f"The transcript is at `{payload['transcript_path']}`. Read the whole "
+        "transcript first, then write the session note and merge-update the "
+        "entities it touches, following your instructions. Put the date and "
+        "recording_id above in the session note's frontmatter."
+    )
+
+
+def _assert_diff_in_scope(
+    vault_path: str, write_roots: tuple[str, ...], session: str
+) -> None:
+    """Reject (raise) if the agent wrote any path outside `write_roots`. The
+    top-level path component must be one of the allowed roots — a stray edit to
+    quartz.config.ts, ci/, or the repo root is a scope violation. The read-only
+    mount symlinks are .git/info/exclude'd, so they never show up here."""
+    offenders = [
+        p for p in changed_paths(vault_path)
+        if p.split("/", 1)[0] not in write_roots
+    ]
+    if offenders:
+        raise RuntimeError(
+            f"recording agent for session {session} wrote outside "
+            f"{write_roots}: {offenders[:10]}"
+        )
+
+
+def _archive_job_file(vault_path: str, job_file: str) -> None:
+    """Move recording-jobs/pending/<name> -> recording-jobs/done/<name>. The
+    delete+add is staged with the vault edits so success atomically removes the
+    file from pending/ (never re-enqueued) in the same commit."""
+    src = os.path.join(vault_path, job_file)
+    name = os.path.basename(job_file)
+    done_dir = os.path.join(vault_path, "recording-jobs", "done")
+    os.makedirs(done_dir, exist_ok=True)
+    os.replace(src, os.path.join(done_dir, name))

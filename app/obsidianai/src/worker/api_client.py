@@ -40,6 +40,32 @@ class Bee1Client:
             logger.exception("Failed to claim job %s", job_id)
             return False
 
+    def create_recording_job(
+        self, vault_id: str, job_type: str, payload: dict
+    ) -> dict:
+        """Ask the backend to enqueue a recording job (it owns the conversation,
+        dedup, and escalation). Returns the backend's
+        {'status': 'created'|'exists'|'escalated', 'job_id'?, 'failed_attempts'}.
+        On any transport failure returns {'status': 'error'} so the scanner
+        simply skips this file and retries next cycle."""
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/jobs/recording",
+                json={
+                    "vault_id": vault_id,
+                    "job_type": job_type,
+                    "payload": payload,
+                },
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException:
+            logger.exception(
+                "Failed to enqueue recording job %s/%s", vault_id, job_type
+            )
+            return {"status": "error"}
+
     def complete_job(self, job_id: str, result: dict) -> None:
         try:
             resp = self.session.post(

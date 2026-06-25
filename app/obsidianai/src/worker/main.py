@@ -9,7 +9,9 @@ from api_client import Bee1Client
 from config import Settings
 from handlers.ask_claude import handle_ask_claude
 from handlers.create_room import handle_create_room
+from handlers.recording import handle_recording_notes
 from handlers.transcribe import handle_transcribe
+from recording_scan import recording_scan_loop
 from usage_gate import UsageGate
 from vault.git_ops import TOKEN_ENV, add_local_exclude, ensure_vault
 from vault_profiles import ReadOnlyMount, VaultProfile, get_profile_by_id
@@ -20,6 +22,7 @@ HANDLERS = {
     "ask_claude": handle_ask_claude,
     "transcribe": handle_transcribe,
     "create_room": handle_create_room,
+    "recording_notes": handle_recording_notes,
 }
 
 _shutdown = threading.Event()
@@ -202,7 +205,13 @@ def main() -> None:
             "Ensuring vault %s available at %s", profile.id, worker_path
         )
         try:
-            ensure_vault(profile.git_url, worker_path)
+            # Recording content vaults use their own write token and skip LFS
+            # (the agent reads markdown, never the campaign's LFS map blobs).
+            ensure_vault(
+                profile.git_url, worker_path,
+                token_env=profile.git_token_env or TOKEN_ENV,
+                skip_lfs=profile.scan_recording_jobs,
+            )
         except Exception:
             logger.exception(
                 "Failed to initialize vault %s (will retry on first job)",
@@ -226,6 +235,17 @@ def main() -> None:
     )
     heartbeat_thread.start()
     logger.info("Heartbeat thread started (interval=%ds)", settings.heartbeat_interval)
+
+    # Start the recording git-as-queue scanner (ADR-0038). A daemon thread that
+    # polls scan-enabled content repos and enqueues recording jobs; the serial
+    # polling_loop below still RUNS them (usage gate + FIFO honoured). No-op if
+    # no profile has scan_recording_jobs.
+    scan_thread = threading.Thread(
+        target=recording_scan_loop,
+        args=(client, settings, profiles, _shutdown),
+        daemon=True,
+    )
+    scan_thread.start()
 
     # Start polling
     usage_gate = UsageGate(client, settings.claude_usage_url)

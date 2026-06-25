@@ -139,6 +139,14 @@ class VaultProfile(BaseModel):
       serves at /buddy/). Also the subdirectory name under the sites
       base path. Must be set when quartz_render is true. Hyphens allowed
       (URL-friendly), distinct from vault ID regex which uses underscores.
+    - git_token_env: NAMES the env var holding this vault's git WRITE
+      token; None means the default OBSIDIANAI_GITLAB_TOKEN. The agentic
+      recording-notes content vaults use OBSIDIANAI_CAMPAIGNS_TOKEN.
+    - matrix_presence: False for a headless, job-only vault (no orchestrator
+      room/Space, excluded from the room-completeness check). True (default)
+      for the chat vaults.
+    - scan_recording_jobs: True if the worker's recording scanner polls this
+      repo's recording-jobs/pending/ queue (the ADR-0038 git-as-queue trigger).
     """
 
     # Forward/backward-compatible: an image must not crash loading a profiles
@@ -161,6 +169,20 @@ class VaultProfile(BaseModel):
     quartz_render: bool = False
     quartz_slug: str | None = None
     matrix_space_id: str | None = None  # Space to add ephemeral rooms to
+    # NAMES the env var holding this vault's git WRITE token (not the value);
+    # None -> the default OBSIDIANAI_GITLAB_TOKEN. The agentic recording-notes
+    # content vaults pass OBSIDIANAI_CAMPAIGNS_TOKEN. Mirrors ReadOnlyMount.
+    git_token_env: str | None = None
+    # False: a headless, job-only vault — the bot does NOT provision an
+    # orchestrator room/Space for it (no Matrix presence), and the
+    # "all profiles have a room" completeness check excludes it. The agentic
+    # recording-notes content vaults set this; chat vaults (daily/dnd/infra)
+    # keep the default True.
+    matrix_presence: bool = True
+    # True: the worker's recording scanner polls this repo's
+    # recording-jobs/pending/ queue (the git-as-queue trigger, ADR-0038) and
+    # enqueues recording_notes / recording_analysis jobs.
+    scan_recording_jobs: bool = False
 
     @field_validator("id")
     @classmethod

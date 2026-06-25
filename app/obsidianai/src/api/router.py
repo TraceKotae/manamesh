@@ -16,6 +16,8 @@ from api.schemas import (
     MessageCreate,
     MessageResponse,
     NotifyRequest,
+    RecordingJobCreate,
+    RecordingJobResult,
     VaultSearchResult,
 )
 from vault_profiles import get_profile_by_id
@@ -23,6 +25,10 @@ from vault_profiles import get_profile_by_id
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+# Recording job types (ADR-0038). These run headless (no Matrix conversation):
+# the scanner enqueues them via POST /jobs/recording and they complete silently.
+_RECORDING_JOB_TYPES = {"recording_notes", "recording_analysis"}
 
 
 def _db(request: Request):
@@ -111,10 +117,24 @@ async def complete_job(
         await _complete_create_room(job, body, request, db, bot, ack_event_id)
     elif job.type == "transcribe":
         await _complete_transcribe(job, body, request, db, bot, ack_event_id)
+    elif job.type in _RECORDING_JOB_TYPES:
+        _complete_recording(job, body)
     else:
         await _complete_ask_claude(job, body, request, db, bot, ack_event_id)
 
     return {"completed": True}
+
+
+def _complete_recording(job, body) -> None:
+    """Recording jobs complete SILENTLY — the campaign vaults are headless
+    (no Matrix room) and the published site updating is the user-facing signal.
+    The change manifest is the agent's commit. Just log."""
+    result = body.result or {}
+    changes = result.get("changes") or []
+    logger.info(
+        "Recording job %s (%s) complete for vault %s: status=%s, %d change(s)",
+        job.id, job.type, job.vault_id, result.get("status"), len(changes),
+    )
 
 
 async def _complete_create_room(job, body, request, db, bot, ack_event_id) -> None:
@@ -341,7 +361,10 @@ async def fail_job(job_id: str, body: JobFailRequest, request: Request) -> dict:
     ack_event_id = json.loads(job.payload).get("ack_event_id")
     await _safe_redact(bot, ack_event_id, room_id)
 
-    if bot:
+    # Headless recording jobs have no room (room_id is None): a failure stays in
+    # recording-jobs/pending/ and the scanner re-enqueues / escalates, so there
+    # is no per-failure Matrix message to send here.
+    if bot and room_id:
         try:
             await bot.send_message(
                 f"Sorry, I ran into an error: {body.error}", room_id
@@ -350,6 +373,58 @@ async def fail_job(job_id: str, body: JobFailRequest, request: Request) -> dict:
             logger.exception("Failed to send failure notification for job %s", job_id)
 
     return {"failed": True}
+
+
+@router.post("/jobs/recording")
+async def create_recording_job(
+    body: RecordingJobCreate, request: Request
+) -> RecordingJobResult:
+    """Enqueue a recording job for a content vault's pending job-file (the
+    ADR-0038 git-as-queue trigger). The worker's scanner calls this once per
+    `recording-jobs/pending/*.json` it sees. The backend owns the policy:
+
+      - dedup: if an active (pending|processing) job already exists for this
+        job-file, return "exists" (don't double-enqueue);
+      - escalation: if it has already FAILED recording_max_attempts times,
+        return "escalated" (the scanner then moves the file to failed/ and
+        notifies); otherwise
+      - create the job against the stable per-vault recording conversation.
+    """
+    if body.job_type not in _RECORDING_JOB_TYPES:
+        raise HTTPException(
+            status_code=400, detail=f"not a recording job type: {body.job_type!r}"
+        )
+    job_file = body.payload.get("job_file")
+    if not job_file:
+        raise HTTPException(status_code=400, detail="payload.job_file is required")
+
+    db = _db(request)
+    counts = await db.count_recording_jobs_by_file(
+        body.vault_id, body.job_type, job_file
+    )
+    if counts["active"] > 0:
+        return RecordingJobResult(status="exists", failed_attempts=counts["failed"])
+
+    max_attempts = request.app.state.settings.recording_max_attempts
+    if counts["failed"] >= max_attempts:
+        return RecordingJobResult(
+            status="escalated", failed_attempts=counts["failed"]
+        )
+
+    conv = await db.get_or_create_recording_conversation(body.vault_id)
+    job = await db.create_job(
+        conversation_id=conv.id,
+        job_type=body.job_type,
+        payload=body.payload,
+        vault_id=body.vault_id,
+    )
+    logger.info(
+        "Enqueued %s job %s for vault %s (%s)",
+        body.job_type, job.id, body.vault_id, job_file,
+    )
+    return RecordingJobResult(
+        status="created", job_id=job.id, failed_attempts=counts["failed"]
+    )
 
 
 # --- Conversations ---
@@ -512,7 +587,10 @@ async def send_notification(body: NotifyRequest, request: Request) -> dict:
         raise HTTPException(status_code=503, detail="Bot not available")
     room_ids = body.room_ids
     if room_ids is None:
-        room_ids = [p.matrix_room_id for p in _vault_profiles(request)]
+        # Skip headless profiles (matrix_presence=False) — they have no room.
+        room_ids = [
+            p.matrix_room_id for p in _vault_profiles(request) if p.matrix_room_id
+        ]
     for room_id in room_ids:
         try:
             await bot.send_message(body.message, room_id)

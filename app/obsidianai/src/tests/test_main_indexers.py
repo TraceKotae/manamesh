@@ -23,5 +23,15 @@ def _profile(**overrides):
 def test_build_indexers_one_per_profile():
     profiles = [_profile(id="daily"), _profile(id="dnd"), _profile(id="infra")]
     indexers = main.build_indexers(profiles)
-    assert set(indexers) == {"daily", "dnd", "infra"}   # every profile gets an indexer
+    assert set(indexers) == {"daily", "dnd", "infra"}   # every chat profile gets an indexer
     assert indexers["infra"].vault_id == "infra"
+
+
+def test_build_indexers_skips_headless_recording_profiles():
+    # headless recording vaults (matrix_presence=False) need no FTS index
+    profiles = [
+        _profile(id="daily"),
+        _profile(id="avernus", matrix_presence=False, scan_recording_jobs=True),
+    ]
+    indexers = main.build_indexers(profiles)
+    assert set(indexers) == {"daily"}                   # avernus skipped

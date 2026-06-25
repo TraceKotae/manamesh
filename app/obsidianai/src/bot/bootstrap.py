@@ -217,6 +217,15 @@ async def ensure_orchestrator_rooms(
     later boot succeeds).
     """
     for profile in profiles:
+        # Headless vaults (matrix_presence=False — the agentic recording-notes
+        # content vaults, ADR-0038) get NO orchestrator room/Space: they're
+        # driven by the git-as-queue scanner, never by chat.
+        if not profile.matrix_presence:
+            logger.info(
+                "Skipping orchestrator room for headless profile %s "
+                "(matrix_presence=False)", profile.id,
+            )
+            continue
         try:
             space_alias = profile.space_alias(server_name)
             room_alias = profile.room_alias(server_name)

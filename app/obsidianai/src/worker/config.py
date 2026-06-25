@@ -77,6 +77,21 @@ class Settings(BaseSettings):
     poll_interval: int = 2
     heartbeat_interval: int = 30
 
+    # Agentic recording jobs (ADR-0038). The notes job reads a whole transcript
+    # and merge-updates many entity files over many turns, so it needs a far
+    # larger subprocess timeout than interactive chat.
+    recording_job_timeout: int = 14400      # 4h per agent run
+    # The git-as-queue scanner polls each scan-enabled content repo's
+    # recording-jobs/pending/ queue this often (seconds).
+    recording_scan_interval: int = 3600     # hourly
+    # After this many failed SQLite jobs for the same job-file, the scanner
+    # stops re-enqueuing, moves the file pending->failed/, and notifies Daniel.
+    recording_max_attempts: int = 3
+    # Where the scanner keeps its dedicated lightweight scan clones (one per
+    # scan-enabled repo) — separate from the worker's read-write vault clones so
+    # the scanner thread and the job thread never race on the same .git.
+    recording_scan_root: str = "/data/recording-scan"
+
     def get_vault_profiles(self) -> list[VaultProfile]:
         """Load and return the list of configured vault profiles.
 

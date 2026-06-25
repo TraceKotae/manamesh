@@ -22,9 +22,13 @@ logger = logging.getLogger(__name__)
 
 UNPAUSE_FILE = Path("/data/usage-unpause")
 
-# Thresholds (utilization percentage)
-THRESHOLD_5H = 95
-THRESHOLD_7D = 98
+# Thresholds (utilization percentage). Lowered for ADR-0038: agentic recording
+# jobs share this serial FIFO + the account-wide subscription budget, so the
+# portal yields the top headroom (5h: 80, 7d: 95) to leave room for interactive
+# chat + the rest of the estate. `!unpause` (global, 6h) is the "process now"
+# override for back-catalog runs.
+THRESHOLD_5H = 80
+THRESHOLD_7D = 95
 
 # Cache duration in seconds
 CACHE_TTL = 300  # 5 minutes

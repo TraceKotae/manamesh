@@ -1,0 +1,175 @@
+"""The git-as-queue scanner (ADR-0038).
+
+A daemon thread that polls each scan-enabled content repo's
+`recording-jobs/pending/` queue on `main` and enqueues a recording job per
+pending file via the backend (which owns dedup + escalation). It runs on its
+OWN per-repo working clones under config.recording_scan_root — never the
+worker's read-write job clones — so it never races the job thread's git.
+
+Per file the backend replies:
+  - created   -> a SQLite job now exists; the serial polling_loop will run it.
+  - exists    -> an active job is already queued/processing; skip.
+  - escalated -> it has failed too many times; move the file pending->failed/
+                 and notify Daniel (the move stops it being re-scanned).
+  - error     -> transport failure; skip, retry next cycle.
+
+Only ENQUEUEING happens here; the existing usage-gated serial polling_loop is
+what actually RUNS jobs, so the FIFO + usage gate + retry semantics are honoured.
+"""
+import json
+import logging
+import os
+import threading
+
+from api_client import Bee1Client
+from config import Settings
+from vault.git_ops import TOKEN_ENV, commit_and_push, ensure_scan_clone
+from vault_profiles import VaultProfile
+
+logger = logging.getLogger(__name__)
+
+PENDING_DIR = os.path.join("recording-jobs", "pending")
+FAILED_DIR = os.path.join("recording-jobs", "failed")
+
+# job-file suffix (the part after '__', before .json) -> job type.
+_JOB_TYPE_BY_SUFFIX = {
+    "notes": "recording_notes",
+    "analysis": "recording_analysis",
+}
+
+# Initial delay so the worker's startup clones + the backend settle first.
+_STARTUP_DELAY = 60
+
+
+def recording_scan_loop(
+    client: Bee1Client,
+    config: Settings,
+    profiles: list[VaultProfile],
+    shutdown: threading.Event,
+) -> None:
+    """Poll scan-enabled content repos for pending job-files on an interval."""
+    scan_profiles = [p for p in profiles if p.scan_recording_jobs]
+    if not scan_profiles:
+        logger.info("Recording scanner: no scan-enabled profiles; not starting")
+        return
+    logger.info(
+        "Recording scanner started (interval=%ds, profiles=%s)",
+        config.recording_scan_interval, [p.id for p in scan_profiles],
+    )
+    shutdown.wait(_STARTUP_DELAY)
+    while not shutdown.is_set():
+        for profile in scan_profiles:
+            if shutdown.is_set():
+                break
+            try:
+                _scan_profile(client, config, profile)
+            except Exception:
+                logger.exception(
+                    "Recording scan failed for %s (continuing)", profile.id
+                )
+        shutdown.wait(config.recording_scan_interval)
+
+
+def _scan_profile(
+    client: Bee1Client, config: Settings, profile: VaultProfile
+) -> None:
+    """Refresh the profile's scan clone and enqueue each pending job-file."""
+    token_env = profile.git_token_env or TOKEN_ENV
+    scan_path = os.path.join(config.recording_scan_root, profile.id)
+    ensure_scan_clone(scan_path, profile.git_url, token_env=token_env)
+
+    pending_dir = os.path.join(scan_path, PENDING_DIR)
+    if not os.path.isdir(pending_dir):
+        return
+    for name in sorted(os.listdir(pending_dir)):
+        if not name.endswith(".json"):
+            continue
+        job_type = _job_type_for_file(name)
+        if job_type is None:
+            logger.warning(
+                "scan: unrecognized job-file %s in %s (skipping)",
+                name, profile.id,
+            )
+            continue
+        payload = _read_job_file(os.path.join(pending_dir, name))
+        if payload is None:
+            continue
+        payload["job_file"] = os.path.join(PENDING_DIR, name)
+        resp = client.create_recording_job(profile.id, job_type, payload)
+        status = resp.get("status")
+        if status == "created":
+            logger.info(
+                "scan: enqueued %s (%s) for %s", name, job_type, profile.id
+            )
+        elif status == "escalated":
+            _escalate(
+                client, profile, scan_path, name, token_env,
+                resp.get("failed_attempts", 0),
+            )
+        # exists / error: nothing to do this cycle
+
+
+def _job_type_for_file(name: str) -> str | None:
+    """Map `<session>__<suffix>.json` to a recording job type, or None."""
+    stem = name[:-5] if name.endswith(".json") else name
+    if "__" not in stem:
+        return None
+    suffix = stem.rsplit("__", 1)[1]
+    return _JOB_TYPE_BY_SUFFIX.get(suffix)
+
+
+def _read_job_file(path: str) -> dict | None:
+    """Parse a job-file's JSON; None (logged) on read/parse error."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("job-file is not a JSON object")
+        return data
+    except (OSError, ValueError, json.JSONDecodeError):
+        logger.exception("scan: bad job-file %s", path)
+        return None
+
+
+def _escalate(
+    client: Bee1Client,
+    profile: VaultProfile,
+    scan_path: str,
+    name: str,
+    token_env: str,
+    attempts: int,
+) -> None:
+    """A job-file failed too many times: move it pending->failed/ (committed +
+    pushed on the scan clone) so it stops being re-scanned, and notify Daniel.
+
+    The notification is tied to the SUCCESSFUL move+push: if the push fails the
+    file is restored by the next cycle's hard-reset and we retry (so the alert
+    is at-least-once, not lost). Once moved, the file no longer appears in
+    pending/, so it is neither re-enqueued nor re-alerted."""
+    src = os.path.join(scan_path, PENDING_DIR, name)
+    dst_dir = os.path.join(scan_path, FAILED_DIR)
+    try:
+        os.makedirs(dst_dir, exist_ok=True)
+        os.replace(src, os.path.join(dst_dir, name))
+    except OSError:
+        logger.exception("scan: failed to move %s to failed/", name)
+        return
+    push = commit_and_push(
+        scan_path,
+        f"recording: escalate {name} after {attempts} failed attempts (ADR-0038)",
+        token_env=token_env,
+    )
+    if not push.success:
+        logger.warning(
+            "scan: couldn't push escalation move for %s (%s); will retry",
+            name, push.message,
+        )
+        return
+    logger.warning(
+        "scan: escalated %s for %s after %d failures", name, profile.id, attempts
+    )
+    client.send_notification(
+        f"⚠️ Recording job **{name}** ({profile.display_name}) failed "
+        f"{attempts}× and was moved to recording-jobs/failed/. It won't be "
+        "retried automatically — check the worker logs."
+    )

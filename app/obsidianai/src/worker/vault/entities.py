@@ -43,47 +43,60 @@ DEFAULT_ENTITY_CATEGORIES = (
 )
 
 
+# The entity folders may sit under `content/` (the DM vault, avernus-dm-vault)
+# or `vault/` (the player content repos — the P2.3 import did `git mv content
+# vault`, and Quartz builds `vault/`). We auto-discover whichever exists under
+# each root, so a single index spans a DM `content/` vault and its read-only
+# `_player/` mirror (now `vault/`) without per-root configuration.
+DEFAULT_CONTENT_SUBDIRS = ("content", "vault")
+
+
 def build_entity_index_from_vault(
     vault_path: Path | str,
     categories: Iterable[str] = DEFAULT_ENTITY_CATEGORIES,
     extra_roots: Iterable[Path | str] = (),
+    content_subdirs: Iterable[str] = DEFAULT_CONTENT_SUBDIRS,
 ) -> dict[str, list[str]]:
-    """Walk content/<Category>/*.md under one or more vault roots and
+    """Walk <subdir>/<Category>/*.md under one or more vault roots and
     return {category: sorted list of entity names}.
 
     `vault_path` is the primary (writable) vault. `extra_roots` are
     additional roots to merge — for the DM bot, this is the read-only
     `_player/` mirror of the player-facing campaign vault.
 
-    Each root is checked for a `content/` subdirectory. Roots that don't
-    have one (e.g. plain freeform vaults) are silently skipped, so the
-    same function is safe to call on a freeform vault — it just returns
-    an empty dict.
+    For each root, every subdir in `content_subdirs` (default `content/`
+    then `vault/`) that exists is walked. A root with neither (e.g. a plain
+    freeform vault) is silently skipped, so the same function is safe to
+    call on a freeform vault — it just returns an empty dict. This lets a
+    single index span a `content/`-layout DM vault and a `vault/`-layout
+    player mirror.
 
-    Names from multiple roots are merged: an entity that exists in both
-    the DM vault and the read-only mirror appears once in the result.
-    Categories with no files in any root are omitted entirely.
+    Names from multiple roots/subdirs are merged: an entity that exists in
+    more than one place appears once in the result. Categories with no
+    files anywhere are omitted entirely.
     """
     result: dict[str, set[str]] = {}
     roots: list[Path] = [Path(vault_path)] + [Path(p) for p in extra_roots]
     cat_list = list(categories)
+    sub_list = list(content_subdirs)
 
     for root in roots:
-        content_dir = root / "content"
-        if not content_dir.is_dir():
-            continue
-        for category in cat_list:
-            category_dir = content_dir / category
-            if not category_dir.is_dir():
+        for subdir in sub_list:
+            content_dir = root / subdir
+            if not content_dir.is_dir():
                 continue
-            try:
-                for md_file in category_dir.glob("*.md"):
-                    if md_file.is_file():
-                        result.setdefault(category, set()).add(md_file.stem)
-            except OSError as e:
-                logger.warning(
-                    "Failed to list entity dir %s: %s", category_dir, e
-                )
+            for category in cat_list:
+                category_dir = content_dir / category
+                if not category_dir.is_dir():
+                    continue
+                try:
+                    for md_file in category_dir.glob("*.md"):
+                        if md_file.is_file():
+                            result.setdefault(category, set()).add(md_file.stem)
+                except OSError as e:
+                    logger.warning(
+                        "Failed to list entity dir %s: %s", category_dir, e
+                    )
 
     return {cat: sorted(names) for cat, names in result.items()}
 

@@ -25,9 +25,15 @@ def setup_logging(level: str) -> None:
 
 
 def build_indexers(vault_profiles) -> dict[str, VaultIndexer]:
-    """Per-profile FTS indexers — one per profile, indexing its index_path clone."""
+    """Per-profile FTS indexers — one per CHAT profile, indexing its index_path
+    clone. Headless recording vaults (matrix_presence=False, ADR-0038) are
+    skipped: the FTS index only powers the bot's chat search, which they never
+    use, and indexing them would mean a heavy (non-LFS-skipped) clone of the
+    campaign content repo into the backend for nothing."""
     indexers: dict[str, VaultIndexer] = {}
     for profile in vault_profiles:
+        if not profile.matrix_presence:
+            continue
         indexers[profile.id] = VaultIndexer(
             vault_id=profile.id,
             git_url=profile.git_url,

@@ -82,6 +82,53 @@ class Database:
         await self.db.commit()
         return conv
 
+    async def get_or_create_recording_conversation(
+        self, vault_id: str
+    ) -> Conversation:
+        """Stable, per-vault conversation that owns all recording jobs for a
+        vault. jobs.conversation_id is NOT NULL + FK to conversations(id), but
+        recording jobs (ADR-0038) have no Matrix conversation — so we keep ONE
+        deterministic row per recording vault (id `rec-<vault_id>`) and reuse
+        it for every enqueue, rather than littering the table with a fresh
+        conversation per job. The row carries no matrix_room_id (headless)."""
+        conv_id = f"rec-{vault_id}"
+        existing = await self.get_conversation(conv_id)
+        if existing is not None:
+            return existing
+        now = _now()
+        await self.db.execute(
+            "INSERT OR IGNORE INTO conversations "
+            "(id, created_at, updated_at, status, vault_id, matrix_room_id) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (conv_id, now, now, "active", vault_id, None),
+        )
+        await self.db.commit()
+        return await self.get_conversation(conv_id)
+
+    async def count_recording_jobs_by_file(
+        self, vault_id: str, job_type: str, job_file: str
+    ) -> dict:
+        """Count jobs for a recording job-file, grouped by lifecycle state.
+
+        Returns {'active': N, 'failed': N, 'done': N} where 'active' =
+        pending + processing. The job-file path
+        (`recording-jobs/pending/<session>__<type>.json`) is unique per
+        (session, type) and lives in the payload, so it is the authoritative
+        dedup + escalation key for POST /jobs/recording."""
+        rows = await self.db.execute_fetchall(
+            "SELECT status, COUNT(*) AS c FROM jobs "
+            "WHERE vault_id=? AND type=? "
+            "AND json_extract(payload, '$.job_file')=? "
+            "GROUP BY status",
+            (vault_id, job_type, job_file),
+        )
+        counts = {r["status"]: r["c"] for r in rows}
+        return {
+            "active": counts.get("pending", 0) + counts.get("processing", 0),
+            "failed": counts.get("failed", 0),
+            "done": counts.get("done", 0),
+        }
+
     async def get_active_conversation(
         self, vault_id: str = "daily"
     ) -> Conversation | None:

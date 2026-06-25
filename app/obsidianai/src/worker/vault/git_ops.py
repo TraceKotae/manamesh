@@ -87,6 +87,7 @@ def ensure_vault(
     latest_branch: bool = False,
     token_env: str = TOKEN_ENV,
     sparse_exclude: tuple[str, ...] = (),
+    skip_lfs: bool = False,
 ) -> None:
     """Clone the vault if it doesn't exist, otherwise pull.
 
@@ -103,7 +104,14 @@ def ensure_vault(
     profiles call this both at startup AND per-job (the single clone-or-refresh
     entry point + the one auditable place for the secret-exclusion invariant),
     so the first job self-heals a clone the startup mesh race never made.
+
+    If *skip_lfs* is True, LFS blobs are never smudged/pulled — the worktree
+    keeps LFS files as pointer text. The agentic recording-notes content vaults
+    use this: the agent reads/writes markdown and never the campaign's LFS map
+    blobs (descent-into-avernus carries ~466 MB of them), so smudging them on
+    every clone is pure waste.
     """
+    no_lfs = skip_lfs or bool(sparse_exclude)
     if os.path.isdir(os.path.join(path, ".git")):
         # Existing clone. Re-assert sparse BEFORE pulling so a clone made before
         # this config (or with stale patterns) can't re-materialise excluded
@@ -113,18 +121,19 @@ def ensure_vault(
         if latest_branch:
             pull_latest_branch(path, token_env=token_env)
         else:
-            pull(path, token_env=token_env, lfs=not bool(sparse_exclude))
+            pull(path, token_env=token_env, lfs=not no_lfs)
         if sparse_exclude:
             _scrub_excluded(path, sparse_exclude)
         return
 
     logger.info("Cloning vault to %s", path)
-    # Read-only mounts (latest_branch) and sparse read-only mirrors skip LFS —
-    # the text agent reads markdown, never the LFS blobs (descent-into-avernus
-    # carries 466 MB of maps it can't use), and smudging them on clone is what
-    # blew past the old timeout.
+    # Read-only mounts (latest_branch), sparse read-only mirrors, and the
+    # recording content vaults (skip_lfs) all skip LFS — the text agent reads
+    # markdown, never the LFS blobs, and smudging them on clone is what blew
+    # past the old timeout.
     clone_env = (
-        {"GIT_LFS_SKIP_SMUDGE": "1"} if (latest_branch or sparse_exclude) else None
+        {"GIT_LFS_SKIP_SMUDGE": "1"}
+        if (latest_branch or no_lfs) else None
     )
     clone_args = ["clone"]
     if sparse_exclude:
@@ -155,9 +164,10 @@ def ensure_vault(
         _run_git(path, "checkout", "main")
         _scrub_excluded(path, sparse_exclude)
         return
-    # Writable vaults need LFS (e.g. obsidianbuddy attachments); ro-mounts skip
-    # it (clone_env above). Best-effort — git-lfs may not be installed in dev.
-    if not latest_branch:
+    # Writable vaults need LFS (e.g. obsidianbuddy attachments); ro-mounts and
+    # skip_lfs vaults skip it (clone_env above). Best-effort — git-lfs may not
+    # be installed in dev.
+    if not latest_branch and not no_lfs:
         try:
             _run_git(path, "lfs", "install", "--local")
         except GitError:
@@ -296,8 +306,15 @@ def pull_latest_branch(path: str, token_env: str = TOKEN_ENV) -> None:
     _run_git(path, "reset", "--hard", target)
 
 
-def commit_and_push(path: str, message: str) -> PushResult:
-    """Stage all changes, commit, and push. Handle conflicts by branching."""
+def commit_and_push(
+    path: str, message: str, token_env: str = TOKEN_ENV
+) -> PushResult:
+    """Stage all changes, commit, and push. Handle conflicts by branching.
+
+    `token_env` names the env var holding the push token (defaults to the
+    global OBSIDIANAI_GITLAB_TOKEN). Recording-notes jobs write the campaign
+    content repos and pass OBSIDIANAI_CAMPAIGNS_TOKEN.
+    """
     # Check if there are any changes
     status = _run_git(path, "status", "--porcelain")
     if not status.strip():
@@ -306,7 +323,7 @@ def commit_and_push(path: str, message: str) -> PushResult:
     _run_git(path, "add", ".")
     _run_git(path, "commit", "-m", message)
 
-    authed = _authed(_origin_url(path))
+    authed = _authed(_origin_url(path), token_env)
     try:
         _run_git(path, "push", authed, "HEAD:refs/heads/main")
         return PushResult(success=True, message="Pushed to main")
@@ -342,6 +359,28 @@ def has_uncommitted_changes(path: str) -> bool:
     return bool(status.strip())
 
 
+def changed_paths(path: str) -> list[str]:
+    """Repo-relative paths with uncommitted changes (modified, added, deleted,
+    untracked, renamed). Used by the recording diff-scope guard to assert the
+    agent only wrote inside the allowed roots before committing. A rename
+    `old -> new` contributes the NEW path. .git/info/exclude'd entries (the
+    read-only mount symlinks) never appear here — `git status` honours it."""
+    out = _run_git(path, "status", "--porcelain")
+    paths: list[str] = []
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        entry = line[3:]  # strip the two XY status columns + the separating space
+        if " -> " in entry:  # rename/copy: take the destination
+            entry = entry.split(" -> ", 1)[1]
+        entry = entry.strip()
+        if entry.startswith('"') and entry.endswith('"'):
+            entry = entry[1:-1]  # git quotes paths with odd chars
+        if entry:
+            paths.append(entry)
+    return paths
+
+
 def check_remote(path: str, token_env: str = TOKEN_ENV) -> bool:
     """Return True if the git remote is reachable and authenticated.
 
@@ -354,6 +393,40 @@ def check_remote(path: str, token_env: str = TOKEN_ENV) -> bool:
         return True
     except GitError:
         return False
+
+
+def ensure_scan_clone(path: str, url: str, token_env: str = TOKEN_ENV) -> None:
+    """Clone (or refresh) a dedicated, LFS-skipped, single-branch-main working
+    clone and hard-reset its worktree to fresh origin/main.
+
+    This is the recording scanner's OWN clone, separate from the worker's
+    read-write job clone — the scanner thread and the job thread must never
+    touch the same .git. With the worktree synced to main the scanner reads the
+    recording-jobs/ queue with plain filesystem ops and moves an escalated
+    job-file with commit_and_push, no git plumbing needed.
+
+    GIT_LFS_SKIP_SMUDGE keeps it light: the queue is tiny JSON; the vault's LFS
+    blobs (maps) are never needed and stay as pointer files. Raises GitError on
+    failure — the caller (the scanner) catches and retries next cycle.
+    """
+    no_smudge = {"GIT_LFS_SKIP_SMUDGE": "1"}
+    authed = _authed(url, token_env)
+    if not os.path.isdir(os.path.join(path, ".git")):
+        parent = os.path.dirname(path.rstrip("/"))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        logger.info("Creating recording-scan clone at %s", path)
+        _run_git(
+            None, "clone", "--single-branch", "--branch", "main", authed, path,
+            timeout=CLONE_TIMEOUT, env_extra=no_smudge,
+        )
+        # Scrub the token from .git/config; network ops re-inject at call time.
+        _run_git(path, "remote", "set-url", "origin", url)
+        _run_git(path, "config", "user.name", "ObsidianAI")
+        _run_git(path, "config", "user.email", "bot@obsidianai")
+        return
+    _run_git(path, "fetch", authed, "main", env_extra=no_smudge)
+    _run_git(path, "reset", "--hard", "FETCH_HEAD", env_extra=no_smudge)
 
 
 def add_local_exclude(repo_path: str, pattern: str) -> None:

@@ -224,6 +224,93 @@ def test_sparse_persists_across_reensure(origin_repo, tmp_path, monkeypatch):
     assert not (clone / "app" / "foo" / "secrets.yaml").exists()
 
 
+# --- changed_paths: the recording diff-scope guard's input ---------------------
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_changed_paths_reports_every_state(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "vault").mkdir(parents=True)
+    (repo / "vault" / "a.md").write_text("a\n")
+    (repo / "vault" / "gone.md").write_text("g\n")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "seed")
+    (repo / "vault" / "a.md").write_text("a2\n")          # modified
+    (repo / "vault" / "b.md").write_text("b\n")           # untracked, in scope
+    (repo / "quartz.config.ts").write_text("x\n")         # untracked, OUT of scope
+    (repo / "vault" / "gone.md").unlink()                 # deleted
+    paths = set(git_ops.changed_paths(str(repo)))
+    assert {"vault/a.md", "vault/b.md", "quartz.config.ts", "vault/gone.md"} <= paths
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_changed_paths_rename_takes_destination(tmp_path):
+    repo = tmp_path / "r"
+    (repo / "recording-jobs" / "pending").mkdir(parents=True)
+    (repo / "recording-jobs" / "pending" / "s__notes.json").write_text("{}\n")
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "seed")
+    (repo / "recording-jobs" / "done").mkdir()
+    _git(repo, "mv", "recording-jobs/pending/s__notes.json",
+         "recording-jobs/done/s__notes.json")
+    paths = git_ops.changed_paths(str(repo))
+    # the destination side of the rename is what the guard checks
+    assert "recording-jobs/done/s__notes.json" in paths
+
+
+# --- commit_and_push token_env + ensure_scan_clone (recording, ADR-0038) -------
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_commit_and_push_with_token_env_pushes_to_main(origin_repo, tmp_path, monkeypatch):
+    # No token in env -> the clean file:// URL passes through and the push lands;
+    # this exercises the token_env plumbing end-to-end against a real bare remote.
+    monkeypatch.delenv("OBSIDIANAI_CAMPAIGNS_TOKEN", raising=False)
+    work, bare = origin_repo
+    (work / "vault").mkdir()
+    (work / "vault" / "note.md").write_text("hi\n")
+    res = git_ops.commit_and_push(
+        str(work), "notes: session X", token_env="OBSIDIANAI_CAMPAIGNS_TOKEN",
+    )
+    assert res.success
+    # the bare origin now has the commit on main
+    log = subprocess.run(
+        ["git", "-C", str(bare), "log", "--oneline", "-1", "main"],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    assert "notes: session X" in log
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_ensure_scan_clone_materializes_then_refreshes(origin_repo, tmp_path, monkeypatch):
+    monkeypatch.delenv("OBSIDIANAI_CAMPAIGNS_TOKEN", raising=False)
+    work, bare = origin_repo
+    (work / "recording-jobs" / "pending").mkdir(parents=True)
+    (work / "recording-jobs" / "pending" / "s1__notes.json").write_text('{"session":"s1"}\n')
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "queue s1")
+    _git(work, "push", "-q", "origin", "main")
+
+    scan = tmp_path / "scan"
+    git_ops.ensure_scan_clone(str(scan), f"file://{bare}", token_env="OBSIDIANAI_CAMPAIGNS_TOKEN")
+    # working tree present + the pending file readable off disk
+    assert (scan / "recording-jobs" / "pending" / "s1__notes.json").read_text().strip() == '{"session":"s1"}'
+
+    # upstream queues another, then a refresh hard-resets the scan clone to it.
+    (work / "recording-jobs" / "pending" / "s2__notes.json").write_text('{"session":"s2"}\n')
+    _git(work, "add", "-A")
+    _git(work, "commit", "-q", "-m", "queue s2")
+    _git(work, "push", "-q", "origin", "main")
+    git_ops.ensure_scan_clone(str(scan), f"file://{bare}", token_env="OBSIDIANAI_CAMPAIGNS_TOKEN")
+    assert (scan / "recording-jobs" / "pending" / "s2__notes.json").is_file()
+
+
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
 def test_sparse_reasserted_on_nonsparse_existing_clone(origin_repo, tmp_path, monkeypatch):
     monkeypatch.delenv("OBSIDIANAI_GITLAB_TOKEN", raising=False)
