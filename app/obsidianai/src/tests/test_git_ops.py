@@ -288,6 +288,56 @@ def test_commit_and_push_with_token_env_pushes_to_main(origin_repo, tmp_path, mo
 
 
 @pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_commit_and_push_force_paths_commits_ignored_queue_archive(tmp_path, monkeypatch):
+    """ADR-0038 hardening: a content repo whose ignore-all .gitignore forgot
+    `!recording-jobs/**` must NOT silently drop the pending->done archive.
+    `force_paths=("recording-jobs",)` force-stages the queue so the done/ copy
+    (an ignored NEW file) still commits, while the vault note lands normally and
+    no deliberately-ignored path is dragged in."""
+    monkeypatch.delenv("OBSIDIANAI_CAMPAIGNS_TOKEN", raising=False)
+    work = tmp_path / "work"
+    work.mkdir()
+    _git(work, "init", "-q", "-b", "main")
+    _git(work, "config", "user.email", "t@t")
+    _git(work, "config", "user.name", "t")
+    # ignore-all whitelist WITHOUT recording-jobs/ — the trap.
+    (work / ".gitignore").write_text("*\n!*/\n!.gitignore\n!vault/\n!vault/**/*.md\n")
+    (work / "vault").mkdir()
+    (work / "recording-jobs" / "pending").mkdir(parents=True)
+    (work / "recording-jobs" / "done").mkdir(parents=True)
+    (work / "recording-jobs" / "pending" / ".gitkeep").write_text("")
+    (work / "recording-jobs" / "done" / ".gitkeep").write_text("")
+    (work / "recording-jobs" / "pending" / "s__notes.json").write_text('{"session":"s"}\n')
+    _git(work, "add", "-f", ".gitignore", "recording-jobs/pending/.gitkeep",
+         "recording-jobs/done/.gitkeep", "recording-jobs/pending/s__notes.json")
+    _git(work, "commit", "-q", "-m", "seed queue")
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(bare)],
+                   check=True, capture_output=True, text=True)
+    _git(work, "remote", "add", "origin", str(bare))
+
+    # Portal job: write a vault note (whitelisted) + archive pending -> done
+    # (the done copy is an ignored NEW file that plain `git add .` would skip).
+    (work / "vault" / "Session.md").write_text("# Session\n")
+    (work / "recording-jobs" / "done" / "s__notes.json").write_text(
+        (work / "recording-jobs" / "pending" / "s__notes.json").read_text()
+    )
+    (work / "recording-jobs" / "pending" / "s__notes.json").unlink()
+
+    res = git_ops.commit_and_push(
+        str(work), "notes: session s", force_paths=("recording-jobs",)
+    )
+    assert res.success
+    tree = subprocess.run(
+        ["git", "-C", str(bare), "ls-tree", "-r", "--name-only", "main"],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    assert "vault/Session.md" in tree                              # note committed
+    assert "recording-jobs/done/s__notes.json" in tree            # archive committed despite ignore
+    assert "recording-jobs/pending/s__notes.json" not in tree     # archived out of pending
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
 def test_ensure_scan_clone_materializes_then_refreshes(origin_repo, tmp_path, monkeypatch):
     monkeypatch.delenv("OBSIDIANAI_CAMPAIGNS_TOKEN", raising=False)
     work, bare = origin_repo

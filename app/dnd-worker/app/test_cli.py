@@ -480,6 +480,66 @@ def test_land_enqueue_rejects_unknown_campaign(campaign, monkeypatch):
         cli.cmd_land_enqueue()
 
 
+@pytest.fixture
+def content_repo_ignore_all(campaign, tmp_path):
+    """Like content_repo but seeded with the realistic ignore-all-then-whitelist
+    .gitignore that does NOT whitelist recording-jobs/ — the trap a freshly
+    split content repo can fall into. The hardening (gitrepo.commit force=True)
+    must still land the job-file, which a plain `git add` would refuse (an
+    explicitly-named ignored path exits 1)."""
+    bare = tmp_path / "content_ig.git"
+    _git(["init", "-q", "--bare", str(bare)], cwd=tmp_path)
+    _git(["config", "receive.advertisePushOptions", "true"], cwd=bare)
+    seed = tmp_path / "contentigseed"
+    _git(["clone", "-q", str(bare), str(seed)], cwd=tmp_path)
+    (seed / ".gitignore").write_text(
+        "*\n!*/\n!.gitignore\n"
+        "!vault/\n!vault/**/*.md\n"
+        "!recordings/\n!recordings/**\n!transcripts/\n!transcripts/**\n"
+        # recording-jobs/ DELIBERATELY not whitelisted — that is the bug case.
+    )
+    (seed / "vault" / "Sessions").mkdir(parents=True)
+    (seed / "vault" / "Sessions" / ".gitkeep").touch()
+    (seed / "recording-jobs" / "pending").mkdir(parents=True)
+    (seed / "recording-jobs" / "pending" / ".gitkeep").touch()
+    # force so the .gitkeeps land despite the ignore-all default
+    _git(["add", "-f", ".gitignore", "vault/Sessions/.gitkeep",
+          "recording-jobs/pending/.gitkeep"], seed)
+    _git(["commit", "-qm", "seed content (ignore-all, no recording-jobs whitelist)"], seed)
+    _git(["branch", "-M", "main"], seed)
+    _git(["push", "-q", "origin", "main"], seed)
+    campaign.remotes["campaigns/descent-into-avernus"] = str(bare)
+    return bare
+
+
+def test_land_enqueue_commits_under_ignore_all_gitignore(campaign, content_repo_ignore_all, monkeypatch):
+    """Hardening regression: even when the content repo's ignore-all .gitignore
+    forgot `!recording-jobs/**`, land+enqueue force-adds the job-file so it lands
+    in the committed tree (without `force=True` the stage would crash on a
+    cryptic 'paths are ignored')."""
+    monkeypatch.setenv("CAMPAIGN", "avernus")
+    monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: "merged (!1)")
+    cli.cmd_land_enqueue()
+
+    subjects = _bare_log_subjects(content_repo_ignore_all, "main")
+    assert subjects[0] == f"enqueue({SESSION}): recording_notes job"
+    files = subprocess.run(
+        ["git", "ls-tree", "-r", "--name-only", "main"],
+        cwd=content_repo_ignore_all, check=True, capture_output=True, text=True,
+    ).stdout
+    assert f"recording-jobs/pending/{SESSION}__notes.json" in files
+
+
+def test_land_enqueue_fails_loud_if_job_file_untracked(campaign, content_repo, monkeypatch):
+    """Post-condition: if the job-file somehow still didn't land in git, fail
+    LOUD with a whitelist hint rather than silently strand the session un-noted."""
+    monkeypatch.setenv("CAMPAIGN", "avernus")
+    monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: "merged (!1)")
+    monkeypatch.setattr(gitrepo, "is_tracked", lambda repo, path: False)
+    with pytest.raises(cli.StageError, match="whitelisted in its .gitignore"):
+        cli.cmd_land_enqueue()
+
+
 class FakeResponse:
     def __init__(self, status_code, body=None):
         self.status_code = status_code

@@ -55,6 +55,14 @@ WEB_FETCHES_DIR = "/data/web-fetches"
 # violation — the guard rejects it before the commit.
 NOTES_WRITE_ROOTS = ("vault", "recording-jobs")
 
+# The queue dir is portal infra that must commit regardless of the content
+# repo's ignore-all .gitignore — force-staged in commit_and_push so a forgotten
+# `!recording-jobs/**` whitelist can't silently drop the pending->done archive
+# (`git add .` skips an ignored new file). vault/ is NOT force-staged: it carries
+# deliberately-ignored sub-paths (e.g. .obsidian/workspace.json) that must stay
+# out of git.
+FORCE_STAGE_ROOTS = ("recording-jobs",)
+
 
 def handle_recording_notes(
     job: dict,
@@ -146,9 +154,11 @@ def _run_recording_job(
     _archive_job_file(vault_path, job_file)
 
     # 7. Commit + push everything in one commit; the content repo's publish fires.
+    #    force_paths keeps the recording-jobs/ archive committing even if a repo
+    #    forgot the `!recording-jobs/**` whitelist (see FORCE_STAGE_ROOTS).
     push = commit_and_push(
         vault_path, f"notes: session {session} (agentic, ADR-0038)",
-        token_env=token_env,
+        token_env=token_env, force_paths=FORCE_STAGE_ROOTS,
     )
     if not push.success:
         # A conflict-branch was made and main was reset; the job-file is back in

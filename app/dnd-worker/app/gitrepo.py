@@ -98,9 +98,23 @@ def lfs_pull(repo: Path, include: str, exclude: str = "") -> None:
     run_git(args, cwd=repo)
 
 
-def commit(repo: Path, message: str, paths: list[str] | None = None) -> bool:
-    """Stage `paths` (or everything) and commit. False when nothing changed."""
-    run_git(["add", "-A", "--", *(paths or ["."])], cwd=repo)
+def commit(repo: Path, message: str, paths: list[str] | None = None,
+           *, force: bool = False) -> bool:
+    """Stage `paths` (or everything) and commit. False when nothing changed.
+
+    `force` adds ``-f`` so paths a .gitignore would exclude are staged anyway —
+    used for the recording-jobs/ queue files (ADR-0038), which are portal
+    infrastructure that must commit regardless of a content repo's ignore-all
+    whitelist. Without it, ``git add`` of an explicitly-named ignored path exits
+    1, so a forgotten ``!recording-jobs/**`` would crash land+enqueue on a
+    cryptic error instead of the file simply landing. ``-f`` is inert once the
+    path is whitelisted (the live repos) or already tracked (the idempotent
+    re-run), so it is safe to pass unconditionally for the queue."""
+    add_args = ["add", "-A"]
+    if force:
+        add_args.append("-f")
+    add_args += ["--", *(paths or ["."])]
+    run_git(add_args, cwd=repo)
     if not run_git(["status", "--porcelain"], cwd=repo).stdout.strip():
         logger.info(f"Nothing to commit for: {message}")
         return False
@@ -114,6 +128,18 @@ def commit(repo: Path, message: str, paths: list[str] | None = None) -> bool:
     )
     logger.info(f"Committed: {message}")
     return True
+
+
+def is_tracked(repo: Path, path: str) -> bool:
+    """True if `path` is tracked (in the index) of `repo`.
+
+    The land+enqueue post-condition: after committing the job-file, assert it
+    actually landed in git — so a content repo that somehow still drops it (a
+    pathological .gitignore the force-add didn't cover) fails LOUD with an
+    actionable message instead of leaving the portal with an empty queue."""
+    return run_git(
+        ["ls-files", "--error-unmatch", "--", path], cwd=repo, check=False
+    ).returncode == 0
 
 
 def push(repo: Path, project_path: str, branch: str, ci_skip: bool = True) -> None:

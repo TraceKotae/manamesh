@@ -103,6 +103,41 @@ git commit -am "split: drop recordings/transcripts (now in $C-recordings) + publ
   updates.
 - The content repo working tree has no `recordings/` / `transcripts/`.
 
+## The `recording-jobs/` queue whitelist (ADR-0038 Stage 2 — load-bearing on a new repo)
+
+The content repos use an **ignore-all-then-whitelist** `.gitignore` (`*` + `!*/`, then an
+explicit `!` per tracked path). The git-as-queue (`recording-jobs/pending|done|failed/`)
+is **outside `vault/`**, so the whitelist MUST admit it or the queue silently breaks:
+```
+!recording-jobs/
+!recording-jobs/**
+```
+Two commit paths write the queue and BOTH mishandle an un-whitelisted `recording-jobs/`:
+- **CI land+enqueue** (`app/dnd-worker/app/cli.py::cmd_land_enqueue`) `git add`s the
+  explicitly-named `pending/<s>__notes.json` → an ignored explicit path **exits 1**, so the
+  stage *crashes* on a cryptic "paths are ignored" (not obviously a .gitignore problem).
+- **Portal commit** (`app/obsidianai/.../git_ops.py::commit_and_push`) does `git add .` →
+  an ignored NEW file is **silently skipped**, so the `pending→done` archive copy never
+  commits (idempotency still holds — the file leaves `pending/` — but the audit trail is
+  lost with no error).
+
+⚠️ Both paths are masked in two ways that hide this in testing: the **commits API bypasses
+`.gitignore`** (so seeding a job-file via `glab api … /repository/commits` works regardless),
+and clean bare test repos have no `.gitignore` at all. It only bites a real freshly-split
+repo. (This was caught live on 2026-06-25 and the two live repos were fixed in place.)
+
+**Hardening backstop (so the whitelist is defense-in-depth, not the only thing standing):**
+both paths now **force-stage** the queue — `cmd_land_enqueue` calls `gitrepo.commit(…,
+force=True)` and asserts the job-file is tracked afterwards (else `StageError` naming this
+whitelist); `commit_and_push(force_paths=("recording-jobs",))` force-adds the archive. So a
+forgotten whitelist no longer breaks enqueue — but **keep the whitelist anyway**: it's the
+clean state, keeps the files visible to normal `git status`/`add`, and is what step D / a new
+content repo should ship. `vault/` is deliberately NOT force-staged (it has intentionally
+ignored sub-paths like `.obsidian/workspace.json`).
+
+Verify on any content repo: `git -C <clone> check-ignore -v recording-jobs/pending/x.json`
+should exit **1** (not ignored).
+
 ## Rollback
 Revert the monorepo PR (ingest points back at `$C`; content repos keep their old CI stub
 if D not yet done). The `-recordings` repos can be left dormant or deleted. D's `git rm`

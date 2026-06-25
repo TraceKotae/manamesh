@@ -158,6 +158,8 @@ def _escalate(
         scan_path,
         f"recording: escalate {name} after {attempts} failed attempts (ADR-0038)",
         token_env=token_env,
+        force_paths=("recording-jobs",),  # the failed/ archive must commit even
+                                          # if recording-jobs/ isn't whitelisted
     )
     if not push.success:
         logger.warning(

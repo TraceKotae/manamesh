@@ -387,12 +387,25 @@ def cmd_land_enqueue() -> None:
         target = content / job_file
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        if gitrepo.commit(content, f"enqueue({session}): recording_notes job", [job_file]):
+        # force=True: the job-file is under recording-jobs/, which a content
+        # repo's ignore-all .gitignore must whitelist (`!recording-jobs/**`). We
+        # don't depend on that being remembered on a freshly-split repo — force-
+        # stage so the enqueue is robust, and assert below that it actually
+        # landed (the queue is the only handoff to the portal — a silent miss
+        # would strand the session un-noted).
+        if gitrepo.commit(content, f"enqueue({session}): recording_notes job",
+                          [job_file], force=True):
             gitrepo.push(content, content_project, "main", ci_skip=True)
             logger.info(f"{session}: enqueued recording_notes job -> {content_project}")
         else:
             logger.info(
                 f"{session}: job-file already in {content_project} — nothing to enqueue"
+            )
+        if not gitrepo.is_tracked(content, job_file):
+            raise StageError(
+                f"{session}: {job_file} did not land in {content_project} — is "
+                f"recording-jobs/ whitelisted in its .gitignore? The git-as-queue "
+                f"needs `!recording-jobs/` + `!recording-jobs/**`."
             )
 
 

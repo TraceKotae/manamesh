@@ -307,15 +307,32 @@ def pull_latest_branch(path: str, token_env: str = TOKEN_ENV) -> None:
 
 
 def commit_and_push(
-    path: str, message: str, token_env: str = TOKEN_ENV
+    path: str, message: str, token_env: str = TOKEN_ENV,
+    force_paths: tuple[str, ...] = (),
 ) -> PushResult:
     """Stage all changes, commit, and push. Handle conflicts by branching.
 
     `token_env` names the env var holding the push token (defaults to the
     global OBSIDIANAI_GITLAB_TOKEN). Recording-notes jobs write the campaign
     content repos and pass OBSIDIANAI_CAMPAIGNS_TOKEN.
+
+    `force_paths` are repo-relative dirs/files force-staged (`git add -f`)
+    BEFORE the regular `git add .`, so they commit even if the repo's .gitignore
+    would skip them. The recording handler passes ("recording-jobs",): that
+    queue is portal infrastructure (the pending->done archive) that must always
+    commit regardless of whether the content repo whitelisted recording-jobs/ in
+    its ignore-all .gitignore — `git add .` silently skips an ignored NEW file
+    (the done/ archive copy), which would otherwise drop the archive. Only pure
+    infra dirs belong here: vault/ is NOT force-staged (it has deliberately-
+    ignored sub-paths like .obsidian/workspace.json that must stay ignored).
     """
-    # Check if there are any changes
+    # Force-stage infra/queue paths first so the porcelain gate below sees them
+    # and the ignore-all whitelist can't silently skip an ignored new file.
+    for fp in force_paths:
+        if os.path.exists(os.path.join(path, fp)):
+            _run_git(path, "add", "-f", "--", fp)
+
+    # Check if there are any changes (now including any force-staged paths)
     status = _run_git(path, "status", "--porcelain")
     if not status.strip():
         return PushResult(success=True, message="No changes to commit")
