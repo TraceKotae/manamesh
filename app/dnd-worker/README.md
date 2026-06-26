@@ -1,17 +1,23 @@
 # app/dnd-worker — the recording-pipeline tool image
 
-Phase 8 item 2 (docs/plan-phase8-recording-pipeline.md): this image carries
-every stage of the Craig→Quartz pipeline. CI jobs from
-`ci/recording-pipeline.yml` run it on the `manamesh-pipeline` runner lane
-inside a campaign-repo checkout:
+This image carries the deterministic stages of the Craig→Quartz pipeline. CI
+jobs run it on the `manamesh-pipeline` runner lane inside a campaign-repo
+checkout:
 
-    python -m app.cli {transcribe|notes|wikilink|analyze|finalize}
+    python -m app.cli {transcribe|land-enqueue}
+
+**ADR-0038** retired the LLM stages (`notes`/`wikilink`/`analyze`/`finalize`) —
+they ran the single-shot `app/claude` generate pod — onto **agentic Claude-Code
+jobs on the obsidianai portal**. Only the transcript-producing + handoff stages
+remain here; `transcribe` makes the transcript and `land-enqueue` lands it +
+drops a job-file the portal consumes (see `ci/recording-transcribe.yml` for the
+player `-recordings` repos and `ci/recording-meetings.yml` for meeting-minutes).
 
 It is also still the Phase-7 drop-folder **watcher pod** (`python -m app.main`,
-the image CMD) until P3.4 retires that pod — the pipeline supersedes it.
+the image CMD) — the pipeline supersedes it.
 Image is pipeline-built (pytest gate → rootless BuildKit →
 `registry.manamesh.org/manamesh/manamesh/dnd-worker:<short-sha>`); the digest
-is pinned in the CI template (stages) and `compose.yaml` (watcher).
+is pinned in the CI templates (stages) and `compose.yaml` (watcher).
 
 ## The stage contract (the repo is the checkpoint store)
 
@@ -25,10 +31,11 @@ one track or LLM call that was in flight.
 | Stage | does | skip-when | commit subject |
 |---|---|---|---|
 | `transcribe` | targeted LFS pull (audio, never raw.dat) → one whisper POST per track → per-track JSON checkpoint → merge+corrections+collapse | `transcripts/<s>/transcript.txt` committed; per track: its `tracks/<track>.json` | `transcribe(<s>): …` |
-| `notes` | transcript → session notes + entity files (opus/max) — or a meeting summary for `CAMPAIGN=meetings` (channel from info.txt) | `notes(<s>):` commit on this run | `notes(<s>): <title> + N entities` |
-| `wikilink` | additive `[[Category/Name]]` pass (sonnet/high) over exactly the files the notes commit touched — separate commit so a `git revert` undoes an over-eager linker | `wikilink(<s>):` commit; skipped entirely for meetings | `wikilink(<s>): linked N file(s)` |
-| `analyze` | DM/player analysis + table dynamics (opus/max) → avernus-dm-vault via `analysis/*` branch + MR + immediate merge | both files already in the vault; `ANALYSIS_MODE` ∉ {dm,player} | `analysis(<campaign> <s>): …` |
-| `finalize` | MR `session/*` → main, immediate `PUT /merge` (≤6×5s retry around GitLab's async-mergeability 405 race); conflict ⇒ job fails ⇒ Mailgun email | MR already merged | *(merge commit, unskipped — triggers publish)* |
+| `land-enqueue` | merge `session/*` → main (lands the transcript), then drop the agentic job-file(s) into the portal's git-as-queue: `recording_notes` (or `recording_meeting` for meetings) into the content repo, and — per `config.ANALYSIS_MODES` — `recording_analysis` into the DM vault | job-file already present (unchanged ⇒ no push) | `enqueue(<s>): <kind> job` |
+
+The LLM work then happens on the obsidianai portal: its scanner polls each
+content repo's `recording-jobs/pending/`, runs the agent in a clone of the
+vault, and commits the result — which fires the content repo's own publish CI.
 
 "Stage commit on this run" is bounded by the session's **ingest commit**
 (`session <s>: …`): a deliberate re-ingest (delete the remote branch, drop the
@@ -37,28 +44,18 @@ short-circuit transcription — delete `transcripts/<s>/` on main first to force
 a re-transcribe.
 
 Environment (set by the template + per-repo stub + GitLab): `CI_COMMIT_BRANCH`
-(the job id), `CAMPAIGN` (avernus|pirates|meetings), `ANALYSIS_MODE`
-(dm|player|none), `CAMPAIGNS_BOT_TOKEN` (group CI var, masked),
-`WHISPER_URL`/`CLAUDE_URL` (manamesh-ci aliases). Model/effort assignments and
-timeouts live in `app/config.py` (env-overridable); the model FLOOR is the
-claude pod's, server-side.
+(the job id), `CAMPAIGN` (avernus|pirates|meetings — selects content-repo
+routing), `CAMPAIGNS_BOT_TOKEN` (group CI var, masked), `WHISPER_URL`
+(manamesh-ci alias).
 
 ## Code shape
 
-- `app/whisperclient.py` / `app/claudeclient.py` — **generic** estate-service
-  clients (zero D&D imports, liftable as-is): long-poll POST, retry semantics.
-  claudeclient never retries 503 — that is the usage window, and the failure
-  message carries the reset time.
+- `app/whisperclient.py` — **generic** estate-service client (zero D&D imports):
+  long-poll POST, retry semantics.
 - `app/transcribe.py` — the D&D layer: whisper parameter contract,
   corrections, 5-pass repetition collapse, chronological per-speaker merge.
   Pure functions ported **verbatim** from the old worker; `test_transcribe.py`
   is the old suite, acting as the compatibility oracle.
-- `app/notes.py` / `app/wikilinker.py` / `app/dm_analysis.py` — ports of the
-  old processing-service (prompt assembly incl. prev-3-sessions context +
-  entity index, response parsing, entity templates), re-rooted at `vault/`
-  (the imported-repo layout). A campaign repo's own
-  `prompts/session-notes-prompt.txt` overrides the baked default
-  (`app/prompts/`) — that's where the player→character maps live.
 - `app/gitrepo.py` / `app/glapi.py` — checkpoint-git plumbing and the MR
   create/merge door. Writes embed the bot token in the URL: the runner's
   `url.<job-token>.insteadOf` rewrite (gitlab-runner 19) silently replaces

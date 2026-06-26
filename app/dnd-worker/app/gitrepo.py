@@ -3,13 +3,10 @@
 Conventions this module owns:
 
   - Stage commits carry machine-readable subjects ``<stage>(<session>): ...``
-    (transcribe/notes/wikilink). Stage-done detection reads recent subjects
-    from HEAD — never a main..HEAD range, which a shallow CI clone cannot
-    resolve reliably — and only looks ABOVE the session's ingest commit
-    (subject ``session <session>: ...``). That ingest-commit slicing is what
-    makes a deliberate re-ingest work: delete the remote branch, re-ingest the
-    same id, and the fresh ingest commit at the tip hides the previous run's
-    stage commits that are now part of main's history.
+    (transcribe). Per-track transcribe checkpoints let a cancelled job redo only
+    the track that was in flight. (The old commit-subject stage-done detection
+    retired with the LLM stages in ADR-0038 — only transcribe + land-enqueue run
+    here now.)
 
   - Writes authenticate by EMBEDDING the bot token in the URL
     (https://oauth2:<token>@...). Not negotiable, verified live (pipeline 34):
@@ -170,61 +167,3 @@ def clone_shallow(project_path: str, dest: Path, branch: str = "main") -> Path:
     if proc.returncode != 0:
         raise GitError(f"clone {project_path} failed: {proc.stderr.strip()[:2000]}")
     return dest
-
-
-def checkout_new_branch(repo: Path, branch: str) -> None:
-    run_git(["checkout", "-q", "-b", branch], cwd=repo)
-
-
-# ---------------------------------------------------------------------------
-# Stage-commit markers
-# ---------------------------------------------------------------------------
-
-def _recent_commits(repo: Path, limit: int = 50) -> list[tuple[str, str]]:
-    """[(sha, subject), ...] newest first, bounded (shallow-clone safe)."""
-    out = run_git(
-        ["log", "-n", str(limit), "--format=%H%x09%s"], cwd=repo
-    ).stdout
-    rows = []
-    for line in out.splitlines():
-        sha, _, subject = line.partition("\t")
-        rows.append((sha, subject))
-    return rows
-
-
-def _session_window(rows: list[tuple[str, str]], session: str) -> list[tuple[str, str]]:
-    """Commits ABOVE the session's ingest commit (newest-first input).
-
-    Without an ingest marker in the window (hand-pushed branch) the whole
-    window is searched.
-    """
-    for i, (_, subject) in enumerate(rows):
-        if subject.startswith(f"session {session}:"):
-            return rows[:i]
-    return rows
-
-
-def stage_done(repo: Path, stage: str, session: str) -> bool:
-    """Has `stage` already committed on this branch since the ingest commit?"""
-    prefix = f"{stage}({session}):"
-    return any(
-        subject.startswith(prefix)
-        for _, subject in _session_window(_recent_commits(repo), session)
-    )
-
-
-def find_stage_commit(repo: Path, stage: str, session: str) -> str | None:
-    """Newest commit sha of `stage` for this session's run, if any."""
-    prefix = f"{stage}({session}):"
-    for sha, subject in _session_window(_recent_commits(repo), session):
-        if subject.startswith(prefix):
-            return sha
-    return None
-
-
-def changed_files_of_commit(repo: Path, sha: str) -> list[str]:
-    """Repo-relative paths touched by one commit."""
-    out = run_git(
-        ["diff-tree", "--no-commit-id", "--name-only", "-r", sha], cwd=repo
-    ).stdout
-    return [line for line in out.splitlines() if line.strip()]

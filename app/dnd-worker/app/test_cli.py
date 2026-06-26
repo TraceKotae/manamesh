@@ -13,8 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import claudeclient, cli, config, dm_analysis, glapi, gitrepo, transcribe, wikilinker
-from app.claudeclient import GenerateResult
+from app import cli, config, glapi, gitrepo, transcribe
 from app.whisperclient import Segment, TranscriptionError, TranscriptionResult
 
 SESSION = "2026-06-11_testid01"
@@ -180,152 +179,10 @@ def test_transcribe_noop_when_transcript_committed(campaign, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# notes
-# ---------------------------------------------------------------------------
-
-LLM_NOTES = (
-    "# Test Session\n\nThe party met Larry.\n\n---\n"
-    '```json\n{"session_title": "Tiny Title", "entities": '
-    '{"NPC": [{"name": "Larry", "description": "A fence", "new": true}]}}\n```'
-)
-
-
-def _seed_transcript(campaign, text="**alice:** hi **bob:** there Larry"):
-    def writer(side):
-        t = side / "transcripts" / SESSION
-        (t / "tracks").mkdir(parents=True)
-        (t / "transcript.txt").write_text(text)
-        (t / "tracks" / "1-alice_0.json").write_text("{}")
-        (t / "tracks" / "2-bob_0.json").write_text("{}")
-
-    _commit_on_branch(campaign.tmp, campaign.bare, BRANCH, f"transcribe({SESSION}): merged transcript", writer)
-
-
-def test_notes_dnd_writes_session_and_entities(campaign, monkeypatch):
-    _seed_transcript(campaign)
-    prompts = []
-
-    def fake_generate(prompt, **kw):
-        prompts.append(prompt)
-        return GenerateResult(text=LLM_NOTES, model="claude-opus-4-8-x", duration_s=1.0)
-
-    monkeypatch.setattr(claudeclient, "generate", fake_generate)
-    cli.cmd_notes()
-
-    subjects = _bare_log_subjects(campaign.bare, BRANCH)
-    assert subjects[0] == f"notes({SESSION}): Tiny Title + 1 entities"
-    session_file = campaign.work / "vault" / "Sessions" / "Session_2026-06-11_Tiny_Title.md"
-    content = session_file.read_text()
-    assert content.startswith("---\nrecording_id: testid01\ndate: 2026-06-11\n---")
-    assert (campaign.work / "vault" / "NPC" / "Larry.md").is_file()
-    assert "{speaker_count}" not in prompts[0]
-    assert "2" in prompts[0]  # two track checkpoints counted
-
-
-def test_notes_skips_when_stage_commit_exists(campaign, monkeypatch):
-    _seed_transcript(campaign)
-    _commit_on_branch(campaign.tmp, campaign.bare, BRANCH, f"notes({SESSION}): done earlier")
-    monkeypatch.setattr(
-        claudeclient, "generate", lambda *a, **kw: pytest.fail("claude must not be called")
-    )
-    cli.cmd_notes()
-
-
-def test_notes_meetings_uses_channel_from_info(campaign, monkeypatch):
-    _seed_transcript(campaign)
-    monkeypatch.setenv("CAMPAIGN", "meetings")
-    monkeypatch.setattr(
-        claudeclient, "generate",
-        lambda prompt, **kw: GenerateResult(text="- decisions made", model="m", duration_s=1.0),
-    )
-    cli.cmd_notes()
-    summary = campaign.work / "vault" / "2026-06-11_Trace.md"
-    assert summary.is_file()
-    content = summary.read_text()
-    assert content.startswith("# Meeting Summary - Trace")
-    subjects = _bare_log_subjects(campaign.bare, BRANCH)
-    assert subjects[0] == f"notes({SESSION}): meeting summary (#Trace)"
-
-
-def test_notes_fails_loud_without_transcript(campaign, monkeypatch):
-    monkeypatch.setattr(
-        claudeclient, "generate", lambda *a, **kw: pytest.fail("claude must not be called")
-    )
-    with pytest.raises(cli.StageError, match="transcribe did not run"):
-        cli.cmd_notes()
-
-
-# ---------------------------------------------------------------------------
-# wikilink
-# ---------------------------------------------------------------------------
-
-def _seed_notes_commit(campaign):
-    def writer(side):
-        sessions = side / "vault" / "Sessions"
-        sessions.mkdir(parents=True, exist_ok=True)
-        (sessions / "Session_2026-06-11_Tiny_Title.md").write_text(
-            "---\nrecording_id: testid01\ndate: 2026-06-11\n---\n\nThe party met Larry."
-        )
-        npc = side / "vault" / "NPC"
-        npc.mkdir(parents=True, exist_ok=True)
-        (npc / "Larry.md").write_text("# Larry\n\n## Description\nA fence\n")
-
-    _commit_on_branch(campaign.tmp, campaign.bare, BRANCH, f"notes({SESSION}): Tiny Title + 1 entities", writer)
-
-
-def test_wikilink_links_notes_files_in_own_commit(campaign, monkeypatch):
-    _seed_notes_commit(campaign)
-
-    def fake_linker(prompt):
-        if "The party met Larry." in prompt:
-            return prompt.split("## Document\n\n", 1)[-1].replace("met Larry.", "met [[NPC/Larry]].")
-        raise RuntimeError("unexpected file")
-
-    monkeypatch.setattr(wikilinker, "_call_claude_for_linker", fake_linker)
-    cli.cmd_wikilink()
-
-    subjects = _bare_log_subjects(campaign.bare, BRANCH)
-    assert subjects[0] == f"wikilink({SESSION}): linked 1 file(s)"
-    linked = (campaign.work / "vault" / "Sessions" / "Session_2026-06-11_Tiny_Title.md").read_text()
-    assert "[[NPC/Larry]]" in linked
-
-    # Idempotent: second run sees the wikilink commit and never calls Sonnet.
-    monkeypatch.setattr(
-        wikilinker, "_call_claude_for_linker", lambda p: pytest.fail("must not re-link")
-    )
-    cli.cmd_wikilink()
-
-
-def test_wikilink_skipped_for_meetings(campaign, monkeypatch):
-    monkeypatch.setenv("CAMPAIGN", "meetings")
-    monkeypatch.setattr(
-        wikilinker, "_call_claude_for_linker", lambda p: pytest.fail("must not link")
-    )
-    cli.cmd_wikilink()
-
-
-# ---------------------------------------------------------------------------
-# Re-ingest guard (the ingest-commit window)
-# ---------------------------------------------------------------------------
-
-def test_stage_done_hidden_by_fresh_ingest_commit(campaign):
-    _commit_on_branch(campaign.tmp, campaign.bare, BRANCH, f"notes({SESSION}): first run")
-    work = campaign.work
-    gitrepo.fetch_checkout_tip(work, BRANCH)
-    assert gitrepo.stage_done(work, "notes", SESSION) is True
-
-    # A deliberate re-ingest puts a NEW ingest commit on top — the previous
-    # run's stage commits (now below it) must stop counting.
-    _commit_on_branch(
-        campaign.tmp, campaign.bare, BRANCH,
-        f"session {SESSION}: audio from #table (craig cook -> recordings/{SESSION})",
-    )
-    gitrepo.fetch_checkout_tip(work, BRANCH)
-    assert gitrepo.stage_done(work, "notes", SESSION) is False
-
-
-# ---------------------------------------------------------------------------
-# analyze
+# land+enqueue (ADR-0038) — the agentic-notes trigger. The notes/wikilink/
+# analyze/finalize stages were retired to the obsidianai portal (Stage 3), so
+# their tests are gone; the dm_vault fixture survives — land+enqueue drops the
+# recording_analysis job-file into it.
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
@@ -345,77 +202,6 @@ def dm_vault(campaign, tmp_path):
     campaign.remotes[config.DM_VAULT_PROJECT] = str(bare)
     return bare
 
-
-def test_analyze_writes_branch_and_merges(campaign, dm_vault, monkeypatch):
-    _seed_transcript(campaign)
-    monkeypatch.setenv("CAMPAIGN", "avernus")
-    monkeypatch.setenv("ANALYSIS_MODE", "dm")
-    monkeypatch.setattr(
-        dm_analysis, "_call_claude_for_analysis",
-        lambda p: "# DM Analysis\n\n===TABLE_DYNAMICS===\n\n# Table Dynamics",
-    )
-    merges = []
-    monkeypatch.setattr(
-        glapi, "ensure_merged",
-        lambda project, branch, title: merges.append((project, branch, title)) or "merged (!1)",
-    )
-    cli.cmd_analyze()
-
-    analysis_branch = f"analysis/avernus-{SESSION}"
-    assert merges == [(config.DM_VAULT_PROJECT, analysis_branch, f"Analysis: avernus session {SESSION}")]
-    subjects = _bare_log_subjects(dm_vault, analysis_branch)
-    assert subjects[0] == f"analysis(avernus {SESSION}): dm analysis + table dynamics"
-    files = subprocess.run(
-        ["git", "ls-tree", "-r", "--name-only", analysis_branch],
-        cwd=dm_vault, check=True, capture_output=True, text=True,
-    ).stdout
-    assert "vault/session-analysis/descent-into-avernus/2026-06-11_dm-analysis.md" in files
-    assert "vault/session-analysis/descent-into-avernus/2026-06-11_table-dynamics.md" in files
-
-
-def test_analyze_skips_when_mode_none_or_already_done(campaign, dm_vault, monkeypatch):
-    monkeypatch.setattr(
-        dm_analysis, "_call_claude_for_analysis", lambda p: pytest.fail("must not analyze")
-    )
-    cli.cmd_analyze()  # ANALYSIS_MODE=none from the fixture
-
-    # Already-in-vault short-circuit
-    _seed_transcript(campaign)
-    monkeypatch.setenv("CAMPAIGN", "avernus")
-    monkeypatch.setenv("ANALYSIS_MODE", "dm")
-
-    side = campaign.tmp / "dmside"
-    _git(["clone", "-q", "-b", "main", str(dm_vault), str(side)], cwd=campaign.tmp)
-    adir = side / "vault" / "session-analysis" / "descent-into-avernus"
-    (adir / "2026-06-11_dm-analysis.md").write_text("done")
-    (adir / "2026-06-11_table-dynamics.md").write_text("done")
-    _git(["add", "-A"], side)
-    _git(["commit", "-qm", "analysis landed earlier"], side)
-    _git(["push", "-q", "origin", "main"], side)
-
-    monkeypatch.setattr(
-        glapi, "ensure_merged", lambda *a, **kw: pytest.fail("must not merge")
-    )
-    cli.cmd_analyze()
-
-
-# ---------------------------------------------------------------------------
-# finalize + glapi
-# ---------------------------------------------------------------------------
-
-def test_finalize_calls_ensure_merged(campaign, monkeypatch):
-    calls = []
-    monkeypatch.setattr(
-        glapi, "ensure_merged",
-        lambda project, branch, title: calls.append((project, branch, title)) or "merged (!7)",
-    )
-    cli.cmd_finalize()
-    assert calls == [(PROJECT, BRANCH, f"Session {SESSION}")]
-
-
-# ---------------------------------------------------------------------------
-# land+enqueue (ADR-0038)
-# ---------------------------------------------------------------------------
 
 @pytest.fixture
 def content_repo(campaign, tmp_path):
