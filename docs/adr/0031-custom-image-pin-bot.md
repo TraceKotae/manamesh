@@ -34,8 +34,9 @@ A build-triggered **pin-bot** restores "manual = merge a PR" for custom images.
 - **What.** `ci/pin-bot/open-pin-pr.py` reads the just-built tag's digest from the registry API
   (`JOB-TOKEN`), rewrites the service's pin line(s), and opens/updates a GitHub PR `pin/<svc>`.
   A no-op (already pinned) opens nothing. The per-service pin-location map (`PIN_MAP`) is the
-  single source of truth (e.g. `dnd-worker` → both `ci/recording-pipeline.yml` and
-  `app/dnd-worker/compose.yaml`; `craig` → both images in `app/craig/compose.yaml`).
+  single source of truth (e.g. `dnd-worker` → its `ci/recording-*.yml` files +
+  `app/dnd-worker/compose.yaml`; `craig` and `craig-export` → independent pins, each rewriting
+  only its own line in `app/craig/compose.yaml` — #344 Bug 2).
 - **Who authors the PR — a dedicated `manamesh-pinbot` GitHub App** (Contents + Pull-requests:
   write, this repo only). A bot identity with no static expiry (short-lived install tokens minted
   from the App key), and — crucially — **its PRs trigger flake-check** (a raw `GITHUB_TOKEN`'s

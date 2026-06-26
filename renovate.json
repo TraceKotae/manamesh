@@ -28,7 +28,7 @@
       "allowedVersions": "/^14\\./"
     },
     {
-      "description": "craig's builder+runtime base (the only ubuntu image in the repo): hold the OS MAJOR (24.04/26.04) — it's tied to upstream CraigChat/craig's Node 18 / build toolchain (upstream still pins ubuntu:22.04 + Node 18.18.2), adopted deliberately when upstream moves, not a routine PR. Digest refreshes (the security stream) still flow; the re-trigger is the docs/craig-update-mechanism.md §7 upstream-SHA drift nudge",
+      "description": "craig's builder+runtime base (the only ubuntu image in the repo): hold the OS MAJOR. craig is now on ubuntu:24.04 (deliberate 22.04->24.04 migration 2026-06-26, #344; CI proved the Node 18.18.2 toolchain + apt deps build). The NEXT major (26.04) stays held: it's tied to upstream CraigChat/craig's Node 18 / build toolchain, a deliberate reviewed migration, not a routine PR. Digest refreshes (the security stream) still flow; see docs/craig-update-mechanism.md.",
       "matchManagers": ["dockerfile"],
       "matchPackageNames": ["ubuntu"],
       "matchUpdateTypes": ["major"],

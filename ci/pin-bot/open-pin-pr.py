@@ -44,8 +44,12 @@ REPO = os.environ.get("GITHUB_REPO", "TraceKotae/manamesh")
 OWNER = REPO.split("/", 1)[0]
 REGISTRY = "registry.manamesh.org/manamesh/manamesh"
 
-# Service -> {image: [files the image is pinned in]}. One PR per service; craig bumps
-# two images in one compose. This map is the single source of truth for pin locations.
+# Service -> {image: [files the image is pinned in]}. One PR per service. craig and
+# craig-export are INDEPENDENT services: each pins only its own line in the shared
+# app/craig/compose.yaml (repin()'s trailing-colon regex keeps `craig:` from matching
+# `craig-export:`), so a craig-only or exporter-only change rebuilds+pins just that
+# image — no cross-image coupling (ADR-0031; closes #344 Bug 2). This map is the single
+# source of truth for pin locations.
 PIN_MAP = {
     "claude": {"claude": ["app/claude/compose.yaml"]},
     "claude-usage": {"claude-usage": ["app/claude-usage/compose.yaml"]},
@@ -54,10 +58,8 @@ PIN_MAP = {
     "nextcloud": {"nextcloud": ["app/nextcloud/compose.yaml"]},
     "exit": {"exit": ["app/exit/compose.yaml"]},
     "dnd-worker": {"dnd-worker": ["ci/recording-pipeline.yml", "ci/recording-transcribe.yml", "ci/recording-meetings.yml", "app/dnd-worker/compose.yaml"]},
-    "craig": {
-        "craig": ["app/craig/compose.yaml"],
-        "craig-export": ["app/craig/compose.yaml"],
-    },
+    "craig": {"craig": ["app/craig/compose.yaml"]},
+    "craig-export": {"craig-export": ["app/craig/compose.yaml"]},
 }
 
 

@@ -10,8 +10,16 @@
 > **redis 7→8** (#253) and **postgres 15→18** (#254, hand-run dump/restore). The
 > "follow upstream" framing for the DB/cache below was **corrected**: upstream
 > `CraigChat/craig` pins *neither* postgres nor redis (bare floating images), so
-> these were always *our own* explicit pins. ubuntu base-major is now held in
-> `renovate.json`. Full record + the reusable pg-major runbook = **§8**.
+> these were always *our own* explicit pins. Full record + the reusable pg-major
+> runbook = **§8**.
+>
+> **Update 2026-06-26:** the **ubuntu base-major was actioned — 22.04 → 24.04**
+> (deliberate migration; CI proved the Node 18.18.2 toolchain + apt deps build, `fdkaac`
+> being multiverse). The *next* major (26.04) stays held in `renovate.json`. Same change
+> **decoupled the pin-bot**: `craig` and `craig-export` are now **independent** pin
+> services (each bumps only its own line in `app/craig/compose.yaml`), which **closes
+> #344 Bug 2** (the coupled `craig:pin` could strand a single-image change) and fixes the
+> exporter's `exporter/**/*` → `exporter/**` trigger glob. Full record = **§9**.
 
 ## TL;DR
 
@@ -34,13 +42,13 @@ image. We deliberately do **not** throttle that to "save" rebuilds — see §6.
 
 `app/craig/Dockerfile` is a two-stage build:
 
-- **builder** (`ubuntu:22.04`): clones `CraigChat/craig` at a pinned git SHA
+- **builder** (`ubuntu:24.04`): clones `CraigChat/craig` at a pinned git SHA
   (`b03e1f51`, upstream HEAD at onboarding), applies two NFS-`flock` substrate
   patches, installs Node 18.18.2 (official dist tarball) + yarn 1.22.22, runs
   `yarn install --frozen-lockfile && yarn run build`, and compiles the `cook/*.c`
   helpers **from source** (deliberately *not* `downloadCookBuilds.sh`, which
   fetches non-deterministic prebuilt blobs).
-- **runtime** (`ubuntu:22.04`): audio toolchain (ffmpeg/flac/opus/…) + pm2 5.4.3
+- **runtime** (`ubuntu:24.04`): audio toolchain (ffmpeg/flac/opus/…) + pm2 5.4.3
   + the baked `/app` tree copied from the builder. Boot is config-render +
   `prisma migrate deploy` + pm2 — *seconds*, because the heavy work is baked.
 
@@ -57,7 +65,7 @@ Things craig gets **right** (do not "fix" these):
 | postgres on NVMe (`/var/lib/craig/postgres`) | ADR-0014: DBs never on NFS (locking/fsync). |
 | postgres bound to `127.0.0.1` | Shared-netns pod; loopback bind removes the surface entirely. |
 | exporter runs as uid 33 | Nextcloud php-fpm co-owns the archive share (`33:33` setgid). |
-| Both custom images in the pin-bot `PIN_MAP` | `craig` + `craig-export` digests in `app/craig/compose.yaml` are bumped by the on-mesh pin-bot (ADR-0031). |
+| Both custom images in the pin-bot `PIN_MAP` | `craig` + `craig-export` digests in `app/craig/compose.yaml` are bumped **independently** by the on-mesh pin-bot (ADR-0031; decoupled — closes #344 Bug 2). |
 
 ## 2. Two digest layers — the distinction that makes this subtle
 
@@ -66,7 +74,7 @@ do different jobs. Conflating them is the easy mistake:
 
 | | **Deploy contract** | **Build-input contract** |
 |---|---|---|
-| **What** | `registry.manamesh.org/.../craig:<sha>@sha256:…` in `compose.yaml` | `FROM ubuntu:22.04@sha256:…` in the `Dockerfile` |
+| **What** | `registry.manamesh.org/.../craig:<sha>@sha256:…` in `compose.yaml` | `FROM ubuntu:24.04@sha256:…` in the `Dockerfile` |
 | **Pins** | the *built artifact* the hosts pull | the *base* craig is built **from** |
 | **Maintained by** | the **pin-bot** (ADR-0031), on rebuild | **Renovate** (digest refresh) |
 | **Purpose** | build once in CI, store in the registry, **pull by digest — never rebuild on a host** | reproducible builds + a base-OS security-refresh signal |
@@ -129,14 +137,14 @@ Short list — craig is otherwise exemplary:
 
 | Layer | Pin | How it updates | Cadence / decision |
 |---|---|---|---|
-| **Base images** `ubuntu:22.04` ×2, `debian:bookworm-slim` | tag+digest ✅ + `docker:pinDigests` enforced | Renovate refreshes the digest → `craig:build` re-triggers → pin-bot opens `pin/craig` → you merge | **Routine, normal cadence** — *not* throttled; the rebuild is legitimate (§6) |
-| **Base MAJOR** (ubuntu 24.04/26.04, debian trixie) | — | ubuntu-major **held in `renovate.json`** (no PR/noise); debian-major still surfaces | **Deliberate** — tied to upstream Craig's Node 18 / build toolchain (upstream still on `ubuntu:22.04` + Node 18.18.2); adopt when upstream moves. Re-trigger = the §7 SHA-drift nudge |
+| **Base images** `ubuntu:24.04` ×2, `debian:bookworm-slim` | tag+digest ✅ + `docker:pinDigests` enforced | Renovate refreshes the digest → `craig:build` re-triggers → pin-bot opens `pin/craig` → you merge | **Routine, normal cadence** — *not* throttled; the rebuild is legitimate (§6) |
+| **Base MAJOR** (next = ubuntu 26.04, debian trixie) | — | ubuntu-major **held in `renovate.json`** (no PR/noise); debian-major still surfaces | **Deliberate, reviewed migration** — 22.04→**24.04 done 2026-06-26** (§9); the next LTS (26.04) is adopted deliberately (CI gates the build), not auto |
 | **Upstream Craig** (git SHA) | raw SHA | Manual bump: re-run the Dockerfile `grep` patch-guards, then **verify the bot is ONLINE in Discord** after deploy | **Deliberate, reviewed event** — when a Discord-API compat break forces it; optional dashboard drift-nudge for visibility |
 | **Node 18.18.2 / yarn 1.22.22 / pm2 5.4.3** | ENV/RUN pins | Manual, in lockstep with the upstream-Craig bump (matched to its `install.config`) | **Deliberate** — moves only when the SHA moves |
 | **`postgres:18`** (was 15) | tag+digest | Renovate refreshes the 18-line digest | Digest = routine; **major = a backup-first dump/restore migration** (ADR-0032 pattern). 15→18 done 2026-06-19 (§8 = the runbook); a future 18→19 follows it |
 | **`redis:8`** (was 7) | tag+digest | Renovate refreshes the 8-line digest | Digest = routine; major is **our own call** (upstream floats a bare `redis`, no major to track) — 7→8 done 2026-06-19 (§8); ephemeral ⇒ a recreate, estate-consistent with nextcloud |
 | **`nginx` / `netbird` sidecar** | tag+digest | Renovate (shared estate digests) | Routine |
-| **`craig` / `craig-export`** (custom) | tag+digest | pin-bot on rebuild (ADR-0031) | Merge the `pin/craig` PR (terminal since #224) |
+| **`craig` / `craig-export`** (custom) | tag+digest | pin-bot on rebuild (ADR-0031), **independent pins** | Merge the `pin/craig` **or** `pin/craig-export` PR (independent since #344; terminal since #224) |
 
 ## 6. On rebuilds — circular vs. legitimate
 
@@ -184,8 +192,8 @@ pins *neither* postgres nor redis — its `docker-compose.yml` uses bare
 `image: postgres` / `image: redis` (float to `:latest`). So craig's `postgres:15`
 / `redis:7` were always **our own explicit pins** (ADR-0010), not an upstream
 contract (the old "bee1/upstream contract" compose comment was wrong). The only
-hard upstream pins to actually mirror are `ubuntu:22.04` + Node `18.18.2` — which
-is why the ubuntu base-major is held (renovate.json) until upstream moves.
+hard upstream pin to actually mirror is **Node `18.18.2`** — the ubuntu base is *our*
+choice (24.04 since 2026-06-26, §9; the next major stays held in renovate.json).
 
 **redis 7→8 (#253)** — a plain digest-pinned tag bump. craig-redis is ephemeral
 (no volume, not backed up, reconstructible — `docs/runbook-backups.md`), so a
@@ -233,3 +241,35 @@ relocated `VOLUME` is why the compose mount became the **parent**
 10. **Resume** both timers. Keep `postgres.pg15.bak` + the dump (+ Kopia) a few days
     as rollback, then remove. **Rollback is manual** — move `.bak` back and `git revert`
     the PR on `deploy` *before* resuming the loop, or the next tick re-applies pgN.
+
+## 9. ubuntu base-major migration + pin decouple (2026-06-26)
+
+Two coupled changes in one PR — actioning the long-held ubuntu major surfaced (and required
+fixing) the pin-bot's craig/craig-export coupling.
+
+**ubuntu 22.04 → 24.04** (both `FROM`s). A *deliberate, reviewed* OS-major migration — unlike a
+digest refresh, a major moves the whole build toolchain (apt deps, gcc that compiles `cook/*.c`,
+the glibc the prebuilt Node 18.18.2 tarball links against). De-risked before merge: verified the
+24.04 packages exist (`fdkaac` 1.0.0 in **multiverse** — enabled by default in the `ubuntu` image,
+exactly as on 22.04; `dbus-x11` real), and that craig's main container runs as **root** (no clash
+with 24.04's new default `ubuntu:1000` user — only the *exporter* runs `user: 33:33`, a separate
+debian image). The Node 18.18.2 / yarn / pm2 pins are **unchanged** (still mirroring upstream's
+`install.config`). The build itself is the gate: a failed `craig:build` on 24.04 (a missing apt
+pkg, a `cook/*.c` compile break) ships **nothing** (the image is never pushed/pinned), so the
+runtime risk is bounded to the post-deploy manual E2E. The **next** major (26.04) stays held in
+`renovate.json` — adopted the same deliberate way, not auto.
+
+**pin-bot decouple (closes #344 Bug 2).** Previously `PIN_MAP["craig"]` mapped *both* images and
+`craig:pin` `needs: [craig:build, craig-export:build]`, bumping both compose lines in one
+`pin/craig` PR. That coupling meant a craig-only change (like this ubuntu bump) couldn't pin —
+`craig:pin` couldn't resolve `craig-export:<newsha>` (the exporter didn't rebuild), and the
+exporter's own `exporter/**/*` trigger glob matched nothing directly in `exporter/` (GitLab's
+`dir/**/*` skips them). Now `craig` and `craig-export` are **independent** `PIN_MAP` entries with
+independent `:build`/`:pin` jobs; `repin()`'s trailing-colon regex already kept the two compose
+lines separate, so each pins only its own. The exporter glob is fixed to `exporter/**` (matching
+ADR-0031 §Scope, which already specified it). A craig-only or exporter-only change now opens a
+single-image pin PR; a change touching both opens two.
+
+> **Note:** the exporter image's pending #298 debian-base rebuild was **not** landed here (debian
+> digest unchanged → no trigger). With the glob fixed it's now a trivial one-touch follow-up
+> (edit any `app/craig/exporter/` file → `craig-export:build`+`pin` fire on their own).

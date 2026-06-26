@@ -34,9 +34,11 @@ stays the fallback); **no-op aware** (already pinned to that digest ⇒ no PR).
 | `pin.gitlab-ci.yml` | the `.open-pin-pr` job template (stage `pin`); `include`d by the root `.gitlab-ci.yml`. |
 | `app/<svc>/.gitlab-ci.yml` | each service defines a `<svc>:pin` job that `extends: .open-pin-pr`. |
 
-Covered images (6): `claude`, `whisper`, `dnd-worker` (2 files: `ci/recording-pipeline.yml` +
-`app/dnd-worker/compose.yaml`), `craig` + `craig-export` (both in `app/craig/compose.yaml`,
-one PR), `obsidianai`.
+Covered images = every key in `PIN_MAP` (the source of truth in `open-pin-pr.py`): `claude`,
+`claude-usage`, `whisper`, `obsidianai`, `nextcloud`, `exit`, `dnd-worker` (4 files: the three
+`ci/recording-*.yml` + `app/dnd-worker/compose.yaml`), and `craig` + `craig-export` — which pin
+**independently** (each rewrites only its own line in `app/craig/compose.yaml`, so a craig-only or
+exporter-only change opens a single-image PR; #344 Bug 2).
 
 ## Adding a new custom-image service
 

@@ -43,10 +43,12 @@ craig-export:build:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
   rules:
     # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    # `exporter/**` (NOT `exporter/**/*`) so it matches files directly in exporter/ — GitLab's
+    # `dir/**/*` skips them, which silently disabled this rebuild (#344 Bug 2; ADR-0031 §Scope).
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
-          - app/craig/exporter/**/*
+          - app/craig/exporter/**
   before_script:
     - mkdir -p ~/.docker
     - printf '{"auths":{"%s":{"username":"%s","password":"%s"}}}'
@@ -60,10 +62,12 @@ craig-export:build:
       --output type=image,name=$CI_REGISTRY_IMAGE/craig-export:$CI_COMMIT_SHORT_SHA,push=true
 
 # ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) -------------
-# One PR bumps both images (craig + craig-export) in app/craig/compose.yaml; needs both builds.
+# craig and craig-export pin INDEPENDENTLY (#344 Bug 2): each :pin needs only its own build
+# and bumps only its own line in app/craig/compose.yaml, so a craig-only or exporter-only
+# change opens a single-image pin PR — no cross-image coupling that strands the pin.
 craig:pin:
   extends: .open-pin-pr
-  needs: ["craig:build", "craig-export:build"]
+  needs: ["craig:build"]
   variables:
     SVC: craig
   rules:
@@ -74,4 +78,15 @@ craig:pin:
           - app/craig/Dockerfile
           - app/craig/entrypoint.sh
           - app/craig/ecosystem.docker.config.js
-          - app/craig/exporter/**/*
+
+craig-export:pin:
+  extends: .open-pin-pr
+  needs: ["craig-export:build"]
+  variables:
+    SVC: craig-export
+  rules:
+    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/craig/exporter/**
