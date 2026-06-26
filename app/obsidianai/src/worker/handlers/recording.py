@@ -329,20 +329,23 @@ def _build_analysis_task_block(payload: dict) -> str:
     analyses, then writes the two date-stable docs under vault/session-analysis/."""
     adir = payload["analysis_dir"]
     date = payload["date"]
+    rid = payload["recording_id"]
     mode = payload["analysis_mode"]
+    # Filenames carry the recording_id so multiple recordings on ONE date don't
+    # overwrite each other's analysis (the prior date-only scheme collided).
     return (
         "Analyze this recorded session for the DM's private analysis vault.\n\n"
         f"- campaign: {payload['campaign']}\n"
         f"- session: {payload['session']}\n"
         f"- date: {date}\n"
-        f"- recording_id: {payload['recording_id']}\n"
+        f"- recording_id: {rid}\n"
         f"- mode: {mode}\n"
         f"- analysis dir: vault/session-analysis/{adir}/\n\n"
         f"The transcript is at `{payload['transcript_path']}` — read it in full "
         "first. Then read the recent prior analyses in that dir for deltas, and "
         "write the two documents per your instructions:\n"
-        f"- vault/session-analysis/{adir}/{date}_{mode}-analysis.md\n"
-        f"- vault/session-analysis/{adir}/{date}_table-dynamics.md"
+        f"- vault/session-analysis/{adir}/{date}_{rid}_{mode}-analysis.md\n"
+        f"- vault/session-analysis/{adir}/{date}_{rid}_table-dynamics.md"
     )
 
 

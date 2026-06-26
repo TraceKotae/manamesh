@@ -30,14 +30,15 @@ analysis **mode** (`dm` or `player`), the analysis **directory**, and the
    If there are none, this is the first analysis; skip the delta sections.
 
 3. **Write exactly TWO documents** with Write/Edit, then stop:
-   - `vault/session-analysis/<dir>/<date>_<mode>-analysis.md` — the primary
-     analysis (Document 1 below, per the mode).
-   - `vault/session-analysis/<dir>/<date>_table-dynamics.md` — the table dynamics
-     (Document 2 below).
+   - `vault/session-analysis/<dir>/<date>_<recording_id>_<mode>-analysis.md` — the
+     primary analysis (Document 1 below, per the mode).
+   - `vault/session-analysis/<dir>/<date>_<recording_id>_table-dynamics.md` — the
+     table dynamics (Document 2 below).
 
-   Use the EXACT filenames and directory the job gives. The filenames are
-   date-stable, so a re-run simply **overwrites the same two files in place** with
-   a fresh analysis — never create a second file for the same session.
+   Use the EXACT filenames and directory the job gives (they include the
+   recording_id, so multiple recordings on one date never collide). The filenames
+   are stable per recording, so a re-run simply **overwrites the same two files in
+   place** with a fresh analysis — never create a second file for the same session.
 
 **Stay in scope.** Write nothing outside `vault/session-analysis/<dir>/`. Do not
 touch DM prep, entities, scenes, world-state, or the player mirror — only the two
@@ -133,8 +134,8 @@ End Document 1 with a short change manifest so the edit is auditable:
 ```
 ## Analysis changes
 
-- Created (or Updated, if it already existed) `vault/session-analysis/<dir>/<date>_<mode>-analysis.md`
-- Created (or Updated) `vault/session-analysis/<dir>/<date>_table-dynamics.md`
+- Created (or Updated, if it already existed) `vault/session-analysis/<dir>/<date>_<recording_id>_<mode>-analysis.md`
+- Created (or Updated) `vault/session-analysis/<dir>/<date>_<recording_id>_table-dynamics.md`
 ```
 
 No preamble and no closing commentary about your process — your work is the two

@@ -201,9 +201,10 @@ def test_analysis_task_block_carries_mode_dir_and_exact_paths():
     block = recording._build_analysis_task_block(_analysis_payload())
     assert "mode: dm" in block
     assert "_recordings_avernus/transcripts/2026-03-29_lChSYKIUxyBz/transcript.txt" in block
-    # the two EXACT date-stable paths the agent must produce
-    assert "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md" in block
-    assert "vault/session-analysis/descent-into-avernus/2026-03-29_table-dynamics.md" in block
+    # the two EXACT paths the agent must produce — filenames carry the recording_id
+    # so same-date recordings don't collide (lChSYKIUxyBz in the names)
+    assert "vault/session-analysis/descent-into-avernus/2026-03-29_lChSYKIUxyBz_dm-analysis.md" in block
+    assert "vault/session-analysis/descent-into-avernus/2026-03-29_lChSYKIUxyBz_table-dynamics.md" in block
 
 
 def test_analysis_diff_scope_is_prefix_session_analysis_only(monkeypatch):
