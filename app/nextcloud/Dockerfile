@@ -17,3 +17,5 @@ FROM nextcloud:34-fpm@sha256:7ba76e0d89f6b70984bbf97590b3785bd32be488351d80fe780
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ffmpeg \
     && rm -rf /var/lib/apt/lists/*
+
+# ci: rebuild re-trigger 2026-06-26 (pipeline 291 missed the batched base-digest bump)

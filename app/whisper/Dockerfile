@@ -33,3 +33,5 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 \
 # serializes transcriptions (OOM protection) lives in-process. More workers
 # would transcribe concurrently and defeat it.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+
+# ci: rebuild re-trigger 2026-06-26 (pipeline 291 missed the batched base-digest bump)

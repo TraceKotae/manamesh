@@ -10,3 +10,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rm -rf /var/lib/apt/lists/*
 COPY export-recordings.sh /export-recordings.sh
 ENTRYPOINT ["/bin/bash", "/export-recordings.sh"]
+
+# ci: rebuild re-trigger 2026-06-26 (pipeline 291 missed the batched base-digest bump)
