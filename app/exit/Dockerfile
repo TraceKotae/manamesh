@@ -4,7 +4,7 @@
 # dedicated routing table + own SNAT + a tunnel-down KILL-SWITCH (entrypoint.sh). No Mullvad
 # app/daemon; the private key is the lone sops secret (MULLVAD_PRIVATE_KEY). Built rootless by the
 # manamesh-ci runner per app/exit/.gitlab-ci.yml (ADR-0017).
-FROM alpine:3.21@sha256:48b0309ca019d89d40f670aa1bc06e426dc0931948452e8491e3d65087abc07d
+FROM alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
 
 # wg (wireguard-tools); ip + ip-rule + ip-route (iproute2); nft (nftables) for SNAT + kill-switch;
 # bash for the entrypoint's arrays.
