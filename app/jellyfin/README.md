@@ -1,0 +1,42 @@
+# app/jellyfin — Jellyfin media server (mesh-only, iGPU transcode)
+
+Jellyfin (movies/TV) served mesh-only over the in-house wildcard TLS. H2S pod (sidecar + app + nginx,
+the vaultwarden shape): only `nginx` is inbound on `wt0:443` (`acc_jellyfin -> :443`); the app binds
+`127.0.0.1:8096` in the shared netns. SQLite backend — no DB container, no DB secret.
+
+## Storage
+- **Config / metadata / cache** — msa2 NVMe at `/var/lib/jellyfin` (`/config` + `/cache`): SQLite library
+  DB, settings, artwork, transcode scratch. Backed up nightly — **config only** (`modules/backup-jobs.nix`,
+  `/var/lib/jellyfin/config`); `/cache` is regenerable and excluded.
+- **Media library** — the NAS `tank/media` dataset, bind-mounted **read-only** at `/media`. Jellyfin reads
+  it; metadata/artwork land in `/config`, never the library. **Not** Kopia-backed (bulk + re-acquirable —
+  the 2-disk ZFS mirror is its protection). Populate it yourself (NFS/scp to `nas:/tank/media`, or via
+  Nextcloud).
+
+## Hardware transcode (ADR-0039)
+The app container gets the host iGPU render node via `devices: /dev/dri` and runs as root (reaches it
+natively). Enable in **Dashboard → Playback → Transcoding**: Hardware acceleration = **VAAPI**, device
+`/dev/dri/renderD128`, enable the HEVC/H.264 codecs (+ tone-mapping). Capability (RDNA2 / VCN 3.1.2):
+H.264 + HEVC decode **and** encode; VP9 + AV1 decode only (no AV1 encode).
+
+## First-run setup (in-app, not declarative — like Foundry worlds)
+1. Reach it (mesh IP until the cycle-3 DNS record, then `https://jellyfin.manamesh.org`) and run the setup
+   wizard — create the admin account.
+2. Add a library pointing at `/media`.
+3. Enable VAAPI (above) and verify a forced transcode uses the GPU (low CPU; the jellyfin log shows VAAPI).
+4. **Dashboard → Networking**: confirm the published server URL and add `127.0.0.1` as a known proxy (so
+   forwarded headers / real client IPs work behind the nginx sibling).
+
+## Access
+`acc_jellyfin → scar_jellyfin:443` (`netbird/policies.tf`), `acc_baseline` posture-gated — Jellyfin's entire
+inbound mesh surface. **Daniel-only** at birth; friends get a reviewed peer-append (`netbird/groups.tf`)
+**plus** a Jellyfin user account each. The playback device must run NetBird (phones / laptops / Android-TV
+boxes work; Apple-TV / native smart-TV apps can't join the mesh).
+
+## Secrets
+`secrets.yaml` holds only `jellyfin_nb_setup_key` (the NB setup key; sops, decrypted by msa2 + the admin
+set). Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw setup_key_jellyfin` on the
+Pi → `nix develop --command sops app/jellyfin/secrets.yaml`.
+
+## Image
+Upstream `jellyfin/jellyfin` (Renovate-pinned digest), not pipeline-built — no DOCKER_CONFIG.

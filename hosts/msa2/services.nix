@@ -165,6 +165,11 @@
     # Vaultwarden runs as root (image default), so root 0700 agrees with what it writes — and 0700
     # keeps the vault tree private. Backed up nightly (modules/backup-jobs.nix). NVMe (ADR-0014).
     "d /var/lib/vaultwarden 0700 root root -"
+    # jellyfin (the media server): SQLite library DB + metadata + cache under /config + /cache. Jellyfin
+    # runs as root (image default), so root 0700 agrees with what it writes; docker creates the config/
+    # cache subdirs under it. Config is backed up nightly (modules/backup-jobs.nix); cache is exempt.
+    # The media library is the NAS tank/media (READ-ONLY mount), never here. NVMe (ADR-0014).
+    "d /var/lib/jellyfin 0700 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -807,6 +812,36 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec vaultwarden-nginx nginx -s reload || true
+    '';
+  };
+
+  # jellyfin — the media server (app/jellyfin/), mesh-only. H2S pod (the vaultwarden/ntfy shape: sidecar
+  # + app + nginx). SQLite backend, so NO db container + NO db secret — the ONLY secret is the NB setup
+  # key. Config/metadata on msa2 NVMe at /var/lib/jellyfin (tmpfiles above); the media library is the NAS
+  # tank/media dataset, bind-mounted READ-ONLY (app/jellyfin/compose.yaml). Daniel-only inbound
+  # (acc_jellyfin -> :443). Hardware transcode rides the host iGPU (ADR-0039) — the app container gets
+  # /dev/dri passthrough in compose. Config backed up nightly (modules/backup-jobs.nix). Upstream image
+  # (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  sops.secrets."jellyfin_nb_setup_key".sopsFile = ../../app/jellyfin/secrets.yaml;
+  sops.templates."jellyfin-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."jellyfin_nb_setup_key"}";
+
+  manamesh.pods.jellyfin = {
+    enable = true;
+    dir = ../../app/jellyfin;
+    netbird.keyFile = config.sops.templates."jellyfin-nb.env".path;
+  };
+
+  # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
+  systemd.paths.jellyfin-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.jellyfin-cert-reload = {
+    description = "Reload jellyfin's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec jellyfin-nginx nginx -s reload || true
     '';
   };
 

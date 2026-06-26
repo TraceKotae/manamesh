@@ -43,5 +43,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0037](0037-mullvad-exit-node.md) | Mullvad exit node: opt-in egress obfuscation for Daniel's devices | Accepted (scoped exception to 0005) |
 | [0038](0038-agentic-recording-notes.md) | Agentic recording notes via the obsidianai job portal | Accepted (amends 0027, 0030) |
 | [0039](0039-msa2-igpu-vaapi.md) | msa2 integrated GPU (Radeon 610M) as a shared VAAPI host capability | Accepted |
+| [0040](0040-jellyfin-media-server.md) | Jellyfin: a self-hosted media server on the mesh | Accepted |
 
 All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

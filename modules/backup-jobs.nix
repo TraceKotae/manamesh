@@ -66,6 +66,12 @@
         # sees the same NetBird control-plane storm) failed the old 04:00 slot every night
         # (2026-06-23..25). See docs/runbook-backups.md + the pre-flight wait in hosts/msa2/backups.nix.
         vaultwarden = { msa2Paths = [ "/var/lib/vaultwarden" ]; at = "03:42"; };
+        # jellyfin (the media server): SQLite library DB + metadata under /var/lib/jellyfin/config — the
+        # /cache dir (transcode scratch + image cache) is regenerable and EXCLUDED, and the bulk media
+        # (NAS /tank/media) is NOT here (the ZFS mirror protects it; re-acquirable). The pod is stopped
+        # during the snapshot so SQLite is quiesced. 03:48 UTC — a free slot clear of the ~03:30/04:00
+        # WAN-drop windows (the vaultwarden 03:42 rationale).
+        jellyfin = { msa2Paths = [ "/var/lib/jellyfin/config" ]; at = "03:48"; };
       };
     };
   };

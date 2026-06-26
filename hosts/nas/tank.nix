@@ -99,6 +99,16 @@
         mountpoint = "/tank/craig";
         options.recordsize = "1M";
       };
+      # Jellyfin media library (ADR-0040) — the movie/TV library, bind-mounted READ-ONLY into the
+      # jellyfin pod on msa2 (/tank/media -> /media:ro); config/metadata stay on msa2 NVMe (ADR-0014).
+      # The most space-hungry dataset by far; protected by the mirror, NOT Kopia (re-acquirable bulk).
+      # Create live first (`zfs create -o recordsize=1M tank/media` on nas), then this declaration
+      # reproduces it on a rebuild; /tank is crossmnt so msa2 needs no mount change.
+      datasets.media = {
+        type = "zfs_fs";
+        mountpoint = "/tank/media";
+        options.recordsize = "1M";
+      };
     };
   };
 }
