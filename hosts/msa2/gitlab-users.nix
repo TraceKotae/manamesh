@@ -133,6 +133,17 @@ in
         [ "$i" = 240 ] && { echo "gitlab not healthy after 1200s" >&2; exit 1; }
         sleep 5
       done
+      # Container health (gitlab-ctl status) flips `healthy` once runit SUPERVISES the services —
+      # BEFORE postgres actually accepts connections. The runner then dies on "could not connect to
+      # server", and a gitlab-pod RESTART (e.g. a sidecar-digest bump) trips the deploy rollback
+      # (2026-06-26: #299 hit exactly this — gitlab pod recreated, runner ran 17s later, DB refused).
+      # Gate on a real DB round-trip; SKIP (exit 0, not fail) on the bound so a genuinely-slow boot
+      # converges next switch instead of rolling back — the same posture as the health wait's intent.
+      for i in $(seq 1 60); do
+        ${docker} exec gitlab gitlab-psql -t -c 'SELECT 1' >/dev/null 2>&1 && break
+        [ "$i" = 60 ] && { echo "gitlab DB not accepting connections after 300s; skipping (re-runs next switch)"; exit 0; }
+        sleep 5
+      done
       # The declared list travels as a shell-escaped env var (quote-safe for any name/email) and
       # is read from ENV inside the runner — the Ruby source never embeds it.
       ${docker} exec -i \
