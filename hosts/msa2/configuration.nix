@@ -5,6 +5,7 @@
     ./services.nix
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
+    ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
     ./ci-runner.nix     # self-hosted build-gate runner, fast lane w/ cloud fallback (ADR-0024)
     ./gitlab-mirror.nix # one-way monorepo mirror into in-house GitLab (ADR-0025)
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
