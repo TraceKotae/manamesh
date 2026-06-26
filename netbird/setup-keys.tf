@@ -165,6 +165,21 @@ resource "netbird_setup_key" "vaultwarden" {
   ]
 }
 
+# jellyfin — the media server (app/jellyfin/). H2S pod like vaultwarden; persistent peer so its mesh
+# IP stays stable for the jellyfin.manamesh.org DNS record (added once the sidecar enrolls, cycle 3).
+# Hardware transcode rides the HOST iGPU (ADR-0039) via /dev/dri — not a mesh concern. Source-of-truth
+# for NB_SETUP_KEY -> sops app/jellyfin/secrets.yaml.
+resource "netbird_setup_key" "jellyfin" {
+  name           = "scar-jellyfin"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_jellyfin.id,
+  ]
+}
+
 # ntfy — Phase 9 (ADR-0033): the alert push-notification pod. H2S like n8n; persistent peer
 # so its mesh IP stays stable for the ntfy.manamesh.org DNS record (added once the sidecar
 # enrolls). Source-of-truth for NB_SETUP_KEY -> sops app/ntfy/secrets.yaml.

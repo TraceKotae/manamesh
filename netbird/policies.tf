@@ -260,6 +260,27 @@ resource "netbird_policy" "acc_vaultwarden_tcp" {
   }
 }
 
+# acc_jellyfin -> scar_jellyfin:443 — the Jellyfin web UI + the native clients' API (streaming,
+# transcode-on-demand, the same-port WebSocket for real-time), for Daniel's devices ONLY at birth (the
+# launch-then-share cadence; friends append later, one reviewed peer + a Jellyfin account each).
+# Human-facing => the acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf). This one
+# rule is Jellyfin's entire INBOUND mesh surface; hardware transcode rides the host iGPU (ADR-0039), not
+# the mesh. The Pi's Gatus prober gets its own grant in cycle 3 (srv_acc_gatus_tcp), once the name exists.
+resource "netbird_policy" "acc_jellyfin_tcp" {
+  name                  = "acc_jellyfin_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "jellyfin-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_jellyfin.id]
+    destinations  = [netbird_group.scar_jellyfin.id]
+  }
+}
+
 # acc_craig -> scar_craig:443 — GENERAL Craig access (dashboard via Discord OAuth, the bot's DM
 # download links, manual cooks) for mesh members (Phase 8). The bot needs NO inbound: Discord is
 # egress via the sidecar netns, and the exporter consumes postgres + the cook API inside the pod

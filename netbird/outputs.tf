@@ -167,3 +167,10 @@ output "setup_key_vaultwarden" {
   value     = netbird_setup_key.vaultwarden.key
   sensitive = true
 }
+
+# jellyfin — the media server. Read on the Pi (`sudo manamesh-tofu output -raw setup_key_jellyfin`)
+# after the identity applies, then into app/jellyfin/secrets.yaml (sops).
+output "setup_key_jellyfin" {
+  value     = netbird_setup_key.jellyfin.key
+  sensitive = true
+}

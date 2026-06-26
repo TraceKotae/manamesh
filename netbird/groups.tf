@@ -220,6 +220,23 @@ resource "netbird_group" "acc_vaultwarden" {
   ]
 }
 
+# acc_jellyfin -> scar_jellyfin:443 (media server) — Daniel's PERSONAL media library: the Jellyfin web
+# UI + the native clients' streaming/API. Daniel's devices ONLY at birth (nixmain + daniel-pixel6 +
+# winmain + nixsurfer) — the launch-then-share cadence (n8n/vaultwarden); FRIENDS join later via a
+# reviewed peers-append here PLUS a Jellyfin account each (the acc_nextcloud/Robin pattern, ADR-0002),
+# and their playback device must run NetBird. A media server is watched per-person from any device, so
+# all of Daniel's devices are in from birth. Declarative membership (all peers enrolled long ago;
+# auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
+resource "netbird_group" "acc_jellyfin" {
+  name = "acc_jellyfin"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id, # Jellyfin on his phone (a key playback device)
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop client)
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (client from NixOS)
+  ]
+}
+
 # acc_livekit -> scar_livekit (Phase 8) — the estate A/V audience: everyone who joins a
 # Foundry session's voice/video (and later Element/Synapse calls — same SFU, same group).
 # THREE ports under one capability: 443 (wss signal via the pod nginx) + 7881/7882 (ICE
@@ -410,6 +427,10 @@ resource "netbird_group" "scar_claude_usage" { name = "scar_claude_usage" }
 # :443; Daniel-only password vault, mesh-only. NOT scar_vault (the private Quartz SITE) — distinct pod,
 # distinct identity. SQLite backend, no DB container.
 resource "netbird_group" "scar_vaultwarden" { name = "scar_vaultwarden" }
+# jellyfin — the media-server pod sidecar (the vaultwarden H2S class). nginx terminates the wildcard on
+# :443; Daniel-only media library, mesh-only. Hardware transcode rides the host iGPU (ADR-0039) via
+# /dev/dri — a HOST capability the app container opts into, never a mesh surface. SQLite backend, no DB.
+resource "netbird_group" "scar_jellyfin" { name = "scar_jellyfin" }
 # exit — the Mullvad exit-node pod (ADR-0037). scar_exit is IDENTITY-ONLY but plays a role no other
 # scar_ does: it is the ROUTING PEER (routes.tf names it as the 0.0.0.0/0 + ::/0 route `peer`) and
 # the policy DESTINATION of the ICMP routing-peer reachability grant (acc_exit -> scar_exit). NO
