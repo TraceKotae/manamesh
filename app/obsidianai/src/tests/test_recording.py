@@ -411,6 +411,61 @@ def test_scan_escalates_and_notifies(tmp_path, monkeypatch):
     assert len(client.notifications) == 1 and "failed" in client.notifications[0]
 
 
+class _FakeShutdown:
+    """A shutdown Event whose wait() records the requested delay and sets itself
+    after `break_after` calls, so recording_scan_loop runs a bounded number of
+    cycles without real sleeping."""
+    def __init__(self, break_after):
+        self._n = 0
+        self._break = break_after
+        self._set = False
+        self.waits = []
+
+    def is_set(self):
+        return self._set
+
+    def wait(self, timeout=None):
+        self.waits.append(timeout)
+        self._n += 1
+        if self._n >= self._break:
+            self._set = True
+        return self._set
+
+
+def test_scan_loop_survives_a_failing_cycle_and_retries_fast(tmp_path, monkeypatch):
+    """A scan cycle that raises (the GitLab-502-at-startup case that silently
+    killed the daemon thread, 2026-06-26) must NOT terminate the loop — it logs,
+    keeps the thread alive, and retries on the short interval, not the full hour."""
+    prof = _profile(tmp_path)   # scan_recording_jobs=True
+    scanned = []
+
+    def boom(client, config, profile):
+        scanned.append(profile.id)
+        raise RuntimeError("git fetch failed: remote: GitLab is not responding")
+
+    monkeypatch.setattr(recording_scan, "_scan_profile", boom)
+    cfg = types.SimpleNamespace(recording_scan_interval=3600)
+    # break_after=2: the startup wait, then the post-cycle wait, then stop.
+    sd = _FakeShutdown(break_after=2)
+
+    recording_scan.recording_scan_loop(object(), cfg, [prof], sd)  # must return, not raise/hang
+
+    assert scanned == ["avernus"]                       # it DID scan despite the raise
+    # waits = [startup delay, post-cycle wait]; the post-cycle wait is the SHORT
+    # retry (not the hourly interval) because the cycle failed.
+    assert sd.waits[-1] == recording_scan._RETRY_INTERVAL
+    assert 3600 not in sd.waits
+
+
+def test_scan_loop_uses_full_interval_after_a_clean_cycle(tmp_path, monkeypatch):
+    prof = _profile(tmp_path)
+    monkeypatch.setattr(recording_scan, "_scan_profile", lambda *a, **k: None)  # clean
+    cfg = types.SimpleNamespace(recording_scan_interval=3600)
+    sd = _FakeShutdown(break_after=2)
+    recording_scan.recording_scan_loop(object(), cfg, [prof], sd)
+    assert sd.waits[-1] == 3600                          # clean cycle -> hourly interval
+
+
 # --- entity index: auto-discovers vault/ AND content/ (real, by file path) -----
 
 _ENT = Path(__file__).resolve().parents[1] / "worker" / "vault" / "entities.py"

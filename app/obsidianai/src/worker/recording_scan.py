@@ -41,6 +41,12 @@ _JOB_TYPE_BY_SUFFIX = {
 # Initial delay so the worker's startup clones + the backend settle first.
 _STARTUP_DELAY = 60
 
+# After a cycle where ANY profile's scan failed (e.g. GitLab 502'd while the pod
+# was restarting on a deploy), retry on this SHORT interval instead of the full
+# hourly one — so a transient startup outage self-heals in ~a minute rather than
+# leaving a freshly-enqueued recording stranded until the next hour.
+_RETRY_INTERVAL = 60
+
 
 def recording_scan_loop(
     client: Bee1Client,
@@ -48,7 +54,17 @@ def recording_scan_loop(
     profiles: list[VaultProfile],
     shutdown: threading.Event,
 ) -> None:
-    """Poll scan-enabled content repos for pending job-files on an interval."""
+    """Poll scan-enabled content repos for pending job-files on an interval.
+
+    This is a long-lived DAEMON thread that is started once and never restarted
+    (main.py), so it must NEVER terminate on its own — a single bad scan cycle
+    (a GitLab blip at pod startup is the canonical case) silently killing it
+    would stop all recording pickup until the next pod restart. The whole cycle
+    is therefore guarded: per-profile failures are logged and skipped, and the
+    cycle itself is wrapped so nothing unexpected can escape and end the thread.
+    A failed cycle retries on the short _RETRY_INTERVAL; a clean one waits the
+    configured interval. If the loop ever does exit, it says so loudly.
+    """
     scan_profiles = [p for p in profiles if p.scan_recording_jobs]
     if not scan_profiles:
         logger.info("Recording scanner: no scan-enabled profiles; not starting")
@@ -59,16 +75,24 @@ def recording_scan_loop(
     )
     shutdown.wait(_STARTUP_DELAY)
     while not shutdown.is_set():
-        for profile in scan_profiles:
-            if shutdown.is_set():
-                break
-            try:
-                _scan_profile(client, config, profile)
-            except Exception:
-                logger.exception(
-                    "Recording scan failed for %s (continuing)", profile.id
-                )
-        shutdown.wait(config.recording_scan_interval)
+        failed = 0
+        try:
+            for profile in scan_profiles:
+                if shutdown.is_set():
+                    break
+                try:
+                    _scan_profile(client, config, profile)
+                except Exception:
+                    failed += 1
+                    logger.exception(
+                        "Recording scan failed for %s (continuing)", profile.id
+                    )
+        except BaseException:  # noqa: BLE001 — the daemon must outlive ANY surprise
+            failed = len(scan_profiles)
+            logger.exception("Recording scan cycle crashed (continuing)")
+        wait = _RETRY_INTERVAL if failed else config.recording_scan_interval
+        shutdown.wait(wait)
+    logger.warning("Recording scanner loop exited (shutdown=%s)", shutdown.is_set())
 
 
 def _scan_profile(
