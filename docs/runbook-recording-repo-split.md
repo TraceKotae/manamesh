@@ -20,9 +20,15 @@ is the live-repo state, recoverable by re-running.
   agent re-note the back-catalog) + the transcribe stub. Historical AUDIO is left in the
   content repo's history (insurance, ADR-0027) — not migrated. New audio accumulates in
   `-recordings` going forward.
-- **`avernus-dm-vault` and `meeting-minutes` are untouched here** — the DM vault is
-  already content-only; meetings stays on the old `ci/recording-pipeline.yml` until
-  ADR-0038 Stage 3.
+- **`avernus-dm-vault` and `meeting-minutes` are NOT split here** — the DM vault is
+  already content-only, and meetings was folded into the portal in **Stage 3** as the
+  SINGLE-repo case (content == recordings == `meeting-minutes`, no split: it's
+  Daniel-only with one plain summary, so the split's benefits don't apply). Stage 3
+  swapped meeting-minutes' CI to `ci/recording-meetings.yml` (transcribe +
+  land-enqueue + publish in one workflow) + loosened its `main` to push:Maintainers +
+  added its `recording-jobs/` queue — see ADR-0038's Stage-3 amendment. (`app/claude`
+  itself was NOT retired — Daniel keeps it to repurpose; the old
+  `ci/recording-pipeline.yml` stays, its dead stage jobs inert.)
 
 **Notes-gap.** Between this split and Stage 2 (portal path live), new sessions are
 *transcribed* but not auto-noted. Run this when no session is imminent; re-note any gap

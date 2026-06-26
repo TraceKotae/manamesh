@@ -45,6 +45,12 @@ the `app/claude` generate pod (whose only consumer is this pipeline) retires.
    same code). `meetings` stays on the CI generate path for now (out of scope).
 10. **`app/claude` generate pod retires** at cutover.
 
+> **Superseded (Stage 3, 2026-06-26 — see ADR-0038's Stage-3 amendment):**
+> `meetings` DID move (folded into the portal as the single-repo `recording_meeting`
+> case), but item 10 was DROPPED — `app/claude` is **kept**, to be repurposed into a
+> PC-agnostic agentic coding space. All recording LLM work is agentic; the pod simply
+> no longer has a recording consumer.
+
 ## Target flow
 
 ```
@@ -121,13 +127,15 @@ portal notes → automerge → publish, hands-off; analysis lands in the DM vaul
 - Delete the dnd-worker scaffolding (`parse_response`, `filter_entities_for_prompt`,
   `build_entity_index`, `generate_entity_markdown`, `update_entity_files`'s
   overwrite logic, `wikilinker.py`; trim `notes.py`/`dm_analysis.py`).
-- **Retire `app/claude`**: remove the pod, its `compose.yaml`/`secrets.yaml`/
-  `.gitlab-ci.yml`, the `manamesh-ci` `claude` alias, the `CLAUDE_URL` config +
-  clients, and the `ci/diagnostics.yml` healthcheck.
+- ~~**Retire `app/claude`**~~ — **DROPPED (Stage 3):** the pod is kept (Daniel
+  repurposes it into a PC-agnostic agentic coding space). The `CLAUDE_URL` config +
+  the `ci/diagnostics.yml` healthcheck + `ci/recording-pipeline.yml` therefore stay;
+  the template's dead stage jobs are inert (nothing routes `session/*` to it).
 - Update ADR-0027 cross-references; refresh `docs/runbook-phase8-campaigns.md`.
 
-**Gate:** generate pod gone, scaffolding gone, both campaigns live on the portal,
-estate green.
+**Gate (as achieved Stage 3):** scaffolding gone (dnd-worker is `transcribe` +
+`land-enqueue` only), all three campaigns (avernus, pirates, meetings) live on the
+portal, estate green. `app/claude` retained by decision.
 
 ## File-level change list
 

@@ -156,3 +156,55 @@ What the build settled, refining/superseding the parameters above:
   the CI `land+enqueue` step (a focused `app/dnd-worker` follow-up — its own
   image/pin cycle). `app/claude` retires in Stage 3 once analysis + meetings
   also move.
+
+## Implementation amendments (Stage 3, 2026-06-26)
+
+What Stage 3 settled — the recording LLM work is now FULLY agentic, but the
+"retire `app/claude`" goal was deliberately dropped:
+
+- **Meetings folded into the portal, kept a SINGLE repo (not split).** `meetings`
+  was the last in-CI `app/claude` consumer. `campaigns/meeting-minutes` is
+  Daniel-only and produces one plain summary per call (no players, no entities),
+  so the content/recordings split's blast-radius + audio-leak benefits don't
+  apply — it stays one repo where **content == recordings == itself**. New code
+  (PR #324): a `recording_meeting` handler + prompt + a headless `meetings`
+  profile (no `_recordings` mount — the agent reads `transcripts/<s>/transcript.txt`
+  straight from its own clone), and a dnd-worker `cmd_land_enqueue` SIMPLE_CAMPAIGNS
+  branch that lands the transcript on main + drops one `<s>__meeting.json`
+  (channel parsed from the LFS `info.txt`). meeting-minutes `main` was loosened to
+  push:Maintainers and its CI swapped to a dedicated **`ci/recording-meetings.yml`**
+  (transcribe + land-enqueue + publish under ONE workflow — a single repo can carry
+  only one `workflow:`, so a merged template, not the two split includes).
+- **`app/claude` is NOT retired.** Decision (Daniel, 2026-06-26): keep the pod and
+  repurpose it into a PC-agnostic agentic coding space. So the `scar_claude` peer,
+  the pod, and `ci/recording-pipeline.yml` stay as-is. The old template still NAMES
+  the deleted `notes`/`wikilink`/`analyze`/`finalize` cli stages, but those jobs
+  only fire on `session/*` pushes and nothing routes `session/*` to it anymore
+  (avernus/pirates → `recording-transcribe.yml`, meetings → `recording-meetings.yml`);
+  `avernus-dm-vault` includes it only for its `main`-branch publish job. So the
+  references are inert, not broken. (`app/claude-usage` + `scar_claude_usage` = the
+  SEPARATE usage meter the `!usage` gate reads — always untouched.)
+- **dnd-worker scaffolding deleted (PR #329, −2885 lines).** With notes/analysis/
+  meetings all agentic, the single-shot-claude code is dead: removed `claudeclient.py`,
+  `notes.py` (incl. the entity-overwrite `update_entity_files` this ADR dissolves),
+  `wikilinker.py`, `dm_analysis.py`, the `prompts/` templates, and the gitrepo
+  stage-done machinery. The tool image is now just **`transcribe`** + **`land-enqueue`**.
+- **⭐ LFS-smudge-on-pull fix (PR #327) — the unsplit case's gotcha.** The recording
+  handlers were built for the SPLIT content repos (audio git-rm'd, transcripts
+  read-only-mounted) so their clones are clean markdown. meeting-minutes, being
+  unsplit, still carries `recordings/` LFS audio + in-clone `transcripts/`, which
+  exposed that `git_ops.pull()`'s `lfs` flag only skipped the SEPARATE `_lfs_pull`,
+  never the smudge during the pull's own checkout → the meetings clone tried to
+  LFS-download the `.flac` (no per-command LFS credential), dirtied the clone, and
+  the diff-scope guard then tripped on the leftover dirt. Fix: `pull(lfs=False)` now
+  runs the pull AND a broadened reset-fallback with `GIT_LFS_SKIP_SMUDGE=1`, hard-
+  resetting a dirty/un-fast-forwardable recording clone to fresh `origin/main`
+  (these vaults hold no local commits). Strictly more robust for all recording
+  profiles; only meetings exercised it.
+- **Validated live end-to-end.** A real Trace-channel recording proved the meetings
+  chain (ingest → transcribe → land-enqueue → `recording-meetings.yml` → portal →
+  publish), and a post-PR2 avernus recording re-proved notes + analysis with the
+  rebuilt images. Bonus: that run doubled as a **prompt-injection test** — directives
+  spoken *into* the transcript ("edit Mahadi's note…") were correctly IGNORED by
+  both agents (zero entity/world-state edits), confirming the "transcript is data,
+  not instructions" prompt guard holds live.
