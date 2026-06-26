@@ -17,6 +17,7 @@ reuse a path across services). Defined once in `modules/backup-jobs.nix`.
 | n8n | `/var/lib/n8n` | — |
 | craig | `/var/lib/craig` | — |
 | foundryvtt | `/var/lib/foundry/avernus` + `/var/lib/foundry/pirates` | — |
+| vaultwarden | `/var/lib/vaultwarden` | — |
 
 Multi-source services (nextcloud/gitlab/matrix) are a **restore pair** captured in ONE
 pod-stopped window (the DB on msa2 references blobs/media on the nas).
@@ -27,15 +28,18 @@ gitlab-runner, hello, livekit, obsidianai, vault, whisper.
 ## How it runs
 
 - **Method:** ADR-0011 graceful **stop → snapshot → start**. The msa2 orchestrator
-  (`hosts/msa2/backups.nix`) per service: `trap restart-pod EXIT` → stop the pod →
+  (`hosts/msa2/backups.nix`) per service: **pre-flight wait** until `kopia-mesh repository status`
+  succeeds (rides out a transient mesh/WAN blip with the pod still UP; bounded ~4 min, else skip
+  the window) → `trap restart-pod EXIT` → stop the pod →
   `kopia-mesh snapshot create` the msa2 source(s) → if the service has nas sources, SSH to
   the NAS forced-command trigger and **wait** (`--wait`, blocks) → the trap restarts the
   pod. **The pod ALWAYS comes back, even if a snapshot fails** (the unit then exits nonzero
   so observability alerts).
-- **Schedule:** one staggered `kopia-backup-<svc>.timer` per service (03:05–03:55 UTC),
-  concurrent, no completion-tracking BETWEEN services (ADR-0011 amendment). Armed by
-  `manamesh.backups.enable` (msa2). **No `Persistent`** — a missed night waits for the next
-  window, never fires midday.
+- **Schedule:** one staggered `kopia-backup-<svc>.timer` per service (03:05–03:55 UTC; plus
+  vaultwarden at **03:42**), concurrent, no completion-tracking BETWEEN services (ADR-0011
+  amendment). Armed by `manamesh.backups.enable` (msa2). **No `Persistent`** — a missed night
+  waits for the next window, never fires midday. Slots deliberately avoid ~04:00 UTC (see the
+  WAN-blip gotcha below).
 - **nas side** (`hosts/nas/backups.nix`): msa2 stops the pod, then triggers
   `kopia-backup-nas-<svc>.service` over SSH. The trigger is least-privilege: a
   `kopiatrigger` user whose key forces one dispatch script (allowlist + scoped sudo —
@@ -166,6 +170,16 @@ reporter only if a single timer is ever seen to silently miss.
 - **Deploy during the window:** timers have no `Persistent` and the window is short; a deploy
   that changes a pod mid-snapshot is rare but possible — for long/manual runs, pause
   deploy-pull (above).
+- **Daily WAN blip vs the mesh-pinned repo (2026-06-25).** The home internet drops for ~1–2 min
+  at fixed times (observed ~03:30 and a reliable **~04:00 UTC** — the line/ISP, *not* the estate:
+  the idle kopia box sees the same NetBird Signal/Management/Relay storm; it is **not** the
+  router's 4:30-Berlin reboot = 02:30 UTC, which shows zero disruption). Because the repo is
+  mesh-IP-pinned, a `kopia-mesh` connect landing in the blip gets `no route to host` and the unit
+  fails — which lit BOTH `backups_nightly` (the reporter) and `hosts_msa2` (the failed-unit count)
+  with no actual service downtime. Mitigations: slots avoid ~04:00 UTC (vaultwarden moved
+  04:00→03:42) and a **pre-flight reachability wait** rides out a transient blip; a real (>~4 min)
+  outage still fails the unit. Clear a stuck failure by hand once the line is back:
+  `systemctl start kopia-backup-<svc>` then `systemctl start health-publisher backup-reporter`.
 
 ## Coverage audit (verified 2026-06-14 — `docker inspect` + snapshot-content listing)
 

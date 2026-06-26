@@ -61,6 +61,24 @@ let
       script = ''
         set -uo pipefail
         pods="${pods}"
+
+        # Pre-flight (pod still UP): ride out a transient WAN/mesh blip BEFORE stopping anything.
+        # The home WAN drops for ~1-2 min at fixed times (observed daily ~04:00 UTC — the line/ISP,
+        # not the estate), collapsing the NetBird control plane so the mesh-IP-pinned kopia repo
+        # briefly answers "no route to host". Wait (bounded) for the repo to be reachable so a blip
+        # doesn't spuriously fail the snapshot — this implements ADR-0011's "orchestrator waits for
+        # kopia to be reachable, resumable" clause. A real (>~4 min) outage still exits nonzero.
+        echo "==> pre-flight: waiting for the kopia repo to be reachable"
+        kopia_ok=0; i=0
+        while [ "$i" -lt 24 ]; do
+          if kopia-mesh repository status >/dev/null 2>&1; then kopia_ok=1; break; fi
+          i=$((i+1)); echo "   kopia repo unreachable (attempt $i/24) — retry in 10s"; sleep 10
+        done
+        if [ "$kopia_ok" -ne 1 ]; then
+          echo "ERROR: kopia repo unreachable after ~4min — skipping ${svc} this window (pod untouched)" >&2
+          exit 1
+        fi
+
         restart_pods() {
           echo "==> restarting pod unit(s): $pods"
           systemctl start $pods || echo "WARNING: failed to restart $pods — investigate NOW" >&2

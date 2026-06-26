@@ -88,6 +88,20 @@ a parallel workstream; Phase 10 idle-shutdown stays last.)
   **failure path** — an induced snapshot failure still restarts the pod + exits nonzero;
   forced-command rejects an unknown service. Pods verified healthy after every restart.
 
+### Pre-flight reachability wait (2026-06-25)
+
+Each `kopia-backup-<svc>` now **waits (bounded ~4 min, pod left UP) for `kopia-mesh repository
+status` to succeed BEFORE stop→snapshot→start** — finally implementing the amendment's
+"orchestrator waits for kopia to be reachable, resumable" clause (left unbuilt in #185 since the
+box stays 24/7). Motivation: a daily ~1–2 min **WAN drop at ~04:00 UTC** (the line/ISP, not the
+estate — the idle kopia box sees the same NetBird Signal/Management/Relay storm; it is **not** the
+router's 4:30-Berlin reboot = 02:30 UTC, which shows zero disruption) collapsed the mesh and
+failed **vaultwarden's 04:00 slot every night** (2026-06-23..25, `no route to host`). One failed
+unit lit BOTH `backups_nightly` (the reporter) and `hosts_msa2` (the failed-unit count) with no
+real downtime. Fix: the pre-flight wait (rides out the blip with the service still up) **plus**
+moving vaultwarden **04:00→03:42 UTC** (a clear mid-window gap). A genuine (>~4 min) outage still
+exits nonzero → observability alerts (ADR-0033).
+
 ## Alternatives considered
 
 - **Cold logical dumps (`pg_dump`, etc.) before snapshot** (previous draft) — superseded: stop/start gives whole-stack consistency (DB + app state) without engine-specific tooling, at the cost of a short outage we accept.
