@@ -36,7 +36,7 @@ services:
   # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies status.manamesh.org
   # to Gatus on the Pi at 100.94.131.135:8080 over the mesh (config/nginx.conf; ADR-0006/0012).
   nginx:
-    image: nginx:alpine@sha256:d565d19ef132a5834f5897f602831ad2e40a36c26c625f2f94f9b3fdf0ed292d
+    image: nginx:alpine@sha256:54f2a904c251d5a34adf545a72d32515a15e08418dae0266e23be2e18c66fefa
     container_name: status-nginx
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns (its wt0 reaches the Pi)
     depends_on:
