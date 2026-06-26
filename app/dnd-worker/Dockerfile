@@ -36,5 +36,3 @@ USER worker
 # blocks the loop. Process liveness (restart: unless-stopped) is the contract;
 # real probing is Phase 9 (whisper's /health queue_depth is the signal source).
 CMD ["python", "-m", "app.main"]
-
-# ci: rebuild re-trigger 2026-06-26 (pipeline 291 missed the batched base-digest bump)
