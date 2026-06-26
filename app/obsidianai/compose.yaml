@@ -23,7 +23,7 @@
 services:
   sidecar:
     # Same digest as the hello/nextcloud/whisper/claude sidecars (ADR-0010).
-    image: netbirdio/netbird:latest@sha256:55fb10920e133a654a7d3cb771166709c45c0940c77b73f281425ed139a17d16
+    image: netbirdio/netbird:latest@sha256:201ce4bfa4f72c458db8a75db2dbb6929bed3a16f5150ce44f9ef3a49998a3fb
     container_name: obsidianai-sidecar
     hostname: obsidianai                 # peer name in the mesh
     environment:

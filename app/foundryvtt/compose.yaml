@@ -13,7 +13,7 @@
 # (ADR-0028 amended 2026-06-19) — no manual cache seeding. Version bumps: README.
 services:
   sidecar:
-    image: netbirdio/netbird:latest@sha256:55fb10920e133a654a7d3cb771166709c45c0940c77b73f281425ed139a17d16
+    image: netbirdio/netbird:latest@sha256:201ce4bfa4f72c458db8a75db2dbb6929bed3a16f5150ce44f9ef3a49998a3fb
     container_name: foundryvtt-${INSTANCE:?set via pods.foundryvtt.instances.<inst>.environment}-sidecar
     hostname: foundry-${INSTANCE}        # peer name -> the per-world A-record data source
     environment:
