@@ -126,6 +126,16 @@ endpoints:
       - type: email
       - type: ntfy
 
+  - name: jellyfin
+    group: services
+    url: "https://jellyfin.manamesh.org/health"        # Jellyfin liveness — 200 "Healthy", unauthenticated (works pre-setup)
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: craig
     group: services
     url: "https://craig.manamesh.org/"

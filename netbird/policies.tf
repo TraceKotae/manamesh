@@ -530,6 +530,7 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_n8n.id,
       netbird_group.scar_ntfy.id,
       netbird_group.scar_vaultwarden.id, # the password vault's HTTPS surface (200 on /alive + cert-expiry)
+      netbird_group.scar_jellyfin.id,    # the media server's HTTPS surface (200 on /health + cert-expiry)
     ]
   }
 }

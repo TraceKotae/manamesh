@@ -45,6 +45,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.srv_acc_monitor.id,    # the Pi (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
     netbird_group.acc_status.id,         # Daniel resolves status.manamesh.org (Phase 9, ADR-0033, Increment 4; the dashboard)
     netbird_group.acc_vaultwarden.id,    # Daniel resolves vaultwarden.manamesh.org (the password manager; Daniel-only)
+    netbird_group.acc_jellyfin.id,       # Daniel resolves jellyfin.manamesh.org (the media server; Daniel-only)
     netbird_group.acc_exit.id,           # exit-node users resolve mesh names via the zone, NOT Mullvad (ADR-0037)
   ]
 }
@@ -170,6 +171,18 @@ resource "netbird_dns_record" "craig" {
   name    = "craig.manamesh.org"
   type    = "A"
   content = data.netbird_peer.craig.ip
+}
+
+# jellyfin — the media server (ADR-0040). Its sidecar enrolled at the cycle-2 pod deploy (peer
+# `jellyfin`), so this lookup resolves. Reachable on :443 via acc_jellyfin -> scar_jellyfin
+# (policies.tf); resolution distributed to acc_jellyfin (zone above).
+data "netbird_peer" "jellyfin" { name = "jellyfin" }
+
+resource "netbird_dns_record" "jellyfin" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "jellyfin.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.jellyfin.ip
 }
 
 # dndlog + vault — Phase 8 item 2, P4 cycle B: the site pods enrolled (P4.2 switch), so
