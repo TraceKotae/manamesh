@@ -34,7 +34,7 @@ services:
   worker:
     # Lockstep with the live consumer ci/recording-pipeline.yml (the pin-bot bumps
     # both; this pod is retired — P3.4, hosts/msa2/services.nix — but kept in sync).
-    image: registry.manamesh.org/manamesh/manamesh/dnd-worker:a50834f5@sha256:3169aa130d50e230d16ec07730c729473b2e70b5b8eabdcf63c169ba31931250
+    image: registry.manamesh.org/manamesh/manamesh/dnd-worker:3371e0e7@sha256:54c4f1cff1139ad2fce5a64f0aba5f45c3b15525447bd3b121b671981fe9a963
     container_name: dnd-worker
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
