@@ -99,11 +99,15 @@
         mountpoint = "/tank/craig";
         options.recordsize = "1M";
       };
-      # Jellyfin media library (ADR-0040) — the movie/TV library, bind-mounted READ-ONLY into the
-      # jellyfin pod on msa2 (/tank/media -> /media:ro); config/metadata stay on msa2 NVMe (ADR-0014).
+      # Jellyfin media library (ADR-0040) — the movie/TV library. Bind-mounted READ-ONLY into the
+      # jellyfin pod (/tank/media -> /media:ro) AND read-WRITE into the nextcloud pod (/tank/media ->
+      # /mnt/media), surfaced there as the "Media" EXTERNAL STORAGE so Daniel uploads media via Nextcloud
+      # (the easy ingest path; jellyfin then reads it). config/metadata stay on msa2 NVMe (ADR-0014).
       # The most space-hungry dataset by far; protected by the mirror, NOT Kopia (re-acquirable bulk).
-      # Create live first (`zfs create -o recordsize=1M tank/media` on nas), then this declaration
-      # reproduces it on a rebuild; /tank is crossmnt so msa2 needs no mount change.
+      # Ownership 33:33 2775 (uid 33 = nextcloud php-fpm WRITES; jellyfin READS as root via :ro) — the
+      # tank/recordings pattern. Create live first (`zfs create -o recordsize=1M tank/media` +
+      # `chown 33:33 /tank/media` + `chmod 2775 /tank/media` on nas), then this declaration reproduces it
+      # on a rebuild; /tank is crossmnt so msa2 needs no mount change.
       datasets.media = {
         type = "zfs_fs";
         mountpoint = "/tank/media";

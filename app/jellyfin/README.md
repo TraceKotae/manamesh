@@ -10,8 +10,20 @@ the vaultwarden shape): only `nginx` is inbound on `wt0:443` (`acc_jellyfin -> :
   `/var/lib/jellyfin/config`); `/cache` is regenerable and excluded.
 - **Media library** — the NAS `tank/media` dataset, bind-mounted **read-only** at `/media`. Jellyfin reads
   it; metadata/artwork land in `/config`, never the library. **Not** Kopia-backed (bulk + re-acquirable —
-  the 2-disk ZFS mirror is its protection). Populate it yourself (NFS/scp to `nas:/tank/media`, or via
-  Nextcloud).
+  the 2-disk ZFS mirror is its protection).
+
+## Getting media in (Nextcloud "Media" external storage)
+`tank/media` is also bind-mounted **read-write** into the nextcloud pod (`/mnt/media`) and surfaced as the
+**"Media"** external storage (the `tank/recordings` pattern) — so you upload via Nextcloud (web / mobile /
+WebDAV, as `daniel`) and Jellyfin sees it on its next library scan. Dataset is `33:33 2775` (Nextcloud writes
+as uid 33; Jellyfin reads as root via the `:ro` mount). One-time `occ` setup after the compose deploy, scoped
+to `daniel` + `admin` (mirrors the recordings mount, which is also `daniel` + `admin`):
+```sh
+occ files_external:create "/Media" local null::null -c datadir=/mnt/media
+occ files_external:option <id> filesystem_check_changes 1
+occ files_external:applicable <id> --add-user admin --add-user daniel
+```
+A large initial bulk import would be faster over SMB — a separate future add.
 
 ## Hardware transcode (ADR-0039)
 The app container gets the host iGPU render node via `devices: /dev/dri` and runs as root (reaches it
