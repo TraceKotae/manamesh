@@ -31,7 +31,7 @@ class JobFailRequest(BaseModel):
 # escalation and replies with the outcome.
 class RecordingJobCreate(BaseModel):
     vault_id: str
-    job_type: str         # recording_notes | recording_analysis
+    job_type: str         # recording_notes | recording_analysis | recording_meeting
     payload: dict         # {session, date, recording_id, campaign, transcript_path, job_file}
 
 

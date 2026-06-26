@@ -28,7 +28,7 @@ router = APIRouter()
 
 # Recording job types (ADR-0038). These run headless (no Matrix conversation):
 # the scanner enqueues them via POST /jobs/recording and they complete silently.
-_RECORDING_JOB_TYPES = {"recording_notes", "recording_analysis"}
+_RECORDING_JOB_TYPES = {"recording_notes", "recording_analysis", "recording_meeting"}
 
 
 def _db(request: Request):

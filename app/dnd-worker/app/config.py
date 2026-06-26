@@ -83,7 +83,10 @@ ENTITY_CATEGORIES = [
 ]
 
 # CAMPAIGN values whose sessions get a simple meeting summary instead of full
-# session notes + entities (the per-repo stub CI sets CAMPAIGN).
+# session notes + entities (the per-repo stub CI sets CAMPAIGN). ADR-0038 Stage 3:
+# the land+enqueue step routes these to the single-repo agentic `recording_meeting`
+# path (content == recordings == campaigns/meeting-minutes); the portal's `meetings`
+# profile runs the agent. No content/recordings split — meetings is Daniel-only.
 SIMPLE_CAMPAIGNS = {"meetings"}
 
 # DM/player analysis lands in the private vault repo via its own branch + MR
@@ -108,8 +111,9 @@ ANALYSIS_MODES = {
 # ADR-0038: each player campaign's CONTENT repo (campaigns/ group) — where the
 # obsidianai git-as-queue scanner reads recording-jobs/pending/ and the agent
 # writes the session notes. The `land+enqueue` stage (in the -recordings repo)
-# drops a recording_notes job-file here. Keyed by CAMPAIGN; meetings has no
-# content repo (it keeps the in-CI generate path, ADR-0038 out-of-scope).
+# drops a recording_notes job-file here. Keyed by CAMPAIGN; meetings is NOT here —
+# it's the single-repo case (content == recordings == meeting-minutes, handled by
+# the SIMPLE_CAMPAIGNS branch in cmd_land_enqueue, ADR-0038 Stage 3).
 CONTENT_REPOS = {
     "avernus": "campaigns/descent-into-avernus",
     "pirates": "campaigns/pirate-campaign",

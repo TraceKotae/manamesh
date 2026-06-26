@@ -9,7 +9,11 @@ from api_client import Bee1Client
 from config import Settings
 from handlers.ask_claude import handle_ask_claude
 from handlers.create_room import handle_create_room
-from handlers.recording import handle_recording_analysis, handle_recording_notes
+from handlers.recording import (
+    handle_recording_analysis,
+    handle_recording_meeting,
+    handle_recording_notes,
+)
 from handlers.transcribe import handle_transcribe
 from recording_scan import recording_scan_loop
 from usage_gate import UsageGate
@@ -24,6 +28,7 @@ HANDLERS = {
     "create_room": handle_create_room,
     "recording_notes": handle_recording_notes,
     "recording_analysis": handle_recording_analysis,
+    "recording_meeting": handle_recording_meeting,
 }
 
 _shutdown = threading.Event()

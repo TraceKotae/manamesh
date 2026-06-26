@@ -35,6 +35,7 @@ FAILED_DIR = os.path.join("recording-jobs", "failed")
 _JOB_TYPE_BY_SUFFIX = {
     "notes": "recording_notes",
     "analysis": "recording_analysis",
+    "meeting": "recording_meeting",
 }
 
 # Initial delay so the worker's startup clones + the backend settle first.

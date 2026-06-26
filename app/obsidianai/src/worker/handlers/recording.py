@@ -69,6 +69,10 @@ NOTES_WRITE_ROOTS = ("vault", "recording-jobs")
 # notes: the diff-scope guard matches these as path PREFIXES (Stage 2b).
 ANALYSIS_WRITE_ROOTS = ("vault/session-analysis", "recording-jobs")
 
+# Meetings (Stage 3) write a single standalone vault/<date>_<channel>.md summary
+# (+ the queue archive). No entities, no wikilinks — same vault/ root as notes.
+MEETING_WRITE_ROOTS = ("vault", "recording-jobs")
+
 # The queue dir is portal infra that must commit regardless of the content
 # repo's ignore-all .gitignore — force-staged in commit_and_push so a forgotten
 # `!recording-jobs/**` whitelist can't silently drop the pending->done archive
@@ -115,9 +119,31 @@ def handle_recording_analysis(
     )
 
 
+def handle_recording_meeting(
+    job: dict,
+    api_client: Bee1Client,
+    config: Settings,
+    profile: VaultProfile,
+) -> dict:
+    """Process a recording_meeting job (ADR-0038 Stage 3): write a single plain
+    meeting summary into the Daniel-only meeting-minutes vault. The agent reads
+    the transcript straight from its own clone (transcripts/<session>/, no mount)
+    and writes one vault/<date>_<channel>.md note — no entities, no wikilinks, no
+    analysis. This is app/claude's last consumer moving to the portal so the
+    single-shot generate pod can retire."""
+    return _run_recording_job(
+        job, api_client, config, profile,
+        prompt_file="recording_meeting.md",
+        write_roots=MEETING_WRITE_ROOTS,
+        index_mounts=False,
+        build_index=False,             # a standalone summary references no entities
+        commit_kind="meeting",
+    )
+
+
 # ---------------------------------------------------------------------------
-# Shared core (recording_notes + recording_analysis reuse this with a different
-# prompt / write-roots / task-block / entity-index toggle).
+# Shared core (recording_notes + recording_analysis + recording_meeting reuse
+# this with a different prompt / write-roots / task-block / entity-index toggle).
 # ---------------------------------------------------------------------------
 
 
@@ -166,11 +192,12 @@ def _run_recording_job(
         return {"status": "already_done", "session": session, "vault_id": profile.id}
 
     # 3. Assemble the prompt: own system prompt + (notes only) entity index + task.
-    task_block = (
-        _build_analysis_task_block(payload)
-        if commit_kind == "analysis"
-        else _build_task_block(payload)
-    )
+    if commit_kind == "analysis":
+        task_block = _build_analysis_task_block(payload)
+    elif commit_kind == "meeting":
+        task_block = _build_meeting_task_block(payload)
+    else:
+        task_block = _build_task_block(payload)
     prompt_text = _assemble_recording_prompt(
         payload, profile, prompt_file=prompt_file, index_mounts=index_mounts,
         build_index=build_index, task_block=task_block,
@@ -346,6 +373,23 @@ def _build_analysis_task_block(payload: dict) -> str:
         "write the two documents per your instructions:\n"
         f"- vault/session-analysis/{adir}/{date}_{rid}_{mode}-analysis.md\n"
         f"- vault/session-analysis/{adir}/{date}_{rid}_table-dynamics.md"
+    )
+
+
+def _build_meeting_task_block(payload: dict) -> str:
+    """The per-meeting task (Stage 3). The transcript is in the agent's own clone
+    (transcripts/<session>/, no mount). The agent writes ONE standalone summary at
+    the exact note_path land-enqueue chose (vault/<date>_<channel>.md), so the
+    published URL is predictable and the filename convention survives."""
+    return (
+        "Summarize this recorded meeting into the meetings vault.\n\n"
+        f"- date: {payload['date']}\n"
+        f"- channel: {payload['channel']}\n"
+        f"- recording_id: {payload['recording_id']}\n\n"
+        f"The transcript is at `{payload['transcript_path']}` — read it in full "
+        f"first. Then write a SINGLE meeting-summary note to `{payload['note_path']}` "
+        "following your instructions. This is a standalone summary: no entity files, "
+        "no [[wikilinks]], no cross-references to other notes — just the one file."
     )
 
 

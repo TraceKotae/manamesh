@@ -186,3 +186,30 @@
   effort: high
   max_turns: 50
   quartz_render: false
+
+# Stage 3 (ADR-0038): the Daniel-only meeting-minutes vault, HEADLESS. The SINGLE-
+# REPO case — content == recordings == this repo, NOT split (a meeting is one plain
+# summary, no players/entities, so the split's blast-radius + audio-leak benefits
+# don't apply). The CI land+enqueue lands the transcript on main and drops
+# recording-jobs/pending/<s>__meeting.json HERE; this scanner consumes it and the
+# recording_meeting handler runs the agent, which reads transcripts/<s>/transcript.txt
+# STRAIGHT FROM ITS OWN CLONE (no _recordings mount) and writes one
+# vault/<date>_<channel>.md summary, direct-pushed to main (push: Maintainers —
+# loosened for ADR-0038; obsidianai-bot is a campaigns Maintainer, DEFAULT token).
+# A main + vault/** push fires meeting-minutes' OWN publish CI -> vault.manamesh.org/
+# meetings, so quartz_render is false. No entity index (build_index=False) — a
+# standalone summary references nothing. This is app/claude's last consumer.
+- id: meetings
+  display_name: Meeting Minutes
+  git_url: "https://gitlab.manamesh.org/campaigns/meeting-minutes.git"
+  worker_vault_path: /data/vaults/meetings/work
+  index_path: /data/vaults/meetings/index     # unused (headless: no FTS index)
+  system_prompt_file: recording_meeting.md      # the handler loads this directly
+  taxonomy: freeform
+  matrix_presence: false
+  scan_recording_jobs: true
+  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  model: opus
+  effort: high
+  max_turns: 30                 # one transcript in, one summary out — few turns
+  quartz_render: false

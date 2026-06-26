@@ -1,0 +1,111 @@
+# ci/recording-meetings.yml — the SINGLE-REPO meetings pipeline (ADR-0038 Stage 3).
+#
+# Meetings are the exception to the content/recordings split: campaigns/meeting-minutes
+# is Daniel-only, one plain summary per call (no players, no entities), so it stays a
+# SINGLE repo — content == recordings == this repo. This template therefore does in
+# ONE repo what the player split spreads across two: transcribe + land+enqueue (on a
+# session/* branch) AND publish (on main). It replaces meeting-minutes' old include of
+# ci/recording-pipeline.yml (which called the now-retired app/claude generate pod).
+#
+# meeting-minutes includes this CROSS-PROJECT from the monorepo mirror:
+#
+#   include:
+#     project: manamesh/manamesh
+#     ref: main
+#     file: ci/recording-meetings.yml
+#   variables:
+#     CAMPAIGN: meetings       # routing identity (SIMPLE_CAMPAIGNS) — land+enqueue
+#     SLUG: meetings           # site path: vault.manamesh.org/meetings/
+#     SITE: vault              # webroot: /var/lib/sites/vault/meetings/
+#
+# Flow:
+#   recording-ingest (msa2) pushes session/<date>_<id>  (audio via LFS) to this repo
+#     -> transcribe     flacs -> per-track checkpoints -> transcripts/<s>/transcript.txt
+#     -> land+enqueue   land the transcript on main + drop recording-jobs/pending/
+#                       <s>__meeting.json HERE (same repo); the obsidianai `meetings`
+#                       profile polls it and the agent writes vault/<date>_<channel>.md.
+#   the agent's push to main (vault/**) -> publish -> vault.manamesh.org/meetings/
+#
+# Load-bearing (identical to the split templates it merges):
+#   - tags [pipeline]: the 72h lane with the manamesh-ci network; run_untagged=false.
+#   - GIT_LFS_SKIP_SMUDGE=1: the tool image has git-lfs; an unguarded checkout would
+#     smudge EVERY historical recording. transcribe pulls only the audio it needs.
+#   - GIT_DEPTH=50: stage-done detection reads recent commit subjects (app/gitrepo.py).
+#   - one unified `workflow:` (session/* OR main) — a single repo can carry only one,
+#     which is exactly why meetings needs this merged template, not two includes.
+#   - the image is digest-pinned by the CI pin-bot (ADR-0031) — THIS file is in the
+#     pin-bot PIN_MAP for dnd-worker so re-pins keep it current.
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^session\//'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+stages: [transcribe, land-enqueue, publish]
+
+variables:
+  GIT_LFS_SKIP_SMUDGE: "1"
+  GIT_DEPTH: "50"
+  WHISPER_URL: "http://whisper:8000/v1/audio/transcriptions"
+
+.recording-job:
+  # The tool image (app/dnd-worker), digest-pinned; bumped by the CI pin-bot (ADR-0031).
+  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:a766801d@sha256:20236914e7c19e465cdc2dc2c54b41b53b381183d55843ccf993b852878006e6
+  tags: [pipeline]
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^session\//'
+
+transcribe:
+  extends: .recording-job
+  stage: transcribe
+  timeout: 70h
+  retry: 2
+  script:
+    - python -m app.cli transcribe
+
+# land+enqueue (ADR-0038 Stage 3): land the transcript on main, then drop a
+# recording_meeting job-file into THIS repo's main — the obsidianai git-as-queue
+# scanner polls it and runs the agent. CAMPAIGNS_BOT_TOKEN (group var, Maintainer)
+# merges + pushes; CAMPAIGN=meetings selects the SIMPLE_CAMPAIGNS single-repo path.
+land-enqueue:
+  extends: .recording-job
+  stage: land-enqueue
+  needs: [transcribe]
+  timeout: 1h
+  script:
+    - python -m app.cli land-enqueue
+
+# publish — MAIN-branch job: the agent's vault/** push triggers it (nothing
+# restarts; the vault pod serves /var/lib/sites RO). Same build as the split
+# ci/recording-publish.yml: the repo's own quartz.config.ts / quartz.layout.ts /
+# quartz-plugins/ overlay a fresh Quartz clone (meeting-minutes has none — stock
+# config + a title from CAMPAIGN); the pipeline OWNS baseUrl by sed.
+publish:
+  stage: publish
+  needs: []
+  tags: [pipeline]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - vault/**/*
+          - quartz.config.ts
+          - quartz.layout.ts
+          - quartz-plugins/**/*
+  image: node:22-bookworm@sha256:2d178f2785b96dfbf62a416ca2e40f50e30150b4ff3320d706f0d96e90600eb3
+  timeout: 1h
+  variables:
+    GIT_LFS_SKIP_SMUDGE: "1"
+  script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends rsync >/dev/null
+    - case "$SITE" in dndlog) HOST=dndlog.manamesh.org;; vault) HOST=vault.manamesh.org;; *) echo "unknown SITE '$SITE'" >&2; exit 1;; esac
+    - git clone -q --depth 1 -b v4.5.2 https://github.com/jackyzha0/quartz.git /tmp/quartz
+    - 'if [ -f quartz.config.ts ]; then cp quartz.config.ts /tmp/quartz/quartz.config.ts; else sed -i "s|pageTitle:.*|pageTitle: \"$CAMPAIGN\",|" /tmp/quartz/quartz.config.ts; fi'
+    - if [ -f quartz.layout.ts ]; then cp quartz.layout.ts /tmp/quartz/quartz.layout.ts; fi
+    - 'if [ -d quartz-plugins ]; then cp quartz-plugins/*.ts /tmp/quartz/quartz/plugins/transformers/; for f in quartz-plugins/*.ts; do echo "export * from \"./$(basename "$f" .ts)\"" >> /tmp/quartz/quartz/plugins/transformers/index.ts; done; fi'
+    - 'sed -i "s|baseUrl:.*|baseUrl: \"$HOST/$SLUG\",|" /tmp/quartz/quartz.config.ts'
+    - cd /tmp/quartz && npm ci --no-audit --no-fund --loglevel=error
+    - npx quartz build -d "$CI_PROJECT_DIR/vault" -o /tmp/quartz/public
+    - mkdir -p "/var/lib/sites/$SITE/$SLUG"
+    - rsync -a --delete /tmp/quartz/public/ "/var/lib/sites/$SITE/$SLUG/"
+    - echo "published $CI_PROJECT_PATH vault/ -> https://$HOST/$SLUG/"

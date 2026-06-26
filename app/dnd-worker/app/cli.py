@@ -359,6 +359,13 @@ def cmd_land_enqueue() -> None:
     project = _require_env("CI_PROJECT_PATH")     # the -recordings repo
     campaign = _require_env("CAMPAIGN")
 
+    # Meetings (ADR-0038 Stage 3) are the single-repo case: content == recordings
+    # == this repo (campaigns/meeting-minutes), one plain summary, no entities and
+    # no analysis. Handle it on its own and return.
+    if campaign in config.SIMPLE_CAMPAIGNS:
+        _land_enqueue_meeting(project, branch, session, date_str, recording_id, campaign)
+        return
+
     content_project = config.CONTENT_REPOS.get(campaign)
     if not content_project:
         raise StageError(
@@ -431,6 +438,54 @@ def _enqueue_job_file(
                 f"whitelisted in its .gitignore? The git-as-queue needs `!recording-jobs/` "
                 f"+ `!recording-jobs/**`."
             )
+
+
+def _land_enqueue_meeting(
+    project: str, branch: str, session: str, date_str: str,
+    recording_id: str, campaign: str,
+) -> None:
+    """Meetings fold (ADR-0038 Stage 3): content == recordings == this repo. Land
+    the transcript on main, then drop ONE recording_meeting job-file here. The
+    portal's `meetings` profile clones this repo and the agent reads
+    transcripts/<s>/transcript.txt straight from its own clone (no _recordings
+    mount), then writes a single vault/<date>_<channel>.md summary. No entities,
+    no wikilinks, no analysis — the simple summary case the old SIMPLE_CAMPAIGNS
+    path covered, now agentic so app/claude can retire."""
+    outcome = glapi.ensure_merged(project, branch, title=f"Meeting {session}")
+    logger.info(f"{session}: landed transcript on {project} main -> {outcome}")
+
+    channel = _meeting_channel(repo_root(), session)
+    note_rel = f"{config.VAULT_DIR}/{date_str}_{_sanitize_channel(channel)}.md"
+    meeting_job = f"recording-jobs/pending/{session}__meeting.json"
+    _enqueue_job_file(project, meeting_job, "recording_meeting", session, {
+        "session": session,
+        "date": date_str,
+        "recording_id": recording_id,
+        "campaign": campaign,
+        "channel": channel,
+        "note_path": note_rel,
+        "transcript_path": f"transcripts/{session}/{TRANSCRIPT_NAME}",
+        "job_file": meeting_job,
+    })
+
+
+def _meeting_channel(repo: Path, session: str) -> str:
+    """The Discord channel name from the session's Craig info.txt (LFS), the
+    human label for the meeting note. info.txt is LFS-tracked (recordings/**); a
+    smudge-skipped checkout has only a pointer, so pull the one small file before
+    parsing. Mirrors the old cmd_notes meeting branch."""
+    info = repo / "recordings" / session / "info.txt"
+    if info.is_file():
+        gitrepo.lfs_pull(repo, include=f"recordings/{session}/info.txt")
+    return parse_channel_from_info(info)
+
+
+def _sanitize_channel(channel: str) -> str:
+    """Make a Discord channel name safe as a filename component: word chars, dots
+    and dashes survive; anything else collapses to one underscore. (Kept here so
+    land-enqueue stays self-contained once notes.py is deleted in Stage 3.)"""
+    cleaned = re.sub(r"[^\w.-]+", "_", channel, flags=re.UNICODE).strip("_")
+    return cleaned or "unknown"
 
 
 # ---------------------------------------------------------------------------

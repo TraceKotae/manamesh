@@ -265,12 +265,92 @@ def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, 
             / "2026-03-29_lChSYKIUxyBz__analysis.json").exists()
 
 
+# --- handler: recording_meeting (Stage 3 — app/claude's last consumer) ---------
+
+
+def _meeting_payload(**overrides):
+    base = dict(
+        session="2026-06-11_testid01", date="2026-06-11",
+        recording_id="testid01", campaign="meetings", channel="Trace",
+        note_path="vault/2026-06-11_Trace.md",
+        transcript_path="transcripts/2026-06-11_testid01/transcript.txt",  # in-clone, NO mount
+        job_file="recording-jobs/pending/2026-06-11_testid01__meeting.json",
+    )
+    base.update(overrides)
+    return base
+
+
+def test_meeting_task_block_carries_channel_and_exact_note_path():
+    block = recording._build_meeting_task_block(_meeting_payload())
+    assert "channel: Trace" in block
+    assert "transcripts/2026-06-11_testid01/transcript.txt" in block  # in-clone, no _recordings mount
+    assert "vault/2026-06-11_Trace.md" in block                       # the exact note path
+    # meetings are standalone — the prompt must steer away from entities/wikilinks
+    assert "no [[wikilinks]]" in block.lower() or "no entity" in block.lower()
+
+
+def test_meeting_happy_path_skips_index_and_commits_meeting_message(tmp_path, monkeypatch):
+    prof = _profile(
+        tmp_path, id="meetings", system_prompt_file="recording_meeting.md",
+        taxonomy="freeform", git_token_env=None,
+        git_url="https://gitlab.manamesh.org/campaigns/meeting-minutes.git",
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    payload = _meeting_payload()
+    _seed_job_file(work, payload)
+
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
+    ran = {}
+    monkeypatch.setattr(recording, "run_claude_code",
+                        lambda prompt, *a, **k: ran.update(prompt=prompt) or "wrote the summary")
+    monkeypatch.setattr(recording, "changed_paths",
+                        lambda *a, **k: ["vault/2026-06-11_Trace.md"])
+    pushes = {}
+    monkeypatch.setattr(recording, "commit_and_push",
+                        lambda path, msg, **k: pushes.update(msg=msg, token=k.get("token_env")) or _push_ok())
+    monkeypatch.setattr(recording, "get_changed_files", lambda *a, **k: [])
+    # build_index=False for meetings: a standalone summary references no entities
+    monkeypatch.setattr(recording, "build_entity_index_from_vault",
+                        lambda *a, **k: pytest.fail("meeting must not build the entity index"))
+
+    job = {"id": "jm", "type": "recording_meeting", "payload": payload}
+    out = recording.handle_recording_meeting(job, object(), _config(), prof)
+
+    assert out["status"] == "ok"
+    assert pushes["msg"].startswith("meeting: session")      # commit_kind drives the message
+    assert pushes["token"] == "OBSIDIANAI_GITLAB_TOKEN"      # no git_token_env -> DEFAULT token
+    assert "channel: Trace" in ran["prompt"]                 # the meeting task block was assembled
+    assert not (work / payload["job_file"]).exists()         # archived pending -> done
+    assert (work / "recording-jobs" / "done"
+            / "2026-06-11_testid01__meeting.json").exists()
+
+
+def test_meeting_diff_scope_allows_vault_root(monkeypatch):
+    roots = recording.MEETING_WRITE_ROOTS
+    # in scope: the one summary file + the queue archive (vault/ root, like notes)
+    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
+        "vault/2026-06-11_Trace.md",
+        "recording-jobs/done/2026-06-11_testid01__meeting.json",
+    ])
+    recording._assert_diff_in_scope("/x", roots, "s")     # no raise
+
+    # out of scope: a stray write outside vault/ + recording-jobs/
+    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
+        "vault/2026-06-11_Trace.md", "quartz.config.ts",
+    ])
+    with pytest.raises(RuntimeError, match="outside"):
+        recording._assert_diff_in_scope("/x", roots, "s")
+
+
 # --- scanner: job-type parsing, payload read, enqueue, escalation --------------
 
 
 def test_job_type_for_file():
     assert recording_scan._job_type_for_file("2026-03-29_x__notes.json") == "recording_notes"
     assert recording_scan._job_type_for_file("s__analysis.json") == "recording_analysis"
+    assert recording_scan._job_type_for_file("2026-06-11_x__meeting.json") == "recording_meeting"
     assert recording_scan._job_type_for_file("no-suffix.json") is None
     assert recording_scan._job_type_for_file("s__bogus.json") is None
 

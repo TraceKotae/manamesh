@@ -512,8 +512,40 @@ def test_land_enqueue_idempotent_when_job_file_present(campaign, content_repo, d
     assert _bare_log_subjects(dm_vault, "main") == before_dm
 
 
+def test_land_enqueue_meetings_drops_meeting_job(campaign, monkeypatch):
+    """Meetings (ADR-0038 Stage 3) are the single-repo case: content == recordings
+    == this repo (PROJECT). land+enqueue lands the transcript on PROJECT main and
+    drops ONE recording_meeting job-file here — no notes/content repo, no analysis/
+    DM vault. The channel comes from the session's info.txt in the work tree."""
+    # CI runs land+enqueue on the session branch, so info.txt (the channel) is in
+    # the checkout; the fixture's work clone defaults to main, so switch to it.
+    _git(["checkout", "-q", BRANCH], campaign.work)
+    monkeypatch.setenv("CAMPAIGN", "meetings")
+    merges = []
+    monkeypatch.setattr(
+        glapi, "ensure_merged",
+        lambda project, branch, title: merges.append((project, branch, title)) or "merged (!9)",
+    )
+    cli.cmd_land_enqueue()
+
+    # 1. landed the transcript on THIS repo (PROJECT) main — title says "Meeting"
+    assert merges == [(PROJECT, BRANCH, f"Meeting {SESSION}")]
+
+    # 2. exactly one recording_meeting job-file on PROJECT main (no analysis vault)
+    assert _bare_log_subjects(campaign.bare, "main")[0] == f"enqueue({SESSION}): recording_meeting job"
+    payload = json.loads(subprocess.run(
+        ["git", "show", f"main:recording-jobs/pending/{SESSION}__meeting.json"],
+        cwd=campaign.bare, check=True, capture_output=True, text=True,
+    ).stdout)
+    assert payload["campaign"] == "meetings"
+    assert payload["channel"] == "Trace"                          # from info.txt
+    assert payload["note_path"] == "vault/2026-06-11_Trace.md"    # <date>_<channel>.md
+    assert payload["transcript_path"] == f"transcripts/{SESSION}/transcript.txt"  # in-clone, no mount
+    assert payload["job_file"] == f"recording-jobs/pending/{SESSION}__meeting.json"
+
+
 def test_land_enqueue_rejects_unknown_campaign(campaign, monkeypatch):
-    monkeypatch.setenv("CAMPAIGN", "meetings")  # no content repo
+    monkeypatch.setenv("CAMPAIGN", "klingons")  # not a player campaign, not meetings
     monkeypatch.setattr(glapi, "ensure_merged", lambda *a, **k: pytest.fail("must not land"))
     with pytest.raises(cli.StageError, match="no content repo"):
         cli.cmd_land_enqueue()
