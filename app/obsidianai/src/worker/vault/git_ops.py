@@ -250,15 +250,39 @@ def _lfs_pull(path: str, token_env: str = TOKEN_ENV) -> None:
 
 
 def pull(path: str, token_env: str = TOKEN_ENV, *, lfs: bool = True) -> None:
-    """Pull latest changes from origin main (token injected at call time)."""
+    """Pull latest changes from origin main (token injected at call time).
+
+    When ``lfs`` is False the checkout SKIPS the LFS smudge filter
+    (GIT_LFS_SKIP_SMUDGE) so an LFS-bearing repo keeps its LFS files as pointer
+    text instead of downloading them. This matters for the UNSPLIT
+    meeting-minutes recording vault, which still carries recordings/ audio under
+    a `recordings/** filter=lfs` .gitattributes: the bot injects its token per
+    git command, so LFS's SEPARATE credential request has none and a smudge
+    aborts the whole pull. (The split player content repos have no audio, so
+    only meetings exercised this.)
+
+    On a non-fast-forward, OR a worktree a checkout would clobber (a recording
+    clone left dirty by an earlier failed pull, with the landed transcript /
+    job-file as untracked files), reset HARD to fresh origin/main rather than
+    fail — these vaults hold no local commits worth preserving, and the job that
+    follows needs a clean fresh-main tree for the diff-scope guard to be true.
+    """
     authed = _authed(_origin_url(path), token_env)
+    env_extra = None if lfs else {"GIT_LFS_SKIP_SMUDGE": "1"}
     try:
-        _run_git(path, "pull", "--ff-only", authed, "main")
+        _run_git(path, "pull", "--ff-only", authed, "main", env_extra=env_extra)
     except GitError as e:
-        if "not something we can merge" in str(e) or "divergent" in str(e):
-            logger.warning("Pull failed with divergence, resetting to origin/main")
-            _run_git(path, "fetch", authed, "main")
-            _run_git(path, "reset", "--hard", "FETCH_HEAD")
+        msg = str(e)
+        recoverable = (
+            "not something we can merge" in msg
+            or "divergent" in msg
+            or "would be overwritten" in msg     # untracked/local files block the ff
+            or "Your local changes" in msg
+        )
+        if recoverable:
+            logger.warning("Pull --ff-only failed; resetting %s to origin/main", path)
+            _run_git(path, "fetch", authed, "main", env_extra=env_extra)
+            _run_git(path, "reset", "--hard", "FETCH_HEAD", env_extra=env_extra)
         else:
             raise
     if lfs:

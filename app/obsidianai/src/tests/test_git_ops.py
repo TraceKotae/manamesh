@@ -379,3 +379,56 @@ def test_sparse_reasserted_on_nonsparse_existing_clone(origin_repo, tmp_path, mo
     assert (clone / "README.md").exists()
     assert not (clone / "secrets").exists()
     assert not (clone / "app" / "foo" / "secrets.yaml").exists()
+
+
+# --- pull(): LFS-smudge skip + dirty-tree self-heal (ADR-0038 Stage 3) ----------
+# The unsplit meeting-minutes recording vault still carries recordings/ audio
+# (recordings/** filter=lfs). pull(lfs=False) must SKIP the smudge (the per-command
+# token has no separate LFS credential) and, if a leftover-dirty worktree blocks the
+# fast-forward, reset HARD to fresh origin/main so the next job's diff-scope is true.
+
+def _stub_pull_git(monkeypatch, fail_ff: bool):
+    calls = []
+
+    def fake_run_git(cwd, *args, timeout=None, env_extra=None):
+        calls.append((args, env_extra))
+        if fail_ff and args[:2] == ("pull", "--ff-only"):
+            raise git_ops.GitError(
+                "error: The following untracked working tree files would be "
+                "overwritten by merge:\n\ttranscripts/x/transcript.txt\nAborting"
+            )
+        return ""
+
+    monkeypatch.setattr(git_ops, "_run_git", fake_run_git)
+    monkeypatch.setattr(git_ops, "_authed", lambda url, env: "https://AUTH@host/x.git")
+    monkeypatch.setattr(git_ops, "_origin_url", lambda p: "https://host/x.git")
+    return calls
+
+
+def test_pull_no_lfs_skips_smudge_and_resets_dirty_tree(monkeypatch):
+    calls = _stub_pull_git(monkeypatch, fail_ff=True)
+    monkeypatch.setattr(git_ops, "_lfs_pull",
+                        lambda *a, **k: pytest.fail("lfs pull must be skipped when lfs=False"))
+
+    git_ops.pull("/clone", token_env="OBSIDIANAI_GITLAB_TOKEN", lfs=False)
+
+    skip = {"GIT_LFS_SKIP_SMUDGE": "1"}
+    assert all(env == skip for (_, env) in calls), calls   # every op skips smudge
+    assert [a[0] for (a, _) in calls] == ["pull", "fetch", "reset"]  # ff failed -> reset
+    assert calls[-1][0][:2] == ("reset", "--hard")
+
+
+def test_pull_clean_ff_no_reset(monkeypatch):
+    calls = _stub_pull_git(monkeypatch, fail_ff=False)
+    monkeypatch.setattr(git_ops, "_lfs_pull", lambda *a, **k: None)
+    git_ops.pull("/clone", lfs=False)
+    assert [a[0] for (a, _) in calls] == ["pull"]           # clean ff -> no fetch/reset
+
+
+def test_pull_with_lfs_does_not_skip_smudge(monkeypatch):
+    calls = _stub_pull_git(monkeypatch, fail_ff=False)
+    pulled = {"lfs": False}
+    monkeypatch.setattr(git_ops, "_lfs_pull", lambda *a, **k: pulled.__setitem__("lfs", True))
+    git_ops.pull("/clone", lfs=True)
+    assert calls[0][1] is None        # lfs=True keeps the smudge filter (env_extra=None)
+    assert pulled["lfs"] is True      # and pulls the LFS blobs
