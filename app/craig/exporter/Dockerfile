@@ -10,3 +10,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rm -rf /var/lib/apt/lists/*
 COPY export-recordings.sh /export-recordings.sh
 ENTRYPOINT ["/bin/bash", "/export-recordings.sh"]
+
+# ci: rebuild trigger 2026-06-26 (re-fire the base-bump build after gitaly housekeeping)
