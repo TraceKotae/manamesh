@@ -55,6 +55,11 @@ resource "netbird_policy" "srv_acc_kopia_tcp" {
   }
 }
 
+# admin -> :22 SSH. Source is the admin group (nixmain). Destinations: the infra hosts
+# (msa2/nas/kopia) and the two control Pis (rpi5/reaper) for commissioning/maintenance,
+# plus frd_me_nixsurfer so nixmain can SSH Daniel's other personal NixOS workstation (the
+# laptop). One-way; this only opens the mesh path — login is still gated by nixsurfer's own
+# sshd + authorized_keys.
 resource "netbird_policy" "admin_tcp" {
   name    = "admin_tcp"
   enabled = true
@@ -66,7 +71,12 @@ resource "netbird_policy" "admin_tcp" {
     ports         = ["22"]
     bidirectional = false
     sources       = [netbird_group.admin.id]
-    destinations  = [netbird_group.hosts.id, netbird_group.frd_me_rpi5.id, netbird_group.frd_me_reaper.id] # control Pis: commissioning/maintenance reach
+    destinations = [
+      netbird_group.hosts.id,            # msa2/nas/kopia infra
+      netbird_group.frd_me_rpi5.id,      # control Pi: commissioning/maintenance
+      netbird_group.frd_me_reaper.id,    # reaper Pi: commissioning/maintenance
+      netbird_group.frd_me_nixsurfer.id, # Daniel's NixOS laptop (personal workstation)
+    ]
   }
 }
 
