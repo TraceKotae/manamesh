@@ -73,8 +73,9 @@ The defence in depth:
 - **Non-privileged, but nested.** No `--privileged`, no `SYS_ADMIN`. `seccomp=unconfined` +
   `systempaths=unconfined` + `/dev/fuse` are only what the *nested* daemon needs to build user namespaces
   and mount a fresh procfs; the **task** containers it launches still get podman's default seccomp profile
-  and capability set (`config/exec/containers.conf` only clears the per-netns default sysctls a nested
-  daemon can't write).
+  and capability set (`config/exec/containers.conf` clears the per-netns default sysctls a nested daemon
+  can't write, and sets `log_driver = k8s-file` so Kestra's log-follow doesn't hang on podman's journald
+  default, which the Docker-compat `/logs?follow` endpoint refuses to serve).
 - **Off the mesh.** `exec` joins its own bridge (egress to *pull* images), never the mesh netns; task
   containers get no network at all. The API socket is a unix socket on a shared host dir
   (`/var/lib/kestra/run`), group-gated to `kestra-exec` — kestra-app reaches it via `group_add: 1100`,
