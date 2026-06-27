@@ -170,6 +170,13 @@
     # cache subdirs under it. Config is backed up nightly (modules/backup-jobs.nix); cache is exempt.
     # The media library is the NAS tank/media (READ-ONLY mount), never here. NVMe (ADR-0014).
     "d /var/lib/jellyfin 0700 root root -"
+    # kestra (workflow orchestration, ADR-0041): parent 0751 so postgres (70) and kestra (1001) traverse
+    # to their own subdirs; PGDATA strict 0700/70; Kestra internal storage 0700/1001 — the uid the kestra
+    # image runs as (non-root). Interiors container-owned (the GitLab 0750-EACCES lesson). NVMe (ADR-0014).
+    # Backup-EXEMPT: state is disposable — flows live in git, secrets in sops (ADR-0041).
+    "d /var/lib/kestra 0751 root root -"
+    "d /var/lib/kestra/db 0700 70 70 -"
+    "d /var/lib/kestra/storage 0700 1001 1001 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -844,6 +851,95 @@
       ${pkgs.docker}/bin/docker exec jellyfin-nginx nginx -s reload || true
     '';
   };
+
+  # kestra — workflow orchestration (app/kestra/, ADR-0041), replacing the unused n8n. H2S pod (the
+  # nextcloud/n8n shape: sidecar + postgres + app + nginx). DB + Kestra internal storage on NVMe
+  # (/var/lib/kestra, tmpfiles above); nothing on the NAS. Daniel-only inbound (acc_kestra -> :443). The
+  # DB password, the basicAuth password (camelCase + MANDATORY in OSS 1.x) and the encryption key are
+  # interpolated into KESTRA_CONFIGURATION by docker-compose from kestra-app.env (the ${...} mechanism,
+  # NOT Kestra's buggy KESTRA_SERVER_* override — app/kestra/compose.yaml). Flows live in app/kestra-flows/
+  # (a SEPARATE store path) and are pushed into the running server by manamesh-kestra-flows below. Script
+  # execution (rootless podman) lands in cycle 2b. State is DISPOSABLE (ADR-0041) — NO backup. Upstream
+  # image (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  sops.secrets."kestra_nb_setup_key".sopsFile = ../../app/kestra/secrets.yaml;
+  sops.secrets."kestra_postgres_password".sopsFile = ../../app/kestra/secrets.yaml;
+  sops.secrets."kestra_basic_auth_password".sopsFile = ../../app/kestra/secrets.yaml;
+  sops.secrets."kestra_encryption_secret_key".sopsFile = ../../app/kestra/secrets.yaml;
+
+  sops.templates."kestra-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
+  sops.templates."kestra-app.env".content = ''
+    KESTRA_DB_PASSWORD=${config.sops.placeholder."kestra_postgres_password"}
+    KESTRA_BASIC_AUTH_PASSWORD=${config.sops.placeholder."kestra_basic_auth_password"}
+    KESTRA_ENCRYPTION_SECRETKEY=${config.sops.placeholder."kestra_encryption_secret_key"}
+  '';
+
+  manamesh.pods.kestra = {
+    enable = true;
+    dir = ../../app/kestra;
+    netbird.keyFile = config.sops.templates."kestra-nb.env".path;
+    environmentFiles = [ config.sops.templates."kestra-app.env".path ];
+  };
+
+  # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
+  systemd.paths.kestra-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.kestra-cert-reload = {
+    description = "Reload kestra's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec kestra-nginx nginx -s reload || true
+    '';
+  };
+
+  # Kestra GitOps flow-sync (ADR-0041): upsert app/kestra-flows/ into the `manamesh` namespace on every
+  # switch, over the pod loopback, via a throwaway pinned Kestra CLI container joined to the pod netns.
+  # Flows live in a SEPARATE store path (kestraFlows) so editing one re-runs ONLY this oneshot (its
+  # restartTrigger) — never a pod down/up. Prune-by-default makes git the source of truth (the UI is
+  # read-only/dev). It waits for the API to answer (the mesh-pod-startup-race lesson) and is deliberately
+  # OUTSIDE the deploy health gate: it exits 0 even on failure, so a sync hiccup can never quarantine a
+  # good generation.
+  systemd.services.manamesh-kestra-flows =
+    let
+      kestraFlows = ../../app/kestra-flows;
+      # keep in lockstep with app/kestra/compose.yaml's `app` image (Renovate bumps the compose pin).
+      kestraImage = "kestra/kestra:v1.3.25@sha256:2289a0cd123e4b7a76661b486cdaaada42c1759502d09746b7930d1c8ca6d402";
+    in
+    {
+      description = "Sync app/kestra-flows -> Kestra `manamesh` namespace (GitOps push)";
+      after = [ "manamesh-pod-kestra.service" ];
+      wants = [ "manamesh-pod-kestra.service" ];
+      wantedBy = [ "multi-user.target" ];
+      restartTriggers = [ kestraFlows ];
+      path = [ pkgs.docker ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        # the basicAuth password (KESTRA_BASIC_AUTH_PASSWORD) — the same sops EnvironmentFile the pod uses.
+        EnvironmentFile = config.sops.templates."kestra-app.env".path;
+      };
+      script = ''
+        set -u
+        # Wait until Kestra's API answers on the pod loopback (kestra-app ships curl; reuse it).
+        for i in $(seq 1 40); do
+          if ${pkgs.docker}/bin/docker exec kestra-app curl -fsS http://127.0.0.1:8081/health >/dev/null 2>&1; then
+            break
+          fi
+          sleep 3
+        done
+        # Throwaway CLI joined to the pod netns; mounts the flows store path read-only; prunes drift.
+        ${pkgs.docker}/bin/docker run --rm \
+          --network container:kestra-sidecar \
+          -v ${kestraFlows}:/flows:ro \
+          ${kestraImage} \
+          flow namespace update manamesh /flows \
+            --server http://127.0.0.1:8080 \
+            --user "daniel@manamesh.org:$KESTRA_BASIC_AUTH_PASSWORD" \
+          || echo "manamesh-kestra-flows: sync failed (non-fatal; see journal)"
+      '';
+    };
 
   # status — the estate health dashboard (ADR-0033, Increment 4). H2S pod: sidecar + nginx-only,
   # reverse-proxying Gatus on the Pi. Stateless (no DB / data dir, so no tmpfiles) — backup-exempt

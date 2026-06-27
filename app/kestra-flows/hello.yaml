@@ -1,0 +1,15 @@
+id: hello
+namespace: manamesh
+
+description: |
+  Smoke-test flow proving the GitOps push path. This file lives in `app/kestra-flows/` — a Nix store
+  path SEPARATE from the pod (`app/kestra/`), so editing it re-runs only the `manamesh-kestra-flows`
+  sync oneshot (hosts/msa2/services.nix), never a pod restart. On each deploy the oneshot upserts this
+  directory into the `manamesh` namespace (`kestra flow namespace update`, prune-by-default => git is the
+  source of truth). Native task only — script execution arrives with the rootless-podman sandbox in
+  cycle 2b (ADR-0041). Safe to delete once real flows exist.
+
+tasks:
+  - id: hello
+    type: io.kestra.plugin.core.log.Log
+    message: "manamesh kestra is live — GitOps flow-sync works (execution {{ execution.id }})."
