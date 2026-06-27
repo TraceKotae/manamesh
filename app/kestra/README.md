@@ -57,9 +57,9 @@ quarantine a good generation. A CI `kestra flow validate` job rejects bad flows 
 
 Script tasks (`io.kestra.plugin.scripts.*`) run in the **`exec`** sidecar — **NON-privileged rootless
 Podman** (recipe spike-proven 2026-06-27) — not the worker JVM. `KESTRA_CONFIGURATION`'s
-`plugins.defaults` makes the **Docker task runner** the default for script tasks; `DOCKER_HOST` points it
-at the sidecar's Docker-compat API socket, so each task becomes a fresh, pinned, auto-removed,
-**`--network none`** container. Native plugin tasks (HTTP/log/notify/…) need no runner and are the common
+`plugins.defaults` makes the **Docker task runner** the default for script tasks, each pointed (via the
+runner's `host` property) at the sidecar's Docker-compat API socket — so each task becomes a fresh, pinned,
+auto-removed, **`--network none`** container. Native plugin tasks (HTTP/log/notify/…) need no runner and are the common
 case. **No host docker socket, ever.**
 
 The defence in depth:

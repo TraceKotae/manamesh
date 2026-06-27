@@ -50,7 +50,8 @@ rootless-podman execution sidecar), live at `kestra.manamesh.org`. Key choices:
 - **Execution sandbox = rootless Podman as a DEDICATED unprivileged uid, NON-privileged** (recipe
   spike-proven 2026-06-27). An `exec` sidecar (`quay.io/podman/stable`) runs `podman system service` as
   **`kestra-exec` (uid 1100)** — a host user that owns *nothing else* on msa2 — serving a Docker-compat API
-  socket on a shared host dir that kestra-app drives (`DOCKER_HOST`, group-gated via `group_add`). A
+  socket on a shared host dir that kestra-app drives (the runner's `host` property, group-gated via
+`group_add`). A
   `kestra.plugins.defaults` makes Kestra's Docker task runner the default for script tasks, dispatching
   each to a fresh, pinned, auto-removed, **`--network none`** container. NON-privileged: no `--privileged`,
   no `SYS_ADMIN`; `seccomp=unconfined` + `systempaths=unconfined` + `/dev/fuse` are only what the *nested*

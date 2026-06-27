@@ -132,15 +132,17 @@ services:
           url: "https://kestra.manamesh.org/"
           # Script tasks default to the rootless-podman SANDBOX (the `exec` sidecar) instead of the
           # in-JVM PROCESS runner — so a script can't read Kestra's secrets or msa2 root (ADR-0041
-          # cycle 2b). The daemon socket comes from DOCKER_HOST (below); task containers get NO
-          # network by default (per-flow egress is an additive grant). containerImage stays per-task.
-          # VOLUME file-handling is required for a REMOTE daemon (API-copied, no shared host mount).
+          # cycle 2b). Each runner's `host` points at the exec sandbox's Docker-compat socket (the
+          # Docker runner does NOT read DOCKER_HOST — it defaults to unix:///dind/docker.sock); task
+          # containers get NO network by default (per-flow egress is an additive grant). containerImage
+          # stays per-task. VOLUME file-handling is required for a REMOTE daemon (API-copied, no host mount).
           plugins:
             defaults:
               - type: io.kestra.plugin.scripts.python.Script
                 values:
                   taskRunner:
                     type: io.kestra.plugin.scripts.runner.docker.Docker
+                    host: unix:///run/kestra-exec/podman.sock
                     networkMode: none
                     pullPolicy: IF_NOT_PRESENT
                     fileHandlingStrategy: VOLUME
@@ -148,6 +150,7 @@ services:
                 values:
                   taskRunner:
                     type: io.kestra.plugin.scripts.runner.docker.Docker
+                    host: unix:///run/kestra-exec/podman.sock
                     networkMode: none
                     pullPolicy: IF_NOT_PRESENT
                     fileHandlingStrategy: VOLUME
@@ -155,12 +158,10 @@ services:
                 values:
                   taskRunner:
                     type: io.kestra.plugin.scripts.runner.docker.Docker
+                    host: unix:///run/kestra-exec/podman.sock
                     networkMode: none
                     pullPolicy: IF_NOT_PRESENT
                     fileHandlingStrategy: VOLUME
-      # the rootless-podman exec sandbox's Docker-compat API socket (the `exec` service); docker-java
-      # (Kestra's Docker task runner) reads DOCKER_HOST. Unix socket on a shared volume — netns-independent.
-      DOCKER_HOST: unix:///run/kestra-exec/podman.sock
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:
