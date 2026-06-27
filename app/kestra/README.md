@@ -55,13 +55,37 @@ quarantine a good generation. A CI `kestra flow validate` job rejects bad flows 
 
 ## Execution sandbox (cycle 2b, ADR-0041)
 
-Script tasks run in a **NON-privileged rootless Podman** sidecar (spike-proven 2026-06-27): `--user
-podman`, `seccomp=unconfined` + `/dev/fuse`, NO `--privileged`/`SYS_ADMIN`. It serves a Docker-compat API
-socket on a shared volume; Kestra's Docker task runner dispatches each script task to a fresh, pinned,
-auto-removed, capped, **no-egress-by-default** container. A task's root maps to an unprivileged host uid
-(never root), and the daemon itself is unprivileged — so a breakout of *either* is not msa2 root
-(stronger than ADR-0017's socket-holding CI runner). Native plugin tasks (HTTP/log/notify/…) need no
-runner at all and are the common case. **No host docker socket, ever.**
+Script tasks (`io.kestra.plugin.scripts.*`) run in the **`exec`** sidecar — **NON-privileged rootless
+Podman** (recipe spike-proven 2026-06-27) — not the worker JVM. `KESTRA_CONFIGURATION`'s
+`plugins.defaults` makes the **Docker task runner** the default for script tasks; `DOCKER_HOST` points it
+at the sidecar's Docker-compat API socket, so each task becomes a fresh, pinned, auto-removed,
+**`--network none`** container. Native plugin tasks (HTTP/log/notify/…) need no runner and are the common
+case. **No host docker socket, ever.**
+
+The defence in depth:
+
+- **Dedicated unprivileged identity.** The daemon runs as **uid 1100 (`kestra-exec`)** — a host user that
+  owns *nothing else* on msa2 (`hosts/msa2/services.nix`). A task container's root (uid 0) maps to **host
+  uid 1100**, never to root or the `reaper` break-glass identity (which owns other services' `0700`
+  creds). The daemon itself is unprivileged too — so a breakout of *either* the task or the daemon is not
+  msa2 root (stronger than ADR-0017's socket-holding CI runner). The image only ships its own `podman`
+  user, so `kestra-exec`'s passwd/group/subuid/subgid are injected (`config/exec/*`).
+- **Non-privileged, but nested.** No `--privileged`, no `SYS_ADMIN`. `seccomp=unconfined` +
+  `systempaths=unconfined` + `/dev/fuse` are only what the *nested* daemon needs to build user namespaces
+  and mount a fresh procfs; the **task** containers it launches still get podman's default seccomp profile
+  and capability set (`config/exec/containers.conf` only clears the per-netns default sysctls a nested
+  daemon can't write).
+- **Off the mesh.** `exec` joins its own bridge (egress to *pull* images), never the mesh netns; task
+  containers get no network at all. The API socket is a unix socket on a shared host dir
+  (`/var/lib/kestra/run`), group-gated to `kestra-exec` — kestra-app reaches it via `group_add: 1100`,
+  nothing else can.
+- **Resource bound.** Per-task cgroup limits need delegation a nested rootless daemon lacks, so the whole
+  `exec` container is capped (`mem_limit`) to bound total task memory (per-task limits = follow-up).
+
+Two flows in `app/kestra-flows/` keep this honest: **`exec-smoke`** proves a script runs in the sandbox,
+and **`exec-isolation-probe`** (the runner-probe analogue) exits non-zero if a task can reach the network,
+Kestra's secret env, or the podman socket — so a green run is the isolation property holding. The breakout
+uid → host 1100 is asserted host-side (a container only ever sees itself as uid 0).
 
 ## Secrets (sops) + the encryption key
 

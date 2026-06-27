@@ -1,0 +1,22 @@
+id: exec-smoke
+namespace: manamesh
+
+description: |
+  Cycle-2b smoke test (ADR-0041): proves a SCRIPT task runs in the rootless-podman exec sandbox, not the
+  worker JVM. The plugin default (app/kestra/compose.yaml `kestra.plugins.defaults`) routes script tasks
+  to the Docker task runner against the `exec` sidecar's Docker-compat socket (DOCKER_HOST), with
+  `--network none`. A green run proves the whole chain: kestra-app -> podman socket -> a fresh, pinned,
+  auto-removed task container. The in-container uid is a FAKE root (0) that maps to the unprivileged host
+  uid 1100 (kestra-exec) — see exec-isolation-probe + app/kestra/README.md. Safe to delete once real
+  script flows exist (smoke only).
+
+tasks:
+  - id: run_in_sandbox
+    type: io.kestra.plugin.scripts.shell.Commands
+    # containerImage is per-task; the Docker runner + networkMode:none come from the plugin default.
+    containerImage: docker.io/library/alpine:3
+    commands:
+      - 'echo "in-container uid=$(id -u) ($(id -un 2>/dev/null || echo no-name))"'
+      - 'echo "kernel: $(uname -sr)"'
+      - 'echo "cgroup: $(head -1 /proc/1/cgroup 2>/dev/null || echo n/a)"'
+      - 'echo "exec-sandbox smoke OK"'

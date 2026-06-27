@@ -47,16 +47,20 @@ rootless-podman execution sidecar), live at `kestra.manamesh.org`. Key choices:
   (`kestra flow namespace update … --user …`; prune-by-default => git is the source of truth, the UI is
   read-only/dev). It retries until the API answers and stays OUT of the deploy health gate (a sync hiccup
   must not quarantine a good generation). A CI `flow validate` job rejects bad flows at PR time.
-- **Execution sandbox = rootless Podman, NON-privileged** (spike-proven 2026-06-27). A podman sidecar
-  (`quay.io/podman/stable`, `--user podman`, `--security-opt seccomp=unconfined`, `--device /dev/fuse`
-  (+`/dev/net/tun`) — the buildkit-rootless posture, NO `--privileged`, NO `SYS_ADMIN`) serves a
-  Docker-compat API socket on a shared volume. Kestra's Docker task runner dispatches each script task to
-  a fresh, pinned, auto-removed, cpu/memory-capped, no-egress-by-default container. Proven: task-root maps
-  to an unprivileged host uid (never root) AND the daemon itself is unprivileged — so a compromise of
-  *either* the task or the exec daemon is not msa2 root. This is strictly stronger than ADR-0017's
-  socket-holding agent. Native plugin tasks (HTTP/notify/templating) need no runner at all and are the
-  common case. No host change required (msa2 already has unprivileged userns, cgroup-v2, `/dev/fuse`, the
-  `reaper` subuid range).
+- **Execution sandbox = rootless Podman as a DEDICATED unprivileged uid, NON-privileged** (recipe
+  spike-proven 2026-06-27). An `exec` sidecar (`quay.io/podman/stable`) runs `podman system service` as
+  **`kestra-exec` (uid 1100)** — a host user that owns *nothing else* on msa2 — serving a Docker-compat API
+  socket on a shared host dir that kestra-app drives (`DOCKER_HOST`, group-gated via `group_add`). A
+  `kestra.plugins.defaults` makes Kestra's Docker task runner the default for script tasks, dispatching
+  each to a fresh, pinned, auto-removed, **`--network none`** container. NON-privileged: no `--privileged`,
+  no `SYS_ADMIN`; `seccomp=unconfined` + `systempaths=unconfined` + `/dev/fuse` are only what the *nested*
+  daemon needs (build user namespaces, mount a fresh procfs) — the task containers keep podman's default
+  seccomp profile and capability set. **Proven host-side: a task-container breakout maps to host uid 1100
+  (NOT root, NOT the `reaper` identity that owns other services' creds), and the daemon itself is
+  unprivileged** — a compromise of *either* is not msa2 root, strictly stronger than ADR-0017's
+  socket-holding agent. The image only ships its own `podman` user, so kestra-exec's passwd/subuid/etc. are
+  injected (`config/exec/*`); msa2 already has unprivileged userns + cgroup-v2 + `/dev/fuse`. Native plugin
+  tasks (HTTP/notify/templating) need no runner and are the common case.
 - **Secrets in sops, never Kestra's KV store** (`kestra_nb_setup_key`, `kestra_postgres_password`,
   `kestra_basic_auth_password`, `kestra_encryption_secret_key`). Flow-referenced tokens render as
   `SECRET_<NAME>` env on demand; non-secret config rides in `KESTRA_CONFIGURATION`.
@@ -76,9 +80,11 @@ rootless-podman execution sidecar), live at `kestra.manamesh.org`. Key choices:
   workload (tasks) run unprivileged, unlike ADR-0017's root-equivalent runner agent.
 - DB loss is non-fatal (no backup); the trade is lost execution history + a few catch-up runs after a
   rebuild.
-- The exec daemon maps task-root onto `reaper` (uid 1000) by default; a dedicated `kestra-exec` host
-  uid+subuid range (so a breakout owns nothing) is an optional hardening, deferred to the execution
-  increment.
+- The exec daemon maps task-root onto a DEDICATED `kestra-exec` host uid (1100) that owns nothing else
+  (cycle 2b) — chosen over the simpler `reaper`/uid-1000 map precisely because `reaper` owns other
+  services' `0700` creds, so a breakout there could read them. Per-task cgroup resource limits need a
+  delegation the nested rootless daemon lacks, so total task memory is bounded at the `exec` container
+  (`mem_limit`) instead; per-task limits are a follow-up.
 - Webhook triggers cannot serve public events (mesh-internal only) — accepted for zero public ingress.
 - Per-flow outbound mesh grants (matrix/nextcloud/gitlab) are added on demand, not up front; an `@kestra`
   Matrix bot is minted only when a flow first needs it.

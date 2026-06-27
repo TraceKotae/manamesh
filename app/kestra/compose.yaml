@@ -89,7 +89,13 @@ services:
         condition: service_started
       db:
         condition: service_healthy      # works across the shared netns (compose-level, not a net probe)
+      exec:
+        condition: service_started      # the rootless-podman sandbox the Docker task runner dispatches to
     command: server standalone
+    # supplementary group kestra-exec (1100): lets uid 1001 connect the exec sandbox's API socket
+    # (0660, group kestra-exec) — and nothing else (kestra-exec's dirs are 0700). See exec service below.
+    group_add:
+      - "1100"
     environment:
       # Non-secret config STRUCTURE; secret VALUES are interpolated in by docker-compose from the sops
       # EnvironmentFile (services.nix) — the same ${VAR} mechanism as app/n8n's ${N8N_DB_PASSWORD}. We
@@ -124,10 +130,42 @@ services:
           anonymous-usage-report:
             enabled: false
           url: "https://kestra.manamesh.org/"
+          # Script tasks default to the rootless-podman SANDBOX (the `exec` sidecar) instead of the
+          # in-JVM PROCESS runner — so a script can't read Kestra's secrets or msa2 root (ADR-0041
+          # cycle 2b). The daemon socket comes from DOCKER_HOST (below); task containers get NO
+          # network by default (per-flow egress is an additive grant). containerImage stays per-task.
+          # VOLUME file-handling is required for a REMOTE daemon (API-copied, no shared host mount).
+          plugins:
+            defaults:
+              - type: io.kestra.plugin.scripts.python.Script
+                values:
+                  taskRunner:
+                    type: io.kestra.plugin.scripts.runner.docker.Docker
+                    networkMode: none
+                    pullPolicy: IF_NOT_PRESENT
+                    fileHandlingStrategy: VOLUME
+              - type: io.kestra.plugin.scripts.python.Commands
+                values:
+                  taskRunner:
+                    type: io.kestra.plugin.scripts.runner.docker.Docker
+                    networkMode: none
+                    pullPolicy: IF_NOT_PRESENT
+                    fileHandlingStrategy: VOLUME
+              - type: io.kestra.plugin.scripts.shell.Commands
+                values:
+                  taskRunner:
+                    type: io.kestra.plugin.scripts.runner.docker.Docker
+                    networkMode: none
+                    pullPolicy: IF_NOT_PRESENT
+                    fileHandlingStrategy: VOLUME
+      # the rootless-podman exec sandbox's Docker-compat API socket (the `exec` service); docker-java
+      # (Kestra's Docker task runner) reads DOCKER_HOST. Unix socket on a shared volume — netns-independent.
+      DOCKER_HOST: unix:///run/kestra-exec/podman.sock
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:
       - /var/lib/kestra/storage:/app/storage   # NVMe — Kestra internal storage (task outputs/artifacts)
+      - /var/lib/kestra/run:/run/kestra-exec   # the exec sandbox's API socket (DOCKER_HOST); group-gated (group_add 1100)
     healthcheck:                               # readiness on the management port (8081); nothing gates on app *healthy*
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health >/dev/null || exit 1"]
       interval: 15s
@@ -135,6 +173,49 @@ services:
       retries: 10
       start_period: 90s                        # JVM boot + schema migration
     restart: unless-stopped
+
+  # exec — the rootless-podman EXECUTION SANDBOX (ADR-0041 cycle 2b; spike-proven 2026-06-27).
+  # Kestra script tasks (io.kestra.plugin.scripts.*) run here as throwaway containers via the
+  # Docker task runner (KESTRA_CONFIGURATION plugins.defaults, app above) — NOT in the worker JVM —
+  # so a buggy/compromised script can't read Kestra's secrets or reach msa2 root. podman runs
+  # ROOTLESS as the dedicated unprivileged uid 1100 (kestra-exec — owns NOTHING else on msa2, see
+  # hosts/msa2/services.nix): a task-container breakout maps to 1100, never to root or the reaper
+  # break-glass identity (which owns other services' creds). NON-privileged — no `--privileged`, no
+  # SYS_ADMIN. seccomp=unconfined + systempaths=unconfined are what the NESTED daemon needs to set up
+  # user namespaces and mount a fresh procfs; the TASK containers it launches still get podman's
+  # default seccomp profile + capability set + masked /proc, plus --network none (runner default).
+  # NOT on the mesh netns: it joins the compose `default` bridge for egress to PULL task images,
+  # while task containers stay network-isolated. The image only ships its own `podman` user, so the
+  # dedicated user's passwd/group/subuid/subgid are injected (config/exec/*). No host docker socket.
+  exec:
+    image: quay.io/podman/stable@sha256:663e0dbf407987b7db3f20d3588c283a8228db17b282d2029a482d4d47e36964
+    container_name: kestra-exec
+    user: "1100:1100"                      # kestra-exec — the dedicated unprivileged breakout uid
+    security_opt:
+      - seccomp=unconfined                 # rootless podman builds user namespaces for task containers
+      - label=disable
+      - systempaths=unconfined             # unmask /proc so the nested daemon can mount a fresh procfs
+    devices:
+      - /dev/fuse                          # fuse-overlayfs rootless storage driver
+      - /dev/net/tun                       # slirp/pasta — reserved for future per-flow task egress (tasks are --network none today)
+    volumes:
+      - ./config/exec/passwd:/etc/passwd:ro          # the image only knows its `podman` user; teach it kestra-exec (1100)
+      - ./config/exec/group:/etc/group:ro
+      - ./config/exec/subuid:/etc/subuid:ro          # delegate a subuid range so multi-uid task images map cleanly
+      - ./config/exec/subgid:/etc/subgid:ro
+      - ./config/exec/containers.conf:/etc/containers/containers.conf:ro
+      - ./config/exec/entrypoint.sh:/usr/local/bin/exec-entrypoint.sh:ro
+      - /var/lib/kestra/exec:/home/kestra-exec       # podman graphroot (images/layers/containers) — NVMe, owned 1100
+      - /var/lib/kestra/run:/run/kestra-exec         # the Docker-compat API socket, shared with kestra-app
+    environment:
+      HOME: /home/kestra-exec
+      XDG_RUNTIME_DIR: /home/kestra-exec/rt
+      XDG_DATA_HOME: /home/kestra-exec/.local/share
+      XDG_CONFIG_HOME: /home/kestra-exec/.config
+    entrypoint: ["/bin/sh", "/usr/local/bin/exec-entrypoint.sh"]
+    mem_limit: 8g                          # bounds TOTAL task memory (nested rootless can't do per-task cgroup limits — follow-up)
+    restart: unless-stopped
+    # NO network_mode -> joins the compose `default` bridge (NAT egress for image pulls), NOT the mesh netns.
 
   # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies kestra :8080 on
   # loopback with WebSocket/SSE upgrade (ADR-0006/0012; config/nginx.conf). Gated on app *started* (NOT

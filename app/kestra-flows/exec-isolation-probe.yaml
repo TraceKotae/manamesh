@@ -1,0 +1,43 @@
+id: exec-isolation-probe
+namespace: manamesh
+
+description: |
+  Cycle-2b SECURITY assertion (ADR-0041) — the runner-probe analogue (.github/workflows/runner-probe.yml)
+  for the Kestra exec sandbox. A script task must NOT be able to: reach the network, see Kestra's secret
+  env, or reach the podman control socket. The task EXITS NON-ZERO if any hole is found, so a green run is
+  the isolation property holding — re-checkable after any change to the sandbox. The strongest property
+  (a task-container breakout maps to the unprivileged host uid 1100, never root/reaper) is asserted
+  host-side and documented in app/kestra/README.md (a container can only ever see itself as uid 0).
+
+tasks:
+  - id: assert_isolated
+    type: io.kestra.plugin.scripts.shell.Commands
+    containerImage: docker.io/library/alpine:3
+    commands:
+      - |
+        fail=0
+
+        # 1) No network egress (the Docker runner default is networkMode: none). A connect must fail —
+        #    a compromised script can neither phone home nor reach the mesh / other estate services.
+        if wget -q -T 3 -O /dev/null http://1.1.1.1/ 2>/dev/null; then
+          echo "FAIL: network reachable"; fail=1
+        else
+          echo "ok: no network egress"
+        fi
+
+        # 2) Kestra's secret env must NOT leak into the task container (these live only in kestra-app).
+        for v in KESTRA_BASIC_AUTH_PASSWORD KESTRA_DB_PASSWORD KESTRA_ENCRYPTION_SECRETKEY; do
+          eval "val=\${$v:-}"
+          if [ -n "$val" ]; then echo "FAIL: secret env leaked: $v"; fail=1; else echo "ok: env unset: $v"; fi
+        done
+
+        # 3) The podman control socket is mounted into kestra-app + exec ONLY, never a task container —
+        #    so a task can't drive the daemon to escalate.
+        if [ -S /run/kestra-exec/podman.sock ]; then
+          echo "FAIL: podman control socket present in task"; fail=1
+        else
+          echo "ok: no podman control socket"
+        fi
+
+        if [ "$fail" -eq 0 ]; then echo "exec sandbox isolation: ALL GOOD"; fi
+        exit $fail

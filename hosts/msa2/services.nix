@@ -170,13 +170,19 @@
     # cache subdirs under it. Config is backed up nightly (modules/backup-jobs.nix); cache is exempt.
     # The media library is the NAS tank/media (READ-ONLY mount), never here. NVMe (ADR-0014).
     "d /var/lib/jellyfin 0700 root root -"
-    # kestra (workflow orchestration, ADR-0041): parent 0751 so postgres (70) and kestra (1001) traverse
-    # to their own subdirs; PGDATA strict 0700/70; Kestra internal storage 0700/1001 — the uid the kestra
-    # image runs as (non-root). Interiors container-owned (the GitLab 0750-EACCES lesson). NVMe (ADR-0014).
-    # Backup-EXEMPT: state is disposable — flows live in git, secrets in sops (ADR-0041).
+    # kestra (workflow orchestration, ADR-0041): parent 0751 so postgres (70), kestra (1001) and the
+    # exec sandbox (1100) traverse to their own subdirs; PGDATA strict 0700/70; Kestra internal storage
+    # 0700/1001 — the uid the kestra image runs as (non-root). Interiors container-owned (the GitLab
+    # 0750-EACCES lesson). NVMe (ADR-0014). Backup-EXEMPT: state is disposable — flows live in git,
+    # secrets in sops (ADR-0041).
     "d /var/lib/kestra 0751 root root -"
     "d /var/lib/kestra/db 0700 70 70 -"
     "d /var/lib/kestra/storage 0700 1001 1001 -"
+    # cycle 2b — the rootless-podman exec sandbox (kestra-exec, uid/gid 1100; users.users below). exec =
+    # podman graphroot (images/layers). run = the Docker-compat API socket dir, 0750 so kestra-app (a
+    # member of the kestra-exec GROUP via compose group_add) can traverse it to the group-rw socket.
+    "d /var/lib/kestra/exec 0700 1100 1100 -"
+    "d /var/lib/kestra/run 0750 1100 1100 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -859,8 +865,9 @@
   # interpolated into KESTRA_CONFIGURATION by docker-compose from kestra-app.env (the ${...} mechanism,
   # NOT Kestra's buggy KESTRA_SERVER_* override — app/kestra/compose.yaml). Flows live in app/kestra-flows/
   # (a SEPARATE store path) and are pushed into the running server by manamesh-kestra-flows below. Script
-  # execution (rootless podman) lands in cycle 2b. State is DISPOSABLE (ADR-0041) — NO backup. Upstream
-  # image (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  # tasks run in the rootless-podman EXEC SANDBOX as the dedicated unprivileged uid 1100 (kestra-exec
+  # below), NOT the worker JVM (cycle 2b, ADR-0041). State is DISPOSABLE (ADR-0041) — NO backup. Upstream
+  # images (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
   sops.secrets."kestra_nb_setup_key".sopsFile = ../../app/kestra/secrets.yaml;
   sops.secrets."kestra_postgres_password".sopsFile = ../../app/kestra/secrets.yaml;
   sops.secrets."kestra_basic_auth_password".sopsFile = ../../app/kestra/secrets.yaml;
@@ -879,6 +886,23 @@
     dir = ../../app/kestra;
     netbird.keyFile = config.sops.templates."kestra-nb.env".path;
     environmentFiles = [ config.sops.templates."kestra-app.env".path ];
+  };
+
+  # The exec sandbox's dedicated identity (cycle 2b): a system user that owns NOTHING else on msa2, so a
+  # Kestra script-task container breakout maps to uid 1100 — never to root or the `reaper` break-glass
+  # identity (which owns other services' 0700 creds). The uid/gid is PINNED (baked into the tmpfiles
+  # above, app/kestra/compose.yaml `user:`, and the injected app/kestra/config/exec/{passwd,group,
+  # subuid,subgid}) and RESERVED here so nothing else claims 1100. The subordinate range is where the
+  # in-container rootless podman maps task uids (host 300000-365535 — own nothing; clear of reaper's
+  # 100000-165535). isSystemUser => no home, nologin (this identity never logs in; it only owns + runs).
+  users.groups.kestra-exec.gid = 1100;
+  users.users.kestra-exec = {
+    isSystemUser = true;
+    uid = 1100;
+    group = "kestra-exec";
+    description = "Kestra rootless-podman exec sandbox (ADR-0041 cycle 2b)";
+    subUidRanges = [{ startUid = 300000; count = 65536; }];
+    subGidRanges = [{ startGid = 300000; count = 65536; }];
   };
 
   # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
