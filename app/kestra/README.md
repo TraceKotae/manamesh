@@ -66,16 +66,20 @@ runner at all and are the common case. **No host docker socket, ever.**
 ## Secrets (sops) + the encryption key
 
 Secrets arrive at runtime from sops via EnvironmentFiles (`hosts/msa2/services.nix`) — never in the Nix
-store, never in Kestra's KV store:
+store, never in Kestra's KV store. `kestra-app.env` provides three vars that docker-compose interpolates
+into `KESTRA_CONFIGURATION` (`${VAR}`, the n8n `${N8N_DB_PASSWORD}` pattern — NOT Kestra's `KESTRA_SERVER_*`
+overrides, which are unreliable for basicAuth, [kestra#8711](https://github.com/kestra-io/kestra/issues/8711)):
 
-- `kestra_postgres_password` — the DB password (`DATASOURCES_POSTGRES_PASSWORD`).
-- `kestra_basic_auth_password` — the UI/API basic-auth password (`KESTRA_SERVER_BASICAUTH_PASSWORD`).
-- `kestra_encryption_secret_key` — `KESTRA_ENCRYPTION_SECRETKEY` (base64 32, `openssl rand -base64 32`).
-  Required for `SECRET`-typed flow in/outputs; the **must-keep companion** to any DB snapshot (rotating it
-  orphans encrypted state). Flow-referenced tokens are added as `SECRET_<NAME>` env on demand.
+- `kestra_postgres_password` → `KESTRA_DB_PASSWORD` → `datasources.postgres.password`.
+- `kestra_basic_auth_password` → `KESTRA_BASIC_AUTH_PASSWORD` → `kestra.server.basicAuth.password`.
+  ⭐ Kestra 1.x enforces a password policy: **≥8 chars, ≥1 uppercase, ≥1 digit**. A lowercase-only / hex
+  value is silently rejected (the admin user is never created) and **every** request 401s — generate an
+  alphanumeric password that includes an uppercase letter and a digit.
+- `kestra_encryption_secret_key` → `KESTRA_ENCRYPTION_SECRETKEY` → `kestra.encryption.secret-key` (base64
+  32, `openssl rand -base64 32`). Required for `SECRET`-typed flow in/outputs; the **must-keep companion**
+  to any DB snapshot (rotating it orphans encrypted state). Flow tokens are added as `SECRET_<NAME>` on demand.
 
-Non-secret configuration rides in `KESTRA_CONFIGURATION`; the secret values above override the relevant
-keys via discrete `KESTRA_*` / `DATASOURCES_*` env.
+`kestra_nb_setup_key` → `KESTRA`'s sidecar mesh enrollment (`kestra-nb.env`).
 
 ## First boot
 
