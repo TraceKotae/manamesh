@@ -237,6 +237,22 @@ resource "netbird_group" "acc_jellyfin" {
   ]
 }
 
+# acc_kestra -> scar_kestra:443 (workflow orchestration, ADR-0041) — Daniel's PERSONAL automation engine:
+# the Kestra UI / REST API / mesh-internal webhook triggers. Daniel's devices ONLY (nixmain + daniel-pixel6
+# + nixsurfer) — Kestra holds his automation flows + secret references, so this takes the acc_vault posture
+# (the acc_n8n / acc_vaultwarden class), NEVER friend-facing; friends are NEVER added here. Replaces n8n
+# (retired in parallel). Kestra's OUTBOUND mesh reach (to nextcloud/matrix/gitlab pods, per flow) is a
+# separate, per-flow grant, added on demand (app/kestra/README.md "Access"). Declarative membership (all
+# peers enrolled long ago; auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
+resource "netbird_group" "acc_kestra" {
+  name = "acc_kestra"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id,
+    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (Kestra UI/API from NixOS — his device; friends NEVER here)
+  ]
+}
+
 # acc_livekit -> scar_livekit (Phase 8) — the estate A/V audience: everyone who joins a
 # Foundry session's voice/video (and later Element/Synapse calls — same SFU, same group).
 # THREE ports under one capability: 443 (wss signal via the pod nginx) + 7881/7882 (ICE
@@ -439,3 +455,8 @@ resource "netbird_group" "scar_jellyfin" { name = "scar_jellyfin" }
 # isolation boundary, ADR-0003). Attribute-less, seeded solely by the exit key's auto_groups (the
 # scar_* convention). Persistent peer; identity survives pod down/up via the nb-state volume.
 resource "netbird_group" "scar_exit" { name = "scar_exit" }
+# kestra — the workflow-orchestration pod sidecar (ADR-0041; the n8n H2S class it replaces). nginx
+# terminates the wildcard on :443; Daniel-only automation engine, mesh-only. The pod also carries a
+# NON-privileged rootless-podman execution sidecar (ADR-0041, extending ADR-0017) whose task containers
+# never touch the mesh. Postgres backend. Kestra's per-flow OUTBOUND grants are appended on demand.
+resource "netbird_group" "scar_kestra" { name = "scar_kestra" }

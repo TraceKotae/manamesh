@@ -260,6 +260,27 @@ resource "netbird_policy" "acc_vaultwarden_tcp" {
   }
 }
 
+# acc_kestra -> scar_kestra:443 — the Kestra UI / REST API / mesh-internal webhook triggers, for Daniel's
+# devices ONLY (it holds his automation flows + secret references; the acc_vault posture, never friends).
+# Human-facing => the acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf). The Kestra
+# basic-auth login is an app role, NOT box admin (admin -> hosts:22 stays separate, ADR-0013). This one
+# rule is Kestra's entire INBOUND mesh surface; its per-flow outbound reach is a separate grant, added on
+# demand (app/kestra/README.md). Webhook triggers are mesh-internal only — never public.
+resource "netbird_policy" "acc_kestra_tcp" {
+  name                  = "acc_kestra_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "kestra-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_kestra.id]
+    destinations  = [netbird_group.scar_kestra.id]
+  }
+}
+
 # acc_jellyfin -> scar_jellyfin:443 — the Jellyfin web UI + the native clients' API (streaming,
 # transcode-on-demand, the same-port WebSocket for real-time), for Daniel's devices ONLY at birth (the
 # launch-then-share cadence; friends append later, one reviewed peer + a Jellyfin account each).

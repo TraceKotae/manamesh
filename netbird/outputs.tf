@@ -77,6 +77,14 @@ output "setup_key_exit" {
   sensitive = true
 }
 
+# kestra — workflow orchestration (ADR-0041; replaces n8n). Read on the Pi (`sudo manamesh-tofu output -raw
+# setup_key_kestra`) after the identity applies, then placed into app/kestra/secrets.yaml (sops) for the
+# pod deploy.
+output "setup_key_kestra" {
+  value     = netbird_setup_key.kestra.key
+  sensitive = true
+}
+
 output "setup_key_dndlog" {
   value     = netbird_setup_key.dndlog.key
   sensitive = true

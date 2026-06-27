@@ -180,6 +180,20 @@ resource "netbird_setup_key" "jellyfin" {
   ]
 }
 
+# kestra — workflow orchestration (app/kestra/, ADR-0041; replaces the retired n8n). Persistent peer so its
+# mesh IP stays stable for the kestra.manamesh.org DNS record (added once the sidecar enrolls, cycle 3).
+# Source-of-truth for NB_SETUP_KEY -> sops app/kestra/secrets.yaml.
+resource "netbird_setup_key" "kestra" {
+  name           = "scar-kestra"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_kestra.id,
+  ]
+}
+
 # ntfy — Phase 9 (ADR-0033): the alert push-notification pod. H2S like n8n; persistent peer
 # so its mesh IP stays stable for the ntfy.manamesh.org DNS record (added once the sidecar
 # enrolls). Source-of-truth for NB_SETUP_KEY -> sops app/ntfy/secrets.yaml.
