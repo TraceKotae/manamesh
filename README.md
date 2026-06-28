@@ -102,5 +102,5 @@ The devShell also brings `age` / `ssh-to-age` / `jq`; system-level `pcscd` must 
 
 - **[`docs/adr/`](docs/adr/)** — the decisions and their rationale ([index](docs/adr/README.md)).
 - **[`implementation-checklist.md`](implementation-checklist.md)** — the phased build plan and gates.
-- **[`new-service-onboarding.md`](new-service-onboarding.md)** — adding a service pod; **[`new-user-onboarding.md`](new-user-onboarding.md)** — enrolling a friend's devices.
+- **[`new-service-onboarding.md`](new-service-onboarding.md)** — adding a service pod; **[`service-offboarding.md`](service-offboarding.md)** — fully retiring one; **[`new-user-onboarding.md`](new-user-onboarding.md)** — enrolling a friend's devices.
 - **`docs/runbook-*.md`** — operating the live services (backups, Foundry/LiveKit, obsidianai, claude-usage, campaigns).

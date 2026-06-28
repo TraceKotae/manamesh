@@ -75,5 +75,5 @@ Everything here ships through the GitOps loop (ADR-0018/0020): merge → the gat
 ## Map
 - Accounts: `hosts/msa2/{nextcloud,matrix,gitlab}-users.nix`
 - Mesh: `netbird/{groups,policies,posture-checks,dns}.tf`
-- Procedure + field lessons: `new-user-onboarding.md` · adding a *service*: `new-service-onboarding.md`
+- Procedure + field lessons: `new-user-onboarding.md` · adding a *service*: `new-service-onboarding.md` · removing one: `service-offboarding.md`
 - Decisions: ADR-0002 (approval-as-code), ADR-0013 (role split + access model), ADR-0029 (Matrix accounts)
