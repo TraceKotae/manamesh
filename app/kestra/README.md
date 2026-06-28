@@ -97,6 +97,23 @@ and **`exec-isolation-probe`** (the runner-probe analogue) exits non-zero if a t
 Kestra's secret env, or the podman socket — so a green run is the isolation property holding. The breakout
 uid → host 1100 is asserted host-side (a container only ever sees itself as uid 0).
 
+## Matrix messaging (ADR-0041)
+
+Flows can post to estate Matrix rooms as the **`@kestra`** bot — a **non-admin** Synapse service account
+(`hosts/msa2/matrix-users.nix`, the obsidianai pattern; the retired n8n bot's successor). The token is the
+Kestra secret **`MATRIX_TOKEN`** (sops `kestra_matrix_access_token`, base64, surfaced as the
+`SECRET_MATRIX_TOKEN` env), minted out-of-band via the Synapse admin API — never in flow source or logs.
+
+A flow reaches Synapse with a native **`io.kestra.plugin.core.http.Request`** task, which runs in the
+**worker JVM** (the sidecar netns) and egresses over the mesh via the `srv_acc_matrix -> scar_matrix:443`
+grant — **not** the `--network none` exec sandbox (that is only for script tasks). The wildcard is a real
+Let's Encrypt cert (Cloudflare DNS-01), so plain `https://matrix.manamesh.org` verifies with no extra CA
+config in the pod.
+
+Reusable building block: **`app/kestra-flows/matrix-notify.yaml`** (`room` + `text` inputs; it `join`s then
+sends). One manual step per room: **invite `@kestra:matrix.manamesh.org`** from a client — Matrix requires
+membership to post, and the flow's idempotent `join` accepts the invite.
+
 ## Secrets (sops) + the encryption key
 
 Secrets arrive at runtime from sops via EnvironmentFiles (`hosts/msa2/services.nix`) — never in the Nix

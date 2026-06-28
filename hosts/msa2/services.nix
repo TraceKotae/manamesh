@@ -825,6 +825,11 @@
   sops.secrets."kestra_postgres_password".sopsFile = ../../app/kestra/secrets.yaml;
   sops.secrets."kestra_basic_auth_password".sopsFile = ../../app/kestra/secrets.yaml;
   sops.secrets."kestra_encryption_secret_key".sopsFile = ../../app/kestra/secrets.yaml;
+  # @kestra Matrix bot access token (base64), minted out-of-band via the Synapse admin API (ADR-0041 PR-B,
+  # the obsidianai pattern). Surfaced to FLOWS as the Kestra secret SECRET_MATRIX_TOKEN (kestra-app.env
+  # below + a compose `environment:` passthrough), NOT into KESTRA_CONFIGURATION — a flow posts to Matrix
+  # with io.kestra.plugin.core.http.Request + `Authorization: Bearer {{ secret('MATRIX_TOKEN') }}`.
+  sops.secrets."kestra_matrix_access_token".sopsFile = ../../app/kestra/secrets.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -832,6 +837,7 @@
     KESTRA_DB_PASSWORD=${config.sops.placeholder."kestra_postgres_password"}
     KESTRA_BASIC_AUTH_PASSWORD=${config.sops.placeholder."kestra_basic_auth_password"}
     KESTRA_ENCRYPTION_SECRETKEY=${config.sops.placeholder."kestra_encryption_secret_key"}
+    SECRET_MATRIX_TOKEN=${config.sops.placeholder."kestra_matrix_access_token"}
   '';
 
   manamesh.pods.kestra = {

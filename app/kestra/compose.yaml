@@ -155,6 +155,14 @@ services:
                     networkMode: none
                     pullPolicy: IF_NOT_PRESENT
                     fileHandlingStrategy: VOLUME
+      # Kestra OSS secret backend: a SECRET_<NAME> env (base64) is exposed to flows as {{ secret('NAME') }}.
+      # SECRET_MATRIX_TOKEN = the @kestra bot's access token (sops kestra_matrix_access_token, base64),
+      # interpolated here by docker-compose from the sops EnvironmentFile (services.nix). It is a DISCRETE
+      # env (not inside KESTRA_CONFIGURATION) because Kestra reads SECRET_* straight from the process env.
+      # A flow posts to Matrix with io.kestra.plugin.core.http.Request + `Authorization: Bearer
+      # {{ secret('MATRIX_TOKEN') }}` — the token never appears in flow source. That HTTP task runs in THIS
+      # worker (sidecar netns, the srv_acc_matrix -> scar_matrix:443 grant), NOT the exec sandbox (--network none).
+      SECRET_MATRIX_TOKEN: "${SECRET_MATRIX_TOKEN:?set SECRET_MATRIX_TOKEN (sops kestra_matrix_access_token; base64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:

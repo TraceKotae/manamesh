@@ -1,0 +1,49 @@
+# Reusable building block: send a Matrix message to a room as the @kestra bot (ADR-0041).
+#
+# How it reaches Matrix: a native io.kestra.plugin.core.http.Request task runs in the Kestra
+# WORKER JVM, which shares the sidecar netns — so it egresses as the `kestra` peer over the mesh
+# (the srv_acc_matrix -> scar_matrix:443 grant) to the Synapse client API at matrix.manamesh.org.
+# It is NOT a script task, so it does NOT run in the rootless-podman exec sandbox (which is
+# --network none). The bot token is the Kestra secret MATRIX_TOKEN (sops kestra_matrix_access_token,
+# surfaced as the SECRET_MATRIX_TOKEN env) — referenced as {{ secret('MATRIX_TOKEN') }}, so it
+# never appears in flow source or logs.
+#
+# Trigger it directly (fill in `room`) or call it as a subflow from other flows. One manual step:
+# INVITE @kestra:matrix.manamesh.org to the target room once from a Matrix client — the `join` task
+# then accepts the invite (idempotent; no-ops once joined). Matrix requires membership to post.
+id: matrix-notify
+namespace: manamesh
+description: Send a Matrix message to a room as the @kestra bot (mesh-only Synapse client API).
+
+labels:
+  service: kestra
+  owner: daniel
+
+inputs:
+  - id: room
+    type: STRING
+    description: Target room ID, e.g. !AbCdEf:matrix.manamesh.org (invite @kestra to it once).
+  - id: text
+    type: STRING
+    defaults: "Hello from Kestra 🤖 — Matrix messaging is live."
+
+tasks:
+  # Accept the invite / ensure membership. Idempotent: 200 whether it just joined or was already in.
+  - id: join
+    type: io.kestra.plugin.core.http.Request
+    uri: "https://matrix.manamesh.org/_matrix/client/v3/join/{{ inputs.room }}"
+    method: POST
+    contentType: application/json
+    headers:
+      Authorization: "Bearer {{ secret('MATRIX_TOKEN') }}"
+    body: "{}"
+
+  # Send the text. txnId = execution id, so a Kestra retry is idempotent on the Matrix side.
+  - id: send
+    type: io.kestra.plugin.core.http.Request
+    uri: "https://matrix.manamesh.org/_matrix/client/v3/rooms/{{ inputs.room }}/send/m.room.message/{{ execution.id }}"
+    method: PUT
+    contentType: application/json
+    headers:
+      Authorization: "Bearer {{ secret('MATRIX_TOKEN') }}"
+    body: '{"msgtype":"m.text","body":{{ inputs.text | json }}}'

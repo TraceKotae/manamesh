@@ -67,6 +67,12 @@ rootless-podman execution sidecar), live at `kestra.manamesh.org`. Key choices:
 - **Secrets in sops, never Kestra's KV store** (`kestra_nb_setup_key`, `kestra_postgres_password`,
   `kestra_basic_auth_password`, `kestra_encryption_secret_key`). Flow-referenced tokens render as
   `SECRET_<NAME>` env on demand; non-secret config rides in `KESTRA_CONFIGURATION`.
+- **Matrix messaging** (the retired n8n bot's successor): a **non-admin** `@kestra` Synapse account
+  (`hosts/msa2/matrix-users.nix`) lets flows post to estate rooms. The token is `SECRET_MATRIX_TOKEN`
+  (sops `kestra_matrix_access_token`, minted via the admin API); a flow calls the Synapse client API with
+  `io.kestra.plugin.core.http.Request` + `{{ secret('MATRIX_TOKEN') }}` from the WORKER (sidecar netns,
+  `srv_acc_matrix -> scar_matrix:443`), not the network-none sandbox. Building block:
+  `app/kestra-flows/matrix-notify.yaml`.
 - **Disposable state => NO Kopia backup.** Flows are in git and secrets in sops; the DB holds only
   execution history + trigger watermarks. DR is redeploy + re-push, not restore — so Kestra is
   deliberately absent from `modules/backup-jobs.nix` (which also avoids a nightly source that could trip

@@ -11,9 +11,16 @@
 # when a flow OR the pin changes (the path filter below). The image pin is READ FROM compose.yaml —
 # the single source of truth Renovate bumps — so there is no separate pin to keep in lockstep here.
 #
-# NOTE: `kestra flow validate` prints a deprecation hint toward `kestractl flows validate`, but
-# `kestractl` is not a separate entrypoint in v1.3.x — `flow validate --local` is the working form.
-# Revisit if a future Renovate bump ships `kestractl`.
+# ⭐ KESTRA_CONFIGURATION pins an IN-MEMORY backend (H2). Without it, validating any flow that declares
+# `inputs:` crashes: the InputValidator instantiates the Pebble VariableRenderer whose kv() function
+# needs the KvMetadataRepository bean, absent in a bare `--local` run -> NoSuchBeanException + rc 1 (a
+# FALSE failure, not a flow defect — it bit matrix-notify, the first input-bearing flow). The in-memory
+# H2 (ephemeral, nothing persists, no external DB — it just runs the schema migration in-process)
+# provides that bean so input-bearing flows validate. Proven on all app/kestra-flows (v1.3.25).
+#
+# NOTE: `flow validate` prints a deprecation hint toward `kestractl flows validate`; `kestractl` now
+# exists as a separate entrypoint in v1.3.25, but `flow validate --local` still works — revisit the
+# switch on a future Renovate bump.
 name: kestra-flows
 
 on:
@@ -50,4 +57,9 @@ jobs:
           img=$(grep -oE 'kestra/kestra:[^ ]+' app/kestra/compose.yaml | head -1)
           if [ -z "$img" ]; then echo "could not read the kestra image pin from compose.yaml" >&2; exit 1; fi
           echo "validating app/kestra-flows/ with $img"
-          docker run --rm -v "$PWD/app/kestra-flows":/flows:ro "$img" flow validate --local /flows
+          # In-memory H2 backend so the validator can build the KV-store bean and validate flows that
+          # declare `inputs:` (see the header note). Still serverless — nothing persists. $'...' expands
+          # the \n to real newlines (GitHub Actions runs `run:` under bash).
+          docker run --rm \
+            -e KESTRA_CONFIGURATION=$'kestra:\n  repository:\n    type: memory\n  queue:\n    type: memory\n  storage:\n    type: local\n    local:\n      base-path: /tmp/kstore' \
+            -v "$PWD/app/kestra-flows":/flows:ro "$img" flow validate --local /flows
