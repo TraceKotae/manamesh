@@ -137,20 +137,6 @@ resource "netbird_setup_key" "nextcloud" {
   ]
 }
 
-# n8n — workflow automation migrated from the retired Manahelm cluster (app/n8n/). Persistent
-# peer so its mesh IP stays stable for the n8n.manamesh.org DNS record (added once the sidecar
-# enrolls). Source-of-truth for NB_SETUP_KEY -> sops app/n8n/secrets.yaml.
-resource "netbird_setup_key" "n8n" {
-  name           = "scar-n8n"
-  type           = "one-off"
-  ephemeral      = false # persistent peer (must not auto-remove when offline)
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
-  auto_groups = [
-    netbird_group.scar_n8n.id,
-  ]
-}
-
 # vaultwarden — the password manager (app/vaultwarden/). H2S pod like n8n; persistent peer so its mesh
 # IP stays stable for the vaultwarden.manamesh.org DNS record (added once the sidecar enrolls).
 # Source-of-truth for NB_SETUP_KEY -> sops app/vaultwarden/secrets.yaml.
@@ -548,7 +534,7 @@ resource "netbird_setup_key" "me_winmain" {
 # auto_groups carry the frd_* identity ONLY — admin is WITHHELD (host-SSH stays on the hardened nixmain
 # side), and acc_* are peers-managed, so an auto_groups seed there is drift the reconcile strips within
 # ~5 min (the srv_acc_whisper lesson). Until PR-2 appends the enrolled peer to
-# acc_{nextcloud,n8n,gitlab,matrix,livekit}.peers — and retires the archsurfer identity + grants — the
+# acc_{nextcloud,gitlab,matrix,livekit}.peers — and retires the archsurfer identity + grants — the
 # device is INERT (default-deny + no DNS distribution); that reviewed merge IS the approval gate
 # (ADR-0002 amendment). Value is read on the applier
 # (`sudo manamesh-tofu output -raw setup_key_me_nixsurfer`) and delivered out-of-band.

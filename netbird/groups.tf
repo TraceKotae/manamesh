@@ -104,7 +104,7 @@ data "netbird_peer" "me_winmain" { name = "WinMain" }
 # Daniel's NixOS laptop — enrolled 2026-06-21 as "nixsurfer" (100.94.87.62; it replaced the Arch
 # "archsurfer" install on the same machine via an OS rebuild). A SEPARATE physical machine from the
 # nixmain/WinMain dual-boot desktop, so it can be online alongside them. Granted the same audience
-# archsurfer had: nextcloud, n8n, gitlab, matrix, livekit. No *-users.nix half — Daniel's own device,
+# archsurfer had: nextcloud, gitlab, matrix, livekit. No *-users.nix half — Daniel's own device,
 # his app accounts already exist, so this is mesh reach only (the WinMain precedent).
 data "netbird_peer" "me_nixsurfer" { name = "nixsurfer" }
 
@@ -186,25 +186,9 @@ resource "netbird_group" "acc_vault" {
   ]
 }
 
-# acc_n8n -> scar_n8n:443 (n8n migration) — Daniel's PERSONAL automation backend: the n8n
-# editor / REST API / webhook endpoints. Daniel's devices ONLY (nixmain + daniel-pixel6 + nixsurfer) —
-# n8n holds ALL of Daniel's stored credentials, so this takes the acc_vault posture, NOT a
-# friend-facing service; friends are NEVER added here. n8n's OUTBOUND mesh reach (to the
-# nextcloud/matrix pods, for the workflows that used those creds) is a separate, not-yet-wired
-# grant (app/n8n/README.md "Access"). Declarative membership (both peers enrolled long ago;
-# auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
-resource "netbird_group" "acc_n8n" {
-  name = "acc_n8n"
-  peers = [
-    data.netbird_peer.nixmain.id,
-    data.netbird_peer.daniel_pixel6.id,
-    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (n8n editor/API from NixOS — his device; friends NEVER here)
-  ]
-}
-
 # acc_vaultwarden -> scar_vaultwarden:443 (password manager) — Daniel's PRIVATE password vault: the
 # Vaultwarden web vault + Bitwarden-client API. Daniel's devices ONLY (nixmain + daniel-pixel6 +
-# winmain + nixsurfer) — it holds EVERY credential he has, so this takes the acc_n8n / acc_vault
+# winmain + nixsurfer) — it holds EVERY credential he has, so this takes the acc_vault
 # posture, NEVER friend-facing; friends are NEVER added here. The Pixel is in FROM BIRTH (a password
 # manager must reach every device he logs in from — that is the whole point). Declarative membership
 # (all peers enrolled long ago; auto_groups can't retag them) via the data sources declared above for
@@ -240,7 +224,7 @@ resource "netbird_group" "acc_jellyfin" {
 # acc_kestra -> scar_kestra:443 (workflow orchestration, ADR-0041) — Daniel's PERSONAL automation engine:
 # the Kestra UI / REST API / mesh-internal webhook triggers. Daniel's devices ONLY (nixmain + daniel-pixel6
 # + nixsurfer) — Kestra holds his automation flows + secret references, so this takes the acc_vault posture
-# (the acc_n8n / acc_vaultwarden class), NEVER friend-facing; friends are NEVER added here. Replaces n8n
+# (the acc_vaultwarden class), NEVER friend-facing; friends are NEVER added here. Replaces n8n
 # (retired in parallel). Kestra's OUTBOUND mesh reach (to nextcloud/matrix/gitlab pods, per flow) is a
 # separate, per-flow grant, added on demand (app/kestra/README.md "Access"). Declarative membership (all
 # peers enrolled long ago; auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
@@ -302,12 +286,11 @@ resource "netbird_group" "acc_matrix" {
 # the list or the next tick strips it.
 resource "netbird_group" "srv_acc_livekit" { name = "srv_acc_livekit" }
 
-# srv_acc_matrix -> scar_matrix:443 (Phase 8, ADR-0030) — SERVER-side Matrix reach. TWO machine
-# consumers now, so DECLARATIVE peers (the acc_gitlab pattern), not attribute-less:
+# srv_acc_matrix -> scar_matrix:443 (Phase 8, ADR-0030) — SERVER-side Matrix reach. ONE machine
+# consumer now, so DECLARATIVE peers (the acc_gitlab pattern), not attribute-less:
 #   - obsidianai bot: long-polls /sync, downloads voice-message media, posts replies, and drives
-#     the admin-API ephemeral-room lifecycle (a Synapse admin service account);
-#   - n8n: workflow automation calling the Synapse client API (2026-06-13).
-# Both reach it behind the pod nginx on :443 (the same surface acc_matrix humans use); machine-to-
+#     the admin-API ephemeral-room lifecycle (a Synapse admin service account).
+# obsidianai reaches it behind the pod nginx on :443 (the same surface acc_matrix humans use); machine-to-
 # machine, never conflated with the human acc_matrix audience (ADR-0013). NOTE obsidianai is ALSO
 # seeded by its setup-key auto_groups — harmless ONLY because it is listed here too: an
 # attribute-less group is stripped just when `peers` OMITS an auto_groups member (the
@@ -317,7 +300,6 @@ resource "netbird_group" "srv_acc_matrix" {
   name = "srv_acc_matrix"
   peers = [
     data.netbird_peer.obsidianai.id,
-    data.netbird_peer.n8n.id, # n8n workflows -> Synapse client API (data source in dns.tf)
   ]
 }
 
@@ -351,8 +333,8 @@ resource "netbird_group" "acc_foundryvtt" {
 }
 
 # acc_ntfy -> scar_ntfy:443 (Phase 9, ADR-0033) — the alert PUSH server. Daniel's devices
-# ONLY (nixmain + daniel-pixel6): ntfy is his ops channel, never friend-facing (the acc_n8n /
-# acc_vault audience + posture). The Pi publishes alerts here too, but as a MACHINE via
+# ONLY (nixmain + daniel-pixel6): ntfy is his ops channel, never friend-facing (the acc_vault
+# audience + posture). The Pi publishes alerts here too, but as a MACHINE via
 # srv_acc_monitor -> scar_ntfy:443 (Increment 2), not in this human group. Declarative
 # membership (both peers enrolled long ago; auto_groups can't retag them).
 resource "netbird_group" "acc_ntfy" {
@@ -392,7 +374,7 @@ resource "netbird_group" "srv_acc_monitor" {
 # OFF). NOT a service-access group — there is no scar_exit:443 surface; the only policy is the
 # NetBird-minimum acc_exit -> scar_exit ICMP routing-peer reachability (policies.tf), posture-gated
 # like every human grant. Pilot: Daniel's phone ONLY; more of his devices are a one-line peers
-# append — friends are NEVER added here (this is personal egress obfuscation, the acc_vault/acc_n8n
+# append — friends are NEVER added here (this is personal egress obfuscation, the acc_vault
 # posture); NEITHER is nixmain — the admin workstation must keep INDEPENDENT egress, since a down
 # exit pod = no internet for an exit-USING device and the pod is on msa2 (so msa2-down kills both;
 # app/exit/README.md "Availability"). Declarative membership (the phone enrolled long ago;
@@ -423,7 +405,6 @@ resource "netbird_group" "scar_matrix" { name = "scar_matrix" }               # 
 # disabled world is an offline persistent peer whose A-record stays valid.
 resource "netbird_group" "scar_foundryvtt_avernus" { name = "scar_foundryvtt_avernus" }
 resource "netbird_group" "scar_foundryvtt_pirates" { name = "scar_foundryvtt_pirates" }
-resource "netbird_group" "scar_n8n" { name = "scar_n8n" } # n8n pod sidecar (migration) — nginx terminates the wildcard on :443 (H2S); Daniel-only automation backend
 # obsidianai bot pod (Phase 8, ADR-0030) — IDENTITY-ONLY, no inbound mesh policy targets it
 # (the dnd-worker / gitlab-runner precedent): nothing reaches the bot. It is a pure mesh
 # CLIENT (srv_acc_matrix -> scar_matrix:443, srv_acc_whisper -> scar_whisper:8000, and
