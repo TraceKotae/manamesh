@@ -8,9 +8,10 @@
 # surfaced as the SECRET_MATRIX_TOKEN env) — referenced as {{ secret('MATRIX_TOKEN') }}, so it
 # never appears in flow source or logs.
 #
-# Trigger it directly (fill in `room`) or call it as a subflow from other flows. One manual step:
-# INVITE @kestra:matrix.manamesh.org to the target room once from a Matrix client — the `join` task
-# then accepts the invite (idempotent; no-ops once joined). Matrix requires membership to post.
+# Trigger it directly (just set `text`) or call it as a subflow from other flows — `room` defaults to the
+# estate Kestra notifications room (!elePpr…), where @kestra is already a member. To post in a DIFFERENT
+# room, override `room` and INVITE @kestra:matrix.manamesh.org there once (the `join` task accepts the
+# invite, idempotent; no-ops once joined). Matrix requires membership to post.
 id: matrix-notify
 namespace: manamesh
 description: Send a Matrix message to a room as the @kestra bot (mesh-only Synapse client API).
@@ -22,7 +23,8 @@ labels:
 inputs:
   - id: room
     type: STRING
-    description: Target room ID, e.g. !AbCdEf:matrix.manamesh.org (invite @kestra to it once).
+    description: Target room ID. Defaults to the estate Kestra notifications room; override (and invite @kestra there first) to post elsewhere.
+    defaults: "!elePprCIztEckmaQgh:matrix.manamesh.org"
   - id: text
     type: STRING
     defaults: "Hello from Kestra 🤖 — Matrix messaging is live."

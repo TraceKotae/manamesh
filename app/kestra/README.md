@@ -111,8 +111,10 @@ Let's Encrypt cert (Cloudflare DNS-01), so plain `https://matrix.manamesh.org` v
 config in the pod.
 
 Reusable building block: **`app/kestra-flows/matrix-notify.yaml`** (`room` + `text` inputs; it `join`s then
-sends). One manual step per room: **invite `@kestra:matrix.manamesh.org`** from a client — Matrix requires
-membership to post, and the flow's idempotent `join` accepts the invite.
+sends). `room` **defaults to the estate Kestra notifications room** (`@kestra` already a member), so a
+notification is just `text` — directly or as a subflow. To post in a different room, override `room` and
+**invite `@kestra:matrix.manamesh.org`** there once (Matrix requires membership; the idempotent `join`
+accepts the invite).
 
 ## Secrets (sops) + the encryption key
 
