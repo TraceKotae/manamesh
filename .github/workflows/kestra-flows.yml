@@ -1,0 +1,53 @@
+# Kestra flow-validation gate (ADR-0041). Rejects a malformed or bad-plugin-type flow at PR time,
+# BEFORE it can reach the deploy-time GitOps sync (manamesh-kestra-flows, hosts/msa2/services.nix).
+# That sync is deliberately NON-fatal (it exits 0 so a hiccup can't quarantine a good generation),
+# so this job is the actual guard that keeps git a valid source of truth for the `manamesh` namespace.
+#
+# `kestra flow validate --local` runs SERVERLESS: it scans the image's bundled plugins and validates
+# each flow's syntax AND plugin types offline (proven: good flows => rc 0; a nonexistent plugin type
+# or malformed YAML => rc 1). It needs the FULL (all-plugins) image because the flows use plugin tasks
+# (io.kestra.plugin.scripts.*), not just core — so this runs on cloud (ubuntu-latest ships docker; the
+# msa2 fast-lane gate runner is deliberately docker-less, ADR-0024). The ~2.9 GB image is pulled only
+# when a flow OR the pin changes (the path filter below). The image pin is READ FROM compose.yaml —
+# the single source of truth Renovate bumps — so there is no separate pin to keep in lockstep here.
+#
+# NOTE: `kestra flow validate` prints a deprecation hint toward `kestractl flows validate`, but
+# `kestractl` is not a separate entrypoint in v1.3.x — `flow validate --local` is the working form.
+# Revisit if a future Renovate bump ships `kestractl`.
+name: kestra-flows
+
+on:
+  pull_request:
+    paths:
+      - "app/kestra-flows/**"
+      - "app/kestra/compose.yaml"
+      - ".github/workflows/kestra-flows.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/kestra-flows/**"
+      - "app/kestra/compose.yaml"
+      - ".github/workflows/kestra-flows.yml"
+
+permissions:
+  contents: read
+
+# A newer push to the same ref supersedes an in-flight run.
+concurrency:
+  group: kestra-flows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: kestra flow validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - name: validate app/kestra-flows against the pinned Kestra image
+        run: |
+          set -euo pipefail
+          img=$(grep -oE 'kestra/kestra:[^ ]+' app/kestra/compose.yaml | head -1)
+          if [ -z "$img" ]; then echo "could not read the kestra image pin from compose.yaml" >&2; exit 1; fi
+          echo "validating app/kestra-flows/ with $img"
+          docker run --rm -v "$PWD/app/kestra-flows":/flows:ro "$img" flow validate --local /flows
