@@ -78,8 +78,8 @@ services:
   # in-app docker runner to justify it). Reaches postgres at 127.0.0.1:5432 (shared netns). UI/API on
   # :8080 (nginx proxies it); management/health on :8081 stays loopback (NOT proxied — smaller surface).
   # Non-secret config is the KESTRA_CONFIGURATION blob; secret VALUES arrive as discrete env overrides
-  # (sops -> EnvironmentFile). Local internal storage on NVMe. NO script-runner default yet (cycle 2b adds
-  # the rootless-podman Docker runner).
+  # (sops -> EnvironmentFile). Local internal storage on NVMe. Script tasks default to the rootless-podman
+  # exec sandbox via a prefix-matched plugin default (KESTRA_CONFIGURATION kestra.plugins.defaults, below).
   app:
     image: kestra/kestra:v1.3.25@sha256:2289a0cd123e4b7a76661b486cdaaada42c1759502d09746b7930d1c8ca6d402
     container_name: kestra-app
@@ -132,29 +132,22 @@ services:
           url: "https://kestra.manamesh.org/"
           # Script tasks default to the rootless-podman SANDBOX (the `exec` sidecar) instead of the
           # in-JVM PROCESS runner — so a script can't read Kestra's secrets or msa2 root (ADR-0041
-          # cycle 2b). Each runner's `host` points at the exec sandbox's Docker-compat socket (the
-          # Docker runner does NOT read DOCKER_HOST — it defaults to unix:///dind/docker.sock); task
-          # containers get NO network by default (per-flow egress is an additive grant). containerImage
-          # stays per-task. VOLUME file-handling is required for a REMOTE daemon (API-copied, no host mount).
+          # cycle 2b). A SINGLE plugin default keyed on the type PREFIX `io.kestra.plugin.scripts`
+          # applies to EVERY script task type (shell.Script + shell.Commands + python.* + node.* + r.* …)
+          # — Kestra plugin defaults match by prefix, not exact type. The runner `host` points at the
+          # exec sandbox's Docker-compat socket (the Docker runner does NOT read DOCKER_HOST — it defaults
+          # to unix:///dind/docker.sock, so any UNMATCHED script type would hit that and fail). networkMode
+          # none = NO task egress by default (per-flow egress is an additive override); containerImage is
+          # per-task; VOLUME file-handling is required for a REMOTE daemon (API-copied, no host mount).
+          # ⭐ The earlier build enumerated only python.Script/python.Commands/shell.Commands, which MISSED
+          # shell.Script — the UI "Hello World" blueprint — so it fell through to /dind/docker.sock and
+          # failed. Prefix matching + this exact wiring proven live on a shell.Script task 2026-06-28.
           plugins:
             defaults:
-              - type: io.kestra.plugin.scripts.python.Script
-                values:
-                  taskRunner:
-                    type: io.kestra.plugin.scripts.runner.docker.Docker
-                    host: unix:///run/kestra-exec/podman.sock
-                    networkMode: none
-                    pullPolicy: IF_NOT_PRESENT
-                    fileHandlingStrategy: VOLUME
-              - type: io.kestra.plugin.scripts.python.Commands
-                values:
-                  taskRunner:
-                    type: io.kestra.plugin.scripts.runner.docker.Docker
-                    host: unix:///run/kestra-exec/podman.sock
-                    networkMode: none
-                    pullPolicy: IF_NOT_PRESENT
-                    fileHandlingStrategy: VOLUME
-              - type: io.kestra.plugin.scripts.shell.Commands
+              # forced is left false (default): flow authors are trusted (Daniel / git-reviewed manamesh
+              # namespace), the sandbox protects against untrusted script PAYLOADS, and a flow that needs
+              # network can still override networkMode per-task.
+              - type: io.kestra.plugin.scripts
                 values:
                   taskRunner:
                     type: io.kestra.plugin.scripts.runner.docker.Docker

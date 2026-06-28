@@ -52,8 +52,10 @@ rootless-podman execution sidecar), live at `kestra.manamesh.org`. Key choices:
   **`kestra-exec` (uid 1100)** — a host user that owns *nothing else* on msa2 — serving a Docker-compat API
   socket on a shared host dir that kestra-app drives (the runner's `host` property, group-gated via
 `group_add`). A
-  `kestra.plugins.defaults` makes Kestra's Docker task runner the default for script tasks, dispatching
-  each to a fresh, pinned, auto-removed, **`--network none`** container. NON-privileged: no `--privileged`,
+  a single prefix-matched `kestra.plugins.defaults` (`type: io.kestra.plugin.scripts`, which Kestra applies
+  to *every* `scripts.*` type — `shell.Script`, `shell.Commands`, `python.*`, `node.*`, … — so none slips
+  through to the unconfigured `/dind/docker.sock` default) makes Kestra's Docker task runner the default for
+  script tasks, dispatching each to a fresh, pinned, auto-removed, **`--network none`** container. NON-privileged: no `--privileged`,
   no `SYS_ADMIN`; `seccomp=unconfined` + `systempaths=unconfined` + `/dev/fuse` are only what the *nested*
   daemon needs (build user namespaces, mount a fresh procfs) — the task containers keep podman's default
   seccomp profile and capability set. **Proven host-side: a task-container breakout maps to host uid 1100

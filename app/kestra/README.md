@@ -57,10 +57,19 @@ quarantine a good generation. A CI `kestra flow validate` job rejects bad flows 
 
 Script tasks (`io.kestra.plugin.scripts.*`) run in the **`exec`** sidecar — **NON-privileged rootless
 Podman** (recipe spike-proven 2026-06-27) — not the worker JVM. `KESTRA_CONFIGURATION`'s
-`plugins.defaults` makes the **Docker task runner** the default for script tasks, each pointed (via the
-runner's `host` property) at the sidecar's Docker-compat API socket — so each task becomes a fresh, pinned,
+`plugins.defaults` makes the **Docker task runner** the default for script tasks via a **single
+prefix-matched entry** — `type: io.kestra.plugin.scripts`, which Kestra applies to *every* `scripts.*` task
+type (`shell.Script`, `shell.Commands`, `python.*`, `node.*`, …) so none slips through — pointed (via the
+runner's `host` property) at the sidecar's Docker-compat API socket, so each task becomes a fresh, pinned,
 auto-removed, **`--network none`** container. Native plugin tasks (HTTP/log/notify/…) need no runner and are the common
 case. **No host docker socket, ever.**
+
+> ⭐ **Prefix matching matters.** An earlier build enumerated only `python.Script` / `python.Commands` /
+> `shell.Commands` and **missed `shell.Script`** — the UI's "Hello World" blueprint — which then fell
+> through to the unconfigured Docker default (`unix:///dind/docker.sock`) and failed. The prefix form
+> can't have that gap (proven live on a `shell.Script` task 2026-06-28). `forced` is left false: flow
+> authors are trusted (Daniel / git-reviewed `manamesh` namespace), the sandbox guards against untrusted
+> script *payloads*, and a flow that needs egress can override `networkMode` per-task.
 
 The defence in depth:
 
