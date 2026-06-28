@@ -137,14 +137,6 @@
     "d /var/lib/matrix 0751 root root -"
     "d /var/lib/matrix/db 0700 70 70 -"
     "d /var/lib/matrix/synapse 0700 991 991 -"
-    # n8n: parent 0751 so postgres (70) and node (1000) traverse to their own subdirs;
-    # PGDATA strict 0700/70; n8n state 0700/1000 — the `node` uid the n8n image runs as,
-    # holding the encryption-key config + community nodes (uid 1000 on msa2 is also the
-    # reaper login, the documented foundry coincidence — numeric only). Interiors
-    # container-owned (the GitLab 0750-EACCES lesson). Both on NVMe (ADR-0014).
-    "d /var/lib/n8n 0751 root root -"
-    "d /var/lib/n8n/db 0700 70 70 -"
-    "d /var/lib/n8n/data 0700 1000 1000 -"
     # obsidianai: the agent's state — SQLite job queue + FTS5 index + audio /
     # attachments + the vault clones (under /data/vaults — config/vault-profiles.yaml).
     # uid 1000 = the `claude` user the image runs as; interiors container-owned (the
@@ -727,45 +719,6 @@
     '';
   };
 
-  # n8n — workflow automation, a FRESH install on the newest stable n8n (the old
-  # Manahelm instance's workflows/credentials are NOT migrated — app/n8n/). H2S app+db
-  # pod (the nextcloud shape: sidecar + postgres + app + nginx). DB + n8n state on NVMe
-  # (/var/lib/n8n, tmpfiles above); nothing on the NAS. Daniel-only inbound
-  # (acc_n8n -> :443; no outbound mesh grant yet — README "Access"). N8N_ENCRYPTION_KEY
-  # is a fresh random value PINNED in sops (stable across restarts/data-loss; the
-  # must-keep companion to the DB backup — app/n8n/README.md). Upstream image
-  # (Renovate-bumped) — NOT pipeline-built, so no DOCKER_CONFIG.
-  sops.secrets."n8n_nb_setup_key".sopsFile = ../../app/n8n/secrets.yaml;
-  sops.secrets."n8n_postgres_password".sopsFile = ../../app/n8n/secrets.yaml;
-  sops.secrets."n8n_encryption_key".sopsFile = ../../app/n8n/secrets.yaml;
-
-  sops.templates."n8n-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."n8n_nb_setup_key"}";
-  sops.templates."n8n-app.env".content = ''
-    N8N_DB_PASSWORD=${config.sops.placeholder."n8n_postgres_password"}
-    N8N_ENCRYPTION_KEY=${config.sops.placeholder."n8n_encryption_key"}
-  '';
-
-  manamesh.pods.n8n = {
-    enable = true;
-    dir = ../../app/n8n;
-    netbird.keyFile = config.sops.templates."n8n-nb.env".path;
-    environmentFiles = [ config.sops.templates."n8n-app.env".path ];
-  };
-
-  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
-  systemd.paths.n8n-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.n8n-cert-reload = {
-    description = "Reload n8n's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec n8n-nginx nginx -s reload || true
-    '';
-  };
-
   # ntfy — self-hosted push notification server (ADR-0033, Phase 9 observability). H2S pod:
   # sidecar + ntfy + nginx. Gatus (on the Pi) publishes alerts here; Daniel's devices subscribe
   # via the ntfy app. NO app-level auth — the acc_ntfy mesh policy is the SOLE gate (the whisper
@@ -781,7 +734,7 @@
     netbird.keyFile = config.sops.templates."ntfy-nb.env".path;
   };
 
-  # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.ntfy-cert-reload = {
     wantedBy = [ "multi-user.target" ];
     pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
@@ -795,7 +748,7 @@
   };
 
   # vaultwarden — the password manager (app/vaultwarden/), replacing web-only bitwarden.com. H2S pod
-  # (the ntfy/n8n shape: sidecar + app + nginx). SQLite backend, so NO db container + NO db secret —
+  # (the ntfy shape: sidecar + app + nginx). SQLite backend, so NO db container + NO db secret —
   # the ONLY secret is the NB setup key. State (db.sqlite3 + attachments + the JWT rsa_key) on msa2
   # NVMe at /var/lib/vaultwarden (tmpfiles above), backed up nightly (modules/backup-jobs.nix).
   # Daniel-only inbound (acc_vaultwarden -> :443); /admin disabled + push OFF. SMTP via Mailgun (a
@@ -815,7 +768,7 @@
     environmentFiles = [ config.sops.templates."vaultwarden-app.env".path ];
   };
 
-  # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.vaultwarden-cert-reload = {
     wantedBy = [ "multi-user.target" ];
     pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
@@ -845,7 +798,7 @@
     netbird.keyFile = config.sops.templates."jellyfin-nb.env".path;
   };
 
-  # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.jellyfin-cert-reload = {
     wantedBy = [ "multi-user.target" ];
     pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
@@ -905,7 +858,7 @@
     subGidRanges = [{ startGid = 300000; count = 65536; }];
   };
 
-  # H2S cert-reload on wildcard renewal — the n8n-cert-reload pattern.
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.kestra-cert-reload = {
     wantedBy = [ "multi-user.target" ];
     pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";

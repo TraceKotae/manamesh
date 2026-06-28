@@ -50,20 +50,9 @@ let
       enabled = true;
       admin = true;
     };
-    # n8n — the workflow-automation BOT (2026-06-13). A NON-admin service account: n8n
-    # workflows post to / read estate rooms over the mesh (srv_acc_matrix -> scar_matrix:443),
-    # but never touch the admin API (no room create/purge — unlike obsidianai), so least
-    # privilege. Like obsidianai it logs in with a MINTED access token, never password — but
-    # that token lands in the n8n `matrixApi` CREDENTIAL (encrypted in n8n's own DB, set in the
-    # n8n UI), NOT a pod env, so there is no sops secret here; the password stays the throwaway
-    # and the token is minted out-of-band via the admin API. Email is a unique placeholder
-    # (threepid assert only; the bot never uses the reset flow). The bot must be INVITED to any
-    # room it works in (a runtime act, like any member).
-    n8n = {
-      displayName = "n8n";
-      email = "n8n@manamesh.org";
-      enabled = true;
-    };
+    # (n8n — workflow-automation bot — RETIRED 2026-06-27 with the n8n service: the entry is
+    # dropped here FIRST so the unit's `deactivated:false` assert can't resurrect the account
+    # (the yeet precedent below), then the account is deactivated out-of-band via the admin API.)
     # (yeet — the gate's second user — RETIRED 2026-06-12: locked-flip proven
     # live (login probe refused M_USER_LOCKED, the close-out deploy), entry
     # dropped here FIRST because the unit's deactivated:false assert would

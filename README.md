@@ -42,7 +42,7 @@ Every load-bearing choice — with its reasoning, alternatives, and consequences
 
 ## Services
 
-The bread-and-butter apps — **Nextcloud**, **n8n**, **ntfy**, and static sites (`dndlog`, `vault`) — are plain pods on the pattern above. The rest have their own ADRs:
+The bread-and-butter apps — **Nextcloud**, **ntfy**, and static sites (`dndlog`, `vault`) — are plain pods on the pattern above. The rest have their own ADRs:
 
 - **GitLab** — also runs as **EE-Free** ([ADR-0032](docs/adr/0032-gitlab-ce-to-ee-migration.md)) and doubles as the in-house image-build + registry engine ([ADR-0017](docs/adr/0017-custom-image-build-and-gitlab-storage.md)).
 - **Matrix** — friends-only Synapse with federation off and Element Call routed to the estate's own SFU ([ADR-0029](docs/adr/0029-matrix-friends-only-comms.md)).

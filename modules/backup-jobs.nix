@@ -53,7 +53,6 @@
         gitlab    = { msa2Paths = [ "/var/lib/gitlab" ];    nasPaths = [ "/tank/gitlab" ];    at = "03:20"; };
         matrix    = { msa2Paths = [ "/var/lib/matrix" ];    nasPaths = [ "/tank/matrix" ];    at = "03:35"; };
         # msa2-only:
-        n8n   = { msa2Paths = [ "/var/lib/n8n" ];   at = "03:45"; };
         craig = { msa2Paths = [ "/var/lib/craig" ]; at = "03:50"; };
         # foundry: two worlds = two distinct sources (per-instance restore); only the
         # ENABLED instance's pod is stopped (computed in hosts/msa2/backups.nix), the

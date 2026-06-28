@@ -14,7 +14,6 @@ reuse a path across services). Defined once in `modules/backup-jobs.nix`.
 | nextcloud | `/var/lib/nextcloud` | `/tank/nextcloud` |
 | gitlab | `/var/lib/gitlab` | `/tank/gitlab` |
 | matrix | `/var/lib/matrix` | `/tank/matrix` |
-| n8n | `/var/lib/n8n` | — |
 | craig | `/var/lib/craig` | — |
 | foundryvtt | `/var/lib/foundry/avernus` + `/var/lib/foundry/pirates` | — |
 | vaultwarden | `/var/lib/vaultwarden` | — |
@@ -61,7 +60,7 @@ expired snapshots' unreferenced blobs.
 
 ```sh
 # on msa2 — one service (blocks until done; stops+restarts the pod):
-systemctl start kopia-backup-<svc>.service        # nextcloud|gitlab|matrix|n8n|craig|foundryvtt
+systemctl start kopia-backup-<svc>.service        # nextcloud|gitlab|matrix|craig|foundryvtt
 journalctl -u kopia-backup-<svc>.service -f       # watch
 # async (long ones, e.g. nextcloud ~2h): add --no-block, then poll is-active.
 ```
@@ -94,13 +93,13 @@ that owns the source (msa2 for NVMe sources, nas for `/tank` sources).
 
 ```sh
 # pick the latest root id:
-sid=$(kopia-mesh snapshot list root@msa2:/var/lib/n8n | grep -oE 'k[0-9a-f]{30,}' | tail -1)
+sid=$(kopia-mesh snapshot list root@msa2:/var/lib/craig | grep -oE 'k[0-9a-f]{30,}' | tail -1)
 
 # whole source to a scratch dir (verifies every block as it restores):
-kopia-mesh restore "$sid" /tmp/restore-n8n
+kopia-mesh restore "$sid" /tmp/restore-craig
 
 # a single file/subtree:
-kopia-mesh restore "$sid/data/config" /tmp/restore-config
+kopia-mesh restore "$sid/postgres" /tmp/restore-craig-db
 ```
 
 **Disaster recovery of a whole service (overwrite live):**
