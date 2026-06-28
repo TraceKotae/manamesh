@@ -415,17 +415,17 @@ resource "netbird_policy" "srv_acc_livekit_tcp" {
   }
 }
 
-# srv_acc_matrix -> scar_matrix:443 — the obsidianai bot reaches the synapse client + admin
-# API (Phase 8, ADR-0030): /sync long-poll, voice-message media download, reply sends, and
-# the admin-API ephemeral-room lifecycle (create/kick/purge — the bot is a Synapse admin
-# service account). All behind the pod nginx on :443, the same surface acc_matrix humans
-# use. Machine-to-machine, so NO posture check; one-way like every grant. Auth above L4 is
-# the bot's own access token (its sops password -> login).
+# srv_acc_matrix -> scar_matrix:443 — the obsidianai + kestra bots reach the synapse client API (+ the
+# admin API for obsidianai) (Phase 8, ADR-0030/0041): obsidianai does /sync long-poll, voice-message
+# media download, reply sends, and the admin-API ephemeral-room lifecycle (create/kick/purge — a Synapse
+# admin service account); kestra (NON-admin) POSTs to / reads estate rooms from workflow flows. All
+# behind the pod nginx on :443, the same surface acc_matrix humans use. Machine-to-machine, so NO posture
+# check; one-way like every grant. Auth above L4 is each bot's own minted access token.
 resource "netbird_policy" "srv_acc_matrix_tcp" {
   name    = "srv_acc_matrix_tcp"
   enabled = true
   rule {
-    name          = "obsidianai-to-synapse"
+    name          = "consumers-to-synapse"
     action        = "accept"
     protocol      = "tcp"
     ports         = ["443"]

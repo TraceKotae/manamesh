@@ -286,20 +286,24 @@ resource "netbird_group" "acc_matrix" {
 # the list or the next tick strips it.
 resource "netbird_group" "srv_acc_livekit" { name = "srv_acc_livekit" }
 
-# srv_acc_matrix -> scar_matrix:443 (Phase 8, ADR-0030) — SERVER-side Matrix reach. ONE machine
-# consumer now, so DECLARATIVE peers (the acc_gitlab pattern), not attribute-less:
+# srv_acc_matrix -> scar_matrix:443 (Phase 8, ADR-0030) — SERVER-side Matrix reach. TWO machine
+# consumers, so DECLARATIVE peers (the acc_gitlab pattern), not attribute-less:
 #   - obsidianai bot: long-polls /sync, downloads voice-message media, posts replies, and drives
 #     the admin-API ephemeral-room lifecycle (a Synapse admin service account).
-# obsidianai reaches it behind the pod nginx on :443 (the same surface acc_matrix humans use); machine-to-
+#   - kestra bot: workflow flows POST to / read estate rooms via the Synapse client API (ADR-0041,
+#     the n8n successor; a NON-admin service account — no admin API). The HTTP task runs in-worker on
+#     the mesh, NOT the exec sandbox (which is --network none), so the SIDECAR is what reaches Synapse.
+# Both reach it behind the pod nginx on :443 (the same surface acc_matrix humans use); machine-to-
 # machine, never conflated with the human acc_matrix audience (ADR-0013). NOTE obsidianai is ALSO
-# seeded by its setup-key auto_groups — harmless ONLY because it is listed here too: an
-# attribute-less group is stripped just when `peers` OMITS an auto_groups member (the
-# srv_acc_whisper lesson), and obsidianai is included here.
+# seeded by its setup-key auto_groups — harmless ONLY because it is listed here too (the srv_acc_whisper
+# lesson: an attribute-less group is stripped when `peers` OMITS an auto_groups member). kestra's
+# setup-key seeds only scar_kestra, so this peers list is its sole srv_acc_matrix grant.
 data "netbird_peer" "obsidianai" { name = "obsidianai" }
 resource "netbird_group" "srv_acc_matrix" {
   name = "srv_acc_matrix"
   peers = [
     data.netbird_peer.obsidianai.id,
+    data.netbird_peer.kestra.id, # kestra flows -> Synapse client API (ADR-0041; data source in dns.tf)
   ]
 }
 

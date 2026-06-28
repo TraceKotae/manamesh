@@ -50,6 +50,19 @@ let
       enabled = true;
       admin = true;
     };
+    # kestra — the workflow-orchestration BOT (ADR-0041; the n8n successor). A NON-admin service
+    # account: kestra FLOWS post to / read estate rooms over the mesh (srv_acc_matrix -> scar_matrix:443),
+    # but never touch the admin API (no room create/purge — unlike obsidianai), so least privilege. Like
+    # obsidianai it logs in with a MINTED access token, never password — that token lands in sops
+    # (app/kestra/secrets.yaml: kestra_matrix_access_token) and is surfaced to flows as the Kestra secret
+    # SECRET_MATRIX_TOKEN (services.nix), so the password stays the throwaway and the token is minted
+    # out-of-band via the admin API. Email is a unique placeholder (threepid assert only; the bot never
+    # uses the reset flow). The bot must be INVITED to any room it posts in (a runtime act).
+    kestra = {
+      displayName = "Kestra";
+      email = "kestra@manamesh.org";
+      enabled = true;
+    };
     # (n8n — workflow-automation bot — RETIRED 2026-06-27 with the n8n service: the entry is
     # dropped here FIRST so the unit's `deactivated:false` assert can't resurrect the account
     # (the yeet precedent below), then the account is deactivated out-of-band via the admin API.)
