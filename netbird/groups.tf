@@ -221,6 +221,23 @@ resource "netbird_group" "acc_jellyfin" {
   ]
 }
 
+# acc_ytqueue -> scar_ytqueue:443 (the YouTube download-job portal, ADR-0042) — Daniel's PERSONAL download
+# portal: the YTPTube queue UI + REST API (job submission). Daniel's devices ONLY (nixmain + daniel-pixel6 +
+# winmain + nixsurfer) — the launch-then-share cadence (jellyfin/vaultwarden); a download portal has no friend
+# audience. The browser extension/bookmarklet that submits jobs runs ON these devices, so the mesh (this
+# group) IS the auth gate. Feeds jellyfin's libraries + nextcloud via the tank/media/<target>/ subtree.
+# Declarative membership (all peers enrolled long ago; auto_groups can't retag them) via the data sources
+# declared above for acc_nextcloud.
+resource "netbird_group" "acc_ytqueue" {
+  name = "acc_ytqueue"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.daniel_pixel6.id, # queue a video from his phone (share-to-download)
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop submission)
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (submission from NixOS)
+  ]
+}
+
 # acc_kestra -> scar_kestra:443 (workflow orchestration, ADR-0041) — Daniel's PERSONAL automation engine:
 # the Kestra UI / REST API / mesh-internal webhook triggers. Daniel's devices ONLY (nixmain + daniel-pixel6
 # + nixsurfer) — Kestra holds his automation flows + secret references, so this takes the acc_vault posture
@@ -445,3 +462,10 @@ resource "netbird_group" "scar_exit" { name = "scar_exit" }
 # NON-privileged rootless-podman execution sidecar (ADR-0041, extending ADR-0017) whose task containers
 # never touch the mesh. Postgres backend. Kestra's per-flow OUTBOUND grants are appended on demand.
 resource "netbird_group" "scar_kestra" { name = "scar_kestra" }
+# ytqueue — the YouTube download-portal pod sidecar (ADR-0042; the vaultwarden/jellyfin H2S class). nginx
+# terminates the wildcard on :443 (the YTPTube queue UI + REST API); Daniel-only download portal, mesh-only.
+# The pod also carries a bgutil POT-provider sidecar (yt-dlp Proof-of-Origin backstop) on 127.0.0.1:4416,
+# pod-internal — never a mesh surface. Writes downloads to tank/media/<target>/ (NFS, gid 33) for jellyfin +
+# nextcloud to consume; egress (yt-dlp -> googlevideo) is plain through the sidecar netns. Identity-only group
+# — the policy DESTINATION; the pod consumes nothing over the mesh. SQLite/files backend, no DB container.
+resource "netbird_group" "scar_ytqueue" { name = "scar_ytqueue" }

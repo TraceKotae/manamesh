@@ -281,6 +281,27 @@ resource "netbird_policy" "acc_jellyfin_tcp" {
   }
 }
 
+# acc_ytqueue -> scar_ytqueue:443 — the YouTube download portal (ADR-0042): the YTPTube queue UI + REST API
+# (job submission), behind the pod's nginx. Daniel's devices ONLY (the launch-then-share cadence; a download
+# portal has no friend audience). Human-facing => the acc_baseline hygiene floor applies to its SOURCES
+# (posture-checks.tf). This one rule is ytqueue's entire INBOUND mesh surface; the bgutil POT provider is
+# pod-internal (127.0.0.1:4416) and yt-dlp's egress is plain through the sidecar netns. The Pi's Gatus prober
+# joins srv_acc_monitor_tcp's destinations in cycle 3, once the name exists.
+resource "netbird_policy" "acc_ytqueue_tcp" {
+  name                  = "acc_ytqueue_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "ytqueue-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_ytqueue.id]
+    destinations  = [netbird_group.scar_ytqueue.id]
+  }
+}
+
 # acc_craig -> scar_craig:443 — GENERAL Craig access (dashboard via Discord OAuth, the bot's DM
 # download links, manual cooks) for mesh members (Phase 8). The bot needs NO inbound: Discord is
 # egress via the sidecar netns, and the exporter consumes postgres + the cook API inside the pod

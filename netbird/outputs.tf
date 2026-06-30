@@ -177,3 +177,10 @@ output "setup_key_jellyfin" {
   value     = netbird_setup_key.jellyfin.key
   sensitive = true
 }
+
+# ytqueue — the YouTube download portal (ADR-0042). Read on the Pi (`sudo manamesh-tofu output -raw
+# setup_key_ytqueue`) after the identity applies, then into app/ytqueue/secrets.yaml (sops).
+output "setup_key_ytqueue" {
+  value     = netbird_setup_key.ytqueue.key
+  sensitive = true
+}

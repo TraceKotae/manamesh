@@ -166,6 +166,20 @@ resource "netbird_setup_key" "jellyfin" {
   ]
 }
 
+# ytqueue — the YouTube download-job portal (app/ytqueue/, ADR-0042). H2S pod like vaultwarden/jellyfin;
+# persistent peer so its mesh IP stays stable for the ytqueue.manamesh.org DNS record (added once the sidecar
+# enrolls, cycle 3). Source-of-truth for NB_SETUP_KEY -> sops app/ytqueue/secrets.yaml.
+resource "netbird_setup_key" "ytqueue" {
+  name           = "scar-ytqueue"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_ytqueue.id,
+  ]
+}
+
 # kestra — workflow orchestration (app/kestra/, ADR-0041; replaces the retired n8n). Persistent peer so its
 # mesh IP stays stable for the kestra.manamesh.org DNS record (added once the sidecar enrolls, cycle 3).
 # Source-of-truth for NB_SETUP_KEY -> sops app/kestra/secrets.yaml.
