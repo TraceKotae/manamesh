@@ -46,6 +46,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_vaultwarden.id,    # Daniel resolves vaultwarden.manamesh.org (the password manager; Daniel-only)
     netbird_group.acc_jellyfin.id,       # Daniel resolves jellyfin.manamesh.org (the media server; Daniel-only)
     netbird_group.acc_kestra.id,         # Daniel resolves kestra.manamesh.org (workflow orchestration, ADR-0041; Daniel-only)
+    netbird_group.acc_ytqueue.id,        # Daniel resolves ytqueue.manamesh.org (the YouTube download portal, ADR-0042; Daniel-only)
     netbird_group.acc_exit.id,           # exit-node users resolve mesh names via the zone, NOT Mullvad (ADR-0037)
   ]
 }
@@ -183,6 +184,18 @@ resource "netbird_dns_record" "kestra" {
   name    = "kestra.manamesh.org"
   type    = "A"
   content = data.netbird_peer.kestra.ip
+}
+
+# ytqueue — the YouTube download-job portal (ADR-0042). Its sidecar enrolled at the cycle-2 pod deploy
+# (peer `ytqueue`), so this lookup resolves. Reachable on :443 via acc_ytqueue -> scar_ytqueue
+# (policies.tf); resolution distributed to acc_ytqueue (zone above). Daniel-only.
+data "netbird_peer" "ytqueue" { name = "ytqueue" }
+
+resource "netbird_dns_record" "ytqueue" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "ytqueue.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.ytqueue.ip
 }
 
 # dndlog + vault — Phase 8 item 2, P4 cycle B: the site pods enrolled (P4.2 switch), so

@@ -136,6 +136,16 @@ endpoints:
       - type: email
       - type: ntfy
 
+  - name: ytqueue
+    group: services
+    url: "https://ytqueue.manamesh.org/api/ping"       # YTPTube liveness — 200 {"status":"pong"}, unauthenticated
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: craig
     group: services
     url: "https://craig.manamesh.org/"
