@@ -181,6 +181,8 @@
     # (nas-side perms), never here. Backup-EXEMPT: history transient, presets re-creatable (app/ytqueue/README.md).
     "d /var/lib/ytqueue 0750 33 33 -"
     "d /var/lib/ytqueue/config 0750 33 33 -"
+    # ytqueue->Jellyfin rescan timer state (ADR-0042 follow-up): root-owned marker for the find -newer poll.
+    "d /var/lib/ytqueue-rescan 0700 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -845,6 +847,47 @@
     script = ''
       ${pkgs.docker}/bin/docker exec ytqueue-nginx nginx -s reload || true
     '';
+  };
+
+  # ytqueue -> Jellyfin rescan (ADR-0042 follow-up): poll /tank/media every 5 min and POST Jellyfin's
+  # /Library/Refresh when something changed, so ytqueue downloads (+ Nextcloud uploads to the Media external
+  # storage) appear without a manual scan. Jellyfin's real-time monitor uses inotify, which does NOT fire for
+  # NFS writes — hence this host-side poll. The host has mesh DNS so it resolves jellyfin.manamesh.org natively
+  # (srv_acc_jellyfin -> scar_jellyfin:443, netbird/). Change = `find -newer` a state file, EXCLUDING the
+  # .ytptube-tmp churn so it fires AFTER the final move (not mid-download). A failed poke does NOT touch the
+  # state (the same change retries next tick) and does NOT fail the unit (a transient Jellyfin blip must not
+  # alarm). The Jellyfin API key is a sops secret (revocable in Jellyfin's dashboard).
+  sops.secrets."jellyfin_refresh_api_key".sopsFile = ../../secrets/hosts/msa2-jellyfin-refresh.yaml;
+
+  systemd.services.ytqueue-jellyfin-rescan = {
+    description = "Poke Jellyfin /Library/Refresh when /tank/media changed (ytqueue downloads)";
+    unitConfig.RequiresMountsFor = "/tank/media";
+    serviceConfig.Type = "oneshot";
+    path = [ pkgs.findutils pkgs.curl pkgs.coreutils ];
+    script = ''
+      state=/var/lib/ytqueue-rescan/last
+      [ -e "$state" ] || touch "$state"
+      changed=$(find /tank/media -newer "$state" -not -path '*/.ytptube-tmp/*' -print -quit 2>/dev/null || true)
+      [ -n "$changed" ] || exit 0
+      key=$(cat ${config.sops.secrets."jellyfin_refresh_api_key".path})
+      if curl -fsS -m 20 -X POST "https://jellyfin.manamesh.org/Library/Refresh" \
+           -H "Authorization: MediaBrowser Token=$key" >/dev/null; then
+        touch "$state"
+        echo "ytqueue-rescan: poked Jellyfin (newer: $changed)"
+      else
+        echo "ytqueue-rescan: Jellyfin poke failed (will retry next tick)" >&2
+      fi
+    '';
+  };
+
+  systemd.timers.ytqueue-jellyfin-rescan = {
+    description = "Periodic ytqueue -> Jellyfin rescan poke (every 5 min)";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "3min";
+      OnUnitActiveSec = "5min";
+      Persistent = true;
+    };
   };
 
   # kestra — workflow orchestration (app/kestra/, ADR-0041), replacing the unused n8n. H2S pod (the

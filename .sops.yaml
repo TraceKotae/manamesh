@@ -43,6 +43,11 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-nas-backup\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # Jellyfin API key for msa2's ytqueue->Jellyfin rescan timer (ADR-0042 follow-up): the host-side
+  # /Library/Refresh poke. msa2 decrypts unattended at activation; the admin set recovers. NOT rpi5.
+  - path_regex: secrets/hosts/msa2-jellyfin-refresh\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-deploy\.yaml$
     key_groups:
       - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]

@@ -576,6 +576,24 @@ resource "netbird_policy" "srv_acc_monitor_claude_usage_tcp" {
   }
 }
 
+# srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for msa2's host-side
+# ytqueue->Jellyfin rescan timer: it POSTs /Library/Refresh so ytqueue downloads (+ NC uploads) appear without
+# a manual scan. Machine-to-machine, so NO posture check; one-way like every grant. Auth above L4 is a Jellyfin
+# API key (sops). Humans stay on acc_jellyfin, never conflated (ADR-0013).
+resource "netbird_policy" "srv_acc_jellyfin_tcp" {
+  name    = "srv_acc_jellyfin_tcp"
+  enabled = true
+  rule {
+    name          = "jellyfin-rescan-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_jellyfin.id]
+    destinations  = [netbird_group.scar_jellyfin.id]
+  }
+}
+
 # hosts -> frd_me_rpi5:8080 (Phase 9, ADR-0033, Increment 3) — the host-health publishers on msa2
 # + nas POST their zpool/disk/failed-unit status to Gatus's push API on the Pi (the dead-man's-
 # switch receiver). Source is the `hosts` aggregate (msa2 + nas; kopia too — harmless, and

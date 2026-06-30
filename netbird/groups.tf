@@ -469,3 +469,11 @@ resource "netbird_group" "scar_kestra" { name = "scar_kestra" }
 # nextcloud to consume; egress (yt-dlp -> googlevideo) is plain through the sidecar netns. Identity-only group
 # — the policy DESTINATION; the pod consumes nothing over the mesh. SQLite/files backend, no DB container.
 resource "netbird_group" "scar_ytqueue" { name = "scar_ytqueue" }
+# srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for msa2's host-side
+# ytqueue->Jellyfin rescan timer (it POSTs /Library/Refresh so downloads appear without a manual scan).
+# peers-MANAGED (the srv_acc_gitlab pattern): msa2 enrolled long ago, so it joins here declaratively
+# (auto_groups can't retag it). Machine-to-machine; humans stay on acc_jellyfin (ADR-0013).
+resource "netbird_group" "srv_acc_jellyfin" {
+  name  = "srv_acc_jellyfin"
+  peers = [data.netbird_peer.msa2.id]
+}
