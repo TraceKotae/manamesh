@@ -25,17 +25,18 @@ canonical **3-cycle mesh rollout** (tofu identity → nix pod → tofu DNS).
 - **`target` is a per-job field** mapped by a declarative **target registry** (subfolder / Jellyfin library /
   retention) — the one source of truth that the submission and the age-prune both derive from.
 - **PO tokens** — yt-dlp's `tv` default needs no PO token, so the stock path frequently works
-  token-free; **bgutil-pot** (the **jim60105 Rust port** — actively maintained, single binary; the canonical
-  Brainicism provider is stale since 2024) is the **backstop**. **yt-dlp freshness**: pin the image **but** let `YTP_YTDLP_AUTO_UPDATE` refresh yt-dlp at
+  token-free; **bgutil** (`brainicism/bgutil-ytdlp-pot-provider`, pinned to the SAME version as YTPTube's
+  bundled bgutil plugin — currently `1.3.1`; a major-version mismatch makes the plugin refuse the provider)
+  is the **backstop**. **yt-dlp freshness**: pin the image **but** let `YTP_YTDLP_AUTO_UPDATE` refresh yt-dlp at
   runtime — the **felddy/Foundry auto-download precedent (ADR-0028)**, a bounded documented exception to
   strict pinning (ADR-0010).
-- **Storage** — the NAS `tank/media` mirror, as a **subtree** (`tank/media/youtube/` beside `movies/`), **not**
+- **Storage** — the NAS `tank/media` mirror, as a **subtree** (`tank/media/Youtube/` beside `Movies/`), **not**
   a new dataset and **not** msa2 NVMe (keeps a churny cache off the single unmirrored OS disk; reuses the
   existing Jellyfin/Nextcloud mounts). YTPTube runs `user: "33:33"` so downloads land group-uniform on the
   `33:33 2775` setgid tree. Config on msa2 NVMe (ADR-0014).
 - **Exposure** — mesh-only `acc_ytqueue → scar_ytqueue:443` (nginx terminates the wildcard, ADR-0006/0012),
   `acc_baseline` posture-gated, **Daniel-only**. The mesh is the auth gate (no app login in v1).
-- **Eviction** — per-target **age-based** (`youtube` ~30d, `movies` permanent), **no quota**. The prune is a
+- **Eviction** — per-target **age-based** (`Youtube` ~30d, `Movies` permanent), **no quota**. The prune is a
   host-root `find` over NFS (`no_root_squash`) next to the curated library, so it **must** be defensively
   scoped to the named transient targets (lands with the prune PR).
 - **Backups** — **none** (ADR-0011 exemption, recorded in `app/ytqueue/README.md`): bulk downloads are
@@ -71,7 +72,9 @@ canonical **3-cycle mesh rollout** (tofu identity → nix pod → tofu DNS).
   subtree inherits `tank/media`'s backup-exempt + no-snapshot properties for free.
 - **Storage on msa2 NVMe** — rejected: keeps the churny cache off the single critical disk and reuses the
   existing `tank/media` + Jellyfin + Nextcloud mounts.
-- **Brainicism bgutil provider** (the canonical TypeScript one) — rejected: last release March 2024, stale;
-  the jim60105 Rust port is the maintained, protocol-compatible drop-in.
+- **The jim60105 Rust bgutil provider** (`ghcr.io/jim60105/bgutil-pot`) — rejected after a live test: its
+  `v0.8.x` major-mismatches YTPTube's bundled Brainicism plugin (`1.3.1`), so the plugin refuses it and the
+  backstop fails when a token is required. The provider must version-match the bundled plugin — hence
+  Brainicism `1.3.1` (recency misled the first pick; the version pairing is what matters).
 - **App-level auth (`YTP_AUTH_*`)** — deferred: the mesh ACL is the Daniel-only gate and app-auth would add
   friction to the very submission path the portal exists for. A clean later hardening.

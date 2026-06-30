@@ -62,13 +62,18 @@ services:
       - /tank/media:/media               # NAS, rw — writes <target>/ as gid 33 (jellyfin reads :ro, nextcloud rw)
     restart: unless-stopped
 
-  # bgutil-pot — the PO-token PROVIDER (jim60105 Rust port: actively maintained — v0.8.1 Mar 2026 — and a
-  # single static binary; the canonical Brainicism provider is stale since 2024). The reliability BACKSTOP:
-  # yt-dlp's tv-default client usually needs no PO token, but a YTPTube preset points yt-dlp's pre-installed bgutil plugin at this provider
-  # (--extractor-args "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"; README). Stateless; listens
-  # :4416 in the shared netns. Egress (the BotGuard attestation to google) is plain through the sidecar netns.
+  # bgutil-pot — the PO-token PROVIDER. ⭐ MUST version-match YTPTube's bundled bgutil PLUGIN (the Brainicism
+  # plugin, currently v1.3.1): a MAJOR-version mismatch makes the plugin refuse the provider (the live log
+  # warns "plugin and HTTP server major versions are mismatched ... to proceed"). So this is Brainicism's OWN
+  # provider pinned to 1.3.1 — NOT the jim60105 Rust port (v0.8.x, a separate version lineage that major-
+  # mismatches the 1.x plugin; downloads still succeed via the tv-default that needs no token, but the BACKSTOP
+  # silently fails when one IS required). When bumping YTPTube or this image, keep BOTH on the same bgutil
+  # version (Renovate may drift them — re-check the live log for the mismatch warning). The reliability
+  # BACKSTOP: tv-default usually needs no PO token, but a YTPTube preset points the
+  # plugin here (--extractor-args "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"; README). Listens
+  # :4416 in the shared netns; egress (the BotGuard attestation to google) is plain through the sidecar netns.
   bgutil:
-    image: ghcr.io/jim60105/bgutil-pot:v0.8.1@sha256:289d82576a24bb68bac6f19f499facc74b494f04eb499ae6fa51b27c77c64d31
+    image: brainicism/bgutil-ytdlp-pot-provider:1.3.1@sha256:1aaa43a0ca72dfca6a6d2129a0fb4a23465c25adb1b043f8aff829a20825646b
     container_name: ytqueue-bgutil
     network_mode: "service:sidecar"      # ⭐ same netns -> yt-dlp reaches it on 127.0.0.1:4416
     depends_on:

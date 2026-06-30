@@ -22,7 +22,7 @@ today's sink; **Jellyfin and Nextcloud are downstream consumers** of that tree, 
   *Backups*).
 - **Downloads** — the NAS `tank/media` dataset, bind-mounted **read-write** at `/media`
   (`YTP_DOWNLOAD_PATH=/media`); files land in `<target>/` subfolders. A **subtree of the existing media
-  library** (not a new dataset): `tank/media/youtube/` beside `tank/media/movies/`. `tank/media` is
+  library** (not a new dataset): `tank/media/Youtube/` beside `tank/media/Movies/`. `tank/media` is
   `33:33 2775` (setgid), so YTPTube (running `33:33`) lands files group-uniform with the rest of the library —
   Jellyfin reads them `:ro`, Nextcloud reads/writes as uid 33. **Not** Kopia-backed (mirror-protected +
   re-acquirable, the jellyfin precedent).
@@ -32,7 +32,7 @@ today's sink; **Jellyfin and Nextcloud are downstream consumers** of that tree, 
 
 **Mixed Nextcloud view is intentional** — because the youtube subtree sits *under* `tank/media`, Nextcloud's
 "Media" external storage shows it too, so downloads are reachable for desktop sync + the mobile NC app. To
-*keep* a clip past its retention, move it out of `youtube/` into a permanent target.
+*keep* a clip past its retention, move it out of `Youtube/` into a permanent target.
 
 ## The target registry (the contract)
 The single source of truth for *where a job lands, which Jellyfin library shows it, and how long it lives*.
@@ -41,8 +41,8 @@ from it. v1:
 
 | target | subfolder (`folder`) | retention | Jellyfin library | preset |
 |---|---|---|---|---|
-| `youtube` | `youtube/` | age ~30d (transient) | "YouTube" | media-server (`.nfo`) + bgutil |
-| `movies` | `movies/` | permanent | "Movies" (TMDB) | media-server (`.nfo`) + bgutil |
+| `Youtube` | `Youtube/` | age ~30d (transient) | "YouTube" | media-server (`.nfo`) + bgutil |
+| `Movies` | `Movies/` | permanent | "Movies" (TMDB) | media-server (`.nfo`) + bgutil |
 
 `music-videos` is deferred until wanted (a one-row add + a Jellyfin library + a preset). The **age-prune**
 (a defensively-scoped `systemd` timer over the transient targets) lands in a follow-up PR and derives its
@@ -62,14 +62,16 @@ recorded here. They agree with the registry above **by convention**.
    - **per-job watchdog** (there is no per-job timeout in this tool class — the #1 structural risk):
      `--socket-timeout 30 --retries 10 --fragment-retries 20`.
 2. **Jellyfin libraries** (Dashboard → Libraries). One library per target pointed at the subfolder:
-   - `youtube/` → content type **Movies**, **online metadata agents OFF**, **NFO reader ON** (Jellyfin reads
+   - `Youtube/` → content type **Movies**, **online metadata agents OFF**, **NFO reader ON** (Jellyfin reads
      yt-dlp's `.nfo` richest in a Movies/Shows library, not *Home Videos*);
-   - `movies/` → your normal Movies library (TMDB on) — already set up.
+   - `Movies/` → your normal Movies library (TMDB on) — already set up.
 
 ## Reliability — PO tokens, freshness
 - **yt-dlp defaults to the `tv` client, which needs no PO token**, so the stock path frequently works
-  token-free. **bgutil is the BACKSTOP** — wired by the preset above. Provider = `jim60105/bgutil-pot` (the Rust port: actively maintained,
-  single static binary; the canonical Brainicism provider is stale since 2024).
+  token-free. **bgutil is the BACKSTOP** — wired by the preset above. Provider = `brainicism/bgutil-ytdlp-pot-provider` pinned to **the same
+  version as YTPTube's bundled bgutil plugin** (currently `1.3.1`): a major-version mismatch makes the plugin
+  refuse the provider (caught live — the jim60105 Rust port `v0.8.x` major-mismatched the `1.x` plugin). Keep
+  both on the same bgutil version when bumping either.
 - **yt-dlp
   freshness**: `YTP_YTDLP_AUTO_UPDATE=true` refreshes yt-dlp at runtime (the felddy/Foundry
   auto-download precedent, ADR-0028) — a documented exception to strict image-pinning. Monitor monthly.
@@ -96,7 +98,7 @@ Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw setup_k
 
 ## Image
 Four **upstream** images (Renovate-bumped digest pins, ADR-0010), not pipeline-built — **no DOCKER_CONFIG**,
-no pin-bot: `ghcr.io/arabcoders/ytptube`, `ghcr.io/jim60105/bgutil-pot`, `netbirdio/netbird`, `nginx:alpine`.
+no pin-bot: `ghcr.io/arabcoders/ytptube`, `brainicism/bgutil-ytdlp-pot-provider`, `netbirdio/netbird`, `nginx:alpine`.
 yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the image pin.
 
 ## Follow-ons (separate PRs)
