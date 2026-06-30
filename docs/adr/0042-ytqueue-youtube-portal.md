@@ -1,0 +1,77 @@
+# 42. ytqueue: a sequential YouTube download-job portal
+
+- Status: Accepted
+- Date: 2026-06-30
+- Deciders: Daniel
+
+## Context
+
+The shape this converged on: a **sequential
+download-job portal** that pulls any YouTube video into the media tree.
+
+The decision that usually dominates here — download robustness — is handled by tool choice plus a runtime-freshness exception, below. And the
+consumers already exist: **Jellyfin** (ADR-0040) and **Nextcloud** both already read the NAS `tank/media`
+dataset, so this is **one new pod feeding existing consumers**, not a media stack.
+
+## Decision
+
+Add **ytqueue** as a per-service H2S pod on msa2 (ADR-0003) — the **vaultwarden/jellyfin class** (sidecar +
+app + nginx, SQLite, no DB container) **plus a 4th internal container** (the bgutil POT provider) — via the
+canonical **3-cycle mesh rollout** (tofu identity → nix pod → tofu DNS).
+
+- **Engine `yt-dlp`, tool YTPTube** (`ghcr.io/arabcoders/ytptube`) — a WebUI + REST queue purpose-built for
+  this. **Sequential** (`YTP_MAX_WORKERS=1`). The browser extension and a future Kestra flow (ADR-0041) hit
+  the **same** source-agnostic API.
+- **`target` is a per-job field** mapped by a declarative **target registry** (subfolder / Jellyfin library /
+  retention) — the one source of truth that the submission and the age-prune both derive from.
+- **PO tokens** — yt-dlp's `tv` default needs no PO token, so the stock path frequently works
+  token-free; **bgutil-pot** (the **jim60105 Rust port** — actively maintained, single binary; the canonical
+  Brainicism provider is stale since 2024) is the **backstop**. **yt-dlp freshness**: pin the image **but** let `YTP_YTDLP_AUTO_UPDATE` refresh yt-dlp at
+  runtime — the **felddy/Foundry auto-download precedent (ADR-0028)**, a bounded documented exception to
+  strict pinning (ADR-0010).
+- **Storage** — the NAS `tank/media` mirror, as a **subtree** (`tank/media/youtube/` beside `movies/`), **not**
+  a new dataset and **not** msa2 NVMe (keeps a churny cache off the single unmirrored OS disk; reuses the
+  existing Jellyfin/Nextcloud mounts). YTPTube runs `user: "33:33"` so downloads land group-uniform on the
+  `33:33 2775` setgid tree. Config on msa2 NVMe (ADR-0014).
+- **Exposure** — mesh-only `acc_ytqueue → scar_ytqueue:443` (nginx terminates the wildcard, ADR-0006/0012),
+  `acc_baseline` posture-gated, **Daniel-only**. The mesh is the auth gate (no app login in v1).
+- **Eviction** — per-target **age-based** (`youtube` ~30d, `movies` permanent), **no quota**. The prune is a
+  host-root `find` over NFS (`no_root_squash`) next to the curated library, so it **must** be defensively
+  scoped to the named transient targets (lands with the prune PR).
+- **Backups** — **none** (ADR-0011 exemption, recorded in `app/ytqueue/README.md`): bulk downloads are
+  mirror-protected + re-acquirable (the jellyfin `tank/media` precedent), and `/config` is re-creatable.
+
+## Consequences
+
+- Adds one always-on pod, one mesh peer (`ytqueue`), one DNS record, one Gatus probe, and **one extra
+  internal container** (bgutil) beyond the standard H2S three.
+- **In-app config is not declarative** (like Jellyfin libraries / Foundry worlds): the YTPTube presets (format,
+  the bgutil `--extractor-args`, the `--socket-timeout/--retries` watchdog, `.nfo` output) and the per-target
+  Jellyfin libraries are set once and recorded in `app/ytqueue/README.md`.
+- **yt-dlp drifts from the pinned image at runtime** by design; the image digest
+  still pins everything else.
+- **The age-prune runs as host-root over `no_root_squash` NFS** next to the movie library — one typo from
+  wiping it — so it is hardcoded-path + `[ -d … ] || exit 1` + `-mindepth 1`, scoped to the named target only.
+- **No per-job timeout exists in this tool class** (a wedged job blocks the single lane) → a queue-depth /
+  oldest-running-age **ntfy alarm** compensates (follow-up; "alert me, I cancel" in v1).
+- **Mixed Nextcloud view is intentional** — the youtube subtree shows in the "Media" external storage, so
+  downloads are reachable for desktop sync + the mobile app; prune deletes propagate there.
+- **Mesh-only consumption** — submitting/serving devices must run NetBird (the Jellyfin constraint, ADR-0040).
+
+## Alternatives considered
+
+- **MeTube** (proven, `folder` API) — rejected: no native PO-token/bgutil and no `.nfo`. The fallback if
+  YTPTube's bus-factor bites.
+- **ytdl-sub** — native variable per-job target + lightest, but a **CLI with no HTTP API**; the fallback if we
+  ever want the engine fully behind our own contract (a thin shim / Kestra shelling out).
+- **Cobalt** — own (non-yt-dlp) extractor, but public instance YouTube-blocked, self-host IP-blocked under
+  load, returns a stream not a library file. Wrong shape.
+- **Tube Archivist** (fixed channel/video layout, Elasticsearch+Redis) — wrong shape, wrong weight.
+- **A separate `tank/youtube` ZFS dataset** — rejected: age-only eviction needs no per-dataset quota, and the
+  subtree inherits `tank/media`'s backup-exempt + no-snapshot properties for free.
+- **Storage on msa2 NVMe** — rejected: keeps the churny cache off the single critical disk and reuses the
+  existing `tank/media` + Jellyfin + Nextcloud mounts.
+- **Brainicism bgutil provider** (the canonical TypeScript one) — rejected: last release March 2024, stale;
+  the jim60105 Rust port is the maintained, protocol-compatible drop-in.
+- **App-level auth (`YTP_AUTH_*`)** — deferred: the mesh ACL is the Daniel-only gate and app-auth would add
+  friction to the very submission path the portal exists for. A clean later hardening.

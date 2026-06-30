@@ -175,6 +175,12 @@
     # member of the kestra-exec GROUP via compose group_add) can traverse it to the group-rw socket.
     "d /var/lib/kestra/exec 0700 1100 1100 -"
     "d /var/lib/kestra/run 0750 1100 1100 -"
+    # ytqueue (the YouTube download portal, ADR-0042): YTPTube runs as 33:33 (the tank/media NFS gid contract),
+    # so /config must be 33-owned — else docker creates the bind-mount source as root:root and the app can't
+    # write. Holds SQLite history + presets + the auto-updated yt-dlp. The download tree is the NAS tank/media
+    # (nas-side perms), never here. Backup-EXEMPT: history transient, presets re-creatable (app/ytqueue/README.md).
+    "d /var/lib/ytqueue 0750 33 33 -"
+    "d /var/lib/ytqueue/config 0750 33 33 -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -808,6 +814,36 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec jellyfin-nginx nginx -s reload || true
+    '';
+  };
+
+  # ytqueue — the YouTube download-job portal (app/ytqueue/, ADR-0042), mesh-only. H2S pod (the jellyfin/
+  # vaultwarden shape: sidecar + app + nginx) PLUS a 4th internal container, the bgutil POT provider. SQLite
+  # backend, so NO db container + NO db secret — the ONLY secret is the NB setup key. Config on msa2 NVMe at
+  # /var/lib/ytqueue/config (tmpfiles above, 33:33 — the app runs as 33:33); the download tree is the NAS
+  # tank/media subtree, bind-mounted rw (app/ytqueue/compose.yaml), gid-33 group-uniform with the rest of the
+  # library. Daniel-only inbound (acc_ytqueue -> :443). yt-dlp refreshes itself at runtime (YTP_YTDLP_AUTO_UPDATE); the images are pinned. Backup-EXEMPT (tank/media mirror-protected, /config re-creatable
+  # — app/ytqueue/README.md). Upstream images (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  sops.secrets."ytqueue_nb_setup_key".sopsFile = ../../app/ytqueue/secrets.yaml;
+  sops.templates."ytqueue-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."ytqueue_nb_setup_key"}";
+
+  manamesh.pods.ytqueue = {
+    enable = true;
+    dir = ../../app/ytqueue;
+    netbird.keyFile = config.sops.templates."ytqueue-nb.env".path;
+  };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
+  systemd.paths.ytqueue-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.ytqueue-cert-reload = {
+    description = "Reload ytqueue's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec ytqueue-nginx nginx -s reload || true
     '';
   };
 

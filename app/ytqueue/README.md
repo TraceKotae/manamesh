@@ -1,0 +1,106 @@
+# app/ytqueue — YTPTube: a sequential YouTube download-job portal (mesh-only)
+
+A **portal you submit download jobs to.** Submit `{url, folder:<target>, preset}` to the REST API; YTPTube
+runs the jobs **one at a time** (yt-dlp engine) and writes each file to `/tank/media/<target>/` for the
+already-live **Jellyfin** + **Nextcloud** to consume. ADR-0042.
+
+H2S pod (the vaultwarden/jellyfin shape: sidecar + app + nginx) **+ a 4th internal container** (the bgutil
+POT provider). Only `nginx` is inbound on `wt0:443` (`acc_ytqueue -> :443`); the app binds `127.0.0.1:8081`
+in the shared netns; bgutil binds `127.0.0.1:4416`. No DB container — YTPTube's state is SQLite under
+`/config`.
+
+## The concept — output-decoupled
+The portal's contract is *"take a job, run it, write the file to the configured sink."* `/tank/media` is
+today's sink; **Jellyfin and Nextcloud are downstream consumers** of that tree, not part of the portal.
+- **Sequential (`YTP_MAX_WORKERS=1`)**.
+- **`target` is a per-job field** — `{url, folder:<target>, preset}`. The browser extension submits it today;
+  a future Kestra flow (ADR-0041) POSTs the *same* job to the *same* API — the portal never knows which.
+
+## Storage
+- **Config** — msa2 NVMe at `/var/lib/ytqueue/config` (`/config`): SQLite job history + presets + the
+  auto-updated yt-dlp binary. Owned `33:33` (the app runs as `33:33`). **Not** backed up (re-creatable — see
+  *Backups*).
+- **Downloads** — the NAS `tank/media` dataset, bind-mounted **read-write** at `/media`
+  (`YTP_DOWNLOAD_PATH=/media`); files land in `<target>/` subfolders. A **subtree of the existing media
+  library** (not a new dataset): `tank/media/youtube/` beside `tank/media/movies/`. `tank/media` is
+  `33:33 2775` (setgid), so YTPTube (running `33:33`) lands files group-uniform with the rest of the library —
+  Jellyfin reads them `:ro`, Nextcloud reads/writes as uid 33. **Not** Kopia-backed (mirror-protected +
+  re-acquirable, the jellyfin precedent).
+- **Temp** — `YTP_TEMP_PATH=/media/.ytptube-tmp`, the **same filesystem** as the final tree, so completion is
+  an atomic rename (no cross-fs copy of a multi-GB file). Hidden (`.`-prefixed); the prune + Jellyfin
+  libraries ignore it.
+
+**Mixed Nextcloud view is intentional** — because the youtube subtree sits *under* `tank/media`, Nextcloud's
+"Media" external storage shows it too, so downloads are reachable for desktop sync + the mobile NC app. To
+*keep* a clip past its retention, move it out of `youtube/` into a permanent target.
+
+## The target registry (the contract)
+The single source of truth for *where a job lands, which Jellyfin library shows it, and how long it lives*.
+The submission (`folder` + `preset`) and the age-prune (the transient targets + their retention) both derive
+from it. v1:
+
+| target | subfolder (`folder`) | retention | Jellyfin library | preset |
+|---|---|---|---|---|
+| `youtube` | `youtube/` | age ~30d (transient) | "YouTube" | media-server (`.nfo`) + bgutil |
+| `movies` | `movies/` | permanent | "Movies" (TMDB) | media-server (`.nfo`) + bgutil |
+
+`music-videos` is deferred until wanted (a one-row add + a Jellyfin library + a preset). The **age-prune**
+(a defensively-scoped `systemd` timer over the transient targets) lands in a follow-up PR and derives its
+allowlist from this table.
+
+## In-app setup (not declarative — like Jellyfin libraries / Foundry worlds)
+YTPTube presets and Jellyfin libraries live in their apps' state (persist in `/config`), set once and
+recorded here. They agree with the registry above **by convention**.
+
+1. **YTPTube presets** (Settings → Presets). Create one media-server preset (used by both targets), with
+   yt-dlp command options:
+   - format + remux to a container Jellyfin likes (e.g. `bestvideo*+bestaudio/best`, merge to mp4/mkv);
+   - write Jellyfin sidecars: `.nfo` + thumbnail + `.info.json` (YTPTube ships a media-servers preset as the
+     starting point — adapt it);
+   - **PO-token backstop**: `--extractor-args "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"`
+     (the bgutil plugin is pre-installed; this points it at the provider sibling);
+   - **per-job watchdog** (there is no per-job timeout in this tool class — the #1 structural risk):
+     `--socket-timeout 30 --retries 10 --fragment-retries 20`.
+2. **Jellyfin libraries** (Dashboard → Libraries). One library per target pointed at the subfolder:
+   - `youtube/` → content type **Movies**, **online metadata agents OFF**, **NFO reader ON** (Jellyfin reads
+     yt-dlp's `.nfo` richest in a Movies/Shows library, not *Home Videos*);
+   - `movies/` → your normal Movies library (TMDB on) — already set up.
+
+## Reliability — PO tokens, freshness
+- **yt-dlp defaults to the `tv` client, which needs no PO token**, so the stock path frequently works
+  token-free. **bgutil is the BACKSTOP** — wired by the preset above. Provider = `jim60105/bgutil-pot` (the Rust port: actively maintained,
+  single static binary; the canonical Brainicism provider is stale since 2024).
+- **yt-dlp
+  freshness**: `YTP_YTDLP_AUTO_UPDATE=true` refreshes yt-dlp at runtime (the felddy/Foundry
+  auto-download precedent, ADR-0028) — a documented exception to strict image-pinning. Monitor monthly.
+- **Cookies** — none by default.
+
+## Access
+`acc_ytqueue -> scar_ytqueue:443` (`netbird/policies.tf`), `acc_baseline` posture-gated — ytqueue's entire
+inbound mesh surface. **Daniel-only** (nixmain + daniel-pixel6 + winmain + nixsurfer); a download portal has
+no friend audience. The mesh IS the auth gate (v1 has no app-level login — the submission path stays
+frictionless for the extension); optional hardening is `YTP_AUTH_*` basic-auth later. The submitting device
+must run NetBird.
+
+## Secrets
+`secrets.yaml` holds only `ytqueue_nb_setup_key` (the NB setup key; sops, decrypted by msa2 + the admin set).
+Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw setup_key_ytqueue` on the Pi →
+`nix develop --command sops app/ytqueue/secrets.yaml`.
+
+## Backups — EXEMPT (recorded here per onboarding §10 / ADR-0011)
+**No `modules/backup-jobs.nix` entry.** Both data locations are non-backed by design:
+- `tank/media/<target>/` — the bulk downloads: the ZFS mirror protects them and they are re-acquirable
+  (the jellyfin `tank/media` precedent, already backup-exempt).
+- `/var/lib/ytqueue/config` — disposable: the SQLite history is transient, and the presets are re-created
+  from the *In-app setup* section above (the kestra precedent — disposable state, DR = redeploy + reconfigure).
+
+## Image
+Four **upstream** images (Renovate-bumped digest pins, ADR-0010), not pipeline-built — **no DOCKER_CONFIG**,
+no pin-bot: `ghcr.io/arabcoders/ytptube`, `ghcr.io/jim60105/bgutil-pot`, `netbirdio/netbird`, `nginx:alpine`.
+yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the image pin.
+
+## Follow-ons (separate PRs)
+- **Cycle 3** — DNS (`ytqueue.manamesh.org`) + the Gatus probe + the `srv_acc_monitor_tcp` grant.
+- **Prune** — the per-target age-prune `systemd` timer (defensively scoped to the named transient targets).
+- **Stuck-job alarm** — a queue-depth / oldest-running-age check → ntfy (the no-per-job-timeout compensator).
+- **Browser extension** (`app/ytqueue/extension/`) — bookmarklet first, then an MV3 extension with a target picker.

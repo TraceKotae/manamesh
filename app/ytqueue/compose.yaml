@@ -1,0 +1,95 @@
+# app/ytqueue/ — YTPTube: a sequential YouTube download-job portal, mesh-only, in-house TLS.
+#
+# H2S pod (the vaultwarden/jellyfin class, ADR-0003/0006/0012) + a 4th INTERNAL container: sidecar +
+# ytptube + bgutil-pot + nginx share the sidecar's ONE network namespace, so they reach each other on
+# 127.0.0.1 — ytptube :8081, bgutil :4416, nginx :443. Only nginx is reachable inbound (wt0:443 over the
+# mesh, acc_ytqueue -> :443); a netns guest can't publish a host port. Lifecycle is whole-stack (ADR-0003).
+#
+# WHAT IT DOES: submit {url, folder:<target>, preset} to the REST API (the browser extension/bookmarklet, or
+# a future Kestra flow); YTPTube runs ONE job at a time (YTP_MAX_WORKERS=1) and writes the file to
+# /tank/media/<target>/ for the already-live jellyfin + nextcloud to consume. yt-dlp is the engine; bgutil-pot
+# is the PO-token BACKSTOP (the yt-dlp tv-default usually needs none). Downloads land on the NAS (NFS, gid 33);
+# config on msa2 NVMe. The target registry + the age-prune are documented in README.md (the prune lands in a
+# follow-up). NOT backed up — tank/media is mirror-protected + re-acquirable, /config is re-creatable (README).
+#
+# Upstream images (Renovate-bumped, docker:pinDigests) — no pipeline build, no DOCKER_CONFIG.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `ytqueue`). Kernel-mode WireGuard is MANDATORY to
+  # serve netns-sharing siblings (ADR-0003). Block mirrors app/jellyfin.
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:201ce4bfa4f72c458db8a75db2dbb6929bed3a16f5150ce44f9ef3a49998a3fb
+    container_name: ytqueue-sidecar
+    hostname: ytqueue                    # mesh peer name -> the netbird_peer "ytqueue" data source (cycle 3 DNS record)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: ytqueue
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # YTPTube — the queue + REST API + status UI + yt-dlp. Runs as 33:33 (NOT root, the image's documented
+  # non-root mode) so downloads on the NAS land group-uniform with the rest of tank/media (33:33 2775 setgid;
+  # the nextcloud-writes-as-uid-33 contract). The bgutil yt-dlp PLUGIN is pre-installed in this image; the
+  # PROVIDER is the bgutil sibling below, wired by a YTPTube preset (README). Binds 127.0.0.1:8081 in the
+  # shared netns (nginx owns :443). /config on msa2 NVMe (SQLite history + presets + the auto-updated yt-dlp);
+  # the download tree is the NAS tank/media, bind-mounted rw. Temp + final share the SAME fs so completion is
+  # an atomic rename (no cross-fs copy of a multi-GB file).
+  app:
+    image: ghcr.io/arabcoders/ytptube:v2.5.8@sha256:8790aaf2b0fccce127475196f0f3862403ef8ca24d87d0b12451ef4ef50869ce
+    container_name: ytqueue-app
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    user: "33:33"                        # ⭐ write tank/media as gid 33 (the nextcloud/recordings NFS contract)
+    environment:
+      YTP_PORT: "8081"
+      YTP_MAX_WORKERS: "1"               # ⭐ SEQUENTIAL
+      YTP_DOWNLOAD_PATH: /media          # -> /tank/media; the per-job `folder` is the target subfolder
+      YTP_TEMP_PATH: /media/.ytptube-tmp # SAME fs as the final tree -> completion is an atomic rename
+      YTP_YTDLP_AUTO_UPDATE: "true"      # ⭐ yt-dlp freshness (ADR-0028 felddy precedent); persists in /config
+    volumes:
+      - /var/lib/ytqueue/config:/config  # NVMe — SQLite history + presets + the auto-updated yt-dlp binary
+      - /tank/media:/media               # NAS, rw — writes <target>/ as gid 33 (jellyfin reads :ro, nextcloud rw)
+    restart: unless-stopped
+
+  # bgutil-pot — the PO-token PROVIDER (jim60105 Rust port: actively maintained — v0.8.1 Mar 2026 — and a
+  # single static binary; the canonical Brainicism provider is stale since 2024). The reliability BACKSTOP:
+  # yt-dlp's tv-default client usually needs no PO token, but a YTPTube preset points yt-dlp's pre-installed bgutil plugin at this provider
+  # (--extractor-args "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"; README). Stateless; listens
+  # :4416 in the shared netns. Egress (the BotGuard attestation to google) is plain through the sidecar netns.
+  bgutil:
+    image: ghcr.io/jim60105/bgutil-pot:v0.8.1@sha256:289d82576a24bb68bac6f19f499facc74b494f04eb499ae6fa51b27c77c64d31
+    container_name: ytqueue-bgutil
+    network_mode: "service:sidecar"      # ⭐ same netns -> yt-dlp reaches it on 127.0.0.1:4416
+    depends_on:
+      - sidecar
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies YTPTube on loopback with
+  # WebSocket upgrade for the live queue stream — ADR-0006/0012; config/nginx.conf. Gated on app *started*
+  # (NOT healthy) so a slow first-run can't block `up -d`.
+  nginx:
+    image: nginx:alpine@sha256:54f2a904c251d5a34adf545a72d32515a15e08418dae0266e23be2e18c66fefa
+    container_name: ytqueue-nginx
+    network_mode: "service:sidecar"
+    depends_on:
+      app:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:
