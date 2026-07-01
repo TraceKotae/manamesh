@@ -55,7 +55,7 @@ services:
     # No ports: — inbound is mesh-only via the shared netns (ADR-0016).
 
   tts-engine:
-    image: registry.manamesh.org/manamesh/manamesh/tts-engine:0000000@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: registry.manamesh.org/manamesh/manamesh/tts-engine:3fb3c15d@sha256:b6f3b24dee40dd57b1e309f947a3accdc11fc13c1ff363185b20241f2353afba
     container_name: tts-engine
     network_mode: "service:sidecar"      # SAME netns -> tts-app reaches it on 127.0.0.1:8004
     depends_on:
