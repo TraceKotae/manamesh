@@ -60,6 +60,11 @@ PIN_MAP = {
     "dnd-worker": {"dnd-worker": ["ci/recording-pipeline.yml", "ci/recording-transcribe.yml", "ci/recording-meetings.yml", "app/dnd-worker/compose.yaml"]},
     "craig": {"craig": ["app/craig/compose.yaml"]},
     "craig-export": {"craig-export": ["app/craig/compose.yaml"]},
+    # tts portal: two first-party images in one compose (the portal + the Chatterbox engine,
+    # ADR-0043). Distinct names (tts-app vs tts-engine), so repin()'s trailing-colon regex pins
+    # each independently — no cross-match (the craig/craig-export precedent).
+    "tts-app": {"tts-app": ["app/tts/compose.yaml"]},
+    "tts-engine": {"tts-engine": ["app/tts/compose.yaml"]},
 }
 
 

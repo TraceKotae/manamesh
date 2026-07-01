@@ -1,0 +1,98 @@
+# tts CI — blocking pytest gate on the portal app, then rootless-BuildKit build+push of BOTH
+# custom images to registry.manamesh.org (ADR-0017/0025): tts-app (the portal) and tts-engine
+# (Chatterbox, built first-party — no upstream image exists). Included by the ROOT .gitlab-ci.yml
+# of the monorepo mirror; every job gates on app/tts/** changes so an unrelated push makes no jobs.
+#
+# Tag = short commit SHA (deterministic + traceable, never :latest). The digests are bumped by the
+# CI pin-bot (ADR-0031, the *:pin jobs below) — one GitHub pin-PR per image, which you merge.
+
+# ---- Stage 1: blocking quality gate (portal app only) -----------------------
+# The engine is upstream code (build-only, no unit gate). A red portal test stops the portal image
+# from ever reaching the registry.
+tts-app:test:
+  stage: test
+  image: python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/tts/app/**/*
+  script:
+    # httpx: fastapi TestClient transport (also the portal's engine client — already a runtime dep).
+    - pip install --no-cache-dir -r app/tts/app/requirements.txt pytest httpx
+    - cd app/tts && python -m pytest app/test_main.py -v
+
+# ---- Stage 2: rootless BuildKit build + push --------------------------------
+# No privileged, no dind, no docker socket (ADR-0017): moby/buildkit:rootless with the oci-worker
+# process sandbox off (seccomp=unconfined comes from the runner's per-job security_opt).
+.tts-buildkit:
+  stage: build
+  image:
+    name: moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9
+    entrypoint: [""]
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  before_script:
+    # GitLab CI_JOB_TOKEN is a JWT — username/password JSON, NOT base64 (Phase 5.2b gotcha #2).
+    - mkdir -p ~/.docker
+    - printf '{"auths":{"%s":{"username":"%s","password":"%s"}}}'
+      "$CI_REGISTRY" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" > ~/.docker/config.json
+
+tts-app:build:
+  extends: .tts-buildkit
+  needs: ["tts-app:test"]
+  rules:
+    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/tts/Dockerfile
+          - app/tts/app/**/*
+  script:
+    - >-
+      buildctl-daemonless.sh build
+      --frontend dockerfile.v0
+      --local context=app/tts
+      --local dockerfile=app/tts
+      --output type=image,name=$CI_REGISTRY_IMAGE/tts-app:$CI_COMMIT_SHORT_SHA,push=true
+
+# The engine: first-party build of devnen/Chatterbox-TTS-Server (clones upstream at the pinned
+# CHATTERBOX_REF; no test gate — it is upstream code). Its own context/Dockerfile under engine/.
+tts-engine:build:
+  extends: .tts-buildkit
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/tts/engine/**/*
+  script:
+    - >-
+      buildctl-daemonless.sh build
+      --frontend dockerfile.v0
+      --local context=app/tts/engine
+      --local dockerfile=app/tts/engine
+      --output type=image,name=$CI_REGISTRY_IMAGE/tts-engine:$CI_COMMIT_SHORT_SHA,push=true
+
+# ---- Stage 3: pin-bot — open/update the digest pin-PR per image (ADR-0031) --
+tts-app:pin:
+  extends: .open-pin-pr
+  needs: ["tts-app:build"]
+  variables:
+    SVC: tts-app
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/tts/Dockerfile
+          - app/tts/app/**/*
+
+tts-engine:pin:
+  extends: .open-pin-pr
+  needs: ["tts-engine:build"]
+  variables:
+    SVC: tts-engine
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - app/tts/engine/**/*

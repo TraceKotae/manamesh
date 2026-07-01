@@ -1,0 +1,73 @@
+# app/tts — S2S pod: NetBird sidecar + tts-app (portal) + tts-engine (Chatterbox), ONE netns
+# (ADR-0003/0016/0043). No nginx, no DNS, no TLS: clients hit the sidecar's mesh IP on :8000;
+# WireGuard is the encryption, srv_acc_tts -> scar_tts:8000 the access boundary. The Chatterbox
+# engine listens on 127.0.0.1:8004 in the SAME netns — pod-internal, never a mesh surface (the ACL
+# opens only :8000). A human WebUI is a named later H2S upgrade (+nginx +DNS +acc_tts).
+#
+# Both custom images are pipeline-built (ADR-0017/0025): GitLab CI builds them rootless from
+# app/tts/ on the monorepo mirror and pushes registry.manamesh.org/manamesh/manamesh/{tts-app,
+# tts-engine}; the :tag@sha256 digests below are bumped by the pin-bot (ADR-0031) — they start as
+# all-zero placeholders that the FIRST build's pin-PR replaces (the new-pipeline-image bootstrap;
+# the pod is un-pullable until that pin merges, so merge the pod PR and its pin-PR together).
+# msa2's dockerd authenticates via DOCKER_CONFIG on the pod unit (deploy token, hosts/msa2/services.nix).
+
+services:
+  sidecar:
+    # Same digest as the whisper/jellyfin/etc. sidecars (ADR-0010).
+    image: netbirdio/netbird:latest@sha256:201ce4bfa4f72c458db8a75db2dbb6929bed3a16f5150ce44f9ef3a49998a3fb
+    container_name: tts-sidecar
+    hostname: tts                        # peer name in the mesh -> scar_tts
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template tts-nb.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: tts
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel-mode WG: netstack can't serve a netns sibling (ADR-0003)
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+
+  tts-app:
+    image: registry.manamesh.org/manamesh/manamesh/tts-app:0000000@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: tts-app
+    network_mode: "service:sidecar"      # one mesh identity for the pod
+    depends_on:
+      - sidecar
+    environment:
+      TTS_ENGINE_URL: http://127.0.0.1:8004   # loopback to tts-engine in the SAME netns
+      # TTS_DEFAULT_VOICE: set to a real Chatterbox predefined voice once the engine config is settled (README).
+    # 8 PHYSICAL cores, clear of whisper's 0-7 (msa2 SMT siblings are N/N+16, so 8-15 is one thread
+    # on each of 8 distinct cores). The portal is light — it shares the slice with the engine (the
+    # heavy CPU user); tune the split after the live measure (ADR-0043).
+    cpuset: "8-15"
+    mem_limit: 1g
+    volumes:
+      - /var/lib/tts/db:/data/db           # SQLite queue (NVMe hot tier, ADR-0014)
+      - /var/lib/tts/audio:/data/audio     # ephemeral target output (NVMe)
+      - /tank/media/audiobooks:/audiobooks # the audiobook target (NAS bind; the 2775/gid-33 setgid
+                                           # tree gives produced files group 33 for jellyfin/nextcloud)
+    restart: unless-stopped
+    # No ports: — inbound is mesh-only via the shared netns (ADR-0016).
+
+  tts-engine:
+    image: registry.manamesh.org/manamesh/manamesh/tts-engine:0000000@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    container_name: tts-engine
+    network_mode: "service:sidecar"      # SAME netns -> tts-app reaches it on 127.0.0.1:8004
+    depends_on:
+      - sidecar
+    # The synthesis lane (the heavy CPU user). Shares cores 8-15 with tts-app; the image pins
+    # OMP_NUM_THREADS=8 to match. mem covers the model weights + decode buffers (tune after measure).
+    cpuset: "8-15"
+    mem_limit: 8g
+    volumes:
+      - /var/lib/tts/model-cache:/app/hf_cache  # HF weight cache (NVMe; HF_HOME=/app/hf_cache in the image)
+    restart: unless-stopped
+    # No ports: — engine is loopback-only inside the netns; its WebUI stays internal until the H2S upgrade.
+
+volumes:
+  nb-state:
