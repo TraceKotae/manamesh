@@ -41,12 +41,26 @@ from it. v1:
 
 | target | subfolder (`folder`) | retention | Jellyfin library | preset |
 |---|---|---|---|---|
-| `Youtube` | `Youtube/` | age ~30d (transient) | "YouTube" | media-server (`.nfo`) + bgutil |
+| `Youtube` | `Youtube/` | age 60d (transient, ctime) | "YouTube" | media-server (`.nfo`) + bgutil |
 | `Movies` | `Movies/` | permanent | "Movies" (TMDB) | media-server (`.nfo`) + bgutil |
 
 `music-videos` is deferred until wanted (a one-row add + a Jellyfin library + a preset). The **age-prune**
-(a defensively-scoped `systemd` timer over the transient targets) lands in a follow-up PR and derives its
-allowlist from this table.
+is a defensively-scoped `systemd` timer (`hosts/msa2/services.nix`, daily) whose allowlist IS the transient
+rows of this table — see *Retention & prune* below.
+
+### Retention & prune
+`ytqueue-prune.timer` (daily, `hosts/msa2/services.nix`) evicts files older than each transient target's
+retention — **Youtube = 60d** (`Movies/` is permanent, never touched). Notes:
+- **By ctime, not mtime.** yt-dlp's default `--mtime` can backdate a file's mtime to the video's *upload* date
+  (the format string's single-stream fallbacks), which would evict a freshly-downloaded old video at once.
+  `ctime` is the moment the file landed on disk, so retention always means "keep N days **after download**."
+- **Safety.** Runs as root over the `no_root_squash` NFS mount: hardcoded paths, `-mindepth 1`, a `-d` guard,
+  and only the allowlisted subfolders — never the `/tank/media` parent.
+- **Jellyfin.** On an eviction it POSTs `/Library/Refresh` (reusing the rescan's key + grant) so removed items
+  drop from the library (the periodic rescan is `-newer`-based and won't fire on deletions).
+- **Re-downloads.** `archive.log` (on `/config`, outside the prune target) survives a prune, so re-submitting a
+  pruned URL is a **no-op** (yt-dlp treats it as already-downloaded). To deliberately re-pull, first remove its
+  line from `/var/lib/ytqueue/config/archive.log`.
 
 ## In-app setup (not declarative — like Jellyfin libraries / Foundry worlds)
 YTPTube presets and Jellyfin libraries live in their apps' state (persist in `/config`), set once and
@@ -102,7 +116,7 @@ no pin-bot: `ghcr.io/arabcoders/ytptube`, `brainicism/bgutil-ytdlp-pot-provider`
 yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the image pin.
 
 ## Follow-ons (separate PRs)
-- **Cycle 3** — DNS (`ytqueue.manamesh.org`) + the Gatus probe + the `srv_acc_monitor_tcp` grant.
-- **Prune** — the per-target age-prune `systemd` timer (defensively scoped to the named transient targets).
 - **Stuck-job alarm** — a queue-depth / oldest-running-age check → ntfy (the no-per-job-timeout compensator).
 - **Browser extension** (`app/ytqueue/extension/`) — bookmarklet first, then an MV3 extension with a target picker.
+
+Shipped: cycles 1–3 (#378/#379/#380), bgutil version-match (#381), instant Jellyfin rescan (#382), age-prune.

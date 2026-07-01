@@ -890,6 +890,66 @@
     };
   };
 
+  # ytqueue retention prune (ADR-0042 follow-up): daily, defensively-scoped eviction of aged downloads from the
+  # NAS media tree. `transientTargets` is the prune's SAFETY ALLOWLIST — only these named subfolders under
+  # /tank/media are ever touched (Movies is intentionally absent = permanent). msa2 mounts /tank via NFS with
+  # no_root_squash and this runs as root, so every path is hardcoded, -d-guarded, and never the /tank/media
+  # parent (-mindepth 1). Prune is by CTIME not mtime: yt-dlp's default --mtime can backdate a single-stream
+  # file's mtime to the video's UPLOAD date (the format string has non-merged fallbacks), which would evict a
+  # freshly-downloaded old video immediately; ctime is always when the file landed = true "keep N days after
+  # download". The download-archive (dedups re-submits) lives on /config (NVMe), OUTSIDE the target, so a prune
+  # never triggers a re-download. On an eviction, poke Jellyfin (the #382 rescan is -newer-based and won't fire
+  # on deletions), reusing the same sops key + srv_acc_jellyfin grant.
+  systemd.services.ytqueue-prune =
+    let
+      transientTargets = [ { dir = "Youtube"; days = 60; } ];
+      pruneOne = t: ''
+        target="/tank/media/${t.dir}"
+        if [ ! -d "$target" ]; then
+          echo "ytqueue-prune: $target missing - skipping" >&2
+        else
+          evicted=$(find "$target" -mindepth 1 -type f -ctime +${toString t.days} -print -delete || true)
+          find "$target" -mindepth 1 -type d -empty -delete || true
+          if [ -n "$evicted" ]; then
+            echo "ytqueue-prune: evicted from ${t.dir} (>${toString t.days}d since download):"
+            echo "$evicted"
+            pruned=1
+          fi
+        fi
+      '';
+    in
+    {
+      description = "Evict aged ytqueue downloads from /tank/media (per-target retention)";
+      unitConfig.RequiresMountsFor = "/tank/media";
+      serviceConfig.Type = "oneshot";
+      path = [ pkgs.findutils pkgs.curl pkgs.coreutils ];
+      script = ''
+        pruned=
+        ${builtins.concatStringsSep "\n" (map pruneOne transientTargets)}
+        if [ -n "$pruned" ]; then
+          key=$(cat ${config.sops.secrets."jellyfin_refresh_api_key".path})
+          if curl -fsS -m 20 -X POST "https://jellyfin.manamesh.org/Library/Refresh" \
+               -H "Authorization: MediaBrowser Token=$key" >/dev/null; then
+            echo "ytqueue-prune: poked Jellyfin to drop evicted items"
+          else
+            echo "ytqueue-prune: Jellyfin poke failed - evicted items clear on the next rescan/scan" >&2
+          fi
+        else
+          echo "ytqueue-prune: nothing aged out"
+        fi
+      '';
+    };
+
+  systemd.timers.ytqueue-prune = {
+    description = "Daily ytqueue retention prune";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      Persistent = true;
+      RandomizedDelaySec = "15m";
+    };
+  };
+
   # kestra — workflow orchestration (app/kestra/, ADR-0041), replacing the unused n8n. H2S pod (the
   # nextcloud/n8n shape: sidecar + postgres + app + nginx). DB + Kestra internal storage on NVMe
   # (/var/lib/kestra, tmpfiles above); nothing on the NAS. Daniel-only inbound (acc_kestra -> :443). The
