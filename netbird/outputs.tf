@@ -184,3 +184,10 @@ output "setup_key_ytqueue" {
   value     = netbird_setup_key.ytqueue.key
   sensitive = true
 }
+
+# tts — the text-to-speech job portal (ADR-0043). Read on the Pi (`sudo manamesh-tofu output -raw
+# setup_key_tts`) after the identity applies, then into app/tts/secrets.yaml (sops).
+output "setup_key_tts" {
+  value     = netbird_setup_key.tts.key
+  sensitive = true
+}

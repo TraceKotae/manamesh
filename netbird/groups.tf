@@ -336,6 +336,18 @@ resource "netbird_group" "srv_acc_claude_usage" {
   ]
 }
 
+# srv_acc_tts -> scar_tts:8000 (ADR-0043) — SERVER-side reach for the TTS job portal. PEERS-MANAGED (the
+# srv_acc_matrix/srv_acc_claude_usage pattern): the v1 consumer is the already-enrolled kestra worker, and
+# auto_groups only seed at registration, so its membership is declared HERE — NOT seeded by the kestra key
+# (which carries only scar_kestra). kestra flows POST jobs via io.kestra.plugin.core.http.Request from the
+# WORKER netns (the matrix-notify precedent), so the sidecar is what reaches the portal. Machine-to-machine;
+# humans never here (ADR-0013). Later TTS clients (obsidianai voice replies, audiobooks) join with a
+# one-line peers append. (kestra data source: dns.tf.)
+resource "netbird_group" "srv_acc_tts" {
+  name  = "srv_acc_tts"
+  peers = [data.netbird_peer.kestra.id]
+}
+
 # acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 (Phase 8, ADR-0028) — the game
 # table: ONE audience, TWO destinations (the policy lists both scars), because players
 # reach whichever world is currently enabled — the worlds swap, the people don't. Distinct
@@ -469,6 +481,12 @@ resource "netbird_group" "scar_kestra" { name = "scar_kestra" }
 # nextcloud to consume; egress (yt-dlp -> googlevideo) is plain through the sidecar netns. Identity-only group
 # — the policy DESTINATION; the pod consumes nothing over the mesh. SQLite/files backend, no DB container.
 resource "netbird_group" "scar_ytqueue" { name = "scar_ytqueue" }
+# tts — the text-to-speech job-portal pod sidecar (ADR-0043; the whisper S2S class). S2S on :8000 (no
+# nginx/DNS/TLS); srv_acc_tts -> scar_tts:8000 is the access boundary. The pod also carries a Chatterbox
+# engine on 127.0.0.1:8004 (first-party pipeline-built image, pod-internal — never a mesh surface).
+# Identity-only group — the policy DESTINATION; the pod consumes nothing over the mesh. SQLite queue + NVMe
+# audio; permanent audio to tank/media/audiobooks (gid 33) for jellyfin/nextcloud to consume.
+resource "netbird_group" "scar_tts" { name = "scar_tts" }
 # srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for msa2's host-side
 # ytqueue->Jellyfin rescan timer (it POSTs /Library/Refresh so downloads appear without a manual scan).
 # peers-MANAGED (the srv_acc_gitlab pattern): msa2 enrolled long ago, so it joins here declaratively

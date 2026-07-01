@@ -237,6 +237,22 @@ resource "netbird_setup_key" "whisper" {
   ]
 }
 
+# tts — the text-to-speech job portal (app/tts/, ADR-0043). S2S like whisper: no DNS record, so the stable
+# mesh IP matters only to its consumers (the kestra flow's TTS_URL env). Persistent peer; identity survives
+# pod down/up via the nb-state volume. auto_groups seed ONLY scar_tts — the consumer grant (srv_acc_tts) is
+# peers-managed on the already-enrolled kestra peer, NOT seeded here (the srv_acc_whisper lesson).
+# Source-of-truth for NB_SETUP_KEY -> sops app/tts/secrets.yaml.
+resource "netbird_setup_key" "tts" {
+  name           = "scar-tts"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_tts.id,
+  ]
+}
+
 # (dnd-worker's key RETIRED 2026-06-12 with its peer — ADR-0027.)
 
 # craig — Phase 8. H2S pod (the hello/nextcloud class): inbound is acc_craig -> :443 only;
