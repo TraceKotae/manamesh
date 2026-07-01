@@ -1,0 +1,59 @@
+# First TTS client (ADR-0043): submit a synthesis job to the tts portal and read it back, proving the
+# Kestra -> tts mesh path + the portal API end-to-end.
+#
+# How it reaches tts: a native io.kestra.plugin.core.http.Request task runs in the Kestra WORKER JVM,
+# which shares the sidecar netns — so it egresses as the `kestra` peer over the mesh (the
+# srv_acc_tts -> scar_tts:8000 grant). It is NOT a script task, so it does NOT run in the
+# rootless-podman exec sandbox (which is --network none) — the matrix-notify precedent.
+#
+# Addressing: tts is S2S (no DNS record), so the consumer uses the peer's MESH IP (the WHISPER_URL
+# precedent). `tts_url` defaults to the NetBird peer name; if the worker netns does not resolve the
+# bare name, set it to the tts peer's mesh IP (http://100.94.x.y:8000) after the pod enrolls.
+#
+# This proves submit + status round-trips. Synthesis is slow on CPU, so `poll` likely shows
+# pending/processing (the wall-clock measurement is the README verify step). To BLOCK until done, wrap
+# the poll in io.kestra.plugin.core.flow.WaitFor (condition: status == 'done') — confirm its exact
+# syntax against the running Kestra version first (no submit->poll precedent exists in the estate yet).
+id: tts-smoke
+namespace: manamesh
+description: Submit a TTS job to the tts portal and read its status back (mesh-only, the first client).
+
+labels:
+  service: kestra
+  owner: daniel
+
+inputs:
+  - id: text
+    type: STRING
+    defaults: "The estate text-to-speech portal is live."
+  - id: target
+    type: STRING
+    defaults: "ephemeral"
+  - id: voice
+    type: STRING
+    description: Engine voice id; empty uses the portal/target default.
+    defaults: ""
+  - id: tts_url
+    type: STRING
+    description: Base URL of the tts portal on the mesh. Peer name by default; set to the mesh IP (http://100.94.x.y:8000) if the bare name doesn't resolve in the worker netns.
+    defaults: "http://tts:8000"
+
+tasks:
+  # Enqueue the job. The portal returns {"job_id":"..."} immediately (async submit->poll).
+  - id: submit
+    type: io.kestra.plugin.core.http.Request
+    uri: "{{ inputs.tts_url }}/jobs"
+    method: POST
+    contentType: application/json
+    body: '{"text": {{ inputs.text | json }}, "target": {{ inputs.target | json }}, "voice": {{ inputs.voice | json }}}'
+
+  # Read the job back — proves GET /jobs/{id} over the mesh. The HTTP body output is a STRING, so jq
+  # parses it (Kestra: `body | jq('.field') | first`).
+  - id: poll
+    type: io.kestra.plugin.core.http.Request
+    uri: "{{ inputs.tts_url }}/jobs/{{ outputs.submit.body | jq('.job_id') | first }}"
+    method: GET
+
+  - id: report
+    type: io.kestra.plugin.core.log.Log
+    message: "tts job {{ outputs.submit.body | jq('.job_id') | first }} -> {{ outputs.poll.body }}"
