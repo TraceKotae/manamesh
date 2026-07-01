@@ -9,7 +9,7 @@
 # Serves the OpenAI-compatible /v1/audio/speech on :8004 (pod loopback). CPU-only — msa2's iGPU is
 # video-only (ADR-0039). Weights download once into HF_HOME -> the NVMe model-cache volume.
 # Renovate's dockerfile manager pins the FROM digest (docker:pinDigests), the whisper precedent.
-FROM python:3.10-slim
+FROM python:3.10-slim@sha256:5f9928ea39771e8ddf4fb9a96ab24f65f087793635614405a1dc9384f040852e
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
