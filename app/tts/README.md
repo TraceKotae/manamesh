@@ -55,6 +55,51 @@ voice. v1 entries:
 Retention is declared but **not yet enforced**; an age-prune (the ytqueue hardcoded-path defensive
 `find`, ADR-0042) is a later additive change scoped to a named transient target.
 
+## Using the portal (client onboarding)
+
+Any peer that can reach `scar_tts:8000` is a client. Kestra is the first; obsidianai voice replies,
+audiobook producers and D&D narration are the same shape. To onboard a new one:
+
+**1. Mesh access to `scar_tts:8000`** (`netbird/`, ADR-0013):
+- a **new** peer → add `srv_acc_tts` to its setup-key `auto_groups` (seeds at enrollment);
+- an **already-enrolled** peer (auto_groups are NOT retroactive) → append its peer to the `srv_acc_tts`
+  group's declarative `peers` list in `netbird/groups.tf` — the Kestra / `srv_acc_matrix` precedent
+  (ADR-0043/0029). One line, no re-key.
+
+**2. Name resolution** (pods have no mesh DNS, ADR-0025):
+- a **pod** client → `extra_hosts`-pin `tts` → the tts sidecar's stable mesh IP in its `compose.yaml`
+  (the dnd-worker / obsidianai precedent), then call `http://tts:8000`;
+- a **host-plane** caller (e.g. a Kestra worker) resolves the split-DNS zone and uses `http://tts:8000`.
+
+**3. Call the contract** — submit → poll → fetch; never expect a synchronous audio response:
+
+```
+POST http://tts:8000/jobs   {"text": "...", "target": "ephemeral"}   -> {"job_id": "<id>"}
+GET  http://tts:8000/jobs/<id>          # poll until {"status":"done"} (or "failed" + "error")
+GET  http://tts:8000/jobs/<id>/audio    # the wav bytes (ephemeral target)
+```
+
+Pick the **target** by what should happen to the audio:
+- **`ephemeral`** — fetch it back via `/jobs/<id>/audio` (7-day retention): the "read me this text" case
+  (a Kestra agenda read-back, an obsidianai voice reply attached to Matrix).
+- **`audiobook`** — the portal writes the wav to `/tank/media/audiobooks` (permanent, on the NAS media
+  tree); do **not** fetch it via the API — it's already visible to Jellyfin/Nextcloud.
+
+Optional job fields (all default sanely): `voice` (a Kokoro voice id; default `af_heart`, ~60 available),
+`format` (`wav` default; `opus`/`mp3` native), `model` (`kokoro`).
+
+**Design around these:**
+- **One serial lane, FIFO.** Jobs run one at a time; a long job (a whole audiobook) blocks shorter ones
+  behind it. Submit short text from interactive clients; expect queueing for batch. A wedged job is
+  caught by the `services_tts-lane` Gatus alarm (ADR-0043 wedged-lane compensator).
+- **Be best-effort.** A TTS failure must not break the client's primary job (obsidianai still sends its
+  text reply if the synth fails).
+- **Lift, don't reinvent.** whisper is the same S2S submit-poll shape — a `tts_client.py` is the mirror
+  of the existing `whisperclient.py` (`app/obsidianai/src/…`, `app/dnd-worker/app/whisperclient.py`).
+
+**Worked example:** `app/kestra-flows/tts-smoke.yaml` — the canonical client (submit → poll → done), the
+first thing to copy.
+
 ## Engine (swappable; upstream Kokoro)
 
 The engine is **Kokoro** — `ghcr.io/remsky/kokoro-fastapi-cpu` (Kokoro-82M, Apache-2.0), an
