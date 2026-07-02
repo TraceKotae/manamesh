@@ -183,3 +183,29 @@ split Kestra flow as the engine. Reclaim is downstream of ClickUp and is never t
   zero engine logic and matches the behavior Daniel already liked.
 - **Webhooks / real-time sync** — no public ingress by design (ADR-0005), and the actual need is
   hourly; polling is both forced and sufficient.
+
+## Amendment (2026-07-02): the write-back mechanism is the GitLab commits API
+
+The Decision left the worker-side git mechanism to be "pinned by the cycle-0 smoke flow" between
+native git tasks and a Process-runner shell. The live smoke eliminated both and pinned a third:
+**reads stay `io.kestra.plugin.git.Clone` (JGit, proven), writes go through the GitLab commits API**
+(`POST /projects/:id/repository/commits`) from the worker via `io.kestra.plugin.core.http.Request`
+— the estate's most-proven Kestra pattern.
+
+Why both named options died: the kestra image ships **no git binary** (Process-runner shell is
+out), and `io.kestra.plugin.git.Push` is a deprecated **flow-backup** task — it self-clones,
+force-creates the target branch (`Ref main already exists` when composed onto a Clone), requires
+`url`+`branch`, and even defaults to exporting the namespace's flows into a `_flows/` directory of
+the target repo. It cannot commit onto an existing checkout, and an inputFiles-overlay could never
+express **deletions**, which the engine's archive moves require. The commits API gives atomic
+multi-action commits (create/update/delete) — proven live with a create+delete pair.
+
+Consequences: the `taskmesh-bot` token carries **`api` + `write_repository`** scopes (the
+campaigns-bot precedent; reminted 2026-07-02), and the reconciler emits an **actions manifest**
+(sandbox → worker via Kestra output vars / output files) that the worker turns into one commit
+per sync cycle — which also preserves the one-commit-per-cycle audit property by construction.
+
+Found by the same gate: the exec sandbox's rootless podman crash-loops after any host reboot or
+container recreate that follows one (`current system boot ID differs from cached boot ID`) because
+`XDG_RUNTIME_DIR` sat on the persistent graphroot volume; the entrypoint now clears it on every
+start (per-boot state is disposable by definition).

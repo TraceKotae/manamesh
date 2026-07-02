@@ -8,6 +8,13 @@
 # get --network none plus podman's default seccomp profile and capability set.
 set -eu
 umask 0007
+# XDG_RUNTIME_DIR lives on the PERSISTENT graphroot volume, but its content is by
+# definition per-boot state: podman caches the host boot ID under rt/, and a stale
+# cache (host reboot, or any container recreate after one) makes every podman
+# invocation refuse with "current system boot ID differs from cached boot ID" — a
+# crash-loop with no API socket (found live 2026-07-02 by the taskmesh gate-3 smoke,
+# after the #405 pod bounce). Runtime state is disposable: clear it on every start.
+rm -rf "$XDG_RUNTIME_DIR"
 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
 
 # podman creates the API socket mode 0600; relax it to 0660 (group kestra-exec)

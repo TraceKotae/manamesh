@@ -6,9 +6,12 @@
 #   2. WorkingDirectory VOLUME handoff INTO an exec-sandbox container (public python image)
 #   3. sandbox PUBLIC egress via the per-task networkMode override (the ADR-0044 SaaS path):
 #      api.todoist.com answering ANY HTTP code proves reachability — no token is sent
-#   4. handoff BACK + worker-JVM git PUSH (a .smoke marker commit) — then the services_taskmesh
-#      Gatus heartbeat (the #405 endpoint), so a green run also arms the DMS
-# The GitLab token stays in WORKER tasks (clone/push); the sandbox receives NO secrets here —
+#   4. sandbox→worker DATA handoff (script output vars) + worker WRITE-BACK via the GitLab
+#      commits API (http.Request — the pinned mechanism, ADR-0044 Amendment: the deprecated
+#      io.kestra.plugin.git.Push is a flow-backup task that force-creates the branch and cannot
+#      commit onto a clone; the commits API also gives the DELETE actions the engine's archive
+#      moves need) — then the services_taskmesh Gatus heartbeat (the #405 endpoint)
+# The GitLab token stays in WORKER tasks (clone/commit); the sandbox receives NO secrets here —
 # the ADR-0044 privilege split, asserted by construction.
 id: taskmesh-smoke
 namespace: manamesh
@@ -38,26 +41,35 @@ tasks:
           pullPolicy: IF_NOT_PRESENT
           fileHandlingStrategy: VOLUME
         script: |
+          import json
           import pathlib
           import urllib.error
           import urllib.request
 
-          print("handoff in:", "OK — clone visible" if pathlib.Path("README.md").exists() else "FAILED — no README.md")
+          handoff = "OK — clone visible" if pathlib.Path("README.md").exists() else "FAILED — no README.md"
+          print("handoff in:", handoff)
           try:
               urllib.request.urlopen("https://api.todoist.com/api/v1/projects", timeout=15)
-              print("egress: todoist answered 200 without auth?!")
+              egress = "todoist answered 200 without auth?!"
           except urllib.error.HTTPError as e:
-              print(f"egress: OK — todoist answered HTTP {e.code} (reachability proven, no token sent)")
-          pathlib.Path(".smoke").write_text("taskmesh-smoke marker\n")
-          print("marker written (the push commit tests the handoff BACK)")
+              egress = f"OK — todoist answered HTTP {e.code} (reachability proven, no token sent)"
+          print("egress:", egress)
+          # sandbox -> worker data handoff: Kestra's output-vars stdout protocol; the commit
+          # task below embeds this note (the engine will pass its actions manifest the same way)
+          print("::" + json.dumps({"outputs": {"note": f"handoff in: {handoff}; egress: {egress}"}}) + "::")
 
-      - id: push
-        type: io.kestra.plugin.git.Push
-        url: https://gitlab.manamesh.org/taskmesh/tasks.git
-        branch: main
-        username: oauth2
-        password: "{{ secret('TASKMESH_GITLAB_TOKEN') }}"
-        commitMessage: "taskmesh-smoke: gate-3 mechanics run {{ execution.id }}"
+      # write-back via the GitLab commits API from the WORKER (mesh + token) — a unique path per
+      # execution keeps the action an unconditional "create". The engine reuses this mechanism
+      # (create/update/delete actions in one atomic commit).
+      - id: commit
+        type: io.kestra.plugin.core.http.Request
+        uri: "https://gitlab.manamesh.org/api/v4/projects/17/repository/commits"
+        method: POST
+        contentType: application/json
+        headers:
+          PRIVATE-TOKEN: "{{ secret('TASKMESH_GITLAB_TOKEN') }}"
+        body: |
+          {"branch":"main","commit_message":"taskmesh-smoke: gate-3 run {{ execution.id }}","actions":[{"action":"create","file_path":"smoke/{{ execution.id }}.txt","content":"{{ outputs.sandbox.vars.note }}\n"}]}
 
   # a green run arms the dead-man's-switch (control/rpi5/gatus: services_taskmesh, 3h heartbeat)
   - id: heartbeat
