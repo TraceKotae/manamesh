@@ -318,8 +318,8 @@ external-endpoints:
   # the ~45m threshold, or the worker has stalled (pending piling up, nothing processing). The tts pod
   # is S2S (no DNS -> no PULL probe), so this push is its ONLY health signal. "alert me, I cancel"
   # (v1: cancel = restart the pod; reap-on-startup then clears the stuck job). A missed heartbeat =
-  # msa2 down / reporter wedged. Push key = <group>_<name> = services_tts_lane.
-  - name: tts_lane
+  # msa2 down / reporter wedged. Push key = services_tts-lane (Gatus sanitises the name's "_" to "-").
+  - name: tts-lane
     group: services
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:

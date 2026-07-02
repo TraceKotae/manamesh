@@ -4,7 +4,7 @@
 # The tts portal runs ONE serial lane (ADR-0043): a single job wedged in 'processing' blocks every
 # job behind it, and — being S2S (no DNS, so no Gatus PULL probe) — the pod has no other health
 # signal. So msa2 reads the portal's SQLite queue directly (host NVMe path, WAL allows the
-# concurrent read) and POSTs success|false to Gatus's `services_tts_lane` external-endpoint every
+# concurrent read) and POSTs success|false to Gatus's `services_tts-lane` external-endpoint every
 # ~5 min:
 #   * a job 'processing' past THRESHOLD           -> wedged           -> success=false
 #   * pending jobs but NOTHING processing (oldest
@@ -57,7 +57,7 @@ in
       # Best-effort: a failed push (Pi unreachable) is itself caught by Gatus's heartbeat
       # (the dead-man's-switch), so swallow curl errors and NEVER fail this unit.
       curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
-        "http://${pi}:8080/api/v1/endpoints/services_tts_lane/external?success=$ok&error=$err" \
+        "http://${pi}:8080/api/v1/endpoints/services_tts-lane/external?success=$ok&error=$err" \
         >/dev/null 2>&1 || true
     '';
   };
