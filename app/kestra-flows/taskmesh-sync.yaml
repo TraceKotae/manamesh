@@ -19,10 +19,11 @@ inputs:
   - id: mode
     type: SELECT
     values: ["dry-run", "pull-only", "full"]
-    # soak stage 2 (2026-07-02): hub committed hourly, spoke writes still withheld.
-    # The manual pull-only seed (exec 2MbukZddUXUss9B5KII3p9 -> hub commit 7750989) and a
-    # second-run no-op both verified live. Stage 3 = "full" — Daniel's explicit gate.
-    defaults: pull-only
+    # soak stage 3 (2026-07-02, Daniel's explicit go after the pull-only evidence):
+    # full bidirectional sync. First full cycle converges the seed split — creates the
+    # 18 ClickUp-only tasks in Todoist and the 2 Todoist-only ones in ClickUp
+    # (assignee'd for Reclaim) — then steady-state edit-anywhere hourly.
+    defaults: full
 
 triggers:
   # the estate's FIRST Schedule trigger. UTC cron (no DST drift), minute 17, skipping the
