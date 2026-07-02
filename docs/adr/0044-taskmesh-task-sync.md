@@ -212,14 +212,15 @@ start (per-boot state is disposable by definition).
 
 ## Amendment (2026-07-02): Reclaim housekeeping pass
 
-Reclaim.ai only schedules a ClickUp task that has **Daniel assigned AND a start date AND a due
-date** — the sync alone never guaranteed those (a Todoist quick-capture has neither; a manual
-ClickUp edit can strip the assignee). The Decision's create-time assignee rule therefore extends
-to a **housekeeping pass after each full-mode apply**: one cheap open-tasks listing of the anchor
-Space, then per open linked task — missing assignee → assign Daniel; start missing while a due
-exists → `start := min(today, due)` (date-only, the widest sane scheduling window). Missing due
-dates and estimates are **reported, never invented** — a deadline and a duration are judgment
-calls, not defaults.
+Reclaim.ai only shows a ClickUp task that has **Daniel assigned AND a start date AND a due date
+AND a time estimate** — the sync alone never guaranteed any of those (a Todoist quick-capture has
+none; a manual ClickUp edit can strip the assignee). The Decision's create-time assignee rule
+therefore extends to a **housekeeping pass after each full-mode apply**: one cheap open-tasks
+listing of the anchor Space, then per open linked task the invariants are enforced with Daniel's
+defaults (policy v2, same day) — missing assignee → assign Daniel; missing due → **today + 2
+days**; missing start → **due − 1 day** (derived from a freshly-defaulted due when both were
+absent); missing estimate → **60 minutes**. All repairs for a task travel in one ClickUp update.
+A user-set start is never touched, even when a defaulted due lands before it.
 
 The old n8n system re-ran the entire sync whenever its post-sync housekeeping changed anything.
 Here that loop collapses: repairs fold into the same cycle's in-memory hub state and merge bases,
