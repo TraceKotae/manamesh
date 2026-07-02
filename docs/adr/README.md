@@ -48,5 +48,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0042](0042-ytqueue-youtube-portal.md) | ytqueue: a sequential YouTube download-job portal | Accepted |
 | [0043](0043-tts-portal.md) | tts: a self-hosted text-to-speech job portal on the mesh | Accepted |
 | [0044](0044-taskmesh-task-sync.md) | taskmesh: bidirectional task sync with a git-markdown hub | Accepted |
+| [0045](0045-on-demand-game-servers.md) | On-demand game servers: manual-start pods, a games dashboard, and an idle reaper | Proposed |
 
-All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
+All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021/0045 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
