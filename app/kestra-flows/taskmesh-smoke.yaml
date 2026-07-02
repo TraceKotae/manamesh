@@ -1,0 +1,83 @@
+# taskmesh-smoke (ADR-0044, cycle-1 gate 3) — proves the four mechanics the real sync flow will
+# ride, with NO task data involved. Manual-trigger only (no schedule); re-run after any taskmesh
+# infra change. The four assertions, in order:
+#   1. worker-JVM git CLONE of the hub (taskmesh/tasks) over the mesh — exercises the #404
+#      srv_acc_gitlab grant + the sidecar extra_hosts pin + SECRET_TASKMESH_GITLAB_TOKEN at once
+#   2. WorkingDirectory VOLUME handoff INTO an exec-sandbox container (public python image)
+#   3. sandbox PUBLIC egress via the per-task networkMode override (the ADR-0044 SaaS path):
+#      api.todoist.com answering ANY HTTP code proves reachability — no token is sent
+#   4. handoff BACK + worker-JVM git PUSH (a .smoke marker commit) — then the services_taskmesh
+#      Gatus heartbeat (the #405 endpoint), so a green run also arms the DMS
+# The GitLab token stays in WORKER tasks (clone/push); the sandbox receives NO secrets here —
+# the ADR-0044 privilege split, asserted by construction.
+id: taskmesh-smoke
+namespace: manamesh
+
+tasks:
+  - id: wd
+    type: io.kestra.plugin.core.flow.WorkingDirectory
+    tasks:
+      - id: clone
+        type: io.kestra.plugin.git.Clone
+        url: https://gitlab.manamesh.org/taskmesh/tasks.git
+        branch: main
+        username: oauth2
+        password: "{{ secret('TASKMESH_GITLAB_TOKEN') }}"
+
+      - id: sandbox
+        type: io.kestra.plugin.scripts.python.Script
+        # public image — the exec podman CANNOT reach the estate registry (ADR-0041); the engine
+        # flow will digest-pin its image. Full taskRunner re-spec: a task-level runner REPLACES the
+        # plugin default wholesale, so host/pull/file-handling must be restated alongside the
+        # networkMode override.
+        containerImage: docker.io/library/python:3.13-alpine
+        taskRunner:
+          type: io.kestra.plugin.scripts.runner.docker.Docker
+          host: unix:///run/kestra-exec/podman.sock
+          networkMode: bridge          # the ADR-0044 per-task override: PUBLIC egress only — still no mesh
+          pullPolicy: IF_NOT_PRESENT
+          fileHandlingStrategy: VOLUME
+        script: |
+          import pathlib
+          import urllib.error
+          import urllib.request
+
+          print("handoff in:", "OK — clone visible" if pathlib.Path("README.md").exists() else "FAILED — no README.md")
+          try:
+              urllib.request.urlopen("https://api.todoist.com/api/v1/projects", timeout=15)
+              print("egress: todoist answered 200 without auth?!")
+          except urllib.error.HTTPError as e:
+              print(f"egress: OK — todoist answered HTTP {e.code} (reachability proven, no token sent)")
+          pathlib.Path(".smoke").write_text("taskmesh-smoke marker\n")
+          print("marker written (the push commit tests the handoff BACK)")
+
+      - id: push
+        type: io.kestra.plugin.git.Push
+        url: https://gitlab.manamesh.org/taskmesh/tasks.git
+        branch: main
+        username: oauth2
+        password: "{{ secret('TASKMESH_GITLAB_TOKEN') }}"
+        commitMessage: "taskmesh-smoke: gate-3 mechanics run {{ execution.id }}"
+
+  # a green run arms the dead-man's-switch (control/rpi5/gatus: services_taskmesh, 3h heartbeat)
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_taskmesh/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+# the estate's first flow-failure wiring (ADR-0044): Matrix first, then the loud gatus failure push
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ taskmesh-smoke FAILED — https://kestra.manamesh.org/ui/executions/manamesh/taskmesh-smoke/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_taskmesh/external?success=false&error=taskmesh-smoke%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
