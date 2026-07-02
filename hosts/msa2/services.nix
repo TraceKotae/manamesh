@@ -999,6 +999,18 @@
   # below + a compose `environment:` passthrough), NOT into KESTRA_CONFIGURATION — a flow posts to Matrix
   # with io.kestra.plugin.core.http.Request + `Authorization: Bearer {{ secret('MATRIX_TOKEN') }}`.
   sops.secrets."kestra_matrix_access_token".sopsFile = ../../app/kestra/secrets.yaml;
+  # taskmesh (ADR-0044): the task-sync flow's tokens — Todoist + ClickUp (the SaaS spokes), the
+  # taskmesh-bot GitLab token (write_repository on taskmesh/tasks, the hub repo), and a base64 COPY
+  # of the Gatus push token (the services_taskmesh heartbeat; the raw original stays in
+  # secrets/gatus-push.yaml for the host reporters). They live in their OWN sops file (created
+  # encrypt-only — no YubiKey; removed wholesale on offboarding) but render into the KESTRA pod env
+  # below: flows read {{ secret('TASKMESH_*') }} (the SECRET_* base64 convention, the
+  # kestra_matrix_access_token pattern). The GitLab token is consumed by WORKER-side git tasks only;
+  # the SaaS tokens pass into the exec-sandbox task env per-flow (ADR-0044's privilege split).
+  sops.secrets."taskmesh_todoist_token".sopsFile = ../../app/taskmesh/secrets.yaml;
+  sops.secrets."taskmesh_clickup_token".sopsFile = ../../app/taskmesh/secrets.yaml;
+  sops.secrets."taskmesh_gitlab_token".sopsFile = ../../app/taskmesh/secrets.yaml;
+  sops.secrets."taskmesh_gatus_push_token".sopsFile = ../../app/taskmesh/secrets.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1007,6 +1019,10 @@
     KESTRA_BASIC_AUTH_PASSWORD=${config.sops.placeholder."kestra_basic_auth_password"}
     KESTRA_ENCRYPTION_SECRETKEY=${config.sops.placeholder."kestra_encryption_secret_key"}
     SECRET_MATRIX_TOKEN=${config.sops.placeholder."kestra_matrix_access_token"}
+    SECRET_TASKMESH_TODOIST_TOKEN=${config.sops.placeholder."taskmesh_todoist_token"}
+    SECRET_TASKMESH_CLICKUP_TOKEN=${config.sops.placeholder."taskmesh_clickup_token"}
+    SECRET_TASKMESH_GITLAB_TOKEN=${config.sops.placeholder."taskmesh_gitlab_token"}
+    SECRET_TASKMESH_GATUS_PUSH_TOKEN=${config.sops.placeholder."taskmesh_gatus_push_token"}
   '';
 
   manamesh.pods.kestra = {

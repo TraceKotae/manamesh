@@ -43,6 +43,11 @@ services:
       - /dev/net/tun
     sysctls:
       net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    extra_hosts:
+      # taskmesh (ADR-0044): pin GitLab's mesh IP for the WORKER's git clone/push of the task hub
+      # (siblings inherit the netns owner's /etc/hosts — the foundry sidecar-owns-extra_hosts
+      # lesson). Belt over mesh DNS (negative-cache / startup races); re-pin on gitlab re-enrollment.
+      - "gitlab.manamesh.org:100.94.197.53"
     volumes:
       - nb-state:/var/lib/netbird        # persist the peer identity across down/up
     restart: unless-stopped
@@ -163,6 +168,14 @@ services:
       # {{ secret('MATRIX_TOKEN') }}` — the token never appears in flow source. That HTTP task runs in THIS
       # worker (sidecar netns, the srv_acc_matrix -> scar_matrix:443 grant), NOT the exec sandbox (--network none).
       SECRET_MATRIX_TOKEN: "${SECRET_MATRIX_TOKEN:?set SECRET_MATRIX_TOKEN (sops kestra_matrix_access_token; base64)}"
+      # taskmesh flow secrets (ADR-0044; sops app/taskmesh/secrets.yaml, all base64): the two SaaS
+      # spokes + the hub-repo bot token + the Gatus heartbeat copy. Same SECRET_* mechanism as
+      # MATRIX_TOKEN above — {{ secret('TASKMESH_…') }} in flows; the GitLab token stays in
+      # WORKER-side git tasks, the SaaS tokens are passed per-flow into the exec-sandbox task env.
+      SECRET_TASKMESH_TODOIST_TOKEN: "${SECRET_TASKMESH_TODOIST_TOKEN:?set SECRET_TASKMESH_TODOIST_TOKEN (sops taskmesh_todoist_token; base64)}"
+      SECRET_TASKMESH_CLICKUP_TOKEN: "${SECRET_TASKMESH_CLICKUP_TOKEN:?set SECRET_TASKMESH_CLICKUP_TOKEN (sops taskmesh_clickup_token; base64)}"
+      SECRET_TASKMESH_GITLAB_TOKEN: "${SECRET_TASKMESH_GITLAB_TOKEN:?set SECRET_TASKMESH_GITLAB_TOKEN (sops taskmesh_gitlab_token; base64)}"
+      SECRET_TASKMESH_GATUS_PUSH_TOKEN: "${SECRET_TASKMESH_GATUS_PUSH_TOKEN:?set SECRET_TASKMESH_GATUS_PUSH_TOKEN (sops taskmesh_gatus_push_token; base64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:

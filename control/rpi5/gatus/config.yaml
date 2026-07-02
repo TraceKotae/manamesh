@@ -327,3 +327,17 @@ external-endpoints:
     alerts:
       - type: email
       - type: ntfy
+
+  # taskmesh sync health (ADR-0044): the hourly Kestra flow's FINAL task POSTs success|failure here
+  # after each sync cycle (over the #404 scar_kestra grant, token = the sops base64 copy
+  # taskmesh_gatus_push_token). One signal covers everything silent: kestra down, the flow broken or
+  # unscheduled, gitlab unreachable — any of them stops the pushes and the heartbeat trips. A
+  # success=false push = a sync cycle failed loudly. Push key = services_taskmesh.
+  - name: taskmesh
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 3h           # flow pushes hourly; >3h gap (3 missed cycles) = silently dead
+    alerts:
+      - type: email
+      - type: ntfy

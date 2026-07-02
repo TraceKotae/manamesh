@@ -46,7 +46,8 @@ time-estimate + the Tags/Time-Estimates/Time-Tracking ClickApps on the synced Sp
 Build **taskmesh**: a hub-and-spoke sync with a git-markdown hub, Todoist + ClickUp spokes, and a
 split Kestra flow as the engine. Reclaim is downstream of ClickUp and is never touched.
 
-- **The hub is a dedicated GitLab project (`taskmesh`) on gitlab.manamesh.org**: one markdown file
+- **The hub is a dedicated GitLab project (`taskmesh/tasks`) on gitlab.manamesh.org** (its own
+  top-level group — the `manamesh` group is the read-only estate mirror): one markdown file
   per task — YAML frontmatter carries the synced fields plus the spoke ids (`todoist_id`,
   `clickup_id`); the body is free notes. **Folder-per-project**; filenames are slug + short id
   suffix (`mow-the-lawn--x7k2f9.md` — recurrence spawns a same-named task weekly, and ADR-0038
@@ -112,9 +113,13 @@ split Kestra flow as the engine. Reclaim is downstream of ClickUp and is never t
   are **never auto-deleted** (an emptied project just sits). Cross-project moves are one call per
   spoke: Todoist `/move`, ClickUp v3 `home_list` (id-preserving; `status_mappings` supplied when
   the target list lacks the current status).
-- **Secrets** (ADR-0009, via the ADR-0041 flow-secret path): `kestra_todoist_token`,
-  `kestra_clickup_token`, `kestra_taskmesh_gitlab_token` in `app/kestra/secrets.yaml` →
-  `SECRET_*` render in `services.nix` → compose passthrough → `{{ secret('…') }}`. The hub project
+- **Secrets** (ADR-0009, via the ADR-0041 flow-secret path): `taskmesh_todoist_token`,
+  `taskmesh_clickup_token`, `taskmesh_gitlab_token`, plus `taskmesh_gatus_push_token` (a base64
+  copy of the Gatus push token for the heartbeat; the raw original stays in
+  `secrets/gatus-push.yaml` for the host reporters) — in their **own** `app/taskmesh/secrets.yaml`
+  (the existing `app/*/secrets.yaml` sops rule; created encrypt-only with no YubiKey touch, removed
+  wholesale on offboarding), rendered as `SECRET_TASKMESH_*` into the kestra pod env
+  (`services.nix` → compose passthrough) → `{{ secret('TASKMESH_…') }}` in flows. The hub project
   + its project access token (`write_repository`, access level 40) are minted by the existing
   manual admin-PAT recipe (`app/gitlab/README.md`); clone/push uses the estate's canonical
   `https://oauth2:<token>@gitlab.manamesh.org/…` pattern (`app/dnd-worker/app/gitrepo.py`).
