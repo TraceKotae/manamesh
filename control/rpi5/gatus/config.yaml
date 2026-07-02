@@ -312,3 +312,18 @@ external-endpoints:
     alerts:
       - type: email
       - type: ntfy
+
+  # tts portal lane health (ADR-0043 wedged-lane compensator): msa2's `tts-lane-reporter` reads the
+  # portal's SQLite queue every ~5m and POSTs success=false if a job is wedged in 'processing' past
+  # the ~45m threshold, or the worker has stalled (pending piling up, nothing processing). The tts pod
+  # is S2S (no DNS -> no PULL probe), so this push is its ONLY health signal. "alert me, I cancel"
+  # (v1: cancel = restart the pod; reap-on-startup then clears the stuck job). A missed heartbeat =
+  # msa2 down / reporter wedged. Push key = <group>_<name> = services_tts_lane.
+  - name: tts_lane
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 16m          # reporter pushes every ~5m; >16m gap (3 misses) = msa2 down / reporter wedged
+    alerts:
+      - type: email
+      - type: ntfy

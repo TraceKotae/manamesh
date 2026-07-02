@@ -16,6 +16,7 @@
     ./backups.nix # Kopia stop->snapshot->start orchestrator + nas-side trigger (ADR-0011 Phase 9)
     ./health-publisher.nix # push host health to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
     ./backup-reporter.nix # push the night's Kopia backup status to Gatus — the ADR-0033 backup seam
+    ./tts-lane-reporter.nix # push tts-portal lane health (wedged-job / stalled-worker) to Gatus (ADR-0043)
   ];
 
   networking.hostName = "msa2";
