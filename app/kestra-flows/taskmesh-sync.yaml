@@ -1,0 +1,119 @@
+# taskmesh-sync (ADR-0044, cycle 2) — the hourly bidirectional task sync. The reconciler CODE
+# lives in the hub repo it reconciles (gitlab.manamesh.org/taskmesh/tasks, pytest-gated by its
+# own CI): deploying sync logic is a git push THERE; this flow only wires the split execution
+# across the ADR-0041 sandbox boundary:
+#   worker JVM (mesh):    clone the hub -> ... -> ONE commits-API commit -> gatus heartbeat
+#   exec sandbox (public egress only, NO mesh, NO gitlab token): `python -m taskmesh` = pull
+#     Todoist+ClickUp, merge, (in full mode) push spoke writes, emit manifest.json + output vars
+# Modes gate the soak (ADR-0044 rollout): dry-run = report only; pull-only = hub commits, spoke
+# writes withheld; full = everything. The Schedule trigger runs the DEFAULT mode — flipping the
+# soak stage is a one-line PR here (approval-as-code); manual executions may pick any mode.
+id: taskmesh-sync
+namespace: manamesh
+
+concurrency:
+  limit: 1          # cycles must not interleave: three concurrent gate-3 smokes raced on push
+  behavior: CANCEL  # an overlapping run is skipped, not queued — the next hour retries anyway
+
+inputs:
+  - id: mode
+    type: SELECT
+    values: ["dry-run", "pull-only", "full"]
+    defaults: dry-run
+
+triggers:
+  # the estate's FIRST Schedule trigger. UTC cron (no DST drift), minute 17, skipping the
+  # 03:17 + 04:17 UTC cycles: kopia stops gitlab inside 03:05-03:55 and the documented WAN
+  # blips hit 03:30/04:00 — a nightly false alarm is worse than two missed task-sync cycles.
+  - id: hourly
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "17 0-2,5-23 * * *"
+    timezone: Etc/UTC
+
+tasks:
+  - id: wd
+    type: io.kestra.plugin.core.flow.WorkingDirectory
+    tasks:
+      - id: clone
+        type: io.kestra.plugin.git.Clone
+        url: https://gitlab.manamesh.org/taskmesh/tasks.git
+        branch: main
+        username: oauth2
+        password: "{{ secret('TASKMESH_GITLAB_TOKEN') }}"
+        # gitlab is briefly down during its nightly kopia snapshot + any deploy bounce
+        retry:
+          type: constant
+          interval: PT2M
+          maxAttempt: 3
+
+      - id: reconcile
+        type: io.kestra.plugin.scripts.python.Commands
+        # digest-pinned public image (the exec podman cannot reach the estate registry,
+        # ADR-0041/0044) — bump by hand, no pin-bot. Runtime is stdlib-only by design.
+        containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+        taskRunner:
+          # a task-level runner REPLACES the plugin default wholesale — restate everything
+          type: io.kestra.plugin.scripts.runner.docker.Docker
+          host: unix:///run/kestra-exec/podman.sock
+          networkMode: bridge          # the ADR-0044 override: public NAT egress, still no mesh
+          pullPolicy: IF_NOT_PRESENT
+          fileHandlingStrategy: VOLUME
+        env:
+          # SaaS tokens enter ONLY the sandbox; the GitLab token never does (privilege split)
+          TODOIST_TOKEN: "{{ secret('TASKMESH_TODOIST_TOKEN') }}"
+          CLICKUP_TOKEN: "{{ secret('TASKMESH_CLICKUP_TOKEN') }}"
+          TASKMESH_MODE: "{{ inputs.mode }}"
+          KESTRA_EXECUTION_ID: "{{ execution.id }}"
+        commands:
+          - python -m taskmesh
+        outputFiles:
+          - manifest.json   # the ready-to-POST commits-API body (always written, maybe empty)
+
+  # write-back from the WORKER (mesh + token): one atomic commit per cycle = the audit log.
+  # Skipped when the reconciler reports a no-op cycle (the commits API rejects empty actions).
+  - id: commit_gate
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ outputs.reconcile.vars.has_changes }}"
+    then:
+      - id: commit
+        type: io.kestra.plugin.core.http.Request
+        uri: "https://gitlab.manamesh.org/api/v4/projects/17/repository/commits"
+        method: POST
+        contentType: application/json
+        headers:
+          PRIVATE-TOKEN: "{{ secret('TASKMESH_GITLAB_TOKEN') }}"
+        body: "{{ read(outputs.reconcile.outputFiles['manifest.json']) }}"
+
+  # merge conflicts / adoption ambiguity / stray Todoist recurrence — visible, not fatal
+  - id: warn_gate
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ outputs.reconcile.vars.warnings != '' }}"
+    then:
+      - id: warn
+        type: io.kestra.plugin.core.flow.Subflow
+        namespace: manamesh
+        flowId: matrix-notify
+        inputs:
+          text: "⚠️ taskmesh: {{ outputs.reconcile.vars.warnings }} — https://kestra.manamesh.org/ui/executions/manamesh/taskmesh-sync/{{ execution.id }}"
+
+  # a green cycle arms the dead-man's-switch (control/rpi5/gatus services_taskmesh, 4h)
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_taskmesh/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ taskmesh-sync FAILED — https://kestra.manamesh.org/ui/executions/manamesh/taskmesh-sync/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_taskmesh/external?success=false&error=taskmesh-sync%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"

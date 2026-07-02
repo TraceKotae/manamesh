@@ -337,7 +337,9 @@ external-endpoints:
     group: services
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
-      interval: 3h           # flow pushes hourly; >3h gap (3 missed cycles) = silently dead
+      interval: 4h           # flow pushes hourly but SKIPS 03:17+04:17 UTC (kopia stops gitlab
+                             # 03:05-03:55; WAN blips 03:30/04:00) -> max legit gap is 3h exactly,
+                             # so a 3h DMS would race it nightly; 4h = dead after ~3 missed cycles
     alerts:
       - type: email
       - type: ntfy
