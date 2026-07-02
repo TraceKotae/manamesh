@@ -26,12 +26,13 @@ inputs:
     defaults: full
 
 triggers:
-  # the estate's FIRST Schedule trigger. UTC cron (no DST drift), minute 17, skipping the
-  # 03:17 + 04:17 UTC cycles: kopia stops gitlab inside 03:05-03:55 and the documented WAN
-  # blips hit 03:30/04:00 — a nightly false alarm is worse than two missed task-sync cycles.
+  # the estate's FIRST Schedule trigger. UTC cron (no DST drift), on the full hour (Daniel's
+  # preference), skipping the 03:00 + 04:00 UTC cycles: kopia stops gitlab inside 03:05-03:55
+  # and the documented WAN blips hit 03:30/04:00 — a nightly false alarm is worse than two
+  # missed task-sync cycles. Max legit heartbeat gap stays 3h (02:00->05:00) under the 4h DMS.
   - id: hourly
     type: io.kestra.plugin.core.trigger.Schedule
-    cron: "17 0-2,5-23 * * *"
+    cron: "0 0-2,5-23 * * *"
     timezone: Etc/UTC
 
 tasks:
