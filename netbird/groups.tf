@@ -135,6 +135,11 @@ resource "netbird_group" "srv_acc_gitlab" {
     # (ADR-0030). Post-enrollment append: the setup key can't seed a peers-managed
     # group (the srv_acc_whisper lesson), so it lands here once the peer exists.
     data.netbird_peer.obsidianai.id,
+    # the kestra worker — the taskmesh flow clones/pushes the task-hub repo on
+    # gitlab.manamesh.org from the worker JVM (ADR-0044; the sidecar netns is what
+    # reaches GitLab, the matrix-notify precedent). Post-enrollment append (the
+    # srv_acc_matrix/srv_acc_tts pattern): the kestra key seeds only scar_kestra.
+    data.netbird_peer.kestra.id,
   ]
 }
 

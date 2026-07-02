@@ -619,6 +619,8 @@ resource "netbird_policy" "srv_acc_jellyfin_tcp" {
 # forward-covers a future backups_nightly push). Machine-to-machine, NO posture; one-way. Auth
 # above L4 is the GATUS_PUSH_TOKEN bearer (sops). This is the only inbound grant the Pi has
 # besides admin -> rpi5:22.
+# 2026-07-02 (ADR-0044): + scar_kestra — the taskmesh flow's final task POSTs success/failure to
+# the same push API (the services_taskmesh heartbeat DMS), from the kestra worker/sidecar netns.
 resource "netbird_policy" "srv_acc_gatus_tcp" {
   name    = "srv_acc_gatus_tcp"
   enabled = true
@@ -628,8 +630,12 @@ resource "netbird_policy" "srv_acc_gatus_tcp" {
     protocol      = "tcp"
     ports         = ["8080"]
     bidirectional = false
-    sources       = [netbird_group.hosts.id, netbird_group.scar_status.id] # + the status pod reverse-proxies the Gatus dashboard (Increment 4)
-    destinations  = [netbird_group.frd_me_rpi5.id]
+    sources = [
+      netbird_group.hosts.id,
+      netbird_group.scar_status.id, # the status pod reverse-proxies the Gatus dashboard (Increment 4)
+      netbird_group.scar_kestra.id, # the taskmesh heartbeat push (ADR-0044)
+    ]
+    destinations = [netbird_group.frd_me_rpi5.id]
   }
 }
 
