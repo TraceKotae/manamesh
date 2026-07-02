@@ -26,8 +26,9 @@ async def synthesise(job, target: Target, settings: Settings, *, transport=None)
         "model": payload.get("model") or settings.default_model,
         "input": payload["text"],
         "voice": payload.get("voice") or target.default_voice,
-        # opus is a NATIVE /v1/audio/speech output (Chatterbox + Kokoro) — no ffmpeg transcode.
-        "response_format": payload.get("format") or "opus",
+        # wav by default — lossless + universal for batch listen-to audio, a NATIVE
+        # /v1/audio/speech output on Kokoro (no ffmpeg transcode). Per-job `format` overrides.
+        "response_format": payload.get("format") or settings.default_format,
     }
     async with httpx.AsyncClient(timeout=settings.engine_timeout, transport=transport) as client:
         resp = await client.post(f"{settings.engine_url}/v1/audio/speech", json=body)

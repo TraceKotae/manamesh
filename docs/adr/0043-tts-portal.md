@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-30
 - Deciders: Daniel
+- Amended: 2026-07-02 — the engine is **Kokoro** (upstream, Renovate-pinned), not the first-party Chatterbox build; default voice `af_heart`; output is **wav**. See the Amendment.
 - Plan: `docs/plan-tts-portal.md` (the implementation roadmap + build starting-position this ADR records)
 - Anchors: 0030/0038 (the obsidianai job-queue **processor** — the pattern lifted here), 0042 (ytqueue — the "one portal, many clients hit the same source-agnostic API" *exposure* precedent), 0027 (whisper — the speech-engine pod shape; TTS is its mirror)
 
@@ -134,3 +135,39 @@ processor pattern, with a swappable speech **engine** behind it.
   encode.
 - **The iGPU for inference** — N/A: the Radeon 610M is a VAAPI *video* engine, not an ML compute path
   (ADR-0039); TTS stays CPU like whisper.
+
+## Amendment (2026-07-02): the engine is Kokoro, not Chatterbox
+
+The Decision picked **Chatterbox** (first-party built) as the default engine, with Kokoro named only
+as the speed fallback. A live evaluation on real content — a D&D session note + article paragraphs,
+synthesised through the running pod — reversed that:
+
+- **The use case sharpened** (Daniel): the portal is for **generating audio to listen to** (audiobooks,
+  note/article narration), **not** conversational ("I don't want to talk to my AI, just generate audio
+  to listen to"). So latency is irrelevant and pure naturalness is the only axis — heavy CPU models
+  were fair game.
+- **Chatterbox** (turbo ~1.3× RT; base ~2.6×): "happy but unimpressed" — base sounded *more* synthetic
+  than turbo. Its `chatterbox-multilingual` is bug-blocked on CPU (an upstream `mtl_tts.py` `torch.load`
+  missing `map_location='cpu'`; a 2-line patch fixes it), and its non-English needs a native reference
+  voice anyway — so multilingual is parked.
+- **Orpheus-3B** (the LLM-based naturalness frontier, run on CPU via `orpheus-cpp` = llama.cpp + SNAC,
+  ~7× RT): the best inflection/flow, but a distinctly "synthy" timbre even at Q8 across every voice —
+  rejected. (Watch-out found in passing: `orpheus-cpp 0.0.3` defaults `lang="es"`, silently pulling the
+  Spanish model.)
+- **Kokoro-82M** (`ghcr.io/remsky/kokoro-fastapi-cpu`, Apache-2.0, OpenAI-compatible, ~10× *faster* than
+  RT): the **cleanest voice on CPU** to Daniel's ear — flatter prosody than Orpheus, but cleanliness was
+  the deciding axis. **Chosen**, voice **`af_heart`**.
+
+**What changed in the repo:** the first-party `tts-engine` (Chatterbox) container becomes the upstream
+**`kokoro`** container (ghcr.io, Renovate-pinned tag+digest — ADR-0010, *no* CI build); `app/tts/engine/`
++ its two GitLab-CI jobs + its pin-bot `PIN_MAP` entry are removed. `tts-app` stays the one first-party
+image. Portal defaults move to Kokoro: `TTS_ENGINE_URL` → `:8880`, `default_model` → `kokoro`,
+`default_voice` → `af_heart`, and **output is now `wav`** (was opus) — lossless + universal for listen-to
+audio, per-job `format` still overrides. Kokoro bundles its model in the image, so the
+`/var/lib/tts/model-cache` tmpfiles dir is dropped.
+
+This **vindicates** the swappable-co-located-engine-behind-the-loopback-OpenAI-contract decision: the
+whole reversal was a one-container swap, with every client and the entire portal core untouched. A
+future higher-quality CPU engine (or a GPU one, if msa2 ever gets a dGPU — ADR-0039) is the same swap;
+and a multi-engine "fast Kokoro + a quality engine, routed on the job `model` field" is a noted later
+option (Chatterbox and Orpheus were both A/B'd this way with zero portal changes).

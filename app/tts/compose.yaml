@@ -1,14 +1,13 @@
-# app/tts — S2S pod: NetBird sidecar + tts-app (portal) + tts-engine (Chatterbox), ONE netns
+# app/tts — S2S pod: NetBird sidecar + tts-app (the portal) + kokoro (the engine), ONE netns
 # (ADR-0003/0016/0043). No nginx, no DNS, no TLS: clients hit the sidecar's mesh IP on :8000;
-# WireGuard is the encryption, srv_acc_tts -> scar_tts:8000 the access boundary. The Chatterbox
-# engine listens on 127.0.0.1:8004 in the SAME netns — pod-internal, never a mesh surface (the ACL
-# opens only :8000). A human WebUI is a named later H2S upgrade (+nginx +DNS +acc_tts).
+# WireGuard is the encryption, srv_acc_tts -> scar_tts:8000 the access boundary. The kokoro engine
+# listens on 127.0.0.1:8880 in the SAME netns — pod-internal, never a mesh surface (the ACL opens
+# only :8000). A human WebUI is a named later H2S upgrade (+nginx +DNS +acc_tts).
 #
-# Both custom images are pipeline-built (ADR-0017/0025): GitLab CI builds them rootless from
-# app/tts/ on the monorepo mirror and pushes registry.manamesh.org/manamesh/manamesh/{tts-app,
-# tts-engine}; the :tag@sha256 digests below are bumped by the pin-bot (ADR-0031) — they start as
-# all-zero placeholders that the FIRST build's pin-PR replaces (the new-pipeline-image bootstrap;
-# the pod is un-pullable until that pin merges, so merge the pod PR and its pin-PR together).
+# tts-app is the ONE first-party image (pipeline-built, ADR-0017/0025): GitLab CI builds it rootless
+# from app/tts/ on the monorepo mirror and pushes registry.manamesh.org/manamesh/manamesh/tts-app;
+# its :tag@sha256 digest below is bumped by the pin-bot (ADR-0031). The engine is UPSTREAM Kokoro
+# (ghcr.io/remsky/kokoro-fastapi-cpu, Apache-2.0) — Renovate-pinned tag+digest (ADR-0010), no build.
 # msa2's dockerd authenticates via DOCKER_CONFIG on the pod unit (deploy token, hosts/msa2/services.nix).
 
 services:
@@ -39,8 +38,10 @@ services:
     depends_on:
       - sidecar
     environment:
-      TTS_ENGINE_URL: http://127.0.0.1:8004   # loopback to tts-engine in the SAME netns
-      # TTS_DEFAULT_VOICE: set to a real Chatterbox predefined voice once the engine config is settled (README).
+      TTS_ENGINE_URL: http://127.0.0.1:8880   # loopback to the kokoro engine in the SAME netns
+      TTS_DEFAULT_MODEL: kokoro
+      TTS_DEFAULT_VOICE: af_heart             # the chosen Kokoro voice
+      TTS_DEFAULT_FORMAT: wav                 # lossless output for listen-to audio (per-job overridable)
     # 8 PHYSICAL cores, clear of whisper's 0-7 (msa2 SMT siblings are N/N+16, so 8-15 is one thread
     # on each of 8 distinct cores). The portal is light — it shares the slice with the engine (the
     # heavy CPU user); tune the split after the live measure (ADR-0043).
@@ -54,20 +55,20 @@ services:
     restart: unless-stopped
     # No ports: — inbound is mesh-only via the shared netns (ADR-0016).
 
-  tts-engine:
-    image: registry.manamesh.org/manamesh/manamesh/tts-engine:44b7df7d@sha256:e8acca27bf26dd027fbfbfdaebfdf28655ea41f682c14fc2ce48fb4210dfcefd
-    container_name: tts-engine
-    network_mode: "service:sidecar"      # SAME netns -> tts-app reaches it on 127.0.0.1:8004
+  kokoro:
+    # The engine: upstream Kokoro-FastAPI (Apache-2.0), CPU build — OpenAI /v1/audio/speech on :8880
+    # in the SAME netns, so tts-app reaches it on 127.0.0.1:8880. Renovate-pinned tag+digest
+    # (ADR-0010). Model weights are BUNDLED in the image — no HF download, no cache mount needed.
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest@sha256:bcf38f9bf7f040b0465dd4352eb0fa0b2db42d4bd91eba16acef0b40e5c57905
+    container_name: kokoro
+    network_mode: "service:sidecar"
     depends_on:
       - sidecar
-    # The synthesis lane (the heavy CPU user). Shares cores 8-15 with tts-app; the image pins
-    # OMP_NUM_THREADS=8 to match. mem covers the model weights + decode buffers (tune after measure).
+    # The synthesis lane, sharing cores 8-15 with tts-app. Kokoro (82M) is light + fast on CPU.
     cpuset: "8-15"
-    mem_limit: 8g
-    volumes:
-      - /var/lib/tts/model-cache:/app/hf_cache  # HF weight cache (NVMe; HF_HOME=/app/hf_cache in the image)
+    mem_limit: 2g
     restart: unless-stopped
-    # No ports: — engine is loopback-only inside the netns; its WebUI stays internal until the H2S upgrade.
+    # No ports: — loopback-only inside the netns; never a mesh surface (the ACL opens only :8000).
 
 volumes:
   nb-state:

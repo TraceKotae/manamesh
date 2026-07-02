@@ -1,14 +1,14 @@
-# tts CI — blocking pytest gate on the portal app, then rootless-BuildKit build+push of BOTH
-# custom images to registry.manamesh.org (ADR-0017/0025): tts-app (the portal) and tts-engine
-# (Chatterbox, built first-party — no upstream image exists). Included by the ROOT .gitlab-ci.yml
-# of the monorepo mirror; every job gates on app/tts/** changes so an unrelated push makes no jobs.
+# tts CI — blocking pytest gate on the portal app, then rootless-BuildKit build+push of the ONE
+# custom image to registry.manamesh.org (ADR-0017/0025): tts-app (the portal). The engine is now
+# UPSTREAM Kokoro (ghcr.io/remsky/kokoro-fastapi-cpu) — Renovate-pinned, no build here. Included by
+# the ROOT .gitlab-ci.yml of the monorepo mirror; jobs gate on app/tts/** so an unrelated push makes none.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The digests are bumped by the
-# CI pin-bot (ADR-0031, the *:pin jobs below) — one GitHub pin-PR per image, which you merge.
+# Tag = short commit SHA (deterministic + traceable, never :latest). The digest is bumped by the
+# CI pin-bot (ADR-0031, the tts-app:pin job below) — a GitHub pin-PR you merge.
 
 # ---- Stage 1: blocking quality gate (portal app only) -----------------------
-# The engine is upstream code (build-only, no unit gate). A red portal test stops the portal image
-# from ever reaching the registry.
+# A red portal test stops the portal image from ever reaching the registry. (The engine is an
+# upstream image — nothing to build or gate here.)
 tts-app:test:
   stage: test
   image: python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0
@@ -56,23 +56,6 @@ tts-app:build:
       --local dockerfile=app/tts
       --output type=image,name=$CI_REGISTRY_IMAGE/tts-app:$CI_COMMIT_SHORT_SHA,push=true
 
-# The engine: first-party build of devnen/Chatterbox-TTS-Server (clones upstream at the pinned
-# CHATTERBOX_REF; no test gate — it is upstream code). Its own context/Dockerfile under engine/.
-tts-engine:build:
-  extends: .tts-buildkit
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/tts/engine/**/*
-  script:
-    - >-
-      buildctl-daemonless.sh build
-      --frontend dockerfile.v0
-      --local context=app/tts/engine
-      --local dockerfile=app/tts/engine
-      --output type=image,name=$CI_REGISTRY_IMAGE/tts-engine:$CI_COMMIT_SHORT_SHA,push=true
-
 # ---- Stage 3: pin-bot — open/update the digest pin-PR per image (ADR-0031) --
 tts-app:pin:
   extends: .open-pin-pr
@@ -85,14 +68,3 @@ tts-app:pin:
         paths:
           - app/tts/Dockerfile
           - app/tts/app/**/*
-
-tts-engine:pin:
-  extends: .open-pin-pr
-  needs: ["tts-engine:build"]
-  variables:
-    SVC: tts-engine
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/tts/engine/**/*

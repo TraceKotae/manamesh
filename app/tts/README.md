@@ -4,15 +4,16 @@ A first-class **TTS portal** (ADR-0043): it owns a durable job queue + a source-
 submission API + a target registry, of which Kestra is merely the *first* client (obsidianai voice
 replies, audiobooks, D&D narration are later clients of the **same** API). Synthesis runs through a
 **swappable engine container** that speaks the OpenAI `/v1/audio/speech` contract over pod-loopback
-— Chatterbox today, Kokoro a one-container swap away.
+— **Kokoro** today (any OpenAI-compatible engine is a one-container swap; ADR-0043 amendment).
 
-**Class: S2S** (onboarding §0): sidecar + `tts-app` + `tts-engine`, **no nginx, no DNS record, no
+**Class: S2S** (onboarding §0): sidecar + `tts-app` + `kokoro`, **no nginx, no DNS record, no
 TLS** — clients call the sidecar's mesh IP on `:8000` over the WireGuard-encrypted mesh; access is
 the `srv_acc_tts → scar_tts:8000` policy. A human WebUI is the named later **H2S upgrade** (+nginx
-+DNS +`acc_tts` +a Gatus probe). Both images are **pipeline-built** (ADR-0017/0025): GitLab CI
-(pytest gate → rootless BuildKit) pushes `registry.manamesh.org/manamesh/manamesh/{tts-app,
-tts-engine}:<short-sha>`, digest-pinned in `compose.yaml`; msa2 pulls with the deploy token
-(`DOCKER_CONFIG` on the pod unit).
++DNS +`acc_tts` +a Gatus probe). `tts-app` is the ONE first-party image — **pipeline-built**
+(ADR-0017/0025): GitLab CI (pytest gate → rootless BuildKit) pushes
+`registry.manamesh.org/manamesh/manamesh/tts-app:<short-sha>`, digest-pinned in `compose.yaml`; msa2
+pulls with the deploy token (`DOCKER_CONFIG` on the pod unit). The `kokoro` engine is an upstream
+Renovate-pinned image (no build).
 
 ## How it works (a generic core + a thin TTS edge)
 
@@ -37,8 +38,9 @@ serves any "submit work → get an artifact" job:
 | `GET /jobs/{id}/audio` | fetch the produced audio (for `ephemeral`-target jobs) |
 | `GET /health` → `{queue_depth, worker_alive}` | liveness + backlog |
 
-Async submit→poll — the right shape for slow CPU batch. opus is requested by default (a **native**
-`/v1/audio/speech` output → no transcode).
+Async submit→poll — the right shape for slow CPU batch. **wav** is requested by default (lossless +
+universal for listen-to audio, a native `/v1/audio/speech` output → no transcode); per-job `format`
+overrides (opus/mp3 also native on Kokoro).
 
 ## Targets (the registry — `app/targets.py`)
 
@@ -53,26 +55,24 @@ voice. v1 entries:
 Retention is declared but **not yet enforced**; an age-prune (the ytqueue hardcoded-path defensive
 `find`, ADR-0042) is a later additive change scoped to a named transient target.
 
-## Engine (swappable; built first-party)
+## Engine (swappable; upstream Kokoro)
 
-`tts-engine` is **devnen/Chatterbox-TTS-Server** built first-party from its `Dockerfile.cpu`
-(`engine/Dockerfile`, pinned `CHATTERBOX_REF`) — upstream publishes no official image, so it goes
-through our CI + pin-bot like `tts-app`. CPU-only (msa2's iGPU is video-only, ADR-0039); weights
-download once into the NVMe HF cache. **Speed ladder if too slow:** Chatterbox **Turbo** (an
-in-container model swap) → **Kokoro** (`ghcr.io/remsky/kokoro-fastapi-cpu`, Renovate-pinnable — point
-`TTS_ENGINE_URL` at it, clients unchanged). Only voice *identity* is non-portable across a swap.
+The engine is **Kokoro** — `ghcr.io/remsky/kokoro-fastapi-cpu` (Kokoro-82M, Apache-2.0), an
+OpenAI-`/v1/audio/speech` server on `:8880` in the pod netns. It ships as an **upstream image**
+(Renovate-pinned tag+digest, ADR-0010 — no CI build, no pin-bot), with the model **bundled** (no HF
+download, no cache mount). CPU-only (msa2's iGPU is video-only, ADR-0039) and fast (~10× real-time).
+Default voice **`af_heart`** (set via `TTS_DEFAULT_VOICE`); ~60 voices ship in the image
+(`GET /v1/audio/voices`).
 
-**Engine config is NOT declarative** (the jellyfin-libraries / ytqueue-presets precedent — set once,
-recorded here): the engine reads its bundled `config.yaml` for the port, the predefined voices, and
-the listen host. At deploy, settle two things and record them below:
-- pick a real predefined voice and set `TTS_DEFAULT_VOICE` (compose env) to it;
-- optionally harden the engine to bind `127.0.0.1` (defence-in-depth — the mesh ACL already opens
-  only `:8000`, never `:8004`).
+The engine choice came out of a live A/B (ADR-0043 amendment): Chatterbox was underwhelming and
+Orpheus-3B (the LLM frontier) too "synthy" — Kokoro was the cleanest CPU voice for listen-to audio.
+**Swapping engines is a one-container change** (`compose.yaml` image + the `TTS_*` defaults), clients
+untouched; a multi-engine "fast + quality, routed on the job `model` field" is a noted later option.
 
 ## Storage
 
-- `/var/lib/tts/{db,audio,model-cache}` — queue, ephemeral output, weights (msa2 NVMe hot tier,
-  ADR-0014). `tmpfiles` in `hosts/msa2/services.nix`.
+- `/var/lib/tts/{db,audio}` — queue + ephemeral output (msa2 NVMe hot tier, ADR-0014). `tmpfiles`
+  in `hosts/msa2/services.nix`. (Kokoro bundles its model in the image — no weight cache.)
 - `/tank/media/audiobooks` — permanent audio (NAS mirror, bind-mounted rw). **Pre-create it before
   the first run** (else the bind is an empty `root:root` dir the pod can't populate cleanly):
   `mkdir /tank/media/audiobooks && chown 33:33 /tank/media/audiobooks && chmod 2775 …` (or add a
@@ -94,17 +94,15 @@ templates `NB_SETUP_KEY` into the sidecar.)
 ## Backup (ADR-0011 / onboarding §10) — EXEMPT, deliberately
 
 **No Kopia source.** Everything is reconstructible: the queue DB + `ephemeral` audio are
-re-submittable/re-synthesisable jobs (the obsidianai/ytqueue precedent), the model cache
-re-downloads from Hugging Face, and the permanent `audiobook` audio on `tank/media` is mirror-
-protected + re-synthesisable (the jellyfin/ytqueue `tank/media` stance). The images rebuild from git.
+re-submittable/re-synthesisable jobs (the obsidianai/ytqueue precedent), and the permanent
+`audiobook` audio on `tank/media` is mirror-protected + re-synthesisable (the jellyfin/ytqueue
+`tank/media` stance). `tts-app` rebuilds from git; the Kokoro engine pulls from upstream.
 
 ## First deploy / verify
 
 1. `tofu` cycle 1 applies the mesh identity (`scar_tts`, `srv_acc_tts`, the policy, the key).
 2. Create `secrets.yaml` (above); pre-create the NAS audiobooks dir.
 3. Cycle 2 deploys the pod. From msa2 over the mesh: `POST /jobs` → poll `GET /jobs/{id}` →
-   `GET /jobs/{id}/audio` yields a playable opus file.
-4. **Measure Chatterbox wall-clock** on a real note + an article paragraph — *the one unmeasured
-   number*. If painful, climb the speed ladder (Turbo, then Kokoro).
-5. A wedged long job blocks the single lane → a **queue-depth / oldest-running-age ntfy alarm** is
+   `GET /jobs/{id}/audio` yields a playable wav file (voice `af_heart`).
+4. A wedged long job blocks the single lane → a **queue-depth / oldest-running-age ntfy alarm** is
    the follow-up (the ytqueue wedged-lane compensator); "alert me, I cancel" in v1.

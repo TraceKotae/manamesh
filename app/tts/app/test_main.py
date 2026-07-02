@@ -80,13 +80,13 @@ class TestQueue(unittest.TestCase):
 
 
 class TestHandler(unittest.TestCase):
-    def test_synthesise_posts_openai_and_writes_opus(self):
+    def test_synthesise_posts_openai_and_writes_wav(self):
         captured = {}
 
         def engine(request: httpx.Request) -> httpx.Response:
             captured["url"] = str(request.url)
             captured["body"] = json.loads(request.content)
-            return httpx.Response(200, content=b"OPUSBYTES")
+            return httpx.Response(200, content=b"WAVBYTES")
 
         async def scenario():
             st = _settings(default_voice="lessac")
@@ -98,12 +98,12 @@ class TestHandler(unittest.TestCase):
             path = await handler.synthesise(
                 job, reg["ephemeral"], st, transport=httpx.MockTransport(engine)
             )
-            self.assertTrue(path.endswith(".opus"))
-            self.assertEqual(Path(path).read_bytes(), b"OPUSBYTES")
+            self.assertTrue(path.endswith(".wav"))
+            self.assertEqual(Path(path).read_bytes(), b"WAVBYTES")
             self.assertTrue(captured["url"].endswith("/v1/audio/speech"))
             self.assertEqual(captured["body"]["input"], "hello world")
-            self.assertEqual(captured["body"]["voice"], "lessac")          # target default applied
-            self.assertEqual(captured["body"]["response_format"], "opus")  # native opus
+            self.assertEqual(captured["body"]["voice"], "lessac")         # target default applied
+            self.assertEqual(captured["body"]["response_format"], "wav")  # native wav, the default
             await db.close()
 
         asyncio.run(scenario())

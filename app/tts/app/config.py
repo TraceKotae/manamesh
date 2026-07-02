@@ -19,12 +19,14 @@ class Settings(BaseSettings):
     audio_dir: str = "/data/audio"
     audiobooks_dir: str = "/audiobooks"
 
-    # Engine — OpenAI /v1/audio/speech over the pod loopback (Chatterbox by default,
-    # Kokoro the drop-in swap). The portal is just an HTTP client to this.
-    engine_url: str = "http://127.0.0.1:8004"
+    # Engine — OpenAI /v1/audio/speech over the pod loopback. Kokoro (ghcr.io kokoro-fastapi-cpu)
+    # is the engine (ADR-0043 amendment: chosen for the cleanest CPU voice on batch listen-to audio);
+    # any OpenAI-compatible engine is a drop-in swap. The portal is just an HTTP client to this.
+    engine_url: str = "http://127.0.0.1:8880"
     engine_timeout: float = 3600.0  # synthesis is slow on CPU — quality over latency (ADR-0043)
-    default_model: str = "chatterbox"
-    default_voice: str = "default"  # an engine-config voice id; set TTS_DEFAULT_VOICE per deploy
+    default_model: str = "kokoro"
+    default_voice: str = "af_heart"  # a Kokoro voice id; override per deploy via TTS_DEFAULT_VOICE
+    default_format: str = "wav"      # lossless + universal for batch listen-to audio; per-job overridable
 
     # Worker — one serial lane; reap-on-startup requeues an interrupted job up to N times.
     poll_interval: float = 2.0

@@ -183,15 +183,14 @@
     "d /var/lib/ytqueue/config 0750 33 33 -"
     # ytqueue->Jellyfin rescan timer state (ADR-0042 follow-up): root-owned marker for the find -newer poll.
     "d /var/lib/ytqueue-rescan 0700 root root -"
-    # tts (the TTS job portal, ADR-0043): the SQLite queue + ephemeral audio (tts-app) and the HF
-    # model cache (tts-engine) on the NVMe hot tier (ADR-0014). Both containers run as root, so root
-    # 0755 agrees with what they write; the permanent audiobooks live on the NAS tank/media subtree
-    # (nas-side perms, gid 33), never here. Backup-EXEMPT: queue re-submittable, audio
-    # re-synthesisable, cache re-downloadable (app/tts/README.md).
+    # tts (the TTS job portal, ADR-0043): the SQLite queue + ephemeral audio (tts-app) on the NVMe
+    # hot tier (ADR-0014). tts-app runs as root, so root 0755 agrees with what it writes; the
+    # permanent audiobooks live on the NAS tank/media subtree (nas-side perms, gid 33), never here.
+    # The Kokoro engine bundles its model in the image, so no model cache is needed. Backup-EXEMPT:
+    # queue re-submittable, audio re-synthesisable (app/tts/README.md).
     "d /var/lib/tts 0755 root root -"
     "d /var/lib/tts/db 0755 root root -"
     "d /var/lib/tts/audio 0755 root root -"
-    "d /var/lib/tts/model-cache 0755 root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -349,11 +348,11 @@
   };
 
   # tts — the text-to-speech job portal (ADR-0043): an S2S pod like whisper (sidecar + tts-app +
-  # tts-engine sharing one netns, NO nginx/DNS/TLS — srv_acc_tts -> scar_tts:8000 is the access
-  # boundary). The custom tts-app + tts-engine images are pipeline-built (registry.manamesh.org), so
-  # the unit needs the deploy-token DOCKER_CONFIG (the whisper pattern). Queue SQLite + ephemeral
-  # audio + the model cache on NVMe (/var/lib/tts, tmpfiles above); permanent audiobooks on the NAS
-  # tank/media subtree, bind-mounted rw in compose. Only secret = the NB setup key. Backup-EXEMPT
+  # kokoro engine sharing one netns, NO nginx/DNS/TLS — srv_acc_tts -> scar_tts:8000 is the access
+  # boundary). tts-app is a first-party pipeline-built image (registry.manamesh.org), so the unit
+  # needs the deploy-token DOCKER_CONFIG (the whisper pattern); the kokoro engine is upstream ghcr.io.
+  # Queue SQLite + ephemeral audio on NVMe (/var/lib/tts, tmpfiles above); permanent audiobooks on the
+  # NAS tank/media subtree, bind-mounted rw in compose. Only secret = the NB setup key. Backup-EXEMPT
   # (app/tts/README.md).
   sops.secrets."tts_nb_setup_key".sopsFile = ../../app/tts/secrets.yaml;
   sops.templates."tts-nb.env".content =
@@ -365,9 +364,9 @@
     netbird.keyFile = config.sops.templates."tts-nb.env".path;
   };
 
-  # tts-app + tts-engine are pipeline-built -> point docker's client config at the deploy-token auth
-  # (the whisper pattern). Unlike whisper, NO CI-network join: the kestra worker reaches tts over the
-  # MESH, not the local manamesh-ci bridge — so no `after/wants docker-network-manamesh-ci`.
+  # tts-app is pipeline-built -> point docker's client config at the deploy-token auth (the whisper
+  # pattern; the kokoro engine is a public ghcr.io pull). Unlike whisper, NO CI-network join: the
+  # kestra worker reaches tts over the MESH, not the local manamesh-ci bridge — so no CI-network dep.
   systemd.services.manamesh-pod-tts.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
 
   # dnd-worker — Phase 7's drop-folder watcher pod, retired at Phase 8 P3.4 and
