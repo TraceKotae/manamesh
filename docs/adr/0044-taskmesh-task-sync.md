@@ -209,3 +209,20 @@ Found by the same gate: the exec sandbox's rootless podman crash-loops after any
 container recreate that follows one (`current system boot ID differs from cached boot ID`) because
 `XDG_RUNTIME_DIR` sat on the persistent graphroot volume; the entrypoint now clears it on every
 start (per-boot state is disposable by definition).
+
+## Amendment (2026-07-02): Reclaim housekeeping pass
+
+Reclaim.ai only schedules a ClickUp task that has **Daniel assigned AND a start date AND a due
+date** — the sync alone never guaranteed those (a Todoist quick-capture has neither; a manual
+ClickUp edit can strip the assignee). The Decision's create-time assignee rule therefore extends
+to a **housekeeping pass after each full-mode apply**: one cheap open-tasks listing of the anchor
+Space, then per open linked task — missing assignee → assign Daniel; start missing while a due
+exists → `start := min(today, due)` (date-only, the widest sane scheduling window). Missing due
+dates and estimates are **reported, never invented** — a deadline and a duration are judgment
+calls, not defaults.
+
+The old n8n system re-ran the entire sync whenever its post-sync housekeeping changed anything.
+Here that loop collapses: repairs fold into the same cycle's in-memory hub state and merge bases,
+so the cycle still emits exactly one commit and the next cycle's echo finds the bases already
+correct. The logic (like all engine logic) lives in the hub repo — this amendment records the
+policy, not new estate surface.
