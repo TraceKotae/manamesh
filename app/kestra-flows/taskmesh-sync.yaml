@@ -19,7 +19,10 @@ inputs:
   - id: mode
     type: SELECT
     values: ["dry-run", "pull-only", "full"]
-    defaults: dry-run
+    # soak stage 2 (2026-07-02): hub committed hourly, spoke writes still withheld.
+    # The manual pull-only seed (exec 2MbukZddUXUss9B5KII3p9 -> hub commit 7750989) and a
+    # second-run no-op both verified live. Stage 3 = "full" — Daniel's explicit gate.
+    defaults: pull-only
 
 triggers:
   # the estate's FIRST Schedule trigger. UTC cron (no DST drift), minute 17, skipping the
