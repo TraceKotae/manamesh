@@ -1,6 +1,6 @@
 name = "Lithostitched"
 filename = "lithostitched-1.7.12-neoforge-21.1.jar"
-side = "server"
+side = "both"
 pin = true
 
 [download]
