@@ -140,6 +140,13 @@ output "setup_key_kira_mainpc" {
   sensitive = true
 }
 
+# sven — the third friend (2026-07-03, the minecraft audience). Read on the Pi
+# (`sudo manamesh-tofu output -raw setup_key_sven_mainpc`), handed over out-of-band.
+output "setup_key_sven_mainpc" {
+  value     = netbird_setup_key.sven_mainpc.key
+  sensitive = true
+}
+
 output "setup_key_me_winmain" {
   value     = netbird_setup_key.me_winmain.key
   sensitive = true

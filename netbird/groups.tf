@@ -30,6 +30,10 @@ resource "netbird_group" "frd_me_pixel6" { name = "frd_me_pixel6" }
 # only like every frd_* group — capability lands declaratively in PR-2 (acc_foundryvtt /
 # acc_dndlog .peers) once "MainPC" is enrolled (new-user-onboarding.md).
 resource "netbird_group" "frd_kira_mainpc" { name = "frd_kira_mainpc" } # Kira's Windows PC ("MainPC")
+
+# sven-* — the THIRD FRIEND (2026-07-03; new-user-onboarding.md): the minecraft audience
+# (ADR-0045 cycle 2 gate). Identity only, like every frd_* group.
+resource "netbird_group" "frd_sven_mainpc" { name = "frd_sven_mainpc" } # Sven's Windows PC
 # Daniel's OWN PC, Windows side ("WinMain"), 2026-06-14 — the dual-boot twin of nixmain
 # (NixOS = the admin workstation): same physical host, separate OS install, so a separate
 # peer that is offline whenever Daniel is booted into NixOS. Identity only like every frd_*
@@ -525,8 +529,11 @@ resource "netbird_group" "acc_games" {
   name = "acc_games"
   peers = [
     data.netbird_peer.nixmain.id,
-    data.netbird_peer.me_winmain.id,   # Daniel's WinMain — the actual gaming boot
-    data.netbird_peer.me_nixsurfer.id, # Daniel's laptop (dashboard + light play)
+    data.netbird_peer.me_winmain.id,    # Daniel's WinMain — the actual gaming boot
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's laptop (dashboard + light play)
+    data.netbird_peer.robin_mainpc.id,   # Robin — first friend at the MC table (2026-07-03, cycle-2 gate)
+    data.netbird_peer.kira_mainpc.id, # Kira — second friend at the MC table (2026-07-03, cycle-2 gate)
+    # sven_mainpc joins by PR-2 once his peer enrolls (new-user-onboarding.md §4)
   ]
 }
 
