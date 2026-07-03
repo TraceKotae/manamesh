@@ -90,6 +90,25 @@ in
     # NixOS firewall must open the port on wt0 ONLY (the nas-nfs/kopia idiom).
     networking.firewall.interfaces.wt0.allowedTCPPorts = [ port ];
 
+    # gVisor runtime registration + docker live-restore (ADR-0045 cycle 2) — deliberately
+    # OUTSIDE the cfg.enable gate: a daemon.json change restarts dockerd at switch, and without
+    # live-restore that bounces EVERY pod on the box — it must never ride the off-mode flip.
+    # ⭐ live-restore=true makes the deploy that lands this block the LAST daemon-settings
+    # change that bounces the estate: future dockerd restarts keep containers running (it only
+    # protects restarts AFTER it is active). The `runsc` runtime is INERT until a compose sets
+    # `runtime: runsc` (the MC pod — gated on the ADR-0045 probe bench). runtimeArgs
+    # --network=host = hostinet: default runsc netstack STEALS the shared netns's IPs at sandbox
+    # boot and scrapes interfaces exactly once (the NetBird sidecar's wt0 arrives later) —
+    # hostinet keeps the netns's kernel stack, which is what makes runsc compatible with the
+    # ADR-0003 sidecar pattern at all.
+    virtualisation.docker.daemon.settings = {
+      "live-restore" = true;
+      runtimes.runsc = {
+        path = "${pkgs.gvisor}/bin/runsc";
+        runtimeArgs = [ "--network=host" ];
+      };
+    };
+
     systemd.services.games-control = {
       description = "games-control — game-pod start/stop/status API (ADR-0045)";
       wantedBy = [ "multi-user.target" ];
