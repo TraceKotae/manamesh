@@ -1,12 +1,12 @@
 name = "manamesh — Create Aeronautics"
 author = "Daniel (manamesh)"
-version = "0.1.0"
+version = "0.2.0"
 pack-format = "packwiz:1.1.0"
 
 [index]
 file = "index.toml"
 hash-format = "sha256"
-hash = "0c675aefaf92454968a0858c43958e609d1fb3afde227dc3d7704cea039d15ae"
+hash = "05ef4e93f8b6455793e8337ffd6fb7b24499e6438731afff5808faa376575b1f"
 
 [versions]
 minecraft = "1.21.1"
