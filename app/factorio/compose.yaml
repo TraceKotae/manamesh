@@ -1,0 +1,73 @@
+# app/factorio/ — Factorio dedicated server (ADR-0045): the games platform's PoC game and the
+# estate's first human-facing RAW-PROTOCOL pod (app + sidecar, NO nginx — the game speaks UDP
+# straight over the mesh; WireGuard is the transport encryption).
+#
+# MANUAL-START pod (the ADR-0045 runtime tier): services.nix sets autoStart=false, so the unit
+# exists but boot/deploy never start it — friends start it from games.manamesh.org (OliveTin ->
+# games-control -> systemctl), and the cycle-3 reaper stops it when empty. Offline-while-stopped
+# is the DESIGNED idle state (its setup key is persistent + non-ephemeral).
+#
+# Decisions (Daniel, 2026-07-03): SPACE AGE from day one (DLC_SPACE_AGE=true — players without
+# the DLC cannot join); VANILLA mods to start (mods later by PR into /factorio/mods); Daniel is
+# the solo admin (config/server-adminlist.json). Version pin: EXACT stable — multiplayer needs
+# server == client and friends' Steam clients auto-update, so a Renovate bump here is a
+# merge-promptly PR (ADR-0045).
+#
+# RCON (tcp 27015) is bound in the pod netns but appears in NO mesh policy — only games-control
+# on the host reads it (docker-bridge IP) for player counts. The password renders from sops
+# (services.nix) and is mounted as the image's expected /factorio/config/rconpw.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `factorio`). Kernel-mode WireGuard is
+  # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/vaultwarden.
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:201ce4bfa4f72c458db8a75db2dbb6929bed3a16f5150ce44f9ef3a49998a3fb
+    container_name: factorio-sidecar
+    hostname: factorio                   # mesh peer name -> the factorio.manamesh.org DNS record (cycle 1 PR C)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: factorio
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up (start/stop cycles!)
+    restart: unless-stopped
+
+  # Factorio headless — free to host; binds udp/34197 on 0.0.0.0 in the shared netns, so there is
+  # no bind-vs-sidecar race (#259 was about apps CONNECTING out at boot — a listener just waits).
+  # ADR-0045 hardening profile: non-root (the image's factorio uid 845; the data dir is pre-owned
+  # by tmpfiles so the entrypoint's chown path is never needed), all caps dropped, no privilege
+  # re-escalation, bounded pids/memory so a runaway can never starve GitLab/Nextcloud.
+  app:
+    image: factoriotools/factorio:2.0.77@sha256:d98a1554e7de21c299f263fde85cbec5c577afae2cef656378be8b658e929d6a
+    container_name: factorio-app
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    user: "845:845"                      # the image's `factorio` user; /var/lib/games/factorio is tmpfiles-owned 845:845
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 4g                        # generous for Space Age + headroom; the estate idiom (whisper/kestra/claude)
+    stop_grace_period: 90s               # SIGTERM -> save + clean exit; never let a stop clip the save
+    environment:
+      DLC_SPACE_AGE: "true"              # Daniel 2026-07-03: Space Age universe from day one (DLC required to join)
+      UPDATE_MODS_ON_START: "false"      # vanilla; mods (later) update by PR, not at boot — declarative like everything
+    volumes:
+      - /var/lib/games/factorio:/factorio          # saves/mods/config-state on msa2 NVMe (ADR-0014; ADR-0045 data placement)
+      - ./config/server-settings.json:/factorio/config/server-settings.json:ro
+      - ./config/server-adminlist.json:/factorio/config/server-adminlist.json:ro
+      - ${FACTORIO_RCONPW_FILE:?set FACTORIO_RCONPW_FILE (sops secret path -> EnvironmentFile in services.nix)}:/factorio/config/rconpw:ro
+    restart: unless-stopped              # crash self-heal while RUNNING; a systemctl stop still downs the stack
+
+volumes:
+  nb-state:

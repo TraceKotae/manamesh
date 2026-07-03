@@ -1,0 +1,70 @@
+# app/games/ — the games dashboard (ADR-0045): OliveTin behind nginx, the friend-facing surface
+# of the runtime tier. Friends open games.manamesh.org (acc_games), see per-server status +
+# player counts, and start/stop servers with a click. Every button is a curl against the
+# games-control daemon on msa2's wt0 (:8720, bearer token) — this pod holds NO privileges of its
+# own: no docker socket, no host mounts, nothing but the token (which only the daemon's 5
+# allowlisted verbs accept).
+#
+# Status pipeline: an OliveTin cron action polls games-control /v1/servers once a minute and
+# writes the response VERBATIM as the entity file (/entities, a tmpfs) — the daemon's response
+# is shaped as an OliveTin entity array by design. H2S pod (the vaultwarden/ntfy shape).
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `games`). Kernel-mode WireGuard is
+  # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/vaultwarden.
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:201ce4bfa4f72c458db8a75db2dbb6929bed3a16f5150ce44f9ef3a49998a3fb
+    container_name: games-sidecar
+    hostname: games                      # mesh peer name -> the games.manamesh.org DNS record (cycle 1 PR C)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: games
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across down/up
+    restart: unless-stopped
+
+  # OliveTin — buttons + status, declared entirely in config/config.yaml (declarative like
+  # everything else; a config PR restarts the pod via restartTriggers). Binds 127.0.0.1:1337 in
+  # the shared netns; only nginx is mesh-reachable. GAMES_TOKEN reaches action shells via the
+  # process env (sops -> services.nix template -> the environment: passthrough below — BOTH
+  # halves needed, the obsidianai lesson).
+  app:
+    image: jamesread/olivetin:3000.16.2@sha256:825c7c4334b4544f4edeed814f5c45b8fcf8395bdff1b30e8a23e63f5cea2eed
+    container_name: games-app
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    environment:
+      GAMES_TOKEN: ${GAMES_TOKEN:?set GAMES_TOKEN (sops -> EnvironmentFile in services.nix)}
+    volumes:
+      - ./config/config.yaml:/config/config.yaml:ro
+    tmpfs:
+      - /entities                        # the polled entity file lives here; nothing persists
+    restart: unless-stopped
+
+  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies OliveTin on
+  # loopback with WebSocket upgrade (the live-updating UI) — ADR-0006/0012; config/nginx.conf.
+  nginx:
+    image: nginx:alpine@sha256:54f2a904c251d5a34adf545a72d32515a15e08418dae0266e23be2e18c66fefa
+    container_name: games-nginx
+    network_mode: "service:sidecar"
+    depends_on:
+      app:
+        condition: service_started
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+    restart: unless-stopped
+    # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
+
+volumes:
+  nb-state:

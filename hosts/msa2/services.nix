@@ -183,6 +183,13 @@
     "d /var/lib/ytqueue/config 0750 33 33 -"
     # ytqueue->Jellyfin rescan timer state (ADR-0042 follow-up): root-owned marker for the find -newer poll.
     "d /var/lib/ytqueue-rescan 0700 root root -"
+    # games platform (ADR-0045): factorio saves/mods/config-state. The app container runs as the
+    # image's `factorio` user (845:845 — the ADR-0045 non-root hardening profile), so the tree is
+    # pre-owned for it (the entrypoint's chown-as-root path is never taken). Saves are DB-class
+    # churn -> NVMe (ADR-0014, the Foundry-worlds precedent). Kopia job lands in cycle 3 with the
+    # restore-prior-state wrapper fix; until then the game's own 8x5-min autosaves are the net.
+    "d /var/lib/games 0755 root root -"
+    "d /var/lib/games/factorio 0755 845 845 -"
     # tts (the TTS job portal, ADR-0043): the SQLite queue + ephemeral audio (tts-app) on the NVMe
     # hot tier (ADR-0014). tts-app runs as root, so root 0755 agrees with what it writes; the
     # permanent audiobooks live on the NAS tank/media subtree (nas-side perms, gid 33), never here.
@@ -1131,6 +1138,68 @@
     serviceConfig.Type = "oneshot";
     script = ''
       ${pkgs.docker}/bin/docker exec status-nginx nginx -s reload || true
+    '';
+  };
+
+  # ---- games platform (ADR-0045) — factorio + the games dashboard ----------------------------
+  # BOTH pods hang off the `manamesh.games.enable` master switch (games-control.nix): flipping it
+  # false is the one-line "I need the resources" reclaim — the units leave the config, the switch
+  # downs the stacks, and only the games-control daemon's /healthz stays up (zero Gatus churn).
+
+  # factorio — the PoC game (app/factorio/): Space Age, vanilla, mesh-only raw UDP (acc_games ->
+  # scar_factorio:34197 — NO nginx, the ADR-0045 raw-protocol pod variant). MANUAL-START
+  # (autoStart=false): boot/deploy never start it; friends start it from games.manamesh.org and
+  # the cycle-3 reaper stops it when empty. The RCON password mounts into the pod as the image's
+  # config/rconpw (group-read gid 845 — games-control.nix) AND is read host-side by games-control
+  # for player counts; RCON is in no mesh policy. Upstream image (Renovate-bumped): the pin is
+  # EXACT-stable — server must equal friends' auto-updating Steam clients, so MERGE BUMPS PROMPTLY.
+  sops.secrets."factorio_nb_setup_key".sopsFile = ../../app/factorio/secrets.yaml;
+  sops.templates."factorio-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."factorio_nb_setup_key"}";
+
+  manamesh.pods.factorio = {
+    enable = config.manamesh.games.enable;
+    autoStart = false; # the ADR-0045 runtime tier: exists, but only games-control starts it
+    dir = ../../app/factorio;
+    netbird.keyFile = config.sops.templates."factorio-nb.env".path;
+    environmentFiles = [
+      # Not a secret — the PATH of the rcon secret, interpolated by compose into the pod's
+      # /factorio/config/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/845).
+      "${pkgs.writeText "factorio-app.env"
+        "FACTORIO_RCONPW_FILE=${config.sops.secrets."factorio_rcon_password".path}"}"
+    ];
+  };
+
+  # games — the dashboard (app/games/): OliveTin + nginx + sidecar at games.manamesh.org
+  # (acc_games -> :443). Friend-facing self-serve start/stop; every button is a curl against
+  # games-control with the shared bearer token (sops -> template env -> compose `environment:`
+  # passthrough — BOTH halves, the obsidianai lesson). Normal always-on pod (autoStart default):
+  # the dashboard must be up for anyone to start a game. Deliberately NOT Gatus-probed (the
+  # daemon is) so off-mode stays alert-silent — ADR-0045. Backup-exempt (git-reconstructible).
+  sops.secrets."games_nb_setup_key".sopsFile = ../../app/games/secrets.yaml;
+  sops.templates."games-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."games_nb_setup_key"}";
+  sops.templates."games-app.env".content =
+    "GAMES_TOKEN=${config.sops.placeholder."games_control_token"}";
+
+  manamesh.pods.games = {
+    enable = config.manamesh.games.enable;
+    dir = ../../app/games;
+    netbird.keyFile = config.sops.templates."games-nb.env".path;
+    environmentFiles = [ config.sops.templates."games-app.env".path ];
+  };
+
+  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern. Kept unconditional
+  # (off-mode: the exec no-ops on the absent container via `|| true`).
+  systemd.paths.games-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.games-cert-reload = {
+    description = "Reload the games dashboard's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.docker}/bin/docker exec games-nginx nginx -s reload || true
     '';
   };
 }

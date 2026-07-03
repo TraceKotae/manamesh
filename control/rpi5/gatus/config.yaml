@@ -276,6 +276,21 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # games-control — the games platform's control daemon on msa2's wt0 (ADR-0045). The ONLY
+  # games probe by design: game pods are an expected-down class (manual-start + idle reaper)
+  # and the dashboard pod is deliberately unprobed so the off-mode flip (games.enable=false)
+  # is a one-line PR with ZERO alert churn — the daemon stays up in off-mode and keeps this
+  # green. /healthz is tokenless; the Pi reaches :8720 via srv_acc_gamesctl (peers-managed).
+  - name: games-control
+    group: services
+    url: "http://100.94.12.253:8720/healthz"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
 # --- Host-health PUSH (Increment 3): msa2 + nas compute what only they can see (zpool / disk %
 #     / failed units / the /tank mount) and POST success|failure here every ~5 min. The host
 #     computes; the Pi only RECEIVES. Two ways to alert: a success=false push (a real host

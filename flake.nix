@@ -49,6 +49,19 @@
         msa2  = self.nixosConfigurations.msa2.config.system.build.toplevel;
         nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
         kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
+
+        # games-control unit tests (ADR-0045): the runtime tier's privileged daemon is
+        # stdlib-only python — its unittest suite (RCON wire format, player parsing, the
+        # verb router / allowlist / auth) runs in the same gate, so a broken control
+        # surface can never fast-forward to `deploy`.
+        games-control-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "games-control-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/games-control}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
       };
 
       # Standalone disko layouts for the data mirrors (ADR-0014). Scoped to ONLY the

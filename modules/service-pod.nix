@@ -49,7 +49,13 @@ let
       mkUnit = suffix: keyFile: envFiles: env:
         {
           description = "manamesh pod: ${name}${suffix}";
-          wantedBy = [ "multi-user.target" ];
+          # autoStart=false (ADR-0045) drops the install edge: the unit EXISTS but nothing
+          # starts it at boot/switch — runtime start/stop belongs to the games-control
+          # daemon (dashboard clicks + the idle reaper). A stopped manual-start pod is the
+          # DESIRED idle state, not drift; activation (and thus the deploy health gate)
+          # never touches it. Everything else about the unit — restartTriggers on a
+          # changed src (bounces it only if RUNNING), ExecStop on removal — is unchanged.
+          wantedBy = lib.optional pod.autoStart "multi-user.target";
           after = [ "docker.service" "network-online.target" ];
           requires = [ "docker.service" ];
           wants = [ "network-online.target" ];
@@ -100,6 +106,18 @@ in {
     type = lib.types.attrsOf (lib.types.submodule ({ name, ... }: {
       options = {
         enable = lib.mkEnableOption "the ${name} pod";
+
+        autoStart = lib.mkOption {
+          type = lib.types.bool;
+          default = true;
+          description = ''
+            Whether the pod's unit is wanted by multi-user.target. false = the
+            ADR-0045 manual-start class (game servers): the unit exists and is
+            startable/stoppable at runtime (games-control), but boot, deploy
+            activation and the health gate never start it. Only game pods use
+            false; every other service stays declarative-only.
+          '';
+        };
 
         dir = lib.mkOption {
           type = lib.types.path;

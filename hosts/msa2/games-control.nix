@@ -1,0 +1,94 @@
+# hosts/msa2/games-control.nix — the games platform's control plane (ADR-0045).
+#
+# Two things live here:
+#   1. `manamesh.games.enable` — the DECLARATIVE master switch ("no servers, no dashboard,
+#      I need the resources"): services.nix gates every game pod + the dashboard pod on it,
+#      so flipping it false is the one-line reclaim PR. Git owns what is OFFERED; whether an
+#      offered server is UP right now is runtime state (dashboard clicks + the cycle-3 reaper).
+#   2. The games-control daemon — the runtime tier's ONE privileged surface: a stdlib-python
+#      HTTP API on msa2's wt0 mesh IP (:8720) exposing list/status/players/start/stop over a
+#      STATIC allowlist of game units. Player counts are read host-locally over Source RCON
+#      against the pod's docker-bridge IP — RCON never appears in any mesh policy. Reachable
+#      only by srv_acc_gamesctl (the dashboard sidecar + the Pi; kestra joins in cycle 3),
+#      bearer-token on the action verbs, tokenless /healthz for the Gatus pull probe.
+#
+# The daemon deliberately stays UP in off-mode (a few MB): /healthz keeps Gatus green (zero
+# alert churn on a reclaim flip) and /v1/servers just lists nothing, so the reaper no-ops.
+{ config, lib, pkgs, ... }:
+let
+  cfg = config.manamesh.games;
+
+  # msa2's own stable wt0 mesh IP (the health-publisher/whisper IP-pinning precedent —
+  # the daemon is a host service, not a pod, so it has no scar_ peer or DNS name).
+  listenIp = "100.94.12.253";
+  port = 8720;
+
+  gamesDir = ./games-control;
+
+  # The unit allowlist — rendered from the SAME switch that enables the pods, so the daemon
+  # can never start/stop anything the declarative tier hasn't offered. Minecraft appends
+  # here in its cycle.
+  games = lib.optionalAttrs cfg.enable {
+    factorio = {
+      unit = "manamesh-pod-factorio.service";
+      container = "factorio-sidecar"; # the netns owner — its bridge IP answers RCON
+      rcon_port = 27015;
+      rcon_password_file = config.sops.secrets."factorio_rcon_password".path;
+      flavor = "factorio";
+    };
+  };
+
+  daemonConfig = pkgs.writeText "games-control.json" (builtins.toJSON {
+    listen = listenIp;
+    inherit port games;
+    token_file = config.sops.secrets."games_control_token".path;
+  });
+in
+{
+  options.manamesh.games.enable = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = ''
+      The games platform master switch (ADR-0045). true = the game pods + the games
+      dashboard are offered (each game still starts only on demand — autoStart=false);
+      false = the one-line reclaim: every game pod and the dashboard leave the config
+      (the switch downs them), only this daemon's /healthz stays up so Gatus stays green.
+    '';
+  };
+
+  config = {
+    # Shared secrets of the platform (both consumers are msa2-side, so the app/<svc>
+    # sops rule covers them): the daemon token also goes to the dashboard pod's env
+    # (services.nix) and to kestra in cycle 3; the RCON password is ALSO bind-mounted
+    # into the factorio pod as the image's /factorio/config/rconpw (services.nix), where
+    # the game reads it as the non-root factorio user (uid 845) — hence gid-845
+    # group-read (root 0400 would be unreadable after the container's privilege drop).
+    users.groups.games-factorio.gid = 845;
+    sops.secrets."games_control_token".sopsFile = ../../app/games/secrets.yaml;
+    sops.secrets."factorio_rcon_password" = {
+      sopsFile = ../../app/factorio/secrets.yaml;
+      group = "games-factorio";
+      mode = "0440";
+    };
+
+    # Mesh-side reachability is the NetBird policy (srv_acc_gamesctl_tcp); host-side the
+    # NixOS firewall must open the port on wt0 ONLY (the nas-nfs/kopia idiom).
+    networking.firewall.interfaces.wt0.allowedTCPPorts = [ port ];
+
+    systemd.services.games-control = {
+      description = "games-control — game-pod start/stop/status API (ADR-0045)";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "network-online.target" "netbird-mesh.service" "docker.service" ];
+      wants = [ "network-online.target" ];
+      path = [ pkgs.systemd pkgs.docker ];
+      serviceConfig = {
+        ExecStart = "${pkgs.python3}/bin/python3 ${gamesDir}/games_control.py ${daemonConfig}";
+        Restart = "on-failure";
+        RestartSec = "10s";
+        # Root by construction: the daemon's whole job is systemctl + docker inspect.
+        # Containment = the 5-verb static allowlist + wt0-only bind + bearer token +
+        # the srv_acc_gamesctl mesh policy naming exactly its consumers.
+      };
+    };
+  };
+}

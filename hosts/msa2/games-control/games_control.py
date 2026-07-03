@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""games-control — the runtime tier's one privileged surface (ADR-0045).
+
+A tiny stdlib-only HTTP daemon on msa2's wt0 mesh IP. It exposes exactly five
+verbs over a STATIC allowlist of game-pod units (rendered from nix — the same
+list that declares the pods):
+
+    GET  /healthz                     tokenless (the Pi's Gatus probe)
+    GET  /v1/servers                  bearer    list w/ status + players + uptime
+    POST /v1/servers/<name>/start     bearer    systemctl start --no-block
+    POST /v1/servers/<name>/stop      bearer    systemctl stop  --no-block
+
+Player counts are read HOST-LOCALLY over Source RCON (Factorio and Minecraft
+speak the same protocol) against the pod's docker-bridge IP — RCON credentials
+and ports never appear in any mesh policy (ADR-0045).
+
+/v1/servers returns a JSON ARRAY shaped for direct use as an OliveTin entity
+file — the dashboard's poller writes the response verbatim.
+
+Consumers: the games dashboard (buttons) and the Kestra idle reaper (cycle 3).
+Config: argv[1] = JSON file (listen/port/token_file/games{}); see games-control.nix.
+"""
+import json
+import hmac
+import re
+import struct
+import socket
+import subprocess
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# ---------------------------------------------------------------------------
+# Source RCON (shared by Factorio and Minecraft — same wire protocol)
+# ---------------------------------------------------------------------------
+SERVERDATA_AUTH = 3
+SERVERDATA_AUTH_RESPONSE = 2
+SERVERDATA_EXECCOMMAND = 2
+SERVERDATA_RESPONSE_VALUE = 0
+
+
+def rcon_encode(req_id: int, ptype: int, body: str) -> bytes:
+    """One RCON packet: <i32 size><i32 id><i32 type><body\\x00><\\x00>."""
+    payload = struct.pack("<ii", req_id, ptype) + body.encode("utf-8") + b"\x00\x00"
+    return struct.pack("<i", len(payload)) + payload
+
+
+def _recv_exact(sock, n: int) -> bytes:
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("rcon: connection closed mid-packet")
+        buf += chunk
+    return buf
+
+
+def rcon_decode(sock) -> tuple[int, int, str]:
+    """Read one RCON packet from a socket-like (recv) object -> (id, type, body)."""
+    (size,) = struct.unpack("<i", _recv_exact(sock, 4))
+    payload = _recv_exact(sock, size)
+    req_id, ptype = struct.unpack("<ii", payload[:8])
+    body = payload[8:-2].decode("utf-8", errors="replace")
+    return req_id, ptype, body
+
+
+def rcon_command(host: str, port: int, password: str, command: str, timeout: float = 5.0) -> str:
+    """Auth + run one command, return the response body. Raises on any failure."""
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(rcon_encode(1, SERVERDATA_AUTH, password))
+        # Some servers send an empty RESPONSE_VALUE before the AUTH_RESPONSE.
+        req_id, ptype, _ = rcon_decode(sock)
+        if ptype == SERVERDATA_RESPONSE_VALUE:
+            req_id, ptype, _ = rcon_decode(sock)
+        if req_id == -1:
+            raise PermissionError("rcon: authentication rejected")
+        sock.sendall(rcon_encode(2, SERVERDATA_EXECCOMMAND, command))
+        _, _, body = rcon_decode(sock)
+        return body
+
+
+# ---------------------------------------------------------------------------
+# Per-flavor player queries
+# ---------------------------------------------------------------------------
+def parse_factorio_players(text: str) -> tuple[int, list[str]]:
+    """'Online players (2):\\n  alice\\n  bob' -> (2, [alice, bob])."""
+    m = re.search(r"Online players \((\d+)\)", text)
+    count = int(m.group(1)) if m else 0
+    names = [ln.strip() for ln in text.splitlines()[1:] if ln.strip()]
+    return count, names
+
+
+def parse_minecraft_players(text: str) -> tuple[int, list[str]]:
+    """'There are 2 of a max of 20 players online: alice, bob' -> (2, [...])."""
+    m = re.search(r"There are (\d+)", text)
+    count = int(m.group(1)) if m else 0
+    names = []
+    if ":" in text:
+        tail = text.split(":", 1)[1].strip()
+        names = [n.strip() for n in tail.split(",") if n.strip()]
+    return count, names
+
+
+FLAVORS = {
+    "factorio": {"command": "/players online", "parse": parse_factorio_players},
+    "minecraft": {"command": "list", "parse": parse_minecraft_players},
+}
+
+
+# ---------------------------------------------------------------------------
+# System adapters (injected into the pure core so tests never touch the host)
+# ---------------------------------------------------------------------------
+class SystemDeps:
+    @staticmethod
+    def _run(cmd: list[str]) -> str:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        return out.stdout.strip()
+
+    def unit_state(self, unit: str) -> str:
+        # is-active exits non-zero for inactive — the OUTPUT is the answer either way.
+        out = subprocess.run(
+            ["systemctl", "is-active", unit], capture_output=True, text=True, timeout=15
+        )
+        return out.stdout.strip() or "inactive"
+
+    def unit_uptime_minutes(self, unit: str) -> int:
+        usec = self._run(
+            ["systemctl", "show", unit, "-p", "ActiveEnterTimestampMonotonic", "--value"]
+        )
+        if not usec or usec == "0":
+            return 0
+        now = time.clock_gettime(time.CLOCK_MONOTONIC)
+        return max(0, int((now - int(usec) / 1e6) / 60))
+
+    def systemctl(self, verb: str, unit: str) -> None:
+        subprocess.run(["systemctl", verb, "--no-block", unit], check=True, timeout=15)
+
+    def pod_ip(self, container: str) -> str:
+        # The app shares the SIDECAR's netns (ADR-0003), so the sidecar's bridge IP
+        # is where the game's RCON listener answers from the host.
+        return self._run(
+            ["docker", "inspect", "-f",
+             "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container]
+        )
+
+    rcon = staticmethod(rcon_command)
+
+
+STATE_MAP = {"active": "running", "activating": "starting", "deactivating": "stopping"}
+
+
+def server_status(name: str, game: dict, deps, rcon_password: str) -> dict:
+    """One entity-file row: name, status, players (display), count, names, uptime."""
+    state = STATE_MAP.get(deps.unit_state(game["unit"]), "stopped")
+    row = {
+        "name": name,
+        "status": state,
+        "players": "0",
+        "players_count": 0,
+        "player_names": [],
+        "uptime_minutes": 0,
+    }
+    if state == "running":
+        row["uptime_minutes"] = deps.unit_uptime_minutes(game["unit"])
+        flavor = FLAVORS[game["flavor"]]
+        try:
+            body = deps.rcon(deps.pod_ip(game["container"]), game["rcon_port"],
+                             rcon_password, flavor["command"])
+            count, names = flavor["parse"](body)
+            row.update(players=str(count), players_count=count, player_names=names)
+        except Exception:
+            # Booting (RCON not up yet) or transiently unreachable — visible, not fatal.
+            row.update(players="?", players_count=-1)
+    return row
+
+
+def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict):
+    """Pure request router -> (http_status, json_body). No I/O beyond deps."""
+    if method == "GET" and path == "/healthz":
+        return 200, {"ok": True, "games": sorted(cfg["games"])}
+    if not authed:
+        return 403, {"error": "forbidden"}
+    if method == "GET" and path == "/v1/servers":
+        return 200, [
+            server_status(n, g, deps, secrets.get(n, ""))
+            for n, g in sorted(cfg["games"].items())
+        ]
+    m = re.fullmatch(r"/v1/servers/([a-z0-9-]+)/(start|stop)", path)
+    if method == "POST" and m:
+        name, verb = m.group(1), m.group(2)
+        game = cfg["games"].get(name)
+        if game is None:
+            return 404, {"error": f"unknown server {name!r}"}
+        deps.systemctl(verb, game["unit"])  # --no-block: status shows starting/stopping
+        return 202, {"ok": True, "server": name, "action": verb}
+    return 404, {"error": "not found"}
+
+
+def check_token(header: str | None, token: str) -> bool:
+    """Constant-time bearer check; an empty configured token fails CLOSED."""
+    if not token or not header or not header.startswith("Bearer "):
+        return False
+    return hmac.compare_digest(header[len("Bearer "):], token)
+
+
+# ---------------------------------------------------------------------------
+# HTTP plumbing
+# ---------------------------------------------------------------------------
+def make_handler(cfg: dict, deps, token: str, secrets: dict):
+    class Handler(BaseHTTPRequestHandler):
+        def _reply(self, method):
+            authed = check_token(self.headers.get("Authorization"), token)
+            try:
+                code, body = route(method, self.path, authed, cfg, deps, secrets)
+            except Exception as exc:  # a failing systemctl/docker call, not a crash
+                code, body = 500, {"error": str(exc)}
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self._reply("GET")
+
+        def do_POST(self):
+            self._reply("POST")
+
+        def log_message(self, fmt, *args):  # journald via stdout
+            sys.stdout.write("%s %s\n" % (self.address_string(), fmt % args))
+            sys.stdout.flush()
+
+    return Handler
+
+
+def main():
+    with open(sys.argv[1]) as f:
+        cfg = json.load(f)
+    with open(cfg["token_file"]) as f:
+        token = f.read().strip()
+    secrets = {}
+    for name, game in cfg["games"].items():
+        with open(game["rcon_password_file"]) as f:
+            secrets[name] = f.read().strip()
+    handler = make_handler(cfg, SystemDeps(), token, secrets)
+    # wt0 must exist to bind — retry until netbird-mesh has it up (also Restart=).
+    for _ in range(60):
+        try:
+            srv = ThreadingHTTPServer((cfg["listen"], cfg["port"]), handler)
+            break
+        except OSError:
+            time.sleep(5)
+    else:
+        sys.exit("games-control: could not bind %s:%s" % (cfg["listen"], cfg["port"]))
+    print("games-control: serving %s:%s games=%s" % (cfg["listen"], cfg["port"], sorted(cfg["games"])))
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
