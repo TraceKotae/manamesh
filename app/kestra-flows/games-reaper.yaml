@@ -24,8 +24,12 @@ tasks:
     contentType: application/json
     headers:
       Authorization: "Bearer {{ secret('GAMES_CONTROL_TOKEN') }}"
+    # ⚠ TEMPORARY (2026-07-03): idle 20 -> 240 for the launch-world Chunky pregen window — a
+    # player-less pregen looks exactly like an idle server and would be reaped mid-run. REVERT
+    # to 20 immediately after the pregen completes (tracked in the cycle-2 tasks). Comment
+    # deliberately OUTSIDE the block scalar: anything inside `body: |` is sent as the HTTP body.
     body: |
-      {"idle_minutes": 20, "grace_minutes": 15}
+      {"idle_minutes": 240, "grace_minutes": 15}
 
   # One push per reap that actually stopped something — the ADR-0033 visibility line for
   # autonomous stops. ntfy has no app-level auth (the mesh grant srv_acc_ntfy -> scar_ntfy:443
