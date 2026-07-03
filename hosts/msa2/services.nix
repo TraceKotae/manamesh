@@ -190,6 +190,12 @@
     # (modules/backup-jobs.nix; the restore-prior-state wrapper never resurrects a reaped server).
     "d /var/lib/games 0755 root root -"
     "d /var/lib/games/factorio 0755 845 845 -"
+    # minecraft (ADR-0045 cycle 2): world + pack-installed mods + itzg state (= the pod's /data).
+    # The app container runs as 846:846 (games-minecraft) via compose `user:`, which makes itzg
+    # SKIP its root-side chown/setup entirely — so the tree MUST be pre-owned (the factorio-845
+    # pattern; docker would root-create it otherwise, the cycle-1 crash-loop lesson). Backed up
+    # nightly at 03:16 (modules/backup-jobs.nix).
+    "d /var/lib/games/minecraft 0755 846 846 -"
     # config/ pre-owned too: docker ROOT-creates missing parent dirs when it materializes the
     # file bind-mounts inside (server-settings/adminlist/rconpw), which left config/ root-owned
     # and the 845 entrypoint unable to write map-gen-settings.json there (first-start finding).
@@ -1158,7 +1164,7 @@
     '';
   };
 
-  # ---- games platform (ADR-0045) — factorio + the games dashboard ----------------------------
+  # ---- games platform (ADR-0045) — factorio + minecraft + the games dashboard ----------------
   # BOTH pods hang off the `manamesh.games.enable` master switch (games-control.nix): flipping it
   # false is the one-line "I need the resources" reclaim — the units leave the config, the switch
   # downs the stacks, and only the games-control daemon's /healthz stays up (zero Gatus churn).
@@ -1186,6 +1192,31 @@
       # /factorio/config/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/845).
       "${pkgs.writeText "factorio-app.env"
         "FACTORIO_RCONPW_FILE=${config.sops.secrets."factorio_rcon_password".path}"}"
+    ];
+  };
+
+  # minecraft — the modded server (app/minecraft/, ADR-0045 cycle 2): the Create Aeronautics
+  # pack, mesh-only raw TCP (acc_games -> scar_minecraft:25565 — NO nginx). MANUAL-START
+  # (autoStart=false) like factorio. The pack manifest (app/minecraft/pack, packwiz) is the mod
+  # truth: itzg re-syncs at every start, friends' launchers pull the SAME manifest via the games
+  # pod's /pack/. RCON password: group-read gid 846 (games-control.nix), mounted at /run/rconpw
+  # (RCON_PASSWORD_FILE) AND read host-side by games-control; RCON is in no mesh policy. The
+  # MC/NeoForge/pack/image pins move by deliberate PR only — the server and every friend's
+  # client must move together (ADR-0045).
+  sops.secrets."minecraft_nb_setup_key".sopsFile = ../../app/minecraft/secrets.yaml;
+  sops.templates."minecraft-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."minecraft_nb_setup_key"}";
+
+  manamesh.pods.minecraft = {
+    enable = config.manamesh.games.enable;
+    autoStart = false; # the ADR-0045 runtime tier: exists, but only games-control starts it
+    dir = ../../app/minecraft;
+    netbird.keyFile = config.sops.templates."minecraft-nb.env".path;
+    environmentFiles = [
+      # Not a secret — the PATH of the rcon secret, interpolated by compose into the pod's
+      # /run/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/846).
+      "${pkgs.writeText "minecraft-app.env"
+        "MINECRAFT_RCONPW_FILE=${config.sops.secrets."minecraft_rcon_password".path}"}"
     ];
   };
 

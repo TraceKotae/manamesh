@@ -79,6 +79,13 @@
         # still snapshots, so backups_nightly stays green in every mode). 03:12 UTC — a free
         # early-window slot clear of the ~03:30/04:00 WAN-drop windows.
         factorio = { msa2Paths = [ "/var/lib/games/factorio" ]; at = "03:12"; };
+        # minecraft (ADR-0045 cycle 2): world + itzg state under /var/lib/games/minecraft. The
+        # installed mods re-derive from the git-pinned pack manifest, but kopia dedups — whole
+        # tree kept (the factorio precedent). Same manual-start/cold-tree semantics: the
+        # restore-prior-state wrapper makes the 03:16 pair a no-op on a reaped server and
+        # tolerates the off-mode-absent unit. 03:16 UTC — beside factorio, clear of the
+        # ~03:30/04:00 WAN-drop windows.
+        minecraft = { msa2Paths = [ "/var/lib/games/minecraft" ]; at = "03:16"; };
       };
     };
   };

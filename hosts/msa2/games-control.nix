@@ -26,8 +26,7 @@ let
   gamesDir = ./games-control;
 
   # The unit allowlist — rendered from the SAME switch that enables the pods, so the daemon
-  # can never start/stop anything the declarative tier hasn't offered. Minecraft appends
-  # here in its cycle.
+  # can never start/stop anything the declarative tier hasn't offered.
   games = lib.optionalAttrs cfg.enable {
     factorio = {
       unit = "manamesh-pod-factorio.service";
@@ -35,6 +34,16 @@ let
       rcon_port = 27015;
       rcon_password_file = config.sops.secrets."factorio_rcon_password".path;
       flavor = "factorio";
+    };
+    # minecraft (ADR-0045 cycle 2): the flavor + parser shipped (unit-tested) in cycle 1 —
+    # this entry is the whole daemon-side change. The dashboard tile and the reaper's coverage
+    # follow automatically (entities/reap iterate this allowlist).
+    minecraft = {
+      unit = "manamesh-pod-minecraft.service";
+      container = "minecraft-sidecar"; # the netns owner — its bridge IP answers RCON
+      rcon_port = 25575;
+      rcon_password_file = config.sops.secrets."minecraft_rcon_password".path;
+      flavor = "minecraft";
     };
   };
 
@@ -64,10 +73,16 @@ in
     # the game reads it as the non-root factorio user (uid 845) — hence gid-845
     # group-read (root 0400 would be unreadable after the container's privilege drop).
     users.groups.games-factorio.gid = 845;
+    users.groups.games-minecraft.gid = 846; # the MC app user (compose `user: 846:846`) — same shape
     sops.secrets."games_control_token".sopsFile = ../../app/games/secrets.yaml;
     sops.secrets."factorio_rcon_password" = {
       sopsFile = ../../app/factorio/secrets.yaml;
       group = "games-factorio";
+      mode = "0440";
+    };
+    sops.secrets."minecraft_rcon_password" = {
+      sopsFile = ../../app/minecraft/secrets.yaml;
+      group = "games-minecraft";
       mode = "0440";
     };
 

@@ -68,6 +68,10 @@ services:
     volumes:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
+      # The Minecraft pack manifest (ADR-0045 cycle 2) — the SAME packwiz directory the server
+      # installs from, served read-only at /pack/ to friends' launchers (one git-pinned truth
+      # for server AND clients; docs/minecraft-onboarding.md).
+      - ../minecraft/pack:/srv/mc-pack:ro
     restart: unless-stopped
     # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
 

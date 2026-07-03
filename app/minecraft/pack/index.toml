@@ -1,0 +1,16 @@
+hash-format = "sha256"
+
+[[files]]
+file = "mods/create-aeronautics.pw.toml"
+hash = "829db8ba24dbf61d865bc37e31f8658782e1ca04440e32481821c88357d9f5f3"
+metafile = true
+
+[[files]]
+file = "mods/create.pw.toml"
+hash = "b9aaadff5300ec35b0f4b62f9d9f5cd08aedf0e6c9ebd8d746b06dfd8a755577"
+metafile = true
+
+[[files]]
+file = "mods/sable.pw.toml"
+hash = "8abc1cb65d719ccbe1f18e75a614175d5623cc0153cb2b14e0342272e16156f5"
+metafile = true

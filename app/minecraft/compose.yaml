@@ -1,0 +1,101 @@
+# app/minecraft/ — modded Minecraft dedicated server (ADR-0045 cycle 2): the games platform's
+# second game and the estate's ONE actually-untrusted workload — the pack is third-party JVM
+# bytecode (the mod ecosystem has real supply-chain incident history), so this pod carries the
+# estate's deepest hardening (README.md: the layer table). Raw-protocol pod (app + sidecar, NO
+# nginx): the game speaks TCP 25565 straight over the mesh (acc_games -> scar_minecraft);
+# WireGuard is the transport encryption.
+#
+# MANUAL-START pod (the ADR-0045 runtime tier): services.nix sets autoStart=false — boot/deploy
+# never start it; friends start it from games.manamesh.org, the reaper stops it once empty
+# ≥ 20 min, and `manamesh.games.enable = false` reclaims everything.
+#
+# THE PACK IS ./pack (packwiz, pack-as-code): itzg runs packwiz-installer against the
+# bind-mounted manifest at every start (no-op when unchanged; hash-verified downloads) — a
+# merged pack PR updates the server on its next start, and friends' launchers consume the SAME
+# manifest via https://games.manamesh.org/pack/ (served by app/games nginx). Every mod is
+# sha512-pinned in git; assembly order + supply-chain rules live in
+# docs/minecraft-mod-wishlist.md.
+#   NOTE: a container-LOCAL PACKWIZ_URL is code-supported but undocumented in itzg (probed at
+#   first start). Documented fallback if an itzg bump ever breaks it: `packwiz modrinth export`
+#   -> MODRINTH_MODPACK=/pack-dist/manamesh.mrpack, with Twilight Forest (not on Modrinth)
+#   riding a pinned MODS url.
+#
+# RCON (tcp 25575) binds in the pod netns and appears in NO mesh policy — only games-control on
+# the host reads it (docker-bridge IP) for player counts + the reaper's idle evaluation.
+
+services:
+  # NetBird sidecar — the pod's mesh identity (peer name `minecraft`). Kernel-mode WireGuard is
+  # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/factorio.
+  sidecar:
+    image: netbirdio/netbird:latest@sha256:201ce4bfa4f72c458db8a75db2dbb6929bed3a16f5150ce44f9ef3a49998a3fb
+    container_name: minecraft-sidecar
+    hostname: minecraft                  # mesh peer name -> the minecraft.manamesh.org DNS record (PR-C)
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops -> EnvironmentFile in services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
+      NB_HOSTNAME: minecraft
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # create wt0 in the shared netns
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"   # kernel WireGuard fwmark routing
+    volumes:
+      - nb-state:/var/lib/netbird        # persist the peer identity across start/stop cycles
+    restart: unless-stopped
+
+  # itzg/minecraft-server — NeoForge + the packwiz pack. Binds tcp/25565 on 0.0.0.0 in the
+  # shared netns (a listener just waits for the sidecar; the #259 race is a connect-out issue).
+  #
+  # ADR-0045 hardening profile, MC edition: non-root 846:846 (games-minecraft; compose `user:`
+  # makes itzg SKIP its root-side user-switching entirely — /data is tmpfiles-pre-owned 846, the
+  # factorio 845 pattern; the documented UID/GID-env alternative needs a root start, so this is
+  # strictly tighter), all caps dropped, no privilege re-escalation, bounded pids/memory/cpus so
+  # a runaway JVM can never starve Nextcloud/GitLab. `runtime: runsc` (gVisor, hostinet) is the
+  # PR-C decision — pending the ADR-0045 probe gate's bench verdict.
+  app:
+    image: itzg/minecraft-server:2026.6.1-java21@sha256:968e3cd018fe2c86537c515ce07ac364beb1a466a628b149277da5c144dad592
+    container_name: minecraft-app
+    network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    depends_on:
+      - sidecar
+    user: "846:846"                      # games-minecraft; /var/lib/games/minecraft is tmpfiles-owned 846:846
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512                      # JVM: GC + netty + mod worker threads (factorio's 256 would pinch)
+    mem_limit: 12g                       # 8G heap + JVM/native headroom (measured free: ~72G)
+    cpus: "8.0"                          # half the box — a pathological tick can't starve the estate
+    stop_grace_period: 120s              # rcon `stop` -> world save + clean exit; never clip the save (ADR-0045)
+    environment:
+      EULA: "TRUE"                       # Daniel accepts the Minecraft EULA (required by the image)
+      TYPE: NEOFORGE
+      VERSION: "1.21.1"                  # pinned trio: MC / NeoForge / pack — moved together by deliberate PR only
+      NEOFORGE_VERSION: "21.1.235"       # ≥ 21.1.228 floor (Sable/Aeronautics; 2026-07-03 sweep)
+      PACKWIZ_URL: /pack-src/pack.toml   # the bind-mounted git-pinned manifest (see header NOTE)
+      MEMORY: 8G
+      USE_AIKAR_FLAGS: "true"            # the standard tuned GC flags for MC servers
+      ONLINE_MODE: "true"                # real Mojang UUID auth — whitelist entries are meaningful
+      WHITELIST: TraceKotae              # declarative allowlist; friends append by PR (the onboarding handbook)
+      ENFORCE_WHITELIST: "true"
+      OPS: TraceKotae                    # solo human admin (Daniel), same as factorio
+      DIFFICULTY: hard                   # Daniel 2026-07-03: Blood Moons want teeth; gravestones de-fang death
+      MAX_PLAYERS: "8"                   # ~5 friends + slack
+      ALLOW_FLIGHT: "true"               # ⭐ Aeronautics airships trip vanilla's flight kick without this
+      SPAWN_PROTECTION: "0"              # whitelisted friends; no build-dead zone at spawn
+      VIEW_DISTANCE: "10"
+      SYNC_CHUNK_WRITES: "false"         # big tick-time win; crash-consistency is the nightly kopia snapshot's job
+      MOTD: "manamesh — Create Aeronautics (mesh-only)"
+      ENABLE_RCON: "true"                # netns-local only (never policied); games-control + graceful stop
+      RCON_PASSWORD_FILE: /run/rconpw
+    volumes:
+      - /var/lib/games/minecraft:/data                 # world + installed mods + itzg state (msa2 NVMe, ADR-0014)
+      - ./pack:/pack-src:ro                            # the packwiz manifest (pack-as-code)
+      - ${MINECRAFT_RCONPW_FILE:?set MINECRAFT_RCONPW_FILE (sops secret path -> EnvironmentFile in services.nix)}:/run/rconpw:ro
+    restart: unless-stopped              # crash self-heal while RUNNING; a systemctl stop still downs the stack
+
+volumes:
+  nb-state:
