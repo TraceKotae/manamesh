@@ -61,6 +61,7 @@ Status: ✅ locked · 🟡 proposed (awaiting Daniel) · 🔍 candidate, availab
 | ✅ | AppleSkin | shows hunger/saturation values of food | makes FD dishes legible |
 | ✅ | Nature's Compass | biome-locating compass | player request; official (Chaosyr); **pin 3.4.0** — 3.0.3 was outdated at the 2026-07-03 sweep; pairs well with Terralith |
 | ✅ | GraveStone Mod (henkelmax) | death tombstone — grave holds your items, break it to recover | player request (2026-07-03); verified NeoForge 1.21.1 (actively maintained); slug `gravestone-mod`; the simple one — Corail Tombstone's perk/soul RPG system deliberately not taken |
+| ✅ | Distant Horizons | LOD renderer — see hundreds of chunks (client-side, per-friend optional) | player request (2026-07-03, "see farther"); official (jeseibel team), **3.1.2-b** NF 1.21.1 pinned (⚠ 3.1.0-b crashed dedicated servers — never pin below 3.1.1); v1 = **client-only optional** (packwiz `side=client` + `optional`, default on — distant terrain fills in as you explore, zero server risk); **server-side DH** (server-generated 500+ chunk vistas, `/dh pregen`, bandwidth caps, both-sides version pin, gVisor sqlite smoke, backup growth) = a deliberate **post-launch cycle**; SSRD skipped (Sodium-locked — contraptions just don't render beyond vanilla RD, cosmetic); watch ModernFix #448 (DH-pregen crash report, open) at the perf tier; view-distance stays 10 (a 10→16 bump costs ~2.5× for a fraction of DH's range) |
 
 ## Create addons (add LAST, one at a time — highest Sable-collision risk)
 
