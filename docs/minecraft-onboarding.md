@@ -37,6 +37,11 @@ self-updates on every launch to exactly what the server runs.
 5. Launch. First launch downloads the pack (hash-verified, from official mod CDNs); every later
    launch re-syncs in seconds. When Daniel merges a pack change, you just restart the game.
 
+**Windows note**: the steps are identical — Prism substitutes `$INST_JAVA` itself on every
+platform, so the pre-launch command above is copy-paste verbatim on Windows too. There is no
+zip to download and no re-import ritual: the URL *is* the pack, and your client self-syncs to
+whatever the server runs on every launch.
+
 Client notes (from `docs/minecraft-mod-wishlist.md`): skip Iris shaders and Sodium/Embeddium for
 now — known visual issues with Aeronautics. Optional client-side extras (minimap etc.) are
 already in the pack's client side.
@@ -57,6 +62,22 @@ merge (or stop the server first from the dashboard).
 2. Multiplayer → Direct connect → **`minecraft.manamesh.org`** (default port).
 3. Play. When everyone leaves, the reaper stops the server after ~20–30 min idle — nothing to
    do; next session starts from the dashboard again.
+
+## Batch onboarding session (Daniel's runbook)
+
+Onboarding several friends at once is ONE merge, not N: collect every MC username first, then:
+
+1. **Already-meshed friends** (e.g. foundryvtt users): one-line peers-append each to `acc_games`
+   in `netbird/groups.tf` — their existing gaming-capable peer, no re-key, no client change.
+2. **New-to-mesh friends**: the full NetBird ritual first (invite → client install with
+   `--management-url https://api.netbird.io:443` → device appears → approve), then the same
+   peers-append. Windows clients: if the connection fails with a firewall `WSAEACCES`, allow the
+   NetBird client through Windows Defender Firewall (the Robin-onboarding finding).
+3. **One PR**: all the peers-appends + every new name added to `WHITELIST` in
+   `app/minecraft/compose.yaml` (comma-separated). ⚠ the whitelist change bounces the server at
+   deploy — merge before anyone is mid-session (~10 min to live: CI + deploy + Pi reconcile).
+4. Everyone does **part 2** (client install) in parallel while the PR lands, then part 4 (join).
+   The dashboard + map work the moment the mesh grant applies — nice waiting-room material.
 
 ## Troubleshooting
 
