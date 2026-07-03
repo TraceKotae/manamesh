@@ -15,6 +15,10 @@ self-serve surface of the games platform: per-server status + player counts, Sta
   `/v1/servers` stays the plain-array API (the cycle-3 reaper's surface).
 - **Deliberately unprobed by Gatus** (the daemon is probed instead): keeps the off-mode flip
   (`manamesh.games.enable = false`) a one-line PR with zero alert churn (ADR-0045).
+- **UI staleness stopgaps** (OliveTin #316 — entity changes don't push to open tabs): nginx
+  injects a 30 s meta-refresh into the page, and the daemon enforces a **60 s per-server action
+  cooldown** (429 → a red failed action reading "cooldown, retry in ~Ns") so impatient re-clicks
+  get visible pushback instead of silent no-ops. Both removable when upstream live-updates.
 - **Secrets**: `app/games/secrets.yaml` — `games_nb_setup_key` (sidecar) + `games_control_token`
-  (shared with the daemon; kestra gets it in cycle 3).
+  raw (daemon + dashboard) and `games_control_token_b64` (the reaper flow's Kestra copy).
 - Backup-exempt: fully git-reconstructible (config-only; the entity file is a disposable cache).

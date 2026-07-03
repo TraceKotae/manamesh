@@ -234,7 +234,7 @@ def do_reap(cfg: dict, deps, secrets: dict, idle_state: dict, now_min: float,
 
 def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict,
           body: dict | None = None, reap_state: dict | None = None,
-          now_min: float | None = None):
+          now_min: float | None = None, action_state: dict | None = None):
     """Pure request router -> (http_status, body). No I/O beyond deps."""
     if method == "GET" and path == "/healthz":
         return 200, {"ok": True, "games": sorted(cfg["games"])}
@@ -262,6 +262,20 @@ def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict,
         game = cfg["games"].get(name)
         if game is None:
             return 404, {"error": f"unknown server {name!r}"}
+        # Per-SERVER action cooldown (spam-click guard, 2026-07-03): the dashboard's UI can't
+        # live-render entity changes yet (OliveTin #316), so impatient re-clicks are expected —
+        # a second start/stop for the SAME server inside the window gets a 429 the dashboard
+        # shows as a red failed action with this message. Per-server, never total (friend B is
+        # not friend A); the reaper bypasses (it calls systemctl directly, not this route).
+        if action_state is not None:
+            now = now_min if now_min is not None else time.monotonic() / 60
+            cooldown_min = float(cfg.get("action_cooldown_seconds", 60)) / 60
+            last = action_state.get(name)
+            if last is not None and (now - last) < cooldown_min:
+                retry_s = int((cooldown_min - (now - last)) * 60) + 1
+                return 429, {"error": f"cooldown — {name} was actioned moments ago; "
+                                      f"retry in ~{retry_s}s (the status tile lags ~30s)"}
+            action_state[name] = now
         deps.systemctl(verb, game["unit"])  # --no-block: status shows starting/stopping
         return 202, {"ok": True, "server": name, "action": verb}
     return 404, {"error": "not found"}
@@ -278,7 +292,8 @@ def check_token(header: str | None, token: str) -> bool:
 # HTTP plumbing
 # ---------------------------------------------------------------------------
 def make_handler(cfg: dict, deps, token: str, secrets: dict):
-    reap_state: dict = {}  # the reaper's idle timers — daemon-lifetime, per make_handler
+    reap_state: dict = {}    # the reaper's idle timers — daemon-lifetime, per make_handler
+    action_state: dict = {}  # per-server last-action timestamps (the spam-click cooldown)
 
     class Handler(BaseHTTPRequestHandler):
         def _read_body(self):
@@ -294,7 +309,8 @@ def make_handler(cfg: dict, deps, token: str, secrets: dict):
             authed = check_token(self.headers.get("Authorization"), token)
             try:
                 code, body = route(method, self.path, authed, cfg, deps, secrets,
-                                   body=self._read_body(), reap_state=reap_state)
+                                   body=self._read_body(), reap_state=reap_state,
+                                   action_state=action_state)
             except Exception as exc:  # a failing systemctl/docker call, not a crash
                 code, body = 500, {"error": str(exc)}
             if isinstance(body, NdjsonRows):

@@ -243,6 +243,34 @@ class ReaperTests(unittest.TestCase):
         self.assertEqual((r["stopped"], r["watching"]), ([], []))
         self.assertEqual(deps.calls, [])
 
+    def test_action_cooldown_per_server(self):
+        deps = FakeDeps()
+        state = {}
+        code, _ = gc.route("POST", "/v1/servers/factorio/start", True, CFG, deps, SECRETS,
+                           action_state=state, now_min=100.0)
+        self.assertEqual(code, 202)
+        code, body = gc.route("POST", "/v1/servers/factorio/stop", True, CFG, deps, SECRETS,
+                              action_state=state, now_min=100.5)  # 30s later
+        self.assertEqual(code, 429)
+        self.assertIn("cooldown", body["error"])
+        self.assertEqual(deps.calls, [("start", "manamesh-pod-factorio.service")])
+        code, _ = gc.route("POST", "/v1/servers/factorio/stop", True, CFG, deps, SECRETS,
+                           action_state=state, now_min=101.1)  # past the 60s window
+        self.assertEqual(code, 202)
+
+    def test_cooldown_is_per_server_not_total(self):
+        two = {"games": dict(CFG["games"], minecraft={
+            "unit": "manamesh-pod-minecraft.service", "container": "minecraft-sidecar",
+            "rcon_port": 25575, "rcon_password_file": "/dev/null", "flavor": "minecraft"})}
+        deps = FakeDeps()
+        state = {}
+        code, _ = gc.route("POST", "/v1/servers/factorio/start", True, two, deps, SECRETS,
+                           action_state=state, now_min=100.0)
+        self.assertEqual(code, 202)
+        code, _ = gc.route("POST", "/v1/servers/minecraft/start", True, two, deps, SECRETS,
+                           action_state=state, now_min=100.1)  # other server, 6s later
+        self.assertEqual(code, 202)
+
     def test_route_reap_needs_auth_and_honors_body(self):
         deps = FakeDeps(state="active", uptime=60, rcon_body="Online players (0):")
         code, _ = gc.route("POST", "/v1/reap", False, CFG, deps, SECRETS)
