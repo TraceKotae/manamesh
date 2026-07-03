@@ -1236,7 +1236,16 @@
     enable = config.manamesh.games.enable;
     dir = ../../app/games;
     netbird.keyFile = config.sops.templates."games-nb.env".path;
-    environmentFiles = [ config.sops.templates."games-app.env".path ];
+    environmentFiles = [
+      config.sops.templates."games-app.env".path
+      # The MC pack manifest as its OWN store path (ADR-0045 cycle 2): pods are store-copies of
+      # their own app dir, so app/games/compose.yaml cannot reach ../minecraft by relative path
+      # (the #431 quarantine). Interpolating the nix path here copies JUST the pack; the env
+      # file's hash changes with the pack, so pack PRs bounce the dashboard pod (~10s) and
+      # nginx serves the fresh manifest at /pack/.
+      "${pkgs.writeText "games-pack.env"
+        "MC_PACK_DIR=${../../app/minecraft/pack}"}"
+    ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern. Kept unconditional
