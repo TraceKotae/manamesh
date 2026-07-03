@@ -21,6 +21,11 @@ hash = "829db8ba24dbf61d865bc37e31f8658782e1ca04440e32481821c88357d9f5f3"
 metafile = true
 
 [[files]]
+file = "mods/create-diesel-generators.pw.toml"
+hash = "8c13c49284e9c2f9007874916ab401799f66f5549779881ab2b9bcc57d450f13"
+metafile = true
+
+[[files]]
 file = "mods/create.pw.toml"
 hash = "b9aaadff5300ec35b0f4b62f9d9f5cd08aedf0e6c9ebd8d746b06dfd8a755577"
 metafile = true
