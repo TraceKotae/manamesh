@@ -129,7 +129,7 @@ Create bundles Flywheel/Ponder/Registrate jar-in-jar; Sable embeds Veil — noth
 | ✅ | ModernFix | broad-spectrum: faster startup, lower memory, fixes known modded leaks/stalls |
 | ✅ | FerriteCore | RAM footprint reduction (dedupes blockstate/model data); slug `ferrite-core` (bare `ferritecore` doesn't resolve) |
 | ✅ | Spark | profiler — for the day someone builds a 4,000-block flying factory |
-| ❌ | Chunky | world pregeneration | dropped (travel gen-lag accepted); revisit if Terralith gen hitches annoy |
+| ✅ | Chunky | world pregeneration | **re-added on the anticipated revisit** (Daniel, 2026-07-03): Distant Horizons makes ungenerated terrain visibly empty, and pregen removes the chunk-streaming bottleneck at flight speed; canonical pop4959 upload, 1.4.23 NF 1.21.1, `side=server` (op tool — clients never download it); inert until `/chunky` commands; ⭐ pregen does NOT fill client-only DH vistas (clients must visit) — its full payoff pairs with the post-launch server-side-DH cycle (pregen the LAUNCH world once, then `/dh pregen` over it) |
 
 ## Assembly order (the plan of record)
 
