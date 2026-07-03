@@ -500,3 +500,37 @@ resource "netbird_group" "srv_acc_jellyfin" {
   name  = "srv_acc_jellyfin"
   peers = [data.netbird_peer.msa2.id]
 }
+
+# ---- games platform (ADR-0045): the on-demand game-server tier ----
+
+# scar_games -> the games DASHBOARD sidecar (app/games/, OliveTin behind nginx) — the friend-facing
+# start/stop surface of the runtime tier. Singleton identity group (policy destination).
+resource "netbird_group" "scar_games" { name = "scar_games" }
+
+# scar_factorio -> the Factorio server sidecar (app/factorio/). Raw-protocol pod (no nginx): the
+# game speaks UDP straight over the mesh; WireGuard is the transport encryption (ADR-0045).
+resource "netbird_group" "scar_factorio" { name = "scar_factorio" }
+
+# acc_games -> the ONE gaming capability group — a deliberate, recorded ADR-0013 deviation
+# (ADR-0045): gaming is one audience and one grant, so this single group sources BOTH the dashboard
+# policy (scar_games:443) and every game-port policy (scar_factorio:34197/udp today; minecraft joins
+# in its cycle). Daniel's gaming-capable devices at birth; friends join by a reviewed peers-append
+# here (the acc_jellyfin launch-then-share cadence) — declarative membership, no re-key.
+resource "netbird_group" "acc_games" {
+  name = "acc_games"
+  peers = [
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.me_winmain.id,   # Daniel's WinMain — the actual gaming boot
+    data.netbird_peer.me_nixsurfer.id, # Daniel's laptop (dashboard + light play)
+  ]
+}
+
+# srv_acc_gamesctl -> host_msa2:8720 — consumers of the games-control daemon (ADR-0045): the runtime
+# tier's ONE privileged surface (list/status/players/start/stop over a static allowlist of game
+# units). Members: the dashboard sidecar (joins via its setup key's auto_groups) + the Pi
+# (peers-managed, the srv_acc_jellyfin pattern) so Gatus can pull the tokenless /healthz probe.
+# Kestra's reaper joins in cycle 3 (peers-append).
+resource "netbird_group" "srv_acc_gamesctl" {
+  name  = "srv_acc_gamesctl"
+  peers = [data.netbird_peer.rpi5.id]
+}

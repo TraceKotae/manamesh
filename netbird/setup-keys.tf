@@ -578,3 +578,35 @@ resource "netbird_setup_key" "me_nixsurfer" {
     netbird_group.frd_me_nixsurfer.id,
   ]
 }
+
+# games — the games dashboard (app/games/, ADR-0045). H2S pod like vaultwarden; persistent peer so
+# its mesh IP stays stable for the games.manamesh.org DNS record (added once the sidecar enrolls).
+# ALSO a games-control consumer (the dashboard's buttons call the daemon on host_msa2:8720), so the
+# key grants srv_acc_gamesctl too. Source-of-truth for NB_SETUP_KEY -> sops app/games/secrets.yaml.
+resource "netbird_setup_key" "games" {
+  name           = "scar-games"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_games.id,
+    netbird_group.srv_acc_gamesctl.id,
+  ]
+}
+
+# factorio — the Factorio server (app/factorio/, ADR-0045). Raw-protocol pod (app + sidecar, NO
+# nginx); persistent peer so its mesh IP stays stable for the factorio.manamesh.org DNS record
+# (added once the sidecar enrolls). The pod is MANUAL-START (autoStart=false): the unit exists but
+# only the dashboard/reaper start it — the peer being offline most of the time is by design (and
+# ephemeral=false keeps it from being reaped). Source-of-truth -> sops app/factorio/secrets.yaml.
+resource "netbird_setup_key" "factorio" {
+  name           = "scar-factorio"
+  type           = "one-off"
+  ephemeral      = false # persistent peer; offline-while-stopped is the DESIGNED idle state
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_factorio.id,
+  ]
+}

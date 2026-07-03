@@ -48,6 +48,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_kestra.id,         # Daniel resolves kestra.manamesh.org (workflow orchestration, ADR-0041; Daniel-only)
     netbird_group.acc_ytqueue.id,        # Daniel resolves ytqueue.manamesh.org (the YouTube download portal, ADR-0042; Daniel-only)
     netbird_group.acc_exit.id,           # exit-node users resolve mesh names via the zone, NOT Mullvad (ADR-0037)
+    netbird_group.acc_games.id,          # the gaming audience resolves games./factorio.manamesh.org (ADR-0045; friend-facing as friends join)
   ]
 }
 

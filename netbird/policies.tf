@@ -678,3 +678,62 @@ resource "netbird_policy" "acc_exit_icmp" {
     destinations  = [netbird_group.scar_exit.id]
   }
 }
+
+# ---- games platform (ADR-0045) ----
+
+# acc_games -> scar_games:443 — the games dashboard (OliveTin behind nginx): live server status +
+# self-serve start/stop buttons for the gaming audience. Human-facing => the acc_baseline hygiene
+# floor applies to its SOURCES (posture-checks.tf). The dashboard's own calls to the games-control
+# daemon leave via its sidecar under srv_acc_gamesctl_tcp below — never through this rule.
+resource "netbird_policy" "acc_games_tcp" {
+  name                  = "acc_games_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "games-dashboard-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_games.id]
+    destinations  = [netbird_group.scar_games.id]
+  }
+}
+
+# acc_games -> scar_factorio:34197/udp — the Factorio game protocol itself, raw UDP over the mesh
+# (the ADR-0045 human-facing raw-protocol pod variant; the LiveKit udp-7882 precedent). RCON (27015)
+# is deliberately ABSENT here — player counts are read host-locally by games-control, never over the
+# mesh. One-group trade (ADR-0045): future same-protocol game ports bundle into these acc_games
+# policies per ADR-0013, nominally opening each port toward every scar destination in the rule —
+# harmless (non-listening ports), accepted and recorded.
+resource "netbird_policy" "acc_games_udp" {
+  name                  = "acc_games_udp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "factorio-game-udp"
+    action        = "accept"
+    protocol      = "udp"
+    ports         = ["34197"]
+    bidirectional = false
+    sources       = [netbird_group.acc_games.id]
+    destinations  = [netbird_group.scar_factorio.id]
+  }
+}
+
+# srv_acc_gamesctl -> host_msa2:8720 — the games-control daemon (ADR-0045): wt0-bound HTTP, bearer
+# token on the action verbs, tokenless /healthz for the Pi's Gatus probe. Machine-to-machine
+# (dashboard sidecar + Pi today, kestra in cycle 3), so no posture — the srv_acc_ shape (ADR-0013).
+resource "netbird_policy" "srv_acc_gamesctl_tcp" {
+  name    = "srv_acc_gamesctl_tcp"
+  enabled = true
+  rule {
+    name          = "games-control-api"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8720"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_gamesctl.id]
+    destinations  = [netbird_group.host_msa2.id]
+  }
+}
