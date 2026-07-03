@@ -227,3 +227,14 @@ Here that loop collapses: repairs fold into the same cycle's in-memory hub state
 so the cycle still emits exactly one commit and the next cycle's echo finds the bases already
 correct. The logic (like all engine logic) lives in the hub repo — this amendment records the
 policy, not new estate surface.
+
+Policy v3 (2026-07-03): Reclaim groups tasks by **tag**, not List — and in Daniel's model tags
+and Lists are the same thing. Housekeeping therefore also enforces **tags == lists**: every open
+task carries exactly its own List's name as a ClickUp tag (list "Arbeit" → tag "Arbeit"); a
+list-name tag left over from a cross-List move is removed; matching is case-blind (ClickUp
+mangles tag case). These list-name tags are **reserved plumbing, not user data**: the sync
+strips them at the ClickUp read boundary and ignores them in comparisons, so they never appear
+in hub files or as Todoist labels, the echo machinery cannot fight over a user label that
+happens to collide with a List name, and a tag-only repair produces no hub commit. One known
+cost: renaming a ClickUp List orphans its old tag (no longer recognized as reserved) — it leaks
+as an ordinary tag until deleted by hand.
