@@ -9,9 +9,10 @@ self-serve surface of the games platform: per-server status + player counts, Sta
 - **Auth = the mesh** (`acc_games`, posture-checked): no app-level users. Anyone in the group can
   start *and* stop — stops are always graceful saves; misuse is a social problem in a
   five-person friend group (ADR-0045).
-- **Status**: a 1-min OliveTin cron action polls `/v1/servers` into a tmpfs entity file; the
-  daemon's response is OliveTin-entity-shaped by design. "Refresh status" doubles as the manual
-  poke after clicking Start (modded servers show `starting` for a while).
+- **Status**: a 1-min OliveTin cron action polls `/v1/entities` (one JSON object per line — the
+  OliveTin entity-file format; an array parses to zero entities) into a tmpfs entity file, and
+  every Start/Stop click re-triggers it, so the tile flips to `starting`/`stopping` immediately.
+  `/v1/servers` stays the plain-array API (the cycle-3 reaper's surface).
 - **Deliberately unprobed by Gatus** (the daemon is probed instead): keeps the off-mode flip
   (`manamesh.games.enable = false`) a one-line PR with zero alert churn (ADR-0045).
 - **Secrets**: `app/games/secrets.yaml` — `games_nb_setup_key` (sidecar) + `games_control_token`

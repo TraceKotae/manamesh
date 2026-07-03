@@ -5,9 +5,10 @@
 # own: no docker socket, no host mounts, nothing but the token (which only the daemon's 5
 # allowlisted verbs accept).
 #
-# Status pipeline: an OliveTin cron action polls games-control /v1/servers once a minute and
-# writes the response VERBATIM as the entity file (/entities, a tmpfs) — the daemon's response
-# is shaped as an OliveTin entity array by design. H2S pod (the vaultwarden/ntfy shape).
+# Status pipeline: an OliveTin cron action polls games-control /v1/entities once a minute (+ on
+# startup + after every Start/Stop click) and writes the response VERBATIM as the entity file
+# (/entities, a tmpfs) — /v1/entities is one-JSON-object-per-line, the OliveTin entity-file
+# format (an ARRAY parses to zero entities, silently). H2S pod (the vaultwarden/ntfy shape).
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `games`). Kernel-mode WireGuard is

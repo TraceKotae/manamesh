@@ -141,11 +141,33 @@ class RouteTests(unittest.TestCase):
             code, _ = gc.route(method, path, False, CFG, FakeDeps(), SECRETS)
             self.assertEqual(code, 403, path)
 
-    def test_list_shape_is_an_entity_array(self):
+    def test_servers_is_a_plain_json_array(self):
         code, body = gc.route("GET", "/v1/servers", True, CFG, FakeDeps(), SECRETS)
         self.assertEqual(code, 200)
         self.assertIsInstance(body, list)
+        self.assertNotIsInstance(body, gc.NdjsonRows)  # the reaper API stays an array
         self.assertEqual(body[0]["name"], "factorio")
+
+    def test_entities_is_ndjson_marked(self):
+        # OliveTin parses a JSON ARRAY to zero entities, silently (first-deploy
+        # finding) — the entity endpoint must carry the one-object-per-line marker.
+        code, body = gc.route("GET", "/v1/entities", True, CFG, FakeDeps(), SECRETS)
+        self.assertEqual(code, 200)
+        self.assertIsInstance(body, gc.NdjsonRows)
+        self.assertEqual(body[0]["name"], "factorio")
+
+    def test_entities_needs_auth(self):
+        code, _ = gc.route("GET", "/v1/entities", False, CFG, FakeDeps(), SECRETS)
+        self.assertEqual(code, 403)
+
+    def test_render_ndjson_one_object_per_line(self):
+        import json
+
+        text = gc.render_ndjson([{"a": 1}, {"b": 2}])
+        lines = text.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(text.endswith("\n"))
+        self.assertEqual([json.loads(ln) for ln in lines], [{"a": 1}, {"b": 2}])
 
     def test_start_hits_the_allowlisted_unit(self):
         deps = FakeDeps()

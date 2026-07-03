@@ -14,10 +14,13 @@ Player counts are read HOST-LOCALLY over Source RCON (Factorio and Minecraft
 speak the same protocol) against the pod's docker-bridge IP — RCON credentials
 and ports never appear in any mesh policy (ADR-0045).
 
-/v1/servers returns a JSON ARRAY shaped for direct use as an OliveTin entity
-file — the dashboard's poller writes the response verbatim.
+    GET  /v1/entities                 bearer    the same rows as ONE JSON OBJECT PER
+                                                LINE — the OliveTin entity-file format
+                                                (an array parses to ZERO entities,
+                                                silently; first-deploy finding). The
+                                                dashboard's poller writes this verbatim.
 
-Consumers: the games dashboard (buttons) and the Kestra idle reaper (cycle 3).
+/v1/servers stays a proper JSON array — the Kestra idle reaper's API (cycle 3).
 Config: argv[1] = JSON file (listen/port/token_file/games{}); see games-control.nix.
 """
 import json
@@ -175,17 +178,27 @@ def server_status(name: str, game: dict, deps, rcon_password: str) -> dict:
     return row
 
 
+class NdjsonRows(list):
+    """Marker type: _reply serializes these one-JSON-object-per-line (the OliveTin
+    entity-file format — NOT an array, which OliveTin parses to zero entities)."""
+
+
+def render_ndjson(rows) -> str:
+    return "".join(json.dumps(row) + "\n" for row in rows)
+
+
 def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict):
-    """Pure request router -> (http_status, json_body). No I/O beyond deps."""
+    """Pure request router -> (http_status, body). No I/O beyond deps."""
     if method == "GET" and path == "/healthz":
         return 200, {"ok": True, "games": sorted(cfg["games"])}
     if not authed:
         return 403, {"error": "forbidden"}
-    if method == "GET" and path == "/v1/servers":
-        return 200, [
+    if method == "GET" and path in ("/v1/servers", "/v1/entities"):
+        rows = [
             server_status(n, g, deps, secrets.get(n, ""))
             for n, g in sorted(cfg["games"].items())
         ]
+        return 200, (NdjsonRows(rows) if path == "/v1/entities" else rows)
     m = re.fullmatch(r"/v1/servers/([a-z0-9-]+)/(start|stop)", path)
     if method == "POST" and m:
         name, verb = m.group(1), m.group(2)
@@ -215,9 +228,14 @@ def make_handler(cfg: dict, deps, token: str, secrets: dict):
                 code, body = route(method, self.path, authed, cfg, deps, secrets)
             except Exception as exc:  # a failing systemctl/docker call, not a crash
                 code, body = 500, {"error": str(exc)}
-            data = json.dumps(body).encode()
+            if isinstance(body, NdjsonRows):
+                data = render_ndjson(body).encode()
+                ctype = "application/x-ndjson"
+            else:
+                data = json.dumps(body).encode()
+                ctype = "application/json"
             self.send_response(code)
-            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
