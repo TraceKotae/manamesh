@@ -531,12 +531,23 @@ resource "netbird_group" "acc_games" {
 # EITHER peers-managed OR auto_groups-fed, NEVER both — the initial cycle-1 shape put the games
 # sidecar here via its setup key's auto_groups while tofu managed `peers`, and the 5-min reconcile
 # promptly stripped the enrolled peer back out (dashboard deaf to the daemon until this fix).
-# Members: the games dashboard sidecar + the Pi (Gatus pulls the tokenless /healthz probe).
-# Kestra's reaper joins in cycle 3 (peers-append).
+# Members: the games dashboard sidecar + the Pi (Gatus pulls the tokenless /healthz probe) +
+# kestra (the cycle-3 idle reaper's /v1/reap tick, every 10 min).
 resource "netbird_group" "srv_acc_gamesctl" {
   name = "srv_acc_gamesctl"
   peers = [
     data.netbird_peer.rpi5.id,
-    data.netbird_peer.games.id, # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
+    data.netbird_peer.games.id,  # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
+    data.netbird_peer.kestra.id, # the reaper (ADR-0045 cycle 3): games-reaper.yaml POSTs /v1/reap
   ]
+}
+
+# srv_acc_ntfy -> scar_ntfy:443 — MACHINE publishers of ntfy pushes (the srv_acc_monitor-for-the-Pi
+# analogue, kept separate so a machine grant never rides the human acc_ntfy group). First member:
+# kestra — the games reaper announces every autonomous stop (ADR-0045 cycle 3; game pods are
+# deliberately unprobed, so this line IS their visibility). ntfy has no app-level auth: this mesh
+# grant is the entire gate (app/ntfy/config/server.yml).
+resource "netbird_group" "srv_acc_ntfy" {
+  name  = "srv_acc_ntfy"
+  peers = [data.netbird_peer.kestra.id]
 }

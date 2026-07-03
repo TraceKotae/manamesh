@@ -5,7 +5,8 @@ The games platform's PoC game: **Space Age from day one** (joining players need 
 announced; `acc_games` is the door — no game password, no factorio.com verification).
 
 - **Manual-start** (`autoStart = false`): start/stop from [games.manamesh.org](https://games.manamesh.org)
-  (OliveTin → games-control → systemctl); the cycle-3 reaper stops it after ~2 empty hourly checks.
+  (OliveTin → games-control → systemctl); the reaper (`games-reaper.yaml`, 10-min ticks) stops it
+  once it has been empty ≥ 20 min — you get an ntfy push when it does.
   The master switch `manamesh.games.enable = false` reclaims everything (ADR-0045 off-mode).
 - **Version pin is exact** (`2.0.77`): multiplayer requires server == client and friends' Steam
   clients auto-update → **merge the Renovate bump promptly** when stable moves.

@@ -1,0 +1,53 @@
+# games-reaper (ADR-0045 cycle 3, amended cadence) — the idle-shutdown half of the original ask:
+# a game server running EMPTY for >= 20 minutes is stopped gracefully (the same whole-stack
+# SIGTERM-save path as a dashboard click). ONE flat 10-minute poll replaces the designed hourly
+# check — probing a STOPPED server costs a single systemctl is-active, so a dual cadence buys
+# nothing (Daniel 2026-07-03; recorded as the ADR-0045 amendment). The EVALUATION — idle timers
+# and the fail-safe rules (unknown players = occupied, 15-min startup grace, only-ever-stops) —
+# lives in games-control's tested /v1/reap verb; this flow owns the schedule, the thresholds and
+# the ntfy line. Fail-open by design: kestra down = servers idle until stopped by hand (Gatus
+# watches kestra itself; game pods are deliberately unprobed).
+id: games-reaper
+namespace: manamesh
+
+concurrency:
+  limit: 1          # ticks must not interleave (a slow RCON probe vs the next tick)
+  behavior: CANCEL  # skip, don't queue — the next 10-minute tick retries anyway
+
+tasks:
+  # games-control on msa2's wt0 (the kestra peer reaches it via srv_acc_gamesctl, the cycle-3
+  # peers-append). IP-pinned like every host-daemon consumer (the health-publisher precedent).
+  - id: reap
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.12.253:8720/v1/reap"
+    method: POST
+    contentType: application/json
+    headers:
+      Authorization: "Bearer {{ secret('GAMES_CONTROL_TOKEN') }}"
+    body: |
+      {"idle_minutes": 20, "grace_minutes": 15}
+
+  # One push per reap that actually stopped something — the ADR-0033 visibility line for
+  # autonomous stops. ntfy has no app-level auth (the mesh grant srv_acc_ntfy -> scar_ntfy:443
+  # is the gate); the name resolves via the kestra sidecar's extra_hosts pin.
+  - id: announce
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ json(outputs.reap.body).stopped | length > 0 }}"
+    then:
+      - id: ntfy
+        type: io.kestra.plugin.core.http.Request
+        uri: "https://ntfy.manamesh.org/manamesh-alerts"
+        method: POST
+        headers:
+          X-Title: "games reaper"
+          X-Tags: "zzz"
+        body: "stopped after >=20 min empty: {{ json(outputs.reap.body).stopped }}"
+
+triggers:
+  # UTC, every 10 minutes, NO window skips: the reap call is msa2-local (kestra pod -> msa2's
+  # wt0 — no WAN in the path, so the 03:30/04:00 blips are irrelevant), and a reap tick during
+  # the kopia window is a no-op against an already-stopped pod.
+  - id: every-10-min
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "*/10 * * * *"
+    timezone: Etc/UTC

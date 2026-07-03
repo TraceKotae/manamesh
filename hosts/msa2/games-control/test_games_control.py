@@ -192,6 +192,68 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(code, 404)
 
 
+class ReaperTests(unittest.TestCase):
+    """do_reap: arm -> hold -> stop on the amended cadence (10-min polls, >=20 min empty)."""
+
+    def _row(self, deps):
+        return CFG["games"]["factorio"]
+
+    def test_arms_then_stops_after_threshold(self):
+        deps = FakeDeps(state="active", uptime=60, rcon_body="Online players (0):")
+        state = {}
+        r1 = gc.do_reap(CFG, deps, SECRETS, state, now_min=100.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(r1["stopped"], [])
+        self.assertEqual(r1["watching"], [{"name": "factorio", "empty_minutes": 0}])
+        r2 = gc.do_reap(CFG, deps, SECRETS, state, now_min=110.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(r2["watching"], [{"name": "factorio", "empty_minutes": 10}])
+        self.assertEqual(deps.calls, [])
+        r3 = gc.do_reap(CFG, deps, SECRETS, state, now_min=120.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(r3["stopped"], [{"name": "factorio", "empty_minutes": 20}])
+        self.assertEqual(deps.calls, [("stop", "manamesh-pod-factorio.service")])
+        self.assertEqual(state, {})  # timer cleared after the stop
+
+    def test_players_returning_disarms(self):
+        deps = FakeDeps(state="active", uptime=60, rcon_body="Online players (0):")
+        state = {}
+        gc.do_reap(CFG, deps, SECRETS, state, now_min=100.0, idle_minutes=20, grace_minutes=15)
+        self.assertIn("factorio", state)
+        deps.rcon_body = "Online players (1):\n  alice"
+        gc.do_reap(CFG, deps, SECRETS, state, now_min=110.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(state, {})
+        deps.rcon_body = "Online players (0):"
+        r = gc.do_reap(CFG, deps, SECRETS, state, now_min=125.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(r["watching"], [{"name": "factorio", "empty_minutes": 0}])  # re-armed fresh
+
+    def test_unknown_players_counts_as_occupied(self):
+        deps = FakeDeps(state="active", uptime=60, rcon_error=ConnectionRefusedError())
+        state = {"factorio": 50.0}  # even a pre-armed timer is dropped
+        r = gc.do_reap(CFG, deps, SECRETS, state, now_min=100.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual((r["stopped"], r["watching"], state), ([], [], {}))
+        self.assertEqual(deps.calls, [])
+
+    def test_startup_grace_never_arms(self):
+        deps = FakeDeps(state="active", uptime=5, rcon_body="Online players (0):")
+        state = {}
+        r = gc.do_reap(CFG, deps, SECRETS, state, now_min=100.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual((r["stopped"], r["watching"], state), ([], [], {}))
+
+    def test_stopped_server_untouched(self):
+        deps = FakeDeps(state="inactive")
+        r = gc.do_reap(CFG, deps, SECRETS, {}, now_min=100.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual((r["stopped"], r["watching"]), ([], []))
+        self.assertEqual(deps.calls, [])
+
+    def test_route_reap_needs_auth_and_honors_body(self):
+        deps = FakeDeps(state="active", uptime=60, rcon_body="Online players (0):")
+        code, _ = gc.route("POST", "/v1/reap", False, CFG, deps, SECRETS)
+        self.assertEqual(code, 403)
+        state = {"factorio": 90.0}
+        code, report = gc.route("POST", "/v1/reap", True, CFG, deps, SECRETS,
+                                body={"idle_minutes": 5}, reap_state=state, now_min=100.0)
+        self.assertEqual(code, 200)
+        self.assertEqual(report["stopped"], [{"name": "factorio", "empty_minutes": 10}])
+
+
 class TokenTests(unittest.TestCase):
     def test_good_token(self):
         self.assertTrue(gc.check_token("Bearer sekrit", "sekrit"))

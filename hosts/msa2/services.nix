@@ -1029,6 +1029,11 @@
   sops.secrets."taskmesh_clickup_token".sopsFile = ../../app/taskmesh/secrets.yaml;
   sops.secrets."taskmesh_gitlab_token".sopsFile = ../../app/taskmesh/secrets.yaml;
   sops.secrets."taskmesh_gatus_push_token".sopsFile = ../../app/taskmesh/secrets.yaml;
+  # games (ADR-0045 cycle 3): a base64 COPY of the games-control token for the reaper flow
+  # ({{ secret('GAMES_CONTROL_TOKEN') }} — the SECRET_* base64 convention, the gatus-push-copy
+  # precedent); the raw original in the same app/games/secrets.yaml keeps serving the daemon
+  # and the dashboard.
+  sops.secrets."games_control_token_b64".sopsFile = ../../app/games/secrets.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1041,6 +1046,7 @@
     SECRET_TASKMESH_CLICKUP_TOKEN=${config.sops.placeholder."taskmesh_clickup_token"}
     SECRET_TASKMESH_GITLAB_TOKEN=${config.sops.placeholder."taskmesh_gitlab_token"}
     SECRET_TASKMESH_GATUS_PUSH_TOKEN=${config.sops.placeholder."taskmesh_gatus_push_token"}
+    SECRET_GAMES_CONTROL_TOKEN=${config.sops.placeholder."games_control_token_b64"}
   '';
 
   manamesh.pods.kestra = {

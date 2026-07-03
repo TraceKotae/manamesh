@@ -233,3 +233,23 @@ Cycles 2 and 3 ride cycle 1's substrate and can land in either order.
 - **Staying fully declarative (a PR per play session)** — the status-quo answer; friction kills
   self-serve (friends can't merge PRs) and an idle reaper committing to git hourly is noise, not
   truth.
+
+## Amendment (2026-07-03): reaper cadence — 10-minute flat, 20-minute idle threshold
+
+Built in cycle 3 with two deltas from the Decision, both Daniel's (faster shutdowns) with one
+simplification (Claude's):
+
+- **Cadence**: Daniel proposed hourly-while-offline / 10-min-while-running. Implemented as **one
+  flat 10-minute tick** (`games-reaper.yaml`, `*/10 * * * *`) — probing a *stopped* server costs
+  a single `systemctl is-active` (no RCON, no game process), so the dual cadence bought nothing
+  but a state machine. Effective shutdown latency: a server empty for **≥ 20 minutes** is stopped
+  (20–30 min after the last player leaves, vs the Decision's 1–2 h). The 15-minute startup grace
+  and the fail-safe rules stand (unknown player count = occupied; the reaper only ever stops).
+- **Where the logic lives**: the Decision said "daemon dumb, policy in Kestra" — amended to
+  **thresholds in the flow, evaluation in the daemon** (`POST /v1/reap`, unit-tested; idle timers
+  in daemon memory, so a daemon restart costs one extra cycle). Reason: the ADR-0041 exec sandbox
+  is off-mesh, so Kestra-side logic means worker-Pebble YAML — untestable — while the daemon's
+  suite gates via `games-control-tests`. The flow keeps the schedule, the thresholds
+  (`idle_minutes`/`grace_minutes` in its request body) and the ntfy announcement — one push per
+  reap that actually stopped something (`srv_acc_ntfy`, the machine-publish analogue of the Pi's
+  monitor grant).

@@ -737,3 +737,20 @@ resource "netbird_policy" "srv_acc_gamesctl_tcp" {
     destinations  = [netbird_group.host_msa2.id]
   }
 }
+
+# srv_acc_ntfy -> scar_ntfy:443 — machine-published ntfy pushes (first: kestra's games-reaper
+# announcing autonomous stops, ADR-0045 cycle 3). Machine-to-machine, no posture (ADR-0013);
+# the human subscription path stays acc_ntfy above.
+resource "netbird_policy" "srv_acc_ntfy_tcp" {
+  name    = "srv_acc_ntfy_tcp"
+  enabled = true
+  rule {
+    name          = "ntfy-machine-publish"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_ntfy.id]
+    destinations  = [netbird_group.scar_ntfy.id]
+  }
+}

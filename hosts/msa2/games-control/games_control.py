@@ -9,6 +9,10 @@ list that declares the pods):
     GET  /v1/servers                  bearer    list w/ status + players + uptime
     POST /v1/servers/<name>/start     bearer    systemctl start --no-block
     POST /v1/servers/<name>/stop      bearer    systemctl stop  --no-block
+    POST /v1/reap                     bearer    the idle reaper's evaluation (cycle 3):
+                                                stop servers running-EMPTY >= idle_minutes
+                                                (body {"idle_minutes":20,"grace_minutes":15};
+                                                the Kestra flow is the 10-min scheduler)
 
 Player counts are read HOST-LOCALLY over Source RCON (Factorio and Minecraft
 speak the same protocol) against the pod's docker-bridge IP — RCON credentials
@@ -195,7 +199,42 @@ def render_ndjson(rows) -> str:
     return "".join(json.dumps(row) + "\n" for row in rows)
 
 
-def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict):
+def do_reap(cfg: dict, deps, secrets: dict, idle_state: dict, now_min: float,
+            idle_minutes: float, grace_minutes: float) -> dict:
+    """The idle reaper's EVALUATION (ADR-0045 cycle 3, amended cadence): stop every
+    allowlisted server that has been observed running-EMPTY for >= idle_minutes.
+
+    The Kestra flow owns the schedule and the thresholds; this owns the mechanism —
+    the ADR-0041 sandbox boundary makes worker-side logic Pebble-only, and tested
+    python beats YAML expressions (deviation recorded in the ADR amendment).
+
+    idle_state: name -> monotonic-minutes timestamp of the FIRST empty sighting,
+    held in daemon memory (a daemon restart resets timers = one extra cycle, fine).
+    Fail-safe rules: unknown player counts (RCON unreadable, players_count = -1)
+    count as OCCUPIED; a server inside its startup grace never arms the timer
+    (friends still downloading the map are not "idle"); the reaper only ever stops.
+    """
+    stopped, watching = [], []
+    for name, game in sorted(cfg["games"].items()):
+        row = server_status(name, game, deps, secrets.get(name, ""))
+        empty = row["status"] == "running" and row["players_count"] == 0
+        if not empty or row["uptime_minutes"] < grace_minutes:
+            idle_state.pop(name, None)  # occupied / stopped / unknown / fresh -> disarm
+            continue
+        first_empty = idle_state.setdefault(name, now_min)
+        empty_for = now_min - first_empty
+        if empty_for >= idle_minutes:
+            deps.systemctl("stop", game["unit"])  # the same graceful whole-stack path as a click
+            idle_state.pop(name, None)
+            stopped.append({"name": name, "empty_minutes": int(empty_for)})
+        else:
+            watching.append({"name": name, "empty_minutes": int(empty_for)})
+    return {"stopped": stopped, "watching": watching}
+
+
+def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict,
+          body: dict | None = None, reap_state: dict | None = None,
+          now_min: float | None = None):
     """Pure request router -> (http_status, body). No I/O beyond deps."""
     if method == "GET" and path == "/healthz":
         return 200, {"ok": True, "games": sorted(cfg["games"])}
@@ -207,6 +246,16 @@ def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict):
             for n, g in sorted(cfg["games"].items())
         ]
         return 200, (NdjsonRows(rows) if path == "/v1/entities" else rows)
+    if method == "POST" and path == "/v1/reap":
+        params = body or {}
+        report = do_reap(
+            cfg, deps, secrets,
+            idle_state=reap_state if reap_state is not None else {},
+            now_min=now_min if now_min is not None else time.monotonic() / 60,
+            idle_minutes=float(params.get("idle_minutes", 20)),
+            grace_minutes=float(params.get("grace_minutes", 15)),
+        )
+        return 200, report
     m = re.fullmatch(r"/v1/servers/([a-z0-9-]+)/(start|stop)", path)
     if method == "POST" and m:
         name, verb = m.group(1), m.group(2)
@@ -229,11 +278,23 @@ def check_token(header: str | None, token: str) -> bool:
 # HTTP plumbing
 # ---------------------------------------------------------------------------
 def make_handler(cfg: dict, deps, token: str, secrets: dict):
+    reap_state: dict = {}  # the reaper's idle timers — daemon-lifetime, per make_handler
+
     class Handler(BaseHTTPRequestHandler):
+        def _read_body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if not n:
+                return None
+            try:
+                return json.loads(self.rfile.read(n))
+            except ValueError:
+                return None
+
         def _reply(self, method):
             authed = check_token(self.headers.get("Authorization"), token)
             try:
-                code, body = route(method, self.path, authed, cfg, deps, secrets)
+                code, body = route(method, self.path, authed, cfg, deps, secrets,
+                                   body=self._read_body(), reap_state=reap_state)
             except Exception as exc:  # a failing systemctl/docker call, not a crash
                 code, body = 500, {"error": str(exc)}
             if isinstance(body, NdjsonRows):
