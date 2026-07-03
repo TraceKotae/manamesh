@@ -581,8 +581,12 @@ resource "netbird_setup_key" "me_nixsurfer" {
 
 # games — the games dashboard (app/games/, ADR-0045). H2S pod like vaultwarden; persistent peer so
 # its mesh IP stays stable for the games.manamesh.org DNS record (added once the sidecar enrolls).
-# ALSO a games-control consumer (the dashboard's buttons call the daemon on host_msa2:8720), so the
-# key grants srv_acc_gamesctl too. Source-of-truth for NB_SETUP_KEY -> sops app/games/secrets.yaml.
+# ALSO a games-control consumer (the dashboard's buttons call the daemon on host_msa2:8720) — but
+# that membership is PEERS-MANAGED on srv_acc_gamesctl (groups.tf), NOT granted here: the Phase-7
+# rule (a group is either peers-managed or auto_groups-fed, never both) — the original auto_groups
+# grant was stripped by the very next reconcile because tofu owned that group's peers list. The
+# key is one-off and SPENT, so this cleanup is inert for the live peer; it exists so a re-mint
+# can never re-arm the trap. Source-of-truth for NB_SETUP_KEY -> sops app/games/secrets.yaml.
 resource "netbird_setup_key" "games" {
   name           = "scar-games"
   type           = "one-off"
@@ -591,7 +595,6 @@ resource "netbird_setup_key" "games" {
   usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
   auto_groups = [
     netbird_group.scar_games.id,
-    netbird_group.srv_acc_gamesctl.id,
   ]
 }
 

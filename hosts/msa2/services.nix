@@ -190,6 +190,10 @@
     # restore-prior-state wrapper fix; until then the game's own 8x5-min autosaves are the net.
     "d /var/lib/games 0755 root root -"
     "d /var/lib/games/factorio 0755 845 845 -"
+    # config/ pre-owned too: docker ROOT-creates missing parent dirs when it materializes the
+    # file bind-mounts inside (server-settings/adminlist/rconpw), which left config/ root-owned
+    # and the 845 entrypoint unable to write map-gen-settings.json there (first-start finding).
+    "d /var/lib/games/factorio/config 0755 845 845 -"
     # tts (the TTS job portal, ADR-0043): the SQLite queue + ephemeral audio (tts-app) on the NVMe
     # hot tier (ADR-0014). tts-app runs as root, so root 0755 agrees with what it writes; the
     # permanent audiobooks live on the NAS tank/media subtree (nas-side perms, gid 33), never here.

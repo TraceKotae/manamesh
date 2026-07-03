@@ -527,10 +527,16 @@ resource "netbird_group" "acc_games" {
 
 # srv_acc_gamesctl -> host_msa2:8720 — consumers of the games-control daemon (ADR-0045): the runtime
 # tier's ONE privileged surface (list/status/players/start/stop over a static allowlist of game
-# units). Members: the dashboard sidecar (joins via its setup key's auto_groups) + the Pi
-# (peers-managed, the srv_acc_jellyfin pattern) so Gatus can pull the tokenless /healthz probe.
+# units). PURELY peers-managed (the srv_acc_jellyfin pattern): the Phase-7 rule is a group is
+# EITHER peers-managed OR auto_groups-fed, NEVER both — the initial cycle-1 shape put the games
+# sidecar here via its setup key's auto_groups while tofu managed `peers`, and the 5-min reconcile
+# promptly stripped the enrolled peer back out (dashboard deaf to the daemon until this fix).
+# Members: the games dashboard sidecar + the Pi (Gatus pulls the tokenless /healthz probe).
 # Kestra's reaper joins in cycle 3 (peers-append).
 resource "netbird_group" "srv_acc_gamesctl" {
-  name  = "srv_acc_gamesctl"
-  peers = [data.netbird_peer.rpi5.id]
+  name = "srv_acc_gamesctl"
+  peers = [
+    data.netbird_peer.rpi5.id,
+    data.netbird_peer.games.id, # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
+  ]
 }

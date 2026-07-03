@@ -294,3 +294,30 @@ resource "netbird_dns_record" "status" {
   type    = "A"
   content = data.netbird_peer.status.ip
 }
+
+# games — the games dashboard (ADR-0045 cycle 1). Its sidecar enrolled at the cycle-1 pod deploy
+# (peer `games`), so this lookup resolves; the SAME data source feeds srv_acc_gamesctl's
+# peers-managed membership (groups.tf). Reachable on :443 via acc_games -> scar_games
+# (policies.tf); resolution distributed to acc_games (zone above).
+data "netbird_peer" "games" { name = "games" }
+
+resource "netbird_dns_record" "games" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "games.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.games.ip
+}
+
+# factorio — the Factorio server (ADR-0045 cycle 1). Its sidecar enrolled at the FIRST manual
+# start (the manual-start class enrolls on first `up`, not at deploy); the persistent peer keeps
+# this IP while the pod is stopped — offline-while-idle is the designed state, and an A-record to
+# an offline peer is simply a connect-fail until someone starts it from the dashboard. Reachable
+# on udp/34197 via acc_games -> scar_factorio (policies.tf).
+data "netbird_peer" "factorio" { name = "factorio" }
+
+resource "netbird_dns_record" "factorio" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "factorio.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.factorio.ip
+}
