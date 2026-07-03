@@ -321,3 +321,17 @@ resource "netbird_dns_record" "factorio" {
   type    = "A"
   content = data.netbird_peer.factorio.ip
 }
+
+# minecraft — the Minecraft server (ADR-0045 cycle 2). Its sidecar enrolled at the FIRST manual
+# start (the manual-start class enrolls on first `up`, not at deploy — #431/#433's first start,
+# 2026-07-03); the persistent peer keeps this IP while the pod is stopped — offline-while-idle
+# is the designed state. Reachable on tcp/25565 via acc_games -> scar_minecraft (policies.tf);
+# resolution distributed to acc_games (zone above).
+data "netbird_peer" "minecraft" { name = "minecraft" }
+
+resource "netbird_dns_record" "minecraft" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "minecraft.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.minecraft.ip
+}
