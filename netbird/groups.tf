@@ -99,6 +99,10 @@ data "netbird_peer" "daniel_pixel6" { name = "daniel-pixel6" }
 # https://api.netbird.io:443 — a current netbird build defaults to app.netbird.io, which
 # does not negotiate the gRPC h2 ALPN (new-user-onboarding.md §3).
 data "netbird_peer" "kira_mainpc" { name = "DESKTOP-EXAMPLE2" }
+
+# Sven's Windows PC — enrolled live 2026-07-03 (new-user-onboarding.md §3; the frd-sven-mainpc
+# key). Peer name = the machine hostname, exact case (the GitHubPi lesson).
+data "netbird_peer" "sven_mainpc" { name = "SVStation" }
 # Daniel's WinMain — the Windows side of his dual-boot PC, enrolled 2026-06-14 as "WinMain"
 # (100.94.194.89; in frd_me_winmain only at enrollment, inert). PR-2 of its onboarding grants the
 # audience Daniel chose (no admin, no n8n/craig). WinMain and nixmain (the NixOS side) are separate
@@ -533,7 +537,7 @@ resource "netbird_group" "acc_games" {
     data.netbird_peer.me_nixsurfer.id,  # Daniel's laptop (dashboard + light play)
     data.netbird_peer.robin_mainpc.id,   # Robin — first friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.kira_mainpc.id, # Kira — second friend at the MC table (2026-07-03, cycle-2 gate)
-    # sven_mainpc joins by PR-2 once his peer enrolls (new-user-onboarding.md §4)
+    data.netbird_peer.sven_mainpc.id, # Sven — third friend at the MC table (2026-07-03, PR-2 = the ADR-0002 approval)
   ]
 }
 
