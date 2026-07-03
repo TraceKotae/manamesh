@@ -1,8 +1,9 @@
 # Minecraft modpack wishlist (ADR-0045, the `minecraft` pod)
 
-The iterating mod list for the estate's modded-Minecraft server. Edit by PR; the pack itself is
-authored as code (packwiz → `.mrpack`) in the MC cycle, and **packwiz resolution is the final
-verification** of every pin below.
+**v1 FINAL (Daniel, 2026-07-03)** — the list below is the cycle-2 build input: every ✅ goes in,
+everything else stays out; post-launch changes are ordinary PRs here. The pack is authored as
+code (packwiz → `.mrpack`) in the MC cycle, and **packwiz resolution is the final verification**
+of every pin below.
 
 ## Hard constraints (set by the star of the show)
 
@@ -35,6 +36,7 @@ Status: ✅ locked · 🟡 proposed (awaiting Daniel) · 🔍 candidate, availab
 | ✅ | Terralith | biome/terrain overhaul | ~vanilla blocks → lowest Sable-compat risk; airship scenery |
 | ✅ | Tectonic | dramatic terrain shapes | stacks with Terralith |
 | ✅ | Refined Storage | the digital-storage endgame | chosen over AE2 (simpler, no channels); Create 6's own stock network covers early/mid logistics |
+| ✅ | Enhanced Celestials | Blood Moons — SPECIAL nights get hard | player request (2026-07-03): raised spawn cap + no sleeping through, recurring lunar events (frequency server-tunable); verified NeoForge 1.21.1 (6.0.2.x); normal nights stay normal |
 
 ## Utility tier
 
@@ -49,6 +51,7 @@ Status: ✅ locked · 🟡 proposed (awaiting Daniel) · 🔍 candidate, availab
 | ✅ | Mouse Tweaks | mouse-driven inventory ops (drag-distribute, wheel-move) | client-only QOL |
 | ✅ | AppleSkin | shows hunger/saturation values of food | makes FD dishes legible |
 | ✅ | Nature's Compass | biome-locating compass | player request; verified 1.21.1 NeoForge (official, 3.0.3); pairs well with Terralith |
+| ✅ | GraveStone Mod (henkelmax) | death tombstone — grave holds your items, break it to recover | player request (2026-07-03); verified NeoForge 1.21.1 (actively maintained); the simple one — Corail Tombstone's perk/soul RPG system deliberately not taken |
 
 ## Create addons (add LAST, one at a time — highest Sable-collision risk)
 
@@ -56,8 +59,8 @@ Status: ✅ locked · 🟡 proposed (awaiting Daniel) · 🔍 candidate, availab
 |---|---|---|---|
 | ✅ | Create: Slice & Dice | automates Farmer's Delight cutting/cooking with Create machines | 1.21.1 NeoForge confirmed (official multi-loader) |
 | ❌ | Create Central Kitchen | FD food processing in Create pipelines, pies/sauces/liquids | deferred — Slice & Dice covers FD automation for now; 1.21.1 port was unverified anyway |
-| 🔍 | Create: Connected | small mechanical parity parts | 1.21.1 availability unverified |
-| 🔍 | Create: Copycats+ | copycat block shapes for building | 1.21.1 availability unverified |
+| ❌ | Create: Connected | small mechanical parity parts | cut at v1 finalization (never verified green); a post-launch PR candidate |
+| ❌ | Create: Copycats+ | copycat block shapes for building | cut at v1 finalization (never verified green); a post-launch PR candidate |
 | ❌ | Create: Steam 'n' Rails | trains expansion | **official team skipped 1.21.1**; only unofficial community ports exist — mod supply-chain risk we don't take |
 
 ## Performance tier (server-side; friends unaffected)
