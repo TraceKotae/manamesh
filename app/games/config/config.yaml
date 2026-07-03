@@ -20,14 +20,16 @@ entities:
     name: server
 
 actions:
-  # The status poller. Writes tmp-then-move so the UI never reads a half-written file; on a
-  # daemon hiccup the last good file stays (and the button doubles as a manual refresh).
+  # The status poller. Writes IN PLACE (curl -o truncates the same inode) — NEVER tmp-then-mv:
+  # a rename swaps the inode out from under OliveTin's file-level fsnotify watch (the canonical
+  # container-panel example also writes direct). Worst case of a mid-write read is one odd
+  # refresh of a 100-byte file; a dead watch is a permanently entity-blind dashboard. On a
+  # daemon hiccup curl -f writes nothing and the last good content stays.
   - title: Refresh status
     icon: "🔄"
     shell: >-
       sh -c 'curl -fsS -m 10 -H "Authorization: Bearer $GAMES_TOKEN"
-      http://100.94.12.253:8720/v1/entities -o /entities/servers.json.tmp
-      && mv /entities/servers.json.tmp /entities/servers.json'
+      http://100.94.12.253:8720/v1/entities -o /entities/servers.json'
     execOnStartup: true
     execOnCron: "* * * * *"
     timeout: 15

@@ -10,11 +10,11 @@ self-serve surface of the games platform: per-server status + player counts, Sta
   start *and* stop — stops are always graceful saves; misuse is a social problem in a
   five-person friend group (ADR-0045).
 - **Status**: a 1-min OliveTin cron action polls `/v1/entities` (one JSON object per line — the
-  OliveTin entity-file format; an array parses to zero entities) into a tmpfs entity file, and
+  OliveTin entity-file format; an array parses to zero entities) into the host-seeded entity file (in-place writes — a rename would kill the fsnotify watch), and
   every Start/Stop click re-triggers it, so the tile flips to `starting`/`stopping` immediately.
   `/v1/servers` stays the plain-array API (the cycle-3 reaper's surface).
 - **Deliberately unprobed by Gatus** (the daemon is probed instead): keeps the off-mode flip
   (`manamesh.games.enable = false`) a one-line PR with zero alert churn (ADR-0045).
 - **Secrets**: `app/games/secrets.yaml` — `games_nb_setup_key` (sidecar) + `games_control_token`
   (shared with the daemon; kestra gets it in cycle 3).
-- Backup-exempt: fully git-reconstructible (config-only; the entity file is a tmpfs cache).
+- Backup-exempt: fully git-reconstructible (config-only; the entity file is a disposable cache).

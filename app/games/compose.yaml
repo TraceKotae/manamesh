@@ -6,8 +6,9 @@
 # allowlisted verbs accept).
 #
 # Status pipeline: an OliveTin cron action polls games-control /v1/entities once a minute (+ on
-# startup + after every Start/Stop click) and writes the response VERBATIM as the entity file
-# (/entities, a tmpfs) — /v1/entities is one-JSON-object-per-line, the OliveTin entity-file
+# startup + after every Start/Stop click) and writes the response VERBATIM, IN PLACE, into the
+# entity file (/entities — a host-seeded bind mount, so the file exists at startup and OliveTin's
+# fsnotify watch arms). /v1/entities is one-JSON-object-per-line, the OliveTin entity-file
 # format (an ARRAY parses to zero entities, silently). H2S pod (the vaultwarden/ntfy shape).
 
 services:
@@ -48,8 +49,11 @@ services:
       GAMES_TOKEN: ${GAMES_TOKEN:?set GAMES_TOKEN (sops -> EnvironmentFile in services.nix)}
     volumes:
       - ./config/config.yaml:/config/config.yaml:ro
-    tmpfs:
-      - /entities                        # the polled entity file lives here; nothing persists
+      # HOST-seeded entity file (tmpfiles: empty servers.json, 1000:999 = the olivetin user):
+      # it must EXIST when OliveTin starts — the fsnotify watch only arms on a present file,
+      # and the poller's first write can lag the sidecar warm-up by minutes (the entity-blind
+      # dashboard finding). Content is a disposable cache; the poller refreshes it in place.
+      - /var/lib/games/dashboard:/entities
     restart: unless-stopped
 
   # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies OliveTin on
