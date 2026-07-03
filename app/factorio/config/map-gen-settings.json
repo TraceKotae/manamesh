@@ -1,0 +1,32 @@
+{
+  "_comment": "ADR-0045 — Daniel's world recipe (2026-07-03): ALL defaults except resource RICHNESS 300% (3x content per node; frequency/size stay 1 — this is 'richer patches', not 'bigger/more patches'). Applies at WORLD CREATION only (mounted RO over the image's generated example); a settings change means a fresh world (old saves archived, never deleted). Covers NAUVIS — Space Age's other planets generate from their own prototypes on first visit and keep default richness (revisit before anyone flies, if desired).",
+  "width": 0,
+  "height": 0,
+  "starting_area": 1,
+  "peaceful_mode": false,
+  "autoplace_controls": {
+    "coal": { "frequency": 1, "size": 1, "richness": 3 },
+    "stone": { "frequency": 1, "size": 1, "richness": 3 },
+    "copper-ore": { "frequency": 1, "size": 1, "richness": 3 },
+    "iron-ore": { "frequency": 1, "size": 1, "richness": 3 },
+    "uranium-ore": { "frequency": 1, "size": 1, "richness": 3 },
+    "crude-oil": { "frequency": 1, "size": 1, "richness": 3 },
+    "water": { "frequency": 1, "size": 1 },
+    "trees": { "frequency": 1, "size": 1 },
+    "enemy-base": { "frequency": 1, "size": 1 }
+  },
+  "cliff_settings": {
+    "name": "cliff",
+    "cliff_elevation_0": 10,
+    "cliff_elevation_interval": 40,
+    "richness": 1
+  },
+  "property_expression_names": {
+    "control:moisture:frequency": "1",
+    "control:moisture:bias": "0",
+    "control:aux:frequency": "1",
+    "control:aux:bias": "0"
+  },
+  "starting_points": [{ "x": 0, "y": 0 }],
+  "seed": null
+}

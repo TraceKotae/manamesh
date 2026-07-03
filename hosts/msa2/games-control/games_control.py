@@ -87,10 +87,18 @@ def rcon_command(host: str, port: int, password: str, command: str, timeout: flo
 # Per-flavor player queries
 # ---------------------------------------------------------------------------
 def parse_factorio_players(text: str) -> tuple[int, list[str]]:
-    """'Online players (2):\\n  alice\\n  bob' -> (2, [alice, bob])."""
+    """'Online players (2):\\n  alice (online)\\n  bob' -> (2, [alice, bob]).
+
+    We only ever ask for ONLINE players, so factorio's per-line ' (online)'
+    annotation is redundant noise on the dashboard — strip it.
+    """
     m = re.search(r"Online players \((\d+)\)", text)
     count = int(m.group(1)) if m else 0
-    names = [ln.strip() for ln in text.splitlines()[1:] if ln.strip()]
+    names = [
+        re.sub(r"\s*\(online\)$", "", ln.strip())
+        for ln in text.splitlines()[1:]
+        if ln.strip()
+    ]
     return count, names
 
 

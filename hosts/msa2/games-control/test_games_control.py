@@ -42,10 +42,12 @@ class RconWireTests(unittest.TestCase):
 
 
 class PlayerParsingTests(unittest.TestCase):
-    def test_factorio_two_players(self):
-        count, names = gc.parse_factorio_players("Online players (2):\n  alice\n  bob (admin)")
+    def test_factorio_two_players_strips_online_annotation(self):
+        count, names = gc.parse_factorio_players(
+            "Online players (2):\n  alice (online)\n  bob"
+        )
         self.assertEqual(count, 2)
-        self.assertEqual(names, ["alice", "bob (admin)"])
+        self.assertEqual(names, ["alice", "bob"])
 
     def test_factorio_empty(self):
         self.assertEqual(gc.parse_factorio_players("Online players (0):"), (0, []))

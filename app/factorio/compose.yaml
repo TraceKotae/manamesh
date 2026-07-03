@@ -66,6 +66,7 @@ services:
       - /var/lib/games/factorio:/factorio          # saves/mods/config-state on msa2 NVMe (ADR-0014; ADR-0045 data placement)
       - ./config/server-settings.json:/factorio/config/server-settings.json:ro
       - ./config/server-adminlist.json:/factorio/config/server-adminlist.json:ro
+      - ./config/map-gen-settings.json:/factorio/config/map-gen-settings.json:ro # world recipe — used at CREATION only (richness 3x)
       - ${FACTORIO_RCONPW_FILE:?set FACTORIO_RCONPW_FILE (sops secret path -> EnvironmentFile in services.nix)}:/factorio/config/rconpw:ro
     restart: unless-stopped              # crash self-heal while RUNNING; a systemctl stop still downs the stack
 
