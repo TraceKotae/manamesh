@@ -1,0 +1,78 @@
+# Minecraft onboarding — the netbird + MC ritual (ADR-0045 cycle 2)
+
+How a friend gets from zero to standing on the server. Four parts: **mesh** (Daniel), **client**
+(the friend, ~10 minutes), **whitelist** (Daniel, one PR), **join**. Written to be handed to the
+friend directly — the Daniel-only steps are marked.
+
+What the friend needs up front: a Minecraft **Java Edition** account, a PC that runs modded MC
+(8 GB RAM helps — the pack is physics-heavy), and ~15 minutes.
+
+## 1. Mesh membership (Daniel)
+
+1. Friend's device gets a NetBird peer the usual way (`docs/declarative-services.md` /
+   ADR-0002/0013). ⚠ Current netbird clients default to `app.netbird.io`, which fails enrollment
+   — always pass `--management-url https://api.netbird.io:443` (the Kira lesson).
+2. Append the new peer to **`acc_games`** in `netbird/groups.tf` (peers-managed — a reviewed
+   one-line PR; no re-key). That grants the dashboard (`games.manamesh.org`), the game ports,
+   and mesh-DNS resolution of the `games.`/`factorio.`/`minecraft.` names.
+3. After the Pi reconciles (~5 min post-merge), the friend can open
+   [games.manamesh.org](https://games.manamesh.org) — if that loads, the mesh part is done.
+
+## 2. Client install (the friend)
+
+The pack is served from the estate — **you never hunt mods manually**, and your client
+self-updates on every launch to exactly what the server runs.
+
+1. Install [Prism Launcher](https://prismlauncher.org/) and sign in with your Microsoft account.
+2. Create an instance: **Minecraft 1.21.1**, then under *Mod loader* pick **NeoForge 21.1.235**.
+3. Download `packwiz-installer-bootstrap.jar` (from the official
+   [packwiz-installer-bootstrap releases](https://github.com/packwiz/packwiz-installer-bootstrap/releases))
+   and drop it into the instance's **minecraft folder** (Prism: right-click instance → *Folder*).
+4. Instance → *Edit* → *Settings* → *Custom commands* → **Pre-launch command**:
+
+   ```
+   "$INST_JAVA" -jar packwiz-installer-bootstrap.jar https://games.manamesh.org/pack/pack.toml
+   ```
+
+5. Launch. First launch downloads the pack (hash-verified, from official mod CDNs); every later
+   launch re-syncs in seconds. When Daniel merges a pack change, you just restart the game.
+
+Client notes (from `docs/minecraft-mod-wishlist.md`): skip Iris shaders and Sodium/Embeddium for
+now — known visual issues with Aeronautics. Optional client-side extras (minimap etc.) are
+already in the pack's client side.
+
+## 3. Whitelist (Daniel)
+
+Add the friend's **exact MC username** to `WHITELIST` in `app/minecraft/compose.yaml`
+(comma-separated) and merge. `online-mode=true` means the name maps to a real Mojang UUID — a
+typo'd or impostor name simply can't log in.
+
+⚠ A compose change bounces the pod at the next deploy — if the server is mid-session, time the
+merge (or stop the server first from the dashboard).
+
+## 4. Join
+
+1. [games.manamesh.org](https://games.manamesh.org) → **Start minecraft** (if the tile says
+   `stopped`). Boot takes ~1 min; the tile lags status by up to ~30 s.
+2. Multiplayer → Direct connect → **`minecraft.manamesh.org`** (default port).
+3. Play. When everyone leaves, the reaper stops the server after ~20–30 min idle — nothing to
+   do; next session starts from the dashboard again.
+
+## Troubleshooting
+
+- **"Not whitelisted"** — part 3 hasn't landed (or username typo; capitalization matters).
+- **Can't resolve `minecraft.manamesh.org` / dashboard unreachable** — the device isn't on the
+  mesh or not in `acc_games` (part 1); check the NetBird client is connected.
+- **Laggy but TPS is fine** — the peer is probably riding a relay: `netbird status` on your
+  device and look at the connection type. Co-op tolerates it; it usually self-heals.
+- **Version mismatch on join** — your client didn't re-sync: restart the game (the pre-launch
+  hook runs the sync). Server and pack only ever move together via PRs.
+- **Mods folder looks wrong / broken install** — delete the instance's `mods/` folder and
+  relaunch; packwiz-installer rebuilds it from the manifest.
+
+## How this stays true (the mechanism, for future readers)
+
+One packwiz manifest in git (`app/minecraft/pack/`) is consumed by BOTH sides: the server
+(itzg runs packwiz-installer at every pod start) and every client (the pre-launch hook above,
+against the games pod's `/pack/`). Version skew is structurally impossible for anyone who has
+restarted their game since the last merge. Details: `app/minecraft/README.md`.
