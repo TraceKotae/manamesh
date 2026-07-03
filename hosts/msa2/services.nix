@@ -1163,6 +1163,10 @@
   # false is the one-line "I need the resources" reclaim — the units leave the config, the switch
   # downs the stacks, and only the games-control daemon's /healthz stays up (zero Gatus churn).
 
+  # OFF — the cycle-3 off-mode DRILL (2026-07-03): proving the reclaim is exactly this one line.
+  # Reverted by the follow-up PR once verified (pods gone, daemon green, zero alerts).
+  manamesh.games.enable = false;
+
   # factorio — the PoC game (app/factorio/): Space Age, vanilla, mesh-only raw UDP (acc_games ->
   # scar_factorio:34197 — NO nginx, the ADR-0045 raw-protocol pod variant). MANUAL-START
   # (autoStart=false): boot/deploy never start it; friends start it from games.manamesh.org and
