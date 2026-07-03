@@ -14,12 +14,12 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0008](0008-gitops-deploy-pull-runner.md) | GitOps / deploy: self-hosted runner pull + `autoUpgrade` heartbeat | Accepted (amended by 0020) |
 | [0009](0009-secrets-sops-nix.md) | Secrets via sops-nix + Yubikey-backed admin & recovery keys | Accepted |
 | [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted |
-| [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted (amended by 0021) |
+| [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted (amended by 0021, 0045) |
 | [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
 | [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Superseded by 0033 |
-| [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted |
+| [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted (amended by 0028, 0045) |
 | [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted (amended by 0020) |
 | [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021/0022) |
 | [0019](0019-netbird-from-unstable-overlay.md) | NetBird from nixpkgs-unstable via overlay, CLI-only | Accepted |
@@ -48,6 +48,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0042](0042-ytqueue-youtube-portal.md) | ytqueue: a sequential YouTube download-job portal | Accepted |
 | [0043](0043-tts-portal.md) | tts: a self-hosted text-to-speech job portal on the mesh | Accepted |
 | [0044](0044-taskmesh-task-sync.md) | taskmesh: bidirectional task sync with a git-markdown hub | Accepted |
-| [0045](0045-on-demand-game-servers.md) | On-demand game servers: manual-start pods, a games dashboard, and an idle reaper | Proposed |
+| [0045](0045-on-demand-game-servers.md) | On-demand game servers: manual-start pods, a games dashboard, and an idle reaper | Accepted (amends 0011, 0016) |
 
-All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021/0045 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
+All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

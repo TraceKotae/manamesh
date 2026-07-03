@@ -4,6 +4,7 @@
 - Date: 2026-06-06
 - Deciders: Daniel
 - Amended: 2026-06-08 — per-service **source isolation** (hard constraint + prune gate); Kopia as a **scheduled-availability** repo (RTC-wake 03:00 / idle-then-sleep); **staggered concurrent** stop/start. See the Amendment section.
+- Amended: 2026-07-03 — ADR-0045: the wrapper restores **prior state** (never resurrects a deliberately-stopped manual-start pod; tolerates absent units). See the note under *Method*.
 
 ## Context
 
@@ -13,6 +14,13 @@ The `kopia` host (capable-enough CPU, ECC RAM, 2×8TB) is the dedicated backup *
 
 - **Repository on the kopia host** (ECC guards long-term integrity). Clients connect over the mesh and push client-side-encrypted, deduplicated blobs; the kopia box only ever stores opaque data.
 - **Method: graceful stop → snapshot → start (no cold dumps).** For each service: `docker compose down` → Kopia snapshot of that service's data + database volumes → `docker compose up`. The service is cleanly quiesced, so on-disk state (DB files included) is consistent without per-engine dump logic. This is the procedure for **all** services unless genuinely impossible — in which case that service falls back to a hot/online method, recorded per-service.
+
+  > **Amended 2026-07-03 (ADR-0045):** "start" means **restore PRIOR state**, not start
+  > unconditionally — the wrapper captures which pod units were active before stopping and the
+  > exit trap restarts only those. A manual-start game pod that the idle reaper (or the off-mode
+  > flip) stopped is never resurrected by the backup window; an absent unit (off-mode removed
+  > it) is tolerated and its frozen tree still snapshots. Always-on services are active at
+  > capture time, so their behavior is unchanged.
 - **Window: 03:00–07:00 UTC**, accepting the brief outage ("blip") each stop/start causes.
 - **Orchestration by msa2.** msa2 owns all service lifecycles, so it drives the window: pod down → snapshot(s) → pod up, service by service.
 - **Data paths:**

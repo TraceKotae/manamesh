@@ -1162,10 +1162,8 @@
   # BOTH pods hang off the `manamesh.games.enable` master switch (games-control.nix): flipping it
   # false is the one-line "I need the resources" reclaim — the units leave the config, the switch
   # downs the stacks, and only the games-control daemon's /healthz stays up (zero Gatus churn).
-
-  # OFF — the cycle-3 off-mode DRILL (2026-07-03): proving the reclaim is exactly this one line.
-  # Reverted by the follow-up PR once verified (pods gone, daemon green, zero alerts).
-  manamesh.games.enable = false;
+  # DRILLED LIVE 2026-07-03 (#425): off = pods gone, daemon green + empty list, reaper no-ops,
+  # backup cold-snapshots the frozen tree, zero alerts; this revert brought everything back.
 
   # factorio — the PoC game (app/factorio/): Space Age, vanilla, mesh-only raw UDP (acc_games ->
   # scar_factorio:34197 — NO nginx, the ADR-0045 raw-protocol pod variant). MANUAL-START

@@ -1,7 +1,10 @@
 # 45. On-demand game servers: manual-start pods, a games dashboard, and an idle reaper
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-07-02
+- Accepted: 2026-07-03 — cycles 1 + 3 built and every gate exercised live (dashboard
+  start/join/stop, deny-test, reaper soak, backup both-states + off-mode, the off-mode drill);
+  Minecraft remains cycle 2 by design and rides this decision unchanged.
 - Deciders: Daniel
 - Anchors: 0003/0007 (the pod + whole-stack lifecycle this leans on), 0016 (whose
   declarative-only-toggles stance and pod-variant table this amends), 0013 (the grants, with one

@@ -4,6 +4,7 @@
 - Date: 2026-06-06
 - Deciders: Daniel
 - Amended: 2026-06-12 — `instances` implemented + Foundry worlds moved off the NAS (Phase 8 / ADR-0028); see the notes under *Multiple instances* and *Data placement*.
+- Amended: 2026-07-03 — ADR-0045: the *human-facing raw-protocol* pod-variant row + the manual-start (`autoStart = false`) carve-out to declarative-only toggles; see the notes under *Pod variants* and *Consequences*.
 
 ## Context
 
@@ -61,6 +62,11 @@ The unit lists the compose file + its config as **`restartTriggers`**, so a chan
 | Human-facing HTTP | app (+db) + **nginx** + sidecar | yes (TLS, ADR-0006/0012) | `acc_<svc>` | yes |
 | Server-to-server | app (+db) + sidecar | no | `srv_acc_<svc>` | no (callers use the mesh zone) |
 | Egress bot (Craig) | app + sidecar | no | egress only | optional |
+| Human-facing raw-protocol (games) | app + sidecar | no (raw UDP/TCP; WireGuard IS the transport encryption) | `acc_<svc>` | yes |
+
+> **Amended 2026-07-03 (ADR-0045):** the *human-facing raw-protocol* row added — game servers
+> (factorio udp/34197, minecraft tcp/25565) are reached by humans but speak no HTTP, so there is
+> nothing for nginx to terminate; the LiveKit udp-7882 media port was the precedent.
 
 ### Multiple instances of one service (Foundry's two worlds)
 
@@ -127,6 +133,14 @@ Every pod shares its sidecar's network namespace, and the sidecar needs the inte
 - One folder per service, runnable standalone (`docker compose up`) for testing; the host config is a thin "what runs here" list.
 - The pod module is generic; adding a service is mostly authoring a compose file + one enable line + its NetBird/Terraform entry (ADR-0013) + secrets (ADR-0009). Codified in `new-service-onboarding.md`.
 - Declarative-only toggles mean git always reflects running state (no drift), at the cost of a redeploy to flip a Foundry world.
+
+  > **Amended 2026-07-03 (ADR-0045):** one bounded carve-out — the *manual-start* pod class
+  > (`autoStart = false`, game servers only). Git still owns what is OFFERED (the pod's
+  > existence, version, grants, and the `manamesh.games.enable` master switch); whether an
+  > offered server is UP right now is runtime state, driven by the games dashboard and the idle
+  > reaper. A stopped game pod is the desired idle state, not drift; every other service stays
+  > declarative-only.
+
 - Inbound-only isolation + open egress is a conscious trade — simple and matches real needs — not silent.
 
 ## Alternatives considered
