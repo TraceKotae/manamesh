@@ -511,11 +511,16 @@ resource "netbird_group" "scar_games" { name = "scar_games" }
 # game speaks UDP straight over the mesh; WireGuard is the transport encryption (ADR-0045).
 resource "netbird_group" "scar_factorio" { name = "scar_factorio" }
 
+# scar_minecraft -> the Minecraft server sidecar (app/minecraft/, ADR-0045 cycle 2). Raw-protocol
+# pod (no nginx): the game speaks TCP 25565 straight over the mesh; WireGuard is the transport
+# encryption. RCON (25575) never appears in any policy — games-control reads it host-locally.
+resource "netbird_group" "scar_minecraft" { name = "scar_minecraft" }
+
 # acc_games -> the ONE gaming capability group — a deliberate, recorded ADR-0013 deviation
 # (ADR-0045): gaming is one audience and one grant, so this single group sources BOTH the dashboard
-# policy (scar_games:443) and every game-port policy (scar_factorio:34197/udp today; minecraft joins
-# in its cycle). Daniel's gaming-capable devices at birth; friends join by a reviewed peers-append
-# here (the acc_jellyfin launch-then-share cadence) — declarative membership, no re-key.
+# policy (scar_games:443) and every game-port policy (scar_factorio:34197/udp,
+# scar_minecraft:25565/tcp). Daniel's gaming-capable devices at birth; friends join by a reviewed
+# peers-append here (the acc_jellyfin launch-then-share cadence) — declarative membership, no re-key.
 resource "netbird_group" "acc_games" {
   name = "acc_games"
   peers = [

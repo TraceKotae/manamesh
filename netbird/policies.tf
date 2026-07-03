@@ -681,22 +681,26 @@ resource "netbird_policy" "acc_exit_icmp" {
 
 # ---- games platform (ADR-0045) ----
 
-# acc_games -> scar_games:443 — the games dashboard (OliveTin behind nginx): live server status +
-# self-serve start/stop buttons for the gaming audience. Human-facing => the acc_baseline hygiene
-# floor applies to its SOURCES (posture-checks.tf). The dashboard's own calls to the games-control
-# daemon leave via its sidecar under srv_acc_gamesctl_tcp below — never through this rule.
+# acc_games -> scar_games:443 + scar_minecraft:25565 — the games dashboard (OliveTin behind nginx)
+# AND the Minecraft game protocol (raw TCP over the mesh — the factorio-udp analogue, ADR-0045
+# cycle 2; MC RCON 25575 is deliberately ABSENT — read host-locally by games-control only).
+# Human-facing => the acc_baseline hygiene floor applies to the SOURCES (posture-checks.tf). The
+# dashboard's own calls to the games-control daemon leave via its sidecar under
+# srv_acc_gamesctl_tcp below — never through this rule. One-group trade (ADR-0045): ports bundle
+# across destinations within the rule, so 443 is nominally open toward the minecraft sidecar and
+# 25565 toward the dashboard — neither listens there; harmless, accepted and recorded.
 resource "netbird_policy" "acc_games_tcp" {
   name                  = "acc_games_tcp"
   enabled               = true
   source_posture_checks = [netbird_posture_check.acc_baseline.id]
   rule {
-    name          = "games-dashboard-https"
+    name          = "games-dashboard-and-minecraft-tcp"
     action        = "accept"
     protocol      = "tcp"
-    ports         = ["443"]
+    ports         = ["443", "25565"]
     bidirectional = false
     sources       = [netbird_group.acc_games.id]
-    destinations  = [netbird_group.scar_games.id]
+    destinations  = [netbird_group.scar_games.id, netbird_group.scar_minecraft.id]
   }
 }
 

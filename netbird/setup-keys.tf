@@ -613,3 +613,20 @@ resource "netbird_setup_key" "factorio" {
     netbird_group.scar_factorio.id,
   ]
 }
+
+# minecraft — the Minecraft server (app/minecraft/, ADR-0045 cycle 2). Raw-protocol pod (app +
+# sidecar, NO nginx); persistent peer so its mesh IP stays stable for the minecraft.manamesh.org
+# DNS record (added once the sidecar enrolls, the factorio two-step). MANUAL-START pod
+# (autoStart=false): offline-while-stopped is the designed idle state (ephemeral=false keeps it
+# from being reaped). Membership by auto_groups ONLY (scar_minecraft is auto_groups-fed; the
+# Phase-7 rule). Source-of-truth for NB_SETUP_KEY -> sops app/minecraft/secrets.yaml.
+resource "netbird_setup_key" "minecraft" {
+  name           = "scar-minecraft"
+  type           = "one-off"
+  ephemeral      = false # persistent peer; offline-while-stopped is the DESIGNED idle state
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_minecraft.id,
+  ]
+}

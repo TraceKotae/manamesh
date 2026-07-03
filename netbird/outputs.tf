@@ -205,3 +205,10 @@ output "setup_key_factorio" {
   value     = netbird_setup_key.factorio.key
   sensitive = true
 }
+
+# minecraft — the Minecraft server (ADR-0045 cycle 2). Read on the Pi (`sudo manamesh-tofu output
+# -raw setup_key_minecraft`) after the identity applies, then into app/minecraft/secrets.yaml (sops).
+output "setup_key_minecraft" {
+  value     = netbird_setup_key.minecraft.key
+  sensitive = true
+}
