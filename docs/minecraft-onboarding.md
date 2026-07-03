@@ -24,6 +24,9 @@ The pack is served from the estate — **you never hunt mods manually**, and you
 self-updates on every launch to exactly what the server runs.
 
 1. Install [Prism Launcher](https://prismlauncher.org/) and sign in with your Microsoft account.
+   **No Java install needed**: Prism manages Java per instance and auto-downloads **Java 21**
+   (what MC 1.21.1 needs) on first launch — if it asks, accept. Never point the instance at a
+   system Java 8/17 you happen to have.
 2. Create an instance: **Minecraft 1.21.1**, then under *Mod loader* pick **NeoForge 21.1.235**.
 3. Download `packwiz-installer-bootstrap.jar` (from the official
    [packwiz-installer-bootstrap releases](https://github.com/packwiz/packwiz-installer-bootstrap/releases))
@@ -76,6 +79,11 @@ Onboarding several friends at once is ONE merge, not N: collect every MC usernam
 3. **One PR**: all the peers-appends + every new name added to `WHITELIST` in
    `app/minecraft/compose.yaml` (comma-separated). ⚠ the whitelist change bounces the server at
    deploy — merge before anyone is mid-session (~10 min to live: CI + deploy + Pi reconcile).
+   **Workstation-less variant** (e.g. mid-session from Windows): the whitelist edit works from
+   the GitHub **web UI** — open `app/minecraft/compose.yaml` → ✏ edit →
+   `WHITELIST: TraceKotae,Name1,Name2` (exact MC names, commas, no spaces) → propose change →
+   open PR → merge when checks are green. CI gates it and the deploy loop applies it like any
+   other merge.
 4. Everyone does **part 2** (client install) in parallel while the PR lands, then part 4 (join).
    The dashboard + map work the moment the mesh grant applies — nice waiting-room material.
 
