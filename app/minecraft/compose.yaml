@@ -59,6 +59,10 @@ services:
     image: itzg/minecraft-server:2026.6.1-java21@sha256:968e3cd018fe2c86537c515ce07ac364beb1a466a628b149277da5c144dad592
     container_name: minecraft-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
+    runtime: runsc                       # gVisor (hostinet — #432): ADR-0045 probe PASSED 2026-07-03
+                                         # (loaded mspt 2.4ms vs runc 2.0ms = 1.2x, chunk-gen 1.0x —
+                                         # criteria ≤25ms/≤1.3x/≤1.5x; README L2). Revert this ONE
+                                         # line to fall back to the hardened-runc floor.
     depends_on:
       - sidecar
     user: "846:846"                      # games-minecraft; /var/lib/games/minecraft is tmpfiles-owned 846:846
