@@ -196,6 +196,15 @@
     # pattern; docker would root-create it otherwise, the cycle-1 crash-loop lesson). Backed up
     # nightly at 03:16 (modules/backup-jobs.nix).
     "d /var/lib/games/minecraft 0755 846 846 -"
+    # BlueMap (ADR-0045 cycle 2): the config-override mount parents must be pre-owned (docker
+    # root-creates missing bind-mount parents INSIDE 846's config tree otherwise — the factorio
+    # config/ lesson), and the shared tile/webapp dir (MC pod writes as 846, games-nginx reads
+    # RO) sits DELIBERATELY outside the backed-up minecraft tree: regenerable cache, open-ended
+    # growth with exploration/pregen.
+    "d /var/lib/games/minecraft/config 0755 846 846 -"
+    "d /var/lib/games/minecraft/config/bluemap 0755 846 846 -"
+    "d /var/lib/games/minecraft/config/bluemap/storages 0755 846 846 -"
+    "d /var/lib/games/minecraft-map 0755 846 846 -"
     # config/ pre-owned too: docker ROOT-creates missing parent dirs when it materializes the
     # file bind-mounts inside (server-settings/adminlist/rconpw), which left config/ root-owned
     # and the 845 entrypoint unable to write map-gen-settings.json there (first-start finding).

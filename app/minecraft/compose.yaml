@@ -99,6 +99,17 @@ services:
       - /var/lib/games/minecraft:/data                 # world + installed mods + itzg state (msa2 NVMe, ADR-0014)
       - ./pack:/pack-src:ro                            # the packwiz manifest (pack-as-code)
       - ${MINECRAFT_RCONPW_FILE:?set MINECRAFT_RCONPW_FILE (sops secret path -> EnvironmentFile in services.nix)}:/run/rconpw:ro
+      # BlueMap (ADR-0045 cycle 2): declarative config overrides (sparse HOCON, RO — BlueMap
+      # only generates-if-absent) + the shared tile/webapp dir the games nginx serves statically
+      # at map.manamesh.org (external-static mode: map stays browsable while the server sleeps).
+      # /data/config/bluemap is tmpfiles-pre-owned 846 (docker would root-create the mount
+      # parent inside 846's config/ otherwise — the factorio config/ lesson).
+      - ./config/bluemap/core.conf:/data/config/bluemap/core.conf:ro
+      - ./config/bluemap/webserver.conf:/data/config/bluemap/webserver.conf:ro
+      - ./config/bluemap/webapp.conf:/data/config/bluemap/webapp.conf:ro
+      - ./config/bluemap/plugin.conf:/data/config/bluemap/plugin.conf:ro
+      - ./config/bluemap/storages/file.conf:/data/config/bluemap/storages/file.conf:ro
+      - /var/lib/games/minecraft-map:/bluemap-web      # tiles+webapp (regenerable — NOT in the backup tree)
     restart: unless-stopped              # crash self-heal while RUNNING; a systemctl stop still downs the stack
 
 volumes:

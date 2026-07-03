@@ -335,3 +335,14 @@ resource "netbird_dns_record" "minecraft" {
   type    = "A"
   content = data.netbird_peer.minecraft.ip
 }
+
+# map — the BlueMap world map (ADR-0045 cycle 2), served EXTERNAL-STATIC by the games pod's
+# nginx (a second server_name on the SAME sidecar — no new peer): the MC pod renders into a
+# shared host dir, so the map works while the (manual-start) server sleeps. Reachable on :443
+# via the existing acc_games -> scar_games policy.
+resource "netbird_dns_record" "map" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "map.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.games.ip
+}

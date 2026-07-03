@@ -76,6 +76,11 @@ services:
       # services.nix passes the pack's own store path via env (the RCONPW_FILE idiom); the env
       # file changes with the pack -> restartTriggers bounce this pod on pack PRs -> fresh serve.
       - ${MC_PACK_DIR:?set MC_PACK_DIR (nix store path of app/minecraft/pack -> EnvironmentFile in services.nix)}:/srv/mc-pack:ro
+      # BlueMap external-static (ADR-0045 cycle 2): the MC pod writes webapp+tiles+live-JSON
+      # into this shared HOST dir (846-owned, world-readable); nginx serves it at
+      # map.manamesh.org. Host-path share, not a mesh hop — no policy, and the map outlives
+      # the (manual-start) server.
+      - /var/lib/games/minecraft-map:/srv/mc-map:ro
     restart: unless-stopped
     # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
 
