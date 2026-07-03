@@ -63,6 +63,16 @@ Status: ✅ locked · 🟡 proposed (awaiting Daniel) · 🔍 candidate, availab
 | ❌ | Create: Copycats+ | copycat block shapes for building | cut at v1 finalization (never verified green); a post-launch PR candidate |
 | ❌ | Create: Steam 'n' Rails | trains expansion | **official team skipped 1.21.1**; only unofficial community ports exist — mod supply-chain risk we don't take |
 
+## Horror tier — considered and REJECTED (Daniel, 2026-07-03)
+
+The YouTube horror scene (Man From The Fog, Cave Dweller and the dweller-likes, From The Fog /
+Herobrine, Sound Physics Remastered as the ambience multiplier) was discussed and deliberately
+left out — **fear in this pack stays scheduled or located** (Blood Moons via Enhanced Celestials;
+Cataclysm dungeons; Twilight bosses), never ambient: always-on stalkers tax the outdoor
+night-building that IS the Create loop, the dweller ecosystem is 1.20.1-era with a knockoff/
+reupload economy (the Steam 'n' Rails supply-chain rule), and they're tuned for solo streamers,
+not a 5-friend co-op. Re-proposing any of these is an ordinary PR here, not a re-litigation.
+
 ## Performance tier (server-side; friends unaffected)
 
 | Status | Mod | Role |
