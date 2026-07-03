@@ -83,7 +83,7 @@ services:
       MEMORY: 8G
       USE_AIKAR_FLAGS: "true"            # the standard tuned GC flags for MC servers
       ONLINE_MODE: "true"                # real Mojang UUID auth — whitelist entries are meaningful
-      WHITELIST: TraceKotae              # declarative allowlist; friends append by PR (the onboarding handbook)
+      WHITELIST: TraceKotae,Player8,Player2,Player9              # declarative allowlist; friends append by PR (the onboarding handbook)
       ENFORCE_WHITELIST: "true"
       OPS: TraceKotae                    # solo human admin (Daniel), same as factorio
       DIFFICULTY: hard                   # Daniel 2026-07-03: Blood Moons want teeth; gravestones de-fang death
