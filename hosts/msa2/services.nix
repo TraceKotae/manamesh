@@ -186,8 +186,8 @@
     # games platform (ADR-0045): factorio saves/mods/config-state. The app container runs as the
     # image's `factorio` user (845:845 — the ADR-0045 non-root hardening profile), so the tree is
     # pre-owned for it (the entrypoint's chown-as-root path is never taken). Saves are DB-class
-    # churn -> NVMe (ADR-0014, the Foundry-worlds precedent). Kopia job lands in cycle 3 with the
-    # restore-prior-state wrapper fix; until then the game's own 8x5-min autosaves are the net.
+    # churn -> NVMe (ADR-0014, the Foundry-worlds precedent). Backed up nightly at 03:12
+    # (modules/backup-jobs.nix; the restore-prior-state wrapper never resurrects a reaped server).
     "d /var/lib/games 0755 root root -"
     "d /var/lib/games/factorio 0755 845 845 -"
     # config/ pre-owned too: docker ROOT-creates missing parent dirs when it materializes the

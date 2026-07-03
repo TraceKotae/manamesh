@@ -71,6 +71,14 @@
         # during the snapshot so SQLite is quiesced. 03:48 UTC — a free slot clear of the ~03:30/04:00
         # WAN-drop windows (the vaultwarden 03:42 rationale).
         jellyfin = { msa2Paths = [ "/var/lib/jellyfin/config" ]; at = "03:48"; };
+        # factorio (the games platform, ADR-0045): saves + mods + generated config-state under
+        # /var/lib/games/factorio. A MANUAL-START pod, so at 03:12 the tree is almost always
+        # COLD (the reaper stops empty servers within ~30 min) — the wrapper's restore-PRIOR-
+        # state semantics make the stop/start pair a no-op then, restart a live late-night
+        # session, and tolerate the unit being ABSENT entirely (off-mode: the frozen tree
+        # still snapshots, so backups_nightly stays green in every mode). 03:12 UTC — a free
+        # early-window slot clear of the ~03:30/04:00 WAN-drop windows.
+        factorio = { msa2Paths = [ "/var/lib/games/factorio" ]; at = "03:12"; };
       };
     };
   };

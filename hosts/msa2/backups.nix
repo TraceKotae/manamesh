@@ -2,12 +2,14 @@
 # hosts/msa2/backups.nix — the msa2 Kopia backup ORCHESTRATOR (ADR-0011 Phase 9).
 #
 # Per service (manamesh.backups.jobs), generates one oneshot `kopia-backup-<svc>.service`:
-#   trap restart-pods EXIT  ->  stop pod(s)  ->  snapshot msa2Paths  ->  (if nasPaths)
-#   trigger the nas-resident snapshot over SSH and WAIT  ->  trap restarts pod(s).
-# The trap guarantees the service ALWAYS comes back up, even if a snapshot fails (and the
-# unit still exits nonzero so observability sees the failure). Method = ADR-0011 graceful
-# stop -> snapshot -> start; a multi-source service captures BOTH its sources in the one
-# pod-stopped window (restore pair).
+#   capture ACTIVE state -> trap restore-prior-state EXIT -> stop existing pod(s) ->
+#   snapshot msa2Paths -> (if nasPaths) trigger the nas-resident snapshot over SSH and
+#   WAIT -> trap restarts ONLY the previously-active pod(s).
+# The trap guarantees a service that was RUNNING always comes back up, even if a snapshot
+# fails (the unit still exits nonzero so observability sees it) — and a deliberately-stopped
+# manual-start pod (ADR-0045: reaped / off-mode) is NEVER resurrected; an absent unit is a
+# cold snapshot. Method = ADR-0011 graceful stop -> snapshot -> restore prior state; a
+# multi-source service captures BOTH its sources in the one pod-stopped window (restore pair).
 #
 # A `.timer` per service (mkIf manamesh.backups.enable) fires it on a staggered nightly
 # slot, concurrent, no completion-tracking between services (ADR-0011 amendment). The
@@ -79,17 +81,38 @@ let
           exit 1
         fi
 
+        # Restore-PRIOR-state (the ADR-0045 amendment to this ADR-0011 wrapper): capture what
+        # is ACTIVE before stopping anything — the trap restarts ONLY those. A manual-start
+        # game pod that the reaper (or the off-mode flip) stopped must never be resurrected by
+        # the backup window; always-on services are active here, so their behavior is
+        # unchanged. A unit that does not EXIST (off-mode removed it; a disabled world) is
+        # tolerated: the frozen tree still snapshots, and backups_nightly stays green.
+        was_active=""
+        for p in $pods; do
+          if systemctl is-active --quiet "$p" 2>/dev/null; then was_active="$was_active $p"; fi
+        done
+
         restart_pods() {
-          echo "==> restarting pod unit(s): $pods"
-          systemctl start $pods || echo "WARNING: failed to restart $pods — investigate NOW" >&2
+          if [ -n "$was_active" ]; then
+            echo "==> restarting previously-ACTIVE pod unit(s):$was_active"
+            systemctl start $was_active || echo "WARNING: failed to restart$was_active — investigate NOW" >&2
+          else
+            echo "==> no pod unit was running before the snapshot — leaving stopped (ADR-0045)"
+          fi
         }
         trap restart_pods EXIT
 
         rc=0
-        echo "==> stopping pod unit(s): $pods"
-        if ! systemctl stop $pods; then
-          echo "ERROR: failed to stop $pods — snapshot may be inconsistent" >&2; rc=1
-        fi
+        for p in $pods; do
+          if systemctl cat "$p" >/dev/null 2>&1; then
+            echo "==> stopping pod unit: $p"
+            if ! systemctl stop "$p"; then
+              echo "ERROR: failed to stop $p — snapshot may be inconsistent" >&2; rc=1
+            fi
+          else
+            echo "==> pod unit $p does not exist (off-mode / disabled) — cold snapshot"
+          fi
+        done
 
         for p in ${msa2Paths}; do
           echo "==> snapshot root@msa2:$p"

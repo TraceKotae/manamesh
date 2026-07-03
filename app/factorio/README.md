@@ -18,8 +18,10 @@ announced; `acc_games` is the door — no game password, no factorio.com verific
   (`factorio_rcon_password`), mounted as the image's `/factorio/config/rconpw`.
 - **State**: `/var/lib/games/factorio` on msa2 NVMe (saves are DB-class churn — ADR-0014), owned
   `845:845` (the image's `factorio` user; the app container runs non-root with all caps dropped).
-- **Backup**: cycle 3 adds the Kopia job (restore-prior-state wrapper — a snapshot must never
-  resurrect a deliberately-stopped server). Until then: autosaves (8 × 5 min) are the only net.
+- **Backup**: nightly Kopia snapshot of the whole tree at 03:12 UTC (`modules/backup-jobs.nix`).
+  The wrapper restores PRIOR state — usually the tree is cold (the reaper emptied the evening)
+  and nothing stops or starts; a live late-night session is briefly stopped and restarted; a
+  deliberately-stopped or off-mode-absent server is never resurrected.
 - **Graceful stop**: SIGTERM saves and exits; `stop_grace_period: 90s`. Every stop path (click,
   reaper, off-mode flip, deploy restart) goes through it.
 
