@@ -33,7 +33,7 @@ serves any "submit work → get an artifact" job:
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /jobs {text, target, voice?, format?, model?}` → `{job_id}` | enqueue a synthesis job |
+| `POST /jobs {text, target, voice?, format?, model?, filename?}` → `{job_id}` | enqueue a synthesis job |
 | `GET /jobs/{id}` → `{status, artifact_ref?, error?}` | poll status (`pending`/`processing`/`done`/`failed`) |
 | `GET /jobs/{id}/audio` | fetch the produced audio (for `ephemeral`-target jobs) |
 | `GET /health` → `{queue_depth, worker_alive}` | liveness + backlog |
@@ -51,6 +51,15 @@ voice. v1 entries:
   Kestra "read me this text" case.
 - **`audiobook`** → `/tank/media/audiobooks` (NAS bind), permanent — one new producer feeding the
   existing Jellyfin/Nextcloud media tree. The `2775`/gid-33 setgid dir gives produced files group 33.
+- **`briefing`** → `/tank/media/briefings` (NAS bind), ~30 d — the spoken morning report (ADR-0046):
+  obsidianai's `briefing_assemble` submits the day's report with a date-stamped `filename` so
+  Jellyfin/Nextcloud show names, not job UUIDs; the same artifact is also fetched back via
+  `GET /jobs/{id}/audio` for the Matrix voice message.
+
+Artifacts are named `<job_id>.<format>` unless the job carries a **`filename`** (a bare stem —
+`[A-Za-z0-9._ -]`, no path separators, no leading dot; the extension comes from `format`). The same
+filename **overwrites** — that's what makes a re-submitted daily briefing idempotent; pick unique
+stems (dates, titles) when you don't want that.
 
 Retention is declared but **not yet enforced**; an age-prune (the ytqueue hardcoded-path defensive
 `find`, ADR-0042) is a later additive change scoped to a named transient target.
@@ -84,6 +93,9 @@ Pick the **target** by what should happen to the audio:
   (a Kestra agenda read-back, an obsidianai voice reply attached to Matrix).
 - **`audiobook`** — the portal writes the wav to `/tank/media/audiobooks` (permanent, on the NAS media
   tree); do **not** fetch it via the API — it's already visible to Jellyfin/Nextcloud.
+- **`briefing`** — both at once (~30-day retention): the wav lands in `/tank/media/briefings`
+  (Jellyfin/Nextcloud) *and* stays fetchable via `/jobs/<id>/audio` (the obsidianai morning report
+  fetches it back for the Matrix voice message, ADR-0046). Pass a date-stamped `filename`.
 
 Optional job fields (all default sanely): `voice` (a Kokoro voice id; default `af_heart`, ~60 available),
 `format` (`wav` default; `opus`/`mp3` native), `model` (`kokoro`).
@@ -122,6 +134,8 @@ untouched; a multi-engine "fast + quality, routed on the job `model` field" is a
   the first run** (else the bind is an empty `root:root` dir the pod can't populate cleanly):
   `mkdir /tank/media/audiobooks && chown 33:33 /tank/media/audiobooks && chmod 2775 …` (or add a
   `datasets."media/audiobooks"` to `hosts/nas/tank.nix`, the `tank.media` precedent).
+- `/tank/media/briefings` — the morning-report audio (NAS mirror, bind-mounted rw, ~30 d declared
+  retention). Same pre-create recipe as audiobooks (`33:33`, `2775`).
 
 ## Secrets
 

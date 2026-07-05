@@ -37,6 +37,11 @@ async def synthesise(job, target: Target, settings: Settings, *, transport=None)
 
     out_dir = Path(target.dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    artifact = out_dir / f"{job['id']}.{body['response_format']}"
+    # A client-chosen filename (validated at submit, main.py) names the artifact for
+    # human-browsed targets (briefing/audiobook in Jellyfin/Nextcloud); same name = overwrite,
+    # which is what makes a re-submitted daily briefing idempotent. Path(...).name is a
+    # defence-in-depth strip should anything path-like ever get past the API validation.
+    stem = Path(payload.get("filename") or job["id"]).name
+    artifact = out_dir / f"{stem}.{body['response_format']}"
     artifact.write_bytes(audio)
     return str(artifact)

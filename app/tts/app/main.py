@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -24,6 +25,11 @@ log = logging.getLogger("tts")
 
 settings = Settings()
 
+# Client-chosen artifact names (human-browsed targets: briefing/audiobook in Jellyfin/
+# Nextcloud). A bare stem — no extension (the job `format` picks it), no path separators,
+# no leading dot; same name overwrites (idempotent daily re-submits).
+_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,99}$")
+
 
 class JobCreate(BaseModel):
     text: str
@@ -31,6 +37,7 @@ class JobCreate(BaseModel):
     voice: str | None = None
     format: str | None = None
     model: str | None = None
+    filename: str | None = None
 
 
 @asynccontextmanager
@@ -64,8 +71,14 @@ async def create_job(body: JobCreate):
         raise HTTPException(status_code=400, detail=f"unknown target: {body.target}")
     if not body.text.strip():
         raise HTTPException(status_code=400, detail="text must not be empty")
+    if body.filename is not None and not _FILENAME_RE.match(body.filename):
+        raise HTTPException(
+            status_code=400,
+            detail="filename must be a bare stem: [A-Za-z0-9._ -], no leading dot, max 100 chars",
+        )
     job_id = await app.state.db.create_job(
-        text=body.text, voice=body.voice, target=body.target, fmt=body.format, model=body.model
+        text=body.text, voice=body.voice, target=body.target, fmt=body.format,
+        model=body.model, filename=body.filename,
     )
     return {"job_id": job_id}
 

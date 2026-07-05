@@ -52,6 +52,8 @@ services:
       - /var/lib/tts/audio:/data/audio     # ephemeral target output (NVMe)
       - /tank/media/audiobooks:/audiobooks # the audiobook target (NAS bind; the 2775/gid-33 setgid
                                            # tree gives produced files group 33 for jellyfin/nextcloud)
+      - /tank/media/briefings:/briefings   # the briefing target (ADR-0046 morning report; same
+                                           # 2775/gid-33 NAS-tree stance as audiobooks)
     restart: unless-stopped
     # No ports: — inbound is mesh-only via the shared netns (ADR-0016).
 

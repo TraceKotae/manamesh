@@ -13,11 +13,12 @@ class Settings(BaseSettings):
     # HTTP — the mesh port (srv_acc_tts -> scar_tts:8000, the whisper precedent).
     port: int = 8000
 
-    # Storage. NVMe hot tier on msa2 (ADR-0014); audiobooks_dir is the NAS bind
-    # (/tank/media/audiobooks) the `audiobook` target writes to.
+    # Storage. NVMe hot tier on msa2 (ADR-0014); audiobooks_dir/briefings_dir are the NAS binds
+    # (/tank/media/{audiobooks,briefings}) the `audiobook`/`briefing` targets write to.
     db_path: str = "/data/db/tts.db"
     audio_dir: str = "/data/audio"
     audiobooks_dir: str = "/audiobooks"
+    briefings_dir: str = "/briefings"
 
     # Engine — OpenAI /v1/audio/speech over the pod loopback. Kokoro (ghcr.io kokoro-fastapi-cpu)
     # is the engine (ADR-0043 amendment: chosen for the cleanest CPU voice on batch listen-to audio);

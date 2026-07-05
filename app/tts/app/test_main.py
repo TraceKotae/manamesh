@@ -18,6 +18,7 @@ _TMP = tempfile.mkdtemp(prefix="tts-test-")
 os.environ.setdefault("TTS_DB_PATH", os.path.join(_TMP, "db", "tts.db"))
 os.environ.setdefault("TTS_AUDIO_DIR", os.path.join(_TMP, "audio"))
 os.environ.setdefault("TTS_AUDIOBOOKS_DIR", os.path.join(_TMP, "audiobooks"))
+os.environ.setdefault("TTS_BRIEFINGS_DIR", os.path.join(_TMP, "briefings"))
 os.environ.setdefault("TTS_POLL_INTERVAL", "0.05")
 
 import httpx  # CI test dep (also the engine client)
@@ -34,6 +35,7 @@ def _settings(**over):
         db_path=os.path.join(tempfile.mkdtemp(prefix="tts-db-"), "tts.db"),
         audio_dir=tempfile.mkdtemp(prefix="tts-audio-"),
         audiobooks_dir=tempfile.mkdtemp(prefix="tts-books-"),
+        briefings_dir=tempfile.mkdtemp(prefix="tts-briefs-"),
     )
     base.update(over)
     return Settings(**base)
@@ -109,6 +111,50 @@ class TestHandler(unittest.TestCase):
         asyncio.run(scenario())
 
 
+class TestBriefingTargetAndFilename(unittest.TestCase):
+    def test_registry_has_briefing_target(self):
+        st = _settings()
+        reg = build_registry(st)
+        self.assertIn("briefing", reg)
+        self.assertEqual(reg["briefing"].dir, st.briefings_dir)
+        self.assertEqual(reg["briefing"].retention_days, 30)
+
+    def test_filename_names_artifact_and_overwrites(self):
+        def engine(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, content=json.loads(request.content)["input"].encode())
+
+        async def scenario():
+            st = _settings()
+            reg = build_registry(st)
+            db = Database(st.db_path)
+            await db.init()
+            # Two jobs, same filename: the second run overwrites (idempotent daily re-submit).
+            paths = []
+            for text in ("take one", "take two"):
+                jid = await db.create_job(
+                    text=text, voice=None, target="briefing", fmt=None, model=None,
+                    filename="2026-07-06_morning-briefing",
+                )
+                job = await db.get_job(jid)
+                paths.append(await handler.synthesise(
+                    job, reg["briefing"], st, transport=httpx.MockTransport(engine)
+                ))
+            self.assertEqual(paths[0], paths[1])
+            self.assertTrue(paths[0].endswith("2026-07-06_morning-briefing.wav"))
+            self.assertEqual(Path(paths[1]).read_bytes(), b"take two")
+            self.assertEqual(len(list(Path(st.briefings_dir).iterdir())), 1)
+            # No filename -> the job id stays the stem (the ephemeral fetch-back case).
+            jid = await db.create_job(text="x", voice=None, target="briefing", fmt=None, model=None)
+            job = await db.get_job(jid)
+            path = await handler.synthesise(
+                job, reg["briefing"], st, transport=httpx.MockTransport(engine)
+            )
+            self.assertTrue(path.endswith(f"{jid}.wav"))
+            await db.close()
+
+        asyncio.run(scenario())
+
+
 class TestProcessOne(unittest.TestCase):
     def test_processes_job_with_faked_engine(self):
         async def fake_synth(job, target, settings, **kw):
@@ -179,6 +225,21 @@ class TestApi(unittest.TestCase):
     def test_empty_text_400(self):
         r = self.client.post("/jobs", json={"text": "   ", "target": "ephemeral"})
         self.assertEqual(r.status_code, 400)
+
+    def test_bad_filename_400(self):
+        for bad in ("../evil", "a/b", ".hidden", "x" * 101, ""):
+            r = self.client.post(
+                "/jobs", json={"text": "hi", "target": "briefing", "filename": bad}
+            )
+            self.assertEqual(r.status_code, 400, f"filename {bad!r} should be rejected")
+
+    def test_filename_regex_accepts_the_briefing_shape(self):
+        # The accept path stays a pure regex check here — POSTing a valid job would hand
+        # it to this suite's live worker (no engine), breaking the class invariant above.
+        from app.main import _FILENAME_RE
+
+        for good in ("2026-07-06_morning-briefing", "My Book. Chapter 1", "a"):
+            self.assertTrue(_FILENAME_RE.match(good), good)
 
     def test_missing_job_404(self):
         r = self.client.get("/jobs/does-not-exist")

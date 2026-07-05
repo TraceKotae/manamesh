@@ -66,9 +66,11 @@ class Database:
 
     # --- job lifecycle ----------------------------------------------------------------
 
-    async def create_job(self, *, text: str, voice, target: str, fmt, model) -> str:
+    async def create_job(self, *, text: str, voice, target: str, fmt, model, filename=None) -> str:
         job_id = _uuid()
-        payload = json.dumps({"text": text, "voice": voice, "format": fmt, "model": model})
+        payload = json.dumps(
+            {"text": text, "voice": voice, "format": fmt, "model": model, "filename": filename}
+        )
         await self._db.execute(
             "INSERT INTO jobs (id, status, target, payload, created_at) "
             "VALUES (?, 'pending', ?, ?, ?)",
