@@ -56,8 +56,13 @@ NOTE_DIR = "vault/Briefing"                 # the assembled report (published by
 PENDING_DIR = os.path.join("recording-jobs", "pending")
 EMAIL_STAGING = "_email"                    # git-excluded raw-mail staging (never committed)
 
-# The email agent may write ONLY its section (+ the handler archives the job file).
-EMAIL_WRITE_ROOTS = ("briefing/sections", "recording-jobs")
+# The email agent may write ONLY inside the briefing tree (+ the handler archives
+# the job file). The root is `briefing`, not `briefing/sections`: git status
+# --porcelain COLLAPSES a brand-new untracked directory to a single `briefing/`
+# entry (caught live on the first run — the deeper root can never match it), and
+# the whole tree is this lane's pipeline infra anyway; vault/ and repo config
+# stay out of reach, which is what the guard is for.
+EMAIL_WRITE_ROOTS = ("briefing", "recording-jobs")
 
 # recording-jobs/ AND briefing/ are pipeline infra that must commit even under an
 # ignore-all .gitignore (the ADR-0038 whitelist lesson); vault/ is deliberately

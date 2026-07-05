@@ -81,6 +81,23 @@ def test_grid_wait_lands_on_the_full_hour():
 # ---------------------------------------------------------------------------
 
 
+def test_write_roots_accept_porcelain_collapsed_untracked_dir(monkeypatch):
+    # git status --porcelain collapses a brand-new untracked dir to `briefing/`
+    # (trailing slash, no per-file entries). The first live run died on this:
+    # a `briefing/sections` root can never match it, so the lane's root must be
+    # `briefing`. Locks the regression via the real guard.
+    from handlers import recording
+
+    monkeypatch.setattr(
+        recording, "changed_paths",
+        lambda p: ["briefing/", "recording-jobs/pending/x.json"],
+    )
+    recording._assert_diff_in_scope("/v", briefing.EMAIL_WRITE_ROOTS, "s")  # no raise
+    monkeypatch.setattr(recording, "changed_paths", lambda p: ["vault/evil.md"])
+    with pytest.raises(RuntimeError, match="outside"):
+        recording._assert_diff_in_scope("/v", briefing.EMAIL_WRITE_ROOTS, "s")
+
+
 def test_strip_for_speech_flattens_markdown():
     md = (
         "# Email\n\n**Action needed:**\n- Pay [the invoice](https://x.example/i/1) "
