@@ -238,6 +238,6 @@
   scan_recording_jobs: true
   allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
   model: opus
-  effort: high
+  effort: max                   # Daniel 2026-07-05: the briefing gets full effort
   max_turns: 60                 # a day of mail = many small Reads, one Write
   quartz_render: false          # obsidianbuddy's own publish CI renders on push
