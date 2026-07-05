@@ -1,0 +1,221 @@
+# calendar-agenda (ADR-0046 cycle 3, source #2) — the FIRST DETERMINISTIC briefing source,
+# proving the runbook-briefing.md contract's other half: a Kestra-only flow that fetches
+# today's Google Calendar events (calendar.READONLY, the mailmesh scope split), computes the
+# agenda NARRATIVE — every event with its times, every gap >=15 min ("then a 20-minute gap
+# until 2 pm"), overlaps, all-day events, the free tail — as pure code (no LLM anywhere near
+# times), and commits briefing/sections/<date>/calendar.md to campaigns/obsidianbuddy.
+# The 07:00 scan -> email agent -> briefing_assemble then merges it into the morning report
+# (email first, calendar second — the assembler's alphabetical-extras rule).
+#
+# Timing: 06:35 Europe/Berlin — two minutes after gmail-sort's daily enqueue, ~25 min before
+# the 07:00 pickup, so the section is long committed when assembly runs. The section is
+# OPTIONAL to the assembler (email is the only required one): a failed run costs the agenda
+# line, never the briefing; failures ping via errors -> matrix-notify.
+#
+# The commits-API call runs in the WORKER netns (kestra is in srv_acc_gitlab, ADR-0044) as
+# mailmesh-bot. Action `create` 400s loudly if the same day's section exists — for a manual
+# same-day re-run pass action=update (the input below); the scheduled 06:35 run is always the
+# day's first write.
+id: calendar-agenda
+namespace: manamesh
+description: Today's Google Calendar agenda (events + gaps, deterministic prose) -> the morning-report calendar section (ADR-0046).
+
+labels:
+  service: mailmesh
+  owner: daniel
+
+inputs:
+  - id: action
+    type: SELECT
+    values: ["create", "update"]
+    # `update` is the manual same-day re-run knob (the section file already exists then).
+    defaults: create
+
+triggers:
+  - id: daily_morning
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "35 6 * * *"
+    timezone: Europe/Berlin
+
+tasks:
+  - id: agenda
+    type: io.kestra.plugin.scripts.python.Script
+    # same digest-pinned image as gmail-sort / taskmesh (shared cache; bump in lockstep)
+    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      host: unix:///run/kestra-exec/podman.sock
+      networkMode: bridge          # public NAT egress to googleapis.com, no mesh
+      pullPolicy: IF_NOT_PRESENT
+      fileHandlingStrategy: VOLUME
+    env:
+      # calendar.READONLY only — the mailmesh scope split (ADR-0046): this flow can never
+      # write mail or calendar. Same Google client as gmail-sort.
+      MAILMESH_CLIENT_ID: "{{ secret('MAILMESH_GOOGLE_CLIENT_ID') }}"
+      MAILMESH_CLIENT_SECRET: "{{ secret('MAILMESH_GOOGLE_CLIENT_SECRET') }}"
+      MAILMESH_CALENDAR_REFRESH_TOKEN: "{{ secret('MAILMESH_CALENDAR_REFRESH_TOKEN') }}"
+      # the briefing's calendar date + the Berlin UTC offset AT RUN TIME ("+02:00"/"+01:00");
+      # the sandbox image has no tzdata, so the day window is built from these (a DST-switch
+      # day is off only for its pre-03:00 events — 2 days/year, accepted).
+      MAILMESH_RUN_DATE: "{{ execution.startDate | date('yyyy-MM-dd', timeZone='Europe/Berlin') }}"
+      MAILMESH_TZ_OFFSET: "{{ execution.startDate | date('XXX', timeZone='Europe/Berlin') }}"
+      MAILMESH_COMMIT_ACTION: "{{ inputs.action }}"
+    script: |
+      import json, os, re, time, urllib.error, urllib.parse, urllib.request
+      from datetime import datetime, timedelta, timezone
+
+      CID = os.environ["MAILMESH_CLIENT_ID"]
+      CSEC = os.environ["MAILMESH_CLIENT_SECRET"]
+      RTOK = os.environ["MAILMESH_CALENDAR_REFRESH_TOKEN"]
+      RUN_DATE = os.environ["MAILMESH_RUN_DATE"]          # yyyy-MM-dd (Berlin)
+      TZ_OFF = os.environ["MAILMESH_TZ_OFFSET"]           # e.g. +02:00
+      ACTION = os.environ.get("MAILMESH_COMMIT_ACTION", "create")
+
+      API = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+      GAP_MIN = 15                    # gaps shorter than this aren't worth a sentence
+
+
+      def access_token():
+          data = urllib.parse.urlencode({
+              "client_id": CID, "client_secret": CSEC,
+              "refresh_token": RTOK, "grant_type": "refresh_token"}).encode()
+          try:
+              with urllib.request.urlopen(urllib.request.Request(
+                      "https://oauth2.googleapis.com/token", data=data), timeout=30) as r:
+                  return json.load(r)["access_token"]
+          except urllib.error.HTTPError as e:
+              detail = e.read()[:300].decode(errors="replace")
+              raise RuntimeError(f"token refresh -> HTTP {e.code}: {detail} "
+                                 "(invalid_grant = dead refresh token, see runbook-mailmesh)") from None
+
+
+      def list_events(token):
+          items, page = [], None
+          for _ in range(5):
+              params = {"timeMin": f"{RUN_DATE}T00:00:00{TZ_OFF}",
+                        "timeMax": f"{RUN_DATE}T23:59:59{TZ_OFF}",
+                        "singleEvents": "true", "orderBy": "startTime", "maxResults": "100"}
+              if page:
+                  params["pageToken"] = page
+              req = urllib.request.Request(API + "?" + urllib.parse.urlencode(params),
+                                           headers={"Authorization": "Bearer " + token})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      resp = json.load(r)
+              except urllib.error.HTTPError as e:
+                  detail = e.read()[:300].decode(errors="replace")
+                  raise RuntimeError(f"events.list -> HTTP {e.code}: {detail}") from None
+              items += resp.get("items", [])
+              page = resp.get("nextPageToken")
+              if not page:
+                  break
+          return items
+
+
+      # --- the narrative (deterministic; times must never be invented) -----------------
+
+      _h, _m = int(TZ_OFF[1:3]), int(TZ_OFF[4:6])
+      LOCAL = timezone(timedelta(hours=_h, minutes=_m) * (1 if TZ_OFF[0] == "+" else -1))
+      DAY_START = datetime.fromisoformat(f"{RUN_DATE}T00:00:00{TZ_OFF}")
+      DAY_END = DAY_START + timedelta(days=1)
+
+
+      def fmt_time(dt_):
+          dt_ = dt_.astimezone(LOCAL)
+          h12 = dt_.hour % 12 or 12
+          ampm = "am" if dt_.hour < 12 else "pm"
+          return f"{h12} {ampm}" if dt_.minute == 0 else f"{h12}:{dt_.minute:02d} {ampm}"
+
+
+      def fmt_dur(minutes):
+          h, m = divmod(int(minutes), 60)
+          if h and m:
+              return f"{h} hour{'s' if h > 1 else ''} and {m} minute{'s' if m > 1 else ''}"
+          if h:
+              return f"{h} hour{'s' if h > 1 else ''}"
+          return f"{m} minute{'s' if m > 1 else ''}"
+
+
+      def build_section(items):
+          all_day, timed = [], []
+          for ev in items:
+              title = (ev.get("summary") or "Untitled").strip()
+              if "date" in ev.get("start", {}):          # all-day
+                  all_day.append(title)
+                  continue
+              try:
+                  s = datetime.fromisoformat(ev["start"]["dateTime"])
+                  e = datetime.fromisoformat(ev["end"]["dateTime"])
+              except (KeyError, ValueError):
+                  continue
+              timed.append((max(s, DAY_START), min(e, DAY_END), title, s < DAY_START))
+          timed.sort(key=lambda t: (t[0], t[1]))
+
+          lines = []
+          if not timed:
+              lines.append("Your calendar is clear today — no scheduled appointments."
+                           if not all_day else
+                           "No timed appointments today.")
+          else:
+              n = len(timed)
+              lines.append(f"You have {n} appointment{'s' if n > 1 else ''} today.")
+              prev_end = None
+              for s, e, title, ongoing in timed:
+                  prefix = ""
+                  if prev_end is None:
+                      if ongoing:
+                          lines.append(f"Already running since yesterday: {title}, until {fmt_time(e)}.")
+                      else:
+                          lines.append(f"Your first appointment is at {fmt_time(s)}.")
+                  else:
+                      gap = (s - prev_end).total_seconds() / 60
+                      if gap >= GAP_MIN:
+                          lines.append(f"Then {fmt_dur(gap)} free until {fmt_time(s)}.")
+                      elif gap < 0:
+                          prefix = "Overlapping with the previous one — "
+                  if not ongoing:
+                      lines.append(f"{prefix}from {fmt_time(s)} to {fmt_time(e)}: {title}."
+                                   if prefix else
+                                   f"From {fmt_time(s)} to {fmt_time(e)}: {title}.")
+                  prev_end = max(prev_end or e, e)
+              lines.append(f"You're free after {fmt_time(prev_end)}.")
+          if all_day:
+              lines.append("All day: " + ", ".join(all_day) + ".")
+          return "# Calendar\n\n" + "\n\n".join(lines) + "\n"
+
+
+      token = access_token()
+      items = list_events(token)
+      section = build_section(items)
+      print(section)
+
+      commit_body = {
+          "branch": "main",
+          "commit_message": f"briefing: calendar section {RUN_DATE} (calendar-agenda, ADR-0046)",
+          "actions": [{
+              "action": ACTION,
+              "file_path": f"briefing/sections/{RUN_DATE}/calendar.md",
+              "content": section,
+          }],
+      }
+      print("::" + json.dumps({"outputs": {
+          "run_date": RUN_DATE, "events": len(items),
+          "commit_body": json.dumps(commit_body)}}) + "::")
+
+  # WORKER-netns commit as mailmesh-bot (the gmail-sort enqueue precedent).
+  - id: commit_section
+    type: io.kestra.plugin.core.http.Request
+    uri: "https://gitlab.manamesh.org/api/v4/projects/campaigns%2Fobsidianbuddy/repository/commits"
+    method: POST
+    contentType: application/json
+    headers:
+      PRIVATE-TOKEN: "{{ secret('MAILMESH_OBSIDIANBUDDY_TOKEN') }}"
+    body: "{{ outputs.agenda.vars.commit_body }}"
+
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ calendar-agenda FAILED — https://kestra.manamesh.org/ui/executions/manamesh/calendar-agenda/{{ execution.id }}"

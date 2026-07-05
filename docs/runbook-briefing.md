@@ -37,17 +37,19 @@ briefing/sections/<date>/<source>.md        # <date> = YYYY-MM-DD, <source> = [a
 - Sections render in `SECTION_ORDER` (worker/handlers/briefing.py), unknown stems
   alphabetically after — **a new producer is included with zero assembler change**.
 
-### Adding a DETERMINISTIC source (weather, calendar, Todoist…)
+### Adding a DETERMINISTIC source (weather, Todoist…)
 
-One Kestra flow, no obsidianai change:
+One Kestra flow, no obsidianai change — **`app/kestra-flows/calendar-agenda.yaml` is the live
+example** (source #2, 2026-07-05: today's Google Calendar agenda with gap narration, all prose
+computed as pure code so times can never be hallucinated):
 
 1. Fetch/format the text in a script task (exec sandbox, `networkMode: bridge`).
 2. Commit it via the GitLab commits API from the WORKER netns
-   (`io.kestra.plugin.core.http.Request`, `PRIVATE-TOKEN: {{ secret('MAILMESH_OBSIDIANBUDDY_TOKEN') }}`,
-   the app/kestra-flows/gmail-sort.yaml enqueue task is the copyable example) to
-   `briefing/sections/{{ date }}/<source>.md` — action `update` + fallback `create` (or
-   delete+create) for idempotent re-runs.
-3. Schedule it BEFORE assembly (see "when assembly runs" below).
+   (`io.kestra.plugin.core.http.Request`, `PRIVATE-TOKEN: {{ secret('MAILMESH_OBSIDIANBUDDY_TOKEN') }}`)
+   to `briefing/sections/{{ date }}/<source>.md` — action `create` (loud 400 on a same-day
+   collision, the estate norm) with an `action=update` input for deliberate manual re-runs.
+3. Schedule it BEFORE assembly (see "when assembly runs" below) — calendar runs 06:35 Berlin,
+   between the 06:33 enqueue and the 07:00 scan.
 
 ### Adding an AGENTIC source (news research…)
 

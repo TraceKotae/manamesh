@@ -1066,6 +1066,8 @@
   sops.secrets."mailmesh_sort_refresh_token".sopsFile = ../../app/mailmesh/secrets.yaml;
   sops.secrets."mailmesh_digest_refresh_token".sopsFile = ../../app/mailmesh/secrets.yaml;
   sops.secrets."mailmesh_obsidianbuddy_token".sopsFile = ../../app/mailmesh/secrets.yaml;
+  # calendar.READONLY (briefing source #2, the calendar-agenda flow — same Google client).
+  sops.secrets."mailmesh_calendar_refresh_token".sopsFile = ../../app/mailmesh/secrets.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1083,6 +1085,7 @@
     SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
     SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}
     SECRET_MAILMESH_OBSIDIANBUDDY_TOKEN=${config.sops.placeholder."mailmesh_obsidianbuddy_token"}
+    SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_calendar_refresh_token"}
   '';
 
   manamesh.pods.kestra = {

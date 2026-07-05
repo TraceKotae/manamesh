@@ -1,8 +1,10 @@
 # Runbook — mailmesh Google credentials (mint, verify, rotate, revoke)
 
 The one-time (and rotation) procedure behind ADR-0046. Produces: a Google OAuth **client id +
-secret** and **two refresh tokens** (`gmail.modify` for the Kestra sort flow, `gmail.readonly` for the
-obsidianai digest handler). Everything here happens in a browser + a local terminal; the estate only
+secret** and **three refresh tokens** (`gmail.modify` for the Kestra sort flow, `gmail.readonly` for
+the obsidianai digest handler, `calendar.readonly` for the calendar-agenda briefing source — mint it
+with the same helper, scope swapped; ⭐ the Calendar API must be ENABLED in the project first, else
+the verify 403s). Everything here happens in a browser + a local terminal; the estate only
 ever sees the results via sops (`app/mailmesh/secrets.yaml`).
 
 > The **morning briefing** the digest token feeds (sections, assembler, TTS delivery, and the

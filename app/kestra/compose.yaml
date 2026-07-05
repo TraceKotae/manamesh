@@ -194,6 +194,9 @@ services:
       SECRET_MAILMESH_GOOGLE_CLIENT_SECRET: "${SECRET_MAILMESH_GOOGLE_CLIENT_SECRET:?set SECRET_MAILMESH_GOOGLE_CLIENT_SECRET (sops mailmesh_google_client_secret; base64)}"
       SECRET_MAILMESH_SORT_REFRESH_TOKEN: "${SECRET_MAILMESH_SORT_REFRESH_TOKEN:?set SECRET_MAILMESH_SORT_REFRESH_TOKEN (sops mailmesh_sort_refresh_token; base64)}"
       SECRET_MAILMESH_OBSIDIANBUDDY_TOKEN: "${SECRET_MAILMESH_OBSIDIANBUDDY_TOKEN:?set SECRET_MAILMESH_OBSIDIANBUDDY_TOKEN (sops mailmesh_obsidianbuddy_token; base64)}"
+      # calendar.READONLY (briefing source #2, the calendar-agenda flow): same client, its own
+      # narrowest scope — this pod can read the calendar, never write it (the mailmesh split).
+      SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN: "${SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN:?set SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN (sops mailmesh_calendar_refresh_token; base64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:
