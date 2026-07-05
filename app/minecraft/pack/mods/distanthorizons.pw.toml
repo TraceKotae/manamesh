@@ -1,11 +1,11 @@
 name = "Distant Horizons"
 filename = "DistantHorizons-3.1.2-b-1.21.1-fabric-neoforge.jar"
-side = "client"
+side = "both"
 
 [option]
 optional = true
 default = true
-description = "LOD renderer: see hundreds of chunks. Costs client FPS/RAM - turn off if your machine struggles. Distant terrain fills in as you explore (v1 is client-only; server-side vista streaming is a later upgrade)."
+description = "LOD renderer: see hundreds of chunks. Costs client FPS/RAM - turn off if your machine struggles. The SERVER runs it too (pack 0.10.0) and streams real terrain you never visited; without the mod (or on a version mismatch) you just get vanilla view distance."
 
 [download]
 url = "https://cdn.modrinth.com/data/uCdwusMi/versions/g68FsgfE/DistantHorizons-3.1.2-b-1.21.1-fabric-neoforge.jar"

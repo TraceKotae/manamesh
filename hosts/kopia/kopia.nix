@@ -59,6 +59,15 @@ in {
       ${kopia} policy set --global \
         --keep-latest=10 --keep-hourly=0 --keep-daily=7 \
         --keep-weekly=4 --keep-monthly=24 --keep-annual=4
+      # Server-side Distant Horizons (MC pack 0.10.0): the per-dimension LOD databases are
+      # regenerable cache (re-run `/dh pregen`), WAL-mode SQLite that a hot file-level copy
+      # can't capture crash-consistently (db/-wal/-shm read at different instants), and
+      # multi-GB page churn that defeats dedup — excluded per-source, gitignore semantics
+      # (basename match at any depth covers world/data, DIM-1, DIM1, dimensions/*). The rest
+      # of the minecraft tree stays whole (modules/backup-jobs.nix). add-ignore is a set-union,
+      # idempotent across restarts like the retention block above.
+      ${kopia} policy set root@msa2:/var/lib/games/minecraft \
+        --add-ignore 'DistantHorizons.sqlite*'
       # Client accounts are username@hostname; clients connect with this password.
       # add-or-set keeps it idempotent across restarts. nas is pre-provisioned for the
       # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client.

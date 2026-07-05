@@ -50,7 +50,8 @@ chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wis
   ADR-0014), owned `846:846`.
 - **Backup**: nightly Kopia at **03:16 UTC** (`modules/backup-jobs.nix`), restore-prior-state
   wrapper — a reaped/stopped server is never resurrected by the backup window; off-mode's frozen
-  tree still snapshots.
+  tree still snapshots. `DistantHorizons.sqlite*` (per-dimension LOD dbs — regenerable WAL-mode
+  sqlite, multi-GB churn) is kopia-excluded per-source (`hosts/kopia/kopia.nix`).
 - **Graceful stop**: itzg issues rcon `stop` on SIGTERM → world save + clean exit;
   `stop_grace_period: 120s`. Every stop path (click, reaper, off-mode, deploy) goes through it.
 - **RCON password**: sops `app/minecraft/secrets.yaml` (`minecraft_rcon_password`, group-read
@@ -60,6 +61,37 @@ chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wis
 - **World recipe**: worldgen is locked at world creation (Terralith/Tectonic/structure mods
   present BEFORE the first real world — the assembly ladder in the wishlist doc). Regenerating =
   stop, move `/var/lib/games/minecraft/world` aside, start.
+- **Server-side Distant Horizons (pack 0.10.0)**: DH runs on BOTH sides — the server generates
+  and streams LODs, so friends see real terrain nobody has explored. Same jar/pin both sides
+  (protocol 15); **bump DH client+server atomically** (DH broke protocol 13→15 between minor
+  lines); a missing/mismatched client degrades gracefully to vanilla view distance (chat
+  notice). No new ports or mesh policy — LOD traffic rides the existing 25565 session's plugin
+  channel. packwiz-installer's server (CLI) mode force-accepts `side=both` optionals, so DH's
+  `[option]` block still only gates clients (audited: DH is the pack's only optional mod).
+  - **Config** `/data/config/DistantHorizons.toml` (generated on first boot with the mod,
+    846-owned, live-tunable via `/dh config` over rcon): `[common.worldGenerator]`
+    `enableDistantGeneration=true`, `distantGeneratorMode="FEATURES"` (LOD-only — never persists
+    vanilla chunks), `showGenerationProgress="LOG"`, `generationMaxChunkRadius=384` (~6.1k-block
+    clamp — bounds DB size to single-digit GB); `[server]` `maxGenerationRequestDistance=512`,
+    `maxSyncOnLoadRequestDistance=1024`, `playerBandwidthLimit=500` KB/s,
+    `globalBandwidthLimit=2000` KB/s (protects the home line's upload).
+  - **Pregen ritual** (once; repeat after big exploration pushes): (1) bump
+    `app/kestra-flows/games-reaper.yaml` `idle_minutes` by PR for the window (the 2026-07-03
+    Chunky-pregen precedent) — pregen has NO auto-resume and an empty server is reaped in
+    20 min; (2) pre-set `mixin.bugfix.paper_chunk_patches=false` in
+    `/data/config/modernfix-mixins.properties` (ModernFix #448, open, crashes DH pregen; the
+    same fastutil NPE WITHOUT ModernFix = a corrupt LOD db → delete that dimension's
+    `DistantHorizons.sqlite`, it regenerates); (3) start the server, then over rcon:
+    `dh config common.threadPreset AGGRESSIVE` → `dh pregen start minecraft:overworld 0 0 384`
+    (est. 1–4 h; progress via `dh pregen status` + the LOG lines) → same for
+    `twilightforest:twilight_forest`; (4) the 03:16 backup stop interrupts a running pregen —
+    re-issue after, finished LODs fast-forward; (5) revert the reaper PR,
+    `dh config common.threadPreset BALANCED`.
+  - **Chunky is NOT part of this** — FEATURES-mode pregen self-generates LODs, and the DH wiki
+    discourages Chunky-driven LOD building (hole risk); disable DH if Chunky ever runs.
+  - gVisor: no known sqlite blockers (single-process WAL; the shaded sqlite-jdbc extracts its
+    native lib to /tmp, exec-capable in itzg — fine). Canary: DH's "slow WAL flush" warning in
+    the server log.
 - **Version bumps**: the MC/NeoForge/pack trio and the image tag move by deliberate PR only —
   server and every friend's client must move together (itzg's `java21` variant matters: MC
   1.21.1 needs Java 21, and the image's `latest` is already Java 25).
