@@ -66,9 +66,13 @@ services:
     network_mode: "service:sidecar"
     depends_on:
       - sidecar
-    # The synthesis lane, sharing cores 8-15 with tts-app. Kokoro (82M) is light + fast on CPU.
+    # The synthesis lane, sharing cores 8-15 with tts-app. Kokoro (82M) is light + fast on CPU —
+    # but its buffers GROW WITH INPUT LENGTH: the first two-section morning briefing (ADR-0046)
+    # OOM-killed the old 2g ceiling mid-synthesis (memcg kill of the child python3 — docker's
+    # OOMKilled flag stays FALSE; the kernel log has the truth). 4g covers briefing-scale text;
+    # true audiobook-length input wants portal-side chunking (a noted later change), not more RAM.
     cpuset: "8-15"
-    mem_limit: 2g
+    mem_limit: 4g
     restart: unless-stopped
     # No ports: — loopback-only inside the netns; never a mesh surface (the ACL opens only :8000).
 
