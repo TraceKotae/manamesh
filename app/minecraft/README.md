@@ -16,7 +16,7 @@ requirement ("nothing escapes a game pod onto msa2").
 `./pack/` is a **packwiz manifest**: `pack.toml` (MC 1.21.1 + NeoForge 21.1.235) plus one small
 TOML per mod pinning its source project, **exact version, and sha512**. No jars in git. The
 chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wishlist.md`
-(v1 final + the 2026-07-03 verification sweep).
+(v1 final + the 2026-07-03 verification sweep + the 2026-07-05 post-launch sweep).
 
 - **Server**: itzg runs packwiz-installer against the bind-mounted manifest at every start —
   hash-verified downloads from official sources (Modrinth CDN; CurseForge API for Twilight

@@ -61,6 +61,10 @@ Status: ✅ locked · 🟡 proposed (awaiting Daniel) · 🔍 candidate, availab
 | ✅ | AppleSkin | shows hunger/saturation values of food | makes FD dishes legible |
 | ✅ | Nature's Compass | biome-locating compass | player request; official (Chaosyr); **pin 3.4.0** — 3.0.3 was outdated at the 2026-07-03 sweep; pairs well with Terralith |
 | ✅ | GraveStone Mod (henkelmax) | death tombstone — grave holds your items, break it to recover | player request (2026-07-03); verified NeoForge 1.21.1 (actively maintained); slug `gravestone-mod`; the simple one — Corail Tombstone's perk/soul RPG system deliberately not taken |
+| ✅ | Inventory Profiles Next | sort buttons (player inv + containers) + **auto-replace of broken/depleted hotbar tools** | player ask (2026-07-05 sweep); official (blackd/Mirinimi, 31.6M dl); **pure client-side** (`server_side: unsupported` — the server never runs it); pins `neoforge-1.21.1-2.2.5` + libIPN `6.6.3` (IPN wants `[6.6.3,6.7)`); in-pack KFF 5.12.0 satisfies its `[5.7,)`; chosen over cpw's Inventory Sorter (server-side + both-sides-required + a modded-container dupe history — wrong fit next to Create inventories) and AutoSwap (feature-perfect but zero source repo) |
+| ✅ | Sophisticated Storage | the intermediate storage tier: upgradeable barrels/chests/shulkers — wood→copper→…→netherite ladder, stack upgrades, Limited Barrels for bulk | player ask (2026-07-05); P3pp3rF1y = the Backpacks author (zero new trust surface); pin `1.21.1-1.5.66.1919`; **Core `1.4.65.2102` + Backpacks `3.25.67.1964` bumped lockstep** (one Core serves all three); block-local only → Refined Storage stays the endgame; watch Create #10067 (packager↔SS controller edge, open) — test one packager-on-controller setup |
+| ✅ | Sophisticated Storage Create Integration | SS containers become REAL Create mounted storage: **working airship cargo** (contents persist in motion, upgrades apply on the moving contraption) | same author, official; pin `1.21.1-0.1.18.178`; create dep `[6.0.7,)` — satisfied by the 6.0.10 pin under the <6.1.0 Sable cap; without it, mounted modded storage loses >64-stack contents on disassembly (the Create #6600 class) |
+| ✅ | Storage Drawers | the orthogonal mass-storage set: drawer walls for bulk single-item stock; compacting drawers (2/3-tier), controller + IO, framed variants | Daniel 2026-07-05; the ORIGINAL mod (Modrinth owner Texelsaur = jaquadro), MIT, **zero deps**; pin `1.21.1-13.11.4`; the Sable community's `sablecompat` ships physics tags for its blocks (proven on physics servers); **house rule: drawers are base furniture, NOT ship cargo** — Create doesn't mount them (#7986); cargo on ships = Sophisticated Storage via the Create Integration |
 | ✅ | Distant Horizons | LOD renderer — see hundreds of chunks (client-side, per-friend optional) | player request (2026-07-03, "see farther"); official (jeseibel team), **3.1.2-b** NF 1.21.1 pinned (⚠ 3.1.0-b crashed dedicated servers — never pin below 3.1.1); v1 = **client-only optional** (packwiz `side=client` + `optional`, default on — distant terrain fills in as you explore, zero server risk); **server-side DH** (server-generated 500+ chunk vistas, `/dh pregen`, bandwidth caps, both-sides version pin, gVisor sqlite smoke, backup growth) = a deliberate **post-launch cycle**; SSRD skipped (Sodium-locked — contraptions just don't render beyond vanilla RD, cosmetic); watch ModernFix #448 (DH-pregen crash report, open) at the perf tier; view-distance stays 10 (a 10→16 bump costs ~2.5× for a fraction of DH's range) |
 
 ## Create addons (add LAST, one at a time — highest Sable-collision risk)
@@ -69,10 +73,51 @@ Status: ✅ locked · 🟡 proposed (awaiting Daniel) · 🔍 candidate, availab
 |---|---|---|---|
 | ✅ | Create: Slice & Dice | automates Farmer's Delight cutting/cooking with Create machines | 1.21.1 NeoForge confirmed (official multi-loader); requires Kotlin for Forge |
 | ✅ | Create: Diesel Generators | late-game oil → fuel arc: oil scanner + pumpjacks over seed-derived oil chunks, distillation, diesel engines | player request (2026-07-03); official (GeorgeVI), MIT; **shipped Sable compat + fixed Aeronautics engine bugs** (engines on airships = a supported case); oil is seed-computed, NOT worldgen → retrofit-safe; requires Create only |
-| ❌ | Create Central Kitchen | FD food processing in Create pipelines, pies/sauces/liquids | deferred — Slice & Dice covers FD automation for now; 1.21.1 port was unverified anyway |
-| ❌ | Create: Connected | small mechanical parity parts | cut at v1 finalization; 2026-07-03 sweep: official 1.21.1 builds DO exist — stays a post-launch PR candidate |
-| ❌ | Create: Copycats+ | copycat block shapes for building | cut at v1 finalization; 2026-07-03 sweep: official 1.21.1 builds DO exist — stays a post-launch PR candidate |
+| ✅ | Create: Enchantment Industry (+ Create: Dragons Plus lib) | enchanting automation — disenchanting, XP fluid, printing; the "magic × Create" arc | **content batch** (approved 2026-07-05); the ORIGINAL DragonsPlus team owns 1.21.1 (fork history untangled — no port ambiguity on NeoForge); pins CEI `2.4.2` + Dragons Plus `1.11.2b`, both create `[6.0.10,)`; **declares an optional `sable` dep** (first-party physics compat); Sable XP-dupe + Aeronautics grindstone/XP-hatch bugs fixed 2026-04 in this exact line |
+| ✅ | Create: Bells & Whistles | decorative/train-adjacent building blocks | **content batch**; Aes Efficio org (a0a7 = sudolev), pin `v0.4.7-1.21.1`, create `[6.0.2,6.1.0)` exact-fit; zero physics surface, zero deps; oldest build in the queue but the least that can go wrong (repo active 2026-06 — expect an update) |
+| ✅ | Create Jetpack | brass-age personal flight: copper-backtank AIR pressure (no FE anywhere), hover mode — the movement-QOL ask | **kinetics batch** (player ask 2026-07-05); official (possible_triangle), pin `5.1.2` — **compiled against exactly Create 6.0.10** (repo `libs.versions.toml`: `6.0.10-251`); jar hard-requires KFF `[5.8,)` — satisfied in-pack (⚠ Modrinth metadata omits this dep, packwiz won't auto-pull it); never 5.1.1 (server-side crash, fixed in 5.1.2); clean Sable/Aero tracker record — contrast Create Stuff 'N Additions' jetpack (needs an UNOFFICIAL Sable patch → out by the supply-chain rule); known wart #180: fast descents bank fall damage — hover down or Feather Falling |
+| ✅ | Create: Connected | the QoL backbone: parity mechanical parts | **kinetics batch** (deepest kinetics touch); Lysine/hlysine, pin `1.3.2-mc1.21.1`, create `[6.0.10,)`; **bundles sable-companion 1.6.0** — the Sable team's own compat shim, first-party physics compat by construction; Sable silo-dupe + redstone-link bugs fixed upstream within days (2026-05) |
+| ✅ | Create Central Kitchen | FD food processing in Create pipelines, pies/sauces/liquids | **IN (Daniel 2026-07-05)** — content batch; `2.5.0` is a real RELEASE from the original DragonsPlus team (create `[6.0.10,)`); rides Dragons Plus (lands with CEI); Farmer's Delight in-pack = the value condition met |
+| ✅ | Create: Food | pure food-content breadth on the FD+Create pair — 1000+ foods, display plates, handcrafting | **IN (Daniel 2026-07-05)** — content batch; official average_anime (`create-food`, source-linked, 2.6.0 released 2026-06-24, repo pushed 2026-07-03), no hard deps (optional create `[6.0.0,6.1.0)` + FD, both in-pack), **zero worldgen**; item-count bloat tunable via its hide-items config |
+| ✅ | Create Big Cannons (+ Ritchie's Projectile Lib) | ship-to-ship + siege artillery: built cannons, munitions, recoil physics | **IN (Daniel 2026-07-05)** — kinetics batch; rbasamoyai/realRobotix, pins CBC `5.11.7` + RPL `2.1.2` (same team, 75KB pure lib), create `[6.0.7,6.1.0)`; **zero worldgen** (nethersteel = a crafted compacting chain, not an ore); **deep first-party Sable/Aero support** (optional deps `sable [2.0.0,)` + `aeronautics [1.3.0,)` — our exact versions; recoil on physics ships, shots inherit ship velocity, ships `data/sable/` tags + a `compat.sableCompat` toggle; the April-2026 cannon-on-airship crash era is closed/fixed); **grief knob: `damageRestriction` stays mod-default `ALL_DAMAGE` (Daniel 2026-07-05) — `KEEP` in `serverconfig/createbigcannons-server.toml` is the one-line regret switch**; ⭐ open CBC#953: repeated shell explosions ON a ship deck "sometimes" crash the server — track patch releases (author cadence days-to-weeks) |
+| ❌ | Create: Copycats+ | copycat block shapes for building | **HELD (Daniel, 2026-07-05)** — author-confirmed fine on Create 6.0.10 (3.0.4), BUT Sable #869 is "won't fix": `stacked_half_layer`/slice copycats on an assembled ship can hard-crash the world **unloadable**, and the Copycats weight-compat fix is merged-but-unreleased. A no-restart world doesn't take world-load crash risk; re-propose the moment a release ships the Sable weight compat |
+| ❌ | Create: Power Loader | contraption chunkloading (farms/ships keep running unattended) | deferred (Daniel 2026-07-05): the reaper stops the empty server anyway — the headline case doesn't exist on this estate; 2.0.5 verified good otherwise (Lysine, first-party sable-companion, Aeronautics crash + ghost-chunk-trail fixed in 2.0.4/2.0.5; open edges #76/#80). Add the first time a remote farm/airship freezing actually bites someone |
+| ❌ | Create: Tweaked Controllers | gamepad/joystick contraption control (airship cockpits) | verified clean (getItemFromBlock, `1.2.7`, create `[6.0.0,)`) but everyone's on keyboard (Daniel 2026-07-05) |
 | ❌ | Create: Steam 'n' Rails | trains expansion | **official team skipped 1.21.1**; only unofficial community ports exist — mod supply-chain risk we don't take |
+
+## Magic tier — the standalone-magic survey (Daniel's ask, 2026-07-05; both picks taken)
+
+The ask: a LARGE standalone (non-Create-integrated) magic mod, retrofittable into the progressed
+world. Retrofit physics used: the world is pregenerated to ~r2000, so mod worldgen appears only
+in FRONTIER chunks — acceptable when progression has alternate acquisition paths; `add_spawns`
+biome modifiers fire in EXISTING chunks, and chest-loot GLMs fire at chest-OPEN time (every
+still-unopened chest in explored chunks yields modded loot). Ten candidates jar-scanned
+(worldgen inventories from `data/`, acquisition paths from in-jar recipes/GLMs, not wikis). The
+two picks split niches — ritual/automation vs combat/adventure — and share GeckoLib + Curios.
+
+| Status | Mod | Role | Notes |
+|---|---|---|---|
+| ✅ | Occultism | ritual/summoning magic: pentacles, spirit familiars, tiered demon workers (Foliot→Djinni→Afrit→Marid), spirit storage; Modonomicon-guided | **content batch**; klikli-dev (hyper-active — 126 NF-1.21.1 releases), pin `1.21.1-neoforge-1.223.0`; **RETROFIT-CLEAN, textbook** — every worldgen element has an in-jar vanilla bootstrap: datura seeds = 2% grass-break GLM (existing chunks), plain oak sapling → otherworld sapling in spirit fire, andesite→otherstone (54 spirit-fire conversions), silver/iesnium via tag-driven spirit miners + trades; NO structures, NO added spawns; deps Curios (≥9.5.1!) + GeckoLib + SmartBrainLib + Modonomicon; optional `create [6.0.0,)` awareness; Sable dupe #1604 fixed; ⭐ **house rule: NO storage-actuator wormhole while on a ship sublevel** (open #1621 = world-freeze) |
+| ✅ | Iron's Spells 'n Spellbooks | combat/adventure magic: 15+ spell schools, spell-gear rarity chase, 3 structure bosses (Dead King has per-player loot) | **content batch**; iron431 (a build released 2026-07-04), pins `1.21.1-3.16.2` + irons_lib `1.21.1-2.1.0`; **retrofit-clean core**: scroll forge crafted from vanilla (polished deepslate + crying obsidian), ink brews up from vanilla metals, loot GLMs inject into every vanilla chest table (unopened chests in explored chunks feed progression) + renewable trial-chamber vaults + evoker/mob drops, necromancers spawn in EXISTING chunks (w18 overworld-wide); its 9 structures + mithril ore = frontier content (**reward, not gate** — airship destinations); the most Aeronautics-field-tested magic mod on record (5 Sable/Aero fixes shipped: #1153/#1175/#1167/#1194/#1154); ⭐ open #1142: ray/teleport spells at/from MOVING ships misbehave — every spell is individually toggleable in `irons_spellbooks-server.toml` (disable Blink/Teleport if it gripes); mithril = the one frontier-only item (mid-late tier; a 5-line Occultism miner-recipe datapack closes it if it ever bites); deps GeckoLib + player-animator + Curios + irons_lib |
+
+Survey record (so it isn't re-litigated): **Ars Nouveau = runner-up, deliberately not taken** —
+retrofit needs exactly one frontier archwood trip (its dungeon-loot GLM covers source/wilden
+bootstrap), BUT two OPEN starbuncle-vs-Sable crash/OOM issues (#2193/#2176) target exactly this
+pack's architecture (8G heap, ships), and its worker-mob endgame duplicates Create's logistics
+role. **No official NF 1.21.1 exists** (any 1.21.1 jar = unofficial port = supply-chain DQ):
+Botania (still 1.20.1; porting branch unreleased — its floral-fertilizer design would have been
+retrofit-perfect), Blood Magic, Hex Casting, Mana and Artifice, Wizards Reborn, Embers
+Rekindled. **Eidolon: Repraised** = fork without documented original-author blessing (original
+repo dead + ARR) — the Steam 'n' Rails rule. **Mahou Tsukai** = author-official and literally
+zero-worldgen, but closed-source (no source repo anywhere) — fails the rule as written.
+**Malum** (runewood + soulstone have NO bootstrap → the whole mod is dark until a frontier
+expedition; + open ore-rarity issue #472) and **Forbidden & Arcanus** (arcane-crystal backbone =
+recurring frontier mining, GLM loot covers only trinkets) = retrofit-degraded, not taken.
+**Theurgy** (klikli-dev, same author as Occultism, integrates with it) = recorded companion
+option, NOT taken for now: retrofit-perfect (sal ammoniac accumulates from plain water) and its
+tag-driven ore-transmutation loop would fix frontier-ore scarcity pack-wide — an ordinary PR away.
+Honorable mentions kept on file: Nature's Aura (Ellpeck, retrofit-clean, mid-size), Hexerei
+(mid-size witchcraft; brooms fit the sky aesthetic).
 
 ## Horror tier — considered and REJECTED (Daniel, 2026-07-03)
 
@@ -103,6 +148,65 @@ live"). Survey of the Create-6 / NF-1.21.1 addon landscape, official-uploads-onl
   thorium/magnetite worldgen). CC&A noted as the strongest native Aeronautics integration in the
   survey if an FE bridge is ever wanted.
 
+## Post-launch sweep — 2026-07-05 (player asks: inventory QOL, storage, movement, "all the good Create addons")
+
+Five parallel live-verification passes (Modrinth API + the jars' own `neoforge.mods.toml` + issue
+trackers; every pin re-fetched from the API before landing). The ✅/🟡/❌ outcomes are in the tier
+tables above; this section records the survey-wide verdicts so rejections don't get re-litigated
+from scratch:
+
+- **Sable-compat signal worth knowing**: the Sable team publishes a `sable-companion` shim for
+  addon authors (jar-in-jar). An addon *bundling* it, or declaring an optional `sable` dep, has
+  first-party physics compat by construction (Connected, Power Loader, Diesel Generators, CEI all
+  do). A third-party "Create Aeronautics: Compatibility" patch-mod ecosystem also exists for mods
+  that DON'T — anything needing one of those unofficial patches is out by the supply-chain rule.
+- **Inventory niche rejects**: cpw's Inventory Sorter (CurseForge-only, server-side +
+  both-sides-required, documented modded-container dupe history #45/#121/#170; the Modrinth
+  `inventorysorter` is a knockoff, `inventory-sorter-configurable` a fork, kyrptonaught's has no
+  NF-1.21.1 build); AutoSwap (feature-perfect, but no source repo anywhere); Stack Refill
+  (trusted author, but server-side where IPN covers the ask client-side); Client Sort /
+  Inventory Essentials / Nemo's (all legit — redundant next to IPN).
+- **Storage rejects**: Functional Storage (two OPEN Create-contraption duplication bugs — Create
+  #6047 + FS #470: a contraption picking up a drawer dupes it — a standing dupe hole on a physics
+  server; also beta-channel + Titanium dep); Tom's Simple Storage (healthy, but it's 80% of
+  Refined Storage's appeal → deflates the endgame by design intent); Iron Chests (no official
+  NF-1.21.1 build in ANY lineage); Expanded Storage (archived; continuations are forks).
+- **Movement rejects**: Iron Jetpacks / Simply Jetpacks (FE-only — this pack has no FE generation,
+  deliberately); Create Stuff 'N Additions (its jetpack is on record misbehaving on Sable
+  sublevels without an unofficial patch); Flight Ring class (creative flight trivializes
+  airships).
+- **Addon-sweep outs** (beyond the table): Garnished (68 baked worldgen files — frontier-only
+  content on a progressed world), Create: Structures (dead) + Structures Arise (pure structure
+  worldgen), Ballast 0.1.0 (NF cap `<21.1.227` — won't even load on 21.1.235; watch for a fixed
+  release), Propulsion Simulated (uncredentialed third-party port of a VS2-only mod + platinum
+  ore worldgen — the Steam 'n' Rails rule, twice), Vintage Improvements (no 1.21.1),
+  CreateBetterFps / Create LazyTick (perf mixins into the same Create internals Sable patches —
+  physics risk for marginal gain), Trimmed + Copper & Zinc (no source repos), Contraption
+  Terminals (hard-requires Tom's Storage, rejected above).
+- **HOLD, re-check ~monthly** (both authors active, fixes plausibly imminent): Create Deco (open
+  talrey/CreateDeco#277 — installing it makes Aeronautics propellers INVISIBLE) and Create:
+  Interiors (open aesefficio/CreateInteriorsMod#58 — chairs can't be sat on in contraptions under
+  Create 6.0.10; a community datapack workaround exists in-thread if wanted sooner).
+- **Bench + explicit rejections (Daniel 2026-07-05)**: Create Ore Excavation `1.6.8` and
+  Create Sifting `2.2.2` + Mechanical Extruder `2.2.1-6.0.10` **REJECTED** (all verified-viable —
+  pins recorded here so a re-proposal starts warm; oierbravo's pair shares `mechanicals-lib`,
+  Ore Excavation's veins are seed-computed/retrofit-safe). Create: Food **promoted IN** (row
+  above). Still bench: Hypertubes `0.4.0-SABLE-COMPAT` (explicit Sable build, beta channel),
+  Escalated `1.3.1` (optional-sable), Numismatics `1.0.20` (IThundxr — official despite the
+  S'n'R team skipping 1.21.1), Create Mechanical Spawner `1.21.1-1.3.1-6.0.10` (oierbravo, built
+  FOR 6.0.10 exactly, + mechanicals-lib; beta channel is this project's normal style).
+- **Fighting (2026-07-05 gap-check)**: Create Big Cannons `5.11.7` + RPL `2.1.2` **approved IN**
+  (Daniel 2026-07-05, `ALL_DAMAGE` confirmed) — full evidence + the grief-knob decision live in
+  the Create-addons row above.
+- **Magic (2026-07-05 gap-check)**: **nothing credible exists beyond Enchantment Industry** on
+  NF 1.21.1 / Create 6.0.x — every candidate fails supply-chain (create-ars-nouveau,
+  createalchemy: no source), is dead/micro (EI-Plus, createtippedarrows), or bridges to a magic
+  mod with baked worldgen (create-wizardry→Iron's Spells, occult-engineering→Occultism).
+  **Daniel 2026-07-05: all magic×Create gap picks REJECTED** (incl. the one defensible adjacent
+  pick, Create: Enchantable Machinery `3.6.0` — cotrin8672, worldgen-free, recorded for
+  re-proposal). The ask was answered by the standalone-magic survey instead → **the Magic tier
+  section above (Occultism + Iron's Spells both IN)**.
+
 ## Required libraries (dependency resolution, 2026-07-03 sweep)
 
 Hard dependencies declared by the ✅ mods' NF-1.21.1 builds — pack members automatically
@@ -113,11 +217,19 @@ Hard dependencies declared by the ✅ mods' NF-1.21.1 builds — pack members au
 | Kotlin for Forge (≥5.8; 5.12.0) | Slice & Dice | thedarkcolour |
 | Balm | Waystones | BlayTheNinth (same author) |
 | Sophisticated Core | Sophisticated Backpacks | P3pp3rF1y (same author) |
-| Curios API | L_Ender's Cataclysm | TheIllusiveC4 |
+| Curios API | L_Ender's Cataclysm; now also Occultism (**floor ≥9.5.1 — check/bump the pack's pin at batch authoring**) + Iron's Spells (≥9.0.5) | TheIllusiveC4 |
 | Lionfish-API | L_Ender's Cataclysm | mcl_ender (same author) |
 | Lithostitched | Terralith 2.6.2, Tectonic | Apollo (Tectonic's author) |
 | CorgiLib | Enhanced Celestials | CorgiTaco (same author) |
 | Data Anchor | Enhanced Celestials | CorgiTaco (same author) |
+| libIPN (6.6.3, client-side) | Inventory Profiles Next | blackd (same author) |
+| Create: Dragons Plus (1.11.2b) | Enchantment Industry + Central Kitchen | DragonsPlusMinecraft (same team) |
+| Ritchie's Projectile Lib (2.1.2) | Create Big Cannons | rbasamoyai (same team) |
+| GeckoLib (≥4.7.5.1 — one copy serves both) | Occultism (≥4.5.5) + Iron's Spells (≥4.7.5.1) | canonical upload; exact pin at batch authoring |
+| SmartBrainLib (≥1.14.5) | Occultism | Tslat |
+| Modonomicon (≥1.117.2) | Occultism | klikli-dev (same author) |
+| player-animator (≥2.0.1+1.21.1) | Iron's Spells | KosmX; mixins player rendering — smoke-test with Sable seats |
+| irons_lib (1.21.1-2.1.0) | Iron's Spells | iron431 (same author) |
 
 Create bundles Flywheel/Ponder/Registrate jar-in-jar; Sable embeds Veil — nothing extra to add.
 
@@ -139,3 +251,12 @@ Create bundles Flywheel/Ponder/Registrate jar-in-jar; Sable embeds Veil — noth
 3. Utility tier (safe to add post-creation).
 4. Create addons, one at a time (Slice & Dice, then Diesel Generators), physics re-verified after each.
 5. Performance tier last (so a regression is attributable).
+6. **Post-launch additions (2026-07-05 →)**: non-kinetic QOL batched in one PR (pack 0.9.0:
+   IPN+libIPN, Sophisticated Storage + Create Integration + Core/Backpacks lockstep, Storage
+   Drawers); server-side Distant Horizons as its own ops-touching PR (0.10.0); then the full
+   approved toolbelt in **TWO batches** (Daniel 2026-07-05 — grouped merges so live testing =
+   two sessions, not eight): **content batch, pack 0.11.0** (CEI + Dragons Plus, Central
+   Kitchen, Create: Food, Bells & Whistles, Occultism + libs, Iron's Spells + libs — zero
+   kinetics surface) → test session 1 (boot/mspt/recipes/books), then **kinetics batch, pack
+   0.12.0** (Create Jetpack, Connected, Big Cannons + RPL) → test session 2 (the physics
+   shakedown). One-at-a-time remains the rule for future kinetics-heavy adds.
