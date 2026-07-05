@@ -253,6 +253,65 @@ Create bundles Flywheel/Ponder/Registrate jar-in-jar; Sable embeds Veil — noth
 | ✅ | BlueMap | 3D browser map of the world → **map.manamesh.org** | player request (2026-07-03); official (BlueColored), **5.7-neoforge** pinned (the 1.21.1 line is final-but-frozen — matches our frozen stack), MIT, `side=server`; **external-static mode**: tiles + live-player JSON written to a shared host dir served by the games nginx → the map works while the server SLEEPS (browse → get hyped → click start); tiles are regenerable cache, deliberately outside the backup; ⭐ **Dynmap disqualified — no NeoForge build has ever existed** (the real fallback is squaremap, official 2D); moving contraptions are entities → invisible on the map (by design; static factories render with real textures); `create-bluemap` train-marker addon = third-party, out by the official-only rule |
 | ✅ | Chunky | world pregeneration | **re-added on the anticipated revisit** (Daniel, 2026-07-03): Distant Horizons makes ungenerated terrain visibly empty, and pregen removes the chunk-streaming bottleneck at flight speed; canonical pop4959 upload, 1.4.23 NF 1.21.1, `side=server` (op tool — clients never download it); inert until `/chunky` commands; ⭐ 2026-07-05 correction (DH-server cycle): `/dh pregen` (FEATURES mode) self-generates LODs WITHOUT persisting chunks — Chunky is NOT needed for vistas, and the DH wiki discourages Chunky-driven LOD building (hole risk; disable DH if Chunky runs). Chunky stays for real-chunk pregen only (e.g. if INTERNAL_SERVER mode is ever wanted) |
 
+## Shaders tier — client-side opt-in (the biggest player ask; added 2026-07-05, pack 0.13.0)
+
+The most client-side tier in the pack: `side = "client"` everywhere (the server's installer
+never downloads any of it and actively deletes leftovers — the CLI force-accept trap only
+exists for `side=both` optionals like DH, structurally not for these), and the two mods are
+`[option] optional = true, default = false` — **explicit opt-in via the installer's checkbox
+dialog**, choice persisted per-instance in `.minecraft/packwiz.json`, survives pack bumps.
+
+**The off-switch ladder (per player, zero server involvement):** K key / Shader Packs menu
+(instant, Iris ships shaders-OFF until a pack is picked; state lives in the player's own
+`iris.properties`, which we deliberately do NOT ship — shipping it would clobber player choice
+on every pack change) → untick both optionals in the "Optional mods…" dialog (jars deleted at
+next launch) → PR removes the tier for everyone.
+
+| Status | Mod/Pack | Role |
+|---|---|---|
+| ✅ | Sodium **0.8.12-beta.2** (`7XOIgnrf`) | renderer; official CaffeineMC org upload. ⭐ **Beta-channel is forced, not chosen**: Sable 2.0.3's jar declares Sodium `(,0.8.12-alpha.2)` **incompatible** ("Sable supports Sodium 0.8.12-alpha.2+mc1.21.1 and above" — its ship sub-level renderer mixes into Sodium 0.8 internals), so the stable 0.6.13 + Iris 1.8.12 pair FML-refuses to launch with this pack. Satisfies Create's own `sodium [0.6.9,)` optional-dep floor. `pin = true` |
+| ✅ | Iris **1.8.14-beta.1** (`KduFYu4t`) | shader loader; official IrisShaders team. Released as Sodium 0.8's matched pair ("Updates to Sodium 0.8"); sable#1239 (closed): Iris 1.8.12-release + Sodium 0.8 = crash, "update to beta version of Iris". DH support is native to the whole NeoForge 1.8 line (since 1.8.0-beta.1: "Support for Distant Horizons 2.2"); our DH 3.1.2-b only breaks Iris ≤ 1.7.4. `pin = true` |
+| ✅ | Complementary Reimagined **r5.8.1** (`yCCduG44`) | the mainstream default: cleanest Create issue record of all candidates (everything closed), best DH support in class (r5.8: DH gets "shadows and proper water reflections"). License §1.2 permits modpack inclusion via Modrinth systems; visible-credit clause only triggers if *enabled by default* — ours isn't |
+| ✅ | Super Duper Vanilla **1.3.8** (`KB0sOLSc`) | the potato option: stylized-vanilla, cheap; DH support "completed" in 1.3.8 (DH shadows deliberately removed by the author). Open #52: contraption shading quirk (cosmetic). ⭐ generic `superDuperVanilla.zip` filename is identical across ALL its versions |
+| ✅ | Photon **v1.3b** (`gUv7fBPN`) | the high-end option: first-party DH + semi-realistic pipeline. Open #300: invisible fluids with Create (known, cosmetic-ish); friendliest license (explicit modpack-redistribution grant) |
+| ❌ | Bliss 2.1.2 | DH-aware and atmospheric, but TWO open June-2026 issues directly against this pack: #637 "Rendering issues with Create mod" + #635 "…with glass physicalized by **Create Aeronautics**" — re-check ~monthly |
+| ❌ | Complementary Unbound | sibling redundancy (same codebase/changelog as Reimagined; Reimagined's vanilla-true look fits the pack better) |
+| ❌ | Shrimple / Rethinking Voxels / Soft Voxels Lite | dormant beta (1.5 y) / DH only on a dev branch, release is beta / no 1.21.1 build exists |
+| ⛔ | **Iris & Oculus Flywheel Compat** + **Colorwheel** | compat addons on the never-add list now: both predate the Sodium-0.8/Sable-2.x stack; Iris maintainer calls the approach "brute force… almost always breaks on a Create or Iris update"; Create maintainer traces black/invisible-cog reports to it ("I just recommend not using shaders with Create"); Sable dev blames it for a crash on the new stack (sable#1078). When players ask why hulls are flat-shaded, the answer is "upstream, wait" — NOT these |
+
+**How contraptions actually render under shaders** (bytecode-verified in Create 6.0.10's
+embedded Flywheel 1.0.6): both accelerated Flywheel backends report `unsupported` while a
+shaderpack is active → automatic fallback to vanilla block-entity rendering. Correct visuals,
+no invisible cogs (those reports trace to the ⛔ addons), but kinetic-dense scenes lose
+Flywheel's FPS gains — expect drops near big factories with shaders on. Toggling shaders off
+re-picks the accelerated backend live. Native Flywheel-under-shaders is deferred upstream to
+Iris's "Aperture" rewrite (Flywheel#252).
+
+**Known cosmetic issues on physics ships** (all open upstream at our exact versions, June
+2026; Aeronautics' Modrinth page officially lists "visual issues when used with Iris Shaders"):
+ship hulls lose directional face shading (Simulated#1251), very large ships can ghost
+(sable#1130), filled balloons cast a wrong shadow blob under Complementary — player fix:
+disable the shaderpack's realtime shadows (Simulated#1228), Ponder scenes glitch under
+Complementary (Simulated#1270). Nothing crashes; nothing touches world state.
+
+**DH pairing notes**: shaders render onto the streamed LODs only with DH-aware packs (all
+three curated ones are). If a player reports broken sky over LODs: DH Transparency =
+"Complete", render quality ≥ Medium. The old DH↔Iris version matrix is gone — current rule is
+Iris ≥ 1.7 (NeoForge: any 1.8.x) + shaderpack with DH support.
+
+**Coupling / update rule (the render quad)**: Sable's Sodium floor + Sodium↔Iris channel
+pairing means **sodium and iris move together, and only compatibly with sable** — all
+`pin = true`; a future Sable bump re-checks its Sodium range first. ⭐ **Watch item: leave
+beta-channel** the moment CaffeineMC cuts a Sodium 0.8.x *release* for 1.21.1 + IrisShaders
+its paired Iris release (check alongside the ~monthly sweep; also re-check sable#1251/#1130/
+#1228, Photon#300, SDV#52 then).
+
+**Traps recorded**: shader mods stay `side=client` FOREVER (a `both` optional would be
+force-enabled on the headless server); never add `-g` to the friends' Prism hook (headless CLI
+force-enables every client optional and would reset opt-outs); the optional dialog's **Cancel
+aborts the launch** (players click OK); a player's hand-dropped shaderpack is never touched
+unless it collides with a pack-managed filename.
+
 ## Assembly order (the plan of record)
 
 1. Baseline: Create + Sable + Aeronautics alone on the dedicated server → physics verified.
@@ -269,3 +328,6 @@ Create bundles Flywheel/Ponder/Registrate jar-in-jar; Sable embeds Veil — noth
    kinetics surface) → test session 1 (boot/mspt/recipes/books), then **kinetics batch, pack
    0.12.0** (Create Jetpack, Connected, Big Cannons + RPL) → test session 2 (the physics
    shakedown). One-at-a-time remains the rule for future kinetics-heavy adds.
+7. **Shaders tier (pack 0.13.0)**: pure client-side opt-in (default=false optionals) — needs no
+   server test session at all; the first player who ticks the boxes IS the test, and their K
+   key is the rollback.

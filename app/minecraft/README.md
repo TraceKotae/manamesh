@@ -32,6 +32,11 @@ chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wis
 - Caveat: itzg's container-local `PACKWIZ_URL` is code-supported but **undocumented** (verified
   at first start). Fallback if an image bump breaks it: `packwiz modrinth export` →
   `MODRINTH_MODPACK=/pack-dist/manamesh.mrpack` + Twilight Forest via a pinned `MODS` url.
+- **Shaders (pack 0.13.0) are pure client-side opt-in**: Sodium + Iris as `side=client`
+  optionals (default OFF — installer checkbox per player) + three DH-aware shaderpacks in
+  `shaderpacks/`. The server never installs any of it. Sodium/Iris are `pin = true` and
+  **coupled to Sable** (Sable 2.0.3 hard-requires Sodium ≥ 0.8.12-alpha.2 → beta channel is
+  forced; move in lockstep, wishlist "Shaders tier" has the full record + off-switch ladder).
 
 ## Hardening layers
 
