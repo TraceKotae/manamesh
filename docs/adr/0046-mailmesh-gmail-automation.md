@@ -133,3 +133,35 @@ render AND the compose `environment:` passthrough — the ADR-0034 lesson). Mint
 - Email content exists transiently in: the sandbox task container, Kestra execution logs (dry-run
   lines), and the portal staging dir — all mesh-only, Daniel-only, disposable surfaces. Durable
   artifacts are only the summary note and label metadata.
+
+## Amendment (2026-07-05): the deterministic two-tier engine — Daniel's n8n spec
+
+Cycle 1's heuristic engine (mm/* classes, receipt regex, Gmail-category fallback, keep-unmatched,
+never-trash) is **superseded** by Daniel's actual sorting logic, ported from the retired n8n
+("this is my entire sorting logic" — fully deterministic, sender-keyed, NO AI in sorting; he
+expands the rules himself; live evidence made the category fallback moot anyway — his account has
+tabs off, so messages carry no CATEGORY_* labels). One flow, two schedules:
+
+- **Intake + early (\*/5, skipping 03–04 UTC):** new inbox mail (newer_than:1d) gets his existing
+  `unsorted` tag. EARLY sender rules act immediately (one sender → **TRASH**, linkedin → `linkedin`);
+  early-sorted mail loses `INBOX` + `unsorted` on the spot. Already-tagged mail is re-evaluated
+  each tick, so a new early rule catches yesterday's mail within ~5 min.
+- **Daily (06:33 Europe/Berlin):** FIRST the **briefing snapshot** — everything still
+  `unsorted newer_than:1d`, which by the tag mechanics is exactly *received-in-24h minus
+  early-sorted minus trashed* (early-sorted mail is deliberately NOT briefed — Daniel) →
+  `manifest.json` (ids + from/subject), an execution output in Kestra storage, never git. THEN
+  the **sweep** over ALL `unsorted` (a poller outage's backlog included): EARLY+DAILY tables,
+  everything unmatched → `needs manual sorting` (the standing list of rules worth adding); every
+  swept mail loses `unsorted` + `INBOX`. The inbox is a ≤24h staging area.
+- **Policy deltas, owner-decided:** TRASH is allowed per explicit sender rule (Gmail purges
+  trash after ~30 days; the scope still cannot permanently delete) — the "nothing is ever
+  trashed" rail narrows to "nothing is trashed except by a named sender rule". The
+  starred/important exception is dropped. Labels are his existing flat names (`unsorted`,
+  `linkedin`, `amazon`, `needs manual sorting`); the `mm/` namespace is dropped.
+- **Delivery to obsidianai (cycle 3, decided):** the obsidianbuddy job file carries the
+  manifest's **message-IDs only** (opaque, content-free — acceptable in the Daniel-only repo);
+  the `email_digest` handler re-fetches those ids with its gmail.readonly token and materialises
+  the json/md briefing in the git-excluded workspace for the agent. Chosen over sharing Kestra's
+  all-or-nothing basic-auth admin credential with the portal (OSS has no scoped tokens), and
+  over any content-bearing artifact in git. Kestra's enqueue task ships gated-off until the
+  handler exists.
