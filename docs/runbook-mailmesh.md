@@ -5,6 +5,9 @@ secret** and **two refresh tokens** (`gmail.modify` for the Kestra sort flow, `g
 obsidianai digest handler). Everything here happens in a browser + a local terminal; the estate only
 ever sees the results via sops (`app/mailmesh/secrets.yaml`).
 
+> The **morning briefing** the digest token feeds (sections, assembler, TTS delivery, and the
+> add-a-source recipe) has its own runbook: `docs/runbook-briefing.md`.
+
 ⭐ **Secret handling:** the repo working dir is Nextcloud-synced, so plaintext must never touch it —
 not even gitignored (`.gitignore` is not the sync boundary). Run the helper anywhere non-synced
 (`/tmp`, the Claude session scratchpad) and hand the values to the estate session for sops-encryption

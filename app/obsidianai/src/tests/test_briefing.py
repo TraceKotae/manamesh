@@ -1,0 +1,380 @@
+"""Morning-briefing handlers + scanner additions (ADR-0046 cycle 3).
+
+Hermetic: NO network, NO subprocess, NO Claude, NO real git — vault.git_ops is
+stubbed exactly like test_recording.py, and the briefing module's collaborators
+(GmailReadonly, TtsClient, run_claude_code, the recording-module privates it
+imports) are monkeypatched per test.
+"""
+import json
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import vault  # noqa: F401 — pin `vault` to the backend pkg; we only ADD submodules
+
+
+def _stub(name, **attrs):
+    mod = types.ModuleType(name)
+    for k, v in attrs.items():
+        setattr(mod, k, v)
+    sys.modules[name] = mod
+    return mod
+
+
+def _push_ok(*a, **k):
+    return types.SimpleNamespace(success=True, conflict_branch=None, message="ok")
+
+
+# Same shadow problem as test_recording.py: install the stubs BEFORE import —
+# UNCONDITIONALLY (an earlier test file may have stubbed a smaller surface;
+# identical-behavior lambdas make re-stubbing safe in any collection order).
+_stub(
+    "vault.entities",
+    build_entity_index_from_vault=lambda *a, **k: {},
+    format_entity_index=lambda *a, **k: "No existing entities.",
+)
+_stub(
+    "vault.git_ops",
+    TOKEN_ENV="OBSIDIANAI_GITLAB_TOKEN",
+    add_local_exclude=lambda *a, **k: None,
+    changed_paths=lambda *a, **k: [],
+    check_remote=lambda *a, **k: True,
+    commit_and_push=_push_ok,
+    ensure_vault=lambda *a, **k: None,
+    ensure_scan_clone=lambda *a, **k: None,
+    get_changed_files=lambda *a, **k: [],
+    pull=lambda *a, **k: None,
+)
+
+import recording_scan  # noqa: E402
+from handlers import briefing  # noqa: E402
+from vault_profiles import VaultProfile  # noqa: E402
+
+
+# ---------------------------------------------------------------------------
+# scanner: suffix map + full-hour grid
+# ---------------------------------------------------------------------------
+
+
+def test_suffix_map_covers_briefing_jobs():
+    assert recording_scan._job_type_for_file("2026-07-06__email.json") == "email_digest"
+    assert (
+        recording_scan._job_type_for_file("2026-07-06__briefing.json")
+        == "briefing_assemble"
+    )
+    assert recording_scan._job_type_for_file("2026-07-06__unknown.json") is None
+
+
+def test_grid_wait_lands_on_the_full_hour():
+    # 59 minutes past -> 60s to the hour; exactly on the hour -> a FULL interval.
+    on_hour = 486609 * 3600.0  # an exact epoch multiple of 3600
+    assert recording_scan._seconds_to_next_grid(3600, on_hour - 60) == 60
+    assert recording_scan._seconds_to_next_grid(3600, on_hour) == 3600
+    assert recording_scan._seconds_to_next_grid(3600, on_hour + 1) == 3599
+
+
+# ---------------------------------------------------------------------------
+# speech stripping + merge
+# ---------------------------------------------------------------------------
+
+
+def test_strip_for_speech_flattens_markdown():
+    md = (
+        "# Email\n\n**Action needed:**\n- Pay [the invoice](https://x.example/i/1) "
+        "by Thursday\n\nSee https://raw.example/x for details.\n\n---\n"
+    )
+    out = briefing.strip_for_speech(md)
+    assert "Email." in out
+    assert "the invoice" in out
+    assert "https://" not in out
+    assert "**" not in out and "- " not in out and "---" not in out
+
+
+def test_merge_sections_orders_known_first_then_alphabetical():
+    merged = briefing._merge_sections(
+        "2026-07-06",
+        {
+            "weather": "# Weather\n\nSunny.",
+            "email": "# Email\n\nQuiet day.",
+            "calendar": "# Calendar\n\nNothing.",
+        },
+    )
+    assert merged.startswith("# Morning Briefing — 2026-07-06")
+    body = merged.split("\n\n", 1)[1]
+    assert body.index("# Email") < body.index("# Calendar") < body.index("# Weather")
+
+
+# ---------------------------------------------------------------------------
+# handler fixtures
+# ---------------------------------------------------------------------------
+
+
+def _profile(tmp):
+    return VaultProfile(
+        id="briefing",
+        display_name="Morning Briefing",
+        git_url="https://gitlab.manamesh.org/campaigns/obsidianbuddy.git",
+        worker_vault_path=str(tmp / "work"),
+        index_path=str(tmp / "index"),
+        system_prompt_file="email_digest.md",
+        matrix_presence=False,
+        scan_recording_jobs=True,
+        quartz_render=False,
+    )
+
+
+class _Client:
+    def __init__(self):
+        self.recording_jobs = []
+        self.notifications = []
+        self.audio = []
+
+    def create_recording_job(self, vault_id, job_type, payload):
+        self.recording_jobs.append((vault_id, job_type, payload))
+        return {"status": "created", "job_id": "j1"}
+
+    def send_notification(self, message, vault_ids=None):
+        self.notifications.append((message, vault_ids))
+
+    def send_audio_notification(self, file_path, description, vault_ids=None):
+        self.audio.append((file_path, description, vault_ids))
+        return True
+
+
+def _config():
+    return SimpleNamespace(
+        recording_job_timeout=60, tts_url="http://tts:8000",
+        quartz_base_url="https://vault.manamesh.org",
+    )
+
+
+def _seed_vault(tmp, date, job_name, payload):
+    """A fake clone with one pending job-file."""
+    work = tmp / "work"
+    pending = work / "recording-jobs" / "pending"
+    pending.mkdir(parents=True)
+    (pending / job_name).write_text(json.dumps(payload))
+    return work
+
+
+def _quiet_sync(monkeypatch):
+    monkeypatch.setattr(briefing, "_sync_recording_vault", lambda *a, **k: None)
+    monkeypatch.setattr(briefing, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(briefing, "commit_and_push", _push_ok)
+
+
+# ---------------------------------------------------------------------------
+# email_digest
+# ---------------------------------------------------------------------------
+
+
+def test_email_digest_zero_ids_writes_stub_without_agent(tmp_path, monkeypatch):
+    date = "2026-07-06"
+    payload = {"session": date, "date": date, "window": "24h",
+               "message_ids": [], "job_file": f"recording-jobs/pending/{date}__email.json"}
+    work = _seed_vault(tmp_path, date, f"{date}__email.json", payload)
+    _quiet_sync(monkeypatch)
+    agent_calls = []
+    monkeypatch.setattr(
+        briefing, "run_claude_code",
+        lambda *a, **k: agent_calls.append(1) or "",
+    )
+    client = _Client()
+
+    result = briefing.handle_email_digest(
+        {"id": "job1", "payload": payload}, client, _config(), _profile(tmp_path)
+    )
+
+    assert result["status"] == "ok" and result["staged"] == 0
+    assert not agent_calls, "a quiet day must not spend agent tokens"
+    section = work / "briefing" / "sections" / date / "email.md"
+    assert "No new personal mail" in section.read_text()
+    # The chain: the assemble job-file exists AND a direct enqueue happened.
+    assert (work / "recording-jobs" / "pending" / f"{date}__briefing.json").exists()
+    assert client.recording_jobs and client.recording_jobs[0][1] == "briefing_assemble"
+    # The email job-file was archived pending -> done.
+    assert not (work / "recording-jobs" / "pending" / f"{date}__email.json").exists()
+    assert (work / "recording-jobs" / "done" / f"{date}__email.json").exists()
+
+
+def test_email_digest_stages_fetches_and_cleans_up(tmp_path, monkeypatch):
+    date = "2026-07-06"
+    ids = ["m1", "m2"]
+    payload = {"session": date, "date": date, "window": "24h",
+               "message_ids": ids, "job_file": f"recording-jobs/pending/{date}__email.json"}
+    work = _seed_vault(tmp_path, date, f"{date}__email.json", payload)
+    _quiet_sync(monkeypatch)
+
+    class FakeGmail:
+        @classmethod
+        def from_env(cls):
+            return cls()
+
+        def get_message(self, mid):
+            if mid == "m2":
+                raise RuntimeError("transient 500")
+            return {"payload": {"headers": [
+                {"name": "From", "value": "Amazon <x@amazon.de>"},
+                {"name": "Subject", "value": "Bestellung"},
+                {"name": "Date", "value": "Sun, 6 Jul 2026 05:00:00 +0200"},
+            ]}}
+
+        headers = staticmethod(lambda msg: {
+            h["name"].lower(): h["value"] for h in msg["payload"]["headers"]})
+        extract_text = staticmethod(lambda msg: "Ihre Bestellung ist unterwegs.")
+
+    monkeypatch.setattr(briefing, "GmailReadonly", FakeGmail)
+
+    seen_staging = {}
+
+    def fake_agent(prompt_text, config, profile, fetch_log, timeout):
+        staging = work / "_email" / date
+        seen_staging["index"] = json.loads((staging / "index.json").read_text())
+        seen_staging["files"] = sorted(p.name for p in staging.iterdir())
+        assert "01_m1.txt" in seen_staging["files"]
+        section = work / "briefing" / "sections" / date / "email.md"
+        section.parent.mkdir(parents=True, exist_ok=True)
+        section.write_text("# Email\n\nAmazon: your order shipped.\n")
+        return "done"
+
+    monkeypatch.setattr(briefing, "run_claude_code", fake_agent)
+    client = _Client()
+
+    result = briefing.handle_email_digest(
+        {"id": "job1", "payload": payload}, client, _config(), _profile(tmp_path)
+    )
+
+    assert result["staged"] == 1 and result["ids"] == 2
+    assert seen_staging["index"]["missing"] == ["m2"]
+    assert seen_staging["index"]["messages"][0]["from"].startswith("Amazon")
+    # Raw mail must not outlive the job.
+    assert not (work / "_email").exists()
+    assert (work / "briefing" / "sections" / date / "email.md").exists()
+
+
+def test_email_digest_defers_when_nothing_fetchable(tmp_path, monkeypatch):
+    date = "2026-07-06"
+    payload = {"session": date, "date": date, "window": "24h",
+               "message_ids": ["m1"], "job_file": f"recording-jobs/pending/{date}__email.json"}
+    _seed_vault(tmp_path, date, f"{date}__email.json", payload)
+    _quiet_sync(monkeypatch)
+
+    class DeadGmail:
+        @classmethod
+        def from_env(cls):
+            return cls()
+
+        def get_message(self, mid):
+            raise RuntimeError("gmail down")
+
+    monkeypatch.setattr(briefing, "GmailReadonly", DeadGmail)
+    monkeypatch.setattr(
+        briefing, "run_claude_code",
+        lambda *a, **k: pytest.fail("agent must not run without staged mail"),
+    )
+
+    with pytest.raises(RuntimeError, match="deferring"):
+        briefing.handle_email_digest(
+            {"id": "job1", "payload": payload}, _Client(), _config(),
+            _profile(tmp_path),
+        )
+
+
+# ---------------------------------------------------------------------------
+# briefing_assemble
+# ---------------------------------------------------------------------------
+
+
+def _seed_assemble(tmp_path, date, *, with_email=True):
+    payload = {"session": date, "date": date,
+               "job_file": f"recording-jobs/pending/{date}__briefing.json"}
+    work = _seed_vault(tmp_path, date, f"{date}__briefing.json", payload)
+    if with_email:
+        sdir = work / "briefing" / "sections" / date
+        sdir.mkdir(parents=True)
+        (sdir / "email.md").write_text(
+            "# Email\n\n**Action needed:**\n- Pay [the invoice](https://x/i) "
+            "by Thursday\n\n…and 14 newsletters.\n"
+        )
+    return work, payload
+
+
+def test_assemble_defers_until_required_sections_exist(tmp_path, monkeypatch):
+    date = "2026-07-06"
+    _, payload = _seed_assemble(tmp_path, date, with_email=False)
+    _quiet_sync(monkeypatch)
+    with pytest.raises(RuntimeError, match="missing.*email"):
+        briefing.handle_briefing_assemble(
+            {"id": "a1", "payload": payload}, _Client(), _config(),
+            _profile(tmp_path),
+        )
+
+
+def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
+    date = "2026-07-06"
+    work, payload = _seed_assemble(tmp_path, date)
+    _quiet_sync(monkeypatch)
+    monkeypatch.setattr(briefing, "AUDIO_DROP_DIR", str(tmp_path / "drop"))
+
+    spoken = {}
+
+    class FakeTts:
+        def __init__(self, base_url, **k):
+            spoken["url"] = base_url
+
+        def synthesise(self, text, *, target, filename, **k):
+            spoken["text"], spoken["target"], spoken["filename"] = text, target, filename
+            return b"WAV"
+
+    monkeypatch.setattr(briefing, "TtsClient", FakeTts)
+    client = _Client()
+
+    result = briefing.handle_briefing_assemble(
+        {"id": "a1", "payload": payload}, client, _config(), _profile(tmp_path)
+    )
+
+    assert result["status"] == "ok" and result["audio"] is True
+    note = (work / "vault" / "Briefing" / f"{date}.md").read_text()
+    assert note.startswith(f"# Morning Briefing — {date}") and "# Email" in note
+    # Speech: humanized opener, stripped markdown, briefing target + date stem.
+    assert spoken["text"].startswith("Good morning.")
+    assert "https://" not in spoken["text"]
+    assert spoken["target"] == "briefing"
+    assert spoken["filename"] == f"{date}_morning-briefing"
+    # Audio dropped on the shared volume and sent to the DAILY room only.
+    assert client.audio and client.audio[0][2] == ["daily"]
+    assert Path(client.audio[0][0]).read_bytes() == b"WAV"
+    # The text ping links the published note.
+    msg, vaults = client.notifications[0]
+    assert vaults == ["daily"] and f"/buddy/Briefing/{date}" in msg
+    assert "audio unavailable" not in msg
+    # Job file archived.
+    assert not (work / "recording-jobs" / "pending" / f"{date}__briefing.json").exists()
+
+
+def test_assemble_survives_tts_failure(tmp_path, monkeypatch):
+    date = "2026-07-06"
+    work, payload = _seed_assemble(tmp_path, date)
+    _quiet_sync(monkeypatch)
+
+    class BrokenTts:
+        def __init__(self, *a, **k):
+            pass
+
+        def synthesise(self, *a, **k):
+            raise briefing.TtsError("lane wedged")
+
+    monkeypatch.setattr(briefing, "TtsClient", BrokenTts)
+    client = _Client()
+
+    result = briefing.handle_briefing_assemble(
+        {"id": "a1", "payload": payload}, client, _config(), _profile(tmp_path)
+    )
+
+    assert result["status"] == "ok" and result["audio"] is False
+    assert (work / "vault" / "Briefing" / f"{date}.md").exists()
+    assert not client.audio
+    assert "audio unavailable" in client.notifications[0][0]

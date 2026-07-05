@@ -457,13 +457,18 @@ def test_scan_loop_survives_a_failing_cycle_and_retries_fast(tmp_path, monkeypat
     assert 3600 not in sd.waits
 
 
-def test_scan_loop_uses_full_interval_after_a_clean_cycle(tmp_path, monkeypatch):
+def test_scan_loop_waits_for_the_grid_after_a_clean_cycle(tmp_path, monkeypatch):
+    # A clean cycle waits until the next EPOCH-ALIGNED tick (interval 3600 ->
+    # the next full hour), not interval-from-now (ADR-0046: the 06:33 briefing
+    # enqueue is picked up at 07:00 sharp regardless of pod-restart phase).
     prof = _profile(tmp_path)
     monkeypatch.setattr(recording_scan, "_scan_profile", lambda *a, **k: None)  # clean
+    monkeypatch.setattr(recording_scan.time, "time", lambda: 486609 * 3600.0 - 137)
     cfg = types.SimpleNamespace(recording_scan_interval=3600)
     sd = _FakeShutdown(break_after=2)
     recording_scan.recording_scan_loop(object(), cfg, [prof], sd)
-    assert sd.waits[-1] == 3600                          # clean cycle -> hourly interval
+    assert sd.waits[-1] == 137                       # clean cycle -> the :00 grid tick
+    assert 3600 not in sd.waits                      # never interval-from-now
 
 
 # --- entity index: auto-discovers vault/ AND content/ (real, by file path) -----

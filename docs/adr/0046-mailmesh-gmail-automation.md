@@ -169,3 +169,53 @@ tabs off, so messages carry no CATEGORY_* labels). One flow, two schedules:
   all-or-nothing basic-auth admin credential with the portal (OSS has no scoped tokens), and
   over any content-bearing artifact in git. Kestra's enqueue task ships gated-off until the
   handler exists.
+
+## Amendment (2026-07-05, cycle 3): the briefing is a MORNING-REPORT PIPELINE, email is section #1
+
+Daniel's design call at the cycle-3 discussion: the daily digest is **not an email feature** —
+weather, calendar, Todoist, and agentic news research will all feed the same morning report later.
+"Making this expandable is THE value win." So cycle 3 builds a **source-agnostic two-phase
+pipeline over campaigns/obsidianbuddy** (full contract: `docs/runbook-briefing.md`), and email is
+merely its first producer:
+
+- **PRODUCE** — a *source* is anything that commits a text file to
+  `briefing/sections/<date>/<source>.md` (outside `vault/` → never published on its own; written
+  to read well ALOUD — the same text is spoken). Deterministic sources are one Kestra flow with
+  the commits API; agentic sources are one new job suffix + handler in the isolated briefing
+  lane. The **email** producer: gmail-sort's daily tier commits the ids-only
+  `recording-jobs/pending/<date>__email.json`; the `email_digest` handler refetches those ids
+  with the gmail.READONLY token into git-excluded `_email/` staging (deleted after the run), and
+  the agent writes an **importance-weighted** summary section (actionable mail in sentences,
+  bulk in one grouped line — summaries, never the full mail). Zero new mail → a deterministic
+  stub, no agent spend.
+- **ASSEMBLE** — `briefing_assemble` is **deterministic code, no agent**: it merges the date's
+  sections (known order first, unknown alphabetically — a new producer needs zero assembler
+  change) into `vault/Briefing/<date>.md` (obsidianbuddy's own publish CI renders it), then
+  BEST-EFFORT speaks it. Required-sections rule: email missing → fail-soft → the hourly scan
+  re-enqueues → the standard escalation notifies. v1 enqueue is CHAINED from the email handler
+  (same-commit job-file + direct backend enqueue); with a second source it moves to a fixed-time
+  Kestra trigger — documented, not rebuilt.
+- **DELIVERY (both, Daniel):** the tts portal (ADR-0043) gets a `briefing` target →
+  `/tank/media/briefings` (NAS media tree, ~30 d declared, Jellyfin/Nextcloud) with a
+  **client-named artifact** (`filename` API added to the portal — date-stamped names, overwrite =
+  idempotent re-runs); the same wav is fetched back and posted as an **m.audio voice message into
+  the daily room** (new backend `/notify-audio` + bot `send_audio`; `/notify` gains `vault_ids`
+  so a headless job can target the daily room), followed by the text ping with the note link.
+  TTS + audio are best-effort: the committed note is the deliverable, a synth failure only costs
+  the voice message.
+- **Security posture:** email is UNTRUSTED, attacker-deliverable content, so the email agent runs
+  in a dedicated **headless `briefing` profile** on the same repo (same-repo-twice is the proven
+  avernus-dm-vault shape) whose `allowed_tools` carry **no network** (no Bash/WebSearch/safe-curl)
+  — a prompt-injection mail has nothing to exfiltrate with. This deliberately does NOT ride the
+  interactive `daily` profile and its broader toolset. Assembly is pure code — injected text can
+  at worst be read aloud. Raw bodies never enter git; the distilled summary does (Daniel-only
+  repo, mesh-only publish — same custody as his own notes).
+- **Scan cadence:** the git-as-queue scanner now waits to the **epoch-aligned grid** (interval
+  3600 → every full hour) instead of hourly-from-pod-start (Daniel: "every full hour") — the
+  06:33 enqueue is picked up at 07:00 sharp; audio lands ~07:05–07:15. The usage gate is upheld
+  (Daniel): a throttled morning queues the email job; assemble waits for it.
+- **New identity:** GitLab user `mailmesh-bot` (Maintainer on campaigns/obsidianbuddy ONLY, PAT
+  scope `api`, expires 2027-07-05) is Kestra's commit credential —
+  `sops app/mailmesh/secrets.yaml: mailmesh_obsidianbuddy_token` (the imperative machine-account
+  precedent: taskmesh-bot/obsidianai-bot; ⭐ GitLab 19 user creation needs
+  `assign_personal_namespace(Organizations::Organization.default_organization)`).

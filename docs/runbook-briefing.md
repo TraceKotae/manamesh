@@ -1,0 +1,114 @@
+# Runbook: the morning briefing (ADR-0046 cycle 3)
+
+The estate's daily **morning report**: section producers drop text into
+`campaigns/obsidianbuddy`, a deterministic assembler merges them into one note, the tts
+portal speaks it, and the bot voice-messages the daily Matrix room. Email is the first
+producer; the pipeline is deliberately **source-agnostic** — this runbook's main job is
+the *add-a-source recipe*.
+
+```
+06:33  gmail-sort daily tier ── commits ids-only recording-jobs/pending/<date>__email.json
+07:00  scanner (full-hour grid) ── enqueues email_digest        [briefing profile, serial FIFO]
+~07:05 email_digest ── refetch ids READ-ONLY → _email/ staging → NO-NETWORK agent writes
+        briefing/sections/<date>/email.md ── chains <date>__briefing.json (same commit
+        + direct enqueue)
+~07:10 briefing_assemble (deterministic, no agent) ── merges sections → vault/Briefing/<date>.md
+        (repo CI publishes) ── tts target=briefing → /tank/media/briefings/<date>_morning-
+        briefing.wav ── m.audio voice message + text ping → the daily room
+```
+
+Everything after the committed note is **best-effort**: a tts/Matrix failure costs the
+voice message, never the briefing.
+
+## The section contract (the whole expandability story)
+
+A **source** is anything that commits a file to
+
+```
+briefing/sections/<date>/<source>.md        # <date> = YYYY-MM-DD, <source> = [a-z]+ stem
+```
+
+- Plain markdown **written to read well aloud** — short prose, simple bullets, no tables.
+  The same text is both published and spoken; `[text](url)` links keep only their text in
+  speech, bare URLs are stripped.
+- Start with a `# <Source>` heading (it becomes a spoken sentence).
+- Outside `vault/` → a section never publishes on its own; only the assembled note does.
+- Same-day rewrite = overwrite the file (idempotent).
+- Sections render in `SECTION_ORDER` (worker/handlers/briefing.py), unknown stems
+  alphabetically after — **a new producer is included with zero assembler change**.
+
+### Adding a DETERMINISTIC source (weather, calendar, Todoist…)
+
+One Kestra flow, no obsidianai change:
+
+1. Fetch/format the text in a script task (exec sandbox, `networkMode: bridge`).
+2. Commit it via the GitLab commits API from the WORKER netns
+   (`io.kestra.plugin.core.http.Request`, `PRIVATE-TOKEN: {{ secret('MAILMESH_OBSIDIANBUDDY_TOKEN') }}`,
+   the app/kestra-flows/gmail-sort.yaml enqueue task is the copyable example) to
+   `briefing/sections/{{ date }}/<source>.md` — action `update` + fallback `create` (or
+   delete+create) for idempotent re-runs.
+3. Schedule it BEFORE assembly (see "when assembly runs" below).
+
+### Adding an AGENTIC source (news research…)
+
+One obsidianai portal change (pin-bot cycle):
+
+1. New suffix in `recording_scan._JOB_TYPE_BY_SUFFIX` (`"news": "news_digest"`) + the
+   type in the backend `_RECORDING_JOB_TYPES` + a handler in `worker/handlers/` registered
+   in `worker/main.py:HANDLERS`. Copy the `email_digest` shape: stage inputs git-excluded,
+   agent writes ONLY its section, diff-scope guard, archive job-file, push.
+2. The agent runs in the **`briefing` profile** (config/vault-profiles.yaml): headless,
+   obsidianbuddy, `allowed_tools` = Read/Write/Edit/Glob/Grep — **no network**. That
+   isolation is the point (untrusted inputs can't exfiltrate); don't run briefing agents
+   in `daily`.
+3. An enqueuer commits `recording-jobs/pending/<date>__news.json` (a Kestra flow, a CI
+   step — anything that can commit).
+
+### Making a source REQUIRED (assembly waits for it)
+
+Add its stem to `REQUIRED_SECTIONS` in `worker/handlers/briefing.py`. Missing required
+section → assemble fails soft → the hourly scan re-enqueues → after
+`recording_max_attempts` (3) the scanner escalates and notifies Daniel. Optional sources
+just appear when present.
+
+### When assembly runs
+
+v1: the **email handler chains it** (drops `<date>__briefing.json` in its own commit +
+direct-enqueues it), because email is the only section. **When a second producer lands**,
+move the enqueue to a fixed-time Kestra trigger instead (e.g. 07:15 Berlin, committing the
+same job file) so assembly stops being coupled to one producer; the required-sections
+defer already handles any straggler. The assemble handler itself needs no change.
+
+## Operations
+
+- **Where things are**: sections + note in `campaigns/obsidianbuddy`
+  (`briefing/sections/<date>/`, `vault/Briefing/<date>.md` → vault.manamesh.org/buddy);
+  wav in `/tank/media/briefings` (~30 d declared retention; also in the daily room as a
+  voice message); job files in `recording-jobs/{pending,done,failed}`.
+- **Timing**: enqueue 06:33 Berlin → scan on the next full hour (07:00) → note+audio
+  typically by ~07:15. The scanner grid is epoch-aligned (`recording_scan_interval` 3600 →
+  :00); a failed cycle retries in 60 s.
+- **Quiet day**: zero briefing ids → the email handler writes a stub section
+  deterministically (no agent tokens) and the report still assembles and speaks.
+- **Usage gate**: the email agent respects the estate gate (80 % 5h / 95 % 7d) — a
+  throttled morning delays the briefing rather than skipping it; assemble defers until the
+  section exists.
+- **Re-run a morning by hand**: re-drop the job file(s) into `recording-jobs/pending/`
+  (commit to obsidianbuddy main) — or trigger the whole chain from Kestra:
+  `POST /api/v1/executions/manamesh/gmail-sort -F tier=daily -F enqueue=true` (creds:
+  rendered `kestra-app.env` on msa2). Same date = files/notes overwrite; the room gets a
+  fresh ping.
+- **Audio but no voice message**: check the backend log for `/notify-audio` errors (m.audio
+  upload) and that the wav landed on `/data/briefing-audio/` (worker-side drop). The wav in
+  `/tank/media/briefings` is written by the tts portal regardless.
+- **No briefing at all**: `docker logs obsidianai` (scanner + handler lines), then the
+  escalation trail — a job that failed 3× sits in `recording-jobs/failed/` with a room
+  notification.
+- **Secrets/identity**: gmail READONLY refresh token + Google client in the obsidianai pod
+  env (`MAILMESH_*_B64`, sops `app/mailmesh/secrets.yaml`); the modify token never leaves
+  the Kestra sandbox (ADR-0046 scope split). GitLab commits ride `mailmesh-bot`
+  (Maintainer on campaigns/obsidianbuddy only, PAT `mailmesh-enqueue` expires
+  **2027-07-05** — re-mint via rails-runner, recipe in the ADR amendment).
+- **TTS**: portal contract + targets in `app/tts/README.md`; the briefing voice/engine is
+  the portal default (`af_heart`, Kokoro). The wedged-lane alarm (`services_tts-lane`)
+  catches a stuck synthesis.

@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     # /v1/audio/transcriptions. The server never declines, so the bee1-era
     # dual-endpoint health-check failover is gone (ADR-0030).
     whisper_url: str = ""
+
+    # tts — the estate TTS job portal (ADR-0043), whisper's mirror. Full base
+    # URL (http://<scar_tts mesh-ip>:8000, set via compose); empty => the
+    # spoken briefing is skipped (best-effort by contract, ADR-0046).
+    tts_url: str = ""
     whisper_model: str = "Systran/faster-whisper-large-v3"
     # Read-timeout (seconds) for the actual transcription POST. CPU-only
     # Whisper realistically takes 5-60 minutes for an ~8-minute voice

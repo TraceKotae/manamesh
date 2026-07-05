@@ -1,0 +1,84 @@
+"""Client for the estate TTS job portal (ADR-0043) — the whisperclient mirror.
+
+Submit -> poll -> fetch against http://<scar_tts mesh ip>:8000 (TTS_URL; the
+srv_acc_tts grant). Used by briefing_assemble for the spoken morning report
+(ADR-0046) with target='briefing': the portal writes the wav to
+/tank/media/briefings (Jellyfin/Nextcloud) AND serves the same artifact back
+via GET /jobs/{id}/audio for the Matrix voice message.
+
+Callers treat TTS as BEST-EFFORT (the portal README contract): raise nothing
+fatal upward — a synth failure must never fail the client's primary job.
+"""
+from __future__ import annotations
+
+import logging
+import time
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+# Kokoro is ~10x realtime on CPU — a multi-minute briefing synthesises in
+# seconds. The generous ceiling covers a queued lane (one serial lane, FIFO:
+# a long audiobook ahead of us blocks the briefing until it finishes).
+DEFAULT_WAIT_SECONDS = 300
+POLL_INTERVAL = 2.0
+
+
+class TtsError(RuntimeError):
+    pass
+
+
+class TtsClient:
+    def __init__(self, base_url: str, timeout: int = 30):
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self.session = requests.Session()
+
+    def synthesise(
+        self,
+        text: str,
+        *,
+        target: str = "briefing",
+        filename: str | None = None,
+        voice: str | None = None,
+        wait_seconds: int = DEFAULT_WAIT_SECONDS,
+    ) -> bytes:
+        """Submit, poll until done, and return the audio bytes.
+
+        Raises TtsError on submit failure, job failure, or timeout — the
+        caller decides how soft to treat that (briefing: log + carry on).
+        """
+        body: dict = {"text": text, "target": target}
+        if filename:
+            body["filename"] = filename
+        if voice:
+            body["voice"] = voice
+        resp = self.session.post(
+            f"{self.base_url}/jobs", json=body, timeout=self.timeout
+        )
+        if resp.status_code != 200:
+            raise TtsError(f"submit failed: HTTP {resp.status_code} {resp.text[:200]}")
+        job_id = resp.json()["job_id"]
+
+        deadline = time.monotonic() + wait_seconds
+        while time.monotonic() < deadline:
+            st = self.session.get(
+                f"{self.base_url}/jobs/{job_id}", timeout=self.timeout
+            )
+            st.raise_for_status()
+            job = st.json()
+            if job["status"] == "done":
+                audio = self.session.get(
+                    f"{self.base_url}/jobs/{job_id}/audio", timeout=self.timeout
+                )
+                audio.raise_for_status()
+                logger.info(
+                    "tts job %s done (%d bytes, target=%s)",
+                    job_id, len(audio.content), target,
+                )
+                return audio.content
+            if job["status"] == "failed":
+                raise TtsError(f"tts job {job_id} failed: {job.get('error')}")
+            time.sleep(POLL_INTERVAL)
+        raise TtsError(f"tts job {job_id} not done after {wait_seconds}s")

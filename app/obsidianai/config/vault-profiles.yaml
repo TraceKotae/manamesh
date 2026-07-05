@@ -213,3 +213,31 @@
   effort: high
   max_turns: 30                 # one transcript in, one summary out — few turns
   quartz_render: false
+
+# ADR-0046 (mailmesh cycle 3): the MORNING-BRIEFING lane, HEADLESS, over the SAME
+# repo as `daily` (a second profile on one repo is proven — avernus-dm-vault).
+# The git-as-queue scanner consumes recording-jobs/pending/<date>__{email,briefing}
+# .json here: email_digest refetches the mail ids READ-ONLY into git-excluded
+# _email/ staging and its agent writes briefing/sections/<date>/email.md;
+# briefing_assemble (deterministic, NO agent) merges the date's sections into
+# vault/Briefing/<date>.md, speaks it via the tts portal, and voice-messages the
+# DAILY room. DELIBERATELY NOT the daily profile: tools are per-profile, and
+# email is untrusted attacker-deliverable content — this lane has NO network
+# tools (no Bash, no WebSearch, no safe-curl), so a prompt-injection mail has
+# nothing to exfiltrate with. daily keeps its interactive toolset; this stays
+# the isolated lane every future agentic briefing source runs in.
+# Adding a briefing source = docs/runbook-briefing.md.
+- id: briefing
+  display_name: Morning Briefing
+  git_url: "https://gitlab.manamesh.org/campaigns/obsidianbuddy.git"
+  worker_vault_path: /data/vaults/briefing/work
+  index_path: /data/vaults/briefing/index     # unused (headless: no FTS index)
+  system_prompt_file: email_digest.md           # the handler loads this directly
+  taxonomy: freeform
+  matrix_presence: false
+  scan_recording_jobs: true
+  allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
+  model: opus
+  effort: high
+  max_turns: 60                 # a day of mail = many small Reads, one Write
+  quartz_render: false          # obsidianbuddy's own publish CI renders on push

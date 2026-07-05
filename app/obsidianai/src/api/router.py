@@ -15,6 +15,7 @@ from api.schemas import (
     JobResponse,
     MessageCreate,
     MessageResponse,
+    NotifyAudioRequest,
     NotifyRequest,
     RecordingJobCreate,
     RecordingJobResult,
@@ -26,9 +27,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# Recording job types (ADR-0038). These run headless (no Matrix conversation):
-# the scanner enqueues them via POST /jobs/recording and they complete silently.
-_RECORDING_JOB_TYPES = {"recording_notes", "recording_analysis", "recording_meeting"}
+# Recording job types (ADR-0038/0046). These run headless (no Matrix
+# conversation): the scanner enqueues them via POST /jobs/recording and they
+# complete silently (the briefing handlers do their own room delivery).
+_RECORDING_JOB_TYPES = {
+    "recording_notes", "recording_analysis", "recording_meeting",
+    "email_digest", "briefing_assemble",
+}
 
 
 def _db(request: Request):
@@ -578,25 +583,62 @@ async def worker_heartbeat(request: Request) -> dict:
 # --- Notifications ---
 
 
+def _resolve_notify_rooms(
+    request: Request, room_ids: list[str] | None, vault_ids: list[str] | None
+) -> list[str]:
+    """Rooms for a notification: explicit room_ids win; else vault_ids map to
+    those profiles' orchestrator rooms (headless jobs targeting e.g. 'daily' —
+    ADR-0046); else every orchestrator room. Headless profiles have no room
+    and drop out silently either way."""
+    if room_ids is not None:
+        return room_ids
+    profiles = _vault_profiles(request)
+    if vault_ids is not None:
+        return [
+            p.matrix_room_id for p in profiles
+            if p.id in vault_ids and p.matrix_room_id
+        ]
+    return [p.matrix_room_id for p in profiles if p.matrix_room_id]
+
+
 @router.post("/notify")
 async def send_notification(body: NotifyRequest, request: Request) -> dict:
-    """Send a message to orchestrator rooms. If room_ids is omitted,
-    sends to all orchestrator rooms across all vault profiles."""
+    """Send a message to orchestrator rooms. room_ids > vault_ids > all."""
     bot = _bot(request)
     if not bot:
         raise HTTPException(status_code=503, detail="Bot not available")
-    room_ids = body.room_ids
-    if room_ids is None:
-        # Skip headless profiles (matrix_presence=False) — they have no room.
-        room_ids = [
-            p.matrix_room_id for p in _vault_profiles(request) if p.matrix_room_id
-        ]
-    for room_id in room_ids:
+    for room_id in _resolve_notify_rooms(request, body.room_ids, body.vault_ids):
         try:
             await bot.send_message(body.message, room_id)
         except Exception:
             logger.exception("Failed to notify room %s", room_id)
     return {"ok": True}
+
+
+@router.post("/notify-audio")
+async def send_audio_notification(
+    body: NotifyAudioRequest, request: Request
+) -> dict:
+    """Post an audio file as an m.audio message to orchestrator rooms — the
+    spoken morning briefing (ADR-0046). The file must sit on the shared /data
+    volume (worker and backend share the container filesystem); ok=false when
+    nothing could be sent, so callers can treat audio as best-effort."""
+    bot = _bot(request)
+    if not bot:
+        raise HTTPException(status_code=503, detail="Bot not available")
+    path = os.path.realpath(body.file_path)
+    if not path.startswith("/data/"):
+        raise HTTPException(status_code=400, detail="file_path must be under /data")
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="no such audio file")
+    sent = 0
+    for room_id in _resolve_notify_rooms(request, body.room_ids, body.vault_ids):
+        try:
+            if await bot.send_audio(path, room_id, body.description):
+                sent += 1
+        except Exception:
+            logger.exception("Failed to send audio to room %s", room_id)
+    return {"ok": sent > 0, "sent": sent}
 
 
 # --- Helpers ---

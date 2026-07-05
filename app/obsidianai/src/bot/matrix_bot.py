@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import uuid as uuid_mod
+import wave
 
 import aiohttp
 import nio
@@ -470,6 +471,43 @@ class MatrixBot:
         )
         if isinstance(resp, nio.RoomRedactError):
             logger.error("Failed to redact message: %s", resp.message)
+
+    async def send_audio(
+        self, file_path: str, room_id: str, description: str = ""
+    ) -> bool:
+        """Upload a local audio file and post it as an m.audio message — the
+        spoken morning briefing (ADR-0046). Rooms are unencrypted (no olm), so
+        the plain mxc url is correct. Returns False on any failure; callers
+        treat audio as best-effort."""
+        size = os.path.getsize(file_path)
+        name = os.path.basename(file_path)
+        info: dict = {"mimetype": "audio/wav", "size": size}
+        try:
+            with wave.open(file_path, "rb") as w:
+                info["duration"] = int(w.getnframes() / w.getframerate() * 1000)
+        except Exception:  # noqa: BLE001 — duration is cosmetic
+            pass
+        with open(file_path, "rb") as f:
+            resp, _ = await self.client.upload(
+                f, content_type="audio/wav", filename=name, filesize=size
+            )
+        if isinstance(resp, nio.UploadError):
+            logger.error("Failed to upload audio %s: %s", name, resp.message)
+            return False
+        send = await self.client.room_send(
+            room_id=room_id,
+            message_type="m.room.message",
+            content={
+                "msgtype": "m.audio",
+                "body": description or name,
+                "url": resp.content_uri,
+                "info": info,
+            },
+        )
+        if isinstance(send, nio.RoomSendError):
+            logger.error("Failed to send audio message: %s", send.message)
+            return False
+        return True
 
     # --- Event handlers ---
 

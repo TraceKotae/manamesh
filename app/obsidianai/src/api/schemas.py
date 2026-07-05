@@ -97,3 +97,16 @@ class HealthResponse(BaseModel):
 class NotifyRequest(BaseModel):
     message: str
     room_ids: list[str] | None = None
+    # Resolve rooms by profile id instead (e.g. ["daily"]) — lets a HEADLESS
+    # job target a specific orchestrator room without knowing Matrix ids
+    # (the briefing ping, ADR-0046). room_ids wins if both are given.
+    vault_ids: list[str] | None = None
+
+
+class NotifyAudioRequest(BaseModel):
+    """Post an audio file as an m.audio message (the spoken morning briefing,
+    ADR-0046). file_path must live on the shared /data volume."""
+    file_path: str
+    description: str = ""
+    room_ids: list[str] | None = None
+    vault_ids: list[str] | None = None

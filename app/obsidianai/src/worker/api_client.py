@@ -170,14 +170,40 @@ class Bee1Client:
 
     # --- Notifications ---
 
-    def send_notification(self, message: str) -> None:
-        """Send a notification to all orchestrator rooms via the bee1 API."""
+    def send_notification(
+        self, message: str, vault_ids: list[str] | None = None
+    ) -> None:
+        """Send a text notification via the bee1 API — to all orchestrator
+        rooms by default, or only to the named profiles' rooms (e.g.
+        vault_ids=['daily'] for the morning briefing, ADR-0046)."""
+        body: dict = {"message": message}
+        if vault_ids is not None:
+            body["vault_ids"] = vault_ids
         try:
             resp = self.session.post(
-                f"{self.base_url}/notify",
-                json={"message": message},
-                timeout=self.timeout,
+                f"{self.base_url}/notify", json=body, timeout=self.timeout,
             )
             resp.raise_for_status()
         except requests.RequestException:
             logger.warning("Failed to send notification: %s", message[:80])
+
+    def send_audio_notification(
+        self, file_path: str, description: str,
+        vault_ids: list[str] | None = None,
+    ) -> bool:
+        """Have the bot post an audio file (m.audio) to orchestrator rooms —
+        the spoken morning briefing (ADR-0046). file_path must be on the
+        shared /data volume (worker and backend share the container FS).
+        Returns False on any failure (callers treat audio as best-effort)."""
+        body: dict = {"file_path": file_path, "description": description}
+        if vault_ids is not None:
+            body["vault_ids"] = vault_ids
+        try:
+            resp = self.session.post(
+                f"{self.base_url}/notify-audio", json=body, timeout=60,
+            )
+            resp.raise_for_status()
+            return bool(resp.json().get("ok"))
+        except requests.RequestException:
+            logger.warning("Failed to send audio notification: %s", file_path)
+            return False

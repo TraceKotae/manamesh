@@ -8,6 +8,7 @@ from pathlib import Path
 from api_client import Bee1Client
 from config import Settings
 from handlers.ask_claude import handle_ask_claude
+from handlers.briefing import handle_briefing_assemble, handle_email_digest
 from handlers.create_room import handle_create_room
 from handlers.recording import (
     handle_recording_analysis,
@@ -29,6 +30,8 @@ HANDLERS = {
     "recording_notes": handle_recording_notes,
     "recording_analysis": handle_recording_analysis,
     "recording_meeting": handle_recording_meeting,
+    "email_digest": handle_email_digest,          # ADR-0046 morning briefing
+    "briefing_assemble": handle_briefing_assemble,
 }
 
 _shutdown = threading.Event()

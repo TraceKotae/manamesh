@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import threading
+import time
 
 from api_client import Bee1Client
 from config import Settings
@@ -36,6 +37,8 @@ _JOB_TYPE_BY_SUFFIX = {
     "notes": "recording_notes",
     "analysis": "recording_analysis",
     "meeting": "recording_meeting",
+    "email": "email_digest",          # ADR-0046: the briefing's email section
+    "briefing": "briefing_assemble",  # ADR-0046: merge + speak + deliver
 }
 
 # Initial delay so the worker's startup clones + the backend settle first.
@@ -90,9 +93,24 @@ def recording_scan_loop(
         except BaseException:  # noqa: BLE001 — the daemon must outlive ANY surprise
             failed = len(scan_profiles)
             logger.exception("Recording scan cycle crashed (continuing)")
-        wait = _RETRY_INTERVAL if failed else config.recording_scan_interval
+        # A clean cycle waits for the next GRID tick (epoch-aligned: interval
+        # 3600 -> every full hour) instead of interval-from-now, so pickup times
+        # are deterministic regardless of when the pod last restarted — the
+        # 06:33 briefing enqueue is scanned at 07:00 sharp (ADR-0046). Failures
+        # keep the short retry.
+        wait = _RETRY_INTERVAL if failed else _seconds_to_next_grid(
+            config.recording_scan_interval
+        )
         shutdown.wait(wait)
     logger.warning("Recording scanner loop exited (shutdown=%s)", shutdown.is_set())
+
+
+def _seconds_to_next_grid(interval: int, now: float | None = None) -> float:
+    """Seconds until the next epoch-aligned multiple of `interval` (whole-hour
+    grids land on :00 in any whole-hour-offset timezone). Exactly on the grid
+    -> a full interval, never a zero-wait spin."""
+    now = time.time() if now is None else now
+    return interval - (now % interval) or float(interval)
 
 
 def _scan_profile(
