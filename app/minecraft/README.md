@@ -94,4 +94,8 @@ chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wis
     the server log.
 - **Version bumps**: the MC/NeoForge/pack trio and the image tag move by deliberate PR only —
   server and every friend's client must move together (itzg's `java21` variant matters: MC
-  1.21.1 needs Java 21, and the image's `latest` is already Java 25).
+  1.21.1 needs Java 21, and the image's `latest` is already Java 25). **Renovate is disabled for
+  `itzg/minecraft-server`** (renovate.json packageRule, 2026-07-05) — no tag PRs, no digest
+  refreshes; the mod pins were never visible to it (no packwiz manager). The sidecar image stays
+  on the normal estate-wide flow, and factorio deliberately keeps its Renovate reminder (Steam
+  moves its clients externally; ours are pack-pinned).

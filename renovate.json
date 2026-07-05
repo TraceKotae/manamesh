@@ -28,6 +28,12 @@
       "allowedVersions": "/^14\\./"
     },
     {
+      "description": "minecraft is a VERSION-LOCKED TRIO (MC 1.21.1 / NeoForge / packwiz pack — app/minecraft/README.md): an itzg image bump moves the server against every friend's pack-pinned client and rides two fragile couplings (the -java21 variant; the code-supported-but-UNdocumented local-path PACKWIZ_URL). Bumps are hand-authored deliberate PRs only — no Renovate proposals, not even same-tag digest refreshes (a rebuilt image is still a behavior change here). Deliberate contrast: factoriotools/factorio STAYS on Renovate — Steam moves friends' factorio clients externally, so its PRs are the wanted server-drift reminder. The netbird sidecar in the same compose also stays on the normal estate-wide flow.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["itzg/minecraft-server"],
+      "enabled": false
+    },
+    {
       "description": "craig's builder+runtime base (the only ubuntu image in the repo): hold the OS MAJOR. craig is now on ubuntu:24.04 (deliberate 22.04->24.04 migration 2026-06-26, #344; CI proved the Node 18.18.2 toolchain + apt deps build). The NEXT major (26.04) stays held: it's tied to upstream CraigChat/craig's Node 18 / build toolchain, a deliberate reviewed migration, not a routine PR. Digest refreshes (the security stream) still flow; see docs/craig-update-mechanism.md.",
       "matchManagers": ["dockerfile"],
       "matchPackageNames": ["ubuntu"],
