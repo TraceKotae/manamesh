@@ -183,6 +183,14 @@ services:
       # {{ secret('GAMES_CONTROL_TOKEN') }} authorizes the WORKER-side /v1/reap tick against
       # games-control on msa2's wt0 (srv_acc_gamesctl). Same SECRET_* base64 mechanism as above.
       SECRET_GAMES_CONTROL_TOKEN: "${SECRET_GAMES_CONTROL_TOKEN:?set SECRET_GAMES_CONTROL_TOKEN (sops games_control_token_b64; base64)}"
+      # mailmesh gmail-sort (ADR-0046 cycle 1; sops app/mailmesh/secrets.yaml, all base64): the
+      # Google OAuth client + the gmail.modify refresh token. Same SECRET_* mechanism as above —
+      # {{ secret('MAILMESH_…') }} in the flow, which passes them ONLY into the exec-sandbox task
+      # env (networkMode bridge, public egress; the taskmesh privilege split). The gmail.readonly
+      # digest token in the same sops file stays un-wired here (cycle 3 is obsidianai-side).
+      SECRET_MAILMESH_GOOGLE_CLIENT_ID: "${SECRET_MAILMESH_GOOGLE_CLIENT_ID:?set SECRET_MAILMESH_GOOGLE_CLIENT_ID (sops mailmesh_google_client_id; base64)}"
+      SECRET_MAILMESH_GOOGLE_CLIENT_SECRET: "${SECRET_MAILMESH_GOOGLE_CLIENT_SECRET:?set SECRET_MAILMESH_GOOGLE_CLIENT_SECRET (sops mailmesh_google_client_secret; base64)}"
+      SECRET_MAILMESH_SORT_REFRESH_TOKEN: "${SECRET_MAILMESH_SORT_REFRESH_TOKEN:?set SECRET_MAILMESH_SORT_REFRESH_TOKEN (sops mailmesh_sort_refresh_token; base64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:

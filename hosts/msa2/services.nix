@@ -1049,6 +1049,16 @@
   # precedent); the raw original in the same app/games/secrets.yaml keeps serving the daemon
   # and the dashboard.
   sops.secrets."games_control_token_b64".sopsFile = ../../app/games/secrets.yaml;
+  # mailmesh (ADR-0046 cycle 1): the gmail-sort flow's Google OAuth credential — client id+secret
+  # and the gmail.modify refresh token (all base64; own sops file, created encrypt-only — no
+  # YubiKey). Rendered into the kestra pod env below as SECRET_MAILMESH_* and read by the flow as
+  # {{ secret('MAILMESH_…') }}, which passes them ONLY into the exec-sandbox task env (networkMode
+  # bridge, public egress — the ADR-0044 privilege split; the worker JVM never uses them). The
+  # gmail.readonly DIGEST token in the same sops file is deliberately NOT wired here — that is
+  # cycle 3, obsidianai-side.
+  sops.secrets."mailmesh_google_client_id".sopsFile = ../../app/mailmesh/secrets.yaml;
+  sops.secrets."mailmesh_google_client_secret".sopsFile = ../../app/mailmesh/secrets.yaml;
+  sops.secrets."mailmesh_sort_refresh_token".sopsFile = ../../app/mailmesh/secrets.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1062,6 +1072,9 @@
     SECRET_TASKMESH_GITLAB_TOKEN=${config.sops.placeholder."taskmesh_gitlab_token"}
     SECRET_TASKMESH_GATUS_PUSH_TOKEN=${config.sops.placeholder."taskmesh_gatus_push_token"}
     SECRET_GAMES_CONTROL_TOKEN=${config.sops.placeholder."games_control_token_b64"}
+    SECRET_MAILMESH_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
+    SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
+    SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}
   '';
 
   manamesh.pods.kestra = {
