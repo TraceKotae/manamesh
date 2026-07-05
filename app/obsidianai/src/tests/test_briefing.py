@@ -335,6 +335,12 @@ def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
     work, payload = _seed_assemble(tmp_path, date)
     _quiet_sync(monkeypatch)
     monkeypatch.setattr(briefing, "AUDIO_DROP_DIR", str(tmp_path / "drop"))
+    # The speech-adaptation agent returns an English script (German translated).
+    monkeypatch.setattr(
+        briefing, "run_claude_code",
+        lambda *a, **k: "First, your email. Pay the invoice by Thursday. "
+                        "Now, your calendar. Take out the residual waste at 12 pm. " * 3,
+    )
 
     spoken = {}
 
@@ -344,7 +350,8 @@ def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
 
         def synthesise(self, text, *, target, filename, **k):
             spoken["text"], spoken["target"], spoken["filename"] = text, target, filename
-            return b"WAV"
+            spoken["fmt"] = k.get("fmt")
+            return b"OPUS"
 
     monkeypatch.setattr(briefing, "TtsClient", FakeTts)
     client = _Client()
@@ -356,14 +363,17 @@ def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
     assert result["status"] == "ok" and result["audio"] is True
     note = (work / "vault" / "Briefing" / f"{date}.md").read_text()
     assert note.startswith(f"# Morning Briefing — {date}") and "# Email" in note
-    # Speech: humanized opener, stripped markdown, briefing target + date stem.
+    # Speech: humanized opener, THE TRANSLATED SCRIPT (not the raw note), opus.
     assert spoken["text"].startswith("Good morning.")
+    assert "residual waste" in spoken["text"]
     assert "https://" not in spoken["text"]
     assert spoken["target"] == "briefing"
     assert spoken["filename"] == f"{date}_morning-briefing"
-    # Audio dropped on the shared volume and sent to the DAILY room only.
+    assert spoken["fmt"] == "opus"
+    # Audio dropped on the shared volume (.opus) and sent to the DAILY room only.
     assert client.audio and client.audio[0][2] == ["daily"]
-    assert Path(client.audio[0][0]).read_bytes() == b"WAV"
+    assert client.audio[0][0].endswith(".opus")
+    assert Path(client.audio[0][0]).read_bytes() == b"OPUS"
     # The text ping links the published note.
     msg, vaults = client.notifications[0]
     assert vaults == ["daily"] and f"/buddy/Briefing/{date}" in msg
@@ -372,10 +382,100 @@ def test_assemble_writes_note_speaks_and_pings(tmp_path, monkeypatch):
     assert not (work / "recording-jobs" / "pending" / f"{date}__briefing.json").exists()
 
 
+def test_assemble_speech_falls_back_when_agent_fails(tmp_path, monkeypatch):
+    # The adaptation call is BEST-EFFORT: an agent failure must cost only the
+    # translation — the untranslated (stripped) note is spoken instead.
+    date = "2026-07-06"
+    _, payload = _seed_assemble(tmp_path, date)
+    _quiet_sync(monkeypatch)
+    monkeypatch.setattr(briefing, "AUDIO_DROP_DIR", str(tmp_path / "drop"))
+    monkeypatch.setattr(
+        briefing, "run_claude_code",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("claude down")),
+    )
+
+    spoken = {}
+
+    class FakeTts:
+        def __init__(self, *a, **k):
+            pass
+
+        def synthesise(self, text, **k):
+            spoken["text"] = text
+            return b"OPUS"
+
+    monkeypatch.setattr(briefing, "TtsClient", FakeTts)
+    client = _Client()
+
+    result = briefing.handle_briefing_assemble(
+        {"id": "a1", "payload": payload}, client, _config(), _profile(tmp_path)
+    )
+    assert result["status"] == "ok" and result["audio"] is True
+    # The original (untranslated) section text was spoken.
+    assert "the invoice" in spoken["text"]
+
+
+def test_strip_for_speech_drops_emoji():
+    out = briefing.strip_for_speech("👍 Haushaltsplan · Müll rausstellen 🔒 done ✅")
+    assert "👍" not in out and "🔒" not in out and "✅" not in out
+    assert "Haushaltsplan" in out and "rausstellen" in out
+
+
+def test_audio_meta_parses_ogg_and_wav(tmp_path):
+    import struct
+    from bot.matrix_bot import _audio_meta
+
+    # A minimal last-OggS-page: granule 96000 samples @48k = 2000 ms.
+    ogg = tmp_path / "x.opus"
+    ogg.write_bytes(b"OggS" + b"\x00\x04" + struct.pack("<q", 96000) + b"\x00" * 12)
+    assert _audio_meta(str(ogg)) == ("audio/ogg", 2000)
+    # Garbage wav -> mimetype right, duration None (cosmetic).
+    bad = tmp_path / "x.wav"
+    bad.write_bytes(b"nope")
+    assert _audio_meta(str(bad)) == ("audio/wav", None)
+
+
+def test_send_audio_posts_a_voice_message(tmp_path):
+    import asyncio
+    import struct
+    from types import SimpleNamespace
+
+    from bot.matrix_bot import MatrixBot
+
+    f = tmp_path / "brief.opus"
+    f.write_bytes(b"OggS" + b"\x00\x04" + struct.pack("<q", 480000) + b"\x00" * 12)
+
+    sent = {}
+
+    class FakeClient:
+        async def upload(self, fh, content_type, filename, filesize):
+            sent["upload"] = (content_type, filename, filesize)
+            return SimpleNamespace(content_uri="mxc://manamesh/abc"), None
+
+        async def room_send(self, room_id, message_type, content):
+            sent["room"], sent["content"] = room_id, content
+            return SimpleNamespace(event_id="$e")
+
+    fake_self = SimpleNamespace(client=FakeClient())
+    ok = asyncio.run(MatrixBot.send_audio(fake_self, str(f), "!room", "Briefing"))
+    assert ok is True
+    c = sent["content"]
+    assert c["msgtype"] == "m.audio" and c["url"] == "mxc://manamesh/abc"
+    assert c["info"]["mimetype"] == "audio/ogg" and c["info"]["duration"] == 10000
+    # The MSC3245 voice-message marker + MSC1767 audio block (what makes Element
+    # use the background-surviving voice player instead of a file attachment).
+    assert c["org.matrix.msc3245.voice"] == {}
+    audio_block = c["org.matrix.msc1767.audio"]
+    assert audio_block["duration"] == 10000
+    assert 30 <= len(audio_block["waveform"]) <= 120
+    assert sent["upload"][0] == "audio/ogg"
+
+
 def test_assemble_survives_tts_failure(tmp_path, monkeypatch):
     date = "2026-07-06"
     work, payload = _seed_assemble(tmp_path, date)
     _quiet_sync(monkeypatch)
+    monkeypatch.setattr(briefing, "run_claude_code", lambda *a, **k: "A script. " * 30)
 
     class BrokenTts:
         def __init__(self, *a, **k):

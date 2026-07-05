@@ -42,6 +42,7 @@ class TtsClient:
         target: str = "briefing",
         filename: str | None = None,
         voice: str | None = None,
+        fmt: str | None = None,
         wait_seconds: int = DEFAULT_WAIT_SECONDS,
     ) -> bytes:
         """Submit, poll until done, and return the audio bytes.
@@ -54,6 +55,8 @@ class TtsClient:
             body["filename"] = filename
         if voice:
             body["voice"] = voice
+        if fmt:
+            body["format"] = fmt
         resp = self.session.post(
             f"{self.base_url}/jobs", json=body, timeout=self.timeout
         )

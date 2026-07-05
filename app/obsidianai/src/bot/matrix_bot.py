@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import re
+import struct
 import uuid as uuid_mod
 import wave
 
@@ -29,6 +30,38 @@ from vault_profiles import (
 )
 
 logger = logging.getLogger(__name__)
+
+# MSC1767 voice-message waveform: a cosmetic placeholder (0–1024 ints; clients
+# only draw it). A gentle repeating swell reads better than a flat bar.
+_VOICE_WAVEFORM = [300, 480, 660, 820, 660, 480] * 10
+
+
+def _audio_meta(file_path: str) -> tuple[str, int | None]:
+    """(mimetype, duration_ms|None) for the audio formats the briefing uses.
+
+    ogg/opus (the tts portal's voice-message format): the last OggS page's
+    granule position is the total sample count at opus's fixed 48 kHz — a
+    whole-file scan is fine at briefing sizes. wav: the stdlib header read.
+    Duration is cosmetic-but-wanted (the voice-message UI shows it); None on
+    any parse trouble."""
+    ext = os.path.splitext(file_path)[1].lower()
+    if ext in (".ogg", ".opus", ".oga"):
+        try:
+            with open(file_path, "rb") as f:
+                data = f.read()
+            idx = data.rfind(b"OggS")
+            if idx >= 0 and idx + 14 <= len(data):
+                granule = struct.unpack_from("<q", data, idx + 6)[0]
+                if granule > 0:
+                    return "audio/ogg", int(granule * 1000 / 48000)
+        except OSError:
+            pass
+        return "audio/ogg", None
+    try:
+        with wave.open(file_path, "rb") as w:
+            return "audio/wav", int(w.getnframes() / w.getframerate() * 1000)
+    except Exception:  # noqa: BLE001 — duration is cosmetic
+        return "audio/wav", None
 
 # Backoff between orchestrator-room provisioning attempts at startup — the
 # same cadence sync_forever uses for its own reconnects.
@@ -475,21 +508,24 @@ class MatrixBot:
     async def send_audio(
         self, file_path: str, room_id: str, description: str = ""
     ) -> bool:
-        """Upload a local audio file and post it as an m.audio message — the
-        spoken morning briefing (ADR-0046). Rooms are unencrypted (no olm), so
-        the plain mxc url is correct. Returns False on any failure; callers
-        treat audio as best-effort."""
+        """Upload a local audio file and post it as a VOICE MESSAGE (MSC3245) —
+        the spoken morning briefing (ADR-0046). A plain m.audio renders as a
+        file attachment, whose playback dies when the app backgrounds or the
+        screen locks; the msc3245/msc1767 fields make Element use its voice-
+        message player instead. Voice messages want ogg/opus (the briefing job
+        requests format=opus from the tts portal); wav still works as a
+        fallback. Rooms are unencrypted (no olm), so the plain mxc url is
+        correct. Returns False on any failure; callers treat audio as
+        best-effort."""
         size = os.path.getsize(file_path)
         name = os.path.basename(file_path)
-        info: dict = {"mimetype": "audio/wav", "size": size}
-        try:
-            with wave.open(file_path, "rb") as w:
-                info["duration"] = int(w.getnframes() / w.getframerate() * 1000)
-        except Exception:  # noqa: BLE001 — duration is cosmetic
-            pass
+        mime, duration = _audio_meta(file_path)
+        info: dict = {"mimetype": mime, "size": size}
+        if duration:
+            info["duration"] = duration
         with open(file_path, "rb") as f:
             resp, _ = await self.client.upload(
-                f, content_type="audio/wav", filename=name, filesize=size
+                f, content_type=mime, filename=name, filesize=size
             )
         if isinstance(resp, nio.UploadError):
             logger.error("Failed to upload audio %s: %s", name, resp.message)
@@ -502,6 +538,14 @@ class MatrixBot:
                 "body": description or name,
                 "url": resp.content_uri,
                 "info": info,
+                # MSC3245 voice message + its MSC1767 audio block: the waveform
+                # is a cosmetic placeholder (clients only render it), duration
+                # is what the voice-message UI actually uses.
+                "org.matrix.msc3245.voice": {},
+                "org.matrix.msc1767.audio": {
+                    "duration": duration or 0,
+                    "waveform": _VOICE_WAVEFORM,
+                },
             },
         )
         if isinstance(send, nio.RoomSendError):

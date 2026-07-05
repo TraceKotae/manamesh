@@ -7,12 +7,16 @@ The briefing is a two-phase, source-agnostic pipeline over obsidianbuddy:
             producer: refetch the Kestra manifest's message-ids READ-ONLY, stage the
             bodies in git-excluded _email/, and have a NO-NETWORK agent write an
             importance-weighted summary section.
-  ASSEMBLE  briefing_assemble (deterministic — no agent, no usage-gate spend) merges
-            whatever sections exist for the date into vault/Briefing/<date>.md
-            (obsidianbuddy's own publish CI renders it), then BEST-EFFORT speaks it:
-            tts portal target=briefing (the wav lands in /tank/media/briefings for
-            Jellyfin/Nextcloud AND is fetched back) -> m.audio voice message + text
-            ping into the daily room.
+  ASSEMBLE  briefing_assemble merges whatever sections exist for the date into
+            vault/Briefing/<date>.md (deterministic — obsidianbuddy's own publish CI
+            renders it), then BEST-EFFORT speaks it: the morning's SECOND AI call
+            adapts the note into an ENGLISH spoken script (German items sound mangled
+            through Kokoro's English voice; times/numbers are untouchable and any
+            failure falls back to the untranslated strip) -> tts portal
+            target=briefing, format=opus (the artifact lands in /tank/media/briefings
+            for Jellyfin/Nextcloud AND is fetched back) -> MSC3245 VOICE MESSAGE
+            (survives app backgrounding, unlike a file attachment) + text ping into
+            the daily room.
 
 Adding a source later = drop another section file before assembly (a Kestra flow
 for deterministic sources, another handler for agentic ones) — the assembler and
@@ -322,7 +326,7 @@ def handle_briefing_assemble(
 
     # --- everything below is BEST-EFFORT: the committed note is the deliverable;
     # audio and pings must never fail the job. ---
-    audio_ok = _speak_and_deliver(api_client, config, date, note_text)
+    audio_ok = _speak_and_deliver(api_client, config, date, note_text, profile, job)
 
     note_url = _note_url(config, profile, date)
     ping = f"📰 Morning briefing for {date} is ready: {note_url}"
@@ -371,7 +375,8 @@ def _merge_sections(date: str, sections: dict[str, str]) -> str:
 
 def strip_for_speech(markdown: str) -> str:
     """Flatten the briefing markdown into TTS-friendly prose: links keep their
-    text, headings become short sentences, list markers and emphasis drop."""
+    text, headings become short sentences, list markers, emphasis and emoji
+    drop (calendar titles carry 👍/🔒 markers the engine would vocalize)."""
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", markdown)   # [text](url) -> text
     text = re.sub(r"(?m)^#{1,6}\s*(.+?)\s*$", r"\1.", text)     # heading -> sentence
     text = re.sub(r"(?m)^\s*[-*+]\s+", "", text)                # list markers
@@ -380,6 +385,9 @@ def strip_for_speech(markdown: str) -> str:
     text = re.sub(r"\*{1,2}([^*]+)\*{1,2}", r"\1", text)        # emphasis
     text = re.sub(r"(?m)^\s*(---|___|\*\*\*)\s*$", "", text)    # rules
     text = re.sub(r"https?://\S+", "", text)                    # stray bare URLs
+    text = re.sub(                                              # emoji / symbols
+        "[\U0001F000-\U0001FAFF\u2190-\u2BFF\uFE0F\u200D]", "", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
@@ -391,27 +399,63 @@ def _spoken_date(date: str) -> str:
         return date
 
 
+def _english_speech_script(
+    body: str, config: Settings, profile: VaultProfile, job_id: str
+) -> str | None:
+    """The morning's SECOND (and last) AI call: adapt the written note into a
+    natural ENGLISH spoken script — Kokoro has no German voice, and Daniel's
+    German calendar/mail items sound mangled through an English one. Hard
+    constraints in the prompt: times, dates, numbers, names and counts are
+    untouchable; nothing added or dropped. BEST-EFFORT: None on any failure or
+    a suspiciously short answer — the caller falls back to the untranslated
+    strip (today's behavior), so a flaky agent can only cost pronunciation,
+    never the voice message."""
+    try:
+        from claude.prompt import PROMPTS_DIR
+        system = (PROMPTS_DIR / "briefing_speech.md").read_text(encoding="utf-8")
+        prompt = f"{system}\n\n<briefing_note>\n{body}\n</briefing_note>"
+        script = run_claude_code(
+            prompt, config, profile,
+            os.path.join("/data/web-fetches", f"{job_id}-speech.log"),
+            timeout=900,
+        ).strip()
+        if len(script) < max(60, len(body) // 4):
+            logger.warning("speech script suspiciously short (%d chars); falling back",
+                           len(script))
+            return None
+        return script
+    except Exception:  # noqa: BLE001 — best-effort by contract
+        logger.exception("speech-script adaptation failed; falling back")
+        return None
+
+
 def _speak_and_deliver(
-    api_client: Bee1Client, config: Settings, date: str, note_text: str
+    api_client: Bee1Client, config: Settings, date: str, note_text: str,
+    profile: VaultProfile, job: dict,
 ) -> bool:
-    """TTS the report and voice-message the daily room. True on full success;
-    every failure is logged and swallowed (best-effort by contract)."""
+    """TTS the report (as an English spoken script, ogg/opus) and voice-message
+    the daily room. True on full success; every failure is logged and swallowed
+    (best-effort by contract)."""
     if not config.tts_url:
         logger.info("TTS_URL not set; skipping the spoken briefing")
         return False
     body = note_text.split("\n", 1)[1] if note_text.startswith("#") else note_text
+    script = _english_speech_script(body, config, profile, job["id"])
     speech = f"Good morning. Your briefing for {_spoken_date(date)}.\n\n" + \
-        strip_for_speech(body)
+        strip_for_speech(script or body)
     try:
+        # opus: Kokoro-native, ~1/6th the wav size, and the format Matrix
+        # voice messages (MSC3245) want — Jellyfin plays it fine off the tank.
         audio = TtsClient(config.tts_url).synthesise(
             speech, target="briefing", filename=f"{date}_morning-briefing",
+            fmt="opus",
         )
     except Exception:  # noqa: BLE001 — best-effort by contract (TtsError included)
         logger.exception("briefing TTS failed for %s", date)
         return False
     try:
         os.makedirs(AUDIO_DROP_DIR, exist_ok=True)
-        audio_path = os.path.join(AUDIO_DROP_DIR, f"{date}_morning-briefing.wav")
+        audio_path = os.path.join(AUDIO_DROP_DIR, f"{date}_morning-briefing.opus")
         with open(audio_path, "wb") as f:
             f.write(audio)
         ok = api_client.send_audio_notification(

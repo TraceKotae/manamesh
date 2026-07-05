@@ -12,13 +12,19 @@ the *add-a-source recipe*.
 ~07:05 email_digest ── refetch ids READ-ONLY → _email/ staging → NO-NETWORK agent writes
         briefing/sections/<date>/email.md ── chains <date>__briefing.json (same commit
         + direct enqueue)
-~07:10 briefing_assemble (deterministic, no agent) ── merges sections → vault/Briefing/<date>.md
-        (repo CI publishes) ── tts target=briefing → /tank/media/briefings/<date>_morning-
-        briefing.wav ── m.audio voice message + text ping → the daily room
+~07:10 briefing_assemble ── merges sections → vault/Briefing/<date>.md (deterministic;
+        repo CI publishes) ── AI call #2: English SPOKEN SCRIPT (German items translated,
+        times/numbers untouchable, falls back to the raw strip on failure) ── tts
+        target=briefing format=opus → /tank/media/briefings/<date>_morning-briefing.opus ──
+        MSC3245 VOICE MESSAGE + text ping → the daily room
 ```
 
-Everything after the committed note is **best-effort**: a tts/Matrix failure costs the
-voice message, never the briefing.
+Two AI calls per morning, total: the email summary and the speech-script adaptation —
+sections, merge, gap math and TTS are all deterministic. Everything after the committed
+note is **best-effort**: a script/tts/Matrix failure costs (at most) the voice message,
+never the briefing. The audio is a real Matrix **voice message** (ogg/opus + the MSC3245
+fields), so playback survives app backgrounding/screen lock — a plain m.audio attachment
+does not.
 
 ## The section contract (the whole expandability story)
 
