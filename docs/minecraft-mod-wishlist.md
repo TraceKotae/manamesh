@@ -187,6 +187,15 @@ from scratch:
   talrey/CreateDeco#277 — installing it makes Aeronautics propellers INVISIBLE) and Create:
   Interiors (open aesefficio/CreateInteriorsMod#58 — chairs can't be sat on in contraptions under
   Create 6.0.10; a community datapack workaround exists in-thread if wanted sooner).
+- **Tinkers' Construct (player ask 2026-07-05): OUT — no official 1.21.1 exists and none is
+  coming**: SlimeKnights' official releases stop at 1.20.1 and the repo has NO 1.21 branch even
+  started (checked live — unlike Botania/Blood Magic, which at least have WIP porting branches);
+  every "Tinkers 1.21.1" in the wild is a third-party port = the Steam 'n' Rails rule. If the
+  itch is MODULAR TOOLS: the living same-niche alternative is **Silent Gear** `4.2.1.1`
+  (SilentChaos512, canonical, NF-1.21.1 release line current 2026-05) — UNVETTED (real worldgen:
+  nether crimson iron, End azure silver, wild flax — retrofit paths + Sable coexistence TBD
+  before any yes). If the itch is THE SMELTERY: ore-processing is already Create's
+  crushing/washing arc — a second ore-doubling system would fight the pack's core loop.
 - **Bench + explicit rejections (Daniel 2026-07-05)**: Create Ore Excavation `1.6.8` and
   Create Sifting `2.2.2` + Mechanical Extruder `2.2.1-6.0.10` **REJECTED** (all verified-viable —
   pins recorded here so a re-proposal starts warm; oierbravo's pair shares `mechanicals-lib`,
