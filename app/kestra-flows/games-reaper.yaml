@@ -27,8 +27,11 @@ tasks:
     # (Ops note: for a long player-less maintenance run — e.g. a Chunky pregen — bump
     # idle_minutes temporarily by PR, then revert; done 2026-07-03 for the launch-world pregen.
     # Comments stay OUTSIDE the block scalar: anything inside `body: |` is sent as the HTTP body.)
+    # ⚠ TEMPORARY (2026-07-05): idle_minutes 20 → 720 for the DH LOD pregen (live server, players
+    # on — LOW_IMPACT preset). REVERT to 20 when the pregen is done: git revert this commit.
+    # One knob covers ALL game servers (minecraft + factorio) — /v1/reap evaluates every one.
     body: |
-      {"idle_minutes": 20, "grace_minutes": 15}
+      {"idle_minutes": 720, "grace_minutes": 15}
 
   # One push per reap that actually stopped something — the ADR-0033 visibility line for
   # autonomous stops. ntfy has no app-level auth (the mesh grant srv_acc_ntfy -> scar_ntfy:443
@@ -44,7 +47,7 @@ tasks:
         headers:
           X-Title: "games reaper"
           X-Tags: "zzz"
-        body: "stopped after >=20 min empty: {{ json(outputs.reap.body).stopped }}"
+        body: "stopped after >=720 min empty: {{ json(outputs.reap.body).stopped }}"
 
 triggers:
   # UTC, every 10 minutes, NO window skips: the reap call is msa2-local (kestra pod -> msa2's
