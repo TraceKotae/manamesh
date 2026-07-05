@@ -97,6 +97,12 @@ chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wis
   - gVisor: no known sqlite blockers (single-process WAL; the shaded sqlite-jdbc extracts its
     native lib to /tmp, exec-capable in itzg — fine). Canary: DH's "slow WAL flush" warning in
     the server log.
+- **Day/night cycle (pack 0.14.0)**: Better Days stretches days to 2x vanilla, nights untouched.
+  Config = `/var/lib/games/minecraft/config/betterdays-common.toml` (846-owned, **boot-time read
+  — no hot reload**): `[time]` `speedMethod="RATIO"`, `daySpeed=0.5` (lower = longer; 0.333 = 3x),
+  `nightSpeed=1.0`; `[sleep]` `enableSleepFeature=false` keeps vanilla bed-skip (the mod's own
+  sleep system would replace it with acceleration voting). ⭐ NeoForge persists the day-speed in
+  level data — if the mod is ever REMOVED, run `/neoforge day speed set default` once.
 - **Version bumps**: the MC/NeoForge/pack trio and the image tag move by deliberate PR only —
   server and every friend's client must move together (itzg's `java21` variant matters: MC
   1.21.1 needs Java 21, and the image's `latest` is already Java 25). **Renovate is disabled for
