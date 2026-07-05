@@ -88,6 +88,20 @@ services:
       #     command read GET /usage here. scar_claude_usage's mesh IP (S2S, no DNS;
       #     stable via its nb-state). VERIFY at E2E; re-resolve on re-enrollment. ---
       CLAUDE_USAGE_URL: http://100.94.234.125:8080
+      # --- tts portal over the mesh (ADR-0043/0046): briefing_assemble submits the
+      #     spoken morning report here (srv_acc_tts -> scar_tts:8000). The scar_tts
+      #     sidecar's mesh IP (S2S, no DNS; stable via its nb-state). Best-effort:
+      #     a TTS failure never fails the briefing job. ---
+      TTS_URL: http://100.94.23.126:8000
+      # --- mailmesh (ADR-0046 cycle 3): the gmail.readonly DIGEST credential — the
+      #     email_digest handler refetches the briefing ids read-only (the modify
+      #     token stays kestra-only, the scope split). All values BASE64 (the
+      #     mailmesh sops convention); the handler decodes. Optional (:-): a missing
+      #     value degrades to a failing email job, never a dead pod (the
+      #     OBSIDIANAI_INFRA_GITLAB_TOKEN posture). ---
+      MAILMESH_CLIENT_ID_B64: ${MAILMESH_CLIENT_ID_B64:-}
+      MAILMESH_CLIENT_SECRET_B64: ${MAILMESH_CLIENT_SECRET_B64:-}
+      MAILMESH_DIGEST_REFRESH_TOKEN_B64: ${MAILMESH_DIGEST_REFRESH_TOKEN_B64:-}
       WHISPER_REQUEST_TIMEOUT: "86400"   # long sessions; the live pipeline's value
       # --- vault profiles: MOUNTED, not baked (the Dockerfile COPYs only src/). ---
       VAULT_PROFILES_PATH: /config/vault-profiles.yaml

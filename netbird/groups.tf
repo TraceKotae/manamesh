@@ -354,11 +354,14 @@ resource "netbird_group" "srv_acc_claude_usage" {
 # auto_groups only seed at registration, so its membership is declared HERE — NOT seeded by the kestra key
 # (which carries only scar_kestra). kestra flows POST jobs via io.kestra.plugin.core.http.Request from the
 # WORKER netns (the matrix-notify precedent), so the sidecar is what reaches the portal. Machine-to-machine;
-# humans never here (ADR-0013). Later TTS clients (obsidianai voice replies, audiobooks) join with a
+# humans never here (ADR-0013). Later TTS clients (audiobook producers, D&D narration) join with a
 # one-line peers append. (kestra data source: dns.tf.)
 resource "netbird_group" "srv_acc_tts" {
-  name  = "srv_acc_tts"
-  peers = [data.netbird_peer.kestra.id]
+  name = "srv_acc_tts"
+  peers = [
+    data.netbird_peer.kestra.id,
+    data.netbird_peer.obsidianai.id, # briefing_assemble -> tts:8000 (the spoken morning report, ADR-0046)
+  ]
 }
 
 # acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 (Phase 8, ADR-0028) — the game
