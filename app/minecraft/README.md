@@ -92,11 +92,23 @@ chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wis
     `twilightforest:twilight_forest`; (4) the 03:16 backup stop interrupts a running pregen —
     re-issue after, finished LODs fast-forward; (5) revert the reaper PR,
     `dh config common.threadPreset BALANCED`.
+  - **Status: overworld pregen DONE 2026-07-05** (radius 384, ~5.3 h at LOW_IMPACT on the live
+    server, final LOD db 2.0 GB). **Twilight Forest deliberately skipped** (Daniel): DH's
+    distant generator is per-dimension and fills LODs on demand around players — no ritual
+    needed for secondary dimensions. Re-run the ritual only after huge exploration pushes.
   - **Chunky is NOT part of this** — FEATURES-mode pregen self-generates LODs, and the DH wiki
     discourages Chunky-driven LOD building (hole risk); disable DH if Chunky ever runs.
   - gVisor: no known sqlite blockers (single-process WAL; the shaded sqlite-jdbc extracts its
     native lib to /tmp, exec-capable in itzg — fine). Canary: DH's "slow WAL flush" warning in
     the server log.
+- **Server datapack (recipes-as-code)**: `./datapacks/manamesh` is ro-mounted into
+  `world/datapacks/` — Create-native recipe gap fills, currently ONE recipe: milling
+  limestone → calcite (base Create makes limestone renewably: flowing lava + honey, verified
+  in Create 1.21.1 `AllFluids.java`; the dead createzac mod's mechanic without the mod).
+  Recipes live-sync to clients at login (zero client downloads; JEI lists them). ⚠ Any
+  app/minecraft file change — datapack, README, compose, pack — is a pod-unit input
+  (`dir = ../../app/minecraft` is one store path): a merged PR **bounces a RUNNING server**
+  at deploy-apply; warn players / time the merge.
 - **Day/night cycle (pack 0.14.0)**: Better Days stretches days to 2x vanilla, nights untouched.
   Config = `/var/lib/games/minecraft/config/betterdays-common.toml` (846-owned, **boot-time read
   — no hot reload**): `[time]` `speedMethod="RATIO"`, `daySpeed=0.5` (lower = longer; 0.333 = 3x),

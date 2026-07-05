@@ -102,6 +102,11 @@ services:
     volumes:
       - /var/lib/games/minecraft:/data                 # world + installed mods + itzg state (msa2 NVMe, ADR-0014)
       - ./pack:/pack-src:ro                            # the packwiz manifest (pack-as-code)
+      # Server datapack (recipes-as-code): Create-native recipe gap fills — currently milling
+      # limestone -> calcite (rides base Create's honey+lava->limestone fluid genesis). Recipes
+      # sync to clients at login: zero client downloads, JEI lists them. Datapack edits change
+      # the app store path -> the pod bounces at deploy like any pack change (time merges).
+      - ./datapacks/manamesh:/data/world/datapacks/manamesh:ro
       - ${MINECRAFT_RCONPW_FILE:?set MINECRAFT_RCONPW_FILE (sops secret path -> EnvironmentFile in services.nix)}:/run/rconpw:ro
       # BlueMap (ADR-0045 cycle 2): declarative config overrides (sparse HOCON, RO — BlueMap
       # only generates-if-absent) + the shared tile/webapp dir the games nginx serves statically

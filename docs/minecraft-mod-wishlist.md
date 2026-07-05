@@ -254,6 +254,18 @@ Create bundles Flywheel/Ponder/Registrate jar-in-jar; Sable embeds Veil — noth
 | ✅ | BlueMap | 3D browser map of the world → **map.manamesh.org** | player request (2026-07-03); official (BlueColored), **5.7-neoforge** pinned (the 1.21.1 line is final-but-frozen — matches our frozen stack), MIT, `side=server`; **external-static mode**: tiles + live-player JSON written to a shared host dir served by the games nginx → the map works while the server SLEEPS (browse → get hyped → click start); tiles are regenerable cache, deliberately outside the backup; ⭐ **Dynmap disqualified — no NeoForge build has ever existed** (the real fallback is squaremap, official 2D); moving contraptions are entities → invisible on the map (by design; static factories render with real textures); `create-bluemap` train-marker addon = third-party, out by the official-only rule |
 | ✅ | Chunky | world pregeneration | **re-added on the anticipated revisit** (Daniel, 2026-07-03): Distant Horizons makes ungenerated terrain visibly empty, and pregen removes the chunk-streaming bottleneck at flight speed; canonical pop4959 upload, 1.4.23 NF 1.21.1, `side=server` (op tool — clients never download it); inert until `/chunky` commands; ⭐ 2026-07-05 correction (DH-server cycle): `/dh pregen` (FEATURES mode) self-generates LODs WITHOUT persisting chunks — Chunky is NOT needed for vistas, and the DH wiki discourages Chunky-driven LOD building (hole risk; disable DH if Chunky runs). Chunky stays for real-chunk pregen only (e.g. if INTERNAL_SERVER mode is ever wanted) |
 
+## Recipe gaps — filled by the server datapack, not mods (2026-07-05 →)
+
+Policy: when players hit a "this material isn't farmable" wall and the mechanic exists in the
+Create ecosystem as a tiny addon, prefer a **server-datapack recipe** over the mod — zero new
+supply-chain surface, zero client downloads (recipes sync at login, JEI lists them), and
+`app/minecraft/datapacks/manamesh/` is the recipes-as-code home (ro-mounted into
+`world/datapacks/`).
+
+| Gap | Verdict | Fill |
+|---|---|---|
+| **Calcite generator** (player ask 2026-07-05) | ❌ createzac ("Create: Zinc And Calcite") REJECTED — Forge-only, 1.20.1-only (no NeoForge 1.21.1 build exists), dormant since 2024-06, no source repo, ARR | ✅ datapack `manamesh:milling/limestone_to_calcite` (`create:milling`, 250 ticks, 1:1) riding **base Create's renewable limestone**: flowing lava + honey → limestone (verified in Create 1.21.1 source, `AllFluids.java` FluidInteractionRegistry; source lava → obsidian). Full chain: honey farm + lava → limestone generator → drill → millstone/crushing wheels → calcite. In-pack alternates for context: Occultism can crush calcite→dust→crystallize back (round-trip, tier-3 spirit), Terralith surface-calcite biomes minable via Nature's Compass — the datapack makes it Create-native as asked |
+
 ## Shaders tier — client-side opt-in (the biggest player ask; added 2026-07-05, pack 0.13.0)
 
 The most client-side tier in the pack: `side = "client"` everywhere (the server's installer
