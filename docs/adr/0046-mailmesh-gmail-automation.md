@@ -142,10 +142,14 @@ never-trash) is **superseded** by Daniel's actual sorting logic, ported from the
 expands the rules himself; live evidence made the category fallback moot anyway — his account has
 tabs off, so messages carry no CATEGORY_* labels). One flow, two schedules:
 
-- **Intake + early (\*/5, skipping 03–04 UTC):** new inbox mail (newer_than:1d) gets his existing
-  `unsorted` tag. EARLY sender rules act immediately (one sender → **TRASH**, linkedin → `linkedin`);
-  early-sorted mail loses `INBOX` + `unsorted` on the spot. Already-tagged mail is re-evaluated
-  each tick, so a new early rule catches yesterday's mail within ~5 min.
+- **Intake + early (\*/5, skipping 03–04 UTC):** every not-yet-tagged inbox mail gets his
+  existing `unsorted` tag — the WHOLE inbox is the staging area (Daniel's correction after the
+  first live runs; the original newer_than:1d intake bound left his 401-mail inbox untouched).
+  The tag itself is the watermark (`in:inbox -label:unsorted`), an initial backlog drains at
+  300/tick, and steady-state ticks see only new arrivals. EARLY sender rules act immediately
+  (one sender → **TRASH**, linkedin → `linkedin`); early-sorted mail loses `INBOX` + `unsorted` on the
+  spot. Already-tagged mail is re-evaluated at the daily sweep (both tables), so a newly added
+  early rule catches previously tagged mail next morning at the latest.
 - **Daily (06:33 Europe/Berlin):** FIRST the **briefing snapshot** — everything still
   `unsorted newer_than:1d`, which by the tag mechanics is exactly *received-in-24h minus
   early-sorted minus trashed* (early-sorted mail is deliberately NOT briefed — Daniel) →
