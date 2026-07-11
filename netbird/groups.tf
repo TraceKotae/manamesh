@@ -123,6 +123,13 @@ data "netbird_peer" "me_winmain" { name = "WinMain" }
 # archsurfer had: nextcloud, gitlab, matrix, livekit. No *-users.nix half — Daniel's own device,
 # his app accounts already exist, so this is mesh reach only (the WinMain precedent).
 data "netbird_peer" "me_nixsurfer" { name = "nixsurfer" }
+# Fourth friend, Daniel's mum Margaret — enrolled 2026-07-11 (PR-2 of her onboarding), the
+# Nextcloud audience. Peer names are the device-reported hostnames, exact case (the GitHubPi
+# lesson): the Android phone came up as "android-example", the NixOS laptop as "meglaptop" — both unique
+# on the mesh, both inert (All + their frd_mum_* group only) and passing acc_baseline at
+# enrollment (Android 15 / NB 0.71.0; NixOS 26.05 / NB 0.71.4), verified via the peers API.
+data "netbird_peer" "mum_phone" { name = "android-example" }
+data "netbird_peer" "mum_laptop" { name = "meglaptop" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
@@ -134,6 +141,8 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.daniel_pixel6.id, # the oriole-DNS-debug twin + Daniel's mobile NC access
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop Nextcloud access)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (Nextcloud web/sync from NixOS)
+    data.netbird_peer.mum_phone.id,     # mum's Android phone (Margaret)
+    data.netbird_peer.mum_laptop.id,    # mum's NixOS laptop (Margaret)
   ]
 }
 

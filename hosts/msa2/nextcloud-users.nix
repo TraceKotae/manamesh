@@ -56,6 +56,17 @@ let
       groups = [ ];
       enabled = true;
     };
+    # Margaret — Daniel's mum, fourth friend (2026-07-11). Mesh side: frd_mum_{phone,laptop}
+    # peers in acc_nextcloud.peers (this same PR), two devices (Android phone + NixOS laptop)
+    # sharing this one account. Mesh slug is "mum" but the account uid is "margaret" (group slug
+    # ≠ account uid — the robin→roberta precedent). Invite → margaret@example.org; she sets her own
+    # password from the link (no account secret in git/sops).
+    margaret = {
+      displayName = "Margaret";
+      email = "margaret@example.org";
+      groups = [ ];
+      enabled = true;
+    };
   };
 
   occ = "${pkgs.docker}/bin/docker exec -u 33 nextcloud-app php occ";
