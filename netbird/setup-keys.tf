@@ -555,6 +555,37 @@ resource "netbird_setup_key" "sven_mainpc" {
   ]
 }
 
+# mum-* — the FOURTH FRIEND (2026-07-11; new-user-onboarding.md): Daniel's mum Margaret, two
+# devices (Android phone + Linux laptop), the Nextcloud audience. Same contract as the
+# robin-/kira-/sven-* keys: one-off (one key = one device, then spent — ADR-0013) and PERSISTENT
+# (a phone/laptop sits offline daily; must not auto-remove). auto_groups carry the frd_* identity
+# ONLY — acc_nextcloud is peers-managed, so a seed there is un-codified drift the reconcile strips
+# within ~5 min (the srv_acc_whisper lesson). Until the PR-2 merge appends the enrolled peers to
+# acc_nextcloud.peers the devices are INERT (default-deny + no DNS distribution) — that reviewed
+# merge IS the manual-approval gate (ADR-0002 amendment). Values are read on the applier
+# (`sudo manamesh-tofu output -raw setup_key_mum_<phone|laptop>`) and handed over out-of-band.
+resource "netbird_setup_key" "mum_phone" {
+  name           = "frd-mum-phone"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (a phone sits offline daily; must not auto-remove)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_mum_phone.id,
+  ]
+}
+
+resource "netbird_setup_key" "mum_laptop" {
+  name           = "frd-mum-laptop"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (a laptop is frequently asleep/offline; must not auto-remove)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_mum_laptop.id,
+  ]
+}
+
 # winmain — Daniel's OWN PC, Windows side (2026-06-14; new-user-onboarding.md). The dual-boot
 # twin of nixmain (NixOS = the admin workstation): same physical host, separate OS install, so a
 # SEPARATE peer/WireGuard identity that is offline whenever Daniel is booted into NixOS. Onboarded

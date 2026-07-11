@@ -34,6 +34,14 @@ resource "netbird_group" "frd_kira_mainpc" { name = "frd_kira_mainpc" } # Kira's
 # sven-* — the THIRD FRIEND (2026-07-03; new-user-onboarding.md): the minecraft audience
 # (ADR-0045 cycle 2 gate). Identity only, like every frd_* group.
 resource "netbird_group" "frd_sven_mainpc" { name = "frd_sven_mainpc" } # Sven's Windows PC
+
+# mum-* — the FOURTH FRIEND (2026-07-11; new-user-onboarding.md): Daniel's mum Margaret, two
+# devices (Android phone + Linux laptop), the Nextcloud audience. Identity only, like every frd_*
+# group — capability lands declaratively in PR-2 (acc_nextcloud.peers) once both devices enroll.
+# NOTE: the mesh slug is "mum" but her Nextcloud account uid is "margaret" — group slug ≠ account
+# uid (the robin→roberta precedent; the slug is just the per-machine revocation unit).
+resource "netbird_group" "frd_mum_phone" { name = "frd_mum_phone" }   # Margaret's Android phone
+resource "netbird_group" "frd_mum_laptop" { name = "frd_mum_laptop" } # Margaret's Linux laptop
 # Daniel's OWN PC, Windows side ("WinMain"), 2026-06-14 — the dual-boot twin of nixmain
 # (NixOS = the admin workstation): same physical host, separate OS install, so a separate
 # peer that is offline whenever Daniel is booted into NixOS. Identity only like every frd_*
