@@ -439,8 +439,8 @@ resource "netbird_group" "srv_acc_monitor" {
 # traffic out through Mullvad (NetBird's per-device exit-node toggle; account-wide Auto-Apply stays
 # OFF). NOT a service-access group — there is no scar_exit:443 surface; the only policy is the
 # NetBird-minimum acc_exit -> scar_exit ICMP routing-peer reachability (policies.tf), posture-gated
-# like every human grant. Pilot: Daniel's phone ONLY; more of his devices are a one-line peers
-# append — friends are NEVER added here (this is personal egress obfuscation, the acc_vault
+# like every human grant. Daniel's personal devices only (phone + nixsurfer hybrid); adding more
+# of his devices is a one-line peers append — friends are NEVER added here (personal egress obfuscation, the acc_vault
 # posture); NEITHER is nixmain — the admin workstation must keep INDEPENDENT egress, since a down
 # exit pod = no internet for an exit-USING device and the pod is on msa2 (so msa2-down kills both;
 # app/exit/README.md "Availability"). Declarative membership (the phone enrolled long ago;
@@ -449,6 +449,7 @@ resource "netbird_group" "acc_exit" {
   name = "acc_exit"
   peers = [
     data.netbird_peer.daniel_pixel6.id, # pilot device (ADR-0037); opts in via the NetBird app
+    data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer hybrid; opts in via the NetBird client (not nixmain — SPOF caveat OK)
   ]
 }
 
