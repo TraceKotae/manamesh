@@ -1,0 +1,150 @@
+# edgewalk-archive-one (ADR-0047) — archive ONE edgewalk pipeline's build binaries into Nextcloud.
+#
+# Called once per pipeline id by edgewalk-artifacts' ForEach (input pipeline_id). Split OUT of the
+# parent loop so every task is TOP-LEVEL: inside a ForEach, sibling outputs are iteration-scoped
+# ({{ outputs.x[taskrun.value] }}) and that breaks across nested If gates — as a subflow,
+# {{ outputs.get_jobs.body }} / {{ outputs.map.vars.* }} / {{ outputs.dl_*.uri }} all resolve plainly.
+#
+# All GitLab + host-folder I/O is NATIVE worker-JVM tasks (mesh + /artifacts are worker-only). The one
+# Python step (map) is PURE LOGIC in the exec sandbox (--network none): it reads the jobs JSON from env
+# and emits the export job ids + destination paths. The secret + the fs.local allowed-paths are
+# namespace/instance-wide, so they apply here exactly as in the parent.
+id: edgewalk-archive-one
+namespace: manamesh
+
+inputs:
+  - id: pipeline_id
+    type: STRING
+
+variables:
+  api: "https://gitlab.manamesh.org/api/v4"
+  project: "edgewalk%2Fedgewalk"
+  base: "/artifacts"
+
+tasks:
+  # jobs for this pipeline (WORKER JVM, mesh). Each job carries its `pipeline` object (sha/ref/
+  # created_at) — the source of truth for the folder name.
+  - id: get_jobs
+    type: io.kestra.plugin.core.http.Request
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/pipelines/{{ inputs.pipeline_id }}/jobs?per_page=100"
+    method: GET
+    headers:
+      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+    retry:
+      type: constant
+      interval: PT2M
+      maxAttempt: 3
+
+  # PURE LOGIC (sandbox): resolve each export job's id (newest successful with an artifact archive) and
+  # build the destination path. Emits <plat>_job (id or "") + <plat>_dest.
+  - id: map
+    type: io.kestra.plugin.scripts.python.Script
+    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+    env:
+      JOBS_JSON: "{{ outputs.get_jobs.body }}"
+      BASE: "{{ vars.base }}"
+      PID: "{{ inputs.pipeline_id }}"
+    script: |
+      import json, os
+      jobs = json.loads(os.environ.get("JOBS_JSON") or "[]")
+      base = os.environ["BASE"]
+      pid = os.environ["PID"]
+      pl = (jobs[0].get("pipeline") or {}) if jobs else {}
+      ref = (pl.get("ref") or "unknown").replace("/", "-")
+      sha = (pl.get("sha") or "")[:8] or "nosha"
+      date = (pl.get("created_at") or "")[:10] or "nodate"   # YYYY-MM-DD (UTC) from ISO8601
+      folder = "Pipeline %s %s %s (%s)" % (pid, ref, date, sha)
+      # platform -> (job name, destination filename)
+      targets = {
+          "linux":   ("export-linux",   "edgewalk-linux-x86_64.tar.gz"),
+          "windows": ("export-windows", "edgewalk-windows-x86_64.zip"),
+          "android": ("export-android", "edgewalk-android.apk"),
+      }
+      def has_artifact(j):
+          if j.get("artifacts_file"):
+              return True
+          return any(a.get("file_type") == "archive" for a in (j.get("artifacts") or []))
+      best = {}
+      for j in jobs:
+          if j.get("status") == "success" and has_artifact(j):
+              name = j.get("name")
+              if name not in best or j.get("id", 0) > best[name].get("id", 0):
+                  best[name] = j
+      out = {}
+      for plat, (jobname, fname) in targets.items():
+          j = best.get(jobname)
+          out[plat + "_job"] = str(j["id"]) if j else ""
+          out[plat + "_dest"] = base + "/" + folder + "/" + fname
+      print("::" + json.dumps({"outputs": out}) + "::")
+
+  # One download+upload pair per platform, gated on the job existing. allowFailure: a single
+  # missing/expired artifact must not abort the pipeline's archive — best-effort.
+  - id: linux
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ outputs.map.vars.linux_job != '' }}"
+    then:
+      - id: dl_linux
+        type: io.kestra.plugin.core.http.Download
+        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ outputs.map.vars.linux_job }}/artifacts/dist/edgewalk-linux-x86_64.tar.gz"
+        headers:
+          PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+        allowFailure: true
+        retry:
+          type: constant
+          interval: PT2M
+          maxAttempt: 3
+      - id: up_linux
+        type: io.kestra.plugin.fs.local.Upload
+        from: "{{ outputs.dl_linux.uri }}"
+        to: "{{ outputs.map.vars.linux_dest }}"
+        allowFailure: true
+
+  - id: windows
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ outputs.map.vars.windows_job != '' }}"
+    then:
+      - id: dl_windows
+        type: io.kestra.plugin.core.http.Download
+        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ outputs.map.vars.windows_job }}/artifacts/dist/edgewalk-windows-x86_64.zip"
+        headers:
+          PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+        allowFailure: true
+        retry:
+          type: constant
+          interval: PT2M
+          maxAttempt: 3
+      - id: up_windows
+        type: io.kestra.plugin.fs.local.Upload
+        from: "{{ outputs.dl_windows.uri }}"
+        to: "{{ outputs.map.vars.windows_dest }}"
+        allowFailure: true
+
+  - id: android
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ outputs.map.vars.android_job != '' }}"
+    then:
+      - id: dl_android
+        type: io.kestra.plugin.core.http.Download
+        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ outputs.map.vars.android_job }}/artifacts/dist/edgewalk-android.apk"
+        headers:
+          PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+        allowFailure: true
+        retry:
+          type: constant
+          interval: PT2M
+          maxAttempt: 3
+      - id: up_android
+        type: io.kestra.plugin.fs.local.Upload
+        from: "{{ outputs.dl_android.uri }}"
+        to: "{{ outputs.map.vars.android_dest }}"
+        allowFailure: true
+
+# A genuine per-pipeline failure (GitLab error, map crash) is visible here (the parent swallows it via
+# transmitFailed:false to keep the batch going) → the estate Kestra room.
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ edgewalk-archive-one FAILED (pipeline {{ inputs.pipeline_id }}) — https://kestra.manamesh.org/ui/executions/manamesh/edgewalk-archive-one/{{ execution.id }}"

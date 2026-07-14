@@ -13,7 +13,8 @@ This directory holds only the **sops secret** + this README; the moving parts li
 
 | Piece | Where |
 |---|---|
-| The flow (poll → download → write) | `app/kestra-flows/edgewalk-artifacts.yaml` |
+| The flow (poll → dedup → fan out) | `app/kestra-flows/edgewalk-artifacts.yaml` |
+| Per-pipeline archive (jobs → download → write) subflow | `app/kestra-flows/edgewalk-archive-one.yaml` |
 | Host mount into Kestra (`/artifacts`, rw) + `allowed-paths` | `app/kestra/compose.yaml` |
 | Host mount into Nextcloud (`/mnt/edgewalk-ci`, ro) | `app/nextcloud/compose.yaml` (app + cron) |
 | The dir (`2775 33 33`), the secret wiring, the retention timer | `hosts/msa2/services.nix` |
