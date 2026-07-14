@@ -52,23 +52,23 @@ resource "netbird_dns_zone" "manamesh" {
   ]
 }
 
-# Mullvad public no-log DNS for the exit-node users (ADR-0037). Pushed to acc_exit so a device
-# routing through the exit resolves names via Mullvad (no DNS leak); primary = true makes it the
-# resolver for all NON-manamesh.org domains (the zone above wins for mesh names, as a custom zone).
-# 194.242.2.x is Mullvad's PUBLIC resolver — reachable both THROUGH the tunnel and DIRECTLY — so DNS
-# still works when the device toggles the exit OFF (unlike the in-tunnel 10.64.0.1). Consequence: an
-# acc_exit device always uses Mullvad DNS, on- or off-exit (the "full leak prevention" choice).
-resource "netbird_nameserver_group" "mullvad_dns" {
-  name        = "mullvad-dns"
-  description = "Mullvad public DNS for exit-node users (ADR-0037)"
-  enabled     = true
-  primary     = true # resolves every non-manamesh.org domain for acc_exit (domains list is empty)
-  groups      = [netbird_group.acc_exit.id]
-  nameservers = [
-    { ip = "194.242.2.2", ns_type = "udp", port = 53 },
-    { ip = "194.242.2.3", ns_type = "udp", port = 53 },
-  ]
-}
+# NO mesh-pushed resolver for acc_exit — DELIBERATE (ADR-0037, amended 2026-07-14). The original
+# design pushed Mullvad's 194.242.2.x here as a primary udp/53 nameserver, believing it a PUBLIC
+# resolver "reachable both through the tunnel and directly." That belief is FALSE: 194.242.2.x serves
+# plain Do53 ONLY inside a Mullvad tunnel — publicly it is DoT/DoH-only (verified 2026-07-14: udp/53
+# AND tcp/53 to 194.242.2.2 / .3 return nothing off-tunnel; only :853 DoT answers, with a valid cert).
+# NetBird can push only plain udp/53, so a mesh-pushed Mullvad resolver is DEAD whenever a device has
+# the exit toggled OFF. A lenient resolver (Android) silently falls back; systemd-resolved does NOT →
+# dead DNS for every non-mesh name while off-exit, which is a laptop's normal state (this broke
+# nixsurfer, the 2nd exit device, 2026-07-14). So exit-node DNS privacy is a CLIENT concern, NOT a
+# mesh push: point the device's resolver at Mullvad DoT (tls://194.242.2.2#dns.mullvad.net; Android
+# Private DNS = dns.mullvad.net) — reachable on AND off exit, no dependency on the exit pod. The mesh
+# does IP obfuscation; DoT does resolver privacy; the two are decoupled. acc_exit still resolves
+# manamesh.org via the zone above (a separate construct, unaffected); off-exit, non-mesh names use the
+# device's own resolver. Client recipe: app/exit/README.md "DNS". (If this is ever reconsidered: the
+# ONLY mesh-declarative way that works off-exit is a DNS forwarder in the exit pod on its 100.x mesh
+# IP + an acc_exit -> scar_exit udp/53 policy — but that makes the device's DNS depend on the exit pod
+# being up, a worse SPOF than client DoT. Not worth it.)
 
 # Named admin reach for the hosts (e.g. `ssh root@msa2.manamesh.org`), and the
 # first proof of the zone + record + data-source pattern, independent of any pod.

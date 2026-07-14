@@ -41,13 +41,14 @@ Current server: **Gothenburg `se-got-wg-001`** (`185.213.154.66:51819`). Swap by
 3. **B-enable**: `hosts/msa2/services.nix` wires the sops secrets + `manamesh.pods.exit.enable =
    true` + `DOCKER_CONFIG`; create `app/exit/secrets.yaml`. Merge → the pod deploys, the sidecar
    enrolls as peer `exit`.
-4. **Cycle C** (`netbird/`): the `0.0.0.0/0` + `::/0` routes + the Mullvad-DNS nameserver group.
+4. **Cycle C** (`netbird/`): the `0.0.0.0/0` + `::/0` routes. (The mesh pushes **no** resolver — see **DNS** below; ADR-0037 amended 2026-07-14.)
 
 ## Verify (on the phone)
 
 Enable the `exit` exit node in the NetBird app (Android: reconnect once — the DNS-at-establishment
 race). Then: `am.i.mullvad.net` shows the Mullvad IP (`mullvad_exit_ip: true`); a DNS-leak test
-shows Mullvad's resolver; toggling the exit off restores the real IP;
+shows Mullvad's resolver **only if you've set Mullvad DoT client-side** (see **DNS** below);
+toggling the exit off restores the real IP;
 `docker exec exit-egress ip link set mlv0 down` must make traffic **fail**, never show msa2's home IP.
 
 ## Enable / disable for a device
@@ -58,8 +59,8 @@ toggle on the device):
 **Make it available to a device** (one-line PR — the approval gate, ADR-0002):
 - Append the device's enrolled peer to `acc_exit.peers` in `netbird/groups.tf` (it must already be a
   mesh peer). After the next Pi reconcile (~5 min) it receives the `0.0.0.0/0` + `::/0` route as a
-  *selectable* exit node, plus the Mullvad DNS.
-- Revoke: remove it from `acc_exit.peers` — the route + Mullvad DNS drop on the next reconcile.
+  *selectable* exit node.
+- Revoke: remove it from `acc_exit.peers` — the route drops on the next reconcile.
 
 **Use it on the device** (runtime, opt-in — account Auto-Apply is OFF, so it is NEVER automatic):
 - NetBird client → *Exit nodes* / *Use exit node* → select `exit`. On Android, disconnect +
@@ -68,6 +69,25 @@ toggle on the device):
 
 Only `0.0.0.0/0` + `::/0` (internet) is steered; mesh traffic (`100.x`) never goes through the exit.
 
+## DNS
+
+The mesh pushes **no resolver** to `acc_exit` devices (as of 2026-07-14; ADR-0037 amended). Only the
+`manamesh.org` zone is distributed — mesh names resolve; every other name uses the **device's own
+resolver**, on- or off-exit. With the exit ON, those queries ride the Mullvad tunnel like all other
+traffic (the resolver sees a Mullvad IP, not yours).
+
+Why no mesh-pushed Mullvad DNS: `194.242.2.x` answers plain Do53 **only inside a Mullvad tunnel** —
+publicly it is DoT/DoH-only (verified 2026-07-14: `udp/53` + `tcp/53` off-tunnel return nothing; only
+`:853` DoT answers). NetBird can push only plain `udp/53`, so a mesh-pushed Mullvad resolver is dead
+whenever the exit is OFF — it broke `nixsurfer` on systemd-resolved (Android had hidden it by falling
+back to its own resolver). See the ADR-0037 2026-07-14 amendment.
+
+**Want guaranteed no-log Mullvad DNS regardless of exit state?** Set it on the DEVICE as **DoT** —
+publicly reachable, works on and off exit, no dependency on this pod:
+- NixOS (systemd-resolved): `DNS=194.242.2.2#dns.mullvad.net` + `DNSOverTLS=opportunistic`; confirm
+  `manamesh.org` names still resolve on the `netbird` link before switching to strict.
+- Android: Settings → Private DNS → `dns.mullvad.net`.
+
 ## Availability — do NOT put the admin machine (nixmain) on it
 
 The exit is a **single routing peer** (no HA) and the pod runs **on msa2**, so it is *down* whenever
@@ -75,8 +95,8 @@ the pod crashes/redeploys, the Mullvad tunnel drops, a deploy quarantines, **or 
 
 A device with the exit *enabled* when it goes down loses general internet until it recovers or you
 toggle the exit off: the `0.0.0.0/0` route points at a dead peer and the kill-switch fails **closed**
-(no leak, but no internet either). Mesh traffic (`100.x`) and DNS still work (Mullvad's public
-resolver is reachable directly) — but web/egress is gone.
+(no leak, but no internet either). Mesh traffic (`100.x`) and DNS still work — DNS no longer rides the
+exit at all (the device uses its own resolver, or client-side Mullvad DoT) — but web/egress is gone.
 
 ⚠️ **`nixmain` (the admin workstation) must NOT be in `acc_exit` for now.** It is the machine you
 would use to diagnose and fix the estate, and because the pod lives on msa2 a *msa2-down* incident

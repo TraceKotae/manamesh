@@ -4,6 +4,7 @@
 - Date: 2026-06-23
 - Deciders: Daniel
 - Amended: 2026-06-23 — availability/SPOF caveat. The exit is a SINGLE routing peer and the pod runs on msa2, so it is down whenever msa2/the pod is; a device that has it enabled then loses egress until recovery (the kill-switch fails closed — no leak, no internet). Keep the admin workstation (`nixmain`) OUT of `acc_exit`; before any device relies on the exit continuously, add a second routing peer (HA) and/or move the exit off msa2. Enable/disable how-to + this caveat are in `app/exit/README.md`.
+- Amended: 2026-07-14 — **DNS design reversed.** The "full leak prevention" mesh-pushed Mullvad resolver (below) never worked off-exit: `194.242.2.x` serves plain Do53 ONLY inside a Mullvad tunnel — publicly it is DoT/DoH-only (verified: `udp/53` + `tcp/53` to `194.242.2.2`/`.3` return nothing off-tunnel; only `:853` DoT answers, valid cert). NetBird can push only plain `udp/53`, so an `acc_exit` device had dead DNS for every non-mesh name whenever it toggled the exit OFF — Android masked it by falling back to its own resolver, systemd-resolved did not (it broke `nixsurfer`, the second exit device). **Fix: drop the `mullvad_dns` nameserver group** — the mesh pushes NO resolver; off-exit, non-mesh names use the device's own resolver and mesh names still resolve via the `manamesh.org` zone. Guaranteed no-log Mullvad DNS is now a CLIENT concern via **DoT** (`tls://194.242.2.2#dns.mullvad.net`; Android Private DNS = `dns.mullvad.net`) — publicly reachable on AND off exit, no exit-pod dependency. This also retires the `10.64.0.1`-vs-`194.242.2.2` alternative below: both are tunnel-only for Do53, and DoT is the actual answer.
 
 ## Context
 
@@ -44,8 +45,9 @@ OFF) and scoped to one consumer group `acc_exit`. The NetBird-minimum policy (`a
 over ICMP, posture-gated like every human grant) makes the routing peer usable; the route itself
 carries no `access_control_groups`, so a device's internet egress is not per-destination filtered —
 by design, it is an exit node. **Full leak prevention:** a `netbird_nameserver_group` pushes Mullvad's
-public no-log DNS (`194.242.2.2`) to `acc_exit`, IPv6 is routed (`::/0`), and the kill-switch fails
-closed.
+public no-log DNS (`194.242.2.2`) to `acc_exit` *(⚠ SUPERSEDED 2026-07-14 — see the amendment above:
+that plain-Do53 push is unreachable off-exit; no resolver is mesh-pushed now, and Mullvad DNS is done
+client-side as DoT)*, IPv6 is routed (`::/0`), and the kill-switch fails closed.
 
 Pilot scope: the distribution group `acc_exit` holds **one device — Daniel's phone
 (`daniel-pixel6`)**. Adding more of his devices later is a one-line `peers` append; friends are never
@@ -63,9 +65,10 @@ added (this is personal egress obfuscation, the acc_vault / acc_n8n posture).
 - Adds one always-on pod and a Mullvad-account dependency (a generated WireGuard key, rotatable in
   sops). The pod has no inbound mesh surface (identity-only `scar_exit`); nothing reaches it.
 - Verification is on the phone: `am.i.mullvad.net` shows the Mullvad exit IP, a DNS-leak check shows
-  Mullvad's resolver, toggling the exit off restores the real IP (no off-state DNS breakage — the
-  resolver is reachable both ways), and dropping `mlv0` proves the kill-switch (traffic fails rather
-  than leaking msa2's IP).
+  Mullvad's resolver *(only with client-side Mullvad DoT set)*, toggling the exit off restores the
+  real IP *(the original "no off-state DNS breakage — resolver reachable both ways" was WRONG; see the
+  2026-07-14 amendment)*, and dropping `mlv0` proves the kill-switch (traffic fails rather than
+  leaking msa2's IP).
 
 ## Alternatives considered
 
