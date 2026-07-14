@@ -104,6 +104,7 @@ services:
     # (0660, group kestra-exec) — and nothing else (kestra-exec's dirs are 0700). See exec service below.
     group_add:
       - "1100"
+      - "33"                               # www-data gid — write the edgewalk-ci archive dir (2775 33:33 setgid; ADR-0047)
     environment:
       # Non-secret config STRUCTURE; secret VALUES are interpolated in by docker-compose from the sops
       # EnvironmentFile (services.nix) — the same ${VAR} mechanism as app/n8n's ${N8N_DB_PASSWORD}. We
@@ -163,6 +164,21 @@ services:
                     networkMode: none
                     pullPolicy: IF_NOT_PRESENT
                     fileHandlingStrategy: VOLUME
+            # fs.local file tasks are DENY-by-default; allowlist the edgewalk-ci archive dir so the
+            # edgewalk-artifacts flow's WORKER-JVM List/Upload can write it (ADR-0047). These run in
+            # the worker (native tasks), NOT the exec sandbox — the sandbox is off-mesh and couldn't
+            # reach GitLab or a host path anyway. ⭐ the key is kebab-case `allowed-paths` (NOT
+            # allowedPaths) or access silently denies (plugin-fs#219); one entry per task TYPE (unlike
+            # plugins.defaults above, these configurations do NOT prefix-match).
+            configurations:
+              - type: io.kestra.plugin.fs.local.Upload
+                values:
+                  allowed-paths:
+                    - /artifacts
+              - type: io.kestra.plugin.fs.local.List
+                values:
+                  allowed-paths:
+                    - /artifacts
       # Kestra OSS secret backend: a SECRET_<NAME> env (base64) is exposed to flows as {{ secret('NAME') }}.
       # SECRET_MATRIX_TOKEN = the @kestra bot's access token (sops kestra_matrix_access_token, base64),
       # interpolated here by docker-compose from the sops EnvironmentFile (services.nix). It is a DISCRETE
@@ -197,11 +213,18 @@ services:
       # calendar.READONLY (briefing source #2, the calendar-agenda flow): same client, its own
       # narrowest scope — this pod can read the calendar, never write it (the mailmesh split).
       SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN: "${SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN:?set SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN (sops mailmesh_calendar_refresh_token; base64)}"
+      # edgewalk CI artifact archive (ADR-0047; sops app/edgewalk-ci/secrets.yaml edgewalk_gitlab_token,
+      # base64): a project-scoped read_api token on edgewalk/edgewalk. The edgewalk-artifacts flow's
+      # WORKER-side http.Request/Download tasks send it as the `PRIVATE-TOKEN` header to list
+      # pipelines/jobs and pull artifacts over the mesh (srv_acc_gitlab, already granted). Same
+      # SECRET_* base64 mechanism as above; the exec sandbox never sees it (worker-JVM tasks only).
+      SECRET_EDGEWALK_GITLAB_TOKEN: "${SECRET_EDGEWALK_GITLAB_TOKEN:?set SECRET_EDGEWALK_GITLAB_TOKEN (sops edgewalk_gitlab_token; base64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:
       - /var/lib/kestra/storage:/app/storage   # NVMe — Kestra internal storage (task outputs/artifacts)
       - /var/lib/kestra/run:/run/kestra-exec   # the exec sandbox's API socket (DOCKER_HOST); group-gated (group_add 1100)
+      - /var/lib/edgewalk-ci:/artifacts        # ADR-0047 — the edgewalk CI build archive; worker-JVM fs.local.Upload writes here (allowed-paths above), Nextcloud views it via files_external
     healthcheck:                               # readiness on the management port (8081); nothing gates on app *healthy*
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health >/dev/null || exit 1"]
       interval: 15s

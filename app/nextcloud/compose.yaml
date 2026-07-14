@@ -151,6 +151,11 @@ services:
       # (occ files_external, app/jellyfin/README.md) — the EASY UPLOAD path. Daniel
       # uploads here (uid 33 writes); the jellyfin pod reads /tank/media :ro on msa2.
       - /tank/media:/mnt/media
+      # Edgewalk CI build archive (ADR-0047): surfaced as EXTERNAL STORAGE "Edgewalk CI"
+      # (occ files_external, app/edgewalk-ci/README.md) — READ-ONLY here. The Kestra
+      # edgewalk-artifacts flow WRITES it on msa2 NVMe (worker uid 1001 via gid 33, the
+      # 2775 setgid dir), the host retention timer prunes >180d; NC is just a VIEW.
+      - /var/lib/edgewalk-ci:/mnt/edgewalk-ci:ro
       # Worker-pool tuning (config/php-fpm-tuning.conf): raise pm.max_children 5 -> 10,
       # mounted as zz-tuning.conf so it sorts after www.conf and wins. Paired with the
       # upload cap below — both close the 2026-06-21 worker-starvation false outage.
@@ -216,6 +221,7 @@ services:
       - /tank/nextcloud:/data
       - /tank/recordings:/mnt/recordings  # background jobs see the external storage too
       - /tank/media:/mnt/media            # background jobs scan the Media external storage too
+      - /var/lib/edgewalk-ci:/mnt/edgewalk-ci:ro  # background jobs scan the Edgewalk CI external storage too (ADR-0047)
     restart: unless-stopped
 
 volumes:

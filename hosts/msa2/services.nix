@@ -175,6 +175,12 @@
     # member of the kestra-exec GROUP via compose group_add) can traverse it to the group-rw socket.
     "d /var/lib/kestra/exec 0700 1100 1100 -"
     "d /var/lib/kestra/run 0750 1100 1100 -"
+    # edgewalk CI artifact archive (ADR-0047): the Kestra edgewalk-artifacts flow writes each GitLab
+    # pipeline's builds here (worker JVM = uid 1001, joined to gid 33 via compose group_add); Nextcloud
+    # surfaces it READ-ONLY as external storage (uid 33). Owner/group 33 + setgid 2775 so Kestra-written
+    # files inherit gid 33 and www-data can read them. NVMe; a daily host timer prunes >180d
+    # (edgewalk-ci-retention below). Backup-EXEMPT: GitLab-regenerable build outputs.
+    "d /var/lib/edgewalk-ci 2775 33 33 -"
     # ytqueue (the YouTube download portal, ADR-0042): YTPTube runs as 33:33 (the tank/media NFS gid contract),
     # so /config must be 33-owned — else docker creates the bind-mount source as root:root and the app can't
     # write. Holds SQLite history + presets + the auto-updated yt-dlp. The download tree is the NAS tank/media
@@ -1068,6 +1074,11 @@
   sops.secrets."mailmesh_obsidianbuddy_token".sopsFile = ../../app/mailmesh/secrets.yaml;
   # calendar.READONLY (briefing source #2, the calendar-agenda flow — same Google client).
   sops.secrets."mailmesh_calendar_refresh_token".sopsFile = ../../app/mailmesh/secrets.yaml;
+  # edgewalk CI artifact archive (ADR-0047): a project-scoped read_api token on edgewalk/edgewalk
+  # (base64; own sops file, created encrypt-only — no YubiKey). Rendered into the kestra pod env below
+  # as SECRET_EDGEWALK_GITLAB_TOKEN and read by the edgewalk-artifacts flow's WORKER-side http tasks as
+  # {{ secret('EDGEWALK_GITLAB_TOKEN') }} — never the exec sandbox (the mesh is worker-only).
+  sops.secrets."edgewalk_gitlab_token".sopsFile = ../../app/edgewalk-ci/secrets.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1086,6 +1097,7 @@
     SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}
     SECRET_MAILMESH_OBSIDIANBUDDY_TOKEN=${config.sops.placeholder."mailmesh_obsidianbuddy_token"}
     SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_calendar_refresh_token"}
+    SECRET_EDGEWALK_GITLAB_TOKEN=${config.sops.placeholder."edgewalk_gitlab_token"}
   '';
 
   manamesh.pods.kestra = {
@@ -1171,6 +1183,40 @@
           || echo "manamesh-kestra-flows: sync failed (non-fatal; see journal)"
       '';
     };
+
+  # edgewalk-ci retention (ADR-0047): the Kestra edgewalk-artifacts flow archives each GitLab pipeline's
+  # builds into /var/lib/edgewalk-ci/<Pipeline …>/ (surfaced to Nextcloud as the "Edgewalk CI" external
+  # storage). GitLab keeps only each ref's LATEST + a 4-week expiry; this is the durable 180-day tail.
+  # Prune whole pipeline folders older than 180 days by mtime — each folder is written once at archive
+  # time and never touched again, so mtime == archive time. Runs as root; -mindepth/-maxdepth 1 + -type d
+  # means only DIRECT child folders are ever removed, never the base. Deletions surface in Nextcloud on
+  # next browse (the mount's filesystem_check_changes re-scans on access; inotify is dead on host mounts).
+  systemd.services.edgewalk-ci-retention = {
+    description = "Prune Edgewalk CI build-archive folders older than 180 days";
+    serviceConfig.Type = "oneshot";
+    path = [ pkgs.findutils pkgs.coreutils ];
+    script = ''
+      base=/var/lib/edgewalk-ci
+      [ -d "$base" ] || exit 0
+      pruned=$(find "$base" -mindepth 1 -maxdepth 1 -type d -mtime +180 -print -exec rm -rf {} + || true)
+      if [ -n "$pruned" ]; then
+        echo "edgewalk-ci-retention: removed (>180d):"
+        echo "$pruned"
+      else
+        echo "edgewalk-ci-retention: nothing aged out"
+      fi
+    '';
+  };
+
+  systemd.timers.edgewalk-ci-retention = {
+    description = "Daily Edgewalk CI archive retention prune (>180d)";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      Persistent = true;
+      RandomizedDelaySec = "15m";
+    };
+  };
 
   # status — the estate health dashboard (ADR-0033, Increment 4). H2S pod: sidecar + nginx-only,
   # reverse-proxying Gatus on the Pi. Stateless (no DB / data dir, so no tmpfiles) — backup-exempt
