@@ -59,9 +59,10 @@ binaries into `/var/lib/edgewalk-ci/<Pipeline …>/` on msa2 NVMe, surfaced to `
   (single-file GitLab artifact endpoint), **all successful pipelines** on any branch (incl. manual
   FEAT/BUG/HOT). Per-artifact download+upload is `allowFailure` (a missing/expired artifact is
   best-effort, never aborts the batch or spams the error channel).
-- **Poll:** Schedule `*/15 9-23 * * *`, `timezone: Europe/Berlin` (Daniel's working window; also clear
-  of the 03–04 UTC kopia/WAN window). Dedup by folder existence — stateless, survives Kestra's disposable
-  DB, self-heals after an outage. Structural failures → `matrix-notify` (house pattern); no Gatus DMS
+- **Poll:** Schedule `*/15 0,7-23 * * *`, `timezone: Europe/Berlin` (07:00–00:45; no polls 01:00–07:00,
+  which brackets the 03–04 UTC kopia/WAN window ≈04–06 Berlin). `select` bounds evaluation to pipelines
+  active in the **last 7 days** (caps re-checking artifact-less FEAT/BUG pipelines each poll) and dedups
+  by folder existence — stateless, survives Kestra's disposable DB, self-heals after an outage. Structural failures → `matrix-notify` (house pattern); no Gatus DMS
   (a missed archive is benign and must not add a WAN-blip false-alarm source).
 - **Storage & perms:** msa2 NVMe (not the NAS — keeps Kestra off NFS; artifacts are regenerable, so no
   Kopia source, the tank/media precedent). `/var/lib/edgewalk-ci` is `33:33 2775` (setgid); the Kestra
@@ -82,8 +83,8 @@ binaries into `/var/lib/edgewalk-ci/<Pipeline …>/` on msa2 NVMe, surfaced to `
 - **edgewalk stays untouched** — the collection is pull-based from the manamesh side; a `.gitlab-ci.yml`
   or webhook approach was explicitly ruled out to respect that boundary.
 - **Latency, not real-time:** a build is archived within ~15 min of finishing during Daniel's hours;
-  builds made at night land at 09:00. Acceptable for a 4wk–180d archival tail (GitLab serves the latest
-  live).
+  a build finishing in the 01:00–07:00 dead zone lands at 07:00. Acceptable for a 4wk–180d archival tail
+  (GitLab serves the latest live).
 - **First "Kestra writes a host folder" pattern** in the estate — a reusable seam (native `fs.local`
   under an `allowed-paths` allowlist + files_external) for any future flow that needs to hand a service a
   file. The sandbox posture is unchanged: only pure-logic scripts run sandboxed; all I/O stays native.

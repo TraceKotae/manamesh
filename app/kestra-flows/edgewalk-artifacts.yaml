@@ -33,13 +33,14 @@ variables:
   base: "/artifacts"               # the msa2 host mount (allowed-paths in app/kestra/compose.yaml)
 
 triggers:
-  # Every 15 min, 09:00–23:59 Berlin only (Daniel doesn't develop at night). Berlin-local (not UTC) is
-  # the right frame for a "when I'm working" window — Kestra evaluates it DST-aware. The window sits far
-  # from the 03–04 UTC kopia/WAN blip window (≈04–06 Berlin), so no explicit skip is needed. Archival,
-  # not real-time: GitLab already serves each channel's latest build live; this is the 4wk–180d tail.
+  # Every 15 min, 07:00–00:45 Berlin (Daniel works 7am–1am; NO polls 01:00–07:00). Berlin-local (not
+  # UTC) is the right frame for a "when I'm working" window — Kestra evaluates it DST-aware. The 01–07
+  # dead zone contains the 03–04 UTC kopia/WAN-blip window (≈04–06 Berlin), so a poll never hits GitLab
+  # mid-snapshot. Archival, not real-time: GitLab serves each channel's latest build live; this is the
+  # 4wk–180d tail — a build finishing at 00:50 simply lands at 07:00.
   - id: poll
     type: io.kestra.plugin.core.trigger.Schedule
-    cron: "*/15 9-23 * * *"
+    cron: "*/15 0,7-23 * * *"
     timezone: Europe/Berlin
 
 tasks:
@@ -62,9 +63,13 @@ tasks:
     from: "{{ vars.base }}"
     recursive: false
 
-  # 3) PURE LOGIC (sandbox, no network): pipelines that are NOT yet archived → a list of pipeline IDs.
-  #    Dedup by the "Pipeline <id> " folder prefix; the full folder name is rebuilt in the subflow from
-  #    each job's embedded pipeline object, so this step only needs to emit scalar IDs (a clean ForEach).
+  # 3) PURE LOGIC (sandbox, no network): NEW pipelines to archive → a list of ids, under two bounds:
+  #    (a) active in the last 7 DAYS (updated_at) — a pipeline is captured if a poll sees it within a
+  #        week of running, then it drops out; this CAPS the steady-state churn of re-checking
+  #        artifact-less FEAT/BUG pipelines every poll (7d is ample vs the 15-min cadence). (b) not
+  #        already foldered — dedup by the "Pipeline <id> " prefix (stateless; survives the disposable
+  #        DB). The folder name is rebuilt in the subflow from the job's pipeline object, so this step
+  #        emits scalar IDs only (a clean ForEach). Date math is Python (reliable), not Pebble.
   - id: select
     type: io.kestra.plugin.scripts.python.Script
     containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
@@ -73,11 +78,21 @@ tasks:
       EXISTING_NAMES: "{% for f in outputs.existing.files %}{{ f.name }}\n{% endfor %}"
     script: |
       import json, os
+      from datetime import datetime, timedelta, timezone
       pipelines = json.loads(os.environ.get("PIPELINES_JSON") or "[]")
       existing = set(n.strip() for n in os.environ.get("EXISTING_NAMES", "").splitlines() if n.strip())
+      cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+      def recent(p):
+          ts = (p.get("updated_at") or p.get("created_at") or "").replace("Z", "+00:00")
+          try:
+              return datetime.fromisoformat(ts) >= cutoff
+          except ValueError:
+              return True   # unparseable timestamp -> don't silently drop it
       new = []
       for p in pipelines:
           if p.get("status") != "success":
+              continue
+          if not recent(p):
               continue
           pid = p.get("id")
           if pid is None:

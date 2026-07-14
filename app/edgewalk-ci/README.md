@@ -57,8 +57,9 @@ occ files_external:applicable <id> --add-user daniel        # daniel-only (add -
 
 ## How it works (see the flow header for detail)
 
-- **Poll:** every 15 min, 09:00–23:59 Europe/Berlin (Daniel's working window; clear of the 03–04 UTC
-  kopia/WAN window). Dedup by folder existence — stateless, self-heals after a Kestra outage.
+- **Poll:** every 15 min, 07:00–00:45 Europe/Berlin (no polls 01:00–07:00, which brackets the 03–04 UTC
+  kopia/WAN window). `select` only evaluates pipelines active in the last 7 days (caps re-checking
+  artifact-less pipelines), and dedups by folder existence — stateless, self-heals after a Kestra outage.
 - **Native worker-JVM tasks only:** `http.Request`/`Download` (mesh, `PRIVATE-TOKEN`) + `fs.local.List`/
   `Upload` (host folder). The `select`/`map` Python steps are pure logic in the `--network none` sandbox.
 - **Permissions:** the dir is `33:33 2775` (setgid); Kestra's worker (uid 1001) writes via `group_add:
