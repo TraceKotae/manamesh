@@ -277,26 +277,29 @@
   # -> scar_gitlab:443) and uses the docker executor: it mounts the host docker socket to spawn job
   # containers (CONTROL PLANE only — build jobs never get the socket; they build rootless). See
   # app/gitlab-runner/ + ADR-0017 (amended: no socket *in jobs*; runner control-plane socket accepted).
+  # THREE lanes ride this pod since 2026-07-15 (build / pipeline / edgewalk) — the README is the lane map.
   sops.secrets."gitlab_runner_nb_setup_key".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_pipeline_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
+  sops.secrets."gitlab_edgewalk_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
 
   # Sidecar NB_SETUP_KEY (the pod's EnvironmentFile via netbird.keyFile).
   sops.templates."gitlab-runner-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."gitlab_runner_nb_setup_key"}";
 
-  # The runner config.toml with BOTH lanes' glrt- auth tokens injected (replacing the
-  # placeholders in the git-tracked app/gitlab-runner/config.toml — build lane +
-  # pipeline lane since Phase 8 item 2 / P1). Rendered to a FIXED path that the pod
-  # bind-mounts READ-ONLY over /etc/gitlab-runner/config.toml — the tokens never touch
-  # git or the Nix store.
+  # The runner config.toml with all THREE lanes' glrt- auth tokens injected (replacing
+  # the placeholders in the git-tracked app/gitlab-runner/config.toml — build lane +
+  # pipeline lane since Phase 8 item 2 / P1 + the edgewalk lane since 2026-07-15).
+  # Rendered to a FIXED path that the pod bind-mounts READ-ONLY over
+  # /etc/gitlab-runner/config.toml — the tokens never touch git or the Nix store.
   sops.templates."gitlab-runner-config.toml" = {
     path = "/run/secrets/rendered/gitlab-runner-config.toml";
     content = builtins.replaceStrings
-      [ "__RUNNER_TOKEN__" "__PIPELINE_RUNNER_TOKEN__" ]
+      [ "__RUNNER_TOKEN__" "__PIPELINE_RUNNER_TOKEN__" "__EDGEWALK_RUNNER_TOKEN__" ]
       [
         config.sops.placeholder."gitlab_runner_token"
         config.sops.placeholder."gitlab_pipeline_runner_token"
+        config.sops.placeholder."gitlab_edgewalk_runner_token"
       ]
       (builtins.readFile ../../app/gitlab-runner/config.toml);
   };

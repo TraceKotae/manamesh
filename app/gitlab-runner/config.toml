@@ -7,14 +7,17 @@
 # `gitlab-runner run` bootstraps it. We deliberately do NOT `register` (which would mint a fresh
 # runner on every restart). The runner is image-build ONLY (ADR-0017/0020).
 
-# TWO LANES since Phase 8 item 2 (P1, amends the #67 single-lane intent): the build lane
-# (untagged jobs, image builds — serial as ever) and the pipeline lane (jobs tagged
-# `pipeline`: 20h-class transcribes + publish jobs with the sites mount). concurrent=2 +
-# limit=1 per lane means ONE of each may run simultaneously — a multi-hour transcribe can
-# never block an image build, and builds stay serial among themselves. The pipeline
-# runner was created run_untagged=false (GitLab-side), so it can NEVER steal an untagged
-# build job (which would run it with the rw sites mount).
-concurrent = 2
+# THREE LANES (two since Phase 8 item 2 / P1, amending the #67 single-lane intent; the
+# edgewalk lane since 2026-07-15): the build lane (untagged jobs, image builds — serial as
+# ever), the pipeline lane (jobs tagged `pipeline`: 20h-class transcribes + publish jobs
+# with the sites mount), and the edgewalk lane (jobs tagged `edgewalk`: the edgewalk
+# game's flake jobs on a persistent /nix volume). concurrent=3 + limit=1 per lane means
+# ONE of each may run simultaneously — a multi-hour transcribe can never block an image
+# build, an edgewalk export can never queue behind either, and each lane stays serial
+# among itself. The pipeline + edgewalk runners were created run_untagged=false
+# (GitLab-side), so they can NEVER steal an untagged build job (which would run it with
+# the rw sites mount / the warm nix store).
+concurrent = 3
 check_interval = 3
 
 [[runners]]
@@ -77,3 +80,47 @@ check_interval = 3
     # caps keep the lane from ever contending with GitLab or the whisper pod.
     cpus = "8"
     memory = "12g"
+
+# The EDGEWALK lane (2026-07-15): the edgewalk game's flake jobs only — tagged `edgewalk`,
+# registered PROJECT-scoped to edgewalk/edgewalk + locked + run_untagged=false +
+# access_level=not_protected (its FEAT-branch manual exports must run; runner id 3). It
+# exists for ONE reason: a persistent /nix, so the ~2.5GB toolchain closure is pulled
+# once, not per job — edgewalk #491's dotnet-test spent 5710s re-pulling it with
+# cache.nixos.org at ~kB/s, vs the ~100s baseline (#486/#492). Kept OFF the build lane so
+# a persistent writable store never mounts into image builds: a poisoned store path would
+# outlive the job that planted it and ship in edgewalk artifacts (supply-chain crossing).
+# Edgewalk's two plain-Debian jobs (tasks-lint, golden-smoke) deliberately stay untagged
+# on the build lane — no warm store there keeps the smoke gate player-shaped. Edgewalk
+# docs/ci.md "The runner" is the map to this block.
+[[runners]]
+  name = "edgewalk-ci"
+  url = "https://gitlab.manamesh.org"
+  token = "__EDGEWALK_RUNNER_TOKEN__"
+  executor = "docker"
+  limit = 1                # serial among itself — wall-clock parity with the measured baselines
+
+  [runners.docker]
+    # Floor only — every edgewalk job sets image: itself (nixos/nix / debian); same pinned
+    # ref as the other lanes so all three bump together.
+    image = "moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9"
+    privileged = false
+    # Parity with the other lanes (nix's build sandbox wants user-ns/clone freedom; the
+    # apparmor entry stays the documented host-portability no-op). NO /dev/fuse — that is
+    # buildkit-only plumbing; nix/dotnet/godot never open it.
+    security_opt = ["seccomp=unconfined", "apparmor=unconfined"]
+    # Jobs resolve gitlab.manamesh.org (checkout/artifacts/LFS) via docker DNS on the
+    # gitlab sidecar aliases and reach cache.nixos.org/gradle over WAN NAT — same as the
+    # other lanes. Do NOT enable FF_NETWORK_PER_BUILD.
+    network_mode = "manamesh-ci"
+    # ⭐ the point of this lane: /nix persists in a named volume (the executor creates it
+    # on first use; docker seeds it from the job image's /nix). SHARED across
+    # ref-protection levels (FEAT manual exports included) — fine while edgewalk has no
+    # untrusted pushers; revisit before it gains contributors. NO automatic GC,
+    # deliberately: job workspaces leave no GC roots, so any nix-collect-garbage equals a
+    # full wipe — the wipe IS the GC (reset lever: docker volume rm edgewalk-nix; the
+    # next job re-seeds, one cold run). Growth ≈ one ~2.5GB closure per edgewalk
+    # flake-lock bump. Backup-EXEMPT re-seedable cache (README §Backup).
+    volumes = ["edgewalk-nix:/nix"]
+    # Same caps as the build lane — the edgewalk baselines were measured under these.
+    cpus = "8"
+    memory = "8g"
