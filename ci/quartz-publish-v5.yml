@@ -1,0 +1,61 @@
+# ci/quartz-publish-v5.yml — Quartz **v5** publish template (the v5 successor to
+# ci/recording-publish.yml). A content repo includes this CROSS-PROJECT from the
+# monorepo mirror once it has migrated to v5:
+#
+#   include:
+#     project: manamesh/manamesh
+#     ref: main
+#     file: ci/quartz-publish-v5.yml
+#   variables:
+#     SLUG: infra              # site path: <host>/<SLUG>/
+#     SITE: vault              # webroot: /var/lib/sites/<SITE>/<SLUG>/  (dndlog|vault)
+#     CAMPAIGN: infra          # page-title fallback when the repo has no quartz.config.yaml
+#     CONTENT_DIR: vault       # dir built with Quartz (default: vault)
+#
+# Unlike the v4 template this does NOT clone Quartz or npm-ci per build: the
+# quartz-builder image (app/quartz-builder) bakes Quartz v5.0.0 + its deps + the
+# ~42 default plugins at /opt/quartz. We overlay the repo's config (or the stock
+# default + pageTitle), force baseUrl by sed, build IN-PLACE against the checkout
+# (git history -> accurate dates), and rsync into the RO-served webroot. The
+# image ref is digest-pinned by the CI pin-bot (ADR-0031; PIN_MAP quartz-builder).
+#
+# NB (migration TODO before wide cutover): the baked stock config still links
+# fonts.googleapis.com — self-host fonts (bake into the image + fontOrigin:local)
+# to satisfy the no-third-party rule. Analytics is already nulled below.
+
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+stages: [publish]
+
+publish:
+  stage: publish
+  tags: [pipeline]                 # the only runner lane with /var/lib/sites rw
+  rules:
+    # vault/** matches the current sites; a repo with CONTENT_DIR != vault
+    # overrides this job's rules (revisited when Edgewalk/docs lands).
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        paths:
+          - vault/**/*
+          - quartz.config.yaml
+          - quartz.lock.json
+  image: registry.manamesh.org/manamesh/manamesh/quartz-builder:v5-bootstrap@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  timeout: 1h
+  variables:
+    GIT_LFS_SKIP_SMUDGE: "1"
+    CONTENT_DIR: vault
+  script:
+    - case "$SITE" in dndlog) HOST=dndlog.manamesh.org;; vault) HOST=vault.manamesh.org;; *) echo "unknown SITE '$SITE'" >&2; exit 1;; esac
+    - cd /opt/quartz
+    # overlay the repo's own config if present, else stock default + pageTitle from $CAMPAIGN
+    - 'if [ -f "$CI_PROJECT_DIR/quartz.config.yaml" ]; then cp "$CI_PROJECT_DIR/quartz.config.yaml" quartz.config.yaml; else cp quartz.config.default.yaml quartz.config.yaml; sed -i "s|^  pageTitle:.*|  pageTitle: $CAMPAIGN|" quartz.config.yaml; fi'
+    - 'sed -i "s|^  baseUrl:.*|  baseUrl: $HOST/$SLUG|" quartz.config.yaml'
+    - 'sed -i "s|^    provider: plausible|    provider: null|" quartz.config.yaml'
+    # a repo that brought its own plugin set (lockfile) reconciles on top of the baked closure
+    - 'if [ -f "$CI_PROJECT_DIR/quartz.lock.json" ]; then cp "$CI_PROJECT_DIR/quartz.lock.json" quartz.lock.json; npx quartz plugin install; fi'
+    - npx quartz build -d "$CI_PROJECT_DIR/$CONTENT_DIR" -o public
+    - mkdir -p "/var/lib/sites/$SITE/$SLUG"
+    - rsync -a --delete public/ "/var/lib/sites/$SITE/$SLUG/"
+    - echo "published (v5) $CI_PROJECT_PATH $CONTENT_DIR/ -> https://$HOST/$SLUG/"

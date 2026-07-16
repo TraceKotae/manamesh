@@ -21,6 +21,7 @@ include:
   - local: app/nextcloud/.gitlab-ci.yml
   - local: app/exit/.gitlab-ci.yml
   - local: app/tts/.gitlab-ci.yml
+  - local: app/quartz-builder/.gitlab-ci.yml
   - local: sites/landing/.gitlab-ci.yml
   - local: ci/diagnostics.yml
   - local: ci/pin-bot/pin.gitlab-ci.yml
