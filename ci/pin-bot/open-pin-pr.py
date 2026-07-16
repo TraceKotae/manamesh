@@ -63,8 +63,8 @@ PIN_MAP = {
     # tts portal: ONE first-party image (the portal). The engine is upstream Kokoro, Renovate-pinned
     # (ADR-0043 amendment) — not pin-bot-managed.
     "tts-app": {"tts-app": ["app/tts/compose.yaml"]},
-    # quartz-builder: CI-only image (no compose); its digest lives in the v5 publish template.
-    "quartz-builder": {"quartz-builder": ["ci/quartz-publish-v5.yml"]},
+    # quartz-builder: CI-only image (no compose); its digest lives in the v5 publish templates.
+    "quartz-builder": {"quartz-builder": ["ci/quartz-publish-v5.yml", "ci/recording-meetings.yml"]},
 }
 
 

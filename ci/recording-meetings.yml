@@ -75,11 +75,13 @@ land-enqueue:
   script:
     - python -m app.cli land-enqueue
 
-# publish — MAIN-branch job: the agent's vault/** push triggers it (nothing
-# restarts; the vault pod serves /var/lib/sites RO). Same build as the split
-# ci/recording-publish.yml: the repo's own quartz.config.ts / quartz.layout.ts /
-# quartz-plugins/ overlay a fresh Quartz clone (meeting-minutes has none — stock
-# config + a title from CAMPAIGN); the pipeline OWNS baseUrl by sed.
+# publish — MAIN-branch job (Quartz v5): the agent's vault/** push (or a
+# .gitlab-ci.yml change) triggers it; nothing restarts (the vault pod serves
+# /var/lib/sites RO). Uses the pinned quartz-builder image (Quartz v5.0.0 + the
+# ~42 default plugins baked at /opt/quartz — no per-build clone/npm-ci); we
+# overlay the repo's config (meeting-minutes has none -> stock + $CAMPAIGN title),
+# force baseUrl by sed, build IN-PLACE (accurate git dates), then rsync. The
+# image digest is pin-bot-managed (ADR-0031; PIN_MAP quartz-builder).
 publish:
   stage: publish
   needs: []
@@ -89,23 +91,22 @@ publish:
       changes:
         paths:
           - vault/**/*
-          - quartz.config.ts
-          - quartz.layout.ts
-          - quartz-plugins/**/*
-  image: node:22-bookworm@sha256:2d178f2785b96dfbf62a416ca2e40f50e30150b4ff3320d706f0d96e90600eb3
+          - quartz.config.yaml
+          - quartz.lock.json
+          - .gitlab-ci.yml
+  image: registry.manamesh.org/manamesh/manamesh/quartz-builder:24840402@sha256:a8613d2b1fb4bb6df0233cac6282bd6221c6ecaedaede58793540129cb59897a
   timeout: 1h
   variables:
     GIT_LFS_SKIP_SMUDGE: "1"
   script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends rsync >/dev/null
     - case "$SITE" in dndlog) HOST=dndlog.manamesh.org;; vault) HOST=vault.manamesh.org;; *) echo "unknown SITE '$SITE'" >&2; exit 1;; esac
-    - git clone -q --depth 1 -b v4.5.2 https://github.com/jackyzha0/quartz.git /tmp/quartz
-    - 'if [ -f quartz.config.ts ]; then cp quartz.config.ts /tmp/quartz/quartz.config.ts; else sed -i "s|pageTitle:.*|pageTitle: \"$CAMPAIGN\",|" /tmp/quartz/quartz.config.ts; fi'
-    - if [ -f quartz.layout.ts ]; then cp quartz.layout.ts /tmp/quartz/quartz.layout.ts; fi
-    - 'if [ -d quartz-plugins ]; then cp quartz-plugins/*.ts /tmp/quartz/quartz/plugins/transformers/; for f in quartz-plugins/*.ts; do echo "export * from \"./$(basename "$f" .ts)\"" >> /tmp/quartz/quartz/plugins/transformers/index.ts; done; fi'
-    - 'sed -i "s|baseUrl:.*|baseUrl: \"$HOST/$SLUG\",|" /tmp/quartz/quartz.config.ts'
-    - cd /tmp/quartz && npm ci --no-audit --no-fund --loglevel=error
-    - npx quartz build -d "$CI_PROJECT_DIR/vault" -o /tmp/quartz/public
+    - cd /opt/quartz
+    # overlay the repo's own config if present, else stock default + pageTitle from $CAMPAIGN
+    - 'if [ -f "$CI_PROJECT_DIR/quartz.config.yaml" ]; then cp "$CI_PROJECT_DIR/quartz.config.yaml" quartz.config.yaml; else cp quartz.config.default.yaml quartz.config.yaml; sed -i "s|^  pageTitle:.*|  pageTitle: $CAMPAIGN|" quartz.config.yaml; fi'
+    - 'sed -i "s|^  baseUrl:.*|  baseUrl: $HOST/$SLUG|" quartz.config.yaml'
+    - 'sed -i "s|^    provider: plausible|    provider: null|" quartz.config.yaml'
+    - 'if [ -f "$CI_PROJECT_DIR/quartz.lock.json" ]; then cp "$CI_PROJECT_DIR/quartz.lock.json" quartz.lock.json; npx quartz plugin install; fi'
+    - npx quartz build -d "$CI_PROJECT_DIR/vault" -o public
     - mkdir -p "/var/lib/sites/$SITE/$SLUG"
-    - rsync -a --delete /tmp/quartz/public/ "/var/lib/sites/$SITE/$SLUG/"
-    - echo "published $CI_PROJECT_PATH vault/ -> https://$HOST/$SLUG/"
+    - rsync -a --delete public/ "/var/lib/sites/$SITE/$SLUG/"
+    - echo "published (v5) $CI_PROJECT_PATH vault/ -> https://$HOST/$SLUG/"
