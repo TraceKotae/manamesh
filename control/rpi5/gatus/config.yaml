@@ -231,6 +231,10 @@ endpoints:
     interval: 2m
     conditions:
       - "[STATUS] == 200"
+      # /healthz now returns JSON (#507). Asserting the field as well as the code makes the
+      # FAILED-CONDITION line in the alert quote the reason — `[BODY].status (reauth_required)
+      # == ok` instead of the opaque `[STATUS] (503) == 200` that started all this.
+      - "[BODY].status == ok"
     alerts:
       - type: email
         description: >-
@@ -242,6 +246,44 @@ endpoints:
         description: >-
           Usage METER credential expired — re-auth (docs/runbook-claude-usage.md).
           Claude itself is FINE. Not an outage.
+
+  # claude-api — the estate's ACTUAL LLM door (app/claude/), and until 2026-07-19 the single
+  # biggest hole in this file: 24 endpoints and NONE watched it, so it could have died silently
+  # while the only Claude-shaped alert reachable was the usage-meter credential above. That
+  # inversion is precisely why a meter expiry read as "the Claude pod is down". Probed by the
+  # sidecar's mesh IP on :8200 (S2S, no DNS — the claude-usage pattern) via the dedicated
+  # srv_acc_monitor -> scar_claude:8200 grant (#509, the first inbound policy on scar_claude).
+  #
+  # Condition is `selftest.status != fail`, NOT `== pass`, on purpose:
+  #   - `limited` (usage window exhausted) must stay GREEN — a limit error proves the credential
+  #     authenticated, and paging "Claude is down" because Daniel burned a 5h window would
+  #     recreate the exact misread this whole change set removes.
+  #   - `pending` must stay GREEN — it exists briefly at pod start while the selftest runs, and
+  #     it can linger if the selftest queues behind a long generation. Paging on it would turn
+  #     every claude redeploy into an alert.
+  # `age_s` (the verdict's staleness, #508) is deliberately NOT a paging condition for the same
+  # reason — it is null during `pending`, so a numeric bound would false-page on every restart.
+  # It is in the body for the dashboard and for a human reading /health during an incident.
+  # Not in the Kopia rotation, so it never blips the maintenance window.
+  - name: claude-api
+    group: services
+    url: "http://100.94.54.159:8200/health"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].selftest.status != fail"
+    alerts:
+      - type: email
+        description: >-
+          claude-api — the estate's LLM door — is failing its selftest, so the pinned CLI could
+          not complete a real generation. This IS an outage for every consumer (the recording
+          pipeline, obsidianai). Most likely the CLAUDE_CODE_OAUTH_TOKEN setup-token has expired
+          or been revoked (renewal was calendared ~2027-06); see app/claude/README.md. A merely
+          exhausted usage window reports `limited` and does NOT trigger this.
+      - type: ntfy
+        description: >-
+          claude-api selftest FAILING — the estate's LLM door is down (not the usage meter).
+          Check the setup-token: app/claude/README.md.
 
   # Mesh control-plane check (the "monitor the mesh" ask): GET the NetBird API filtered to ONE
   # always-on infra peer (the API's ?name= filter returns a single-element array) and assert it is
