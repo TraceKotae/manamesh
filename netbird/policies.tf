@@ -598,6 +598,30 @@ resource "netbird_policy" "srv_acc_monitor_claude_usage_tcp" {
   }
 }
 
+# srv_acc_monitor -> scar_claude:8200 — Gatus on the Pi probes the LLM door's /health. Closes a real
+# gap found 2026-07-19: of 24 Gatus endpoints NONE watched claude-api, so the estate's actual Claude
+# service could have died silently while the only Claude-shaped alert reachable was about the usage
+# METER's credential — which is exactly why a meter expiry read as "the Claude pod is down".
+# The claude-usage precedent verbatim: a DEDICATED policy, not a widening of the shared :443
+# srv_acc_monitor_tcp — claude-api is S2S on :8200 (the app listens 0.0.0.0:8200 inside the sidecar
+# netns; nothing is published on the host). Machine-to-machine, so NO posture check; one-way.
+# This is the FIRST inbound mesh grant to scar_claude — its consumers remain sidecar-less CI jobs on
+# the manamesh-ci docker network, so there is still no srv_acc_claude source group. Read-only: /health
+# takes no input and returns no prompt content.
+resource "netbird_policy" "srv_acc_monitor_claude_tcp" {
+  name    = "srv_acc_monitor_claude_tcp"
+  enabled = true
+  rule {
+    name          = "monitor-probe-claude"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8200"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_monitor.id]
+    destinations  = [netbird_group.scar_claude.id]
+  }
+}
+
 # srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for msa2's host-side
 # ytqueue->Jellyfin rescan timer: it POSTs /Library/Refresh so ytqueue downloads (+ NC uploads) appear without
 # a manual scan. Machine-to-machine, so NO posture check; one-way like every grant. Auth above L4 is a Jellyfin
