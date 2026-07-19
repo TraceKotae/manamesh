@@ -81,12 +81,13 @@ recovers only on the next `/usage` call or the ~3 h baseline refresh, and
 
 ```bash
 docker restart claude-usage-api
-docker exec claude-usage-api curl -fsS http://localhost:8080/healthz; echo      # -> ok
+docker exec claude-usage-api curl -fsS http://localhost:8080/healthz; echo      # -> {"status":"ok",...}
 docker exec claude-usage-api curl -fsS http://localhost:8080/usage | head -c 200; echo
 ```
 
-`/healthz` `200` + `/usage` returning percentages = recovered; Gatus clears the
-alert on its next probe (and obsidianai resumes gating on real numbers).
+`/healthz` `200` with `"status":"ok"` + `/usage` returning percentages =
+recovered; Gatus clears the alert on its next probe (and obsidianai resumes
+gating on real numbers).
 
 > Keep this login dedicated to the pod. Don't reuse this exact session
 > interactively on another machine, or its rotating refresh token can be
@@ -117,6 +118,22 @@ alert on its next probe (and obsidianai resumes gating on real numbers).
 - `/livez` (always 200 while the process is up) is the Docker healthcheck;
   `/healthz` (credential-aware) is the Gatus signal — a dead credential must not
   mark the container unhealthy, only the meter.
+- **`/healthz` returns JSON** (status codes unchanged — 200 healthy, 503 dead):
+
+  ```json
+  {"status": "reauth_required",
+   "since": "2026-07-18T16:00:02Z",          // first observed dead BY THIS PROCESS (resets on restart)
+   "for_s": 66322,
+   "credential": {"refresh_token": "blank",  // present | blank | unreadable
+                  "written_at": "2026-07-18T15:59:58Z"},   // file mtime — SURVIVES a restart
+   "detail": "…one operator-facing sentence…"}
+  ```
+
+  Read `credential.written_at` as the durable forensic anchor for *when* the
+  login died; `since` only dates back to the current process start. A
+  `refresh_token` of `blank` means it cannot self-heal — only a re-seed fixes
+  it. `detail` always states that Claude itself is unaffected, because the old
+  bare `503` was misread as "the Claude pod is down".
 - Image, CI, and the digest pin follow the standard pipeline (`app/claude-usage/
   .gitlab-ci.yml` + the pin-bot); the pinned `claude` CLI version must stay in
   lockstep with `app/claude` (the OAuth refresh rides on it).

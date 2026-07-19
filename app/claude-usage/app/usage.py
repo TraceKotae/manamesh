@@ -21,6 +21,7 @@ import os
 import subprocess
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -46,6 +47,43 @@ def read_access_token():
     """Return the current access token from the login credential, or None."""
     creds = json.loads(CREDENTIALS_PATH.read_text())
     return (creds.get("claudeAiOauth") or {}).get("accessToken")
+
+
+def _iso(ts):
+    """Epoch seconds -> UTC ISO8601 (second precision), or None."""
+    if not ts:
+        return None
+    return (
+        datetime.fromtimestamp(ts, timezone.utc)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def credential_state():
+    """Describe the credential ON DISK without ever returning a secret.
+
+    Two facts the in-memory verdict cannot supply:
+
+    ``refresh_token`` — ``present`` | ``blank`` | ``unreadable``. The 2026-07-18
+    expiry BLANKED it (the CLI rewrote ``.credentials.json`` with
+    ``refreshToken: ""``) rather than merely expiring the ~8h access token, so a
+    blank one means "cannot self-heal, a re-seed is the only fix" — a materially
+    different operator instruction from "a refresh was rejected once".
+
+    ``written_at`` — the file mtime, i.e. when the CLI last rotated (or blanked)
+    the credential. Unlike the cache's in-memory ``dead_since`` this SURVIVES a
+    pod restart, so it stays the forensic anchor for *when* the login died.
+    """
+    state = {"refresh_token": "unreadable", "written_at": None}
+    try:
+        state["written_at"] = _iso(CREDENTIALS_PATH.stat().st_mtime)
+        creds = json.loads(CREDENTIALS_PATH.read_text())
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return state
+    oauth = creds.get("claudeAiOauth") or {}
+    state["refresh_token"] = "present" if oauth.get("refreshToken") else "blank"
+    return state
 
 
 def cli_refresh():
@@ -155,6 +193,7 @@ class UsageCache:
         self._snapshot = None
         self._fetched_at = 0.0
         self._auth_dead = False
+        self._auth_dead_since = None
         self._last_error = None
 
     def _fresh(self, now):
@@ -179,9 +218,15 @@ class UsageCache:
                 self._snapshot = normalize(data)
                 self._fetched_at = time.time()
                 self._auth_dead = False
+                self._auth_dead_since = None
                 self._last_error = None
                 return self._payload(stale=False)
             if status in (401, 403, NO_CREDENTIAL):
+                # Stamp the FIRST transition into dead only — re-stamping on every
+                # subsequent failed poll would reset the clock and destroy the one
+                # thing /healthz exists to report: when the login actually died.
+                if not self._auth_dead:
+                    self._auth_dead_since = time.time()
                 self._auth_dead = True
                 self._last_error = (
                     NO_CREDENTIAL if status == NO_CREDENTIAL else "reauth_required"
@@ -207,3 +252,48 @@ class UsageCache:
         """True (200) when the credential can produce usage; False (503) when it
         is dead/absent (reauth required) — the Gatus credential-expiry signal."""
         return self._snapshot is not None and not self._auth_dead
+
+    def health(self):
+        """Structured credential verdict — the /healthz body (the Gatus signal).
+
+        A bare ``503 reauth_required`` said only "broken", which read to an
+        operator as "the Claude pod died" (2026-07-18). Every field here answers
+        a question that cost real diagnosis time that day:
+
+        ``status``      ok | reauth_required | no_credential — what Gatus asserts.
+        ``since``       when THIS process first saw the credential dead. Resets on
+                        a pod restart; ``credential.written_at`` is the durable
+                        anchor, which is why both are reported.
+        ``for_s``       how long it has been dead, so the alert can state duration.
+        ``credential``  on-disk facts — see ``credential_state``.
+        ``detail``      one operator-facing sentence: what broke, what it costs,
+                        what to do.
+        """
+        cred = credential_state()
+        if self.healthy():
+            return {
+                "status": "ok",
+                "since": None,
+                "for_s": None,
+                "credential": cred,
+                "detail": "OAuth login valid; usage readable.",
+            }
+        status = self._last_error or "reauth_required"
+        since = self._auth_dead_since
+        if status == NO_CREDENTIAL:
+            what = "No credential on disk"
+        elif cred["refresh_token"] == "blank":
+            what = "Refresh token is BLANK — it cannot self-heal, only a re-seed fixes it"
+        else:
+            what = "Refresh token rejected"
+        return {
+            "status": status,
+            "since": _iso(since),
+            "for_s": int(time.time() - since) if since else None,
+            "credential": cred,
+            "detail": (
+                f"{what}. The usage METER is blind — Claude itself (the claude-api "
+                f"pod) is unaffected and obsidianai's gate fails open, so this is a "
+                f"credential chore, not an outage. Re-seed: docs/runbook-claude-usage.md"
+            ),
+        }

@@ -3,7 +3,9 @@
 GET /usage   -> the account-wide 5h/7d usage % (cached, raw); consumers apply
                 their own thresholds.
 GET /healthz -> 200 when the OAuth credential is valid, 503 when it has expired
-                and needs re-seeding (the Gatus alert signal).
+                and needs re-seeding (the Gatus alert signal). The JSON body
+                names the failure and WHEN it started, so the alert is not the
+                opaque `[STATUS] (503) == 200` that read as "Claude is down".
 GET /livez   -> 200 while the process is up (Docker healthcheck / liveness).
 
 Single uvicorn worker is load-bearing: the usage cache + the refresh lock live
@@ -14,6 +16,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Response
+from fastapi.responses import JSONResponse
 
 from .usage import REFRESH_FLOOR, UsageCache
 
@@ -61,9 +64,14 @@ async def usage():
 
 @app.get("/healthz")
 async def healthz():
-    if cache.healthy():
-        return Response(status_code=200, content="ok")
-    return Response(status_code=503, content="reauth_required")
+    # JSON, not the old bare "ok"/"reauth_required" text: the Gatus alert showed
+    # only `[STATUS] (503) == 200`, which reads as "the Claude pod died". The body
+    # now names the failure, when it started, and what it costs — and Gatus asserts
+    # `[BODY].status == ok` so the alert quotes the reason. Status codes are
+    # UNCHANGED (200/503); the probe and the runbook both key on them.
+    # Reads the credential file, so keep it off the event loop (the /usage rule).
+    body = await asyncio.to_thread(cache.health)
+    return JSONResponse(status_code=200 if body["status"] == "ok" else 503, content=body)
 
 
 @app.get("/livez")

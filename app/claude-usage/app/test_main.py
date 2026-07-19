@@ -3,6 +3,8 @@
 ``usage.fetch_raw`` / ``cli_refresh`` / ``read_access_token`` / ``requests.get`` are
 monkeypatched. SAMPLE is the real ``/api/oauth/usage`` shape captured in Phase 0.
 """
+import json
+
 from fastapi.testclient import TestClient
 
 from app import main as M
@@ -85,6 +87,102 @@ class TestUsageCache:
         assert calls["n"] == 1   # second call within TTL is served from cache
 
 
+class TestCredentialState:
+    """`credential_state` reports the on-disk fingerprint, never the secret."""
+
+    def _write(self, tmp_path, monkeypatch, oauth):
+        p = tmp_path / ".credentials.json"
+        p.write_text(json.dumps({"claudeAiOauth": oauth}))
+        monkeypatch.setattr(U, "CREDENTIALS_PATH", p)
+        return p
+
+    def test_present(self, tmp_path, monkeypatch):
+        self._write(tmp_path, monkeypatch, {"refreshToken": "x" * 108})
+        s = U.credential_state()
+        assert s["refresh_token"] == "present" and s["written_at"].endswith("Z")
+
+    def test_blank_is_the_2026_07_18_signature(self, tmp_path, monkeypatch):
+        # The real failure: the CLI rewrote the credential with an EMPTY refresh
+        # token, so no refresh could ever succeed again.
+        self._write(tmp_path, monkeypatch, {"refreshToken": "", "accessToken": "a"})
+        assert U.credential_state()["refresh_token"] == "blank"
+
+    def test_unreadable_when_absent(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(U, "CREDENTIALS_PATH", tmp_path / "nope.json")
+        s = U.credential_state()
+        assert s["refresh_token"] == "unreadable" and s["written_at"] is None
+
+    def test_never_returns_the_token(self, tmp_path, monkeypatch):
+        secret = "super-secret-refresh-token"
+        self._write(tmp_path, monkeypatch, {"refreshToken": secret})
+        assert secret not in json.dumps(U.credential_state())
+
+
+class TestHealthVerdict:
+    def test_ok(self, monkeypatch):
+        monkeypatch.setattr(U, "fetch_raw", lambda: (200, SAMPLE))
+        monkeypatch.setattr(U, "credential_state", lambda: {"refresh_token": "present", "written_at": None})
+        c = U.UsageCache()
+        c.refresh()
+        h = c.health()
+        assert h["status"] == "ok" and h["since"] is None and h["for_s"] is None
+
+    def test_dead_reports_when_and_how_long(self, monkeypatch):
+        monkeypatch.setattr(U, "fetch_raw", lambda: (401, None))
+        monkeypatch.setattr(U, "credential_state", lambda: {"refresh_token": "present", "written_at": None})
+        c = U.UsageCache()
+        monkeypatch.setattr(U.time, "time", lambda: 1000.0)
+        c.refresh()
+        monkeypatch.setattr(U.time, "time", lambda: 1600.0)
+        h = c.health()
+        assert h["status"] == "reauth_required"
+        assert h["since"] == "1970-01-01T00:16:40Z"   # stamped at the FIRST failure
+        assert h["for_s"] == 600
+
+    def test_repeated_failures_do_not_reset_the_clock(self, monkeypatch):
+        """The regression this whole change exists to prevent: re-stamping on
+        every failed poll would make `since` always ~now, hiding the age."""
+        monkeypatch.setattr(U, "fetch_raw", lambda: (401, None))
+        monkeypatch.setattr(U, "credential_state", lambda: {"refresh_token": "present", "written_at": None})
+        c = U.UsageCache()
+        monkeypatch.setattr(U.time, "time", lambda: 1000.0)
+        c.refresh()
+        for t in (2000.0, 3000.0, 4000.0):                 # three more failed polls
+            monkeypatch.setattr(U.time, "time", lambda t=t: t)
+            c.refresh()
+        assert c.health()["since"] == "1970-01-01T00:16:40Z"   # still the first
+        assert c.health()["for_s"] == 3000
+
+    def test_recovery_clears_the_stamp(self, monkeypatch):
+        monkeypatch.setattr(U, "credential_state", lambda: {"refresh_token": "present", "written_at": None})
+        c = U.UsageCache()
+        monkeypatch.setattr(U, "fetch_raw", lambda: (401, None))
+        c.refresh()
+        assert c.health()["since"] is not None
+        monkeypatch.setattr(U, "fetch_raw", lambda: (200, SAMPLE))
+        c.refresh()
+        assert c.health()["status"] == "ok" and c.health()["since"] is None
+
+    def test_blank_refresh_token_says_it_cannot_self_heal(self, monkeypatch):
+        monkeypatch.setattr(U, "fetch_raw", lambda: (401, None))
+        monkeypatch.setattr(U, "credential_state", lambda: {"refresh_token": "blank", "written_at": "2026-07-18T15:59:58Z"})
+        c = U.UsageCache()
+        c.refresh()
+        h = c.health()
+        assert "BLANK" in h["detail"] and "re-seed" in h["detail"]
+        assert h["credential"]["written_at"] == "2026-07-18T15:59:58Z"
+
+    def test_detail_always_says_claude_itself_is_fine(self, monkeypatch):
+        """The alert's whole job: never let a meter failure read as 'Claude died'."""
+        monkeypatch.setattr(U, "fetch_raw", lambda: (U.NO_CREDENTIAL, None))
+        monkeypatch.setattr(U, "credential_state", lambda: {"refresh_token": "unreadable", "written_at": None})
+        c = U.UsageCache()
+        c.refresh()
+        h = c.health()
+        assert h["status"] == "no_credential"
+        assert "claude-api" in h["detail"] and "not an outage" in h["detail"]
+
+
 class TestFetchRawRefresh:
     def test_refresh_retry_on_401(self, monkeypatch):
         monkeypatch.setattr(U, "read_access_token", lambda: "tok")
@@ -121,14 +219,23 @@ class TestEndpoints:
 
     def test_healthz_and_usage_ok(self, monkeypatch):
         monkeypatch.setattr(U, "fetch_raw", lambda: (200, SAMPLE))
+        monkeypatch.setattr(U, "credential_state", lambda: {"refresh_token": "present", "written_at": None})
         M.cache = U.UsageCache()
         with TestClient(M.app) as c:
-            assert c.get("/healthz").status_code == 200
+            r = c.get("/healthz")
+            assert r.status_code == 200 and r.json()["status"] == "ok"
             u = c.get("/usage").json()
             assert u["ok"] is True and u["five_hour"]["utilization"] == 2.0
 
     def test_healthz_503_when_auth_dead(self, monkeypatch):
         monkeypatch.setattr(U, "fetch_raw", lambda: (401, None))
+        monkeypatch.setattr(U, "credential_state", lambda: {"refresh_token": "blank", "written_at": "2026-07-18T15:59:58Z"})
         M.cache = U.UsageCache()
         with TestClient(M.app) as c:
-            assert c.get("/healthz").status_code == 503
+            r = c.get("/healthz")
+            # Status code UNCHANGED (the probe + runbook key on it); body is new.
+            assert r.status_code == 503
+            b = r.json()
+            assert b["status"] == "reauth_required"
+            assert b["since"] is not None and b["for_s"] is not None
+            assert b["credential"]["refresh_token"] == "blank"
