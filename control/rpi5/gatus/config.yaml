@@ -217,7 +217,15 @@ endpoints:
   # OAuth credential is valid, 503 once it has expired and needs a re-`claude auth login` on the pod
   # — THIS is the proactive credential-expiry alert. Re-resolve the IP on a claude-usage
   # re-enrollment (stable via its nb-state). Not in the Kopia rotation, so it never blips the window.
-  - name: claude-usage
+  #
+  # NAMED `-credential`, not `claude-usage` (2026-07-19): a bare "claude-usage" alert reads as
+  # "the Claude pod died" — it is not. This probe watches ONE thing: the meter's OAuth login.
+  # The estate's actual LLM door is the SEPARATE claude-api pod, which this says nothing about.
+  # The `description` carries that blast-radius statement into the notification itself, because
+  # the alert body otherwise shows only the opaque `[STATUS] (503) == 200`. First use of
+  # per-alert `description` in this file; the pattern belongs on any alert whose name alone
+  # under-describes the failure.
+  - name: claude-usage-credential
     group: services
     url: "http://100.94.234.125:8080/healthz"
     interval: 2m
@@ -225,7 +233,15 @@ endpoints:
       - "[STATUS] == 200"
     alerts:
       - type: email
+        description: >-
+          The Claude usage METER's OAuth login has expired — re-auth needed
+          (docs/runbook-claude-usage.md). Claude itself (the claude-api pod) is UNAFFECTED and
+          still serving; obsidianai's usage gate fails open, so background jobs keep running.
+          This is a credential chore, NOT an outage.
       - type: ntfy
+        description: >-
+          Usage METER credential expired — re-auth (docs/runbook-claude-usage.md).
+          Claude itself is FINE. Not an outage.
 
   # Mesh control-plane check (the "monitor the mesh" ask): GET the NetBird API filtered to ONE
   # always-on infra peer (the API's ?name= filter returns a single-element array) and assert it is

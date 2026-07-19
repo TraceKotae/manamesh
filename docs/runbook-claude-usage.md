@@ -4,8 +4,10 @@ A standalone mesh service (`app/claude-usage/`, pod on msa2) that holds ONE
 `user:profile` Claude OAuth login and serves the estate's **real account-wide**
 5h/7d subscription usage over the mesh — `GET http://<mesh-ip>:8080/usage`.
 Consumers gate on it; today: obsidianai's worker usage-gate (queues jobs at
-≥95% 5h / ≥98% 7d) and the `!usage` Matrix command. The dnd transcription
-pipeline is a planned second consumer.
+≥80% 5h / ≥95% 7d — `THRESHOLD_5H`/`THRESHOLD_7D` in
+`app/obsidianai/src/worker/usage_gate.py`, set below the top of the window to
+leave headroom for Daniel's own interactive work) and the `!usage` Matrix
+command. The dnd transcription pipeline is a planned second consumer.
 
 Why it exists: the estate's long-lived `claude setup-token` is **inference-only**
 (no `user:profile` scope), so it cannot read `/api/oauth/usage`. This service
@@ -35,12 +37,31 @@ on a re-enrollment — see "Mesh IP changed" below).
 
 - **Gatus** probes `/healthz` every 2 min (`control/rpi5/gatus/config.yaml`).
   Healthy = `200`; a dead credential = **`503`** → the standard **email
-  (`alerts@`) + ntfy (`manamesh-alerts`)** alert for service `claude-usage`.
+  (`alerts@`) + ntfy (`manamesh-alerts`)** alert for endpoint
+  **`claude-usage-credential`** (renamed from `claude-usage` 2026-07-19 — the
+  bare name read as "the Claude pod died", which it never means; the alert now
+  also carries a `description` saying so).
 - `!usage` in a channel replies *"Usage unavailable — the claude-usage
   credential needs re-auth …"*.
 - **This is not an outage.** obsidianai's gate **fails open** (jobs keep
   running, just ungated) when the meter is unavailable. So re-seed at your
   convenience — there's no fire.
+- **Confirm it is the credential, not the pod.** `/livez` stays `200` (the
+  Docker healthcheck) while `/healthz` returns `503` — that split IS the
+  diagnosis: the process is fine, the login is dead.
+  ```bash
+  ssh root@msa2 'docker exec claude-usage-api sh -c "curl -sS -w \" %{http_code}\n\" localhost:8080/livez; curl -sS -w \" %{http_code}\n\" localhost:8080/healthz"'
+  ```
+  The observed **2026-07-18** failure signature was a **blanked refresh
+  token** — the CLI rewrote `.credentials.json` with `refreshToken: ""` (not
+  merely an expired *access* token), so no refresh could ever succeed again.
+  Check it without printing any secret:
+  ```bash
+  ssh root@msa2 'docker exec claude-usage-api python3 -c "
+  import json; o=json.load(open(\"/data/usage-claude/.credentials.json\"))[\"claudeAiOauth\"]
+  print(\"refreshToken chars:\", len(o.get(\"refreshToken\") or \"\"))"'
+  ```
+  `0` = blanked → re-seed. A healthy credential is ~108 chars.
 
 ## The fix — re-seed the login (the routine you'll do)
 
