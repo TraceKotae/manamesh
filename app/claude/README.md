@@ -11,7 +11,7 @@ ever holds a credential.
 | | |
 |---|---|
 | `POST /v1/generate` | `{prompt, model?, effort?, timeout?}` → long-poll → `{text, model, duration_s, session_id, usage}`. `model` accepts `opus`/`sonnet` aliases or canonical ids. |
-| `GET /health` | `{status, busy, queue_depth, window, selftest}` — answers during a running generation. |
+| `GET /health` | `{status, busy, queue_depth, window, selftest}` — answers during a running generation. `selftest` carries `{status, checked_at, age_s, …}`; see the selftest table below. |
 | `GET /v1/models` | the allowlist with permitted efforts. |
 | Reach | `http://claude:8200` from any CI job (`manamesh-ci` alias — the #22 trick); from msa2 via the sidecar's bridge IP. No mesh policy exists (scar_claude is identity-only) until a real mesh consumer appears. |
 
@@ -29,9 +29,25 @@ Never below **claude-sonnet-4-6 at effort `high`** — enforced HERE, server-sid
 
 The model is pinned per call via `--model` (env pinning proved unreliable in
 the bee1 era); the response's `model` field is read back from the CLI's JSON
-metadata (`modelUsage`), so a caller can ASSERT what actually ran. A **startup
-selftest** does one tiny opus-4-8 round-trip and `/health.selftest` carries the
-verdict — the P0 gate (and the permanent manual `claude:gate` CI job) reads it.
+metadata (`modelUsage`), so a caller can ASSERT what actually ran. The
+**selftest** does one tiny opus-4-8 round-trip and `/health.selftest` carries
+the verdict — the P0 gate (and the permanent manual `claude:gate` CI job)
+reads it.
+
+It runs at startup **and every `CLAUDE_SELFTEST_INTERVAL` (default 24h)**. It
+used to be startup-only, which was a false green: the verdict was a fossil from
+the last pod start, so a token that died mid-life would leave `/health` cheerily
+reporting `pass` for weeks. `selftest.checked_at` + the derived `age_s` let a
+probe reject a *stale* verdict, so a wedged selftest task can't recreate that.
+
+`selftest.status`:
+
+| | |
+|---|---|
+| `pass` | the CLI ran and the pinned model answered |
+| `limited` | usage window exhausted (`ClaudeError` 503). **Not a failure** — you cannot be told you hit a limit without authenticating first, so this *proves the credential is alive*. Kept distinct so monitoring never pages "Claude is down" for a burned 5h window. |
+| `fail` | anything else: dead token, CLI drift, wrong model, timeout |
+| `pending` / `off` | not yet run / `CLAUDE_SELFTEST=false` |
 
 ## Queue = usage gate
 

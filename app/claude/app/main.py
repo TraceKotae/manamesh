@@ -58,6 +58,12 @@ CLAUDE_TIMEOUT = int(os.getenv("CLAUDE_TIMEOUT", "3600"))
 CLAUDE_TIMEOUT_MAX = int(os.getenv("CLAUDE_TIMEOUT_MAX", "7200"))
 SELFTEST_ENABLED = os.getenv("CLAUDE_SELFTEST", "true").lower() in ("true", "1", "yes")
 SELFTEST_TIMEOUT = int(os.getenv("CLAUDE_SELFTEST_TIMEOUT", "300"))
+# Re-prove the credential on a slow cadence. Startup-only was a FALSE GREEN:
+# /health.selftest kept reporting the verdict from the last pod start, so a token
+# that died mid-life (exactly how the claude-usage login failed on 2026-07-18)
+# would never surface — the pod can run for weeks. 24h (Daniel) = one tiny
+# generation a day, which is noise against the subscription.
+SELFTEST_INTERVAL = int(os.getenv("CLAUDE_SELFTEST_INTERVAL", "86400"))
 
 # The policy table: model id -> efforts allowed by the floor (Daniel: "never
 # below Sonnet at default (high) effort"). Aliases keep call sites readable.
@@ -208,20 +214,48 @@ def model_used(result: dict, requested: str) -> str:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     usage.start_background_poll()
-    if SELFTEST_ENABLED:
-        asyncio.get_running_loop().create_task(_run_selftest())
+    task = (
+        asyncio.get_running_loop().create_task(_selftest_loop())
+        if SELFTEST_ENABLED
+        else None
+    )
     yield
+    if task:
+        task.cancel()
     _generate_executor.shutdown(wait=False, cancel_futures=True)
+
+
+async def _selftest_loop():
+    """Run the selftest at startup, then every SELFTEST_INTERVAL forever.
+
+    The interval is what makes /health.selftest a CURRENT verdict rather than a
+    fossil from the last pod start — see SELFTEST_INTERVAL. Failures are recorded
+    in _selftest, never raised, so this task cannot die and silently freeze the
+    verdict (which would recreate the very false-green it exists to remove).
+    """
+    while True:
+        await _run_selftest()
+        await asyncio.sleep(SELFTEST_INTERVAL)
 
 
 async def _run_selftest():
     """One tiny real opus-4-8 round-trip; result lands in /health.
 
-    Proves token + CLI flags + model pinning end-to-end at every pod start —
-    the P0 gate reads this. Runs through the same lock as real work, so an
-    early request simply queues behind it.
+    Proves token + CLI flags + model pinning end-to-end — the P0 gate reads this.
+    Runs through the same lock as real work, so an early request simply queues
+    behind it (and it in turn waits out a running generation).
+
+    status:
+      pass     — the CLI ran and the pinned model answered.
+      limited  — the usage window is exhausted (ClaudeError 503). NOT a failure:
+                 you cannot be told "you hit your limit" without having
+                 authenticated first, so this PROVES the credential is alive.
+                 Kept distinct so the Gatus probe does not page "Claude is down"
+                 when Daniel has merely burned through a 5h window.
+      fail     — anything else: dead token, CLI drift, wrong model, timeout.
     """
     global _selftest
+    checked_at = time.time()
     try:
         async with _generate_lock:
             loop = asyncio.get_running_loop()
@@ -242,11 +276,16 @@ async def _run_selftest():
                          "detail": "CLI ran a different model than pinned"}
             logger.error("selftest FAIL: pinned opus-4-8, CLI used %s", used)
     except ClaudeError as e:
-        _selftest = {"status": "fail", "detail": e.message}
-        logger.error("selftest FAIL: %s", e.message)
+        if e.status == 503:
+            _selftest = {"status": "limited", "detail": e.message}
+            logger.warning("selftest LIMITED (credential alive): %s", e.message)
+        else:
+            _selftest = {"status": "fail", "detail": e.message}
+            logger.error("selftest FAIL: %s", e.message)
     except Exception as e:  # never let the selftest kill the service
         _selftest = {"status": "fail", "detail": repr(e)}
         logger.exception("selftest FAIL (unexpected)")
+    _selftest["checked_at"] = checked_at
 
 
 app = FastAPI(title="claude-api", lifespan=lifespan)
@@ -261,8 +300,22 @@ async def health():
         # Requests waiting behind the running one (the runner itself is `busy`).
         "queue_depth": max(0, _inflight - (1 if busy else 0)),
         "window": usage.snapshot(),
-        "selftest": _selftest,
+        "selftest": _selftest_report(),
     }
+
+
+def _selftest_report() -> dict:
+    """_selftest plus its age, so a consumer can reject a STALE verdict.
+
+    `status` alone is not enough: if the selftest loop ever stopped, the last
+    verdict would sit there reading `pass` forever — the same false green that
+    startup-only produced. The Gatus probe therefore asserts freshness
+    (`age_s`) alongside `status`.
+    """
+    report = dict(_selftest)
+    checked_at = report.get("checked_at")
+    report["age_s"] = int(time.time() - checked_at) if checked_at else None
+    return report
 
 
 @app.get("/v1/models")

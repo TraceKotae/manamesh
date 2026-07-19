@@ -284,6 +284,102 @@ class TestQueueSerialization(EndpointBase):
 
 
 # ---------------------------------------------------------------------------
+# The periodic selftest — /health.selftest must be a CURRENT verdict
+# ---------------------------------------------------------------------------
+
+class TestSelftest(unittest.TestCase):
+    def setUp(self):
+        self._saved = (m._run_claude, m._generate_lock, dict(m._selftest))
+        m._generate_lock = asyncio.Lock()
+
+    def tearDown(self):
+        m._run_claude, m._generate_lock, saved = self._saved
+        m._selftest.clear()
+        m._selftest.update(saved)
+
+    def _run(self, fake):
+        m._run_claude = fake
+        asyncio.run(m._run_selftest())
+        return m._selftest
+
+    def test_pass_records_model_and_timestamp(self):
+        st = self._run(lambda *a: cli_result(text="ok"))
+        self.assertEqual(st["status"], "pass")
+        self.assertTrue(st["model"].startswith("claude-opus-4-8"))
+        self.assertIsNotNone(st["checked_at"])
+
+    def test_window_exhaustion_is_limited_not_fail(self):
+        """A 503 limit error PROVES the credential authenticated — paging
+        "Claude is down" for it would recreate the confusion this work fixes."""
+        def fake(*a):
+            raise m.ClaudeError(503, "claude usage window: 5-hour limit reached, resets 18:00")
+
+        st = self._run(fake)
+        self.assertEqual(st["status"], "limited")
+        self.assertIn("resets", st["detail"])
+
+    def test_real_failure_is_fail(self):
+        def fake(*a):
+            raise m.ClaudeError(502, "claude CLI exit 1: invalid API key")
+
+        self.assertEqual(self._run(fake)["status"], "fail")
+
+    def test_wrong_model_is_fail(self):
+        st = self._run(lambda *a: cli_result(model="claude-sonnet-4-6"))
+        self.assertEqual(st["status"], "fail")
+
+    def test_unexpected_exception_never_escapes(self):
+        def fake(*a):
+            raise RuntimeError("boom")
+
+        self.assertEqual(self._run(fake)["status"], "fail")   # recorded, not raised
+
+    def test_timestamp_is_stamped_on_every_outcome(self):
+        """Without this the age check silently breaks on the failure paths."""
+        for fake in (lambda *a: cli_result(text="ok"),
+                     lambda *a: (_ for _ in ()).throw(m.ClaudeError(502, "x")),
+                     lambda *a: (_ for _ in ()).throw(RuntimeError("x"))):
+            m._selftest.clear()
+            self.assertIsNotNone(self._run(fake).get("checked_at"))
+
+    def test_report_exposes_age_so_a_stale_verdict_is_detectable(self):
+        """The whole point: a frozen loop must not keep reading `pass`."""
+        m._selftest.clear()
+        m._selftest.update({"status": "pass", "checked_at": time.time() - 3600})
+        report = m._selftest_report()
+        self.assertEqual(report["status"], "pass")
+        self.assertGreaterEqual(report["age_s"], 3600)
+
+    def test_report_age_is_none_before_the_first_run(self):
+        m._selftest.clear()
+        m._selftest.update({"status": "pending"})
+        self.assertIsNone(m._selftest_report()["age_s"])
+
+    def test_loop_reruns_the_verdict(self):
+        """THE change: startup-only left /health.selftest a fossil. Assert the
+        loop actually comes back around instead of running once."""
+        runs = []
+
+        async def scenario():
+            saved = (m._run_selftest, m.SELFTEST_INTERVAL)
+
+            async def counting():
+                runs.append(1)
+                if len(runs) == 3:
+                    raise asyncio.CancelledError   # stop the otherwise-infinite loop
+
+            m._run_selftest, m.SELFTEST_INTERVAL = counting, 0
+            try:
+                with self.assertRaises(asyncio.CancelledError):
+                    await m._selftest_loop()
+            finally:
+                m._run_selftest, m.SELFTEST_INTERVAL = saved
+
+        asyncio.run(scenario())
+        self.assertEqual(len(runs), 3)
+
+
+# ---------------------------------------------------------------------------
 # The usage gate
 # ---------------------------------------------------------------------------
 
