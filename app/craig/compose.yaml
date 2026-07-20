@@ -79,7 +79,7 @@ services:
     restart: unless-stopped
 
   db:
-    image: postgres:18@sha256:1a5b3e745bbd82d6deb146505e504da3c2f248cac15e431951b148fbe4f8613a
+    image: postgres:18@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
     container_name: craig-db
     network_mode: "service:sidecar"
     # Shared netns = 0.0.0.0 would sit on the mesh IP too (default-deny covers
