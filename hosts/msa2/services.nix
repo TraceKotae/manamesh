@@ -202,11 +202,14 @@
     # Fix the ACCESS MODEL, not the ownership: gid 33 is the contract (Kestra writes via group_add,
     # www-data reads), and the writer's uid is deliberately nobody's business. Chowning to 1000 would
     # only re-break at the next upstream uid flip.
-    #   line 1 — default ACL: folders created here inherit group write whatever the writer's umask is.
-    #   line 2 — repair the folders the old uid left behind. `rwX` (capital) sets +x on directories
-    #            only, so the .apk/.zip/.tar.gz artifacts never become executable.
+    # Default ACL => folders created here inherit group write whatever the writer's umask is.
+    # ⚠️ This CURES new folders but cannot REPAIR the ones the old uid created, and tmpfiles is
+    # structurally unable to: a glob line over the children dies with "Detected unsafe path
+    # transition /var/lib/edgewalk-ci (owned by 33) -> …/Pipeline N … (owned by 1001) during
+    # canonicalization" — systemd refuses to descend where ownership changes mid-walk, which is a
+    # deliberate ownership-confusion guard, not a syntax problem. Verified on the host. The legacy
+    # repair therefore lives in edgewalk-ci-retention below, which already walks this tree AS ROOT.
     "a+ /var/lib/edgewalk-ci - - - - d:group::rwx"
-    "a+ /var/lib/edgewalk-ci/* - - - - group::rwX"
     # ytqueue (the YouTube download portal, ADR-0042): YTPTube runs as 33:33 (the tank/media NFS gid contract),
     # so /config must be 33-owned — else docker creates the bind-mount source as root:root and the app can't
     # write. Holds SQLite history + presets + the auto-updated yt-dlp. The download tree is the NAS tank/media
@@ -1233,6 +1236,20 @@
     script = ''
       base=/var/lib/edgewalk-ci
       [ -d "$base" ] || exit 0
+      # Group-write hygiene (2026-07-20). gid 33 is this tree's access contract — Kestra writes via
+      # compose group_add, Nextcloud reads as uid 33 — but Kestra's umask 0022 strips g+w from every
+      # folder it creates, so access silently starts depending on the OWNER instead. That broke the
+      # archive when the v1.3.28 bump moved Kestra from uid 1001 to 1000 (AccessDeniedException on
+      # every upload into a pre-existing folder). The tmpfiles default ACL above fixes folders created
+      # from now on; it CANNOT fix the older ones, because systemd refuses to descend from a 33-owned
+      # base into 1001-owned children ("unsafe path transition"). This walker already runs as root, so
+      # it is the one place that can. Idempotent — a no-op once every folder carries the bit, and
+      # deliberately mode-only: we never chase the container's uid.
+      fixed=$(find "$base" -mindepth 1 -maxdepth 1 -type d ! -perm -g+w -print -exec chmod g+w {} + || true)
+      if [ -n "$fixed" ]; then
+        echo "edgewalk-ci-retention: restored group write on:"
+        echo "$fixed"
+      fi
       pruned=$(find "$base" -mindepth 1 -maxdepth 1 -type d -mtime +180 -print -exec rm -rf {} + || true)
       if [ -n "$pruned" ]; then
         echo "edgewalk-ci-retention: removed (>180d):"
