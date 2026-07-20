@@ -9,9 +9,13 @@
 #
 # Decisions (Daniel, 2026-07-03): SPACE AGE from day one (DLC_SPACE_AGE=true — players without
 # the DLC cannot join); VANILLA mods to start (mods later by PR into /factorio/mods); Daniel is
-# the solo admin (config/server-adminlist.json). Version pin: EXACT stable — multiplayer needs
-# server == client and friends' Steam clients auto-update, so a Renovate bump here is a
-# merge-promptly PR (ADR-0045).
+# the solo admin (config/server-adminlist.json). Version pin: the `stable-X.Y.Z` CHANNEL tag —
+# multiplayer needs server == client and friends' Steam clients follow Steam's stable branch, so a
+# Renovate bump here is a merge-promptly PR (ADR-0045). factoriotools prefixes `stable-` onto
+# exactly the releases factorio.com has declared stable, while `latest` and bare `2.1.x` are the
+# EXPERIMENTAL channel; renovate.json pins the versioning regex to that prefix, so an experimental
+# build can no longer be proposed (2.1.11 had to be declined by hand). Retagged 2026-07-20 from
+# the equivalent `2.0.77` tag — same digest, byte-identical, no re-pull.
 #
 # RCON (tcp 27015) is bound in the pod netns but appears in NO mesh policy — only games-control
 # on the host reads it (docker-bridge IP) for player counts. The password renders from sops
@@ -46,7 +50,7 @@ services:
   # by tmpfiles so the entrypoint's chown path is never needed), all caps dropped, no privilege
   # re-escalation, bounded pids/memory so a runaway can never starve GitLab/Nextcloud.
   app:
-    image: factoriotools/factorio:2.0.77@sha256:35237d3cb047107cecbf7a8ef6c4fab41acc65548b65526a1b15a5dd0cb670be
+    image: factoriotools/factorio:stable-2.0.77@sha256:35237d3cb047107cecbf7a8ef6c4fab41acc65548b65526a1b15a5dd0cb670be
     container_name: factorio-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:

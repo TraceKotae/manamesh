@@ -39,7 +39,13 @@
       "allowedVersions": "/^14\\./"
     },
     {
-      "description": "minecraft is a VERSION-LOCKED TRIO (MC 1.21.1 / NeoForge / packwiz pack — app/minecraft/README.md): an itzg image bump moves the server against every friend's pack-pinned client and rides two fragile couplings (the -java21 variant; the code-supported-but-UNdocumented local-path PACKWIZ_URL). Bumps are hand-authored deliberate PRs only — no Renovate proposals, not even same-tag digest refreshes (a rebuilt image is still a behavior change here). Deliberate contrast: factoriotools/factorio STAYS on Renovate — Steam moves friends' factorio clients externally, so its PRs are the wanted server-drift reminder. The netbird sidecar in the same compose also stays on the normal estate-wide flow.",
+      "description": "factorio follows STEAM's stable branch, which is NOT Docker's `latest`. factoriotools publishes `latest` and bare `2.1.x` as the EXPERIMENTAL channel and prefixes `stable-` onto exactly the releases factorio.com has declared stable (their README, citing FFF-435) — so `stable-X.Y.Z` IS the Steam default branch, which is what friends' auto-updating clients run. This regex makes every non-`stable-` tag unparseable to Renovate, so an experimental build can never be proposed again; before it, 2.1.11 had to be declined by hand every run while 2.0.77 was the actual stable release. No hardcoded major, deliberately: when 2.1 stabilises upstream starts publishing `stable-2.1.z` and this follows on its own, whereas an `allowedVersions` like /^2\\.0\\./ would have frozen the server at the old branch until someone noticed. Pairs with app/factorio/compose.yaml, whose tag MUST carry the `stable-` prefix — a bare `2.0.77` does not match this regex and Renovate would stop tracking the image entirely.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["factoriotools/factorio"],
+      "versioning": "regex:^stable-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "minecraft is a VERSION-LOCKED TRIO (MC 1.21.1 / NeoForge / packwiz pack — app/minecraft/README.md): an itzg image bump moves the server against every friend's pack-pinned client and rides two fragile couplings (the -java21 variant; the code-supported-but-UNdocumented local-path PACKWIZ_URL). Bumps are hand-authored deliberate PRs only — no Renovate proposals, not even same-tag digest refreshes (a rebuilt image is still a behavior change here). Deliberate contrast: factoriotools/factorio STAYS on Renovate — Steam moves friends' factorio clients externally, so its PRs are the wanted server-drift reminder (constrained to the stable- channel by the rule above, not silenced). The netbird sidecar in the same compose also stays on the normal estate-wide flow.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["itzg/minecraft-server"],
       "enabled": false
