@@ -162,21 +162,31 @@
     # cache subdirs under it. Config is backed up nightly (modules/backup-jobs.nix); cache is exempt.
     # The media library is the NAS tank/media (READ-ONLY mount), never here. NVMe (ADR-0014).
     "d /var/lib/jellyfin 0700 root root -"
-    # kestra (workflow orchestration, ADR-0041): parent 0751 so postgres (70), kestra (1001) and the
+    # kestra (workflow orchestration, ADR-0041): parent 0751 so postgres (70), kestra (1000) and the
     # exec sandbox (1100) traverse to their own subdirs; PGDATA strict 0700/70; Kestra internal storage
-    # 0700/1001 — the uid the kestra image runs as (non-root). Interiors container-owned (the GitLab
+    # 0700/1000 — the uid the kestra image runs as (non-root). Interiors container-owned (the GitLab
     # 0750-EACCES lesson). NVMe (ADR-0014). Backup-EXEMPT: state is disposable — flows live in git,
     # secrets in sops (ADR-0041).
+    #
+    # ⭐ 1001 -> 1000 (2026-07-20): upstream SILENTLY changed the image's default uid between kestra
+    # v1.3.25 and v1.3.28 — /etc/passwd in v1.3.28 has only `kestra:x:1000:1000`, and /app is owned by
+    # 1000. It is in NO release note. Because storage is 0700, the new uid could not even traverse its
+    # own data and EVERY flow that writes an output died with "…-manifest.json (Permission denied)" —
+    # while the pod stayed "healthy" and Gatus stayed green, since the health probe only hits :8081.
+    # compose now pins `user: "1000:1000"` explicitly so this coupling is declared rather than
+    # inherited; keep the two in lockstep. The Z line below is the one-time migration of the existing
+    # tree (d only fixes the top dir); mode `-` so it re-owns without rewriting file modes.
     "d /var/lib/kestra 0751 root root -"
     "d /var/lib/kestra/db 0700 70 70 -"
-    "d /var/lib/kestra/storage 0700 1001 1001 -"
+    "d /var/lib/kestra/storage 0700 1000 1000 -"
+    "Z /var/lib/kestra/storage - 1000 1000 -"
     # cycle 2b — the rootless-podman exec sandbox (kestra-exec, uid/gid 1100; users.users below). exec =
     # podman graphroot (images/layers). run = the Docker-compat API socket dir, 0750 so kestra-app (a
     # member of the kestra-exec GROUP via compose group_add) can traverse it to the group-rw socket.
     "d /var/lib/kestra/exec 0700 1100 1100 -"
     "d /var/lib/kestra/run 0750 1100 1100 -"
     # edgewalk CI artifact archive (ADR-0047): the Kestra edgewalk-artifacts flow writes each GitLab
-    # pipeline's builds here (worker JVM = uid 1001, joined to gid 33 via compose group_add); Nextcloud
+    # pipeline's builds here (worker JVM = uid 1000, joined to gid 33 via compose group_add); Nextcloud
     # surfaces it READ-ONLY as external storage (uid 33). Owner/group 33 + setgid 2775 so Kestra-written
     # files inherit gid 33 and www-data can read them. NVMe; a daily host timer prunes >180d
     # (edgewalk-ci-retention below). Backup-EXEMPT: GitLab-regenerable build outputs.

@@ -81,8 +81,8 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  # Kestra — `server standalone` (executor+scheduler+worker+indexer in one JVM; ADR-0041). Runs as the
-  # image's default uid 1001 (kestra) — NON-root; we do NOT take the upstream compose's `user: root` (no
+  # Kestra — `server standalone` (executor+scheduler+worker+indexer in one JVM; ADR-0041). Runs as uid
+  # 1000 (kestra) — NON-root; we do NOT take the upstream compose's `user: root` (no
   # in-app docker runner to justify it). Reaches postgres at 127.0.0.1:5432 (shared netns). UI/API on
   # :8080 (nginx proxies it); management/health on :8081 stays loopback (NOT proxied — smaller surface).
   # Non-secret config is the KESTRA_CONFIGURATION blob; secret VALUES arrive as discrete env overrides
@@ -100,7 +100,15 @@ services:
       exec:
         condition: service_started      # the rootless-podman sandbox the Docker task runner dispatches to
     command: server standalone
-    # supplementary group kestra-exec (1100): lets uid 1001 connect the exec sandbox's API socket
+    # ⭐ PIN THE UID — do not drop this back to the image default. Upstream silently moved the image's
+    # default uid 1001 -> 1000 between v1.3.25 and v1.3.28 (v1.3.28 /etc/passwd has only
+    # kestra:x:1000:1000; /app is owned by 1000), in no release note. With storage at 0700 the new uid
+    # could not traverse its own data and every output-writing flow died on "…-manifest.json
+    # (Permission denied)" — invisibly, because the pod stayed healthy and the :8081 probe kept passing.
+    # Pinning makes the uid OURS: a future upstream flip can no longer silently orphan the storage tree.
+    # Must stay in lockstep with the tmpfiles owner for /var/lib/kestra/storage (hosts/msa2/services.nix).
+    user: "1000:1000"
+    # supplementary group kestra-exec (1100): lets uid 1000 connect the exec sandbox's API socket
     # (0660, group kestra-exec) — and nothing else (kestra-exec's dirs are 0700). See exec service below.
     group_add:
       - "1100"
