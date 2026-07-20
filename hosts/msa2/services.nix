@@ -1150,8 +1150,14 @@
   systemd.services.manamesh-kestra-flows =
     let
       kestraFlows = ../../app/kestra-flows;
-      # keep in lockstep with app/kestra/compose.yaml's `app` image (Renovate bumps the compose pin).
-      kestraImage = "kestra/kestra:v1.3.25@sha256:2289a0cd123e4b7a76661b486cdaaada42c1759502d09746b7930d1c8ca6d402";
+      # KEEP IN LOCKSTEP with app/kestra/compose.yaml's `app` image — and note the coupling is NOT
+      # enforced anywhere. Renovate's enabledManagers (nix/github-actions/docker-compose/dockerfile/
+      # pip_requirements) contains no manager that reads an image string out of a .nix file — the
+      # `nix` manager handles flake INPUTS only — so Renovate bumps the compose pin and silently
+      # leaves this one behind. This is the ONLY digest-pinned image literal anywhere under hosts/
+      # or modules/, which is exactly why it is easy to miss. Bump both in the SAME PR, or the
+      # flow-sync CLI runs a different Kestra build than the server it pushes flows to.
+      kestraImage = "kestra/kestra:v1.3.28@sha256:0e63d5d9d4c3b12bc2b23ba37803e1cb47b4866c075baa7b3a33c49dd1e085c5";
     in
     {
       description = "Sync app/kestra-flows -> Kestra `manamesh` namespace (GitOps push)";
