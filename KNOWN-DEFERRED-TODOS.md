@@ -75,3 +75,110 @@ line.
 **Pointers.** `hosts/nas/backups.nix` (nextcloud snapshot source) · `hosts/kopia/kopia.nix` (`policy
 set` idiom) · `docs/adr/0011-backups-kopia.md` (tree-walk-is-dominant note) · ADR-0036 / memory
 `nextcloud-previews`.
+
+---
+
+## edgewalk-archive can fail systemically and SILENTLY
+
+- **Logged:** 2026-07-20
+- **Severity:** medium — no data loss (GitLab holds every artifact), but a *systemic* archive
+  failure is invisible for hours. It hid a real ~5 h outage today (the uid/permission break,
+  #543/#544) and would hide the next one exactly the same way.
+
+**Why it's silent (all three verified).** (1) The `up_linux/up_windows/up_android` tasks in
+`app/kestra-flows/edgewalk-archive-one.yaml` are `allowFailure: true` — correct for *"one
+expired artifact must not abort the batch"*, but it can't tell that from *"every write is
+denied"*; both end the execution **WARNING**. (2) The flow's `errors:` → `matrix-notify`
+handler only fires on **FAILED** — there were 0 FAILED executions across the entire outage
+(1106 SUCCESS / 103 WARNING / 0 FAILED). (3) Gatus only probes kestra `/ping`, which stayed
+200 throughout. Same blind spot as the gmail-sort episode (memory `kestra`).
+
+**The fix (decide in the follow-up session).** Copy the **taskmesh** pattern (ADR-0044): the
+flow's final task POSTs `success|failure` to a Gatus **push** endpoint guarded by a heartbeat
+dead-man's-switch. Its own config comment states the case — *"one signal covers everything
+silent: kestra down, the flow broken or unscheduled, gitlab unreachable."* Needs a push token
+(sops, mirroring `taskmesh_gatus_push_token`) + a `scar_kestra` grant like #404.
+
+**Design note — do NOT just drop `allowFailure`.** `dl_*` is also `allowFailure`, so a benign
+expired artifact would leave `outputs.dl_x.uri` undefined and cascade into a hard failure —
+trading silent-when-broken for noisy-when-fine. Assert the **end state** (did the expected
+files land in the destination folder?) and push *that* verdict. A `dl_*` failure is benign
+(artifact gone, nothing to do); an `up_*` failure never is (we have the bytes and can't store
+them).
+
+**Pointers.** `app/kestra-flows/edgewalk-archive-one.yaml` (the flow) ·
+`control/rpi5/gatus/config.yaml` ~L404 (the taskmesh push+DMS precedent) · ADR-0044 (push
+pattern) · ADR-0047 (the archive) · memory `kestra`.
+
+---
+
+## Large-image digest bumps can time out the 5-minute pod-start
+
+- **Logged:** 2026-07-20
+- **Severity:** low–medium — self-inflicted quarantine on any digest bump to a large image
+  (>~4 GB), recoverable by pre-pull but a trap for anyone who doesn't know the recipe.
+
+**Root cause.** `docker compose up` pulls a changed image **during** pod start, inside
+systemd `TimeoutStartUSec=5min` on the pod unit. kokoro-fastapi-cpu is **5.4 GB**; its
+`:latest` digest bump (#527) couldn't pull in time → pod-start timed out → activation exit 4
+→ rollback + quarantine of a perfectly good image. This is the **one** quarantine class a
+same-SHA re-deploy fixes (pre-pull, then clear the quarantine — layers are cached, pod start
+is instant). The manual recipe is now in `update-guide.md`; this entry is about removing the
+trap entirely.
+
+**Fix options (decide in the follow-up session).**
+1. **Pre-pull step in the deploy** before `switch-to-configuration` (`modules/deploy-pull.nix`
+   or `modules/service-pod.nix`) — pull the compose's images first so the switch never races a
+   cold pull. Cleanest; benefits every service; no per-pod tuning.
+2. **Raise `TimeoutStartSec`** for the known-large-image pods (tts/kokoro, whisper, jellyfin,
+   foundry, gitlab). Blunter, per-pod, and still races if the connection is slow enough.
+3. **Status quo** — always pre-pull by hand for a large-image bump (documented in
+   `update-guide.md`). Cheapest; relies on memory.
+
+Option 1 is the right long-term answer.
+
+**Pointers.** `update-guide.md` (§"Large images: pre-pull before you merge") ·
+`modules/deploy-pull.nix` (the switch path) · `modules/service-pod.nix` (pod
+`TimeoutStartSec`) · ADR-0021 (staging) · memory `deploy-loop-pod-verification`.
+
+---
+
+## dnd-worker's python base image has no single-service refresh vehicle
+
+- **Logged:** 2026-07-20
+- **Severity:** low — image drift only; no functional issue. dnd-worker runs, just on an older
+  python base than the other pipeline services that got refreshed.
+
+**Why deferred.** Its base only refreshes when *something* touches `app/dnd-worker`'s build
+inputs to trigger the GitLab rebuild + pin. There's no pending honest change to ride, and
+manufacturing a filler commit to force the rebuild was **explicitly declined** (Daniel, no
+scaffolding — memory `daniel-working-style`). Renovate can't propose it either: the running
+image is a mesh-registry digest (pin-bot territory, not Renovate — ADR-0031), and the base
+`FROM` bump needs a Dockerfile-touching change that isn't currently warranted on its own.
+
+**The fix.** Fold the base refresh into the **next legitimate dnd-worker change** (any
+Dockerfile/`app/**` edit rebuilds it and the pin-bot carries the new digest), or raise a
+deliberate base-bump PR if/when the drift becomes worth a standalone rebuild. Do **not** create
+a no-op commit purely to trigger it.
+
+**Pointers.** `app/dnd-worker/Dockerfile` (the `FROM`) · ADR-0031 (rebuild/pin cadence) ·
+memory `image-pinbot-and-opus`, `daniel-working-style`.
+
+---
+
+## Mullvad IPv6 exit fix (#514) is applied but not empirically verified
+
+- **Logged:** 2026-07-20
+- **Severity:** verification-pending, not a deferred fix. The change is **merged and applied**
+  (`netbird/routes.tf`, `network_id … -v6` suffix so `::/0` counts as an independent exit node
+  per netbird 0.74.2 `SetExclusiveExitNode` / PR #6640). What's outstanding is confirming it
+  actually stops the leak.
+
+**Why it needs Daniel, not a session.** Route *selection* is client-side and keyed to the old
+network id, so each exit consumer must toggle the exit node **off then on once** to pick up the
+renamed route: on the **phone** and on **nixsurfer** (the two `acc_exit` peers). ⚠️ not on the
+phone *while* relying on that tunnel. Then `netbird status -d` on each should show the IPv6
+default route going through the exit, with no clearnet IPv6 leak.
+
+**Pointers.** `netbird/routes.tf` (the `-v6` route) · #514 · memory `mullvad-exit-node`
+(⭐⭐ mesh pushes NO DNS; IPv6 exit is the open verification).
