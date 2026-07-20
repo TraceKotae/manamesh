@@ -1,0 +1,116 @@
+# Applying Updates
+
+**Read this before applying any dependency update.** Renovate proposes; you apply, one at a time. This is the repeatable loop and the reasoning behind it. It exists because a session on 2026-07-20 that batched merges and moved fast caused a quarantine, a silent kestra breakage, and several hours of untangling — none of which would have happened one-update-at-a-time.
+
+## The loop
+
+```
+Renovate PR  →  double-check  →  merge  →  wait for the deploy to land  →  verify it works  →  repeat
+```
+
+One update per pass. **Never start the next until the previous has fully landed** — and "landed" means verified working, not merged (see the checklist below).
+
+## How Renovate works now (since 2026-07-20)
+
+The queue is **human-gated, not rate-limited**. `renovate.json` sets `dependencyDashboardApproval: true`, so:
+
+- Every pending update sits on the **dependency dashboard** (issue #3) under **Pending Approval**. No branch, no PR, until you tick its box.
+- Ticking a box tells Renovate to open that one PR on its next run.
+- `prHourlyLimit` and `prConcurrentLimit` are both `0` (disabled) — the dashboard is the only gate now. Before this, the stock limits metered PR creation to ~2 per weekly run and then jammed shut once 10 sat open; the split into "Open" and "Rate-Limited" carried no risk signal, just saturation order.
+
+To get a ticked item's PR opened immediately instead of waiting for the Friday cron:
+
+```
+gh workflow run renovate.yml
+```
+
+Renovate force-pushes each branch in place, so **PRs never go stale** — an out-of-date PR is rebased onto current `main` on the next run, never piling up.
+
+## The five steps in detail
+
+### 1. Renovate PR — pick ONE from the dashboard
+Tick one box on issue #3, run `renovate.yml`, wait for the PR. Choose deliberately: a required security stop before a cosmetic digest refresh. The dashboard no longer orders itself by risk.
+
+### 2. Double-check — before merging
+The PR title can hide what the change really is. Check:
+
+- **Moving tags lie about scope.** A `:latest@sha256:…` bump shows only a new digest, but that digest can be anything from a same-version rebuild to a major jump. Resolve it against the registry. (netbird's `:latest` "digest bump" on 2026-07-20 was really 0.73.2 → 0.74.7, eight releases.)
+- **Is upstream real?** A Docker tag can exist without a matching GitHub release — i.e. a build upstream never actually shipped. Check the release exists before trusting the version. (olivetin `3000.17.2` had an image but no release; we held at `3000.17.1`.)
+- **Does it touch a build input?** A change under `app/<svc>/Dockerfile` or `app/<svc>/app/**` triggers a GitLab rebuild → a `pin/<svc>` PR (see step 4). A `compose.yaml`-only change does not (ADR-0031 §Churn).
+- **Does one PR span multiple services?** Renovate groups by *dependency*, not service — `fastapi` touches four services, `python:3.14-slim` three, `nginx:alpine` fifteen. See the CI caveat below.
+
+### 3. Merge — one PR, alone
+Merge it. Do **not** merge the next one yet, even a trivial one.
+
+Why serial: the flake-check workflow **cancels superseded runs**, so several merges in quick succession collapse to one CI run and one deploy for the tip commit — the intermediate commits are never individually validated or deployed. Per-change attribution is also the only debugging handle you have, because the deploy health gate can't see post-start breakage (see step 5).
+
+### 4. Wait for the deploy to land
+Merging is not landing. The full chain:
+
+1. CI goes green → GitHub fast-forwards the `deploy` branch.
+2. Each NixOS host self-pulls `deploy` every ~5 min and runs `manamesh-deploy-apply`.
+3. Convergence = `/var/lib/manamesh/state/applied` shows your SHA **and** `/var/lib/manamesh/state/quarantined` is empty.
+
+**Let the 5-minute cadence converge on its own — do not SSH-nudge it.** If you watch, use **one held-open SSH session** running a remote wait-loop, never a loop of short `ssh root@msa2` polls: each short session starts and tears down root's `user@0` manager, and if `switch-to-configuration` lands in that teardown window it fails with exit 4 → rollback → a **quarantined healthy commit**. (This is why `applied`/`quarantined` are the source of truth, and why the diagnostic is `journalctl -u manamesh-deploy-apply`, not `-pull`.)
+
+**For a build-input change, you are only half done here.** The GitLab rebuild produces a `pin/<svc>` PR (the pin-bot, ADR-0031). That PR is a second full pass through this loop: merge it, wait for *it* to land, and only then is the pod on the new image.
+
+### 5. Verify it actually works
+A green deploy means "sshd + netbird-mesh + tank.automount are up" — nothing more. It does **not** assert any pod is healthy, let alone doing its job. So:
+
+- Check the pod: `docker ps`, `systemctl status manamesh-pod-<svc>`.
+- Check the **function**, not just the process. A green `/ping` is not a working service — on 2026-07-20 every kestra flow was failing behind a healthy pod and a 200 `/ping`. Hit the real endpoint, run the real flow, curl the real vhost **from a mesh client** (a server-side curl to its own vhost fails by design).
+- Watch Gatus (25 endpoints, probed from the Pi — a genuinely remote peer). Restart blips of 1–2s are expected; sustained red is not.
+
+Only when this passes do you go back to step 1.
+
+## Batching — the one exception
+
+Batching is acceptable **only** for same-tag digest refreshes of runtime images (postgres/redis/nginx-class) that trigger no rebuild — and even then, verify once at the end. Anything with a version change, a build input, or stateful data goes one at a time.
+
+## CI caveat: multiple services in one push (GitLab 19.2.0)
+
+On the current GitLab, a single push spanning **multiple services' build inputs** can produce a pipeline with **0 jobs** — the rebuild silently doesn't happen. One service's build inputs per push is proven safe. Because Renovate groups by dependency, a grouped PR like `fastapi` (four services) must be **hand-authored one service at a time** until this is fixed. Compose-only bumps are unaffected (they create no pipeline by design). See the project memory for the current state of this regression.
+
+## Large images: pre-pull before you merge
+
+`docker compose up` pulls a changed image **during** pod start, inside a 5-minute `TimeoutStartSec`. A digest bump to a large image (roughly >4 GB — kokoro is 5.4 GB) can't finish the pull in time: the pod-start times out, activation fails with exit 4, and the deploy rolls back and quarantines — even though the image is perfectly good. (Seen on 2026-07-20 with the kokoro `:latest` digest bump; TTS stayed up on the old image throughout.)
+
+This is the **one** quarantine class a same-SHA re-deploy fixes, because the cause is transient. Before merging a large-image bump:
+
+```
+# pull the exact ref on the host, with no timeout over it
+ssh root@msa2 docker pull ghcr.io/…@sha256:<newdigest>
+# then merge; the switch starts the pod against cached layers, instantly
+```
+
+If it already quarantined: pre-pull as above, then `rm /var/lib/manamesh/state/quarantined` and `systemctl start manamesh-deploy-pull` — it re-applies the same SHA and lands. Distinguish this from the `user@0` false-positive (see below) by the verdict in `journalctl -u manamesh-deploy-apply`: here it names the pod and `start operation timed out`.
+
+## When a *healthy* commit quarantines
+
+Two known false/transient quarantines, both leaving every service actually fine:
+
+- **Slow large-image pull** — as above. Verdict names the pod + `timed out`.
+- **root `user@0` teardown** — short repeated `ssh root@msa2` polls during a switch can tear down root's user manager mid-activation → `user activation for root failed` → exit 4. The commit is fine. This is why you wait with **one held-open SSH session**, never a poll loop.
+
+Recovery for both: confirm the cause in `journalctl -u manamesh-deploy-apply`, `rm /var/lib/manamesh/state/quarantined`, `systemctl start manamesh-deploy-pull`, let it converge. Do **not** blindly clear a quarantine without reading the verdict first — a genuinely broken commit quarantines the same way, and it must be fixed with a new SHA, not re-applied.
+
+## Version-upgrade corollary
+
+For a multi-step version upgrade (e.g. a GitLab required-stop chain), land the current stream's patch first, then cross to the next stop, so each step has its own verified, healthy resting point. Never bump across two stops at once.
+
+## Quick reference
+
+| Change kind | Rebuild? | Passes through the loop |
+|---|---|---|
+| CI action (`.github/**`) | no | once; no pod restart |
+| `compose.yaml` digest/tag, single service | no | once |
+| `compose.yaml` shared image (nginx:alpine = 15 pods) | no | once; many pods restart |
+| Build input (`Dockerfile`, `app/<svc>/app/**`) | **yes** | **twice** — the bump, then the `pin/<svc>` PR |
+| Stateful major (postgres, nextcloud) | maybe | once + a written migration plan (never blind-merge) |
+
+## See also
+
+- `docs/craig-update-mechanism.md` — the two-PR rebuild/pin cadence in depth (ADR-0031)
+- `docs/declarative-services.md` — how a service is defined
+- `new-service-onboarding.md` / `service-offboarding.md` — the bookend recipes
