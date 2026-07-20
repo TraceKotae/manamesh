@@ -191,6 +191,22 @@
     # files inherit gid 33 and www-data can read them. NVMe; a daily host timer prunes >180d
     # (edgewalk-ci-retention below). Backup-EXEMPT: GitLab-regenerable build outputs.
     "d /var/lib/edgewalk-ci 2775 33 33 -"
+    # ⭐ setgid above guarantees gid 33 on every child, but NOT group WRITE — and that gap broke the
+    # archive on 2026-07-20. Kestra's worker runs umask 0022, so each per-pipeline folder it creates
+    # lands 2755 (group r-x). Access therefore silently degrades from "any member of gid 33" to
+    # "whoever happens to own it", and the archive dies the moment Kestra's uid moves. It moved: the
+    # v1.3.28 bump (#517/#519) took the image from uid 1001 to 1000, and every upload into a folder
+    # the old uid had created started throwing java.nio.file.AccessDeniedException — 103 executions
+    # over ~5h, and SILENTLY, because the up_* tasks are allowFailure:true so the flow ends WARNING
+    # while the errors:->matrix-notify handler only fires on FAILED.
+    # Fix the ACCESS MODEL, not the ownership: gid 33 is the contract (Kestra writes via group_add,
+    # www-data reads), and the writer's uid is deliberately nobody's business. Chowning to 1000 would
+    # only re-break at the next upstream uid flip.
+    #   line 1 — default ACL: folders created here inherit group write whatever the writer's umask is.
+    #   line 2 — repair the folders the old uid left behind. `rwX` (capital) sets +x on directories
+    #            only, so the .apk/.zip/.tar.gz artifacts never become executable.
+    "a+ /var/lib/edgewalk-ci - - - - d:group::rwx"
+    "a+ /var/lib/edgewalk-ci/* - - - - group::rwX"
     # ytqueue (the YouTube download portal, ADR-0042): YTPTube runs as 33:33 (the tank/media NFS gid contract),
     # so /config must be 33-owned — else docker creates the bind-mount source as root:root and the app can't
     # write. Holds SQLite history + presets + the auto-updated yt-dlp. The download tree is the NAS tank/media
