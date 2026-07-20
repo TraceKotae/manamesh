@@ -52,7 +52,7 @@ services:
     # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
 
   app:
-    image: registry.manamesh.org/manamesh/manamesh/craig:75b356b9@sha256:298f124987d9e813349b7be650bb54094b76f28fdb893d7f966a117c7c0c3942
+    image: registry.manamesh.org/manamesh/manamesh/craig:44a63fea@sha256:a12be7d869651a10a26a76d92ff2732d0d0770c8e1f1f2445326aaaf9712a1ef
     container_name: craig
     network_mode: "service:sidecar"
     stop_grace_period: 30s               # SIGTERM -> pm2 -> bot finalizes an in-flight recording
