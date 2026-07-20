@@ -1,5 +1,13 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "The update queue is HUMAN-GATED, not rate-limited (2026-07-20). Before: the stock defaults (prHourlyLimit 2, prConcurrentLimit 10) were left implicit, and they metered PR creation to exactly 2 per weekly run — provably so, the estate's PR history shows 2/day on every ordinary run date and 13-14 only on the days someone clicked 'create all rate-limited PRs'. Once 10 sat open the concurrent cap (a >= test) jammed shut and NOTHING new could be proposed. The dashboard then split into 'Open' and 'Rate-Limited' by pure saturation order, carrying no risk signal at all: trivial digest refreshes sat above the fold while a required GitLab security stop sat below it. That silently overrode ADR-0010's 'Renovate proposes, humans apply DELIBERATELY' — Renovate was rationing 2 items a week, not proposing.",
+    "Now: dependencyDashboardApproval puts EVERY pending update on the dashboard under 'Pending Approval' and creates no branch and no PR until you tick it. One complete list, in your order, chosen by you. This also means the queue can never pile up as open PRs — the thing rate limiting was blunt-instrumenting at.",
+    "Both limits are zeroed rather than left in place: ticking a dashboard box sets dependencyDashboardCheck, which bypasses the limits anyway, so leaving them would only add a second invisible gate that fires in the one case they'd still apply.",
+    "Not adopted, deliberately: grouping (docs/craig-update-mechanism.md 'an extra honest rebuild beats a bespoke exception to the estate's standard update flow') and automerge (ADR-0031 'nothing auto-merges'). Automerge would be hollow here regardless — for a compose digest change nix never opens the file (modules/service-pod.nix composeFile is string interpolation over a store path), so a green flake-check means 'the repo still builds', not 'this digest is good'.",
+    "Trade-off accepted: nothing is proposed automatically, so a base-image CVE waits for a tick. Renovate's vulnerabilityAlerts bypass does not rescue most of this estate — advisory databases don't cover Docker image digests. Acceptable because the estate is mesh-only: no container publishes to 0.0.0.0 and there is no public ingress, so an unpatched base image is not externally reachable.",
+    "Workflow: tick on the dashboard, then `gh workflow run renovate.yml` to get the PRs opened immediately instead of waiting for the Friday cron."
+  ],
   "extends": [
     "config:recommended",
     "docker:pinDigests",
@@ -8,6 +16,9 @@
   "enabledManagers": ["nix", "github-actions", "docker-compose", "dockerfile", "pip_requirements"],
   "separateMultipleMajor": true,
   "dependencyDashboard": true,
+  "dependencyDashboardApproval": true,
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 0,
   "labels": ["dependencies"],
   "lockFileMaintenance": {
     "enabled": true,
