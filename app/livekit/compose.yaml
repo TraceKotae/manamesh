@@ -49,7 +49,7 @@ services:
     command: ["sh", "/render.sh"]
 
   livekit:
-    image: livekit/livekit-server:v1.13.1@sha256:2c6869d2d5ff6c9c0166f47be1c92dad6928bfecfa5e4060a6ece48db8accfa3
+    image: livekit/livekit-server:v1.13.4@sha256:189f7c81b704a36642bc5c7e2d3e1ae83744627c11978a23a251bf19fbec64e0
     container_name: livekit-server
     network_mode: "service:sidecar"
     depends_on:
