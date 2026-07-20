@@ -42,6 +42,14 @@ triggers:
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "*/15 0,7-23 * * *"
     timezone: Europe/Berlin
+    # ⭐ A missed poll is worth NOTHING to a poller — the next tick reads the same live GitLab state,
+    # only fresher. Kestra's default replays every missed slot (RecoverMissedSchedules.ALL), which
+    # turns any period of slow or skipped runs into a catch-up storm afterwards. Seen exactly that on
+    # 2026-07-20: while each run took ~45 min (the dedup bug, #545) `concurrency: CANCEL` dropped the
+    # overlapping ticks, and the moment runs got fast again the trigger began replaying the whole day
+    # from 00:15 Berlin at ~42 s/slot — ~70 slots x 32 no-op subflows, each spawning a container, for
+    # zero archived bytes. NONE simply waits for the next real tick, at most 15 min away.
+    recoverMissedSchedules: NONE
 
 tasks:
   # 1) recent successful pipelines (WORKER JVM, over the mesh; srv_acc_gitlab). per_page=50 + the
