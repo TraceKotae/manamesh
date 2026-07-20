@@ -57,30 +57,60 @@ tasks:
       interval: PT2M
       maxAttempt: 3
 
-  # 2) which pipeline folders already exist (dedup — stateless, survives Kestra's disposable DB).
+  # 2) which pipelines are already archived (dedup — stateless, survives Kestra's disposable DB).
+  #
+  # ⭐⭐ This lists FILES recursively and derives the folder from f.parent. It deliberately does NOT
+  # list the pipeline folders themselves, because it cannot: io.kestra.plugin.fs.local.List (plugin-fs
+  # 2.11.0) filters its Files.find() predicate on BasicFileAttributes.isRegularFile(), so it can never
+  # return a directory — models.File carries an isDirectory field, but List drops directory entries
+  # before ever constructing one. Verified by decompiling List.class/File.class out of the running
+  # image, after the website docs turned out to describe a different shape (they name a `parentPath`
+  # field that does not exist here).
+  #
+  # The original `recursive: false` listing of a directory containing ONLY directories therefore
+  # returned count:0 — on 359 of 359 recorded executions. `existing` was always empty, so nothing ever
+  # deduped and every 15-min tick re-archived ~50 pipelines x 3 artifacts x ~170MB from GitLab. Broken
+  # since ADR-0047 shipped and silent the whole time, because re-archiving is indistinguishable from
+  # archiving unless you count executions (25 parent runs -> 1243 subflow runs in one day).
+  #
+  # f.parent is path.getParent().toString() (absolute); f.name is only path.getFileName(). maxFiles
+  # MUST be set explicitly — it defaults to 25, which would silently re-introduce the same bug at
+  # ~8 folders. 20000 covers the 180-day retention window with room to spare (~26 files/day observed).
   - id: existing
     type: io.kestra.plugin.fs.local.List
     from: "{{ vars.base }}"
-    recursive: false
+    recursive: true
+    maxFiles: 20000
 
   # 3) PURE LOGIC (sandbox, no network): NEW pipelines to archive → a list of ids, under two bounds:
   #    (a) active in the last 7 DAYS (updated_at) — a pipeline is captured if a poll sees it within a
   #        week of running, then it drops out; this CAPS the steady-state churn of re-checking
   #        artifact-less FEAT/BUG pipelines every poll (7d is ample vs the 15-min cadence). (b) not
-  #        already foldered — dedup by the "Pipeline <id> " prefix (stateless; survives the disposable
-  #        DB). The folder name is rebuilt in the subflow from the job's pipeline object, so this step
+  #        already archived — dedup by the "Pipeline <id> " prefix against the folders derived from
+  #        `existing` above (stateless; survives the disposable DB). The folder name is rebuilt in the
+  #        subflow from the job's pipeline object, so this step
   #        emits scalar IDs only (a clean ForEach). Date math is Python (reliable), not Pebble.
   - id: select
     type: io.kestra.plugin.scripts.python.Script
     containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
     env:
       PIPELINES_JSON: "{{ outputs.list_pipelines.body }}"
-      EXISTING_NAMES: "{% for f in outputs.existing.files %}{{ f.name }}\n{% endfor %}"
+      EXISTING_NAMES: "{% for f in outputs.existing.files %}{{ f.parent }}\n{% endfor %}"
     script: |
       import json, os
       from datetime import datetime, timedelta, timezone
       pipelines = json.loads(os.environ.get("PIPELINES_JSON") or "[]")
-      existing = set(n.strip() for n in os.environ.get("EXISTING_NAMES", "").splitlines() if n.strip())
+      # EXISTING_NAMES is one ABSOLUTE PARENT PATH per archived file (f.parent), so the same folder
+      # appears once per artifact it holds — reduce to the folder's own name and dedupe via the set.
+      #   /artifacts/Pipeline 634 develop 2026-07-19 (a62eef8b)  ->  Pipeline 634 develop 2026-07-19 (…)
+      # Note this now means "folder has at least one file" rather than "folder exists", which is the
+      # better test: a folder created but left empty by an interrupted archive gets retried instead of
+      # being skipped forever. (A partial 1-of-3 folder still counts as done — same as before.)
+      existing = set()
+      for line in os.environ.get("EXISTING_NAMES", "").splitlines():
+          line = line.strip().rstrip("/")
+          if line:
+              existing.add(line.rsplit("/", 1)[-1])
       cutoff = datetime.now(timezone.utc) - timedelta(days=7)
       def recent(p):
           ts = (p.get("updated_at") or p.get("created_at") or "").replace("Z", "+00:00")
@@ -100,6 +130,11 @@ tasks:
           if any(name.startswith("Pipeline %s " % pid) for name in existing):
               continue
           new.append(str(pid))
+      # Make the dedup OBSERVABLE. Its failure mode is silent by nature — re-archiving looks exactly
+      # like archiving — and it hid for the entire life of this flow. If "known" is 0 while the archive
+      # on disk is not empty, dedup has broken again and every tick is re-downloading the world.
+      print("dedup: %d archived folder(s) known, %d of %d pipeline(s) selected"
+            % (len(existing), len(new), len(pipelines)))
       print("::" + json.dumps({"outputs": {"new": new}}) + "::")
 
   # 4) archive each new pipeline via the subflow (one execution per id — top-level outputs, no
