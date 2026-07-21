@@ -37,7 +37,7 @@ services:
     # Pipeline-built; pinned by the CI pin-bot. The bootstrap placeholder below is rewritten
     # by the first claude-usage:pin run (ADR-0031) — the pod is enabled only after that pin
     # lands, so it never tries to pull this fake digest.
-    image: registry.manamesh.org/manamesh/manamesh/claude-usage:5e681bf8@sha256:526109ece5936e8fa42ded49570f98cdf9a610a938597c780d2eb57a7df17ca3
+    image: registry.manamesh.org/manamesh/manamesh/claude-usage:169315f2@sha256:bb0d42655272ef1d216d534e568d1119129b4a1d6dcf49d59d4279ff1f46bb3b
     container_name: claude-usage-api
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
