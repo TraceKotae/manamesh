@@ -1,12 +1,13 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "The update queue is HUMAN-GATED, not rate-limited (2026-07-20). Before: the stock defaults (prHourlyLimit 2, prConcurrentLimit 10) were left implicit, and they metered PR creation to exactly 2 per weekly run — provably so, the estate's PR history shows 2/day on every ordinary run date and 13-14 only on the days someone clicked 'create all rate-limited PRs'. Once 10 sat open the concurrent cap (a >= test) jammed shut and NOTHING new could be proposed. The dashboard then split into 'Open' and 'Rate-Limited' by pure saturation order, carrying no risk signal at all: trivial digest refreshes sat above the fold while a required GitLab security stop sat below it. That silently overrode ADR-0010's 'Renovate proposes, humans apply DELIBERATELY' — Renovate was rationing 2 items a week, not proposing.",
-    "Now: dependencyDashboardApproval puts EVERY pending update on the dashboard under 'Pending Approval' and creates no branch and no PR until you tick it. One complete list, in your order, chosen by you. This also means the queue can never pile up as open PRs — the thing rate limiting was blunt-instrumenting at.",
-    "Both limits are zeroed rather than left in place: ticking a dashboard box sets dependencyDashboardCheck, which bypasses the limits anyway, so leaving them would only add a second invisible gate that fires in the one case they'd still apply.",
-    "Not adopted, deliberately: grouping (docs/craig-update-mechanism.md 'an extra honest rebuild beats a bespoke exception to the estate's standard update flow') and automerge (ADR-0031 'nothing auto-merges'). Automerge would be hollow here regardless — for a compose digest change nix never opens the file (modules/service-pod.nix composeFile is string interpolation over a store path), so a green flake-check means 'the repo still builds', not 'this digest is good'.",
-    "Trade-off accepted: nothing is proposed automatically, so a base-image CVE waits for a tick. Renovate's vulnerabilityAlerts bypass does not rescue most of this estate — advisory databases don't cover Docker image digests. Acceptable because the estate is mesh-only: no container publishes to 0.0.0.0 and there is no public ingress, so an unpatched base image is not externally reachable.",
-    "Workflow: tick on the dashboard, then `gh workflow run renovate.yml` to get the PRs opened immediately instead of waiting for the Friday cron."
+    "TIERED QUEUE since 2026-07-21 (ADR-0049) — every update carries a tier label, and the tier decides its gate. update/t0 = runtime digest refreshes + CI action pins, batched into weekly Monday PRs, NO dashboard tick (the gate is the update-train's estate-health preflight + post-landing verification, never a green flake-check alone — nix never opens compose.yaml, so CI green cannot vouch for a digest). update/t1 = version minors/patches and per-service build-input groups: the PR auto-creates on discovery after the release soak; a human merges at leisure (the train verifies the landing and posts the verdict; a later ADR-0049 phase hands it the merge too). update/t2 = the dashboard's Pending Approval list — majors, required-stop chains, the risk list below. THE DASHBOARD IS NOW PURELY THE T2 RISK QUEUE: if it is on issue #3, it is yours; nothing on it ever automerges.",
+    "History, kept because the reasoning still binds: the stock rate limits metered 2 PRs/week and jammed at 10 open, splitting the dashboard by saturation order with zero risk signal (#513 replaced them with approval-for-everything on 2026-07-20 — right fix for the rationing pathology, but it put trivial digest refreshes behind the same tick as a GitLab security stop, and the 2026-07-20 backlog-clearing session cost a full day of serial babysitting). Tiering keeps #513's insight — the dashboard as the deliberate gate — and scopes it to the updates that deserve deliberation.",
+    "Per-service grouping (a reversal of the earlier 'no grouping' stance, deliberately narrow): build inputs group by SERVICE DIRECTORY, not by dependency, so a fastapi release arrives as four single-service PRs instead of one four-service push — each is one rebuild+pin cycle, and one-service-per-push is the proven-safe shape under the GitLab 19.2.0 rules:changes regression. This does NOT throttle rebuilds (craig-update-mechanism.md §6 still binds: an honest rebuild beats a bespoke exception); it only packages them per service. Runtime digest refreshes batch weekly because that is the long-sanctioned batch class (update-guide.md §Batching), now with a fixed Monday cadence.",
+    "minimumReleaseAge 3 days on version updates (not digests): daily discovery + a 3-day soak means a yanked/broken same-day release is usually replaced before it ever becomes a PR, and the worst supply-chain bursts age out in public first. The CVE-lag trade-off accepted in #513's write-up still holds (mesh-only estate, no public ingress) — and daily runs shrink DISCOVERY lag for T2 security stops from up-to-7-days to overnight.",
+    "Cadence: renovate.yml runs daily 05:00 UTC (was weekly Friday noon). The queue materializes before the 07:15 morning briefing; the train works 07:00-17:00 UTC. lockFileMaintenance is weekly (Monday) so nixpkgs-unstable's daily drift does not park a permanently-pending dashboard item.",
+    "Risk list (stays dashboard-gated): gitlab-ee/gitlab-runner versions (required-stop chains + the CI-regression landmine), kestra + its podman sandbox base versions (/ping lies about flows — the 1.3.28 uid saga; promote to t1 only after its flow-outcome heartbeats have soaked), netbirdio/netbird EVERYTHING (a :latest digest bump is an invisible version jump rolling 26 pods — the 2026-07-20 one was secretly 0.73.2->0.74.7; retag to real version tags + split a hello canary group to promote), kokoro EVERYTHING (5.4 GB pull vs the 5-minute pod-start timeout — promote once the deploy pre-pull lands, KNOWN-DEFERRED-TODOS). Promotion is a one-rule PR here, earned by observability coverage (ADR-0049's promotion rule), never a silent drift.",
+    "Workflow: t2 = tick the dashboard, then `gh workflow run renovate.yml` to open the PR immediately. t0/t1 PRs appear on their own; recognize ownership by label."
   ],
   "extends": [
     "config:recommended",
@@ -22,7 +23,7 @@
   "labels": ["dependencies"],
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["at any time"]
+    "schedule": ["before 6am on monday"]
   },
   "nix": { "enabled": true },
   "packageRules": [
@@ -56,6 +57,145 @@
       "matchPackageNames": ["ubuntu"],
       "matchUpdateTypes": ["major"],
       "enabled": false
+    },
+    {
+      "description": "Release soak (ADR-0049): version updates wait 3 days after upstream publish. Digest refreshes are exempt — they ARE the base-security stream. Daily discovery + this soak = a yanked same-day release usually never becomes a PR.",
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "T0 — runtime digest refreshes: ONE weekly Monday batch PR, no dashboard tick (ADR-0049; the sanctioned batch class of update-guide.md §Batching with a fixed cadence). netbird + kokoro excluded — they are re-gated to t2 at the end of this list, and excluding them here also keeps them out of the batch branch.",
+      "matchManagers": ["docker-compose"],
+      "matchUpdateTypes": ["digest"],
+      "matchPackageNames": ["!netbirdio/netbird", "!ghcr.io/remsky/kokoro-fastapi-cpu"],
+      "groupName": "runtime image digest refreshes",
+      "schedule": ["before 6am on monday"],
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t0"]
+    },
+    {
+      "description": "T0 — GitHub Actions digest/pin refreshes: CI-only surface, no pod impact; same weekly Monday batch cadence.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest", "pin", "pinDigest"],
+      "groupName": "ci action digest pins",
+      "schedule": ["before 6am on monday"],
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t0"]
+    },
+    {
+      "description": "T1 — routine version minors/patches (service images in compose, CI actions): the PR auto-creates on discovery after the soak; a human merges at leisure, the train verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Risk-listed packages re-gated below.",
+      "matchManagers": ["docker-compose", "github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — claude build inputs grouped PER SERVICE, not per dependency (ADR-0049): one PR = one service = one rebuild+pin cycle = one-service-per-push, the proven-safe shape under the GitLab 19.2.0 rules:changes regression (a fastapi release becomes four single-service PRs instead of one four-service push, reproducing the hand-authored #548 optimum automatically). Majors excluded -> the dashboard.",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/claude/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "claude build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/claude-usage/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "claude-usage build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/whisper/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "whisper build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/obsidianai/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "obsidianai build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/nextcloud/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "nextcloud build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/exit/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "exit build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/dnd-worker/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "dnd-worker build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule; craig + craig-export share the directory and pin independently since #344 Bug 2).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/craig/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "craig build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/tts/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "tts build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1 — per-service build-input group (see the claude rule; CI-only image, no pod).",
+      "matchManagers": ["dockerfile", "pip_requirements"],
+      "matchFileNames": ["app/quartz-builder/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "quartz-builder build inputs",
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1"]
+    },
+    {
+      "description": "Label majors t2 (they always take the dashboard tick — the global default gate).",
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["update/t2"]
+    },
+    {
+      "description": "T2 — version moves that stay dashboard-gated (ADR-0049 risk list): gitlab-ee/gitlab-runner (required-stop chains + the 19.2.0 CI-regression landmine lives exactly here), kestra + its podman sandbox base (/ping lies about flows — the 1.3.28 uid saga; promote to t1 once its flow-outcome heartbeats have soaked). Their DIGEST refreshes stay in the t0 batch — a same-tag rebuild is the security stream, not a version decision.",
+      "matchPackageNames": ["gitlab/gitlab-ee", "gitlab/gitlab-runner", "kestra/kestra", "quay.io/podman/stable"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "dependencyDashboardApproval": true,
+      "addLabels": ["update/t2"]
+    },
+    {
+      "description": "T2 — fully dashboard-gated INCLUDING digest refreshes: netbirdio/netbird (a :latest digest bump is an invisible version jump rolling 26 pods; canary-then-fleet ritual #542 — promote by retagging to real versions + a hello canary group) and kokoro (5.4 GB pull vs the 5-minute pod-start timeout, the #527 quarantine — promote once the deploy pre-pull lands, KNOWN-DEFERRED-TODOS).",
+      "matchPackageNames": ["netbirdio/netbird", "ghcr.io/remsky/kokoro-fastapi-cpu"],
+      "dependencyDashboardApproval": true,
+      "addLabels": ["update/t2"]
     }
   ]
 }

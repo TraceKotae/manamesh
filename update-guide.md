@@ -10,21 +10,23 @@ Renovate PR  →  double-check  →  merge  →  wait for the deploy to land  �
 
 One update per pass. **Never start the next until the previous has fully landed** — and "landed" means verified working, not merged (see the checklist below).
 
-## How Renovate works now (since 2026-07-20)
+## How Renovate works now (since 2026-07-21 — tiered, ADR-0049)
 
-The queue is **human-gated, not rate-limited**. `renovate.json` sets `dependencyDashboardApproval: true`, so:
+Discovery runs **daily at 05:00 UTC**. Every update carries a tier label, and the tier decides who does what:
 
-- Every pending update sits on the **dependency dashboard** (issue #3) under **Pending Approval**. No branch, no PR, until you tick its box.
-- Ticking a box tells Renovate to open that one PR on its next run.
-- `prHourlyLimit` and `prConcurrentLimit` are both `0` (disabled) — the dashboard is the only gate now. Before this, the stock limits metered PR creation to ~2 per weekly run and then jammed shut once 10 sat open; the split into "Open" and "Rate-Limited" carried no risk signal, just saturation order.
+| You see | Tier | Who acts |
+|---|---|---|
+| PR labeled `update/t0` (weekly Monday digest/action batches) | t0 | **The train** merges it when the estate is healthy, verifies the landing, posts a Matrix receipt |
+| PR from `manamesh-pinbot[bot]` (`pin/<svc>`) | — | **The train** (completes the two-PR cadence; no second human pass) |
+| PR labeled `update/t1` (version minors/patches, per-service build-input groups) | t1 | **You merge whenever** — no tick, no babysitting; the train chases the landing and reports the verdict |
+| Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, kokoro, flake.lock. Nothing on it ever automerges |
 
-To get a ticked item's PR opened immediately instead of waiting for the Friday cron:
+- Version updates soak `minimumReleaseAge: 3 days` before a PR appears (yanked releases usually never arrive at all). Digest refreshes are exempt — they're the base-security stream.
+- Build inputs group **per service, not per dependency** — a fastapi release = one PR per service, each a single rebuild+pin cycle, each safe under the GitLab 19.2.0 one-service-per-push constraint.
+- To open a ticked t2 item's PR immediately instead of waiting for the next 05:00 run: `gh workflow run renovate.yml`.
+- Renovate force-pushes each branch in place, so **PRs never go stale** — an out-of-date PR is rebased onto current `main` on the next run.
 
-```
-gh workflow run renovate.yml
-```
-
-Renovate force-pushes each branch in place, so **PRs never go stale** — an out-of-date PR is rebased onto current `main` on the next run, never piling up.
+Everything below this line is the **t2 loop** (and what the train does, mechanized, for t0): it is unchanged in substance — one at a time, landed means verified.
 
 ## The five steps in detail
 
