@@ -66,6 +66,11 @@ Mechanics, in the order they landed:
 - **Merge authority:** a dedicated **manamesh-train GitHub App** (Contents + PR write, this
   repo only — the pinbot posture exactly), key in Kestra's sops. Deploy hosts stay
   read-only toward GitHub (ADR-0031's rejection of host-held write credentials stands).
+- **The morning voice (updates-briefing, 2026-07-21 evening):** briefing source #3
+  (ADR-0046 contract) speaks the queue back every morning at 06:37 Berlin — outstanding
+  t1/t2 PRs as plain sentences ("gitlab ee has a major version bump, 19.2.0 to 19.3.0"),
+  the still-unticked dashboard items, the train's own queue and stop state, yesterday's
+  landings. Pure code; versions only from Renovate's own text.
 
 **The promotion rule (the governance core):** a package moves to a more automated tier
 only when its failure modes are machine-visible — kestra after its flow heartbeats soak;

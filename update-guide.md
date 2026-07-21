@@ -21,6 +21,7 @@ Discovery runs **daily at 05:00 UTC**. Every update carries a tier label, and th
 | PR labeled `update/t1` (version minors/patches, per-service build-input groups) | t1 | **You merge whenever** — no tick, no babysitting; the train chases the landing and reports the verdict |
 | Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, kokoro, flake.lock. Nothing on it ever automerges |
 
+- The **morning briefing speaks this queue** every day (~07:15, the `Updates` section — ADR-0046 source #3): your outstanding PRs, the unticked dashboard, what the train handles alone, and whether the train is stopped.
 - Version updates soak `minimumReleaseAge: 3 days` before a PR appears (yanked releases usually never arrive at all). Digest refreshes are exempt — they're the base-security stream.
 - Build inputs group **per service, not per dependency** — a fastapi release = one PR per service, each a single rebuild+pin cycle, each safe under the GitLab 19.2.0 one-service-per-push constraint.
 - To open a ticked t2 item's PR immediately instead of waiting for the next 05:00 run: `gh workflow run renovate.yml`.

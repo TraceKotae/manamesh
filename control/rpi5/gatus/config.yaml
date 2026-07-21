@@ -533,3 +533,15 @@ external-endpoints:
     alerts:
       - type: email
       - type: ntfy
+
+  # updates-briefing runs once daily 06:37 Berlin (briefing source #3 — the spoken update
+  # queue, ADR-0049); 26h = the calendar-agenda shape. A missing section otherwise just
+  # silently drops out of the morning briefing.
+  - name: updates-briefing
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 26h
+    alerts:
+      - type: email
+      - type: ntfy

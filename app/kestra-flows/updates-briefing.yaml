@@ -1,0 +1,276 @@
+# updates-briefing (ADR-0049 × ADR-0046, briefing source #3) — the update queue, SPOKEN.
+# Every morning the briefing reads the manamesh update state back to Daniel: outstanding
+# t1/t2 pull requests as hearable sentences ("gitlab ee has a major version bump, 19.2.0 to
+# 19.3.0"), the still-unticked t2 dashboard queue, what the train will merge on its own, a
+# stopped-train warning, and yesterday's train landings. All PURE CODE — every version number
+# is regex-extracted from Renovate's own PR text (the calendar-agenda rule: prose the LLM
+# speech pass may smooth, numbers it must never invent). Human (non-bot) PRs are deliberately
+# out of scope: this is the update queue, not a PR tracker.
+#
+# Timing: 06:37 Europe/Berlin — after calendar-agenda's 06:35 (stagger avoids racing two
+# commits into obsidianbuddy the same minute), ~20 min before the 07:00 scan that triggers
+# assembly. NOTE the discovery seam: renovate runs 05:00 UTC (07:00 Berlin in summer), so the
+# briefing speaks YESTERDAY's discovery state — open PRs persist, only brand-new items lag
+# one morning. Section is OPTIONAL to the assembler: a failed run costs the updates
+# paragraph, never the briefing.
+#
+# Credentials, all pre-existing (zero new plumbing): the train PAT reads PRs (public-egress
+# bridge netns, api.github.com — the update-train precedent); the DASHBOARD read needs
+# Issues:read-only on that PAT — until granted, the flow logs the 403 and simply omits the
+# dashboard paragraph (fail-soft: the PAT gap must not cost the briefing); mailmesh-bot
+# commits the section from the WORKER netns (the calendar-agenda precedent); the KV
+# `update-train-state` (same namespace) supplies stop flag + landing history read-only.
+id: updates-briefing
+namespace: manamesh
+description: Outstanding update PRs + t2 dashboard queue + train status, spoken -> the morning-report updates section (ADR-0049 x ADR-0046).
+
+labels:
+  service: mailmesh
+  owner: daniel
+
+inputs:
+  - id: action
+    type: SELECT
+    values: ["create", "update"]
+    # `update` is the manual same-day re-run knob (the section file already exists then).
+    defaults: create
+
+triggers:
+  - id: daily_morning
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "37 6 * * *"
+    timezone: Europe/Berlin
+
+tasks:
+  # The train's own state, read-only: {"stop": bool, "landed": [...], ...}. Missing key = fresh
+  # train = quiet defaults; never an error.
+  - id: train_state
+    type: io.kestra.plugin.core.kv.Get
+    key: update-train-state
+    errorOnMissing: false
+
+  - id: report
+    type: io.kestra.plugin.scripts.python.Script
+    # same digest-pinned image as gmail-sort / calendar-agenda / update-train (shared cache)
+    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      host: unix:///run/kestra-exec/podman.sock
+      networkMode: bridge          # public NAT egress to api.github.com, no mesh
+      pullPolicy: IF_NOT_PRESENT
+      fileHandlingStrategy: VOLUME
+    env:
+      # secret() returns DECODED plaintext (the update-train tick-#2 lesson)
+      GH_TOKEN: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
+      REPO: "TraceKotae/manamesh"
+      DASH_ISSUE: "3"
+      TRAIN_STATE: "{{ outputs.train_state.value ?? '' }}"
+      RUN_DATE: "{{ execution.startDate | date('yyyy-MM-dd', timeZone='Europe/Berlin') }}"
+      COMMIT_ACTION: "{{ inputs.action }}"
+    script: |
+      import json, os, re, urllib.error, urllib.request
+      from datetime import datetime, timedelta
+
+      REPO = os.environ["REPO"]
+      API = "https://api.github.com"
+      TOK = os.environ["GH_TOKEN"].strip()
+      RUN_DATE = os.environ["RUN_DATE"]
+      PREV_DATE = (datetime.strptime(RUN_DATE, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+      ACTION = os.environ.get("COMMIT_ACTION", "create")
+      DASH_ISSUE = os.environ.get("DASH_ISSUE", "3")
+
+
+      def gh(path):
+          req = urllib.request.Request(API + path, headers={
+              "Authorization": "Bearer " + TOK,
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28"})
+          with urllib.request.urlopen(req, timeout=30) as r:
+              return json.load(r)
+
+
+      # --- Renovate-title -> spoken sentence (deterministic; numbers only from Renovate's
+      #     own text). Unrecognized titles fall through as their stripped selves — still
+      #     speakable, never dropped.
+
+      GENERIC_TAILS = {"stable", "latest", "server"}   # quay.io/podman/stable -> "podman stable"
+
+      def speakable(dep):
+          parts = re.sub(r"[:@].*$", "", dep).strip("/").split("/")
+          name = parts[-1]
+          if name in GENERIC_TAILS and len(parts) > 1:
+              name = parts[-2] + " " + name
+          return name.replace("-", " ").replace("_", " ")
+
+      # the Change column of every Renovate PR body: `1.2.3` -> `1.2.4`. ARROW (digit-anchored)
+      # extracts VERSIONS; ARROW_ANY merely COUNTS rows — digest hashes can start with a letter,
+      # so counting must not be digit-anchored.
+      ARROW = re.compile(r"`v?(\d[\w.+-]*)`\s*(?:->|→)\s*`v?(\d[\w.+-]*)`")
+      ARROW_ANY = re.compile(r"`[^`\s]{4,}`\s*(?:->|→)\s*`[^`\s]{4,}`")
+
+      def klass(a, b):
+          pa, pb = re.findall(r"\d+", a), re.findall(r"\d+", b)
+          for i, (x, y) in enumerate(zip(pa, pb)):
+              if x != y:
+                  return ("major", "minor", "patch")[min(i, 2)]
+          return ""
+
+      def phrase(title, body=""):
+          t = re.sub(r"^\w+\([\w-]+\):\s*", "", title).replace("`", "").strip()
+          low = t.lower()
+          pairs = ARROW.findall(body or "")
+          if "lock file maintenance" in low:
+              return "the weekly lock file maintenance"
+          m = re.match(r"^([a-z0-9-]+)\b.*?(?:→|->)", t)          # pin-bot: "claude images → <sha>"
+          if m:
+              return "the %s rebuild pin" % m.group(1)
+          if low.startswith("update runtime image digest refreshes"):
+              n = len(ARROW_ANY.findall(body or ""))
+              return ("the runtime digest batch with %d refreshes" % n) if n else "the runtime digest batch"
+          if "ci action digest pins" in low:
+              return "the CI action pin batch"
+          m = re.match(r"update ([a-z0-9-]+) build inputs", low)
+          if m:
+              n = len(ARROW_ANY.findall(body or ""))
+              return ("the %s service has %d build input update%s"
+                      % (m.group(1), n, "" if n == 1 else "s")) if n \
+                  else "the %s service has fresh build inputs" % m.group(1)
+          m = re.match(r"update (\S+) docker digest", low)
+          if m:
+              return "%s has a fresh image digest" % speakable(m.group(1))
+          m = re.match(r"update (?:dependency )?(?P<dep>\S+?)(?P<act> action)?(?: docker tag)?"
+                       r" to v?(?P<to>[\w.\-]+)$", t, re.I)
+          if m:
+              name = speakable(m.group("dep")) + (" CI action" if m.group("act") else "")
+              to = m.group("to")
+              frm = pairs[0][0] if len(pairs) == 1 else ""       # only trust single-dep bodies
+              k = klass(frm, to) if frm else \
+                  ("major" if re.fullmatch(r"\d+", to) else "")  # renovate titles majors as "to v19"
+              if k == "major":
+                  return "%s has a major version bump%s" % (
+                      name, ", %s to %s" % (frm, to) if frm else " to %s" % to)
+              if k == "minor":
+                  return "%s has a new minor version, %s to %s" % (name, frm, to)
+              if k == "patch":
+                  return "%s has a patch update, %s to %s" % (name, frm, to)
+              return "%s has an update to %s" % (name, to)
+          return t
+
+      # --- bucket the open PRs by who acts (the ADR-0049 tier table, REST logins verified
+      #     against #540/#549: GitHub-App authors carry the [bot] suffix)
+      BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
+      yours, train_q = [], []
+      for p in gh("/repos/%s/pulls?state=open&per_page=100" % REPO):
+          if (p.get("user") or {}).get("login") not in BOTS:
+              continue
+          labels = {l["name"] for l in (p.get("labels") or [])}
+          ph = phrase(p["title"], p.get("body") or "")
+          if "update/t0" in labels or p["head"]["ref"].startswith("pin/"):
+              train_q.append(ph)
+          else:                                # t2 first (bigger decisions lead), then t1/unlabeled
+              yours.append((0 if "update/t2" in labels else 1, ph))
+      yours = [ph for _, ph in sorted(yours, key=lambda x: x[0])]
+
+      # --- the t2 dashboard queue (Pending Approval only — soaking/scheduled items become
+      #     PRs on their own and would be double-announced). Fail-SOFT: reading an issue
+      #     needs Issues:read-only on the train PAT; until granted this logs and omits.
+      dash = []
+      try:
+          body = gh("/repos/%s/issues/%s" % (REPO, DASH_ISSUE)).get("body") or ""
+          m = re.search(r"##\s*Pending Approval\s*\n(.*?)(?:\n##|\Z)", body, re.S)
+          for raw in (m.group(1).splitlines() if m else []):
+              if "approve-all" in raw:         # the "create all PRs at once" master checkbox
+                  continue
+              lm = re.match(r"\s*-\s*\[[ x]\]\s*(?:<!--.*?-->\s*)?(.+?)\s*$", raw)
+              if lm:
+                  dash.append(phrase(lm.group(1).replace("`", "")))
+      except urllib.error.HTTPError as e:
+          print("dashboard skipped: HTTP %s (grant Issues:read-only on the train PAT to include it)" % e.code)
+
+      # --- train state (stop flag + yesterday's landings)
+      state = {}
+      raw = os.environ.get("TRAIN_STATE", "").strip()
+      if raw:
+          try:
+              state = json.loads(raw)
+          except ValueError:
+              state = {}
+      stopped = bool(state.get("stop"))
+      landed_y = [l for l in (state.get("landed") or []) if str(l.get("at", ""))[:10] == PREV_DATE]
+
+      # --- assemble the section (short prose, written for the ear — runbook-briefing contract)
+      def sentence(items, cap=10):
+          s = " ".join(p[0].upper() + p[1:] + "." for p in items[:cap])
+          if len(items) > cap:
+              s += " And %d more." % (len(items) - cap)
+          return s
+
+      paras = []
+      if stopped:
+          paras.append("Heads up: the update train is stopped and waiting for your all-clear — "
+                       "nothing merges automatically until the stop flag is cleared.")
+      if yours:
+          paras.append("Here are your outstanding pull requests for the manamesh repository. "
+                       + sentence(yours))
+      else:
+          paras.append("No pull requests are waiting on you in the manamesh repository.")
+      if dash:
+          paras.append("Still unticked on the approval dashboard: " + sentence(dash))
+      if train_q:
+          n = len(train_q)
+          paras.append("%d train item%s held by the stop flag." % (n, " is" if n == 1 else "s are")
+                       if stopped else
+                       "The train has %d item%s queued to merge on its own." % (n, "" if n == 1 else "s"))
+      if landed_y:
+          n = len(landed_y)
+          paras.append("Yesterday the train landed %d update%s for you." % (n, "" if n == 1 else "s"))
+
+      section = "# Updates\n\n" + "\n\n".join(paras) + "\n"
+      print(section)
+
+      commit_body = {
+          "branch": "main",
+          "commit_message": "briefing: updates section %s (updates-briefing, ADR-0049)" % RUN_DATE,
+          "actions": [{
+              "action": ACTION,
+              "file_path": "briefing/sections/%s/updates.md" % RUN_DATE,
+              "content": section,
+          }],
+      }
+      print("::" + json.dumps({"outputs": {
+          "run_date": RUN_DATE, "yours": len(yours), "dash": len(dash),
+          "train_queue": len(train_q), "commit_body": json.dumps(commit_body)}}) + "::")
+
+  # WORKER-netns commit as mailmesh-bot (the calendar-agenda precedent).
+  - id: commit_section
+    type: io.kestra.plugin.core.http.Request
+    uri: "https://gitlab.manamesh.org/api/v4/projects/campaigns%2Fobsidianbuddy/repository/commits"
+    method: POST
+    contentType: application/json
+    headers:
+      PRIVATE-TOKEN: "{{ secret('MAILMESH_OBSIDIANBUDDY_TOKEN') }}"
+    body: "{{ outputs.report.vars.commit_body }}"
+
+  # A committed section arms the dead-man's-switch (services_updates-briefing, 26h — the
+  # calendar-agenda shape). Catches the SILENT absences: flow unscheduled, kestra dead at
+  # 06:37, GitHub/PAT auth rot — a missing section otherwise just drops out of the briefing.
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_updates-briefing/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ updates-briefing FAILED — https://kestra.manamesh.org/ui/executions/manamesh/updates-briefing/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_updates-briefing/external?success=false&error=updates-briefing%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
