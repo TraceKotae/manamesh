@@ -212,6 +212,17 @@ tasks:
       PRIVATE-TOKEN: "{{ secret('MAILMESH_OBSIDIANBUDDY_TOKEN') }}"
     body: "{{ outputs.agenda.vars.commit_body }}"
 
+  # A committed section arms the dead-man's-switch (services_calendar-agenda, 26h — the
+  # backups_nightly shape for a once-daily job). Catches the SILENT absences: flow unscheduled,
+  # kestra dead at 06:35, Google API auth rot — a missing calendar section otherwise just
+  # quietly drops out of the morning briefing (it is not a REQUIRED_SECTION).
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_calendar-agenda/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
 errors:
   - id: notify
     type: io.kestra.plugin.core.flow.Subflow
@@ -219,3 +230,9 @@ errors:
     flowId: matrix-notify
     inputs:
       text: "❌ calendar-agenda FAILED — https://kestra.manamesh.org/ui/executions/manamesh/calendar-agenda/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_calendar-agenda/external?success=false&error=calendar-agenda%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"

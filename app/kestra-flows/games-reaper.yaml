@@ -46,6 +46,32 @@ tasks:
           X-Tags: "zzz"
         body: "stopped after >=20 min empty: {{ json(outputs.reap.body).stopped }}"
 
+  # A tick that RAN arms the dead-man's-switch (services_games-reaper, 25m = ~2 missed ticks).
+  # The flow is deliberately fail-open (kestra down = servers idle until hand-stopped) — this
+  # makes that state VISIBLE instead of silent (the taskmesh precedent, "make failure visible").
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_games-reaper/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+# A failed tick (games-control unreachable/5xx, a crashed reap) pushes red immediately AND pings
+# the room — without this block a reap failure was a silent WARNING-class nothing.
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ games-reaper FAILED — https://kestra.manamesh.org/ui/executions/manamesh/games-reaper/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_games-reaper/external?success=false&error=games-reaper%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
 triggers:
   # UTC, every 10 minutes, NO window skips: the reap call is msa2-local (kestra pod -> msa2's
   # wt0 — no WAN in the path, so the 03:30/04:00 blips are irrelevant), and a reap tick during

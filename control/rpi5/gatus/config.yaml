@@ -472,3 +472,41 @@ external-endpoints:
     alerts:
       - type: email
       - type: ntfy
+
+  # Scheduled-flow outcome heartbeats (2026-07-21 "make failure visible", the taskmesh pattern
+  # generalized): each scheduled Kestra flow's FINAL task pushes success; its errors: pushes
+  # failure. Heartbeat intervals are sized to each schedule's largest legitimate gap.
+
+  # edgewalk-artifacts polls */15 07:00–00:45 Berlin -> max legit gap ≈ 6h15m; 7h = dead after
+  # the quiet night window plus ~3 ticks. Closes the KNOWN-DEFERRED-TODOS silent-archive entry
+  # together with the subflow's end-state assertion (which pushes success=false on breakage).
+  - name: edgewalk-archive
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 7h
+    alerts:
+      - type: email
+      - type: ntfy
+
+  # games-reaper ticks */10 around the clock; 25m = ~2 missed ticks. Fail-open stays the design
+  # (kestra down = servers idle until hand-stopped) — now it pages instead of hiding.
+  - name: games-reaper
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 25m
+    alerts:
+      - type: email
+      - type: ntfy
+
+  # calendar-agenda runs once daily 06:35 Berlin; 26h = the backups_nightly shape. A missing
+  # section otherwise just silently drops out of the morning briefing.
+  - name: calendar-agenda
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 26h
+    alerts:
+      - type: email
+      - type: ntfy

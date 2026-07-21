@@ -71,6 +71,7 @@ tasks:
               if name not in best or j.get("id", 0) > best[name].get("id", 0):
                   best[name] = j
       out = {}
+      out["folder_path"] = base + "/" + folder   # the end-state verify lists exactly this folder
       for plat, (jobname, fname) in targets.items():
           j = best.get(jobname)
           out[plat + "_job"] = str(j["id"]) if j else ""
@@ -139,8 +140,51 @@ tasks:
         to: "{{ outputs.map.vars.android_dest }}"
         allowFailure: true
 
-# A genuine per-pipeline failure (GitLab error, map crash) is visible here (the parent swallows it via
-# transmitFailed:false to keep the batch going) → the estate Kestra room.
+  # END-STATE assertion (closes the KNOWN-DEFERRED-TODOS 2026-07-20 silent-archive entry). dl_*/up_*
+  # stay allowFailure BY DESIGN — an expired upstream artifact is benign (nothing to store) — but that
+  # also let a systemic write-denial run ~5h as WARNINGs, because `errors:` fires only on FAILED. So
+  # assert the OUTCOME instead of the tasks: every artifact we actually DOWNLOADED must now exist at
+  # its destination. A dl that never ran / failed = fine (nothing to verify); bytes we HAVE that did
+  # not land = never fine → hard FAIL → errors: (Matrix + success=false on the parent's endpoint).
+  # `?? ''` guards are load-bearing: a skipped/failed dl leaves outputs.dl_<plat>.uri ABSENT, and bare
+  # navigation to an absent output is a hard Pebble error (the "Unable to find body" class).
+  - id: verify
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ (outputs.dl_linux.uri ?? '') != '' or (outputs.dl_windows.uri ?? '') != '' or (outputs.dl_android.uri ?? '') != '' }}"
+    then:
+      - id: verify_list
+        type: io.kestra.plugin.fs.local.List
+        from: "{{ outputs.map.vars.folder_path }}"
+        recursive: true
+        maxFiles: 100   # a pipeline folder holds <=3 binaries; explicit so the 25 default can never bite (#545)
+      - id: verify_assert
+        type: io.kestra.plugin.scripts.python.Script
+        containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+        env:
+          LISTED: "{% for f in outputs.verify_list.files %}{{ f.parent }}/{{ f.name }}\n{% endfor %}"
+          WANT_LINUX: "{% if (outputs.dl_linux.uri ?? '') != '' %}{{ outputs.map.vars.linux_dest }}{% endif %}"
+          WANT_WINDOWS: "{% if (outputs.dl_windows.uri ?? '') != '' %}{{ outputs.map.vars.windows_dest }}{% endif %}"
+          WANT_ANDROID: "{% if (outputs.dl_android.uri ?? '') != '' %}{{ outputs.map.vars.android_dest }}{% endif %}"
+        script: |
+          import os, sys
+          listed = set()
+          for line in os.environ.get("LISTED", "").splitlines():
+              line = line.strip()
+              if line:
+                  listed.add(line)
+          want = [os.environ.get(k, "") for k in ("WANT_LINUX", "WANT_WINDOWS", "WANT_ANDROID")]
+          want = [w for w in want if w]
+          missing = [w for w in want if w not in listed]
+          if missing:
+              print("END-STATE FAIL: downloaded but MISSING at destination: %s" % missing)
+              print("(%d file(s) actually present under the pipeline folder)" % len(listed))
+              sys.exit(1)
+          print("end-state ok: %d expected file(s) present at destination" % len(want))
+
+# A genuine per-pipeline failure (GitLab error, map crash, a failed END-STATE assertion) is visible
+# here (the parent swallows it via transmitFailed:false to keep the batch going) → the estate Kestra
+# room, plus an immediate success=false on the shared archive endpoint (red without waiting for the
+# 7h heartbeat to starve).
 errors:
   - id: notify
     type: io.kestra.plugin.core.flow.Subflow
@@ -148,3 +192,9 @@ errors:
     flowId: matrix-notify
     inputs:
       text: "❌ edgewalk-archive-one FAILED (pipeline {{ inputs.pipeline_id }}) — https://kestra.manamesh.org/ui/executions/manamesh/edgewalk-archive-one/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_edgewalk-archive/external?success=false&error=archive-one%20end-state%20or%20task%20failure"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
