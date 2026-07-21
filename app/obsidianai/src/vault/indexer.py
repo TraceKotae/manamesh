@@ -27,6 +27,30 @@ def _scrub(message: str) -> str:
     return _CRED_RE.sub(r"\1***@", message)
 
 
+def _git_env() -> dict:
+    """Subprocess env for every index-clone git call: LFS smudge OFF.
+
+    The FTS indexer reads only *.md, never LFS blobs — and LFS's SEPARATE
+    credential request has no token anyway (the call-time URL injection covers
+    only the git command itself), so a smudge ABORTS the whole pull/clone (the
+    worker's #327 trap; hit live 2026-07-21 when obsidianbuddy gained
+    attachments/*.pdf and the daily index clone could no longer pull)."""
+    return {**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"}
+
+
+# Pull failures a hard reset to fresh origin recovers (worker git_ops.pull's
+# proven list): the index clone is a DISPOSABLE read mirror holding no local
+# commits, so a divergent history or a clobbered worktree (untracked files a
+# checkout would overwrite — the 2026-07-21 daily wedge) never has anything
+# worth preserving.
+_RECOVERABLE = (
+    "not something we can merge",
+    "divergent",
+    "would be overwritten",
+    "Your local changes",
+)
+
+
 class VaultIndexer:
     """Per-vault FTS5 indexer.
 
@@ -44,7 +68,17 @@ class VaultIndexer:
         if os.path.isdir(os.path.join(self.local_path, ".git")):
             logger.info("Pulling vault %s at %s", self.vault_id, self.local_path)
             # Pull from the authed URL explicitly — origin is kept clean.
-            await self._run_git("pull", "--ff-only", _authed(self.git_url))
+            try:
+                await self._run_git("pull", "--ff-only", _authed(self.git_url))
+            except RuntimeError as e:
+                if not any(t in str(e) for t in _RECOVERABLE):
+                    raise
+                logger.warning(
+                    "Index pull --ff-only failed; resetting %s to fresh origin",
+                    self.local_path,
+                )
+                await self._run_git("fetch", _authed(self.git_url))
+                await self._run_git("reset", "--hard", "FETCH_HEAD")
         else:
             logger.info("Cloning vault %s to %s", self.vault_id, self.local_path)
             os.makedirs(self.local_path, exist_ok=True)
@@ -52,6 +86,7 @@ class VaultIndexer:
                 "git", "clone", "--depth", "1", _authed(self.git_url), self.local_path,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                env=_git_env(),
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
             if proc.returncode != 0:
@@ -104,6 +139,7 @@ class VaultIndexer:
             "git", "-C", self.local_path, *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=_git_env(),
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=60)
         if proc.returncode != 0:
