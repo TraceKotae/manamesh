@@ -622,6 +622,43 @@ resource "netbird_policy" "srv_acc_monitor_claude_tcp" {
   }
 }
 
+# srv_acc_monitor -> scar_whisper:8000 — Gatus probes whisper's /health (2026-07-21 "make failure
+# visible" sweep: whisper had NO probe at all — a dead transcription pod was invisible until a
+# pipeline job failed). The claude-usage precedent verbatim: a DEDICATED policy, not a widening of
+# the shared :443 srv_acc_monitor_tcp — whisper is S2S on :8000. Machine-to-machine, so NO posture
+# check; one-way. Read-only: /health takes no input and returns status/busy/queue_depth only.
+resource "netbird_policy" "srv_acc_monitor_whisper_tcp" {
+  name    = "srv_acc_monitor_whisper_tcp"
+  enabled = true
+  rule {
+    name          = "monitor-probe-whisper"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8000"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_monitor.id]
+    destinations  = [netbird_group.scar_whisper.id]
+  }
+}
+
+# srv_acc_monitor -> scar_tts:8000 — Gatus probes the tts portal's /health (same sweep: the pod's
+# ONLY health signal was the msa2-side services_tts-lane push; now the portal itself answers, and
+# its worker_alive field lets the probe assert FUNCTION, not just liveness). Same dedicated-policy
+# shape: S2S on :8000, machine-to-machine, no posture check, one-way, read-only surface.
+resource "netbird_policy" "srv_acc_monitor_tts_tcp" {
+  name    = "srv_acc_monitor_tts_tcp"
+  enabled = true
+  rule {
+    name          = "monitor-probe-tts"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8000"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_monitor.id]
+    destinations  = [netbird_group.scar_tts.id]
+  }
+}
+
 # srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for msa2's host-side
 # ytqueue->Jellyfin rescan timer: it POSTs /Library/Refresh so ytqueue downloads (+ NC uploads) appear without
 # a manual scan. Machine-to-machine, so NO posture check; one-way like every grant. Auth above L4 is a Jellyfin

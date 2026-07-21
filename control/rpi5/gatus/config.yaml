@@ -349,6 +349,37 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # whisper transcription (2026-07-21 "make failure visible" sweep — it had NO probe). S2S on
+  # :8000, no DNS/vhost -> IP probe (the games-control precedent); grant srv_acc_monitor_whisper_tcp.
+  # /health answers 503 {"status":"loading"} while the model loads on a pod (re)start — interval 5m
+  # keeps a routine restart's load window from paging (ntfy at 2 fails = 10 min, email at 4 = 20).
+  - name: whisper
+    group: services
+    url: "http://100.94.144.18:8000/health"
+    interval: 5m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+    alerts:
+      - type: email
+      - type: ntfy
+
+  # tts portal (same sweep — its only signal was the msa2-side services_tts-lane push; now the
+  # portal itself answers). S2S :8000, IP probe; grant srv_acc_monitor_tts_tcp. Function-level
+  # conditions: worker_alive catches a wedged worker AT THE SOURCE (complements the lane push,
+  # which watches the queue from msa2), and status==ok means a bare 200 can never lie.
+  - name: tts
+    group: services
+    url: "http://100.94.23.126:8000/health"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+      - "[BODY].worker_alive == true"
+    alerts:
+      - type: email
+      - type: ntfy
+
 # --- Host-health PUSH (Increment 3): msa2 + nas compute what only they can see (zpool / disk %
 #     / failed units / the /tank mount) and POST success|failure here every ~5 min. The host
 #     computes; the Pi only RECEIVES. Two ways to alert: a success=false push (a real host
