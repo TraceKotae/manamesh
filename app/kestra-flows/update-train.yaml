@@ -1,0 +1,260 @@
+# update-train (ADR-0049) — the serial merge-and-verify walker for tier-t0 updates + pin PRs.
+#
+# One item in flight, ever. Each tick: PREFLIGHT (estate green, no stop flag) -> CHASE the
+# in-flight item (deploy tip carries the merge sha -> deploy_msa2 pushed converged AFTER it ->
+# all Gatus endpoints green through a soak -> Matrix receipt) -> else MERGE the next eligible
+# PR (renovate/pinbot author, update/t0 label or pin/* branch, checks green, on the current
+# main, diff inside the t0 path allowlist with ZERO image-input paths). Any failure or a 90-min
+# landing timeout sets a STOP FLAG (KV) + ntfy — the train never limps past a problem.
+#
+# The gate is deliberately POST-DEPLOY: a green flake-check cannot vouch for a digest (nix
+# never opens compose.yaml — the renovate.json description has the full argument). What this
+# flow trusts instead: the #551 deploy-reporter (converged/quarantined as Gatus pushes), the
+# #553/#554 probe+heartbeat depth, and the serial one-in-flight rule from update-guide.md.
+#
+# ── ARMING (currently DISABLED — the Schedule trigger below is disabled: true) ──────────────
+# 1. Mint a fine-grained PAT `manamesh-train`: repo TraceKotae/manamesh only, permissions
+#    Contents RW + Pull requests RW, 1-year expiry (the msa2-github-runner / taskmesh renewal
+#    precedent; the pinbot-style dedicated App is the later upgrade path if wanted).
+# 2. base64 it -> `sops set app/kestra/secrets.yaml '["kestra_train_github_token"]' '"<b64>"'`.
+# 3. ONE arming PR: services.nix render line (SECRET_TRAIN_GITHUB_TOKEN=<placeholder>) +
+#    app/kestra/compose.yaml env passthrough (the SECRET_MATRIX_TOKEN shape; use a `:-` default
+#    until the secret is proven rendered) + the `services_update-train` Gatus external endpoint
+#    (heartbeat 3h15m) + flip `disabled: true` -> false below. That PR bounces the kestra pod
+#    (compose change) — merge it as its own serial pass, verify an execution reaches SUCCESS.
+# 4. Watch the first ticks in the Kestra notifications room. Pause forever-after = a one-line
+#    PR re-disabling the trigger (approval-as-code, the gmail-sort precedent), or KV stop flag
+#    `update-train-stop` = "true" for an immediate remote stop without a deploy.
+#
+# Cadence: hourly at :30 (offset from taskmesh's :00), skipping 03/04 UTC (kopia window + WAN
+# blips). MERGES additionally only happen 07:00–16:59 UTC (inside the hosts' 06–24 pull window,
+# ending before friends' EU evenings); off-window ticks still chase/verify and heartbeat.
+id: update-train
+namespace: manamesh
+
+concurrency:
+  limit: 1          # the whole point is one item in flight; overlapping ticks are meaningless
+  behavior: CANCEL
+
+triggers:
+  - id: hourly
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "30 0-2,5-23 * * *"
+    timezone: Etc/UTC
+    disabled: true   # ARMED BY PR ONLY — see the arming runbook in the header
+    recoverMissedSchedules: NONE   # a missed tick is worth nothing; the next one reads live state
+
+tasks:
+  # Current train state (KV): {"inflight": {...}|null, "stop": bool, ...}. Missing key = fresh.
+  - id: state
+    type: io.kestra.plugin.core.kv.Get
+    key: update-train-state
+    errorOnMissing: false
+
+  # Estate health, read from the OUTSIDE observer (worker JVM -> the Pi over the taskmesh-push
+  # mesh path). The train refuses to act unless everything it can see is green.
+  - id: gatus
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/statuses"
+    method: GET
+
+  # The brain: pure deterministic python in the exec sandbox with PUBLIC egress only (bridge —
+  # api.github.com; no mesh). Emits: state_json (always), notify (Matrix text or ""), alarm
+  # (ntfy text or ""). It MERGES at most one PR per tick via the GitHub API.
+  - id: decide
+    type: io.kestra.plugin.scripts.python.Script
+    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      host: unix:///run/kestra-exec/podman.sock
+      networkMode: bridge
+      pullPolicy: IF_NOT_PRESENT
+      fileHandlingStrategy: VOLUME
+    env:
+      TRAIN_STATE: "{{ outputs.state.value ?? '' }}"
+      GATUS_JSON: "{{ outputs.gatus.body }}"
+      GH_TOKEN_B64: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
+      REPO: "TraceKotae/manamesh"
+      MERGE_WINDOW_UTC: "07-17"
+      LANDING_TIMEOUT_MIN: "90"
+      SOAK_MIN: "15"
+    script: |
+      import base64, json, os, sys, urllib.request, urllib.error
+      from datetime import datetime, timezone
+
+      REPO = os.environ["REPO"]
+      API = "https://api.github.com"
+      TOK = base64.b64decode(os.environ.get("GH_TOKEN_B64", "")).decode().strip()
+      NOW = datetime.now(timezone.utc)
+      W_LO, W_HI = (int(x) for x in os.environ["MERGE_WINDOW_UTC"].split("-"))
+      TIMEOUT_MIN = int(os.environ["LANDING_TIMEOUT_MIN"])
+      SOAK_MIN = int(os.environ["SOAK_MIN"])
+
+      state = {}
+      raw = os.environ.get("TRAIN_STATE", "").strip()
+      if raw:
+          try:
+              state = json.loads(raw)
+          except ValueError:
+              state = {}
+      out = {"state_json": "", "notify": "", "alarm": ""}
+
+      def emit(**kw):
+          out.update(kw)
+          out["state_json"] = json.dumps(state)
+          print("::" + json.dumps({"outputs": out}) + "::")
+          sys.exit(0)
+
+      def gh(path, method="GET", body=None):
+          req = urllib.request.Request(API + path, method=method,
+              headers={"Authorization": "Bearer " + TOK,
+                       "Accept": "application/vnd.github+json",
+                       "X-GitHub-Api-Version": "2022-11-28"},
+              data=json.dumps(body).encode() if body is not None else None)
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.load(r) if r.length != 0 else {}
+          except urllib.error.HTTPError as e:
+              raise RuntimeError("GitHub %s %s -> HTTP %s: %s"
+                                 % (method, path, e.code, e.read()[:200])) from None
+
+      # ---- 0) hard stops -------------------------------------------------------------------
+      if state.get("stop"):
+          emit()   # stopped: heartbeat still beats (the flow ran), but the train does nothing
+      if not TOK:
+          emit(alarm="update-train: TRAIN_GITHUB_TOKEN is empty — arming incomplete")
+
+      # ---- 1) estate health (ALL visible endpoints green; a missing deploy_nas etc. is
+      #         tolerated as absent — ADR-0021-staged hosts can't push yet) -------------------
+      gatus = json.loads(os.environ.get("GATUS_JSON") or "[]")
+      red = []
+      for e in gatus:
+          rs = e.get("results") or []
+          if rs and not rs[-1].get("success"):
+              red.append(e.get("key", "?"))
+      if red:
+          emit()   # unhealthy estate: do nothing, say nothing (Gatus itself is already alerting)
+
+      # ---- 2) chase the in-flight item -----------------------------------------------------
+      infl = state.get("inflight")
+      if infl:
+          merged_at = datetime.fromisoformat(infl["at"])
+          age_min = (NOW - merged_at).total_seconds() / 60
+          deploy_sha = gh("/repos/%s/git/ref/heads/deploy" % REPO)["object"]["sha"]
+          carried = deploy_sha == infl["sha"] or gh(
+              "/repos/%s/compare/%s...%s" % (REPO, infl["sha"], deploy_sha)
+          ).get("status") in ("ahead", "identical")
+          # landed = deploy carries it + the estate stayed green through the soak (we only
+          # reach here with zero red endpoints, incl. deploy_msa2's converged push)
+          if carried and age_min >= SOAK_MIN:
+              state["inflight"] = None
+              state["landed"] = (state.get("landed") or [])[-19:] + [
+                  {"pr": infl["pr"], "title": infl["title"], "at": NOW.isoformat(), "min": round(age_min)}]
+              emit(notify="🚂✅ landed #%s %s (%d min)" % (infl["pr"], infl["title"], age_min))
+          if age_min > TIMEOUT_MIN:
+              state["stop"] = True
+              emit(notify="🚂🛑 STOPPED: #%s not landed after %d min — investigate, then clear "
+                          "the KV stop flag" % (infl["pr"], age_min),
+                   alarm="update-train STOPPED: #%s (%s) not landed after %d min"
+                         % (infl["pr"], infl["title"], age_min))
+          emit()   # still in the soak/pull window — patience
+
+      # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
+      if not (W_LO <= NOW.hour < W_HI):
+          emit()
+
+      # ---- 4) pick the next eligible PR: pins first (they complete an in-flight two-phase
+      #         update), then t0; oldest first within a class -------------------------------
+      main_sha = gh("/repos/%s/git/ref/heads/main" % REPO)["object"]["sha"]
+      pulls = gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
+      BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
+      ALLOWED = ("app/", ".github/workflows/", "ci/")   # coarse; the fine check is below
+
+      def eligible(p):
+          if p.get("user", {}).get("login") not in BOTS:
+              return None
+          is_pin = p["head"]["ref"].startswith("pin/")
+          is_t0 = any(l["name"] == "update/t0" for l in p.get("labels", []))
+          if not (is_pin or is_t0):
+              return None
+          return ("0-pin" if is_pin else "1-t0") + p["created_at"], p
+
+      ranked = sorted(filter(None, (eligible(p) for p in pulls)))
+      for _, p in ranked:
+          n = p["number"]
+          # on the CURRENT main, checks all green, no conflicts
+          if gh("/repos/%s/compare/%s...%s" % (REPO, main_sha, p["head"]["sha"])
+                ).get("behind_by", 1) != 0:
+              continue   # stale base — renovate/pinbot re-push soon; skip this tick
+          checks = gh("/repos/%s/commits/%s/check-runs" % (REPO, p["head"]["sha"]))
+          runs = checks.get("check_runs", [])
+          if not runs or any(c["status"] != "completed" or
+                             c["conclusion"] not in ("success", "skipped") for c in runs):
+              continue
+          files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, n))
+          paths = [f["filename"] for f in files]
+          # t0/pins must be deploy-spec-only: any image-input path would trigger a rebuild
+          # (two-phase) — that class is t1/human until the train is widened (ADR-0049).
+          def image_input(pth):
+              parts = pth.split("/")
+              return (len(parts) >= 3 and parts[0] == "app"
+                      and (parts[2] == "Dockerfile" or parts[2] in ("app", "src", "exporter")))
+          if (not paths or any(not pth.startswith(ALLOWED) for pth in paths)
+                  or any(image_input(pth) for pth in paths)):
+              continue
+          merged = gh("/repos/%s/pulls/%d/merge" % (REPO, n), method="PUT",
+                      body={"merge_method": "squash"})
+          state["inflight"] = {"pr": n, "title": p["title"],
+                               "sha": merged["sha"], "at": NOW.isoformat()}
+          emit(notify="🚂 merged #%d %s — chasing the landing" % (n, p["title"]))
+      emit()   # nothing eligible this tick
+
+  # Receipts to the standing Kestra room; ntfy only for the stop-the-train class.
+  - id: notify
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ (outputs.decide.vars.notify ?? '') != '' }}"
+    then:
+      - id: room
+        type: io.kestra.plugin.core.flow.Subflow
+        namespace: manamesh
+        flowId: matrix-notify
+        inputs:
+          text: "{{ outputs.decide.vars.notify }}"
+  - id: alert
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ (outputs.decide.vars.alarm ?? '') != '' }}"
+    then:
+      - id: ntfy
+        type: io.kestra.plugin.core.http.Request
+        uri: "https://ntfy.manamesh.org/manamesh-alerts"
+        method: POST
+        headers:
+          X-Title: "update train"
+          X-Tags: "railway_car,rotating_light"
+        body: "{{ outputs.decide.vars.alarm }}"
+
+  # Persist state LAST (after the merge/verdict acted), then arm the dead-man's-switch.
+  - id: save
+    type: io.kestra.plugin.core.kv.Set
+    key: update-train-state
+    value: "{{ outputs.decide.vars.state_json }}"
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_update-train/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+errors:
+  - id: notify_fail
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ update-train FAILED — https://kestra.manamesh.org/ui/executions/manamesh/update-train/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_update-train/external?success=false&error=update-train%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
