@@ -1,0 +1,24 @@
+# mautrix-whatsapp appservice registration (ADR-0048) — synapse's half of the
+# token pair (app_service_config_files). STATIC in git except the two
+# __PLACEHOLDERS__; rendered to /rendered/whatsapp-registration.yaml (uid 991,
+# 0400). Mirrors exactly what `mautrix-whatsapp -g` would emit for our config
+# (verified against mautrix-go v0.29.0 GenerateRegistration), minus the
+# randomness — declarative, so the tokens live in sops, not in a one-shot file.
+id: whatsapp
+url: http://127.0.0.1:29318 # pod-loopback: synapse pushes transactions directly, never via nginx
+as_token: __WHATSAPP_AS_TOKEN__
+hs_token: __WHATSAPP_HS_TOKEN__
+# Upstream generates a random throwaway here (at runtime the bridge acts as the
+# bot user instead); a fixed literal keeps the file deterministic. Never used.
+sender_localpart: whatsapp-as-sender
+rate_limited: false
+# Ephemeral events (read receipts / typing) pushed to the bridge — the stable
+# MSC2409 field synapse v1.156 reads, plus the legacy alias upstream still emits.
+de.sorunome.msc2409.push_ephemeral: true
+receive_ephemeral: true
+namespaces:
+    users:
+        - regex: ^@whatsappbot:matrix\.manamesh\.org$
+          exclusive: true
+        - regex: ^@whatsapp_.*:matrix\.manamesh\.org$
+          exclusive: true

@@ -1,0 +1,20 @@
+# Double-puppeting helper registration (ADR-0048) — the upstream "appservice
+# method" verbatim (docs.mau.fi/bridges/general/double-puppeting.html): a second,
+# push-less appservice whose as_token lets the bridge log in AS local users, so
+# messages Daniel sends from the WhatsApp phone app appear as @daniel instead of
+# his ghost. STATIC in git except the two __PLACEHOLDERS__; rendered to
+# /rendered/doublepuppet-registration.yaml (uid 991, 0400).
+id: doublepuppet
+# No url, deliberately: synapse must push events NOWHERE for this registration —
+# only the as_token matters.
+url:
+as_token: __DOUBLEPUPPET_AS_TOKEN__
+hs_token: __DOUBLEPUPPET_HS_TOKEN__ # never used (no url) but must exist and be unique
+sender_localpart: doublepuppet-sender # never used; fixed literal (the whatsapp-registration idiom)
+rate_limited: false
+namespaces:
+    users:
+        # NON-exclusive catch-all over local users: grants token-login rights
+        # without claiming ownership of any account.
+        - regex: '@.*:matrix\.manamesh\.org'
+          exclusive: false

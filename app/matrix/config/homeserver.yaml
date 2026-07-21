@@ -51,6 +51,14 @@ form_secret_path: /rendered/form_secret
 # Friends-only: no self-registration ever; accounts exist via matrix-users.nix.
 enable_registration: false
 
+# Appservices (ADR-0048): the mautrix-whatsapp bridge + the push-less
+# double-puppet helper, both rendered with sops-fed tokens at every pod up
+# (render.sh). An appservice is a LOCAL synapse API — federation stays off and
+# all three ADR-0029 belts are untouched.
+app_service_config_files:
+  - /rendered/whatsapp-registration.yaml
+  - /rendered/doublepuppet-registration.yaml
+
 # Rooms are born CALL-CAPABLE (the 2026-06-12 gate lesson): client-created plain
 # rooms seed NO power-level entry for the MatrixRTC membership state events, so
 # state_default (50) denies every ordinary member's call join (403 "Denying new

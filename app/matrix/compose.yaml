@@ -24,6 +24,12 @@
 # SECRETS: sops -> the pod's EnvironmentFiles (services.nix); the config-render
 # one-shot writes synapse's *_path secret files + the two non-path values into the
 # `rendered` volume at every pod start. homeserver.yaml stays static in git.
+#
+# WHATSAPP BRIDGE (ADR-0048, amends ADR-0029): mautrix-whatsapp as one more
+# netns sibling (the lk-jwt precedent) — appservice on loopback :29318, its own
+# database in the SAME postgres instance (whatsapp-db-init one-shot), WhatsApp
+# egress out the pod's normal internet path. An appservice is a LOCAL synapse
+# API: federation stays off, the inbound surface is still only nginx:443.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `matrix`). Kernel-mode
@@ -80,8 +86,17 @@ services:
       # Real dedicated Mailgun credential since 2026-06-12 (placeholder until the
       # gate); rendered at pod start, so a rotation needs a pod bump — like this line.
       SMTP_PASSWORD: ${MATRIX_SMTP_PASSWORD:?}
+      # ADR-0048: the whatsapp appservice token pair + the double-puppet pair
+      # (all four self-minted hex, sops-fed like everything above).
+      WHATSAPP_AS_TOKEN: ${MATRIX_WHATSAPP_AS_TOKEN:?}
+      WHATSAPP_HS_TOKEN: ${MATRIX_WHATSAPP_HS_TOKEN:?}
+      DOUBLEPUPPET_AS_TOKEN: ${MATRIX_DOUBLEPUPPET_AS_TOKEN:?}
+      DOUBLEPUPPET_HS_TOKEN: ${MATRIX_DOUBLEPUPPET_HS_TOKEN:?}
     volumes:
       - ./config/homeserver.yaml:/template/homeserver.yaml:ro
+      - ./config/whatsapp-config.yaml:/template/whatsapp-config.yaml:ro
+      - ./config/whatsapp-registration.yaml:/template/whatsapp-registration.yaml:ro
+      - ./config/doublepuppet-registration.yaml:/template/doublepuppet-registration.yaml:ro
       - ./config/render.sh:/render.sh:ro
       - rendered:/rendered
     command: ["sh", "/render.sh"]
@@ -110,6 +125,33 @@ services:
       retries: 10
       start_period: 30s
     restart: unless-stopped
+
+  # One-shot (ADR-0048): ensure the bridge's own DATABASE exists in the shared
+  # postgres instance. The image's initdb hook only fires on first-ever cluster
+  # init, so an existing cluster needs this explicit, idempotent create; the
+  # bridge gates on it COMPLETING (a failure fails `up` loudly -> rollback).
+  # Same image as db so the client always version-matches the server.
+  whatsapp-db-init:
+    image: postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    container_name: matrix-whatsapp-db-init
+    network_mode: "service:sidecar"
+    restart: "no"                        # one-shot
+    depends_on:
+      sidecar:
+        condition: service_started
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+    command:
+      - sh
+      - -ec
+      - |
+        psql -h 127.0.0.1 -U synapse -d synapse -v ON_ERROR_STOP=1 -tAc \
+          "SELECT 1 FROM pg_database WHERE datname='mautrix_whatsapp'" | grep -q 1 \
+        || psql -h 127.0.0.1 -U synapse -d synapse -v ON_ERROR_STOP=1 \
+          -c 'CREATE DATABASE mautrix_whatsapp OWNER synapse'
+        echo "whatsapp-db-init: mautrix_whatsapp present"
 
   # Synapse — the homeserver (server_name matrix.manamesh.org). Listener: loopback
   # :8008, resources client+openid, x_forwarded (nginx is the TLS edge). Runs as
@@ -167,6 +209,40 @@ services:
       LIVEKIT_JWT_BIND: 127.0.0.1:8080
     restart: unless-stopped
 
+  # mautrix-whatsapp (ADR-0048) — the WhatsApp appservice bridge, loopback
+  # :29318. Runs the binary directly as its stock uid 1337 with --no-update
+  # (upstream schema drift is defaulted in memory, never written): the image's
+  # docker-run.sh entrypoint wants a writable /data to chown + yq-edit, but our
+  # config is RENDERED read-only (uid 1337) and all mutable state lives in
+  # postgres, so /data stays an empty named volume that only satisfies the
+  # image's VOLUME declaration. WhatsApp egress goes out the pod's normal
+  # internet path; nothing inbound beyond nginx's /_matrix/mau/ health route.
+  whatsapp:
+    image: dock.mau.dev/mautrix/whatsapp:v0.2607.0@sha256:716cb6e6b59b1710bde0b7740e295aa889fef6494a8efcd4ad02ea1965293eaf
+    container_name: matrix-whatsapp
+    network_mode: "service:sidecar"
+    user: "1337:1337"
+    command: ["/usr/bin/mautrix-whatsapp", "--no-update", "-c", "/rendered/whatsapp/config.yaml"]
+    depends_on:
+      sidecar:
+        condition: service_started
+      config-render:
+        condition: service_completed_successfully
+      whatsapp-db-init:
+        condition: service_completed_successfully
+      synapse:
+        condition: service_started       # both sides retry; started (not healthy) keeps slow first migrations from blocking `up -d`
+    volumes:
+      - rendered:/rendered:ro
+      - whatsapp-data:/data
+    healthcheck:                         # ops visibility only (gates nothing on `up`)
+      test: ["CMD-SHELL", "curl -sf -o /dev/null http://127.0.0.1:29318/_matrix/mau/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
   # nginx — terminates the *.manamesh.org wildcard (RO mount, ADR-0006/0012) and
   # routes: client API + /_synapse/client -> synapse, /livekit/jwt/ -> lk-jwt
   # (prefix-stripped, the upstream README idiom), the two well-knowns as static
@@ -191,3 +267,4 @@ services:
 volumes:
   nb-state:
   rendered:
+  whatsapp-data:  # deliberately empty — see the whatsapp service comment

@@ -106,6 +106,16 @@ endpoints:
       - type: email
       - type: ntfy
 
+  - name: whatsapp-bridge
+    group: services
+    url: "https://matrix.manamesh.org/_matrix/mau/ready"  # mautrix readiness: 200 once the bridge is up against synapse, 500 otherwise; WhatsApp-session drops surface in the bot DM, not here (ADR-0048)
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: vaultwarden
     group: services
     url: "https://vaultwarden.manamesh.org/alive"      # returns 200 + a JSON timestamp (Vaultwarden's liveness probe)

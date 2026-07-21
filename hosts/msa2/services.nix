@@ -778,7 +778,9 @@
   };
 
   # matrix — Phase 8 (ADR-0029): the friends-only Synapse homeserver + lk-jwt-service
-  # (the MatrixRTC auth bridge) behind one nginx (app/matrix/). H2S: acc_matrix -> :443
+  # (the MatrixRTC auth bridge) + the mautrix-whatsapp appservice (ADR-0048, a
+  # local synapse API — federation stays off) behind one nginx (app/matrix/).
+  # H2S: acc_matrix -> :443
   # is the ENTIRE inbound surface — federation is off inside the homeserver, not merely
   # unexposed. The pod is also a mesh CLIENT of the SFU (srv_acc_livekit -> :443,
   # lk-jwt's room-service calls); the matrix-scoped LIVEKIT_KEYS pair below is what the
@@ -795,6 +797,13 @@
   sops.secrets."matrix_smtp_password".sopsFile = ../../app/matrix/secrets.yaml;
   sops.secrets."matrix_livekit_api_key".sopsFile = ../../app/matrix/secrets.yaml;
   sops.secrets."matrix_livekit_api_secret".sopsFile = ../../app/matrix/secrets.yaml;
+  # ADR-0048 (WhatsApp bridge in this pod): the mautrix appservice token pair +
+  # the double-puppet registration pair — all self-minted hex, consumed by the
+  # config-render one-shot.
+  sops.secrets."matrix_whatsapp_as_token".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_whatsapp_hs_token".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_doublepuppet_as_token".sopsFile = ../../app/matrix/secrets.yaml;
+  sops.secrets."matrix_doublepuppet_hs_token".sopsFile = ../../app/matrix/secrets.yaml;
 
   sops.templates."matrix-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."matrix_nb_setup_key"}";
@@ -809,6 +818,10 @@
     MATRIX_SMTP_PASSWORD=${config.sops.placeholder."matrix_smtp_password"}
     MATRIX_LIVEKIT_KEY=${config.sops.placeholder."matrix_livekit_api_key"}
     MATRIX_LIVEKIT_SECRET=${config.sops.placeholder."matrix_livekit_api_secret"}
+    MATRIX_WHATSAPP_AS_TOKEN=${config.sops.placeholder."matrix_whatsapp_as_token"}
+    MATRIX_WHATSAPP_HS_TOKEN=${config.sops.placeholder."matrix_whatsapp_hs_token"}
+    MATRIX_DOUBLEPUPPET_AS_TOKEN=${config.sops.placeholder."matrix_doublepuppet_as_token"}
+    MATRIX_DOUBLEPUPPET_HS_TOKEN=${config.sops.placeholder."matrix_doublepuppet_hs_token"}
   '';
 
   manamesh.pods.matrix = {

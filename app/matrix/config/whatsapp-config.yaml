@@ -1,0 +1,295 @@
+# mautrix-whatsapp config (ADR-0048) — STATIC in git except the four
+# __PLACEHOLDERS__ the config-render one-shot substitutes (appservice token pair,
+# double-puppet token, db password). Rendered to /rendered/whatsapp/config.yaml
+# (uid 1337, 0400) at every pod up; the bridge runs with --no-update, so upstream
+# config-schema drift is filled with defaults in memory, never written back.
+#
+# The full upstream example is restated deliberately (the homeserver.yaml idiom):
+# every value here is the v0.2607.0 default EXCEPT the ones marked DELIBERATE.
+# Upstream references:
+#   base    https://github.com/mautrix/go/blob/v0.29.0/bridgev2/matrix/mxmain/example-config.yaml
+#   network https://github.com/mautrix/whatsapp/blob/v0.2607.0/pkg/connector/example-config.yaml
+
+# ---- WhatsApp network connector ----
+network:
+    # Device name shown in the phone's "Linked devices" list.
+    os_name: Manamesh WhatsApp bridge # DELIBERATE: recognizable in the WhatsApp app
+    browser_name: unknown
+
+    proxy: null
+    get_proxy_url: null
+    proxy_only_login: false
+
+    displayname_template: '{{or .BusinessName .PushName .Phone .RedactedPhone "Unknown user"}} (WA)'
+
+    call_start_notices: true
+    identity_change_notices: false
+    send_presence_on_typing: false
+    enable_status_broadcast: true
+    disable_status_broadcast_send: true
+    mute_status_broadcast: true
+    pinned_tag: m.favourite
+    archive_tag:
+    status_broadcast_tag: m.lowpriority
+    whatsapp_thumbnail: false
+    url_previews: false
+    extev_polls: false
+    disable_view_once: false
+    force_active_delivery_receipts: false
+    direct_media_auto_request: true
+    initial_auto_reconnect: true
+    use_whatsapp_retry_store: false
+
+    animated_sticker:
+        target: webp # ffmpeg is in the upstream image
+        args:
+            width: 320
+            height: 320
+            fps: 25
+
+    # History sync: RECENT ONLY (ratified 2026-07-21) — the phone's standard
+    # ~3-month payload, never a full-history request. Depth per room is capped by
+    # backfill.max_initial_messages below.
+    history_sync:
+        max_initial_conversations: -1
+        request_full_sync: false # DELIBERATE-KEPT default: full sync (1y+) declined
+        dispatch_wait: 1m
+        full_sync_config:
+            days_limit: null
+            size_mb_limit: null
+            storage_quota_mb: null
+        media_requests:
+            auto_request_media: true
+            request_method: immediate
+            request_local_time: 120
+            max_async_handle: 2
+        backwards_on_demand: false
+
+# ---- Central bridge module ----
+bridge:
+    command_prefix: '!wa'
+    personal_filtering_spaces: true
+    private_chat_portal_meta: true
+    async_events: false
+    split_portals: false
+    resend_bridge_info: false
+    no_bridge_info_state_key: false
+    # WhatsApp-session problems surface as m.notice in the management room (the
+    # bridge bot DM) — that is the user-visible half of session-drop alerting;
+    # the Gatus /_matrix/mau/ready probe only covers the process/startup half.
+    bridge_status_notices: errors
+    unknown_error_auto_reconnect: null
+    unknown_error_max_auto_reconnects: 10
+
+    bridge_matrix_leave: false
+    bridge_notices: false
+    tag_only_on_create: true
+    only_bridge_tags: [m.favourite, m.lowpriority]
+    mute_only_on_create: true
+    deduplicate_matrix_messages: false
+    cross_room_replies: false
+    revert_failed_state_changes: false
+    kick_matrix_users: true
+    enable_send_state_requests: false
+    phone_numbers_in_profile: false
+
+    cleanup_on_logout:
+        enabled: false
+        manual:
+            private: nothing
+            relayed: nothing
+            shared_no_users: nothing
+            shared_has_users: nothing
+        bad_credentials:
+            private: nothing
+            relayed: nothing
+            shared_no_users: nothing
+            shared_has_users: nothing
+
+    relay:
+        enabled: false
+        admin_only: true
+        prefer_default: true
+        allow_bridge: true
+        default_relays: []
+        message_formats:
+            m.text: "<b>{{ .Sender.DisambiguatedName }}</b>: {{ .Message }}"
+            m.notice: "<b>{{ .Sender.DisambiguatedName }}</b>: {{ .Message }}"
+            m.emote: "* <b>{{ .Sender.DisambiguatedName }}</b> {{ .Message }}"
+            m.file: "<b>{{ .Sender.DisambiguatedName }}</b> sent a file{{ if .Caption }}: {{ .Caption }}{{ end }}"
+            m.image: "<b>{{ .Sender.DisambiguatedName }}</b> sent an image{{ if .Caption }}: {{ .Caption }}{{ end }}"
+            m.audio: "<b>{{ .Sender.DisambiguatedName }}</b> sent an audio file{{ if .Caption }}: {{ .Caption }}{{ end }}"
+            m.video: "<b>{{ .Sender.DisambiguatedName }}</b> sent a video{{ if .Caption }}: {{ .Caption }}{{ end }}"
+            m.location: "<b>{{ .Sender.DisambiguatedName }}</b> sent a location{{ if .Caption }}: {{ .Caption }}{{ end }}"
+        displayname_format: "{{ .DisambiguatedName }}"
+
+    portal_create_filter:
+        mode: deny
+        list: []
+        always_deny_from_login: []
+
+    # DANIEL-ONLY at birth (ratified 2026-07-21): no "*" / domain entry at all —
+    # every other account (friends, bots) has NO bridge access. Adding a user
+    # later = one mxid line here + pod bounce.
+    permissions:
+        "@daniel:matrix.manamesh.org": admin # DELIBERATE: sole user
+
+database:
+    type: postgres
+    # Same in-pod postgres instance as synapse, SEPARATE database (created by the
+    # whatsapp-db-init one-shot). Sharing synapse's own database is forbidden
+    # upstream; sharing the instance is the documented shape.
+    uri: postgres://synapse:__POSTGRES_PASSWORD__@127.0.0.1:5432/mautrix_whatsapp?sslmode=disable
+    max_open_conns: 5
+    max_idle_conns: 1
+    max_conn_idle_time: null
+    max_conn_lifetime: null
+
+homeserver:
+    # Pod-loopback (shared netns) — never through nginx/TLS.
+    address: http://127.0.0.1:8008
+    domain: matrix.manamesh.org
+    software: standard
+    status_endpoint:
+    message_send_checkpoint_endpoint:
+    async_media: false
+    websocket: false
+    ping_interval_seconds: 0
+    retry_limit: 4
+
+appservice:
+    # Where synapse pushes appservice transactions (registration url) — loopback.
+    address: http://127.0.0.1:29318
+    public_address: null # public_media off; nothing external ever reaches the bridge
+    hostname: 127.0.0.1
+    port: 29318
+
+    id: whatsapp
+    bot:
+        username: whatsappbot
+        displayname: WhatsApp bridge bot
+        avatar: mxc://maunium.net/NeXNQarUbrlYBiPCpprYsRqr
+
+    # Ephemeral events over appservice transactions (registration
+    # receive_ephemeral) — read receipts/typing bridge Matrix -> WhatsApp.
+    ephemeral_events: true
+    async_transactions: false
+
+    as_token: __WHATSAPP_AS_TOKEN__
+    hs_token: __WHATSAPP_HS_TOKEN__
+
+    username_template: whatsapp_{{.}}
+
+matrix:
+    message_status_events: false
+    delivery_receipts: false
+    message_error_notices: true
+    sync_direct_chat_list: true
+    # DELIBERATE (default true): portal rooms are born non-federated — the estate
+    # is federation-off everywhere (ADR-0029 belts); changing this later would
+    # require recreating rooms, so it is pinned false from birth.
+    federate_rooms: false
+    upload_file_threshold: 5242880
+    ghost_extra_profile_info: false
+
+analytics:
+    token: null
+    url: https://api.segment.io/v1/track
+    user_id: null
+
+provisioning:
+    # DELIBERATE (default generate): the provisioning API is DISABLED — login runs
+    # through the bot DM, and nginx routes nothing here anyway.
+    shared_secret: disable
+    allow_matrix_auth: true
+    debug_endpoints: false
+    enable_session_transfers: false
+    fail_on_webauthn: false
+
+public_media:
+    enabled: false
+    signing_key: generate # unused while disabled; --no-update keeps it ephemeral
+    expiry: 0
+    hash_length: 32
+    path_prefix: /_mautrix/publicmedia
+    use_database: false
+
+direct_media:
+    enabled: false # media is re-uploaded into synapse's store (tank/matrix) — a
+    # fake media server_name would need federation-style serving (never here)
+    server_name: discord-media.example.com
+    well_known_response:
+    media_id_prefix:
+    allow_proxy: true
+    server_key: generate # unused while disabled
+
+# Backfill: ON (DELIBERATE, default false) — this is what turns the login-time
+# history-sync payload into visible room history ("recent only": up to 50
+# messages per portal, 500 catch-up after restarts).
+backfill:
+    enabled: true # DELIBERATE
+    max_initial_messages: 50
+    max_catchup_messages: 500
+    unread_hours_threshold: 720
+    threads:
+        max_initial_messages: 50
+    queue: # Beeper-only machinery — stays off on standard homeservers
+        enabled: false
+        manual: false
+        batch_size: 100
+        batch_delay: 20
+        max_batches: -1
+        max_batches_override: {}
+
+# Automatic double puppeting (ratified 2026-07-21): messages Daniel sends from
+# the WhatsApp phone app appear as @daniel, not the ghost. The token pairs with
+# doublepuppet-registration.yaml (appservice method — the only supported one).
+double_puppet:
+    servers: {} # local homeserver only — must NOT be listed here (upstream rule)
+    allow_discovery: false
+    secrets:
+        matrix.manamesh.org: as_token:__DOUBLEPUPPET_AS_TOKEN__
+
+# E2BE OFF (ratified 2026-07-21): portals are plaintext at the Matrix layer —
+# the estate posture (WG + in-house TLS transport, owned hardware; ADR-0029
+# E2EE-default-off). The bridge will not function in rooms someone opts into
+# encryption — keep bridge portals unencrypted.
+encryption:
+    allow: false
+    default: false
+    require: false
+    appservice: false
+    msc4190: false
+    msc4392: false
+    self_sign: false
+    allow_key_sharing: true
+    plaintext_mentions: false
+    pickle_key: generate # unused while allow=false; enabling e2be later needs a
+    # STATIC sops-fed key here first (--no-update would otherwise mint a new one
+    # every start and orphan the crypto state)
+    delete_keys:
+        delete_outbound_on_ack: false
+        dont_store_outbound: false
+        ratchet_on_decrypt: false
+        delete_fully_used_on_decrypt: false
+        delete_prev_on_new_session: false
+        delete_on_device_delete: false
+        periodically_delete_expired: false
+        delete_outdated_inbound: false
+    verification_levels:
+        receive: unverified
+        send: unverified
+        share: cross-signed-tofu
+    rotation:
+        enable_custom: false
+        milliseconds: 604800000
+        messages: 100
+        disable_device_change_key_rotation: false
+
+env_config_prefix: null
+
+logging:
+    min_level: info # DELIBERATE (example: debug)
+    writers:
+        - type: stdout
+          format: pretty # docker logs / journald — uncolored (DELIBERATE; no file writer, the container is read-only-config + stateless-on-disk)

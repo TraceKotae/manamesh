@@ -1,9 +1,10 @@
 # matrix — the friends-only homeserver (Phase 8, ADR-0029)
 
-Synapse + lk-jwt-service behind one nginx: chat for the friend circle, **never
-federated**, with calls riding the estate LiveKit SFU (ADR-0028). Apps-only by
-decision: friends use Element X (mobile) / Element Desktop pointed at
-`matrix.manamesh.org`; nothing web is hosted here.
+Synapse + lk-jwt-service + the mautrix-whatsapp bridge (ADR-0048) behind one
+nginx: chat for the friend circle, **never federated**, with calls riding the
+estate LiveKit SFU (ADR-0028). Apps-only by decision: friends use Element X
+(mobile) / Element Desktop pointed at `matrix.manamesh.org`; nothing web is
+hosted here.
 
 ## Contract
 
@@ -89,6 +90,45 @@ decision: friends use Element X (mobile) / Element Desktop pointed at
   after that Element X logs in normally. Mobile-only friends need a desktop
   browser/app for that single step (or revisit the element.manamesh.org
   contingency, ADR-0029).
+
+## WhatsApp bridge (ADR-0048)
+
+mautrix-whatsapp as one more netns sibling — **Daniel-only**, double-puppeted,
+recent-only backfill, plaintext portals (all ratified 2026-07-21). An
+appservice is a LOCAL synapse API: federation stays off, the inbound surface
+is unchanged.
+
+- **Login (the one interactive step)**: DM `@whatsappbot:matrix.manamesh.org`,
+  send `login qr`, scan from the phone (WhatsApp → Linked devices) — or
+  `login phone <number>` for a pairing code. Recent chats (~3 months, ≤50
+  messages each) backfill as portal rooms inside a personal "WhatsApp" space.
+  `help` in the bot DM lists everything else.
+- **Session health**: drops surface as `m.notice` in the bot DM
+  (`bridge_status_notices: errors`); the phone must come online every ~14 days
+  or WhatsApp unlinks the bridge (re-link = re-scan). Gatus watches the
+  *process* half at `/_matrix/mau/ready` (the `whatsapp-bridge` endpoint).
+- **State**: everything in the `mautrix_whatsapp` database in the pod's
+  postgres (created by the `whatsapp-db-init` one-shot); media re-uploads into
+  synapse's store. Both are inside the existing Kopia sources below — zero new
+  backup surface. The bridge's /data volume is deliberately empty.
+- **Secrets**: four self-minted hex tokens in `app/matrix/secrets.yaml`
+  (`matrix_whatsapp_{as,hs}_token`, `matrix_doublepuppet_{as,hs}_token`),
+  rendered into the bridge config + the two registrations synapse loads.
+  Rotating either appservice pair is config-only (no WhatsApp re-link);
+  re-linking is never secret-driven.
+- **Adding a user later**: one `permissions:` line in
+  `config/whatsapp-config.yaml` + pod bounce — but their WhatsApp session then
+  lives on estate hardware, so it's a per-person decision (ADR-0048).
+- **Meta ToS risk (accepted)**: whatsmeow is an unofficial client; bans are
+  rare but real, and they hit Daniel's number.
+
+Debug snippets:
+
+    # from a mesh peer in acc_matrix (or the Pi): bridge readiness
+    curl -sS -o /dev/null -w '%{http_code}\n' https://matrix.manamesh.org/_matrix/mau/ready
+    # on msa2: bridge logs / db presence
+    docker logs matrix-whatsapp --tail 50
+    docker exec matrix-db psql -U synapse -d mautrix_whatsapp -c '\dt' | head
 
 ## Backup decision (onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
