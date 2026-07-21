@@ -71,18 +71,21 @@ tasks:
       gatus.json: "{{ outputs.gatus.body }}"
     env:
       TRAIN_STATE: "{{ outputs.state.value ?? '' }}"
-      GH_TOKEN_B64: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
+      # secret() returns the DECODED plaintext — the base64 in sops/env is transport encoding
+      # only (the taskmesh `Bearer {{ secret(...) }}` precedent; proven by tick #2's
+      # "Incorrect padding" when this script double-decoded).
+      GH_TOKEN: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
       REPO: "TraceKotae/manamesh"
       MERGE_WINDOW_UTC: "07-17"
       LANDING_TIMEOUT_MIN: "90"
       SOAK_MIN: "15"
     script: |
-      import base64, json, os, sys, urllib.request, urllib.error
+      import json, os, sys, urllib.request, urllib.error
       from datetime import datetime, timezone
 
       REPO = os.environ["REPO"]
       API = "https://api.github.com"
-      TOK = base64.b64decode(os.environ.get("GH_TOKEN_B64", "")).decode().strip()
+      TOK = os.environ.get("GH_TOKEN", "").strip()
       NOW = datetime.now(timezone.utc)
       W_LO, W_HI = (int(x) for x in os.environ["MERGE_WINDOW_UTC"].split("-"))
       TIMEOUT_MIN = int(os.environ["LANDING_TIMEOUT_MIN"])
