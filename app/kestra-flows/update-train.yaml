@@ -12,19 +12,14 @@
 # flow trusts instead: the #551 deploy-reporter (converged/quarantined as Gatus pushes), the
 # #553/#554 probe+heartbeat depth, and the serial one-in-flight rule from update-guide.md.
 #
-# ── ARMING (currently DISABLED — the Schedule trigger below is disabled: true) ──────────────
-# 1. Mint a fine-grained PAT `manamesh-train`: repo TraceKotae/manamesh only, permissions
-#    Contents RW + Pull requests RW, 1-year expiry (the msa2-github-runner / taskmesh renewal
-#    precedent; the pinbot-style dedicated App is the later upgrade path if wanted).
-# 2. base64 it -> `sops set app/kestra/secrets.yaml '["kestra_train_github_token"]' '"<b64>"'`.
-# 3. ONE arming PR: services.nix render line (SECRET_TRAIN_GITHUB_TOKEN=<placeholder>) +
-#    app/kestra/compose.yaml env passthrough (the SECRET_MATRIX_TOKEN shape; use a `:-` default
-#    until the secret is proven rendered) + the `services_update-train` Gatus external endpoint
-#    (heartbeat 3h15m) + flip `disabled: true` -> false below. That PR bounces the kestra pod
-#    (compose change) — merge it as its own serial pass, verify an execution reaches SUCCESS.
-# 4. Watch the first ticks in the Kestra notifications room. Pause forever-after = a one-line
-#    PR re-disabling the trigger (approval-as-code, the gmail-sort precedent), or KV stop flag
-#    `update-train-stop` = "true" for an immediate remote stop without a deploy.
+# ── ARMED 2026-07-21 (the arming PR). Token = the manamesh-train fine-grained PAT in sops
+# (kestra_train_github_token, base64): repo-scoped, Contents RW + Pull requests RW + Workflows
+# RW (t0 batches touch .github/workflows/ — GitHub refuses workflow-file commits, merges
+# included, from a token without it) + Actions RO (the green-gate reads workflow runs; the
+# fine-grained PAT UI offers no Checks permission, hence the Actions API, not check-runs).
+# Renews ~2027-07 alongside the taskmesh token set.
+# PAUSE = a one-line PR re-disabling the Schedule trigger (approval-as-code, the gmail-sort
+# precedent), or set the stop flag in the KV `update-train-state` for an immediate remote stop.
 #
 # Cadence: hourly at :30 (offset from taskmesh's :00), skipping 03/04 UTC (kopia window + WAN
 # blips). MERGES additionally only happen 07:00–16:59 UTC (inside the hosts' 06–24 pull window,
@@ -41,7 +36,6 @@ triggers:
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "30 0-2,5-23 * * *"
     timezone: Etc/UTC
-    disabled: true   # ARMED BY PR ONLY — see the arming runbook in the header
     recoverMissedSchedules: NONE   # a missed tick is worth nothing; the next one reads live state
 
 tasks:
@@ -186,10 +180,13 @@ tasks:
           if gh("/repos/%s/compare/%s...%s" % (REPO, main_sha, p["head"]["sha"])
                 ).get("behind_by", 1) != 0:
               continue   # stale base — renovate/pinbot re-push soon; skip this tick
-          checks = gh("/repos/%s/commits/%s/check-runs" % (REPO, p["head"]["sha"]))
-          runs = checks.get("check_runs", [])
-          if not runs or any(c["status"] != "completed" or
-                             c["conclusion"] not in ("success", "skipped") for c in runs):
+          # Actions API, not check-runs: the fine-grained PAT UI offers no Checks permission.
+          # Every workflow run on the head sha (flake-check; kestra-flows when paths match)
+          # must have concluded success — and at least one must exist (none = never validated).
+          runs = gh("/repos/%s/actions/runs?head_sha=%s&per_page=20"
+                    % (REPO, p["head"]["sha"])).get("workflow_runs", [])
+          if not runs or any(r["status"] != "completed" or
+                             r["conclusion"] not in ("success", "skipped") for r in runs):
               continue
           files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, n))
           paths = [f["filename"] for f in files]

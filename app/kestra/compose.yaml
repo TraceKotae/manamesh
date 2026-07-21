@@ -203,6 +203,10 @@ services:
       SECRET_TASKMESH_CLICKUP_TOKEN: "${SECRET_TASKMESH_CLICKUP_TOKEN:?set SECRET_TASKMESH_CLICKUP_TOKEN (sops taskmesh_clickup_token; base64)}"
       SECRET_TASKMESH_GITLAB_TOKEN: "${SECRET_TASKMESH_GITLAB_TOKEN:?set SECRET_TASKMESH_GITLAB_TOKEN (sops taskmesh_gitlab_token; base64)}"
       SECRET_TASKMESH_GATUS_PUSH_TOKEN: "${SECRET_TASKMESH_GATUS_PUSH_TOKEN:?set SECRET_TASKMESH_GATUS_PUSH_TOKEN (sops taskmesh_gatus_push_token; base64)}"
+      # update-train (ADR-0049): the manamesh-train GitHub PAT (sops kestra_train_github_token,
+      # base64). Deliberately `:-` not `:?`: an absent value must never block the pod start — the
+      # flow itself alarms on an empty token (its arming-incomplete branch).
+      SECRET_TRAIN_GITHUB_TOKEN: "${SECRET_TRAIN_GITHUB_TOKEN:-}"
       # games reaper (ADR-0045 cycle 3; sops app/games/secrets.yaml games_control_token_b64):
       # {{ secret('GAMES_CONTROL_TOKEN') }} authorizes the WORKER-side /v1/reap tick against
       # games-control on msa2's wt0 (srv_acc_gamesctl). Same SECRET_* base64 mechanism as above.

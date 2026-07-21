@@ -1124,6 +1124,10 @@
   # as SECRET_EDGEWALK_GITLAB_TOKEN and read by the edgewalk-artifacts flow's WORKER-side http tasks as
   # {{ secret('EDGEWALK_GITLAB_TOKEN') }} — never the exec sandbox (the mesh is worker-only).
   sops.secrets."edgewalk_gitlab_token".sopsFile = ../../app/edgewalk-ci/secrets.yaml;
+  # update-train (ADR-0049): the manamesh-train fine-grained GitHub PAT (base64; repo-scoped,
+  # Contents+PRs+Workflows RW, Actions RO; renews ~2027-07 alongside the taskmesh set). Rendered
+  # below as SECRET_TRAIN_GITHUB_TOKEN; consumed ONLY by the update-train flow's decide step.
+  sops.secrets."kestra_train_github_token".sopsFile = ../../app/kestra/secrets.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1137,6 +1141,7 @@
     SECRET_TASKMESH_GITLAB_TOKEN=${config.sops.placeholder."taskmesh_gitlab_token"}
     SECRET_TASKMESH_GATUS_PUSH_TOKEN=${config.sops.placeholder."taskmesh_gatus_push_token"}
     SECRET_GAMES_CONTROL_TOKEN=${config.sops.placeholder."games_control_token_b64"}
+    SECRET_TRAIN_GITHUB_TOKEN=${config.sops.placeholder."kestra_train_github_token"}
     SECRET_MAILMESH_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
     SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
     SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}

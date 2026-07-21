@@ -520,3 +520,16 @@ external-endpoints:
     alerts:
       - type: email
       - type: ntfy
+
+  # update-train (ADR-0049): every hourly tick heartbeats (merging or not); errors: pushes red.
+  # Ticks run 0-2,5-23 at :30 -> the 02:30->05:30 skip is the largest legit gap; 3h15m = dead
+  # after that window plus one missed tick. A red here = the train itself is broken/stopped —
+  # distinct from a STOPPED-flag state, which still heartbeats (deliberate: stopped != dead).
+  - name: update-train
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 3h15m
+    alerts:
+      - type: email
+      - type: ntfy
