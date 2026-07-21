@@ -83,8 +83,15 @@
       "addLabels": ["update/t0"]
     },
     {
-      "description": "T1 — routine version minors/patches (service images in compose, CI actions): the PR auto-creates on discovery after the soak; a human merges at leisure, the train verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Risk-listed packages re-gated below.",
-      "matchManagers": ["docker-compose", "github-actions"],
+      "description": "T0 — GitHub Actions version minors/patches too (reclassified 2026-07-21, hours after the tiering landed: CI-only surface, no pod, no state — t0 by this file's own definition; the initial t1 placement was pure conservatism). Ungrouped and unscheduled: each arrives on discovery post-soak and the train merges it in-window. Action MAJORS still fall through to the dashboard.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t0"]
+    },
+    {
+      "description": "T1 — routine version minors/patches of service images in compose: the PR auto-creates on discovery after the soak; a human merges at leisure, the train verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Risk-listed packages re-gated below.",
+      "matchManagers": ["docker-compose"],
       "matchUpdateTypes": ["minor", "patch"],
       "dependencyDashboardApproval": false,
       "addLabels": ["update/t1"]
