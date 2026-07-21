@@ -94,15 +94,20 @@ hosted here.
 ## WhatsApp bridge (ADR-0048)
 
 mautrix-whatsapp as one more netns sibling — **Daniel-only**, double-puppeted,
-recent-only backfill, plaintext portals (all ratified 2026-07-21). An
-appservice is a LOCAL synapse API: federation stays off, the inbound surface
-is unchanged.
+**no backfill, no status broadcasts** (login-day amendment — the initial
+"recent only" plan portal'd every contact), plaintext portals. An appservice
+is a LOCAL synapse API: federation stays off, the inbound surface is
+unchanged.
 
 - **Login (the one interactive step)**: DM `@whatsappbot:matrix.manamesh.org`,
   send `login qr`, scan from the phone (WhatsApp → Linked devices) — or
-  `login phone <number>` for a pairing code. Recent chats (~3 months, ≤50
-  messages each) backfill as portal rooms inside a personal "WhatsApp" space.
-  `help` in the bot DM lists everything else.
+  `login phone <number>` for a pairing code. Login creates NO rooms: a portal
+  appears (empty) the first time a chat gets a new message, inside a personal
+  "WhatsApp" space. Pod bounces lose nothing — WhatsApp's offline queue
+  delivers missed messages as live events on reconnect. `help` in the bot DM
+  lists everything else; `delete-all-portals` (admin) wipes every portal — run
+  it only with backfill OFF in the live config, or re-created portals refill
+  from the history payloads stored in the bridge DB.
 - **Session health**: drops surface as `m.notice` in the bot DM
   (`bridge_status_notices: errors`); the phone must come online every ~14 days
   or WhatsApp unlinks the bridge (re-link = re-scan). Gatus watches the

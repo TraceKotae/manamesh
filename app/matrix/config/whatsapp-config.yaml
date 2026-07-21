@@ -25,7 +25,9 @@ network:
     call_start_notices: true
     identity_change_notices: false
     send_presence_on_typing: false
-    enable_status_broadcast: true
+    # DELIBERATE (default true; login-day amendment 2026-07-21): WhatsApp status
+    # updates do NOT bridge into Matrix — gates both live events and history sync.
+    enable_status_broadcast: false
     disable_status_broadcast_send: true
     mute_status_broadcast: true
     pinned_tag: m.favourite
@@ -47,11 +49,14 @@ network:
             height: 320
             fps: 25
 
-    # History sync: RECENT ONLY (ratified 2026-07-21) — the phone's standard
-    # ~3-month payload, never a full-history request. Depth per room is capped by
-    # backfill.max_initial_messages below.
+    # History sync: NONE (login-day amendment 2026-07-21 — the initial "recent
+    # only" still portal'd EVERY contact; ratified down to nothing). The phone's
+    # payloads still arrive and are stored in the bridge DB, but create no rooms:
+    # 0 here = LIMIT 0 = no login-time portals (verified in wadb/conversation.go —
+    # only NEGATIVE means unlimited), and backfill.enabled=false below keeps
+    # re-created portals empty too.
     history_sync:
-        max_initial_conversations: -1
+        max_initial_conversations: 0 # DELIBERATE (default -1 = all)
         request_full_sync: false # DELIBERATE-KEPT default: full sync (1y+) declined
         dispatch_wait: 1m
         full_sync_config:
@@ -223,11 +228,13 @@ direct_media:
     allow_proxy: true
     server_key: generate # unused while disabled
 
-# Backfill: ON (DELIBERATE, default false) — this is what turns the login-time
-# history-sync payload into visible room history ("recent only": up to 50
-# messages per portal, 500 catch-up after restarts).
+# Backfill: OFF (login-day amendment 2026-07-21 — was on for the "recent only"
+# plan, which flooded the client; see history_sync above). Portals now appear
+# only when a chat gets a NEW message, and they open EMPTY. Pod bounces lose
+# nothing: WhatsApp's own offline queue delivers missed messages as live events
+# on reconnect — backfill is not what covers restarts.
 backfill:
-    enabled: true # DELIBERATE
+    enabled: false
     max_initial_messages: 50
     max_catchup_messages: 500
     unread_hours_threshold: 720

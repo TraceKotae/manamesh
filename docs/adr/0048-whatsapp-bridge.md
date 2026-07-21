@@ -126,6 +126,27 @@ estate.
   a burst of room creation in Daniel's client (the personal-space filter keeps
   it grouped), modest DB/media growth after.
 
+## Field amendments (login day, 2026-07-21)
+
+- **Backfill: from "recent only" to OFF entirely.** The ratified recent-only
+  setting rode upstream's `max_initial_conversations: -1` default, which
+  portal'd **every** history-sync conversation (≈ every contact) at login —
+  technically "recent only" per room, but a full-contact room flood in the
+  client. Amended: `history_sync.max_initial_conversations: 0` (verified in
+  source: 0 = `LIMIT 0` = none; only *negative* means unlimited) +
+  `backfill.enabled: false`. Portals now appear only on a chat's first NEW
+  message, and open empty. Restarts lose nothing — WhatsApp's offline queue
+  redelivers missed messages as live events; backfill was never what covered
+  pod bounces.
+- **Status broadcasts: off.** `enable_status_broadcast: false` — WhatsApp
+  status updates bridge nowhere (the flag gates live events AND history sync).
+- **Cleanup ordering is load-bearing**: the phone's history payloads are
+  STORED in the bridge DB (`wa.Main.DB.Conversation`), so `delete-all-portals`
+  must run only after the backfill-off config is live — otherwise any portal
+  re-created by an incoming message refills with stored history. Config PR
+  first, converge, then the bot command, then the synapse-side purge of the
+  orphaned rooms (creator `@whatsappbot`, zero local members) + ghost media.
+
 ## Alternatives considered
 
 - **Own pod (`app/whatsapp/`)** — rejected: appservice traffic would cross the
