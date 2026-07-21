@@ -62,7 +62,10 @@ class Database:
     # --- Conversations ---
 
     async def create_conversation(
-        self, vault_id: str = "daily", matrix_room_id: str | None = None
+        self,
+        vault_id: str = "daily",
+        matrix_room_id: str | None = None,
+        model: str | None = None,
     ) -> Conversation:
         conv = Conversation(
             id=_uuid(),
@@ -71,13 +74,14 @@ class Database:
             status="active",
             vault_id=vault_id,
             matrix_room_id=matrix_room_id,
+            model=model,
         )
         await self.db.execute(
             "INSERT INTO conversations "
-            "(id, created_at, updated_at, status, vault_id, matrix_room_id) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "(id, created_at, updated_at, status, vault_id, matrix_room_id, model) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (conv.id, conv.created_at, conv.updated_at, conv.status,
-             conv.vault_id, conv.matrix_room_id),
+             conv.vault_id, conv.matrix_room_id, conv.model),
         )
         await self.db.commit()
         return conv
@@ -230,6 +234,27 @@ class Database:
             (_now(), conv_id),
         )
         await self.db.commit()
+
+    # --- Model selection (ADR-0051) ---
+
+    async def set_conversation_model(self, conv_id: str, model: str) -> None:
+        """Room-scoped !model: switch THIS room's model in place."""
+        await self.db.execute(
+            "UPDATE conversations SET model=?, updated_at=? WHERE id=?",
+            (model, _now(), conv_id),
+        )
+        await self.db.commit()
+
+    async def get_spawn_model(self, vault_id: str) -> str:
+        """The orchestrator room's sticky spawn default — the model stamped
+        onto each NEWLY spawned workspace of this vault. "fable" until the
+        first !model command (the historical floating default). Lives in the
+        worker_state KV so it survives restarts without a schema change."""
+        value = await self.get_worker_state(f"spawn_model:{vault_id}")
+        return value or "fable"
+
+    async def set_spawn_model(self, vault_id: str, model: str) -> None:
+        await self.set_worker_state(f"spawn_model:{vault_id}", model)
 
     # --- Cleanup ---
 
@@ -590,6 +615,7 @@ def _row_to_conversation(row: aiosqlite.Row) -> Conversation:
         claude_session_id=row["claude_session_id"],
         room_title=row["room_title"],
         cleanup_warned_at=row["cleanup_warned_at"],
+        model=row["model"],
     )
 
 

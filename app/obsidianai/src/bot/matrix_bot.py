@@ -15,11 +15,13 @@ from bot.commands import (
     handle_allowlist,
     handle_disallow,
     handle_end,
+    handle_model,
     handle_new,
     handle_new_ephemeral,
     handle_status,
     handle_unpause,
     handle_usage,
+    parse_model_command,
 )
 from db.database import Database
 from db.models import Job
@@ -706,6 +708,17 @@ class MatrixBot:
                 return None
             return await handle_unpause()
 
+        # !model family (ADR-0051): orchestrator = sticky spawn default,
+        # ephemeral = switch this room in place.
+        is_model, choice, err = parse_model_command(text)
+        if is_model:
+            if err:
+                return err
+            return await handle_model(
+                self.db, profile,
+                is_orchestrator=is_orchestrator, room_id=room_id, choice=choice,
+            )
+
         return None
 
     async def _on_room_message_audio(
@@ -769,7 +782,10 @@ class MatrixBot:
 
         if is_orchestrator:
             # Orchestrator: create conversation + create_room job
-            conv = await self.db.create_conversation(vault_id=profile.id)
+            conv = await self.db.create_conversation(
+                vault_id=profile.id,
+                model=await self.db.get_spawn_model(profile.id),
+            )
             msg = await self.db.create_message(
                 conversation_id=conv.id, role="user",
                 audio_path=filename, matrix_event_id=event.event_id,
@@ -901,7 +917,10 @@ class MatrixBot:
 
         if is_orchestrator:
             # Orchestrator: create conversation + create_room job with attachment
-            conv = await self.db.create_conversation(vault_id=profile.id)
+            conv = await self.db.create_conversation(
+                vault_id=profile.id,
+                model=await self.db.get_spawn_model(profile.id),
+            )
             msg = await self.db.create_message(
                 conversation_id=conv.id, role="user",
                 content_text=f"[Attached: {original_name}]",
@@ -991,7 +1010,12 @@ class MatrixBot:
             mode = "plan"
             text = text[6:].strip()
 
-        conv = await self.db.create_conversation(vault_id=profile.id)
+        # Stamp the room's model from the orchestrator's sticky spawn default
+        # (ADR-0051) — later !model switches here never touch existing rooms.
+        conv = await self.db.create_conversation(
+            vault_id=profile.id,
+            model=await self.db.get_spawn_model(profile.id),
+        )
         msg = await self.db.create_message(
             conversation_id=conv.id, role="user",
             content_text=text, matrix_event_id=event_id,

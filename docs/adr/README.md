@@ -53,6 +53,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0047](0047-edgewalk-ci-artifact-archive.md) | edgewalk CI artifact archive: Kestra → host folder → Nextcloud external storage | Accepted |
 | [0048](0048-whatsapp-bridge.md) | WhatsApp bridging: mautrix-whatsapp appservice inside the matrix pod | Accepted (amends 0029) |
 | [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Accepted (amends 0010, 0031) |
-| [0050](0050-fable-first-portal-model-policy.md) | Fable-first portal model selection with scoped-usage fallback | Accepted (amends 0030, 0038) |
+| [0050](0050-fable-first-portal-model-policy.md) | Fable-first portal model selection with scoped-usage fallback | Accepted (amends 0030, 0038; amended by 0051) |
+| [0051](0051-per-room-model-selection.md) | Per-room model selection commands + the 95% Fable guard | Accepted (amends 0050) |
 
 All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

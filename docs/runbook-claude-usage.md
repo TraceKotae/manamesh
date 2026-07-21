@@ -6,9 +6,9 @@ A standalone mesh service (`app/claude-usage/`, pod on msa2) that holds ONE
 Consumers gate on it; today: obsidianai's worker usage-gate (queues jobs at
 ≥80% 5h / ≥95% 7d — `THRESHOLD_5H`/`THRESHOLD_7D` in
 `app/obsidianai/src/worker/usage_gate.py`, set below the top of the window to
-leave headroom for Daniel's own interactive work), obsidianai's fable-first
-model picker (floating portal jobs run `claude-fable-5` while
-`seven_day_fable` is ≤60%, opus above — ADR-0050), and the `!usage` Matrix
+leave headroom for Daniel's own interactive work), obsidianai's model picker
+(Fable rooms and floating jobs run `claude-fable-5` while `seven_day_fable`
+is ≤95%, forced to opus above — ADR-0050/0051), and the `!usage` Matrix
 command. The dnd transcription pipeline is a planned second consumer.
 
 Why it exists: the estate's long-lived `claude setup-token` is **inference-only**

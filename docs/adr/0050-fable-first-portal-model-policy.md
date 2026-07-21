@@ -1,6 +1,8 @@
 # 50. Fable-first portal model selection with scoped-usage fallback
 
-- Status: Accepted (amends 0030, 0038)
+- Status: Accepted (amends 0030, 0038; amended by 0051 — the threshold is 95%
+  since 2026-07-22, the floating default is room-scoped, and briefing re-pinned
+  to opus)
 - Date: 2026-07-21
 - Deciders: Daniel
 

@@ -30,13 +30,16 @@ UNPAUSE_FILE = Path("/data/usage-unpause")
 THRESHOLD_5H = 80
 THRESHOLD_7D = 95
 
-# Fable-first model policy (ADR-0050): floating jobs (profiles with no explicit
-# `model:` pin) run Fable while its SCOPED weekly window has headroom, and fall
-# back to opus above the threshold — a model switch, not a pause; the account
-# gates above still apply on top. Strictly > (Daniel: ">60%").
+# Fable-first model policy (ADR-0050, thresholds + room commands ADR-0051):
+# fable-flagged work (rooms on Fable, or floating defaults) runs Fable while
+# its SCOPED weekly window has headroom, and is FORCE-switched to opus above
+# the threshold — a model switch, not a pause; the account gates above still
+# apply on top. Strictly > (Daniel). 95: the room commands make Fable use
+# deliberate, so the auto-fallback is only the last-5% guard for Daniel's own
+# interactive headroom, not a budget planner.
 FABLE_MODEL = "claude-fable-5"
 FALLBACK_MODEL = "opus"
-FABLE_7D_THRESHOLD = 60
+FABLE_7D_THRESHOLD = 95
 
 # Cache duration in seconds
 CACHE_TTL = 300  # 5 minutes
@@ -167,10 +170,19 @@ class UsageGate:
             )
         return True
 
+    def fable_utilization(self) -> float | None:
+        """Current scoped Fable-week utilization (%) from the cached meter
+        body, or None when unknown — the number the room footer shows and
+        pick_model gates on (ADR-0051)."""
+        data = self._get_usage()
+        fable = data.get("seven_day_fable") if data else None
+        return fable.get("utilization") if fable else None
+
     def pick_model(self) -> str:
-        """Model for a FLOATING job — one whose profile has no `model:` pin
-        (ADR-0050): Fable while the scoped Fable week is at ≤{threshold}%,
-        opus above. Shares the gate's cached meter body (one fetch serves both).
+        """Model for fable-flagged work — a room on Fable, or a floating
+        default (ADR-0050/0051): Fable while the scoped Fable week is at
+        ≤{threshold}%, opus above (forced — user room choice does not bypass
+        it). Shares the gate's cached meter body (one fetch serves both).
 
         Notified both ways (the pause/resume pattern): one Matrix message when
         crossing above the threshold, one when the window resets back under it.
@@ -183,7 +195,7 @@ class UsageGate:
         util = fable.get("utilization") if fable else None
         if util is None:
             logger.warning(
-                "Fable usage unknown — floating jobs run %s", FALLBACK_MODEL
+                "Fable usage unknown — fable-flagged jobs run %s", FALLBACK_MODEL
             )
             return FALLBACK_MODEL
 
@@ -192,24 +204,25 @@ class UsageGate:
                 self._fable_exhausted = True
                 reset = _format_reset_delta(fable.get("resets_at", ""))
                 logger.warning(
-                    "Fable week at %.0f%% — floating jobs fall back to %s",
+                    "Fable week at %.0f%% — fable-flagged jobs forced to %s",
                     util, FALLBACK_MODEL,
                 )
                 self._client.send_notification(
                     f"Fable week at {util:.0f}% (>{FABLE_7D_THRESHOLD}%). "
-                    f"Floating portal jobs switch to {FALLBACK_MODEL} until the "
-                    f"window resets (in {reset}). Recording jobs are pinned "
-                    f"{FALLBACK_MODEL} anyway; the usual pause gates still apply."
+                    f"Fable rooms and floating jobs are forced to "
+                    f"{FALLBACK_MODEL} until the window resets (in {reset}). "
+                    f"The usual pause gates still apply."
                 )
             return FALLBACK_MODEL
 
         if self._fable_exhausted:
             self._fable_exhausted = False
             logger.info(
-                "Fable week at %.0f%% — floating jobs back on %s", util, FABLE_MODEL
+                "Fable week at %.0f%% — fable-flagged jobs back on %s",
+                util, FABLE_MODEL,
             )
             self._client.send_notification(
                 f"Fable week back at {util:.0f}% "
-                f"(≤{FABLE_7D_THRESHOLD}%). Floating portal jobs resume on Fable."
+                f"(≤{FABLE_7D_THRESHOLD}%). Fable rooms resume on Fable."
             )
         return FABLE_MODEL

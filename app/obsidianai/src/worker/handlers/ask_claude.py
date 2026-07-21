@@ -6,8 +6,9 @@ import uuid
 
 from api_client import Bee1Client
 from claude.prompt import assemble_prompt, assemble_resume_prompt, load_system_prompt
-from claude.runner import run_claude_code
+from claude.runner import fable_week, resolve_model, run_claude_code
 from config import Settings
+from usage_gate import FABLE_MODEL
 from vault.context import build_vault_context, extract_search_terms_with_claude, get_recent_notes
 from vault.entities import build_entity_index_from_vault, format_entity_index
 from vault.git_ops import (
@@ -58,12 +59,22 @@ def handle_ask_claude(
     # 1. Sync vault: pull, fix symlinks, pull read-only mounts, stage attachments
     user_text = _sync_vault(profile, vault_path, attachments, user_text)
 
-    # 2. Build prompt (context, system prompt, entity index)
+    # 2. Resolve the room's model (ADR-0051): the conversation carries the
+    # room's choice ("fable"/"opus"; None = pre-feature room -> "fable", the
+    # historical floating default). Resolved ONCE here so the reply footer
+    # reports exactly what the call ran with (>95% forces opus inside
+    # resolve_model, room choice notwithstanding).
+    conversation = api_client.get_conversation(conversation_id)
+    requested = (conversation or {}).get("model") or "fable"
+    model_used = resolve_model(profile, requested)
+    fable_room = requested == "fable"
+
+    # 3. Build prompt (context, system prompt, entity index)
     prompt_text, vault_context, claude_session_id, is_first_turn, mode = (
-        _build_prompt(user_text, conversation_id, api_client, config, profile, mode)
+        _build_prompt(user_text, conversation, config, profile, mode, api_client)
     )
 
-    # 3. Run Claude Code
+    # 4. Run Claude Code
     fetch_log_path = os.path.join(WEB_FETCHES_DIR, f"{job['id']}.log")
     fetched_urls: list[str] = []
     try:
@@ -72,6 +83,7 @@ def handle_ask_claude(
             mode=mode,
             session_id=claude_session_id,
             is_resume=not is_first_turn,
+            model_override=model_used,
         )
         fetched_urls = _parse_fetch_log(fetch_log_path)
     finally:
@@ -82,15 +94,16 @@ def handle_ask_claude(
         except OSError:
             logger.warning("Failed to clean up fetch log %s", fetch_log_path)
 
-    # 4. Commit/push vault changes
+    # 5. Commit/push vault changes
     vault_changes, conflict_message = _commit_and_push(
         vault_path, user_text, mode, api_client, profile,
     )
 
-    # 5. Format result
+    # 6. Format result (+ the Fable-room footer facts, ADR-0051)
     return _format_result(
         response_text, vault_changes, vault_context,
         fetched_urls, conflict_message, mode,
+        model_used=model_used, fable_room=fable_room,
     )
 
 
@@ -193,20 +206,20 @@ def _sync_vault(
 
 def _build_prompt(
     user_text: str,
-    conversation_id: str,
-    api_client: Bee1Client,
+    conversation: dict | None,
     config: Settings,
     profile: VaultProfile,
     mode: str | None,
+    api_client: Bee1Client,
 ) -> tuple[str, list[dict], str | None, bool, str | None]:
-    """Fetch conversation, detect first turn vs resume, build prompt.
+    """Detect first turn vs resume and build the prompt. The caller fetched
+    the conversation (it also carries the room's model, ADR-0051).
 
     Returns (prompt_text, vault_context, claude_session_id, is_first_turn, mode).
     """
     vault_path = str(profile.worker_vault_path)
 
     # Detect first turn vs resume. First turn = no assistant messages yet.
-    conversation = api_client.get_conversation(conversation_id)
     claude_session_id = (
         conversation.get("claude_session_id") if conversation else None
     )
@@ -321,8 +334,16 @@ def _format_result(
     fetched_urls: list[str],
     conflict_message: str | None,
     mode: str | None,
+    *,
+    model_used: str | None = None,
+    fable_room: bool = False,
 ) -> dict:
-    """Build the result dict, applying plan-mode prefixes and conflict messages."""
+    """Build the result dict, applying plan-mode prefixes and conflict messages.
+
+    A Fable room's result carries the footer facts (ADR-0051): the router
+    renders "⚡ Fable week: N%" on every reply there, plus the forced-to-opus
+    note when the 95% guard overrode the room's choice. Opus rooms carry none.
+    """
     plan_file = None
     if mode == "plan":
         for change in vault_changes:
@@ -347,6 +368,13 @@ def _format_result(
     }
     if plan_file:
         result["plan_file"] = plan_file
+
+    if model_used is not None:
+        result["model_used"] = model_used
+    if fable_room:
+        result["fable_room"] = True
+        result["fable_forced"] = model_used != FABLE_MODEL
+        result["fable_week_pct"] = fable_week()
 
     return result
 

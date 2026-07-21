@@ -24,22 +24,35 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 4. Ephemeral rooms older than 30 days (`ROOM_STALE_DAYS`) are kicked + purged;
    `!end` ends one immediately.
 
-## Model policy (ADR-0050, 2026-07-21)
+## Model policy (ADR-0050/0051, 2026-07-22)
 
-- A profile **without** `model:` in `config/vault-profiles.yaml` **floats**:
-  `claude-fable-5` while the meter's `seven_day_fable` (the scoped Fable week)
-  is ≤60%, `opus` above — one Matrix notification each way
-  (`UsageGate.pick_model`, wired into `claude/runner.resolve_model`). Floating
-  today: daily / dnd / infra chat + the briefing lane.
-- An explicit `model:` is a **PIN** — the recording-pipeline profiles
-  (avernus/pirates/dm_analysis/meetings) stay `opus` by design.
-- Fable-usage **unknown** (meter down at boot, or a meter predating
-  `seven_day_fable`) → opus, log-only; Gatus owns the meter-down alert.
+- **Chat rooms choose their model** (`!model` family — `!model fable`,
+  `!model opus`, short forms `!model-fable`/`!model-opus`/`!fable`/`!opus`,
+  bare `!model` shows state):
+  - In an **orchestrator room**: flips that profile's sticky **spawn
+    default** (persisted, `worker_state` key `spawn_model:<vault>`, default
+    fable). Each new workspace is **stamped at creation**
+    (`conversations.model`) — later flips never touch existing rooms.
+  - In an **ephemeral workspace**: switches **that room only**, in place;
+    `!new` keeps it. Legacy rooms (NULL) count as Fable.
+- **The 95% Fable guard is absolute** (`FABLE_7D_THRESHOLD`,
+  `UsageGate.pick_model`): above 95% of the meter's `seven_day_fable`,
+  Fable rooms are FORCED to opus (one Matrix notification each way);
+  below it, room choice governs. Fable-usage **unknown** (meter down at
+  boot, or a meter predating `seven_day_fable`) → opus, log-only; Gatus
+  owns the meter-down alert.
+- **Every reply in a Fable room footers the Fable week**: `⚡ Fable week:
+  N%` (plus `— running on Opus until the window resets` when forced).
+  Opus rooms get no footer.
+- An explicit `model:` in `config/vault-profiles.yaml` is a **PIN** — the
+  recording-pipeline profiles (avernus/pirates/dm_analysis/meetings) AND
+  the briefing lane (Daniel 2026-07-22) stay `opus`; no headless profile
+  floats.
 - The **pause gates are separate and unchanged**: ≥80% 5h / ≥95% 7d
-  account-wide queue jobs (fail-open, `!unpause` overrides for 6h); >60% Fable
-  only switches the model, it never pauses.
+  account-wide queue jobs (fail-open, `!unpause` overrides for 6h); the
+  Fable guard only switches models, it never pauses.
 - Per-job verification: the worker logs
-  `Running claude (vault=… model=… [floating] effort=…)`.
+  `Running claude (vault=… model=… [room|pin|floating] effort=…)`.
 
 ## Layout
 

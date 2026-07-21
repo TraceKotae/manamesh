@@ -348,6 +348,21 @@ def _format_ask_claude_message(
             "or describe changes you'd like.*"
         )
 
+    # ADR-0051: every reply in a Fable room carries the scoped Fable week %
+    # (the number the 95% forced-fallback gates on). The worker supplies the
+    # facts (fable_room / fable_forced / fable_week_pct); this stays the one
+    # place reply presentation lives. An opus room gets no footer.
+    if result.get("fable_room"):
+        pct = result.get("fable_week_pct")
+        pct_str = f"{pct:.0f}%" if isinstance(pct, (int, float)) else "unknown"
+        if result.get("fable_forced"):
+            message += (
+                f"\n\n⚡ Fable week: {pct_str} — running on Opus "
+                f"until the window resets"
+            )
+        else:
+            message += f"\n\n⚡ Fable week: {pct_str}"
+
     return message
 
 
@@ -449,6 +464,7 @@ async def get_conversation(conv_id: str, request: Request) -> ConversationRespon
         status=conv.status,
         vault_id=conv.vault_id,
         claude_session_id=conv.claude_session_id,
+        model=conv.model,
         messages=[
             MessageResponse(
                 id=m.id,

@@ -13,6 +13,10 @@ class Conversation:
     claude_session_id: str | None = None
     room_title: str | None = None
     cleanup_warned_at: str | None = None
+    # "fable" | "opus" | None (ADR-0051). Stamped from the orchestrator's spawn
+    # default at room creation, changed in place by !model; None = pre-feature
+    # room, treated as "fable" (the historical floating default).
+    model: str | None = None
 
 
 @dataclass

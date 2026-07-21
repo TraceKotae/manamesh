@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from api_client import Bee1Client
-from claude.runner import set_model_picker
+from claude.runner import set_usage_gate
 from config import Settings
 from handlers.ask_claude import handle_ask_claude
 from handlers.briefing import handle_briefing_assemble, handle_email_digest
@@ -259,9 +259,10 @@ def main() -> None:
 
     # Start polling
     usage_gate = UsageGate(client, settings.claude_usage_url)
-    # Floating (unpinned) profiles resolve their model through the gate's
-    # fable-first picker (ADR-0050); pinned profiles are untouched.
-    set_model_picker(usage_gate.pick_model)
+    # Room-chosen and floating models resolve through the gate (fable-first
+    # with the 95% forced-opus guard, ADR-0050/0051); pinned profiles are
+    # untouched. The gate also feeds the Fable-room usage footer.
+    set_usage_gate(usage_gate)
     logger.info("Worker started, polling %s every %ds",
                 settings.bee1_api_url, settings.poll_interval)
     polling_loop(client, settings, profiles, usage_gate)

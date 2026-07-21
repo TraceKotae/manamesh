@@ -72,6 +72,9 @@ class ConversationResponse(BaseModel):
     status: str
     vault_id: str = "daily"
     claude_session_id: str | None = None
+    # "fable" | "opus" | None (ADR-0051): the room's chosen model; None =
+    # pre-feature room (the worker treats it as "fable").
+    model: str | None = None
     messages: list[MessageResponse] = []
 
 

@@ -140,28 +140,36 @@ class TestPickModel:
     def test_constants(self):
         assert G.FABLE_MODEL == "claude-fable-5"
         assert G.FALLBACK_MODEL == "opus"
-        assert G.FABLE_7D_THRESHOLD == 60
+        # 95 since ADR-0051 (was 60): the room commands make Fable deliberate,
+        # so the auto-fallback is only the last-5% interactive-headroom guard.
+        assert G.FABLE_7D_THRESHOLD == 95
 
     def test_fable_under_threshold(self, monkeypatch):
         g = self._gate(monkeypatch, SAMPLE)  # fable week at 19%
         assert g.pick_model() == G.FABLE_MODEL
         assert not g._client.notifications
 
-    def test_exactly_60_stays_fable(self, monkeypatch):
-        # Daniel's rule is STRICTLY >60%.
-        g = self._gate(monkeypatch, _fable(60.0))
+    def test_exactly_95_stays_fable(self, monkeypatch):
+        # Daniel's rule is STRICTLY >95%.
+        g = self._gate(monkeypatch, _fable(95.0))
         assert g.pick_model() == G.FABLE_MODEL
 
+    def test_old_60_bar_no_longer_trips(self, monkeypatch):
+        # The ADR-0050 bar was 60; ADR-0051 raised it — 75% must run Fable now.
+        g = self._gate(monkeypatch, _fable(75.0))
+        assert g.pick_model() == G.FABLE_MODEL
+        assert not g._client.notifications
+
     def test_over_threshold_falls_back_and_notifies_once(self, monkeypatch):
-        g = self._gate(monkeypatch, _fable(61.0))
+        g = self._gate(monkeypatch, _fable(96.0))
         assert g.pick_model() == G.FALLBACK_MODEL
         assert g.pick_model() == G.FALLBACK_MODEL
         assert len(g._client.notifications) == 1          # not re-sent per job
-        assert "61%" in g._client.notifications[0]
+        assert "96%" in g._client.notifications[0]
         assert G.FALLBACK_MODEL in g._client.notifications[0]
 
     def test_recovery_resumes_fable_and_notifies(self, monkeypatch):
-        g = self._gate(monkeypatch, _fable(75.0))
+        g = self._gate(monkeypatch, _fable(97.0))
         g.pick_model()                                     # -> opus, notify #1
         monkeypatch.setattr(g, "_fetch_usage", lambda: _fable(3.0))
         g._cached_at = 0                                   # expire the 5-min cache
@@ -182,11 +190,17 @@ class TestPickModel:
         assert not g._client.notifications
 
     def test_gate_pause_independent_of_picker(self, monkeypatch):
-        # >60% fable switches the model but must NOT pause the queue.
-        g = self._gate(monkeypatch, _fable(90.0))
+        # >95% fable forces the model switch but must NOT pause the queue.
+        g = self._gate(monkeypatch, _fable(96.0))
         monkeypatch.setattr(g, "_is_override_active", lambda: False)
         assert g.pick_model() == G.FALLBACK_MODEL
         assert g.allows_processing() is True               # 5h=5%, 7d=9%
+
+    def test_fable_utilization_reads_window(self, monkeypatch):
+        g = self._gate(monkeypatch, SAMPLE)
+        assert g.fable_utilization() == 19.0
+        g2 = self._gate(monkeypatch, None)
+        assert g2.fable_utilization() is None
 
 
 def _profile(**kw):
@@ -196,26 +210,59 @@ def _profile(**kw):
     )
 
 
+class _GateStub:
+    """Stands in for the worker's UsageGate at the runner seam."""
+
+    def __init__(self, picked="claude-fable-5", pct=19.0):
+        self.picked = picked
+        self.pct = pct
+
+    def pick_model(self):
+        return self.picked
+
+    def fable_utilization(self):
+        return self.pct
+
+
 class TestResolveModel:
-    """runner.resolve_model: explicit profile model = PIN, absence = float."""
+    """runner.resolve_model (ADR-0051): room request beats pin beats float;
+    a fable request is still gated (>95% forces opus inside pick_model)."""
 
-    def test_pinned_profile_ignores_picker(self):
-        R.set_model_picker(lambda: "claude-fable-5")
-        try:
-            assert R.resolve_model(_profile(model="opus")) == "opus"
-        finally:
-            R.set_model_picker(None)
+    def _with_gate(self, gate):
+        R.set_usage_gate(gate)
 
-    def test_floating_profile_uses_picker(self):
-        R.set_model_picker(lambda: "claude-fable-5")
-        try:
-            assert R.resolve_model(_profile()) == "claude-fable-5"
-        finally:
-            R.set_model_picker(None)
+    def teardown_method(self):
+        R.set_usage_gate(None)
 
-    def test_no_picker_falls_back_to_default(self):
-        R.set_model_picker(None)
+    def test_requested_opus_is_ungated(self):
+        self._with_gate(_GateStub(picked="claude-fable-5"))
+        assert R.resolve_model(_profile(model="x"), "opus") == "opus"
+
+    def test_requested_fable_goes_through_the_gate(self):
+        # The gate says opus (>95% forced) — the room's fable choice must obey.
+        self._with_gate(_GateStub(picked="opus"))
+        assert R.resolve_model(_profile(), "fable") == "opus"
+        self._with_gate(_GateStub(picked="claude-fable-5"))
+        assert R.resolve_model(_profile(), "fable") == "claude-fable-5"
+
+    def test_pinned_profile_without_request(self):
+        self._with_gate(_GateStub(picked="claude-fable-5"))
+        assert R.resolve_model(_profile(model="opus")) == "opus"
+
+    def test_floating_profile_without_request_uses_gate(self):
+        self._with_gate(_GateStub(picked="claude-fable-5"))
+        assert R.resolve_model(_profile()) == "claude-fable-5"
+
+    def test_no_gate_degrades_ungated(self):
+        assert R.resolve_model(_profile(), "fable") == "claude-fable-5"
+        assert R.resolve_model(_profile(), "opus") == "opus"
         assert R.resolve_model(_profile()) == R.DEFAULT_MODEL
+
+    def test_fable_week_accessor(self):
+        self._with_gate(_GateStub(pct=42.0))
+        assert R.fable_week() == 42.0
+        R.set_usage_gate(None)
+        assert R.fable_week() is None
 
 
 class _FakeAsyncClient:

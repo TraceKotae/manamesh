@@ -28,7 +28,8 @@ async def handle_new(db: Database, vault_id: str = "daily") -> str:
 
 async def handle_new_ephemeral(db: Database, room_id: str) -> str:
     """Reset the session in an ephemeral room. Archives current conversation,
-    creates a new one with the same matrix_room_id but no claude_session_id."""
+    creates a new one with the same matrix_room_id but no claude_session_id.
+    The room's model choice (ADR-0051) survives the reset."""
     conv = await db.get_conversation_by_room(room_id)
     vault_id = conv.vault_id if conv else "daily"
     if conv:
@@ -36,11 +37,81 @@ async def handle_new_ephemeral(db: Database, room_id: str) -> str:
         logger.info("Archived conversation %s in room %s", conv.id, room_id)
     new_conv = await db.create_conversation(
         vault_id=vault_id, matrix_room_id=room_id,
+        model=conv.model if conv else None,
     )
     logger.info(
         "Created new conversation %s in room %s", new_conv.id, room_id,
     )
     return "Context cleared. Starting fresh in this room."
+
+
+# --- Model selection (ADR-0051) ---
+
+_MODEL_LABEL = {"fable": "Fable", "opus": "Opus"}
+
+
+def parse_model_command(text: str) -> tuple[bool, str | None, str | None]:
+    """Parse the !model command family.
+
+    Returns (is_model_command, choice, error): choice is "fable"/"opus",
+    None = show the current state; error is a user-facing complaint for an
+    unknown argument. Accepted forms: `!model fable`, `!model opus`,
+    `!model-fable`, `!model-opus`, bare `!fable` / `!opus`, bare `!model`.
+    """
+    t = " ".join(text.lower().split())
+    if t in ("!fable", "!model-fable", "!model fable"):
+        return True, "fable", None
+    if t in ("!opus", "!model-opus", "!model opus"):
+        return True, "opus", None
+    if t == "!model":
+        return True, None, None
+    if t.startswith("!model ") or t.startswith("!model-"):
+        return True, None, (
+            "Only `fable` and `opus` here — use `!model fable` or `!model opus`."
+        )
+    return False, None, None
+
+
+async def handle_model(
+    db: Database,
+    profile,
+    *,
+    is_orchestrator: bool,
+    room_id: str | None,
+    choice: str | None,
+) -> str:
+    """!model / !fable / !opus (ADR-0051).
+
+    In an ORCHESTRATOR room this flips the sticky spawn default: every
+    workspace spawned AFTER the command opens on that model; existing rooms
+    keep the model they were stamped with. In an EPHEMERAL room it switches
+    just that room, in place. Bare !model shows the state. The >95%
+    fable-week guard still force-runs opus regardless of the choice.
+    """
+    if is_orchestrator:
+        if choice is None:
+            current = await db.get_spawn_model(profile.id)
+            return (
+                f"New {profile.display_name} workspaces open on "
+                f"**{_MODEL_LABEL[current]}**. "
+                "`!model fable` / `!model opus` switches."
+            )
+        await db.set_spawn_model(profile.id, choice)
+        logger.info("Spawn model for vault %s -> %s", profile.id, choice)
+        return (
+            f"New {profile.display_name} workspaces will open on "
+            f"**{_MODEL_LABEL[choice]}** (existing rooms keep their model)."
+        )
+
+    conv = await db.get_conversation_by_room(room_id)
+    if conv is None:
+        return "This room has no active conversation."
+    if choice is None:
+        current = conv.model or "fable"
+        return f"This workspace runs on **{_MODEL_LABEL[current]}**."
+    await db.set_conversation_model(conv.id, choice)
+    logger.info("Room %s model -> %s", room_id, choice)
+    return f"This workspace now runs on **{_MODEL_LABEL[choice]}**."
 
 
 async def handle_end(db: Database, bot, room_id: str, sender: str) -> None:

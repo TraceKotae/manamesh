@@ -15,9 +15,9 @@ import json
 import logging
 import os
 import subprocess
-from typing import Callable
 
 from config import Settings
+from usage_gate import FABLE_MODEL, FALLBACK_MODEL
 from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
@@ -33,24 +33,37 @@ DEFAULT_MODEL = "opus"
 DEFAULT_EFFORT = "max"
 DEFAULT_MAX_TURNS = 25
 
-# Floating-model resolution (ADR-0050): an explicit profile `model:` is a PIN
-# (the recording-pipeline profiles stay on opus); a profile without one FLOATS
-# through the picker main() wires in at startup (UsageGate.pick_model —
-# fable-first, opus above the scoped Fable week threshold). No picker (tests,
-# early startup) -> DEFAULT_MODEL, the pre-ADR-0050 behavior.
-_model_picker: Callable[[], str] | None = None
+# Model resolution (ADR-0050/0051). main() wires the worker's UsageGate here
+# at startup; without one (tests, early startup) resolution degrades to the
+# ungated mapping. Precedence:
+#   requested "opus"          -> opus, no gating (a room switched off Fable).
+#   requested "fable"         -> the gate's pick_model: Fable, FORCED to opus
+#                                above the 95% scoped-week bar (room choice
+#                                does not bypass the guard — ADR-0051).
+#   no request, profile pin   -> the pin (recording profiles, briefing: opus).
+#   no request, no pin        -> pick_model (the fable-first floating default).
+_usage_gate = None
 
 
-def set_model_picker(picker: Callable[[], str] | None) -> None:
-    global _model_picker
-    _model_picker = picker
+def set_usage_gate(gate) -> None:
+    global _usage_gate
+    _usage_gate = gate
 
 
-def resolve_model(profile: VaultProfile) -> str:
+def fable_week() -> float | None:
+    """Scoped Fable-week % for the room footer; None when unknown/no gate."""
+    return _usage_gate.fable_utilization() if _usage_gate else None
+
+
+def resolve_model(profile: VaultProfile, requested: str | None = None) -> str:
+    if requested == "opus":
+        return FALLBACK_MODEL
+    if requested == "fable":
+        return _usage_gate.pick_model() if _usage_gate else FABLE_MODEL
     if profile.model:
         return profile.model
-    if _model_picker is not None:
-        return _model_picker()
+    if _usage_gate is not None:
+        return _usage_gate.pick_model()
     return DEFAULT_MODEL
 DEFAULT_ALLOWED_TOOLS = (
     "Bash(git*),Bash(cat*),Bash(ls*),Bash(grep*),Bash(rg*),"
@@ -81,6 +94,7 @@ def run_claude_code(
     session_id: str | None = None,
     is_resume: bool = False,
     timeout: int = DEFAULT_CLAUDE_TIMEOUT,
+    model_override: str | None = None,
 ) -> str:
     """Run Claude Code CLI and return the response text.
 
@@ -110,7 +124,10 @@ def run_claude_code(
 
     The --allowedTools list remains the actual curation layer.
     """
-    model = resolve_model(profile)
+    # model_override: the caller already resolved the model (ask_claude — its
+    # room footer must report the same choice this call runs with, so it
+    # resolves once and passes the literal). Others resolve here.
+    model = model_override or resolve_model(profile)
     effort = profile.effort or DEFAULT_EFFORT
     max_turns = profile.max_turns or DEFAULT_MAX_TURNS
     allowed_tools = (
@@ -118,9 +135,13 @@ def run_claude_code(
         if profile.allowed_tools
         else DEFAULT_ALLOWED_TOOLS
     )
+    source = (
+        "room" if model_override
+        else ("pin" if profile.model else "floating")
+    )
     logger.info(
-        "Running claude (vault=%s model=%s%s effort=%s)",
-        profile.id, model, "" if profile.model else " [floating]", effort,
+        "Running claude (vault=%s model=%s [%s] effort=%s)",
+        profile.id, model, source, effort,
     )
 
     cmd = [
