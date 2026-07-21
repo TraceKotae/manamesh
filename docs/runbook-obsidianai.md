@@ -15,13 +15,31 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
    invites you (you **auto-join** — `auto_accept_invites`).
 2. Message in an **ephemeral room** → `ask_claude` job → the worker `git pull`s
    the vault, builds context (FTS5 search + the entity index for dnd), runs the
-   **Claude Code CLI** (vault clone as cwd, full tools, plan mode, opus/max,
-   `--resume` per room), then **commits & pushes** (`ai/conflict-*` on a race),
-   reindexes, and replies with footers (`📝/✏️ [[note]]`, `🔗 url`).
+   **Claude Code CLI** (vault clone as cwd, full tools, plan mode,
+   fable-first/max — see "Model policy" below, `--resume` per room), then
+   **commits & pushes** (`ai/conflict-*` on a race), reindexes, and replies
+   with footers (`📝/✏️ [[note]]`, `🔗 url`).
 3. Voice → whisper (mesh, by-IP) → app-side anti-hallucination + Haiku
    display-cleanup → same flow.
 4. Ephemeral rooms older than 30 days (`ROOM_STALE_DAYS`) are kicked + purged;
    `!end` ends one immediately.
+
+## Model policy (ADR-0050, 2026-07-21)
+
+- A profile **without** `model:` in `config/vault-profiles.yaml` **floats**:
+  `claude-fable-5` while the meter's `seven_day_fable` (the scoped Fable week)
+  is ≤60%, `opus` above — one Matrix notification each way
+  (`UsageGate.pick_model`, wired into `claude/runner.resolve_model`). Floating
+  today: daily / dnd / infra chat + the briefing lane.
+- An explicit `model:` is a **PIN** — the recording-pipeline profiles
+  (avernus/pirates/dm_analysis/meetings) stay `opus` by design.
+- Fable-usage **unknown** (meter down at boot, or a meter predating
+  `seven_day_fable`) → opus, log-only; Gatus owns the meter-down alert.
+- The **pause gates are separate and unchanged**: ≥80% 5h / ≥95% 7d
+  account-wide queue jobs (fail-open, `!unpause` overrides for 6h); >60% Fable
+  only switches the model, it never pauses.
+- Per-job verification: the worker logs
+  `Running claude (vault=… model=… [floating] effort=…)`.
 
 ## Layout
 

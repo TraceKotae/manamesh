@@ -119,7 +119,7 @@
       sparse_exclude: ["recordings/"]
       latest_branch: false
   allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
-  model: opus
+  model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high                  # the Stage-1 spike validated high (725-word note, $0.86)
   max_turns: 50
   quartz_render: false          # the content repo's own publish CI renders Quartz
@@ -140,7 +140,7 @@
       sparse_exclude: ["recordings/"]
       latest_branch: false
   allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
-  model: opus
+  model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
   max_turns: 50
   quartz_render: false
@@ -182,7 +182,7 @@
       sparse_exclude: ["recordings/"]
       latest_branch: false
   allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
-  model: opus
+  model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
   max_turns: 50
   quartz_render: false
@@ -209,7 +209,7 @@
   matrix_presence: false
   scan_recording_jobs: true
   allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
-  model: opus
+  model: opus                   # PIN — recording pipeline stays off Fable (ADR-0050)
   effort: high
   max_turns: 30                 # one transcript in, one summary out — few turns
   quartz_render: false
@@ -237,7 +237,7 @@
   matrix_presence: false
   scan_recording_jobs: true
   allowed_tools: ["Read", "Write", "Edit", "Glob", "Grep"]
-  model: opus
+  # no model: FLOATS fable-first (ADR-0050) — was pinned opus until 2026-07-21
   effort: max                   # Daniel 2026-07-05: the briefing gets full effort
   max_turns: 60                 # a day of mail = many small Reads, one Write
   quartz_render: false          # obsidianbuddy's own publish CI renders on push

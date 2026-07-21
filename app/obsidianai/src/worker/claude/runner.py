@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import subprocess
+from typing import Callable
 
 from config import Settings
 from vault_profiles import VaultProfile
@@ -31,6 +32,26 @@ DEFAULT_CLAUDE_TIMEOUT = 1800  # 30 minutes
 DEFAULT_MODEL = "opus"
 DEFAULT_EFFORT = "max"
 DEFAULT_MAX_TURNS = 25
+
+# Floating-model resolution (ADR-0050): an explicit profile `model:` is a PIN
+# (the recording-pipeline profiles stay on opus); a profile without one FLOATS
+# through the picker main() wires in at startup (UsageGate.pick_model —
+# fable-first, opus above the scoped Fable week threshold). No picker (tests,
+# early startup) -> DEFAULT_MODEL, the pre-ADR-0050 behavior.
+_model_picker: Callable[[], str] | None = None
+
+
+def set_model_picker(picker: Callable[[], str] | None) -> None:
+    global _model_picker
+    _model_picker = picker
+
+
+def resolve_model(profile: VaultProfile) -> str:
+    if profile.model:
+        return profile.model
+    if _model_picker is not None:
+        return _model_picker()
+    return DEFAULT_MODEL
 DEFAULT_ALLOWED_TOOLS = (
     "Bash(git*),Bash(cat*),Bash(ls*),Bash(grep*),Bash(rg*),"
     "Bash(mkdir*),Bash(mv*),Bash(cp*),Bash(safe-curl*),"
@@ -89,13 +110,17 @@ def run_claude_code(
 
     The --allowedTools list remains the actual curation layer.
     """
-    model = profile.model or DEFAULT_MODEL
+    model = resolve_model(profile)
     effort = profile.effort or DEFAULT_EFFORT
     max_turns = profile.max_turns or DEFAULT_MAX_TURNS
     allowed_tools = (
         ",".join(profile.allowed_tools)
         if profile.allowed_tools
         else DEFAULT_ALLOWED_TOOLS
+    )
+    logger.info(
+        "Running claude (vault=%s model=%s%s effort=%s)",
+        profile.id, model, "" if profile.model else " [floating]", effort,
     )
 
     cmd = [

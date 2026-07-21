@@ -30,6 +30,14 @@ UNPAUSE_FILE = Path("/data/usage-unpause")
 THRESHOLD_5H = 80
 THRESHOLD_7D = 95
 
+# Fable-first model policy (ADR-0050): floating jobs (profiles with no explicit
+# `model:` pin) run Fable while its SCOPED weekly window has headroom, and fall
+# back to opus above the threshold — a model switch, not a pause; the account
+# gates above still apply on top. Strictly > (Daniel: ">60%").
+FABLE_MODEL = "claude-fable-5"
+FALLBACK_MODEL = "opus"
+FABLE_7D_THRESHOLD = 60
+
 # Cache duration in seconds
 CACHE_TTL = 300  # 5 minutes
 
@@ -58,6 +66,7 @@ class UsageGate:
         self._cached: dict | None = None
         self._cached_at: float = 0
         self._paused: bool = False
+        self._fable_exhausted: bool = False
 
     def _is_override_active(self) -> bool:
         """Check if the !unpause override is currently active."""
@@ -157,3 +166,50 @@ class UsageGate:
                 "Usage resumed. Processing queued jobs."
             )
         return True
+
+    def pick_model(self) -> str:
+        """Model for a FLOATING job — one whose profile has no `model:` pin
+        (ADR-0050): Fable while the scoped Fable week is at ≤{threshold}%,
+        opus above. Shares the gate's cached meter body (one fetch serves both).
+
+        Notified both ways (the pause/resume pattern): one Matrix message when
+        crossing above the threshold, one when the window resets back under it.
+        Blind (no meter body at all, or a meter without seven_day_fable) picks
+        opus with only a log line — the safety valve can't run blind, jobs keep
+        running regardless, and Gatus already owns the meter-down alert.
+        """
+        data = self._get_usage()
+        fable = data.get("seven_day_fable") if data else None
+        util = fable.get("utilization") if fable else None
+        if util is None:
+            logger.warning(
+                "Fable usage unknown — floating jobs run %s", FALLBACK_MODEL
+            )
+            return FALLBACK_MODEL
+
+        if util > FABLE_7D_THRESHOLD:
+            if not self._fable_exhausted:
+                self._fable_exhausted = True
+                reset = _format_reset_delta(fable.get("resets_at", ""))
+                logger.warning(
+                    "Fable week at %.0f%% — floating jobs fall back to %s",
+                    util, FALLBACK_MODEL,
+                )
+                self._client.send_notification(
+                    f"Fable week at {util:.0f}% (>{FABLE_7D_THRESHOLD}%). "
+                    f"Floating portal jobs switch to {FALLBACK_MODEL} until the "
+                    f"window resets (in {reset}). Recording jobs are pinned "
+                    f"{FALLBACK_MODEL} anyway; the usual pause gates still apply."
+                )
+            return FALLBACK_MODEL
+
+        if self._fable_exhausted:
+            self._fable_exhausted = False
+            logger.info(
+                "Fable week at %.0f%% — floating jobs back on %s", util, FABLE_MODEL
+            )
+            self._client.send_notification(
+                f"Fable week back at {util:.0f}% "
+                f"(≤{FABLE_7D_THRESHOLD}%). Floating portal jobs resume on Fable."
+            )
+        return FABLE_MODEL

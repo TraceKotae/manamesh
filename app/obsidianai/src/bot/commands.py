@@ -173,10 +173,12 @@ async def handle_usage(claude_usage_url: str) -> str:
     if data.get("stale"):
         parts.append("_(cached — claude-usage couldn't refresh just now)_\n")
 
-    # Standard rate-limit windows
+    # Standard rate-limit windows. Fable is the scoped week the fable-first
+    # model picker gates on (>60% -> floating jobs fall back to opus, ADR-0050).
     windows = [
         ("five_hour", "5-hour"),
         ("seven_day", "7-day"),
+        ("seven_day_fable", "7-day Fable"),
         ("seven_day_sonnet", "7-day Sonnet"),
         ("seven_day_opus", "7-day Opus"),
     ]

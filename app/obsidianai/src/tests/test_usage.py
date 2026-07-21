@@ -1,12 +1,15 @@
-"""Hermetic tests for the obsidianai usage gate + the !usage command, now sourced
-from the `claude-usage` mesh service (GET ${CLAUDE_USAGE_URL}/usage) instead of the
-Anthropic OAuth endpoint. NO network: the gate's `requests.get` and the command's
-`httpx` client are monkeypatched. SAMPLE is the real service body shape.
+"""Hermetic tests for the obsidianai usage gate + the fable-first model picker
+(ADR-0050) + the !usage command, sourced from the `claude-usage` mesh service
+(GET ${CLAUDE_USAGE_URL}/usage). NO network: the gate's `requests.get` and the
+command's `httpx` client are monkeypatched. SAMPLE is the real service body
+shape (2026-07-21, incl. the meter's seven_day_fable window).
 """
 import asyncio
 
 import usage_gate as G
 from bot import commands
+from claude import runner as R
+from vault_profiles import VaultProfile
 
 CU = "http://claude-usage.mesh:8080"
 
@@ -18,11 +21,17 @@ SAMPLE = {
     "seven_day": {"utilization": 9.0, "resets_at": "2026-06-22T17:00:00+00:00"},
     "seven_day_opus": None,
     "seven_day_sonnet": {"utilization": 0.0, "resets_at": "2026-06-22T17:00:00+00:00"},
+    "seven_day_fable": {"utilization": 19.0, "resets_at": "2026-06-22T17:00:00+00:00"},
     "extra_usage": {
         "utilization": 9.76, "used_credits": 488.0, "monthly_limit": 5000,
         "currency": "EUR", "is_enabled": True,
     },
 }
+
+
+def _fable(util):
+    return {**SAMPLE, "seven_day_fable": {
+        "utilization": util, "resets_at": SAMPLE["seven_day_fable"]["resets_at"]}}
 
 
 def _run(coro):
@@ -120,6 +129,95 @@ class TestAllowsProcessing:
         assert g.allows_processing() is True
 
 
+class TestPickModel:
+    """The fable-first floating-model picker (ADR-0050)."""
+
+    def _gate(self, monkeypatch, data):
+        g = G.UsageGate(_FakeClient(), CU)
+        monkeypatch.setattr(g, "_fetch_usage", lambda: data)
+        return g
+
+    def test_constants(self):
+        assert G.FABLE_MODEL == "claude-fable-5"
+        assert G.FALLBACK_MODEL == "opus"
+        assert G.FABLE_7D_THRESHOLD == 60
+
+    def test_fable_under_threshold(self, monkeypatch):
+        g = self._gate(monkeypatch, SAMPLE)  # fable week at 19%
+        assert g.pick_model() == G.FABLE_MODEL
+        assert not g._client.notifications
+
+    def test_exactly_60_stays_fable(self, monkeypatch):
+        # Daniel's rule is STRICTLY >60%.
+        g = self._gate(monkeypatch, _fable(60.0))
+        assert g.pick_model() == G.FABLE_MODEL
+
+    def test_over_threshold_falls_back_and_notifies_once(self, monkeypatch):
+        g = self._gate(monkeypatch, _fable(61.0))
+        assert g.pick_model() == G.FALLBACK_MODEL
+        assert g.pick_model() == G.FALLBACK_MODEL
+        assert len(g._client.notifications) == 1          # not re-sent per job
+        assert "61%" in g._client.notifications[0]
+        assert G.FALLBACK_MODEL in g._client.notifications[0]
+
+    def test_recovery_resumes_fable_and_notifies(self, monkeypatch):
+        g = self._gate(monkeypatch, _fable(75.0))
+        g.pick_model()                                     # -> opus, notify #1
+        monkeypatch.setattr(g, "_fetch_usage", lambda: _fable(3.0))
+        g._cached_at = 0                                   # expire the 5-min cache
+        assert g.pick_model() == G.FABLE_MODEL
+        assert len(g._client.notifications) == 2
+        assert "resume" in g._client.notifications[1].lower()
+
+    def test_no_data_is_opus_without_notification(self, monkeypatch):
+        g = self._gate(monkeypatch, None)
+        assert g.pick_model() == G.FALLBACK_MODEL
+        assert not g._client.notifications
+
+    def test_meter_without_fable_window_is_opus(self, monkeypatch):
+        # An old meter image (predates seven_day_fable) or a vanished window.
+        old = {k: v for k, v in SAMPLE.items() if k != "seven_day_fable"}
+        g = self._gate(monkeypatch, old)
+        assert g.pick_model() == G.FALLBACK_MODEL
+        assert not g._client.notifications
+
+    def test_gate_pause_independent_of_picker(self, monkeypatch):
+        # >60% fable switches the model but must NOT pause the queue.
+        g = self._gate(monkeypatch, _fable(90.0))
+        monkeypatch.setattr(g, "_is_override_active", lambda: False)
+        assert g.pick_model() == G.FALLBACK_MODEL
+        assert g.allows_processing() is True               # 5h=5%, 7d=9%
+
+
+def _profile(**kw):
+    return VaultProfile(
+        id="t", display_name="T", git_url="u", worker_vault_path="/tmp/w",
+        index_path="/tmp/i", system_prompt_file="p.md", **kw,
+    )
+
+
+class TestResolveModel:
+    """runner.resolve_model: explicit profile model = PIN, absence = float."""
+
+    def test_pinned_profile_ignores_picker(self):
+        R.set_model_picker(lambda: "claude-fable-5")
+        try:
+            assert R.resolve_model(_profile(model="opus")) == "opus"
+        finally:
+            R.set_model_picker(None)
+
+    def test_floating_profile_uses_picker(self):
+        R.set_model_picker(lambda: "claude-fable-5")
+        try:
+            assert R.resolve_model(_profile()) == "claude-fable-5"
+        finally:
+            R.set_model_picker(None)
+
+    def test_no_picker_falls_back_to_default(self):
+        R.set_model_picker(None)
+        assert R.resolve_model(_profile()) == R.DEFAULT_MODEL
+
+
 class _FakeAsyncClient:
     def __init__(self, *a, **k):
         pass
@@ -145,7 +243,14 @@ class TestHandleUsage:
         msg = _run(commands.handle_usage(CU))
         assert "Claude Code usage" in msg
         assert "5%" in msg and "9%" in msg          # five_hour / seven_day
+        assert "7-day Fable" in msg and "19%" in msg  # the picker's window
         assert "488" in msg                          # extra-usage credits
+
+    def test_fable_line_skipped_on_old_meter(self, monkeypatch):
+        old = {k: v for k, v in SAMPLE.items() if k != "seven_day_fable"}
+        cls = type("_C", (_FakeAsyncClient,), {"status": 200, "data": old})
+        monkeypatch.setattr(commands.httpx, "AsyncClient", cls)
+        assert "Fable" not in _run(commands.handle_usage(CU))
 
     def test_reauth_message(self, monkeypatch):
         cls = type("_C", (_FakeAsyncClient,), {"status": 200, "data": {"ok": False, "error": "reauth_required"}})
