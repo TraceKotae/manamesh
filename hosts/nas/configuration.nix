@@ -26,6 +26,10 @@
   # roll back rather than leave the NFS server brain-dead.
   manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank";
 
+  # Push the deploy loop's verdict (converged / staged / QUARANTINED) to Gatus `deploy_nas` —
+  # quarantine visibility + the landing signal for update verification (ADR-0033 push pattern).
+  manamesh.deployPull.reportToGatus = true;
+
   # Auto-heal the Craig dataset ownership on every switch (the msa2 tmpfiles pattern,
   # ported to the NAS). Nothing else re-asserts these dataset roots, so a silent drift
   # of /tank/recordings to root:root stalled the uid-33 exporter on 2026-06-14

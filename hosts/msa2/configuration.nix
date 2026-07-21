@@ -26,6 +26,10 @@
   # Storage health gate (ADR-0014): the NAS tank automount must survive a deploy.
   manamesh.deployPull.extraHealthChecks = "systemctl is-active --quiet tank.automount";
 
+  # Push the deploy loop's verdict (converged / staged / QUARANTINED) to Gatus `deploy_msa2` —
+  # quarantine visibility + the landing signal for update verification (ADR-0033 push pattern).
+  manamesh.deployPull.reportToGatus = true;
+
   # Split-horizon mesh DNS on the HOST (Phase 7 / ADR-0025): netbird needs a resolver it can
   # program, and with systemd-resolved it pushes ~manamesh.org -> wt0 (the nixmain-proven path).
   # msa2 must resolve registry./gitlab.manamesh.org itself for deploy-time `docker pull` of

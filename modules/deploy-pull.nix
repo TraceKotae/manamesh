@@ -56,6 +56,9 @@ let
     REPO="$1"; HOST="$2"; TARGET="$3"; STATE="$4"
     log() { echo "[deploy-apply] $*"; }
 
+    # Push the final verdict (applied / staged / QUARANTINED) whatever path exits (ADR-0033).
+    trap '${reportScript} "$STATE" "$TARGET"' EXIT
+
     old_gen=$(readlink -f /nix/var/nix/profiles/system)
 
     # Build the new toplevel first (cached after CI) so we can tell whether this change
@@ -132,6 +135,34 @@ let
       echo "$TARGET" > "$STATE/quarantined"; exit 1
     fi
   '';
+
+  # Best-effort verdict push (ADR-0033 push pattern, the health-publisher shape): reads the
+  # state files and POSTs converged/staged as success, quarantined as failure — the state that
+  # was previously invisible off-host. Called from every pull-tick early-exit AND (via trap)
+  # from every apply verdict, so `deploy_<host>` goes red within ~2 ticks of a quarantine, and
+  # its dead-man heartbeat (7h, spanning the calendar-quiet 00:00–06:00 UTC window) trips if
+  # the loop itself dies. Never fails the caller; curl errors are swallowed — a missed push is
+  # itself caught by the heartbeat. Empty (a no-op script) unless reportToGatus is enabled.
+  reportScript = pkgs.writeShellScript "manamesh-deploy-report" (lib.optionalString cfg.reportToGatus ''
+    STATE="$1"; TARGET="$2"
+    tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path} 2>/dev/null)" || exit 0
+    q=$(cat "$STATE/quarantined" 2>/dev/null || echo "")
+    s=$(cat "$STATE/staged" 2>/dev/null || echo "")
+    a=$(cat "$STATE/applied" 2>/dev/null || echo "")
+    ok=true; err=""
+    if [ -n "$q" ]; then
+      ok=false; err="quarantined-''${q:0:8}-see-journalctl-u-manamesh-deploy-apply"
+    elif [ -n "$s" ] && [ "$s" = "$TARGET" ]; then
+      ok=true   # ADR-0021: staged awaiting an orchestrated reboot — deliberate, not a failure
+    elif [ "$a" = "$TARGET" ]; then
+      ok=true
+    else
+      ok=false; err="state-mismatch-applied-''${a:0:8}-target-''${TARGET:0:8}"
+    fi
+    ${pkgs.curl}/bin/curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
+      "http://100.94.131.135:8080/api/v1/endpoints/deploy_${config.networking.hostName}/external?success=''${ok}&error=''${err}" \
+      >/dev/null 2>&1 || true
+  '');
 in {
   options.manamesh.deployPull = {
     enable = lib.mkEnableOption "the GitOps deploy-branch pull loop (ADR-0018)";
@@ -191,6 +222,18 @@ in {
         makes a storage-breaking deploy (e.g. a kernel/ZFS bump) self-heal.
       '';
     };
+
+    reportToGatus = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Push the loop's verdict to Gatus on the Pi (external endpoint `deploy_<host>`,
+        ADR-0033 push pattern): success while converged on the deploy tip (or
+        ADR-0021-staged awaiting a reboot), failure the moment a sha is QUARANTINED.
+        Off by default: the host must be a recipient of secrets/gatus-push.yaml
+        (msa2 + nas today; kopia deliberately not — re-key first, see .sops.yaml).
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -201,6 +244,13 @@ in {
     # is already pulling, a missing key just fails the switch atomically + quarantines.
     sops.secrets.github_deploy_key = {
       sopsFile = ../secrets/hosts/${config.networking.hostName}-deploy.yaml;
+    };
+
+    # Verdict-push credential (only when reporting): the shared Gatus push token — the same
+    # secret the host health-publishers use (mkDefault so their declaration wins where both
+    # exist). The host must be a recipient of secrets/gatus-push.yaml or activation fails.
+    sops.secrets.GATUS_PUSH_TOKEN = lib.mkIf cfg.reportToGatus {
+      sopsFile = lib.mkDefault ../secrets/gatus-push.yaml;
     };
 
     # Pin GitHub's SSH host keys (from `gh api meta`) instead of TOFU — covers the
@@ -269,13 +319,19 @@ in {
         applied=$(cat "$STATE/applied" 2>/dev/null || echo "")
         quarantined=$(cat "$STATE/quarantined" 2>/dev/null || echo "")
         staged=$(cat "$STATE/staged" 2>/dev/null || echo "")
-        if [ "$remote_sha" = "$applied" ]; then exit 0; fi
-        if [ "$remote_sha" = "$quarantined" ]; then log "skip quarantined $remote_sha"; exit 0; fi
+        if [ "$remote_sha" = "$applied" ]; then ${reportScript} "$STATE" "$remote_sha"; exit 0; fi
+        if [ "$remote_sha" = "$quarantined" ]; then
+          log "skip quarantined $remote_sha"
+          ${reportScript} "$STATE" "$remote_sha"   # keep deploy_<host> red until the quarantine is cleared
+          exit 0
+        fi
         if [ "$remote_sha" = "$staged" ]; then
           # Staged via `boot` (ADR-0021), pending reboot. Finalize only once we've
           # actually rebooted into it; else keep waiting for the orchestrated reboot.
           if [ "$(readlink -f /run/booted-system)" != "$(cat "$STATE/staged_top" 2>/dev/null)" ]; then
-            log "staged $remote_sha awaiting orchestrated reboot (ADR-0021)"; exit 0
+            log "staged $remote_sha awaiting orchestrated reboot (ADR-0021)"
+            ${reportScript} "$STATE" "$remote_sha"
+            exit 0
           fi
           log "rebooted into staged $remote_sha — finalizing"
         fi

@@ -51,6 +51,8 @@ Merging is not landing. The full chain:
 2. Each NixOS host self-pulls `deploy` every ~5 min and runs `manamesh-deploy-apply`.
 3. Convergence = `/var/lib/manamesh/state/applied` shows your SHA **and** `/var/lib/manamesh/state/quarantined` is empty.
 
+**Since 2026-07-21 the loop pushes its own verdict** — Gatus's `deploy` group (`deploy_msa2` / `deploy_nas` on the status page) is green while the host is converged on the tip (or ADR-0021-staged), and goes RED with an ntfy/email alert the moment a sha quarantines. Watch that instead of SSHing; the journal below remains the place to read *why*.
+
 **Let the 5-minute cadence converge on its own — do not SSH-nudge it.** If you watch, use **one held-open SSH session** running a remote wait-loop, never a loop of short `ssh root@msa2` polls: each short session starts and tears down root's `user@0` manager, and if `switch-to-configuration` lands in that teardown window it fails with exit 4 → rollback → a **quarantined healthy commit**. (This is why `applied`/`quarantined` are the source of truth, and why the diagnostic is `journalctl -u manamesh-deploy-apply`, not `-pull`.)
 
 **For a build-input change, you are only half done here.** The GitLab rebuild produces a `pin/<svc>` PR (the pin-bot, ADR-0031). That PR is a second full pass through this loop: merge it, wait for *it* to land, and only then is the pod on the new image.
