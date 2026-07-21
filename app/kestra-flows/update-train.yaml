@@ -64,9 +64,13 @@ tasks:
       networkMode: bridge
       pullPolicy: IF_NOT_PRESENT
       fileHandlingStrategy: VOLUME
+    # Bulk data rides a FILE, not env: the full statuses payload (32 endpoints × result history)
+    # blew the exec's argument budget on the first live tick ("Argument list too long" — env is
+    # spent from the same execve budget as argv). inputFiles land in the task's working dir.
+    inputFiles:
+      gatus.json: "{{ outputs.gatus.body }}"
     env:
       TRAIN_STATE: "{{ outputs.state.value ?? '' }}"
-      GATUS_JSON: "{{ outputs.gatus.body }}"
       GH_TOKEN_B64: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
       REPO: "TraceKotae/manamesh"
       MERGE_WINDOW_UTC: "07-17"
@@ -120,7 +124,10 @@ tasks:
 
       # ---- 1) estate health (ALL visible endpoints green; a missing deploy_nas etc. is
       #         tolerated as absent — ADR-0021-staged hosts can't push yet) -------------------
-      gatus = json.loads(os.environ.get("GATUS_JSON") or "[]")
+      # From inputFiles (see above). Deliberately NO fallback: an unreadable/corrupt payload must
+      # fail the flow loudly (errors: -> red push), never read as "zero red endpoints".
+      with open("gatus.json") as _f:
+          gatus = json.load(_f)
       red = []
       for e in gatus:
           rs = e.get("results") or []
