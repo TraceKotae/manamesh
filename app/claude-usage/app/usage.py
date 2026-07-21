@@ -157,18 +157,58 @@ def _window(d, key):
     return None
 
 
+def _fable_window(d):
+    """The Fable weekly window (the 2026-07 plan addition), ADR-0050.
+
+    Live shape 2026-07-21: there is NO flat ``seven_day_fable`` key (the
+    per-model flat keys ``seven_day_opus``/``seven_day_sonnet`` are null now);
+    Fable reports only as a scoped entry in ``limits``::
+
+        {"kind": "weekly_scoped", "group": "weekly", "percent": 19,
+         "resets_at": "...", "is_active": true,
+         "scope": {"model": {"id": null, "display_name": "Fable"}}}
+
+    ``scope.model.id`` is null, so ``display_name`` is the identifier; match it
+    case-insensitively and also accept a ``claude-fable*`` id in case Anthropic
+    fills it in later. A flat ``seven_day_fable`` key, should one ever appear,
+    takes precedence over the scan.
+    """
+    flat = _window(d, "seven_day_fable")
+    if flat is not None:
+        return flat
+    limits = d.get("limits")
+    if not isinstance(limits, list):
+        return None
+    for lim in limits:
+        if not isinstance(lim, dict) or lim.get("kind") != "weekly_scoped":
+            continue
+        model = (lim.get("scope") or {}).get("model") or {}
+        name = (model.get("display_name") or "").lower()
+        model_id = model.get("id") or ""
+        if name != "fable" and not model_id.startswith("claude-fable"):
+            continue
+        if lim.get("percent") is None:
+            return None
+        return {
+            "utilization": float(lim["percent"]),
+            "resets_at": lim.get("resets_at"),
+        }
+    return None
+
+
 def normalize(d):
     """Project the raw usage response onto the stable flat-key shape (Phase 0).
 
-    five_hour / seven_day / seven_day_opus / seven_day_sonnet + extra_usage are
-    what consumers gate on; the raw ``limits``/``spend`` are passed through for
-    richer use.
+    five_hour / seven_day / seven_day_opus / seven_day_sonnet / seven_day_fable
+    + extra_usage are what consumers gate on; the raw ``limits``/``spend`` are
+    passed through for richer use.
     """
     out = {
         "five_hour": _window(d, "five_hour"),
         "seven_day": _window(d, "seven_day"),
         "seven_day_opus": _window(d, "seven_day_opus"),
         "seven_day_sonnet": _window(d, "seven_day_sonnet"),
+        "seven_day_fable": _fable_window(d),
     }
     extra = d.get("extra_usage")
     if isinstance(extra, dict) and extra.get("is_enabled"):

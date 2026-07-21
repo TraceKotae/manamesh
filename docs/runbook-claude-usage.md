@@ -6,7 +6,9 @@ A standalone mesh service (`app/claude-usage/`, pod on msa2) that holds ONE
 Consumers gate on it; today: obsidianai's worker usage-gate (queues jobs at
 ≥80% 5h / ≥95% 7d — `THRESHOLD_5H`/`THRESHOLD_7D` in
 `app/obsidianai/src/worker/usage_gate.py`, set below the top of the window to
-leave headroom for Daniel's own interactive work) and the `!usage` Matrix
+leave headroom for Daniel's own interactive work), obsidianai's fable-first
+model picker (floating portal jobs run `claude-fable-5` while
+`seven_day_fable` is ≤60%, opus above — ADR-0050), and the `!usage` Matrix
 command. The dnd transcription pipeline is a planned second consumer.
 
 Why it exists: the estate's long-lived `claude setup-token` is **inference-only**
@@ -113,6 +115,23 @@ gating on real numbers).
 
 - The service serves **raw** usage (5h/7d utilization + `extra_usage` + the raw
   `limits`); each consumer applies its own thresholds.
+- **`seven_day_fable`** (ADR-0050) is the scoped Fable weekly window. The
+  upstream API shape changed with the 2026-07 Fable plan addition (verified
+  live 2026-07-21): the flat per-model keys (`seven_day_opus`/`seven_day_sonnet`)
+  went null, and per-model windows now live in `limits[]` as
+  `kind: "weekly_scoped"` entries whose `scope.model.display_name` names the
+  model (`id` is null). `normalize()` lifts the Fable one into
+  `seven_day_fable` (a flat upstream key would take precedence if it ever
+  appears); the account-wide `five_hour`/`seven_day` keys still exist upstream
+  and match `limits[]`'s `session`/`weekly_all`, so the old gate fields are
+  unaffected. If Fable ever vanishes from `limits[]`, `seven_day_fable` goes
+  null and obsidianai's picker degrades to opus (safe) — re-verify the raw
+  shape from the pod (the `fetch_raw` snippet below) before touching thresholds.
+  ```bash
+  ssh root@msa2 'docker exec claude-usage-api python -c "
+  from app.usage import fetch_raw; import json
+  s, d = fetch_raw(); print(s); print(json.dumps(d, indent=2))"'
+  ```
 - `/usage` is cached ~5 min and force-refreshed at most every ~3 h; on a
   transient (non-auth) error it serves the last-good value with `stale:true`.
 - `/livez` (always 200 while the process is up) is the Docker healthcheck;

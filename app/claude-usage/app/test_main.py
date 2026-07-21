@@ -1,7 +1,9 @@
 """Hermetic tests for the claude-usage meter — NO network, NO CLI, NO real creds.
 
 ``usage.fetch_raw`` / ``cli_refresh`` / ``read_access_token`` / ``requests.get`` are
-monkeypatched. SAMPLE is the real ``/api/oauth/usage`` shape captured in Phase 0.
+monkeypatched. SAMPLE is the real ``/api/oauth/usage`` shape captured live
+2026-07-21 (post-Fable): the flat per-model keys are null and Fable reports only
+as the ``weekly_scoped`` entry in ``limits`` (ADR-0050).
 """
 import json
 
@@ -19,7 +21,16 @@ SAMPLE = {
         "is_enabled": True, "monthly_limit": 5000, "used_credits": 488.0,
         "utilization": 9.76, "currency": "EUR",
     },
-    "limits": [{"kind": "session", "percent": 2}, {"kind": "weekly_all", "percent": 8}],
+    "limits": [
+        {"kind": "session", "group": "session", "percent": 2,
+         "resets_at": "2026-06-18T17:50:00+00:00", "scope": None, "is_active": False},
+        {"kind": "weekly_all", "group": "weekly", "percent": 8,
+         "resets_at": "2026-06-22T17:00:00+00:00", "scope": None, "is_active": False},
+        {"kind": "weekly_scoped", "group": "weekly", "percent": 19,
+         "resets_at": "2026-06-22T17:00:00+00:00",
+         "scope": {"model": {"id": None, "display_name": "Fable"}, "surface": None},
+         "is_active": True},
+    ],
     "spend": {"percent": 10},
 }
 
@@ -37,6 +48,36 @@ class TestNormalize:
 
     def test_extra_usage_skipped_when_disabled(self):
         assert "extra_usage" not in U.normalize({"extra_usage": {"is_enabled": False}})
+
+    def test_fable_from_scoped_weekly_limit(self):
+        # The live 2026-07-21 shape: no flat key, only the limits[] entry.
+        out = U.normalize(SAMPLE)
+        assert out["seven_day_fable"] == {
+            "utilization": 19.0, "resets_at": "2026-06-22T17:00:00+00:00",
+        }
+
+    def test_fable_flat_key_takes_precedence(self):
+        d = {**SAMPLE, "seven_day_fable": {
+            "utilization": 42.0, "resets_at": "2026-06-23T00:00:00+00:00"}}
+        assert U.normalize(d)["seven_day_fable"]["utilization"] == 42.0
+
+    def test_fable_matched_by_model_id(self):
+        # Today scope.model.id is null; accept it if Anthropic fills it in.
+        d = {**SAMPLE, "limits": [
+            {"kind": "weekly_scoped", "percent": 33, "resets_at": "r",
+             "scope": {"model": {"id": "claude-fable-5", "display_name": None}}},
+        ]}
+        assert U.normalize(d)["seven_day_fable"]["utilization"] == 33.0
+
+    def test_fable_absent_is_none(self):
+        # A scoped weekly for some OTHER model must not be read as Fable.
+        d = {**SAMPLE, "limits": [
+            {"kind": "weekly_all", "percent": 8},
+            {"kind": "weekly_scoped", "percent": 50,
+             "scope": {"model": {"id": None, "display_name": "Sonnet"}}},
+        ]}
+        assert U.normalize(d)["seven_day_fable"] is None
+        assert U.normalize({**SAMPLE, "limits": []})["seven_day_fable"] is None
 
 
 class TestUsageCache:
@@ -226,6 +267,7 @@ class TestEndpoints:
             assert r.status_code == 200 and r.json()["status"] == "ok"
             u = c.get("/usage").json()
             assert u["ok"] is True and u["five_hour"]["utilization"] == 2.0
+            assert u["seven_day_fable"]["utilization"] == 19.0
 
     def test_healthz_503_when_auth_dead(self, monkeypatch):
         monkeypatch.setattr(U, "fetch_raw", lambda: (401, None))
