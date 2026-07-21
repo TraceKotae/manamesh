@@ -24,6 +24,9 @@
 # Cadence: hourly at :30 (offset from taskmesh's :00), skipping 03/04 UTC (kopia window + WAN
 # blips). MERGES additionally only happen 07:00–16:59 UTC (inside the hosts' 06–24 pull window,
 # ending before friends' EU evenings); off-window ticks still chase/verify and heartbeat.
+# The WEEKEND SHAPE (2026-07-21): t0 batches on FRIDAYS (fallout lands when Daniel has time);
+# t1 stays hand-merged — the train receipts every foreign deploy advance (2b) and posts a
+# once-daily "waiting on you" t1 list at the first in-window tick, weekends included (2c).
 id: update-train
 namespace: manamesh
 
@@ -151,6 +154,7 @@ tasks:
           # landed = deploy carries it + the estate stayed green through the soak (we only
           # reach here with zero red endpoints, incl. deploy_msa2's converged push)
           if carried and age_min >= SOAK_MIN:
+              state["last_deploy"] = deploy_sha   # so 2b never re-receipts a train merge
               state["inflight"] = None
               state["landed"] = (state.get("landed") or [])[-19:] + [
                   {"pr": infl["pr"], "title": infl["title"], "at": NOW.isoformat(), "min": round(age_min)}]
@@ -162,6 +166,42 @@ tasks:
                    alarm="update-train STOPPED: #%s (%s) not landed after %d min"
                          % (infl["pr"], infl["title"], age_min))
           emit()   # still in the soak/pull window — patience
+
+      # ---- 2b) chase FOREIGN merges (Daniel's t1/t2 hand-merges): notice `deploy` advancing
+      #          without a train merge, hold the exact same bar (estate green through the soak
+      #          — we are past the red-check), receipt the landing. This is the t1 "signal from
+      #          the train": you merge on your own time, it babysits (2026-07-21 amendment).
+      deploy_sha = gh("/repos/%s/git/ref/heads/deploy" % REPO)["object"]["sha"]
+      last = state.get("last_deploy")
+      if last is None:
+          state["last_deploy"] = deploy_sha   # first run: baseline silently, no receipt
+      elif deploy_sha != last:
+          f = state.get("foreign")
+          if not f or f.get("sha") != deploy_sha:
+              state["foreign"] = {"sha": deploy_sha, "at": NOW.isoformat()}
+              emit()   # start this landing's soak clock (a further advance restarts it)
+          age = (NOW - datetime.fromisoformat(f["at"])).total_seconds() / 60
+          if age >= SOAK_MIN:
+              titles = [c["commit"]["message"].split("\n")[0]
+                        for c in gh("/repos/%s/compare/%s...%s" % (REPO, last, deploy_sha)
+                                    ).get("commits", [])][:6]
+              state["last_deploy"] = deploy_sha
+              state["foreign"] = None
+              emit(notify="🚂✅ landed (your merge%s): %s"
+                          % ("" if len(titles) == 1 else "s",
+                             "; ".join(titles) or deploy_sha[:8]))
+          emit()   # soaking
+
+      # ---- 2c) once a day, at the first in-window tick (weekends included): list what waits
+      #          on Daniel — t1 accumulates through the week and gets merged when there's time.
+      today = NOW.date().isoformat()
+      if NOW.hour == W_LO and state.get("summary_date") != today:
+          state["summary_date"] = today
+          waiting = [p for p in gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
+                     if any(l["name"] == "update/t1" for l in p.get("labels", []))]
+          if waiting:
+              emit(notify="🚂📋 waiting on you (t1): "
+                          + "; ".join("#%d %s" % (p["number"], p["title"]) for p in waiting[:8]))
 
       # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
       if not (W_LO <= NOW.hour < W_HI):

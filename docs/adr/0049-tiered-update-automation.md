@@ -37,7 +37,7 @@ tiers whose failure modes are machine-visible.**
 
 | Tier | What | Gate |
 |---|---|---|
-| **t0** | Same-tag digest refreshes of runtime images (weekly Monday batch PR), CI-action digest pins | No tick. The **train** merges when the estate is healthy and verifies the landing |
+| **t0** | Same-tag digest refreshes of runtime images (weekly Friday batch PR — the weekend-shaped amendment), CI-action digest pins | No tick. The **train** merges when the estate is healthy and verifies the landing |
 | **t1** | Version minors/patches; per-service build-input groups; `pin/<svc>` PRs | PR auto-creates after a 3-day release soak. Human merges at leisure; the train chases and reports every landing. (A later phase hands the train t1 merges; the tier label is the dial) |
 | **t2** | Majors, gitlab-ee/runner, kestra+podman versions, netbird sidecar, kokoro, flake.lock, anything stateful | Dashboard Pending-Approval — unchanged `update-guide.md` human loop. **The dashboard is now purely the t2 risk queue** |
 
