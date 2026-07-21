@@ -182,3 +182,56 @@ default route going through the exit, with no clearnet IPv6 leak.
 
 **Pointers.** `netbird/routes.tf` (the `-v6` route) · #514 · memory `mullvad-exit-node`
 (⭐⭐ mesh pushes NO DNS; IPv6 exit is the open verification).
+
+---
+
+## Staged reboots have no off-host visibility (reboot-round Increment A)
+
+- **Logged:** 2026-07-21 (ADR-0049 session; design agreed, deliberately deferred)
+- **Severity:** low-and-dormant — the 2026-07-21 reaper drill cleared all staged debt, so
+  nothing is staged *today*; the next flake.lock kernel-triad bump (t2) re-creates it.
+
+**Gap.** An ADR-0021-staged host reports `success` to `deploy_<host>` (staged IS healthy),
+so a "reboot pending for N days" state is invisible off-host and can silently age. Agreed
+design, not yet built: track `staged_since` (the staged file's mtime resets on every
+restage — needs a first-staged marker), push a `reboot_<host>` Gatus signal with a ~24h
+grace window, and write the reboot-round runbook (whole-estate event: stop ALL pods —
+Daniel's simplification; t0/t1 structurally cannot stage a reboot; the reaper is the
+proven vehicle, drill-validated 2026-07-21 including the msa2→nas→kopia NFS ordering).
+
+**Pointers.** ADR-0021 · ADR-0049 · `control/rpi3-reaper/reaper-mission.sh` · memory
+`update-automation-adr-0049` (drill timeline).
+
+---
+
+## taskmesh-sync can zombie and starve its own schedule
+
+- **Logged:** 2026-07-21
+- **Severity:** medium — it already happened: a sync hung RUNNING from 2026-07-20T22:00Z,
+  and Kestra does not evaluate a Schedule trigger while its execution runs → ~17h of no
+  syncs. The 4h DMS paged at 07:41 and went unnoticed until the reaper drill.
+
+**Fix (decided, not built).** Task-level `timeout` on taskmesh-sync's network tasks (a
+hung SaaS call must never hold the slot forever) + `recoverMissedSchedules: NONE`
+(reconcile flows gain nothing from replaying missed ticks — the #546 principle, already
+applied to update-train). Recovery verb, hard-won: kill is
+`DELETE /api/v1/executions/<id>/kill` (POST 404s); the trigger fires itself seconds later.
+
+**Pointers.** `app/kestra-flows/taskmesh-sync.yaml` · memory `update-automation-adr-0049`
+(zombie post-mortem) · memory `kestra`.
+
+---
+
+## kopia is not a deploy-reporter (deploy_kopia absent by design)
+
+- **Logged:** 2026-07-21 (#551 scope cut)
+- **Severity:** low — kopia's actual job is covered by `backups_nightly`; only its
+  deploy-loop verdict (quarantine/staged) is invisible off-host.
+
+**Why deferred.** The Gatus push token rides `gatus-push.yaml`, whose `.sops.yaml` rules
+exclude the kopia host — enabling `manamesh.deployPull.reportToGatus` there without the
+re-key would break its deploy. Fix = re-key `gatus-push.yaml` for kopia, flip the flag,
+add a `deploy_kopia` external endpoint (7h, the msa2/nas shape).
+
+**Pointers.** `modules/deploy-pull.nix` (`reportToGatus`) · `.sops.yaml` ·
+`control/rpi5/gatus/config.yaml` §deploy · #551 PR comment.
