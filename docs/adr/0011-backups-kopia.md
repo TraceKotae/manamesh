@@ -5,6 +5,7 @@
 - Deciders: Daniel
 - Amended: 2026-06-08 — per-service **source isolation** (hard constraint + prune gate); Kopia as a **scheduled-availability** repo (RTC-wake 03:00 / idle-then-sleep); **staggered concurrent** stop/start. See the Amendment section.
 - Amended: 2026-07-03 — ADR-0045: the wrapper restores **prior state** (never resurrects a deliberately-stopped manual-start pod; tolerates absent units). See the note under *Method*.
+- Amended: 2026-07-22 — the (regenerable) Nextcloud **preview cache is excluded** from the nightly source (`--add-ignore '/appdata_*/preview'`, `hosts/kopia/kopia.nix`), shrinking the tree-walk that dominates the nightly. See the note under *Gate evidence*.
 
 ## Context
 
@@ -91,6 +92,13 @@ a parallel workstream; Phase 10 idle-shutdown stays last.)
   (stat-ing the millions of small preview-cache files), NOT hash/upload (~15 MB with no
   churn); small services are seconds. So the nightly window's dominant cost is Nextcloud's
   ~9–15 min, well within 03:00–07:00 UTC.
+
+  > **Amended 2026-07-22:** the preview cache (`appdata_*/preview`, ADR-0036) is now
+  > **excluded** from the `root@nas:/tank/nextcloud` source — a per-source
+  > `--add-ignore '/appdata_*/preview'` in `hosts/kopia/kopia.nix` (the DistantHorizons
+  > idiom). It is a pure regenerable cache (re-renders on demand) and was the bulk of the
+  > tree-walk above, so the nightly shrinks rather than grows as previews accumulate.
+  > Zero restore risk: after a restore, Nextcloud simply re-renders previews.
 - **Gate evidence (backup half):** all sources seeded; n8n **test-restore** clean (exact
   tree); **isolation gate** — pruning craig left n8n untouched; `snapshot verify` 0 errors;
   **failure path** — an induced snapshot failure still restarts the pod + exits nonzero;

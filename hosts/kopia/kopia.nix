@@ -68,6 +68,13 @@ in {
       # idempotent across restarts like the retention block above.
       ${kopia} policy set root@msa2:/var/lib/games/minecraft \
         --add-ignore 'DistantHorizons.sqlite*'
+      # Nextcloud preview cache (ADR-0036): pure regenerable cache (previews re-render on
+      # demand), yet it dominated the nightly's cost — the ~8-9 min nas snapshot is TREE-WALK
+      # bound, stat-ing millions of small preview files (ADR-0011 measured-outage note). The
+      # leading slash anchors at the source root (vs the any-depth basename match above):
+      # /tank/nextcloud/appdata_<instanceid>/preview. Zero restore risk — Nextcloud re-renders.
+      ${kopia} policy set root@nas:/tank/nextcloud \
+        --add-ignore '/appdata_*/preview'
       # Client accounts are username@hostname; clients connect with this password.
       # add-or-set keeps it idempotent across restarts. nas is pre-provisioned for the
       # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client.

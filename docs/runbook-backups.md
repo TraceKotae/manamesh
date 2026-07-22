@@ -135,6 +135,12 @@ of small preview/thumbnail files), NOT hashing/upload. Real nights add a little 
 user changes (hash+upload of new files), so budget **~9–15 min**. The small services'
 nightlies are seconds. This is the ADR-0011 "steady-state incremental outage" figure.
 
+Since 2026-07-22 the **preview cache is excluded** from the nextcloud source
+(`--add-ignore '/appdata_*/preview'` on `root@nas:/tank/nextcloud`, set declaratively in
+`hosts/kopia/kopia.nix`): it is regenerable cache and was the bulk of that tree-walk, so
+expect the nextcloud nightly to come in **under** the figures above and stay flat as
+previews accumulate. Restores just re-render previews on demand.
+
 ## Monitoring (the Gatus seam — ADR-0033)
 
 Backup health is surfaced to Gatus on the Pi. msa2's `backup-reporter` unit
