@@ -4,6 +4,7 @@
 - Date: 2026-06-14
 - Deciders: Daniel
 - Amends: 0015 (supersedes its deferred design; ADR-0015 → Superseded by 0033)
+- Amended: 2026-07-22 — the "who watches the Pi" residual gap is closed by a **reverse dead-man on nas** (`hosts/nas/pi-watchdog.nix`): nas probes Gatus's `/health` every 5 min over the existing :8080 grant and pages the phone directly via ntfy (which runs on msa2 — no shared component with the Pi) after 3 consecutive misses, with a recovery push. The Pi and nas now watch each other; both-at-once stays accepted.
 
 ## Context
 
@@ -94,9 +95,10 @@ window. A skipped night alerts. This is the one wire between this work and the p
 - The estate gains its **first automated alerting**: service-down, host-down (dead-man's-switch),
   TLS-cert-expiry, zpool/disk, and (Phase 9) backup-skipped — to email + push, with flap control,
   all declarative and verifiable through the loop.
-- **Residual gap (accepted, tracked):** who watches the Pi? If the Pi dies, nothing alerts.
-  Mitigation: Gatus emails a **daily all-clear digest**, so a silent day ⇒ the watcher is down
-  (human-noticed). Upgradeable later to one off-site dead-man ping; not built now.
+- **Residual gap — CLOSED 2026-07-22 (see header amendment):** who watches the Pi? The nas
+  reverse dead-man (`hosts/nas/pi-watchdog.nix`) probes Gatus's `/health` and ntfy-pages the
+  phone after 3 misses (~15 min), plus a recovery push. The daily all-clear digest stays as the
+  human-noticed backstop; a simultaneous Pi+nas death remains accepted residual risk.
 - Monitoring must **keep pace with new services**: `new-service-onboarding.md` gains a step to
   register each new H2S service in `gatus/config.yaml` + the `srv_acc_monitor` destinations.
 - The Pi grows a **container runtime** (Podman) and read-prober reach to every H2S service — a modest

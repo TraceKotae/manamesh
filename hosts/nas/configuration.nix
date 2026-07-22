@@ -8,6 +8,7 @@
     ./nfs.nix                     # NFSv4.2 export of /tank to msa2 (ADR-0014)
     ./backups.nix                 # nas-resident Kopia snapshot units + msa2 forced-command trigger (ADR-0011)
     ./health-publisher.nix        # push host health (ZFS) to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
+    ./pi-watchdog.nix             # reverse dead-man: ntfy-alert if the Pi's Gatus goes dark (ADR-0033 follow-up)
   ];
 
   networking.hostName = "nas";
