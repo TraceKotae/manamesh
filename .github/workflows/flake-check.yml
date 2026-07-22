@@ -108,9 +108,32 @@ jobs:
       - run: tofu -chdir=dns init -backend=false
       - run: tofu -chdir=dns validate
 
+  # ADR-0009's stated guard, implemented (2026-07-22): every file at a sops-managed
+  # path — the `.sops.yaml` classes `secrets/**/*.yaml` + `app/**/secrets.yaml` — must
+  # BE ciphertext: a top-level `sops:` block AND `ENC[` payloads. Catches a plaintext
+  # secret committed at a secrets path BEFORE it can fast-forward to `deploy`; matters
+  # doubly here because the repo checkout is Nextcloud-synced, so `.gitignore` is not
+  # the secret boundary. Secret-less like every gate job — it only reads ciphertext
+  # already in the repo.
+  sops-guard:
+    name: sops metadata guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - run: |
+          fail=0
+          while IFS= read -r f; do
+            if ! grep -q '^sops:' "$f" || ! grep -q 'ENC\[AES256_GCM' "$f"; then
+              echo "::error file=$f::at a sops-managed path but not sops ciphertext"
+              fail=1
+            fi
+          done < <(git ls-files 'secrets/*.yaml' 'secrets/**/*.yaml' 'app/*/secrets.yaml' 'app/**/secrets.yaml' | sort -u)
+          [ "$fail" = 0 ] && echo "all sops-managed files are ciphertext"
+          exit "$fail"
+
   advance-deploy:
     name: fast-forward deploy
-    needs: [check, tofu-check]
+    needs: [check, tofu-check, sops-guard]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

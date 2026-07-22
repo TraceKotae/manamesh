@@ -4,6 +4,7 @@
 - Date: 2026-06-06
 - Deciders: Daniel
 - Amended: 2026-06-06 — break-glass air-gapped (not a password manager); reuse the existing YubiKey recipients; dropped the dangling `old/cockpit/SECRETS.md` reference; service secrets co-located in `app/<svc>/secrets.yaml` (recipient policy stays central in `.sops.yaml`)
+- Amended: 2026-07-22 — the stated CI guard is now real: the `sops-guard` job in `.github/workflows/flake-check.yml` rejects any file at a sops-managed path that is not sops ciphertext, and the deploy fast-forward requires it
 
 ## Context
 
