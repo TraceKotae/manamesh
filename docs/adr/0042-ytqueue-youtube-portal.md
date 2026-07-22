@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-30
 - Deciders: Daniel
+- Amended: 2026-07-22 — the wedged-lane alarm is built: `hosts/msa2/ytqueue-lane-reporter.nix` reads YTPTube's SQLite every ~5 min and pushes Gatus `services_ytqueue-lane` (16m heartbeat DMS; email+ntfy — the estate alert path, upgrading the sketched bare-ntfy idea)
 
 ## Context
 
@@ -54,7 +55,8 @@ canonical **3-cycle mesh rollout** (tofu identity → nix pod → tofu DNS).
 - **The age-prune runs as host-root over `no_root_squash` NFS** next to the movie library — one typo from
   wiping it — so it is hardcoded-path + `[ -d … ] || exit 1` + `-mindepth 1`, scoped to the named target only.
 - **No per-job timeout exists in this tool class** (a wedged job blocks the single lane) → a queue-depth /
-  oldest-running-age **ntfy alarm** compensates (follow-up; "alert me, I cancel" in v1).
+  oldest-running-age **ntfy alarm** compensates (follow-up; "alert me, I cancel" in v1). **Built
+  2026-07-22** — see the header amendment (`ytqueue-lane-reporter` → Gatus `services_ytqueue-lane`).
 - **Mixed Nextcloud view is intentional** — the youtube subtree shows in the "Media" external storage, so
   downloads are reachable for desktop sync + the mobile app; prune deletes propagate there.
 - **Mesh-only consumption** — submitting/serving devices must run NetBird (the Jellyfin constraint, ADR-0040).

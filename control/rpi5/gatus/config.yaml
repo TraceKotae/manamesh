@@ -442,6 +442,23 @@ external-endpoints:
       - type: email
       - type: ntfy
 
+  # ytqueue lane health (ADR-0042 wedged-lane compensator, the tts-lane twin): msa2's
+  # `ytqueue-lane-reporter` reads YTPTube's SQLite every ~5m and POSTs success=false when the
+  # oldest type='queue' item has sat past ~6h — no per-job timeout exists in the yt-dlp tool
+  # class, so one wedged download blocks the single serial lane forever. The threshold is
+  # deliberately lax: a playlist enqueues every item at once and legitimately drains for hours.
+  # The ytqueue PULL probe above only proves the app answers; this push is the queue-health
+  # signal. "alert me, I cancel" (v1: cancel = remove the job in the UI / bounce the pod).
+  # A missed heartbeat = msa2 down / reporter wedged. Push key = services_ytqueue-lane.
+  - name: ytqueue-lane
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 16m          # reporter pushes every ~5m; >16m gap (3 misses) = msa2 down / reporter wedged
+    alerts:
+      - type: email
+      - type: ntfy
+
   # taskmesh sync health (ADR-0044): the hourly Kestra flow's FINAL task POSTs success|failure here
   # after each sync cycle (over the #404 scar_kestra grant, token = the sops base64 copy
   # taskmesh_gatus_push_token). One signal covers everything silent: kestra down, the flow broken or
