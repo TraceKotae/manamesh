@@ -138,6 +138,7 @@ Pipeline-built (GitLab CI: pytest gate → rootless BuildKit → `registry.manam
 ## Ops
 
 - **Logs:** `ssh root@msa2 'docker logs obsidianai'`. Healthy startup: `Indexed N notes for vault daily/dnd`, `Bootstrapped profile …`, `Initial sync complete, now listening`.
+- **Off-host monitor (since 2026-07-22):** Gatus on the Pi probes `http://100.94.253.88:8100/api/health` every 2m (`services/obsidianai`; grant `srv_acc_monitor_obsidianai_tcp`) and asserts `status == ok` **and `worker_online == true`** — a dead/wedged agentic worker (jobs queueing silently) pages within ~10 min, not on the next unanswered Matrix message.
 - **Restart (re-index, recover stale clones):** `ssh root@msa2 systemctl restart manamesh-pod-obsidianai.service`.
 - **VERIFY AFTER EVERY DEPLOY** (the deploy-loop lesson — rollback covers *activation* failures, not post-start breakage): check `docker logs` for room creation, the worker polling `/api/jobs/pending` (→ `204`, never `404`), git pushes landing as `ObsidianAI`-authored commits, and `grep -ciE 'error|traceback|glpat-|syt_'` → 0.
 - **Reach checks from the pod:** `docker exec obsidianai curl -sk -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/` (expect `302`); whisper `http://<whisper-ip>:8000/health` (`200`); matrix `https://matrix.manamesh.org/` (`404` is fine — a response).

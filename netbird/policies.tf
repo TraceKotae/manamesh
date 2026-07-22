@@ -659,6 +659,27 @@ resource "netbird_policy" "srv_acc_monitor_tts_tcp" {
   }
 }
 
+# srv_acc_monitor -> scar_obsidianai:8100 — Gatus probes the assistant's /api/health (2026-07-22
+# hygiene round: obsidianai had NO probe — a dead pod or a wedged agentic worker was invisible
+# until a Matrix message went unanswered). The claude-usage precedent verbatim: a DEDICATED
+# policy, not a widening of the shared :443 srv_acc_monitor_tcp — the API is S2S on :8100 inside
+# the sidecar netns, nothing published on the host. Machine-to-machine, so NO posture check;
+# one-way. Read-only: /api/health takes no input and returns status/worker_online/pending_jobs
+# only. This is the FIRST inbound mesh grant to scar_obsidianai (bot + worker are in-pod).
+resource "netbird_policy" "srv_acc_monitor_obsidianai_tcp" {
+  name    = "srv_acc_monitor_obsidianai_tcp"
+  enabled = true
+  rule {
+    name          = "monitor-probe-obsidianai"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8100"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_monitor.id]
+    destinations  = [netbird_group.scar_obsidianai.id]
+  }
+}
+
 # srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for msa2's host-side
 # ytqueue->Jellyfin rescan timer: it POSTs /Library/Refresh so ytqueue downloads (+ NC uploads) appear without
 # a manual scan. Machine-to-machine, so NO posture check; one-way like every grant. Auth above L4 is a Jellyfin

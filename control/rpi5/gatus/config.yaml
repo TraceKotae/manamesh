@@ -390,6 +390,24 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # obsidianai API + agentic worker (2026-07-22 hygiene round — the assistant had NO probe; a
+  # dead pod or a wedged worker was invisible until a Matrix message went unanswered). S2S :8100,
+  # IP probe; grant srv_acc_monitor_obsidianai_tcp. Function-level conditions, the tts shape:
+  # worker_online (DB heartbeat freshness) catches a dead agentic worker AT THE SOURCE — jobs
+  # would otherwise queue silently forever; status==ok means a bare 200 can never lie. Bot/matrix
+  # deafness is out of scope (structurally fixed 2026-07-22 by the sync-gated startup, #583).
+  - name: obsidianai
+    group: services
+    url: "http://100.94.253.88:8100/api/health"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+      - "[BODY].worker_online == true"
+    alerts:
+      - type: email
+      - type: ntfy
+
 # --- Host-health PUSH (Increment 3): msa2 + nas compute what only they can see (zpool / disk %
 #     / failed units / the /tank mount) and POST success|failure here every ~5 min. The host
 #     computes; the Pi only RECEIVES. Two ways to alert: a success=false push (a real host
