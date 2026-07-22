@@ -34,6 +34,7 @@ triggers:
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "0 0-2,5-23 * * *"
     timezone: Etc/UTC
+    recoverMissedSchedules: NONE  # a reconcile gains nothing from replaying missed ticks (the #546 principle); the next hour reads live state
 
 tasks:
   - id: wd
@@ -50,6 +51,7 @@ tasks:
           type: constant
           interval: PT2M
           maxAttempt: 3
+        timeout: PT5M  # per attempt — a wedged transfer must fail into the retry, not hold the slot
 
       - id: reconcile
         type: io.kestra.plugin.scripts.python.Commands
@@ -73,6 +75,10 @@ tasks:
           - python -m taskmesh
         outputFiles:
           - manifest.json   # the ready-to-POST commits-API body (always written, maybe empty)
+        # a hung SaaS call must never hold the concurrency slot: the 2026-07-20 zombie ran ~17h
+        # RUNNING and starved every later Schedule tick (a Schedule trigger does not fire while
+        # its execution runs). Normal full cycle is a few minutes; 15m is generous, not risky.
+        timeout: PT15M
 
   # write-back from the WORKER (mesh + token): one atomic commit per cycle = the audit log.
   # Skipped when the reconciler reports a no-op cycle (the commits API rejects empty actions).
@@ -88,6 +94,7 @@ tasks:
         headers:
           PRIVATE-TOKEN: "{{ secret('TASKMESH_GITLAB_TOKEN') }}"
         body: "{{ read(outputs.reconcile.outputFiles['manifest.json']) }}"
+        timeout: PT2M
 
   # merge conflicts / adoption ambiguity / stray Todoist recurrence — visible, not fatal
   - id: warn_gate
@@ -108,6 +115,7 @@ tasks:
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+    timeout: PT1M
 
 errors:
   - id: notify
@@ -122,3 +130,4 @@ errors:
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+    timeout: PT1M

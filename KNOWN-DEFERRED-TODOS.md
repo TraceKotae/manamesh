@@ -204,24 +204,6 @@ proven vehicle, drill-validated 2026-07-21 including the msa2→nas→kopia NFS 
 
 ---
 
-## taskmesh-sync can zombie and starve its own schedule
-
-- **Logged:** 2026-07-21
-- **Severity:** medium — it already happened: a sync hung RUNNING from 2026-07-20T22:00Z,
-  and Kestra does not evaluate a Schedule trigger while its execution runs → ~17h of no
-  syncs. The 4h DMS paged at 07:41 and went unnoticed until the reaper drill.
-
-**Fix (decided, not built).** Task-level `timeout` on taskmesh-sync's network tasks (a
-hung SaaS call must never hold the slot forever) + `recoverMissedSchedules: NONE`
-(reconcile flows gain nothing from replaying missed ticks — the #546 principle, already
-applied to update-train). Recovery verb, hard-won: kill is
-`DELETE /api/v1/executions/<id>/kill` (POST 404s); the trigger fires itself seconds later.
-
-**Pointers.** `app/kestra-flows/taskmesh-sync.yaml` · memory `update-automation-adr-0049`
-(zombie post-mortem) · memory `kestra`.
-
----
-
 ## kopia is not a deploy-reporter (deploy_kopia absent by design)
 
 - **Logged:** 2026-07-21 (#551 scope cut)
