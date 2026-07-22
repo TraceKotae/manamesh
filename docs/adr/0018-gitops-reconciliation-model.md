@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-07-22 — the host pull loop **pre-pulls the new closure's pod images before any activation** (#582), closing the >~4 GB digest-bump trap where a cold pull ate the pod's 5-min compose-up window and self-quarantined a good deploy (kokoro 5.4 GB, #527). Best-effort (a failed pull falls through to pull-at-start), per-pod registry auth from the rendered unit's `DOCKER_CONFIG`, no-op on podless hosts.
 
 ## Context
 

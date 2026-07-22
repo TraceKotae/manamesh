@@ -19,6 +19,11 @@
 #                       fails to eval/build changes nothing: the running generation is
 #                       untouched. The sha is quarantined so the loop doesn't rebuild it
 #                       every tick.
+#   * image pre-pull  — the new closure's pod images are pulled BEFORE any activation
+#                       (no unit timeout over the pull), so a big digest bump can't eat
+#                       the pod's 5-min compose-up window and self-quarantine a good
+#                       deploy (kokoro 5.4 GB, #527). Best-effort: a failed pull falls
+#                       through to today's pull-at-start behavior.
 #   * activation rollback — a commit that BUILDS but fails to ACTIVATE (`nixos-rebuild
 #                       switch` nonzero: a unit refused to start — e.g. a pod's `compose
 #                       up`, twice on 2026-06-09 — or an ADR-0021 critical-component
@@ -68,6 +73,37 @@ let
     if [ -z "$new" ]; then
       log "build failed for $TARGET — staying on $old_gen; quarantining"
       echo "$TARGET" > "$STATE/quarantined"; exit 1
+    fi
+
+    # Pre-pull the new closure's pod images BEFORE any activation (the staged path
+    # included — a staged generation's pods pull at boot inside the same window).
+    # `compose up` otherwise pulls during pod start, inside the pod unit's
+    # TimeoutStartSec=300 — a >~4 GB image (kokoro 5.4 GB, #527) can't finish in time,
+    # so a perfectly good digest bump failed activation and was rolled back +
+    # quarantined. Here the pull runs with no unit timeout over it (this transient
+    # unit is TimeoutStartSec=infinity). Best-effort BY DESIGN: any failure just falls
+    # through to the pull-at-start status quo, so a registry outage can't block a
+    # deploy that doesn't need that image. Auth: each pod unit's own DOCKER_CONFIG
+    # (the mesh-registry deploy token on pipeline-built images — hosts/msa2/
+    # services.nix), read from the rendered unit so this stays host-agnostic.
+    # Image refs are always literal `tag@sha256:` (pin-bot/Renovate edit them by
+    # regex), so grepping compose.yaml is sound. No-op on podless hosts (nas/kopia:
+    # glob matches nothing; kopia has no docker at all).
+    if command -v docker >/dev/null 2>&1; then
+      for unit in "$new"/etc/systemd/system/manamesh-pod-*.service; do
+        [ -e "$unit" ] || continue
+        compose_file=$(sed -n 's/^ExecStart=.* -f \([^ ]*\) up .*/\1/p' "$unit" | head -1)
+        [ -n "$compose_file" ] && [ -e "$compose_file" ] || continue
+        cfgdir=$(sed -n 's/^Environment="\?DOCKER_CONFIG=\([^"]*\)"\?$/\1/p' "$unit" | head -1)
+        ( [ -n "$cfgdir" ] && export DOCKER_CONFIG="$cfgdir"
+          grep -E '^[[:space:]]*image:' "$compose_file" | awk '{print $2}' | sort -u \
+          | while read -r img; do
+              docker image inspect "$img" >/dev/null 2>&1 && continue
+              log "pre-pull: fetching $img (for $(basename "$unit"))"
+              timeout 1800 docker pull -q "$img" \
+                || log "pre-pull: FAILED $img — continuing; pod start will retry the pull"
+            done )
+      done
     fi
 
     # Reboot-required? kernel/initrd/kernel-modules differ from the booted system. NB:

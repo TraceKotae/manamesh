@@ -77,25 +77,24 @@ Batching is acceptable **only** for same-tag digest refreshes of runtime images 
 
 On the current GitLab, a single push spanning **multiple services' build inputs** can produce a pipeline with **0 jobs** — the rebuild silently doesn't happen. One service's build inputs per push is proven safe. Because Renovate groups by dependency, a grouped PR like `fastapi` (four services) must be **hand-authored one service at a time** until this is fixed. Compose-only bumps are unaffected (they create no pipeline by design). See the project memory for the current state of this regression.
 
-## Large images: pre-pull before you merge
+## Large images: the deploy pre-pulls them (since #582)
 
-`docker compose up` pulls a changed image **during** pod start, inside a 5-minute `TimeoutStartSec`. A digest bump to a large image (roughly >4 GB — kokoro is 5.4 GB) can't finish the pull in time: the pod-start times out, activation fails with exit 4, and the deploy rolls back and quarantines — even though the image is perfectly good. (Seen on 2026-07-20 with the kokoro `:latest` digest bump; TTS stayed up on the old image throughout.)
+`docker compose up` pulls a changed image **during** pod start, inside a 5-minute `TimeoutStartSec`. A digest bump to a large image (roughly >4 GB — kokoro is 5.4 GB) couldn't finish the pull in time: the pod-start timed out, activation failed with exit 4, and the deploy rolled back and quarantined a perfectly good image (kokoro `:latest` digest bump #527, 2026-07-20; TTS stayed up on the old image throughout). Since #582 the apply script **pre-pulls every image of the new closure before any activation** — best-effort, with each pod unit's own `DOCKER_CONFIG`, no unit timeout over the pull — so a large-image bump needs no manual step.
 
-This is the **one** quarantine class a same-SHA re-deploy fixes, because the cause is transient. Before merging a large-image bump:
+If a pull-timeout quarantine still happens (a registry failure mid-pre-pull can reproduce it), the same-SHA recovery still applies: pre-pull by hand, then clear:
 
 ```
-# pull the exact ref on the host, with no timeout over it
 ssh root@msa2 docker pull ghcr.io/…@sha256:<newdigest>
-# then merge; the switch starts the pod against cached layers, instantly
+# then: rm /var/lib/manamesh/state/quarantined && systemctl start manamesh-deploy-pull
 ```
 
-If it already quarantined: pre-pull as above, then `rm /var/lib/manamesh/state/quarantined` and `systemctl start manamesh-deploy-pull` — it re-applies the same SHA and lands. Distinguish this from the `user@0` false-positive (see below) by the verdict in `journalctl -u manamesh-deploy-apply`: here it names the pod and `start operation timed out`.
+It re-applies the same SHA against cached layers and lands. Distinguish this from the `user@0` false-positive (see below) by the verdict in `journalctl -u manamesh-deploy-apply`: here it names the pod and `start operation timed out`.
 
 ## When a *healthy* commit quarantines
 
 Two known false/transient quarantines, both leaving every service actually fine:
 
-- **Slow large-image pull** — as above. Verdict names the pod + `timed out`.
+- **Slow large-image pull** — now rare (the deploy pre-pulls since #582; only a registry failure mid-pull reproduces it). Verdict names the pod + `timed out`.
 - **root `user@0` teardown** — short repeated `ssh root@msa2` polls during a switch can tear down root's user manager mid-activation → `user activation for root failed` → exit 4. The commit is fine. This is why you wait with **one held-open SSH session**, never a poll loop.
 
 Recovery for both: confirm the cause in `journalctl -u manamesh-deploy-apply`, `rm /var/lib/manamesh/state/quarantined`, `systemctl start manamesh-deploy-pull`, let it converge. Do **not** blindly clear a quarantine without reading the verdict first — a genuinely broken commit quarantines the same way, and it must be fixed with a new SHA, not re-applied.

@@ -52,37 +52,6 @@ notes" it injects) is stale. No messages are dropped.
 
 ---
 
-## Large-image digest bumps can time out the 5-minute pod-start
-
-- **Logged:** 2026-07-20
-- **Severity:** low–medium — self-inflicted quarantine on any digest bump to a large image
-  (>~4 GB), recoverable by pre-pull but a trap for anyone who doesn't know the recipe.
-
-**Root cause.** `docker compose up` pulls a changed image **during** pod start, inside
-systemd `TimeoutStartUSec=5min` on the pod unit. kokoro-fastapi-cpu is **5.4 GB**; its
-`:latest` digest bump (#527) couldn't pull in time → pod-start timed out → activation exit 4
-→ rollback + quarantine of a perfectly good image. This is the **one** quarantine class a
-same-SHA re-deploy fixes (pre-pull, then clear the quarantine — layers are cached, pod start
-is instant). The manual recipe is now in `update-guide.md`; this entry is about removing the
-trap entirely.
-
-**Fix options (decide in the follow-up session).**
-1. **Pre-pull step in the deploy** before `switch-to-configuration` (`modules/deploy-pull.nix`
-   or `modules/service-pod.nix`) — pull the compose's images first so the switch never races a
-   cold pull. Cleanest; benefits every service; no per-pod tuning.
-2. **Raise `TimeoutStartSec`** for the known-large-image pods (tts/kokoro, whisper, jellyfin,
-   foundry, gitlab). Blunter, per-pod, and still races if the connection is slow enough.
-3. **Status quo** — always pre-pull by hand for a large-image bump (documented in
-   `update-guide.md`). Cheapest; relies on memory.
-
-Option 1 is the right long-term answer.
-
-**Pointers.** `update-guide.md` (§"Large images: pre-pull before you merge") ·
-`modules/deploy-pull.nix` (the switch path) · `modules/service-pod.nix` (pod
-`TimeoutStartSec`) · ADR-0021 (staging) · memory `deploy-loop-pod-verification`.
-
----
-
 ## dnd-worker's python base image has no single-service refresh vehicle
 
 - **Logged:** 2026-07-20
