@@ -46,23 +46,3 @@ default route going through the exit, with no clearnet IPv6 leak.
 
 **Pointers.** `netbird/routes.tf` (the `-v6` route) · #514 · memory `mullvad-exit-node`
 (⭐⭐ mesh pushes NO DNS; IPv6 exit is the open verification).
-
----
-
-## Staged reboots have no off-host visibility (reboot-round Increment A)
-
-- **Logged:** 2026-07-21 (ADR-0049 session; design agreed, deliberately deferred)
-- **Severity:** low-and-dormant — the 2026-07-21 reaper drill cleared all staged debt, so
-  nothing is staged *today*; the next flake.lock kernel-triad bump (t2) re-creates it.
-
-**Gap.** An ADR-0021-staged host reports `success` to `deploy_<host>` (staged IS healthy),
-so a "reboot pending for N days" state is invisible off-host and can silently age. Agreed
-design, not yet built: track `staged_since` (the staged file's mtime resets on every
-restage — needs a first-staged marker), push a `reboot_<host>` Gatus signal with a ~24h
-grace window, and write the reboot-round runbook (whole-estate event: stop ALL pods —
-Daniel's simplification; t0/t1 structurally cannot stage a reboot; the reaper is the
-proven vehicle, drill-validated 2026-07-21 including the msa2→nas→kopia NFS ordering).
-
-**Pointers.** ADR-0021 · ADR-0049 · `control/rpi3-reaper/reaper-mission.sh` · memory
-`update-automation-adr-0049` (drill timeline).
-

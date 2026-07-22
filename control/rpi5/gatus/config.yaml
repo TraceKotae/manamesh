@@ -526,6 +526,46 @@ external-endpoints:
       - type: email
       - type: ntfy
 
+  # Reboot-debt watchdogs (ADR-0021 Increment A, 2026-07-22): an ADR-0021-staged host reports
+  # SUCCESS to deploy_<host> above (staged IS healthy — deliberate), so a pending reboot could
+  # silently age forever. The deploy loop pushes here only WHILE a reboot is staged: green
+  # while the debt is <24h old, red once overdue (error carries the age in hours), and one
+  # resolving green when the debt ends (post-reboot finalize, or a later sha that removed the
+  # kernel diff). NO heartbeat — no debt = no push = stale green, by design: rounds are rare
+  # t2 events (only a flake.lock kernel-triad bump stages; t0/t1 structurally cannot).
+  # Round procedure: docs/runbook-reboot-round.md. success-threshold 1 because pushes STOP
+  # after the resolving green (the default 2 would leave the alert unresolved forever).
+  - name: msa2
+    group: reboot
+    token: "${GATUS_PUSH_TOKEN}"
+    alerts:
+      - type: email
+        failure-threshold: 2
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 2
+        success-threshold: 1
+  - name: nas
+    group: reboot
+    token: "${GATUS_PUSH_TOKEN}"
+    alerts:
+      - type: email
+        failure-threshold: 2
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 2
+        success-threshold: 1
+  - name: kopia
+    group: reboot
+    token: "${GATUS_PUSH_TOKEN}"
+    alerts:
+      - type: email
+        failure-threshold: 2
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 2
+        success-threshold: 1
+
   # Scheduled-flow outcome heartbeats (2026-07-21 "make failure visible", the taskmesh pattern
   # generalized): each scheduled Kestra flow's FINAL task pushes success; its errors: pushes
   # failure. Heartbeat intervals are sized to each schedule's largest legitimate gap.

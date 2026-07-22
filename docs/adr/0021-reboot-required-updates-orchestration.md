@@ -4,6 +4,7 @@
 - Date: 2026-06-09
 - Deciders: Daniel
 - Amends: ADR-0011 (backup stop/start), ADR-0018/0020 (reconciliation / the pull loop)
+- Amended: 2026-07-22 — **Increment A (visibility)** built, between Increment 1 (staging, live) and the still-gated Increment 2 (auto-reboot): a `staged_since` first-staged marker (survives restages — the staged files' mtimes reset on every restage), a `reboot_<host>` Gatus push signal (green <24h of debt, red + alert once overdue, resolving green on finalize; `deploy_<host>` deliberately stays green while staged), and `docs/runbook-reboot-round.md` (the attended whole-estate round: stop msa2 pods → kopia → nas → msa2, storage-first power-up; the reaper is the drilled full-power-cycle alternative).
 
 ## Context
 

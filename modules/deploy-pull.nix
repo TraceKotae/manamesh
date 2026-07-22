@@ -126,6 +126,12 @@ let
         echo "$TARGET" > "$STATE/quarantined"; exit 1
       fi
       echo "$TARGET" > "$STATE/staged"; echo "$new" > "$STATE/staged_top"
+      # First-staged marker (ADR-0021 Increment A): staged/staged_top are rewritten on
+      # every RESTAGE (a newer sha carrying the same pending kernel), which would reset
+      # any mtime-based age — this file records when the reboot DEBT began and survives
+      # restages. Cleared by the reporter after the debt resolves (finalize, or a later
+      # live-switchable sha that removes the kernel diff).
+      [ -e "$STATE/staged_since" ] || date +%s > "$STATE/staged_since"
       log "reboot-required change STAGED ($TARGET) — an orchestrated reboot activates it (ADR-0021)"
       exit 0
     fi
@@ -198,6 +204,33 @@ let
     ${pkgs.curl}/bin/curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
       "http://100.94.131.135:8080/api/v1/endpoints/deploy_${config.networking.hostName}/external?success=''${ok}&error=''${err}" \
       >/dev/null 2>&1 || true
+
+    # Reboot-debt signal (ADR-0021 Increment A): deploy_<host> stays green while staged
+    # (staged IS healthy — deliberate), so the pending reboot needs its OWN aging signal.
+    # Pushed to reboot_<host> only WHILE debt exists (green <24h, red + age once overdue)
+    # plus one resolving green when the debt ends (post-reboot finalize, or a later sha
+    # that removed the kernel diff and live-switched). No heartbeat on the endpoint:
+    # no-debt = no push = stale green, by design (rounds are rare t2 events).
+    since=$(cat "$STATE/staged_since" 2>/dev/null || echo "")
+    if [ -n "$s" ] && [ -z "$since" ]; then
+      # legacy/hand-cleared marker while staged: start the clock now so debt never hides
+      date +%s > "$STATE/staged_since"; since=$(cat "$STATE/staged_since")
+    fi
+    if [ -n "$s" ] && [ -n "$since" ]; then
+      age=$(( $(date +%s) - since ))
+      rok=true; rerr=""
+      if [ "$age" -ge 86400 ]; then
+        rok=false; rerr="staged-$((age/3600))h-reboot-overdue-see-runbook-reboot-round"
+      fi
+      ${pkgs.curl}/bin/curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
+        "http://100.94.131.135:8080/api/v1/endpoints/reboot_${config.networking.hostName}/external?success=''${rok}&error=''${rerr}" \
+        >/dev/null 2>&1 || true
+    elif [ -z "$s" ] && [ -n "$since" ]; then
+      rm -f "$STATE/staged_since"
+      ${pkgs.curl}/bin/curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
+        "http://100.94.131.135:8080/api/v1/endpoints/reboot_${config.networking.hostName}/external?success=true&error=" \
+        >/dev/null 2>&1 || true
+    fi
   '');
 in {
   options.manamesh.deployPull = {
