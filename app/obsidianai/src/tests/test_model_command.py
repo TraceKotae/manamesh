@@ -12,6 +12,7 @@ not already installed them (never overwrite, theirs are load-bearing).
 import asyncio
 import sys
 import types
+from contextlib import asynccontextmanager
 
 import pytest
 
@@ -61,10 +62,18 @@ def _run(coro):
     return asyncio.run(coro)
 
 
-async def _fresh_db(tmp_path) -> Database:
+@asynccontextmanager
+async def _fresh_db(tmp_path):
     db = Database(str(tmp_path / "t.db"))
     await db.init()
-    return db
+    try:
+        yield db
+    finally:
+        # MUST close: aiosqlite ≥0.22 runs a NON-daemon worker thread per
+        # connection — a leaked test connection can block interpreter exit
+        # forever (the 2026-07-22 CI hang: "195 passed", then the job sat
+        # until server_timeout_running).
+        await db.close()
 
 
 def _profile(**kw):
@@ -102,26 +111,27 @@ class TestParseModelCommand:
 class TestSpawnDefault:
     def test_defaults_to_fable_and_persists(self, tmp_path):
         async def t():
-            db = await _fresh_db(tmp_path)
-            assert await db.get_spawn_model("daily") == "fable"
-            await db.set_spawn_model("daily", "opus")
-            assert await db.get_spawn_model("daily") == "opus"
-            assert await db.get_spawn_model("infra") == "fable"  # per-vault
+            async with _fresh_db(tmp_path) as db:
+                assert await db.get_spawn_model("daily") == "fable"
+                await db.set_spawn_model("daily", "opus")
+                assert await db.get_spawn_model("daily") == "opus"
+                assert await db.get_spawn_model("infra") == "fable"  # per-vault
         _run(t())
 
     def test_orchestrator_handle_model_sets_default(self, tmp_path):
         async def t():
-            db = await _fresh_db(tmp_path)
-            reply = await commands.handle_model(
-                db, _profile(), is_orchestrator=True, room_id=None,
-                choice="opus",
-            )
-            assert "Opus" in reply and "Daily" in reply
-            assert await db.get_spawn_model("daily") == "opus"
-            shown = await commands.handle_model(
-                db, _profile(), is_orchestrator=True, room_id=None, choice=None,
-            )
-            assert "Opus" in shown
+            async with _fresh_db(tmp_path) as db:
+                reply = await commands.handle_model(
+                    db, _profile(), is_orchestrator=True, room_id=None,
+                    choice="opus",
+                )
+                assert "Opus" in reply and "Daily" in reply
+                assert await db.get_spawn_model("daily") == "opus"
+                shown = await commands.handle_model(
+                    db, _profile(), is_orchestrator=True, room_id=None,
+                    choice=None,
+                )
+                assert "Opus" in shown
         _run(t())
 
 
@@ -129,55 +139,57 @@ class TestRoomModel:
     def test_conversation_model_roundtrip(self, tmp_path):
         # Also proves migration 005 applied (the column exists).
         async def t():
-            db = await _fresh_db(tmp_path)
-            await db.create_conversation(
-                vault_id="daily", matrix_room_id="!r:hs", model="fable",
-            )
-            conv = await db.get_conversation_by_room("!r:hs")
-            assert conv.model == "fable"
+            async with _fresh_db(tmp_path) as db:
+                await db.create_conversation(
+                    vault_id="daily", matrix_room_id="!r:hs", model="fable",
+                )
+                conv = await db.get_conversation_by_room("!r:hs")
+                assert conv.model == "fable"
         _run(t())
 
     def test_ephemeral_handle_model_switches_room(self, tmp_path):
         async def t():
-            db = await _fresh_db(tmp_path)
-            await db.create_conversation(
-                vault_id="daily", matrix_room_id="!r:hs", model="fable",
-            )
-            reply = await commands.handle_model(
-                db, _profile(), is_orchestrator=False, room_id="!r:hs",
-                choice="opus",
-            )
-            assert "Opus" in reply
-            assert (await db.get_conversation_by_room("!r:hs")).model == "opus"
+            async with _fresh_db(tmp_path) as db:
+                await db.create_conversation(
+                    vault_id="daily", matrix_room_id="!r:hs", model="fable",
+                )
+                reply = await commands.handle_model(
+                    db, _profile(), is_orchestrator=False, room_id="!r:hs",
+                    choice="opus",
+                )
+                assert "Opus" in reply
+                conv = await db.get_conversation_by_room("!r:hs")
+                assert conv.model == "opus"
         _run(t())
 
     def test_ephemeral_show_and_missing_room(self, tmp_path):
         async def t():
-            db = await _fresh_db(tmp_path)
-            await db.create_conversation(
-                vault_id="daily", matrix_room_id="!r:hs", model=None,
-            )
-            shown = await commands.handle_model(
-                db, _profile(), is_orchestrator=False, room_id="!r:hs",
-                choice=None,
-            )
-            assert "Fable" in shown            # None renders as the default
-            missing = await commands.handle_model(
-                db, _profile(), is_orchestrator=False, room_id="!nope:hs",
-                choice="fable",
-            )
-            assert "no active conversation" in missing
+            async with _fresh_db(tmp_path) as db:
+                await db.create_conversation(
+                    vault_id="daily", matrix_room_id="!r:hs", model=None,
+                )
+                shown = await commands.handle_model(
+                    db, _profile(), is_orchestrator=False, room_id="!r:hs",
+                    choice=None,
+                )
+                assert "Fable" in shown        # None renders as the default
+                missing = await commands.handle_model(
+                    db, _profile(), is_orchestrator=False, room_id="!nope:hs",
+                    choice="fable",
+                )
+                assert "no active conversation" in missing
         _run(t())
 
     def test_new_ephemeral_carries_room_model(self, tmp_path):
         # !new resets context but must NOT reset the room's model choice.
         async def t():
-            db = await _fresh_db(tmp_path)
-            await db.create_conversation(
-                vault_id="daily", matrix_room_id="!r:hs", model="opus",
-            )
-            await commands.handle_new_ephemeral(db, "!r:hs")
-            assert (await db.get_conversation_by_room("!r:hs")).model == "opus"
+            async with _fresh_db(tmp_path) as db:
+                await db.create_conversation(
+                    vault_id="daily", matrix_room_id="!r:hs", model="opus",
+                )
+                await commands.handle_new_ephemeral(db, "!r:hs")
+                conv = await db.get_conversation_by_room("!r:hs")
+                assert conv.model == "opus"
         _run(t())
 
 
