@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# manamesh-tofu-reconcile — auto-apply mesh (NetBird) changes from `deploy` (ADR-0022).
+# manamesh-tofu-reconcile — auto-apply mesh (NetBird) + public-DNS changes from `deploy`
+# (ADR-0022; the dns/ root folded in 2026-07-22, closing ADR-0023's follow-up).
 #
 # Runs ON the Pi as root via manamesh-tofu-reconcile.timer (every 5 min), mirroring
 # the host deploy-pull loop for the control plane: pull deploy -> plan -> apply ONLY
@@ -19,6 +20,7 @@ set -euo pipefail
 REPO=/var/lib/manamesh/repo
 STATE_DIR=/var/lib/manamesh/state
 PLAN=/run/manamesh/tfplan
+PLAN_DNS=/run/manamesh/tfplan-dns
 LOCK=/run/manamesh/tofu.lock
 export GIT_SSH_COMMAND="ssh -i /root/.ssh/manamesh-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/root/.ssh/known_hosts_github -o StrictHostKeyChecking=yes"
 export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
@@ -41,6 +43,24 @@ if [ "${1:-}" = "--apply-inner" ]; then
   exit 0
 fi
 
+# --- inner (dns): the same shape for the dns/ root (ADR-0023) — separate token, separate
+#     state. No init here: the root was initialized at adoption (dns/README.md); a provider
+#     bump needs a one-off manual init — the netbird root's same operational model. ---
+if [ "${1:-}" = "--apply-inner-dns" ]; then
+  cd "$REPO"
+  set +e
+  tofu -chdir=dns plan -input=false -lock-timeout=120s -detailed-exitcode -no-color -out="$PLAN_DNS"
+  rc=$?
+  set -e
+  case "$rc" in
+    0) echo "reconcile: dns — no changes, records already match deploy" ;;
+    2) echo "reconcile: dns — diff detected, applying the planned change"
+       tofu -chdir=dns apply -input=false -lock-timeout=120s -no-color "$PLAN_DNS" ;;
+    *) echo "reconcile: dns plan failed (exit $rc)" >&2; exit "$rc" ;;
+  esac
+  exit 0
+fi
+
 # --- outer: serialize, pull deploy, then run the inner inside one token-decrypt ---
 mkdir -p "$STATE_DIR" /run/manamesh
 
@@ -59,4 +79,9 @@ sops exec-env secrets/netbird-token.yaml "$0 --apply-inner"
 # Record the reconciled commit for Phase-9 observability (live mesh now == this SHA).
 git -C "$REPO" rev-parse HEAD > "$STATE_DIR/tofu-applied"
 rm -f "$PLAN"
+
+# dns/ root (ADR-0023 follow-up): AFTER the mesh, so Cloudflare/API trouble can never block
+# mesh reconciliation — a dns failure still fails the unit loudly (set -e), mesh already done.
+sops exec-env secrets/cloudflare-tofu.yaml "$0 --apply-inner-dns"
+rm -f "$PLAN_DNS"
 echo "reconcile: complete at $(git -C "$REPO" rev-parse --short HEAD)"

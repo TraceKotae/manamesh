@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-09
 - Deciders: Daniel
+- Amended: 2026-07-22 — the follow-up is built: `dns/` is folded into the Pi's 5-min auto-reconcile loop (`manamesh-tofu-reconcile`, after the mesh root), so out-of-band Cloudflare edits self-revert. The scoped least-privilege Pi token stays a possible future hardening.
 
 ## Context
 
@@ -36,7 +37,8 @@ dashboard. That violates "everything declarative, no dashboard clicking" (ADR-00
 - The dashboard-clicking gap is closed; the email DNS is reproducible and reviewable.
 - A second tofu root means a second apply path. Initially it is applied manually from the Pi;
   folding it into the Pi's auto-reconcile loop (ADR-0022) is a follow-up — low urgency, as these
-  records are static (the DKIM key, SPF, DMARC change ~never).
+  records are static (the DKIM key, SPF, DMARC change ~never). **Built 2026-07-22** — see the
+  header amendment.
 - The Cloudflare token now also reaches the Pi (re-used from the acme DNS-01 token). A separate
   least-privilege token for the Pi is a possible future hardening.
 
