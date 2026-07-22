@@ -52,40 +52,6 @@ notes" it injects) is stale. No messages are dropped.
 
 ---
 
-## edgewalk-archive can fail systemically and SILENTLY
-
-- **Logged:** 2026-07-20
-- **Severity:** medium — no data loss (GitLab holds every artifact), but a *systemic* archive
-  failure is invisible for hours. It hid a real ~5 h outage today (the uid/permission break,
-  #543/#544) and would hide the next one exactly the same way.
-
-**Why it's silent (all three verified).** (1) The `up_linux/up_windows/up_android` tasks in
-`app/kestra-flows/edgewalk-archive-one.yaml` are `allowFailure: true` — correct for *"one
-expired artifact must not abort the batch"*, but it can't tell that from *"every write is
-denied"*; both end the execution **WARNING**. (2) The flow's `errors:` → `matrix-notify`
-handler only fires on **FAILED** — there were 0 FAILED executions across the entire outage
-(1106 SUCCESS / 103 WARNING / 0 FAILED). (3) Gatus only probes kestra `/ping`, which stayed
-200 throughout. Same blind spot as the gmail-sort episode (memory `kestra`).
-
-**The fix (decide in the follow-up session).** Copy the **taskmesh** pattern (ADR-0044): the
-flow's final task POSTs `success|failure` to a Gatus **push** endpoint guarded by a heartbeat
-dead-man's-switch. Its own config comment states the case — *"one signal covers everything
-silent: kestra down, the flow broken or unscheduled, gitlab unreachable."* Needs a push token
-(sops, mirroring `taskmesh_gatus_push_token`) + a `scar_kestra` grant like #404.
-
-**Design note — do NOT just drop `allowFailure`.** `dl_*` is also `allowFailure`, so a benign
-expired artifact would leave `outputs.dl_x.uri` undefined and cascade into a hard failure —
-trading silent-when-broken for noisy-when-fine. Assert the **end state** (did the expected
-files land in the destination folder?) and push *that* verdict. A `dl_*` failure is benign
-(artifact gone, nothing to do); an `up_*` failure never is (we have the bytes and can't store
-them).
-
-**Pointers.** `app/kestra-flows/edgewalk-archive-one.yaml` (the flow) ·
-`control/rpi5/gatus/config.yaml` ~L404 (the taskmesh push+DMS precedent) · ADR-0044 (push
-pattern) · ADR-0047 (the archive) · memory `kestra`.
-
----
-
 ## Large-image digest bumps can time out the 5-minute pod-start
 
 - **Logged:** 2026-07-20
