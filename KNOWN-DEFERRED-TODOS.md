@@ -176,18 +176,3 @@ proven vehicle, drill-validated 2026-07-21 including the msa2→nas→kopia NFS 
 **Pointers.** ADR-0021 · ADR-0049 · `control/rpi3-reaper/reaper-mission.sh` · memory
 `update-automation-adr-0049` (drill timeline).
 
----
-
-## kopia is not a deploy-reporter (deploy_kopia absent by design)
-
-- **Logged:** 2026-07-21 (#551 scope cut)
-- **Severity:** low — kopia's actual job is covered by `backups_nightly`; only its
-  deploy-loop verdict (quarantine/staged) is invisible off-host.
-
-**Why deferred.** The Gatus push token rides `gatus-push.yaml`, whose `.sops.yaml` rules
-exclude the kopia host — enabling `manamesh.deployPull.reportToGatus` there without the
-re-key would break its deploy. Fix = re-key `gatus-push.yaml` for kopia, flip the flag,
-add a `deploy_kopia` external endpoint (7h, the msa2/nas shape).
-
-**Pointers.** `modules/deploy-pull.nix` (`reportToGatus`) · `.sops.yaml` ·
-`control/rpi5/gatus/config.yaml` §deploy · #551 PR comment.

@@ -82,11 +82,12 @@ creation_rules:
     key_groups:
       - age: [*rpi5, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Gatus external-endpoint push token (ADR-0033, Increment 3): the SHARED secret between the Pi
-  # (Gatus config token field) and the host-health publishers on msa2 + nas. Pi + both pushing
-  # hosts + admin set (NOT kopia — it does not push host-health).
+  # (Gatus config token field) and the host-health publishers on msa2 + nas. Pi + every pushing
+  # host + admin set. kopia added 2026-07-22 for its deploy-loop verdict (deploy_kopia) — it
+  # still pushes no host-health (backups_nightly covers its actual job).
   - path_regex: secrets/gatus-push\.yaml$
     key_groups:
-      - age: [*rpi5, *host_msa2, *host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*rpi5, *host_msa2, *host_nas, *host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Shared infra (e.g. the NetBird API token) -> the Pi terraform runner + msa2 + admin set.
   - path_regex: secrets/.*\.yaml$
     key_groups:

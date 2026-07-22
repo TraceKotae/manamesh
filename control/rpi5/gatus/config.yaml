@@ -480,9 +480,9 @@ external-endpoints:
   # (QUARANTINED — previously invisible off-host; the error names the sha + the journal to read:
   # journalctl -u manamesh-deploy-apply). Red within ~2 ticks of a quarantine; the heartbeat
   # trips if the loop itself dies. 7h because the pull timer is calendar-quiet 00:00-06:00 UTC —
-  # the nightly 6h silence must stay inside the heartbeat. Push keys deploy_msa2 / deploy_nas.
-  # kopia deliberately absent: not a gatus-push recipient (.sops.yaml) — re-key first, then flip
-  # its manamesh.deployPull.reportToGatus.
+  # the nightly 6h silence must stay inside the heartbeat. Push keys deploy_msa2 / deploy_nas /
+  # deploy_kopia (kopia re-keyed + flipped 2026-07-22 — before that its deploy verdict was
+  # invisible off-host).
   - name: msa2
     group: deploy
     token: "${GATUS_PUSH_TOKEN}"
@@ -492,6 +492,14 @@ external-endpoints:
       - type: email
       - type: ntfy
   - name: nas
+    group: deploy
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 7h
+    alerts:
+      - type: email
+      - type: ntfy
+  - name: kopia
     group: deploy
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:

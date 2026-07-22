@@ -231,7 +231,7 @@ in {
         ADR-0033 push pattern): success while converged on the deploy tip (or
         ADR-0021-staged awaiting a reboot), failure the moment a sha is QUARANTINED.
         Off by default: the host must be a recipient of secrets/gatus-push.yaml
-        (msa2 + nas today; kopia deliberately not — re-key first, see .sops.yaml).
+        (msa2 + nas + kopia today — re-key before enabling on a new host, see .sops.yaml).
       '';
     };
   };

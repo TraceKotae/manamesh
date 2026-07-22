@@ -15,6 +15,11 @@
   # Stagger GitOps switches (ADR-0018). msa2=0, nas=90, kopia=180.
   manamesh.deployPull.splaySeconds = 180;
 
+  # Push the deploy-loop verdict to Gatus (deploy_kopia, the msa2/nas shape). Off-host
+  # visibility for the one thing backups_nightly can't see: this host quarantining or
+  # staging a deploy. Requires the gatus-push.yaml re-key of 2026-07-22 (.sops.yaml).
+  manamesh.deployPull.reportToGatus = true;
+
   # Storage health gate (ADR-0014): tank + the kopia repo dataset must import/mount.
   manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank/kopia";
 }
