@@ -20,7 +20,14 @@
 { pkgs, ... }:
 let
   gatusHealth = "http://100.94.131.135:8080/health";
+  # nas has NO host-level mesh DNS (hosts pin IPs — the kopia-mesh precedent; found live
+  # 2026-07-22: `getent hosts ntfy.manamesh.org` rc=2 for every mesh name), so the ntfy
+  # vhost is dialed via --resolve: TLS still validates against the real hostname, and
+  # the pin stays local to this unit instead of host-wide. IP = the ntfy pod's sidecar
+  # mesh peer (app/ntfy on msa2).
+  ntfyIp = "100.94.40.26";
   ntfy = "https://ntfy.manamesh.org/manamesh-alerts";
+  ntfyPin = "--resolve ntfy.manamesh.org:443:${ntfyIp}";
   stateDir = "/run/manamesh-pi-watch";
 in {
   systemd.services.manamesh-pi-watch = {
@@ -33,7 +40,7 @@ in {
       fails_f=${stateDir}/fails; alerted_f=${stateDir}/alerted
       if curl -fsS -m 10 ${gatusHealth} >/dev/null 2>&1; then
         if [ -e "$alerted_f" ]; then
-          curl -fsS -m 10 -X POST \
+          curl -fsS -m 10 ${ntfyPin} -X POST \
             -H "X-Title: Pi monitoring RECOVERED" -H "X-Tags: white_check_mark" \
             -d "Gatus on the Pi answers again after $(cat "$fails_f" 2>/dev/null || echo '?') missed probes — estate alerting is live." \
             ${ntfy} >/dev/null 2>&1 || true
@@ -45,7 +52,7 @@ in {
       n=$(( $(cat "$fails_f" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$fails_f"
       echo "probe failed ($n consecutive)"
       if [ "$n" -ge 3 ] && [ ! -e "$alerted_f" ]; then
-        curl -fsS -m 10 -X POST \
+        curl -fsS -m 10 ${ntfyPin} -X POST \
           -H "X-Title: Pi monitoring DOWN" -H "X-Priority: 5" -H "X-Tags: rotating_light" \
           -d "Gatus on the Pi has missed $n probes (~15 min): the estate is UNMONITORED — no service alerts, no dead-man's-switches will fire. Check the Pi (power/SD/mesh): ssh daniel@100.94.131.135" \
           ${ntfy} >/dev/null 2>&1 && touch "$alerted_f" \
