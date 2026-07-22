@@ -115,6 +115,12 @@ class MatrixBot:
         self.client.device_id = "OBSIDIANAI_BOT"
         # Track whether we've done initial sync (to skip old messages)
         self._initial_sync_done = False
+        # Event form of the same milestone, for tasks OUTSIDE the bot that must
+        # wait for proven mesh connectivity before touching other mesh services
+        # (deferred vault indexing — main.index_vaults_after_first_sync). Set
+        # once by sync_forever after the first successful sync; never cleared
+        # on reconnects.
+        self.first_sync = asyncio.Event()
         # Whether the orchestrator rooms have been provisioned (resolved/created
         # and written back onto the profiles). Set once, by sync_forever, AFTER
         # the first successful sync — never in lifespan, so a NetBird sidecar
@@ -261,6 +267,7 @@ class MatrixBot:
                         await asyncio.sleep(5)
                         continue
                     self._initial_sync_done = True
+                    self.first_sync.set()
 
                 # 2. Provision orchestrator rooms (now reachable) + post-sync
                 #    setup. If anything here raises, the flag stays False and

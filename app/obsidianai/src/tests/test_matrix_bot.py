@@ -16,6 +16,9 @@ that models the mesh coming up after N attempts — no real matrix/nio calls.
 import asyncio
 import types
 
+import nio
+import pytest
+
 from bot.matrix_bot import MatrixBot
 from vault_profiles import VaultProfile
 
@@ -111,3 +114,36 @@ class TestProvisionOrchestratorRooms:
 
         assert counter["n"] == 4
         assert dnd.matrix_room_id == "!dnd:matrix.manamesh.org"
+
+
+class TestFirstSyncEvent:
+    """bot.first_sync — the proven-connectivity milestone OTHER tasks wait on
+    (deferred vault indexing, main.index_vaults_after_first_sync)."""
+
+    def test_starts_unset(self):
+        bot = _make_bot([_profile("daily")])
+        assert not bot.first_sync.is_set()
+
+    def test_set_after_first_successful_sync_before_provisioning(self):
+        # sync_forever must set the event as soon as the initial sync proves
+        # the mesh, BEFORE the provisioning step (whose own retry loop must
+        # not delay waiters).
+        bot = _make_bot([_profile("daily")])
+        seen = {}
+
+        async def fake_sync(timeout):
+            # sync_forever only isinstance-checks the response type
+            return nio.SyncResponse.__new__(nio.SyncResponse)
+
+        async def fake_provision():
+            seen["event_set_at_provision"] = bot.first_sync.is_set()
+            raise asyncio.CancelledError  # stop the loop after step 2 starts
+
+        bot.client.sync = fake_sync
+        bot._provision_orchestrator_rooms = fake_provision
+
+        with pytest.raises(asyncio.CancelledError):
+            _run(bot.sync_forever())
+
+        assert seen["event_set_at_provision"] is True
+        assert bot.first_sync.is_set()

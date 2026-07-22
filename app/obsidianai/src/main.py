@@ -42,6 +42,57 @@ def build_indexers(vault_profiles) -> dict[str, VaultIndexer]:
     return indexers
 
 
+# Deferred-startup-index retry policy: the first sync proves the MESH is up,
+# but gitlab itself may still be coming up behind its own sidecar on a
+# whole-estate start — a few spaced attempts cover that window.
+_VAULT_INDEX_RETRIES = 3
+_VAULT_INDEX_RETRY_SECONDS = 60.0
+
+
+async def index_vaults_after_first_sync(
+    bot: MatrixBot,
+    indexers: dict[str, VaultIndexer],
+    db: Database,
+    *,
+    retries: int = _VAULT_INDEX_RETRIES,
+    retry_delay: float = _VAULT_INDEX_RETRY_SECONDS,
+) -> None:
+    """Clone + reindex every profile's vault AFTER the bot's first successful
+    sync — the vault-index sibling of the orchestrator-room race fix (see
+    MatrixBot.sync_forever). Running this from lifespan lost the NetBird-
+    sidecar race on every pod (re)start: one "Could not connect ... after 1 ms"
+    traceback per profile, and the FTS index stayed stale until a restart that
+    happened to win the race. A SyncResponse proves the sidecar has peered —
+    the same gate gitlab.manamesh.org sits behind. Failure after the retries
+    keeps the prior boot's index serving (degraded search context only, never
+    an outage — the worker re-pulls the full vault per job regardless)."""
+    await bot.first_sync.wait()
+    for vault_id, indexer in indexers.items():
+        for attempt in range(1, retries + 1):
+            try:
+                await indexer.clone_or_pull()
+                await indexer.reindex(db)
+                logger.info(
+                    "Vault index refreshed for profile %s (attempt %d)",
+                    vault_id, attempt,
+                )
+                break
+            except Exception as exc:
+                if attempt < retries:
+                    logger.warning(
+                        "Vault indexing failed for profile %s (attempt %d/%d): "
+                        "%s — retrying in %.0fs",
+                        vault_id, attempt, retries, exc, retry_delay,
+                    )
+                    await asyncio.sleep(retry_delay)
+                else:
+                    logger.exception(
+                        "Vault indexing failed for profile %s after %d attempts "
+                        "(continuing with the prior index)",
+                        vault_id, retries,
+                    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings: Settings = app.state.settings
@@ -94,19 +145,12 @@ async def lifespan(app: FastAPI):
         ", ".join(p.id for p in vault_profiles),
     )
 
-    # Per-profile indexer: clone the vault, reindex into the FTS5 slice for that
-    # profile. Sequential — see plan §"Reindex policy".
+    # Per-profile indexer: built here, but the clone + reindex is DEFERRED to
+    # after the bot's first successful sync (index_vaults_after_first_sync) —
+    # running it here lost the NetBird-sidecar race on every pod (re)start,
+    # exactly like the orchestrator rooms used to. Sequential — see plan
+    # §"Reindex policy".
     indexers = build_indexers(vault_profiles)
-    if settings.vault_reindex_on_startup:
-        for vault_id, indexer in indexers.items():
-            try:
-                await indexer.clone_or_pull()
-                await indexer.reindex(db)
-            except Exception:
-                logger.exception(
-                    "Vault indexing failed for profile %s (continuing anyway)",
-                    vault_id,
-                )
     app.state.indexers = indexers
 
     # Matrix bot — single instance, joined to all profile rooms.
@@ -120,6 +164,7 @@ async def lifespan(app: FastAPI):
     app.state.bot = bot
     bot_task = None
     cleanup_task = None
+    index_task = None
     try:
         await bot.start()
         # The orchestrator rooms + Spaces are self-provisioned by the sync loop
@@ -148,6 +193,15 @@ async def lifespan(app: FastAPI):
                 await asyncio.sleep(86400)  # 24 hours
 
         cleanup_task = asyncio.create_task(_cleanup_loop())
+
+        # Deferred startup indexing — blocks on bot.first_sync, so it can't
+        # lose the sidecar race. Same setting gates it as the lifespan-time
+        # indexing it replaces. (No bot ⇒ no proof-of-mesh ⇒ no reindex: the
+        # degraded API-only mode serves the prior boot's index, as before.)
+        if settings.vault_reindex_on_startup:
+            index_task = asyncio.create_task(
+                index_vaults_after_first_sync(bot, indexers, db)
+            )
     except Exception:
         logger.exception("Matrix bot failed to start (API still available)")
         app.state.bot = None
@@ -158,6 +212,12 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown
+    if index_task:
+        index_task.cancel()
+        try:
+            await index_task
+        except asyncio.CancelledError:
+            pass
     if cleanup_task:
         cleanup_task.cancel()
         try:
