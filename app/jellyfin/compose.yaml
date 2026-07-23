@@ -13,8 +13,8 @@
 #
 # HARDWARE TRANSCODE (ADR-0039): the app container gets the host iGPU render node (/dev/dri) so Jellyfin
 # can VAAPI-transcode (HEVC/H.264 encode + HDR tone-map, fitting a remote stream to msa2's upload).
-# Enabled in the admin UI (Dashboard -> Playback), not here. Runs as ROOT (image default, the vaultwarden
-# posture) so it reaches /dev/dri natively — no group_add/uid juggling.
+# Enabled in the admin UI (Dashboard -> Playback), not here. Runs NON-root (ADR-0040 amended 2026-07-23):
+# dedicated uid 1200 + render-group membership (group_add 303) — the ADR-0039 per-pod opt-in contract.
 #
 # Upstream image (Renovate-bumped, docker:pinDigests), not pipeline-built — so no DOCKER_CONFIG.
 
@@ -41,9 +41,11 @@ services:
       - nb-state:/var/lib/netbird        # persist the peer identity across down/up
     restart: unless-stopped
 
-  # Jellyfin — the media server. Runs as root (image default, the vaultwarden posture), binding
-  # 127.0.0.1:8096 in the shared netns (nginx owns :80/:443). SQLite library DB + metadata + cache on
-  # msa2 NVMe (/config, /cache -> /var/lib/jellyfin); the media library is the NAS tank/media, READ-ONLY.
+  # Jellyfin — the media server. Runs NON-root as dedicated uid 1200 (ADR-0040 amended 2026-07-23; the
+  # image itself ships no fixed uid — its default is root), binding 127.0.0.1:8096 in the shared netns
+  # (nginx owns :80/:443; 8096 is unprivileged). SQLite library DB + metadata + cache on msa2 NVMe
+  # (/config, /cache -> /var/lib/jellyfin, tmpfiles-owned 1200); the media library is the NAS tank/media,
+  # READ-ONLY — 33:33 with world-read bits, so uid 1200 reads exactly what (NFS-squashed) root read.
   # The iGPU render node is passed through for VAAPI hardware transcode (ADR-0039), enabled in the admin
   # UI. The published server URL + a trusted 127.0.0.1 proxy are set there too (Dashboard -> Networking),
   # not here — /config holds them. First boot creates an empty library DB; the setup wizard makes the
@@ -54,8 +56,20 @@ services:
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
       - sidecar
+    # ⭐ THE UID IS OURS (the kestra lesson): 1200:1200 is estate-assigned — clear of reaper (1000) and
+    # kestra-exec (1100) — and must stay in LOCKSTEP with the tmpfiles owner of /var/lib/jellyfin
+    # (hosts/msa2/services.nix, the d + Z lines). Every path Jellyfin writes is on the two chowned
+    # volumes: the image routes them all explicitly (JELLYFIN_DATA_DIR/CONFIG_DIR/LOG_DIR under /config;
+    # JELLYFIN_CACHE_DIR + XDG_CACHE_HOME=/cache — the latter also catches fontconfig/dotnet caches).
+    user: "1200:1200"
+    # Supplementary group `render` (gid 303 — the NixOS STATIC id, allocated on msa2 by
+    # hardware.graphics via hosts/msa2/igpu.nix): membership is the ADR-0039 opt-in contract for
+    # /dev/dri/renderD128. The node happens to sit 0666 today (systemd's upstream udev default), but
+    # the grant is declared HERE by membership, not inherited from a udev mode that could tighten.
+    group_add:
+      - "303"
     devices:
-      - /dev/dri:/dev/dri                # ⭐ host iGPU render node for VAAPI HW transcode (ADR-0039); root reaches it natively
+      - /dev/dri:/dev/dri                # ⭐ host iGPU render node for VAAPI HW transcode (ADR-0039); reached via the render-group membership above
     volumes:
       - /var/lib/jellyfin/config:/config # NVMe — SQLite library DB + metadata + settings (ADR-0014)
       - /var/lib/jellyfin/cache:/cache   # NVMe — image cache + transcode scratch (NOT the slow NFS, NOT backed up)

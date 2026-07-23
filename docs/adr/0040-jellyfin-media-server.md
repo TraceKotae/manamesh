@@ -3,6 +3,10 @@
 - Status: Accepted
 - Date: 2026-06-26
 - Deciders: Daniel
+- Amended: 2026-07-23 — the Alternatives' "clean follow-up" landed: the app container is **non-root**
+  (dedicated uid 1200 + host `render`-group membership via `group_add: 303`, ADR-0039's per-pod opt-in
+  contract; `/var/lib/jellyfin` tmpfiles-owned 1200 with a `Z` re-own of the pre-hardening tree). The
+  "runs as root" statements below record the launch state.
 
 ## Context
 
@@ -58,7 +62,8 @@ mesh-service rollout** (tofu identity → nix pod → tofu DNS):
 - **Run the app non-root** (a fixed uid + `group_add` the render GID) — deferred: vaultwarden (a
   password manager) runs as root in its pod netns (the isolation boundary is the container + netns,
   ADR-0003), so root + `/dev/dri` is the simpler, estate-consistent first cut. Hardening to non-root is
-  a clean follow-up if wanted.
+  a clean follow-up if wanted. **Amended 2026-07-23: done** — uid 1200 + `group_add: 303` (see header);
+  the deferral is closed.
 - **Read-write media mount / an *arr auto-ingest stack** (Sonarr/Radarr) — out of scope: the `:ro`
   mount protects the library, and automated acquisition is a separate, policy-sensitive decision.
 - **A discrete GPU (Intel Arc)** — unnecessary now (ADR-0039): the iGPU's VCN covers HEVC/H.264 encode;

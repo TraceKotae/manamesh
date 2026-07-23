@@ -16,8 +16,8 @@ the vaultwarden shape): only `nginx` is inbound on `wt0:443` (`acc_jellyfin -> :
 `tank/media` is also bind-mounted **read-write** into the nextcloud pod (`/mnt/media`) and surfaced as the
 **"Media"** external storage (the `tank/recordings` pattern) — so you upload via Nextcloud (web / mobile /
 WebDAV, as `daniel`) and Jellyfin sees it on its next library scan. Dataset is `33:33 2775` (Nextcloud writes
-as uid 33; Jellyfin reads as root via the `:ro` mount). One-time `occ` setup after the compose deploy, scoped
-to `daniel` + `admin` (mirrors the recordings mount, which is also `daniel` + `admin`):
+as uid 33; Jellyfin reads via the world-read bits, as uid 1200 over the `:ro` mount). One-time `occ` setup
+after the compose deploy, scoped to `daniel` + `admin` (mirrors the recordings mount, also `daniel` + `admin`):
 ```sh
 occ files_external:create "/Media" local null::null -c datadir=/mnt/media
 occ files_external:option <id> filesystem_check_changes 1
@@ -26,10 +26,12 @@ occ files_external:applicable <id> --add-user admin --add-user daniel
 A large initial bulk import would be faster over SMB — a separate future add.
 
 ## Hardware transcode (ADR-0039)
-The app container gets the host iGPU render node via `devices: /dev/dri` and runs as root (reaches it
-natively). Enable in **Dashboard → Playback → Transcoding**: Hardware acceleration = **VAAPI**, device
-`/dev/dri/renderD128`, enable the HEVC/H.264 codecs (+ tone-mapping). Capability (RDNA2 / VCN 3.1.2):
-H.264 + HEVC decode **and** encode; VP9 + AV1 decode only (no AV1 encode).
+The app container gets the host iGPU render node via `devices: /dev/dri` and runs **non-root** as dedicated
+uid `1200` with membership of the host `render` group (`group_add: "303"` — the ADR-0039 per-pod opt-in
+contract; hardened 2026-07-23, ADR-0040 amendment). Enable in **Dashboard → Playback → Transcoding**:
+Hardware acceleration = **VAAPI**, device `/dev/dri/renderD128`, enable the HEVC/H.264 codecs
+(+ tone-mapping). Capability (RDNA2 / VCN 3.1.2): H.264 + HEVC decode **and** encode; VP9 + AV1 decode
+only (no AV1 encode).
 
 ## First-run setup (in-app, not declarative — like Foundry worlds)
 1. Reach it (mesh IP until the cycle-3 DNS record, then `https://jellyfin.manamesh.org`) and run the setup

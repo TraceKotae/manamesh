@@ -71,9 +71,6 @@ time, standard flow, when wanted.
 - **Nextcloud PDF/office previews** (ADR-0036) — the custom ffmpeg image covers video/image
   previews; PDF and office documents still render no server-side previews. Needs preview
   providers (and possibly imagemagick/libreoffice weight) in the custom image.
-- **Jellyfin non-root** (ADR-0040) — the pod runs as root with `/dev/dri`; drop to a
-  dedicated uid + `render` group membership (the msa2-iGPU pattern). Hardening only, no
-  functional change.
 - **obsidianai voice replies** (ADR-0030/0043) — the bot answers voice messages with text;
   synthesize the reply back through the tts portal (the `srv_acc_tts` policy comment
   already anticipates "later: obsidianai voice replies").

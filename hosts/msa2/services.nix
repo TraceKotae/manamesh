@@ -157,11 +157,19 @@
     # Vaultwarden runs as root (image default), so root 0700 agrees with what it writes — and 0700
     # keeps the vault tree private. Backed up nightly (modules/backup-jobs.nix). NVMe (ADR-0014).
     "d /var/lib/vaultwarden 0700 root root -"
-    # jellyfin (the media server): SQLite library DB + metadata + cache under /config + /cache. Jellyfin
-    # runs as root (image default), so root 0700 agrees with what it writes; docker creates the config/
-    # cache subdirs under it. Config is backed up nightly (modules/backup-jobs.nix); cache is exempt.
-    # The media library is the NAS tank/media (READ-ONLY mount), never here. NVMe (ADR-0014).
-    "d /var/lib/jellyfin 0700 root root -"
+    # jellyfin (the media server): SQLite library DB + metadata + cache under /config + /cache. The app
+    # runs NON-root as uid 1200 (ADR-0040 amended 2026-07-23; compose pins `user: "1200:1200"` — keep the
+    # two in lockstep, the kestra rule above). 1200 is estate-assigned (the image ships no fixed uid to
+    # inherit — its default is root), clear of reaper (1000) and kestra-exec (1100). The d lines pre-own
+    # the subdirs docker would otherwise create as root; the Z line was the one-time root->1200 migration
+    # of the live tree and STAYS (the kestra precedent): it self-heals a restore of a pre-hardening
+    # (root-owned) snapshot and any root-created stray, mode `-` so it re-owns without rewriting modes.
+    # Config is backed up nightly (modules/backup-jobs.nix); cache is exempt. The media library is the
+    # NAS tank/media (READ-ONLY mount, world-read bits), never here. NVMe (ADR-0014).
+    "d /var/lib/jellyfin 0700 1200 1200 -"
+    "d /var/lib/jellyfin/config 0700 1200 1200 -"
+    "d /var/lib/jellyfin/cache 0700 1200 1200 -"
+    "Z /var/lib/jellyfin - 1200 1200 -"
     # kestra (workflow orchestration, ADR-0041): parent 0751 so postgres (70), kestra (1000) and the
     # exec sandbox (1100) traverse to their own subdirs; PGDATA strict 0700/70; Kestra internal storage
     # 0700/1000 — the uid the kestra image runs as (non-root). Interiors container-owned (the GitLab
@@ -932,11 +940,12 @@
 
   # jellyfin — the media server (app/jellyfin/), mesh-only. H2S pod (the vaultwarden/ntfy shape: sidecar
   # + app + nginx). SQLite backend, so NO db container + NO db secret — the ONLY secret is the NB setup
-  # key. Config/metadata on msa2 NVMe at /var/lib/jellyfin (tmpfiles above); the media library is the NAS
-  # tank/media dataset, bind-mounted READ-ONLY (app/jellyfin/compose.yaml). Daniel-only inbound
+  # key. Config/metadata on msa2 NVMe at /var/lib/jellyfin (tmpfiles above, owner 1200); the media library
+  # is the NAS tank/media dataset, bind-mounted READ-ONLY (app/jellyfin/compose.yaml). Daniel-only inbound
   # (acc_jellyfin -> :443). Hardware transcode rides the host iGPU (ADR-0039) — the app container gets
-  # /dev/dri passthrough in compose. Config backed up nightly (modules/backup-jobs.nix). Upstream image
-  # (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  # /dev/dri passthrough + render-group membership in compose, NON-root as uid 1200 (ADR-0040 amended
+  # 2026-07-23). Config backed up nightly (modules/backup-jobs.nix). Upstream image (Renovate-bumped),
+  # not pipeline-built, so no DOCKER_CONFIG.
   sops.secrets."jellyfin_nb_setup_key".sopsFile = ../../app/jellyfin/secrets.yaml;
   sops.templates."jellyfin-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."jellyfin_nb_setup_key"}";
