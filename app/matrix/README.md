@@ -53,7 +53,10 @@ hosted here.
   (unavoidable metadata), but message content never transits a third party.
 - **Storage** (ADR-0014): postgres + synapse state on NVMe
   (`/var/lib/matrix/{db,synapse}`); media blobs on `tank/matrix` over NFS
-  (`/tank/matrix -> /media`).
+  (`/tank/matrix -> /media`). Local media UNACCESSED for 365d is purged by
+  synapse's built-in hourly retention task (ADR-0053) — last-access based,
+  avatars exempt, text/events never touched; Kopia GFS keeps purged blobs
+  recoverable for their snapshot window.
 - **Secrets**: `app/matrix/secrets.yaml` (sops) -> pod EnvironmentFiles -> the
   `config-render` one-shot writes synapse's `*_path` secret files + substitutes
   the two non-path values (db/smtp) into `/rendered/homeserver.yaml` at every
@@ -114,7 +117,8 @@ unchanged.
   *process* half at `/_matrix/mau/ready` (the `whatsapp-bridge` endpoint).
 - **State**: everything in the `mautrix_whatsapp` database in the pod's
   postgres (created by the `whatsapp-db-init` one-shot); media re-uploads into
-  synapse's store. Both are inside the existing Kopia sources below — zero new
+  synapse's store — the 365d media retention (ADR-0053) is what bounds that
+  stream. Both are inside the existing Kopia sources below — zero new
   backup surface. The bridge's /data volume is deliberately empty.
 - **Secrets**: four self-minted hex tokens in `app/matrix/secrets.yaml`
   (`matrix_whatsapp_{as,hs}_token`, `matrix_doublepuppet_{as,hs}_token`),

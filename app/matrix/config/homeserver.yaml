@@ -42,6 +42,18 @@ database:
 media_store_path: /media
 max_upload_size: 100M # keep aligned with nginx client_max_body_size
 
+# Media retention (ADR-0053) — the growth cap for the bridge-era media firehose:
+# mautrix-whatsapp re-uploads every inbound WhatsApp blob (ADR-0048 keeps backfill
+# OFF; this bounds steady state). Purges LOCAL media whose LAST ACCESS is >365d —
+# semantics verified in the v1.156.0 source, not the docs: hourly check task,
+# last_access_ts (re-viewed media keeps living), avatars exempt (keep_profiles=True).
+# Events are untouched: text history stays, a purged attachment 404s. Kopia GFS
+# (03:35, /tank/matrix) still holds purged blobs for their snapshot window.
+# remote_media_lifetime deliberately ABSENT — federation is off (above), remote
+# media cannot exist.
+media_retention:
+  local_media_lifetime: 365d
+
 # Secrets as rendered files (render.sh) — synapse's *_path options.
 signing_key_path: /rendered/signing.key
 registration_shared_secret_path: /rendered/registration_shared_secret # admin-API account creation stays possible with enable_registration off (the matrix-users.nix driver)

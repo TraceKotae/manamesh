@@ -56,5 +56,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0050](0050-fable-first-portal-model-policy.md) | Fable-first portal model selection with scoped-usage fallback | Accepted (amends 0030, 0038; amended by 0051) |
 | [0051](0051-per-room-model-selection.md) | Per-room model selection commands + the 95% Fable guard | Accepted (amends 0050) |
 | [0052](0052-foundry-on-demand.md) | Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion | Accepted (amends 0016, 0028, 0045) |
+| [0053](0053-matrix-media-retention.md) | Matrix media retention: expire local media unaccessed for a year | Accepted |
 
 All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
