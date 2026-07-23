@@ -5,6 +5,7 @@
 - Deciders: Daniel
 - Amended: 2026-06-12 — `instances` implemented + Foundry worlds moved off the NAS (Phase 8 / ADR-0028); see the notes under *Multiple instances* and *Data placement*.
 - Amended: 2026-07-03 — ADR-0045: the *human-facing raw-protocol* pod-variant row + the manual-start (`autoStart = false`) carve-out to declarative-only toggles; see the notes under *Pod variants* and *Consequences*.
+- Amended: 2026-07-23 — ADR-0052: Foundry joined the manual-start class (the carve-out's "game servers only" boundary holds — Foundry IS a game); the world flip left git for the dashboard. See the note under *Consequences*.
 
 ## Context
 
@@ -140,6 +141,12 @@ Every pod shares its sidecar's network namespace, and the sidecar needs the inte
   > offered server is UP right now is runtime state, driven by the games dashboard and the idle
   > reaper. A stopped game pod is the desired idle state, not drift; every other service stays
   > declarative-only.
+
+  > **Amended 2026-07-23 (ADR-0052):** Foundry joined that class — the boundary sentence holds
+  > (Foundry is a game), but the carve-out now also covers WHICH instance runs: both worlds are
+  > enabled (offered) and the active one is runtime state, mutually excluded at start time
+  > (games-control 409 + the `exclusiveInstances` ExecCondition). Git records that two worlds
+  > exist and one may run — not which.
 
 - Inbound-only isolation + open egress is a conscious trade — simple and matches real needs — not silent.
 

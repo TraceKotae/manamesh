@@ -19,7 +19,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
 | [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Superseded by 0033 |
-| [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted (amended by 0028, 0045) |
+| [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted (amended by 0028, 0045, 0052) |
 | [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted (amended by 0020) |
 | [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021/0022) |
 | [0019](0019-netbird-from-unstable-overlay.md) | NetBird from nixpkgs-unstable via overlay, CLI-only | Accepted |
@@ -31,7 +31,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0025](0025-monorepo-mirror-and-registry-pull-path.md) | Monorepo mirror into GitLab + deploy-time registry pull path | Accepted |
 | [0026](0026-break-glass-fleet-shutdown-reaper.md) | Break-glass fleet shutdown: the reaper Pi (power-on = graceful estate poweroff) | Accepted |
 | [0027](0027-recording-pipeline.md) | The recording pipeline: Craig → campaign repos → published sites | Accepted (amended by 0030, 0038) |
-| [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted |
+| [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted (amended by 0052) |
 | [0029](0029-matrix-friends-only-comms.md) | Matrix: friends-only Synapse + Element X, calls on the estate SFU | Accepted (amended by 0030, 0048) |
 | [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038) |
 | [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Accepted |
@@ -48,13 +48,13 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0042](0042-ytqueue-youtube-portal.md) | ytqueue: a sequential YouTube download-job portal | Accepted |
 | [0043](0043-tts-portal.md) | tts: a self-hosted text-to-speech job portal on the mesh | Accepted |
 | [0044](0044-taskmesh-task-sync.md) | taskmesh: bidirectional task sync with a git-markdown hub | Accepted |
-| [0045](0045-on-demand-game-servers.md) | On-demand game servers: manual-start pods, a games dashboard, and an idle reaper | Accepted (amends 0011, 0016) |
+| [0045](0045-on-demand-game-servers.md) | On-demand game servers: manual-start pods, a games dashboard, and an idle reaper | Accepted (amends 0011, 0016; amended by 0052) |
 | [0046](0046-mailmesh-gmail-automation.md) | mailmesh: Gmail sorting on Kestra + agentic daily digest on the portal | Proposed |
 | [0047](0047-edgewalk-ci-artifact-archive.md) | edgewalk CI artifact archive: Kestra → host folder → Nextcloud external storage | Accepted |
 | [0048](0048-whatsapp-bridge.md) | WhatsApp bridging: mautrix-whatsapp appservice inside the matrix pod | Accepted (amends 0029) |
 | [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Accepted (amends 0010, 0031) |
 | [0050](0050-fable-first-portal-model-policy.md) | Fable-first portal model selection with scoped-usage fallback | Accepted (amends 0030, 0038; amended by 0051) |
 | [0051](0051-per-room-model-selection.md) | Per-room model selection commands + the 95% Fable guard | Accepted (amends 0050) |
-| [0052](0052-foundry-on-demand.md) | Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion | Proposed (amends 0016, 0028, 0045) |
+| [0052](0052-foundry-on-demand.md) | Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion | Accepted (amends 0016, 0028, 0045) |
 
-All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021/0046/0052 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
+All ADRs are Accepted except ADR-0015 (superseded by ADR-0033) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

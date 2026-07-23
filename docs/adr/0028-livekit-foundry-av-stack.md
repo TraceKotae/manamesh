@@ -5,6 +5,7 @@
 - Deciders: Daniel
 - Runbook: `docs/runbook-foundry-livekit.md` (world switching, version bumps, in-world A/V config — lands with the Foundry pod)
 - Amended: 2026-06-19 — Foundry installs by **creds-based auto-download**, superseding the offline-cache-no-runtime-creds contract (see the *Decision* felddy paragraph). Version bumps no longer need a manually-seeded zip. See the Amendment section.
+- Amended: 2026-07-23 — ADR-0052: the one-license bound moved **eval-time → runtime** (Foundry joined the ADR-0045 on-demand game platform; both worlds enabled as dashboard tiles, at most one RUNNING — games-control 409 + `exclusiveInstances` ExecCondition). The world flip is two dashboard clicks, no longer a PR. See the note under *Decision*.
 
 ## Context
 
@@ -21,6 +22,12 @@ The last linked Phase-8 services: **FoundryVTT** — two D&D worlds (`descent-in
 **Foundry: one folder, two enable-toggled instances.** Implements ADR-0016's deferred `instances` mechanism in `modules/service-pod.nix`: per *enabled* instance one systemd unit (`manamesh-pod-foundryvtt-<inst>`) and compose project, parametrised purely by env (`INSTANCE`) — per-instance sidecar peer (`foundry-avernus`/`foundry-pirates`), hostname (`avernus.`/`pirates.manamesh.org`), and data dir; shared secrets (the license) ride pod-level `environmentFiles`. Both instances stay fully plumbed (groups, keys, records, data) whether enabled or not; a disabled world is just an offline persistent peer, so its A-record stays valid. Flipping worlds = a two-boolean PR.
 
 **One license, one running world — enforced as code.** `maxEnabledInstances = 1` plus a NixOS assertion: enabling both worlds fails `nix flake check` and never reaches `deploy`. The EULA constraint becomes machine-checked instead of remembered. Parallel hosting later = buy a second license, bump the bound — the plumbing is already symmetric.
+
+> **Amended 2026-07-23 (ADR-0052):** the bound moved to RUNTIME — both worlds are enabled as
+> manual-start dashboard tiles (`autoStart = false`), and "at most one running" is enforced
+> twice: games-control answers 409 to a start while the sibling runs, and `exclusiveInstances`
+> renders an ExecCondition into both units. Still machine-checked, now at start time instead of
+> eval time; a second license = drop `exclusiveInstances`.
 
 **Foundry data lives on msa2 NVMe** (`/var/lib/foundry/<instance>`), not the NAS: worlds are LevelDB databases, and ADR-0014's "never a DB on NFS" prevails over ADR-0016's bulk-placement line (amended there). At ~7.5 GB total this is not bulk. Stateful → two distinct per-instance Kopia sources, wired in Phase 9.
 

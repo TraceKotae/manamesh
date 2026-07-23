@@ -1,7 +1,19 @@
 # 52. Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-07-23
+- Accepted: 2026-07-23 — built (#590) and every gate exercised live the same day:
+  deploy converged healthy (pirates bounced + smoke-started, avernus tile appeared);
+  daemon rows read real Foundry counts; start-while-sibling-runs → 409 with the
+  stop-first message; a direct `systemctl start` skipped on the ExecCondition
+  ("refusing start: …pirates… is active"); full flip both ways through the daemon
+  (graceful stops ~10 s, starts ~20 s, the weeks-dormant avernus peer answered over
+  the mesh first try); Gatus quiet throughout; and the reaper stopped the
+  live-but-empty pirates world at the predicted 13:30 tick (~74 min after start =
+  15-min grace + 60-min idle) with the ntfy line. Bonus finding: a core version
+  bump blocks per-world AUTO-launch until a GM launches/migrates each world once
+  (felddy: "not available to auto-launch" — avernus 14.363 vs server 14.365); under
+  this design that state is benign — it reads as idle and reaps.
 - Deciders: Daniel
 - Anchors: 0045 (the platform this extends — pods, daemon, dashboard, reaper), 0028 (the
   world-instance mechanism + the one-license bound this re-homes; amended), 0016 (whose
@@ -31,7 +43,8 @@ Two Foundry-specific constraints shape the design:
   instance: setup screen → `{"active":false,"version":"14.365"}`; world live + Daniel
   connected → `{"active":true,"world":"pirate-campaign","system":"dnd5e","users":1,...}`;
   world live, logged out → same shape with `users:0`. `users` counts connected sessions —
-  exactly the reaper's signal; `uptime` is process-uptime seconds (not world-active time).
+  exactly the reaper's signal. (`uptime`'s semantics proved opaque across observations —
+  unused; the daemon reads systemd unit uptime for the grace window.)
 
 Access stays as-is (Daniel, 2026-07-23): `acc_games` ∌ some Foundry players (daniel-pixel6)
 and ∋ some non-players (sven, nixsurfer). Accepted — someone from the group presses the

@@ -5,6 +5,11 @@
 - Accepted: 2026-07-03 — cycles 1 + 3 built and every gate exercised live (dashboard
   start/join/stop, deny-test, reaper soak, backup both-states + off-mode, the off-mode drill);
   Minecraft remains cycle 2 by design and rides this decision unchanged.
+- Amended: 2026-07-23 — ADR-0052: the platform gained **Foundry** (two world tiles) and three
+  generic capabilities built for it: an HTTP-status player flavor beside RCON, per-game
+  `idle_minutes` overrides in the daemon allowlist (the flow body stays the platform default),
+  and runtime start-exclusion (`exclusive_with` → 409; the wake-on-connect alternative note
+  gains its Foundry analogue there).
 - Deciders: Daniel
 - Anchors: 0003/0007 (the pod + whole-stack lifecycle this leans on), 0016 (whose
   declarative-only-toggles stance and pod-variant table this amends), 0013 (the grants, with one
