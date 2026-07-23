@@ -52,21 +52,23 @@ let
     # pod bridge IP (no RCON, no secret; all three states verified live 2026-07-23); the
     # setup screen (`active:false`) counts as IDLE by decision. idle_minutes=60 overrides
     # the flow's 20-min default — a D&D table takes breaks.
-    pirates = {
+    # Key = the dashboard tile name (Daniel 2026-07-23): the "foundryvtt-" prefix makes the
+    # two worlds sort adjacent on the dashboard (the daemon lists alphabetically).
+    foundryvtt-pirates = {
       unit = "manamesh-pod-foundryvtt-pirates.service";
       container = "foundryvtt-pirates-sidecar"; # the netns owner — its bridge IP answers HTTP
       status_port = 30000;
       flavor = "foundry";
       idle_minutes = 60;
-      exclusive_with = [ "avernus" ];
+      exclusive_with = [ "foundryvtt-avernus" ];
     };
-    avernus = {
+    foundryvtt-avernus = {
       unit = "manamesh-pod-foundryvtt-avernus.service";
       container = "foundryvtt-avernus-sidecar";
       status_port = 30000;
       flavor = "foundry";
       idle_minutes = 60;
-      exclusive_with = [ "pirates" ];
+      exclusive_with = [ "foundryvtt-pirates" ];
     };
   };
 
