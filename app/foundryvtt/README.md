@@ -8,11 +8,15 @@ per-instance `INSTANCE` env var through ONE compose.yaml.
 
 ## The license rule
 
-ONE Foundry license serves both worlds ⇒ at most ONE instance may be enabled:
-`maxEnabledInstances = 1` (hosts/msa2/services.nix) asserts it at eval time —
-a both-worlds-on PR fails `nix flake check`. **Switching worlds = swapping the
-two `enable` booleans in one PR** (docs/runbook-foundry-livekit.md). A second
-license some day = bump the bound, enable both.
+ONE Foundry license serves both worlds ⇒ at most ONE instance may be RUNNING.
+Since ADR-0052 both instances are enabled as **manual-start dashboard tiles**
+(`autoStart = false`, games.manamesh.org) and the bound is enforced at
+runtime, twice: games-control answers 409 to a start while the sibling runs,
+and `exclusiveInstances = true` renders an ExecCondition into both units so
+even a manual `systemctl start` refuses. **Switching worlds = stop one tile,
+start the other** (docs/runbook-foundry-livekit.md; the idle reaper stops a
+world empty ≥ 60 min — the setup screen counts as empty). A second license
+some day = drop `exclusiveInstances` (both tiles then start freely).
 
 ## Ownership contract (uid 1000)
 

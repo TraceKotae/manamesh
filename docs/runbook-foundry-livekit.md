@@ -4,32 +4,37 @@ Ops manual for the game-table stack: switching worlds, version bumps, the A/V
 path, and what the gates proved. Architecture: ADR-0028; pod contracts:
 `app/foundryvtt/README.md`, `app/livekit/README.md`.
 
-## Switching the active world
+## Starting a world / switching worlds (ADR-0052: dashboard, not PR)
 
-ONE license ⇒ one running world (`maxEnabledInstances = 1` asserts it — a
-both-on PR fails `nix flake check`). The flip is a two-line PR in
-`hosts/msa2/services.nix`:
+Foundry is a **manual-start game** (ADR-0045 runtime tier): both worlds are
+tiles on `https://games.manamesh.org`, nothing runs until someone starts it,
+and the reaper stops a world empty for ≥ 60 min (the setup screen counts as
+empty; 15-min startup grace). ONE license ⇒ at most one world RUNNING,
+enforced at runtime twice: games-control answers **409** to a start while the
+sibling runs (the dashboard shows it as a red failed action — stop the other
+world first), and each unit carries an ExecCondition backstop so even a
+manual `systemctl start` refuses. The flip is two clicks: **Stop** the
+running tile, **Start** the other (~60 s cooldown per tile between actions).
 
-```nix
-instances.avernus.enable = true;   # was false
-instances.pirates.enable = false;  # was true
-```
-
-What the merge does (≤ ~10 min): deploy FF → msa2 pulls → switch REMOVES the
-disabled instance's unit (its ExecStop runs `compose down` from the old store
-path — containers gone, the `manamesh-foundryvtt-<inst>_nb-state` volume and
-`/var/lib/foundry/<inst>` stay) and starts the enabled one. The rising world
-re-enrolls nothing: its peer identity lives in its own nb-state volume, so it
-returns with the SAME mesh IP and its A-record (`<inst>.manamesh.org`) is
-already correct. The offline world's record stays valid (persistent peer).
-
-Post-flip: the world AUTO-LAUNCHES (`FOUNDRY_WORLD` per instance) — open
-`https://<inst>.manamesh.org` and play. Two one-time gates can precede it:
-a fresh-restored data dir's first boot stops at `/license` (EULA re-accept —
+What a start does: `systemctl start manamesh-pod-foundryvtt-<inst>` brings up
+the instance's whole stack. The rising world re-enrolls nothing: its peer
+identity lives in its `manamesh-foundryvtt-<inst>_nb-state` volume, so it
+returns with the SAME mesh IP and `<inst>.manamesh.org` is already correct
+(the stopped world's record stays valid — persistent peer). The world
+AUTO-LAUNCHES (`FOUNDRY_WORLD` per instance) — open
+`https://<inst>.manamesh.org` and play. Two one-time gates can precede it: a
+fresh-restored data dir's first boot stops at `/license` (EULA re-accept —
 the key is already installed; admin key: `sops decrypt
 app/foundryvtt/secrets.yaml` → `foundryvtt_admin_key`), and a core-gen bump
-prompts a world migration. Verify the estate after every switch (the
-standing lesson — the loop can't see post-start breakage).
+prompts a world migration.
+
+Break-glass / declarative path (still works): disabling an instance in
+`hosts/msa2/services.nix` removes its unit — the switch runs `compose down`
+from the old store path; containers gone, nb-state volume and
+`/var/lib/foundry/<inst>` stay. Deploys that touch `app/foundryvtt/` also
+**smoke-start pirates** (the deploy window proves the compose still starts;
+the reaper collects it) — time such merges like any game-pod change: a
+RUNNING world gets bounced at switch.
 
 ## Player access
 

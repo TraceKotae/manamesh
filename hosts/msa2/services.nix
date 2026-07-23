@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 # Service pods that run on msa2 — one `enable` line per service (ADR-0016).
 # The pod pattern is proven by app/hello; real services land here from Phase 5.2 on.
 # To add one, follow new-service-onboarding.md:
@@ -695,17 +695,21 @@
     '';
   };
 
-  # foundryvtt — Phase 8 (ADR-0028): TWO worlds, ONE folder — the first user of the
-  # service-pod `instances` mechanism (#115). Per instance: own sidecar peer
-  # (foundry-avernus/foundry-pirates), own vhost (<inst>.manamesh.org), own NVMe data
-  # dir (worlds are LevelDB — ADR-0014 beats ADR-0016's old worlds->NAS line; both
-  # amended). ONE license => maxEnabledInstances = 1: the eval-time assertion makes a
-  # both-worlds-on PR fail `nix flake check`. THE WORLD FLIP = swapping the two enable
-  # booleans below in one PR (docs/runbook-foundry-livekit.md). The sops foundry.com
-  # creds are rendered into the pod env so felddy AUTO-DOWNLOADS the pinned version
-  # on a bump (no manual cache seeding — ADR-0028 amended 2026-06-19); downloads
-  # still cache to /var/lib/foundry/<inst>/container_cache so steady-state boots
-  # don't re-fetch.
+  # foundryvtt — Phase 8 (ADR-0028) + ON-DEMAND since ADR-0052: TWO worlds, ONE folder —
+  # the first user of the service-pod `instances` mechanism (#115). Per instance: own
+  # sidecar peer (foundry-avernus/foundry-pirates), own vhost (<inst>.manamesh.org), own
+  # NVMe data dir (worlds are LevelDB — ADR-0014 beats ADR-0016's old worlds->NAS line;
+  # both amended). ADR-0052: foundry is a GAME — manual-start (autoStart=false), BOTH
+  # worlds enabled as dashboard tiles, gated on `manamesh.games.enable` like factorio/
+  # minecraft. ONE license is now enforced at RUNTIME: games-control 409s a start while
+  # the sibling runs + `exclusiveInstances` renders the ExecCondition backstop into both
+  # units (the old eval-time maxEnabledInstances guard is gone WITH the declarative flip).
+  # THE WORLD FLIP = two clicks on games.manamesh.org: stop one tile, start the other
+  # (docs/runbook-foundry-livekit.md; a PR disabling an instance stays the break-glass
+  # path). The sops foundry.com creds are rendered into the pod env so felddy
+  # AUTO-DOWNLOADS the pinned version on a bump (no manual cache seeding — ADR-0028
+  # amended 2026-06-19); downloads still cache to /var/lib/foundry/<inst>/container_cache
+  # so steady-state boots don't re-fetch.
   sops.secrets."foundryvtt_avernus_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
   sops.secrets."foundryvtt_pirates_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
   sops.secrets."foundryvtt_license_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
@@ -732,23 +736,43 @@
   '';
 
   manamesh.pods.foundryvtt = {
-    enable = true; # master switch; the per-world toggles are the instances below
+    enable = config.manamesh.games.enable; # a game (ADR-0052): off-mode reclaims it too
+    autoStart = false; # the ADR-0045 runtime tier: exists, but only games-control starts it
+    exclusiveInstances = true; # ONE license = at most ONE world RUNNING (ADR-0052 backstop)
     dir = ../../app/foundryvtt;
     environmentFiles = [ config.sops.templates."foundryvtt-shared.env".path ];
-    maxEnabledInstances = 1; # ONE license = ONE running world (ADR-0028)
     instances.pirates = {
-      enable = true; # the active campaign — steady state (toggle gate proven both ways, #121/#126)
+      enable = true; # a dashboard tile (ADR-0052) — enabled = offered, not running
       netbird.keyFile = config.sops.templates."foundryvtt-pirates-nb.env".path;
       environment.INSTANCE = "pirates";
-      # auto-launch: a flip ends with the world LIVE, not at the setup screen
+      # auto-launch: a start ends with the world LIVE, not at the setup screen
       # (one-time /license EULA re-accept gates a fresh-restore's first boot).
       environment.FOUNDRY_WORLD = "pirate-campaign";
     };
     instances.avernus = {
-      enable = false; # flip = swap this boolean with pirates' (assertion guards)
+      enable = true; # the second tile — games-control + ExecCondition keep it exclusive
       netbird.keyFile = config.sops.templates."foundryvtt-avernus-nb.env".path;
       environment.INSTANCE = "avernus";
       environment.FOUNDRY_WORLD = "descent-into-avernus";
+    };
+  };
+
+  # Smoke-start (ADR-0052): autoStart=false means activation never proves a changed
+  # Foundry compose still starts — a broken world would surface at click time on session
+  # day. This RemainAfterExit oneshot is bounced by the switch whenever a merge touches
+  # app/foundryvtt (restartTriggers on the dir's store hash — the same trigger idiom as
+  # the pod units), starting the DESIGNATED world so the deploy window sees it come up;
+  # the reaper collects it within ~1h (setup-counts-as-idle guarantees collection even if
+  # auto-launch regresses). Also fires at boot — rare (ADR-0021), equally reaper-collected.
+  systemd.services.foundryvtt-smoke-start = lib.mkIf config.manamesh.games.enable {
+    description = "Start the pirates world after a Foundry-touching deploy (ADR-0052)";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "docker.service" ];
+    restartTriggers = [ "${../../app/foundryvtt}" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.systemd}/bin/systemctl start --no-block manamesh-pod-foundryvtt-pirates.service";
     };
   };
 

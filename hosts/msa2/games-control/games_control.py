@@ -14,9 +14,16 @@ list that declares the pods):
                                                 (body {"idle_minutes":20,"grace_minutes":15};
                                                 the Kestra flow is the 10-min scheduler)
 
-Player counts are read HOST-LOCALLY over Source RCON (Factorio and Minecraft
-speak the same protocol) against the pod's docker-bridge IP — RCON credentials
-and ports never appear in any mesh policy (ADR-0045).
+Player counts are read HOST-LOCALLY against the pod's docker-bridge IP — over
+Source RCON (Factorio and Minecraft speak the same protocol) or, for Foundry
+(ADR-0052), plain HTTP against its built-in /api/status. RCON credentials and
+ports never appear in any mesh policy (ADR-0045).
+
+Runtime mutual exclusion (ADR-0052): a game may declare `exclusive_with` —
+starting it while a listed sibling's unit is active answers 409 (the ONE
+Foundry license: two worlds, never two running). The systemd ExecCondition on
+the instance units (service-pod.nix `exclusiveInstances`) is the backstop for
+starts that bypass this daemon.
 
     GET  /v1/entities                 bearer    the same rows as ONE JSON OBJECT PER
                                                 LINE — the OliveTin entity-file format
@@ -35,6 +42,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # ---------------------------------------------------------------------------
@@ -117,10 +125,37 @@ def parse_minecraft_players(text: str) -> tuple[int, list[str]]:
     return count, names
 
 
+def parse_foundry_status(data: dict) -> tuple[int, list[str]]:
+    """Foundry /api/status -> (players, []). No names — the endpoint only counts.
+
+    All three states verified live 2026-07-23 (ADR-0052):
+      {"active": false, ...}             -> setup screen: 0 — COUNTS AS IDLE
+      {"active": true, "users": N, ...}  -> N connected sessions
+    A missing `users` on an active world raises (KeyError) -> the caller's
+    unknown-players path (-1 = occupied, the fail-safe).
+    """
+    if not data.get("active"):
+        return 0, []
+    return int(data["users"]), []
+
+
 FLAVORS = {
     "factorio": {"command": "/players online", "parse": parse_factorio_players},
     "minecraft": {"command": "list", "parse": parse_minecraft_players},
 }
+
+
+def query_players(game: dict, deps, rcon_password: str) -> tuple[int, list[str]]:
+    """Host-local player probe, dispatched by flavor. Raises on any failure."""
+    if game["flavor"] == "foundry":
+        body = deps.http_get(
+            "http://%s:%d/api/status" % (deps.pod_ip(game["container"]), game["status_port"])
+        )
+        return parse_foundry_status(json.loads(body))
+    flavor = FLAVORS[game["flavor"]]
+    body = deps.rcon(deps.pod_ip(game["container"]), game["rcon_port"],
+                     rcon_password, flavor["command"])
+    return flavor["parse"](body)
 
 
 # ---------------------------------------------------------------------------
@@ -153,13 +188,18 @@ class SystemDeps:
 
     def pod_ip(self, container: str) -> str:
         # The app shares the SIDECAR's netns (ADR-0003), so the sidecar's bridge IP
-        # is where the game's RCON listener answers from the host.
+        # is where the game's RCON/HTTP listener answers from the host.
         return self._run(
             ["docker", "inspect", "-f",
              "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container]
         )
 
     rcon = staticmethod(rcon_command)
+
+    @staticmethod
+    def http_get(url: str, timeout: float = 5.0) -> str:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", errors="replace")
 
 
 STATE_MAP = {"active": "running", "activating": "starting", "deactivating": "stopping"}
@@ -178,14 +218,11 @@ def server_status(name: str, game: dict, deps, rcon_password: str) -> dict:
     }
     if state == "running":
         row["uptime_minutes"] = deps.unit_uptime_minutes(game["unit"])
-        flavor = FLAVORS[game["flavor"]]
         try:
-            body = deps.rcon(deps.pod_ip(game["container"]), game["rcon_port"],
-                             rcon_password, flavor["command"])
-            count, names = flavor["parse"](body)
+            count, names = query_players(game, deps, rcon_password)
             row.update(players=str(count), players_count=count, player_names=names)
         except Exception:
-            # Booting (RCON not up yet) or transiently unreachable — visible, not fatal.
+            # Booting (listener not up yet) or transiently unreachable — visible, not fatal.
             row.update(players="?", players_count=-1)
     return row
 
@@ -221,9 +258,12 @@ def do_reap(cfg: dict, deps, secrets: dict, idle_state: dict, now_min: float,
         if not empty or row["uptime_minutes"] < grace_minutes:
             idle_state.pop(name, None)  # occupied / stopped / unknown / fresh -> disarm
             continue
+        # Per-game threshold override (ADR-0052): the allowlist entry wins over the
+        # flow's request-body default (foundry idles at 60 — a D&D table takes breaks).
+        game_idle = float(game.get("idle_minutes", idle_minutes))
         first_empty = idle_state.setdefault(name, now_min)
         empty_for = now_min - first_empty
-        if empty_for >= idle_minutes:
+        if empty_for >= game_idle:
             deps.systemctl("stop", game["unit"])  # the same graceful whole-stack path as a click
             idle_state.pop(name, None)
             stopped.append({"name": name, "empty_minutes": int(empty_for)})
@@ -262,6 +302,16 @@ def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict,
         game = cfg["games"].get(name)
         if game is None:
             return 404, {"error": f"unknown server {name!r}"}
+        # Runtime license exclusion (ADR-0052): refuse a start while an exclusive sibling
+        # runs — refuse-to-start by design, never stop-the-other (a click must not kill a
+        # live session). Checked BEFORE the cooldown so a refused click doesn't burn the
+        # caller's window for the legitimate retry after they stop the sibling.
+        if verb == "start":
+            for other in game.get("exclusive_with", []):
+                sibling = cfg["games"].get(other)
+                if sibling and deps.unit_state(sibling["unit"]) in ("active", "activating"):
+                    return 409, {"error": f"{name} refused: {other} is running and the "
+                                          f"one license allows one world — stop {other} first"}
         # Per-SERVER action cooldown (spam-click guard, 2026-07-03): the dashboard's UI can't
         # live-render entity changes yet (OliveTin #316), so impatient re-clicks are expected —
         # a second start/stop for the SAME server inside the window gets a 429 the dashboard
@@ -345,8 +395,11 @@ def main():
         token = f.read().strip()
     secrets = {}
     for name, game in cfg["games"].items():
-        with open(game["rcon_password_file"]) as f:
-            secrets[name] = f.read().strip()
+        # Flavor-dependent: RCON games carry a password file; foundry (HTTP status,
+        # ADR-0052) has none — its /api/status is unauthenticated by design.
+        if "rcon_password_file" in game:
+            with open(game["rcon_password_file"]) as f:
+                secrets[name] = f.read().strip()
     handler = make_handler(cfg, SystemDeps(), token, secrets)
     # wt0 must exist to bind — retry until netbird-mesh has it up (also Restart=).
     for _ in range(60):

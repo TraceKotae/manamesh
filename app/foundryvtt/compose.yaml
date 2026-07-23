@@ -7,7 +7,8 @@
 # Each instance = its own sidecar peer (foundry-${INSTANCE}) + the felddy app +
 # nginx, data on msa2 NVMe /var/lib/foundry/${INSTANCE} (worlds are LevelDB —
 # ADR-0014's never-a-DB-on-NFS prevails; ADR-0016 amended). ONE license: at most
-# one instance enabled (maxEnabledInstances = 1 asserts it at eval time).
+# one instance RUNNING — enforced at runtime since ADR-0052 (games-control 409 +
+# ExecCondition; both instances stay enabled as games.manamesh.org tiles).
 # felddy AUTO-DOWNLOADS the pinned version (FOUNDRY_VERSION = the image tag) using
 # the sopsed foundry.com creds when the matching zip isn't cached, then caches it
 # (ADR-0028 amended 2026-06-19) — no manual cache seeding. Version bumps: README.

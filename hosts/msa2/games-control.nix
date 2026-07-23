@@ -7,8 +7,9 @@
 #      offered server is UP right now is runtime state (dashboard clicks + the cycle-3 reaper).
 #   2. The games-control daemon — the runtime tier's ONE privileged surface: a stdlib-python
 #      HTTP API on msa2's wt0 mesh IP (:8720) exposing list/status/players/start/stop over a
-#      STATIC allowlist of game units. Player counts are read host-locally over Source RCON
-#      against the pod's docker-bridge IP — RCON never appears in any mesh policy. Reachable
+#      STATIC allowlist of game units. Player counts are read host-locally against the pod's
+#      docker-bridge IP — Source RCON (factorio/minecraft) or Foundry's /api/status over
+#      plain HTTP (ADR-0052) — RCON never appears in any mesh policy. Reachable
 #      only by srv_acc_gamesctl (the dashboard sidecar + the Pi; kestra joins in cycle 3),
 #      bearer-token on the action verbs, tokenless /healthz for the Gatus pull probe.
 #
@@ -44,6 +45,28 @@ let
       rcon_port = 25575;
       rcon_password_file = config.sops.secrets."minecraft_rcon_password".path;
       flavor = "minecraft";
+    };
+    # foundry worlds (ADR-0052): two tiles, ONE license — `exclusive_with` makes the daemon
+    # 409 a start while the sibling runs (the ExecCondition on the units is the backstop).
+    # flavor=foundry probes the built-in unauthenticated /api/status over plain HTTP on the
+    # pod bridge IP (no RCON, no secret; all three states verified live 2026-07-23); the
+    # setup screen (`active:false`) counts as IDLE by decision. idle_minutes=60 overrides
+    # the flow's 20-min default — a D&D table takes breaks.
+    pirates = {
+      unit = "manamesh-pod-foundryvtt-pirates.service";
+      container = "foundryvtt-pirates-sidecar"; # the netns owner — its bridge IP answers HTTP
+      status_port = 30000;
+      flavor = "foundry";
+      idle_minutes = 60;
+      exclusive_with = [ "avernus" ];
+    };
+    avernus = {
+      unit = "manamesh-pod-foundryvtt-avernus.service";
+      container = "foundryvtt-avernus-sidecar";
+      status_port = 30000;
+      flavor = "foundry";
+      idle_minutes = 60;
+      exclusive_with = [ "pirates" ];
     };
   };
 

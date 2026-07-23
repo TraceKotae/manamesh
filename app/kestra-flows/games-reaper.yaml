@@ -1,6 +1,8 @@
 # games-reaper (ADR-0045 cycle 3, amended cadence) — the idle-shutdown half of the original ask:
-# a game server running EMPTY for >= 20 minutes is stopped gracefully (the same whole-stack
-# SIGTERM-save path as a dashboard click). ONE flat 10-minute poll replaces the designed hourly
+# a game server running EMPTY past its idle threshold is stopped gracefully (the same whole-stack
+# SIGTERM-save path as a dashboard click). The body's idle_minutes is the PLATFORM DEFAULT (20);
+# a game's allowlist entry may override it daemon-side (foundry = 60, ADR-0052 — a D&D table
+# takes breaks). ONE flat 10-minute poll replaces the designed hourly
 # check — probing a STOPPED server costs a single systemctl is-active, so a dual cadence buys
 # nothing (Daniel 2026-07-03; recorded as the ADR-0045 amendment). The EVALUATION — idle timers
 # and the fail-safe rules (unknown players = occupied, 15-min startup grace, only-ever-stops) —
@@ -44,7 +46,7 @@ tasks:
         headers:
           X-Title: "games reaper"
           X-Tags: "zzz"
-        body: "stopped after >=20 min empty: {{ json(outputs.reap.body).stopped }}"
+        body: "reaped after running empty: {{ json(outputs.reap.body).stopped }}"
 
   # A tick that RAN arms the dead-man's-switch (services_games-reaper, 25m = ~2 missed ticks).
   # The flow is deliberately fail-open (kestra down = servers idle until hand-stopped) — this

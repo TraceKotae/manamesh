@@ -196,19 +196,11 @@ endpoints:
       - type: email
       - type: ntfy
 
-  # Foundry: only the ENABLED world is probed (ADR-0028 — one license, one running world). A flip
-  # to avernus is a one-line change here alongside the world-toggle PR (the disabled world's peer
-  # is offline, so probing it would false-alarm — that is why both are reachable in the policy but
-  # only this one is listed).
-  - name: foundry-pirates
-    group: services
-    url: "https://pirates.manamesh.org/"
-    interval: 2m
-    conditions:
-      - "[STATUS] == 200"                              # Gatus follows the /join|/setup redirect -> 200
-    alerts:
-      - type: email
-      - type: ntfy
+  # Foundry: DELIBERATELY UNPROBED since ADR-0052 — both worlds are manual-start dashboard
+  # tiles (the ADR-0045 expected-down game-pod class), so a 2-min 200-check would be a
+  # false-alarm machine. The monitored surface is games-control's /healthz (below) + the
+  # reaper's ntfy lines; a dead world at session time is found by whoever holds the
+  # dashboard — which is now the designed path to start it anyway.
 
   - name: ntfy
     group: services
@@ -299,7 +291,8 @@ endpoints:
   # always-on infra peer (the API's ?name= filter returns a single-element array) and assert it is
   # connected. One endpoint per infra host — Gatus's jsonpath reads [BODY][0]; it does NOT support
   # gjson #(...) array queries, so we filter server-side instead. Scoped to msa2/nas/kopia ONLY:
-  # friend devices, the dual-boot WinMain, the nixsurfer laptop, the disabled Foundry world and the
+  # friend devices, the dual-boot WinMain, the nixsurfer laptop, stopped game-world peers (Foundry
+# included since ADR-0052) and the
   # (off) reaper are legitimately disconnected, so a blanket check would page constantly. This is
   # also kopia's ONLY mesh-level monitor (no service probe, no host-health publisher). Connection-
   # only (the API exposes no per-peer relay flag). Token = ${NETBIRD_API_TOKEN} (reused from

@@ -90,13 +90,40 @@ let
       # ExecStop runs `compose down` from the OLD store path), which IS the
       # declarative world flip. Shared EnvironmentFiles (pod-level: e.g. the
       # one Foundry license) come first; the instance's own follow.
+      #
+      # exclusiveInstances (ADR-0052): every instance unit gets an ExecCondition
+      # refusing start while a sibling instance is active — the systemd BACKSTOP
+      # under games-control's friendly 409 (one Foundry license, runtime-tier
+      # worlds). ExecCondition exit 1 = the unit is SKIPPED (condition failed),
+      # never a red failure — and deliberately NOT Conflicts=, which would stop
+      # the running sibling instead of refusing (a click must not kill a live
+      # session).
+      let
+        enabled = lib.filterAttrs (_: i: i.enable) pod.instances;
+        guard = iname:
+          let siblings = lib.remove iname (lib.attrNames enabled);
+          in lib.optionalAttrs (pod.exclusiveInstances && siblings != [ ]) {
+            serviceConfig.ExecCondition = pkgs.writeShellScript
+              "manamesh-${name}-${iname}-exclusive" ''
+                for u in ${lib.concatMapStringsSep " "
+                  (s: "manamesh-pod-${name}-${s}.service") siblings}; do
+                  if ${pkgs.systemd}/bin/systemctl is-active --quiet "$u"; then
+                    echo "refusing start: $u is active (exclusiveInstances — one license, one running instance)" >&2
+                    exit 1
+                  fi
+                done
+              '';
+          };
+      in
       lib.mapAttrs'
         (iname: inst:
           lib.nameValuePair "manamesh-pod-${name}-${iname}"
-            (mkUnit "-${iname}" inst.netbird.keyFile
-              (pod.environmentFiles ++ inst.environmentFiles)
-              inst.environment))
-        (lib.filterAttrs (_: i: i.enable) pod.instances);
+            (lib.recursiveUpdate
+              (mkUnit "-${iname}" inst.netbird.keyFile
+                (pod.environmentFiles ++ inst.environmentFiles)
+                inst.environment)
+              (guard iname)))
+        enabled;
 
   enabledPods = lib.filterAttrs (_: p: p.enable) cfg.pods;
 in {
@@ -156,9 +183,25 @@ in {
           description = ''
             Upper bound on simultaneously ENABLED instances, asserted at eval
             time — a violation fails `nix flake check` and never reaches
-            `deploy`. The canonical use is licensing: foundryvtt owns ONE
-            license, so at most ONE world may run (ADR-0028); buying a second
-            license = bumping this bound. null = unlimited.
+            `deploy`. Was the ADR-0028 license guard while the world flip was
+            declarative; foundryvtt moved to runtime exclusion instead
+            (`exclusiveInstances`, ADR-0052 — both worlds enabled, at most one
+            RUNNING). Still the right tool for a bound on enabled-and-
+            auto-started instances. null = unlimited.
+          '';
+        };
+
+        exclusiveInstances = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = ''
+            Runtime mutual exclusion across this pod's instances (ADR-0052):
+            each instance unit gets an ExecCondition that refuses to start
+            while any sibling instance is active. The systemd backstop under
+            games-control's 409 — the license bound for manual-start
+            (autoStart=false) worlds, where "which instance runs" is runtime
+            state, not git state. Refuse-to-start by design, never
+            Conflicts= (stop-the-other).
           '';
         };
 

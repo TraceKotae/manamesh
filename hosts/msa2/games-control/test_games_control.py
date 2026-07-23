@@ -64,17 +64,43 @@ class PlayerParsingTests(unittest.TestCase):
         )
         self.assertEqual((count, names), (0, []))
 
+    # Foundry /api/status — the three states verified live 2026-07-23 (ADR-0052).
+    def test_foundry_setup_screen_counts_as_idle(self):
+        count, names = gc.parse_foundry_status({"active": False, "version": "14.365"})
+        self.assertEqual((count, names), (0, []))
+
+    def test_foundry_active_world_with_player(self):
+        count, names = gc.parse_foundry_status(
+            {"active": True, "world": "pirate-campaign", "system": "dnd5e",
+             "users": 1, "uptime": 118652}
+        )
+        self.assertEqual((count, names), (1, []))
+
+    def test_foundry_active_world_empty(self):
+        count, _ = gc.parse_foundry_status({"active": True, "users": 0})
+        self.assertEqual(count, 0)
+
+    def test_foundry_missing_users_raises_to_the_unknown_path(self):
+        # An active world WITHOUT a count must land in the caller's except (-1 =
+        # occupied, the fail-safe) — never a silent 0 that the reaper would kill.
+        with self.assertRaises(KeyError):
+            gc.parse_foundry_status({"active": True, "version": "15.0"})
+
 
 class FakeDeps:
-    def __init__(self, state="inactive", uptime=0, rcon_body="", rcon_error=None):
+    def __init__(self, state="inactive", uptime=0, rcon_body="", rcon_error=None,
+                 http_body="", http_error=None, states=None):
         self.state = state
+        self.states = states or {}  # per-unit override (exclusion tests); falls back to state
         self.uptime = uptime
         self.rcon_body = rcon_body
         self.rcon_error = rcon_error
+        self.http_body = http_body
+        self.http_error = http_error
         self.calls = []
 
     def unit_state(self, unit):
-        return self.state
+        return self.states.get(unit, self.state)
 
     def unit_uptime_minutes(self, unit):
         return self.uptime
@@ -86,6 +112,11 @@ class FakeDeps:
         if self.rcon_error:
             raise self.rcon_error
         return self.rcon_body
+
+    def http_get(self, url, timeout=5.0):
+        if self.http_error:
+            raise self.http_error
+        return self.http_body
 
     def systemctl(self, verb, unit):
         self.calls.append((verb, unit))
@@ -103,6 +134,26 @@ CFG = {
     }
 }
 SECRETS = {"factorio": "hunter2"}
+
+# The ADR-0052 shape: two Foundry worlds, HTTP status (no RCON fields), mutually
+# exclusive, per-game idle threshold. Foundry entries carry NO secrets.
+PIRATES = {
+    "unit": "manamesh-pod-foundryvtt-pirates.service",
+    "container": "foundryvtt-pirates-sidecar",
+    "status_port": 30000,
+    "flavor": "foundry",
+    "idle_minutes": 60,
+    "exclusive_with": ["avernus"],
+}
+AVERNUS = {
+    "unit": "manamesh-pod-foundryvtt-avernus.service",
+    "container": "foundryvtt-avernus-sidecar",
+    "status_port": 30000,
+    "flavor": "foundry",
+    "idle_minutes": 60,
+    "exclusive_with": ["pirates"],
+}
+FOUNDRY_CFG = {"games": {"pirates": PIRATES, "avernus": AVERNUS}}
 
 
 class ServerStatusTests(unittest.TestCase):
@@ -130,6 +181,24 @@ class ServerStatusTests(unittest.TestCase):
     def test_stopped(self):
         row = gc.server_status("factorio", CFG["games"]["factorio"], FakeDeps(), "pw")
         self.assertEqual(row["status"], "stopped")
+
+    def test_foundry_running_occupied_no_rcon_no_secret(self):
+        deps = FakeDeps(state="active", uptime=42,
+                        http_body='{"active": true, "users": 2}')
+        row = gc.server_status("pirates", PIRATES, deps, "")  # no secret exists
+        self.assertEqual(row["status"], "running")
+        self.assertEqual(row["players_count"], 2)
+        self.assertEqual(row["player_names"], [])  # foundry reports counts, not names
+
+    def test_foundry_setup_screen_is_zero_players(self):
+        deps = FakeDeps(state="active", uptime=42, http_body='{"active": false}')
+        row = gc.server_status("pirates", PIRATES, deps, "")
+        self.assertEqual(row["players_count"], 0)
+
+    def test_foundry_http_down_marks_unknown_players(self):
+        deps = FakeDeps(state="active", uptime=1, http_error=ConnectionRefusedError())
+        row = gc.server_status("pirates", PIRATES, deps, "")
+        self.assertEqual((row["players"], row["players_count"]), ("?", -1))
 
 
 class RouteTests(unittest.TestCase):
@@ -192,6 +261,44 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(code, 404)
 
 
+class ExclusionTests(unittest.TestCase):
+    """ADR-0052: one license — a start while the exclusive sibling runs is a 409."""
+
+    def test_start_refused_while_sibling_active(self):
+        deps = FakeDeps(states={"manamesh-pod-foundryvtt-pirates.service": "active"})
+        code, body = gc.route("POST", "/v1/servers/avernus/start", True, FOUNDRY_CFG, deps, {})
+        self.assertEqual(code, 409)
+        self.assertIn("pirates", body["error"])
+        self.assertEqual(deps.calls, [])  # refused = nothing actioned
+
+    def test_start_refused_while_sibling_activating(self):
+        deps = FakeDeps(states={"manamesh-pod-foundryvtt-pirates.service": "activating"})
+        code, _ = gc.route("POST", "/v1/servers/avernus/start", True, FOUNDRY_CFG, deps, {})
+        self.assertEqual(code, 409)
+
+    def test_start_allowed_when_sibling_stopped(self):
+        deps = FakeDeps()  # everything inactive
+        code, _ = gc.route("POST", "/v1/servers/avernus/start", True, FOUNDRY_CFG, deps, {})
+        self.assertEqual(code, 202)
+        self.assertEqual(deps.calls, [("start", "manamesh-pod-foundryvtt-avernus.service")])
+
+    def test_stop_never_blocked_by_exclusion(self):
+        deps = FakeDeps(states={
+            "manamesh-pod-foundryvtt-pirates.service": "active",
+            "manamesh-pod-foundryvtt-avernus.service": "active",
+        })  # even the illegal both-up state must remain stoppable
+        code, _ = gc.route("POST", "/v1/servers/avernus/stop", True, FOUNDRY_CFG, deps, {})
+        self.assertEqual(code, 202)
+
+    def test_refusal_does_not_burn_the_cooldown(self):
+        deps = FakeDeps(states={"manamesh-pod-foundryvtt-pirates.service": "active"})
+        action_state = {}
+        code, _ = gc.route("POST", "/v1/servers/avernus/start", True, FOUNDRY_CFG, deps, {},
+                           action_state=action_state, now_min=100.0)
+        self.assertEqual(code, 409)
+        self.assertEqual(action_state, {})  # the legitimate retry after a stop is not 429'd
+
+
 class ReaperTests(unittest.TestCase):
     """do_reap: arm -> hold -> stop on the amended cadence (10-min polls, >=20 min empty)."""
 
@@ -242,6 +349,28 @@ class ReaperTests(unittest.TestCase):
         r = gc.do_reap(CFG, deps, SECRETS, {}, now_min=100.0, idle_minutes=20, grace_minutes=15)
         self.assertEqual((r["stopped"], r["watching"]), ([], []))
         self.assertEqual(deps.calls, [])
+
+    def test_per_game_idle_override_wins_over_the_request_default(self):
+        # ADR-0052: foundry idles at 60 (allowlist) while the flow body says 20 —
+        # empty for 30 min must NOT stop it; 60 must.
+        one = {"games": {"pirates": PIRATES}}
+        deps = FakeDeps(state="active", uptime=90, http_body='{"active": true, "users": 0}')
+        state = {"pirates": 100.0}
+        r = gc.do_reap(one, deps, {}, state, now_min=130.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(r["stopped"], [])
+        self.assertEqual(r["watching"], [{"name": "pirates", "empty_minutes": 30}])
+        r = gc.do_reap(one, deps, {}, state, now_min=160.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(r["stopped"], [{"name": "pirates", "empty_minutes": 60}])
+        self.assertEqual(deps.calls, [("stop", "manamesh-pod-foundryvtt-pirates.service")])
+
+    def test_foundry_setup_screen_arms_the_idle_timer(self):
+        # Daniel's rule (ADR-0052): a world parked at /setup is reclaimable.
+        one = {"games": {"pirates": PIRATES}}
+        deps = FakeDeps(state="active", uptime=90, http_body='{"active": false}')
+        state = {}
+        r = gc.do_reap(one, deps, {}, state, now_min=100.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(r["watching"], [{"name": "pirates", "empty_minutes": 0}])
+        self.assertIn("pirates", state)
 
     def test_action_cooldown_per_server(self):
         deps = FakeDeps()
