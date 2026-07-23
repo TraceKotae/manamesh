@@ -496,11 +496,9 @@ resource "netbird_policy" "acc_foundryvtt_tcp" {
     bidirectional = false
     sources       = [netbird_group.acc_foundryvtt.id]
     destinations = [
-      # Single-vhost cutover in flight (ADR-0052 amendment): the shared identity joins
-      # first; the two per-world scars leave in the cleanup PR once it is verified.
+      # ONE destination since the single-vhost cutover (ADR-0052 amendment): both worlds
+      # serve foundryvtt.manamesh.org from the one shared peer, never concurrently.
       netbird_group.scar_foundryvtt.id,
-      netbird_group.scar_foundryvtt_avernus.id,
-      netbird_group.scar_foundryvtt_pirates.id,
     ]
   }
 }

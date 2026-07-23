@@ -16,17 +16,34 @@ world first), and each unit carries an ExecCondition backstop so even a
 manual `systemctl start` refuses. The flip is two clicks: **Stop** the
 running tile, **Start** the other (~60 s cooldown per tile between actions).
 
+**ONE URL for both worlds** (single-vhost cutover, ADR-0052 amendment
+2026-07-23): whichever world runs serves **`https://foundryvtt.manamesh.org`**
+— both instance pods share one mesh identity (peer `foundryvtt`, nb-state in
+the shared `foundryvtt-nb-state` docker volume), safe because at most one
+runs. The `X-Manamesh-Pod` response header tells you which world answered.
+
 What a start does: `systemctl start manamesh-pod-foundryvtt-<inst>` brings up
-the instance's whole stack. The rising world re-enrolls nothing: its peer
-identity lives in its `manamesh-foundryvtt-<inst>_nb-state` volume, so it
-returns with the SAME mesh IP and `<inst>.manamesh.org` is already correct
-(the stopped world's record stays valid — persistent peer). The world
-AUTO-LAUNCHES (`FOUNDRY_WORLD` per instance) — open
-`https://<inst>.manamesh.org` and play. Two one-time gates can precede it: a
-fresh-restored data dir's first boot stops at `/license` (EULA re-accept —
-the key is already installed; admin key: `sops decrypt
-app/foundryvtt/secrets.yaml` → `foundryvtt_admin_key`), and a core-gen bump
-prompts a world migration.
+the instance's whole stack; the rising world re-enrolls nothing (the shared
+identity returns with the SAME mesh IP; the record never flaps). The world
+AUTO-LAUNCHES (`FOUNDRY_WORLD` per instance) — open the URL and play. Three
+one-time gates can precede auto-launch, all landing at a parked non-active
+server (which the reaper treats as idle):
+
+1. **Core-gen bump** → each world's first launch is manual (GM launches from
+   `/setup`, migration runs) — felddy logs "not available to auto-launch".
+2. **Fresh-restored data dir** → first boot stops at `/license` (EULA
+   re-accept; the key is already installed).
+3. **`FOUNDRY_HOSTNAME` change** → `license.json` is **HOST-BOUND** (it
+   carries a `host` field inside the signature — learned live at this
+   cutover: "Software license verification failed" on every boot). Fix per
+   world: stop the unit, `mv /var/lib/foundry/<inst>/Config/license.json`
+   aside, start (felddy rewrites the bare key from sops), then submit the
+   EULA once — `POST /license` with any body (the admin key is NOT required
+   on that route) or click Sign in the browser — and restart the unit for
+   auto-launch. Done for both worlds 2026-07-23.
+
+Admin key when a gate wants it: `sops decrypt app/foundryvtt/secrets.yaml` →
+`foundryvtt_admin_key`.
 
 Break-glass / declarative path (still works): disabling an instance in
 `hosts/msa2/services.nix` removes its unit — the switch runs `compose down`
@@ -77,8 +94,10 @@ HOST's wt0 is a different peer and sees nothing (gate lesson).
   only; in-app `Backups/` + `Logs/` left behind), `chown -R 1000:1000`
   (avernus 3.6G, pirates 725M; cache holds 13.351/14.361/14.363 zips).
 - Keys: `scar-foundryvtt-{avernus,pirates}` minted on the rpi5 applier →
-  sops. License key carried over from the backup `license.json` (same key
-  both worlds — the ONE license, ADR-0028); fresh random admin key.
+  sops (superseded 2026-07-23 by the single shared `scar-foundryvtt` key —
+  ADR-0052 amendment). License key carried over from the backup
+  `license.json` (same key both worlds — the ONE license, ADR-0028); fresh
+  random admin key.
 - LiveKit: API keypair minted fresh at the SFU's birth (#113); both worlds'
   module settings re-pointed from the dead manahelm URL to
   `livekit.manamesh.org` in the train's in-world steps.

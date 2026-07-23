@@ -38,7 +38,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_vault.id,          # Daniel resolves vault.manamesh.org (Phase 8 item 2, P4; private audience)
     netbird_group.acc_livekit.id,        # A/V participants resolve livekit.manamesh.org (Phase 8, ADR-0028)
     netbird_group.acc_matrix.id,         # Matrix users resolve matrix.manamesh.org (Phase 8, ADR-0029); call-capable members resolve the SFU via their acc_livekit membership above
-    netbird_group.acc_foundryvtt.id,     # players resolve avernus./pirates.manamesh.org (Phase 8, ADR-0028)
+    netbird_group.acc_foundryvtt.id,     # players resolve foundryvtt.manamesh.org (ADR-0052 single vhost)
     netbird_group.srv_acc_matrix.id,     # server consumers (obsidianai bot) resolve matrix.manamesh.org (ADR-0030; per-zone, so they resolve the whole zone)
     netbird_group.acc_ntfy.id,           # Daniel resolves ntfy.manamesh.org (Phase 9, ADR-0033; alert push server)
     netbird_group.srv_acc_monitor.id,    # the Pi (Gatus) resolves EVERY name it probes + ntfy to publish (Phase 9, ADR-0033)
@@ -234,26 +234,18 @@ resource "netbird_dns_record" "livekit" {
   content = data.netbird_peer.livekit.ip
 }
 
-# foundryvtt worlds — Phase 8 (ADR-0028). PER-WORLD names on PER-WORLD sidecars; each
-# record lands in the cycle after ITS peer first enrolls (pirates at the #118 deploy,
-# avernus at the #120 flip). Persistent peers: a record stays valid while its world is
-# flipped OFF (offline peer, same IP on return) — DNS never flaps on a world switch.
-data "netbird_peer" "foundry_pirates" { name = "foundry-pirates" }
+# foundryvtt — ONE name on ONE shared sidecar identity since the single-vhost cutover
+# (ADR-0052 amendment, 2026-07-23; peer enrolled at the #594 cutover deploy, verified
+# serving BOTH worlds before this record landed). Whichever world is running owns the
+# peer (exclusiveInstances guarantees never two); a stopped platform = offline
+# persistent peer, record stays valid — DNS never flaps on a start, stop or world flip.
+data "netbird_peer" "foundryvtt" { name = "foundryvtt" }
 
-resource "netbird_dns_record" "foundry_pirates" {
+resource "netbird_dns_record" "foundryvtt" {
   zone_id = netbird_dns_zone.manamesh.id
-  name    = "pirates.manamesh.org"
+  name    = "foundryvtt.manamesh.org"
   type    = "A"
-  content = data.netbird_peer.foundry_pirates.ip
-}
-
-data "netbird_peer" "foundry_avernus" { name = "foundry-avernus" }
-
-resource "netbird_dns_record" "foundry_avernus" {
-  zone_id = netbird_dns_zone.manamesh.id
-  name    = "avernus.manamesh.org"
-  type    = "A"
-  content = data.netbird_peer.foundry_avernus.ip
+  content = data.netbird_peer.foundryvtt.ip
 }
 
 # matrix — Phase 8 (ADR-0029). Its sidecar enrolled at the pod deploy (peer `matrix`),

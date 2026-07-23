@@ -465,18 +465,12 @@ resource "netbird_group" "scar_dndlog" { name = "scar_dndlog" }               # 
 resource "netbird_group" "scar_vault" { name = "scar_vault" }                 # vault pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)
 resource "netbird_group" "scar_livekit" { name = "scar_livekit" }             # LiveKit SFU pod (Phase 8, ADR-0028) — nginx terminates the wildcard on :443 (wss signal); media is DIRECT to this sidecar on :7881 tcp / :7882 udp mux
 resource "netbird_group" "scar_matrix" { name = "scar_matrix" }               # Matrix pod (Phase 8, ADR-0029) — nginx terminates the wildcard on :443 (synapse client API + lk-jwt + well-knowns); federation is off IN the homeserver, not merely unexposed. The pod is also a mesh CLIENT of the SFU via srv_acc_livekit
-# foundryvtt instances (Phase 8, ADR-0028) — TWO sidecar identities for ONE app folder
-# (the service-pod `instances` mechanism): peers foundry-avernus / foundry-pirates, each
-# nginx-terminating the wildcard on :443 for its world's name. At most one pod RUNS at a
-# time (one license — maxEnabledInstances=1), but both identities exist permanently: a
-# disabled world is an offline persistent peer whose A-record stays valid.
-resource "netbird_group" "scar_foundryvtt_avernus" { name = "scar_foundryvtt_avernus" }
-resource "netbird_group" "scar_foundryvtt_pirates" { name = "scar_foundryvtt_pirates" }
-# Single-vhost cutover (ADR-0052 amendment, 2026-07-23): the two per-world identities above
-# collapse into ONE — exclusiveInstances guarantees at most one world RUNNING, so both
-# instance pods share one persistent peer (`foundryvtt`, nb-state in one shared volume) and
-# one name (foundryvtt.manamesh.org). The per-world groups/keys/records are removed in the
-# cleanup PR once the shared peer is enrolled and verified (two-phase-cutover lesson).
+# foundryvtt (Phase 8 ADR-0028; single identity since the ADR-0052 single-vhost cutover,
+# 2026-07-23): ONE persistent sidecar peer (`foundryvtt`, nb-state in one volume shared by
+# both instance pods) nginx-terminating the wildcard on :443 for foundryvtt.manamesh.org.
+# Whichever world runs owns the peer — at most one, by `exclusiveInstances`. A stopped
+# platform is an offline persistent peer whose A-record stays valid. (The former per-world
+# identities foundry-avernus/foundry-pirates were verified replaced, then deleted.)
 resource "netbird_group" "scar_foundryvtt" { name = "scar_foundryvtt" }
 # obsidianai bot pod (Phase 8, ADR-0030) — IDENTITY-ONLY, no inbound mesh policy targets it
 # (the dnd-worker / gitlab-runner precedent): nothing reaches the bot. It is a pure mesh

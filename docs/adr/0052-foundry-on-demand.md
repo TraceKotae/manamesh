@@ -167,3 +167,31 @@ rare (ADR-0021 staged reboots), and the reaper collects that too.
   the pre-decided pivot, not the primary.
 - **Auto-start on player connect (wake-on-connect proxy)** — no mature Foundry equivalent
   (the ADR-0045 finding, unchanged), and it hides state the dashboard exists to show.
+
+## Amendment (2026-07-23): adjacent tile names + the single vhost
+
+Two follow-ups, Daniel's asks the day the platform went live; built and verified same day
+(#592, #593/#594 + the cleanup PR).
+
+- **Tile names** (#592): the allowlist keys became `foundryvtt-avernus` / `foundryvtt-pirates`
+  so the two worlds sort adjacent on the dashboard (the daemon lists alphabetically; keys ARE
+  the tile names, nothing else keyed on them).
+- **Single vhost**: both worlds now serve **`foundryvtt.manamesh.org`** from ONE shared mesh
+  identity — peer `foundryvtt`, nb-state in one explicitly-named docker volume
+  (`foundryvtt-nb-state`) mounted by both instance projects, never concurrently because
+  `exclusiveInstances` already guarantees at most one running world. This supersedes the
+  Decision's (and ADR-0028's) per-world peers/vhosts: one A-record from the shared peer, one
+  `scar_foundryvtt` group/key (per-world scars/keys/records/peers deleted after the enrolled
+  peer verified serving BOTH worlds — the two-phase-cutover lesson). Friends keep one bookmark
+  forever; which world answered shows in the `X-Manamesh-Pod` header and on the dashboard.
+  Costs accepted: a one-time re-login per player (new origin), and a second license someday
+  re-adds per-world names (additive). The URL no longer says which world is up — the tiles do.
+- **Discovery — Foundry's license signature is HOST-BOUND**: `license.json` carries a `host`
+  field inside its signature, so the hostname change broke license verification on every boot
+  ("Software license verification failed"; egress ruled out, reproduced across restarts). Fix
+  per world: move `license.json` aside → felddy rewrites the bare key from sops → one
+  unauthenticated `POST /license` signs online (the v14 route accepts any body without
+  `decline` when a key is present — read from `dist/server/views/license.mjs`) → restart →
+  auto-launch. The runbook's one-time-gates list now carries all three parked-server causes
+  (core bump, fresh restore, hostname change); every one reads as idle to the reaper, so a
+  missed gate costs RAM for ≤ ~75 min, never a stuck estate.

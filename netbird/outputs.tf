@@ -104,16 +104,7 @@ output "setup_key_obsidianai" {
   sensitive = true
 }
 
-output "setup_key_foundryvtt_avernus" {
-  value     = netbird_setup_key.foundryvtt_avernus.key
-  sensitive = true
-}
-output "setup_key_foundryvtt_pirates" {
-  value     = netbird_setup_key.foundryvtt_pirates.key
-  sensitive = true
-}
-# The shared single-identity key (ADR-0052 amendment); the two per-world outputs above
-# leave with their keys in the cleanup PR.
+# The shared single-identity key (ADR-0052 amendment) — replaced the two per-world keys.
 output "setup_key_foundryvtt" {
   value     = netbird_setup_key.foundryvtt.key
   sensitive = true
