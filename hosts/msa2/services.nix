@@ -695,23 +695,23 @@
     '';
   };
 
-  # foundryvtt — Phase 8 (ADR-0028) + ON-DEMAND since ADR-0052: TWO worlds, ONE folder —
-  # the first user of the service-pod `instances` mechanism (#115). Per instance: own
-  # sidecar peer (foundry-avernus/foundry-pirates), own vhost (<inst>.manamesh.org), own
-  # NVMe data dir (worlds are LevelDB — ADR-0014 beats ADR-0016's old worlds->NAS line;
-  # both amended). ADR-0052: foundry is a GAME — manual-start (autoStart=false), BOTH
-  # worlds enabled as dashboard tiles, gated on `manamesh.games.enable` like factorio/
-  # minecraft. ONE license is now enforced at RUNTIME: games-control 409s a start while
-  # the sibling runs + `exclusiveInstances` renders the ExecCondition backstop into both
-  # units (the old eval-time maxEnabledInstances guard is gone WITH the declarative flip).
-  # THE WORLD FLIP = two clicks on games.manamesh.org: stop one tile, start the other
+  # foundryvtt — Phase 8 (ADR-0028) + ON-DEMAND since ADR-0052: TWO worlds, ONE folder,
+  # and since the single-vhost cutover (ADR-0052 amendment, 2026-07-23) ONE mesh identity:
+  # both instance pods share the persistent peer `foundryvtt` (nb-state in one shared
+  # docker volume) and one vhost foundryvtt.manamesh.org — sound precisely because
+  # `exclusiveInstances` guarantees at most one world RUNNING (whichever is up owns the
+  # peer; the other is a cold tree). Per instance still: own unit, compose project, NVMe
+  # data dir (worlds are LevelDB — ADR-0014 beats ADR-0016's old worlds->NAS line; both
+  # amended). foundry is a GAME — manual-start (autoStart=false), BOTH worlds enabled as
+  # dashboard tiles, gated on `manamesh.games.enable`. ONE license enforced at RUNTIME:
+  # games-control 409s a start while the sibling runs + the ExecCondition backstop.
+  # THE WORLD FLIP = two clicks on games.manamesh.org — same URL either way
   # (docs/runbook-foundry-livekit.md; a PR disabling an instance stays the break-glass
   # path). The sops foundry.com creds are rendered into the pod env so felddy
   # AUTO-DOWNLOADS the pinned version on a bump (no manual cache seeding — ADR-0028
   # amended 2026-06-19); downloads still cache to /var/lib/foundry/<inst>/container_cache
   # so steady-state boots don't re-fetch.
-  sops.secrets."foundryvtt_avernus_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
-  sops.secrets."foundryvtt_pirates_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
+  sops.secrets."foundryvtt_nb_setup_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
   sops.secrets."foundryvtt_license_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
   sops.secrets."foundryvtt_admin_key".sopsFile = ../../app/foundryvtt/secrets.yaml;
   # foundry.com account creds — felddy fetches the pinned distribution with these
@@ -720,10 +720,10 @@
   sops.secrets."foundryvtt_username".sopsFile = ../../app/foundryvtt/secrets.yaml;
   sops.secrets."foundryvtt_password".sopsFile = ../../app/foundryvtt/secrets.yaml;
 
-  sops.templates."foundryvtt-avernus-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."foundryvtt_avernus_nb_setup_key"}";
-  sops.templates."foundryvtt-pirates-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."foundryvtt_pirates_nb_setup_key"}";
+  # ONE identity key for BOTH instances (the shared nb-state volume holds the enrolled
+  # peer; the one-off key is spent at first enrollment and inert after).
+  sops.templates."foundryvtt-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."foundryvtt_nb_setup_key"}";
   # Shared across instances (pod-level environmentFiles): the ONE license + admin
   # key + the foundry.com account creds. The creds let felddy fetch the pinned
   # distribution on a version bump (ADR-0028 amended) — compose forwards them into
@@ -743,7 +743,7 @@
     environmentFiles = [ config.sops.templates."foundryvtt-shared.env".path ];
     instances.pirates = {
       enable = true; # a dashboard tile (ADR-0052) — enabled = offered, not running
-      netbird.keyFile = config.sops.templates."foundryvtt-pirates-nb.env".path;
+      netbird.keyFile = config.sops.templates."foundryvtt-nb.env".path; # SHARED identity
       environment.INSTANCE = "pirates";
       # auto-launch: a start ends with the world LIVE, not at the setup screen
       # (one-time /license EULA re-accept gates a fresh-restore's first boot).
@@ -751,7 +751,7 @@
     };
     instances.avernus = {
       enable = true; # the second tile — games-control + ExecCondition keep it exclusive
-      netbird.keyFile = config.sops.templates."foundryvtt-avernus-nb.env".path;
+      netbird.keyFile = config.sops.templates."foundryvtt-nb.env".path; # SHARED identity
       environment.INSTANCE = "avernus";
       environment.FOUNDRY_WORLD = "descent-into-avernus";
     };

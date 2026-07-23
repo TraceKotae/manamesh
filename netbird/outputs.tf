@@ -112,6 +112,12 @@ output "setup_key_foundryvtt_pirates" {
   value     = netbird_setup_key.foundryvtt_pirates.key
   sensitive = true
 }
+# The shared single-identity key (ADR-0052 amendment); the two per-world outputs above
+# leave with their keys in the cleanup PR.
+output "setup_key_foundryvtt" {
+  value     = netbird_setup_key.foundryvtt.key
+  sensitive = true
+}
 
 output "setup_key_reaper" {
   value     = netbird_setup_key.reaper.key

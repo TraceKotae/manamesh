@@ -10,7 +10,7 @@ map $http_upgrade $connection_upgrade {
 server {
     listen 443 ssl;
     http2 on;
-    server_name ${INSTANCE}.manamesh.org;
+    server_name foundryvtt.manamesh.org; # the ONE vhost (ADR-0052 amendment) — INSTANCE only tags the header below
 
     # In-house wildcard (ADR-0006), bind-mounted RO by compose.
     ssl_certificate     /etc/tls/fullchain.pem;

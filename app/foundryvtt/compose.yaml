@@ -1,14 +1,17 @@
 # app/foundryvtt/ — FoundryVTT, instantiated per WORLD by the service-pod
 # `instances` mechanism (ADR-0016/0028): systemd sets INSTANCE (avernus|pirates)
-# per unit and compose interpolates it file-wide — container names, the peer
-# hostname, the data path, the vhost. First compose in the estate to use ${} in
-# container_name (interpolation is ordinary compose behavior; just new here).
+# per unit and compose interpolates it file-wide — container names + the data
+# path. First compose in the estate to use ${} in container_name (interpolation
+# is ordinary compose behavior; just new here).
 #
-# Each instance = its own sidecar peer (foundry-${INSTANCE}) + the felddy app +
-# nginx, data on msa2 NVMe /var/lib/foundry/${INSTANCE} (worlds are LevelDB —
-# ADR-0014's never-a-DB-on-NFS prevails; ADR-0016 amended). ONE license: at most
-# one instance RUNNING — enforced at runtime since ADR-0052 (games-control 409 +
-# ExecCondition; both instances stay enabled as games.manamesh.org tiles).
+# ONE mesh identity + ONE vhost since the single-vhost cutover (ADR-0052
+# amendment, 2026-07-23): both instances share the persistent peer `foundryvtt`
+# (nb-state = the explicitly-named shared volume below) and serve
+# foundryvtt.manamesh.org — sound because `exclusiveInstances` guarantees at
+# most one instance RUNNING (whichever is up owns the peer). Data on msa2 NVMe
+# /var/lib/foundry/${INSTANCE} (worlds are LevelDB — ADR-0014's never-a-DB-on-NFS
+# prevails; ADR-0016 amended). ONE license: enforced at runtime since ADR-0052
+# (games-control 409 + ExecCondition; both instances = games.manamesh.org tiles).
 # felddy AUTO-DOWNLOADS the pinned version (FOUNDRY_VERSION = the image tag) using
 # the sopsed foundry.com creds when the matching zip isn't cached, then caches it
 # (ADR-0028 amended 2026-06-19) — no manual cache seeding. Version bumps: README.
@@ -16,12 +19,12 @@ services:
   sidecar:
     image: netbirdio/netbird:latest@sha256:b63f4c1584118aeebacfdfd841f0351122a53fccac182b4c43be428c2c9a6b73
     container_name: foundryvtt-${INSTANCE:?set via pods.foundryvtt.instances.<inst>.environment}-sidecar
-    hostname: foundry-${INSTANCE}        # peer name -> the per-world A-record data source
+    hostname: foundryvtt                 # the ONE shared peer -> the foundryvtt.manamesh.org A-record
     environment:
-      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template foundryvtt-<inst>-nb.env}
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template foundryvtt-nb.env}
       NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
       NB_USE_NETSTACK_MODE: "false"      # kernel mode required (netstack can't serve a sibling — ADR-0003)
-      NB_HOSTNAME: foundry-${INSTANCE}
+      NB_HOSTNAME: foundryvtt
       NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
     cap_add:
       - NET_ADMIN                        # create wt0 in the shared netns
@@ -30,8 +33,10 @@ services:
     sysctls:
       net.ipv4.conf.all.src_valid_mark: "1" # kernel WireGuard fwmark routing
     volumes:
-      # project-namespaced PER INSTANCE (manamesh-foundryvtt-<inst>_nb-state):
-      # each world's mesh identity survives its own disable/enable flips.
+      # The SHARED identity volume (explicit `name:` below defeats per-project
+      # namespacing): both instances mount the SAME enrolled peer — never
+      # concurrently, by exclusiveInstances. Survives disable/enable flips and
+      # `compose down` (named volumes are never auto-removed).
       - nb-state:/var/lib/netbird
     restart: unless-stopped
 
@@ -52,7 +57,7 @@ services:
     # privilege. (FOUNDRY_UID/FOUNDRY_GID are deprecated no-ops in v13+.)
     user: "1000:1000"
     environment:
-      FOUNDRY_HOSTNAME: ${INSTANCE}.manamesh.org
+      FOUNDRY_HOSTNAME: foundryvtt.manamesh.org # the ONE vhost — invite/wss URLs derive from this
       FOUNDRY_PROXY_SSL: "true"          # nginx terminates TLS -> Foundry emits https/wss URLs
       FOUNDRY_PROXY_PORT: "443"
       # Reapplied every start; the restored Config/license.json WINS (the
@@ -101,3 +106,6 @@ services:
 
 volumes:
   nb-state:
+    # Shared across BOTH instance projects (the single mesh identity) — an explicit
+    # name opts out of compose's per-project prefix. ADR-0052 amendment.
+    name: foundryvtt-nb-state
