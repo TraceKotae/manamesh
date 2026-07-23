@@ -7,6 +7,21 @@ map $http_upgrade $connection_upgrade {
     ''      close;
 }
 
+# Legacy per-world names (pre-single-vhost bookmarks, ADR-0052 amendment): hard
+# redirect to the ONE vhost, path preserved. Same wildcard cert, same peer —
+# dns.tf points both names at the shared identity. Answers only while a world
+# runs (nginx lives in the pod) — identical availability to the primary name.
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name pirates.manamesh.org avernus.manamesh.org;
+
+    ssl_certificate     /etc/tls/fullchain.pem;
+    ssl_certificate_key /etc/tls/key.pem;
+
+    return 301 https://foundryvtt.manamesh.org$request_uri;
+}
+
 server {
     listen 443 ssl;
     http2 on;

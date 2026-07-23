@@ -21,6 +21,9 @@ running tile, **Start** the other (~60 s cooldown per tile between actions).
 — both instance pods share one mesh identity (peer `foundryvtt`, nb-state in
 the shared `foundryvtt-nb-state` docker volume), safe because at most one
 runs. The `X-Manamesh-Pod` response header tells you which world answered.
+The legacy names `pirates.`/`avernus.manamesh.org` are alias records to the
+same peer and the pod's nginx 301s them to the primary — old bookmarks keep
+working whenever a world is up.
 
 What a start does: `systemctl start manamesh-pod-foundryvtt-<inst>` brings up
 the instance's whole stack; the rising world re-enrolls nothing (the shared

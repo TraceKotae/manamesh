@@ -248,6 +248,25 @@ resource "netbird_dns_record" "foundryvtt" {
   content = data.netbird_peer.foundryvtt.ip
 }
 
+# Legacy per-world names — SAME shared peer (Daniel 2026-07-23): the pod's nginx 301s
+# them to foundryvtt.manamesh.org so pre-cutover bookmarks keep working. Alias records,
+# not identities: reachability rides the existing acc_foundryvtt -> scar_foundryvtt:443
+# grant (policies are IP-level, names are sugar), and the redirect answers exactly when
+# a world is up — the same availability as the primary name.
+resource "netbird_dns_record" "foundryvtt_legacy_pirates" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "pirates.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.foundryvtt.ip
+}
+
+resource "netbird_dns_record" "foundryvtt_legacy_avernus" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "avernus.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.foundryvtt.ip
+}
+
 # matrix — Phase 8 (ADR-0029). Its sidecar enrolled at the pod deploy (peer `matrix`),
 # so this lookup resolves. ONE name carries the whole comms surface: synapse client
 # API, the lk-jwt MatrixRTC token endpoint and both well-knowns ride :443 via the

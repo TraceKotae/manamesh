@@ -197,8 +197,11 @@ Two follow-ups, Daniel's asks the day the platform went live; built and verified
   `scar_foundryvtt` group/key (per-world scars/keys/records/peers deleted after the enrolled
   peer verified serving BOTH worlds — the two-phase-cutover lesson). Friends keep one bookmark
   forever; which world answered shows in the `X-Manamesh-Pod` header and on the dashboard.
-  Costs accepted: a one-time re-login per player (new origin), and a second license someday
-  re-adds per-world names (additive). The URL no longer says which world is up — the tiles do.
+  The legacy names survive as alias A-records to the same peer, 301'd by the pod's nginx to
+  the primary (Daniel's follow-up, same day) — pre-cutover bookmarks keep working whenever a
+  world is up. Costs accepted: a one-time re-login per player (new origin), and a second
+  license someday re-adds per-world names (additive). The URL no longer says which world is
+  up — the tiles do.
 - **Discovery — Foundry's license signature is HOST-BOUND**: `license.json` carries a `host`
   field inside its signature, so the hostname change broke license verification on every boot
   ("Software license verification failed"; egress ruled out, reproduced across restarts). Fix
