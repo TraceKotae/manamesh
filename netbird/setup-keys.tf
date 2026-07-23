@@ -440,6 +440,22 @@ resource "netbird_setup_key" "foundryvtt_pirates" {
   ]
 }
 
+# Single-vhost cutover (ADR-0052 amendment, 2026-07-23): ONE shared identity replaces the
+# two per-world keys above — whichever world starts owns the peer (exclusiveInstances
+# guarantees never both). Enrolls at the first pod start after the app cutover PR; the
+# per-world keys/groups are removed in the cleanup PR after verification.
+# Source-of-truth for NB_SETUP_KEY -> sops app/foundryvtt/secrets.yaml (foundryvtt_nb_setup_key).
+resource "netbird_setup_key" "foundryvtt" {
+  name           = "scar-foundryvtt"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_foundryvtt.id,
+  ]
+}
+
 # reaper — ADR-0026 break-glass kill-switch Pi (control/rpi3-reaper/). Control-class
 # like rpi5: one-off, PERSISTENT (the Pi is off for months at a time — must not
 # auto-remove), enrolled once at commissioning. auto_groups carry its identity + its

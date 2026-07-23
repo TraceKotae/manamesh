@@ -496,6 +496,9 @@ resource "netbird_policy" "acc_foundryvtt_tcp" {
     bidirectional = false
     sources       = [netbird_group.acc_foundryvtt.id]
     destinations = [
+      # Single-vhost cutover in flight (ADR-0052 amendment): the shared identity joins
+      # first; the two per-world scars leave in the cleanup PR once it is verified.
+      netbird_group.scar_foundryvtt.id,
       netbird_group.scar_foundryvtt_avernus.id,
       netbird_group.scar_foundryvtt_pirates.id,
     ]
@@ -568,8 +571,8 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_vault.id,
       netbird_group.scar_livekit.id,
       netbird_group.scar_matrix.id,
-      netbird_group.scar_foundryvtt_avernus.id,
-      netbird_group.scar_foundryvtt_pirates.id,
+      # foundry scars removed 2026-07-23: deliberately unprobed since ADR-0052 (manual-start
+      # worlds left Gatus) — these were dead grants once the foundry-pirates endpoint went.
       netbird_group.scar_ntfy.id,
       netbird_group.scar_vaultwarden.id, # the password vault's HTTPS surface (200 on /alive + cert-expiry)
       netbird_group.scar_jellyfin.id,    # the media server's HTTPS surface (200 on /health + cert-expiry)

@@ -472,6 +472,12 @@ resource "netbird_group" "scar_matrix" { name = "scar_matrix" }               # 
 # disabled world is an offline persistent peer whose A-record stays valid.
 resource "netbird_group" "scar_foundryvtt_avernus" { name = "scar_foundryvtt_avernus" }
 resource "netbird_group" "scar_foundryvtt_pirates" { name = "scar_foundryvtt_pirates" }
+# Single-vhost cutover (ADR-0052 amendment, 2026-07-23): the two per-world identities above
+# collapse into ONE — exclusiveInstances guarantees at most one world RUNNING, so both
+# instance pods share one persistent peer (`foundryvtt`, nb-state in one shared volume) and
+# one name (foundryvtt.manamesh.org). The per-world groups/keys/records are removed in the
+# cleanup PR once the shared peer is enrolled and verified (two-phase-cutover lesson).
+resource "netbird_group" "scar_foundryvtt" { name = "scar_foundryvtt" }
 # obsidianai bot pod (Phase 8, ADR-0030) — IDENTITY-ONLY, no inbound mesh policy targets it
 # (the dnd-worker / gitlab-runner precedent): nothing reaches the bot. It is a pure mesh
 # CLIENT (srv_acc_matrix -> scar_matrix:443, srv_acc_whisper -> scar_whisper:8000, and
