@@ -40,6 +40,10 @@ triggers:
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "37 6 * * *"
     timezone: Europe/Berlin
+    # NONE: a morning section is worthless hours late, and a boot-time replay races pod
+    # startup (2026-07-25 reaper morning: the replay hit a 1-min-old gitlab and failed,
+    # flipping this red and blocking the update-train's preflight for hours).
+    recoverMissedSchedules: NONE
 
 tasks:
   # The train's own state, read-only: {"stop": bool, "landed": [...], ...}. Missing key = fresh

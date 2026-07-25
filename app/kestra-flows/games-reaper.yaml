@@ -82,3 +82,6 @@ triggers:
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "*/10 * * * *"
     timezone: Etc/UTC
+    # NONE: reap decisions read live idle state (the #546 principle) — a boot-time
+    # replay burst of stale ticks decides nothing the next real tick wouldn't.
+    recoverMissedSchedules: NONE
