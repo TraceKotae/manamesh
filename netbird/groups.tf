@@ -610,20 +610,6 @@ resource "netbird_group" "scar_foundryvtt" {
   name = "scar_foundryvtt"
   lifecycle { create_before_destroy = true }
 }
-# TOMBSTONES (2026-07-25, temporary): #595 removed these per-world groups AND their
-# acc_foundryvtt_tcp destinations in one PR — the ordering trap in the header — so the
-# destroys failed ("linked to policy") ahead of the never-run policy unlink, wedging the
-# reconcile from 2026-07-23 13:55. Re-adding them (both still live + in state, so this is
-# a plan-level no-op) removes the destroys from the plan and lets the unlink land; the
-# follow-up PR deletes them cleanly. See service-offboarding.md §3.
-resource "netbird_group" "scar_foundryvtt_avernus" {
-  name = "scar_foundryvtt_avernus"
-  lifecycle { create_before_destroy = true }
-}
-resource "netbird_group" "scar_foundryvtt_pirates" {
-  name = "scar_foundryvtt_pirates"
-  lifecycle { create_before_destroy = true }
-}
 # obsidianai bot pod (Phase 8, ADR-0030) — IDENTITY-ONLY, no inbound mesh policy targets it
 # (the dnd-worker / gitlab-runner precedent): nothing reaches the bot. It is a pure mesh
 # CLIENT (srv_acc_matrix -> scar_matrix:443, srv_acc_whisper -> scar_whisper:8000, and
