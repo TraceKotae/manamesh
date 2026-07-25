@@ -9,6 +9,12 @@ name: renovate
 
 on:
   workflow_dispatch:
+    inputs:
+      log_level:
+        description: "Renovate log level (debug = per-dependency decision forensics)"
+        type: choice
+        options: [info, debug]
+        default: info
   schedule:
     # Daily 03:23 UTC (ADR-0049; was 05:00): discovery is cheap (~1.5 min) and the tiered
     # queue makes arrival frequency a freshness knob, not a human-load knob — the day's
@@ -42,4 +48,7 @@ jobs:
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           RENOVATE_ONBOARDING: "false"
-          LOG_LEVEL: info
+          # Scheduled runs have no inputs -> info. Dispatch with debug to see WHY a
+          # dependency is parked (first needed 2026-07-25: three post-soak updates stuck
+          # in Pending Status Checks with their force-ticks ignored).
+          LOG_LEVEL: ${{ inputs.log_level || 'info' }}
