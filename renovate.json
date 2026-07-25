@@ -59,9 +59,10 @@
       "enabled": false
     },
     {
-      "description": "Release soak (ADR-0049): version updates wait 3 days after upstream publish. Digest refreshes are exempt — they ARE the base-security stream. Daily discovery + this soak = a yanked same-day release usually never becomes a PR.",
+      "description": "Release soak (ADR-0049): version updates wait 3 days after upstream publish. Digest refreshes are exempt — they ARE the base-security stream. Daily discovery + this soak = a yanked same-day release usually never becomes a PR. timestamp-optional (2026-07-25 debug-run finding): ghcr.io serves NO release timestamps, so under the timestamp-required default those deps (synapse, ytptube) are marked pending FOREVER — the soak becomes a dead-letter pen, not a delay. Optional = deps with timestamps still soak the full 3 days; deps without flow unsoaked (accepted: the t2 risk list, not the soak, is the real gate for dangerous packages). Found together with the App's missing statuses:write, which aborted every version-update branch at setStability.",
       "matchUpdateTypes": ["major", "minor", "patch"],
-      "minimumReleaseAge": "3 days"
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
       "description": "T0 — runtime digest refreshes: ONE weekly Friday batch PR, no dashboard tick (ADR-0049; the sanctioned batch class of update-guide.md §Batching with a fixed cadence). netbird + kokoro excluded — they are re-gated to t2 at the end of this list, and excluding them here also keeps them out of the batch branch.",
