@@ -10,11 +10,15 @@ name: renovate
 on:
   workflow_dispatch:
   schedule:
-    # Daily 05:00 UTC (ADR-0049, was weekly Friday noon): discovery is cheap (~1.5 min) and the
-    # tiered queue makes arrival frequency a freshness knob, not a human-load knob — the day's
-    # queue exists before the 07:15 morning briefing and the train's 07:00–17:00 UTC window.
+    # Daily 03:23 UTC (ADR-0049; was 05:00): discovery is cheap (~1.5 min) and the tiered
+    # queue makes arrival frequency a freshness knob, not a human-load knob — the day's
+    # queue exists before the 06:37-Berlin briefing and the train's 07:00–17:00 UTC window.
     # T2 security stops surface overnight instead of waiting for a Friday.
-    - cron: "0 5 * * *"
+    # 03:23, not 05:00: GitHub delivers on-the-hour crons under load — every 05:00 run of
+    # 2026-07-21..25 actually fired 07:19–07:35, which missed renovate.json's before-6am
+    # Friday windows (first live Friday = no t0 batch, no lockfile PR) and postdated the
+    # briefing. An off-peak pre-dawn minute keeps even a drifted run inside both.
+    - cron: "23 3 * * *"
 
 permissions:
   contents: read
