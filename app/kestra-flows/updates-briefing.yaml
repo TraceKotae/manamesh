@@ -254,6 +254,13 @@ tasks:
     headers:
       PRIVATE-TOKEN: "{{ secret('MAILMESH_OBSIDIANBUDDY_TOKEN') }}"
     body: "{{ outputs.report.vars.commit_body }}"
+    # Ride out gitlab-unready windows (boot warmup ~3-5 min, the nightly 05:20-local kopia
+    # bounce + omnibus reconfigure) instead of failing red on the first refused connection:
+    # generous 5-min spacing, ~20 min of tolerance, then errors: fires exactly as before.
+    retry:
+      type: constant
+      interval: PT5M
+      maxAttempt: 5
 
   # A committed section arms the dead-man's-switch (services_updates-briefing, 26h — the
   # calendar-agenda shape). Catches the SILENT absences: flow unscheduled, kestra dead at
