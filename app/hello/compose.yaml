@@ -16,14 +16,14 @@ services:
   sidecar:
     # spike pins by digest (ADR-0010) — these are what `docker pull` fetched.
     #
-    # ⭐ DELIBERATELY AHEAD OF THE OTHER 25 SIDECARS (2026-07-20): this is 0.74.7, they are still
-    # on 0.73.2. hello is the estate's sidecar canary by construction — it exists to prove the
+    # ⭐ DELIBERATELY AHEAD OF THE OTHER 25 SIDECARS (2026-07-25): this is 0.75.0, they are still
+    # on 0.74.7. hello is the estate's sidecar canary by construction — it exists to prove the
     # netns-sharing assumption every pod rides on, and nothing depends on it — so a netbird bump
     # lands here first and the other 25 follow only once this peers, resolves and serves. If you
     # are reading this and the digests still differ, the canary has not been promoted yet; the
     # other 25 live in one Renovate PR against `netbirdio/netbird:latest`. Do NOT "fix" the
     # mismatch by reverting this line.
-    image: netbirdio/netbird:latest@sha256:b63f4c1584118aeebacfdfd841f0351122a53fccac182b4c43be428c2c9a6b73
+    image: netbirdio/netbird:latest@sha256:f186c12860d0d0a695a9db29bb32dfe81d8e6fb9d219364020f72c606972acc4
     container_name: hello-sidecar
     hostname: hello                      # peer name shown in the mesh
     environment:
