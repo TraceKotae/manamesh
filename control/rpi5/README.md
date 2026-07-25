@@ -31,13 +31,18 @@ sudo systemctl start manamesh-tofu-reconcile.service   # force a reconcile now (
 journalctl -u manamesh-tofu-reconcile -n 50            # what the loop did
 ```
 
-Two timers run on the box:
+Three timers run on the box:
 - **`manamesh-tofu-reconcile.timer`** — every 5 min: `plan -detailed-exitcode` →
   `apply` only on a real diff (ADR-0022). The GitOps applier. Because `plan` refreshes
   live state, it also **reverts out-of-band dashboard edits** to managed resources, so
   the NetBird dashboard is break-glass-only.
 - **`manamesh-tofu-plan.timer`** — daily 05:00 UTC drift `plan -detailed-exitcode`,
-  alert-only; a redundant belt-and-suspenders detector (`OnFailure` → Phase 9).
+  alert-only; a redundant belt-and-suspenders detector.
+- **`manamesh-health-publisher.timer`** — every ~5 min: push THIS box's failed-units +
+  root-disk to the local Gatus (`hosts_githubpi`, heartbeat 11m) → email + ntfy. The
+  Pi self-watch (ADR-0033, 2026-07-25) — the alert path the two tofu units' old
+  "Phase 9 OnFailure" comments reserved; added after the #595 reconcile wedge looped
+  red 42h unalerted.
 
 Safety (ADR-0022): a `tofu apply` has no rollback, so broken HCL is blocked by the CI
 `tofu validate` gate before it can reach `deploy`, and a bad-but-valid change is
@@ -63,6 +68,7 @@ while the applier is **off**:
 | `/root/.ssh/manamesh-deploy` | `rpi5-ro` read-only GitHub deploy key |
 | `/usr/local/bin/manamesh-tofu` | break-glass wrapper (manual plan/apply) |
 | `/usr/local/bin/manamesh-tofu-reconcile` | the 5-min auto-apply loop (ADR-0022) |
+| `/usr/local/bin/manamesh-health-publisher` | the Pi self-watch push (ADR-0033; failed-units + disk → local Gatus) |
 | `/var/lib/manamesh/state/tofu-applied` | last reconciled `deploy` SHA (Phase-9 observability) |
 
 ## Provision
@@ -77,8 +83,9 @@ non-NixOS node; bump it by hand and pin in this README if drift matters.
 Realized 2026-06-14: Gatus runs here as a **digest-pinned Podman container** (`manamesh-gatus`
 wrapper → `gatus.service`), the estate's OUTSIDE observer — always-on, no `hosts:22`, READ-only
 over the mesh, so it survives msa2/nas being down and still emails. It black-box-probes every H2S
-service (`config.yaml` `endpoints`), RECEIVES host-health pushes from msa2/nas (`external-endpoints`
-+ heartbeat dead-man's-switch), and alerts to **email (Mailgun)** + **ntfy**.
+service (`config.yaml` `endpoints`), RECEIVES host-health pushes from msa2/nas **and the Pi itself**
+(`external-endpoints` + heartbeat dead-man's-switch; the self-push rides 127.0.0.1, see
+`manamesh-health-publisher`), and alerts to **email (Mailgun)** + **ntfy**.
 
 - Config: `control/rpi5/gatus/config.yaml` — rides `deploy` (the reconcile pulls it); a change is
   picked up by **`gatus-reload.path`** → a Gatus restart (its fsnotify reload can't cross the

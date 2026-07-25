@@ -6,7 +6,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 # -detailed-exitcode: 0 = in sync, 2 = drift detected, 1 = error.
-# A non-zero exit marks the unit failed -> hook OnFailure to alerting in Phase 9.
+# A non-zero exit marks the unit failed, which manamesh-health-publisher pushes to
+# Gatus (hosts_githubpi) → email + ntfy (the Phase-9 hook, closed 2026-07-25).
 # apply is NEVER automatic here (ADR-0018: mesh is plan-daily-alert, apply on merge
 # by a human running `manamesh-tofu apply`).
 ExecStart=/usr/local/bin/manamesh-tofu plan -detailed-exitcode -no-color

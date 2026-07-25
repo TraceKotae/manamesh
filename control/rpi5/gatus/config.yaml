@@ -424,6 +424,19 @@ external-endpoints:
     alerts:
       - type: email
       - type: ntfy
+  # githubpi — the Pi's SELF-watch (2026-07-25, closes the Phase-9 "wire OnFailure" TODO): its own
+  # manamesh-health-publisher (control/rpi5) POSTs failed-units + root-disk to 127.0.0.1 every ~5m.
+  # The #595 reconcile wedge looped red 42h with NO alert because nothing watched the Pi's UNITS —
+  # the nas reverse dead-man covers a DARK Gatus, not a sick host. Heartbeat = publisher wedged;
+  # a fully-dark Pi still pages via the nas watchdog.
+  - name: githubpi
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 11m
+    alerts:
+      - type: email
+      - type: ntfy
 
   # The Kopia backup seam (ADR-0033 §"The backup seam" / ADR-0011): msa2's `backup-reporter` unit
   # POSTs success|failure here once per night at 07:10 UTC (just OUTSIDE the maintenance mute, so a

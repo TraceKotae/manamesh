@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# manamesh-health-publisher — push the Pi's OWN host health to the local Gatus
+# (ADR-0033 Increment 3, extended to the Pi 2026-07-25 — closing the Phase-9
+# "wire OnFailure" TODO the tofu units carried).
+#
+# The Pi is the estate's watcher, but nothing watched the Pi's UNITS: the #595
+# reconcile wedge looped red every 5 min for ~42h with no alert (the nas reverse
+# dead-man covers a DARK Gatus, not a sick host). Same shape as the msa2/nas
+# publishers (hosts/*/health-publisher.nix): compute what only THIS box can see —
+# failed systemd units (the tofu reconcile/drift loops above all) + root disk —
+# and POST success|failure to external endpoint `hosts_githubpi` on the LOCAL
+# Gatus (--network=host ⇒ 127.0.0.1:8080). Failure modes compose: a real problem
+# ⇒ success=false push alerts email+ntfy; publisher wedged ⇒ the 11m heartbeat
+# trips; Pi fully dark ⇒ the nas reverse dead-man pages. Run by
+# manamesh-health-publisher.timer (~5 min).
+set -uo pipefail
+
+REPO=/var/lib/manamesh/repo
+export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
+export PATH="$PATH:/usr/local/bin"
+cd "$REPO"
+
+# The same push token the gatus container itself decrypts (manamesh-gatus); the Pi
+# is already a recipient of gatus-push.yaml. Decrypted to env only, never disk.
+set -a
+. <(sops -d --output-type dotenv secrets/gatus-push.yaml)
+set +a
+
+err=""
+pct=$(df --output=pcent / | tail -1 | tr -dc '0-9')
+[ "${pct:-0}" -ge 90 ] && err="${err}root-disk-${pct}pct,"
+nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l)
+[ "${nf:-0}" -gt 0 ] && err="${err}${nf}-failed-units,"
+if [ -z "$err" ]; then ok=true; else ok=false; fi
+
+# Best-effort: a failed push (Gatus restarting/down) is itself caught by the
+# heartbeat + the nas reverse dead-man, so swallow curl errors here (the msa2
+# publisher's convention).
+curl -fsS -m 10 -X POST -H "Authorization: Bearer $GATUS_PUSH_TOKEN" \
+  "http://127.0.0.1:8080/api/v1/endpoints/hosts_githubpi/external?success=${ok}&error=${err}" \
+  >/dev/null 2>&1 || true

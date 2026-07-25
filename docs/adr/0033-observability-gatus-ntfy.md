@@ -5,6 +5,7 @@
 - Deciders: Daniel
 - Amends: 0015 (supersedes its deferred design; ADR-0015 → Superseded by 0033)
 - Amended: 2026-07-22 — the "who watches the Pi" residual gap is closed by a **reverse dead-man on nas** (`hosts/nas/pi-watchdog.nix`): nas probes Gatus's `/health` every 5 min over the existing :8080 grant and pages the phone directly via ntfy (which runs on msa2 — no shared component with the Pi) after 3 consecutive misses, with a recovery push. The Pi and nas now watch each other; both-at-once stays accepted.
+- Amended: 2026-07-25 — the Pi now watches its **own units** too: `control/rpi5/manamesh-health-publisher` pushes failed-units + root-disk to the local Gatus (`hosts_githubpi`, the msa2/nas Increment-3 pattern over 127.0.0.1) every ~5 min. Closes the Phase-9 "wire OnFailure" TODO the tofu units carried — the #595 reconcile wedge had looped red ~42h unalerted because the reverse dead-man covers a dark Gatus, not a sick host.
 
 ## Context
 

@@ -7,6 +7,8 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=/usr/local/bin/manamesh-tofu-reconcile
 TimeoutStartSec=600
-# Phase 9: wire OnFailure= to the alerting unit. A failed reconcile means HCL that
-# slipped the CI `tofu validate` gate, an API/apply error, or a non-FF `deploy` —
-# all worth an alert (the same hook the daily drift-plan reserves).
+# Alerting (the Phase-9 hook, closed 2026-07-25): a failed run leaves this unit
+# `failed`, which manamesh-health-publisher pushes to Gatus (hosts_githubpi) within
+# ~5 min → email + ntfy. A failed reconcile means HCL that slipped the CI
+# `tofu validate` gate, an API/apply error (e.g. the #595 linked-group destroy
+# wedge), or a non-FF `deploy` — all worth that alert.

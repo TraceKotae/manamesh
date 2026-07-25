@@ -1,0 +1,9 @@
+[Unit]
+Description=Push the Pi's own host health to the local Gatus (ADR-0033, Increment 3 — the Pi self-watch)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/manamesh-health-publisher
+TimeoutStartSec=60

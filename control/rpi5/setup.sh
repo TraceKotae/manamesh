@@ -47,11 +47,19 @@ sudo install -m 644 "$HERE/gatus.service"  /etc/systemd/system/gatus.service
 sudo install -m 644 "$HERE/gatus-reload.path"    /etc/systemd/system/gatus-reload.path
 sudo install -m 644 "$HERE/gatus-reload.service" /etc/systemd/system/gatus-reload.service
 
+# --- Pi self-watch (ADR-0033, 2026-07-25): push THIS box's failed-units/disk to the local
+#     Gatus every ~5 min — the msa2/nas health-publisher pattern, closing the Phase-9
+#     OnFailure TODO (the #595 reconcile wedge ran 42h unalerted without it) ---
+sudo install -m 755 "$HERE/manamesh-health-publisher"         /usr/local/bin/manamesh-health-publisher
+sudo install -m 644 "$HERE/manamesh-health-publisher.service" /etc/systemd/system/manamesh-health-publisher.service
+sudo install -m 644 "$HERE/manamesh-health-publisher.timer"   /etc/systemd/system/manamesh-health-publisher.timer
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now manamesh-tofu-plan.timer
 sudo systemctl enable --now manamesh-tofu-reconcile.timer
 sudo systemctl enable --now gatus.service
 sudo systemctl enable --now gatus-reload.path
+sudo systemctl enable --now manamesh-health-publisher.timer
 
 echo "control node ready."
 echo "  mesh auto-reconciles from deploy every 5 min (manamesh-tofu-reconcile.timer)"
