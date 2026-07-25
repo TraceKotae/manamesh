@@ -158,7 +158,7 @@ services:
   # 991:991; /data (NVMe) holds residual state, /media (NFS) the media store. First
   # boot runs the full schema migration (~1 min); `up -d` does not wait for health.
   synapse:
-    image: ghcr.io/element-hq/synapse:v1.156.0@sha256:d2215c4a0e0bbd304489af228345b31d6857c1a228175471358d3fda187c0d91
+    image: ghcr.io/element-hq/synapse:v1.157.1@sha256:d1fce43d7501428c461f2758dc10342555b946dc9f1d03c1b1b8aec1a4e8d130
     container_name: matrix-synapse
     network_mode: "service:sidecar"
     depends_on:
