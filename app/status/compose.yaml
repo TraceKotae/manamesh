@@ -14,7 +14,7 @@ services:
   # MANDATORY to serve a netns-sharing sibling (ADR-0003). It also carries the route to the Pi
   # (scar_status -> frd_me_rpi5:8080, srv_acc_gatus_tcp) that nginx proxies over.
   sidecar:
-    image: netbirdio/netbird:latest@sha256:b63f4c1584118aeebacfdfd841f0351122a53fccac182b4c43be428c2c9a6b73
+    image: netbirdio/netbird:latest@sha256:f186c12860d0d0a695a9db29bb32dfe81d8e6fb9d219364020f72c606972acc4
     container_name: status-sidecar
     hostname: status                     # mesh peer name -> the netbird_peer "status" data source (DNS record)
     environment:

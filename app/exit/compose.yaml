@@ -13,7 +13,7 @@
 services:
   sidecar:
     # Same digest as every estate sidecar (ADR-0010). THIS peer is the exit node's routing peer.
-    image: netbirdio/netbird:latest@sha256:b63f4c1584118aeebacfdfd841f0351122a53fccac182b4c43be428c2c9a6b73
+    image: netbirdio/netbird:latest@sha256:f186c12860d0d0a695a9db29bb32dfe81d8e6fb9d219364020f72c606972acc4
     container_name: exit-sidecar
     hostname: exit                       # peer name in the mesh (routes.tf looks it up by name)
     environment:

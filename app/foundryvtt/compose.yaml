@@ -17,7 +17,7 @@
 # (ADR-0028 amended 2026-06-19) — no manual cache seeding. Version bumps: README.
 services:
   sidecar:
-    image: netbirdio/netbird:latest@sha256:b63f4c1584118aeebacfdfd841f0351122a53fccac182b4c43be428c2c9a6b73
+    image: netbirdio/netbird:latest@sha256:f186c12860d0d0a695a9db29bb32dfe81d8e6fb9d219364020f72c606972acc4
     container_name: foundryvtt-${INSTANCE:?set via pods.foundryvtt.instances.<inst>.environment}-sidecar
     hostname: foundryvtt                 # the ONE shared peer -> the foundryvtt.manamesh.org A-record
     environment:
