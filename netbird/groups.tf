@@ -15,6 +15,13 @@
 #     before it may be removed again);
 #   - NEVER add CBD and remove the group in the same PR — a destroy obeys the flag
 #     recorded at the LAST apply, not the one in the diff (service-offboarding.md §3).
+#
+# Every `peers` list is wrapped in `sort([...])` (2026-07-25): the NetBird API returns group
+# members sorted by peer id (xid ⇒ creation order), while an author-ordered list renders a
+# PERMANENT reorder diff — the reconcile ran "diff detected → apply(no-op)" on every 5-min
+# tick forever, and the daily drift plan exit-2-failed on pure noise. sort() makes the
+# rendered value match the API order for good; keep writing entries in logical order with
+# their comments (the sort is render-time only).
 
 # --- Identity groups: what a peer IS (exactly one per peer) ---
 resource "netbird_group" "host_msa2" {
@@ -151,12 +158,12 @@ resource "netbird_group" "srv_acc_hosts_ssh" {
 data "netbird_peer" "nixmain" { name = "nixmain" }
 resource "netbird_group" "acc_gitlab" {
   name = "acc_gitlab"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,      # admin workstation (use + administer)
     data.netbird_peer.robin_mainpc.id,  # Robin's PC — Developer on pirate-campaign + descent-into-avernus (hosts/msa2/gitlab-users.nix)
     data.netbird_peer.me_winmain.id,   # Daniel's WinMain (his GitLab account, from the Windows desktop)
     data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (his GitLab account, from NixOS)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -210,7 +217,7 @@ data "netbird_peer" "mum_laptop" { name = "meglaptop" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.robin_ipad.id,
     data.netbird_peer.robin_pixel6.id,
@@ -220,7 +227,7 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (Nextcloud web/sync from NixOS)
     data.netbird_peer.mum_phone.id,     # mum's Android phone (Margaret)
     data.netbird_peer.mum_laptop.id,    # mum's NixOS laptop (Margaret)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -232,7 +239,7 @@ resource "netbird_group" "acc_nextcloud" {
 # data source declared in dns.tf. Humans stay on acc_gitlab — never conflated (ADR-0013).
 resource "netbird_group" "srv_acc_gitlab" {
   name = "srv_acc_gitlab"
-  peers = [
+  peers = sort([
     data.netbird_peer.msa2.id,
     # the obsidianai bot pod — clone/pull/push the vault repos over the mesh
     # (ADR-0030). Post-enrollment append: the setup key can't seed a peers-managed
@@ -243,7 +250,7 @@ resource "netbird_group" "srv_acc_gitlab" {
     # reaches GitLab, the matrix-notify precedent). Post-enrollment append (the
     # srv_acc_matrix/srv_acc_tts pattern): the kestra key seeds only scar_kestra.
     data.netbird_peer.kestra.id,
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -267,7 +274,7 @@ resource "netbird_group" "srv_acc_whisper" {
 # admin -> hosts:22, never conflated (ADR-0013).
 resource "netbird_group" "acc_craig" {
   name  = "acc_craig"
-  peers = [data.netbird_peer.nixmain.id]
+  peers = sort([data.netbird_peer.nixmain.id])
   lifecycle { create_before_destroy = true }
 }
 
@@ -279,11 +286,11 @@ resource "netbird_group" "acc_craig" {
 # implicitly sees the private vault.
 resource "netbird_group" "acc_dndlog" {
   name = "acc_dndlog"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.kira_mainpc.id, # first player onboarded to the campaign sites (2026-06-13)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM reads the player campaign sites)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -294,10 +301,10 @@ resource "netbird_group" "acc_dndlog" {
 # connect-fails.
 resource "netbird_group" "acc_vault" {
   name = "acc_vault"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.me_winmain.id, # Daniel's WinMain (private vault — Daniel's devices only)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -311,12 +318,12 @@ resource "netbird_group" "acc_vault" {
 # distinct service, distinct group; do not conflate.
 resource "netbird_group" "acc_vaultwarden" {
   name = "acc_vaultwarden"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id, # the password vault on his phone (mobile autofill — the whole point)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop password client)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (password client from NixOS; archsurfer retired in #279)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -329,12 +336,12 @@ resource "netbird_group" "acc_vaultwarden" {
 # auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
 resource "netbird_group" "acc_jellyfin" {
   name = "acc_jellyfin"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id, # Jellyfin on his phone (a key playback device)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop client)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (client from NixOS)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -347,12 +354,12 @@ resource "netbird_group" "acc_jellyfin" {
 # declared above for acc_nextcloud.
 resource "netbird_group" "acc_ytqueue" {
   name = "acc_ytqueue"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id, # queue a video from his phone (share-to-download)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop submission)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (submission from NixOS)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -365,11 +372,11 @@ resource "netbird_group" "acc_ytqueue" {
 # peers enrolled long ago; auto_groups can't retag them) via the data sources declared above for acc_nextcloud.
 resource "netbird_group" "acc_kestra" {
   name = "acc_kestra"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (Kestra UI/API from NixOS — his device; friends NEVER here)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -382,7 +389,7 @@ resource "netbird_group" "acc_kestra" {
 # table from any of them.
 resource "netbird_group" "acc_livekit" {
   name = "acc_livekit"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
@@ -391,7 +398,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.kira_mainpc.id, # in-Foundry A/V (acc_foundryvtt alone has no media path)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (at-the-table A/V)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (at-the-table A/V from NixOS)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -405,12 +412,12 @@ resource "netbird_group" "acc_livekit" {
 # path. Declarative membership like every acc_* group.
 resource "netbird_group" "acc_matrix" {
   name = "acc_matrix"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.me_winmain.id,   # Daniel's WinMain (desktop Matrix/Element client)
     data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (Matrix/Element client from NixOS)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -442,10 +449,10 @@ resource "netbird_group" "srv_acc_livekit" {
 data "netbird_peer" "obsidianai" { name = "obsidianai" }
 resource "netbird_group" "srv_acc_matrix" {
   name = "srv_acc_matrix"
-  peers = [
+  peers = sort([
     data.netbird_peer.obsidianai.id,
     data.netbird_peer.kestra.id, # kestra flows -> Synapse client API (ADR-0041; data source in dns.tf)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -456,9 +463,9 @@ resource "netbird_group" "srv_acc_matrix" {
 # later (a one-line peers append). Machine-to-machine; humans never here (ADR-0013).
 resource "netbird_group" "srv_acc_claude_usage" {
   name = "srv_acc_claude_usage"
-  peers = [
+  peers = sort([
     data.netbird_peer.obsidianai.id, # obsidianai worker gate + !usage -> claude-usage:8080
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -471,10 +478,10 @@ resource "netbird_group" "srv_acc_claude_usage" {
 # one-line peers append. (kestra data source: dns.tf.)
 resource "netbird_group" "srv_acc_tts" {
   name = "srv_acc_tts"
-  peers = [
+  peers = sort([
     data.netbird_peer.kestra.id,
     data.netbird_peer.obsidianai.id, # briefing_assemble -> tts:8000 (the spoken morning report, ADR-0046)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -486,13 +493,13 @@ resource "netbird_group" "srv_acc_tts" {
 # (the one-acc_dndlog precedent).
 resource "netbird_group" "acc_foundryvtt" {
   name = "acc_foundryvtt"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.kira_mainpc.id, # second player at the table (per-seat: her PC)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM's game client, per-seat)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -503,10 +510,10 @@ resource "netbird_group" "acc_foundryvtt" {
 # membership (both peers enrolled long ago; auto_groups can't retag them).
 resource "netbird_group" "acc_ntfy" {
   name = "acc_ntfy"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -516,10 +523,10 @@ resource "netbird_group" "acc_ntfy" {
 # Declarative membership (both peers enrolled long ago; auto_groups can't retag them).
 resource "netbird_group" "acc_status" {
   name = "acc_status"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -531,7 +538,7 @@ resource "netbird_group" "acc_status" {
 data "netbird_peer" "rpi5" { name = "GitHubPi" } # the rpi5 control node — peer name is the hostname (CASE-SENSITIVE: GitHubPi, not the lowercased githubpi.netbird.cloud FQDN)
 resource "netbird_group" "srv_acc_monitor" {
   name  = "srv_acc_monitor"
-  peers = [data.netbird_peer.rpi5.id]
+  peers = sort([data.netbird_peer.rpi5.id])
   lifecycle { create_before_destroy = true }
 }
 
@@ -548,10 +555,10 @@ resource "netbird_group" "srv_acc_monitor" {
 # auto_groups can't retag it).
 resource "netbird_group" "acc_exit" {
   name = "acc_exit"
-  peers = [
+  peers = sort([
     data.netbird_peer.daniel_pixel6.id, # pilot device (ADR-0037); opts in via the NetBird app
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer hybrid; opts in via the NetBird client (not nixmain — SPOF caveat OK)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -695,7 +702,7 @@ resource "netbird_group" "scar_tts" {
 # (auto_groups can't retag it). Machine-to-machine; humans stay on acc_jellyfin (ADR-0013).
 resource "netbird_group" "srv_acc_jellyfin" {
   name  = "srv_acc_jellyfin"
-  peers = [data.netbird_peer.msa2.id]
+  peers = sort([data.netbird_peer.msa2.id])
   lifecycle { create_before_destroy = true }
 }
 
@@ -730,14 +737,14 @@ resource "netbird_group" "scar_minecraft" {
 # peers-append here (the acc_jellyfin launch-then-share cadence) — declarative membership, no re-key.
 resource "netbird_group" "acc_games" {
   name = "acc_games"
-  peers = [
+  peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain — the actual gaming boot
     data.netbird_peer.me_nixsurfer.id,  # Daniel's laptop (dashboard + light play)
     data.netbird_peer.robin_mainpc.id,   # Robin — first friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.kira_mainpc.id, # Kira — second friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.sven_mainpc.id, # Sven — third friend at the MC table (2026-07-03, PR-2 = the ADR-0002 approval)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -751,11 +758,11 @@ resource "netbird_group" "acc_games" {
 # kestra (the cycle-3 idle reaper's /v1/reap tick, every 10 min).
 resource "netbird_group" "srv_acc_gamesctl" {
   name = "srv_acc_gamesctl"
-  peers = [
+  peers = sort([
     data.netbird_peer.rpi5.id,
     data.netbird_peer.games.id,  # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
     data.netbird_peer.kestra.id, # the reaper (ADR-0045 cycle 3): games-reaper.yaml POSTs /v1/reap
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
 
@@ -768,9 +775,9 @@ resource "netbird_group" "srv_acc_gamesctl" {
 # ntfy has no app-level auth: this mesh grant is the entire gate (app/ntfy/config/server.yml).
 resource "netbird_group" "srv_acc_ntfy" {
   name = "srv_acc_ntfy"
-  peers = [
+  peers = sort([
     data.netbird_peer.kestra.id,
     data.netbird_peer.nas.id, # the pi-watchdog publisher (peer declared in dns.tf)
-  ]
+  ])
   lifecycle { create_before_destroy = true }
 }
