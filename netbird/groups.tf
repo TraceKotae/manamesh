@@ -2,72 +2,148 @@
 # (sources/destinations). Membership is seeded by setup keys at peer registration —
 # EXCEPT capability groups with an explicit `peers` list (e.g. acc_gitlab), whose members
 # are managed declaratively below (auto_groups can't reach an already-enrolled peer).
+#
+# EVERY group carries `lifecycle { create_before_destroy = true }` (blanket, 2026-07-25):
+# NetBird refuses to delete a group that anything still references ("group has been linked
+# to policy: …"), and tofu's DEFAULT ordering runs a removed group's destroy BEFORE the
+# update that de-references it (update-vs-delete has no ordering rule upstream —
+# terraform#32136) — the #595 foundry cleanup deadlocked the Pi's 5-min reconcile for ~42h
+# exactly this way. CBD inverts that edge (referrers update first, destroy after) and is
+# the ONE lifecycle flag recorded in STATE, so it still governs a group already deleted
+# from config. Two rules follow:
+#   - a NEW group copies the lifecycle line (and gets one reconcile tick to record it
+#     before it may be removed again);
+#   - NEVER add CBD and remove the group in the same PR — a destroy obeys the flag
+#     recorded at the LAST apply, not the one in the diff (service-offboarding.md §3).
 
 # --- Identity groups: what a peer IS (exactly one per peer) ---
-resource "netbird_group" "host_msa2" { name = "host_msa2" }
-resource "netbird_group" "host_nas" { name = "host_nas" }
-resource "netbird_group" "host_kopia" { name = "host_kopia" }
-resource "netbird_group" "hosts" { name = "hosts" } # aggregate; every host_* also joins it
+resource "netbird_group" "host_msa2" {
+  name = "host_msa2"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "host_nas" {
+  name = "host_nas"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "host_kopia" {
+  name = "host_kopia"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "hosts" { # aggregate; every host_* also joins it
+  name = "hosts"
+  lifecycle { create_before_destroy = true }
+}
 
-resource "netbird_group" "frd_me_nixmain" { name = "frd_me_nixmain" } # admin workstation identity
-resource "netbird_group" "frd_me_rpi5" { name = "frd_me_rpi5" }       # Pi control node (terraform runner; NOT admin — off the deploy/host-SSH path)
-resource "netbird_group" "frd_me_reaper" { name = "frd_me_reaper" }   # reaper Pi — break-glass kill switch (ADR-0026); control-class like rpi5, NOT admin
+resource "netbird_group" "frd_me_nixmain" { # admin workstation identity
+  name = "frd_me_nixmain"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "frd_me_rpi5" { # Pi control node (terraform runner; NOT admin — off the deploy/host-SSH path)
+  name = "frd_me_rpi5"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "frd_me_reaper" { # reaper Pi — break-glass kill switch (ADR-0026); control-class like rpi5, NOT admin
+  name = "frd_me_reaper"
+  lifecycle { create_before_destroy = true }
+}
 
 # Friend machines (ADR-0013): one identity group per HUMAN DEVICE — the unit of
 # per-machine revocation. Identity ONLY, never a policy source: capability is granted by
 # appending the enrolled peer to acc_<svc>.peers (new-user-onboarding.md, PR-2), so these
 # stay attribute-less (no `peers`) and never fight their key's seed on reconcile.
 # First friend: Robin, three devices (2026-06-11), Nextcloud audience.
-resource "netbird_group" "frd_robin_mainpc" { name = "frd_robin_mainpc" } # Robin's Windows PC
-resource "netbird_group" "frd_robin_ipad" { name = "frd_robin_ipad" }     # Robin's iPad
-resource "netbird_group" "frd_robin_pixel6" { name = "frd_robin_pixel6" } # Robin's Pixel 6 (Android)
+resource "netbird_group" "frd_robin_mainpc" { # Robin's Windows PC
+  name = "frd_robin_mainpc"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "frd_robin_ipad" { # Robin's iPad
+  name = "frd_robin_ipad"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "frd_robin_pixel6" { # Robin's Pixel 6 (Android)
+  name = "frd_robin_pixel6"
+  lifecycle { create_before_destroy = true }
+}
 # Daniel's Pixel 6 (2026-06-12) — same model as Robin's: the controlled twin for the
 # oriole Android-DNS investigation, and his personal mobile access after. NOTE: Pixel 6s
 # enroll as the board codename "oriole" — the peer is RENAMED to daniel-pixel6 right at
 # enrollment (runtime act) so the by-name peer lookups stay unique.
-resource "netbird_group" "frd_me_pixel6" { name = "frd_me_pixel6" }
+resource "netbird_group" "frd_me_pixel6" {
+  name = "frd_me_pixel6"
+  lifecycle { create_before_destroy = true }
+}
 # Second friend: Kira, one device (2026-06-13), FoundryVTT + dndlog audience. Identity
 # only like every frd_* group — capability lands declaratively in PR-2 (acc_foundryvtt /
 # acc_dndlog .peers) once "MainPC" is enrolled (new-user-onboarding.md).
-resource "netbird_group" "frd_kira_mainpc" { name = "frd_kira_mainpc" } # Kira's Windows PC ("MainPC")
+resource "netbird_group" "frd_kira_mainpc" { # Kira's Windows PC ("MainPC")
+  name = "frd_kira_mainpc"
+  lifecycle { create_before_destroy = true }
+}
 
 # sven-* — the THIRD FRIEND (2026-07-03; new-user-onboarding.md): the minecraft audience
 # (ADR-0045 cycle 2 gate). Identity only, like every frd_* group.
-resource "netbird_group" "frd_sven_mainpc" { name = "frd_sven_mainpc" } # Sven's Windows PC
+resource "netbird_group" "frd_sven_mainpc" { # Sven's Windows PC
+  name = "frd_sven_mainpc"
+  lifecycle { create_before_destroy = true }
+}
 
 # mum-* — the FOURTH FRIEND (2026-07-11; new-user-onboarding.md): Daniel's mum Margaret, two
 # devices (Android phone + Linux laptop), the Nextcloud audience. Identity only, like every frd_*
 # group — capability lands declaratively in PR-2 (acc_nextcloud.peers) once both devices enroll.
 # NOTE: the mesh slug is "mum" but her Nextcloud account uid is "margaret" — group slug ≠ account
 # uid (the robin→roberta precedent; the slug is just the per-machine revocation unit).
-resource "netbird_group" "frd_mum_phone" { name = "frd_mum_phone" }   # Margaret's Android phone
-resource "netbird_group" "frd_mum_laptop" { name = "frd_mum_laptop" } # Margaret's Linux laptop
+resource "netbird_group" "frd_mum_phone" { # Margaret's Android phone
+  name = "frd_mum_phone"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "frd_mum_laptop" { # Margaret's Linux laptop
+  name = "frd_mum_laptop"
+  lifecycle { create_before_destroy = true }
+}
 # Daniel's OWN PC, Windows side ("WinMain"), 2026-06-14 — the dual-boot twin of nixmain
 # (NixOS = the admin workstation): same physical host, separate OS install, so a separate
 # peer that is offline whenever Daniel is booted into NixOS. Identity only like every frd_*
 # group; capability lands declaratively in PR-2 (acc_* .peers) once "winmain" is enrolled.
 # Deliberately NOT admin — host-SSH stays confined to the hardened NixOS side (least
 # privilege, new-user-onboarding.md).
-resource "netbird_group" "frd_me_winmain" { name = "frd_me_winmain" } # Daniel's Windows PC ("WinMain"), nixmain's dual-boot twin
+resource "netbird_group" "frd_me_winmain" { # Daniel's Windows PC ("WinMain"), nixmain's dual-boot twin
+  name = "frd_me_winmain"
+  lifecycle { create_before_destroy = true }
+}
 # Daniel's NixOS laptop, mesh peer "nixsurfer" (2026-06-21) — a SEPARATE physical machine from the
 # nixmain/WinMain dual-boot desktop, so it can be online ALONGSIDE them. It REPLACED the Arch install
 # "archsurfer" via an in-place OS rebuild on the same hardware (fresh OS = fresh WireGuard identity =
 # a new peer; the WinMain-vs-nixmain precedent). Friend contract like every personal device (frd_me_*):
 # identity ONLY, no admin (host-SSH stays on the hardened nixmain side). Capability is the acc_* .peers
 # appends below (granted in PR-2, the approval gate).
-resource "netbird_group" "frd_me_nixsurfer" { name = "frd_me_nixsurfer" } # Daniel's NixOS laptop (was archsurfer/Arch)
+resource "netbird_group" "frd_me_nixsurfer" { # Daniel's NixOS laptop (was archsurfer/Arch)
+  name = "frd_me_nixsurfer"
+  lifecycle { create_before_destroy = true }
+}
 
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
-resource "netbird_group" "srv_acc_nas_nfs" { name = "srv_acc_nas_nfs" } # -> host_nas:2049
-resource "netbird_group" "srv_acc_kopia" { name = "srv_acc_kopia" }     # -> host_kopia:51515
-resource "netbird_group" "admin" { name = "admin" }                     # -> hosts:22
+resource "netbird_group" "srv_acc_nas_nfs" { # -> host_nas:2049
+  name = "srv_acc_nas_nfs"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "srv_acc_kopia" { # -> host_kopia:51515
+  name = "srv_acc_kopia"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "admin" { # -> hosts:22
+  name = "admin"
+  lifecycle { create_before_destroy = true }
+}
 # srv_acc_hosts_ssh -> hosts:22 (ADR-0026) — the reaper's ONLY capability; machine-class
 # SSH whose real privilege is bounded on the hosts (forced command = poweroff,
 # modules/reaper-target.nix). NO `peers` attribute on purpose: membership is seeded
 # solely by the reaper key's auto_groups at enrollment, and an attribute-less group
 # never fights the seed on reconcile (the srv_acc_whisper lesson). If `peers` is ever
 # added here, the reaper must be in the list or the next tick strips it.
-resource "netbird_group" "srv_acc_hosts_ssh" { name = "srv_acc_hosts_ssh" }
+resource "netbird_group" "srv_acc_hosts_ssh" {
+  name = "srv_acc_hosts_ssh"
+  lifecycle { create_before_destroy = true }
+}
 # acc_gitlab -> scar_gitlab:443 (GitLab web/API/registry). DECLARATIVE membership (the
 # Phase-5.2 decision the policies/dns comments deferred): already-enrolled peers join here,
 # since auto_groups only seed at enrollment. `peers` is optional+computed in provider 0.0.9,
@@ -81,6 +157,7 @@ resource "netbird_group" "acc_gitlab" {
     data.netbird_peer.me_winmain.id,   # Daniel's WinMain (his GitLab account, from the Windows desktop)
     data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (his GitLab account, from NixOS)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_nextcloud -> scar_nextcloud:443 (Phase 6). GENERAL/web access: the Nextcloud web UI, sync
@@ -144,6 +221,7 @@ resource "netbird_group" "acc_nextcloud" {
     data.netbird_peer.mum_phone.id,     # mum's Android phone (Margaret)
     data.netbird_peer.mum_laptop.id,    # mum's NixOS laptop (Margaret)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # srv_acc_gitlab -> scar_gitlab:443 (Phase 7 / ADR-0025) — SERVER-only GitLab reach for hosts that
@@ -166,6 +244,7 @@ resource "netbird_group" "srv_acc_gitlab" {
     # srv_acc_matrix/srv_acc_tts pattern): the kestra key seeds only scar_kestra.
     data.netbird_peer.kestra.id,
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # srv_acc_whisper -> scar_whisper:8000 — RE-ADDED 2026-06-13 by obsidianai (ADR-0030), the
@@ -175,7 +254,10 @@ resource "netbird_group" "srv_acc_gitlab" {
 # mesh CLIENT and transcribes voice messages over this grant. Attribute-less, seeded
 # solely by the obsidianai key's auto_groups (the srv_acc_livekit pattern — never
 # half-manage via `peers`, or the reconcile strips the seed within ~5 min).
-resource "netbird_group" "srv_acc_whisper" { name = "srv_acc_whisper" }
+resource "netbird_group" "srv_acc_whisper" {
+  name = "srv_acc_whisper"
+  lifecycle { create_before_destroy = true }
+}
 
 # acc_craig -> scar_craig:443 (Phase 8) — GENERAL Craig access: the dashboard (Discord-OAuth
 # login), the bot's DM download links (/rec/<id>?key=...) and manual cook/downloads. Mesh-only is
@@ -186,6 +268,7 @@ resource "netbird_group" "srv_acc_whisper" { name = "srv_acc_whisper" }
 resource "netbird_group" "acc_craig" {
   name  = "acc_craig"
   peers = [data.netbird_peer.nixmain.id]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_dndlog -> scar_dndlog:443 (Phase 8 item 2, P4) — the PLAYER-facing campaign sites:
@@ -201,6 +284,7 @@ resource "netbird_group" "acc_dndlog" {
     data.netbird_peer.kira_mainpc.id, # first player onboarded to the campaign sites (2026-06-13)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM reads the player campaign sites)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_vault -> scar_vault:443 (Phase 8 item 2, P4) — Daniel's PRIVATE vault site:
@@ -214,6 +298,7 @@ resource "netbird_group" "acc_vault" {
     data.netbird_peer.nixmain.id,
     data.netbird_peer.me_winmain.id, # Daniel's WinMain (private vault — Daniel's devices only)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_vaultwarden -> scar_vaultwarden:443 (password manager) — Daniel's PRIVATE password vault: the
@@ -232,6 +317,7 @@ resource "netbird_group" "acc_vaultwarden" {
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop password client)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (password client from NixOS; archsurfer retired in #279)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_jellyfin -> scar_jellyfin:443 (media server) — Daniel's PERSONAL media library: the Jellyfin web
@@ -249,6 +335,7 @@ resource "netbird_group" "acc_jellyfin" {
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop client)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (client from NixOS)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_ytqueue -> scar_ytqueue:443 (the YouTube download-job portal, ADR-0042) — Daniel's PERSONAL download
@@ -266,6 +353,7 @@ resource "netbird_group" "acc_ytqueue" {
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (desktop submission)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (submission from NixOS)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_kestra -> scar_kestra:443 (workflow orchestration, ADR-0041) — Daniel's PERSONAL automation engine:
@@ -282,6 +370,7 @@ resource "netbird_group" "acc_kestra" {
     data.netbird_peer.daniel_pixel6.id,
     data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (Kestra UI/API from NixOS — his device; friends NEVER here)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_livekit -> scar_livekit (Phase 8) — the estate A/V audience: everyone who joins a
@@ -303,6 +392,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (at-the-table A/V)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (at-the-table A/V from NixOS)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_matrix -> scar_matrix:443 (Phase 8, ADR-0029) — the friends-only Matrix homeserver
@@ -321,6 +411,7 @@ resource "netbird_group" "acc_matrix" {
     data.netbird_peer.me_winmain.id,   # Daniel's WinMain (desktop Matrix/Element client)
     data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (Matrix/Element client from NixOS)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # srv_acc_livekit -> scar_livekit:443 (Phase 8, ADR-0029) — SERVER-side SFU reach for the
@@ -331,7 +422,10 @@ resource "netbird_group" "acc_matrix" {
 # attribute-less group never fights the seed on reconcile (the srv_acc_whisper lesson —
 # see srv_acc_hosts_ssh above). If `peers` is ever added here, the matrix peer must be in
 # the list or the next tick strips it.
-resource "netbird_group" "srv_acc_livekit" { name = "srv_acc_livekit" }
+resource "netbird_group" "srv_acc_livekit" {
+  name = "srv_acc_livekit"
+  lifecycle { create_before_destroy = true }
+}
 
 # srv_acc_matrix -> scar_matrix:443 (Phase 8, ADR-0030) — SERVER-side Matrix reach. TWO machine
 # consumers, so DECLARATIVE peers (the acc_gitlab pattern), not attribute-less:
@@ -352,6 +446,7 @@ resource "netbird_group" "srv_acc_matrix" {
     data.netbird_peer.obsidianai.id,
     data.netbird_peer.kestra.id, # kestra flows -> Synapse client API (ADR-0041; data source in dns.tf)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # srv_acc_claude_usage -> scar_claude_usage:8080 — consumers of the usage meter. PEERS-MANAGED (the
@@ -364,6 +459,7 @@ resource "netbird_group" "srv_acc_claude_usage" {
   peers = [
     data.netbird_peer.obsidianai.id, # obsidianai worker gate + !usage -> claude-usage:8080
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # srv_acc_tts -> scar_tts:8000 (ADR-0043) — SERVER-side reach for the TTS job portal. PEERS-MANAGED (the
@@ -379,6 +475,7 @@ resource "netbird_group" "srv_acc_tts" {
     data.netbird_peer.kestra.id,
     data.netbird_peer.obsidianai.id, # briefing_assemble -> tts:8000 (the spoken morning report, ADR-0046)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 (Phase 8, ADR-0028) — the game
@@ -396,6 +493,7 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.kira_mainpc.id, # second player at the table (per-seat: her PC)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM's game client, per-seat)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_ntfy -> scar_ntfy:443 (Phase 9, ADR-0033) — the alert PUSH server. Daniel's devices
@@ -409,6 +507,7 @@ resource "netbird_group" "acc_ntfy" {
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_status -> scar_status:443 (Phase 9, ADR-0033, Increment 4) — the status DASHBOARD
@@ -421,6 +520,7 @@ resource "netbird_group" "acc_status" {
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # srv_acc_monitor -> [every H2S scar_]:443 (Phase 9, ADR-0033) — the Pi's PROBER reach. Gatus on
@@ -432,6 +532,7 @@ data "netbird_peer" "rpi5" { name = "GitHubPi" } # the rpi5 control node — pee
 resource "netbird_group" "srv_acc_monitor" {
   name  = "srv_acc_monitor"
   peers = [data.netbird_peer.rpi5.id]
+  lifecycle { create_before_destroy = true }
 }
 
 # acc_exit -> the Mullvad exit node (ADR-0037) — the DISTRIBUTION group for the 0.0.0.0/0 + ::/0
@@ -451,50 +552,119 @@ resource "netbird_group" "acc_exit" {
     data.netbird_peer.daniel_pixel6.id, # pilot device (ADR-0037); opts in via the NetBird app
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer hybrid; opts in via the NetBird client (not nixmain — SPOF caveat OK)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # --- Service sidecar identities (scar_<svc>): one per pod, the policy DESTINATION ---
-resource "netbird_group" "scar_hello" { name = "scar_hello" }                 # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
-resource "netbird_group" "scar_gitlab" { name = "scar_gitlab" }               # GitLab omnibus pod (bundled nginx serves web + registry on :443)
-resource "netbird_group" "scar_gitlab_runner" { name = "scar_gitlab_runner" } # GitLab CI runner pod (image-build only, ADR-0017/0020); source-only -> scar_gitlab:443
-resource "netbird_group" "scar_nextcloud" { name = "scar_nextcloud" }         # Nextcloud pod sidecar (Phase 6) — nginx terminates the wildcard on :443; first loop-deployed service
-resource "netbird_group" "scar_whisper" { name = "scar_whisper" }             # whisper transcription pod (Phase 7) — S2S on :8000, first pipeline-built image
-resource "netbird_group" "scar_craig" { name = "scar_craig" }                 # Craig pod (Phase 8) — nginx terminates the wildcard on :443 (H2S); Discord egress + exporter stay pod-internal
-resource "netbird_group" "scar_claude" { name = "scar_claude" }               # Claude AI-service pod (Phase 8 item 2) — its CONSUMERS are still sidecar-less CI jobs on the local manamesh-ci docker network (the #22 trick), so there is no srv_acc_claude; but it is NO LONGER identity-only — srv_acc_monitor_claude_tcp (policies.tf) lets Gatus probe /health, the estate's only mesh path in. Anthropic API traffic is plain egress.
-resource "netbird_group" "scar_dndlog" { name = "scar_dndlog" }               # dndlog pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/dndlog RO (player-facing campaign Quartz sites + landing)
-resource "netbird_group" "scar_vault" { name = "scar_vault" }                 # vault pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)
-resource "netbird_group" "scar_livekit" { name = "scar_livekit" }             # LiveKit SFU pod (Phase 8, ADR-0028) — nginx terminates the wildcard on :443 (wss signal); media is DIRECT to this sidecar on :7881 tcp / :7882 udp mux
-resource "netbird_group" "scar_matrix" { name = "scar_matrix" }               # Matrix pod (Phase 8, ADR-0029) — nginx terminates the wildcard on :443 (synapse client API + lk-jwt + well-knowns); federation is off IN the homeserver, not merely unexposed. The pod is also a mesh CLIENT of the SFU via srv_acc_livekit
+resource "netbird_group" "scar_hello" { # hello canary sidecar (minimal-pod reference + mesh/TLS heartbeat)
+  name = "scar_hello"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_gitlab" { # GitLab omnibus pod (bundled nginx serves web + registry on :443)
+  name = "scar_gitlab"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_gitlab_runner" { # GitLab CI runner pod (image-build only, ADR-0017/0020); source-only -> scar_gitlab:443
+  name = "scar_gitlab_runner"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_nextcloud" { # Nextcloud pod sidecar (Phase 6) — nginx terminates the wildcard on :443; first loop-deployed service
+  name = "scar_nextcloud"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_whisper" { # whisper transcription pod (Phase 7) — S2S on :8000, first pipeline-built image
+  name = "scar_whisper"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_craig" { # Craig pod (Phase 8) — nginx terminates the wildcard on :443 (H2S); Discord egress + exporter stay pod-internal
+  name = "scar_craig"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_claude" { # Claude AI-service pod (Phase 8 item 2) — its CONSUMERS are still sidecar-less CI jobs on the local manamesh-ci docker network (the #22 trick), so there is no srv_acc_claude; but it is NO LONGER identity-only — srv_acc_monitor_claude_tcp (policies.tf) lets Gatus probe /health, the estate's only mesh path in. Anthropic API traffic is plain egress.
+  name = "scar_claude"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_dndlog" { # dndlog pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/dndlog RO (player-facing campaign Quartz sites + landing)
+  name = "scar_dndlog"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_vault" { # vault pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)
+  name = "scar_vault"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_livekit" { # LiveKit SFU pod (Phase 8, ADR-0028) — nginx terminates the wildcard on :443 (wss signal); media is DIRECT to this sidecar on :7881 tcp / :7882 udp mux
+  name = "scar_livekit"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_matrix" { # Matrix pod (Phase 8, ADR-0029) — nginx terminates the wildcard on :443 (synapse client API + lk-jwt + well-knowns); federation is off IN the homeserver, not merely unexposed. The pod is also a mesh CLIENT of the SFU via srv_acc_livekit
+  name = "scar_matrix"
+  lifecycle { create_before_destroy = true }
+}
 # foundryvtt (Phase 8 ADR-0028; single identity since the ADR-0052 single-vhost cutover,
 # 2026-07-23): ONE persistent sidecar peer (`foundryvtt`, nb-state in one volume shared by
 # both instance pods) nginx-terminating the wildcard on :443 for foundryvtt.manamesh.org.
 # Whichever world runs owns the peer — at most one, by `exclusiveInstances`. A stopped
 # platform is an offline persistent peer whose A-record stays valid. (The former per-world
 # identities foundry-avernus/foundry-pirates were verified replaced, then deleted.)
-resource "netbird_group" "scar_foundryvtt" { name = "scar_foundryvtt" }
+resource "netbird_group" "scar_foundryvtt" {
+  name = "scar_foundryvtt"
+  lifecycle { create_before_destroy = true }
+}
+# TOMBSTONES (2026-07-25, temporary): #595 removed these per-world groups AND their
+# acc_foundryvtt_tcp destinations in one PR — the ordering trap in the header — so the
+# destroys failed ("linked to policy") ahead of the never-run policy unlink, wedging the
+# reconcile from 2026-07-23 13:55. Re-adding them (both still live + in state, so this is
+# a plan-level no-op) removes the destroys from the plan and lets the unlink land; the
+# follow-up PR deletes them cleanly. See service-offboarding.md §3.
+resource "netbird_group" "scar_foundryvtt_avernus" {
+  name = "scar_foundryvtt_avernus"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_foundryvtt_pirates" {
+  name = "scar_foundryvtt_pirates"
+  lifecycle { create_before_destroy = true }
+}
 # obsidianai bot pod (Phase 8, ADR-0030) — IDENTITY-ONLY, no inbound mesh policy targets it
 # (the dnd-worker / gitlab-runner precedent): nothing reaches the bot. It is a pure mesh
 # CLIENT (srv_acc_matrix -> scar_matrix:443, srv_acc_whisper -> scar_whisper:8000, and
 # srv_acc_gitlab -> scar_gitlab:443 appended to that group's peers post-enrollment).
 # Anthropic API + web egress is plain through the sidecar netns. Persistent peer.
-resource "netbird_group" "scar_obsidianai" { name = "scar_obsidianai" }
-resource "netbird_group" "scar_ntfy" { name = "scar_ntfy" }     # ntfy push-notification pod (Phase 9, ADR-0033) — nginx terminates the wildcard on :443 (H2S); Gatus on the Pi publishes alerts, Daniel's devices subscribe
-resource "netbird_group" "scar_status" { name = "scar_status" } # status dashboard pod (Phase 9, ADR-0033, Increment 4) — nginx terminates the wildcard on :443 (H2S) + reverse-proxies Gatus on the Pi (scar_status -> frd_me_rpi5:8080)
+resource "netbird_group" "scar_obsidianai" {
+  name = "scar_obsidianai"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_ntfy" { # ntfy push-notification pod (Phase 9, ADR-0033) — nginx terminates the wildcard on :443 (H2S); Gatus on the Pi publishes alerts, Daniel's devices subscribe
+  name = "scar_ntfy"
+  lifecycle { create_before_destroy = true }
+}
+resource "netbird_group" "scar_status" { # status dashboard pod (Phase 9, ADR-0033, Increment 4) — nginx terminates the wildcard on :443 (H2S) + reverse-proxies Gatus on the Pi (scar_status -> frd_me_rpi5:8080)
+  name = "scar_status"
+  lifecycle { create_before_destroy = true }
+}
 # claude-usage — the Claude subscription-usage meter (the whisper/claude S2S class). Serves the
 # account-wide 5h/7d usage % over the mesh (GET /usage) + a credential-health probe (GET /healthz)
 # on :8080. Holds the lone user:profile OAuth login on /data (NOT sops — refresh tokens rotate +
 # write back); the Anthropic usage API + OAuth refresh are plain egress through the sidecar netns
 # (the claude/craig pattern). Identity-only group — the policy DESTINATION; the pod consumes nothing
 # over the mesh. v1 consumer is obsidianai's usage gate (ADR-0030).
-resource "netbird_group" "scar_claude_usage" { name = "scar_claude_usage" }
+resource "netbird_group" "scar_claude_usage" {
+  name = "scar_claude_usage"
+  lifecycle { create_before_destroy = true }
+}
 # vaultwarden — the password-manager pod sidecar (the n8n H2S class). nginx terminates the wildcard on
 # :443; Daniel-only password vault, mesh-only. NOT scar_vault (the private Quartz SITE) — distinct pod,
 # distinct identity. SQLite backend, no DB container.
-resource "netbird_group" "scar_vaultwarden" { name = "scar_vaultwarden" }
+resource "netbird_group" "scar_vaultwarden" {
+  name = "scar_vaultwarden"
+  lifecycle { create_before_destroy = true }
+}
 # jellyfin — the media-server pod sidecar (the vaultwarden H2S class). nginx terminates the wildcard on
 # :443; Daniel-only media library, mesh-only. Hardware transcode rides the host iGPU (ADR-0039) via
 # /dev/dri — a HOST capability the app container opts into, never a mesh surface. SQLite backend, no DB.
-resource "netbird_group" "scar_jellyfin" { name = "scar_jellyfin" }
+resource "netbird_group" "scar_jellyfin" {
+  name = "scar_jellyfin"
+  lifecycle { create_before_destroy = true }
+}
 # exit — the Mullvad exit-node pod (ADR-0037). scar_exit is IDENTITY-ONLY but plays a role no other
 # scar_ does: it is the ROUTING PEER (routes.tf names it as the 0.0.0.0/0 + ::/0 route `peer`) and
 # the policy DESTINATION of the ICMP routing-peer reachability grant (acc_exit -> scar_exit). NO
@@ -502,25 +672,37 @@ resource "netbird_group" "scar_jellyfin" { name = "scar_jellyfin" }
 # Mullvad WireGuard tunnel and forwards opted-in devices' traffic out, all inside the pod netns (the
 # isolation boundary, ADR-0003). Attribute-less, seeded solely by the exit key's auto_groups (the
 # scar_* convention). Persistent peer; identity survives pod down/up via the nb-state volume.
-resource "netbird_group" "scar_exit" { name = "scar_exit" }
+resource "netbird_group" "scar_exit" {
+  name = "scar_exit"
+  lifecycle { create_before_destroy = true }
+}
 # kestra — the workflow-orchestration pod sidecar (ADR-0041; the n8n H2S class it replaces). nginx
 # terminates the wildcard on :443; Daniel-only automation engine, mesh-only. The pod also carries a
 # NON-privileged rootless-podman execution sidecar (ADR-0041, extending ADR-0017) whose task containers
 # never touch the mesh. Postgres backend. Kestra's per-flow OUTBOUND grants are appended on demand.
-resource "netbird_group" "scar_kestra" { name = "scar_kestra" }
+resource "netbird_group" "scar_kestra" {
+  name = "scar_kestra"
+  lifecycle { create_before_destroy = true }
+}
 # ytqueue — the YouTube download-portal pod sidecar (ADR-0042; the vaultwarden/jellyfin H2S class). nginx
 # terminates the wildcard on :443 (the YTPTube queue UI + REST API); Daniel-only download portal, mesh-only.
 # The pod also carries a bgutil POT-provider sidecar (yt-dlp Proof-of-Origin backstop) on 127.0.0.1:4416,
 # pod-internal — never a mesh surface. Writes downloads to tank/media/<target>/ (NFS, gid 33) for jellyfin +
 # nextcloud to consume; egress (yt-dlp -> googlevideo) is plain through the sidecar netns. Identity-only group
 # — the policy DESTINATION; the pod consumes nothing over the mesh. SQLite/files backend, no DB container.
-resource "netbird_group" "scar_ytqueue" { name = "scar_ytqueue" }
+resource "netbird_group" "scar_ytqueue" {
+  name = "scar_ytqueue"
+  lifecycle { create_before_destroy = true }
+}
 # tts — the text-to-speech job-portal pod sidecar (ADR-0043; the whisper S2S class). S2S on :8000 (no
 # nginx/DNS/TLS); srv_acc_tts -> scar_tts:8000 is the access boundary. The pod also carries a Chatterbox
 # engine on 127.0.0.1:8004 (first-party pipeline-built image, pod-internal — never a mesh surface).
 # Identity-only group — the policy DESTINATION; the pod consumes nothing over the mesh. SQLite queue + NVMe
 # audio; permanent audio to tank/media/audiobooks (gid 33) for jellyfin/nextcloud to consume.
-resource "netbird_group" "scar_tts" { name = "scar_tts" }
+resource "netbird_group" "scar_tts" {
+  name = "scar_tts"
+  lifecycle { create_before_destroy = true }
+}
 # srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for msa2's host-side
 # ytqueue->Jellyfin rescan timer (it POSTs /Library/Refresh so downloads appear without a manual scan).
 # peers-MANAGED (the srv_acc_gitlab pattern): msa2 enrolled long ago, so it joins here declaratively
@@ -528,22 +710,32 @@ resource "netbird_group" "scar_tts" { name = "scar_tts" }
 resource "netbird_group" "srv_acc_jellyfin" {
   name  = "srv_acc_jellyfin"
   peers = [data.netbird_peer.msa2.id]
+  lifecycle { create_before_destroy = true }
 }
 
 # ---- games platform (ADR-0045): the on-demand game-server tier ----
 
 # scar_games -> the games DASHBOARD sidecar (app/games/, OliveTin behind nginx) — the friend-facing
 # start/stop surface of the runtime tier. Singleton identity group (policy destination).
-resource "netbird_group" "scar_games" { name = "scar_games" }
+resource "netbird_group" "scar_games" {
+  name = "scar_games"
+  lifecycle { create_before_destroy = true }
+}
 
 # scar_factorio -> the Factorio server sidecar (app/factorio/). Raw-protocol pod (no nginx): the
 # game speaks UDP straight over the mesh; WireGuard is the transport encryption (ADR-0045).
-resource "netbird_group" "scar_factorio" { name = "scar_factorio" }
+resource "netbird_group" "scar_factorio" {
+  name = "scar_factorio"
+  lifecycle { create_before_destroy = true }
+}
 
 # scar_minecraft -> the Minecraft server sidecar (app/minecraft/, ADR-0045 cycle 2). Raw-protocol
 # pod (no nginx): the game speaks TCP 25565 straight over the mesh; WireGuard is the transport
 # encryption. RCON (25575) never appears in any policy — games-control reads it host-locally.
-resource "netbird_group" "scar_minecraft" { name = "scar_minecraft" }
+resource "netbird_group" "scar_minecraft" {
+  name = "scar_minecraft"
+  lifecycle { create_before_destroy = true }
+}
 
 # acc_games -> the ONE gaming capability group — a deliberate, recorded ADR-0013 deviation
 # (ADR-0045): gaming is one audience and one grant, so this single group sources BOTH the dashboard
@@ -560,6 +752,7 @@ resource "netbird_group" "acc_games" {
     data.netbird_peer.kira_mainpc.id, # Kira — second friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.sven_mainpc.id, # Sven — third friend at the MC table (2026-07-03, PR-2 = the ADR-0002 approval)
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # srv_acc_gamesctl -> host_msa2:8720 — consumers of the games-control daemon (ADR-0045): the runtime
@@ -577,6 +770,7 @@ resource "netbird_group" "srv_acc_gamesctl" {
     data.netbird_peer.games.id,  # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
     data.netbird_peer.kestra.id, # the reaper (ADR-0045 cycle 3): games-reaper.yaml POSTs /v1/reap
   ]
+  lifecycle { create_before_destroy = true }
 }
 
 # srv_acc_ntfy -> scar_ntfy:443 — MACHINE publishers of ntfy pushes (the srv_acc_monitor-for-the-Pi
@@ -592,4 +786,5 @@ resource "netbird_group" "srv_acc_ntfy" {
     data.netbird_peer.kestra.id,
     data.netbird_peer.nas.id, # the pi-watchdog publisher (peer declared in dns.tf)
   ]
+  lifecycle { create_before_destroy = true }
 }
