@@ -222,6 +222,11 @@ services:
       - /tank/recordings:/mnt/recordings  # background jobs see the external storage too
       - /tank/media:/mnt/media            # background jobs scan the Media external storage too
       - /var/lib/edgewalk-ci:/mnt/edgewalk-ci:ro  # background jobs scan the Edgewalk CI external storage too (ADR-0047)
+      # System-config overlay — the SAME file the app mounts (config/manamesh.config.php).
+      # The trashbin_retention_obligation policy is enforced by the ExpireTrash background
+      # job that runs HERE; without this the cron container sees only an empty bind-mount
+      # stub in the html tree and the retention ceiling would silently never apply.
+      - ./config/manamesh.config.php:/var/www/html/config/manamesh.config.php:ro
     restart: unless-stopped
 
 volumes:
