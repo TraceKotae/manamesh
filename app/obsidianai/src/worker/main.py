@@ -35,6 +35,19 @@ HANDLERS = {
     "briefing_assemble": handle_briefing_assemble,
 }
 
+# Lane split (ADR-0055): two serial loops over the ONE SQLite queue, each
+# claiming only its own job types, so a voice message keeps transcribing (and
+# a workspace keeps opening) while a multi-hour claude-lane job runs. The
+# transcription lane is opt-in; every other type — including any future one —
+# lands in the claude lane by construction, keeping its FIFO ordering
+# guarantees (same-session ask_claude chains, email_digest before
+# briefing_assemble) and the usage gate intact.
+TRANSCRIBE_LANE_TYPES = ("transcribe", "create_room")
+CLAUDE_LANE_TYPES = tuple(t for t in HANDLERS if t not in TRANSCRIBE_LANE_TYPES)
+assert set(TRANSCRIBE_LANE_TYPES) <= HANDLERS.keys(), (
+    "transcription lane references job types without a handler"
+)
+
 _shutdown = threading.Event()
 
 
@@ -112,9 +125,17 @@ def polling_loop(
     client: Bee1Client,
     config: Settings,
     profiles: list[VaultProfile],
-    usage_gate: UsageGate,
+    usage_gate: UsageGate | None = None,
+    job_types: tuple[str, ...] | None = None,
+    lane: str = "claude",
 ) -> None:
-    """Main job processing loop.
+    """Serial job-processing loop for ONE lane (ADR-0055).
+
+    Claims only `job_types` (None = every type) and runs them FIFO. The
+    claude lane passes the usage gate; the transcription lane passes None —
+    whisper is estate-local and the lane's haiku/opus one-shots are small and
+    fail soft, so voice messages keep transcribing while the gate pauses
+    claude-lane work.
 
     Each claimed job carries a `vault_id`. The dispatcher resolves it to
     a VaultProfile from the configured list and passes the profile to the
@@ -124,13 +145,13 @@ def polling_loop(
     while not _shutdown.is_set():
         job = None
         try:
-            job = client.get_pending_job()
+            job = client.get_pending_job(job_types)
             if job is None:
                 _shutdown.wait(config.poll_interval)
                 continue
 
             # Usage gate: check before claiming. Job stays pending if paused.
-            if not usage_gate.allows_processing():
+            if usage_gate is not None and not usage_gate.allows_processing():
                 _shutdown.wait(config.poll_interval)
                 continue
 
@@ -138,8 +159,8 @@ def polling_loop(
             job_type = job["type"]
             job_vault_id = job.get("vault_id", "daily")
             logger.info(
-                "Picked up job %s (type=%s, vault=%s)",
-                job_id, job_type, job_vault_id,
+                "Picked up job %s (type=%s, vault=%s, lane=%s)",
+                job_id, job_type, job_vault_id, lane,
             )
 
             if not client.claim_job(job_id):
@@ -248,7 +269,7 @@ def main() -> None:
 
     # Start the recording git-as-queue scanner (ADR-0038). A daemon thread that
     # polls scan-enabled content repos and enqueues recording jobs; the serial
-    # polling_loop below still RUNS them (usage gate + FIFO honoured). No-op if
+    # claude lane below still RUNS them (usage gate + FIFO honoured). No-op if
     # no profile has scan_recording_jobs.
     scan_thread = threading.Thread(
         target=recording_scan_loop,
@@ -257,15 +278,34 @@ def main() -> None:
     )
     scan_thread.start()
 
-    # Start polling
+    # Start the transcription lane (ADR-0055): its own serial loop + its own
+    # Bee1Client (requests.Session isn't thread-safe), no usage gate. Voice
+    # messages transcribe and workspaces open while the claude lane is busy
+    # or paused; the chained ask_claude jobs land in the claude lane as usual.
+    transcribe_thread = threading.Thread(
+        target=polling_loop,
+        args=(Bee1Client(settings.bee1_api_url), settings, profiles),
+        kwargs={"job_types": TRANSCRIBE_LANE_TYPES, "lane": "transcribe"},
+        daemon=True,
+    )
+    transcribe_thread.start()
+
+    # Start the claude lane (everything but the transcription types).
     usage_gate = UsageGate(client, settings.claude_usage_url)
     # Room-chosen and floating models resolve through the gate (fable-first
     # with the 95% forced-opus guard, ADR-0050/0051); pinned profiles are
     # untouched. The gate also feeds the Fable-room usage footer.
     set_usage_gate(usage_gate)
-    logger.info("Worker started, polling %s every %ds",
-                settings.bee1_api_url, settings.poll_interval)
-    polling_loop(client, settings, profiles, usage_gate)
+    logger.info(
+        "Worker started, polling %s every %ds (claude lane: %s | "
+        "transcription lane: %s)",
+        settings.bee1_api_url, settings.poll_interval,
+        ", ".join(CLAUDE_LANE_TYPES), ", ".join(TRANSCRIBE_LANE_TYPES),
+    )
+    polling_loop(
+        client, settings, profiles,
+        usage_gate=usage_gate, job_types=CLAUDE_LANE_TYPES, lane="claude",
+    )
 
     logger.info("Worker shut down")
 

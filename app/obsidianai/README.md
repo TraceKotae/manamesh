@@ -42,10 +42,14 @@ ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
         └─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
 ```
 
-A **serial worker behind a SQLite job queue** drives it (offline-tolerant:
-messages queue when the worker is down, drain FIFO). The 30-day ephemeral-room
-cleanup and `!end` (purge the room, drop the CLI transcript, keep `memory/`)
-are kept verbatim. The worker commits and pushes — Claude is told not to.
+**Two serial worker lanes behind one SQLite job queue** drive it (ADR-0055):
+the transcription lane (`transcribe`+`create_room` — whisper echo, workspace
+creation; never usage-gated) keeps draining while the usage-gated claude lane
+runs everything else, so a voice message transcribes even mid-way through a
+multi-hour recording job. Offline-tolerant: messages queue when the worker is
+down, drain FIFO per lane. The 30-day ephemeral-room cleanup and `!end` (purge
+the room, drop the CLI transcript, keep `memory/`) are kept verbatim. The
+worker commits and pushes — Claude is told not to.
 
 ### Repository / room map
 

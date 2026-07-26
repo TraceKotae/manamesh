@@ -13,10 +13,17 @@ class Bee1Client:
 
     # --- Jobs ---
 
-    def get_pending_job(self) -> dict | None:
+    def get_pending_job(
+        self, types: tuple[str, ...] | None = None
+    ) -> dict | None:
+        """Oldest pending job, restricted to `types` when given — each worker
+        lane polls with its own job-type set (ADR-0055)."""
+        params = {"types": ",".join(types)} if types else None
         try:
             resp = self.session.get(
-                f"{self.base_url}/jobs/pending", timeout=self.timeout
+                f"{self.base_url}/jobs/pending",
+                params=params,
+                timeout=self.timeout,
             )
             if resp.status_code == 204:
                 return None

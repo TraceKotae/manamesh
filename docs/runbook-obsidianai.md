@@ -49,8 +49,11 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
   the briefing lane (Daniel 2026-07-22) stay `opus`; no headless profile
   floats.
 - The **pause gates are separate and unchanged**: ≥80% 5h / ≥95% 7d
-  account-wide queue jobs (fail-open, `!unpause` overrides for 6h); the
-  Fable guard only switches models, it never pauses.
+  account-wide (fail-open, `!unpause` overrides for 6h); the Fable guard
+  only switches models, it never pauses. The gates pause the **claude lane
+  only** — the transcription lane (`transcribe`+`create_room`: whisper +
+  the haiku/opus one-shots, ADR-0055) keeps draining, so voice messages
+  still echo and workspaces still open while paused.
 - Per-job verification: the worker logs
   `Running claude (vault=… model=… [room|pin|floating] effort=…)`.
 
@@ -58,7 +61,7 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 
 | Thing | Where |
 |---|---|
-| Pod | `app/obsidianai/compose.yaml` — sidecar + one app container (FastAPI `:8100` **in-pod only** + the serial worker, entrypoint `wait -n`), `network_mode: service:sidecar`, no inbound. msa2. |
+| Pod | `app/obsidianai/compose.yaml` — sidecar + one app container (FastAPI `:8100` **in-pod only** + the worker's two serial lanes (ADR-0055), entrypoint `wait -n`), `network_mode: service:sidecar`, no inbound. msa2. |
 | Host wiring | `hosts/msa2/services.nix` (`manamesh.pods.obsidianai`, the `obsidianai-pod.env` sops template, `DOCKER_CONFIG`, `/var/lib/obsidianai` tmpfiles uid 1000). |
 | Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, `infra`→**manamesh-vault** (writable notes; + manamesh/manamesh ro at `_config/`, ADR-0034). |
 | Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |

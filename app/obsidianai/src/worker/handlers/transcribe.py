@@ -53,12 +53,12 @@ class _KeepAliveAdapter(requests.adapters.HTTPAdapter):
         return super().init_poolmanager(*args, **kwargs)
 
 
-# Module-level session for the Whisper POST. Worker is single-threaded
-# so a shared session is safe; pooling and connection reuse benefits are
-# minor here (one request per job) but the keepalive adapter is the
-# whole point. Only the long-running POST goes through this session —
-# the audio download is a localhost call and doesn't need keepalive
-# tuning.
+# Module-level session for the Whisper POST. Only the transcription lane's
+# single thread runs transcribe/create_room jobs (ADR-0055), so a shared
+# session is safe; pooling and connection reuse benefits are minor here
+# (one request per job) but the keepalive adapter is the whole point. Only
+# the long-running POST goes through this session — the audio download is
+# a localhost call and doesn't need keepalive tuning.
 _whisper_session = requests.Session()
 _whisper_session.mount("http://", _KeepAliveAdapter())
 _whisper_session.mount("https://", _KeepAliveAdapter())

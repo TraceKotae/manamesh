@@ -390,10 +390,25 @@ class Database:
         await self.db.commit()
         return job
 
-    async def get_pending_job(self) -> Job | None:
-        rows = await self.db.execute_fetchall(
-            "SELECT * FROM jobs WHERE status='pending' ORDER BY created_at ASC LIMIT 1"
-        )
+    async def get_pending_job(self, types: list[str] | None = None) -> Job | None:
+        """Oldest pending job, optionally restricted to the given job types.
+
+        Each worker lane polls with its own type set (ADR-0055), so the
+        transcription lane drains FIFO among its own jobs instead of queueing
+        behind a multi-hour claude-lane job. No filter = the global FIFO.
+        """
+        if types:
+            placeholders = ",".join("?" * len(types))
+            rows = await self.db.execute_fetchall(
+                "SELECT * FROM jobs WHERE status='pending' "
+                f"AND type IN ({placeholders}) "
+                "ORDER BY created_at ASC LIMIT 1",
+                tuple(types),
+            )
+        else:
+            rows = await self.db.execute_fetchall(
+                "SELECT * FROM jobs WHERE status='pending' ORDER BY created_at ASC LIMIT 1"
+            )
         return _row_to_job(rows[0]) if rows else None
 
     async def claim_job(self, job_id: str) -> bool:

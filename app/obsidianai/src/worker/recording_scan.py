@@ -7,14 +7,15 @@ OWN per-repo working clones under config.recording_scan_root — never the
 worker's read-write job clones — so it never races the job thread's git.
 
 Per file the backend replies:
-  - created   -> a SQLite job now exists; the serial polling_loop will run it.
+  - created   -> a SQLite job now exists; the serial claude lane will run it.
   - exists    -> an active job is already queued/processing; skip.
   - escalated -> it has failed too many times; move the file pending->failed/
                  and notify Daniel (the move stops it being re-scanned).
   - error     -> transport failure; skip, retry next cycle.
 
-Only ENQUEUEING happens here; the existing usage-gated serial polling_loop is
-what actually RUNS jobs, so the FIFO + usage gate + retry semantics are honoured.
+Only ENQUEUEING happens here; the usage-gated serial claude lane (ADR-0055)
+is what actually RUNS jobs, so the FIFO + usage gate + retry semantics are
+honoured.
 """
 import json
 import logging

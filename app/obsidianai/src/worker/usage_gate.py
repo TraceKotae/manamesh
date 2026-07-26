@@ -23,10 +23,11 @@ logger = logging.getLogger(__name__)
 UNPAUSE_FILE = Path("/data/usage-unpause")
 
 # Thresholds (utilization percentage). Lowered for ADR-0038: agentic recording
-# jobs share this serial FIFO + the account-wide subscription budget, so the
-# portal yields the top headroom (5h: 80, 7d: 95) to leave room for interactive
-# chat + the rest of the estate. `!unpause` (global, 6h) is the "process now"
-# override for back-catalog runs.
+# jobs share the serial claude-lane FIFO + the account-wide subscription
+# budget, so the portal yields the top headroom (5h: 80, 7d: 95) to leave room
+# for interactive chat + the rest of the estate. `!unpause` (global, 6h) is
+# the "process now" override for back-catalog runs. The gate pauses the claude
+# lane only — the transcription lane runs ungated (ADR-0055).
 THRESHOLD_5H = 80
 THRESHOLD_7D = 95
 

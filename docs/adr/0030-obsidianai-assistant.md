@@ -5,6 +5,7 @@
 - Deciders: Daniel
 - Amends: 0027 (the Claude-token boundary), 0029 (the @svc-admin sole-admin rule)
 - Amended: 2026-07-22 — startup vault indexing no longer races the NetBird sidecar: the clone+reindex moved out of `lifespan` into a task that waits on the bot's first successful sync (`main.index_vaults_after_first_sync`, bounded retries) — the vault-index sibling of the orchestrator-room race fix, closing the last KNOWN-DEFERRED entry from 2026-06-20.
+- Amended: 2026-07-26 — ADR-0055: the single serial worker loop becomes two serial lanes over the one queue (transcription: `transcribe`+`create_room`, ungated; claude: everything else, usage-gated), so voice messages transcribe while a multi-hour agentic job runs.
 
 ## Context
 
