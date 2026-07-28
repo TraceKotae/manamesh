@@ -15,16 +15,28 @@ on:
         type: choice
         options: [info, debug]
         default: info
+  # THE REBASE PUMP (ADR-0056 amendment, 2026-07-28): every merge advances main and puts the
+  # rest of the bot queue behind-base — and only a Renovate run rebases them (rebaseWhen:
+  # behind-base-branch). Without this trigger the train's throughput was capped at one merge
+  # per DISCOVERY run (~2/day); with it, each merge immediately re-bases the survivors, their
+  # checks re-run, and the next hourly tick merges the next item — throughput becomes
+  # one-per-tick. Renovate stays the ONLY writer of its branches (a GitHub update-branch call
+  # from the train would mark them human-modified and wedge Renovate's management — rejected).
+  # The concurrency group below dedupes burst merges into running + newest-pending; superseded
+  # pending runs show as canceled, which is expected and harmless. No self-trigger loop:
+  # Renovate never pushes to main.
+  push:
+    branches: [main]
   schedule:
     # Twice daily, nominal 04:05 + 12:05 UTC (ADR-0056; was 03:23, before that 05:00).
+    # These are the DISCOVERY runs (new upstream versions on quiet days); the rebase pump
+    # above owns un-stranding, so their exact timing matters even less than before.
     # Drift reality: GitHub delivers crons 3–4h late under load (03:23 fired 06:17–07:19;
     # 05:00 fired 07:19–07:35 and killed the first live Friday's windows). Nothing depends
     # on the exact hour anymore — renovate.json carries no schedule windows except the
     # Friday lockfile — so drift is harmless. 04:05 = nominally after the kopia window
     # (03:05–03:55; intent-documentation only — the ENFORCED backups-before-merges coupling
-    # is the train's 07:00 merge floor + its backups/nightly-green preflight). 12:05 exists
-    # so rebaseWhen can re-push the day's second queue item and the train lands it inside
-    # the same 07:00–17:00 window instead of tomorrow.
+    # is the train's 07:00 merge floor + its backups/nightly-green preflight).
     - cron: "5 4,12 * * *"
 
 permissions:

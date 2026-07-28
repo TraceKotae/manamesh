@@ -52,8 +52,14 @@ and judgment-requiring packages stay human.**
    *enforced* updates-after-backups coupling stays estate-side, where it already lives:
    the train's merge floor is 07:00 UTC (hours past the backup window) and its preflight
    requires every Gatus endpoint green, `backups/nightly` included — a failed backup night
-   parks the train on its own. The 12:05 run exists so a same-day rebase can un-strand the
-   queue's second item; without it the train tops out at one landing per day.
+   parks the train on its own. *(Amended same day: originally the 12:05 run also existed to
+   un-strand the queue's second item — a ~2-merges/day cap Daniel rejected on sight. The
+   cap's real cause was rebase scarcity, so renovate.yml now additionally runs on every
+   push to `main` — the rebase pump: each merge immediately re-bases the stranded
+   remainder and the train lands one item per hourly tick, ~10/day in-window. Renovate
+   remains the only writer of its branches; GitHub's update-branch API from the train was
+   rejected because a foreign commit marks the branch human-modified and wedges Renovate.
+   The crons are pure discovery cadence now.)*
 4. **Safe-t1 handover.** The train's eligible set widens from {t0, `pin/*`} to
    {t0, `pin/*`, t1} — under the *unchanged* path gate: deploy-spec-only diffs (`app/`,
    `.github/workflows/`, `ci/`), zero image-input paths. That gate is exactly what splits
