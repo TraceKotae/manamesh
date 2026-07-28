@@ -18,11 +18,14 @@ LOG="$BOOTFS/reaper-log.txt"
 
 # Ordered. msa2 first (nas's NFS consumer — ADR-0021: nas's own shutdown hangs while
 # msa2 still holds the hard mount), then nas, then kopia (independent; usually already
-# off once Phase 10 lands). Format: name:mesh-ip:dark-deadline-seconds.
+# off once Phase 10 lands), then nixci (the CI host, ADR-0057 — fully independent and
+# stateless, so it goes last to leave the estate-critical order untouched; its runner
+# is ephemeral, an interrupted job just re-queues). Format:
+# name:mesh-ip:dark-deadline-seconds.
 # Mesh IPs are PINNED (the reaper is not in the DNS zone distribution) — re-pin if a
 # host ever re-enrolls. A new host: add it here in dependency order (the hosts
 # aggregate already grants the policy path).
-TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300"
+TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300"
 
 log() {
   local line

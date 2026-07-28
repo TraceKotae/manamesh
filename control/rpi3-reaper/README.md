@@ -2,8 +2,9 @@
 
 A Raspberry Pi 3 ("**reaper**") that is normally **powered off** on a controlled power
 source. **Power-on is the trigger**: an armed boot gracefully powers off
-**msa2 → nas → kopia** (dependency order, each verified dark before the next —
-ADR-0021), self-updates, and powers itself off. A disarmed boot provisions/updates and
+**msa2 → nas → kopia → nixci** (dependency order, each verified dark before the next —
+ADR-0021; nixci is the independent CI host, ADR-0057, killed last), self-updates, and
+powers itself off. A disarmed boot provisions/updates and
 stays up. Like `control/rpi5/`, this is a sanctioned imperative island (ADR-0020/0022):
 Raspberry Pi OS, everything here repo-tracked, the SD fully reproducible via
 `flash.sh`. Everything off the Pi (mesh identity, the hosts' poweroff-only user) is
@@ -73,7 +74,14 @@ Once or twice a year, deliberately power it on while present: a real mission is 
 test, the package refresh, and the rot check in one. The mission's own apt step at run
 N covers run N+1. After a drill/mission, power the fleet back up **in reverse order:
 nas before msa2** (kopia wakes itself at 03:00 once Phase 10 lands — accepted
-"let-wake", ADR-0026).
+"let-wake", ADR-0026). nixci is order-independent: press its power button whenever —
+it recovers unattended (ephemeral runner re-registers, missed CI jobs simply re-queue).
+
+⚠ The mission script is **baked on the card**, not pulled from the repo: after editing
+`reaper-mission.sh` here, refresh the card — either `flash.sh --bake-only` with the
+card pulled, or during an armed run's patch window copy the repo version over
+`/usr/local/bin/reaper-mission` on the Pi (mode 755). The repo is the source of
+truth; the card lags until one of those happens.
 
 To make the **next** power-on a maintenance boot instead of a mission, disarm during
 the patch window (`ssh root@<mesh-ip> rm /boot/firmware/reaper-armed`) — or pull the
@@ -82,7 +90,7 @@ card and delete the flag from any machine. Re-arm with `touch` when done.
 ## Recovery
 
 - **Re-pin mesh IPs** in `reaper-mission.sh` if a host ever re-enrolls (currently
-  msa2 100.94.12.253, nas 100.94.1.94, kopia 100.94.4.51).
+  msa2 100.94.12.253, nas 100.94.1.94, kopia 100.94.4.51, nixci 100.94.167.39).
 - **Wiped/lost Pi:** `tofu taint netbird_setup_key.reaper && sudo manamesh-tofu apply`
   on the rpi5 (standard DR re-mint), generate a fresh keypair, update
   `manamesh.reaperTarget.publicKey`, re-run `flash.sh`.

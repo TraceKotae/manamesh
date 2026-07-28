@@ -4,6 +4,7 @@
 - Date: 2026-06-11
 - Deciders: Daniel
 - Amended: 2026-06-12 — armed missions end with a **1-hour online patch window** after the self-update (mesh-reachable, `admin → reaper:22`) before the final poweroff, so the reaper itself can be fixed/disarmed while the estate is down; skippable via `reaper-no-linger` on the boot partition. The ends-powered-off invariant stands, shifted by the window (unit ceiling raised accordingly).
+- Amended: 2026-07-28 — **nixci joins the targets** (the anticipated fourth host: ADR-0057's dedicated CI runner). Killed **last** — fully independent and stateless (an interrupted CI job just re-queues), so the estate-critical msa2 → nas → kopia order is untouched; deadline 300 s, mesh IP pinned 100.94.167.39, policy path free via the `hosts` aggregate. nixci accepts the identity through its own repo's copy of `modules/reaper-target.nix` (standalone flake — a reaper key rotation must update both copies). Revival is order-independent: a power press, unattended recovery. The card must be refreshed to pick up the new target (patch-window copy or `flash.sh --bake-only` — the mission script is baked, not pulled).
 
 ## Context
 
