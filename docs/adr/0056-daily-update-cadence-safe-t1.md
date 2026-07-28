@@ -1,0 +1,105 @@
+# 56. Daily update cadence + safe-t1 handover (the train's second dial)
+
+- Status: Accepted
+- Date: 2026-07-28
+- Deciders: Daniel
+- Amends: ADR-0049 (the weekend shape — Friday t0 batches; exercises its "a later phase
+  hands the train t1 merges" clause)
+
+## Context
+
+Three findings from the first full ADR-0049 week (2026-07-21 → 07-27):
+
+1. **The train never merged anything — a config/design mismatch, not a malfunction.** Its
+   eligibility gate skips any PR behind current `main` ("stale base — renovate re-push
+   soon"), but `renovate.json` set no `rebaseWhen`, and Renovate's default rebases only on
+   *conflict* (this repo deliberately has no branch protection and no Renovate automerge,
+   so `auto` degrades to `conflicted`). The Friday t0 batches (#608, #611) went behind
+   `main` the moment unrelated work merged and stayed permanently ineligible; two daily
+   discovery runs rebased nothing. `update-guide.md`'s "Renovate force-pushes each branch
+   in place, so PRs never go stale" described an intent the config never implemented. The
+   failure is structural: any batch strands as soon as anything else lands first —
+   including the train's own first merge stranding the second batch item.
+2. **Friday batching concentrates risk and restarts where they hurt.** The weekend-shape
+   rationale ("a batch's fallout should land when there is time to care") predates the
+   verification depth built the same week — deploy-reporter, function-level probes,
+   flow-outcome heartbeats. Breakage now pages within minutes and a bad commit quarantines
+   itself; weekday fallout is an evening non-event. Meanwhile the batch delays the digest
+   *security* stream by up to 7 days, restarts many pods in one morning, and parks any
+   fallout at the weekend's doorstep.
+3. **GitHub cron drift is 3–4 h, not ~2.5 h.** Post-#605 actuals on the 03:23 slot:
+   06:17–07:19. Any design that needs a cron to hit a window is fragile — the before-10am
+   Friday windows survived on drift magnitude, and "the queue materializes before the
+   06:37-Berlin briefing" is unreachable by cron placement at all.
+
+Separately: t0 was never the human load. The accumulating weekly labor is **t1**, and
+ADR-0049 explicitly reserved the dial: "a later phase hands the train t1 merges."
+
+## Decision
+
+**Updates flow daily; the train merges everything whose failure modes are machine-visible
+AND whose diff is deploy-spec-only. The dashboard (t2), the rebuild→pin two-phase class,
+and judgment-requiring packages stay human.**
+
+1. **t0 goes daily.** The Friday schedules on both t0 batch rules are dropped; digest
+   refreshes and CI-action pins arrive whenever discovery finds them, and the train merges
+   them the same morning. The rolling batch branches stay (a day's batch is small).
+   `lockFileMaintenance` stays weekly Friday — it is t2 and benefits from weekend review.
+2. **`rebaseWhen: behind-base-branch` (global).** Renovate re-pushes any bot branch behind
+   `main` on its next run; the train's stale-base skip becomes a wait, not a deadlock.
+3. **Discovery cron 03:23 → 04:05 *and* 12:05 UTC.** Nominally after the kopia window
+   (03:05–03:55) — but cron order is documentation, not enforcement, under drift. The
+   *enforced* updates-after-backups coupling stays estate-side, where it already lives:
+   the train's merge floor is 07:00 UTC (hours past the backup window) and its preflight
+   requires every Gatus endpoint green, `backups/nightly` included — a failed backup night
+   parks the train on its own. The 12:05 run exists so a same-day rebase can un-strand the
+   queue's second item; without it the train tops out at one landing per day.
+4. **Safe-t1 handover.** The train's eligible set widens from {t0, `pin/*`} to
+   {t0, `pin/*`, t1} — under the *unchanged* path gate: deploy-spec-only diffs (`app/`,
+   `.github/workflows/`, `ci/`), zero image-input paths. That gate is exactly what splits
+   t1: compose-only version bumps ride the train; build-input groups
+   (Dockerfile/app-src → GitLab rebuild → `pin/<svc>`) remain the human two-phase class.
+   Merge order per tick: pins first (they complete an in-flight two-phase update), then t0
+   (the security stream), then t1; oldest first within a class.
+5. **`update/t1-manual` — auto-created, never train-merged:** `factoriotools/factorio` and
+   `ghcr.io/felddy/foundryvtt` (a version bump bounces a game pod; occupancy is human
+   knowledge the train does not have — ADR-0049's "game-server special rules" carried
+   forward), plus `jamesread/olivetin` (two phantom-tag incidents, #539/#615 — "does the
+   release actually exist" is a human check). These PRs still auto-create post-soak and
+   are merged at leisure, exactly like t1 before this ADR. The train treats the label as a
+   veto even if `update/t1` is also present.
+6. **The daily nag and the briefing follow the split.** The train's once-daily "waiting on
+   you" list and the briefing's "yours" bucket now mean: t2, build-input t1, and
+   t1-manual. Safe t1s are counted and spoken as the train's own queue.
+
+## Consequences
+
+- The human loop shrinks to: t2 dashboard decisions, build-input two-phase passes,
+  game-server/olivetin versions, and reading receipts. Fridays keep only the lockfile
+  review; there is no batch day anymore.
+- The digest security stream lands within ~a day of upstream instead of within a week.
+- The serial invariant is untouched: one merge per tick, one item in flight, 15-minute
+  soak, estate-green preflight. Daily cadence just gives the walker more chances to walk.
+- Renovate now force-pushes rebases whenever `main` moves, so open bot PRs re-run
+  flake-check a few extra times a day. Accepted.
+- The train remains exactly as blind as Gatus (ADR-0049): services with coverage gaps keep
+  their build-input updates human via the path gate — nothing widens for them.
+- The maiden train merge is still an unexercised code path (PUT `/merge`, Workflows-RW
+  token). First live proof expected the morning after this lands: rebased #608, then #611.
+
+## Alternatives considered
+
+- **Event-driven "Renovate after backups"** (estate fires `workflow_dispatch` when kopia
+  finishes) — rejected: deploy hosts stay read-only toward GitHub (ADR-0031/0049 posture),
+  and the merge-side gates already enforce the ordering that matters. A cron nudge plus
+  the existing preflight is the whole requirement.
+- **Ungrouping t0 into per-image PRs** for perfect attribution — rejected for now: the
+  batch is the long-sanctioned digest class, and a daily batch is small enough that
+  attribution is rarely ambiguous.
+- **Full t1 handover including rebuild→pin cycles** — deferred, per ADR-0049's own
+  promotion rule (proven operation buys automation): the train should land safe t1s for a
+  while first, and driving GitLab rebuilds + pin-chasing is its own design (the GitLab
+  19.2.0 one-service-per-push regression lives exactly there).
+- **Keeping Friday t0 but fixing only the rebase** — rejected: it repairs the deadlock but
+  keeps the concentrated restarts, the delayed security stream, and the window-vs-drift
+  fragility for no benefit the estate still needs.

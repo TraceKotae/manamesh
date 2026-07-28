@@ -10,22 +10,24 @@ Renovate PR  →  double-check  →  merge  →  wait for the deploy to land  �
 
 One update per pass. **Never start the next until the previous has fully landed** — and "landed" means verified working, not merged (see the checklist below).
 
-## How Renovate works now (since 2026-07-21 — tiered, ADR-0049)
+## How Renovate works now (tiered since 2026-07-21, ADR-0049; daily + safe-t1 since 2026-07-28, ADR-0056)
 
-Discovery runs **daily at 05:00 UTC**. Every update carries a tier label, and the tier decides who does what:
+Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons by hours, and since ADR-0056 nothing depends on the exact hour). Every update carries a tier label, and the tier plus the **shape of the diff** decide who does what:
 
 | You see | Tier | Who acts |
 |---|---|---|
-| PR labeled `update/t0` (weekly Friday digest/action batches) | t0 | **The train** merges it when the estate is healthy, verifies the landing, posts a Matrix receipt |
+| PR labeled `update/t0` (rolling digest/action batches, daily) | t0 | **The train** merges it when the estate is healthy, verifies the landing, posts a Matrix receipt |
 | PR from `manamesh-pinbot[bot]` (`pin/<svc>`) | — | **The train** (completes the two-PR cadence; no second human pass) |
-| PR labeled `update/t1` (version minors/patches, per-service build-input groups) | t1 | **You merge whenever** — no tick, no babysitting; the train chases the landing and reports the verdict |
+| PR labeled `update/t1` with a compose-only diff (service version minors/patches) | t1 | **The train**, same as t0 (ADR-0056). The deploy-spec-only path gate is what qualifies it |
+| PR labeled `update/t1` touching build inputs (`renovate/*-build-inputs` branches) | t1 | **You merge whenever** — it starts the two-pass rebuild+pin cycle the train doesn't drive; the train chases the landing and reports the verdict |
+| PR labeled `update/t1-manual` (factorio, foundry, olivetin) | t1 | **You merge whenever** — games need occupancy judgment, olivetin needs the release-actually-exists check (#539/#615). Never train-merged |
 | Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, kokoro, flake.lock. Nothing on it ever automerges |
 
 - The **morning briefing speaks this queue** every day (~07:15, the `Updates` section — ADR-0046 source #3): your outstanding PRs, the unticked dashboard, what the train handles alone, and whether the train is stopped.
 - Version updates soak `minimumReleaseAge: 3 days` before a PR appears (yanked releases usually never arrive at all). Digest refreshes are exempt — they're the base-security stream.
 - Build inputs group **per service, not per dependency** — a fastapi release = one PR per service, each a single rebuild+pin cycle, each safe under the GitLab 19.2.0 one-service-per-push constraint.
-- To open a ticked t2 item's PR immediately instead of waiting for the next 05:00 run: `gh workflow run renovate.yml`.
-- Renovate force-pushes each branch in place, so **PRs never go stale** — an out-of-date PR is rebased onto current `main` on the next run.
+- To open a ticked t2 item's PR immediately instead of waiting for the next scheduled run: `gh workflow run renovate.yml`.
+- Renovate force-pushes each branch in place, so **PRs never go stale** — an out-of-date PR is rebased onto current `main` on the next run (`rebaseWhen: behind-base-branch`, explicit since ADR-0056: the default only rebased on *conflict*, which left behind-main PRs permanently ineligible for the train and starved it its entire first week).
 
 Everything below this line is the **t2 loop** (and what the train does, mechanized, for t0): it is unchanged in substance — one at a time, landed means verified.
 

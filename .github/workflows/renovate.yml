@@ -16,15 +16,16 @@ on:
         options: [info, debug]
         default: info
   schedule:
-    # Daily 03:23 UTC (ADR-0049; was 05:00): discovery is cheap (~1.5 min) and the tiered
-    # queue makes arrival frequency a freshness knob, not a human-load knob — the day's
-    # queue exists before the 06:37-Berlin briefing and the train's 07:00–17:00 UTC window.
-    # T2 security stops surface overnight instead of waiting for a Friday.
-    # 03:23, not 05:00: GitHub delivers on-the-hour crons under load — every 05:00 run of
-    # 2026-07-21..25 actually fired 07:19–07:35, which missed renovate.json's before-6am
-    # Friday windows (first live Friday = no t0 batch, no lockfile PR) and postdated the
-    # briefing. An off-peak pre-dawn minute keeps even a drifted run inside both.
-    - cron: "23 3 * * *"
+    # Twice daily, nominal 04:05 + 12:05 UTC (ADR-0056; was 03:23, before that 05:00).
+    # Drift reality: GitHub delivers crons 3–4h late under load (03:23 fired 06:17–07:19;
+    # 05:00 fired 07:19–07:35 and killed the first live Friday's windows). Nothing depends
+    # on the exact hour anymore — renovate.json carries no schedule windows except the
+    # Friday lockfile — so drift is harmless. 04:05 = nominally after the kopia window
+    # (03:05–03:55; intent-documentation only — the ENFORCED backups-before-merges coupling
+    # is the train's 07:00 merge floor + its backups/nightly-green preflight). 12:05 exists
+    # so rebaseWhen can re-push the day's second queue item and the train lands it inside
+    # the same 07:00–17:00 window instead of tomorrow.
+    - cron: "5 4,12 * * *"
 
 permissions:
   contents: read

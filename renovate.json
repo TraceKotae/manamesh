@@ -1,11 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "TIERED QUEUE since 2026-07-21 (ADR-0049) — every update carries a tier label, and the tier decides its gate. update/t0 = runtime digest refreshes + CI action pins, batched into weekly Friday PRs, NO dashboard tick (the gate is the update-train's estate-health preflight + post-landing verification, never a green flake-check alone — nix never opens compose.yaml, so CI green cannot vouch for a digest). update/t1 = version minors/patches and per-service build-input groups: the PR auto-creates on discovery after the release soak; a human merges at leisure (the train verifies the landing and posts the verdict; a later ADR-0049 phase hands it the merge too). update/t2 = the dashboard's Pending Approval list — majors, required-stop chains, the risk list below. THE DASHBOARD IS NOW PURELY THE T2 RISK QUEUE: if it is on issue #3, it is yours; nothing on it ever automerges.",
+    "TIERED QUEUE since 2026-07-21 (ADR-0049) — every update carries a tier label, and the tier decides its gate. update/t0 = runtime digest refreshes + CI action pins, batched into weekly Friday PRs, NO dashboard tick (the gate is the update-train's estate-health preflight + post-landing verification, never a green flake-check alone — nix never opens compose.yaml, so CI green cannot vouch for a digest). update/t1 = version minors/patches and per-service build-input groups: the PR auto-creates on discovery after the release soak; since ADR-0056 the SPLIT IS BY DIFF — a deploy-spec-only t1 (compose version bump) is MERGED BY THE TRAIN under the same estate-health gate as t0, while a build-input t1 (Dockerfile/app-src -> rebuild -> pin) stays a human two-phase pass; the train verifies and receipts every landing either way. update/t1-manual = auto-created but NEVER train-merged (game-server versions need occupancy judgment; olivetin needs the phantom-tag release-existence check — see that rule). update/t2 = the dashboard's Pending Approval list — majors, required-stop chains, the risk list below. THE DASHBOARD IS NOW PURELY THE T2 RISK QUEUE: if it is on issue #3, it is yours; nothing on it ever automerges.",
     "History, kept because the reasoning still binds: the stock rate limits metered 2 PRs/week and jammed at 10 open, splitting the dashboard by saturation order with zero risk signal (#513 replaced them with approval-for-everything on 2026-07-20 — right fix for the rationing pathology, but it put trivial digest refreshes behind the same tick as a GitLab security stop, and the 2026-07-20 backlog-clearing session cost a full day of serial babysitting). Tiering keeps #513's insight — the dashboard as the deliberate gate — and scopes it to the updates that deserve deliberation.",
-    "Per-service grouping (a reversal of the earlier 'no grouping' stance, deliberately narrow): build inputs group by SERVICE DIRECTORY, not by dependency, so a fastapi release arrives as four single-service PRs instead of one four-service push — each is one rebuild+pin cycle, and one-service-per-push is the proven-safe shape under the GitLab 19.2.0 rules:changes regression. This does NOT throttle rebuilds (craig-update-mechanism.md §6 still binds: an honest rebuild beats a bespoke exception); it only packages them per service. Runtime digest refreshes batch weekly because that is the long-sanctioned batch class (update-guide.md §Batching), now with a fixed FRIDAY cadence (2026-07-21 evening amendment: Daniel's rhythm is weekend-shaped, not company-shaped — a batch's fallout, if any, should land when there is time to care).",
+    "Per-service grouping (a reversal of the earlier 'no grouping' stance, deliberately narrow): build inputs group by SERVICE DIRECTORY, not by dependency, so a fastapi release arrives as four single-service PRs instead of one four-service push — each is one rebuild+pin cycle, and one-service-per-push is the proven-safe shape under the GitLab 19.2.0 rules:changes regression. This does NOT throttle rebuilds (craig-update-mechanism.md §6 still binds: an honest rebuild beats a bespoke exception); it only packages them per service. Runtime digest refreshes batch DAILY since ADR-0056 (still the long-sanctioned batch class of update-guide.md §Batching — a day's batch is small): the weekly Friday cadence concentrated many pod restarts into one morning, delayed the digest SECURITY stream by up to 7 days, and parked fallout at the weekend's doorstep — a rationale that predated the deploy-reporter/probe/heartbeat depth which now pages breakage within minutes on any weekday.",
     "minimumReleaseAge 3 days on version updates (not digests): daily discovery + a 3-day soak means a yanked/broken same-day release is usually replaced before it ever becomes a PR, and the worst supply-chain bursts age out in public first. The CVE-lag trade-off accepted in #513's write-up still holds (mesh-only estate, no public ingress) — and daily runs shrink DISCOVERY lag for T2 security stops from up-to-7-days to overnight.",
-    "Cadence: renovate.yml runs daily 03:23 UTC (was 05:00 — GitHub cron drift delivered every 05:00 run at ~07:30, outside the before-6am Friday windows this file used to carry and after the morning briefing; 2026-07-24, the first live Friday, produced no t0 batch and no lockfile PR). The queue materializes before the 06:37-Berlin briefing; the train works 07:00-17:00 UTC. The Friday windows below are 'before 10am' so even a badly-drifted run still lands inside them. lockFileMaintenance is weekly (Friday — reviewed over the weekend) so nixpkgs-unstable's daily drift does not park a permanently-pending dashboard item.",
+    "Cadence: renovate.yml runs twice daily, nominal 04:05 and 12:05 UTC (ADR-0056) — after the kopia backup window (03:05-03:55) by intent, though cron ORDER is documentation only: GitHub drift is 3-4h in practice (the 03:23 slot fired 06:17-07:19; the 05:00 era before it 07:19-07:35, which is what killed the first live Friday's windows, 2026-07-24). The gates that actually sequence updates-after-backups are estate-side and unchanged: the train merges only 07:00-17:00 UTC, and its preflight requires every Gatus endpoint green INCLUDING backups/nightly — a failed backup night parks the train by itself. No schedule windows remain on t0 (windows existed to shape Fridays and were exactly what drift kept missing); the 12:05 run exists so a rebase can un-strand the day's second queue item. rebaseWhen behind-base-branch keeps every bot branch on current main — the train's eligibility gate requires it (first-week lesson: the default rebases on CONFLICT only, so behind-main t0 batches sat permanently ineligible and the train merged nothing all week). lockFileMaintenance stays weekly (Friday — reviewed over the weekend) so nixpkgs-unstable's daily drift does not park a permanently-pending dashboard item.",
     "Risk list (stays dashboard-gated): gitlab-ee/gitlab-runner versions (required-stop chains + the CI-regression landmine), kestra + its podman sandbox base versions (/ping lies about flows — the 1.3.28 uid saga; promote to t1 only after its flow-outcome heartbeats have soaked), netbirdio/netbird EVERYTHING (a :latest digest bump is an invisible version jump rolling 26 pods — the 2026-07-20 one was secretly 0.73.2->0.74.7; retag to real version tags + split a hello canary group to promote), kokoro EVERYTHING (5.4 GB pull vs the 5-minute pod-start timeout — promote once the deploy pre-pull lands, KNOWN-DEFERRED-TODOS). Promotion is a one-rule PR here, earned by observability coverage (ADR-0049's promotion rule), never a silent drift.",
     "Workflow: t2 = tick the dashboard, then `gh workflow run renovate.yml` to open the PR immediately. t0/t1 PRs appear on their own; recognize ownership by label."
   ],
@@ -20,6 +20,7 @@
   "dependencyDashboardApproval": true,
   "prHourlyLimit": 0,
   "prConcurrentLimit": 0,
+  "rebaseWhen": "behind-base-branch",
   "labels": ["dependencies"],
   "lockFileMaintenance": {
     "enabled": true,
@@ -65,21 +66,19 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
-      "description": "T0 — runtime digest refreshes: ONE weekly Friday batch PR, no dashboard tick (ADR-0049; the sanctioned batch class of update-guide.md §Batching with a fixed cadence). netbird + kokoro excluded — they are re-gated to t2 at the end of this list, and excluding them here also keeps them out of the batch branch.",
+      "description": "T0 — runtime digest refreshes: ONE rolling batch PR, daily since ADR-0056 (was weekly Friday), no dashboard tick. netbird + kokoro excluded — they are re-gated to t2 at the end of this list, and excluding them here also keeps them out of the batch branch.",
       "matchManagers": ["docker-compose"],
       "matchUpdateTypes": ["digest"],
       "matchPackageNames": ["!netbirdio/netbird", "!ghcr.io/remsky/kokoro-fastapi-cpu"],
       "groupName": "runtime image digest refreshes",
-      "schedule": ["before 10am on friday"],
       "dependencyDashboardApproval": false,
       "addLabels": ["update/t0"]
     },
     {
-      "description": "T0 — GitHub Actions digest/pin refreshes: CI-only surface, no pod impact; same weekly Friday batch cadence.",
+      "description": "T0 — GitHub Actions digest/pin refreshes: CI-only surface, no pod impact; same rolling daily batch (ADR-0056).",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["digest", "pin", "pinDigest"],
       "groupName": "ci action digest pins",
-      "schedule": ["before 10am on friday"],
       "dependencyDashboardApproval": false,
       "addLabels": ["update/t0"]
     },
@@ -91,11 +90,20 @@
       "addLabels": ["update/t0"]
     },
     {
-      "description": "T1 — routine version minors/patches of service images in compose: the PR auto-creates on discovery after the soak; a human merges at leisure, the train verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Risk-listed packages re-gated below.",
+      "description": "T1 — routine version minors/patches of service images in compose: the PR auto-creates on discovery after the soak; the TRAIN merges it (deploy-spec-only diff, ADR-0056), and verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Risk-listed packages re-gated below; judgment-requiring packages carved out to the t1-manual rule next.",
       "matchManagers": ["docker-compose"],
       "matchUpdateTypes": ["minor", "patch"],
+      "matchPackageNames": ["!factoriotools/factorio", "!ghcr.io/felddy/foundryvtt", "!jamesread/olivetin"],
       "dependencyDashboardApproval": false,
       "addLabels": ["update/t1"]
+    },
+    {
+      "description": "T1-MANUAL — auto-created like t1, NEVER train-merged (ADR-0056): factorio + foundry version bumps bounce a game pod and occupancy is human knowledge the train doesn't have (ADR-0049's game-server special rules carried forward); olivetin ships Docker tags without GitHub releases (#539, #615 — two phantoms in three weeks) and the release-existence check is human. Merge at leisure with update-guide.md step 2; the train treats this label as a veto.",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": ["factoriotools/factorio", "ghcr.io/felddy/foundryvtt", "jamesread/olivetin"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "dependencyDashboardApproval": false,
+      "addLabels": ["update/t1-manual"]
     },
     {
       "description": "T1 — claude build inputs grouped PER SERVICE, not per dependency (ADR-0049): one PR = one service = one rebuild+pin cycle = one-service-per-push, the proven-safe shape under the GitLab 19.2.0 rules:changes regression (a fastapi release becomes four single-service PRs instead of one four-service push, reproducing the hand-authored #548 optimum automatically). Majors excluded -> the dashboard.",
