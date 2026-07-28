@@ -1,8 +1,15 @@
 # 24. Self-hosted GitHub runner on msa2 for a fast build gate (with cloud fallback)
 
-- Status: Accepted (2026-06-10 — Phase 6.5 implemented, gate passed)
+- Status: Superseded by ADR-0057 (2026-07-28; was: Accepted 2026-06-10 — Phase 6.5
+  implemented, gate passed)
 - Date: 2026-06-09
 - Deciders: Daniel
+- **Superseded 2026-07-28 (ADR-0057):** every workflow job moved to the dedicated CI
+  host `nixci` — the msa2 runner, the `pick` router, and the billable cloud floor all
+  retire (the floor's replacement is a break-glass `workflow_dispatch` runner
+  override). The sandbox idiom this ADR proved (ephemeral + DynamicUser + masked PAT
+  + queue-on-busy serialization) carries over to nixci verbatim; the docker-less
+  safety condition inverts there deliberately — see ADR-0057.
 - **Amended 2026-06-10 (Phase 6.5, implemented):** router semantics are **queue-on-busy**
   (Daniel's call) — `pick` routes to msa2 whenever an **online** `msa2-nix` runner exists,
   busy included, so gate runs queue and execute **strictly sequentially** on the single

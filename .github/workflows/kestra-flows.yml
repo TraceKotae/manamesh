@@ -6,9 +6,10 @@
 # `kestra flow validate --local` runs SERVERLESS: it scans the image's bundled plugins and validates
 # each flow's syntax AND plugin types offline (proven: good flows => rc 0; a nonexistent plugin type
 # or malformed YAML => rc 1). It needs the FULL (all-plugins) image because the flows use plugin tasks
-# (io.kestra.plugin.scripts.*), not just core — so this runs on cloud (ubuntu-latest ships docker; the
-# msa2 fast-lane gate runner is deliberately docker-less, ADR-0024). The ~2.9 GB image is pulled only
-# when a flow OR the pin changes (the path filter below). The image pin is READ FROM compose.yaml —
+# (io.kestra.plugin.scripts.*), not just core — so this runs on nixci, the docker-capable CI host
+# (ADR-0057; docker-boundness is exactly what used to force this job onto cloud). The ~2.9 GB image is
+# pulled only when a flow OR the pin changes (the path filter below), and then sits in the box's docker
+# cache between runs. The image pin is READ FROM compose.yaml —
 # the single source of truth Renovate bumps — so there is no separate pin to keep in lockstep here.
 #
 # ⭐ KESTRA_CONFIGURATION pins an IN-MEMORY backend (H2). Without it, validating any flow that declares
@@ -47,7 +48,7 @@ concurrency:
 jobs:
   validate:
     name: kestra flow validate
-    runs-on: ubuntu-latest
+    runs-on: nixci
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -60,6 +61,11 @@ jobs:
           # In-memory H2 backend so the validator can build the KV-store bean and validate flows that
           # declare `inputs:` (see the header note). Still serverless — nothing persists. $'...' expands
           # the \n to real newlines (GitHub Actions runs `run:` under bash).
-          docker run --rm \
+          # --user 0:0 (2026-07-28, the nixci maiden run): the checkout lives under the runner
+          # service's hardened runtime dir, so the image's non-root kestra uid gets EACCES on the
+          # bind-mounted /flows (java.nio.file.AccessDeniedException — ubuntu-latest's workdirs
+          # were world-readable, which is why cloud never hit it). Container-root reads regardless
+          # (no userns remap), and validate is a serverless one-shot: nothing persists.
+          docker run --rm --user 0:0 \
             -e KESTRA_CONFIGURATION=$'kestra:\n  repository:\n    type: memory\n  queue:\n    type: memory\n  storage:\n    type: local\n    local:\n      base-path: /tmp/kstore' \
             -v "$PWD/app/kestra-flows":/flows:ro "$img" flow validate --local /flows
