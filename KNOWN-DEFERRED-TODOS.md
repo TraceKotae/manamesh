@@ -55,6 +55,52 @@ default route going through the exit, with no clearnet IPv6 leak.
 
 ---
 
+## msa2 ci-runner module + token cleanup awaits the nixci soak (ADR-0057)
+
+- **Logged:** 2026-07-28
+- **Severity:** low — dead code + one stale secret; no runtime effect. The runner is
+  drained (#635: unit stopped, GitHub registration deleted by hand — a between-jobs stop
+  does NOT trigger the module's graceful post-job deregistration).
+
+**Why deferred.** `hosts/msa2/ci-runner.nix` is kept importable so `manamesh.ciRunner.enable
+= true` remains a one-line PR rollback while nixci soaks as the sole runner (ADR-0057 is
+hours old). Deleting the module the same day the replacement went live would trade the
+estate's cheapest recovery path for tidiness.
+
+**The fix.** After ~a week of green nixci operation: one PR deletes the import, the module,
+and the `github_runner_pat` entry in `secrets/hosts/msa2-github-runner.yaml`; Daniel deletes
+the now-unused **`MSA2_RUNNER_LIST_TOKEN`** repo secret (browser — the `pick` router that
+read it died with #634) and may revoke the msa2 runner PAT itself. Break-glass then rests
+solely on flake-check's `workflow_dispatch` runner override — which is the design.
+
+**Pointers.** ADR-0057 · ADR-0024 (superseded) · #634/#635 · memory `nixci-runner`.
+
+---
+
+## nixci has no host-health push to Gatus
+
+- **Logged:** 2026-07-28
+- **Severity:** medium — the estate's only CI runner is unmonitored. A dead nixci looks
+  like "quiet PR checks" until someone notices queued-forever jobs; no page fires. (The
+  runner unit self-heals via `Restart=always`, and a wedged box still self-updates — but
+  nothing watches the box itself.)
+
+**Why deferred.** Commissioned the same day (ADR-0057); the mesh plumbing is already done —
+`host_nixci` + the `hosts` aggregate (#632) inherit the `hosts → rpi5:8080` Gatus-push
+policy — only the endpoints are missing. Kept out of the commissioning PRs to keep the flip
+reviewable.
+
+**The fix.** Port msa2's `health-publisher.nix` pattern into the standalone
+**TraceKotae/nixci** repo (failed-units + disk push; ⭐ hosts have NO mesh DNS — pin the Pi
+by raw IP/`--resolve`, the `hosts_githubpi` publisher precedent) + add the `hosts_nixci`
+endpoint group to the Pi's Gatus config (manamesh `control/rpi5`, needs the config
+path-watcher reload caveat). Two small PRs, one per repo.
+
+**Pointers.** `hosts/msa2/health-publisher.nix` · `control/rpi5` (#602 self-watch
+precedent) · memory `observability-monitoring` + `nixci-runner`.
+
+---
+
 ## Added functionality (lower tier — wishlist, not deferrals)
 
 Capability the estate doesn't have yet; nothing here is broken, blocked, or urgent. Parked
