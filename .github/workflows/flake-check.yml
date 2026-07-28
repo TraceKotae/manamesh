@@ -58,7 +58,7 @@ jobs:
     # single serial runner is normal and by design.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # nixci is NixOS: nix + flakes are system-level there and the installer would
       # fail. Break-glass cloud path only.
       - uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31.11.0
@@ -78,7 +78,7 @@ jobs:
     name: tofu validate
     runs-on: ${{ inputs.runner || 'nixci' }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
       - run: tofu -chdir=netbird fmt -check
       - run: tofu -chdir=netbird init -backend=false
@@ -98,7 +98,7 @@ jobs:
     name: sops metadata guard
     runs-on: ${{ inputs.runner || 'nixci' }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
           fail=0
           while IFS= read -r f; do
@@ -120,7 +120,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history, or git can't verify the FF lineage (shallow → "fetch first")
       # Non-force push = fast-forward-or-fail. `deploy` only ever points at a
