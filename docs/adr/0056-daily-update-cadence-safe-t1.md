@@ -128,14 +128,28 @@ NORMAL two-phase path — strand → 🚂🔧 update-branch → merge next tick 
 silent stall. ADR-0057's free self-hosted minutes absorb the extra pump re-greens this
 cadence provokes; on the old metered satellites this dial would have been unaffordable.)*
 
+*(Amended same day #6 — `SOAK_MIN` 15 → 25, closing the day: live observation — the
+silent 13:35Z tick — showed the T+15 receipt structurally misses the soak boundary,
+because the merge happens seconds after tick start, so the following tick computes
+~14 min 53 s < 15 and every landing verified at T+30 anyway, boundary left to jitter.
+25 makes the two-tick landing deterministic and widens the verified-green window from
+~15 to ~25+ minutes, buying back the attribution margin the 15-minute cadence had
+thinned: a bad change now gets ~25 minutes of estate-green scrutiny — several probe
+cycles — before the next train merge can stack on top. Same landing wall-clock as the
+observed de-facto behavior, so zero throughput cost. This also corrects am. #5's
+"landing-bound at ~15 min" expectation: the soak, not the tick, paces a merge chain —
+the train self-chains at one merge per 30 minutes; 15-minute ticks still buy fast
+foreign receipts, pin recovery, and scheduling granularity.)*
+
 ## Consequences
 
 - The human loop shrinks to: t2 dashboard decisions, build-input two-phase passes,
   game-server/olivetin versions, and reading receipts. Fridays keep only the lockfile
   review; there is no batch day anymore.
 - The digest security stream lands within ~a day of upstream instead of within a week.
-- The serial invariant is untouched: one merge per tick, one item in flight, 15-minute
-  soak, estate-green preflight. Daily cadence just gives the walker more chances to walk.
+- The serial invariant is untouched: one merge per tick, one item in flight, a 25-minute
+  green soak (am. #6; was 15), estate-green preflight. Daily cadence just gives the walker
+  more chances to walk.
 - Renovate now force-pushes rebases whenever `main` moves, so open bot PRs re-run
   flake-check a few extra times a day. Accepted.
 - The train remains exactly as blind as Gatus (ADR-0049): services with coverage gaps keep

@@ -25,9 +25,10 @@
 # PAUSE = a one-line PR re-disabling the Schedule trigger (approval-as-code, the gmail-sort
 # precedent), or set the stop flag in the KV `update-train-state` for an immediate remote stop.
 #
-# Cadence: every 30 min at :15/:45 (offset from taskmesh's :00), skipping 03/04 UTC (kopia
-# window + WAN blips). MERGES additionally only happen 07:00–18:59 UTC (inside the hosts'
-# 06–24 pull window); off-window ticks still chase/verify and heartbeat.
+# Cadence: every 15 min at :05/:20/:35/:50 (am. #5; offset from taskmesh's :00), skipping
+# 03/04 UTC (kopia window + WAN blips). MERGES additionally only happen 07:00–18:59 UTC
+# (inside the hosts' 06–24 pull window); off-window ticks still chase/verify and heartbeat.
+# Landings verify on a 25-min green soak (am. #6) — deterministically two ticks after merge.
 # 2026-07-28 cadence dials (ADR-0056 amendments #2+#3, same day): was hourly :30 / 07:00–16:59
 # with receipts EATING alternate ticks. Now a tick that VERIFIES a landing (the train's own or
 # a foreign one, and likewise the once-daily 2c list) FALLS THROUGH to merge in the same tick —
@@ -106,7 +107,12 @@ tasks:
       REPO: "TraceKotae/manamesh"
       MERGE_WINDOW_UTC: "07-19"
       LANDING_TIMEOUT_MIN: "90"
-      SOAK_MIN: "15"
+      # 25 on 15-min ticks (am. #6): landings verify DETERMINISTICALLY at T+30 — with 15 the
+      # T+15 tick lost the boundary by the ~7s of merge latency every time (age 14m53s < 15m;
+      # the observed silent 13:35Z tick), leaving receipts jitter-prone and the green window
+      # at ~15 min. 25 keeps the observed wall-clock landing and widens the verified-green
+      # soak to ~25+ min — the attribution margin the 15-min cadence had thinned.
+      SOAK_MIN: "25"
     script: |
       import json, os, sys, urllib.request, urllib.error
       from datetime import datetime, timezone
