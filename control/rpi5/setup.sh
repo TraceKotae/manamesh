@@ -54,6 +54,19 @@ sudo install -m 755 "$HERE/manamesh-health-publisher"         /usr/local/bin/man
 sudo install -m 644 "$HERE/manamesh-health-publisher.service" /etc/systemd/system/manamesh-health-publisher.service
 sudo install -m 644 "$HERE/manamesh-health-publisher.timer"   /etc/systemd/system/manamesh-health-publisher.timer
 
+# --- reaper target (ADR-0026, amended 2026-07-28): accept the kill switch's
+#     poweroff-only identity — the raspios twin of modules/reaper-target.nix. Any
+#     successful auth as `reaper` IS `systemctl poweroff` (forced command + scoped
+#     sudo); NEVER test-authenticate the reaper key against this box. The Pi goes
+#     DEAD LAST in the mission so it watches the estate die before going dark itself. ---
+sudo useradd --create-home --shell /bin/bash reaper 2>/dev/null || true
+sudo install -d -m 700 /home/reaper/.ssh
+printf '%s\n' 'restrict,command="sudo /usr/bin/systemctl poweroff" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILSKPzwjFWblha1Lh5KfVs5v9B7ALHSRISRkoTZKYrLN reaper@rpi3' | sudo tee /home/reaper/.ssh/authorized_keys >/dev/null
+sudo chmod 600 /home/reaper/.ssh/authorized_keys
+sudo chown -R reaper:reaper /home/reaper/.ssh
+printf '%s\n' 'reaper ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff' | sudo tee /etc/sudoers.d/reaper >/dev/null
+sudo chmod 440 /etc/sudoers.d/reaper
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now manamesh-tofu-plan.timer
 sudo systemctl enable --now manamesh-tofu-reconcile.timer

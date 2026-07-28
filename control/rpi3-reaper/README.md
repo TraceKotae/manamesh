@@ -2,9 +2,10 @@
 
 A Raspberry Pi 3 ("**reaper**") that is normally **powered off** on a controlled power
 source. **Power-on is the trigger**: an armed boot gracefully powers off
-**msa2 → nas → kopia → nixci** (dependency order, each verified dark before the next —
-ADR-0021; nixci is the independent CI host, ADR-0057, killed last), self-updates, and
-powers itself off. A disarmed boot provisions/updates and
+**msa2 → nas → kopia → nixci → githubpi** (dependency order, each verified dark before
+the next — ADR-0021; nixci is the independent CI host, ADR-0057; githubpi — the
+observability/tofu Pi — goes dead last: it watches the estate die, then goes dark
+itself, total blindness accepted), self-updates, and powers itself off. A disarmed boot provisions/updates and
 stays up. Like `control/rpi5/`, this is a sanctioned imperative island (ADR-0020/0022):
 Raspberry Pi OS, everything here repo-tracked, the SD fully reproducible via
 `flash.sh`. Everything off the Pi (mesh identity, the hosts' poweroff-only user) is
@@ -90,7 +91,8 @@ card and delete the flag from any machine. Re-arm with `touch` when done.
 ## Recovery
 
 - **Re-pin mesh IPs** in `reaper-mission.sh` if a host ever re-enrolls (currently
-  msa2 100.94.12.253, nas 100.94.1.94, kopia 100.94.4.51, nixci 100.94.167.39).
+  msa2 100.94.12.253, nas 100.94.1.94, kopia 100.94.4.51, nixci 100.94.167.39,
+  githubpi 100.94.131.135).
 - **Wiped/lost Pi:** `tofu taint netbird_setup_key.reaper && sudo manamesh-tofu apply`
   on the rpi5 (standard DR re-mint), generate a fresh keypair, update
   `manamesh.reaperTarget.publicKey`, re-run `flash.sh`.

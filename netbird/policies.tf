@@ -503,13 +503,16 @@ resource "netbird_policy" "acc_foundryvtt_tcp" {
   }
 }
 
-# srv_acc_hosts_ssh -> hosts:22 — the reaper's kill path (ADR-0026). Machine-to-machine,
-# so NO posture check; one-way like every grant. L4 opens the same port as admin_tcp,
-# but the real capability is far narrower: on the hosts, the reaper user's forced
-# command + scoped sudo make ANY authentication exactly `systemctl poweroff`
-# (modules/reaper-target.nix). Destination is the `hosts` aggregate so a future host
-# is reaper-reachable by default — add it to the mission script's ordered TARGETS too
-# (control/rpi3-reaper/reaper-mission.sh).
+# srv_acc_hosts_ssh -> hosts:22 + frd_me_rpi5:22 — the reaper's kill path (ADR-0026).
+# Machine-to-machine, so NO posture check; one-way like every grant. L4 opens the same
+# port as admin_tcp, but the real capability is far narrower: on the targets, the
+# reaper user's forced command + scoped sudo make ANY authentication exactly
+# `systemctl poweroff` (modules/reaper-target.nix; the rpi5's imperative twin lives in
+# control/rpi5/setup.sh). Destination is the `hosts` aggregate so a future host is
+# reaper-reachable by default — add it to the mission script's ordered TARGETS too
+# (control/rpi3-reaper/reaper-mission.sh). frd_me_rpi5 was added 2026-07-28: the
+# observability Pi is killed DEAD LAST (total blindness accepted — Daniel: the mesh
+# is off intentionally, no alarm storm wanted).
 resource "netbird_policy" "srv_acc_hosts_ssh_tcp" {
   name    = "srv_acc_hosts_ssh_tcp"
   enabled = true
@@ -520,7 +523,7 @@ resource "netbird_policy" "srv_acc_hosts_ssh_tcp" {
     ports         = ["22"]
     bidirectional = false
     sources       = [netbird_group.srv_acc_hosts_ssh.id]
-    destinations  = [netbird_group.hosts.id]
+    destinations  = [netbird_group.hosts.id, netbird_group.frd_me_rpi5.id]
   }
 }
 
