@@ -8,6 +8,8 @@
 # veto — ADR-0056; checks green, on the current main, diff deploy-spec-only with ZERO
 # image-input paths). One merge per tick, never two in flight. Any failure or a 90-min
 # landing timeout sets a STOP FLAG (KV) + ntfy — the train never limps past a problem.
+# Stranded PINS self-recover (am. #4): a stale pin/* PR gets an update-branch merge
+# commit (never a force-push) and the tick HOLDS; the re-greened pin merges next tick.
 #
 # The gate is deliberately POST-DEPLOY: a green flake-check cannot vouch for a digest (nix
 # never opens compose.yaml — the renovate.json description has the full argument). What this
@@ -294,10 +296,34 @@ tasks:
       ranked = sorted(filter(None, (eligible(p) for p in pulls)))
       for _, p in ranked:
           n = p["number"]
+          is_pin = p["head"]["ref"].startswith("pin/")
           # on the CURRENT main, checks all green, no conflicts
           if gh("/repos/%s/compare/%s...%s" % (REPO, main_sha, p["head"]["sha"])
                 ).get("behind_by", 1) != 0:
-              continue   # stale base — renovate/pinbot re-push soon; skip this tick
+              if not is_pin:
+                  continue   # stale renovate PR — the PUMP re-bases it on the next main push
+              # Stranded PIN (am. #4, 2026-07-28): NOTHING re-bases a pin branch on its own —
+              # the pump repairs only renovate's branches, and pin-bot re-pushes only on that
+              # service's NEXT build (weeks, maybe). The pin is cut from the deployed sha at
+              # build time, so any merge landing during the ~30-60 min build+mirror transit
+              # strands it and silently stalls phase 2 of a two-phase update. Recovery:
+              # update-branch in MERGE mode — an additive merge commit, never a force-push
+              # (Daniel's call) — then HOLD this tick: merging anything else now would advance
+              # main and re-strand the pin just repaired. Checks re-green in ~3 min on nixci;
+              # the next tick merges it pins-first. expected_head_sha fences a concurrent
+              # pin-bot re-push (the API refuses on mismatch -> clean retry next tick). A pin
+              # that CANNOT update (a real conflict: someone edited the same lines) must never
+              # park the train — note it for the human and evaluate the rest of the queue.
+              # Renovate branches NEVER get update-branch: it would mark them human-modified
+              # and wedge Renovate's own rebase management (renovate.yml's documented rule).
+              try:
+                  gh("/repos/%s/pulls/%d/update-branch" % (REPO, n), method="PUT",
+                     body={"expected_head_sha": p["head"]["sha"]})
+                  notes.append("🚂🔧 pin #%d was stranded behind main — update-branch queued, merging next tick" % n)
+                  emit()
+              except RuntimeError as err:
+                  notes.append("🚂⚠️ pin #%d stranded and update-branch refused (%s) — hand-merge or re-run the build" % (n, str(err)[:120]))
+                  continue
           # Actions API, not check-runs: the fine-grained PAT UI offers no Checks permission.
           # Every workflow run on the head sha (flake-check; kestra-flows when paths match)
           # must have concluded success — and at least one must exist (none = never validated).
@@ -305,6 +331,14 @@ tasks:
                     % (REPO, p["head"]["sha"])).get("workflow_runs", [])
           if not runs or any(r["status"] != "completed" or
                              r["conclusion"] not in ("success", "skipped") for r in runs):
+              # A pin whose (re-)checks are merely PENDING — or not yet started, runs empty —
+              # is minutes from mergeable: HOLD rather than merge past it (the re-strand
+              # argument again). A pin with a FAILED check is the human's problem, never the
+              # train's blocker — fall through and let the rest of the queue ride.
+              if is_pin and not any(r["status"] == "completed" and
+                                    r["conclusion"] not in ("success", "skipped")
+                                    for r in runs):
+                  emit()
               continue
           files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, n))
           # Everything the train merges must be deploy-spec-only: an image-input path means

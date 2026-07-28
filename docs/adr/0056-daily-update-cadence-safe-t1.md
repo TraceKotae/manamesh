@@ -102,6 +102,20 @@ the ref moving is not the hosts applying. A landing slower than a tick (large im
 pulls, wide pod-restart fan-outs) simply keeps its slot for another tick; the 90-minute
 stop-flag timeout remains the loud backstop.)*
 
+*(Amended same day #4 — stranded-pin recovery, designed with ADR-0057's first live
+two-phase cycle: a `pin/<svc>` PR is cut from the **deployed** sha at build time, and the
+merge→gate→deploy→mirror→build transit is ~30–60 min — one to two ticks — so any other
+merge in that window strands the pin behind main. Nothing repaired that on its own: the
+rebase pump touches only renovate's branches, and pin-bot re-pushes only on that service's
+next build, which silently stalled phase 2 of the two-phase flow until a human noticed.
+Now the tick that finds a stale pin calls GitHub's **update-branch in merge mode** — an
+additive merge commit, deliberately never a force-push (Daniel's call) — and then HOLDS
+instead of merging other work (which would re-strand it); the re-greened pin merges at
+the next tick, pins-first. A pin that cannot update (a genuine conflict) or fails its
+checks never parks the train: it is receipted for the human and the queue rides on.
+Renovate branches are structurally excluded — update-branch would mark them
+human-modified and wedge Renovate's rebase management, the long-documented rejection.)*
+
 ## Consequences
 
 - The human loop shrinks to: t2 dashboard decisions, build-input two-phase passes,
