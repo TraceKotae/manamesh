@@ -40,7 +40,7 @@ services:
   # process env (sops -> services.nix template -> the environment: passthrough below — BOTH
   # halves needed, the obsidianai lesson).
   app:
-    image: jamesread/olivetin:3000.16.2@sha256:825c7c4334b4544f4edeed814f5c45b8fcf8395bdff1b30e8a23e63f5cea2eed
+    image: jamesread/olivetin:3000.17.4@sha256:5f02be3ad27b501cee0f050b109973b40fba7fe3682ad770dbe1663b8048895f
     container_name: games-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
