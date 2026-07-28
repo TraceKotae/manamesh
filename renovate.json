@@ -90,17 +90,17 @@
       "addLabels": ["update/t0"]
     },
     {
-      "description": "T1 — routine version minors/patches of service images in compose: the PR auto-creates on discovery after the soak; the TRAIN merges it (deploy-spec-only diff, ADR-0056), and verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Risk-listed packages re-gated below; judgment-requiring packages carved out to the t1-manual rule next.",
+      "description": "T1 — routine version minors/patches of service images in compose: the PR auto-creates on discovery after the soak; the TRAIN merges it (deploy-spec-only diff, ADR-0056), and verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Risk-listed packages re-gated below; game-server packages carved out to the t1-manual rule next. olivetin rides this lane despite its phantom-tag history (#539/#615 — Daniel's same-day call on ADR-0056): a tag without a GitHub release is a broken-build risk, not a stateful one, and the games-control probe + the train's landing soak are the accepted detection.",
       "matchManagers": ["docker-compose"],
       "matchUpdateTypes": ["minor", "patch"],
-      "matchPackageNames": ["!factoriotools/factorio", "!ghcr.io/felddy/foundryvtt", "!jamesread/olivetin"],
+      "matchPackageNames": ["!factoriotools/factorio", "!ghcr.io/felddy/foundryvtt"],
       "dependencyDashboardApproval": false,
       "addLabels": ["update/t1"]
     },
     {
-      "description": "T1-MANUAL — auto-created like t1, NEVER train-merged (ADR-0056): factorio + foundry version bumps bounce a game pod and occupancy is human knowledge the train doesn't have (ADR-0049's game-server special rules carried forward); olivetin ships Docker tags without GitHub releases (#539, #615 — two phantoms in three weeks) and the release-existence check is human. Merge at leisure with update-guide.md step 2; the train treats this label as a veto.",
+      "description": "T1-MANUAL — auto-created like t1, NEVER train-merged (ADR-0056): factorio + foundry version bumps bounce a game pod and occupancy is human knowledge the train doesn't have (ADR-0049's game-server special rules carried forward). Merge at leisure with update-guide.md step 2; the train treats this label as a veto.",
       "matchManagers": ["docker-compose"],
-      "matchPackageNames": ["factoriotools/factorio", "ghcr.io/felddy/foundryvtt", "jamesread/olivetin"],
+      "matchPackageNames": ["factoriotools/factorio", "ghcr.io/felddy/foundryvtt"],
       "matchUpdateTypes": ["minor", "patch"],
       "dependencyDashboardApproval": false,
       "addLabels": ["update/t1-manual"]

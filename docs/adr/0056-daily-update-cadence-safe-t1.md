@@ -64,10 +64,13 @@ and judgment-requiring packages stay human.**
 5. **`update/t1-manual` — auto-created, never train-merged:** `factoriotools/factorio` and
    `ghcr.io/felddy/foundryvtt` (a version bump bounces a game pod; occupancy is human
    knowledge the train does not have — ADR-0049's "game-server special rules" carried
-   forward), plus `jamesread/olivetin` (two phantom-tag incidents, #539/#615 — "does the
-   release actually exist" is a human check). These PRs still auto-create post-soak and
-   are merged at leisure, exactly like t1 before this ADR. The train treats the label as a
-   veto even if `update/t1` is also present.
+   forward). These PRs still auto-create post-soak and are merged at leisure, exactly like
+   t1 before this ADR. The train treats the label as a veto even if `update/t1` is also
+   present. *(Amended same day: `jamesread/olivetin` was initially in this set for its
+   phantom-tag history — #539/#615, Docker tags without a matching GitHub release. Daniel
+   returned it to the train lane on 2026-07-28: a phantom is a broken-build risk, not a
+   stateful one, and the games-control probe plus the train's landing soak are the
+   accepted detection.)*
 6. **The daily nag and the briefing follow the split.** The train's once-daily "waiting on
    you" list and the briefing's "yours" bucket now mean: t2, build-input t1, and
    t1-manual. Safe t1s are counted and spoken as the train's own queue.

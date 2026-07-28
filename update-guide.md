@@ -20,7 +20,7 @@ Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons 
 | PR from `manamesh-pinbot[bot]` (`pin/<svc>`) | — | **The train** (completes the two-PR cadence; no second human pass) |
 | PR labeled `update/t1` with a compose-only diff (service version minors/patches) | t1 | **The train**, same as t0 (ADR-0056). The deploy-spec-only path gate is what qualifies it |
 | PR labeled `update/t1` touching build inputs (`renovate/*-build-inputs` branches) | t1 | **You merge whenever** — it starts the two-pass rebuild+pin cycle the train doesn't drive; the train chases the landing and reports the verdict |
-| PR labeled `update/t1-manual` (factorio, foundry, olivetin) | t1 | **You merge whenever** — games need occupancy judgment, olivetin needs the release-actually-exists check (#539/#615). Never train-merged |
+| PR labeled `update/t1-manual` (factorio, foundry) | t1 | **You merge whenever** — game-server bounces need occupancy judgment. Never train-merged |
 | Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, kokoro, flake.lock. Nothing on it ever automerges |
 
 - The **morning briefing speaks this queue** every day (~07:15, the `Updates` section — ADR-0046 source #3): your outstanding PRs, the unticked dashboard, what the train handles alone, and whether the train is stopped.
