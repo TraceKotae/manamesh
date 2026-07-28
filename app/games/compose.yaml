@@ -1,15 +1,14 @@
-# app/games/ — the games dashboard (ADR-0045): OliveTin behind nginx, the friend-facing surface
-# of the runtime tier. Friends open games.manamesh.org (acc_games), see per-server status +
-# player counts, and start/stop servers with a click. Every button is a curl against the
-# games-control daemon on msa2's wt0 (:8720, bearer token) — this pod holds NO privileges of its
-# own: no docker socket, no host mounts, nothing but the token (which only the daemon's 5
-# allowlisted verbs accept).
+# app/games/ — the games dashboard (ADR-0045, reshaped by ADR-0058): a hand-rolled static
+# page behind nginx, the friend-facing surface of the runtime tier. Friends open
+# games.manamesh.org (acc_games), see live per-server status + player counts, and start/stop
+# servers with a click. The page polls games-control (msa2 wt0 :8720) through nginx's /api/*
+# proxy, which injects the bearer token SERVER-SIDE — the browser never holds a credential,
+# and this pod still holds NO privileges of its own: no docker socket, nothing but the token
+# (which only the daemon's allowlisted verbs accept).
 #
-# Status pipeline: an OliveTin cron action polls games-control /v1/entities once a minute (+ on
-# startup + after every Start/Stop click) and writes the response VERBATIM, IN PLACE, into the
-# entity file (/entities — a host-seeded bind mount, so the file exists at startup and OliveTin's
-# fsnotify watch arms). /v1/entities is one-JSON-object-per-line, the OliveTin entity-file
-# format (an ARRAY parses to zero entities, silently). H2S pod (the vaultwarden/ntfy shape).
+# ADR-0058 retired OliveTin — and with it the entity-file pipeline (host-seeded NDJSON +
+# fsnotify traps), the 30 s meta-refresh stopgap, and the whole update lane: the dashboard
+# is now ~900 lines of ours in site/, served by the nginx this pod already carried.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `games`). Kernel-mode WireGuard is
@@ -34,39 +33,24 @@ services:
       - nb-state:/var/lib/netbird        # persist the peer identity across down/up
     restart: unless-stopped
 
-  # OliveTin — buttons + status, declared entirely in config/config.yaml (declarative like
-  # everything else; a config PR restarts the pod via restartTriggers). Binds 127.0.0.1:1337 in
-  # the shared netns; only nginx is mesh-reachable. GAMES_TOKEN reaches action shells via the
-  # process env (sops -> services.nix template -> the environment: passthrough below — BOTH
-  # halves needed, the obsidianai lesson).
-  app:
-    image: jamesread/olivetin:3000.17.4@sha256:5f02be3ad27b501cee0f050b109973b40fba7fe3682ad770dbe1663b8048895f
-    container_name: games-app
+  # nginx — terminates the *.manamesh.org wildcard (RO mount), serves the static dashboard
+  # (site/) + the pack manifest + the BlueMap statics, and proxies the page's /api/* to
+  # games-control with the bearer token injected server-side: the stock image entrypoint
+  # envsubst-renders config/games-token.part.template into conf.d at start. GAMES_TOKEN
+  # reaches that render via the process env (sops -> services.nix template -> the
+  # environment: passthrough below — BOTH halves needed, the obsidianai lesson).
+  nginx:
+    image: nginx:alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752
+    container_name: games-nginx
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
       - sidecar
     environment:
       GAMES_TOKEN: ${GAMES_TOKEN:?set GAMES_TOKEN (sops -> EnvironmentFile in services.nix)}
     volumes:
-      - ./config/config.yaml:/config/config.yaml:ro
-      # HOST-seeded entity file (tmpfiles: empty servers.json, 1000:999 = the olivetin user):
-      # it must EXIST when OliveTin starts — the fsnotify watch only arms on a present file,
-      # and the poller's first write can lag the sidecar warm-up by minutes (the entity-blind
-      # dashboard finding). Content is a disposable cache; the poller refreshes it in place.
-      - /var/lib/games/dashboard:/entities
-    restart: unless-stopped
-
-  # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies OliveTin on
-  # loopback with WebSocket upgrade (the live-updating UI) — ADR-0006/0012; config/nginx.conf.
-  nginx:
-    image: nginx:alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752
-    container_name: games-nginx
-    network_mode: "service:sidecar"
-    depends_on:
-      app:
-        condition: service_started
-    volumes:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./config/games-token.part.template:/etc/nginx/templates/games-token.part.template:ro
+      - ./site:/srv/site:ro              # the dashboard: four static files, no build step
       - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
       # The Minecraft pack manifest (ADR-0045 cycle 2) — the SAME packwiz directory the server
       # installs from, served read-only at /pack/ to friends' launchers (one git-pinned truth

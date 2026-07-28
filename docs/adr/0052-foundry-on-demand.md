@@ -1,6 +1,7 @@
 # 52. Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion
 
-- Status: Accepted
+- Status: Accepted (amended by 0058 — the dashboard tiles are a hand-rolled static page now,
+  OliveTin retired; the one-license 409 UX gained a client-side pre-block)
 - Date: 2026-07-23
 - Accepted: 2026-07-23 — built (#590) and every gate exercised live the same day:
   deploy converged healthy (pirates bounced + smoke-started, avernus tile appeared);

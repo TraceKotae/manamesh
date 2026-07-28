@@ -1,6 +1,7 @@
 # 45. On-demand game servers: manual-start pods, a games dashboard, and an idle reaper
 
-- Status: Accepted
+- Status: Accepted (amended by 0052 — Foundry joins; 0058 — the dashboard is a hand-rolled
+  static page now, OliveTin retired)
 - Date: 2026-07-02
 - Accepted: 2026-07-03 — cycles 1 + 3 built and every gate exercised live (dashboard
   start/join/stop, deny-test, reaper soak, backup both-states + off-mode, the off-mode drill);

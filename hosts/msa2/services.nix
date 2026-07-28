@@ -252,13 +252,6 @@
     # file bind-mounts inside (server-settings/adminlist/rconpw), which left config/ root-owned
     # and the 845 entrypoint unable to write map-gen-settings.json there (first-start finding).
     "d /var/lib/games/factorio/config 0755 845 845 -"
-    # the dashboard's OliveTin entity file: must EXIST when OliveTin starts or its fsnotify
-    # watch never arms (the old tmpfs began every pod start empty -> entity-blind dashboard).
-    # `f` seeds an empty file once and never truncates; 1000:999 = the olivetin container user,
-    # which polls games-control into it (in-place writes only — a rename would swap the inode
-    # out from under the watch).
-    "d /var/lib/games/dashboard 0755 1000 999 -"
-    "f /var/lib/games/dashboard/servers.json 0644 1000 999 - -"
     # tts (the TTS job portal, ADR-0043): the SQLite queue + ephemeral audio (tts-app) on the NVMe
     # hot tier (ADR-0014). tts-app runs as root, so root 0755 agrees with what it writes; the
     # permanent audiobooks live on the NAS tank/media subtree (nas-side perms, gid 33), never here.
@@ -1402,12 +1395,13 @@
     ];
   };
 
-  # games — the dashboard (app/games/): OliveTin + nginx + sidecar at games.manamesh.org
-  # (acc_games -> :443). Friend-facing self-serve start/stop; every button is a curl against
-  # games-control with the shared bearer token (sops -> template env -> compose `environment:`
-  # passthrough — BOTH halves, the obsidianai lesson). Normal always-on pod (autoStart default):
-  # the dashboard must be up for anyone to start a game. Deliberately NOT Gatus-probed (the
-  # daemon is) so off-mode stays alert-silent — ADR-0045. Backup-exempt (git-reconstructible).
+  # games — the dashboard (app/games/): a hand-rolled static page + nginx + sidecar at
+  # games.manamesh.org (acc_games -> :443) — ADR-0058 (OliveTin retired). nginx injects the
+  # games-control bearer token server-side into the page's /api/* proxy (sops -> template env
+  # -> compose `environment:` passthrough — BOTH halves, the obsidianai lesson; the browser
+  # never sees a credential). Normal always-on pod (autoStart default): the dashboard must be
+  # up for anyone to start a game. Deliberately NOT Gatus-probed (the daemon is) so off-mode
+  # stays alert-silent — ADR-0045. Backup-exempt (git-reconstructible).
   sops.secrets."games_nb_setup_key".sopsFile = ../../app/games/secrets.yaml;
   sops.templates."games-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."games_nb_setup_key"}";

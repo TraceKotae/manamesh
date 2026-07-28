@@ -712,7 +712,7 @@ resource "netbird_group" "srv_acc_jellyfin" {
 
 # ---- games platform (ADR-0045): the on-demand game-server tier ----
 
-# scar_games -> the games DASHBOARD sidecar (app/games/, OliveTin behind nginx) — the friend-facing
+# scar_games -> the games DASHBOARD sidecar (app/games/, the ADR-0058 static page behind nginx) — the friend-facing
 # start/stop surface of the runtime tier. Singleton identity group (policy destination).
 resource "netbird_group" "scar_games" {
   name = "scar_games"

@@ -1,0 +1,8 @@
+# Rendered once at container start by the stock nginx image entrypoint (envsubst over
+# /etc/nginx/templates/*.template into /etc/nginx/conf.d/). ONLY this one-liner goes through
+# envsubst — the main nginx.conf stays a plain mount, so nginx's own runtime variables can
+# never be mangled by substitution. Included by the two /api locations in nginx.conf; the
+# browser never sees the credential. NOTE: the token must not contain a literal dollar sign
+# (nginx would try to expand it in the rendered string); ours is url-safe random
+# (sops app/games/secrets.yaml games_control_token).
+proxy_set_header Authorization "Bearer ${GAMES_TOKEN}";

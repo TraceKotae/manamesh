@@ -40,7 +40,7 @@ Tick one box on issue #3, run `renovate.yml`, wait for the PR. Choose deliberate
 The PR title can hide what the change really is. Check:
 
 - **Moving tags lie about scope.** A `:latest@sha256:…` bump shows only a new digest, but that digest can be anything from a same-version rebuild to a major jump. Resolve it against the registry. (netbird's `:latest` "digest bump" on 2026-07-20 was really 0.73.2 → 0.74.7, eight releases.)
-- **Is upstream real?** A Docker tag can exist without a matching GitHub release — i.e. a build upstream never actually shipped. Check the release exists before trusting the version. (olivetin `3000.17.2` had an image but no release; we held at `3000.17.1`.)
+- **Is upstream real?** A Docker tag can exist without a matching GitHub release — i.e. a build upstream never actually shipped. Check the release exists before trusting the version. (olivetin `3000.17.2` had an image but no release; we held at `3000.17.1`. olivetin itself is gone since ADR-0058, but the lesson generalizes.)
 - **Does it touch a build input?** A change under `app/<svc>/Dockerfile` or `app/<svc>/app/**` triggers a GitLab rebuild → a `pin/<svc>` PR (see step 4). A `compose.yaml`-only change does not (ADR-0031 §Churn).
 - **Does one PR span multiple services?** Renovate groups by *dependency*, not service — `fastapi` touches four services, `python:3.14-slim` three, `nginx:alpine` fifteen. See the CI caveat below.
 

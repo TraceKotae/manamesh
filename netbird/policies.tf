@@ -770,7 +770,7 @@ resource "netbird_policy" "acc_exit_icmp" {
 
 # ---- games platform (ADR-0045) ----
 
-# acc_games -> scar_games:443 + scar_minecraft:25565 — the games dashboard (OliveTin behind nginx)
+# acc_games -> scar_games:443 + scar_minecraft:25565 — the games dashboard (ADR-0058 static page behind nginx)
 # AND the Minecraft game protocol (raw TCP over the mesh — the factorio-udp analogue, ADR-0045
 # cycle 2; MC RCON 25575 is deliberately ABSENT — read host-locally by games-control only).
 # Human-facing => the acc_baseline hygiene floor applies to the SOURCES (posture-checks.tf). The

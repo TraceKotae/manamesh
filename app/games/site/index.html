@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- app/games/site — the games dashboard (ADR-0058): a hand-rolled static page, zero
+     dependencies, zero build step. Everything dynamic comes from games-control via the
+     same-origin /api/* proxy (nginx injects the bearer token server-side — the browser
+     never holds a credential; auth is the mesh ACL, acc_games). -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Manamesh · Game Servers</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <div class="titles">
+        <span class="brand">manamesh</span>
+        <h1>Game Servers</h1>
+      </div>
+      <div class="sync" id="sync" title="games-control daemon">
+        <span class="dot" id="sync-dot"></span>
+        <span id="sync-text">connecting…</span>
+      </div>
+    </header>
+
+    <div class="banner" id="banner" hidden>
+      games-control is unreachable — showing the last known state. Retrying…
+    </div>
+
+    <main>
+      <section class="grid" id="grid" aria-live="polite"></section>
+
+      <section class="platform">
+        <nav class="links">
+          <a href="https://map.manamesh.org" target="_blank" rel="noopener">World map</a>
+          <a href="https://foundryvtt.manamesh.org" target="_blank" rel="noopener">Foundry VTT</a>
+          <a href="/pack/pack.toml" target="_blank" rel="noopener">Modpack manifest</a>
+        </nav>
+      </section>
+    </main>
+
+    <footer>
+      Start and stop are self-serve for everyone on the mesh — stops always save first,
+      and idle servers shut themselves down. Be nice.
+    </footer>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <noscript><div class="banner">This dashboard needs JavaScript (it polls live server status).</div></noscript>
+</body>
+</html>
