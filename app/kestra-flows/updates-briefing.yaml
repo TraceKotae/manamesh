@@ -169,10 +169,16 @@ tasks:
               continue
           labels = {l["name"] for l in (p.get("labels") or [])}
           ph = phrase(p["title"], p.get("body") or "")
-          if "update/t0" in labels or p["head"]["ref"].startswith("pin/"):
+          # ADR-0056: safe (compose-only) t1 rides the train. Branch-suffix heuristic — every
+          # build-input group's branch ends "-build-inputs" (renovate groupName slugs), and
+          # that class plus update/t1-manual stays human. Prose-grade only: the train itself
+          # decides by the real changed-files check, not by branch name.
+          if ("update/t0" in labels or p["head"]["ref"].startswith("pin/")
+                  or ("update/t1" in labels and "update/t1-manual" not in labels
+                      and not p["head"]["ref"].endswith("-build-inputs"))):
               train_q.append(ph)
-          else:                                # t2 first (bigger decisions lead), then t1/unlabeled
-              yours.append((0 if "update/t2" in labels else 1, ph))
+          else:                                # t2 first (bigger decisions lead), then
+              yours.append((0 if "update/t2" in labels else 1, ph))   # build-input t1 / t1-manual
       yours = [ph for _, ph in sorted(yours, key=lambda x: x[0])]
 
       # --- the t2 dashboard queue (Pending Approval only — soaking/scheduled items become

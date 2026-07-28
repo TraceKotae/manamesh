@@ -3,8 +3,9 @@
 # One item in flight, ever. Each tick: PREFLIGHT (estate green, no stop flag) -> CHASE the
 # in-flight item (deploy tip carries the merge sha -> deploy_msa2 pushed converged AFTER it ->
 # all Gatus endpoints green through a soak -> Matrix receipt) -> else MERGE the next eligible
-# PR (renovate/pinbot author, update/t0 label or pin/* branch, checks green, on the current
-# main, diff inside the t0 path allowlist with ZERO image-input paths). Any failure or a 90-min
+# PR (renovate/pinbot author; pin/* branch, update/t0, or update/t1 WITHOUT the t1-manual
+# veto — ADR-0056; checks green, on the current main, diff deploy-spec-only with ZERO
+# image-input paths). Any failure or a 90-min
 # landing timeout sets a STOP FLAG (KV) + ntfy — the train never limps past a problem.
 #
 # The gate is deliberately POST-DEPLOY: a green flake-check cannot vouch for a digest (nix
@@ -24,9 +25,14 @@
 # Cadence: hourly at :30 (offset from taskmesh's :00), skipping 03/04 UTC (kopia window + WAN
 # blips). MERGES additionally only happen 07:00–16:59 UTC (inside the hosts' 06–24 pull window,
 # ending before friends' EU evenings); off-window ticks still chase/verify and heartbeat.
-# The WEEKEND SHAPE (2026-07-21): t0 batches on FRIDAYS (fallout lands when Daniel has time);
-# t1 stays hand-merged — the train receipts every foreign deploy advance (2b) and posts a
-# once-daily "waiting on you" t1 list at the first in-window tick, weekends included (2c).
+# THE DAILY SHAPE (2026-07-28, ADR-0056; supersedes the 2026-07-21 weekend shape): t0 flows
+# daily, and the train also merges SAFE t1 — the same deploy-spec-only path gate splits the
+# tier, so compose version bumps ride while build-input groups (rebuild -> pin) stay human,
+# and update/t1-manual (games, olivetin) is never touched. renovate now rebases behind-main
+# branches (rebaseWhen: behind-base-branch), so the stale-base skip in 4 is a wait, not the
+# deadlock that starved week one. The train still receipts every foreign deploy advance (2b)
+# and posts a once-daily "waiting on you" list at the first in-window tick (2c) — human
+# classes only: build-input t1 + t1-manual.
 id: update-train
 namespace: manamesh
 
@@ -122,6 +128,19 @@ tasks:
               raise RuntimeError("GitHub %s %s -> HTTP %s: %s"
                                  % (method, path, e.code, e.read()[:200])) from None
 
+      # Path safety, shared by the merge gate (4) and the nag filter (2c): the train only
+      # merges deploy-spec-only diffs — an image-input path means a GitLab rebuild plus a
+      # pin/<svc> follow-up, i.e. the human two-phase class. ADR-0056 widened WHO may ride
+      # (safe t1), never WHAT kind of diff may ride.
+      ALLOWED = ("app/", ".github/workflows/", "ci/")   # coarse; image_input is the fine check
+      def image_input(pth):
+          parts = pth.split("/")
+          return (len(parts) >= 3 and parts[0] == "app"
+                  and (parts[2] == "Dockerfile" or parts[2] in ("app", "src", "exporter")))
+      def deploy_spec_only(paths):
+          return (bool(paths) and all(p.startswith(ALLOWED) for p in paths)
+                  and not any(image_input(p) for p in paths))
+
       # ---- 0) hard stops -------------------------------------------------------------------
       if state.get("stop"):
           emit()   # stopped: heartbeat still beats (the flow ran), but the train does nothing
@@ -193,14 +212,24 @@ tasks:
           emit()   # soaking
 
       # ---- 2c) once a day, at the first in-window tick (weekends included): list what waits
-      #          on Daniel — t1 accumulates through the week and gets merged when there's time.
+      #          on Daniel. Since ADR-0056 that is NOT all of t1 — safe (deploy-spec-only) t1
+      #          is the train's own queue — but build-input t1 (the two-phase class) and
+      #          t1-manual (games/olivetin: judgment calls) still accumulate for a human.
       today = NOW.date().isoformat()
       if NOW.hour == W_LO and state.get("summary_date") != today:
           state["summary_date"] = today
+          def waits_on_daniel(p):
+              names = {l["name"] for l in p.get("labels", [])}
+              if "update/t1-manual" in names:
+                  return True
+              if "update/t1" not in names:
+                  return False
+              files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, p["number"]))
+              return not deploy_spec_only([f["filename"] for f in files])
           waiting = [p for p in gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
-                     if any(l["name"] == "update/t1" for l in p.get("labels", []))]
+                     if waits_on_daniel(p)]
           if waiting:
-              emit(notify="🚂📋 waiting on you (t1): "
+              emit(notify="🚂📋 waiting on you: "
                           + "; ".join("#%d %s" % (p["number"], p["title"]) for p in waiting[:8]))
 
       # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
@@ -208,20 +237,25 @@ tasks:
           emit()
 
       # ---- 4) pick the next eligible PR: pins first (they complete an in-flight two-phase
-      #         update), then t0; oldest first within a class -------------------------------
+      #         update), then t0 (the security stream), then safe t1; oldest first within a
+      #         class (ADR-0056) ------------------------------------------------------------
       main_sha = gh("/repos/%s/git/ref/heads/main" % REPO)["object"]["sha"]
       pulls = gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
       BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
-      ALLOWED = ("app/", ".github/workflows/", "ci/")   # coarse; the fine check is below
 
       def eligible(p):
           if p.get("user", {}).get("login") not in BOTS:
               return None
+          names = {l["name"] for l in p.get("labels", [])}
           is_pin = p["head"]["ref"].startswith("pin/")
-          is_t0 = any(l["name"] == "update/t0" for l in p.get("labels", []))
-          if not (is_pin or is_t0):
+          is_t0 = "update/t0" in names
+          # t1-manual VETOES even if update/t1 is also present (label refreshes can be
+          # additive on existing PRs — games/olivetin must never ride, ADR-0056)
+          is_t1 = "update/t1" in names and "update/t1-manual" not in names
+          if not (is_pin or is_t0 or is_t1):
               return None
-          return ("0-pin" if is_pin else "1-t0") + p["created_at"], p
+          rank = "0-pin" if is_pin else ("1-t0" if is_t0 else "2-t1")
+          return rank + p["created_at"], p
 
       ranked = sorted(filter(None, (eligible(p) for p in pulls)))
       for _, p in ranked:
@@ -239,15 +273,9 @@ tasks:
                              r["conclusion"] not in ("success", "skipped") for r in runs):
               continue
           files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, n))
-          paths = [f["filename"] for f in files]
-          # t0/pins must be deploy-spec-only: any image-input path would trigger a rebuild
-          # (two-phase) — that class is t1/human until the train is widened (ADR-0049).
-          def image_input(pth):
-              parts = pth.split("/")
-              return (len(parts) >= 3 and parts[0] == "app"
-                      and (parts[2] == "Dockerfile" or parts[2] in ("app", "src", "exporter")))
-          if (not paths or any(not pth.startswith(ALLOWED) for pth in paths)
-                  or any(image_input(pth) for pth in paths)):
+          # Everything the train merges must be deploy-spec-only: an image-input path means
+          # a rebuild + pin follow-up — the human two-phase class, whatever the label says.
+          if not deploy_spec_only([f["filename"] for f in files]):
               continue
           merged = gh("/repos/%s/pulls/%d/merge" % (REPO, n), method="PUT",
                       body={"merge_method": "squash"})
