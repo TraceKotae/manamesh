@@ -81,6 +81,15 @@ and judgment-requiring packages stay human.**
    you" list and the briefing's "yours" bucket now mean: t2, build-input t1, and
    t1-manual. Safe t1s are counted and spoken as the train's own queue.
 
+*(Amended same day #2 — the cadence dials, set after watching the maiden morning crawl:
+ticks go 30-minute (`:15/:45`, still offset from taskmesh's `:00`, still skipping 03–04
+UTC) and the merge window widens to **07:00–19:00 UTC**. Receipts alternate with merges,
+so 30-minute ticks ≈ one merge per hour; across the 12-hour window that is an ~11/day
+ceiling, up from ~4–5. The 19:00 cutoff trades the original "clear of friends' evenings"
+margin down to 21:00 Berlin — accepted; game-server versions were already human-gated via
+`update/t1-manual`, though t0 digest batches can still bounce a game pod inside the wider
+window.)*
+
 ## Consequences
 
 - The human loop shrinks to: t2 dashboard decisions, build-input two-phase passes,
