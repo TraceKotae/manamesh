@@ -25,10 +25,10 @@
 # PAUSE = a one-line PR re-disabling the Schedule trigger (approval-as-code, the gmail-sort
 # precedent), or set the stop flag in the KV `update-train-state` for an immediate remote stop.
 #
-# Cadence: every 15 min at :05/:20/:35/:50 (am. #5; offset from taskmesh's :00), skipping
-# 03/04 UTC (kopia window + WAN blips). MERGES additionally only happen 07:00–18:59 UTC
-# (inside the hosts' 06–24 pull window); off-window ticks still chase/verify and heartbeat.
-# Landings verify on a 25-min green soak (am. #6) — deterministically two ticks after merge.
+# Cadence: every 30 min at :15/:45 (am. #7; offset from taskmesh's :00), skipping 03/04 UTC
+# (kopia window + WAN blips). MERGES additionally only happen 07:00–18:59 UTC (inside the
+# hosts' 06–24 pull window); off-window ticks still chase/verify and heartbeat.
+# Landings verify on a 25-min green soak (am. #6) — the next tick after merge, with margin.
 # 2026-07-28 cadence dials (ADR-0056 amendments #2+#3, same day): was hourly :30 / 07:00–16:59
 # with receipts EATING alternate ticks. Now a tick that VERIFIES a landing (the train's own or
 # a foreign one, and likewise the once-daily 2c list) FALLS THROUGH to merge in the same tick —
@@ -54,16 +54,16 @@ concurrency:
   behavior: CANCEL
 
 triggers:
-  - id: hourly   # id kept for trigger-state continuity — the cadence is 15-min since am. #5
+  - id: hourly   # id kept for trigger-state continuity — cadence history: 60 → 30 → 15 → 30
     type: io.kestra.plugin.core.trigger.Schedule
-    # :05/:20/:35/:50 (am. #5, 2026-07-28): quarter-hour ticks shifted +5 to stay clear of
-    # taskmesh's hourly :00 sync — the offset property am. #2 chose, carried to the faster
-    # dial. Safe at any cadence by construction: a tick with an unverified in-flight landing
-    # chases and exits (merges are state-gated, not clock-gated), and am. #4's pin recovery
-    # removed the last casualty of a fast-moving main. Deliberately also a stress test of
-    # am. #4: pin transits (~30-60 min) now span 2-4 ticks, so strand->recover is the
-    # NORMAL two-phase path, receipted as 🚂🔧.
-    cron: "5,20,35,50 0-2,5-23 * * *"
+    # :15/:45 (am. #7, 2026-07-28 — back from am. #5's quarter-hours, restoring am. #2's
+    # offsets, still clear of taskmesh's :00): with the 25-min soak (am. #6) every mid-chase
+    # quarter-hour tick was structurally silent — the SOAK, not the clock, paces a merge
+    # chain — so 15-min ticks bought only earlier foreign-advance noticing and faster pin
+    # recovery (am. #4: now up to +30 min per phase, still receipted 🚂🔧) at double the
+    # tick/pump traffic on the serial nixci runner. 30/25 is the harmonic pair: every tick
+    # can verify a landing (~5 min boundary margin, no jitter) and fall through to merge.
+    cron: "15,45 0-2,5-23 * * *"
     timezone: Etc/UTC
     recoverMissedSchedules: NONE   # a missed tick is worth nothing; the next one reads live state
 
@@ -107,11 +107,11 @@ tasks:
       REPO: "TraceKotae/manamesh"
       MERGE_WINDOW_UTC: "07-19"
       LANDING_TIMEOUT_MIN: "90"
-      # 25 on 15-min ticks (am. #6): landings verify DETERMINISTICALLY at T+30 — with 15 the
-      # T+15 tick lost the boundary by the ~7s of merge latency every time (age 14m53s < 15m;
-      # the observed silent 13:35Z tick), leaving receipts jitter-prone and the green window
-      # at ~15 min. 25 keeps the observed wall-clock landing and widens the verified-green
-      # soak to ~25+ min — the attribution margin the 15-min cadence had thinned.
+      # 25 with 30-min ticks (am. #6 + #7, the harmonic pair): the tick after a merge computes
+      # age ≈29.9 min ≥ 25 — verification with ~5 min of boundary margin, never jitter (the
+      # am. #5 era lost the T+15 boundary by the ~7s of merge latency every time — the
+      # observed silent 13:35Z tick). ~25 min of estate-green scrutiny per landing before
+      # the next merge can stack on top.
       SOAK_MIN: "25"
     script: |
       import json, os, sys, urllib.request, urllib.error

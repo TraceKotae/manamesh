@@ -141,6 +141,16 @@ observed de-facto behavior, so zero throughput cost. This also corrects am. #5's
 the train self-chains at one merge per 30 minutes; 15-minute ticks still buy fast
 foreign receipts, pin recovery, and scheduling granularity.)*
 
+*(Amended same day #7 — ticks return to **30 minutes** (`:15/:45`, am. #2's offsets),
+closing the cadence story: once am. #6 made the soak 25 minutes, every mid-chase
+quarter-hour tick was structurally silent — the soak, not the clock, paces a merge
+chain — so the 15-minute cadence was buying only earlier foreign-advance noticing and
+faster pin recovery, at double the tick/pump traffic on the serial nixci runner. 30/25
+is the harmonic pair: every tick can verify a landing with ~5 minutes of boundary margin
+and fall through to the next merge in the same pass. Steady state: one merge per 30
+minutes, deterministic receipts, zero structurally-silent ticks; pin recovery (am. #4)
+widens to at most +30 minutes per phase, still receipted.)*
+
 ## Consequences
 
 - The human loop shrinks to: t2 dashboard decisions, build-input two-phase passes,

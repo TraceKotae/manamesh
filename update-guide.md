@@ -12,7 +12,7 @@ One update per pass. **Never start the next until the previous has fully landed*
 
 ## How Renovate works now (tiered since 2026-07-21, ADR-0049; daily + safe-t1 since 2026-07-28, ADR-0056)
 
-Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons by hours, and since ADR-0056 nothing depends on the exact hour), and Renovate additionally runs **after every merge to `main`** (the rebase pump: it re-bases the remaining bot queue so the train can land one item per hourly tick). Every update carries a tier label, and the tier plus the **shape of the diff** decide who does what:
+Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons by hours, and since ADR-0056 nothing depends on the exact hour), and Renovate additionally runs **after every merge to `main`** (the rebase pump: it re-bases the remaining bot queue so the train can land one item per tick). Every update carries a tier label, and the tier plus the **shape of the diff** decide who does what:
 
 | You see | Tier | Who acts |
 |---|---|---|
