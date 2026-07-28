@@ -6,7 +6,7 @@
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
-    ./ci-runner.nix     # self-hosted build-gate runner, fast lane w/ cloud fallback (ADR-0024)
+    ./ci-runner.nix     # build-gate runner (ADR-0024 — SUPERSEDED by ADR-0057; drained below, module removal after the nixci soak)
     ./gitlab-mirror.nix # one-way monorepo mirror into in-house GitLab (ADR-0025)
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
     ./nextcloud-previews.nix # server-side preview providers (images+video, on-demand) for the laptop fleet (ADR-0036)
@@ -20,6 +20,12 @@
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
   ];
+
+  # ADR-0057 (2026-07-28): every workflow runs on nixci — drain the msa2 runner. OFF
+  # stops the unit and gracefully DEREGISTERS the ephemeral runner (the switch's
+  # documented semantics); msa2 sheds its second code-exec agent. The import stays so
+  # the switch can flip back until the module is removed after the nixci soak.
+  manamesh.ciRunner.enable = false;
 
   networking.hostName = "msa2";
   disko.devices.disk.main.device = "/dev/nvme0n1";
