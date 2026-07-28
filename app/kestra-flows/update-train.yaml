@@ -53,9 +53,16 @@ concurrency:
   behavior: CANCEL
 
 triggers:
-  - id: hourly
+  - id: hourly   # id kept for trigger-state continuity — the cadence is 15-min since am. #5
     type: io.kestra.plugin.core.trigger.Schedule
-    cron: "15,45 0-2,5-23 * * *"
+    # :05/:20/:35/:50 (am. #5, 2026-07-28): quarter-hour ticks shifted +5 to stay clear of
+    # taskmesh's hourly :00 sync — the offset property am. #2 chose, carried to the faster
+    # dial. Safe at any cadence by construction: a tick with an unverified in-flight landing
+    # chases and exits (merges are state-gated, not clock-gated), and am. #4's pin recovery
+    # removed the last casualty of a fast-moving main. Deliberately also a stress test of
+    # am. #4: pin transits (~30-60 min) now span 2-4 ticks, so strand->recover is the
+    # NORMAL two-phase path, receipted as 🚂🔧.
+    cron: "5,20,35,50 0-2,5-23 * * *"
     timezone: Etc/UTC
     recoverMissedSchedules: NONE   # a missed tick is worth nothing; the next one reads live state
 

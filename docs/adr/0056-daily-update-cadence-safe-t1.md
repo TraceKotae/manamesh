@@ -116,6 +116,18 @@ checks never parks the train: it is receipted for the human and the queue rides 
 Renovate branches are structurally excluded — update-branch would mark them
 human-modified and wedge Renovate's rebase management, the long-documented rejection.)*
 
+*(Amended same day #5 — the cadence dial, turned the same afternoon am. #4 landed
+(Daniel's call, explicitly also a stress test of it): ticks go **15-minute**
+(`:05/:20/:35/:50` — quarter-hours shifted +5 to keep am. #2's offset from taskmesh's
+`:00` hourly sync). The serial invariant never depended on the clock — a tick with an
+unverified landing chases and exits, so faster ticks only shrink the idle gap between a
+verified landing and the next merge (~15 → ~7.5 min average) and throughput becomes
+landing-bound rather than tick-bound. The enabling condition is am. #4: with main now
+able to move every 15 minutes against a 30–60-minute pin transit, stranding is the
+NORMAL two-phase path — strand → 🚂🔧 update-branch → merge next tick — instead of a
+silent stall. ADR-0057's free self-hosted minutes absorb the extra pump re-greens this
+cadence provokes; on the old metered satellites this dial would have been unaffordable.)*
+
 ## Consequences
 
 - The human loop shrinks to: t2 dashboard decisions, build-input two-phase passes,
