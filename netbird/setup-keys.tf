@@ -55,6 +55,28 @@ resource "netbird_setup_key" "kopia" {
   ]
 }
 
+# nixci — the dedicated CI host (Beelink Mini S; standalone repo TraceKotae/nixci, the
+# nixsurfer pattern gone headless). Runs ALL manamesh GitHub Actions once the runs-on flip
+# lands (ADR-0057 in prep; will supersede the msa2 ADR-0024 fast-lane). Host-class peer:
+# host_nixci + hosts — inherits admin -> hosts:22 and the hosts -> rpi5:8080 Gatus-push
+# route with zero policy changes; deliberately NO srv_acc_* (touches neither nas NFS nor
+# kopia). CI traffic itself never rides the mesh — the runner long-polls github.com
+# outbound on 443. NB: the reaper's hosts:22 grant now reaches nixci too — inert (no
+# reaper user on the box; L4 open, auth refused), and powering off CI in an estate-dark
+# drill would be correct anyway. Source-of-truth for the key value -> the NIXCI repo's
+# secrets/nixci.yaml (sops key `netbird-setup-key`), not a manamesh sops file.
+resource "netbird_setup_key" "nixci" {
+  name           = "host-nixci"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_nixci.id,
+    netbird_group.hosts.id,
+  ]
+}
+
 resource "netbird_setup_key" "admin_nixmain" {
   name           = "admin-nixmain"
   type           = "one-off"
