@@ -1,11 +1,12 @@
 # update-train (ADR-0049) — the serial merge-and-verify walker for tier-t0 updates + pin PRs.
 #
 # One item in flight, ever. Each tick: PREFLIGHT (estate green, no stop flag) -> CHASE the
-# in-flight item (deploy tip carries the merge sha -> deploy_msa2 pushed converged AFTER it ->
-# all Gatus endpoints green through a soak -> Matrix receipt) -> else MERGE the next eligible
-# PR (renovate/pinbot author; pin/* branch, update/t0, or update/t1 WITHOUT the t1-manual
+# in-flight item (deploy tip carries the merge sha -> EVERY deploy_<host> reporter pushed
+# AFTER it -> all Gatus endpoints green through a soak -> Matrix receipt) -> and once a
+# landing is VERIFIED COMPLETE the same tick FALLS THROUGH to MERGE the next eligible PR
+# (renovate/pinbot author; pin/* branch, update/t0, or update/t1 WITHOUT the t1-manual
 # veto — ADR-0056; checks green, on the current main, diff deploy-spec-only with ZERO
-# image-input paths). Any failure or a 90-min
+# image-input paths). One merge per tick, never two in flight. Any failure or a 90-min
 # landing timeout sets a STOP FLAG (KV) + ntfy — the train never limps past a problem.
 #
 # The gate is deliberately POST-DEPLOY: a green flake-check cannot vouch for a digest (nix
@@ -25,11 +26,15 @@
 # Cadence: every 30 min at :15/:45 (offset from taskmesh's :00), skipping 03/04 UTC (kopia
 # window + WAN blips). MERGES additionally only happen 07:00–18:59 UTC (inside the hosts'
 # 06–24 pull window); off-window ticks still chase/verify and heartbeat.
-# 2026-07-28 cadence dial (same-day ADR-0056 amendment #2, after watching the maiden morning
-# crawl): was hourly :30 / 07:00–16:59. Receipts alternate with merges, so 30-min ticks ≈ one
-# MERGE per hour; with the 12h window that is an ~11/day ceiling. The 19:00 cutoff trades the
-# old "clear of friends' evenings" margin down to 21:00 Berlin — Daniel's call; game VERSIONS
-# stay human (update/t1-manual), but t0 digest batches can bounce a game pod in-window.
+# 2026-07-28 cadence dials (ADR-0056 amendments #2+#3, same day): was hourly :30 / 07:00–16:59
+# with receipts EATING alternate ticks. Now a tick that VERIFIES a landing (the train's own or
+# a foreign one, and likewise the once-daily 2c list) FALLS THROUGH to merge in the same tick —
+# one merge per 30-min tick, serial invariant untouched. The landing bar is ADR-0049's clause
+# implemented literally: ref carried + every deploy_<host> reporter pushed post-merge + green
+# soak; a landing slower than a tick simply keeps its slot (the 90-min timeout is the loud
+# stop). The 19:00 cutoff trades the old "clear of friends' evenings" margin down to 21:00
+# Berlin — Daniel's call; game VERSIONS stay human (update/t1-manual), but t0 digest batches
+# can bounce a game pod in-window.
 # THE DAILY SHAPE (2026-07-28, ADR-0056; supersedes the 2026-07-21 weekend shape): t0 flows
 # daily, and the train also merges SAFE t1 — the same deploy-spec-only path gate splits the
 # tier, so compose version bumps ride while build-input groups (rebuild -> pin) stay human,
@@ -113,9 +118,13 @@ tasks:
           except ValueError:
               state = {}
       out = {"state_json": "", "notify": "", "alarm": ""}
+      notes = []   # receipts/summaries collected on the way — a verified receipt FALLS THROUGH
+                   # to the merge step (am. #3), so one Matrix message can carry receipt + merge
 
       def emit(**kw):
           out.update(kw)
+          if notes:
+              out["notify"] = "\n".join(notes + ([out["notify"]] if out["notify"] else []))
           out["state_json"] = json.dumps(state)
           print("::" + json.dumps({"outputs": out}) + "::")
           sys.exit(0)
@@ -166,6 +175,20 @@ tasks:
       if red:
           emit()   # unhealthy estate: do nothing, say nothing (Gatus itself is already alerting)
 
+      # Deploy freshness (am. #3): a receipt requires every deploy_<host> reporter to have
+      # pushed AFTER the given moment — ADR-0049's "fresh converged push" clause implemented
+      # literally; the deploy REF moving is not the hosts applying. Absent endpoints stay
+      # tolerated (ADR-0021-staged hosts); an endpoint whose last push predates the moment
+      # blocks the receipt and the landing keeps its slot for another tick.
+      def deploys_fresh_since(moment):
+          for e in gatus:
+              if not str(e.get("key", "")).startswith("deploy_"):
+                  continue
+              rs = e.get("results") or []
+              if not rs or datetime.fromisoformat(rs[-1]["timestamp"]) <= moment:
+                  return False
+          return True
+
       # ---- 2) chase the in-flight item -----------------------------------------------------
       infl = state.get("inflight")
       if infl:
@@ -175,21 +198,23 @@ tasks:
           carried = deploy_sha == infl["sha"] or gh(
               "/repos/%s/compare/%s...%s" % (REPO, infl["sha"], deploy_sha)
           ).get("status") in ("ahead", "identical")
-          # landed = deploy carries it + the estate stayed green through the soak (we only
-          # reach here with zero red endpoints, incl. deploy_msa2's converged push)
-          if carried and age_min >= SOAK_MIN:
+          # landed = deploy carries it + every deploy_<host> pushed AFTER the merge (am. #3)
+          # + the estate stayed green through the soak (we only reach here with zero red)
+          if carried and age_min >= SOAK_MIN and deploys_fresh_since(merged_at):
               state["last_deploy"] = deploy_sha   # so 2b never re-receipts a train merge
               state["inflight"] = None
               state["landed"] = (state.get("landed") or [])[-19:] + [
                   {"pr": infl["pr"], "title": infl["title"], "at": NOW.isoformat(), "min": round(age_min)}]
-              emit(notify="🚂✅ landed #%s %s (%d min)" % (infl["pr"], infl["title"], age_min))
-          if age_min > TIMEOUT_MIN:
+              notes.append("🚂✅ landed #%s %s (%d min)" % (infl["pr"], infl["title"], age_min))
+              # fall through (am. #3): the landing is VERIFIED COMPLETE — this tick may merge
+          elif age_min > TIMEOUT_MIN:
               state["stop"] = True
               emit(notify="🚂🛑 STOPPED: #%s not landed after %d min — investigate, then clear "
                           "the KV stop flag" % (infl["pr"], age_min),
                    alarm="update-train STOPPED: #%s (%s) not landed after %d min"
                          % (infl["pr"], infl["title"], age_min))
-          emit()   # still in the soak/pull window — patience
+          else:
+              emit()   # still landing (soak / pulls / hosts mid-apply) — the item keeps its slot
 
       # ---- 2b) chase FOREIGN merges (Daniel's t1/t2 hand-merges): notice `deploy` advancing
       #          without a train merge, hold the exact same bar (estate green through the soak
@@ -204,17 +229,20 @@ tasks:
           if not f or f.get("sha") != deploy_sha:
               state["foreign"] = {"sha": deploy_sha, "at": NOW.isoformat()}
               emit()   # start this landing's soak clock (a further advance restarts it)
-          age = (NOW - datetime.fromisoformat(f["at"])).total_seconds() / 60
-          if age >= SOAK_MIN:
+          seen_at = datetime.fromisoformat(f["at"])
+          age = (NOW - seen_at).total_seconds() / 60
+          if age >= SOAK_MIN and deploys_fresh_since(seen_at):
               titles = [c["commit"]["message"].split("\n")[0]
                         for c in gh("/repos/%s/compare/%s...%s" % (REPO, last, deploy_sha)
                                     ).get("commits", [])][:6]
               state["last_deploy"] = deploy_sha
               state["foreign"] = None
-              emit(notify="🚂✅ landed (your merge%s): %s"
-                          % ("" if len(titles) == 1 else "s",
-                             "; ".join(titles) or deploy_sha[:8]))
-          emit()   # soaking
+              notes.append("🚂✅ landed (your merge%s): %s"
+                           % ("" if len(titles) == 1 else "s",
+                              "; ".join(titles) or deploy_sha[:8]))
+              # fall through (am. #3): the foreign landing is verified — this tick may merge
+          else:
+              emit()   # soaking
 
       # ---- 2c) once a day, at the first in-window tick (weekends included): list what waits
       #          on Daniel. Since ADR-0056 that is NOT all of t1 — safe (deploy-spec-only) t1
@@ -234,8 +262,9 @@ tasks:
           waiting = [p for p in gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
                      if waits_on_daniel(p)]
           if waiting:
-              emit(notify="🚂📋 waiting on you: "
-                          + "; ".join("#%d %s" % (p["number"], p["title"]) for p in waiting[:8]))
+              notes.append("🚂📋 waiting on you: "
+                           + "; ".join("#%d %s" % (p["number"], p["title"]) for p in waiting[:8]))
+              # fall through (am. #3): the daily list no longer costs the first tick its merge
 
       # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
       if not (W_LO <= NOW.hour < W_HI):
@@ -286,8 +315,9 @@ tasks:
                       body={"merge_method": "squash"})
           state["inflight"] = {"pr": n, "title": p["title"],
                                "sha": merged["sha"], "at": NOW.isoformat()}
-          emit(notify="🚂 merged #%d %s — chasing the landing" % (n, p["title"]))
-      emit()   # nothing eligible this tick
+          notes.append("🚂 merged #%d %s — chasing the landing" % (n, p["title"]))
+          emit()
+      emit()   # nothing eligible this tick (any receipt notes still go out)
 
   # Receipts to the standing Kestra room; ntfy only for the stop-the-train class.
   - id: notify

@@ -90,6 +90,18 @@ margin down to 21:00 Berlin — accepted; game-server versions were already huma
 `update/t1-manual`, though t0 digest batches can still bounce a game pod inside the wider
 window.)*
 
+*(Amended same day #3 — receipt-to-merge fall-through + the literal landing bar, Daniel's
+call after watching foreign receipts eat alternate ticks: a tick that has just VERIFIED a
+landing — the train's own, a foreign one, or the once-daily nag — now falls through to
+merge the next eligible PR in the same tick. Throughput becomes one merge per 30-minute
+tick with the serial invariant untouched: a merge still only ever follows a
+fully-verified landing, one item in flight, ever. The landing bar is simultaneously
+strengthened to what this ADR's parent always claimed: "deploy carries the sha" now
+additionally requires **every `deploy_<host>` reporter to have pushed after the merge** —
+the ref moving is not the hosts applying. A landing slower than a tick (large image
+pulls, wide pod-restart fan-outs) simply keeps its slot for another tick; the 90-minute
+stop-flag timeout remains the loud backstop.)*
+
 ## Consequences
 
 - The human loop shrinks to: t2 dashboard decisions, build-input two-phase passes,
