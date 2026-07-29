@@ -90,6 +90,12 @@ service (`config.yaml` `endpoints`), RECEIVES host-health pushes from msa2/nas *
 - Config: `control/rpi5/gatus/config.yaml` — rides `deploy` (the reconcile pulls it); a change is
   picked up by **`gatus-reload.path`** → a Gatus restart (its fsnotify reload can't cross the
   Podman bind-mount, so the Pi watches the file host-side; the msa2 `*-cert-reload` precedent).
+- Container DNS is **pinned** (`--dns 100.94.131.135` = the netbird stub on the Pi's own wt0 IP;
+  `--dns 1.1.1.1` = stub-down fallback so public names/email alerting keep resolving): podman
+  snapshots resolv.conf at container create, so an unpinned container that wins the boot race
+  against netbird keeps the DHCP resolvers forever — all mesh probes red, update-train parked
+  (2026-07-29). Wrapper edits are hand-installed (NOT auto-synced):
+  `sudo install -m755 /var/lib/manamesh/repo/control/rpi5/manamesh-gatus /usr/local/bin/ && sudo systemctl restart gatus`.
 - Secrets via `sops exec-env` at run time (never on disk): `secrets/monitoring.yaml` (Mailgun pw)
   + `secrets/gatus-push.yaml` (the host-push token). History in the `gatus-data` Podman volume.
 - Served to humans at `status.manamesh.org` (an msa2 reverse-proxy pod, `app/status/`).

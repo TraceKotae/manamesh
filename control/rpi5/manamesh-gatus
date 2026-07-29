@@ -29,10 +29,21 @@ set +a
 # --network=host: reach the mesh (wt0 + *.manamesh.org via the Pi's netbird resolver — the Pi is
 #   in srv_acc_monitor, a zone distribution_group) AND Mailgun/ntfy egress; and LISTEN on wt0:8080
 #   for the host-health pushes (hosts -> rpi5:8080, srv_acc_gatus_tcp).
+# --dns (2026-07-29): podman SNAPSHOTS the host /etc/resolv.conf at container CREATE — host
+#   networking notwithstanding — and never updates it. A cold boot (routine: every reaper drill
+#   kills githubpi dead-last, ADR-0026 am. 2) can create this container seconds before netbird
+#   rewrites the file, wedging it on the DHCP resolvers: every *.manamesh.org probe red
+#   [STATUS] (0), ntfy alerts unsendable ("no such host on 1.1.1.1:53"), the update-train
+#   silently parked on its estate-red gate (14h, 2026-07-28→29). Pinning kills the race: the
+#   netbird stub on the Pi's OWN static wt0 IP answers as soon as netbird is up (self-heals, no
+#   restart), and 1.1.1.1 is the stub-down fallback so PUBLIC names — the load-bearing Mailgun
+#   email alerts — keep resolving while mesh probes go (correctly) red. NXDOMAIN never falls
+#   through to the second resolver; only timeout/refusal does, so mesh answers stay authoritative.
 # TZ=UTC: the maintenance window (03:00-07:00) then aligns with the UTC Kopia backup window.
 # Named volume `gatus-data`: sqlite history survives restarts; podman owns the perms (no host chown).
 exec podman run --rm --replace --name gatus \
   --network=host \
+  --dns 100.94.131.135 --dns 1.1.1.1 \
   -e TZ=UTC \
   -e GATUS_CONFIG_PATH=/config/config.yaml \
   -e MAILGUN_ALERTS_PASSWORD \
