@@ -46,6 +46,10 @@
 # deadlock that starved week one. The train still receipts every foreign deploy advance (2b)
 # and posts a once-daily "waiting on you" list at the first in-window tick (2c) — human
 # classes only: build-input t1 + t1-manual.
+# 2026-07-29: red-gated ticks receipt ONCE per episode (🚂🟥 the first skip names the red
+# endpoints, 🚂🟩 on recovery) — the silent skip hid a 14-h park when the Pi's gatus container
+# lost mesh DNS in a boot race (#647) and ntfy shared its fate; the Matrix path (worker ->
+# Synapse) is independent of the Pi, so the room hears what Gatus can't page.
 id: update-train
 namespace: manamesh
 
@@ -188,7 +192,21 @@ tasks:
           if rs and not rs[-1].get("success"):
               red.append(e.get("key", "?"))
       if red:
-          emit()   # unhealthy estate: do nothing, say nothing (Gatus itself is already alerting)
+          # ONCE per red episode (2026-07-29, post-#647): the old silent skip assumed "Gatus is
+          # already alerting", but the Pi's gatus DNS boot-race proved the push channel can share
+          # fate with the outage — 28 ticks no-op'd invisibly. The FIRST red-gated tick names the
+          # blockers in the Matrix room (worker->Synapse, independent of the Pi); further red
+          # ticks stay quiet (no 28-message flood), and the green path below receipts recovery
+          # and resets the episode. Transient one-tick blips cost one line — acceptable.
+          if not state.get("red_since"):
+              state["red_since"] = NOW.isoformat()
+              shown = ", ".join(sorted(red)[:6])
+              more = " +%d more" % (len(red) - 6) if len(red) > 6 else ""
+              emit(notify="🚂🟥 tick skipped — estate red: %s%s" % (shown, more))
+          emit()   # same episode: quiet skip (Gatus pages the details; receipts wait for green)
+      if state.get("red_since"):
+          notes.append("🚂🟩 estate green again (red since %s) — resuming"
+                       % state.pop("red_since")[:16])
 
       # Deploy freshness (am. #3): a receipt requires every deploy_<host> reporter to have
       # pushed AFTER the given moment — ADR-0049's "fresh converged push" clause implemented
