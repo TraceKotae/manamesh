@@ -45,7 +45,7 @@ services:
   # the download tree is the NAS tank/media, bind-mounted rw. Temp + final share the SAME fs so completion is
   # an atomic rename (no cross-fs copy of a multi-GB file).
   app:
-    image: ghcr.io/arabcoders/ytptube:v2.6.1@sha256:895b22788253c751f1200cf4dc9bf9bcef973e2b24f528242c5b3010c41a5132
+    image: ghcr.io/arabcoders/ytptube:v2.6.2@sha256:676cb65b10843150275aa4da9210110842d2dc5af33d64dbe006a3d4bc082084
     container_name: ytqueue-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
