@@ -1,5 +1,5 @@
 # Exact pins (ADR-0010); Renovate's pip_requirements manager bumps these.
-fastapi==0.139.2
+fastapi==0.140.0
 uvicorn[standard]==0.51.0
 aiosqlite==0.22.1
 httpx==0.28.1
