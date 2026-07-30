@@ -59,8 +59,9 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0053](0053-matrix-media-retention.md) | Matrix media retention: expire local media unaccessed for a year | Accepted |
 | [0054](0054-nextcloud-trash-retention.md) | Nextcloud trash-bin retention: purge trashed files after 180 days | Accepted |
 | [0055](0055-obsidianai-transcription-lane.md) | obsidianai: the transcription lane no longer waits for the claude lane | Accepted (amends 0030) |
-| [0056](0056-daily-update-cadence-safe-t1.md) | Daily update cadence + safe-t1 handover (the train's second dial) | Accepted (amends 0049) |
+| [0056](0056-daily-update-cadence-safe-t1.md) | Daily update cadence + safe-t1 handover (the train's second dial) | Accepted (amends 0049; amended by 0059) |
 | [0057](0057-dedicated-ci-host-nixci.md) | Dedicated CI host: every manamesh workflow runs on nixci | Accepted (supersedes 0024) |
 | [0058](0058-hand-rolled-games-dashboard.md) | Hand-rolled games dashboard: OliveTin retired | Accepted (amends 0045, 0052) |
+| [0059](0059-ai-trio-build-input-automerge.md) | claude-code CLI discovery + AI-trio build-input automerge (the train's third dial) | Accepted (amends 0049, 0056) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

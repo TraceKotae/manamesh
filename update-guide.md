@@ -19,7 +19,7 @@ Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons 
 | PR labeled `update/t0` (rolling digest/action batches, daily) | t0 | **The train** merges it when the estate is healthy, verifies the landing, posts a Matrix receipt |
 | PR from `manamesh-pinbot[bot]` (`pin/<svc>`) | — | **The train** (completes the two-PR cadence; no second human pass) |
 | PR labeled `update/t1` with a compose-only diff (service version minors/patches) | t1 | **The train**, same as t0 (ADR-0056). The deploy-spec-only path gate is what qualifies it |
-| PR labeled `update/t1` touching build inputs (`renovate/*-build-inputs` branches) | t1 | **You merge whenever** — it starts the two-pass rebuild+pin cycle the train doesn't drive; the train chases the landing and reports the verdict |
+| PR labeled `update/t1` touching build inputs (`renovate/*-build-inputs` branches) | t1 | **You merge whenever** — it starts the two-pass rebuild+pin cycle the train doesn't drive; the train chases the landing and reports the verdict. **Exception — the AI trio (ADR-0059):** `claude`, `claude-usage`, `obsidianai` build-input PRs are the train's own queue, both phases; leave them alone |
 | PR labeled `update/t1-manual` (factorio, foundry) | t1 | **You merge whenever** — game-server bounces need occupancy judgment. Never train-merged |
 | Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, kokoro, flake.lock. Nothing on it ever automerges |
 
@@ -77,7 +77,7 @@ Batching is acceptable **only** for same-tag digest refreshes of runtime images 
 
 ## CI caveat: multiple services in one push (GitLab 19.2.0)
 
-On the current GitLab, a single push spanning **multiple services' build inputs** can produce a pipeline with **0 jobs** — the rebuild silently doesn't happen. One service's build inputs per push is proven safe. Because Renovate groups by dependency, a grouped PR like `fastapi` (four services) must be **hand-authored one service at a time** until this is fixed. Compose-only bumps are unaffected (they create no pipeline by design). See the project memory for the current state of this regression.
+On the current GitLab, a single push spanning **multiple services' build inputs** can produce a pipeline with **0 jobs** — the rebuild silently doesn't happen. One service's build inputs per push is proven safe. Renovate has grouped build inputs **per service** since ADR-0049, so its t1 PRs satisfy this by construction (and the train's ADR-0059 gate re-checks single-service mechanically before it merges one); the rule still binds anything hand-authored — including a **claude-code major**, which arrives as one PR spanning all three AI-pod Dockerfiles and must be split per service before merging (ADR-0059). Compose-only bumps are unaffected (they create no pipeline by design). See the project memory for the current state of this regression.
 
 ## Large images: the deploy pre-pulls them (since #582)
 

@@ -6,7 +6,9 @@
 # landing is VERIFIED COMPLETE the same tick FALLS THROUGH to MERGE the next eligible PR
 # (renovate/pinbot author; pin/* branch, update/t0, or update/t1 WITHOUT the t1-manual
 # veto — ADR-0056; checks green, on the current main, diff deploy-spec-only with ZERO
-# image-input paths). One merge per tick, never two in flight. Any failure or a 90-min
+# image-input paths — or, ADR-0059, a build-input diff confined to ONE AI-trio service
+# (app/claude | app/claude-usage | app/obsidianai), whose rebuild's pin/<svc> follow-up
+# the pins-first rank completes). One merge per tick, never two in flight. Any failure or a 90-min
 # landing timeout sets a STOP FLAG (KV) + ntfy — the train never limps past a problem.
 # Stranded PINS self-recover (am. #4): a stale pin/* PR gets an update-branch merge
 # commit (never a force-push) and the tick HOLDS; the re-greened pin merges next tick.
@@ -161,11 +163,18 @@ tasks:
               raise RuntimeError("GitHub %s %s -> HTTP %s: %s"
                                  % (method, path, e.code, e.read()[:200])) from None
 
-      # Path safety, shared by the merge gate (4) and the nag filter (2c): the train only
-      # merges deploy-spec-only diffs — an image-input path means a GitLab rebuild plus a
-      # pin/<svc> follow-up, i.e. the human two-phase class. ADR-0056 widened WHO may ride
-      # (safe t1), never WHAT kind of diff may ride.
+      # Path safety, shared by the merge gate (4) and the nag filter (2c). ADR-0056: the
+      # train merges deploy-spec-only diffs — an image-input path means a GitLab rebuild
+      # plus a pin/<svc> follow-up, i.e. the human two-phase class. ADR-0059 carves out the
+      # AI-pod trio: THEIR build-input diffs ride too, because there the whole two-phase
+      # loop is machine-owned — the rebuild's pytest gate, the pin phase (pins-first in 4),
+      # and the post-pin nets (claude-api's restart selftest -> Gatus `selftest != fail`,
+      # claude-usage /healthz, the deploy-reporter quarantine). Single-service is enforced
+      # HERE (len(owners)==1), not assumed from renovate's per-service grouping — the
+      # one-service-per-push rule the GitLab 19.2.0 regression demands. Every other
+      # service's build inputs stay the human two-phase class.
       ALLOWED = ("app/", ".github/workflows/", "ci/")   # coarse; image_input is the fine check
+      AUTO_BUILD = ("app/claude/", "app/claude-usage/", "app/obsidianai/")   # the AI trio (ADR-0059)
       def image_input(pth):
           parts = pth.split("/")
           return (len(parts) >= 3 and parts[0] == "app"
@@ -173,6 +182,11 @@ tasks:
       def deploy_spec_only(paths):
           return (bool(paths) and all(p.startswith(ALLOWED) for p in paths)
                   and not any(image_input(p) for p in paths))
+      def train_ridable(paths):
+          if deploy_spec_only(paths):
+              return True
+          owners = {next((s for s in AUTO_BUILD if p.startswith(s)), None) for p in paths}
+          return bool(paths) and None not in owners and len(owners) == 1
 
       # ---- 0) hard stops -------------------------------------------------------------------
       if state.get("stop"):
@@ -279,8 +293,9 @@ tasks:
 
       # ---- 2c) once a day, at the first in-window tick (weekends included): list what waits
       #          on Daniel. Since ADR-0056 that is NOT all of t1 — safe (deploy-spec-only) t1
-      #          is the train's own queue — but build-input t1 (the two-phase class) and
-      #          t1-manual (games: occupancy judgment calls) still accumulate for a human.
+      #          is the train's own queue — but build-input t1 outside the AI trio (ADR-0059:
+      #          the trio rides) and t1-manual (games: occupancy judgment calls) still
+      #          accumulate for a human.
       today = NOW.date().isoformat()
       if NOW.hour == W_LO and state.get("summary_date") != today:
           state["summary_date"] = today
@@ -291,7 +306,7 @@ tasks:
               if "update/t1" not in names:
                   return False
               files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, p["number"]))
-              return not deploy_spec_only([f["filename"] for f in files])
+              return not train_ridable([f["filename"] for f in files])
           waiting = [p for p in gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
                      if waits_on_daniel(p)]
           if waiting:
@@ -372,9 +387,10 @@ tasks:
                   emit()
               continue
           files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, n))
-          # Everything the train merges must be deploy-spec-only: an image-input path means
-          # a rebuild + pin follow-up — the human two-phase class, whatever the label says.
-          if not deploy_spec_only([f["filename"] for f in files]):
+          # Everything the train merges must be train-ridable: deploy-spec-only, or an
+          # AI-trio build-input diff (ADR-0059) whose pin/<svc> follow-up completes
+          # pins-first. Anything else is the human two-phase class, whatever the label says.
+          if not train_ridable([f["filename"] for f in files]):
               continue
           merged = gh("/repos/%s/pulls/%d/merge" % (REPO, n), method="PUT",
                       body={"merge_method": "squash"})
