@@ -9,7 +9,7 @@ FROM python:3.14-alpine@sha256:26730869004e2b9c4b9ad09cab8625e81d256d1ce97e72df5
 RUN apk add --no-cache nodejs npm curl
 
 # The claude CLI, version-pinned (ADR-0010; Renovate's npm manager bumps this).
-RUN npm install -g @anthropic-ai/claude-code@2.1.170
+RUN npm install -g @anthropic-ai/claude-code@2.1.220
 
 # Unprivileged runtime user. ~/.claude is pre-created WITH ownership so the
 # named volume that mounts there (compose.yaml) inherits uid 1000 on first
