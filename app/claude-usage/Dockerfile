@@ -12,7 +12,7 @@ RUN apk add --no-cache nodejs npm curl
 # The claude CLI, version-pinned — KEEP IN LOCKSTEP with app/claude + app/obsidianai (the
 # OAuth refresh path rides on the CLI; Renovate's npm manager bumps this). The User-Agent in
 # app/usage.py mirrors this version.
-RUN npm install -g @anthropic-ai/claude-code@2.1.170
+RUN npm install -g @anthropic-ai/claude-code@2.1.220
 
 # Unprivileged runtime user — uid 1000 matches the /data bind-mount owner on msa2.
 RUN adduser -D -u 1000 claude
