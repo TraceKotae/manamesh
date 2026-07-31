@@ -28,8 +28,10 @@
 # precedent), or set the stop flag in the KV `update-train-state` for an immediate remote stop.
 #
 # Cadence: every 30 min at :15/:45 (am. #7; offset from taskmesh's :00), skipping 03/04 UTC
-# (kopia window + WAN blips). MERGES additionally only happen 07:00–18:59 UTC (inside the
-# hosts' 06–24 pull window); off-window ticks still chase/verify and heartbeat.
+# (kopia window + WAN blips). MERGES additionally only happen 07:00–01:59(+1d) UTC (am. #8,
+# 2026-07-31 — the window WRAPS midnight; the hosts' pull window widened in lockstep to
+# 00–03 + 06–24 so night landings verify instead of starving into the 90-min stop);
+# off-window ticks still chase/verify and heartbeat.
 # Landings verify on a 25-min green soak (am. #6) — the next tick after merge, with margin.
 # 2026-07-28 cadence dials (ADR-0056 amendments #2+#3, same day): was hourly :30 / 07:00–16:59
 # with receipts EATING alternate ticks. Now a tick that VERIFIES a landing (the train's own or
@@ -37,9 +39,10 @@
 # one merge per 30-min tick, serial invariant untouched. The landing bar is ADR-0049's clause
 # implemented literally: ref carried + every deploy_<host> reporter pushed post-merge + green
 # soak; a landing slower than a tick simply keeps its slot (the 90-min timeout is the loud
-# stop). The 19:00 cutoff trades the old "clear of friends' evenings" margin down to 21:00
-# Berlin — Daniel's call; game VERSIONS stay human (update/t1-manual), but t0 digest batches
-# can bounce a game pod in-window.
+# stop). The 19:00 cutoff traded the old "clear of friends' evenings" margin down to 21:00
+# Berlin — superseded by am. #8 (2026-07-31, Daniel): merges now run to 02:00 UTC (04:00
+# Berlin), so evening/night pod bounces from t0/t1 landings are ACCEPTED; games alone stay
+# protected by the update/t1-manual veto (occupancy is human knowledge).
 # THE DAILY SHAPE (2026-07-28, ADR-0056; supersedes the 2026-07-21 weekend shape): t0 flows
 # daily, and the train also merges SAFE t1 — the same deploy-spec-only path gate splits the
 # tier, so compose version bumps ride while build-input groups (rebuild -> pin) stay human,
@@ -124,7 +127,7 @@ tasks:
       # "Incorrect padding" when this script double-decoded).
       GH_TOKEN: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
       REPO: "TraceKotae/manamesh"
-      MERGE_WINDOW_UTC: "07-19"
+      MERGE_WINDOW_UTC: "07-02"   # wraps midnight (am. #8) — see in_merge_window()
       LANDING_TIMEOUT_MIN: "90"
       # 25 with 30-min ticks (am. #6 + #7, the harmonic pair): the tick after a merge computes
       # age ≈29.9 min ≥ 25 — verification with ~5 min of boundary margin, never jitter (the
@@ -141,6 +144,10 @@ tasks:
       TOK = os.environ.get("GH_TOKEN", "").strip()
       NOW = datetime.now(timezone.utc)
       W_LO, W_HI = (int(x) for x in os.environ["MERGE_WINDOW_UTC"].split("-"))
+      def in_merge_window(h):
+          # am. #8: the window may WRAP midnight (07-02 = 07:00..01:59+1d). 2c's daily
+          # nag keys on W_LO alone and is wrap-agnostic.
+          return (W_LO <= h < W_HI) if W_LO <= W_HI else (h >= W_LO or h < W_HI)
       TIMEOUT_MIN = int(os.environ["LANDING_TIMEOUT_MIN"])
       SOAK_MIN = int(os.environ["SOAK_MIN"])
 
@@ -526,7 +533,7 @@ tasks:
           state["await_pins"] = keep
 
       # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
-      if not (W_LO <= NOW.hour < W_HI):
+      if not in_merge_window(NOW.hour):
           emit()
 
       # ---- 4) pick the next eligible PR: pins first (they complete an in-flight two-phase

@@ -262,8 +262,8 @@ in {
 
     onCalendar = lib.mkOption {
       type = lib.types.str;
-      default = "06..23:00/5:00 UTC";
-      description = "systemd OnCalendar cadence — every 5 min, 06:00–23:55 UTC (quiet 00:00–06:00, ADR-0018).";
+      default = "00..02,06..23:00/5:00 UTC";
+      description = "systemd OnCalendar cadence — every 5 min, 06:00–23:55 + 00:00–02:55 UTC (ADR-0056 am. #8: the train's night window needs landings until ~02:30; quiet hours are now 03:00–06:00, still clear of the kopia backup window 03:05–03:55 and the nightly WAN blips).";
     };
 
     splaySeconds = lib.mkOption {

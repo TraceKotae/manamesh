@@ -183,3 +183,21 @@ widens to at most +30 minutes per phase, still receipted.)*
 - **Keeping Friday t0 but fixing only the rebase** — rejected: it repairs the deadlock but
   keeps the concentrated restarts, the delayed security stream, and the window-vs-drift
   fragility for no benefit the estate still needs.
+
+---
+
+*(Amended #8, 2026-07-31 evening — **the night window**: Daniel's call after the first
+full ADR-0061 day: "lets adapt the times the train is running. 7am utc - 2am utc (next
+day)". `MERGE_WINDOW_UTC` 07-19 → **07-02**, wrapping midnight (`in_merge_window()` is
+wrap-aware; 2c's daily nag still keys on W_LO alone). The hosts' deploy-pull window
+widened in LOCKSTEP (`modules/deploy-pull.nix` onCalendar → `00..02,06..23:00/5:00
+UTC`): without pulls past midnight, any 00:xx merge would starve into the 90-min stop —
+landings need the estate to APPLY, not just the ref to move. Quiet hours are now
+03:00–06:00, still clear of the kopia backup window (03:05–03:55) and the nightly WAN
+blips (03:30/04:00); the train's tick cron keeps skipping 03/04 UTC. The 19:00
+"friends'-evenings" cutoff is superseded: evening/night pod bounces from t0/t1 landings
+are an accepted trade; games alone remain human via the `update/t1-manual` veto.
+Boundary case accepted deliberately: a merge at 01:45 whose landing outlives the 02:55
+last pull waits for 06:00 and may trip the 90-min stop at the 05:15 tick — loud,
+self-diagnosing (ADR-0061 §5), cleared in the morning; the alternative (pulls through
+the backup window) was rejected.)*
