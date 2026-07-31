@@ -19,7 +19,7 @@ Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons 
 | PR labeled `update/t0` (rolling digest/action batches, daily) | t0 | **The train** merges it when the estate is healthy, verifies the landing, posts a Matrix receipt |
 | PR from `manamesh-pinbot[bot]` (`pin/<svc>`) | — | **The train** (completes the two-PR cadence; no second human pass) |
 | PR labeled `update/t1` with a compose-only diff (service version minors/patches) | t1 | **The train**, same as t0 (ADR-0056). The deploy-spec-only path gate is what qualifies it |
-| PR labeled `update/t1` touching build inputs (`renovate/*-build-inputs` branches) | t1 | **You merge whenever** — it starts the two-pass rebuild+pin cycle the train doesn't drive; the train chases the landing and reports the verdict. **Exception — the AI trio (ADR-0059):** `claude`, `claude-usage`, `obsidianai` build-input PRs are the train's own queue, both phases; leave them alone |
+| PR labeled `update/t1` touching build inputs (`renovate/*-build-inputs` branches) | t1 | **You merge whenever** — it starts the two-pass rebuild+pin cycle the train doesn't drive; the train chases the landing and reports the verdict. **Exceptions (ADR-0059 + ADR-0061):** the FUNC_PROBE allowlist — `claude`, `claude-usage`, `obsidianai`, `tts`, `whisper` — is the train's own queue, both phases (admission ticket = a function-grade Gatus probe); and a **version-invariant FROM-digest refresh** (old+new digest resolve to the same `*_VERSION`/OCI-label identity) rides for *any* service. Leave those alone; everything else in this row is yours |
 | PR labeled `update/t1-manual` (factorio, foundry) | t1 | **You merge whenever** — game-server bounces need occupancy judgment. Never train-merged |
 | Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, kokoro, flake.lock. Nothing on it ever automerges |
 
@@ -60,7 +60,7 @@ Merging is not landing. The full chain:
 
 **Let the 5-minute cadence converge on its own — do not SSH-nudge it.** If you watch, use **one held-open SSH session** running a remote wait-loop, never a loop of short `ssh root@msa2` polls: each short session starts and tears down root's `user@0` manager, and if `switch-to-configuration` lands in that teardown window it fails with exit 4 → rollback → a **quarantined healthy commit**. (This is why `applied`/`quarantined` are the source of truth, and why the diagnostic is `journalctl -u manamesh-deploy-apply`, not `-pull`.)
 
-**For a build-input change, you are only half done here.** The GitLab rebuild produces a `pin/<svc>` PR (the pin-bot, ADR-0031). That PR is a second full pass through this loop: merge it, wait for *it* to land, and only then is the pod on the new image.
+**For a build-input change, you are only half done here.** The GitLab rebuild produces a `pin/<svc>` PR (the pin-bot, ADR-0031). That PR is a second full pass through this loop: merge it, wait for *it* to land, and only then is the pod on the new image. Since ADR-0061 the train watchdogs this seam for *every* build-input landing (yours included): if no `pin/<svc>` appears within 30 min of the landing, it pages 🚂⚠️ — a silently-failed GitLab rebuild no longer drifts unnoticed.
 
 ### 5. Verify it actually works
 A green deploy means "sshd + netbird-mesh + tank.automount are up" — nothing more. It does **not** assert any pod is healthy, let alone doing its job. So:

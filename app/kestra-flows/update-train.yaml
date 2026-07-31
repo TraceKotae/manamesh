@@ -52,6 +52,19 @@
 # endpoints, 🚂🟩 on recovery) — the silent skip hid a 14-h park when the Pi's gatus container
 # lost mesh DNS in a boot race (#647) and ntfy shared its fate; the Matrix path (worker ->
 # Synapse) is independent of the Pi, so the room hears what Gatus can't page.
+# 2026-07-31 ADR-0061 (structure-first automerge widening — build the verification, then
+# widen): (§0) a raced merge PUT holds the tick instead of crashing the flow; (§1) every
+# build-input landing (the train's own or a foreign hand-merge) arms a pin-arrival watchdog —
+# no pin/<svc> within 30 min pages 🚂⚠️ (the silent-drift class: repo updated, pod still on
+# the old image, nothing alarms); (§2) a FROM-digest bump whose old+new digests resolve to
+# the SAME version identity (every *_VERSION env + the OCI version label, docker.io/amd64
+# only, ANY miss = human) rides as the base-security stream it is; (§3) AUTO_BUILD widens
+# trio -> +tts +whisper — the admission ticket is a function-grade Gatus probe, FUNC_PROBE
+# is the same list; (§4) a train-merged pin/<svc> for a FUNC_PROBE service lands only after
+# >=2 fresh probe greens POST-merge (the 19h-deaf class), fail-open with a ⚠️ note if the
+# key is absent; (§5) the 90-min stop carries its own triage (which bar failed, stale
+# reporters, the journalctl hint). DRY_RUN=1 (local harness only) logs mutations instead of
+# executing them — GETs stay real, so a dry tick prints its would-be decisions verbatim.
 id: update-train
 namespace: manamesh
 
@@ -120,7 +133,7 @@ tasks:
       # the next merge can stack on top.
       SOAK_MIN: "25"
     script: |
-      import json, os, sys, urllib.request, urllib.error
+      import json, os, re, sys, urllib.parse, urllib.request, urllib.error
       from datetime import datetime, timezone
 
       REPO = os.environ["REPO"]
@@ -141,16 +154,25 @@ tasks:
       out = {"state_json": "", "notify": "", "alarm": ""}
       notes = []   # receipts/summaries collected on the way — a verified receipt FALLS THROUGH
                    # to the merge step (am. #3), so one Matrix message can carry receipt + merge
+      alarms = []  # non-terminal ntfy lines (ADR-0061 §5: the pin watchdog pages mid-tick
+                   # without ending it — only the stop class still alarms via emit(alarm=))
+      DRY = bool(os.environ.get("DRY_RUN"))   # ADR-0061: local harness only, never set in prod
 
       def emit(**kw):
           out.update(kw)
           if notes:
               out["notify"] = "\n".join(notes + ([out["notify"]] if out["notify"] else []))
+          if alarms:
+              out["alarm"] = "\n".join(alarms + ([out["alarm"]] if out["alarm"] else []))
           out["state_json"] = json.dumps(state)
           print("::" + json.dumps({"outputs": out}) + "::")
           sys.exit(0)
 
       def gh(path, method="GET", body=None):
+          if DRY and method != "GET":
+              print("DRY-RUN suppressed: %s %s %s" % (method, path, json.dumps(body or {})),
+                    file=sys.stderr)
+              return {"sha": "0" * 40, "merged": True}
           req = urllib.request.Request(API + path, method=method,
               headers={"Authorization": "Bearer " + TOK,
                        "Accept": "application/vnd.github+json",
@@ -174,7 +196,22 @@ tasks:
       # one-service-per-push rule the GitLab 19.2.0 regression demands. Every other
       # service's build inputs stay the human two-phase class.
       ALLOWED = ("app/", ".github/workflows/", "ci/")   # coarse; image_input is the fine check
-      AUTO_BUILD = ("app/claude/", "app/claude-usage/", "app/obsidianai/")   # the AI trio (ADR-0059)
+      # ADR-0059 trio + ADR-0061 §3: the end-to-end build-input allowlist. Admission ticket =
+      # a function-grade Gatus probe (FUNC_PROBE below is the SAME list) — the two-phase loop
+      # is machine-owned only where the pin landing can SEE the service misbehaving.
+      # nextcloud/quartz-builder etc. stay the human class: no function probe yet.
+      AUTO_BUILD = ("app/claude/", "app/claude-usage/", "app/obsidianai/",
+                    "app/tts/", "app/whisper/")
+      # svc -> gatus key whose fresh POST-merge greens gate that svc's pin landing (§4).
+      # claude-api counts pending/limited as green by design (its config.yaml block) — §4
+      # there asserts "re-probed >=2x post-restart, never failed", still strictly above the
+      # old ambient estate-green bar. Keys verified against the live payload by the dry-run
+      # harness; a wrong/renamed key fails OPEN with a ⚠️ note (see the chase step).
+      FUNC_PROBE = {"claude": "services_claude-api",
+                    "claude-usage": "services_claude-usage-credential",
+                    "obsidianai": "services_obsidianai",
+                    "tts": "services_tts",
+                    "whisper": "services_whisper"}
       def image_input(pth):
           parts = pth.split("/")
           return (len(parts) >= 3 and parts[0] == "app"
@@ -187,6 +224,100 @@ tasks:
               return True
           owners = {next((s for s in AUTO_BUILD if p.startswith(s)), None) for p in paths}
           return bool(paths) and None not in owners and len(owners) == 1
+
+      # ---- ADR-0061 §2: version-INVARIANT base refreshes ride ------------------------------
+      # A Dockerfile FROM-digest bump is a rebuild trigger, but when old+new digests carry the
+      # SAME version identity it is the t0 security stream in build-input clothing (today's
+      # proof: nextcloud 34.0.2 -> 34.0.2 base refresh vs node 24.18.0 -> 24.18.1 hiding in a
+      # digest — the second must NOT ride). Identity = every *_VERSION env var + the OCI
+      # version label of the linux/amd64 config blob, resolved via anonymous docker.io pulls
+      # (the exec sandbox has public egress only — exactly enough). ANY miss — foreign
+      # registry, multi-stage diff, no version signal, differing identity — returns None and
+      # the PR stays human: the gate widens only on proof. Verdicts cache in KV keyed by the
+      # digest pair (docker.io anonymous pulls share msa2's WAN IP with the pods' image pulls
+      # — re-resolving every tick would eat the Hub rate budget); resolution FAILURES are
+      # deliberately not cached, so a Hub hiccup retries next tick instead of sticking.
+      class _StripAuthRedirect(urllib.request.HTTPRedirectHandler):
+          # Hub blob GETs 307 to a presigned CDN URL that REJECTS a carried Authorization
+          # header — drop it on any cross-host hop (correct hygiene regardless of the CDN).
+          def redirect_request(self, req, fp, code, msg, headers, newurl):
+              new = super().redirect_request(req, fp, code, msg, headers, newurl)
+              if new is not None and (urllib.parse.urlsplit(newurl).netloc
+                                      != urllib.parse.urlsplit(req.full_url).netloc):
+                  new.remove_header("Authorization")
+              return new
+      _reg_opener = urllib.request.build_opener(_StripAuthRedirect)
+      def _reg_get(url, headers):
+          req = urllib.request.Request(url, headers=headers)
+          with _reg_opener.open(req, timeout=30) as r:
+              return json.load(r)
+      def version_identity(repo, digest):
+          try:
+              tok = _reg_get("https://auth.docker.io/token?service=registry.docker.io"
+                             "&scope=repository:%s:pull" % repo, {})["token"]
+              H = {"Authorization": "Bearer " + tok,
+                   "Accept": ",".join((
+                       "application/vnd.docker.distribution.manifest.list.v2+json",
+                       "application/vnd.oci.image.index.v1+json",
+                       "application/vnd.docker.distribution.manifest.v2+json",
+                       "application/vnd.oci.image.manifest.v1+json"))}
+              man = _reg_get("https://registry-1.docker.io/v2/%s/manifests/%s"
+                             % (repo, digest), H)
+              if "manifests" in man:   # multi-arch index — the estate is linux/amd64
+                  sub = next((m["digest"] for m in man["manifests"]
+                              if m.get("platform", {}).get("architecture") == "amd64"
+                              and m.get("platform", {}).get("os") == "linux"), None)
+                  if sub is None:
+                      return None
+                  man = _reg_get("https://registry-1.docker.io/v2/%s/manifests/%s"
+                                 % (repo, sub), H)
+              cfg = _reg_get("https://registry-1.docker.io/v2/%s/blobs/%s"
+                             % (repo, man["config"]["digest"]), H)
+              conf = cfg.get("config") or {}
+              ident = {kv.split("=", 1)[0]: kv.split("=", 1)[1]
+                       for kv in (conf.get("Env") or []) if "=" in kv}
+              ident = {k: v for k, v in ident.items() if k.endswith("VERSION")}
+              lbl = (conf.get("Labels") or {}).get("org.opencontainers.image.version")
+              if lbl:
+                  ident["_oci_version_label"] = lbl
+              return ident or None   # zero version signal = unresolvable = human
+          except Exception:
+              return None
+      _FROM = re.compile(r"^([+-])FROM\s+(\S+?)@(sha256:[0-9a-f]{64})\s*(?:AS\s+\S+\s*)?$",
+                         re.M | re.I)
+      def version_invariant_bump(files):
+          # Shape gate first (free): exactly one file, app/<svc>/Dockerfile, exactly one
+          # -FROM/+FROM digest pair on the SAME image ref. Anything fancier is human.
+          if len(files) != 1:
+              return None
+          f = files[0]
+          if not re.fullmatch(r"app/[^/]+/Dockerfile", f.get("filename") or ""):
+              return None
+          hunks = _FROM.findall(f.get("patch") or "")
+          olds = [(i, d) for s, i, d in hunks if s == "-"]
+          news = [(i, d) for s, i, d in hunks if s == "+"]
+          if len(olds) != 1 or len(news) != 1 or olds[0][0] != news[0][0]:
+              return None
+          ref = olds[0][0]
+          first = ref.split("/")[0]
+          if "/" in ref and ("." in first or ":" in first):
+              return None   # registry-host prefix: v1 resolves docker.io only
+          name = ref.split(":")[0]
+          repo = name if "/" in name else "library/" + name
+          cache = state.setdefault("invariant_cache", {})
+          ck = olds[0][1][7:19] + ":" + news[0][1][7:19]
+          if ck in cache:
+              return cache[ck] or None
+          a = version_identity(repo, olds[0][1])
+          b = version_identity(repo, news[0][1])
+          if a is None or b is None:
+              return None   # transient/unresolvable — no cache, retry next tick
+          verdict = ("%s stays %s" % (name, ", ".join(sorted(set(a.values()))[:3]))
+                     if a == b else False)
+          cache[ck] = verdict
+          for k in list(cache)[:-20]:
+              cache.pop(k)
+          return verdict or None
 
       # ---- 0) hard stops -------------------------------------------------------------------
       if state.get("stop"):
@@ -247,19 +378,52 @@ tasks:
           ).get("status") in ("ahead", "identical")
           # landed = deploy carries it + every deploy_<host> pushed AFTER the merge (am. #3)
           # + the estate stayed green through the soak (we only reach here with zero red)
-          if carried and age_min >= SOAK_MIN and deploys_fresh_since(merged_at):
+          landed_ok = carried and age_min >= SOAK_MIN and deploys_fresh_since(merged_at)
+          # ADR-0061 §4: a pin swaps the running image — for FUNC_PROBE services the landing
+          # must ALSO show >=2 fresh probe greens AFTER the merge, or the restarted pod never
+          # re-proved its function (the 19h-deaf class: healthy pod, dropped traffic). The
+          # probes run every 2-5 min, so the 25-min soak always offers enough samples. A
+          # missing/renamed key fails OPEN with a ⚠️ note — never a silent wedge.
+          if landed_ok and infl.get("svc") in FUNC_PROBE:
+              key = FUNC_PROBE[infl["svc"]]
+              ep = next((e for e in gatus if e.get("key") == key), None)
+              if ep is None:
+                  notes.append("🚂⚠️ FUNC_PROBE key %s absent from gatus — landing #%s on the "
+                               "standard bar" % (key, infl["pr"]))
+              else:
+                  fresh = [r for r in (ep.get("results") or []) if r.get("success")
+                           and datetime.fromisoformat(r["timestamp"]) > merged_at]
+                  if len(fresh) < 2:
+                      landed_ok = False   # hold the slot; the probe cadence catches up
+          if landed_ok:
               state["last_deploy"] = deploy_sha   # so 2b never re-receipts a train merge
               state["inflight"] = None
               state["landed"] = (state.get("landed") or [])[-19:] + [
                   {"pr": infl["pr"], "title": infl["title"], "at": NOW.isoformat(), "min": round(age_min)}]
               notes.append("🚂✅ landed #%s %s (%d min)" % (infl["pr"], infl["title"], age_min))
+              if infl.get("expect_pin"):
+                  # §1: this build-input landing owes a pin/<svc> from the GitLab rebuild —
+                  # arm the watchdog (2d) so a silently-failed rebuild pages instead of drifting
+                  state["await_pins"] = ([w for w in state.get("await_pins") or []
+                                          if w["svc"] != infl["expect_pin"]]
+                                         + [{"svc": infl["expect_pin"], "since": NOW.isoformat()}])
               # fall through (am. #3): the landing is VERIFIED COMPLETE — this tick may merge
           elif age_min > TIMEOUT_MIN:
               state["stop"] = True
-              emit(notify="🚂🛑 STOPPED: #%s not landed after %d min — investigate, then clear "
-                          "the KV stop flag" % (infl["pr"], age_min),
-                   alarm="update-train STOPPED: #%s (%s) not landed after %d min"
-                         % (infl["pr"], infl["title"], age_min))
+              # §5: the stop carries its own triage — cold pickup starts at the verdict, not
+              # at "which bar failed?" archaeology. Estate is green here (red-gated above), so
+              # the failure is carriage or reporter freshness by construction.
+              stale = [str(e.get("key")) for e in gatus
+                       if str(e.get("key", "")).startswith("deploy_")
+                       and (e.get("results") or [{}])[-1].get("timestamp")
+                       and datetime.fromisoformat(e["results"][-1]["timestamp"]) <= merged_at]
+              diag = ("carried=%s stale-reporters=%s deploy=%s — `journalctl -u "
+                      "manamesh-deploy-apply` on the stale host is the verdict"
+                      % (carried, ",".join(stale) or "none", deploy_sha[:8]))
+              emit(notify="🚂🛑 STOPPED: #%s not landed after %d min — %s — clear the KV stop "
+                          "flag when resolved" % (infl["pr"], age_min, diag),
+                   alarm="update-train STOPPED: #%s (%s) not landed after %d min — %s"
+                         % (infl["pr"], infl["title"], age_min, diag))
           else:
               emit()   # still landing (soak / pulls / hosts mid-apply) — the item keeps its slot
 
@@ -279,9 +443,18 @@ tasks:
           seen_at = datetime.fromisoformat(f["at"])
           age = (NOW - seen_at).total_seconds() / 60
           if age >= SOAK_MIN and deploys_fresh_since(seen_at):
+              cmp = gh("/repos/%s/compare/%s...%s" % (REPO, last, deploy_sha))
               titles = [c["commit"]["message"].split("\n")[0]
-                        for c in gh("/repos/%s/compare/%s...%s" % (REPO, last, deploy_sha)
-                                    ).get("commits", [])][:6]
+                        for c in cmp.get("commits", [])][:6]
+              # §1: foreign build-input landings owe pins too — the watchdog is exactly for
+              # the two-phase chain a human starts and the GitLab rebuild silently drops.
+              owed = {p["filename"].split("/")[1] for p in cmp.get("files", [])
+                      if image_input(p["filename"])}
+              if owed:
+                  state["await_pins"] = ([w for w in state.get("await_pins") or []
+                                          if w["svc"] not in owed]
+                                         + [{"svc": s, "since": NOW.isoformat()}
+                                            for s in sorted(owed)])
               state["last_deploy"] = deploy_sha
               state["foreign"] = None
               notes.append("🚂✅ landed (your merge%s): %s"
@@ -314,6 +487,42 @@ tasks:
                            + "; ".join("#%d %s" % (p["number"], p["title"]) for p in waiting[:8]))
               # fall through (am. #3): the daily list no longer costs the first tick its merge
 
+      # ---- 2d) pin-arrival watchdog (ADR-0061 §1) ------------------------------------------
+      # Every build-input landing (2's expect_pin, 2b's owed set) leaves a debt here: the
+      # GitLab rebuild must produce a pin/<svc> PR. None within PIN_WAIT_MIN is the
+      # silent-drift failure — repo updated, pod still on the old image, and before this
+      # watchdog NOTHING alarmed (the human lane self-healed by the human noticing; the
+      # ADR-0059 trio lane did not). Page ONCE per debt, never stop the train over it, and
+      # age entries out at 24 h. Runs on every tick, off-window included — it is a chase
+      # duty, not a merge. `pulls` is fetched here and reused by the merge step (4).
+      pulls = gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
+      PIN_WAIT_MIN = 30
+      awaiting = state.get("await_pins") or []
+      if awaiting:
+          open_heads = {p["head"]["ref"] for p in pulls}
+          oldest = min(w["since"] for w in awaiting)
+          recent = [c["commit"]["message"].split("\n")[0]
+                    for c in gh("/repos/%s/commits?since=%s&per_page=30"
+                                % (REPO, oldest)) or []]
+          keep = []
+          for w in awaiting:
+              if ("pin/" + w["svc"]) in open_heads or any(
+                      t.startswith("chore(pin): %s " % w["svc"]) for t in recent):
+                  continue   # the pin arrived (open, or merged already) — debt settled
+              w_age = (NOW - datetime.fromisoformat(w["since"])).total_seconds() / 60
+              if w_age > 24 * 60:
+                  notes.append("🚂⚠️ dropping stale pin watch for %s (>24 h old)" % w["svc"])
+                  continue
+              if w_age > PIN_WAIT_MIN and not w.get("nagged"):
+                  w["nagged"] = True
+                  notes.append("🚂⚠️ no pin/%s %d min after its build-input landed — check the "
+                               "GitLab pipeline (silent-drift risk: pod still on the old image)"
+                               % (w["svc"], w_age))
+                  alarms.append("update-train: no pin/%s %d min after its build-input landed "
+                                "— check the GitLab pipeline" % (w["svc"], w_age))
+              keep.append(w)
+          state["await_pins"] = keep
+
       # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
       if not (W_LO <= NOW.hour < W_HI):
           emit()
@@ -322,7 +531,7 @@ tasks:
       #         update), then t0 (the security stream), then safe t1; oldest first within a
       #         class (ADR-0056) ------------------------------------------------------------
       main_sha = gh("/repos/%s/git/ref/heads/main" % REPO)["object"]["sha"]
-      pulls = gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
+      # `pulls` was fetched in 2d (the watchdog shares it) — still this tick's live view.
       BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
 
       def eligible(p):
@@ -387,15 +596,39 @@ tasks:
                   emit()
               continue
           files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, n))
-          # Everything the train merges must be train-ridable: deploy-spec-only, or an
-          # AI-trio build-input diff (ADR-0059) whose pin/<svc> follow-up completes
-          # pins-first. Anything else is the human two-phase class, whatever the label says.
-          if not train_ridable([f["filename"] for f in files]):
-              continue
-          merged = gh("/repos/%s/pulls/%d/merge" % (REPO, n), method="PUT",
-                      body={"merge_method": "squash"})
+          fnames = [f["filename"] for f in files]
+          # Everything the train merges must be train-ridable: deploy-spec-only, an
+          # allowlisted build-input diff (ADR-0059 trio + ADR-0061 §3 tts/whisper — one
+          # FUNC_PROBE service, single-service enforced by train_ridable), or a
+          # version-INVARIANT base refresh (§2). Anything else is the human two-phase
+          # class, whatever the label says.
+          invariant = None
+          if not train_ridable(fnames):
+              invariant = version_invariant_bump(files)
+              if not invariant:
+                  continue
+              notes.append("🚂🔬 #%d rides: %s (version-invariant base refresh, ADR-0061 §2)"
+                           % (n, invariant))
+          try:
+              merged = gh("/repos/%s/pulls/%d/merge" % (REPO, n), method="PUT",
+                          body={"merge_method": "squash"})
+          except RuntimeError as err:
+              # §0: a raced hand-merge or a just-pushed branch answers 405/409 — hold the
+              # tick and re-read live state next tick; never crash the flow over a lost race.
+              notes.append("🚂↔️ merge #%d refused (%s) — re-evaluating next tick"
+                           % (n, str(err)[:120]))
+              emit()
+          svc = (p["head"]["ref"][4:] if is_pin else
+                 next((s.split("/")[1] for s in AUTO_BUILD
+                       if any(f.startswith(s) for f in fnames)), None))
+          if invariant and not svc:
+              svc = fnames[0].split("/")[1]   # app/<svc>/Dockerfile
           state["inflight"] = {"pr": n, "title": p["title"],
                                "sha": merged["sha"], "at": NOW.isoformat()}
+          if is_pin:
+              state["inflight"]["svc"] = svc          # §4 probe coupling keys off this
+          elif svc and any(image_input(f) for f in fnames):
+              state["inflight"]["expect_pin"] = svc   # §1 arms when this landing verifies
           notes.append("🚂 merged #%d %s — chasing the landing" % (n, p["title"]))
           emit()
       emit()   # nothing eligible this tick (any receipt notes still go out)
