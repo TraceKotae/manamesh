@@ -506,8 +506,10 @@ tasks:
                                 % (REPO, oldest)) or []]
           keep = []
           for w in awaiting:
-              if ("pin/" + w["svc"]) in open_heads or any(
-                      t.startswith("chore(pin): %s " % w["svc"]) for t in recent):
+              # PREFIX match, not equality: pin/tts-app settles the tts debt, and a
+              # craig-export pin settles craig's (same app dir, correct semantics).
+              if (any(h.startswith("pin/" + w["svc"]) for h in open_heads)
+                      or any(t.startswith("chore(pin): " + w["svc"]) for t in recent)):
                   continue   # the pin arrived (open, or merged already) — debt settled
               w_age = (NOW - datetime.fromisoformat(w["since"])).total_seconds() / 60
               if w_age > 24 * 60:
@@ -618,9 +620,17 @@ tasks:
               notes.append("🚂↔️ merge #%d refused (%s) — re-evaluating next tick"
                            % (n, str(err)[:120]))
               emit()
-          svc = (p["head"]["ref"][4:] if is_pin else
-                 next((s.split("/")[1] for s in AUTO_BUILD
-                       if any(f.startswith(s) for f in fnames)), None))
+          # svc = the app DIRECTORY, never the pin-branch suffix: multi-image services
+          # pin as pin/<image> (pin/tts-app, pin/craig-export) while FUNC_PROBE and the
+          # watchdog debts key on the service dir — derive it from the pin's own diff
+          # (always app/<svc>/compose.yaml), branch suffix only as fallback (2026-07-31,
+          # found live on pin/tts-app#683, the maiden §3 chain).
+          if is_pin:
+              svc = (fnames[0].split("/")[1]
+                     if fnames and fnames[0].startswith("app/") else p["head"]["ref"][4:])
+          else:
+              svc = next((s.split("/")[1] for s in AUTO_BUILD
+                          if any(f.startswith(s) for f in fnames)), None)
           if invariant and not svc:
               svc = fnames[0].split("/")[1]   # app/<svc>/Dockerfile
           state["inflight"] = {"pr": n, "title": p["title"],
