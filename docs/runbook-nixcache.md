@@ -20,6 +20,26 @@ Signing key (public half — safe, commit it anywhere):
 nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=
 ```
 
+## The weekly rhythm (since 2026-07-31 — the ONE predictable build slot)
+
+Both consumer repos run the same Friday-**morning** Renovate cadence (moved from
+evenings so msa2's heavy lifting has a fixed, announced slot, clear of evening
+game/recording loads). All times Berlin (crons are UTC; −1h shifts in winter):
+
+| ~Time (Fri) | What happens |
+|---|---|
+| 08:17 | Renovate opens the `flake.lock` PRs (nixsurfer, nixci) |
+| 10:17 | Renovate merges them on green |
+| **10:22–~11:05** | **msa2 build hour** — `nixcache-build` (:07/15 tick) compiles the week's closures (Surface-kernel weeks ≈ 25 min; capped at CPUWeight 20 either way) |
+| 10:29 | nixci self-updates, substituting (its timer is phase-locked at :14/15 — always 7 min behind the builder tick) |
+| any later login | nixsurfer's engine offers the update; kernel arrives as a download |
+
+Planning heavy attended loads Friday late morning is the only thing worth avoiding —
+and even that is soft: the builder yields to everything (weight 20), it just finishes
+later. **Phase rule for future unattended consumers** (nas/kopia deploy-pull, etc.):
+poll at `:14/15` — after the builder's `:07/15` — never free-phase; that timing IS the
+"wait for msa2" guarantee, with zero coupling.
+
 ## Status / triage
 
 ```sh
