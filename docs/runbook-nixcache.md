@@ -1,0 +1,124 @@
+# Runbook — estate nix build + binary cache (ADR-0060)
+
+msa2 pre-builds fleet machines' flake closures on a timer (`nixcache-build`, hosts/msa2/
+nixcache.nix) and serves its whole `/nix/store` as a **signed binary cache** (harmonia,
+`http://nixcache.manamesh.org:5000`, mesh-only via `srv_acc_nixcache` → `host_msa2:5000`).
+A consumer whose repo tip msa2 has already built substitutes everything — nixsurfer's
+~3 h Surface-kernel week becomes a ~minutes download.
+
+**The two invariants** (ADR-0060): the cache is **never a dependency** (unreachable ⇒ the
+machine builds locally exactly as before) and **never a gate** (nothing waits for the
+builder). Every recipe below must preserve both.
+
+**The one hard rule**: `srv_acc_nixcache` is **fleet-owned machines only** — flake eval
+copies private repo *source trees* into the store, and harmonia serves the whole store.
+This grant is read access to the estate's private repos. Never friend devices.
+
+Signing key (public half — safe, commit it anywhere):
+
+```
+nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=
+```
+
+## Status / triage
+
+```sh
+curl -s http://nixcache.manamesh.org:5000/nix-cache-info   # from a member peer, e.g. nixmain — NEVER from msa2 itself (hairpin)
+ssh root@msa2.manamesh.org journalctl -u nixcache-build -n 50   # builder verdicts per target
+ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/state/'
+```
+
+- `state/<name>.rev` = last successfully built rev; `roots/<name>` = its GC root.
+- A `state/<name>.attempt` file = that rev failed; retried 6-hourly. Persistent build
+  failure is **not** an incident (consumers just build locally) — fix at leisure.
+- Gatus `nixcache` watches serving only (`/nix-cache-info`); builder staleness is
+  deliberately unwatched v1 (KNOWN-DEFERRED-TODOS).
+- Manual nudge (attended work only): `ssh root@msa2.manamesh.org systemctl start nixcache-build`.
+
+## Onboard a consumer (point another NixOS machine at the cache)
+
+Two sides, landed as **two serial PRs** (mesh first — the record/policy must exist before
+the machine references the name, or NXDOMAIN negative-caching bites):
+
+**1. manamesh PR — mesh membership.** In `netbird/groups.tf`, append the machine's peer
+to `srv_acc_nixcache.peers` (inside the `sort([...])`, keep the per-peer comment; mind
+the #595 header rules). Nothing else: the policy, DNS record, and zone distribution ride
+the group. Wait for the Pi's ~5-min tofu reconcile, then verify **from that machine**:
+
+```sh
+curl -s http://nixcache.manamesh.org:5000/nix-cache-info   # expect StoreDir: /nix/store
+```
+
+**2. machine-repo PR — the nix.settings block** (its own repo for standalone machines —
+nixsurfer/meglaptop/nixci — with a small ADR there per their conventions; for manamesh
+hosts a shared module can carry it):
+
+```nix
+nix.settings = {
+  extra-substituters        = [ "http://nixcache.manamesh.org:5000" ];
+  extra-trusted-public-keys = [ "nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=" ];
+  connect-timeout = 5;              # unreachable cache = fast fall-through, not a hang
+  fallback = true;                  # mid-download failure falls back to building
+  narinfo-cache-negative-ttl = 60;  # a just-published path isn't masked for an hour
+};
+```
+
+Variants:
+- **Roaming laptops** (mesh DNS via the netbird agent): use the DNS name as above —
+  off-mesh it NXDOMAINs instantly, the fastest "cache absent" signal.
+- **manamesh hosts nas/kopia**: their hardened agents have **no host mesh DNS** — pin
+  `http://100.94.12.253:5000` instead. (msa2 itself is never a consumer — self-
+  substitution is a pointless loop.)
+- **nixmain**: already in the group (admin verification path); the zaneyos config owns
+  its client seat — same block there if/when wanted.
+
+**Verify** (the machine's next build): `nix store info --store http://nixcache.manamesh.org:5000`
+succeeds, and a rebuild's log shows `copying path … from 'http://nixcache.manamesh.org:5000'`.
+Also run the **deny test** once per onboarding round (onboarding §9): the same curl from a
+peer *not* in the group must time out.
+
+## Onboard a build target (msa2 pre-builds machine X's closure)
+
+Only worthwhile for machines whose closures contain **uncached compiles** (custom kernels,
+in-repo packages) or that are too weak/power-gated to build comfortably (nas, kopia,
+nixci). A machine can be a consumer without being a target.
+
+1. **Mint a per-repo read-only deploy key** (GitHub deploy keys are strictly one-repo):
+   `ssh-keygen -t ed25519 -N "" -C msa2-nixcache-ro-<name> -f <scratchpad>/deploy_<name>`
+   — plaintext only in a scratchpad, never the (Nextcloud-synced) repo dir. Register the
+   `.pub` on the GitHub repo (Settings → Deploy keys, read-only), e.g.
+   `gh api repos/TraceKotae/<repo>/keys -f title="msa2 nixcache builder (read-only, ADR-0060)" -f key="$(cat …pub)" -F read_only=true`.
+2. **Add the private half to sops**: `nix develop --command sops secrets/hosts/msa2-nixcache.yaml`,
+   new key `nixcache_key_<name>` (the file already carries the signing key +
+   `nixcache_key_nixsurfer`). manamesh-repo targets (nas/kopia) skip 1–2: reuse the
+   existing `github_deploy_key` and the `deploy` branch.
+3. **Register the target** in `hosts/msa2/nixcache.nix`: one `targets.<name>` entry
+   (repo **ssh over :443** — `ssh://git@ssh.github.com:443/…` — port-22 git is
+   router-blocked, ADR-0004; branch; `attr` if not `nixosConfigurations.<name>.…toplevel`)
+   plus its `sops.secrets.nixcache_key_<name>` line next to the existing ones.
+4. **Verify after deploy**: next tick (or an attended `systemctl start nixcache-build`)
+   → journal shows `built + rooted`, `roots/<name>` exists, and from a member peer:
+   `nix path-info --store http://nixcache.manamesh.org:5000 $(ssh root@msa2.manamesh.org readlink -f /var/lib/nixcache/roots/<name>)`.
+
+## Key rotation (signing)
+
+New name `nixcache.manamesh.org-2`: generate (`nix key generate-secret --key-name …`,
+scratchpad), replace `nixcache_signing_key` in sops, ship **both** public keys in every
+consumer's `extra-trusted-public-keys`, then retire `-1` from consumers at leisure.
+Old-key-signed paths already downloaded stay valid; harmonia signs on the fly, so serving
+switches to `-2` at the msa2 deploy.
+
+## Traps (learned / by construction)
+
+- **ssh.github.com:443 only** — a `git@github.com:` URL hangs forever from the estate LAN.
+- **Create mesh objects before consumer references** — NXDOMAIN negative-caching
+  (vaultwarden lesson) makes a premature name lookup sticky.
+- **Same rev is the whole cache-hit contract** — the builder checks out the exact branch
+  tip into a *clean* tree so `self.rev`/drv hashes match the consumer's own clone. A
+  consumer on a different rev (builder lag, login race) simply misses and builds locally.
+- **priority 30 < 40** — harmonia must stay below cache.nixos.org's 40 or consumers
+  prefer WAN; set explicitly in the module (upstream default is 50).
+- **Don't probe from msa2** — the estate's no-hairpin rule; verify from nixmain.
+- **The store is the cache** — harmonia can only serve what msa2 has built/substituted;
+  GC (Mon 02:30, 30d) bounds the tail. If a consumer needs an old rev's paths after GC,
+  that's a local build, by design.

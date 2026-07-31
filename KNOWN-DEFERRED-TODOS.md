@@ -101,12 +101,43 @@ precedent) · memory `observability-monitoring` + `nixci-runner`.
 
 ---
 
+## nixcache builder staleness is unwatched (serving is probed, building is not)
+
+- **Logged:** 2026-07-31
+- **Severity:** low — degraded-not-broken by construction (ADR-0060 invariant 1): a target
+  whose builds silently stop (revoked deploy key, upstream flake breakage past the 6 h
+  backoff) just returns its consumers to local builds — nixsurfer's kernel weeks get slow
+  again with no page saying why. Gatus's `nixcache` endpoint watches harmonia's
+  `/nix-cache-info` only.
+
+**Why deferred.** V1 ships the smallest thing that kills the pain (ADR-0060; consumer =
+nixsurfer only). Staleness needs a freshness *contract* (how far may `state/<name>.rev`
+lag the repo tip before it's wrong?) that is better written after a few weeks of real
+cadence data. The failure is visible attended: `journalctl -u nixcache-build` verdicts +
+a lingering `state/<name>.attempt` file.
+
+**The fix (when wanted).** Either a per-target push after each tick (the
+`backup-reporter` shape: `nixcache_<target>` external endpoint, red when tip−built age
+exceeds the contract) or a tiny `/status.json` the builder writes into a harmonia-served
+path with a Gatus `[BODY]` condition. Push fits the estate's existing pattern better.
+
+**Pointers.** `hosts/msa2/nixcache.nix` · `docs/runbook-nixcache.md` ·
+`hosts/msa2/backup-reporter.nix` (the push shape) · ADR-0060.
+
+---
+
 ## Added functionality (lower tier — wishlist, not deferrals)
 
 Capability the estate doesn't have yet; nothing here is broken, blocked, or urgent. Parked
 from the 2026-07-22 ADR sweep (the quick-win rounds built the rest of that list). One at a
 time, standard flow, when wanted.
 
+- **nixcache fleet rollout** (ADR-0060) — nixsurfer is the only consumer + build target
+  v1, by decision; onboard the rest serially per `docs/runbook-nixcache.md`. Natural
+  order: nixci (its flake-check is substitution-bound — ADR-0057's recorded lament),
+  nas + kopia ("weak CPU" hosts; kopia's RTC-wake power window shrinks; consumers-only
+  via raw IP — no host mesh DNS), meglaptop (after nixsurfer proves the pattern),
+  nixmain (zaneyos client seat owns its block).
 - **mailmesh weather source** (ADR-0046) — a fourth producer for the morning TTS briefing
   (email / calendar-agenda / updates-briefing exist; todoist + news are the other planned
   siblings). The add-a-source contract is in the mailmesh docs; a keyless API (e.g.

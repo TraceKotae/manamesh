@@ -785,3 +785,21 @@ resource "netbird_group" "srv_acc_ntfy" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# srv_acc_nixcache -> host_msa2:5000 — consumers of the estate nix binary cache (ADR-0060):
+# fleet machines whose root nix-daemon substitutes pre-built closures from msa2's harmonia.
+# Machine-to-machine (the fetch is a background root operation with no human at the wheel —
+# a posture-blocked fetch would just silently force a local build), so the srv_acc_ shape,
+# NO posture check. peers-MANAGED (the srv_acc_jellyfin pattern; both members enrolled long
+# ago). ⚠ FLEET-OWNED MACHINES ONLY, never friend devices: flake eval copies private repo
+# SOURCE TREES into the store, and harmonia serves the whole store — this grant is read
+# access to the estate's private repos (ADR-0060). New consumers join via
+# docs/runbook-nixcache.md.
+resource "netbird_group" "srv_acc_nixcache" {
+  name = "srv_acc_nixcache"
+  peers = sort([
+    data.netbird_peer.me_nixsurfer.id, # the original motivation: Surface-kernel weeks become downloads (nixsurfer ADR-0020)
+    data.netbird_peer.nixmain.id,      # admin verification path (never hairpin-probe from msa2 itself)
+  ])
+  lifecycle { create_before_destroy = true }
+}

@@ -49,6 +49,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_ytqueue.id,        # Daniel resolves ytqueue.manamesh.org (the YouTube download portal, ADR-0042; Daniel-only)
     netbird_group.acc_exit.id,           # exit-node users resolve mesh names via the zone, NOT Mullvad (ADR-0037)
     netbird_group.acc_games.id,          # the gaming audience resolves games./factorio.manamesh.org (ADR-0045; friend-facing as friends join)
+    netbird_group.srv_acc_nixcache.id,   # cache consumers resolve nixcache.manamesh.org (ADR-0060) — membership alone suffices, whatever other groups a fleet machine has
   ]
 }
 
@@ -356,4 +357,18 @@ resource "netbird_dns_record" "map" {
   name    = "map.manamesh.org"
   type    = "A"
   content = data.netbird_peer.games.ip
+}
+
+# nixcache — the estate nix binary cache on the msa2 HOST (ADR-0060; harmonia :5000, policy
+# srv_acc_nixcache_tcp). A SERVICE name deliberately decoupled from the msa2 host record
+# above: the substituter URL is the fleet-wide contract, so if the cache ever moves hosts
+# only this record moves — no consumer edits. An S2S name is an ADR-0060-recorded deviation
+# from the "H2S gets DNS" rule: laptop consumers ROAM, and off-mesh the name NXDOMAINs
+# instantly (public DNS holds no service records) — the fastest possible "cache absent"
+# signal, vs a raw mesh IP that would eat a connect-timeout on every foreign network.
+resource "netbird_dns_record" "nixcache" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "nixcache.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.msa2.ip
 }

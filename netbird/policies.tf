@@ -847,3 +847,42 @@ resource "netbird_policy" "srv_acc_ntfy_tcp" {
     destinations  = [netbird_group.scar_ntfy.id]
   }
 }
+
+# srv_acc_nixcache -> host_msa2:5000 — the estate nix binary cache (ADR-0060): harmonia on
+# the msa2 HOST (wt0-bound via the interface-scoped firewall, the games-control shape —
+# no scar_, it must serve /nix/store + the nix DB and be fed by the host builder).
+# Machine-to-machine, so no posture — the srv_acc_ shape (ADR-0013). Integrity is the
+# narinfo ed25519 signature (trusted-public-keys on the consumer), NOT transport TLS —
+# plain HTTP over the WireGuard mesh, the no-third-party-TLS stance.
+resource "netbird_policy" "srv_acc_nixcache_tcp" {
+  name    = "srv_acc_nixcache_tcp"
+  enabled = true
+  rule {
+    name          = "nixcache-substituter"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["5000"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_nixcache.id]
+    destinations  = [netbird_group.host_msa2.id]
+  }
+}
+
+# srv_acc_monitor -> host_msa2:5000 — Gatus on the Pi probes harmonia's /nix-cache-info
+# (the claude-usage precedent verbatim: a DEDICATED policy, not a widening of the shared
+# :443 srv_acc_monitor_tcp — the cache is S2S on :5000, and its destination is host_msa2,
+# not a scar_). Watches SERVING only; builder staleness is deliberately unwatched v1
+# (KNOWN-DEFERRED). Machine-to-machine, so NO posture check; one-way.
+resource "netbird_policy" "srv_acc_monitor_nixcache_tcp" {
+  name    = "srv_acc_monitor_nixcache_tcp"
+  enabled = true
+  rule {
+    name          = "monitor-probe-nixcache"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["5000"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_monitor.id]
+    destinations  = [netbird_group.host_msa2.id]
+  }
+}

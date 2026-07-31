@@ -352,6 +352,31 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # nixcache — the estate nix binary cache, harmonia on msa2's host :5000 (ADR-0060). S2S
+  # host service, no vhost -> IP probe (the games-control precedent); grant
+  # srv_acc_monitor_nixcache_tcp. /nix-cache-info is harmonia's unauthenticated identity
+  # endpoint (StoreDir/Priority text). This watches SERVING only — a red here means fleet
+  # machines silently build locally (degraded, never broken); BUILDER staleness (a target
+  # rev that stops getting built) is deliberately unwatched v1 (KNOWN-DEFERRED-TODOS).
+  - name: nixcache
+    group: services
+    url: "http://100.94.12.253:5000/nix-cache-info"
+    interval: 5m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY] == pat(StoreDir*)"
+    alerts:
+      - type: email
+        description: >-
+          The nix binary cache (harmonia on msa2:5000) is unreachable. NOTHING is broken:
+          every fleet machine falls back to building locally (the pre-ADR-0060 status
+          quo) — nixsurfer's next kernel week is just slow again. Fix at leisure:
+          docs/runbook-nixcache.md.
+      - type: ntfy
+        description: >-
+          nixcache down — fleet builds locally (degraded, not broken). Not urgent:
+          docs/runbook-nixcache.md.
+
   # whisper transcription (2026-07-21 "make failure visible" sweep — it had NO probe). S2S on
   # :8000, no DNS/vhost -> IP probe (the games-control precedent); grant srv_acc_monitor_whisper_tcp.
   # /health answers 503 {"status":"loading"} while the model loads on a pod (re)start — interval 5m

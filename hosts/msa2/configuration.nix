@@ -19,6 +19,7 @@
     ./tts-lane-reporter.nix # push tts-portal lane health (wedged-job / stalled-worker) to Gatus (ADR-0043)
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
+    ./nixcache.nix # estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them (ADR-0060)
   ];
 
   # ADR-0057 (2026-07-28): every workflow runs on nixci — drain the msa2 runner. OFF
@@ -26,6 +27,10 @@
   # documented semantics); msa2 sheds its second code-exec agent. The import stays so
   # the switch can flip back until the module is removed after the nixci soak.
   manamesh.ciRunner.enable = false;
+
+  # Estate nix build + binary cache (ADR-0060): pre-build the fleet closures (v1:
+  # nixsurfer) + serve the store signed on :5000 (wt0-only; srv_acc_nixcache policy).
+  manamesh.nixcache.enable = true;
 
   networking.hostName = "msa2";
   disko.devices.disk.main.device = "/dev/nvme0n1";
