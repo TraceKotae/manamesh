@@ -37,7 +37,7 @@ services:
                                          #   Mesh consumers (srv_acc_whisper) are unaffected.
 
   whisper:
-    image: registry.manamesh.org/manamesh/manamesh/whisper:5afc011f@sha256:436d56aeb208de6bc899c68b3866bf9f4038ae534edcd0e6d5276eee445ac349
+    image: registry.manamesh.org/manamesh/manamesh/whisper:64347afe@sha256:0124784c7e66104e3d87738204ef254782cdaee8e1ae8acc0b55e16940d66cb5
     container_name: whisper-api
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
