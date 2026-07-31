@@ -28,8 +28,9 @@
   # the switch can flip back until the module is removed after the nixci soak.
   manamesh.ciRunner.enable = false;
 
-  # Estate nix build + binary cache (ADR-0060): pre-build the fleet closures (v1:
-  # nixsurfer) + serve the store signed on :5000 (wt0-only; srv_acc_nixcache policy).
+  # Estate nix build + binary cache (ADR-0060): pre-build the fleet closures (proving
+  # lanes: nixsurfer = consented, nixci = unattended) + serve the store signed on :5000
+  # (wt0-only; srv_acc_nixcache policy).
   manamesh.nixcache.enable = true;
 
   networking.hostName = "msa2";

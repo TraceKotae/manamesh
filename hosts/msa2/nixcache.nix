@@ -50,6 +50,16 @@ let
       attr = "nixosConfigurations.nixsurfer.config.system.build.toplevel";
       keyFile = config.sops.secrets.nixcache_key_nixsurfer.path;
     };
+    # The 2nd proving lane (2026-07-31): nixsurfer = manual-consent machinery, nixci =
+    # UNATTENDED (its self-update switches every 10 min off its repo's main). Stock
+    # kernel, so its closure is mostly upstream-cached — the wins are instant
+    # self-updates + manamesh flake-checks substituting from this warm store.
+    nixci = {
+      repo = "ssh://git@ssh.github.com:443/TraceKotae/nixci.git";
+      branch = "main";
+      attr = "nixosConfigurations.nixci.config.system.build.toplevel";
+      keyFile = config.sops.secrets.nixcache_key_nixci.path;
+    };
   };
 
   # Per-target build block: cheap ls-remote gate -> 6h same-rev retry backoff (a
@@ -117,6 +127,7 @@ in
     # Pi): the narinfo signing key + one read-only deploy key per external target repo.
     sops.secrets.nixcache_signing_key.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
     sops.secrets.nixcache_key_nixsurfer.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
+    sops.secrets.nixcache_key_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
 
     # The cache server. Binds [::]:5000 (module default) on ALL interfaces — deliberately
     # NOT the wt0 IP, so the unit never races netbird-mesh at boot; the interface-scoped

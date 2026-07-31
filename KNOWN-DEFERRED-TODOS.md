@@ -132,12 +132,13 @@ Capability the estate doesn't have yet; nothing here is broken, blocked, or urge
 from the 2026-07-22 ADR sweep (the quick-win rounds built the rest of that list). One at a
 time, standard flow, when wanted.
 
-- **nixcache fleet rollout** (ADR-0060) — nixsurfer is the only consumer + build target
-  v1, by decision; onboard the rest serially per `docs/runbook-nixcache.md`. Natural
-  order: nixci (its flake-check is substitution-bound — ADR-0057's recorded lament),
-  nas + kopia ("weak CPU" hosts; kopia's RTC-wake power window shrinks; consumers-only
-  via raw IP — no host mesh DNS), meglaptop (after nixsurfer proves the pattern),
-  nixmain (zaneyos client seat owns its block).
+- **nixcache fleet rollout** (ADR-0060) — proving on TWO lanes since 2026-07-31:
+  nixsurfer (manual-consent) + nixci (unattended self-update). After a few weeks' soak,
+  onboard the rest serially per `docs/runbook-nixcache.md`: nas + kopia ("weak CPU"
+  hosts; kopia's RTC-wake power window shrinks; consumers-only via raw IP — no host mesh
+  DNS), then meglaptop. nixmain stays out as a target by decision (2026-07-31: `zcli
+  rebuild` builds local working-tree states — pre-built main-tips would always miss);
+  consumer block in zaneyos optional, marginal.
 - **mailmesh weather source** (ADR-0046) — a fourth producer for the morning TTS briefing
   (email / calendar-agenda / updates-briefing exist; todoist + news are the other planned
   siblings). The add-a-source contract is in the mailmesh docs; a keyless API (e.g.

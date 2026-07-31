@@ -66,11 +66,35 @@ nix.settings = {
 Variants:
 - **Roaming laptops** (mesh DNS via the netbird agent): use the DNS name as above —
   off-mesh it NXDOMAINs instantly, the fastest "cache absent" signal.
+- **nixci**: DNS name works (netbird rewrites its resolv.conf; verified 2026-07-31) —
+  onboarded as the 2nd proving lane (unattended machinery).
 - **manamesh hosts nas/kopia**: their hardened agents have **no host mesh DNS** — pin
   `http://100.94.12.253:5000` instead. (msa2 itself is never a consumer — self-
   substitution is a pointless loop.)
 - **nixmain**: already in the group (admin verification path); the zaneyos config owns
-  its client seat — same block there if/when wanted.
+  its client seat — same block there if/when wanted. As a build TARGET it stays out by
+  decision (2026-07-31): `zcli rebuild` builds local working-tree states, not a pushed
+  branch tip, so pre-building main would miss on every local tweak — and the box has
+  neither the weak-hardware nor the uncached-artifact problem the cache exists to solve.
+
+## Tracking cache-vs-local (per update, both lanes)
+
+harmonia logs no per-request lines at its default level — the evidence lives on the
+CONSUMERS, and it's definitive either way:
+
+- **nixci (unattended lane):** each self-update's journal shows every substitution as
+  `copying path '…' from 'http://nixcache.manamesh.org:5000'` and every local compile as
+  `building '/nix/store/….drv'`:
+  `ssh daniel@100.94.167.39 sudo journalctl -u nixci-self-update --since -2d | grep -cE "from 'http://nixcache"` —
+  nonzero = the cache served that update. Zero copies AND zero `building` lines = a
+  no-op tick (rev unchanged).
+- **nixsurfer (consent lane):** the fleet-logs ledger archives the same lines
+  permanently — each `updated_*`/`reboot-pending` entry contains the nom-rendered build
+  log; grep it for `nixcache.manamesh.org` (first proof: the 2026-07-31 11:37
+  `reboot-pending` entry, kernel `copying path …linux-6.19.8 from http://nixcache…`).
+- **Cross-check (either lane):** the machine's realized toplevel equals msa2's
+  `roots/<name>` store path for the same rev — same drv either way; the copying-vs-
+  building journal lines are what distinguish substituted from locally built.
 
 **Verify** (the machine's next build): `nix store info --store http://nixcache.manamesh.org:5000`
 succeeds, and a rebuild's log shows `copying path … from 'http://nixcache.manamesh.org:5000'`.

@@ -795,11 +795,17 @@ resource "netbird_group" "srv_acc_ntfy" {
 # SOURCE TREES into the store, and harmonia serves the whole store — this grant is read
 # access to the estate's private repos (ADR-0060). New consumers join via
 # docs/runbook-nixcache.md.
+# The nixci peer lookup (enrolled 2026-07-28, ADR-0057; hostname = peer name). Lives here —
+# nixci has no DNS A-record of its own (nothing serves from it), this is purely the
+# srv_acc_nixcache membership below.
+data "netbird_peer" "nixci" { name = "nixci" }
+
 resource "netbird_group" "srv_acc_nixcache" {
   name = "srv_acc_nixcache"
   peers = sort([
     data.netbird_peer.me_nixsurfer.id, # the original motivation: Surface-kernel weeks become downloads (nixsurfer ADR-0020)
     data.netbird_peer.nixmain.id,      # admin verification path (never hairpin-probe from msa2 itself)
+    data.netbird_peer.nixci.id,        # 2nd proving lane (2026-07-31): the UNATTENDED machinery — self-update substitutes its own closure, CI flake-checks hit msa2's warm store (closes the ADR-0057 lament)
   ])
   lifecycle { create_before_destroy = true }
 }
