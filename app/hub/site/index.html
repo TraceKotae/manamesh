@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- app/hub/site — the estate home screen (ADR-0058 mold: vanilla, no build step).
+     Static skeleton only; app.js patches values in place on its poll cadences
+     (host 10s / omada 30s / estate 60s) and greys a card when its source staleness
+     exceeds ~3x its cadence. Built landscape-first for the wallpi 1080p panel,
+     stacks to one column on narrow screens. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>manamesh hub</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="offline" class="offline hidden">hub unreachable — showing last known data</div>
+
+  <main class="grid">
+
+    <!-- ················ column 1: now + estate ················ -->
+    <section class="col">
+      <div class="card" id="card-clock">
+        <div id="clock" class="clock">--:--</div>
+        <div class="clockline"><span id="clock-sec">--</span><span id="clock-date">·</span></div>
+      </div>
+
+      <div class="card" id="card-estate">
+        <h2>estate <span class="age" id="estate-age"></span></h2>
+        <div class="estate-hero">
+          <span id="estate-count" class="big">–</span>
+          <span class="unit">/ <span id="estate-total">–</span> green</span>
+        </div>
+        <div id="estate-reds" class="chips"></div>
+      </div>
+
+      <nav class="card navcard">
+        <a class="navlink active" href="/">home</a>
+        <a class="navlink" href="https://games.manamesh.org">games</a>
+        <a class="navlink" href="https://status.manamesh.org">status</a>
+      </nav>
+    </section>
+
+    <!-- ················ column 2: msa2 ················ -->
+    <section class="col wide">
+      <div class="card" id="card-host">
+        <h2>msa2 <span class="sub" id="host-uptime"></span> <span class="age" id="host-age"></span></h2>
+
+        <div class="gauges">
+          <div class="gauge"><div class="glabel">cpu <b id="host-cpu">–%</b></div><div class="bar"><i id="host-cpu-bar"></i></div></div>
+          <div class="gauge"><div class="glabel">ram <b id="host-ram">–%</b> <span class="sub" id="host-ram-abs"></span></div><div class="bar"><i id="host-ram-bar"></i></div></div>
+          <div class="gauge"><div class="glabel">load <b id="host-load">–</b> <span class="sub" id="host-cores"></span></div><div class="bar"><i id="host-load-bar"></i></div></div>
+        </div>
+
+        <div class="chips" id="host-facts"></div>
+
+        <div class="disks">
+          <div class="gauge"><div class="glabel">root <b id="disk-root">–%</b> <span class="sub" id="disk-root-abs"></span></div><div class="bar slim"><i id="disk-root-bar"></i></div></div>
+          <div class="gauge"><div class="glabel">tank <b id="disk-tank">–%</b> <span class="sub" id="disk-tank-abs"></span></div><div class="bar slim"><i id="disk-tank-bar"></i></div></div>
+        </div>
+
+        <h3>running now</h3>
+        <div class="chips" id="host-jobs"></div>
+
+        <h3>containers <span class="sub" id="cont-count"></span></h3>
+        <table class="cont" id="cont-table"><tbody></tbody></table>
+      </div>
+    </section>
+
+    <!-- ················ column 3: network ················ -->
+    <section class="col">
+      <div class="card" id="card-net">
+        <h2>network <span class="age" id="net-age"></span></h2>
+
+        <div class="wan">
+          <div class="wanline"><span class="arrow">↓</span><span id="wan-down" class="big">–</span><span class="unit">Mbps</span></div>
+          <div class="wanline up"><span class="arrow">↑</span><span id="wan-up">–</span><span class="unit">Mbps</span></div>
+        </div>
+        <canvas id="spark" width="640" height="120"></canvas>
+
+        <div class="netgrid">
+          <div><b id="net-clients">–</b><span>clients</span></div>
+          <div><b id="net-wifi">–</b><span>wifi</span></div>
+          <div><b id="net-poe">–</b><span>PoE W</span></div>
+          <div><b id="net-gwtemp">–</b><span>gw °C</span></div>
+        </div>
+
+        <div class="chips" id="net-devices"></div>
+
+        <h3>top talkers</h3>
+        <div id="net-talkers" class="talkers"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
