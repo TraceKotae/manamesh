@@ -46,6 +46,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -448,6 +449,22 @@ STATUS_CONNECTED = 1
 # wired/wireless split that overview-diagram reports for the same site).
 CONNECT_WIRELESS = 0
 
+_MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}$")
+
+
+def talker_name(t: dict) -> Any:
+    """Best human-readable name for a client row (wall dashboard, 2026-08-01).
+
+    Omada defaults an unnamed client's `name` to its MAC (wifi guests mostly),
+    and hostName can be missing — the wall should say WHO, so a MAC-shaped
+    candidate loses to the IP (the subnet at least places the device: .35.x =
+    guest wifi). The MAC stays as the last resort rather than an empty cell.
+    """
+    for cand in (t.get("hostName"), t.get("name")):
+        if cand and not _MAC_RE.match(str(cand)):
+            return cand
+    return t.get("ip") or t.get("name")
+
 
 def _emit(payload: dict[str, Any], output: str | None) -> None:
     """stdout, or an atomic replace so a reader never sees a half-written file."""
@@ -574,7 +591,7 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
     # busiest talker is often the controller itself. It is NOT a WAN substitute.
     talkers = sorted(rows, key=lambda r: r.get("activity") or 0, reverse=True)
     snap["clients"]["top_talkers"] = [
-        {"name": t.get("hostName") or t.get("name"), "ip": t.get("ip"),
+        {"name": talker_name(t), "ip": t.get("ip"),
          "activity_bps": t.get("activity")}
         for t in talkers[:3] if (t.get("activity") or 0) > 0
     ]

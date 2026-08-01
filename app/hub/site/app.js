@@ -114,95 +114,97 @@ async function pollEstate() {
 
 // ---------------------------------------------------------------- msa2 (hoststats)
 
-function jobChips(d) {
-  const chips = [];
-  const dep = (d.units?.deploy_apply === "active" || d.units?.deploy_pull === "active");
-  chips.push(chip(dep ? "deploy running" : "deploy idle", dep ? "busy" : "dim"));
-  // Belt + braces beside the hoststats/v2 collector fix: only backup SERVICE
-  // units count as running (the timer units are active-waiting forever — the
-  // "backup: craig.timer" that sat on the wall around the clock).
-  const kopia = (d.kopia_active ?? []).filter(
-    (u) => u.endsWith(".service") && u !== "kopia-connect.service");
-  chips.push(chip(kopia.length
-    ? `backup: ${esc(kopia.map((u) => u.replace("kopia-backup-", "").replace(".service", "")).join(", "))}`
-    : "backups idle", kopia.length ? "busy" : "dim"));
-  chips.push(chip(d.units?.nixcache_build === "active" ? "nix builder RUNNING" : "nix builder idle",
-    d.units?.nixcache_build === "active" ? "busy" : "dim"));
-  const oa = d.omada_age_s;
-  chips.push(chip(oa == null ? "omada: no data" : `omada feed ${oa < 90 ? `${oa}s` : `${Math.round(oa / 60)}m`}`,
-    oa == null || oa > 360 ? "bad" : "dim"));
-  return chips.join("");
-}
-
-// --- upcoming schedule. The collector ships the FULL timer inventory
-// (hoststats/v2); this page decides what a human at the wall cares about —
-// so curation tweaks ride the ETag self-reload, never a host switch.
-// Three tiers: PLUMBING collapses into one count line; KNOWN events carry an
-// impact note; anything else surfaces raw (a new timer is visible by default —
-// the stale-board philosophy — instead of silently hidden).
-const PLUMBING = new Set([
-  "hoststats.timer", "omada-stats.timer", "manamesh-deploy-pull.timer",
-  "health-publisher.timer", "gitlab-mirror.timer", "recording-ingest.timer",
-  "tts-lane-reporter.timer", "ytqueue-lane-reporter.timer",
-  "ytqueue-jellyfin-rescan.timer", "nixcache-build.timer", "logrotate.timer",
-  "systemd-tmpfiles-clean.timer", "backup-reporter.timer", "ytqueue-prune.timer",
-  "edgewalk-ci-retention.timer", "acme-order-renew-manamesh.org.timer",
-]);
-const KNOWN = {
-  "nix-gc.timer": { label: "nix store cleanup", impact: "frees old generations, some I/O" },
-  "fstrim.timer": { label: "SSD trim", impact: "brief I/O load" },
+// --- the jobs card: running now (top, pulsing) fed by the upcoming queue
+// (below). One card, one data source (/api/host): a timer row lights up while
+// its service runs (the collector's `running` flag), then drops back into the
+// queue — nothing is shown when idle (no filler chips; Daniel 2026-08-01).
+// Colors do the talking (no relative-time text): big jobs amber, routine ticks
+// dim, running rows pulse. Curation lives HERE so tweaks ride the ETag
+// self-reload, never a host switch; a timer this map doesn't know surfaces
+// with its raw unit name in the big tier (self-surfacing, never hidden).
+const TIMERS = {
+  "manamesh-deploy-pull.timer": { label: "deploy check" },
+  "hoststats.timer": { label: "vitals refresh" },
+  "omada-stats.timer": { label: "network poll" },
+  "health-publisher.timer": { label: "health push" },
+  "gitlab-mirror.timer": { label: "gitlab mirror" },
+  "recording-ingest.timer": { label: "recording ingest" },
+  "tts-lane-reporter.timer": { label: "tts lane report" },
+  "ytqueue-lane-reporter.timer": { label: "ytqueue lane report" },
+  "ytqueue-jellyfin-rescan.timer": { label: "jellyfin rescan" },
+  "ytqueue-prune.timer": { label: "ytqueue prune" },
+  "logrotate.timer": { label: "logrotate" },
+  "systemd-tmpfiles-clean.timer": { label: "tmpfiles clean" },
+  "backup-reporter.timer": { label: "backup report → gatus" },
+  "edgewalk-ci-retention.timer": { label: "CI artifact retention" },
+  "acme-order-renew-manamesh.org.timer": { label: "TLS renew check" },
+  "nixcache-build.timer": { label: "nixcache builder" },
+  "nix-gc.timer": { label: "nix store cleanup", impact: "frees old generations", big: true },
+  "fstrim.timer": { label: "SSD trim", impact: "brief I/O load", big: true },
+  "speedtest.timer": { label: "WAN speed baseline", impact: "line saturated ~1 min", big: true },
 };
-
-function scheduleRows(timers) {
-  const now = Date.now() / 1000;
-  const live = (timers ?? []).filter((t) => t.unit && t.next && t.next < now + 26 * 3600);
-  const backups = live.filter((t) => t.unit.startsWith("kopia-backup-"));
-  const rest = live.filter((t) => !t.unit.startsWith("kopia-backup-"));
-  const rows = [];
-  if (backups.length) {
-    const times = backups.map((t) => t.next);
-    rows.push({
-      at: Math.min(...times), until: Math.max(...times),
-      label: `nightly backups · ${backups.length} services`,
-      impact: "each service pauses briefly for its snapshot",
-    });
-  }
-  let plumbing = 0;
-  for (const t of rest) {
-    if (PLUMBING.has(t.unit)) { plumbing++; continue; }
-    const k = KNOWN[t.unit];
-    rows.push({ at: t.next, label: k ? k.label : t.unit.replace(/\.timer$/, ""), impact: k?.impact ?? "", raw: !k });
-  }
-  rows.sort((a, b) => a.at - b.at);
-  return { rows: rows.slice(0, 5), plumbing };
-}
 
 const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
   { hour: "2-digit", minute: "2-digit", timeZone: TZ });
 
-function rel(s) {
-  const m = Math.round((s - Date.now() / 1000) / 60);
-  if (m <= 0) return "now";
-  return m < 60 ? `in ${m}m` : `in ${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+// -> { running: [{label, big}], queue: [{at, label, impact, big}] }
+function jobRows(d) {
+  const now = Date.now() / 1000;
+  const timers = (d.timers ?? []).filter((t) => t.unit);
+  const running = [];
+  const queue = [];
+
+  // Backups collapse into ONE row either way. While any snapshot runs, name
+  // the actual services (kopia_active); the rest of the day it's one queued
+  // line for the whole window.
+  const kopia = (d.kopia_active ?? []).filter(
+    (u) => u.endsWith(".service") && u !== "kopia-connect.service");
+  const backupTimers = timers.filter((t) => t.unit.startsWith("kopia-backup-"));
+  if (kopia.length || backupTimers.some((t) => t.running)) {
+    const names = kopia.map((u) => u.replace("kopia-backup-", "").replace(".service", ""));
+    running.push({ label: `backup: ${names.join(", ") || "…"}`, big: true });
+  } else if (backupTimers.length) {
+    const at = Math.min(...backupTimers.map((t) => t.next).filter(Boolean));
+    queue.push({ at, label: `nightly backups · ${backupTimers.length} services`,
+      impact: "each service pauses briefly", big: true });
+  }
+
+  for (const t of timers) {
+    if (t.unit.startsWith("kopia-backup-")) continue;
+    const k = TIMERS[t.unit];
+    const row = { label: k ? k.label : t.unit.replace(/\.timer$/, ""),
+      impact: k?.impact ?? "", big: k ? !!k.big : true };
+    if (t.running) running.push(row);
+    else if (t.next && t.next < now + 26 * 3600) queue.push({ ...row, at: t.next });
+  }
+
+  // Not timer-driven, but very much a running job when active:
+  if (d.units?.deploy_apply === "active") running.push({ label: "deploy APPLY", big: true });
+  // Future feeds render the moment their collectors exist (kestra / nixci):
+  for (const j of d.kestra_jobs?.running ?? []) {
+    running.push({ label: `kestra: ${j.flow ?? j.id ?? "?"}`, big: true });
+  }
+  for (const j of d.kestra_jobs?.next ?? []) {
+    if (j.at && j.at < now + 26 * 3600) {
+      queue.push({ at: j.at, label: `kestra: ${j.flow ?? "?"}`, impact: j.impact ?? "", big: true });
+    }
+  }
+  if (d.nixci?.ci_job_running) running.push({ label: "CI job (nixci)", big: true });
+
+  queue.sort((a, b) => a.at - b.at);
+  return { running, queue: queue.slice(0, 12) };
 }
 
-function renderSchedule(timers) {
-  if (!timers) {
-    $("host-sched").innerHTML = `<div class="schedrow dim"><span class="what">no schedule data</span></div>`;
-    return;
-  }
-  const { rows, plumbing } = scheduleRows(timers);
-  $("host-sched").innerHTML = rows.map((r) => `
-    <div class="schedrow${r.raw ? " raw" : ""}">
-      <span class="when">${fmtT(r.at)}${r.until && r.until > r.at ? `–${fmtT(r.until)}` : ""} <em>${rel(r.at)}</em></span>
+function renderJobs(d) {
+  const { running, queue } = jobRows(d);
+  $("jobs-running").innerHTML = running.map((r) => `
+    <div class="runrow"><span class="pulse"></span><span class="what">${esc(r.label)}</span></div>`).join("");
+  $("jobs-sched").innerHTML = queue.map((r) => `
+    <div class="schedrow ${r.big ? "big" : "routine"}">
+      <span class="when">${fmtT(r.at)}</span>
       <span class="what">${esc(r.label)}</span>
       <span class="impact">${esc(r.impact)}</span>
-    </div>`).join("")
-    + (plumbing ? `<div class="schedrow dim">
-      <span class="when"></span>
-      <span class="what">+ ${plumbing} routine ticks</span>
-      <span class="impact">collectors · deploy check · builder lane</span>
-    </div>` : "");
+    </div>`).join("");
 }
 
 // --- storage rows. tank renders POOL truth relayed from nas (nas_pool, written
@@ -276,8 +278,8 @@ async function pollHost() {
     $("host-facts").innerHTML = facts.join("");
 
     renderStorage(d);
-    $("host-jobs").innerHTML = jobChips(d);
-    renderSchedule(d.timers);
+    setAge("card-jobs", "jobs-age", d.collected_at, 90);
+    renderJobs(d);
 
     const c = d.containers ?? {};
     $("cont-count").textContent = c.total != null
@@ -289,7 +291,9 @@ async function pollHost() {
     markUp("host");
   } catch {
     $("card-host").classList.add("stale");
+    $("card-jobs").classList.add("stale");
     $("host-age").textContent = "unreachable";
+    $("jobs-age").textContent = "unreachable";
     markDown("host");
   }
 }

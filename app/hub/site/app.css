@@ -96,16 +96,24 @@ h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacin
 /* storage sub-lines (dataset breakdown / kopia cache note) */
 .setline { margin: 3px 0 0 2px; font-variant-numeric: tabular-nums; }
 
-/* upcoming schedule */
+/* jobs card — running rows pulse on top, the queue feeds them from below.
+   Colors communicate (no relative-time text): big jobs amber, routine dim. */
+.runlist { display: flex; flex-direction: column; gap: 5px; }
+.runlist:not(:empty) { margin-bottom: 8px; }
+.runrow { display: flex; gap: 9px; align-items: center; font-size: 13px; color: var(--fg);
+          border: 1px solid var(--accent); border-radius: 9px; padding: 6px 11px; }
+.runrow .pulse { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: var(--green);
+                 animation: jobpulse 1.6s ease-in-out infinite; }
+@keyframes jobpulse { 0%, 100% { opacity: 1; transform: scale(1); }
+                      50% { opacity: .3; transform: scale(.7); } }
 .sched { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
-.schedrow { display: grid; grid-template-columns: 150px 1fr auto; gap: 10px; align-items: baseline; }
-.schedrow .when { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.schedrow .when em { font-style: normal; color: var(--dim); font-size: 11px; margin-left: 6px; }
+.schedrow { display: grid; grid-template-columns: 48px 1fr auto; gap: 9px; align-items: baseline; }
+.schedrow .when { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--dim); }
 .schedrow .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.schedrow .impact { color: var(--dim); font-size: 12px; text-align: right; white-space: nowrap;
-                    overflow: hidden; text-overflow: ellipsis; max-width: 46%; justify-self: end; }
-.schedrow.raw .what { color: var(--amber); }
-.schedrow.dim .what, .schedrow.dim .impact { color: var(--dim); }
+.schedrow .impact { color: var(--dim); font-size: 11px; text-align: right; white-space: nowrap;
+                    overflow: hidden; text-overflow: ellipsis; justify-self: end; }
+.schedrow.big .what { color: var(--amber); }
+.schedrow.routine .what { color: var(--dim); }
 
 /* containers table */
 table.cont { width: 100%; border-collapse: collapse; font-size: 13px; }

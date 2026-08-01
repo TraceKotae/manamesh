@@ -260,24 +260,42 @@ def kopia_active() -> list[str]:
         return []
 
 
-def parse_timers(text: str) -> list[dict]:
-    """`systemctl list-timers --output=json` -> [{unit, activates, next, last}].
+def parse_timers(text: str, active: set[str] | None = None) -> list[dict]:
+    """`systemctl list-timers --output=json` -> [{unit, activates, next, last, running}].
 
     systemd reports realtime µs; a timer with nothing scheduled yields null/0 ->
-    None. Epochs stay epochs (seconds): rendering, curation and the plumbing/
-    known/raw tiers are the PAGE's job, so the full inventory ships as data.
+    None. `running` = the activated service is active RIGHT NOW — the jobs
+    card's "fed by the schedule" indicator (a row lights up while its service
+    runs, then drops back into the queue). Epochs stay epochs (seconds):
+    rendering, curation and the big/routine tiers are the PAGE's job, so the
+    full inventory ships as data.
     """
     def s(v):
         return int(v / 1_000_000) if isinstance(v, (int, float)) and v > 0 else None
     return [{"unit": t.get("unit"), "activates": t.get("activates"),
-             "next": s(t.get("next")), "last": s(t.get("last"))}
+             "next": s(t.get("next")), "last": s(t.get("last")),
+             "running": bool(active) and t.get("activates") in active}
             for t in json.loads(text)]
+
+
+def active_services() -> set[str]:
+    """Currently active/activating service unit names, in ONE systemctl call.
+
+    Only consulted for timer-activated units — all oneshots on this host, so
+    membership means "mid-run", not a long-lived daemon false-positive.
+    """
+    try:
+        out = _run(["systemctl", "list-units", "--type=service",
+                    "--state=active,activating", "--plain", "--no-legend"], timeout=5)
+        return {l.split()[0] for l in out.stdout.splitlines() if l.strip()}
+    except (subprocess.TimeoutExpired, OSError):
+        return set()
 
 
 def list_timers(degraded: list[str]) -> list[dict]:
     try:
         out = _run(["systemctl", "list-timers", "--all", "--output=json"], timeout=5)
-        return parse_timers(out.stdout)
+        return parse_timers(out.stdout, active_services())
     except (subprocess.TimeoutExpired, OSError, ValueError):
         degraded.append("timer inventory unavailable")
         return []

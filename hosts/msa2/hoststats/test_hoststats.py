@@ -153,9 +153,21 @@ class TestTimers(unittest.TestCase):
         got = hs.parse_timers(text)
         self.assertEqual(got[0], {"unit": "manamesh-deploy-pull.timer",
                                   "activates": "manamesh-deploy-pull.service",
-                                  "next": 1785616800, "last": 1785616500})
+                                  "next": 1785616800, "last": 1785616500,
+                                  "running": False})
         self.assertEqual(got[1]["next"], None)
         self.assertEqual(got[1]["last"], None)
+
+    def test_running_flag_lights_while_the_service_is_active(self):
+        text = json.dumps([
+            {"next": 1785616800000000, "unit": "kopia-backup-matrix.timer",
+             "activates": "kopia-backup-matrix.service"},
+            {"next": 1785616900000000, "unit": "nix-gc.timer",
+             "activates": "nix-gc.service"},
+        ])
+        got = hs.parse_timers(text, {"kopia-backup-matrix.service", "nginx.service"})
+        self.assertTrue(got[0]["running"])
+        self.assertFalse(got[1]["running"])
 
 
 class TestKopiaBox(unittest.TestCase):

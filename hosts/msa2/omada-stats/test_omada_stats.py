@@ -147,6 +147,29 @@ class TestSnmpErrors(unittest.TestCase):
         self.assertNotIn("hunter2", str(cm.exception))
 
 
+class TestTalkerName(unittest.TestCase):
+    def test_hostname_wins(self):
+        self.assertEqual(om.talker_name(
+            {"hostName": "msa2", "name": "AA-BB-CC-DD-EE-FF", "ip": "192.168.28.3"}), "msa2")
+
+    def test_mac_shaped_name_loses_to_ip(self):
+        # The wall showed raw MACs for unnamed wifi clients (Daniel, 2026-08-01):
+        # Omada defaults `name` to the MAC when it knows no hostname.
+        self.assertEqual(om.talker_name(
+            {"hostName": None, "name": "AA-BB-CC-DD-EE-FF", "ip": "192.168.35.7"}),
+            "192.168.35.7")
+        self.assertEqual(om.talker_name(
+            {"name": "aa:bb:cc:dd:ee:ff", "ip": "192.168.35.8"}), "192.168.35.8")
+
+    def test_mac_is_last_resort_not_empty(self):
+        self.assertEqual(om.talker_name(
+            {"name": "AA-BB-CC-DD-EE-FF", "ip": None}), "AA-BB-CC-DD-EE-FF")
+
+    def test_real_name_passes_through(self):
+        self.assertEqual(om.talker_name(
+            {"hostName": None, "name": "OC200_7B1746", "ip": "192.168.0.2"}), "OC200_7B1746")
+
+
 class TestEnvFile(unittest.TestCase):
     def test_values_with_shell_metacharacters_survive(self):
         # The real SNMP passphrase contains '#' and '*'; sourcing the file in a shell
