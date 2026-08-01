@@ -29,6 +29,19 @@
   # throughput endpoint on ANY controller version). See docs/runbook-omada-stats.md.
   manamesh.omadaStats.enable = true;
 
+  # ADR-0063: docker's default address pools must NEVER overlap the LAN again. The
+  # built-in default carved 192.168.0.0/16 — bridges squatted LAN VLAN 1 and the wifi
+  # VLAN, shadowing real hosts (OC200, the gateway, wallpi's wired subnet, nixmain's
+  # P2P path) and severing whichever container drew a squatted host's exact IP (the
+  # 2026-08-01 ytqueue incident). 172.16.0.0/12 × /24 = 4096 nets; neither the mesh
+  # (100.94.0.0/16) nor the LAN (192.168.0.0/16) intersects it. Landing this only
+  # RESTARTS dockerd (live-restore keeps containers up); existing bridges keep their
+  # old subnets until each pod is stopped (compose down frees the net) and started
+  # again — the one-time attended ADR-0063 bounce.
+  virtualisation.docker.daemon.settings.default-address-pools = [
+    { base = "172.16.0.0/12"; size = 24; }
+  ];
+
   # ADR-0057 (2026-07-28): every workflow runs on nixci — drain the msa2 runner. OFF
   # stops the unit and gracefully DEREGISTERS the ephemeral runner (the switch's
   # documented semantics); msa2 sheds its second code-exec agent. The import stays so

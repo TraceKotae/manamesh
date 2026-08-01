@@ -28,10 +28,11 @@ Config comes from the environment (or an --env-file of KEY=VALUE lines):
   OMADA_CLIENT_ID        Open API app client id
   OMADA_CLIENT_SECRET    Open API app client secret
   OMADA_CERT_SHA256      pinned cert fingerprint (hex, colons optional)
-  OMADA_SNMP_HOST        the GATEWAY, addressed on the querying host's OWN subnet
-                         (msa2 -> 192.168.28.1). The router answers on every subnet
-                         it serves; 192.168.0.1 is NOT usable from msa2 because a
-                         Docker bridge owns that address locally.
+  OMADA_SNMP_HOST        the GATEWAY's canonical management address (192.168.0.1) —
+                         durable across the querying host moving ports/VLANs. The
+                         router also answers on every subnet leg it serves, so the
+                         querying host's own gateway (e.g. 192.168.28.1) works as a
+                         fallback. Reachable from msa2 since ADR-0063.
   OMADA_SNMP_USER        SNMPv3 user (authNoPriv, MD5)
   OMADA_SNMP_AUTH_PASS   SNMPv3 auth passphrase
   OMADA_SNMP_WAN_IFINDEX WAN ifIndex (default 1026 = eth0)

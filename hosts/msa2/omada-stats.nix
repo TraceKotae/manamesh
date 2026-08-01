@@ -12,21 +12,21 @@
 #      points containing only `time`; gateway detail is config-only). SNMP is the only
 #      route to "how much traffic right now".
 #
-# ⭐ TWO ADDRESSING TRAPS, both msa2-side and both invisible from the router:
+# ⭐ ADDRESSING (post ADR-0063 — the docker pools no longer squat the LAN):
 #
-#   * SNMP targets **192.168.28.1**, not 192.168.0.1. The ER7412-M2 answers on every
-#     subnet it serves, and msa2 must use its OWN subnet's gateway — because msa2's
-#     Docker bridge br-c02d02e60efa holds 192.168.0.1 as a *local* address
-#     (`local 192.168.0.1 ... scope host`). Packets to 192.168.0.1 are delivered to msa2
-#     itself; a route cannot fix it, since the local table always wins. Pinging it
-#     "succeeds" in 0.04ms, which makes this trap look like success.
-#
-#   * The controller at 192.168.0.2 needs the /32 route below. That address is on-link
-#     on the same Docker bridge, where `vault-sidecar` answers ARP for it — msa2 gets
-#     its own nginx 404 instead of the controller. Unlike 192.168.0.1 this IS fixable:
-#     a /32 beats the bridge's /20 by longest-prefix match. The underlying pool overlap
-#     (Docker squatting 192.168.0.0/16 ranges that the LAN also uses, e.g. 192.168.35.x)
-#     remains a latent estate-wide landmine — see docs/runbook-omada-stats.md.
+#   * SNMP targets **192.168.0.1** — the router's canonical management address, chosen
+#     for durability: it survives msa2 being replugged onto a different port/VLAN,
+#     where the per-subnet gateway leg (192.168.28.1) would silently stop being ours.
+#     Only reachable since ADR-0063 (a docker bridge used to hold .0.1 as a *local*
+#     address — unfixable by routing). The router also answers on every subnet leg it
+#     serves, so <own-gw> remains the fallback if VLAN ACLs ever pinch .0.1.
+#   * The controller at 192.168.0.2 is an ordinary LAN host via the default gateway.
+#     HISTORY: before ADR-0063 a docker bridge squatted 192.168.0.0/20; the /32
+#     host-route workaround SEVERED whichever container held .0.2 (the 2026-08-01
+#     ytqueue incident), its boot-time add lost a race against dhcpcd, and living in
+#     `networking.interfaces` dragged route config into the initrd (an ADR-0021 reboot
+#     per edit). If the collector ever exits 4 (pin mismatch) after a boot, suspect a
+#     pool-squat REGRESSION first — runbook triage — never re-pin blind.
 #
 # ⚠ The Open API token is CREDENTIAL-BEARING, not just telemetry: on controller 6.2 the
 # `…/sites/{siteId}/internet` endpoint returns the ISP PPPoE username and password in
@@ -54,15 +54,17 @@ in
     controller = lib.mkOption {
       type = lib.types.str;
       default = "192.168.0.2";
-      description = "OC200 controller address (needs the /32 route; see header).";
+      description = "OC200 controller address (ordinary LAN routing; see the header's addressing note).";
     };
 
     gatewaySnmp = lib.mkOption {
       type = lib.types.str;
-      default = "192.168.28.1";
+      default = "192.168.0.1";
       description = ''
-        The router, addressed on THIS host's own subnet. Must NOT be 192.168.0.1 —
-        a Docker bridge owns that address locally on msa2 (see the header).
+        The router's canonical management address — durable across msa2 being
+        replugged onto another port/VLAN (a per-subnet gateway leg like 192.168.28.1
+        would silently stop being ours). Reachable only since ADR-0063 removed the
+        docker-bridge squat on .0.1; see the header.
       '';
     };
 
@@ -84,13 +86,10 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # --- reachability: the controller only (see the header for why .0.1 is hopeless).
-    # msa2 uses scripted networking (networking.useDHCP), so this is the right hook.
-    networking.interfaces.enp4s0.ipv4.routes = [{
-      address = "192.168.0.2";
-      prefixLength = 32;
-      via = "192.168.28.1";
-    }];
+    # NO host route here — ADR-0063 renumbered the docker pools, so the controller is
+    # ordinary LAN routing. (A /32 was tried and reverted: it severed whichever
+    # container held .0.2, and its residence in `networking.interfaces` baked route
+    # config into the initrd. Do not bring it back — see the runbook.)
 
     # --- secrets. msa2 decrypts unattended at activation; the admin set recovers.
     sops.secrets."omada_client_id".sopsFile = ../../secrets/hosts/msa2-omada.yaml;

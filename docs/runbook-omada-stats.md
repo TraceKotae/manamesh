@@ -37,33 +37,42 @@ controller **5.14.26.23** and again after upgrading to **6.2.14.11**:
 
 Don't go looking again — it isn't there.
 
-## ⭐ Addressing traps
+## ⭐ Addressing
 
-Both are **msa2-side** and invisible from the router. The network itself permits all of
-this (nixmain reaches everything fine); msa2 simply never puts the packets on the wire.
+Both halves are plain LAN routing since **ADR-0063** (docker pools → `172.16.0.0/12`):
 
-**SNMP must target `192.168.28.1`, not `192.168.0.1`.** The router answers on every
-subnet it serves, and msa2 must use its own subnet's gateway — because msa2's Docker
-bridge `br-c02d02e60efa` holds `192.168.0.1` as a **local** address:
+- **SNMP targets `192.168.0.1`** — the router's canonical management address, chosen
+  for durability: it survives msa2 being replugged onto another port/VLAN, where a
+  per-subnet gateway leg (`192.168.28.1`) would silently stop being ours. Reachable
+  only since ADR-0063. The router answers on every subnet leg it serves, so the host's
+  own gateway remains the manual fallback if VLAN ACLs ever pinch `.0.1`.
+- **The controller `192.168.0.2`** is an ordinary LAN host via the default gateway. No
+  host route exists for it, **by design** — do not add one back.
 
-```
-local 192.168.0.1 dev br-c02d02e60efa proto kernel scope host
-```
+### History (why this section used to be called "traps")
 
-A route cannot fix this: the local table is consulted first and always wins. The trap is
-nasty because `ping 192.168.0.1` from msa2 *succeeds* in ~0.04 ms — msa2 pinging itself.
+Docker's built-in pools on msa2 squatted `192.168.0.0/20` and `192.168.32.0/20`,
+colliding with LAN VLAN 1 and the wifi VLAN. That shadowed `.0.1` (a bridge held it as
+a **local** address — unfixable by routing; `ping` "succeeded" in 0.04 ms, msa2 pinging
+itself) and `.0.2` (a container ARP-answered it — msa2 got its own nginx 404 in 2 ms).
+The `/32` workaround shipped in #700 was **reverted** (#705 closed unmerged): a host
+`/32` to `.0.2` hijacks *reply* routing for whichever container happens to hold that
+IP — on the 2026-08-01 post-reap boot that was ytqueue's sidecar, deaf until
+`ip route del` (Management reconnected in 5 s). The holder varies per boot, so a
+boot-reliable `/32` = a random pod severed every boot. The boot-time add also lost a
+race against dhcpcd ("Nexthop has invalid gateway"), and living in
+`networking.interfaces` baked route config into stage-1 — an ADR-0021 staged reboot per
+edit. ADR-0063 removed the squat instead of patching around it.
 
-**The controller at `192.168.0.2` needs the `/32` route** that the module installs
-(`192.168.0.2/32 via 192.168.28.1 dev enp4s0`). That address is on-link on the same
-Docker bridge, where `vault-sidecar` answers ARP for it, so msa2 gets its own nginx 404
-in ~2 ms. Unlike `.0.1` this *is* fixable, because a /32 beats the bridge's /20 by
-longest-prefix match.
+### ⭐ Exit 4 right after a boot = wrong endpoint, not the cert
 
-> **Latent estate-wide landmine.** Docker's default address pools on msa2 squat ranges
-> the LAN also uses — `192.168.0.0/20` (LAN VLAN 1) and `192.168.32.0/20` (which covers
-> the `192.168.35.x` wifi VLAN). Any msa2 → LAN host in those ranges silently resolves
-> to a container. The durable fix is renumbering the pools to `172.16/12` and recreating
-> the networks, which bounces every pod on msa2 — deliberately deferred.
+With broken addressing, `192.168.0.2` resolves onto a docker bridge and the pin
+**correctly refuses** the wrong certificate (seen live: vault-sidecar serving the
+`*.manamesh.org` wildcard). Do **not** re-pin. Triage: `ip route get 192.168.0.2` — a
+`br-…` device means a pool squat regressed; `docker network inspect` the offender for a
+`192.168.*` subnet (ADR-0063 forbids them; the fix is recreating that network, i.e.
+stop→start its pod). A *genuine* re-pin case (controller upgrade) presents with the
+controller reachable and `ip route get` showing `via 192.168.28.1 dev enp4s0`.
 
 ## The WAN interface: `eth0`, ifIndex `1026`
 
@@ -88,10 +97,10 @@ reports `counters_static: true` only when they genuinely never moved. A run take
 
 ```sh
 # 1. which index holds the public (ISP) address?
-snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.28.1 IP-MIB::ipAdEntAddr
-snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.28.1 IP-MIB::ipAdEntIfIndex
+snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.0.1 IP-MIB::ipAdEntAddr
+snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.0.1 IP-MIB::ipAdEntIfIndex
 # 2. map to IF-MIB. NOTE: on the ER7412-M2, IF-MIB ifIndex = ipAdEntIfIndex + 1024
-snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.28.1 IF-MIB::ifDescr
+snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.0.1 IF-MIB::ifDescr
 # 3. CONFIRM by load, don't trust the mapping: run a rate-capped download and see which
 #    interface's ifHCInOctets actually rises. The PPPoE iface will not.
 ```
