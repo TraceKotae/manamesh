@@ -152,15 +152,17 @@ const TIMERS = {
   "acme-order-renew-manamesh.org.timer": {},
 };
 
-// A kestra trigger joins the queue only at daily-or-rarer cadence: sub-daily
-// cron (minute or hour field wildcarded/stepped) = a sync lane, not an event.
-// Unknown/missing cron stays visible (self-surfacing). Running executions are
-// NOT filtered — real work shows regardless of its schedule.
+// A kestra trigger joins the queue only at daily-or-rarer cadence — sub-daily
+// = it can fire MORE THAN ONCE per day, i.e. minute or hour expresses multiple
+// values. Wildcards/steps alone are not enough: the estate's sync lanes use
+// night-window HOUR RANGES ("15,45 0-2,5-23 * * *"), so commas and ranges
+// count too. Unknown/missing cron stays visible (self-surfacing). Running
+// executions are NOT filtered — real work shows regardless of its schedule.
 function subDaily(cron) {
   if (!cron) return false;
   const f = String(cron).trim().split(/\s+/);
   if (f.length < 2) return false;
-  return /[*/]/.test(f[0]) || /[*/]/.test(f[1]);
+  return /[*/,-]/.test(f[0]) || /[*/,-]/.test(f[1]);
 }
 
 const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
