@@ -123,6 +123,112 @@ class TestTank(unittest.TestCase):
         self.assertEqual(got["used_pct"], 75.0)
 
 
+class TestKopiaActive(unittest.TestCase):
+    def test_service_type_requested_and_connect_filtered(self):
+        # The regression this pins: without --type=service the glob matches the
+        # nine always-active kopia-backup-*.timer units and the board showed
+        # "backup: craig.timer" around the clock.
+        seen = {}
+
+        def fake_run(cmd, timeout):
+            seen["cmd"] = cmd
+            out = ("kopia-connect.service loaded active exited  Connect\n"
+                   "kopia-backup-matrix.service loaded activating start Nightly\n")
+            return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+        with mock.patch.object(hs, "_run", side_effect=fake_run):
+            got = hs.kopia_active()
+        self.assertIn("--type=service", seen["cmd"])
+        self.assertEqual(got, ["kopia-backup-matrix.service"])
+
+
+class TestTimers(unittest.TestCase):
+    def test_usec_epochs_become_seconds_and_null_survives(self):
+        text = json.dumps([
+            {"next": 1785616800000000, "left": 1, "last": 1785616500395545,
+             "passed": 1, "unit": "manamesh-deploy-pull.timer",
+             "activates": "manamesh-deploy-pull.service"},
+            {"next": None, "last": 0, "unit": "dead.timer", "activates": "dead.service"},
+        ])
+        got = hs.parse_timers(text)
+        self.assertEqual(got[0], {"unit": "manamesh-deploy-pull.timer",
+                                  "activates": "manamesh-deploy-pull.service",
+                                  "next": 1785616800, "last": 1785616500})
+        self.assertEqual(got[1]["next"], None)
+        self.assertEqual(got[1]["last"], None)
+
+
+class TestKopiaBox(unittest.TestCase):
+    def test_live_fetch_marks_live_and_writes_cache(self):
+        payload = {"schema": "kopia-hubstats/v1", "root": {"used_b": 1, "avail_b": 9}}
+
+        class FakeResp:
+            def read(self):
+                return json.dumps(payload).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        with tempfile.TemporaryDirectory() as d:
+            cache = os.path.join(d, "kopia-cache.json")
+            with mock.patch.object(hs, "KOPIA_CACHE", cache), \
+                 mock.patch.object(hs.urllib.request, "urlopen", return_value=FakeResp()):
+                degraded = []
+                got = hs.kopia_box(degraded)
+            self.assertTrue(got["live"])
+            self.assertEqual(got["root"]["used_b"], 1)
+            self.assertEqual(degraded, [])
+            self.assertEqual(json.load(open(cache))["data"], payload)
+
+    def test_unreachable_falls_back_to_cache_marked_stale(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache = os.path.join(d, "kopia-cache.json")
+            json.dump({"fetched_at": "2026-08-01T03:44:00Z",
+                       "data": {"root": {"used_b": 5, "avail_b": 5}}}, open(cache, "w"))
+            with mock.patch.object(hs, "KOPIA_CACHE", cache), \
+                 mock.patch.object(hs.urllib.request, "urlopen",
+                                   side_effect=OSError("box asleep")):
+                degraded = []
+                got = hs.kopia_box(degraded)
+            self.assertFalse(got["live"])
+            self.assertEqual(got["fetched_at"], "2026-08-01T03:44:00Z")
+            self.assertEqual(got["root"]["used_b"], 5)
+            self.assertEqual(degraded, [])
+
+    def test_unreachable_without_cache_degrades_not_raises(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(hs, "KOPIA_CACHE", os.path.join(d, "nope.json")), \
+                 mock.patch.object(hs.urllib.request, "urlopen",
+                                   side_effect=OSError("box asleep")):
+                degraded = []
+                got = hs.kopia_box(degraded)
+            self.assertIsNone(got)
+            self.assertTrue(any("kopia box" in x for x in degraded))
+
+
+class TestNasPool(unittest.TestCase):
+    def test_frozen_mount_degrades_not_hangs(self):
+        def fake_run(cmd, timeout):
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        degraded = []
+        with mock.patch.object(hs, "_run", side_effect=fake_run):
+            got = hs.read_nas_pool(degraded)
+        self.assertIsNone(got)
+        self.assertTrue(any("frozen" in x for x in degraded))
+
+    def test_valid_file_passes_through(self):
+        out = subprocess.CompletedProcess([], 0, stdout=json.dumps(
+            {"schema": "tank-hubstats/v1", "root": {"used_b": 3, "avail_b": 7}}), stderr="")
+        degraded = []
+        with mock.patch.object(hs, "_run", return_value=out):
+            got = hs.read_nas_pool(degraded)
+        self.assertEqual(got["root"]["used_b"], 3)
+        self.assertEqual(degraded, [])
+
+
 class TestEmit(unittest.TestCase):
     def test_atomic_write_leaves_no_tmp(self):
         with tempfile.TemporaryDirectory() as d:

@@ -2,7 +2,7 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v1`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v2`): /var/lib/hoststats/latest.json, refreshed by a
 30 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
 
@@ -11,11 +11,16 @@ What the hub's "msa2 job board" card renders from this:
   * the /tank NFS canary — a frozen NAS mount is ITS OWN signal here, not mystery
     load (a nas reboot freezes NC/Matrix/GitLab/Craig; stat-with-timeout catches it)
   * "running now": deploy loop, kopia backups, the nixcache builder, omada-stats age
+  * "upcoming": the FULL systemd timer inventory (the page curates, so curation
+    changes ride the site's ETag reload instead of a host switch)
+  * storage truth relayed from the other boxes: nas_pool (nas writes it onto the
+    tank it exports) and kopia_box (polled over the mesh, cached across its sleep)
   * containers: total/unhealthy + the top consumers by CPU right now
 
 ⭐ The tank probe MUST be an external subprocess with a timeout: os.statvfs() on a
 frozen hard-NFS mount blocks the caller in D-state — in-process "timeouts" cannot
-save you. `stat -f` in a killed-after-2s child can.
+save you. `stat -f` in a killed-after-2s child can. The nas_pool read obeys the
+same rule (it lives on that same mount).
 """
 
 from __future__ import annotations
@@ -26,11 +31,21 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v1"
+SCHEMA = "hoststats/v2"
 OMADA_LATEST = "/var/lib/omada-stats/latest.json"
 TANK = "/tank"
+# Pool truth written by nas itself (hosts/nas/hubstats.nix): statvfs through the
+# NFSv4 pseudo-root sees only the root dataset (near-zero used + pool free), so
+# the real numbers ride the mount as a file instead.
+NAS_STATS = "/tank/.hubstats/nas.json"
+# The backup box's own stats server (hosts/kopia/hubstats.nix). Mesh IP pinned
+# like the kopia client's (modules/kopia-client.nix pins the same peer); re-pin
+# both if kopia ever re-enrolls.
+KOPIA_STATS_URL = "http://100.94.4.51:8731/latest.json"
+KOPIA_CACHE = "/var/lib/hoststats/kopia-cache.json"
 TOP_N = 8
 
 # The units the job board watches. Names, not patterns, so a rename shows up as a
@@ -229,12 +244,94 @@ def unit_state(unit: str) -> str:
 
 
 def kopia_active() -> list[str]:
+    """Backup SERVICE units currently running.
+
+    --type=service is load-bearing: the bare glob also matches the nine
+    kopia-backup-*.timer units, which are active-waiting around the clock — the
+    board showed "backup: craig.timer" permanently until 2026-08-01 (craig sorts
+    first). kopia-connect is session plumbing, not a running backup.
+    """
     try:
-        out = _run(["systemctl", "list-units", "kopia-*", "--state=active,activating",
-                    "--plain", "--no-legend"], timeout=5)
-        return [l.split()[0] for l in out.stdout.splitlines() if l.strip()]
+        out = _run(["systemctl", "list-units", "kopia-*", "--type=service",
+                    "--state=active,activating", "--plain", "--no-legend"], timeout=5)
+        units = [l.split()[0] for l in out.stdout.splitlines() if l.strip()]
+        return [u for u in units if u != "kopia-connect.service"]
     except (subprocess.TimeoutExpired, OSError):
         return []
+
+
+def parse_timers(text: str) -> list[dict]:
+    """`systemctl list-timers --output=json` -> [{unit, activates, next, last}].
+
+    systemd reports realtime µs; a timer with nothing scheduled yields null/0 ->
+    None. Epochs stay epochs (seconds): rendering, curation and the plumbing/
+    known/raw tiers are the PAGE's job, so the full inventory ships as data.
+    """
+    def s(v):
+        return int(v / 1_000_000) if isinstance(v, (int, float)) and v > 0 else None
+    return [{"unit": t.get("unit"), "activates": t.get("activates"),
+             "next": s(t.get("next")), "last": s(t.get("last"))}
+            for t in json.loads(text)]
+
+
+def list_timers(degraded: list[str]) -> list[dict]:
+    try:
+        out = _run(["systemctl", "list-timers", "--all", "--output=json"], timeout=5)
+        return parse_timers(out.stdout)
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        degraded.append("timer inventory unavailable")
+        return []
+
+
+def read_nas_pool(degraded: list[str]) -> dict | None:
+    """The nas-written pool truth, read off the NFS mount it travels on.
+
+    Same frozen-mount discipline as probe_tank: a killed-after-2s child, never
+    open() in-process (a hard-NFS hang would D-state the collector). Absent or
+    garbled -> a degraded note; the page shows "pool stats pending".
+    """
+    try:
+        out = _run(["cat", NAS_STATS], timeout=2.0)
+    except (subprocess.TimeoutExpired, OSError):
+        degraded.append("nas pool stats unreadable (tank frozen?)")
+        return None
+    if out.returncode != 0:
+        degraded.append("nas pool stats missing")
+        return None
+    try:
+        return json.loads(out.stdout)
+    except ValueError:
+        degraded.append("nas pool stats unparseable")
+        return None
+
+
+def kopia_box(degraded: list[str]) -> dict | None:
+    """The backup box's disk numbers: live when awake, cached while it sleeps.
+
+    The box may legitimately be off (RTC-wake nightly window; idle-shutdown is
+    the acknowledged future — ADR-0011 Phase 10) and its disk only changes
+    during backups, so last-known + fetched_at is the honest answer the rest of
+    the day. Cache write is best-effort: a hand-run without the state dir still
+    reports the live fetch.
+    """
+    now = _now()
+    try:
+        with urllib.request.urlopen(KOPIA_STATS_URL, timeout=2) as r:
+            data = json.loads(r.read().decode())
+        try:
+            emit({"fetched_at": now, "data": data}, KOPIA_CACHE)
+        except OSError:
+            pass
+        return {"live": True, "fetched_at": now, **data}
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(KOPIA_CACHE) as fh:
+            env = json.load(fh)
+        return {"live": False, "fetched_at": env.get("fetched_at"), **env.get("data", {})}
+    except (OSError, ValueError):
+        degraded.append("kopia box unreachable, no cached stats")
+        return None
 
 
 # ---------------------------------------------------------------- snapshot
@@ -287,8 +384,11 @@ def snapshot() -> dict:
         "temp_c": read_temp_c(),
         "disks": {"root": disk_usage("/")},
         "tank": probe_tank(),
+        "nas_pool": read_nas_pool(degraded),
+        "kopia_box": kopia_box(degraded),
         "units": units,
         "kopia_active": kopia_active(),
+        "timers": list_timers(degraded),
         "omada_age_s": omada_age,
         "containers": collect_containers(degraded),
     }

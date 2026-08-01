@@ -9,6 +9,12 @@
 
 const $ = (id) => document.getElementById(id);
 
+// All human-facing times render in Berlin, explicitly: estate hosts (wallpi
+// included) run Etc/UTC by convention, so the browser's own zone is UTC on the
+// wall — new Date() alone would show a clock two hours wrong to the human in
+// front of it.
+const TZ = "Europe/Berlin";
+
 // ---------------------------------------------------------------- helpers
 
 async function getJSON(url) {
@@ -37,6 +43,12 @@ function ageSeconds(iso) {
   return iso ? Math.round((Date.now() - Date.parse(iso)) / 1000) : null;
 }
 
+function agoStr(iso) {
+  const s = ageSeconds(iso);
+  if (s == null) return "?";
+  return s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
+}
+
 // Grey the card + show the age once the payload outlives ~3x its writer's cadence.
 function setAge(cardId, ageId, iso, staleAfterS) {
   const age = ageSeconds(iso);
@@ -62,11 +74,13 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 
 function tickClock() {
   const now = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  $("clock").textContent = `${p(now.getHours())}:${p(now.getMinutes())}`;
-  $("clock-sec").textContent = `:${p(now.getSeconds())}`;
+  const t = new Intl.DateTimeFormat("de-DE", {
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: TZ,
+  }).format(now);
+  $("clock").textContent = t.slice(0, 5);
+  $("clock-sec").textContent = `:${t.slice(6, 8)}`;
   $("clock-date").textContent = now.toLocaleDateString(undefined,
-    { weekday: "long", day: "numeric", month: "long" });
+    { weekday: "long", day: "numeric", month: "long", timeZone: TZ });
 }
 setInterval(tickClock, 1000);
 tickClock();
@@ -104,14 +118,138 @@ function jobChips(d) {
   const chips = [];
   const dep = (d.units?.deploy_apply === "active" || d.units?.deploy_pull === "active");
   chips.push(chip(dep ? "deploy running" : "deploy idle", dep ? "busy" : "dim"));
-  const kopia = d.kopia_active?.filter((u) => u !== "kopia-connect.service") ?? [];
-  chips.push(chip(kopia.length ? `backup: ${esc(kopia[0].replace("kopia-backup-", "").replace(".service", ""))}` : "backups idle", kopia.length ? "busy" : "dim"));
+  // Belt + braces beside the hoststats/v2 collector fix: only backup SERVICE
+  // units count as running (the timer units are active-waiting forever — the
+  // "backup: craig.timer" that sat on the wall around the clock).
+  const kopia = (d.kopia_active ?? []).filter(
+    (u) => u.endsWith(".service") && u !== "kopia-connect.service");
+  chips.push(chip(kopia.length
+    ? `backup: ${esc(kopia.map((u) => u.replace("kopia-backup-", "").replace(".service", "")).join(", "))}`
+    : "backups idle", kopia.length ? "busy" : "dim"));
   chips.push(chip(d.units?.nixcache_build === "active" ? "nix builder RUNNING" : "nix builder idle",
     d.units?.nixcache_build === "active" ? "busy" : "dim"));
   const oa = d.omada_age_s;
   chips.push(chip(oa == null ? "omada: no data" : `omada feed ${oa < 90 ? `${oa}s` : `${Math.round(oa / 60)}m`}`,
     oa == null || oa > 360 ? "bad" : "dim"));
   return chips.join("");
+}
+
+// --- upcoming schedule. The collector ships the FULL timer inventory
+// (hoststats/v2); this page decides what a human at the wall cares about —
+// so curation tweaks ride the ETag self-reload, never a host switch.
+// Three tiers: PLUMBING collapses into one count line; KNOWN events carry an
+// impact note; anything else surfaces raw (a new timer is visible by default —
+// the stale-board philosophy — instead of silently hidden).
+const PLUMBING = new Set([
+  "hoststats.timer", "omada-stats.timer", "manamesh-deploy-pull.timer",
+  "health-publisher.timer", "gitlab-mirror.timer", "recording-ingest.timer",
+  "tts-lane-reporter.timer", "ytqueue-lane-reporter.timer",
+  "ytqueue-jellyfin-rescan.timer", "nixcache-build.timer", "logrotate.timer",
+  "systemd-tmpfiles-clean.timer", "backup-reporter.timer", "ytqueue-prune.timer",
+  "edgewalk-ci-retention.timer", "acme-order-renew-manamesh.org.timer",
+]);
+const KNOWN = {
+  "nix-gc.timer": { label: "nix store cleanup", impact: "frees old generations, some I/O" },
+  "fstrim.timer": { label: "SSD trim", impact: "brief I/O load" },
+};
+
+function scheduleRows(timers) {
+  const now = Date.now() / 1000;
+  const live = (timers ?? []).filter((t) => t.unit && t.next && t.next < now + 26 * 3600);
+  const backups = live.filter((t) => t.unit.startsWith("kopia-backup-"));
+  const rest = live.filter((t) => !t.unit.startsWith("kopia-backup-"));
+  const rows = [];
+  if (backups.length) {
+    const times = backups.map((t) => t.next);
+    rows.push({
+      at: Math.min(...times), until: Math.max(...times),
+      label: `nightly backups · ${backups.length} services`,
+      impact: "each service pauses briefly for its snapshot",
+    });
+  }
+  let plumbing = 0;
+  for (const t of rest) {
+    if (PLUMBING.has(t.unit)) { plumbing++; continue; }
+    const k = KNOWN[t.unit];
+    rows.push({ at: t.next, label: k ? k.label : t.unit.replace(/\.timer$/, ""), impact: k?.impact ?? "", raw: !k });
+  }
+  rows.sort((a, b) => a.at - b.at);
+  return { rows: rows.slice(0, 5), plumbing };
+}
+
+const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
+  { hour: "2-digit", minute: "2-digit", timeZone: TZ });
+
+function rel(s) {
+  const m = Math.round((s - Date.now() / 1000) / 60);
+  if (m <= 0) return "now";
+  return m < 60 ? `in ${m}m` : `in ${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+function renderSchedule(timers) {
+  if (!timers) {
+    $("host-sched").innerHTML = `<div class="schedrow dim"><span class="what">no schedule data</span></div>`;
+    return;
+  }
+  const { rows, plumbing } = scheduleRows(timers);
+  $("host-sched").innerHTML = rows.map((r) => `
+    <div class="schedrow${r.raw ? " raw" : ""}">
+      <span class="when">${fmtT(r.at)}${r.until && r.until > r.at ? `–${fmtT(r.until)}` : ""} <em>${rel(r.at)}</em></span>
+      <span class="what">${esc(r.label)}</span>
+      <span class="impact">${esc(r.impact)}</span>
+    </div>`).join("")
+    + (plumbing ? `<div class="schedrow dim">
+      <span class="when"></span>
+      <span class="what">+ ${plumbing} routine ticks</span>
+      <span class="impact">collectors · deploy check · builder lane</span>
+    </div>` : "");
+}
+
+// --- storage rows. tank renders POOL truth relayed from nas (nas_pool, written
+// by nas itself — statvfs through the NFS pseudo-root sees only the root
+// dataset: the "0 / 5.55T" bug). kopia_box may be a cached answer: that disk
+// only changes during the backup window, so last-known + age is honest while
+// the box sleeps.
+function poolRow(p, valId, absId, barId) {
+  const total = p.used_b + p.avail_b;
+  const pct = total ? (100 * p.used_b) / total : null;
+  $(valId).textContent = pct != null ? `${pct.toFixed(1)}%` : "–";
+  $(absId).textContent = `${tib(p.used_b)} / ${tib(total)} TiB`;
+  bar($(barId), pct, 80, 92);
+}
+
+function renderStorage(d) {
+  $("disk-root").textContent = `${d.disks?.root?.used_pct ?? "–"}%`;
+  $("disk-root-abs").textContent = d.disks?.root ? `${gib(d.disks.root.used_b)} / ${gib(d.disks.root.total_b)} GiB` : "";
+  bar($("disk-root-bar"), d.disks?.root?.used_pct, 80, 92);
+
+  const np = d.nas_pool;
+  if (np?.root) {
+    poolRow(np.root, "disk-tank", "disk-tank-abs", "disk-tank-bar");
+    $("disk-tank-sets").textContent = (np.datasets ?? [])
+      .filter((x) => x.used_b >= 2 ** 30)
+      .sort((a, b) => b.used_b - a.used_b).slice(0, 3)
+      .map((x) => `${x.name} ${x.used_b >= 0.995 * 2 ** 40 ? `${tib(x.used_b)}T` : `${gib(x.used_b)}G`}`)
+      .join(" · ");
+  } else {
+    $("disk-tank").textContent = "–";
+    $("disk-tank-abs").textContent = "pool stats pending";
+    $("disk-tank-sets").textContent = "";
+    bar($("disk-tank-bar"), 0, 80, 92);
+  }
+
+  const kb = d.kopia_box;
+  if (kb?.root) {
+    poolRow(kb.root, "disk-kopia", "disk-kopia-abs", "disk-kopia-bar");
+    $("disk-kopia-note").textContent = kb.live
+      ? `repo ${tib(kb.repo_used_b ?? 0)} TiB · ${humanUptime(kb.uptime_s)}`
+      : `box asleep · data ${agoStr(kb.fetched_at)}`;
+  } else {
+    $("disk-kopia").textContent = "–";
+    $("disk-kopia-abs").textContent = "no data yet";
+    $("disk-kopia-note").textContent = "";
+    bar($("disk-kopia-bar"), 0, 80, 92);
+  }
 }
 
 async function pollHost() {
@@ -137,14 +275,9 @@ async function pollHost() {
       : chip("TANK FROZEN — nas down?", "bad"));
     $("host-facts").innerHTML = facts.join("");
 
-    $("disk-root").textContent = `${d.disks?.root?.used_pct ?? "–"}%`;
-    $("disk-root-abs").textContent = d.disks?.root ? `${tib(d.disks.root.used_b)} / ${tib(d.disks.root.total_b)} TiB` : "";
-    bar($("disk-root-bar"), d.disks?.root?.used_pct, 80, 92);
-    $("disk-tank").textContent = d.tank?.used_pct != null ? `${d.tank.used_pct}%` : "–";
-    $("disk-tank-abs").textContent = d.tank?.total_b ? `${tib(d.tank.used_b)} / ${tib(d.tank.total_b)} TiB` : "";
-    bar($("disk-tank-bar"), d.tank?.used_pct, 80, 92);
-
+    renderStorage(d);
     $("host-jobs").innerHTML = jobChips(d);
+    renderSchedule(d.timers);
 
     const c = d.containers ?? {};
     $("cont-count").textContent = c.total != null

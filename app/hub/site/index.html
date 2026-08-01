@@ -55,12 +55,16 @@
         <div class="chips" id="host-facts"></div>
 
         <div class="disks">
-          <div class="gauge"><div class="glabel">root <b id="disk-root">–%</b> <span class="sub" id="disk-root-abs"></span></div><div class="bar slim"><i id="disk-root-bar"></i></div></div>
-          <div class="gauge"><div class="glabel">tank <b id="disk-tank">–%</b> <span class="sub" id="disk-tank-abs"></span></div><div class="bar slim"><i id="disk-tank-bar"></i></div></div>
+          <div class="gauge"><div class="glabel">root (msa2) <b id="disk-root">–%</b> <span class="sub" id="disk-root-abs"></span></div><div class="bar slim"><i id="disk-root-bar"></i></div></div>
+          <div class="gauge"><div class="glabel">tank (nas) <b id="disk-tank">–%</b> <span class="sub" id="disk-tank-abs"></span></div><div class="bar slim"><i id="disk-tank-bar"></i></div><div class="sub setline" id="disk-tank-sets"></div></div>
+          <div class="gauge"><div class="glabel">backups (kopia) <b id="disk-kopia">–%</b> <span class="sub" id="disk-kopia-abs"></span></div><div class="bar slim"><i id="disk-kopia-bar"></i></div><div class="sub setline" id="disk-kopia-note"></div></div>
         </div>
 
         <h3>running now</h3>
         <div class="chips" id="host-jobs"></div>
+
+        <h3>upcoming</h3>
+        <div class="sched" id="host-sched"></div>
 
         <h3>containers <span class="sub" id="cont-count"></span></h3>
         <table class="cont" id="cont-table"><tbody></tbody></table>
