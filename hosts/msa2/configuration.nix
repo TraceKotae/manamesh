@@ -21,6 +21,7 @@
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them (ADR-0060)
     ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card
+    ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
   ];
 
   # Omada stats export for the wallpi hub's network card: refreshes
@@ -28,6 +29,11 @@
   # Open API, WAN throughput from the gateway's SNMP counters (the Open API has no
   # throughput endpoint on ANY controller version). See docs/runbook-omada-stats.md.
   manamesh.omadaStats.enable = true;
+
+  # msa2 vitals + job board for the hub's dashboard card: /var/lib/hoststats/latest.json
+  # every 30 s (cpu/load/ram/temp, the /tank NFS canary, deploy/kopia/nixcache unit
+  # states, container top-list). File-contract sibling of omadaStats above.
+  manamesh.hostStats.enable = true;
 
   # ADR-0063: docker's default address pools must NEVER overlap the LAN again. The
   # built-in default carved 192.168.0.0/16 — bridges squatted LAN VLAN 1 and the wifi
