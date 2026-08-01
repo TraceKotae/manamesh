@@ -55,6 +55,25 @@ resource "netbird_policy" "srv_acc_kopia_tcp" {
   }
 }
 
+# msa2 -> kopia:8731 — hoststats polls the backup box's tank usage for the hub
+# dashboard's storage card (hosts/kopia/hubstats.nix: read-only JSON, no secrets;
+# msa2 caches the last answer so the row survives the box's future idle-shutdown
+# sleep). host_msa2 as the source reuses the per-host group msa2 already joins —
+# the srv_acc_nas_ssh precedent: no new group, no re-enrollment. Machine-to-machine.
+resource "netbird_policy" "srv_acc_kopia_stats_tcp" {
+  name    = "srv_acc_kopia_stats_tcp"
+  enabled = true
+  rule {
+    name          = "kopia-hubstats"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8731"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_kopia.id]
+  }
+}
+
 # admin -> :22 SSH. Source is the admin group (nixmain). Destinations: the infra hosts
 # (msa2/nas/kopia) and the two control Pis (rpi5/reaper) for commissioning/maintenance,
 # frd_me_nixsurfer so nixmain can SSH Daniel's other personal NixOS workstation (the laptop),

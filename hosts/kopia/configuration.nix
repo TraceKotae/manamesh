@@ -7,6 +7,7 @@
     ./tank.nix                    # the 2×8TB `tank` mirror + tank/kopia (disko)
     ./kopia.nix                   # Kopia repository server on tank/kopia (ADR-0011)
     ./power.nix                   # declarative RTC wake for the backup window (ADR-0011, no BIOS)
+    ./hubstats.nix                # tank usage on wt0:8731 for msa2's hoststats (hub storage card)
   ];
 
   networking.hostName = "kopia";
