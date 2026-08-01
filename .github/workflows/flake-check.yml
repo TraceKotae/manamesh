@@ -110,9 +110,47 @@ jobs:
           [ "$fail" = 0 ] && echo "all sops-managed files are ciphertext"
           exit "$fail"
 
+  # The #714 lesson (2026-08-01, ~11 min alerting outage): a probe appended at the
+  # file END of control/rpi5/gatus/config.yaml lands under `external-endpoints:`,
+  # where url/interval/conditions are INVALID — gatus exits status 2 and the Pi's
+  # reload path-watcher applies the broken config into a crash-loop: the alerting
+  # plane goes dark on a green merge. Nothing else validates this file (it deploys
+  # by file copy, not nix eval), so the gate checks its SHAPE: pull probes
+  # (endpoints) must carry url+conditions+name+group; push receivers
+  # (external-endpoints) must carry name+group+token and never url/conditions/
+  # interval (heartbeat.interval is nested and stays legal). Secret-less like
+  # every gate job — the env placeholders are opaque strings to yq.
+  gatus-config:
+    name: gatus config shape
+    runs-on: ${{ inputs.runner || 'nixci' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31.11.0
+        if: (inputs.runner || 'nixci') == 'ubuntu-latest'
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - run: |
+          f=control/rpi5/gatus/config.yaml
+          yq() { nix run nixpkgs#yq-go -- "$@"; }
+          fail=0
+          [ "$(yq eval '.endpoints | length' "$f")" -gt 0 ] \
+            || { echo "::error file=$f::no endpoints[] — parse failure or gutted file"; fail=1; }
+          bad=$(yq eval '.endpoints[] | select((.url // "") == "" or ((.conditions // []) | length) == 0 or (.name // "") == "" or (.group // "") == "") | .name // "<unnamed>"' "$f")
+          [ -z "$bad" ] \
+            || { echo "::error file=$f::endpoints entries missing url/conditions/name/group: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
+          bad=$(yq eval '(.external-endpoints // [])[] | select((.name // "") == "" or (.group // "") == "" or (.token // "") == "") | .name // "<unnamed>"' "$f")
+          [ -z "$bad" ] \
+            || { echo "::error file=$f::external-endpoints entries missing name/group/token: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
+          bad=$(yq eval '(.external-endpoints // [])[] | select(has("url") or has("conditions") or has("interval")) | .name // "<unnamed>"' "$f")
+          [ -z "$bad" ] \
+            || { echo "::error file=$f::external-endpoints entries carrying pull-probe keys (url/conditions/interval) — the #714 crash shape: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
+          [ "$fail" = 0 ] && echo "gatus config shape OK ($(yq eval '.endpoints | length' "$f") endpoints, $(yq eval '.external-endpoints // [] | length' "$f") external)"
+          exit "$fail"
+
   advance-deploy:
     name: fast-forward deploy
-    needs: [check, tofu-check, sops-guard]
+    needs: [check, tofu-check, sops-guard, gatus-config]
     # push = the normal path; workflow_dispatch-on-main = the break-glass re-gate
     # advancing deploy after an admin-merge (see header).
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
