@@ -8,24 +8,48 @@
 # prunes folders >180d (hosts/msa2/services.nix edgewalk-ci-retention). edgewalk stays untouched.
 #
 # EXECUTION SPLIT (ADR-0041): the mesh (GitLab) and the host folder are reachable ONLY from the WORKER
-# JVM, so every GitLab call (http.Request/Download) and every write (fs.local.List/Upload) is a NATIVE
-# task — never the exec sandbox (off-mesh). The Python steps (select/map) are PURE LOGIC (parse JSON
-# from env, emit output vars) and run in the sandbox with its default `--network none`.
+# JVM, so every GitLab call (http.Download) and every read/write of /artifacts (fs.local.List/Upload)
+# is a NATIVE task — never the exec sandbox (off-mesh). The one Python step (select) is PURE LOGIC and
+# runs in the sandbox with its default `--network none`.
 #
-# ⭐ PER-PIPELINE WORK IS A SUBFLOW (edgewalk-archive-one). Inside a ForEach, sibling task outputs are
-# ITERATION-SCOPED ({{ outputs.x[taskrun.value] }}) — brittle, and it breaks across nested If gates
-# (proven live 2026-07-14: `{{ outputs.get_jobs.body }}` → "Unable to find body" inside the loop). A
-# subflow makes every reference TOP-LEVEL again, and is the idiomatic "run a multi-task unit per item".
+# ⭐⭐ 2026-08-01 REWRITE — ARTIFACT RESOLUTION MOVED INTO THE PARENT (was: one subflow per candidate).
 #
-# WEBHOOK? No: CI jobs join the `manamesh-ci` DOCKER network (no mesh sidecar), so they can't reach
-# Kestra's mesh-internal webhook; and a fire-once webhook lost during a deploy bounce / WAN blip is a
-# permanently-missed archive. Polling + folder-existence dedup self-heals.
+# The previous shape answered "does pipeline P have export artifacts?" by SPAWNING A SUBFLOW — and a
+# python container — per candidate, per tick. A pipeline with no export jobs never creates a folder,
+# so the folder-existence dedup could never learn it, so it was re-selected on EVERY tick until it
+# aged out of a 7-day window. That is ~72 ticks/day × 7d ≈ 500 evaluations of one unchanging fact.
+#
+# Measured on the live estate before this rewrite:
+#   • 175 of 239 pipelines (73%) have NO export-* jobs at all — permanent no-ops, re-asked forever.
+#   • 2026-07-22: 32 selected × 72 ticks = 2,304 subflow executions in ONE day. Every one of them ran
+#     exactly two tasks (get_jobs, map), created and destroyed a docker container + volume, and wrote
+#     ~11 postgres log rows to conclude "nothing to archive". Zero bytes downloaded.
+#   • 2026-07-25 → 07-31: ~7,600 subflow executions, 0 bytes archived. Pipeline 750 alone ran 134×.
+# Archiving cost ~500× more per pipeline than the CI that produced the builds. THAT is what this
+# rewrite deletes — the dedup itself was already correct (it is unchanged below).
+#
+# The fix: ask GitLab for successful JOBS (not pipelines). One `/jobs?scope[]=success` listing carries
+# each job's `name`, its artifact list, AND its full `pipeline` object (id/ref/sha/created_at) — every
+# field the old per-pipeline subflow round-trip existed to fetch. So a pipeline with no export-* jobs
+# simply never appears as a candidate: it costs a dict lookup in the single `select` container instead
+# of a subflow + container of its own. `edgewalk-archive-one` is now pure download+upload+verify and
+# runs ONLY when there are real bytes to move.
+#
+# The 7-day recency window is GONE with it. It existed solely to CAP the churn above; with artifact-
+# less pipelines filtered for free, the natural horizon is GitLab's own 4-week artifact expiry (a
+# pipeline whose artifacts expired resolves to no export job → never a candidate). Removing it also
+# means a pipeline missed during a long outage is still archived on recovery instead of ageing out
+# silently — strictly better self-healing than the shape it replaces.
+#
+# WEBHOOK? Still no: CI jobs join the `manamesh-ci` DOCKER network (no mesh sidecar), so they can't
+# reach Kestra's mesh-internal webhook; and a fire-once webhook lost during a deploy bounce / WAN blip
+# is a permanently-missed archive. Polling + folder-existence dedup self-heals.
 id: edgewalk-artifacts
 namespace: manamesh
 
 concurrency:
   limit: 1          # polls must not interleave (the dedup reads the folder set the last poll wrote)
-  behavior: CANCEL  # skip an overlapping run — the next 15-min tick retries anyway
+  behavior: CANCEL  # skip an overlapping run — the next tick retries anyway
 
 variables:
   api: "https://gitlab.manamesh.org/api/v4"
@@ -33,31 +57,62 @@ variables:
   base: "/artifacts"               # the msa2 host mount (allowed-paths in app/kestra/compose.yaml)
 
 triggers:
-  # Every 15 min, 07:00–00:45 Berlin (Daniel works 7am–1am; NO polls 01:00–07:00). Berlin-local (not
-  # UTC) is the right frame for a "when I'm working" window — Kestra evaluates it DST-aware. The 01–07
-  # dead zone contains the 03–04 UTC kopia/WAN-blip window (≈04–06 Berlin), so a poll never hits GitLab
-  # mid-snapshot. Archival, not real-time: GitLab serves each channel's latest build live; this is the
-  # 4wk–180d tail — a build finishing at 00:50 simply lands at 07:00.
+  # ONCE PER DAY, 07:00 Berlin — a BACKSTOP, not the primary path. Berlin-local (not UTC) so it keeps
+  # its meaning across DST; 07:00 opens Daniel's working window and sits clear of the 03–04 UTC
+  # kopia/WAN-blip window (≈04–06 Berlin), so a poll never hits GitLab mid-snapshot.
+  #
+  # ⭐ WAS */15 (72 ticks/day). This is an ARCHIVAL flow — its charter is the 4wk–180d tail, and GitLab
+  # serves every channel's latest build live in the meantime, so poll latency costs nothing: a build
+  # finishing at 00:50 lands at 07:00 either way. Once the GitLab pipeline webhook lands (see below) a
+  # success is archived within seconds and this tick exists ONLY to catch what the webhook dropped — a
+  # delivery lost to a deploy bounce, a WAN blip, or an auto-disabled hook. A poller that re-reads live
+  # state self-heals; a fire-once webhook does not, which is why this stays even at 1/day.
+  #
+  # ⭐⭐ COUPLED TO THE GATUS DEAD-MAN. control/rpi5/gatus/config.yaml sizes services_edgewalk-archive
+  # to the LARGEST LEGITIMATE GAP between heartbeats. At */15 that was ≈6h15m -> 7h. At 1/day the legit
+  # gap is 24h, and a DST spring-forward/fall-back can stretch a Berlin-local daily cron to ~25h — so
+  # that endpoint moves to 28h in the same change. Changing this cron WITHOUT changing that interval
+  # emails + ntfys a false alarm every single day.
+  #
+  # The only thing cadence must outrun is the pagination horizon below (~800 jobs ≈ 11 days at the
+  # busiest rate ever recorded), and a day is well inside it.
   - id: poll
     type: io.kestra.plugin.core.trigger.Schedule
-    cron: "*/15 0,7-23 * * *"
+    cron: "0 7 * * *"
     timezone: Europe/Berlin
     # ⭐ A missed poll is worth NOTHING to a poller — the next tick reads the same live GitLab state,
     # only fresher. Kestra's default replays every missed slot (RecoverMissedSchedules.ALL), which
     # turns any period of slow or skipped runs into a catch-up storm afterwards. Seen exactly that on
     # 2026-07-20: while each run took ~45 min (the dedup bug, #545) `concurrency: CANCEL` dropped the
     # overlapping ticks, and the moment runs got fast again the trigger began replaying the whole day
-    # from 00:15 Berlin at ~42 s/slot — ~70 slots x 32 no-op subflows, each spawning a container, for
-    # zero archived bytes. NONE simply waits for the next real tick, at most 15 min away.
+    # from 00:15 Berlin at ~42 s/slot — ~70 slots × 32 no-op subflows, each spawning a container, for
+    # zero archived bytes. NONE simply waits for the next real tick.
     recoverMissedSchedules: NONE
 
 tasks:
-  # 1) recent successful pipelines (WORKER JVM, over the mesh; srv_acc_gitlab). per_page=50 + the
-  #    folder-existence dedup below means a Kestra outage of up to ~50 pipelines self-heals on recovery.
-  - id: list_pipelines
-    type: io.kestra.plugin.core.http.Request
-    uri: "{{ vars.api }}/projects/{{ vars.project }}/pipelines?status=success&order_by=updated_at&sort=desc&per_page=50"
-    method: GET
+  # 1) SUCCESSFUL JOBS, newest first (WORKER JVM, over the mesh; srv_acc_gitlab).
+  #
+  # ⭐ Eight EXPLICIT page tasks, not a ForEach. Inside a ForEach every sibling output becomes
+  # ITERATION-SCOPED (`{{ outputs.x[taskrun.value] }}`) — the exact brittleness that cost this flow a
+  # rewrite once already (proven live 2026-07-14: `{{ outputs.get_jobs.body }}` → "Unable to find
+  # body"). Gathering eight URIs back out of a loop to hand them to `inputFiles` would re-enter that
+  # trap for the sake of saving YAML lines. Top-level tasks resolve plainly and are trivially
+  # debuggable in the UI; the repetition is the point.
+  #
+  # ⭐ Download, not Request: an http.Request `body` lands in the EXECUTION RECORD (postgres jsonb).
+  # A page of 100 jobs is ~354 KB, so eight of them would push ~2.8 MB per execution into the DB —
+  # ~50 MB/day at this cadence, into a DB that is already 2 GB. Download writes to internal storage
+  # and returns a `kestra://` URI (small in the DB); the `purge` task at the end reclaims the files,
+  # so neither the DB nor the NVMe accumulates.
+  #
+  # ⭐ MAX_PAGES = 8 → 800 jobs. Sizing evidence (2026-08-01): the project's ENTIRE successful-job
+  # history is 632 jobs, and the busiest 7-day window ever recorded is 484. 800 is ~11 days at that
+  # peak rate and ~2× the old self-healing depth (the previous shape read 50 pipelines ≈ 300 jobs).
+  # `select` HARD-FAILS if page 8 still comes back full — see the coverage assertion there. Raising
+  # this means adding a task here AND bumping MAX_PAGES; the assertion is what tells you to.
+  - id: jobs_p1
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs?scope[]=success&per_page=100&page=1"
     headers:
       PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
     retry:                       # gitlab briefly 5xx's during a deploy bounce
@@ -65,21 +120,91 @@ tasks:
       interval: PT2M
       maxAttempt: 3
 
+  - id: jobs_p2
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs?scope[]=success&per_page=100&page=2"
+    headers:
+      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+    retry:
+      type: constant
+      interval: PT2M
+      maxAttempt: 3
+
+  - id: jobs_p3
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs?scope[]=success&per_page=100&page=3"
+    headers:
+      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+    retry:
+      type: constant
+      interval: PT2M
+      maxAttempt: 3
+
+  - id: jobs_p4
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs?scope[]=success&per_page=100&page=4"
+    headers:
+      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+    retry:
+      type: constant
+      interval: PT2M
+      maxAttempt: 3
+
+  - id: jobs_p5
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs?scope[]=success&per_page=100&page=5"
+    headers:
+      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+    retry:
+      type: constant
+      interval: PT2M
+      maxAttempt: 3
+
+  - id: jobs_p6
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs?scope[]=success&per_page=100&page=6"
+    headers:
+      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+    retry:
+      type: constant
+      interval: PT2M
+      maxAttempt: 3
+
+  - id: jobs_p7
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs?scope[]=success&per_page=100&page=7"
+    headers:
+      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+    retry:
+      type: constant
+      interval: PT2M
+      maxAttempt: 3
+
+  - id: jobs_p8
+    type: io.kestra.plugin.core.http.Download
+    uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs?scope[]=success&per_page=100&page=8"
+    headers:
+      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
+    retry:
+      type: constant
+      interval: PT2M
+      maxAttempt: 3
+
   # 2) which pipelines are already archived (dedup — stateless, survives Kestra's disposable DB).
   #
-  # ⭐⭐ This lists FILES recursively and derives the folder from f.parent. It deliberately does NOT
-  # list the pipeline folders themselves, because it cannot: io.kestra.plugin.fs.local.List (plugin-fs
-  # 2.11.0) filters its Files.find() predicate on BasicFileAttributes.isRegularFile(), so it can never
-  # return a directory — models.File carries an isDirectory field, but List drops directory entries
-  # before ever constructing one. Verified by decompiling List.class/File.class out of the running
-  # image, after the website docs turned out to describe a different shape (they name a `parentPath`
-  # field that does not exist here).
+  # ⭐⭐ UNCHANGED, AND LOAD-BEARING. This lists FILES recursively and derives the folder from
+  # f.parent. It deliberately does NOT list the pipeline folders themselves, because it cannot:
+  # io.kestra.plugin.fs.local.List (plugin-fs 2.11.0) filters its Files.find() predicate on
+  # BasicFileAttributes.isRegularFile(), so it can never return a directory — models.File carries an
+  # isDirectory field, but List drops directory entries before ever constructing one. Verified by
+  # decompiling List.class/File.class out of the running image, after the website docs turned out to
+  # describe a different shape (they name a `parentPath` field that does not exist here).
   #
   # The original `recursive: false` listing of a directory containing ONLY directories therefore
   # returned count:0 — on 359 of 359 recorded executions. `existing` was always empty, so nothing ever
-  # deduped and every 15-min tick re-archived ~50 pipelines x 3 artifacts x ~170MB from GitLab. Broken
-  # since ADR-0047 shipped and silent the whole time, because re-archiving is indistinguishable from
-  # archiving unless you count executions (25 parent runs -> 1243 subflow runs in one day).
+  # deduped and every tick re-archived ~50 pipelines × 3 artifacts × ~170MB from GitLab. That bug is
+  # FIXED and stays fixed here; it is NOT what the 2026-08-01 rewrite addresses (verified 2026-08-01:
+  # `dedup: 60 archived folder(s) known` and 0 bytes re-downloaded across ~7,600 post-fix runs).
   #
   # f.parent is path.getParent().toString() (absolute); f.name is only path.getFileName(). maxFiles
   # MUST be set explicitly — it defaults to 25, which would silently re-introduce the same bug at
@@ -90,67 +215,155 @@ tasks:
     recursive: true
     maxFiles: 20000
 
-  # 3) PURE LOGIC (sandbox, no network): NEW pipelines to archive → a list of ids, under two bounds:
-  #    (a) active in the last 7 DAYS (updated_at) — a pipeline is captured if a poll sees it within a
-  #        week of running, then it drops out; this CAPS the steady-state churn of re-checking
-  #        artifact-less FEAT/BUG pipelines every poll (7d is ample vs the 15-min cadence). (b) not
-  #        already archived — dedup by the "Pipeline <id> " prefix against the folders derived from
-  #        `existing` above (stateless; survives the disposable DB). The folder name is rebuilt in the
-  #        subflow from the job's pipeline object, so this step
-  #        emits scalar IDs only (a clean ForEach). Date math is Python (reliable), not Pebble.
+  # 3) PURE LOGIC (sandbox, no network): resolve export artifacts → a per-pipeline archive plan.
+  #
+  # ⭐ EVERYTHING BULKY RIDES A FILE, NOT env. Linux caps a SINGLE env string at MAX_ARG_STRLEN =
+  # 131072 bytes, and env is spent from the same execve budget as argv — update-train hit exactly this
+  # ("Argument list too long") on its first live tick. One raw job page is ~354 KB, so pages could
+  # never be env vars; and EXISTING_NAMES, harmless today at ~11 KB (180 files), would cross 128 KB on
+  # its own at ~2,000 archived files, which the 180-day retention window can reach. Both go through
+  # inputFiles, which land in the task's working dir.
   - id: select
     type: io.kestra.plugin.scripts.python.Script
     containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+    inputFiles:
+      jobs_p1.json: "{{ outputs.jobs_p1.uri }}"
+      jobs_p2.json: "{{ outputs.jobs_p2.uri }}"
+      jobs_p3.json: "{{ outputs.jobs_p3.uri }}"
+      jobs_p4.json: "{{ outputs.jobs_p4.uri }}"
+      jobs_p5.json: "{{ outputs.jobs_p5.uri }}"
+      jobs_p6.json: "{{ outputs.jobs_p6.uri }}"
+      jobs_p7.json: "{{ outputs.jobs_p7.uri }}"
+      jobs_p8.json: "{{ outputs.jobs_p8.uri }}"
+      existing.txt: "{% for f in outputs.existing.files %}{{ f.parent }}\n{% endfor %}"
     env:
-      PIPELINES_JSON: "{{ outputs.list_pipelines.body }}"
-      EXISTING_NAMES: "{% for f in outputs.existing.files %}{{ f.parent }}\n{% endfor %}"
+      BASE: "{{ vars.base }}"
+      MAX_PAGES: "8"
+      PER_PAGE: "100"
     script: |
-      import json, os
-      from datetime import datetime, timedelta, timezone
-      pipelines = json.loads(os.environ.get("PIPELINES_JSON") or "[]")
-      # EXISTING_NAMES is one ABSOLUTE PARENT PATH per archived file (f.parent), so the same folder
-      # appears once per artifact it holds — reduce to the folder's own name and dedupe via the set.
-      #   /artifacts/Pipeline 634 develop 2026-07-19 (a62eef8b)  ->  Pipeline 634 develop 2026-07-19 (…)
-      # Note this now means "folder has at least one file" rather than "folder exists", which is the
-      # better test: a folder created but left empty by an interrupted archive gets retried instead of
-      # being skipped forever. (A partial 1-of-3 folder still counts as done — same as before.)
+      import json, os, sys
+
+      BASE = os.environ["BASE"]
+      MAX_PAGES = int(os.environ["MAX_PAGES"])
+      PER_PAGE = int(os.environ["PER_PAGE"])
+
+      # --- the fetched pages (newest successful jobs first) ---------------------------------------
+      jobs, counts = [], []
+      for i in range(1, MAX_PAGES + 1):
+          path = "jobs_p%d.json" % i
+          if not os.path.exists(path):
+              continue
+          with open(path) as fh:
+              batch = json.load(fh)
+          if not isinstance(batch, list):
+              print("FATAL: %s is not a JSON array (GitLab error payload?)" % path)
+              sys.exit(1)
+          counts.append(len(batch))
+          jobs.extend(batch)
+
+      # --- already-archived folders (one ABSOLUTE PARENT PATH per archived file) ------------------
+      # The same folder appears once per artifact it holds — reduce to the folder's own name and
+      # dedupe via the set. /artifacts/Pipeline 634 develop 2026-07-19 (a62eef8b) -> "Pipeline 634 …"
+      # This means "folder has at least one file" rather than "folder exists", which is the better
+      # test: a folder created but left empty by an interrupted archive gets retried instead of being
+      # skipped forever. (A partial 1-of-3 folder still counts as done — same as before.)
       existing = set()
-      for line in os.environ.get("EXISTING_NAMES", "").splitlines():
-          line = line.strip().rstrip("/")
-          if line:
-              existing.add(line.rsplit("/", 1)[-1])
-      cutoff = datetime.now(timezone.utc) - timedelta(days=7)
-      def recent(p):
-          ts = (p.get("updated_at") or p.get("created_at") or "").replace("Z", "+00:00")
-          try:
-              return datetime.fromisoformat(ts) >= cutoff
-          except ValueError:
-              return True   # unparseable timestamp -> don't silently drop it
-      new = []
-      for p in pipelines:
-          if p.get("status") != "success":
+      if os.path.exists("existing.txt"):
+          with open("existing.txt") as fh:
+              for line in fh:
+                  line = line.strip().rstrip("/")
+                  if line:
+                      existing.add(line.rsplit("/", 1)[-1])
+
+      # --- resolve the newest successful export job per (pipeline, platform) ----------------------
+      TARGETS = {
+          "linux":   ("export-linux",   "edgewalk-linux-x86_64.tar.gz"),
+          "windows": ("export-windows", "edgewalk-windows-x86_64.zip"),
+          "android": ("export-android", "edgewalk-android.apk"),
+      }
+      BY_JOBNAME = {jobname: plat for plat, (jobname, _) in TARGETS.items()}
+
+      def has_artifact(j):
+          if j.get("artifacts_file"):
+              return True
+          return any(a.get("file_type") == "archive" for a in (j.get("artifacts") or []))
+
+      best = {}        # (pipeline_id, platform) -> job
+      pipelines = {}   # pipeline_id -> pipeline object
+      for j in jobs:
+          if j.get("status") != "success" or not has_artifact(j):
               continue
-          if not recent(p):
+          plat = BY_JOBNAME.get(j.get("name"))
+          if plat is None:
               continue
-          pid = p.get("id")
+          pl = j.get("pipeline") or {}
+          pid = pl.get("id")
           if pid is None:
               continue
-          if any(name.startswith("Pipeline %s " % pid) for name in existing):
-              continue
-          new.append(str(pid))
-      # Make the dedup OBSERVABLE. Its failure mode is silent by nature — re-archiving looks exactly
-      # like archiving — and it hid for the entire life of this flow. If "known" is 0 while the archive
-      # on disk is not empty, dedup has broken again and every tick is re-downloading the world.
-      print("dedup: %d archived folder(s) known, %d of %d pipeline(s) selected"
-            % (len(existing), len(new), len(pipelines)))
-      print("::" + json.dumps({"outputs": {"new": new}}) + "::")
+          pipelines[pid] = pl
+          key = (pid, plat)
+          if key not in best or j.get("id", 0) > best[key].get("id", 0):
+              best[key] = j
 
-  # 4) archive each new pipeline via the subflow (one execution per id — top-level outputs, no
-  #    ForEach output-scoping). transmitFailed:false = a single bad pipeline archive (transient GitLab
-  #    error) is best-effort and doesn't abort the batch; it stays visible as a FAILED subflow run.
+      # --- build the plan: one JSON spec per pipeline that still needs archiving ------------------
+      # The folder name is the SAME shape the previous implementation wrote, so existing archived
+      # folders keep deduping without a migration.
+      def folder_for(pl):
+          ref = (pl.get("ref") or "unknown").replace("/", "-")
+          sha = (pl.get("sha") or "")[:8] or "nosha"
+          date = (pl.get("created_at") or "")[:10] or "nodate"   # YYYY-MM-DD (UTC) from ISO8601
+          return "Pipeline %s %s %s (%s)" % (pl.get("id"), ref, date, sha)
+
+      targets, already = [], 0
+      for pid in sorted(pipelines, reverse=True):
+          if any(name.startswith("Pipeline %s " % pid) for name in existing):
+              already += 1
+              continue
+          folder = folder_for(pipelines[pid])
+          spec = {"pipeline_id": str(pid), "folder_path": BASE + "/" + folder}
+          for plat, (_, fname) in TARGETS.items():
+              j = best.get((pid, plat))
+              spec[plat + "_job"] = str(j["id"]) if j else ""
+              spec[plat + "_dest"] = BASE + "/" + folder + "/" + fname
+          # ForEach values are STRINGS on purpose: the subflow's inputs are parsed with
+          # fromJson(taskrun.value), which touches only loop-local state. Handing the loop a list of
+          # OBJECTS would make taskrun.value a Java toString() rather than JSON, and looking the spec
+          # up from inside the loop via outputs.select.vars.<map>[taskrun.value] would re-enter the
+          # iteration-scoping trap this flow was rewritten once to escape.
+          targets.append(json.dumps(spec, sort_keys=True))
+
+      # --- OBSERVABILITY (the dedup's failure mode is silent by nature: re-archiving looks exactly
+      # like archiving). If "already" is 0 while the archive on disk is not empty, dedup has broken
+      # again and every tick is re-downloading the world. If "with export artifacts" is ~0 while
+      # edgewalk is actively building, the job-name contract above has drifted.
+      print("scan: %d job(s) over %d page(s) | %d pipeline(s) with export artifacts | "
+            "%d already archived | %d to archive"
+            % (len(jobs), len(counts), len(pipelines), already, len(targets)))
+
+      # --- COVERAGE ASSERTION ---------------------------------------------------------------------
+      # A page-capped scan cannot see past its horizon, and "we quietly stopped looking" is precisely
+      # the class of bug that cost this flow two rewrites (fs.local.List returning 0; maxFiles=25).
+      # If the LAST page we fetched came back full, GitLab has more successful jobs beyond it and the
+      # horizon is unknown -> hard FAIL -> errors: (Matrix + Gatus red) with an actionable message.
+      # Steady state never trips this: the whole project history is 632 jobs against an 800 budget.
+      if len(counts) == MAX_PAGES and counts and counts[-1] >= PER_PAGE:
+          print("COVERAGE FAIL: page %d still returned %d job(s) — the %d-job scan horizon is "
+                "exhausted and older pipelines may be unarchived. Add a jobs_pN task and raise "
+                "MAX_PAGES in app/kestra-flows/edgewalk-artifacts.yaml."
+                % (MAX_PAGES, counts[-1], MAX_PAGES * PER_PAGE))
+          sys.exit(1)
+
+      print("::" + json.dumps({"outputs": {"targets": targets}}) + "::")
+
+  # 4) archive each pipeline that has real bytes waiting (one subflow execution per pipeline).
+  #    transmitFailed:false = a single bad pipeline archive (transient GitLab error) is best-effort
+  #    and doesn't abort the batch; it stays visible as a FAILED subflow run and raises its own alarm.
+  #
+  #    ⭐ This list is now EMPTY on a quiet tick. That is the whole point of the rewrite: before it,
+  #    this ForEach fanned out 13–32 subflows every tick forever, none of which downloaded anything.
   - id: archive
     type: io.kestra.plugin.core.flow.ForEach
-    values: "{{ outputs.select.vars.new }}"
+    values: "{{ outputs.select.vars.targets }}"
     tasks:
       - id: one
         type: io.kestra.plugin.core.flow.Subflow
@@ -159,13 +372,28 @@ tasks:
         wait: true
         transmitFailed: false
         inputs:
-          pipeline_id: "{{ taskrun.value }}"
+          pipeline_id: "{{ fromJson(taskrun.value).pipeline_id }}"
+          folder_path: "{{ fromJson(taskrun.value).folder_path }}"
+          linux_job: "{{ fromJson(taskrun.value).linux_job }}"
+          linux_dest: "{{ fromJson(taskrun.value).linux_dest }}"
+          windows_job: "{{ fromJson(taskrun.value).windows_job }}"
+          windows_dest: "{{ fromJson(taskrun.value).windows_dest }}"
+          android_job: "{{ fromJson(taskrun.value).android_job }}"
+          android_dest: "{{ fromJson(taskrun.value).android_dest }}"
 
-  # 5) a green polling cycle arms the dead-man's-switch (control/rpi5/gatus services_edgewalk-archive,
+  # 5) reclaim this execution's internal-storage files (the eight fetched job pages, ~2.8 MB/tick).
+  #    Kestra NEVER purges internal storage on its own: that is how edgewalk-archive-one's staging
+  #    copies reached 1,096.8 GB / 10,599 files by 2026-07-24 before being deleted by hand. Every flow
+  #    that downloads must clean up after itself — and once the webhook lands this runs per BUILD, not
+  #    just on the daily backstop tick.
+  - id: purge
+    type: io.kestra.plugin.core.storage.PurgeCurrentExecutionFiles
+
+  # 6) a green polling cycle arms the dead-man's-switch (control/rpi5/gatus services_edgewalk-archive,
   #    7h — the 01:00–07:00 Berlin trigger quiet window must fit inside). One signal covers everything
-  #    silent (the taskmesh precedent; closes half of the KNOWN-DEFERRED-TODOS 2026-07-20 entry —
-  #    the other half is the subflow's end-state assertion): kestra down, this flow broken or
-  #    unscheduled, gitlab unreachable — any of them stops the pushes and the heartbeat trips.
+  #    silent (the taskmesh precedent): kestra down, this flow broken or unscheduled, gitlab
+  #    unreachable, the coverage assertion tripped — any of them stops the pushes and the heartbeat
+  #    trips. LAST task on purpose: it must mean "the whole cycle, cleanup included, completed".
   #    Token = the shared Gatus push token (the sops copy kept its historical taskmesh_ name).
   - id: heartbeat
     type: io.kestra.plugin.core.http.Request
@@ -174,8 +402,9 @@ tasks:
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
 
-# Structural failure of THIS flow (GitLab unreachable, the select Python crashed) → the estate Kestra
-# room. Per-pipeline failures are handled in the subflow (its own errors + allowFailure downloads).
+# Structural failure of THIS flow (GitLab unreachable, the select Python crashed, coverage exhausted)
+# → the estate Kestra room. Per-pipeline failures are handled in the subflow (its own errors +
+# allowFailure downloads).
 errors:
   - id: notify
     type: io.kestra.plugin.core.flow.Subflow

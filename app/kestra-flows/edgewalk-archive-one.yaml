@@ -1,92 +1,91 @@
 # edgewalk-archive-one (ADR-0047) — archive ONE edgewalk pipeline's build binaries into Nextcloud.
 #
-# Called once per pipeline id by edgewalk-artifacts' ForEach (input pipeline_id). Split OUT of the
-# parent loop so every task is TOP-LEVEL: inside a ForEach, sibling outputs are iteration-scoped
+# Called by edgewalk-artifacts' ForEach, ONCE PER PIPELINE THAT ACTUALLY HAS BYTES TO MOVE. Split out
+# of the parent loop so every task is TOP-LEVEL: inside a ForEach, sibling outputs are iteration-scoped
 # ({{ outputs.x[taskrun.value] }}) and that breaks across nested If gates — as a subflow,
-# {{ outputs.get_jobs.body }} / {{ outputs.map.vars.* }} / {{ outputs.dl_*.uri }} all resolve plainly.
+# {{ inputs.* }} / {{ outputs.dl_*.uri }} all resolve plainly.
 #
-# All GitLab + host-folder I/O is NATIVE worker-JVM tasks (mesh + /artifacts are worker-only). The one
-# Python step (map) is PURE LOGIC in the exec sandbox (--network none): it reads the jobs JSON from env
-# and emits the export job ids + destination paths. The secret + the fs.local allowed-paths are
-# namespace/instance-wide, so they apply here exactly as in the parent.
+# ⭐⭐ 2026-08-01 REWRITE — THIS FLOW NO LONGER DECIDES ANYTHING.
+#
+# It used to receive only `pipeline_id`, then call GitLab (get_jobs) and run a python container (map)
+# to work out whether the pipeline had any export artifacts at all. Because the parent had no way to
+# know the answer in advance, it invoked this subflow for EVERY candidate on EVERY tick — and 73% of
+# edgewalk pipelines have no export-* jobs, so that question had a permanent answer that was recomputed
+# ~500 times per pipeline. On 2026-07-22 that was 2,304 executions in one day, each one spawning and
+# destroying a docker container to conclude "nothing to do", for zero archived bytes.
+#
+# The resolution now happens ONCE, in the parent's single `select` container, off a jobs listing that
+# already carries every field this flow used to fetch for itself. What arrives here is a fully-resolved
+# plan: the folder, and per platform either a job id to download or "" to skip. So this flow runs only
+# when there is something to archive, and its container cost is paid per ARCHIVE rather than per POLL.
+#
+# All GitLab + host-folder I/O is NATIVE worker-JVM tasks (mesh + /artifacts are worker-only). The only
+# Python left is the end-state assertion, which is gated behind an actual download. The secret + the
+# fs.local allowed-paths are namespace/instance-wide, so they apply here exactly as in the parent.
 id: edgewalk-archive-one
 namespace: manamesh
 
+# The resolved plan, computed by edgewalk-artifacts' `select`. A <plat>_job of "" means "this platform
+# had no successful export job with an artifact archive" — skip it. <plat>_dest is always populated so
+# the destination is knowable even for skipped platforms (it simply never gets written).
+#
+# ⭐ `defaults: ""` WITHOUT `required: false`. Kestra rejects the pair — "Inputs with a default value
+# must be required, since the default is always applied" (v1.3.29, caught by the flow-validate gate).
+# A defaulted input is never absent, so `required: false` is meaningless and the validator says so.
 inputs:
   - id: pipeline_id
     type: STRING
+  - id: folder_path
+    type: STRING
+  - id: linux_job
+    type: STRING
+    defaults: ""
+  - id: linux_dest
+    type: STRING
+    defaults: ""
+  - id: windows_job
+    type: STRING
+    defaults: ""
+  - id: windows_dest
+    type: STRING
+    defaults: ""
+  - id: android_job
+    type: STRING
+    defaults: ""
+  - id: android_dest
+    type: STRING
+    defaults: ""
 
 variables:
   api: "https://gitlab.manamesh.org/api/v4"
-  project: "edgewalk%2Fedgewalk"
-  base: "/artifacts"
+  project: "edgewalk%2Fedgewalk"   # URL-encoded path id (edgewalk/edgewalk)
 
 tasks:
-  # jobs for this pipeline (WORKER JVM, mesh). Each job carries its `pipeline` object (sha/ref/
-  # created_at) — the source of truth for the folder name.
-  - id: get_jobs
-    type: io.kestra.plugin.core.http.Request
-    uri: "{{ vars.api }}/projects/{{ vars.project }}/pipelines/{{ inputs.pipeline_id }}/jobs?per_page=100"
-    method: GET
-    headers:
-      PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
-    retry:
-      type: constant
-      interval: PT2M
-      maxAttempt: 3
+  # 0) CONTRACT GUARD. The parent only ever emits a target with at least one resolved export job, so
+  #    an all-empty plan means the plan did not survive the hand-off — a Pebble/ForEach resolution
+  #    fault, not a quiet "nothing to archive". Left unguarded that fault looks EXACTLY like a normal
+  #    no-op run: three skipped If gates, a skipped verify, and a SUCCESS. This flow has already been
+  #    bitten twice by failures that were invisible because doing nothing was indistinguishable from
+  #    having nothing to do (fs.local.List returning 0; ~5h of write-denials as WARNINGs). Fail loudly
+  #    instead, and let errors: raise it.
+  - id: guard
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ inputs.linux_job == '' and inputs.windows_job == '' and inputs.android_job == '' }}"
+    then:
+      - id: guard_fail
+        type: io.kestra.plugin.core.execution.Fail
+        errorMessage: "edgewalk-archive-one invoked for pipeline {{ inputs.pipeline_id }} with NO resolved export job. The parent never emits such a target — the plan was lost in the ForEach hand-off (check fromJson(taskrun.value) in edgewalk-artifacts' archive task)."
 
-  # PURE LOGIC (sandbox): resolve each export job's id (newest successful with an artifact archive) and
-  # build the destination path. Emits <plat>_job (id or "") + <plat>_dest.
-  - id: map
-    type: io.kestra.plugin.scripts.python.Script
-    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
-    env:
-      JOBS_JSON: "{{ outputs.get_jobs.body }}"
-      BASE: "{{ vars.base }}"
-      PID: "{{ inputs.pipeline_id }}"
-    script: |
-      import json, os
-      jobs = json.loads(os.environ.get("JOBS_JSON") or "[]")
-      base = os.environ["BASE"]
-      pid = os.environ["PID"]
-      pl = (jobs[0].get("pipeline") or {}) if jobs else {}
-      ref = (pl.get("ref") or "unknown").replace("/", "-")
-      sha = (pl.get("sha") or "")[:8] or "nosha"
-      date = (pl.get("created_at") or "")[:10] or "nodate"   # YYYY-MM-DD (UTC) from ISO8601
-      folder = "Pipeline %s %s %s (%s)" % (pid, ref, date, sha)
-      # platform -> (job name, destination filename)
-      targets = {
-          "linux":   ("export-linux",   "edgewalk-linux-x86_64.tar.gz"),
-          "windows": ("export-windows", "edgewalk-windows-x86_64.zip"),
-          "android": ("export-android", "edgewalk-android.apk"),
-      }
-      def has_artifact(j):
-          if j.get("artifacts_file"):
-              return True
-          return any(a.get("file_type") == "archive" for a in (j.get("artifacts") or []))
-      best = {}
-      for j in jobs:
-          if j.get("status") == "success" and has_artifact(j):
-              name = j.get("name")
-              if name not in best or j.get("id", 0) > best[name].get("id", 0):
-                  best[name] = j
-      out = {}
-      out["folder_path"] = base + "/" + folder   # the end-state verify lists exactly this folder
-      for plat, (jobname, fname) in targets.items():
-          j = best.get(jobname)
-          out[plat + "_job"] = str(j["id"]) if j else ""
-          out[plat + "_dest"] = base + "/" + folder + "/" + fname
-      print("::" + json.dumps({"outputs": out}) + "::")
-
-  # One download+upload pair per platform, gated on the job existing. allowFailure: a single
-  # missing/expired artifact must not abort the pipeline's archive — best-effort.
+  # One download+upload pair per platform, gated on the parent having resolved a job. allowFailure: a
+  # single missing/expired artifact must not abort the pipeline's archive — best-effort. The end-state
+  # assertion below is what turns a SYSTEMIC write failure into a hard error.
   - id: linux
     type: io.kestra.plugin.core.flow.If
-    condition: "{{ outputs.map.vars.linux_job != '' }}"
+    condition: "{{ inputs.linux_job != '' }}"
     then:
       - id: dl_linux
         type: io.kestra.plugin.core.http.Download
-        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ outputs.map.vars.linux_job }}/artifacts/dist/edgewalk-linux-x86_64.tar.gz"
+        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ inputs.linux_job }}/artifacts/dist/edgewalk-linux-x86_64.tar.gz"
         headers:
           PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
         allowFailure: true
@@ -97,16 +96,16 @@ tasks:
       - id: up_linux
         type: io.kestra.plugin.fs.local.Upload
         from: "{{ outputs.dl_linux.uri }}"
-        to: "{{ outputs.map.vars.linux_dest }}"
+        to: "{{ inputs.linux_dest }}"
         allowFailure: true
 
   - id: windows
     type: io.kestra.plugin.core.flow.If
-    condition: "{{ outputs.map.vars.windows_job != '' }}"
+    condition: "{{ inputs.windows_job != '' }}"
     then:
       - id: dl_windows
         type: io.kestra.plugin.core.http.Download
-        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ outputs.map.vars.windows_job }}/artifacts/dist/edgewalk-windows-x86_64.zip"
+        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ inputs.windows_job }}/artifacts/dist/edgewalk-windows-x86_64.zip"
         headers:
           PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
         allowFailure: true
@@ -117,16 +116,16 @@ tasks:
       - id: up_windows
         type: io.kestra.plugin.fs.local.Upload
         from: "{{ outputs.dl_windows.uri }}"
-        to: "{{ outputs.map.vars.windows_dest }}"
+        to: "{{ inputs.windows_dest }}"
         allowFailure: true
 
   - id: android
     type: io.kestra.plugin.core.flow.If
-    condition: "{{ outputs.map.vars.android_job != '' }}"
+    condition: "{{ inputs.android_job != '' }}"
     then:
       - id: dl_android
         type: io.kestra.plugin.core.http.Download
-        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ outputs.map.vars.android_job }}/artifacts/dist/edgewalk-android.apk"
+        uri: "{{ vars.api }}/projects/{{ vars.project }}/jobs/{{ inputs.android_job }}/artifacts/dist/edgewalk-android.apk"
         headers:
           PRIVATE-TOKEN: "{{ secret('EDGEWALK_GITLAB_TOKEN') }}"
         allowFailure: true
@@ -137,7 +136,7 @@ tasks:
       - id: up_android
         type: io.kestra.plugin.fs.local.Upload
         from: "{{ outputs.dl_android.uri }}"
-        to: "{{ outputs.map.vars.android_dest }}"
+        to: "{{ inputs.android_dest }}"
         allowFailure: true
 
   # END-STATE assertion (closes the KNOWN-DEFERRED-TODOS 2026-07-20 silent-archive entry). dl_*/up_*
@@ -154,7 +153,7 @@ tasks:
     then:
       - id: verify_list
         type: io.kestra.plugin.fs.local.List
-        from: "{{ outputs.map.vars.folder_path }}"
+        from: "{{ inputs.folder_path }}"
         recursive: true
         maxFiles: 100   # a pipeline folder holds <=3 binaries; explicit so the 25 default can never bite (#545)
       - id: verify_assert
@@ -162,9 +161,9 @@ tasks:
         containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
         env:
           LISTED: "{% for f in outputs.verify_list.files %}{{ f.parent }}/{{ f.name }}\n{% endfor %}"
-          WANT_LINUX: "{% if (outputs.dl_linux.uri ?? '') != '' %}{{ outputs.map.vars.linux_dest }}{% endif %}"
-          WANT_WINDOWS: "{% if (outputs.dl_windows.uri ?? '') != '' %}{{ outputs.map.vars.windows_dest }}{% endif %}"
-          WANT_ANDROID: "{% if (outputs.dl_android.uri ?? '') != '' %}{{ outputs.map.vars.android_dest }}{% endif %}"
+          WANT_LINUX: "{% if (outputs.dl_linux.uri ?? '') != '' %}{{ inputs.linux_dest }}{% endif %}"
+          WANT_WINDOWS: "{% if (outputs.dl_windows.uri ?? '') != '' %}{{ inputs.windows_dest }}{% endif %}"
+          WANT_ANDROID: "{% if (outputs.dl_android.uri ?? '') != '' %}{{ inputs.android_dest }}{% endif %}"
         script: |
           import os, sys
           listed = set()
@@ -181,7 +180,20 @@ tasks:
               sys.exit(1)
           print("end-state ok: %d expected file(s) present at destination" % len(want))
 
-# A genuine per-pipeline failure (GitLab error, map crash, a failed END-STATE assertion) is visible
+  # ⭐⭐ RECLAIM THE STAGING COPIES. http.Download writes each binary into Kestra INTERNAL STORAGE and
+  # fs.local.Upload then COPIES it to /artifacts, so every archived byte is written twice and the
+  # staging copy is keyed by EXECUTION ID — unique per run, and Kestra never reclaims it on its own.
+  # That is exactly how this flow's storage tree reached 1,096.8 GB / 10,599 files / 3,534 executions
+  # by 2026-07-24 (deleted by hand 2026-08-01, recovering 1.1 TB and taking the NVMe from 84% to 21%).
+  # Purging here halves the write volume per archive and makes any future regression self-limiting
+  # instead of silently unbounded.
+  #
+  # Deliberately the LAST task, so a FAILED execution keeps its files for debugging — a failure is
+  # already loud (errors: → Matrix + Gatus red), so nothing accumulates unnoticed.
+  - id: purge
+    type: io.kestra.plugin.core.storage.PurgeCurrentExecutionFiles
+
+# A genuine per-pipeline failure (GitLab error, a lost plan, a failed END-STATE assertion) is visible
 # here (the parent swallows it via transmitFailed:false to keep the batch going) → the estate Kestra
 # room, plus an immediate success=false on the shared archive endpoint (red without waiting for the
 # 7h heartbeat to starve).

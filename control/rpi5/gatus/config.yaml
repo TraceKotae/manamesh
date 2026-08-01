@@ -622,14 +622,22 @@ external-endpoints:
   # generalized): each scheduled Kestra flow's FINAL task pushes success; its errors: pushes
   # failure. Heartbeat intervals are sized to each schedule's largest legitimate gap.
 
-  # edgewalk-artifacts polls */15 07:00–00:45 Berlin -> max legit gap ≈ 6h15m; 7h = dead after
-  # the quiet night window plus ~3 ticks. Closes the KNOWN-DEFERRED-TODOS silent-archive entry
-  # together with the subflow's end-state assertion (which pushes success=false on breakage).
+  # edgewalk-artifacts polls ONCE PER DAY at 07:00 Berlin (2026-08-01: was */15 07:00–00:45, sized 7h
+  # against a ≈6h15m gap). The poll is now a BACKSTOP behind the GitLab pipeline webhook, so the
+  # largest LEGITIMATE gap is a full day — and a Berlin-local daily cron stretches to ~25h across a DST
+  # transition. 28h clears that edge and still catches a genuinely dead flow inside ~a day. Sizing this
+  # below the cron's own period would page every single morning.
+  #
+  # ⭐ This interval and the flow's cron are ONE decision in two files — move them together
+  # (app/kestra-flows/edgewalk-artifacts.yaml, the `poll` trigger). Closes the KNOWN-DEFERRED-TODOS
+  # silent-archive entry together with the subflow's end-state assertion (which pushes success=false
+  # on breakage) — note a webhook-driven run pushes the same heartbeat, so builds keep it armed
+  # between daily ticks.
   - name: edgewalk-archive
     group: services
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
-      interval: 7h
+      interval: 28h
     alerts:
       - type: email
       - type: ntfy
