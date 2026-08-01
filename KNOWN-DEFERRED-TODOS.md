@@ -139,16 +139,17 @@ time, standard flow, when wanted.
   DNS), then meglaptop. nixmain stays out as a target by decision (2026-07-31: `zcli
   rebuild` builds local working-tree states — pre-built main-tips would always miss);
   consumer block in zaneyos optional, marginal.
-- **wallpi estate integration tail** (ADR-0062) — the Pi-5 wall-display host is meshed
-  and self-updating, but not yet observed or reaped: (1) Gatus `mesh`-group probe
-  `netbird-wallpi` (the msa2/nas/kopia triplet pattern) + `deploy_wallpi` push from its
-  self-update lane — the push needs `secrets/gatus-push.yaml` re-keyed for
-  `&host_wallpi` first; (2) `wallpi.manamesh.org` A-record in `netbird/dns.tf` (data
-  source needs the live peer); (3) `control/rpi3-reaper/reaper-mission.sh` TARGETS
-  entry (dependency order: before githubpi) — SD-card-baked, lands at the next armed
-  run's patch window; (4) Renovate on the wallpi repo (nixci's workflow shape); (5) the
-  kiosk/dashboard phase itself, which brings the `acc_*` grants for whatever the
-  display reads.
+- **wallpi estate integration tail** (ADR-0062) — mostly CLOSED 2026-08-01: kiosk live
+  (greetd→labwc→Chromium on hub.manamesh.org), `hosts_wallpi` Gatus tile + q5min
+  publisher, Renovate lane wired (#720 + wallpi renovate.json). The originally-sketched
+  `netbird-wallpi` mesh probe / `deploy_wallpi` push / gatus-push.yaml re-key were
+  SUPERSEDED by Daniel's no-alert constraint (the wall may sleep for long stretches —
+  absence must never page or go red), so the tile is receive-only with NO heartbeat and
+  the push token is a copy in the wallpi repo's own sops file. Remaining:
+  (1) `control/rpi3-reaper/reaper-mission.sh` TARGETS entry (dependency order: before
+  githubpi) — SD-card-baked, lands at the next armed run's patch window;
+  (2) optional `wallpi.manamesh.org` A-record in `netbird/dns.tf` — nothing serves HTTP
+  on the box; add only if ssh-by-name ever matters.
 - **mailmesh weather source** (ADR-0046) — a fourth producer for the morning TTS briefing
   (email / calendar-agenda / updates-briefing exist; todoist + news are the other planned
   siblings). The add-a-source contract is in the mailmesh docs; a keyless API (e.g.
