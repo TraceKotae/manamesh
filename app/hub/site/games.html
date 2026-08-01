@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- app/hub/site/games.html — the games dashboard under hub chrome. The wall kiosk has
+     no back button, so cross-site navigation would strand it; instead games.manamesh.org
+     renders in an iframe (both CSPs admit exactly this pairing) below a slim hub bar.
+     Requires the viewer to be in acc_games as well as acc_hub — wallpi and Daniel's
+     seats are in both. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>manamesh hub — games</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="framepage">
+  <nav class="framebar">
+    <a class="navlink" href="/">◂ home</a>
+    <span class="framename">games</span>
+    <a class="navlink" href="https://games.manamesh.org" target="_blank" rel="noopener">open full ↗</a>
+  </nav>
+  <iframe class="frame" src="https://games.manamesh.org/" title="games dashboard"></iframe>
+</body>
+</html>

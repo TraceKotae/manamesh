@@ -752,6 +752,7 @@ resource "netbird_group" "acc_games" {
     data.netbird_peer.robin_mainpc.id,   # Robin — first friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.kira_mainpc.id, # Kira — second friend at the MC table (2026-07-03, cycle-2 gate)
     data.netbird_peer.sven_mainpc.id, # Sven — third friend at the MC table (2026-07-03, PR-2 = the ADR-0002 approval)
+    data.netbird_peer.wallpi.id,        # the wall panel (ADR-0062) — renders games.manamesh.org in the hub's iframe
   ])
   lifecycle { create_before_destroy = true }
 }

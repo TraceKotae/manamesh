@@ -46,6 +46,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_vaultwarden.id,    # Daniel resolves vaultwarden.manamesh.org (the password manager; Daniel-only)
     netbird_group.acc_jellyfin.id,       # Daniel resolves jellyfin.manamesh.org (the media server; Daniel-only)
     netbird_group.acc_kestra.id,         # Daniel resolves kestra.manamesh.org (workflow orchestration, ADR-0041; Daniel-only)
+    netbird_group.acc_hub.id,            # hub.manamesh.org resolvers (ADR-0062) — current members ride hosts/admin; this future-proofs phone/laptop appends
     netbird_group.acc_ytqueue.id,        # Daniel resolves ytqueue.manamesh.org (the YouTube download portal, ADR-0042; Daniel-only)
     netbird_group.acc_exit.id,           # exit-node users resolve mesh names via the zone, NOT Mullvad (ADR-0037)
     netbird_group.acc_games.id,          # the gaming audience resolves games./factorio.manamesh.org (ADR-0045; friend-facing as friends join)
@@ -371,4 +372,16 @@ resource "netbird_dns_record" "nixcache" {
   name    = "nixcache.manamesh.org"
   type    = "A"
   content = data.netbird_peer.msa2.ip
+}
+
+# hub — the wall/desk dashboard (ADR-0062 context). Its sidecar enrolled at the PR-2b pod
+# deploy (peer `hub`), so this lookup resolves. Reachable on :443 via acc_hub -> scar_hub
+# (policies.tf); wallpi + nixmain already receive the zone via hosts/admin.
+data "netbird_peer" "hub" { name = "hub" }
+
+resource "netbird_dns_record" "hub" {
+  zone_id = netbird_dns_zone.manamesh.id
+  name    = "hub.manamesh.org"
+  type    = "A"
+  content = data.netbird_peer.hub.ip
 }

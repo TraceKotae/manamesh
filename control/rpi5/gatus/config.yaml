@@ -659,3 +659,13 @@ external-endpoints:
     alerts:
       - type: email
       - type: ntfy
+
+  - name: hub
+    group: services
+    url: "https://hub.manamesh.org/"                   # the wall/desk dashboard shell (static; its data cards degrade per-source client-side)
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy

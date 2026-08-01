@@ -579,6 +579,7 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_jellyfin.id,    # the media server's HTTPS surface (200 on /health + cert-expiry)
       netbird_group.scar_kestra.id,      # the orchestrator's HTTPS surface (200 on /ping + cert-expiry; ADR-0041)
       netbird_group.scar_ytqueue.id,     # the download portal's HTTPS surface (200 on /api/ping + cert-expiry; ADR-0042)
+      netbird_group.scar_hub.id,         # the wall/desk dashboard's HTTPS surface (200 on / + cert-expiry; ADR-0062)
     ]
   }
 }
