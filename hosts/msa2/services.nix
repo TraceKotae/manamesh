@@ -1150,6 +1150,12 @@
   # as SECRET_EDGEWALK_GITLAB_TOKEN and read by the edgewalk-artifacts flow's WORKER-side http tasks as
   # {{ secret('EDGEWALK_GITLAB_TOKEN') }} — never the exec sandbox (the mesh is worker-only).
   sops.secrets."edgewalk_gitlab_token".sopsFile = ../../app/edgewalk-ci/secrets.yaml;
+  # edgewalk archive WEBHOOK key (ADR-0047): the shared secret in the Kestra webhook-trigger URL path
+  # (base64, 32 chars; same sops file, generated encrypt-only — no YubiKey). TWO consumers, one value:
+  # the kestra pod reads it as {{ secret('EDGEWALK_WEBHOOK_KEY') }} to declare the trigger, and the
+  # gitlab-users reconciler builds the project hook's URL from it (gitlab-hooks.env below). It is a
+  # URL-path secret, so it must never reach a flow's LOG or a git-tracked .nix file.
+  sops.secrets."edgewalk_webhook_key".sopsFile = ../../app/edgewalk-ci/secrets.yaml;
   # update-train (ADR-0049): the manamesh-train fine-grained GitHub PAT (base64; repo-scoped,
   # Contents+PRs+Workflows RW, Actions RO; renews ~2027-07 alongside the taskmesh set). Rendered
   # below as SECRET_TRAIN_GITHUB_TOKEN; consumed ONLY by the update-train flow's decide step.
@@ -1174,7 +1180,15 @@
     SECRET_MAILMESH_OBSIDIANBUDDY_TOKEN=${config.sops.placeholder."mailmesh_obsidianbuddy_token"}
     SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_calendar_refresh_token"}
     SECRET_EDGEWALK_GITLAB_TOKEN=${config.sops.placeholder."edgewalk_gitlab_token"}
+    SECRET_EDGEWALK_WEBHOOK_KEY=${config.sops.placeholder."edgewalk_webhook_key"}
   '';
+
+  # The SAME webhook key, for the OTHER end: the gitlab-users reconciler (gitlab-users.nix) asserts the
+  # edgewalk project hook, whose URL embeds it. Rendered base64 exactly as Kestra's SECRET_* transport
+  # convention stores it — the unit base64 -d's it when composing the URL, so the two ends can never
+  # drift apart (one sops value, no second copy to rotate).
+  sops.templates."gitlab-hooks.env".content =
+    "EDGEWALK_WEBHOOK_KEY_B64=${config.sops.placeholder."edgewalk_webhook_key"}";
 
   manamesh.pods.kestra = {
     enable = true;

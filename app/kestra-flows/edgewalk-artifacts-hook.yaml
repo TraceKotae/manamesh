@@ -1,0 +1,72 @@
+# edgewalk-artifacts-hook (ADR-0047) — the GitLab pipeline-event DOORBELL for the archive flow.
+#
+# GitLab's edgewalk project hook POSTs pipeline events here over the mesh (srv_acc_kestra ->
+# scar_kestra:443, netbird/policies.tf). On a SUCCESSFUL pipeline this fires edgewalk-artifacts
+# immediately, so a build is archived within seconds instead of waiting for its once-daily backstop
+# poll. The poll stays: a fire-once webhook lost to a deploy bounce, a WAN blip, or an auto-disabled
+# hook is a permanently-missed archive, and only a poller that re-reads live state self-heals.
+#
+# ⭐⭐ WHY THE FILTER LIVES IN A TASK AND NOT IN `conditions:`.
+#
+# The obvious shape is a webhook trigger with an Expression condition on the payload status. It works
+# — 5 pipeline events produce exactly 1 execution — but Kestra answers a NON-MATCHING event with
+# HTTP 409 (measured on v1.3.29; the plugin's own javadoc claims 204, which is wrong). GitLab treats
+# any non-2xx as a FAILED delivery, and gitlab 19.2.0-ee carries `recent_failures` + `disabled_until`
+# on web_hooks — the auto-disable machinery. A pipeline emits pending/running/success/failed events,
+# so a trigger-level filter would hand GitLab ~4 failures for every 1 success and quietly disable the
+# hook. Filtering INSIDE the flow keeps every delivery a 200 and costs one cheap execution record per
+# event: no container, no API call, no archive work unless the pipeline actually succeeded.
+#
+# ⭐ THE PAYLOAD IS A DOORBELL, NOT A DATA SOURCE. Nothing downstream reads it — edgewalk-artifacts
+# re-resolves everything from the authenticated GitLab API and its own folder dedup. So a malformed,
+# replayed, or hostile body can at worst cause an extra reconcile, never a wrong archive. That is also
+# why this flow does not bother verifying GitLab's X-Gitlab-Token: the webhook KEY in the URL path is
+# the authentication, and the mesh ACL already restricts the source to one server peer.
+id: edgewalk-artifacts-hook
+namespace: manamesh
+
+# ⭐ NO `concurrency:` block here on purpose. This flow must ACCEPT every delivery — a queued or
+# cancelled execution would still answer GitLab non-2xx. The debounce belongs downstream, where
+# edgewalk-artifacts' own `concurrency: limit 1 / CANCEL` collapses a burst of builds into one
+# reconcile (it archives everything unarchived, not "the pipeline in the payload", so collapsing
+# loses nothing).
+
+triggers:
+  - id: hook
+    type: io.kestra.plugin.core.trigger.Webhook
+    # URL: https://kestra.manamesh.org/api/v1/executions/webhook/manamesh/edgewalk-artifacts-hook/<key>
+    # (the tenant segment is optional on v1.3.29 — /api/v1/main/... resolves identically, both verified).
+    # The key is the ONLY authentication on this endpoint and it needs no basic-auth — which is exactly
+    # what lets GitLab call it with no credential. sops edgewalk_webhook_key -> SECRET_EDGEWALK_WEBHOOK_KEY.
+    key: "{{ secret('EDGEWALK_WEBHOOK_KEY') }}"
+
+tasks:
+  # Fire the real archive ONLY for a successful pipeline. `?? ''` is load-bearing: a hand-run of this
+  # flow from the UI has no trigger body at all, and bare navigation into an absent output is a hard
+  # Pebble error (the "Unable to find body" class this estate has been bitten by before).
+  - id: on_success
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ (trigger.body.object_attributes.status ?? '') == 'success' }}"
+    then:
+      # wait:false — return to GitLab immediately. The archive of a full pipeline takes minutes (three
+      # binaries, hundreds of MB each), and GitLab times a webhook out at 10s: waiting would guarantee
+      # the very non-2xx/auto-disable outcome this flow is shaped to avoid. Failures surface on the
+      # child's own errors: (Matrix + the shared Gatus endpoint), not through this response.
+      - id: scan
+        type: io.kestra.plugin.core.flow.Subflow
+        namespace: manamesh
+        flowId: edgewalk-artifacts
+        wait: false
+
+# A structural failure HERE (bad Pebble, subflow not found) is invisible to GitLab by design — it
+# already got its 200 — so it must be loud somewhere. The estate Kestra room. Deliberately NOT the
+# services_edgewalk-archive heartbeat: that endpoint means "the archive cycle is alive", and the daily
+# poll is what legitimately arms it. Pushing failure from a doorbell would let a webhook glitch mask
+# a perfectly healthy archive, or vice-versa.
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ edgewalk-artifacts-hook FAILED — https://kestra.manamesh.org/ui/executions/manamesh/edgewalk-artifacts-hook/{{ execution.id }}"

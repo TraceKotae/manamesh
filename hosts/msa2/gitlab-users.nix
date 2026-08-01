@@ -1,4 +1,4 @@
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 # Declarative GitLab ACCOUNTS + ACCESS (Phase 8) — the nextcloud-users.nix / matrix-users.nix
 # contract ported to GitLab. Mesh reach lives in netbird/groups.tf (acc_gitlab.peers), account
 # existence + project access live here — one PR answers both halves of the access matrix
@@ -118,6 +118,10 @@ in
       # + migrates for minutes). The wait loop below bounds at 1200s, so the unit timeout must
       # clear it — else systemd would kill a perfectly good slow first deploy and trip rollback.
       TimeoutStartSec = 1500;
+      # The edgewalk archive webhook key (sops edgewalk_webhook_key, base64) — the ONLY secret this
+      # unit consumes. It is base64 -d'd below into the project hook's URL, so GitLab and Kestra read
+      # ONE sops value and can never drift apart. Rendered in services.nix ("gitlab-hooks.env").
+      EnvironmentFile = config.sops.templates."gitlab-hooks.env".path;
     };
     script = ''
       # Pod disabled or down: converge on the next activation instead of failing this one.
@@ -146,9 +150,15 @@ in
       done
       # The declared list travels as a shell-escaped env var (quote-safe for any name/email) and
       # is read from ENV inside the runner — the Ruby source never embeds it.
+      # The archive webhook URL. The key rides sops as base64 (Kestra's SECRET_* transport convention),
+      # so decode it here — ONE value feeds both ends. Exported, NOT passed as `-e VAR=value`: a bare
+      # `-e VAR` makes docker read it from THIS process's environment, keeping a URL-path secret out of
+      # the msa2 process list.
+      export EDGEWALK_HOOK_URL="https://kestra.manamesh.org/api/v1/executions/webhook/manamesh/edgewalk-artifacts-hook/$(printf %s "$EDGEWALK_WEBHOOK_KEY_B64" | ${pkgs.coreutils}/bin/base64 -d)"
       ${docker} exec -i \
         -e USERS_JSON=${lib.escapeShellArg (builtins.toJSON users)} \
         -e OAUTH_APPS_JSON=${lib.escapeShellArg (builtins.toJSON oauthApps)} \
+        -e EDGEWALK_HOOK_URL \
         gitlab gitlab-rails runner - <<'RUBY'
       require "json"
       require "securerandom"
@@ -171,7 +181,14 @@ in
         default_group_visibility: priv,
         default_snippet_visibility: priv,
         default_projects_limit: 0,            # new users get no personal-namespace projects
-        auto_devops_enabled: false            # explicit pipelines only (kills a manual rebuild step)
+        auto_devops_enabled: false,           # explicit pipelines only (kills a manual rebuild step)
+        # ADR-0047: GitLab refuses webhooks to "local" addresses by default, and the mesh
+        # (100.94.0.0/16, inside CGNAT 100.64/10) counts as local — the edgewalk archive hook would be
+        # silently rejected. ALLOWLIST the one destination rather than flipping
+        # allow_local_requests_from_web_hooks_and_services, which would open EVERY local address to
+        # every hook and integration. Default-deny plus a narrow grant — the estate's ACL posture,
+        # applied inside the app. Asserted as the whole array, so this is also the declared ceiling.
+        outbound_local_requests_whitelist: ["kestra.manamesh.org"]
       }
       drift = want.reject { |k, v| s.public_send(k) == v }
       if drift.empty?
@@ -180,6 +197,52 @@ in
         drift.each { |k, v| s.public_send("#{k}=", v) }
         s.save!
         puts "instance settings asserted: #{drift.keys.join(", ")}"
+      end
+
+      # --- edgewalk archive webhook (ADR-0047): pipeline events -> the Kestra doorbell flow ---
+      # Matched on the URL PREFIX (everything before the key), so rotating the sops key UPDATES this
+      # hook in place instead of leaving a stale duplicate POSTing with a dead key.
+      hook_url = ENV.fetch("EDGEWALK_HOOK_URL", "")
+      raise "EDGEWALK_HOOK_URL missing (gitlab-hooks.env not rendered?)" if hook_url.empty?
+      hook_prefix = hook_url.sub(%r{/[^/]*\z}, "/")
+      proj = Project.find_by_full_path("edgewalk/edgewalk")
+      if proj.nil?
+        # NOT fatal: this reconciler is the estate's, and edgewalk is Daniel's own project — it may
+        # legitimately not exist yet on a from-scratch rebuild. Converges on the next switch.
+        puts "edgewalk/edgewalk not found; skipping webhook assert"
+      else
+        hook = proj.hooks.find { |h| h.url.to_s.start_with?(hook_prefix) } || proj.hooks.new
+        want_hook = {
+          url: hook_url,
+          pipeline_events: true,          # the ONLY event this needs; everything else stays off
+          push_events: false,             # (a hook defaults to push_events: true — assert it OFF)
+          tag_push_events: false,
+          merge_requests_events: false,
+          issues_events: false,
+          confidential_issues_events: false,
+          note_events: false,
+          job_events: false,              # per-JOB events would multiply deliveries ~6x per pipeline
+          wiki_page_events: false,
+          deployment_events: false,
+          releases_events: false,
+          enable_ssl_verification: true   # real ACME cert on kestra-nginx; never disable this
+        }
+        drift_hook = want_hook.reject { |k, v| hook.persisted? && hook.public_send(k) == v }
+        if drift_hook.empty?
+          puts "edgewalk pipeline webhook already converged"
+        else
+          drift_hook.each { |k, v| hook.public_send("#{k}=", v) }
+          hook.save!
+          # NEVER print hook.url — it carries the webhook key.
+          puts "edgewalk pipeline webhook asserted: #{drift_hook.keys.join(", ")}"
+        end
+        # A hook GitLab auto-disabled (repeated non-2xx) stays disabled until cleared, and would
+        # silently never fire again. Re-arm it here so a transient Kestra outage self-heals on the
+        # next switch — this is why the doorbell flow answers 200 to every delivery.
+        if hook.persisted? && (hook.recent_failures.to_i > 0 || !hook.disabled_until.nil?)
+          hook.update!(recent_failures: 0, disabled_until: nil)
+          puts "edgewalk pipeline webhook re-armed (was backing off after delivery failures)"
+        end
       end
 
       # --- instance-wide OAuth applications (public/PKCE clients; e.g. the glab CLI) ---

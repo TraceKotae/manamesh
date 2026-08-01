@@ -231,6 +231,12 @@ services:
       # pipelines/jobs and pull artifacts over the mesh (srv_acc_gitlab, already granted). Same
       # SECRET_* base64 mechanism as above; the exec sandbox never sees it (worker-JVM tasks only).
       SECRET_EDGEWALK_GITLAB_TOKEN: "${SECRET_EDGEWALK_GITLAB_TOKEN:?set SECRET_EDGEWALK_GITLAB_TOKEN (sops edgewalk_gitlab_token; base64)}"
+      # edgewalk archive WEBHOOK key (ADR-0047; sops edgewalk_webhook_key, base64): the shared secret in
+      # the webhook-trigger URL path, declared by edgewalk-artifacts-hook as its `key`. GitLab's project
+      # hook POSTs pipeline events to it over the mesh (srv_acc_kestra), so a successful build archives
+      # in seconds instead of waiting for the daily backstop poll. Same SECRET_* base64 mechanism; the
+      # exec sandbox never sees it (the trigger is evaluated server-side).
+      SECRET_EDGEWALK_WEBHOOK_KEY: "${SECRET_EDGEWALK_WEBHOOK_KEY:?set SECRET_EDGEWALK_WEBHOOK_KEY (sops edgewalk_webhook_key; base64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:
