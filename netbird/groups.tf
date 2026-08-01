@@ -494,9 +494,13 @@ resource "netbird_group" "srv_acc_tts" {
 }
 
 # srv_acc_kestra -> scar_kestra:443 (ADR-0047) — SERVER-side reach INTO Kestra, for its mesh-internal
-# WEBHOOK TRIGGERS. PEERS-MANAGED (the srv_acc_tts/srv_acc_matrix pattern): the v1 consumer is the
-# already-enrolled `gitlab` peer, and auto_groups only seed at REGISTRATION, so its membership is
-# declared HERE — never seeded by the gitlab setup key (the srv_acc_whisper lesson, setup-keys.tf).
+# WEBHOOK TRIGGERS. PEERS-MANAGED (the srv_acc_tts/srv_acc_matrix pattern): every consumer here is an
+# already-enrolled peer, and auto_groups only seed at REGISTRATION, so membership is declared HERE —
+# never seeded by a setup key (the srv_acc_whisper lesson, setup-keys.tf). Consumers ring Kestra
+# DOORBELL flows: the GitLab server (edgewalk pipeline events, ADR-0047) and the nextcloud + ytqueue
+# pods (media file events -> the media-rescan doorbell; ADR-0064, machinery in a follow-up PR — this
+# grant lands first so the one un-testable-offline piece, pod->Kestra reachability, is PROVEN before
+# anything is built on it, exactly like the gitlab grant was).
 #
 # ⭐ The GitLab *server* emits project webhooks, and it carries the pod's mesh identity on wt0
 # (verified 2026-08-01: the `gitlab` container shares its sidecar's netns, 100.94.197.53). This is a
@@ -507,7 +511,9 @@ resource "netbird_group" "srv_acc_tts" {
 resource "netbird_group" "srv_acc_kestra" {
   name = "srv_acc_kestra"
   peers = sort([
-    data.netbird_peer.gitlab.id, # edgewalk pipeline events -> the archive flow's webhook (ADR-0047)
+    data.netbird_peer.gitlab.id,    # edgewalk pipeline events -> the archive flow's webhook (ADR-0047)
+    data.netbird_peer.nextcloud.id, # webhook_listeners file events -> the media-rescan doorbell (ADR-0064)
+    data.netbird_peer.ytqueue.id,   # YTPTube download-completed events -> the media-rescan doorbell (ADR-0064)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -723,13 +729,18 @@ resource "netbird_group" "scar_tts" {
   name = "scar_tts"
   lifecycle { create_before_destroy = true }
 }
-# srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for msa2's host-side
-# ytqueue->Jellyfin rescan timer (it POSTs /Library/Refresh so downloads appear without a manual scan).
-# peers-MANAGED (the srv_acc_gitlab pattern): msa2 enrolled long ago, so it joins here declaratively
-# (auto_groups can't retag it). Machine-to-machine; humans stay on acc_jellyfin (ADR-0013).
+# srv_acc_jellyfin -> scar_jellyfin:443 (ADR-0042 follow-up) — SERVER-side Jellyfin reach for the
+# /Library/Refresh pokes: msa2's host-side units (the 5-min rescan timer — until ADR-0064 retires it —
+# and the prune's eviction poke) plus the kestra worker, whose media-rescan flow becomes the ONE
+# rescan path (ADR-0064, machinery in a follow-up PR; grant lands first, the srv_acc_kestra pattern).
+# peers-MANAGED (the srv_acc_gitlab pattern): both enrolled long ago, so they join here declaratively
+# (auto_groups can't retag them). Machine-to-machine; humans stay on acc_jellyfin (ADR-0013).
 resource "netbird_group" "srv_acc_jellyfin" {
-  name  = "srv_acc_jellyfin"
-  peers = sort([data.netbird_peer.msa2.id])
+  name = "srv_acc_jellyfin"
+  peers = sort([
+    data.netbird_peer.msa2.id,   # host units: rescan timer (pre-ADR-0064) + ytqueue-prune eviction poke
+    data.netbird_peer.kestra.id, # the media-rescan flow's worker-JVM POST /Library/Refresh (ADR-0064)
+  ])
   lifecycle { create_before_destroy = true }
 }
 
