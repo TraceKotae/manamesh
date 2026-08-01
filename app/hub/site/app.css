@@ -131,7 +131,11 @@ table.cont .dot.unhealthy { background: var(--red); }
 .wanline { display: flex; align-items: baseline; gap: 6px; }
 .wanline .arrow { color: var(--accent); font-size: 20px; }
 .wanline.up .arrow { color: var(--dim); }
-#wan-up { font-size: 24px; font-variant-numeric: tabular-nums; }
+/* Upload gets near-equal visual weight: on this line it chokes FIRST (~14 Mbit
+   vs ~92 down), so its saturation state matters at least as much at a glance. */
+.upnum { font-size: 32px; font-variant-numeric: tabular-nums; }
+#wan-down.warn, #wan-up.warn { color: var(--amber); }
+#wan-down.crit, #wan-up.crit { color: var(--red); }
 #spark { width: 100%; height: 60px; margin: 8px 0 4px; }
 .netgrid { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; margin: 8px 0; }
 .netgrid b { display: block; font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; }

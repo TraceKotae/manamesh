@@ -57,6 +57,9 @@ from typing import Any
 from urllib.parse import urlencode
 
 SCHEMA = "omada-stats/v1"
+# Daily WAN capacity baseline (hosts/msa2/speedtest.nix) — embedded into the
+# snapshot so the hub's saturation colors need no extra route.
+SPEEDTEST_LATEST = "/var/lib/speedtest/latest.json"
 TIMEOUT = 10
 
 # ⚠ NEVER add `…/sites/{siteId}/internet` to a snapshot. On controller 6.2 that
@@ -575,6 +578,18 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
             snap["degraded"].append(f"SNMP WAN rate unavailable ({exc})")
     else:
         snap["degraded"].append("SNMP not configured — no true WAN throughput")
+
+    # -- WAN capacity baseline (hosts/msa2/speedtest.nix, daily 06:12 UTC).
+    #    Embedded here so the hub needs no extra route; absent until the first
+    #    morning run — silent, not degraded (the card shows uncolored numbers).
+    try:
+        with open(SPEEDTEST_LATEST) as fh:
+            st = json.load(fh)
+        snap["speedtest"] = {k: st.get(k) for k in
+                             ("measured_at", "ref_down_bps", "ref_up_bps",
+                              "down_bps", "up_bps", "latency_ms", "samples")}
+    except (OSError, ValueError):
+        snap["speedtest"] = None
 
     clients_env = ctrl.get(f"{base}/clients", page=1, pageSize=500)
     rows = _rows(clients_env)

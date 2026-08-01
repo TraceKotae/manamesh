@@ -304,22 +304,27 @@ async function pollHost() {
 // accumulates for free (resets on reload; the collector's 2-min cadence sets the grain).
 const spark = { down: [], up: [], max: 60 };
 
-function drawSpark() {
+// With a capacity baseline, each direction normalizes to ITS OWN line rate —
+// a percent-of-capacity graph, because "choking" is per direction and this
+// line's ~14 Mbit upload would otherwise be a flat stripe under the ~92 Mbit
+// download scale. Without a baseline (first 24 h), fall back to a shared peak.
+function drawSpark(refD, refU) {
   const cv = $("spark"), ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, cv.width, cv.height);
   if (spark.down.length < 2) return;
   const peak = Math.max(...spark.down, ...spark.up, 1e6);
-  const line = (arr, color, width) => {
+  const line = (arr, ref, color, width) => {
     ctx.beginPath();
     arr.forEach((v, i) => {
+      const frac = ref ? Math.min(v / ref, 1) : v / peak;
       const x = (i / (spark.max - 1)) * cv.width;
-      const y = cv.height - 4 - (v / peak) * (cv.height - 8);
+      const y = cv.height - 4 - frac * (cv.height - 8);
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     });
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
   };
-  line(spark.up, "#8595a8", 1.5);
-  line(spark.down, "#58a6ff", 2.5);
+  line(spark.up, refU, "#8595a8", 1.5);
+  line(spark.down, refD, "#58a6ff", 2.5);
 }
 
 async function pollOmada() {
@@ -328,12 +333,25 @@ async function pollOmada() {
     setAge("card-net", "net-age", d.collected_at, 360);
 
     const wan = d.wan ?? {};
+    // Saturation coloring, PER DIRECTION (either one choking chokes the net):
+    // amber ≥70%, red ≥90% of the 14-day-mean capacity. A stale baseline
+    // (speedtest.timer dead >3 days) stops coloring rather than mislead.
+    const st = d.speedtest;
+    const refFresh = st?.measured_at && ageSeconds(st.measured_at) < 3 * 86400;
+    const refD = refFresh ? st.ref_down_bps : null;
+    const refU = refFresh ? st.ref_up_bps : null;
+    const satCls = (v, ref) => (v != null && ref) ? (v >= 0.9 * ref ? " crit" : v >= 0.7 * ref ? " warn" : "") : "";
     $("wan-down").textContent = wan.down_bps != null ? mbps(wan.down_bps) : "–";
     $("wan-up").textContent = wan.up_bps != null ? mbps(wan.up_bps) : "–";
+    $("wan-down").className = "big" + satCls(wan.down_bps, refD);
+    $("wan-up").className = "upnum" + satCls(wan.up_bps, refU);
+    $("wan-ref").textContent = refD && refU
+      ? `of ~${mbps(refD)}↓ · ${mbps(refU)}↑ Mbps (14-day avg of ${st.samples ?? "?"})`
+      : "";
     if (wan.down_bps != null) {
       spark.down.push(wan.down_bps); spark.up.push(wan.up_bps);
       if (spark.down.length > spark.max) { spark.down.shift(); spark.up.shift(); }
-      drawSpark();
+      drawSpark(refD, refU);
     }
 
     $("net-clients").textContent = d.overview?.clients_total ?? d.clients?.total ?? "–";

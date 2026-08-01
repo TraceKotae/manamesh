@@ -22,6 +22,7 @@
     ./nixcache.nix # estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them (ADR-0060)
     ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card
     ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
+    ./speedtest.nix # daily WAN capacity baseline (cfspeedtest) feeding the hub's saturation colors
   ];
 
   # Omada stats export for the wallpi hub's network card: refreshes
@@ -34,6 +35,11 @@
   # every 30 s (cpu/load/ram/temp, the /tank NFS canary, deploy/kopia/nixcache unit
   # states, container top-list). File-contract sibling of omadaStats above.
   manamesh.hostStats.enable = true;
+
+  # Daily 06:12 UTC WAN capacity measurement (~25 s deliberate saturation); the
+  # 14-day mean feeds the hub's per-direction saturation colors via omada-stats'
+  # wan.ref_* embed. Approved 2026-08-01 (upload chokes first on this line).
+  manamesh.speedtest.enable = true;
 
   # ADR-0063: docker's default address pools must NEVER overlap the LAN again. The
   # built-in default carved 192.168.0.0/16 — bridges squatted LAN VLAN 1 and the wifi
