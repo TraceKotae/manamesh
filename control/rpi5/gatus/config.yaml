@@ -473,6 +473,17 @@ external-endpoints:
       - type: email
       - type: ntfy
 
+  # wallpi — the wall display (ADR-0062). DELIBERATELY no heartbeat and no alerts (Daniel,
+  # 2026-08-01): the panel is allowed to be OFF for long stretches, and its absence must never
+  # page or go red — so this tile shows the LAST pushed state (possibly stale) while the box
+  # sleeps. A push with success=false (box ON but sick: failed units / disk / dead kiosk
+  # session) shows red on the dashboard and STILL never notifies. The publisher lives in the
+  # WALLPI repo (standalone host, TraceKotae/wallpi); the token is a copy in that repo's own
+  # sops file — the estate side is only this receiving entry. Push key = hosts_wallpi.
+  - name: wallpi
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+
   # The Kopia backup seam (ADR-0033 §"The backup seam" / ADR-0011): msa2's `backup-reporter` unit
   # POSTs success|failure here once per night at 07:10 UTC (just OUTSIDE the maintenance mute, so a
   # failure pages). A FAILED snapshot -> success=false; backups not running at all (no push) ->
