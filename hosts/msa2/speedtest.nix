@@ -42,13 +42,45 @@ in
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "speedtest";
-        # A run is ~25 s; leave headroom for a congested line, but never let a
-        # wedged test saturate for long.
-        TimeoutStartSec = "3min";
+        # The quiet gate may wait up to 3×10 min before the ~25 s run.
+        TimeoutStartSec = "40min";
       };
       script = ''
         set -euo pipefail
         out=/var/lib/speedtest
+        omada=/var/lib/omada-stats/latest.json
+
+        # Quiet gate (Daniel 2026-08-01): the router's own counters caught the
+        # seed test fighting a 41 Mbit background upload (remote mesh peers
+        # ride the WAN — a friend streaming IS WAN upload) and measuring 13.7
+        # of a ≥41 Mbit line. The 2-min-fresh omada snapshot is the activity
+        # detector it's good at; capacity measurement stays cfspeedtest's job
+        # (the gateway counters refresh irregularly every 10-17 s — too noisy
+        # to meter a ~15 s test phase against).
+        busy() {
+          [ -s "$omada" ] || return 1                                 # no snapshot: assume quiet
+          age=$(( $(date +%s) - $(stat -c %Y "$omada") ))
+          [ "$age" -le 300 ] || return 1                              # stale snapshot: assume quiet
+          jq -e '(.wan.down_bps // 0) > 10000000 or (.wan.up_bps // 0) > 3000000' \
+            "$omada" >/dev/null
+        }
+        tries=0
+        while busy && [ "$tries" -lt 3 ]; do
+          tries=$((tries+1))
+          echo "line busy — waiting 10 min for a quiet window (attempt $tries/3)"
+          sleep 600
+        done
+        contended=false
+        bg_down=0; bg_up=0
+        if busy; then
+          # Run anyway (a daily datapoint beats none) but FLAG it: contended
+          # samples are records, not truth — the reference mean excludes them.
+          contended=true
+          bg_down=$(jq '(.wan.down_bps // 0)' "$omada")
+          bg_up=$(jq '(.wan.up_bps // 0)' "$omada")
+          echo "still busy after 30 min — sample will be flagged contended"
+        fi
+
         run="$(cfspeedtest -o json)"
         printf '%s\n' "$run" >"$out/last-run.json"
         # Per direction: the best measurement of the largest payload tier that
@@ -61,20 +93,33 @@ in
 
         hist="$out/history.jsonl"
         jq -cn --argjson d "$down" --argjson u "$up" --argjson l "$lat" --arg ts "$ts" \
-          '{measured_at: $ts, down_bps: $d, up_bps: $u, latency_ms: $l}' >>"$hist"
+          --argjson c "$contended" --argjson bgd "$bg_down" --argjson bgu "$bg_up" \
+          '{measured_at: $ts, down_bps: $d, up_bps: $u, latency_ms: $l,
+            contended: $c, bg_down_bps: $bgd, bg_up_bps: $bgu}' >>"$hist"
         tail -n 14 "$hist" >"$hist.tmp" && mv "$hist.tmp" "$hist"
 
-        # latest.json = this run + the rolling MEAN reference per direction.
-        jq -s --arg ts "$ts" '{
-            schema: "speedtest/v1",
-            measured_at: $ts,
-            down_bps: (.[-1].down_bps),
-            up_bps: (.[-1].up_bps),
-            latency_ms: (.[-1].latency_ms),
-            ref_down_bps: ([.[].down_bps] | add / length | round),
-            ref_up_bps: ([.[].up_bps] | add / length | round),
-            samples: length
-          }' "$hist" >"$out/.latest.json.tmp"
+        # latest.json = this run + the rolling MEAN reference per direction,
+        # over CLEAN samples only. If the whole window is contended, fall back
+        # to the best observed value ("the line demonstrably does at least
+        # this") rather than a mean dragged down by background traffic.
+        jq -s --arg ts "$ts" '
+          ([.[] | select(.contended != true)]) as $clean
+          | {
+              schema: "speedtest/v1",
+              measured_at: $ts,
+              down_bps: (.[-1].down_bps),
+              up_bps: (.[-1].up_bps),
+              latency_ms: (.[-1].latency_ms),
+              contended: (.[-1].contended == true),
+              ref_down_bps: (if ($clean | length) > 0
+                             then ([$clean[].down_bps] | add / length | round)
+                             else ([.[].down_bps] | max) end),
+              ref_up_bps: (if ($clean | length) > 0
+                           then ([$clean[].up_bps] | add / length | round)
+                           else ([.[].up_bps] | max) end),
+              samples: ($clean | length),
+              samples_total: length
+            }' "$hist" >"$out/.latest.json.tmp"
         mv "$out/.latest.json.tmp" "$out/latest.json"
       '';
     };
