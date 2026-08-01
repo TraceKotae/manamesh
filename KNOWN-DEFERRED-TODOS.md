@@ -139,6 +139,16 @@ time, standard flow, when wanted.
   DNS), then meglaptop. nixmain stays out as a target by decision (2026-07-31: `zcli
   rebuild` builds local working-tree states — pre-built main-tips would always miss);
   consumer block in zaneyos optional, marginal.
+- **wallpi estate integration tail** (ADR-0062) — the Pi-5 wall-display host is meshed
+  and self-updating, but not yet observed or reaped: (1) Gatus `mesh`-group probe
+  `netbird-wallpi` (the msa2/nas/kopia triplet pattern) + `deploy_wallpi` push from its
+  self-update lane — the push needs `secrets/gatus-push.yaml` re-keyed for
+  `&host_wallpi` first; (2) `wallpi.manamesh.org` A-record in `netbird/dns.tf` (data
+  source needs the live peer); (3) `control/rpi3-reaper/reaper-mission.sh` TARGETS
+  entry (dependency order: before githubpi) — SD-card-baked, lands at the next armed
+  run's patch window; (4) Renovate on the wallpi repo (nixci's workflow shape); (5) the
+  kiosk/dashboard phase itself, which brings the `acc_*` grants for whatever the
+  display reads.
 - **mailmesh weather source** (ADR-0046) — a fourth producer for the morning TTS briefing
   (email / calendar-agenda / updates-briefing exist; todoist + news are the other planned
   siblings). The add-a-source contract is in the mailmesh docs; a keyless API (e.g.

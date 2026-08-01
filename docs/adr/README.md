@@ -64,5 +64,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0058](0058-hand-rolled-games-dashboard.md) | Hand-rolled games dashboard: OliveTin retired | Accepted (amends 0045, 0052) |
 | [0059](0059-ai-trio-build-input-automerge.md) | claude-code CLI discovery + AI-trio build-input automerge (the train's third dial) | Accepted (amends 0049, 0056) |
 | [0060](0060-estate-nix-build-cache.md) | Estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them | Accepted |
+| [0061](0061-structure-first-automerge-widening.md) | Structure-first automerge widening: verification depth buys train freedom | Accepted |
+| [0062](0062-wallpi-wall-display-host.md) | wallpi: Raspberry Pi 5 wall-display host (aarch64, standalone repo) | Accepted |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

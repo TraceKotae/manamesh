@@ -40,6 +40,10 @@ resource "netbird_group" "host_nixci" { # dedicated CI host (standalone repo Tra
   name = "host_nixci"
   lifecycle { create_before_destroy = true }
 }
+resource "netbird_group" "host_wallpi" { # Pi-5 wall-display host (standalone repo TraceKotae/wallpi; ADR-0062)
+  name = "host_wallpi"
+  lifecycle { create_before_destroy = true }
+}
 resource "netbird_group" "hosts" { # aggregate; every host_* also joins it
   name = "hosts"
   lifecycle { create_before_destroy = true }

@@ -1,0 +1,98 @@
+# 62. wallpi: Raspberry Pi 5 wall-display host (aarch64, standalone repo)
+
+- Status: Accepted
+- Date: 2026-08-01
+- Deciders: Daniel
+
+## Context
+
+A wall-mounted display needs a driver box: **wallpi**, a Raspberry Pi 5 (4 GB,
+256 GB NVMe behind the M.2 HAT), the estate's first aarch64 NixOS host. Two
+structural facts collide with "just add a fourth host":
+
+- The manamesh flake is x86_64 by construction — `mkHost` hardcodes the system,
+  the shared modules assume systemd-boot/ESP + service pods, and
+  `checks.x86_64-linux` deliberately **builds** every host toplevel on the nixci
+  runner (ADR-0018/0020). An aarch64 host in-flake either loses that build gate
+  or breaks the runner.
+- Pi 5 boot support is not in nixpkgs 26.05 (no `linux_rpi5`), and the generic
+  U-Boot/extlinux chain **cannot boot a Pi 5 from NVMe** (released U-Boot through
+  v2026.07 lacks the NVMe/PCIe support; fix patches unmerged as of 2026-07).
+
+The estate precedent for every non-core machine (nixsurfer, nixci, meglaptop) is
+a standalone repo consuming manamesh only for mesh identity (ADR-0057 §1).
+
+## Decision
+
+**wallpi = standalone repo `TraceKotae/wallpi`** (the nixci shape: own flake,
+sops-in-repo secrets per the ADR-0009 model, unattended self-update timer,
+reaper-target copy, cloud eval-only flake-check on ubuntu-latest), with only its
+**mesh identity here**: `host_wallpi` + `hosts` via a one-off setup key
+(`setup_key_wallpi` output) — zero policy edits, the ADR-0057 §6 dividend.
+
+Platform choices, verified at pin time:
+
+- **nvmd/nixos-raspberrypi, `nixos-26.05` branch** (matches the estate release;
+  their `main` still locks 25.11). Its nixpkgs is deliberately **not**
+  `follows`-overridden: the vendor-kernel derivations must stay identical to what
+  the project's CI pushed to `nixos-raspberrypi.cachix.org`, or a 4 GB Pi ends up
+  compiling 6.18 itself (kernel narinfo presence in that cache was verified for
+  the pinned rev before flashing).
+- **Vendor kernel 6.18.x, 16K pages** + the project's `page-size-16k` jemalloc
+  overlay (mainline still has no RP1 Ethernet/USB; V3D wants the vendor kernel).
+- **Firmware-direct generational bootloader** (`boot.loader.raspberry-pi.bootloader
+  = "kernel"`): the EEPROM reads config.txt/kernel/initrd off the NVMe's FAT
+  partition natively; generations under `FIRMWARE:/nixos/<gen>/`, `os_prefix`
+  selects. No boot menu — rollback is `nixos-rebuild switch --rollback`, editing
+  `os_prefix` from another machine, or the EEPROM falling through to the RPi OS
+  rescue SD that stays in the slot (`BOOT_ORDER=0xf416`: NVMe → SD → USB).
+- **Commissioning**: image built ON the Pi under the RPi OS SD system, `dd` to
+  NVMe, wallpi's pre-generated ssh host key staged into the root fs before first
+  boot (sops decrypts from boot 1 — the nixci `--extra-files` trick, image
+  edition). No nixos-anywhere: kexec is broken on Pi kernels.
+- **Self-update free-phase** (`*:09/15 UTC`): wallpi consumes **no** estate cache
+  (msa2's harmonia serves x86_64 paths only — ADR-0060 explicitly not extended),
+  so nixci's :14/15 builder phase-lock doesn't apply; :09 stays clear of the
+  deploy-pull :00/5 herd and nixci's slot. A no-change tick is a bare `git
+  fetch` — no nix eval, negligible CPU.
+- **Substitute-only unattended updates**: before switching, the self-update lane
+  dry-runs the new toplevel and **refuses** any switch that would locally build
+  kernel/toolchain/monster-lib-class derivations or more than trivial config
+  glue (>25 drvs). Refusal keeps the running generation and retries next tick —
+  caches are soft-required for *updates* and never a runtime dependency; the
+  Pi builds real software only when a human does it deliberately by hand.
+
+## Consequences
+
+- Core hosts, CI and the update train are untouched; manamesh gains only tofu
+  identity + this ADR.
+- wallpi has no estate-side build gate: the cloud check evaluates, and the build
+  gate is the Pi's own atomic `nixos-rebuild switch` + generation rollback + SD
+  fallback. Accepted for a display appliance.
+- New external dependency: the nixos-raspberrypi Cachix for kernel bumps. A miss
+  cannot start a build — the substitute-only gate refuses the switch and the
+  wallpi-self-update journal names the offending derivations; the fix is always
+  re-pin (or an attended decision), never letting the Pi compile.
+- "The Pi" in estate prose keeps meaning the rpi5 control box (GitHubPi); wallpi
+  is a **host-class** peer (in `hosts`: admin SSH, mesh DNS, Gatus-push route,
+  reaper-eligible), not a `control/` device.
+- Deferred, tracked in KNOWN-DEFERRED-TODOS: Gatus probes/pushes for wallpi,
+  `wallpi.manamesh.org` DNS record, reaper TARGETS entry (next patch window),
+  Renovate on the wallpi repo, and the kiosk/dashboard phase itself (which will
+  bring the `acc_*` grants for whatever the display reads).
+
+## Alternatives considered
+
+- **In-repo fourth host** — parameterize `mkHost`, gate x86 modules, accept an
+  unbuilt (eval-only) closure in CI or put aarch64 binfmt on nixci. Heavier,
+  touches the sacred core for a leaf appliance, and still yields no real build
+  gate. Rejected.
+- **nixos-hardware `raspberry-pi/5` + mainline/generic image** — no binary cache
+  for its vendor-kernel pin, U-Boot chain can't NVMe-boot, mainline lacks RP1
+  Ethernet/USB. Rejected.
+- **Pi 5 UEFI port + the stock x86-style boot stack** — the port died 2025-02.
+  Rejected.
+- **Raspberry Pi OS + imperative setup (the `control/` pattern)** — wallpi is an
+  estate *host* (declarative, self-updating, sops, mesh DNS consumer), not an
+  off-estate control device; ADR-0020's "one non-NixOS box" exception stays
+  exceptional. Rejected.
