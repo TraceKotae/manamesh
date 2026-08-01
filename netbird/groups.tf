@@ -493,6 +493,25 @@ resource "netbird_group" "srv_acc_tts" {
   lifecycle { create_before_destroy = true }
 }
 
+# srv_acc_kestra -> scar_kestra:443 (ADR-0047) — SERVER-side reach INTO Kestra, for its mesh-internal
+# WEBHOOK TRIGGERS. PEERS-MANAGED (the srv_acc_tts/srv_acc_matrix pattern): the v1 consumer is the
+# already-enrolled `gitlab` peer, and auto_groups only seed at REGISTRATION, so its membership is
+# declared HERE — never seeded by the gitlab setup key (the srv_acc_whisper lesson, setup-keys.tf).
+#
+# ⭐ The GitLab *server* emits project webhooks, and it carries the pod's mesh identity on wt0
+# (verified 2026-08-01: the `gitlab` container shares its sidecar's netns, 100.94.197.53). This is a
+# DIFFERENT thing from a CI *job* container, which joins the manamesh-ci docker network with no
+# sidecar and genuinely cannot reach the mesh — the distinction the archive flow's old comment
+# conflated. Machine-to-machine; humans reach Kestra through acc_kestra (posture-gated) and never
+# here (ADR-0013). (gitlab data source: dns.tf.)
+resource "netbird_group" "srv_acc_kestra" {
+  name = "srv_acc_kestra"
+  peers = sort([
+    data.netbird_peer.gitlab.id, # edgewalk pipeline events -> the archive flow's webhook (ADR-0047)
+  ])
+  lifecycle { create_before_destroy = true }
+}
+
 # acc_foundryvtt -> scar_foundryvtt_{avernus,pirates}:443 (Phase 8, ADR-0028) — the game
 # table: ONE audience, TWO destinations (the policy lists both scars), because players
 # reach whichever world is currently enabled — the worlds swap, the people don't. Distinct

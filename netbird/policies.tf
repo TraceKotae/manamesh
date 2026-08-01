@@ -301,6 +301,33 @@ resource "netbird_policy" "acc_kestra_tcp" {
   }
 }
 
+# srv_acc_kestra -> scar_kestra:443 (ADR-0047) — GitLab POSTs edgewalk PIPELINE EVENTS to Kestra's
+# mesh-internal webhook trigger, so a successful build is archived within seconds instead of waiting
+# for the once-daily backstop poll. Machine-to-machine, so NO posture check; one-way like every grant.
+#
+# This is the SECOND rule on Kestra's inbound surface — acc_kestra_tcp above stays Daniel's devices
+# only, and the note there that it is "Kestra's entire INBOUND mesh surface" is superseded by this
+# pair. It does NOT make anything public: the webhook stays mesh-internal (kestra-nginx never leaves
+# the mesh) and the only source is ONE server peer. Auth above L4 is the webhook KEY in the URL path
+# (sops edgewalk_webhook_key) — this rule only opens the path, exactly like srv_acc_tts.
+#
+# Verified BEFORE this grant existed (2026-08-01): gitlab -> kestra was http=000 / no connect on both
+# the DNS name and the raw mesh IP, while gitlab -> its own mesh IP answered — i.e. the path was
+# blocked by default-deny alone, not by netns isolation.
+resource "netbird_policy" "srv_acc_kestra_tcp" {
+  name    = "srv_acc_kestra_tcp"
+  enabled = true
+  rule {
+    name          = "kestra-webhook-s2s"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_kestra.id]
+    destinations  = [netbird_group.scar_kestra.id]
+  }
+}
+
 # acc_jellyfin -> scar_jellyfin:443 — the Jellyfin web UI + the native clients' API (streaming,
 # transcode-on-demand, the same-port WebSocket for real-time), for Daniel's devices ONLY at birth (the
 # launch-then-share cadence; friends append later, one reviewed peer + a Jellyfin account each).
