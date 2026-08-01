@@ -712,3 +712,16 @@ resource "netbird_setup_key" "minecraft" {
     netbird_group.scar_minecraft.id,
   ]
 }
+
+# hub — the wall/desk dashboard pod's sidecar (app/hub/). One-off and SPENT after the pod's
+# first enrollment. Source-of-truth for NB_SETUP_KEY -> sops app/hub/secrets.yaml.
+resource "netbird_setup_key" "hub" {
+  name           = "scar-hub"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_hub.id,
+  ]
+}

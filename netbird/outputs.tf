@@ -241,3 +241,10 @@ output "setup_key_minecraft" {
   value     = netbird_setup_key.minecraft.key
   sensitive = true
 }
+
+# hub — the wall/desk dashboard pod (ADR-0062 context). Read on the Pi (`sudo manamesh-tofu
+# output -raw setup_key_hub`) after the identity applies, then into app/hub/secrets.yaml (sops).
+output "setup_key_hub" {
+  value     = netbird_setup_key.hub.key
+  sensitive = true
+}

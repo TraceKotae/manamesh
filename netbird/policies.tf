@@ -723,6 +723,7 @@ resource "netbird_policy" "srv_acc_gatus_tcp" {
       netbird_group.hosts.id,
       netbird_group.scar_status.id, # the status pod reverse-proxies the Gatus dashboard (Increment 4)
       netbird_group.scar_kestra.id, # the taskmesh heartbeat push (ADR-0044)
+      netbird_group.scar_hub.id,    # the hub dashboard's estate-rollup card proxies /api/estate -> Gatus (ADR-0062)
     ]
     destinations = [netbird_group.frd_me_rpi5.id]
   }
@@ -884,5 +885,24 @@ resource "netbird_policy" "srv_acc_monitor_nixcache_tcp" {
     bidirectional = false
     sources       = [netbird_group.srv_acc_monitor.id]
     destinations  = [netbird_group.host_msa2.id]
+  }
+}
+
+# acc_hub -> scar_hub:443 — hub.manamesh.org, the wall/desk dashboard (ADR-0062 context).
+# Human-facing => the acc_baseline hygiene floor applies. This rule is the pod's entire
+# inbound surface: its data cards are host FILE-contracts (RO bind-mounts, no mesh hops);
+# the only upstream it dials is the Gatus rollup (source-listed on srv_acc_gatus_tcp).
+resource "netbird_policy" "acc_hub_tcp" {
+  name                  = "acc_hub_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "hub-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_hub.id]
+    destinations  = [netbird_group.scar_hub.id]
   }
 }

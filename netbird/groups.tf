@@ -813,3 +813,29 @@ resource "netbird_group" "srv_acc_nixcache" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# ---- hub (ADR-0062 context): the wall/desk dashboard, hub.manamesh.org ----
+
+# scar_hub -> the hub dashboard sidecar (app/hub/) — sidecar+nginx, no app: a static page
+# over host file-contracts (/var/lib/{hoststats,omada-stats}/latest.json, RO bind-mounts)
+# plus a reverse-proxy of the Gatus rollup. Singleton identity group (policy destination).
+resource "netbird_group" "scar_hub" {
+  name = "scar_hub"
+  lifecycle { create_before_destroy = true }
+}
+
+# The wall panel itself (host_wallpi identity is auto_groups-fed by its setup key; this
+# data source lets capability groups reference the ENROLLED peer declaratively).
+data "netbird_peer" "wallpi" { name = "wallpi" }
+
+# acc_hub -> who may open hub.manamesh.org: Daniel's seats + the wall panel. Deliberately
+# Daniel-only (estate vitals + job board are an operator surface); friends' surface is
+# games.manamesh.org. Peers-append to widen (phone/laptop) — declarative, no re-key.
+resource "netbird_group" "acc_hub" {
+  name = "acc_hub"
+  peers = sort([
+    data.netbird_peer.nixmain.id,
+    data.netbird_peer.wallpi.id, # the wall panel (ADR-0062) — kiosk points at hub.manamesh.org
+  ])
+  lifecycle { create_before_destroy = true }
+}
