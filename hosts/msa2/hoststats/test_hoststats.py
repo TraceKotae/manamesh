@@ -221,6 +221,52 @@ class TestKopiaBox(unittest.TestCase):
             self.assertTrue(any("kopia box" in x for x in degraded))
 
 
+class TestKestraJobs(unittest.TestCase):
+    def _write(self, d, payload, age_s=0):
+        path = os.path.join(d, "latest.json")
+        json.dump(payload, open(path, "w"))
+        if age_s:
+            t = os.stat(path).st_mtime - age_s
+            os.utime(path, (t, t))
+        return path
+
+    def test_fresh_file_relays_running_and_next(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"running": [{"flow": "edgewalk-artifacts"}],
+                                   "next": [{"flow": "gmail-sort", "at": 1785645180}],
+                                   "degraded": []})
+            with mock.patch.object(hs, "KESTRA_STATS", path):
+                degraded = []
+                got = hs.kestra_jobs(degraded)
+            self.assertEqual(got["running"][0]["flow"], "edgewalk-artifacts")
+            self.assertEqual(degraded, [])
+
+    def test_stale_file_degrades_and_drops_ghost_jobs(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"running": [{"flow": "ghost"}], "next": []}, age_s=700)
+            with mock.patch.object(hs, "KESTRA_STATS", path):
+                degraded = []
+                got = hs.kestra_jobs(degraded)
+            self.assertIsNone(got)
+            self.assertTrue(any("stale" in x for x in degraded))
+
+    def test_collector_degraded_notes_propagate(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"running": [], "next": [],
+                                   "degraded": ["curl exit 7"]})
+            with mock.patch.object(hs, "KESTRA_STATS", path):
+                degraded = []
+                got = hs.kestra_jobs(degraded)
+            self.assertEqual(got, {"running": [], "next": []})
+            self.assertTrue(any("kestra: curl exit 7" in x for x in degraded))
+
+    def test_absent_is_silent(self):
+        with mock.patch.object(hs, "KESTRA_STATS", "/nonexistent/x.json"):
+            degraded = []
+            self.assertIsNone(hs.kestra_jobs(degraded))
+            self.assertEqual(degraded, [])
+
+
 class TestNasPool(unittest.TestCase):
     def test_frozen_mount_degrades_not_hangs(self):
         def fake_run(cmd, timeout):

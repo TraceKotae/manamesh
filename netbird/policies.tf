@@ -74,6 +74,25 @@ resource "netbird_policy" "srv_acc_kopia_stats_tcp" {
   }
 }
 
+# msa2 -> kestra:443 — the kestra-stats collector polls running executions and
+# the schedule for the hub's jobs card (hosts/msa2/kestra-stats.nix): read-only
+# API queries under the same basicAuth the UI uses; auth above L4 as always,
+# this only opens the path. host_msa2 as the source (per-host-group precedent);
+# machine-to-machine, so NO posture check.
+resource "netbird_policy" "srv_acc_kestra_stats_tcp" {
+  name    = "srv_acc_kestra_stats_tcp"
+  enabled = true
+  rule {
+    name          = "kestra-stats-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.scar_kestra.id]
+  }
+}
+
 # admin -> :22 SSH. Source is the admin group (nixmain). Destinations: the infra hosts
 # (msa2/nas/kopia) and the two control Pis (rpi5/reaper) for commissioning/maintenance,
 # frd_me_nixsurfer so nixmain can SSH Daniel's other personal NixOS workstation (the laptop),

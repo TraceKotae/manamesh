@@ -23,6 +23,7 @@
     ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card
     ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
     ./speedtest.nix # daily WAN capacity baseline (cfspeedtest) feeding the hub's saturation colors
+    ./kestra-stats.nix # Kestra running executions + schedule for the hub's jobs card
   ];
 
   # Omada stats export for the wallpi hub's network card: refreshes
@@ -40,6 +41,10 @@
   # 14-day mean feeds the hub's per-direction saturation colors via omada-stats'
   # wan.ref_* embed. Approved 2026-08-01 (upload chokes first on this line).
   manamesh.speedtest.enable = true;
+
+  # Kestra running executions + upcoming schedule for the hub's jobs card
+  # (1-min timer; hoststats relays /var/lib/kestra-stats/latest.json).
+  manamesh.kestraStats.enable = true;
 
   # ADR-0063: docker's default address pools must NEVER overlap the LAN again. The
   # built-in default carved 192.168.0.0/16 — bridges squatted LAN VLAN 1 and the wifi

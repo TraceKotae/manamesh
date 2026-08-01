@@ -46,6 +46,9 @@ NAS_STATS = "/tank/.hubstats/nas.json"
 # both if kopia ever re-enrolls.
 KOPIA_STATS_URL = "http://100.94.4.51:8731/latest.json"
 KOPIA_CACHE = "/var/lib/hoststats/kopia-cache.json"
+# Kestra jobs, written by the kestra-stats collector (1-min timer) — relayed
+# so the jobs card has ONE source and the hub pod keeps its route allowlist.
+KESTRA_STATS = "/var/lib/kestra-stats/latest.json"
 TOP_N = 8
 
 # The units the job board watches. Names, not patterns, so a rename shows up as a
@@ -323,6 +326,30 @@ def read_nas_pool(degraded: list[str]) -> dict | None:
         return None
 
 
+def kestra_jobs(degraded: list[str]) -> dict | None:
+    """Relay the kestra-stats snapshot for the jobs card.
+
+    A live collector always writes FRESH files (kestra-down = empty lists +
+    its own degraded note), so a stale mtime here means the COLLECTOR died —
+    report and drop rather than show ghost jobs on the wall. Absent = not
+    deployed / first boot: silent.
+    """
+    try:
+        if time.time() - os.stat(KESTRA_STATS).st_mtime > 600:
+            degraded.append("kestra stats stale (collector dead?)")
+            return None
+        with open(KESTRA_STATS) as fh:
+            data = json.load(fh)
+    except OSError:
+        return None
+    except ValueError:
+        degraded.append("kestra stats unparseable")
+        return None
+    for note in data.get("degraded", []):
+        degraded.append(f"kestra: {note}")
+    return {"running": data.get("running", []), "next": data.get("next", [])}
+
+
 def kopia_box(degraded: list[str]) -> dict | None:
     """The backup box's disk numbers: live when awake, cached while it sleeps.
 
@@ -404,6 +431,7 @@ def snapshot() -> dict:
         "tank": probe_tank(),
         "nas_pool": read_nas_pool(degraded),
         "kopia_box": kopia_box(degraded),
+        "kestra_jobs": kestra_jobs(degraded),
         "units": units,
         "kopia_active": kopia_active(),
         "timers": list_timers(degraded),
