@@ -1,6 +1,6 @@
 # Exact pins (ADR-0010); Renovate's pip_requirements manager bumps these.
 fastapi==0.140.13
-uvicorn[standard]==0.51.0
+uvicorn[standard]==0.52.0
 aiosqlite==0.22.1
 httpx==0.28.1
 pydantic-settings==2.14.2
