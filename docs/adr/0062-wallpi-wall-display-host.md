@@ -81,6 +81,40 @@ Platform choices, verified at pin time:
   Renovate on the wallpi repo, and the kiosk/dashboard phase itself (which will
   bring the `acc_*` grants for whatever the display reads).
 
+## Verification (as built, 2026-08-01 — the ADR-0057 post-facto section pattern)
+
+Commissioned the same day; every claim above exercised live:
+
+- Image built ON the Pi (RPi OS + Nix, `trusted-users` required for the Cachix),
+  `dd` → NVMe at ~95 MB/s, EEPROM flashed + verified (`0xf416`, `PCIE_PROBE=1`;
+  note `rpi-eeprom-config --apply` re-bases onto the apt package's default
+  EEPROM image — a harmless downgrade from a newer running build). First boot
+  ~20 s to sshd; root auto-grew 3.3 G → 234 G on the NVMe.
+- Boot-1 unattended bring-up all worked: sops via the flash-staged host key,
+  NetBird enrolled from the sops'd one-off key (peer `100.94.250.63`), mesh DNS
+  + `admin → hosts:22` live, Wi-Fi associated (SpareWiFi is its own subnet,
+  192.168.35.x). nixmain↔wallpi punches P2P; githubpi↔wallpi rides the relay
+  (192.168.0.x↔192.168.8.x cross-subnet) — acceptable for heartbeat traffic.
+- GitOps lane proven end-to-end: an empty probe commit converged unattended at
+  the next `:09/15` tick — journal: *"13 glue derivations build locally"*.
+  Generations stack under `FIRMWARE:/nixos/` (`1-default` … `3-default`).
+- **Deltas vs. the decision text** (the gate's maiden run refused its own first
+  converge — a false positive that usefully proved refusal is harmless: the
+  running generation was untouched):
+  - `initrd-linux_rpi-*` and `*-modules(-shrunk)` are host-specific ASSEMBLY
+    derivations — exempt glue, not kernel compiles (the compile drv is the bare
+    `linux_rpi-bcm2712-*`).
+  - Glue budget 25 → **200** (measured: variant switch 77, empty commit 13; a
+    full lock bump legitimately runs 100–300; an unsubstituted world is 1000+).
+  - Gate changes deploy through the OLD gate — a falsely-refusing gate wedges
+    the unattended lane; recovery is one attended `nixos-rebuild switch` (used
+    exactly once, at commissioning).
+- Measured costs on the 4 GB Pi: no-change tick = bare `git fetch`; changed-rev
+  tick ≈ 11 s CPU for eval + dry-run; cache-hit converge = downloads only.
+- Re-pin check that actually works: query the kernel narinfo on the Cachix for
+  HTTP 200. A `nix build --dry-run` as an untrusted user silently drops extra
+  substituters and reports a false "will be built" (bitten on nixmain).
+
 ## Alternatives considered
 
 - **In-repo fourth host** — parameterize `mkHost`, gate x86 modules, accept an
