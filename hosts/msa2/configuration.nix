@@ -20,7 +20,14 @@
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them (ADR-0060)
+    ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card
   ];
+
+  # Omada stats export for the wallpi hub's network card: refreshes
+  # /var/lib/omada-stats/latest.json every 2 min. Inventory/health from the OC200's
+  # Open API, WAN throughput from the gateway's SNMP counters (the Open API has no
+  # throughput endpoint on ANY controller version). See docs/runbook-omada-stats.md.
+  manamesh.omadaStats.enable = true;
 
   # ADR-0057 (2026-07-28): every workflow runs on nixci — drain the msa2 runner. OFF
   # stops the unit and gracefully DEREGISTERS the ephemeral runner (the switch's

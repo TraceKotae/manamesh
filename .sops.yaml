@@ -48,6 +48,15 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-jellyfin-refresh\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # Omada network stats (hub dashboard card): the OC200 Open API client_credentials pair
+  # + the SNMPv3 auth passphrase msa2 reads the gateway's WAN counters with. msa2 decrypts
+  # unattended at activation; the admin set recovers. NOT rpi5 — msa2 is the collector.
+  # ⚠ The Open API client secret is CREDENTIAL-BEARING beyond telemetry: on controller 6.2
+  # the `sites/{siteId}/internet` endpoint returns the ISP PPPoE password in cleartext, so
+  # leaking this pair leaks the internet account. Treat as high-value.
+  - path_regex: secrets/hosts/msa2-omada\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-deploy\.yaml$
     key_groups:
       - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]

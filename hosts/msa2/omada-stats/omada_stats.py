@@ -1,0 +1,672 @@
+#!/usr/bin/env python3
+"""omada_stats — pull network stats out of the Omada OC200 as a stable JSON snapshot.
+
+Stdlib only (matches the games-control / hoststats house style: no deps to package
+on msa2 or the Pi).
+
+Auth is the Open API `client_credentials` grant. TLS is a self-signed TP-Link cert,
+so it is PINNED by SHA-256 of the DER certificate — never verify=False. The pin is
+checked after the handshake but BEFORE any request bytes are sent, so a swapped cert
+never sees the token.
+
+WAN throughput does NOT come from the controller — no Open API version exposes it
+(verified on 5.14.26.23 and 6.2.14.11). It comes from the gateway's SNMP counters.
+See docs/runbook-omada-stats.md for how the WAN interface was identified and why the
+obvious-looking candidate is wrong.
+
+Modes:
+  --show-pin    print the controller's current cert fingerprint (no auth needed)
+  --discover    fetch the controller's own Swagger spec + probe endpoints, so the
+                endpoint set is read off THIS firmware rather than guessed
+  --snapshot    emit the stable stats snapshot (default)
+  --wan         WAN throughput right now, via SNMP only (no controller credentials)
+  --raw PATH    fetch one arbitrary API path (debugging)
+
+Config comes from the environment (or an --env-file of KEY=VALUE lines):
+  OMADA_HOST             the controller, 192.168.0.2
+  OMADA_ID               the omadacId
+  OMADA_CLIENT_ID        Open API app client id
+  OMADA_CLIENT_SECRET    Open API app client secret
+  OMADA_CERT_SHA256      pinned cert fingerprint (hex, colons optional)
+  OMADA_SNMP_HOST        the GATEWAY, addressed on the querying host's OWN subnet
+                         (msa2 -> 192.168.28.1). The router answers on every subnet
+                         it serves; 192.168.0.1 is NOT usable from msa2 because a
+                         Docker bridge owns that address locally.
+  OMADA_SNMP_USER        SNMPv3 user (authNoPriv, MD5)
+  OMADA_SNMP_AUTH_PASS   SNMPv3 auth passphrase
+  OMADA_SNMP_WAN_IFINDEX WAN ifIndex (default 1026 = eth0)
+  OMADA_SNMP_INTERVAL    minimum sampling window in seconds (default 30)
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import http.client
+import json
+import os
+import shutil
+import ssl
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import urlencode
+
+SCHEMA = "omada-stats/v1"
+TIMEOUT = 10
+
+# ⚠ NEVER add `…/sites/{siteId}/internet` to a snapshot. On controller 6.2 that
+# endpoint returns wanPortSettings.wanPortIpv4Setting.ipv4Pppoe with the ISP PPPoE
+# username AND password in CLEARTEXT. It is config, not telemetry, and it would put
+# ISP credentials into every stored snapshot and every dashboard response.
+
+
+class OmadaError(RuntimeError):
+    pass
+
+
+class CertPinError(OmadaError):
+    """The controller presented a certificate that does not match the pin."""
+
+
+# ---------------------------------------------------------------- transport
+
+
+class Controller:
+    """A pinned HTTPS connection to the controller, with Open API token handling."""
+
+    def __init__(self, host: str, omadac_id: str, client_id: str,
+                 client_secret: str, cert_sha256: str | None):
+        self.host = host
+        self.omadac_id = omadac_id
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.pin = _normalise_pin(cert_sha256) if cert_sha256 else None
+        self._token: str | None = None
+        self._token_expires_at = 0.0
+
+    # -- TLS ---------------------------------------------------------------
+
+    def _connect(self) -> http.client.HTTPSConnection:
+        # Refuse before opening a socket: with no pin there is no way to establish
+        # the controller's identity, so connecting at all is pointless.
+        if self.pin is None:
+            raise CertPinError(
+                "no certificate pin configured. Run with --show-pin and set "
+                "OMADA_CERT_SHA256 to the printed value."
+            )
+
+        # The cert is self-signed and its own trust anchor, so chain/hostname
+        # verification is meaningless here; the pin is what provides identity.
+        # Expiry is deliberately not enforced either — a pinned self-signed cert
+        # that outlives its notAfter is no weaker than it was the day before.
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+
+        conn = http.client.HTTPSConnection(self.host, 443, timeout=TIMEOUT, context=ctx)
+        conn.connect()
+
+        der = conn.sock.getpeercert(binary_form=True)
+        if der is None:  # pragma: no cover — only if the peer sends no cert at all
+            conn.close()
+            raise CertPinError("controller presented no certificate")
+        actual = hashlib.sha256(der).hexdigest()
+
+        if actual != self.pin:
+            conn.close()
+            raise CertPinError(
+                "certificate pin MISMATCH — refusing to send credentials.\n"
+                f"  expected {self.pin}\n"
+                f"  actual   {actual}\n"
+                "If the controller legitimately rotated its cert (it regenerates on "
+                "expiry), re-pin with --show-pin after confirming out-of-band."
+            )
+        return conn
+
+    def peer_fingerprint(self) -> tuple[str, str]:
+        """(sha256_hex, notAfter) of the cert currently served. No pin required."""
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        conn = http.client.HTTPSConnection(self.host, 443, timeout=TIMEOUT, context=ctx)
+        try:
+            conn.connect()
+            der = conn.sock.getpeercert(binary_form=True)
+            # getpeercert() only decodes fields when verification is on, so the
+            # human-readable notAfter is not available here; the DER hash is.
+            return hashlib.sha256(der).hexdigest(), ""
+        finally:
+            conn.close()
+
+    # -- HTTP --------------------------------------------------------------
+
+    def _request(self, method: str, path: str, *, body: Any = None,
+                 headers: dict[str, str] | None = None) -> tuple[int, Any]:
+        conn = self._connect()
+        try:
+            hdrs = {"Content-Type": "application/json", "Accept": "application/json"}
+            hdrs.update(headers or {})
+            payload = json.dumps(body).encode() if body is not None else None
+            conn.request(method, path, body=payload, headers=hdrs)
+            resp = conn.getresponse()
+            raw = resp.read()
+            try:
+                return resp.status, json.loads(raw)
+            except (ValueError, UnicodeDecodeError):
+                return resp.status, raw[:2000].decode("utf-8", "replace")
+        finally:
+            conn.close()
+
+    # -- auth --------------------------------------------------------------
+
+    def token(self) -> str:
+        if self._token and time.time() < self._token_expires_at:
+            return self._token
+
+        path = "/openapi/authorize/token?" + urlencode({"grant_type": "client_credentials"})
+        status, data = self._request("POST", path, body={
+            "omadacId": self.omadac_id,
+            "client_id": self.client_id,
+            "client_secret": self.client_secret,
+        })
+        if status != 200 or not isinstance(data, dict) or data.get("errorCode") != 0:
+            raise OmadaError(f"token request failed (HTTP {status}): {_scrub(data)}")
+
+        result = data.get("result") or {}
+        self._token = result.get("accessToken")
+        if not self._token:
+            raise OmadaError(f"token response had no accessToken: {_scrub(data)}")
+        # Refresh a minute early so a long poll can't straddle the expiry.
+        self._token_expires_at = time.time() + max(60, int(result.get("expiresIn", 7200))) - 60
+        return self._token
+
+    def get(self, path: str, **params: Any) -> Any:
+        """GET an Open API path. Retries once on 401 with a fresh token."""
+        if params:
+            path = f"{path}?{urlencode(params)}"
+        for attempt in (1, 2):
+            hdr = {"Authorization": f"AccessToken={self.token()}"}
+            status, data = self._request("GET", path, headers=hdr)
+            if status == 401 and attempt == 1:
+                self._token = None  # expired or revoked — re-auth once
+                continue
+            if status != 200:
+                raise OmadaError(f"GET {path} -> HTTP {status}: {_scrub(data)}")
+            if isinstance(data, dict) and data.get("errorCode") not in (0, None):
+                raise OmadaError(f"GET {path} -> {_scrub(data)}")
+            return data.get("result") if isinstance(data, dict) and "result" in data else data
+        raise OmadaError(f"GET {path} failed after re-auth")  # pragma: no cover
+
+    def api_base(self) -> str:
+        return f"/openapi/v1/{self.omadac_id}"
+
+
+# ---------------------------------------------------------------- SNMP (WAN rate)
+
+# The Open API exposes NO live throughput on any controller version tested (5.14.26.23
+# and 6.2.14.11), so the WAN rate comes from the gateway's SNMP interface counters.
+#
+# WAN interface = eth0, ifIndex 1026, established empirically:
+#   * a rate-capped download raised eth0 ifHCInOctets from 237 -> 1718 KB/s while
+#     eth1 ifHCOutOctets mirrored it (the router forwarding to the LAN);
+#   * download traffic ENTERS on eth0, which is what makes eth0 the WAN side.
+# `pe-wan1_poe` (ifIndex 1062) is the interface that actually holds the public IP, but
+# its counters are bypassed by hardware flow offload — it logged 1 MiB of a 49 MiB
+# transfer. Do NOT switch to it because it "looks like" the WAN; it undercounts ~50x.
+#
+# This device offsets IF-MIB indices by 1024 relative to the index used in IP-MIB's
+# ipAdEntIfIndex, which is why the public IP appears against 38 but the counters live
+# at 1062. If the gateway is ever replaced, re-derive the ifIndex with the procedure in
+# docs/runbook-omada-stats.md ("Re-deriving the WAN interface") rather than assuming.
+WAN_IFINDEX = 1026
+SNMP_OIDS = {"in": "IF-MIB::ifHCInOctets", "out": "IF-MIB::ifHCOutOctets"}
+COUNTER64 = 1 << 64
+
+
+class SnmpError(OmadaError):
+    pass
+
+
+def _snmp_get(host: str, user: str, auth_pass: str, oid: str) -> int:
+    if not shutil.which("snmpget"):
+        raise SnmpError("snmpget not found — net-snmp must be on PATH")
+    # The passphrase rides snmpget's argv, so it is world-readable in /proc for the
+    # milliseconds each query runs. Accepted: msa2 has no untrusted local users (and
+    # containers can't see host PIDs), the credential is a LAN-scoped read-only
+    # telemetry user, and the alternative — an snmp.conf with defAuthPassphrase — is
+    # booby-trapped here because THIS passphrase contains '#', net-snmp's config
+    # comment character. Do not "harden" this into a truncated-passphrase outage.
+    cmd = ["snmpget", "-v3", "-l", "authNoPriv", "-u", user, "-a", "MD5",
+           "-A", auth_pass, "-Oqv", "-t", "3", "-r", "1", host, oid]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+    except subprocess.TimeoutExpired as exc:
+        raise SnmpError(f"SNMP timeout querying {host}") from exc
+    text = (out.stdout or out.stderr).strip()
+    if out.returncode != 0 or not text.isdigit():
+        # Never echo the command: it carries the auth passphrase.
+        raise SnmpError(f"SNMP query for {oid} failed: {text[:160]}")
+    return int(text)
+
+
+def wan_rate(host: str, user: str, auth_pass: str, ifindex: int,
+             interval: float) -> dict[str, Any]:
+    """Sample the WAN counters and return the throughput over the sampled window.
+
+    The gateway refreshes these counters only every ~10-17s (measured), so a short
+    fixed window can straddle a single refresh period and read a delta of zero —
+    indistinguishable from a genuinely idle link. Instead of sleeping a fixed
+    interval, poll until the counters actually move, and only conclude "zero" once
+    they have stayed put well past the refresh period.
+    """
+    def sample() -> tuple[float, int, int]:
+        # Timestamp between the two reads so the interval brackets both counters.
+        a = _snmp_get(host, user, auth_pass, f"{SNMP_OIDS['in']}.{ifindex}")
+        t = time.monotonic()
+        b = _snmp_get(host, user, auth_pass, f"{SNMP_OIDS['out']}.{ifindex}")
+        return t, a, b
+
+    # Wait at least `interval`, then keep going (to a hard cap) until the counters
+    # move, so the window always spans a real refresh.
+    max_wait = max(interval * 2, 60.0)
+    t0, in0, out0 = sample()
+    t1, in1, out1 = t0, in0, out0
+    while True:
+        time.sleep(3)
+        t1, in1, out1 = sample()
+        elapsed = t1 - t0
+        moved = (in1 != in0) or (out1 != out0)
+        if elapsed >= interval and moved:
+            break
+        if elapsed >= max_wait:
+            break  # genuinely idle, or the agent has stopped updating
+
+    dt = t1 - t0
+    if dt <= 0:  # pragma: no cover — monotonic clock going backwards
+        raise SnmpError("non-positive sampling interval")
+
+    def delta(new: int, old: int) -> int:
+        # 64-bit counters realistically never wrap, but a gateway reboot resets them
+        # to zero, which would otherwise surface as a huge negative rate.
+        return new - old if new >= old else new + COUNTER64 - old if new < old < COUNTER64 else 0
+
+    d_in, d_out = delta(in1, in0), delta(out1, out0)
+    if in1 < in0 or out1 < out0:
+        d_in = d_out = 0  # counter reset (gateway reboot) — report zero, not garbage
+
+    return {
+        "source": "snmp",
+        "interface": "eth0",
+        "ifindex": ifindex,
+        "sample_seconds": round(dt, 2),
+        # True only if the counters never moved: the link really was idle for the
+        # whole window. Distinguishes a real zero from a too-short sample.
+        "counters_static": d_in == 0 and d_out == 0,
+        "down_bps": round(d_in * 8 / dt),
+        "up_bps": round(d_out * 8 / dt),
+        "down_bytes_per_s": round(d_in / dt),
+        "up_bytes_per_s": round(d_out / dt),
+        "counters": {"in_octets": in1, "out_octets": out1},
+    }
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def _normalise_pin(value: str) -> str:
+    return value.replace(":", "").replace(" ", "").strip().lower()
+
+
+def _scrub(data: Any) -> str:
+    """Render an API payload for an error message without leaking the secret."""
+    text = json.dumps(data) if not isinstance(data, str) else data
+    for secret in filter(None, (os.environ.get("OMADA_CLIENT_SECRET"),
+                                os.environ.get("OMADA_CLIENT_ID"))):
+        text = text.replace(secret, "***")
+    return text[:600]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _pick(d: dict, *names, default=None):
+    """First present key among `names` — the Open API is inconsistent about casing."""
+    for n in names:
+        if isinstance(d, dict) and d.get(n) is not None:
+            return d[n]
+    return default
+
+
+def _rows(result: Any) -> list[dict]:
+    """Unwrap the paged `{data:[...]}` envelope the Open API uses for lists."""
+    if isinstance(result, dict):
+        for key in ("data", "list", "records"):
+            if isinstance(result.get(key), list):
+                return result[key]
+        return []
+    return result if isinstance(result, list) else []
+
+
+# ---------------------------------------------------------------- modes
+
+
+def mode_show_pin(ctrl: Controller) -> int:
+    fp, _ = ctrl.peer_fingerprint()
+    print(f"host            {ctrl.host}")
+    print(f"cert sha256     {fp}")
+    print()
+    print("Set this as the pin:")
+    print(f"  OMADA_CERT_SHA256={fp}")
+    return 0
+
+
+def mode_raw(ctrl: Controller, path: str) -> int:
+    if not path.startswith("/"):
+        path = f"{ctrl.api_base()}/{path.lstrip('/')}"
+    print(json.dumps(ctrl.get(path), indent=2))
+    return 0
+
+
+def mode_discover(ctrl: Controller) -> int:
+    """Read the endpoint set off this controller rather than guessing it."""
+    # Authenticate up front and let a failure propagate. The per-probe handlers
+    # below deliberately swallow errors so one dead endpoint can't hide the rest —
+    # which would otherwise turn a bad-credentials run into an empty report that
+    # reads as "this firmware serves nothing". Auth must fail loudly instead.
+    ctrl.token()
+
+    out: dict[str, Any] = {"host": ctrl.host, "collected_at": _now()}
+
+    # 1. The controller serves its own Swagger spec — authoritative for this firmware.
+    spec_paths: list[str] = []
+    for candidate in ("/openapi/v3/api-docs", "/openapi/v2/api-docs"):
+        try:
+            spec = ctrl.get(candidate)
+        except OmadaError:
+            continue
+        if isinstance(spec, dict) and isinstance(spec.get("paths"), dict):
+            out["spec_source"] = candidate
+            out["spec_title"] = (spec.get("info") or {}).get("title")
+            for p, methods in sorted(spec["paths"].items()):
+                if isinstance(methods, dict) and "get" in methods:
+                    summary = (methods["get"] or {}).get("summary", "")
+                    spec_paths.append(f"{p}  —  {summary}".rstrip(" —"))
+            break
+    out["get_endpoints"] = spec_paths
+    out["get_endpoint_count"] = len(spec_paths)
+
+    # 2. Sites — needed for every site-scoped call, and proves the token works.
+    try:
+        sites = _rows(ctrl.get(f"{ctrl.api_base()}/sites", page=1, pageSize=100))
+        out["sites"] = [{"siteId": _pick(s, "siteId", "id"),
+                         "name": _pick(s, "name", "siteName")} for s in sites]
+    except OmadaError as exc:
+        out["sites_error"] = str(exc)
+
+    # 3. Probe the endpoints the dashboard card actually needs, and record which
+    #    ones this firmware answers — the guessing stops here.
+    site_id = (out.get("sites") or [{}])[0].get("siteId")
+    if site_id:
+        base = f"{ctrl.api_base()}/sites/{site_id}"
+        probes = {
+            "devices": (f"{base}/devices", {}),
+            "clients": (f"{base}/clients", {"page": 1, "pageSize": 1}),
+            "gateways": (f"{base}/gateways", {}),
+            "dashboard/overview-diagram": (f"{base}/dashboard/overview-diagram", {}),
+            "dashboard/network-summary": (f"{base}/dashboard/network-summary", {}),
+            "statistics": (f"{base}/statistics", {}),
+        }
+        results = {}
+        for label, (path, params) in probes.items():
+            try:
+                data = ctrl.get(path, **params)
+                rows = _rows(data)
+                results[label] = {
+                    "ok": True,
+                    "rows": len(rows) if rows else None,
+                    "sample_keys": sorted(rows[0].keys())[:25] if rows else (
+                        sorted(data.keys())[:25] if isinstance(data, dict) else None),
+                }
+            except OmadaError as exc:
+                results[label] = {"ok": False, "error": str(exc)[:200]}
+        out["probes"] = results
+
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+# Device `status` is an int enum. 1 == connected is confirmed live against all three
+# adopted devices; the rest are left as raw ints rather than guessed at.
+STATUS_CONNECTED = 1
+
+# `connectType` on a client: 0 == wireless, 2 == wired (confirmed against the
+# wired/wireless split that overview-diagram reports for the same site).
+CONNECT_WIRELESS = 0
+
+
+def _emit(payload: dict[str, Any], output: str | None) -> None:
+    """stdout, or an atomic replace so a reader never sees a half-written file."""
+    text = json.dumps(payload, indent=2)
+    if not output:
+        print(text)
+        return
+    tmp = f"{output}.tmp"
+    with open(tmp, "w") as fh:
+        fh.write(text + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, output)
+
+
+def mode_snapshot(ctrl: Controller, site_filter: str | None,
+                  output: str | None = None) -> int:
+    """The stable contract: one JSON object per invocation, safe to ingest.
+
+    Every endpoint used here was verified live against controller 5.14.26.23.
+    """
+    snap: dict[str, Any] = {
+        "schema": SCHEMA,
+        "collected_at": _now(),
+        "controller": {"host": ctrl.host, "omadac_id": ctrl.omadac_id},
+        "degraded": [],
+    }
+
+    sites = _rows(ctrl.get(f"{ctrl.api_base()}/sites", page=1, pageSize=100))
+    chosen = None
+    for s in sites:
+        name = _pick(s, "name", "siteName")
+        if site_filter is None or site_filter in (name, _pick(s, "siteId", "id")):
+            chosen = s
+            break
+    if chosen is None:
+        raise OmadaError(f"no site matched {site_filter!r}; saw {[_pick(s,'name') for s in sites]}")
+
+    site_id = _pick(chosen, "siteId", "id")
+    snap["site"] = {"id": site_id, "name": _pick(chosen, "name", "siteName")}
+    base = f"{ctrl.api_base()}/sites/{site_id}"
+
+    # -- devices. The bare path 400s: pagination is mandatory, not optional.
+    devices: list[dict] = []
+    gateway_mac = None
+    for d in _rows(ctrl.get(f"{base}/devices", page=1, pageSize=100)):
+        dev = {
+            "name": _pick(d, "name"),
+            "mac": _pick(d, "mac"),
+            "model": _pick(d, "model"),
+            "type": _pick(d, "type"),
+            "ip": _pick(d, "ip"),
+            "status": _pick(d, "status"),
+            "connected": _pick(d, "status") == STATUS_CONNECTED,
+            "cpu_pct": _pick(d, "cpuUtil"),
+            "mem_pct": _pick(d, "memUtil"),
+            # NB: `uptime` is a human string ("1h 42m 35s"), not a number.
+            "uptime": _pick(d, "uptime"),
+        }
+        devices.append({k: v for k, v in dev.items() if v is not None})
+        if str(_pick(d, "type", default="")).lower() == "gateway":
+            gateway_mac = _pick(d, "mac")
+    snap["devices"] = devices
+
+    # -- the site rollup: client counts + device health + PoE draw, one call.
+    overview = ctrl.get(f"{base}/dashboard/overview-diagram") or {}
+    snap["overview"] = {
+        "clients_total": overview.get("totalClientNum"),
+        "clients_wired": overview.get("wiredClientNum"),
+        "clients_wireless": overview.get("wirelessClientNum"),
+        "clients_guest": overview.get("guestNum"),
+        "devices_connected": sum(overview.get(k, 0) for k in
+                                 ("connectedGatewayNum", "connectedSwitchNum", "connectedApNum")),
+        "devices_disconnected": sum(overview.get(k, 0) for k in
+                                    ("disconnectedGatewayNum", "disconnectedSwitchNum",
+                                     "disconnectedApNum")),
+        "ports_total": overview.get("totalPorts"),
+        "ports_available": overview.get("availablePorts"),
+        "poe_watts": overview.get("powerConsumption"),
+        "net_usage": overview.get("netUsage"),
+        "net_capacity": overview.get("netCapacity"),
+    }
+
+    # -- gateway health. This endpoint carries NO traffic counters (verified on both
+    #    5.14 and 6.2) — it is here for temperature, which nothing else reports.
+    #    NB: deliberately NOT fetching `{base}/internet`; see the warning at the top.
+    if gateway_mac:
+        try:
+            gw = ctrl.get(f"{base}/gateways/{gateway_mac}")
+            snap["gateway"] = {"model": _pick(gw, "showModel"),
+                               "firmware": _pick(gw, "firmwareVersion"),
+                               "temp_c": _pick(gw, "temp"),
+                               "uptime": _pick(gw, "uptime")}
+        except OmadaError as exc:
+            snap["degraded"].append(f"gateway detail unavailable ({str(exc)[:120]})")
+
+    # -- WAN throughput, from SNMP. This is the only real source; see the SNMP block.
+    snap["wan"] = None
+    snmp_host = os.environ.get("OMADA_SNMP_HOST")
+    snmp_user = os.environ.get("OMADA_SNMP_USER")
+    snmp_pass = os.environ.get("OMADA_SNMP_AUTH_PASS")
+    if snmp_host and snmp_user and snmp_pass:
+        try:
+            snap["wan"] = wan_rate(snmp_host, snmp_user, snmp_pass,
+                                   int(os.environ.get("OMADA_SNMP_WAN_IFINDEX", WAN_IFINDEX)),
+                                   float(os.environ.get("OMADA_SNMP_INTERVAL", 30)))
+        except SnmpError as exc:
+            snap["degraded"].append(f"SNMP WAN rate unavailable ({exc})")
+    else:
+        snap["degraded"].append("SNMP not configured — no true WAN throughput")
+
+    clients_env = ctrl.get(f"{base}/clients", page=1, pageSize=500)
+    rows = _rows(clients_env)
+    snap["clients"] = {
+        "total": _pick(clients_env, "totalRows") if isinstance(clients_env, dict) else len(rows),
+        "wireless": sum(1 for r in rows if r.get("connectType") == CONNECT_WIRELESS),
+        "guest": sum(1 for r in rows if r.get("guest")),
+        "activity_bps_sum": sum(r.get("activity") or 0 for r in rows),
+        "traffic_down_bytes": sum(r.get("trafficDown") or 0 for r in rows),
+        "traffic_up_bytes": sum(r.get("trafficUp") or 0 for r in rows),
+    }
+    # Top talkers are useful in their own right ("who is using it"), but note that
+    # `activity` is LAN-side: it counts LAN-internal traffic and on this site the
+    # busiest talker is often the controller itself. It is NOT a WAN substitute.
+    talkers = sorted(rows, key=lambda r: r.get("activity") or 0, reverse=True)
+    snap["clients"]["top_talkers"] = [
+        {"name": t.get("hostName") or t.get("name"), "ip": t.get("ip"),
+         "activity_bps": t.get("activity")}
+        for t in talkers[:3] if (t.get("activity") or 0) > 0
+    ]
+
+    _emit(snap, output)
+    return 0
+
+
+# ---------------------------------------------------------------- entry
+
+
+def load_env_file(path: str) -> None:
+    with open(path) as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--show-pin", action="store_true",
+                      help="print the cert fingerprint to pin (no credentials needed)")
+    mode.add_argument("--discover", action="store_true",
+                      help="enumerate the endpoints this firmware actually serves")
+    mode.add_argument("--snapshot", action="store_true", help="emit the stats snapshot (default)")
+    mode.add_argument("--raw", metavar="PATH", help="GET one API path and print it")
+    mode.add_argument("--wan", action="store_true",
+                      help="WAN throughput right now, via SNMP (no Open API call)")
+    ap.add_argument("--output", metavar="PATH",
+                    help="write the snapshot to PATH atomically instead of stdout")
+    ap.add_argument("--interval", type=float, default=30,
+                    help="--wan minimum sampling window in seconds (default 30)")
+    ap.add_argument("--env-file", help="file of KEY=VALUE config lines")
+    ap.add_argument("--site", help="site name or id (default: the first site)")
+    args = ap.parse_args(argv)
+
+    if args.env_file:
+        load_env_file(args.env_file)
+
+    # --wan talks only to the gateway over SNMP; it needs no controller credentials.
+    if args.wan:
+        missing = [k for k in ("OMADA_SNMP_HOST", "OMADA_SNMP_USER", "OMADA_SNMP_AUTH_PASS")
+                   if not os.environ.get(k)]
+        if missing:
+            print(f"missing SNMP config: {', '.join(missing)}", file=sys.stderr)
+            return 2
+        try:
+            print(json.dumps(wan_rate(
+                os.environ["OMADA_SNMP_HOST"], os.environ["OMADA_SNMP_USER"],
+                os.environ["OMADA_SNMP_AUTH_PASS"],
+                int(os.environ.get("OMADA_SNMP_WAN_IFINDEX", WAN_IFINDEX)),
+                args.interval), indent=2))
+            return 0
+        except SnmpError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+
+    host = os.environ.get("OMADA_HOST")
+    if not host:
+        print("OMADA_HOST is not set (see --help)", file=sys.stderr)
+        return 2
+
+    ctrl = Controller(
+        host=host,
+        omadac_id=os.environ.get("OMADA_ID", ""),
+        client_id=os.environ.get("OMADA_CLIENT_ID", ""),
+        client_secret=os.environ.get("OMADA_CLIENT_SECRET", ""),
+        cert_sha256=os.environ.get("OMADA_CERT_SHA256"),
+    )
+
+    try:
+        if args.show_pin:
+            return mode_show_pin(ctrl)
+        if args.raw:
+            return mode_raw(ctrl, args.raw)
+        if args.discover:
+            return mode_discover(ctrl)
+        return mode_snapshot(ctrl, args.site, args.output)
+    except CertPinError as exc:
+        print(f"TLS PIN ERROR: {exc}", file=sys.stderr)
+        return 4
+    except OmadaError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"ERROR: cannot reach {host}: {exc}", file=sys.stderr)
+        return 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
