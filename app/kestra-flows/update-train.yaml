@@ -451,12 +451,23 @@ tasks:
           age = (NOW - seen_at).total_seconds() / 60
           if age >= SOAK_MIN and deploys_fresh_since(seen_at):
               cmp = gh("/repos/%s/compare/%s...%s" % (REPO, last, deploy_sha))
-              titles = [c["commit"]["message"].split("\n")[0]
-                        for c in cmp.get("commits", [])][:6]
+              all_titles = [c["commit"]["message"].split("\n")[0]
+                            for c in cmp.get("commits", [])]
+              titles = all_titles[:6]
               # §1: foreign build-input landings owe pins too — the watchdog is exactly for
               # the two-phase chain a human starts and the GitLab rebuild silently drops.
+              # But a batch that already CARRIES its own pin owes nothing: attended
+              # two-phase lands both merges inside one soak (or verification runs late —
+              # overnight gap, estate downtime), the pin's commit then PREDATES the debt's
+              # `since`, and the §1 scan (commits?since=<debt.since>) could never see it
+              # → guaranteed false silent-drift page (2026-08-01, storm-night nextcloud
+              # batch #669+#688). The compare is CUMULATIVE (last verified tip → deploy),
+              # so any pin merged before this verification is necessarily in all_titles;
+              # same prefix semantics as the §1 settle (pin/tts-app settles tts).
               owed = {p["filename"].split("/")[1] for p in cmp.get("files", [])
                       if image_input(p["filename"])}
+              owed = {s for s in owed
+                      if not any(t.startswith("chore(pin): " + s) for t in all_titles)}
               if owed:
                   state["await_pins"] = ([w for w in state.get("await_pins") or []
                                           if w["svc"] not in owed]
