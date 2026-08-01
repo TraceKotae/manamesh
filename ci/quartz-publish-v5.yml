@@ -41,7 +41,7 @@ publish:
           - vault/**/*
           - quartz.config.yaml
           - quartz.lock.json
-  image: registry.manamesh.org/manamesh/manamesh/quartz-builder:24840402@sha256:a8613d2b1fb4bb6df0233cac6282bd6221c6ecaedaede58793540129cb59897a
+  image: registry.manamesh.org/manamesh/manamesh/quartz-builder:87effc89@sha256:7b01d5ead402aeeb4cce874e099d82cff1775af1404744b23ef60890859125bf
   timeout: 1h
   variables:
     GIT_LFS_SKIP_SMUDGE: "1"
