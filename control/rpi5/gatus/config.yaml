@@ -126,6 +126,16 @@ endpoints:
       - type: email
       - type: ntfy
 
+  - name: hub
+    group: services
+    url: "https://hub.manamesh.org/"                   # the wall/desk dashboard shell (ADR-0062; its data cards degrade per-source client-side)
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: jellyfin
     group: services
     url: "https://jellyfin.manamesh.org/health"        # Jellyfin liveness — 200 "Healthy", unauthenticated (works pre-setup)
@@ -656,16 +666,6 @@ external-endpoints:
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
       interval: 26h
-    alerts:
-      - type: email
-      - type: ntfy
-
-  - name: hub
-    group: services
-    url: "https://hub.manamesh.org/"                   # the wall/desk dashboard shell (static; its data cards degrade per-source client-side)
-    interval: 2m
-    conditions:
-      - "[STATUS] == 200"
     alerts:
       - type: email
       - type: ntfy
