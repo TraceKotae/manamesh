@@ -285,12 +285,17 @@ def active_services() -> set[str]:
     """Currently active/activating service unit names, in ONE systemctl call.
 
     Only consulted for timer-activated units — all oneshots on this host, so
-    membership means "mid-run", not a long-lived daemon false-positive.
+    membership means "mid-run", not a long-lived daemon false-positive. The
+    one systematic false positive is US: this collector observes the system
+    from inside its own service, so hoststats.service is always active here —
+    the wall showed "vitals refresh" pulsing around the clock (Daniel,
+    2026-08-01) — and gets excluded.
     """
     try:
         out = _run(["systemctl", "list-units", "--type=service",
                     "--state=active,activating", "--plain", "--no-legend"], timeout=5)
-        return {l.split()[0] for l in out.stdout.splitlines() if l.strip()}
+        return {u for l in out.stdout.splitlines() if l.strip()
+                and (u := l.split()[0]) != "hoststats.service"}
     except (subprocess.TimeoutExpired, OSError):
         return set()
 

@@ -118,36 +118,56 @@ async function pollEstate() {
 // (below). One card, one data source (/api/host): a timer row lights up while
 // its service runs (the collector's `running` flag), then drops back into the
 // queue — nothing is shown when idle (no filler chips; Daniel 2026-08-01).
-// Colors do the talking (no relative-time text): big jobs amber, routine ticks
-// dim, running rows pulse. Curation lives HERE so tweaks ride the ETag
-// self-reload, never a host switch; a timer this map doesn't know surfaces
-// with its raw unit name in the big tier (self-surfacing, never hidden).
+//
+// FILTERED to load-relevant work (round 3, Daniel: "whats interesting to me is
+// mainly stuff that can slow down msa2"): known-routine plumbing renders
+// NOWHERE (the map below classifies it away), the queue keeps only major jobs
+// + daily-or-rarer kestra flows, and unscheduled heavy work (whisper, kokoro,
+// gitlab builds) surfaces in RUNNING via container CPU — anything ≥50% of a
+// core pulses, no per-service plumbing needed. A timer the map doesn't know
+// still surfaces raw as major (self-surfacing, never silently hidden).
 const TIMERS = {
-  "manamesh-deploy-pull.timer": { label: "deploy check" },
-  "hoststats.timer": { label: "vitals refresh" },
-  "omada-stats.timer": { label: "network poll" },
-  "health-publisher.timer": { label: "health push" },
-  "gitlab-mirror.timer": { label: "gitlab mirror" },
-  "recording-ingest.timer": { label: "recording ingest" },
-  "tts-lane-reporter.timer": { label: "tts lane report" },
-  "ytqueue-lane-reporter.timer": { label: "ytqueue lane report" },
-  "ytqueue-jellyfin-rescan.timer": { label: "jellyfin rescan" },
-  "ytqueue-prune.timer": { label: "ytqueue prune" },
-  "logrotate.timer": { label: "logrotate" },
-  "systemd-tmpfiles-clean.timer": { label: "tmpfiles clean" },
-  "backup-reporter.timer": { label: "backup report → gatus" },
-  "edgewalk-ci-retention.timer": { label: "CI artifact retention" },
-  "acme-order-renew-manamesh.org.timer": { label: "TLS renew check" },
-  "nixcache-build.timer": { label: "nixcache builder" },
-  "nix-gc.timer": { label: "nix store cleanup", impact: "frees old generations", big: true },
-  "fstrim.timer": { label: "SSD trim", impact: "brief I/O load", big: true },
-  "speedtest.timer": { label: "WAN speed baseline", impact: "line saturated ~1 min", big: true },
+  // major — can slow the box / pauses services; these render.
+  "nix-gc.timer": { label: "nix store cleanup", impact: "frees old generations", major: true },
+  "fstrim.timer": { label: "SSD trim", impact: "brief I/O load", major: true },
+  "speedtest.timer": { label: "WAN speed baseline", impact: "line saturated ~1 min", major: true },
+  "nixcache-build.timer": { label: "nixcache builder", major: true, runningOnly: true },
+  // known-routine plumbing — classified so it renders NOWHERE (neither queue
+  // nor running); an unlisted unit is NOT plumbing and surfaces as major.
+  "manamesh-deploy-pull.timer": {},
+  "hoststats.timer": {},
+  "omada-stats.timer": {},
+  "kestra-stats.timer": {},
+  "health-publisher.timer": {},
+  "gitlab-mirror.timer": {},
+  "recording-ingest.timer": {},
+  "tts-lane-reporter.timer": {},
+  "ytqueue-lane-reporter.timer": {},
+  "ytqueue-jellyfin-rescan.timer": {},
+  "ytqueue-prune.timer": {},
+  "logrotate.timer": {},
+  "systemd-tmpfiles-clean.timer": {},
+  "backup-reporter.timer": {},
+  "edgewalk-ci-retention.timer": {},
+  "acme-order-renew-manamesh.org.timer": {},
 };
+
+// A kestra trigger joins the queue only at daily-or-rarer cadence: sub-daily
+// cron (minute or hour field wildcarded/stepped) = a sync lane, not an event.
+// Unknown/missing cron stays visible (self-surfacing). Running executions are
+// NOT filtered — real work shows regardless of its schedule.
+function subDaily(cron) {
+  if (!cron) return false;
+  const f = String(cron).trim().split(/\s+/);
+  if (f.length < 2) return false;
+  return /[*/]/.test(f[0]) || /[*/]/.test(f[1]);
+}
 
 const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
   { hour: "2-digit", minute: "2-digit", timeZone: TZ });
 
-// -> { running: [{label, big}], queue: [{at, label, impact, big}] }
+// -> { running: [{label}], queue: [{at, label, impact}] } — everything that
+// renders is load-relevant; classification happened above.
 function jobRows(d) {
   const now = Date.now() / 1000;
   const timers = (d.timers ?? []).filter((t) => t.unit);
@@ -162,34 +182,46 @@ function jobRows(d) {
   const backupTimers = timers.filter((t) => t.unit.startsWith("kopia-backup-"));
   if (kopia.length || backupTimers.some((t) => t.running)) {
     const names = kopia.map((u) => u.replace("kopia-backup-", "").replace(".service", ""));
-    running.push({ label: `backup: ${names.join(", ") || "…"}`, big: true });
+    running.push({ label: `backup: ${names.join(", ") || "…"}` });
   } else if (backupTimers.length) {
     const at = Math.min(...backupTimers.map((t) => t.next).filter(Boolean));
     queue.push({ at, label: `nightly backups · ${backupTimers.length} services`,
-      impact: "each service pauses briefly", big: true });
+      impact: "each service pauses briefly" });
   }
 
   for (const t of timers) {
     if (t.unit.startsWith("kopia-backup-")) continue;
     const k = TIMERS[t.unit];
+    if (k && !k.major) continue; // known-routine plumbing: renders nowhere
     const row = { label: k ? k.label : t.unit.replace(/\.timer$/, ""),
-      impact: k?.impact ?? "", big: k ? !!k.big : true };
+      impact: k?.impact ?? "", raw: !k };
     if (t.running) running.push(row);
-    else if (t.next && t.next < now + 26 * 3600) queue.push({ ...row, at: t.next });
-  }
-
-  // Not timer-driven, but very much a running job when active:
-  if (d.units?.deploy_apply === "active") running.push({ label: "deploy APPLY", big: true });
-  // Future feeds render the moment their collectors exist (kestra / nixci):
-  for (const j of d.kestra_jobs?.running ?? []) {
-    running.push({ label: `kestra: ${j.flow ?? j.id ?? "?"}`, big: true });
-  }
-  for (const j of d.kestra_jobs?.next ?? []) {
-    if (j.at && j.at < now + 26 * 3600) {
-      queue.push({ at: j.at, label: `kestra: ${j.flow ?? "?"}`, impact: j.impact ?? "", big: true });
+    else if (!k?.runningOnly && t.next && t.next < now + 26 * 3600) {
+      queue.push({ ...row, at: t.next });
     }
   }
-  if (d.nixci?.ci_job_running) running.push({ label: "CI job (nixci)", big: true });
+
+  // Not timer-driven, but very much running jobs when active:
+  if (d.units?.deploy_apply === "active") running.push({ label: "deploy APPLY" });
+  for (const j of d.kestra_jobs?.running ?? []) {
+    running.push({ label: `kestra: ${j.flow ?? j.id ?? "?"}` });
+  }
+  // Unscheduled heavy work (whisper, kokoro, gitlab build containers, …):
+  // any container burning ≥50% of a core IS a running job. Generic on
+  // purpose — event-driven pipelines need no per-service wiring here.
+  for (const c of d.containers?.top ?? []) {
+    if ((c.cpu_pct ?? 0) >= 50) {
+      running.push({ label: `${c.name} · ${c.cpu_pct.toFixed(0)}% cpu` });
+    }
+  }
+  if (d.nixci?.ci_job_running) running.push({ label: "CI job (nixci)" });
+
+  for (const j of d.kestra_jobs?.next ?? []) {
+    if (subDaily(j.cron)) continue; // sync lanes out, daily briefings in
+    if (j.at && j.at < now + 26 * 3600) {
+      queue.push({ at: j.at, label: `kestra: ${j.flow ?? "?"}`, impact: j.impact ?? "" });
+    }
+  }
 
   queue.sort((a, b) => a.at - b.at);
   return { running, queue: queue.slice(0, 12) };
@@ -200,7 +232,7 @@ function renderJobs(d) {
   $("jobs-running").innerHTML = running.map((r) => `
     <div class="runrow"><span class="pulse"></span><span class="what">${esc(r.label)}</span></div>`).join("");
   $("jobs-sched").innerHTML = queue.map((r) => `
-    <div class="schedrow ${r.big ? "big" : "routine"}">
+    <div class="schedrow${r.raw ? " raw" : ""}">
       <span class="when">${fmtT(r.at)}</span>
       <span class="what">${esc(r.label)}</span>
       <span class="impact">${esc(r.impact)}</span>

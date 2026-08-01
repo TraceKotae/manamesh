@@ -112,8 +112,11 @@ h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacin
 .schedrow .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedrow .impact { color: var(--dim); font-size: 11px; text-align: right; white-space: nowrap;
                     overflow: hidden; text-overflow: ellipsis; justify-self: end; }
-.schedrow.big .what { color: var(--amber); }
-.schedrow.routine .what { color: var(--dim); }
+/* Every row that renders is load-relevant (the JS map filters plumbing away),
+   so no tier colors — amber marks only UNKNOWN units that self-surfaced.
+   NB: the tier class was originally literally `big`, colliding with the global
+   44px .big (estate hero / WAN number) — the "huge text" bug. */
+.schedrow.raw .what { color: var(--amber); }
 
 /* containers table */
 table.cont { width: 100%; border-collapse: collapse; font-size: 13px; }

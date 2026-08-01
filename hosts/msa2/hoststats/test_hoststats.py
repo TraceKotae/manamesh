@@ -158,6 +158,17 @@ class TestTimers(unittest.TestCase):
         self.assertEqual(got[1]["next"], None)
         self.assertEqual(got[1]["last"], None)
 
+    def test_collector_never_observes_itself_as_running(self):
+        # hoststats snapshots from INSIDE its own service run — without the
+        # exclusion the wall showed "vitals refresh" pulsing forever.
+        def fake_run(cmd, timeout):
+            out = ("hoststats.service loaded active running Refresh\n"
+                   "nix-gc.service loaded active running GC\n")
+            return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+        with mock.patch.object(hs, "_run", side_effect=fake_run):
+            got = hs.active_services()
+        self.assertEqual(got, {"nix-gc.service"})
+
     def test_running_flag_lights_while_the_service_is_active(self):
         text = json.dumps([
             {"next": 1785616800000000, "unit": "kopia-backup-matrix.timer",

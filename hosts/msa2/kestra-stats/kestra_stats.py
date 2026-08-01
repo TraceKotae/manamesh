@@ -63,11 +63,12 @@ def parse_running(payload: dict) -> list[dict]:
 
 
 def parse_next(payload: dict) -> list[dict]:
-    """triggers/search -> [{flow, trigger, at}] (epoch s), soonest first.
+    """triggers/search -> [{flow, trigger, at, cron}] (epoch s), soonest first.
 
     Only enabled triggers that actually carry a nextExecutionDate count —
     webhook/flow triggers have no schedule and disabled flows must not haunt
-    the wall's queue.
+    the wall's queue. `cron` ships verbatim so the PAGE can filter by cadence
+    (sub-daily sync lanes out, daily briefings in) — curation stays hub-side.
     """
     out = []
     for r in payload.get("results", []):
@@ -75,7 +76,8 @@ def parse_next(payload: dict) -> list[dict]:
         at = iso_to_epoch(ctx.get("nextExecutionDate"))
         if ctx.get("disabled") or at is None:
             continue
-        out.append({"flow": ctx.get("flowId"), "trigger": ctx.get("triggerId"), "at": at})
+        out.append({"flow": ctx.get("flowId"), "trigger": ctx.get("triggerId"),
+                    "at": at, "cron": r.get("abstractTrigger", {}).get("cron")})
     return out
 
 

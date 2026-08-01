@@ -42,7 +42,8 @@ class TestParsers(unittest.TestCase):
 
     def test_next_skips_disabled_and_schedule_less(self):
         payload = {"results": [
-            {"triggerContext": {"flowId": "calendar-agenda", "triggerId": "daily_morning",
+            {"abstractTrigger": {"cron": "35 6 * * *"},
+             "triggerContext": {"flowId": "calendar-agenda", "triggerId": "daily_morning",
                                 "nextExecutionDate": "2026-08-02T06:35:00+02:00",
                                 "disabled": False}},
             {"triggerContext": {"flowId": "off-flow", "triggerId": "t",
@@ -52,7 +53,7 @@ class TestParsers(unittest.TestCase):
         ]}
         got = ks.parse_next(payload)
         self.assertEqual(got, [{"flow": "calendar-agenda", "trigger": "daily_morning",
-                                "at": 1785645300}])
+                                "at": 1785645300, "cron": "35 6 * * *"}])
 
 
 class TestFetch(unittest.TestCase):
