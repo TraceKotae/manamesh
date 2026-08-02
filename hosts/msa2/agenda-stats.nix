@@ -13,6 +13,11 @@
 #     problem to solve here; the collector uses urllib and keeps every token in-process,
 #     out of argv (/proc/<pid>/cmdline is world-readable).
 #
+# ⭐ The reused sops keys hold BASE64, not raw credentials — they are shared with
+# Kestra, which mandates base64-encoded secret values. Hence the _B64 variable names
+# and the decode in the collector. v1 shipped them verbatim and both APIs answered
+# 401 on the wall; the per-source `degraded` notes are what made that legible.
+#
 # Secrets are REUSED, none are new: the same calendar.readonly refresh token the
 # mailmesh briefing lane already uses (it can never write a calendar) and the same
 # Todoist token taskmesh already holds. If the refresh token rots, this and
@@ -51,10 +56,10 @@ in
     sops.secrets."taskmesh_todoist_token".sopsFile = ../../app/taskmesh/secrets.yaml;
 
     sops.templates."agenda-stats.env".content = ''
-      AGENDA_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
-      AGENDA_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
-      AGENDA_CALENDAR_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_calendar_refresh_token"}
-      AGENDA_TODOIST_TOKEN=${config.sops.placeholder."taskmesh_todoist_token"}
+      AGENDA_GOOGLE_CLIENT_ID_B64=${config.sops.placeholder."mailmesh_google_client_id"}
+      AGENDA_GOOGLE_CLIENT_SECRET_B64=${config.sops.placeholder."mailmesh_google_client_secret"}
+      AGENDA_CALENDAR_REFRESH_TOKEN_B64=${config.sops.placeholder."mailmesh_calendar_refresh_token"}
+      AGENDA_TODOIST_TOKEN_B64=${config.sops.placeholder."taskmesh_todoist_token"}
     '';
 
     environment.systemPackages = [ agenda-stats ];

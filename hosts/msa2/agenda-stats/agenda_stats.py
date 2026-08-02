@@ -36,6 +36,8 @@ renders in Europe/Berlin because estate hosts run UTC and humans do not.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import json
 import os
 import urllib.error
@@ -224,6 +226,29 @@ def fetch_tasks(token: str) -> list[dict]:
 # ---------------------------------------------------------------- plumbing
 
 
+def env_b64(name: str) -> str:
+    """Read a BASE64-encoded secret from the environment and decode it.
+
+    ⭐ These four secrets are SHARED WITH KESTRA, and Kestra mandates base64-encoded
+    secret values — so the sops keys themselves hold base64, not the raw credential.
+    Reusing them (rather than minting duplicates that could drift apart) means decoding
+    here. The `_B64` suffix on every variable name keeps that contract visible at both
+    ends instead of being a silent property of the value.
+
+    Learned the hard way: v1 of this collector used the values verbatim and both APIs
+    answered 401 on the wall. It was only obvious because per-source `degraded` notes
+    name which half died — a collector that failed silently would have shown a plausible
+    empty day instead.
+    """
+    raw = os.environ[name]
+    try:
+        return base64.b64decode(raw, validate=True).decode().strip()
+    except (binascii.Error, UnicodeDecodeError) as exc:
+        raise SourceError(
+            f"{name} is not valid base64 ({exc}); these sops keys are shared with "
+            "Kestra and are stored base64-encoded") from None
+
+
 def load_env_file(path: str) -> None:
     """KEY=VALUE lines -> os.environ (parsed, never `source`d — the omada-stats rule)."""
     with open(path) as fh:
@@ -265,15 +290,15 @@ def snapshot(now: datetime | None = None) -> dict:
 
     # Per-source isolation: a dead Google token must not cost the task counts.
     try:
-        token = access_token(os.environ["AGENDA_GOOGLE_CLIENT_ID"],
-                             os.environ["AGENDA_GOOGLE_CLIENT_SECRET"],
-                             os.environ["AGENDA_CALENDAR_REFRESH_TOKEN"])
+        token = access_token(env_b64("AGENDA_GOOGLE_CLIENT_ID_B64"),
+                             env_b64("AGENDA_GOOGLE_CLIENT_SECRET_B64"),
+                             env_b64("AGENDA_CALENDAR_REFRESH_TOKEN_B64"))
         snap["events"] = fetch_events(token, now)
     except (SourceError, KeyError) as exc:
         snap["degraded"].append(f"calendar: {exc}")
 
     try:
-        snap["tasks"] = fetch_tasks(os.environ["AGENDA_TODOIST_TOKEN"])
+        snap["tasks"] = fetch_tasks(env_b64("AGENDA_TODOIST_TOKEN_B64"))
     except (SourceError, KeyError) as exc:
         snap["degraded"].append(f"todoist: {exc}")
 
@@ -283,7 +308,8 @@ def snapshot(now: datetime | None = None) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--env-file", metavar="PATH", help="KEY=VALUE config (AGENDA_*)")
+    ap.add_argument("--env-file", metavar="PATH",
+                    help="KEY=VALUE config (AGENDA_*_B64 — base64, see env_b64)")
     ap.add_argument("--output", metavar="PATH",
                     help="write the snapshot to PATH atomically instead of stdout")
     args = ap.parse_args(argv)

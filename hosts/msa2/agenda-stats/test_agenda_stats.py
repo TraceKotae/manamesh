@@ -123,11 +123,12 @@ class TestParseTasks(unittest.TestCase):
 
 
 class TestSnapshotIsolation(unittest.TestCase):
+    # _B64 because these sops keys are shared with Kestra and hold base64 (see env_b64).
     ENV = {
-        "AGENDA_GOOGLE_CLIENT_ID": "cid",
-        "AGENDA_GOOGLE_CLIENT_SECRET": "csec",
-        "AGENDA_CALENDAR_REFRESH_TOKEN": "rtok-SECRET",
-        "AGENDA_TODOIST_TOKEN": "ttok-SECRET",
+        "AGENDA_GOOGLE_CLIENT_ID_B64": "Y2lk",
+        "AGENDA_GOOGLE_CLIENT_SECRET_B64": "Y3NlYw==",
+        "AGENDA_CALENDAR_REFRESH_TOKEN_B64": "cnRvay1TRUNSRVQ=",
+        "AGENDA_TODOIST_TOKEN_B64": "dHRvay1TRUNSRVQ=",
     }
 
     def test_dead_calendar_still_ships_tasks(self):
@@ -193,3 +194,35 @@ class TestEmit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBase64Secrets(unittest.TestCase):
+    """The reused sops keys are SHARED WITH KESTRA, which mandates base64-encoded secret
+    values — so they hold base64, not raw credentials. v1 shipped them verbatim and both
+    APIs answered 401 on the wall. Pinned so it cannot regress silently."""
+
+    def test_decodes_a_base64_secret(self):
+        import base64 as b
+        val = b.b64encode(b"123.apps.googleusercontent.com").decode()
+        with mock.patch.dict(os.environ, {"X_B64": val}):
+            self.assertEqual(ag.env_b64("X_B64"), "123.apps.googleusercontent.com")
+
+    def test_non_base64_fails_with_a_message_that_explains_why(self):
+        # A raw credential pasted into a _B64 key must not be silently used.
+        with mock.patch.dict(os.environ, {"X_B64": "not base64!!"}):
+            with self.assertRaises(ag.SourceError) as cm:
+                ag.env_b64("X_B64")
+        self.assertIn("base64", str(cm.exception))
+        self.assertIn("Kestra", str(cm.exception))
+
+    def test_a_bad_secret_degrades_that_source_only(self):
+        env = {"AGENDA_GOOGLE_CLIENT_ID_B64": "not base64!!",
+               "AGENDA_GOOGLE_CLIENT_SECRET_B64": "x",
+               "AGENDA_CALENDAR_REFRESH_TOKEN_B64": "x",
+               "AGENDA_TODOIST_TOKEN_B64": "dHRvaw=="}
+        with mock.patch.dict(os.environ, env, clear=False), \
+             mock.patch.object(ag, "fetch_tasks", return_value=[{"id": "1"}]):
+            snap = ag.snapshot(datetime(2026, 8, 2, 12, tzinfo=timezone.utc))
+        self.assertEqual(snap["events"], [])
+        self.assertEqual(len(snap["tasks"]), 1)
+        self.assertTrue(any("calendar:" in d for d in snap["degraded"]))
