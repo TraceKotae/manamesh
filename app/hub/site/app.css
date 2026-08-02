@@ -67,7 +67,14 @@ body {
 .stale { opacity: .42; }
 .card, .dialset, .spine { transition: opacity .5s; }
 
-.panel { min-height: 100vh; display: flex; flex-direction: column;
+/* ── the shell: rail on the left, page to the right ───────────────────────────
+   Navigation used to live INSIDE the workload card, which capped it at three
+   destinations and put a control surface inside a data card. The rail is chrome
+   instead: the panel's frame, not one of its instruments. It scales down the
+   long axis, and vertical space is the scarce one on a 1080p landscape wall —
+   a top bar would have cost the band or the spine. */
+.shell { display: flex; min-height: 100vh; }
+.panel { flex: 1; min-width: 0; display: flex; flex-direction: column;
          gap: 16px; padding: 18px 20px 20px; }
 
 /* ── engraved legends ─────────────────────────────────────────────────────────
@@ -242,13 +249,32 @@ td.num.bad  { color: var(--alarm); }
               font-family: var(--legend); font-weight: 600; font-size: 10px;
               letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
 
-/* ── nav: touch targets, recessed like the trace well ─────────────────────── */
-.nav { display: flex; gap: 8px; margin-top: auto; padding-top: 22px; }
-.navlink { flex: 1; text-align: center; padding: 15px 0; border-radius: 9px;
+/* ── the rail: engraved chrome, recessed like the trace well ──────────────────
+   Touch targets first — this is a wall panel, so every destination is a fat
+   tap area with its label always visible (no hover, no tooltip, no flyout).
+   The current page is marked the way a dial names itself: ink + a hairline.
+   NEVER a hue — there is deliberately no accent colour on this page.
+
+   Icons are inline SVG, NOT font glyphs. The self-hosted Plex subsets carry
+   latin plus about a dozen symbols (README §design lists the exact set), so a
+   pictographic character would silently drop to DejaVu on the wall — or draw
+   tofu. Same reason the whole panel avoids emoji. */
+.rail { flex: 0 0 92px; display: flex; flex-direction: column; gap: 6px;
+        padding: 18px 10px 20px; background: var(--well); }
+.railitem { display: flex; flex-direction: column; align-items: center; gap: 7px;
+            padding: 14px 4px; border-radius: 10px; text-decoration: none;
+            color: var(--dim); font-family: var(--legend); font-weight: 600;
+            font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
+.railitem svg { width: 22px; height: 22px; fill: none; stroke: currentColor;
+                stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.railitem.current { color: var(--ink); background: var(--panel);
+                    box-shadow: inset 0 0 0 1px var(--rule); }
+
+/* Still used by the framebar's "open full" escape hatch. */
+.navlink { padding: 15px 22px; border-radius: 9px; text-align: center;
            background: var(--well); color: var(--ink-2); text-decoration: none;
            font-family: var(--legend); font-weight: 600; font-size: 12px;
            letter-spacing: .16em; text-transform: uppercase; }
-.navlink.current { color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
 /* --ink, not --live: the liveness bar's colour went quiet, and a grey focus ring is
    not a focus ring. */
 .navlink:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -260,11 +286,18 @@ td.num.bad  { color: var(--alarm); }
    movement, so this costs a desktop viewer nothing. */
 html.nocursor, html.nocursor * { cursor: none; }
 
-/* ── games under hub chrome (games.html) ──────────────────────────────────── */
-.framepage { display: flex; flex-direction: column; height: 100vh; padding: 12px; gap: 12px; }
+/* ── framed pages under hub chrome (games.html, status.html) ─────────────────
+   The kiosk has no back button, so a cross-site link is a one-way door: it used
+   to strand the wall on status.manamesh.org with no way home. Both destinations
+   now render in an iframe under the rail. The framed apps keep their own looks
+   for now — the homepage is the design we are chasing, and games follows later. */
+.framepage { flex: 1; min-width: 0; display: flex; flex-direction: column;
+             height: 100vh; padding: 12px; gap: 12px; }
 .framebar { display: flex; align-items: center; gap: 12px; }
 .framebar .navlink { flex: 0 0 auto; padding: 14px 30px; }
-.framename { flex: 1; text-align: center; font-family: var(--legend); font-weight: 600;
+/* Left-aligned since the rail took over the "← home" slot that used to balance a
+   centred title — a centred name with nothing on its left just reads as crooked. */
+.framename { flex: 1; text-align: left; font-family: var(--legend); font-weight: 600;
              font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
 /* color-scheme propagates to the embedded document's default background, so a games
    page that fails to load shows a dark slab instead of flashing white at the wall. */
@@ -295,6 +328,12 @@ html.nocursor, html.nocursor * { cursor: none; }
   #card-jobs { grid-column: 1 / -1; }
 }
 @media (max-width: 900px) {
+  /* A 92px column is a lot of a phone's width, and there is no wall-distance
+     argument left at arm's length — the rail lies down across the top. */
+  .shell { flex-direction: column; }
+  .rail { flex: 0 0 auto; flex-direction: row; gap: 8px; padding: 10px; }
+  .railitem { flex: 1; padding: 10px 4px; }
+  .framepage { height: auto; flex: 1; }
   .panel { padding: 12px; gap: 12px; }
   .band { padding: 18px; gap: 22px; }
   .dialsets { margin-left: 0; gap: 22px; width: 100%; }

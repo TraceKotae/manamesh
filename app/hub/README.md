@@ -50,6 +50,31 @@ a generic dashboard:
 | **motion = activity** | running jobs pulse; the minute bar sweeps. Nothing else moves, and `prefers-reduced-motion` stops it. |
 | **the minute bar is quiet** | it is the one moving part and the page's proof it has not frozen, but it is background reassurance rather than a reading — it was Braun yellow for about an hour and read as an eyecatcher from the sofa, so `--live` now sits in the legend register. There is deliberately **no** decorative accent hue on this page; if a card wants emphasis it takes a severity colour or none. |
 
+**Navigation is chrome, not an instrument.** It used to be three tiles at the foot of the
+workload card, which both capped the estate at three destinations and put a control
+surface inside a data card. It is now a **left rail**: the panel's frame, holding fat
+always-labelled touch targets (no hover, no tooltip, no flyout — the wall has neither a
+mouse nor patience). Left rather than top because it grows down the axis that has room:
+vertical space is the scarce one on a 1080p landscape panel, where a top bar would have
+cost the band or the spine. The current page is marked the way a dial names itself — ink
+plus a hairline, never a hue. Rail icons are **inline SVG, never font glyphs**: the
+self-hosted Plex subsets carry latin and about a dozen symbols, so any pictographic
+character silently drops to DejaVu on the wall or draws tofu.
+
+The rail is duplicated verbatim into every page. That is the ADR-0058 mold's honest cost
+(no build step, no templating) and it buys one thing back: a static rail still draws when
+`app.js` fails, which an injected one would not. Keep the copies in step.
+
+Both non-home destinations render **framed under that rail**, because the kiosk has no
+back button and a cross-site link is a one-way door. `games.html` always did; `status.html`
+joined it after the plain `status` navlink turned out to strand the wall on
+status.manamesh.org until someone rebooted it — the status pod sent `X-Frame-Options:
+SAMEORIGIN` and no `frame-ancestors`, so it simply could not be framed. It now adds a
+**frame-ancestors-only** CSP (`app/status/config/nginx.conf`): Gatus is an upstream SPA
+that sends no CSP of its own, so a full strict policy would risk its assets for nothing.
+The framed apps keep their own visual language for now — this page is the design being
+chased, and games follows in its own change.
+
 Four devices for four kinds of data, so the eye can tell them apart at distance: **dials**
 (capacity), **the spine** (discrete health — one tooth per Gatus check, gapped where the
 group changes, a failure grows its tooth and names itself), **the trace** (rate over time,

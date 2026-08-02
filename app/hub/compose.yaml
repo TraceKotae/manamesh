@@ -46,7 +46,7 @@ services:
       - sidecar
     volumes:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./site:/srv/site:ro              # the home screen: four static files, no build step
+      - ./site:/srv/site:ro              # the home screen + framed pages, no build step
       - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
       # The data cards' file-contracts — host timers write them, this pod only reads.
       # Directory mounts (not file mounts): both writers use atomic tmp+rename, and a
