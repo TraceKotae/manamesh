@@ -44,7 +44,7 @@ services:
           - gitlab.manamesh.org
 
   gitlab:
-    image: gitlab/gitlab-ee:19.2.0-ee.0@sha256:73be5e2b6f5795059c2415ac45f26cbde6194b957bc9a8b4bb72ff8cb9df6863
+    image: gitlab/gitlab-ee:19.2.1-ee.0@sha256:a81d046af8dbe277cf60b902fbe315c5babbffdc8bdc561405a851f818bcf01a
     container_name: gitlab
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns; bundled nginx binds wt0:443
     depends_on:
