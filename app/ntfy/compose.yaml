@@ -15,7 +15,7 @@ services:
   # NetBird sidecar — the pod's mesh identity (peer name `ntfy`). Kernel-mode WireGuard is
   # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/n8n.
   sidecar:
-    image: netbirdio/netbird:latest@sha256:f186c12860d0d0a695a9db29bb32dfe81d8e6fb9d219364020f72c606972acc4
+    image: netbirdio/netbird:0.75.0@sha256:f186c12860d0d0a695a9db29bb32dfe81d8e6fb9d219364020f72c606972acc4
     container_name: ntfy-sidecar
     hostname: ntfy                       # mesh peer name -> the netbird_peer "ntfy" data source (DNS record)
     environment:
