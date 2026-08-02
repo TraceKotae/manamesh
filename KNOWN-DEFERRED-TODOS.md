@@ -126,6 +126,55 @@ path with a Gatus `[BODY]` condition. Push fits the estate's existing pattern be
 
 ---
 
+## `tofu validate` fails to download — GitHub release CDN 503s
+
+- **Logged:** 2026-08-02 (recurring; latest run 30754792419 on #757)
+- **Severity:** low per occurrence, annoying in aggregate — a **red gate on a green
+  commit**, and it silently parks the deploy until a human re-runs it.
+
+**What it looks like.** The `tofu validate` job dies inside `opentofu/setup-opentofu`,
+before a single `.tf` file is read:
+
+```
+##[warning]Failed to fetch published SHA256SUMS for OpenTofu 1.12.5: … (503).
+##[error]Failed to download OpenTofu from
+  https://github.com/opentofu/opentofu/releases/download/v1.12.5/tofu_1.12.5_linux_amd64.zip:
+  Unexpected HTTP response: 503
+```
+
+The action retries twice (~19 s, ~14 s) and gives up. Nothing in `netbird/` or `dns/` is
+wrong — the sibling gates (`nix flake check`, `gatus config shape`, `sops metadata guard`)
+pass on the same commit.
+
+**Why it matters more than a red tick.** `fast-forward deploy` needs every gate green, so
+a 503 here means `deploy` does **not** advance and the merged change never rolls. That is
+the FF-gate working exactly as designed (it fails CLOSED — memory `deploy-mechanism`), but
+it turns an upstream CDN hiccup into a stalled estate that looks merged. On 2026-08-02 the
+netbird fleet retag (#757) sat unrolled for ~4 min until the re-run; the same GitHub wobble
+had already made a `gh pr merge` call fail with a GraphQL 5xx two minutes earlier.
+
+**Recovery (30 seconds).** `gh run rerun <run-id> --failed` — it re-runs `tofu validate`
+and then the dependent `fast-forward deploy`. Confirm with
+`git fetch && git rev-parse origin/deploy`; do not assume the re-run FF'd.
+
+**Why deferred.** Recovery is cheap and the failure mode is safe. The fix touches how a
+**gate** job obtains its binary — that is the safety boundary, and it deserves its own
+change with its own verification rather than riding along with unrelated work.
+
+**The fix (when wanted).** Stop fetching a binary over the network mid-gate. The nixci
+runner already has nix and the repo's flake, so `pkgs.opentofu` from a pinned nixpkgs
+removes both the download and the `tofu_version: latest` float (the version would then move
+by lockfile, visibly, like everything else). A smaller intermediate step is `cache: true` on
+the action, which only helps once a cache entry exists and still 503s on a cold runner.
+
+**Pointers.** `.github/workflows/flake-check.yml` (the `tofu-check` job, and the comment
+above it explaining the static-binary download) · `modules/ci-runner.nix` (what the nixci
+runner puts on the job PATH — `unzip` is already there for this action) · ADR-0022 (the Pi
+auto-applies tofu, which is *why* this gate exists) · ADR-0057 (nixci) · memory
+`deploy-mechanism` (⭐ the FF-gate IS the safety boundary).
+
+---
+
 ## Added functionality (lower tier — wishlist, not deferrals)
 
 Capability the estate doesn't have yet; nothing here is broken, blocked, or urgent. Parked
