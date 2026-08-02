@@ -1,54 +1,72 @@
 <!doctype html>
-<!-- app/games/site — the games dashboard (ADR-0058): a hand-rolled static page, zero
-     dependencies, zero build step. Everything dynamic comes from games-control via the
-     same-origin /api/* proxy (nginx injects the bearer token server-side — the browser
-     never holds a credential; auth is the mesh ACL, acc_games). -->
+<!-- app/games/site — the games dashboard (ADR-0045; hand-rolled by ADR-0058; restyled into
+     the hub's instrument language 2026-08-02). A static skeleton only: app.js builds the
+     dials and cards once and then patches them in place on a 6 s poll. Everything dynamic
+     comes from games-control through the same-origin /api/* proxy, where nginx injects the
+     bearer token SERVER-SIDE — the browser never holds a credential, and auth stays the
+     mesh ACL (acc_games).
+
+     Design language — shared with app/hub, whose README §design is the canon:
+       ring   = a fraction of capacity, and A FULL RING IS ALWAYS BAD
+       hue    = severity only (ink -> warn >=70% -> alarm >=90% -> full + red >=100%)
+       motion = activity (a running server pulses); never hue, never decoration
+     So the per-pod rings divide by the pod's own cgroup ceiling: a closed ring means
+     throttled or nearly out of memory, which is the only thing a closed ring may mean.
+
+     ONE page, two audiences: it renders inside the wall panel's /games.html iframe and
+     standalone for friends on their own machines — so it carries no hub chrome of its own,
+     and everything here has to read at 3 m and at arm's length. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark light">
-  <title>Manamesh · Game Servers</title>
+  <meta name="color-scheme" content="dark">
+  <title>manamesh · game servers</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/plex-sans-200.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/plex-cond-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <div class="wrap">
-    <header class="top">
-      <div class="titles">
-        <span class="brand">manamesh</span>
-        <h1>Game Servers</h1>
+  <!-- Wording covers BOTH cases: a live page that lost the daemon (its greyed instruments
+       say the rest) and a cold load that never reached it — "showing the last known state"
+       would be a lie in the second one. -->
+  <div id="offline" class="offline hidden">games-control unreachable — retrying</div>
+  <noscript><div class="offline">this dashboard needs JavaScript — it polls live server status</div></noscript>
+
+  <div class="panel">
+
+    <!-- ═══ the band: what the platform is doing right now (the 3-metre read) ═══
+         Left, the verdict in display type. Right, one dialset per RUNNING server — the
+         band grows as servers start, and an all-stopped platform (the normal state; the
+         reaper sees to that) simply has no dials rather than eight empty rings. -->
+    <header class="band">
+      <div class="verdict">
+        <div class="vnow" id="verdict">connecting…</div>
+        <div class="vsub" id="verdict-sub">&nbsp;</div>
       </div>
-      <div class="sync" id="sync" title="games-control daemon">
-        <span class="dot" id="sync-dot"></span>
-        <span id="sync-text">connecting…</span>
-      </div>
+      <div class="dialsets" id="dialsets"></div>
     </header>
 
-    <div class="banner" id="banner" hidden>
-      games-control is unreachable — showing the last known state. Retrying…
-    </div>
-
     <main>
+      <h2 class="legend">servers <span class="age" id="sync"></span></h2>
       <section class="grid" id="grid" aria-live="polite"></section>
 
-      <section class="platform">
-        <nav class="links">
-          <a href="https://map.manamesh.org" target="_blank" rel="noopener">World map</a>
-          <a href="https://foundryvtt.manamesh.org" target="_blank" rel="noopener">Foundry VTT</a>
-          <a href="/pack/pack.toml" target="_blank" rel="noopener">Modpack manifest</a>
-        </nav>
-      </section>
-    </main>
+      <h2 class="sublegend">elsewhere</h2>
+      <nav class="elsewhere">
+        <a href="https://map.manamesh.org" target="_blank" rel="noopener">world map</a>
+        <a href="https://foundryvtt.manamesh.org" target="_blank" rel="noopener">foundry vtt</a>
+        <a href="/pack/pack.toml" target="_blank" rel="noopener">modpack manifest</a>
+      </nav>
 
-    <footer>
-      Start and stop are self-serve for everyone on the mesh — stops always save first,
-      and idle servers shut themselves down. Be nice.
-    </footer>
+      <p class="footnote">
+        Start and stop are self-serve for everyone on the mesh — stops always save first,
+        and idle servers shut themselves down.
+      </p>
+    </main>
   </div>
 
   <div class="toasts" id="toasts"></div>
-  <noscript><div class="banner">This dashboard needs JavaScript (it polls live server status).</div></noscript>
 </body>
 </html>

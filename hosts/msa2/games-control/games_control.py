@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """games-control — the runtime tier's one privileged surface (ADR-0045).
 
-A tiny stdlib-only HTTP daemon on msa2's wt0 mesh IP. It exposes exactly five
+A tiny stdlib-only HTTP daemon on msa2's wt0 mesh IP. It exposes exactly four
 verbs over a STATIC allowlist of game-pod units (rendered from nix — the same
 list that declares the pods):
 
     GET  /healthz                     tokenless (the Pi's Gatus probe)
     GET  /v1/servers                  bearer    list w/ status + players + uptime
+                                                + per-pod resources (see below)
     POST /v1/servers/<name>/start     bearer    systemctl start --no-block
     POST /v1/servers/<name>/stop      bearer    systemctl stop  --no-block
     POST /v1/reap                     bearer    the idle reaper's evaluation (cycle 3):
@@ -25,22 +26,28 @@ Foundry license: two worlds, never two running). The systemd ExecCondition on
 the instance units (service-pod.nix `exclusiveInstances`) is the backstop for
 starts that bypass this daemon.
 
-    GET  /v1/entities                 bearer    the same rows as ONE JSON OBJECT PER
-                                                LINE — the OliveTin entity-file format
-                                                (an array parses to ZERO entities,
-                                                silently; first-deploy finding). The
-                                                dashboard's poller writes this verbatim.
+`resources` (added for the dashboard's per-pod dials) is the game's APP container
+measured against its own cgroup ceiling — how close this server is to the limit
+that would actually hurt it (OOM kill, CPU throttling), which is what the page's
+rings mean. It is sampled by a BACKGROUND THREAD, never in the request path:
+`docker stats --no-stream` costs ~2 s per call, and the dashboard polls every 6 s
+from every open tab. Requests serve the last sample and say how old it is.
 
-/v1/servers stays a proper JSON array — the Kestra idle reaper's API (cycle 3).
+/v1/servers is a plain JSON array with TWO consumers now — the dashboard and the
+update train's offline gate (ADR-0065, which reads only `status`), so fields here
+are strictly additive. (The OliveTin-era `/v1/entities` NDJSON twin retired with
+ADR-0058: its only consumer was the entity-file poller the hand-rolled page replaced.)
 Config: argv[1] = JSON file (listen/port/token_file/games{}); see games-control.nix.
 """
 import json
 import hmac
+import os
 import re
 import struct
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -159,6 +166,151 @@ def query_players(game: dict, deps, rcon_password: str) -> tuple[int, list[str]]
 
 
 # ---------------------------------------------------------------------------
+# Per-pod resources (the dashboard's cpu/memory dials)
+# ---------------------------------------------------------------------------
+# Measured on the game's APP container, not the pod as a whole: the sidecar and
+# (for Foundry) the pod nginx together burn a rounding error of CPU and a few tens
+# of MB, while the cgroup ceilings that matter — factorio's mem_limit 4g,
+# minecraft's 12g + cpus 8.0 — are declared on the app container alone. Charging
+# the pod's noise against the app's limit would make the ring lie in the one
+# direction a limit ring must not.
+_MEM_UNITS = {"B": 1, "KIB": 1024, "MIB": 1024**2, "GIB": 1024**3, "TIB": 1024**4,
+              "KB": 1000, "MB": 1000**2, "GB": 1000**3, "TB": 1000**4}
+
+
+def parse_cpu_cores(s: str) -> float | None:
+    """docker's CPUPerc '182.35%' -> 1.8235 CORES.
+
+    For cgroup v2 docker computes cpuDelta/systemDelta * onlineCPUs, so the
+    percentage is "of one core" and 800% is eight of them — it is NOT already a
+    fraction of the container's quota, which is exactly what the dial needs.
+    """
+    try:
+        return float(s.strip().rstrip("%")) / 100.0
+    except (ValueError, AttributeError):
+        return None
+
+
+def parse_bytes(s: str) -> int | None:
+    """'6.145GiB' -> 6598542950. None on anything unexpected."""
+    try:
+        t = s.strip().upper()
+        for unit in sorted(_MEM_UNITS, key=len, reverse=True):
+            if t.endswith(unit):
+                return int(float(t[: -len(unit)]) * _MEM_UNITS[unit])
+        return int(float(t))
+    except (ValueError, AttributeError):
+        return None
+
+
+def parse_mem_usage(s: str) -> tuple[int | None, int | None]:
+    """docker's MemUsage '6.145GiB / 12GiB' -> (used, limit) in bytes."""
+    try:
+        used, limit = s.split("/", 1)
+    except (ValueError, AttributeError):
+        return None, None
+    return parse_bytes(used), parse_bytes(limit)
+
+
+def pct(part, whole) -> float | None:
+    return round(100.0 * part / whole, 1) if part is not None and whole else None
+
+
+def resource_row(stat: dict, limits: dict, host_cores: int) -> dict:
+    """One `resources` block from a docker stats row + that container's HostConfig.
+
+    The denominators are the honest ones: a declared cgroup quota where the compose
+    file sets one, otherwise the whole box (which IS this container's real ceiling —
+    it just makes for a modest ring, so `*_capped` lets the page say which it is
+    rather than imply an 8-core game is idling at 3% of some budget it never had).
+    """
+    cores = parse_cpu_cores(stat.get("CPUPerc", ""))
+    used, reported_limit = parse_mem_usage(stat.get("MemUsage", ""))
+
+    nano = limits.get("nano_cpus") or 0
+    cpu_capped = nano > 0
+    cpu_capacity = (nano / 1e9) if cpu_capped else float(host_cores or 1)
+
+    # HostConfig.Memory is exact when set; docker only reports host RAM as the
+    # "limit" for an uncapped container, which is true but is not a cap.
+    hard = limits.get("memory") or 0
+    mem_capped = hard > 0
+    mem_limit = hard if mem_capped else reported_limit
+
+    return {
+        "cpu_cores": round(cores, 2) if cores is not None else None,
+        "cpu_capacity_cores": round(cpu_capacity, 2),
+        "cpu_pct": pct(cores, cpu_capacity),
+        "cpu_capped": cpu_capped,
+        "mem_bytes": used,
+        "mem_limit_bytes": mem_limit,
+        "mem_pct": pct(used, mem_limit),
+        "mem_capped": mem_capped,
+    }
+
+
+def sample_resources(app_containers: dict, deps, host_cores: int) -> dict:
+    """{game: app container} -> {game: resources}. Only for containers that exist.
+
+    `docker ps` first (~60 ms) so a box with every game stopped — the normal state,
+    the reaper sees to that — costs one cheap call and never pays for `docker stats`.
+    """
+    present = deps.running_containers()
+    targets = {n: c for n, c in app_containers.items() if c in present}
+    if not targets:
+        return {}
+    names = sorted(set(targets.values()))
+    stats = deps.container_stats(names)
+    limits = deps.container_limits(names)
+    out = {}
+    for game, container in targets.items():
+        stat = stats.get(container)
+        if stat:
+            out[game] = resource_row(stat, limits.get(container, {}), host_cores)
+    return out
+
+
+class ResourceCache:
+    """Last sample + its age, written by the sampler thread and read by requests.
+
+    A plain dict swap under a lock: readers never block on docker, and a wedged
+    docker leaves the previous numbers in place with a growing `age_s` — which the
+    page renders as "measuring…" instead of freezing a stale ring at a lie.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._rows: dict = {}
+        self._at: float | None = None
+
+    def put(self, rows: dict, now: float) -> None:
+        with self._lock:
+            self._rows, self._at = rows, now
+
+    def get(self, game: str, now: float) -> dict | None:
+        with self._lock:
+            row = self._rows.get(game)
+            at = self._at
+        if row is None or at is None:
+            return None
+        return dict(row, age_s=max(0, int(now - at)))
+
+
+def resource_sampler(cfg: dict, deps, cache: ResourceCache, host_cores: int,
+                     interval: float, stop: threading.Event) -> None:
+    """The sampler loop. Never raises out — a docker hiccup must not kill the daemon."""
+    app_containers = {n: g["app_container"] for n, g in cfg["games"].items()
+                      if g.get("app_container")}
+    while not stop.is_set():
+        if app_containers:
+            try:
+                cache.put(sample_resources(app_containers, deps, host_cores), time.monotonic())
+            except Exception as exc:
+                print("games-control: resource sample failed: %s" % exc, flush=True)
+        stop.wait(interval)
+
+
+# ---------------------------------------------------------------------------
 # System adapters (injected into the pure core so tests never touch the host)
 # ---------------------------------------------------------------------------
 class SystemDeps:
@@ -183,8 +335,61 @@ class SystemDeps:
         now = time.clock_gettime(time.CLOCK_MONOTONIC)
         return max(0, int((now - int(usec) / 1e6) / 60))
 
+    def unit_last_stopped(self, unit: str) -> int | None:
+        """Unix seconds of the unit's last inactive-enter, or None if it has not
+        stopped since boot (never started, or running right now).
+
+        `--timestamp=unix` prints `@<epoch>` (systemd >= 247; msa2 runs 260) —
+        wall time, not the monotonic clock the uptime read uses, so "last played"
+        survives as a real date. It does NOT survive a reboot, which is honest:
+        the page simply omits the fact rather than invent one.
+        """
+        out = self._run(["systemctl", "show", unit, "-p", "InactiveEnterTimestamp",
+                         "--value", "--timestamp=unix"])
+        if not out.startswith("@"):
+            return None
+        try:
+            return int(out[1:]) or None
+        except ValueError:
+            return None
+
     def systemctl(self, verb: str, unit: str) -> None:
         subprocess.run(["systemctl", verb, "--no-block", unit], check=True, timeout=15)
+
+    # --- docker, for the resource sampler (background thread only) -------------
+    def running_containers(self) -> set[str]:
+        return {n for n in self._run(["docker", "ps", "--format", "{{.Names}}"]).splitlines() if n}
+
+    def container_stats(self, names: list[str]) -> dict:
+        """{name: docker-stats row}. `--no-stream` samples for ~2 s — that IS the
+        cpu measurement window, and the reason this only ever runs off-request."""
+        out = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{json .}}", *names],
+                             capture_output=True, text=True, timeout=30)
+        rows = {}
+        for line in out.stdout.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if row.get("Name"):
+                rows[row["Name"]] = row
+        return rows
+
+    def container_limits(self, names: list[str]) -> dict:
+        """{name: {nano_cpus, memory}} from HostConfig — the DECLARED ceilings
+        (compose `cpus:` / `mem_limit:`); 0 means the compose file sets none."""
+        out = self._run(["docker", "inspect", "-f",
+                         "{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}", *names])
+        limits = {}
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) != 3:
+                continue
+            try:
+                limits[parts[0].lstrip("/")] = {"nano_cpus": int(parts[1]), "memory": int(parts[2])}
+            except ValueError:
+                continue
+        return limits
 
     def pod_ip(self, container: str) -> str:
         # The app shares the SIDECAR's netns (ADR-0003), so the sidecar's bridge IP
@@ -205,8 +410,14 @@ class SystemDeps:
 STATE_MAP = {"active": "running", "activating": "starting", "deactivating": "stopping"}
 
 
-def server_status(name: str, game: dict, deps, rcon_password: str) -> dict:
-    """One entity-file row: name, status, players (display), count, names, uptime."""
+def server_status(name: str, game: dict, deps, rcon_password: str,
+                  resources: dict | None = None) -> dict:
+    """One status row: name, status, players (display), count, names, uptime — plus,
+    for the dashboard, this pod's resource sample and when it was last played.
+
+    `resources` is passed in (the sampler thread owns the docker calls); the reaper
+    never asks for it, so its evaluation stays exactly as cheap as it was.
+    """
     state = STATE_MAP.get(deps.unit_state(game["unit"]), "stopped")
     row = {
         "name": name,
@@ -215,25 +426,26 @@ def server_status(name: str, game: dict, deps, rcon_password: str) -> dict:
         "players_count": 0,
         "player_names": [],
         "uptime_minutes": 0,
+        "resources": None,
+        "last_played_at": None,
     }
     if state == "running":
         row["uptime_minutes"] = deps.unit_uptime_minutes(game["unit"])
+        row["resources"] = resources
         try:
             count, names = query_players(game, deps, rcon_password)
             row.update(players=str(count), players_count=count, player_names=names)
         except Exception:
             # Booting (listener not up yet) or transiently unreachable — visible, not fatal.
             row.update(players="?", players_count=-1)
+    elif state == "stopped":
+        # Only when stopped: a running server shows its uptime instead, and this
+        # would otherwise cost every poll a systemctl call for a fact nobody reads.
+        try:
+            row["last_played_at"] = deps.unit_last_stopped(game["unit"])
+        except Exception:
+            pass
     return row
-
-
-class NdjsonRows(list):
-    """Marker type: _reply serializes these one-JSON-object-per-line (the OliveTin
-    entity-file format — NOT an array, which OliveTin parses to zero entities)."""
-
-
-def render_ndjson(rows) -> str:
-    return "".join(json.dumps(row) + "\n" for row in rows)
 
 
 def do_reap(cfg: dict, deps, secrets: dict, idle_state: dict, now_min: float,
@@ -274,18 +486,20 @@ def do_reap(cfg: dict, deps, secrets: dict, idle_state: dict, now_min: float,
 
 def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict,
           body: dict | None = None, reap_state: dict | None = None,
-          now_min: float | None = None, action_state: dict | None = None):
+          now_min: float | None = None, action_state: dict | None = None,
+          resources: ResourceCache | None = None):
     """Pure request router -> (http_status, body). No I/O beyond deps."""
     if method == "GET" and path == "/healthz":
         return 200, {"ok": True, "games": sorted(cfg["games"])}
     if not authed:
         return 403, {"error": "forbidden"}
-    if method == "GET" and path in ("/v1/servers", "/v1/entities"):
-        rows = [
-            server_status(n, g, deps, secrets.get(n, ""))
+    if method == "GET" and path == "/v1/servers":
+        now = time.monotonic()
+        return 200, [
+            server_status(n, g, deps, secrets.get(n, ""),
+                          resources.get(n, now) if resources else None)
             for n, g in sorted(cfg["games"].items())
         ]
-        return 200, (NdjsonRows(rows) if path == "/v1/entities" else rows)
     if method == "POST" and path == "/v1/reap":
         params = body or {}
         report = do_reap(
@@ -312,11 +526,12 @@ def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict,
                 if sibling and deps.unit_state(sibling["unit"]) in ("active", "activating"):
                     return 409, {"error": f"{name} refused: {other} is running and the "
                                           f"one license allows one world — stop {other} first"}
-        # Per-SERVER action cooldown (spam-click guard, 2026-07-03): the dashboard's UI can't
-        # live-render entity changes yet (OliveTin #316), so impatient re-clicks are expected —
-        # a second start/stop for the SAME server inside the window gets a 429 the dashboard
-        # shows as a red failed action with this message. Per-server, never total (friend B is
-        # not friend A); the reaper bypasses (it calls systemctl directly, not this route).
+        # Per-SERVER action cooldown (spam-click guard, 2026-07-03): a second start/stop
+        # for the SAME server inside the window gets a 429 the dashboard surfaces with this
+        # message. Per-server, never total (friend B is not friend A); the reaper bypasses
+        # (it calls systemctl directly, not this route). The page mirrors the window
+        # client-side, so a well-behaved tab never sends the doomed request — this remains
+        # the authority for tabs that are not well behaved.
         if action_state is not None:
             now = now_min if now_min is not None else time.monotonic() / 60
             cooldown_min = float(cfg.get("action_cooldown_seconds", 60)) / 60
@@ -324,7 +539,7 @@ def route(method: str, path: str, authed: bool, cfg: dict, deps, secrets: dict,
             if last is not None and (now - last) < cooldown_min:
                 retry_s = int((cooldown_min - (now - last)) * 60) + 1
                 return 429, {"error": f"cooldown — {name} was actioned moments ago; "
-                                      f"retry in ~{retry_s}s (the status tile lags ~30s)"}
+                                      f"retry in ~{retry_s}s"}
             action_state[name] = now
         deps.systemctl(verb, game["unit"])  # --no-block: status shows starting/stopping
         return 202, {"ok": True, "server": name, "action": verb}
@@ -341,7 +556,8 @@ def check_token(header: str | None, token: str) -> bool:
 # ---------------------------------------------------------------------------
 # HTTP plumbing
 # ---------------------------------------------------------------------------
-def make_handler(cfg: dict, deps, token: str, secrets: dict):
+def make_handler(cfg: dict, deps, token: str, secrets: dict,
+                 resources: ResourceCache | None = None):
     reap_state: dict = {}    # the reaper's idle timers — daemon-lifetime, per make_handler
     action_state: dict = {}  # per-server last-action timestamps (the spam-click cooldown)
 
@@ -360,17 +576,12 @@ def make_handler(cfg: dict, deps, token: str, secrets: dict):
             try:
                 code, body = route(method, self.path, authed, cfg, deps, secrets,
                                    body=self._read_body(), reap_state=reap_state,
-                                   action_state=action_state)
+                                   action_state=action_state, resources=resources)
             except Exception as exc:  # a failing systemctl/docker call, not a crash
                 code, body = 500, {"error": str(exc)}
-            if isinstance(body, NdjsonRows):
-                data = render_ndjson(body).encode()
-                ctype = "application/x-ndjson"
-            else:
-                data = json.dumps(body).encode()
-                ctype = "application/json"
+            data = json.dumps(body).encode()
             self.send_response(code)
-            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -400,7 +611,22 @@ def main():
         if "rcon_password_file" in game:
             with open(game["rcon_password_file"]) as f:
                 secrets[name] = f.read().strip()
-    handler = make_handler(cfg, SystemDeps(), token, secrets)
+    deps = SystemDeps()
+
+    # The per-pod resource sample runs off-request in one daemon thread: `docker stats`
+    # costs ~2 s, and every open dashboard tab polls /v1/servers every 6 s. Interval is
+    # deliberately slower than that poll — the numbers move slowly, the rows carry
+    # `age_s`, and nothing on the page benefits from measuring more often than the box.
+    resources = ResourceCache()
+    stop = threading.Event()
+    threading.Thread(
+        target=resource_sampler,
+        args=(cfg, deps, resources, os.cpu_count() or 1,
+              float(cfg.get("resource_sample_seconds", 10)), stop),
+        name="resource-sampler", daemon=True,
+    ).start()
+
+    handler = make_handler(cfg, deps, token, secrets, resources)
     # wt0 must exist to bind — retry until netbird-mesh has it up (also Restart=).
     for _ in range(60):
         try:

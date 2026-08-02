@@ -88,8 +88,13 @@ status.manamesh.org until someone rebooted it — the status pod sent `X-Frame-O
 SAMEORIGIN` and no `frame-ancestors`, so it simply could not be framed. It now adds a
 **frame-ancestors-only** CSP (`app/status/config/nginx.conf`): Gatus is an upstream SPA
 that sends no CSP of its own, so a full strict policy would risk its assets for nothing.
-The framed apps keep their own visual language for now — this page is the design being
-chased, and games follows in its own change.
+**`games.html` now frames a page that speaks this language too.** app/games was restyled
+into the same instrument (its own `site/`, its own copy of these tokens and of the dial —
+the ADR-0058 mold has no build step and no shared asset pipeline, so the two files are
+siblings that have to be kept in step by hand, not one file included twice). Its rings mean
+what rings mean here: a game pod's cpu and memory against **its own cgroup ceiling**, so a
+closed ring is a server being throttled or nearly OOM-killed. `status.html` keeps Gatus's
+own look — it is upstream software, not ours to restyle.
 
 ### the agenda page (`agenda.html`)
 

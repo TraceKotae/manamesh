@@ -1,445 +1,301 @@
-/* app/games/site — dashboard styles (ADR-0058). Dark-first, light via prefers-color-scheme.
-   No external fonts or assets (mesh-only + CSP `self`); system font stack throughout. */
+/* app/games — the games dashboard, in the house instrument language.
+   Same object as app/hub: warm graphite backplate, engraved legends, milled dials. It
+   renders framed inside the wall panel, so it has to belong to it; it also opens
+   standalone on friends' phones and desktops, so it carries no hub chrome.
+
+   THE RULES (app/hub/README.md §design is the canon; every component here obeys them)
+     ring   = a fraction of capacity. A FULL RING IS ALWAYS BAD.
+     hue    = severity only:  ink -> --warn >=70% -> --alarm >=90% -> full + red >=100%
+     motion = activity (a running server pulses). Never hue, never decoration.
+
+   Which is why a server's STATE is not a colour. "Running" is not healthier than
+   "stopped" — every server here is on-demand and the reaper puts them back — so state
+   reads as brightness plus a pulse (activity), and the only hue on the page comes from a
+   pod pressing against its own ceiling. There is deliberately no per-game accent colour;
+   the old build had one each and they were the loudest thing on the wall.
+
+   Deliberately dark-only, like the hub: `color-scheme: dark`, no light variant to keep
+   honest. This file is a SIBLING of app/hub/site/app.css, not a copy of it — the ADR-0058
+   mold has no build step and no shared asset pipeline, so the two carry the tokens and the
+   dial independently. Keep them in step by hand; they are the same instrument.
+
+   The five Plex subsets are duplicated here for the same reason, and the pod's CSP MUST
+   carry `font-src 'self'` or `default-src 'none'` silently drops all five and the page
+   falls back to DejaVu (learned on the hub, #745). OFL 1.1 — fonts/LICENSE.txt. */
+
+@font-face { font-family: "Plex"; font-weight: 200; font-style: normal; font-display: swap;
+             src: url("fonts/plex-sans-200.woff2") format("woff2"); }
+@font-face { font-family: "Plex"; font-weight: 300; font-style: normal; font-display: swap;
+             src: url("fonts/plex-sans-300.woff2") format("woff2"); }
+@font-face { font-family: "Plex"; font-weight: 400; font-style: normal; font-display: swap;
+             src: url("fonts/plex-sans-400.woff2") format("woff2"); }
+@font-face { font-family: "PlexCond"; font-weight: 600; font-style: normal; font-display: swap;
+             src: url("fonts/plex-cond-600.woff2") format("woff2"); }
+@font-face { font-family: "PlexMono"; font-weight: 400; font-style: normal; font-display: swap;
+             src: url("fonts/plex-mono-400.woff2") format("woff2"); }
 
 :root {
-  --bg: #0e1116;
-  --glow: radial-gradient(900px 420px at 75% -12%, #1b2334 0%, rgba(27, 35, 52, 0) 65%);
-  --card: #151a22;
-  --border: #242c3a;
-  --border-strong: #33405a;
-  --text: #e6e9f0;
-  --muted: #8f99ab;
-  --faint: #5d6678;
-  --link: #8ab4f8;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
 
-  --green: #3fb950;
-  --amber: #d29922;
-  --red: #f47067;
-  --gray: #768390;
+  --ground:  #131211;   /* the backplate                      */
+  --panel:   #1b1a18;   /* milled panels sitting on it        */
+  --well:    #100f0e;   /* recessed wells (icons, buttons)    */
+  --rule:    #322e29;   /* engraved hairlines, dial scales    */
 
-  --btn-start: #238636;
-  --btn-start-h: #2ea043;
-  --chip: rgba(139, 148, 168, 0.12);
+  --ink:     #efebe4;   /* readings                           */
+  --ink-2:   #b9b2a7;   /* secondary values                   */
+  --dim:     #8a8279;   /* legends, units, captions           */
 
-  --acc-factorio: #f0883e;
-  --acc-minecraft: #57ab5a;
-  --acc-foundry: #bc8cff;
-  --acc-generic: #8ab4f8;
+  --ok:      #8fb573;   /* the activity pulse, at low chroma  */
+  --warn:    #dd9243;   /* >=70% of capacity                  */
+  --alarm:   #e0574a;   /* >=90%, and every full ring         */
 
-  --toast-bg: #1c2330;
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --display: "Plex", ui-sans-serif, system-ui, sans-serif;
+  --legend:  "PlexCond", "Plex", ui-sans-serif, system-ui, sans-serif;
+  --mono:    "PlexMono", ui-monospace, "DejaVu Sans Mono", monospace;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f6f8fa;
-    --glow: radial-gradient(900px 420px at 75% -12%, #e4ebf5 0%, rgba(228, 235, 245, 0) 65%);
-    --card: #ffffff;
-    --border: #d8dee6;
-    --border-strong: #b9c3d0;
-    --text: #1f2430;
-    --muted: #57606d;
-    --faint: #8a93a2;
-    --link: #0969da;
-    --green: #1a7f37;
-    --amber: #9a6700;
-    --red: #cf222e;
-    --gray: #6e7781;
-    --chip: rgba(87, 96, 109, 0.1);
-    --toast-bg: #ffffff;
-    --shadow: 0 1px 3px rgba(31, 36, 48, 0.12);
-  }
-}
-
-* { box-sizing: border-box; }
-
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
 body {
-  margin: 0;
-  background: var(--bg);
-  background-image: var(--glow);
-  background-repeat: no-repeat;
-  color: var(--text);
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  background: var(--ground); color: var(--ink);
+  font: 400 15px/1.5 var(--display);
   -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+.hidden { display: none !important; }
+
+/* The daemon went quiet: grey what it feeds, dim enough to recede across the room,
+   bright enough to still read WHICH thing stopped answering. */
+.stale { opacity: .42; }
+.band, .grid { transition: opacity .5s; }
+
+.panel { min-height: 100vh; display: flex; flex-direction: column;
+         gap: 16px; padding: 18px 20px 20px; }
+main { flex: 1; display: flex; flex-direction: column; }
+
+/* ── engraved legends ─────────────────────────────────────────────────────── */
+.legend, .sublegend, .setname {
+  font-family: var(--legend); font-weight: 600; text-transform: uppercase;
+  color: var(--dim); display: flex; align-items: center; gap: 10px;
+}
+.legend  { font-size: 13px; letter-spacing: .18em; margin-bottom: 12px; }
+.setname { font-size: 11px; letter-spacing: .18em; margin-bottom: 10px; }
+.sublegend { font-size: 11px; letter-spacing: .16em; margin: 26px 0 9px; }
+.legend::after, .sublegend::after, .setname::after {
+  content: ""; flex: 1; height: 1px; background: var(--rule);
+}
+.legend .age, .setname .age { flex: 0 0 auto; order: 3; }
+.age { font-family: var(--mono); font-size: 11px; letter-spacing: 0;
+       text-transform: none; color: var(--dim); }
+.age.bad { color: var(--alarm); }
+
+/* ── the band ─────────────────────────────────────────────────────────────── */
+.band {
+  background: var(--panel); border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+  padding: 22px 26px 20px;
+  display: flex; align-items: center; gap: 40px; flex-wrap: wrap;
 }
 
-.wrap {
-  max-width: 1060px;
-  margin: 0 auto;
-  padding: 26px 20px 40px;
+/* The verdict is this page's headline, so it takes the register the clock has on the
+   hub: display weight, tight, readable from the sofa without reading a card. */
+.verdict { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.vnow { font-weight: 200; font-size: clamp(38px, 4vw, 68px); line-height: 1;
+        letter-spacing: -.03em; color: var(--ink); }
+/* Nothing running is the RESTING state of this platform, not a fault — it recedes
+   rather than announcing itself. */
+.vnow.quiet { color: var(--dim); }
+.vsub { font-family: var(--legend); font-weight: 600; font-size: clamp(11px, .78vw, 13px);
+        letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+.vsub b { color: var(--ink-2); font-weight: 600; }
+
+.dialsets { flex: 1; display: flex; justify-content: flex-end; gap: 30px;
+            align-items: flex-start; flex-wrap: wrap; }
+.dialset + .dialset { padding-left: 30px; border-left: 1px solid var(--rule); }
+.dials { display: flex; gap: clamp(16px, 1.6vw, 26px); }
+
+/* ── the dial: engraved scale outside, indicator ring inside ─────────────────
+   Here it always means one thing: how much of THIS pod's own cgroup ceiling the game is
+   using. So a closed ring is a server being throttled or about to be OOM-killed — never
+   "the server is popular", which is why players are numerals and never a ring. */
+/* Sized for the 3-metre read, and sized to the WORST case: three servers up is six dials
+   (the two Foundry worlds can never both run), which at this clamp still leaves the
+   verdict its half of the band on a 1080p wall. */
+.dial { --size: clamp(88px, 7.2vw, 138px); display: flex; flex-direction: column;
+        align-items: center; gap: 10px; }
+.face { position: relative; width: var(--size); height: var(--size); }
+.face svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.face circle { fill: none; }
+.scale { stroke: var(--rule); stroke-width: 2.4; stroke-dasharray: .5 1.5; }
+.track { stroke: var(--well); stroke-width: 7; }
+.arc {
+  stroke: var(--ink-2); stroke-width: 7; stroke-linecap: butt;
+  stroke-dasharray: 100 100; stroke-dashoffset: 100;
+  transition: stroke-dashoffset .9s cubic-bezier(.22,.68,.24,1), stroke .5s;
 }
+.dial.warn .arc { stroke: var(--warn); }
+.dial.crit .arc { stroke: var(--alarm); }
+.dial.over .arc { stroke: var(--alarm); }
+.dial.over .scale { stroke: var(--alarm); opacity: .55; }
+.dial.blank .arc { stroke: var(--rule); }
 
-/* ---- header -------------------------------------------------------------- */
-.top {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
+.read { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+        display: flex; align-items: baseline; justify-content: center; gap: 2px; }
+.val { font-weight: 300; font-size: calc(var(--size) * .27); line-height: 1;
+       letter-spacing: -.02em; color: var(--ink); }
+.suf { font-family: var(--legend); font-weight: 600; font-size: calc(var(--size) * .105);
+       color: var(--dim); }
+.dial.over .val, .dial.crit .val { color: var(--alarm); }
+
+.dial figcaption { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.dname { font-family: var(--legend); font-weight: 600; font-size: 11px;
+         letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.dabs  { font-family: var(--mono); font-size: 11px; color: var(--dim); white-space: nowrap; }
+
+/* ── the server cards ─────────────────────────────────────────────────────────
+   The control surface, one per OFFERED server (the band above is the load read, and
+   only running servers appear there). Cards stretch to one height so four of them read
+   as machined parts rather than a ragged list.
+
+   The grid box TAKES THE SLACK in the panel so "elsewhere" settles on the bottom edge
+   instead of the page trailing off into dead plate — but the ROWS are capped, because
+   letting four cards stretch to fill a 1080p wall turned a void under the content into a
+   bigger void inside every card. 360px clears the tallest state (a running server with
+   players, uptime, connect and a note) with room to breathe, and no more. */
+.grid { flex: 1 1 auto; display: grid; gap: 16px; align-items: stretch; align-content: start;
+        grid-auto-rows: minmax(min-content, 360px);
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.card { background: var(--panel); border-radius: 14px; padding: 18px 20px 20px;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.035); min-width: 0;
+        display: flex; flex-direction: column; gap: 14px; }
+
+.cardhead { display: flex; align-items: center; gap: 12px; }
+/* Recessed like the wells on the hub, and monochrome: identity comes from the glyph
+   and the name, never from a hue. */
+.gicon { flex: none; width: 38px; height: 38px; border-radius: 10px; display: grid;
+         place-items: center; background: var(--well); color: var(--dim);
+         box-shadow: inset 0 0 0 1px var(--rule); }
+.gicon svg { width: 20px; height: 20px; display: block; fill: none; stroke: currentColor;
+             stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.cardtitle { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cardtitle h3 { font-size: 17px; font-weight: 400; letter-spacing: -.01em; line-height: 1.2; }
+.gtag { font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .14em;
+        text-transform: uppercase; color: var(--dim); }
+
+/* State is brightness + motion, not hue (see the header note). */
+.state { margin-left: auto; display: inline-flex; align-items: center; gap: 8px;
+         font-family: var(--legend); font-weight: 600; font-size: 11px;
+         letter-spacing: .14em; text-transform: uppercase; color: var(--dim);
+         white-space: nowrap; }
+.state.on { color: var(--ink); }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.state.busy .pulse { background: var(--warn); }
+
+/* ── card facts: engraved key, value in ink ──────────────────────────────── */
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 7px 14px;
+         align-items: baseline; }
+.fkey { font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .14em;
+        text-transform: uppercase; color: var(--dim); }
+.fval { min-width: 0; color: var(--ink-2); font-size: 14px; }
+/* The people on the server are the human content of this page — they get the ink. */
+.fval.lead { color: var(--ink); }
+/* A link is not an accent: left unstyled the browser paints it its own blue, which on this
+   page is the single loudest thing on the wall and belongs to no rule at all. */
+.fval a { color: var(--ink-2); text-decoration: none; border-bottom: 1px solid var(--rule); }
+.fval a::after { content: " ↗"; color: var(--dim); border: 0; }
+.names { display: block; margin-top: 3px; font-family: var(--mono); font-size: 12px;
+         color: var(--dim); overflow-wrap: anywhere; }
+
+.connect { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.connect code { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2);
+                overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.copy { flex: none; display: grid; place-items: center; width: 30px; height: 30px;
+        border: 0; border-radius: 8px; background: var(--well); color: var(--dim);
+        box-shadow: inset 0 0 0 1px var(--rule); cursor: pointer; }
+.copy:active { color: var(--ink); }
+.copy svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2;
+            stroke-linecap: round; stroke-linejoin: round; }
+
+/* ── the action ───────────────────────────────────────────────────────────────
+   A wall target, so it is finger-sized and always visible. Engraved, not tinted:
+   stopping a server is not dangerous (it saves first, and the daemon holds the cooldown
+   and the license rule), so it earns no alarm hue — the verb is the differentiator, and
+   the state line above already says which one you are about to get. */
+/* The note sits ABOVE the button so every card's button lands on the same bottom edge —
+   with the note underneath, the one card carrying an explanation floated its button up out
+   of line with its neighbours. */
+.action { margin-top: auto; padding-top: 4px; display: flex; flex-direction: column; gap: 8px; }
+.btn { width: 100%; padding: 15px 12px; border: 0; border-radius: 10px;
+       background: var(--well); color: var(--ink); cursor: pointer;
+       box-shadow: inset 0 0 0 1px var(--dim);
+       font-family: var(--legend); font-weight: 600; font-size: 13px;
+       letter-spacing: .18em; text-transform: uppercase;
+       display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+.btn:active:enabled { background: var(--panel); }
+.btn:disabled { color: var(--dim); box-shadow: inset 0 0 0 1px var(--rule); cursor: default; }
+.btn:focus-visible, a:focus-visible, .copy:focus-visible { outline: 2px solid var(--ink);
+                                                           outline-offset: 2px; }
+.note { font-size: 12.5px; line-height: 1.45; color: var(--dim); text-align: center; }
+
+/* ── elsewhere + the footnote ─────────────────────────────────────────────── */
+.elsewhere { display: flex; flex-wrap: wrap; gap: 8px; }
+.elsewhere a { padding: 13px 20px; border-radius: 9px; background: var(--well);
+               color: var(--ink-2); text-decoration: none; font-family: var(--legend);
+               font-weight: 600; font-size: 11px; letter-spacing: .16em;
+               text-transform: uppercase; }
+.elsewhere a::after { content: " ↗"; color: var(--dim); }
+.footnote { margin-top: 20px; max-width: 64ch; font-size: 13px; color: var(--dim); }
+
+/* ── toasts: the only place an action reports back ───────────────────────── */
+.toasts { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+          display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+          z-index: 10; width: min(92vw, 460px); }
+.toast { background: var(--panel); border-radius: 10px; padding: 13px 16px; font-size: 13.5px;
+         color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--rule), 0 8px 28px rgba(0,0,0,.5);
+         border-left: 3px solid var(--rule); }
+/* Hue = severity, and a refused or failed action IS the severity channel doing its job. */
+.toast.warn { border-left-color: var(--warn); }
+.toast.err  { border-left-color: var(--alarm); color: var(--ink); }
+
+/* ── offline ──────────────────────────────────────────────────────────────────
+   In the FLOW, not fixed over the top of the page: the hub can overlay its banner
+   because its clock sits well below the top edge, but here the banner landed straight
+   across the verdict — the one line that says what went wrong. */
+.offline { padding: 12px; text-align: center;
+           background: var(--alarm); color: #1a0d0b; font-family: var(--legend);
+           font-weight: 600; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; }
+
+/* The wall has no mouse, so labwc parks a pointer at session start and nothing moves it
+   again. The hub page solves this for its own document — an iframe is a SEPARATE document,
+   so the parked pointer reappears the moment it sits over this page, and only this file can
+   hide it there. Revealed on a real mouse move only: touch must not count, or the first tap
+   on the wall would bring it back for good (app.js checks pointerType). */
+html.nocursor, html.nocursor * { cursor: none; }
+
+/* ── motion: only activity moves, and only when the viewer allows it ──────── */
+@media (prefers-reduced-motion: no-preference) {
+  .pulse { animation: pulse 1.8s ease-in-out infinite; }
 }
-
-.brand {
-  display: block;
-  font-family: var(--mono);
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--faint);
-  margin-bottom: 2px;
-}
-
-h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-.sync {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  color: var(--muted);
-  white-space: nowrap;
-  padding-bottom: 3px;
-}
-
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--gray);
-  flex: none;
-}
-
-.sync.ok .dot { background: var(--green); }
-.sync.bad .dot { background: var(--red); }
-
-/* ---- offline banner ------------------------------------------------------ */
-.banner {
-  border: 1px solid rgba(210, 153, 34, 0.45);
-  background: rgba(210, 153, 34, 0.1);
-  color: var(--text);
-  border-radius: 10px;
-  padding: 10px 14px;
-  font-size: 14px;
-  margin-bottom: 18px;
-}
-
-/* ---- card grid ----------------------------------------------------------- */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 16px;
-  transition: opacity 0.3s ease, filter 0.3s ease;
-}
-
-.grid.stale {
-  opacity: 0.55;
-  filter: saturate(0.5);
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 18px;
-  box-shadow: var(--shadow);
-  transition: border-color 0.2s ease;
-}
-
-@media (hover: hover) {
-  .card:hover { border-color: var(--border-strong); }
-}
-
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.icon {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
-  color: var(--acc, var(--acc-generic));
-  background: color-mix(in srgb, var(--acc, var(--acc-generic)) 13%, transparent);
-}
-
-.icon svg {
-  width: 22px;
-  height: 22px;
-  display: block;
-}
-
-.card-title {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.card-title h2 {
-  margin: 0;
-  font-size: 16.5px;
-  font-weight: 650;
-  line-height: 1.25;
-}
-
-.tag {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-/* status pill, right-aligned in the head row */
-.pill {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  white-space: nowrap;
-  transition: color 0.25s ease, border-color 0.25s ease, background 0.25s ease;
-}
-
-.pill .dot { width: 7px; height: 7px; }
-
-.pill.running {
-  color: var(--green);
-  border-color: color-mix(in srgb, var(--green) 40%, transparent);
-  background: color-mix(in srgb, var(--green) 10%, transparent);
-}
-.pill.running .dot { background: var(--green); }
-
-.pill.busy {
-  color: var(--amber);
-  border-color: color-mix(in srgb, var(--amber) 40%, transparent);
-  background: color-mix(in srgb, var(--amber) 10%, transparent);
-}
-.pill.busy .dot {
-  background: var(--amber);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.pill.stopped .dot { background: var(--gray); }
-
-@keyframes pulse {
-  50% { opacity: 0.25; }
-}
-
-/* ---- facts --------------------------------------------------------------- */
-.facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 5px 14px;
-  font-size: 14px;
-  margin: 0;
-}
-
-.facts dt { color: var(--faint); }
-.facts dd { margin: 0; min-width: 0; }
-
-.names {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 4px;
-}
-
-.names span {
-  font-size: 12px;
-  padding: 1.5px 8px;
-  border-radius: 999px;
-  background: var(--chip);
-  color: var(--muted);
-}
-
-.connect {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.connect code {
-  font-family: var(--mono);
-  font-size: 12.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.copy {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.copy:hover { border-color: var(--border-strong); color: var(--text); }
-.copy svg { width: 13px; height: 13px; }
-
-.card .ext {
-  color: var(--link);
-  text-decoration: none;
-  font-size: 14px;
-}
-.card .ext:hover { text-decoration: underline; }
-
-/* ---- action button ------------------------------------------------------- */
-.action { margin-top: auto; }
-
-.btn {
-  width: 100%;
-  padding: 9px 14px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
-}
-
-.btn.start {
-  background: var(--btn-start);
-  color: #fff;
-}
-.btn.start:hover:enabled { background: var(--btn-start-h); }
-
-.btn.stop {
-  background: transparent;
-  border-color: color-mix(in srgb, var(--red) 45%, transparent);
-  color: var(--red);
-}
-.btn.stop:hover:enabled {
-  background: color-mix(in srgb, var(--red) 10%, transparent);
-}
-
-.btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.spin {
-  width: 12px;
-  height: 12px;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin { to { transform: rotate(360deg); } }
-
-.note {
-  margin-top: 7px;
-  font-size: 12.5px;
-  color: var(--faint);
-  text-align: center;
-}
-
-/* ---- skeleton (first load) ---------------------------------------------- */
-.skel {
-  height: 208px;
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  background: linear-gradient(100deg, var(--card) 40%, var(--chip) 50%, var(--card) 60%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
-}
-
-@keyframes shimmer {
-  to { background-position: -200% 0; }
-}
-
-/* ---- platform strip + footer --------------------------------------------- */
-.platform {
-  margin-top: 26px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-}
-
-.links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 26px;
-  font-size: 14px;
-}
-
-.links a {
-  color: var(--link);
-  text-decoration: none;
-}
-.links a:hover { text-decoration: underline; }
-.links a::after { content: " ↗"; color: var(--faint); font-size: 12px; }
-
-footer {
-  margin-top: 26px;
-  font-size: 13px;
-  color: var(--faint);
-  max-width: 62ch;
-}
-
-/* ---- toasts -------------------------------------------------------------- */
-.toasts {
-  position: fixed;
-  bottom: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  z-index: 10;
-  width: min(92vw, 460px);
-}
-
-.toast {
-  width: 100%;
-  background: var(--toast-bg);
-  border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--gray);
-  border-radius: 10px;
-  padding: 10px 14px;
-  font-size: 13.5px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
-  animation: rise 0.2s ease;
-}
-
-.toast.ok { border-left-color: var(--green); }
-.toast.warn { border-left-color: var(--amber); }
-.toast.err { border-left-color: var(--red); }
-
-@keyframes rise {
-  from { opacity: 0; transform: translateY(6px); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .pill.busy .dot, .spin, .skel { animation: none; }
-  .toast { animation: none; }
+  .arc { transition: none; }
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: .25; transform: scale(.62); }
+}
+
+/* ── narrow: a friend's phone, or the panel in a small window ─────────────── */
+@media (max-width: 1100px) {
+  .band { gap: 24px; }
+  .dialsets { justify-content: flex-start; width: 100%; }
+}
+@media (max-width: 700px) {
+  .panel { padding: 12px; gap: 12px; }
+  .band { padding: 18px; gap: 20px; }
+  .dialsets { gap: 20px; }
+  .dialset + .dialset { padding-left: 0; border-left: 0; }
+  /* Cards go back to their natural height here: filling a wall is a wall problem, and on a
+     phone the same rule would just put a 360px card under every thumb-scroll. */
+  .grid { flex: 0 0 auto; grid-template-columns: 1fr; grid-auto-rows: auto; }
 }

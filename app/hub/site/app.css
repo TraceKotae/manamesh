@@ -289,8 +289,9 @@ html.nocursor, html.nocursor * { cursor: none; }
 /* ── framed pages under hub chrome (games.html, status.html) ─────────────────
    The kiosk has no back button, so a cross-site link is a one-way door: it used
    to strand the wall on status.manamesh.org with no way home. Both destinations
-   now render in an iframe under the rail. The framed apps keep their own looks
-   for now — the homepage is the design we are chasing, and games follows later. */
+   now render in an iframe under the rail. games.manamesh.org speaks this same language
+   (app/games/site carries its own copy of the tokens and the dial); status is upstream
+   Gatus and keeps its own look, which is why the frame gets a plate behind it. */
 .framepage { flex: 1; min-width: 0; display: flex; flex-direction: column;
              height: 100vh; padding: 12px; gap: 12px; }
 .framebar { display: flex; align-items: center; gap: 12px; }

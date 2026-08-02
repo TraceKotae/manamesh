@@ -1,5 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#151a22"/>
-  <rect width="64" height="64" rx="14" fill="none" stroke="#33405a" stroke-width="2"/>
-  <path d="M26 20l18 12-18 12z" fill="#3fb950"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- app/games — the same milled plate as the hub's dial favicon, so the two tabs read as
+       one estate, with a play mark instead of a ring so they stay tellable apart at 16px.
+       Palette is app.css verbatim: --panel, --well, --rule, --ink. -->
+  <rect width="32" height="32" rx="7" fill="#1b1a18"/>
+  <circle cx="16" cy="16" r="10" fill="#100f0e" stroke="#322e29" stroke-width="1"/>
+  <path d="M13.4 11.2 21.6 16l-8.2 4.8z" fill="#efebe4"/>
 </svg>

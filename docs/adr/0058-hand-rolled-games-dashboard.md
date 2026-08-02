@@ -76,6 +76,10 @@ the Accept-Encoding strip.
   `/v1/entities` has lost its only consumer and can be retired ("exactly five verbs"
   shrinks to four); the 429 message's "(the status tile lags ~30s)" tail is now stale.
   Deferred so the daemon doesn't restart in the same landing as the pod swap.
+  **Both done 2026-08-02**, alongside the redesign that gave the daemon its per-pod
+  resource sampler — the same file was being opened anyway, so the deferral had run out
+  of reason. `/v1/servers` now has two consumers (this page and the ADR-0065 offline
+  gate), which is recorded in the daemon docstring: its fields are additive from here.
 - The `/var/lib/games/dashboard` dir lingers on msa2 until removed by hand (tmpfiles rule
   deletion doesn't delete state) — one `rm -rf` noted for the landing verification.
 - Rollback = revert the PR: the previous OliveTin pod definition is fully declarative.

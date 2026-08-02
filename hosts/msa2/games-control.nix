@@ -28,10 +28,18 @@ let
 
   # The unit allowlist — rendered from the SAME switch that enables the pods, so the daemon
   # can never start/stop anything the declarative tier hasn't offered.
+  #
+  # Two container names per game, because they answer different questions:
+  #   container      the SIDECAR — the netns owner, whose docker-bridge IP answers RCON/HTTP
+  #   app_container  the GAME ITSELF — what the dashboard's cpu/memory dials measure, and
+  #                  where the compose file declares the ceilings those dials divide by
+  #                  (factorio mem_limit 4g; minecraft mem_limit 12g + cpus 8.0; foundry
+  #                  declares none, so its dials read against the whole box and say so).
   games = lib.optionalAttrs cfg.enable {
     factorio = {
       unit = "manamesh-pod-factorio.service";
       container = "factorio-sidecar"; # the netns owner — its bridge IP answers RCON
+      app_container = "factorio-app";
       rcon_port = 27015;
       rcon_password_file = config.sops.secrets."factorio_rcon_password".path;
       flavor = "factorio";
@@ -42,6 +50,7 @@ let
     minecraft = {
       unit = "manamesh-pod-minecraft.service";
       container = "minecraft-sidecar"; # the netns owner — its bridge IP answers RCON
+      app_container = "minecraft-app";
       rcon_port = 25575;
       rcon_password_file = config.sops.secrets."minecraft_rcon_password".path;
       flavor = "minecraft";
@@ -57,6 +66,7 @@ let
     foundryvtt-pirates = {
       unit = "manamesh-pod-foundryvtt-pirates.service";
       container = "foundryvtt-pirates-sidecar"; # the netns owner — its bridge IP answers HTTP
+      app_container = "foundryvtt-pirates-app";
       status_port = 30000;
       flavor = "foundry";
       idle_minutes = 60;
@@ -65,6 +75,7 @@ let
     foundryvtt-avernus = {
       unit = "manamesh-pod-foundryvtt-avernus.service";
       container = "foundryvtt-avernus-sidecar";
+      app_container = "foundryvtt-avernus-app";
       status_port = 30000;
       flavor = "foundry";
       idle_minutes = 60;

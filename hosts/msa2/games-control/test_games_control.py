@@ -89,7 +89,8 @@ class PlayerParsingTests(unittest.TestCase):
 
 class FakeDeps:
     def __init__(self, state="inactive", uptime=0, rcon_body="", rcon_error=None,
-                 http_body="", http_error=None, states=None):
+                 http_body="", http_error=None, states=None, last_stopped=None,
+                 present=(), stats=None, limits=None):
         self.state = state
         self.states = states or {}  # per-unit override (exclusion tests); falls back to state
         self.uptime = uptime
@@ -97,7 +98,12 @@ class FakeDeps:
         self.rcon_error = rcon_error
         self.http_body = http_body
         self.http_error = http_error
+        self.last_stopped = last_stopped
+        self.present = set(present)
+        self.stats = stats or {}
+        self.limits = limits or {}
         self.calls = []
+        self.docker_calls = []
 
     def unit_state(self, unit):
         return self.states.get(unit, self.state)
@@ -105,8 +111,23 @@ class FakeDeps:
     def unit_uptime_minutes(self, unit):
         return self.uptime
 
+    def unit_last_stopped(self, unit):
+        return self.last_stopped
+
     def pod_ip(self, container):
         return "172.20.0.2"
+
+    def running_containers(self):
+        self.docker_calls.append("ps")
+        return self.present
+
+    def container_stats(self, names):
+        self.docker_calls.append(("stats", tuple(names)))
+        return {n: self.stats[n] for n in names if n in self.stats}
+
+    def container_limits(self, names):
+        self.docker_calls.append(("limits", tuple(names)))
+        return {n: self.limits.get(n, {}) for n in names}
 
     def rcon(self, host, port, password, command, timeout=5.0):
         if self.rcon_error:
@@ -127,6 +148,7 @@ CFG = {
         "factorio": {
             "unit": "manamesh-pod-factorio.service",
             "container": "factorio-sidecar",
+            "app_container": "factorio-app",
             "rcon_port": 27015,
             "rcon_password_file": "/dev/null",
             "flavor": "factorio",
@@ -201,6 +223,117 @@ class ServerStatusTests(unittest.TestCase):
         self.assertEqual((row["players"], row["players_count"]), ("?", -1))
 
 
+class ResourceParsingTests(unittest.TestCase):
+    """docker's human-formatted stats -> the numbers the dashboard's dials divide."""
+
+    def test_cpu_perc_is_cores_not_a_quota_fraction(self):
+        # cgroup v2: docker reports cpuDelta/systemDelta * onlineCPUs, so 800% is
+        # eight cores. Reading it as "80% of something" would understate by 10x.
+        self.assertAlmostEqual(gc.parse_cpu_cores("182.35%"), 1.8235)
+        self.assertAlmostEqual(gc.parse_cpu_cores("800.00%"), 8.0)
+        self.assertAlmostEqual(gc.parse_cpu_cores("0.00%"), 0.0)
+
+    def test_cpu_perc_junk_is_none_not_zero(self):
+        # None renders as "measuring…"; a silent 0.0 would draw an empty ring and
+        # claim the server is idle.
+        self.assertIsNone(gc.parse_cpu_cores("--"))
+        self.assertIsNone(gc.parse_cpu_cores(None))
+
+    def test_mem_usage_pair(self):
+        used, limit = gc.parse_mem_usage("6.145GiB / 12GiB")
+        self.assertEqual(used, int(6.145 * 1024**3))
+        self.assertEqual(limit, 12 * 1024**3)
+
+    def test_mem_units_binary_and_decimal(self):
+        self.assertEqual(gc.parse_bytes("512MiB"), 512 * 1024**2)
+        self.assertEqual(gc.parse_bytes("1.5GB"), int(1.5 * 1000**3))
+        self.assertEqual(gc.parse_bytes("904B"), 904)
+
+    def test_mem_usage_junk(self):
+        self.assertEqual(gc.parse_mem_usage("--"), (None, None))
+
+    def test_declared_quota_is_the_denominator(self):
+        # minecraft: cpus "8.0" + mem_limit 12g -> the ring is a fraction of what
+        # the cgroup will actually allow, so a full ring means throttled/OOM-close.
+        row = gc.resource_row(
+            {"CPUPerc": "186.00%", "MemUsage": "6GiB / 12GiB"},
+            {"nano_cpus": 8_000_000_000, "memory": 12 * 1024**3},
+            host_cores=32,
+        )
+        self.assertEqual(row["cpu_capacity_cores"], 8.0)
+        self.assertTrue(row["cpu_capped"])
+        self.assertEqual(row["cpu_pct"], 23.2)
+        self.assertEqual(row["mem_limit_bytes"], 12 * 1024**3)
+        self.assertTrue(row["mem_capped"])
+        self.assertEqual(row["mem_pct"], 50.0)
+
+    def test_uncapped_falls_back_to_the_box_and_says_so(self):
+        # No compose ceiling: the box IS the real ceiling, but the page must be able
+        # to tell an honest sliver from a budget the container never had.
+        row = gc.resource_row(
+            {"CPUPerc": "64.00%", "MemUsage": "1.2GiB / 91.99GiB"},
+            {"nano_cpus": 0, "memory": 0},
+            host_cores=32,
+        )
+        self.assertEqual(row["cpu_capacity_cores"], 32.0)
+        self.assertFalse(row["cpu_capped"])
+        self.assertEqual(row["cpu_pct"], 2.0)
+        self.assertFalse(row["mem_capped"])
+        self.assertEqual(row["mem_limit_bytes"], gc.parse_bytes("91.99GiB"))
+
+
+class ResourceSamplingTests(unittest.TestCase):
+    STATS = {"factorio-app": {"CPUPerc": "95.00%", "MemUsage": "1GiB / 4GiB"}}
+    LIMITS = {"factorio-app": {"nano_cpus": 0, "memory": 4 * 1024**3}}
+
+    def test_samples_only_containers_that_exist(self):
+        deps = FakeDeps(present={"factorio-app"}, stats=self.STATS, limits=self.LIMITS)
+        out = gc.sample_resources({"factorio": "factorio-app", "minecraft": "minecraft-app"},
+                                  deps, host_cores=32)
+        self.assertEqual(list(out), ["factorio"])
+        self.assertEqual(out["factorio"]["mem_pct"], 25.0)
+
+    def test_nothing_running_never_calls_docker_stats(self):
+        # The normal state of this estate (everything on-demand, reaper enforced):
+        # it must cost one cheap `docker ps`, not a 2 s stats sample, forever.
+        deps = FakeDeps(present=set())
+        self.assertEqual(gc.sample_resources({"factorio": "factorio-app"}, deps, 32), {})
+        self.assertEqual(deps.docker_calls, ["ps"])
+
+    def test_cache_reports_age_and_misses_cleanly(self):
+        cache = gc.ResourceCache()
+        self.assertIsNone(cache.get("factorio", now=100.0))
+        cache.put({"factorio": {"cpu_pct": 12.0}}, now=100.0)
+        self.assertEqual(cache.get("factorio", now=107.0)["age_s"], 7)
+        self.assertIsNone(cache.get("minecraft", now=107.0))
+
+    def test_running_row_carries_the_sample_stopped_row_does_not(self):
+        deps = FakeDeps(state="active", uptime=30, rcon_body="Online players (0):")
+        row = gc.server_status("factorio", CFG["games"]["factorio"], deps, "pw",
+                               resources={"cpu_pct": 11.9, "age_s": 3})
+        self.assertEqual(row["resources"]["cpu_pct"], 11.9)
+        stopped = gc.server_status("factorio", CFG["games"]["factorio"], FakeDeps(), "pw",
+                                   resources={"cpu_pct": 11.9})
+        self.assertIsNone(stopped["resources"])  # a stopped pod has no load to report
+
+    def test_stopped_row_carries_last_played(self):
+        deps = FakeDeps(last_stopped=1785690913)
+        row = gc.server_status("factorio", CFG["games"]["factorio"], deps, "pw")
+        self.assertEqual(row["last_played_at"], 1785690913)
+
+    def test_last_played_unknown_since_boot_is_none_not_a_guess(self):
+        deps = FakeDeps(last_stopped=None)
+        self.assertIsNone(gc.server_status("factorio", CFG["games"]["factorio"], deps, "pw")
+                          ["last_played_at"])
+
+    def test_reaper_never_pays_for_resources(self):
+        # do_reap builds rows too; if it started touching the resource cache (or
+        # docker) the 10-min evaluation would inherit the sampler's cost.
+        deps = FakeDeps(state="active", uptime=60, rcon_body="Online players (0):")
+        gc.do_reap(CFG, deps, SECRETS, {}, now_min=100.0, idle_minutes=20, grace_minutes=15)
+        self.assertEqual(deps.docker_calls, [])
+
+
 class RouteTests(unittest.TestCase):
     def test_healthz_is_tokenless(self):
         code, body = gc.route("GET", "/healthz", False, CFG, FakeDeps(), SECRETS)
@@ -213,32 +346,19 @@ class RouteTests(unittest.TestCase):
             self.assertEqual(code, 403, path)
 
     def test_servers_is_a_plain_json_array(self):
+        # Two consumers depend on this being an array of rows keyed by `status`:
+        # the dashboard and the update train's offline gate (ADR-0065).
         code, body = gc.route("GET", "/v1/servers", True, CFG, FakeDeps(), SECRETS)
         self.assertEqual(code, 200)
         self.assertIsInstance(body, list)
-        self.assertNotIsInstance(body, gc.NdjsonRows)  # the reaper API stays an array
         self.assertEqual(body[0]["name"], "factorio")
+        self.assertEqual(body[0]["status"], "stopped")
 
-    def test_entities_is_ndjson_marked(self):
-        # OliveTin parses a JSON ARRAY to zero entities, silently (first-deploy
-        # finding) — the entity endpoint must carry the one-object-per-line marker.
-        code, body = gc.route("GET", "/v1/entities", True, CFG, FakeDeps(), SECRETS)
-        self.assertEqual(code, 200)
-        self.assertIsInstance(body, gc.NdjsonRows)
-        self.assertEqual(body[0]["name"], "factorio")
-
-    def test_entities_needs_auth(self):
-        code, _ = gc.route("GET", "/v1/entities", False, CFG, FakeDeps(), SECRETS)
-        self.assertEqual(code, 403)
-
-    def test_render_ndjson_one_object_per_line(self):
-        import json
-
-        text = gc.render_ndjson([{"a": 1}, {"b": 2}])
-        lines = text.splitlines()
-        self.assertEqual(len(lines), 2)
-        self.assertTrue(text.endswith("\n"))
-        self.assertEqual([json.loads(ln) for ln in lines], [{"a": 1}, {"b": 2}])
+    def test_entities_route_is_retired(self):
+        # ADR-0058 replaced the OliveTin entity-file poller that was its only
+        # consumer; the route left with it (and was never in the nginx allowlist).
+        code, _ = gc.route("GET", "/v1/entities", True, CFG, FakeDeps(), SECRETS)
+        self.assertEqual(code, 404)
 
     def test_start_hits_the_allowlisted_unit(self):
         deps = FakeDeps()
