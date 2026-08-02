@@ -19,7 +19,8 @@ is not a copy — it is LIFTED OUT OF `config/nginx.conf` at start-up, so it can
 from what the pod sends. It is also committed rather than rebuilt from memory each
 time, which is what happened after #745 and again after #769.
 
-Fixtures are whatever `/api/*` JSON you captured from the live pod:
+Fixtures are whatever `/api/*` JSON you captured from the live pod. They are read ONCE
+at start-up, so editing one mid-session changes nothing until you restart the server:
 
     for r in host omada estate agenda; do
       curl -fsS https://hub.manamesh.org/api/$r -o fixtures/$r.json; done

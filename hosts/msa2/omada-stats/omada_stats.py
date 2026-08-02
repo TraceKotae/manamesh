@@ -14,6 +14,15 @@ WAN throughput does NOT come from the controller — no Open API version exposes
 See docs/runbook-omada-stats.md for how the WAN interface was identified and why the
 obvious-looking candidate is wrong.
 
+The OC200 is a small ARM box, so a snapshot is deliberately frugal with it (measured
+2026-08-02: a TLS handshake to it costs ~60 ms, a request on an open connection
+~1.4 ms). Three things keep it that way, and all three are visible in the snapshot's
+`timing` block so a regression shows up in the data rather than in a hunch:
+  * ONE connection per run, reused for every call
+  * the access token is cached BETWEEN runs (--token-cache), not re-minted each time
+  * the controller half of the snapshot is only refetched every --inventory-max-age;
+    in between, a run is SNMP against the gateway and nothing else
+
 Modes:
   --show-pin    print the controller's current cert fingerprint (no auth needed)
   --discover    fetch the controller's own Swagger spec + probe endpoints, so the
@@ -80,17 +89,33 @@ class CertPinError(OmadaError):
 
 
 class Controller:
-    """A pinned HTTPS connection to the controller, with Open API token handling."""
+    """A pinned HTTPS connection to the controller, with Open API token handling.
+
+    ONE connection per run, reused for every call. The OC200 is a small ARM box and
+    a fresh handshake is expensive on it: measured against 192.168.0.2 on 2026-08-02,
+    a TLS handshake costs ~60 ms while a request on an already-open connection costs
+    ~1.4 ms. The first version of this class opened (and closed) a connection per
+    call, which spent ~360 ms of controller crypto every two minutes for nothing.
+    """
 
     def __init__(self, host: str, omadac_id: str, client_id: str,
-                 client_secret: str, cert_sha256: str | None):
+                 client_secret: str, cert_sha256: str | None,
+                 token_cache: str | None = None):
         self.host = host
         self.omadac_id = omadac_id
         self.client_id = client_id
         self.client_secret = client_secret
         self.pin = _normalise_pin(cert_sha256) if cert_sha256 else None
+        self.token_cache = token_cache
         self._token: str | None = None
         self._token_expires_at = 0.0
+        self._conn: http.client.HTTPSConnection | None = None
+        # Cheap self-measurement, emitted in the snapshot's `timing` block: the point
+        # of the connection reuse and the token cache is that these numbers stay low,
+        # and a claim nobody can see from the outside is a claim nobody checks.
+        self.calls = 0
+        self.handshakes = 0
+        self.api_seconds = 0.0
 
     # -- TLS ---------------------------------------------------------------
 
@@ -129,7 +154,32 @@ class Controller:
                 "If the controller legitimately rotated its cert (it regenerates on "
                 "expiry), re-pin with --show-pin after confirming out-of-band."
             )
+        self.handshakes += 1
         return conn
+
+    def _live(self) -> http.client.HTTPSConnection:
+        """The run's one connection, opened (and PINNED) on first use.
+
+        ⭐ The `sock is None` test is a SECURITY check, not tidiness. When the peer
+        has closed a keep-alive socket, http.client silently re-dials inside
+        request() — and a silent re-dial is an UNPINNED handshake, which is the one
+        thing this class exists to prevent. Dropping the reference forces the next
+        call back through _connect(), where the fingerprint is checked before any
+        request bytes are sent.
+        """
+        if self._conn is not None and self._conn.sock is None:
+            self._conn = None
+        if self._conn is None:
+            self._conn = self._connect()
+        return self._conn
+
+    def close(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except OSError:  # pragma: no cover — closing an already-dead socket
+                pass
+            self._conn = None
 
     def peer_fingerprint(self) -> tuple[str, str]:
         """(sha256_hex, notAfter) of the cert currently served. No pin required."""
@@ -150,24 +200,96 @@ class Controller:
 
     def _request(self, method: str, path: str, *, body: Any = None,
                  headers: dict[str, str] | None = None) -> tuple[int, Any]:
-        conn = self._connect()
+        hdrs = {"Content-Type": "application/json", "Accept": "application/json"}
+        hdrs.update(headers or {})
+        payload = json.dumps(body).encode() if body is not None else None
+
+        # Two attempts, because a pooled connection can be closed by the peer between
+        # our last read and this write — indistinguishable from a real failure until
+        # it is retried. Everything here is a GET or the token POST, so a repeat is
+        # harmless. CertPinError is NOT caught: a swapped certificate must abort the
+        # run, never trigger a retry loop against an unverified controller.
+        started = time.monotonic()
         try:
-            hdrs = {"Content-Type": "application/json", "Accept": "application/json"}
-            hdrs.update(headers or {})
-            payload = json.dumps(body).encode() if body is not None else None
-            conn.request(method, path, body=payload, headers=hdrs)
-            resp = conn.getresponse()
-            raw = resp.read()
-            try:
-                return resp.status, json.loads(raw)
-            except (ValueError, UnicodeDecodeError):
-                return resp.status, raw[:2000].decode("utf-8", "replace")
+            for attempt in (1, 2):
+                conn = self._live()
+                try:
+                    conn.request(method, path, body=payload, headers=hdrs)
+                    resp = conn.getresponse()
+                    raw = resp.read()
+                except (http.client.HTTPException, OSError):
+                    self.close()
+                    if attempt == 2:
+                        raise
+                    continue
+                self.calls += 1
+                try:
+                    return resp.status, json.loads(raw)
+                except (ValueError, UnicodeDecodeError):
+                    return resp.status, raw[:2000].decode("utf-8", "replace")
+            raise OmadaError(f"{method} {path} failed after a reconnect")  # pragma: no cover
         finally:
-            conn.close()
+            self.api_seconds += time.monotonic() - started
 
     # -- auth --------------------------------------------------------------
 
+    # The cache file names the credential it belongs to by hash, never by value, so
+    # rotating the client secret (or re-pointing at another controller) invalidates
+    # it without the file ever carrying the secret itself.
+    def _cache_key(self) -> str:
+        return hashlib.sha256(f"{self.host}\0{self.client_id}".encode()).hexdigest()[:16]
+
+    def _load_cached_token(self) -> None:
+        """Adopt a still-valid token from a previous run, if there is one.
+
+        ⚠ CREDENTIAL AT REST. This token is not telemetry-grade: it can read
+        `…/sites/{id}/internet`, which returns the ISP PPPoE password in cleartext.
+        The unit therefore points --token-cache at /run (tmpfs, 0700, root) and
+        NEVER at /var/lib/omada-stats — that directory is bind-mounted into the hub
+        pod, and "the pod holds no tokens" is a design invariant of app/hub.
+        """
+        if not self.token_cache:
+            return
+        try:
+            with open(self.token_cache) as fh:
+                cached = json.load(fh)
+        except (OSError, ValueError):
+            return
+        if not isinstance(cached, dict) or cached.get("key") != self._cache_key():
+            return
+        expires_at = cached.get("expires_at")
+        token = cached.get("token")
+        if isinstance(token, str) and isinstance(expires_at, (int, float)) \
+                and time.time() < expires_at:
+            self._token, self._token_expires_at = token, float(expires_at)
+
+    def _store_token(self) -> None:
+        if not self.token_cache or not self._token:
+            return
+        payload = json.dumps({"key": self._cache_key(), "token": self._token,
+                              "expires_at": self._token_expires_at})
+        tmp = f"{self.token_cache}.tmp"
+        try:
+            # 0600 from the moment it exists — never chmod after writing.
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                fh.write(payload)
+            os.replace(tmp, self.token_cache)
+        except OSError:
+            pass  # no cache dir (a hand-run outside the unit) — in-process only
+
+    def _forget_token(self) -> None:
+        self._token = None
+        self._token_expires_at = 0.0
+        if self.token_cache:
+            try:
+                os.unlink(self.token_cache)
+            except OSError:
+                pass
+
     def token(self) -> str:
+        if not self._token:
+            self._load_cached_token()
         if self._token and time.time() < self._token_expires_at:
             return self._token
 
@@ -186,6 +308,7 @@ class Controller:
             raise OmadaError(f"token response had no accessToken: {_scrub(data)}")
         # Refresh a minute early so a long poll can't straddle the expiry.
         self._token_expires_at = time.time() + max(60, int(result.get("expiresIn", 7200))) - 60
+        self._store_token()
         return self._token
 
     def get(self, path: str, **params: Any) -> Any:
@@ -196,7 +319,9 @@ class Controller:
             hdr = {"Authorization": f"AccessToken={self.token()}"}
             status, data = self._request("GET", path, headers=hdr)
             if status == 401 and attempt == 1:
-                self._token = None  # expired or revoked — re-auth once
+                # Expired or revoked — drop the CACHED copy too, or every run for the
+                # next two hours would re-present the same dead token before retrying.
+                self._forget_token()
                 continue
             if status != 200:
                 raise OmadaError(f"GET {path} -> HTTP {status}: {_scrub(data)}")
@@ -483,11 +608,130 @@ def _emit(payload: dict[str, Any], output: str | None) -> None:
     os.replace(tmp, output)
 
 
+# The controller half of a snapshot: inventory and counts, not rates. These keys are
+# carried over verbatim from the previous file while they are young enough (see
+# _reusable_inventory), which is what lets most runs touch the OC200 not at all.
+INVENTORY_KEYS = ("site", "devices", "overview", "gateway", "clients", "inventory_notes")
+
+# How old a carried-over inventory may be before the controller is asked again.
+INVENTORY_MAX_AGE = 300
+
+
+def _read_snapshot(path: str | None) -> dict | None:
+    """Our own previous output, if it is there and parses."""
+    if not path:
+        return None
+    try:
+        with open(path) as fh:
+            prev = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return prev if isinstance(prev, dict) else None
+
+
+def _age_seconds(stamp: Any) -> float | None:
+    if not isinstance(stamp, str):
+        return None
+    try:
+        when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:  # pragma: no cover — _now() always writes an offset
+        when = when.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - when).total_seconds()
+
+
+def _reusable_inventory(prev: dict | None, max_age: float) -> dict | None:
+    """The previous run's controller half, if it is young enough to serve again.
+
+    WHY: the OC200 is a small ARM box, and none of this moves fast enough to be worth
+    asking for every two minutes — device list, PoE draw, gateway temperature, client
+    counts. The WAN rate does move that fast, but it comes from the GATEWAY over SNMP
+    and costs the controller nothing. So the snapshot keeps its 2-minute beat while
+    the controller gets asked once per `max_age`.
+
+    Refuses a partial or pre-split file (no inventory_at, missing keys), so the first
+    run after a deploy re-fetches rather than shipping half a snapshot.
+    """
+    if not prev or max_age <= 0:
+        return None
+    age = _age_seconds(prev.get("inventory_at"))
+    if age is None or age < 0 or age > max_age:
+        return None
+    if any(key not in prev for key in ("site", "devices", "overview", "clients")):
+        return None
+    return {key: prev[key] for key in INVENTORY_KEYS if key in prev}
+
+
+def _finish_snapshot(ctrl: Controller, snap: dict[str, Any], output: str | None) -> int:
+    """The half of a snapshot that runs on EVERY beat, reused inventory or not.
+
+    None of this touches the controller: the WAN rate is the gateway's SNMP counters
+    and the capacity baseline is a file the speedtest unit writes.
+    """
+    # Whatever the inventory had to say comes first, on every beat — carried or fresh.
+    # `degraded` has to mean the same thing each time it is read, or a persistent
+    # fault would look intermittent to whoever is triaging it.
+    snap["degraded"] = list(snap.get("inventory_notes") or []) + list(snap["degraded"])
+
+    snap["wan"] = None
+    snmp_host = os.environ.get("OMADA_SNMP_HOST")
+    snmp_user = os.environ.get("OMADA_SNMP_USER")
+    snmp_pass = os.environ.get("OMADA_SNMP_AUTH_PASS")
+    snmp_started = time.monotonic()
+    if snmp_host and snmp_user and snmp_pass:
+        try:
+            snap["wan"] = wan_rate(snmp_host, snmp_user, snmp_pass,
+                                   int(os.environ.get("OMADA_SNMP_WAN_IFINDEX", WAN_IFINDEX)),
+                                   float(os.environ.get("OMADA_SNMP_INTERVAL", 30)))
+        except SnmpError as exc:
+            snap["degraded"].append(f"SNMP WAN rate unavailable ({exc})")
+    else:
+        snap["degraded"].append("SNMP not configured — no true WAN throughput")
+    snmp_seconds = time.monotonic() - snmp_started
+
+    # -- WAN capacity baseline (hosts/msa2/speedtest.nix, daily 06:12 UTC).
+    #    Embedded here so the hub needs no extra route; absent until the first
+    #    morning run — silent, not degraded (the card shows uncolored numbers).
+    try:
+        with open(SPEEDTEST_LATEST) as fh:
+            st = json.load(fh)
+        snap["speedtest"] = {k: st.get(k) for k in
+                             ("measured_at", "ref_down_bps", "ref_up_bps",
+                              "down_bps", "up_bps", "latency_ms", "samples")}
+    except (OSError, ValueError):
+        snap["speedtest"] = None
+
+    # What this run actually cost the controller. `api_handshakes` is the number the
+    # connection reuse exists for: it should be 1 on an inventory run and 0 on a
+    # carried-over one, never one per call.
+    snap["timing"] = {
+        "api_calls": ctrl.calls,
+        "api_handshakes": ctrl.handshakes,
+        "api_ms": round(ctrl.api_seconds * 1000),
+        "snmp_ms": round(snmp_seconds * 1000),
+    }
+    ctrl.close()
+
+    # Restamped at the end: the WAN sample runs for ~30 s, so a timestamp taken
+    # before it would age the whole snapshot by the length of its own measurement.
+    snap["collected_at"] = _now()
+    _emit(snap, output)
+    return 0
+
+
 def mode_snapshot(ctrl: Controller, site_filter: str | None,
-                  output: str | None = None) -> int:
+                  output: str | None = None,
+                  inventory_max_age: float = INVENTORY_MAX_AGE) -> int:
     """The stable contract: one JSON object per invocation, safe to ingest.
 
     Every endpoint used here was verified live against controller 5.14.26.23.
+
+    Two clocks, and the page reads both: `inventory_at` is when the controller was
+    last asked (up to `inventory_max_age` old), `collected_at` is when this snapshot
+    was completed — which is also when the WAN sample ended. A single timestamp over
+    two ages would have quietly claimed the device rows were 30 s old when they were
+    five minutes old.
     """
     snap: dict[str, Any] = {
         "schema": SCHEMA,
@@ -496,6 +740,17 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
         "degraded": [],
     }
 
+    prev = _read_snapshot(output)
+    carried = _reusable_inventory(prev, inventory_max_age)
+    if carried is not None:
+        snap.update(carried)
+        snap["inventory_at"] = prev["inventory_at"]  # type: ignore[index]
+        snap["inventory_reused"] = True
+        # Not one byte to the controller on this run — no connection, no token, no
+        # query. The rest of the snapshot is the gateway's SNMP counters.
+        return _finish_snapshot(ctrl, snap, output)
+
+    snap["inventory_reused"] = False
     sites = _rows(ctrl.get(f"{ctrl.api_base()}/sites", page=1, pageSize=100))
     chosen = None
     for s in sites:
@@ -562,34 +817,11 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
                                "temp_c": _pick(gw, "temp"),
                                "uptime": _pick(gw, "uptime")}
         except OmadaError as exc:
-            snap["degraded"].append(f"gateway detail unavailable ({str(exc)[:120]})")
-
-    # -- WAN throughput, from SNMP. This is the only real source; see the SNMP block.
-    snap["wan"] = None
-    snmp_host = os.environ.get("OMADA_SNMP_HOST")
-    snmp_user = os.environ.get("OMADA_SNMP_USER")
-    snmp_pass = os.environ.get("OMADA_SNMP_AUTH_PASS")
-    if snmp_host and snmp_user and snmp_pass:
-        try:
-            snap["wan"] = wan_rate(snmp_host, snmp_user, snmp_pass,
-                                   int(os.environ.get("OMADA_SNMP_WAN_IFINDEX", WAN_IFINDEX)),
-                                   float(os.environ.get("OMADA_SNMP_INTERVAL", 30)))
-        except SnmpError as exc:
-            snap["degraded"].append(f"SNMP WAN rate unavailable ({exc})")
-    else:
-        snap["degraded"].append("SNMP not configured — no true WAN throughput")
-
-    # -- WAN capacity baseline (hosts/msa2/speedtest.nix, daily 06:12 UTC).
-    #    Embedded here so the hub needs no extra route; absent until the first
-    #    morning run — silent, not degraded (the card shows uncolored numbers).
-    try:
-        with open(SPEEDTEST_LATEST) as fh:
-            st = json.load(fh)
-        snap["speedtest"] = {k: st.get(k) for k in
-                             ("measured_at", "ref_down_bps", "ref_up_bps",
-                              "down_bps", "up_bps", "latency_ms", "samples")}
-    except (OSError, ValueError):
-        snap["speedtest"] = None
+            # An inventory note, not a run note: it travels WITH the carried-over
+            # inventory (see _finish_snapshot), because a `degraded` list that empties
+            # itself on four runs out of five reads as "resolved" when nothing was.
+            snap.setdefault("inventory_notes", []).append(
+                f"gateway detail unavailable ({str(exc)[:120]})")
 
     clients_env = ctrl.get(f"{base}/clients", page=1, pageSize=500)
     rows = _rows(clients_env)
@@ -611,8 +843,10 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
         for t in talkers[:3] if (t.get("activity") or 0) > 0
     ]
 
-    _emit(snap, output)
-    return 0
+    # Stamped where the controller calls END, so the age the page shows against these
+    # rows is the age of the data and not of the file.
+    snap["inventory_at"] = _now()
+    return _finish_snapshot(ctrl, snap, output)
 
 
 # ---------------------------------------------------------------- entry
@@ -644,6 +878,15 @@ def main(argv: list[str] | None = None) -> int:
                     help="write the snapshot to PATH atomically instead of stdout")
     ap.add_argument("--interval", type=float, default=30,
                     help="--wan minimum sampling window in seconds (default 30)")
+    ap.add_argument("--inventory-max-age", type=float, default=INVENTORY_MAX_AGE,
+                    metavar="SECONDS",
+                    help="reuse the previous --output snapshot's controller half while it "
+                         f"is younger than this, making no Open API call at all "
+                         f"(default {INVENTORY_MAX_AGE:.0f}; 0 disables)")
+    ap.add_argument("--token-cache", metavar="PATH",
+                    help="keep the access token here between runs (tmpfs, 0600). MUST NOT "
+                         "live under /var/lib/omada-stats — that is bind-mounted into the "
+                         "hub pod, which holds no tokens by design.")
     ap.add_argument("--env-file", help="file of KEY=VALUE config lines")
     ap.add_argument("--site", help="site name or id (default: the first site)")
     args = ap.parse_args(argv)
@@ -680,6 +923,7 @@ def main(argv: list[str] | None = None) -> int:
         client_id=os.environ.get("OMADA_CLIENT_ID", ""),
         client_secret=os.environ.get("OMADA_CLIENT_SECRET", ""),
         cert_sha256=os.environ.get("OMADA_CERT_SHA256"),
+        token_cache=args.token_cache,
     )
 
     try:
@@ -689,7 +933,7 @@ def main(argv: list[str] | None = None) -> int:
             return mode_raw(ctrl, args.raw)
         if args.discover:
             return mode_discover(ctrl)
-        return mode_snapshot(ctrl, args.site, args.output)
+        return mode_snapshot(ctrl, args.site, args.output, args.inventory_max_age)
     except CertPinError as exc:
         print(f"TLS PIN ERROR: {exc}", file=sys.stderr)
         return 4

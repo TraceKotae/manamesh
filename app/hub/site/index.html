@@ -126,7 +126,10 @@
           <p class="tracelabel"><span id="wan-ref">&nbsp;</span><span id="trace-window">collecting</span></p>
         </div>
 
-        <h3 class="sublegend">clients</h3>
+        <!-- Everything below this line comes from the CONTROLLER, which is asked far
+             less often than the WAN rate above it (the OC200 is a small box) — so it
+             carries its own age chip and greys on its own clock. -->
+        <h3 class="sublegend">clients <span class="age" id="inv-age"></span></h3>
         <p class="facts" id="net-facts">&nbsp;</p>
 
         <h3 class="sublegend">top talkers</h3>

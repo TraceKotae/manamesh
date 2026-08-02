@@ -37,6 +37,39 @@ controller **5.14.26.23** and again after upgrading to **6.2.14.11**:
 
 Don't go looking again — it isn't there.
 
+## ⭐ Two beats, because the OC200 is a small box
+
+The unit still fires every 2 minutes, but most of those runs never speak to the
+controller. Measured against 192.168.0.2 on 2026-08-02:
+
+| | cost |
+| --- | --- |
+| fresh TLS handshake to the OC200 | **~60 ms** |
+| a request on an already-open connection | **~1.4 ms** |
+| the four inventory GETs, each incl. handshake + auth | 280–477 ms |
+
+The first version opened a connection per call and re-authorized every run, so it spent
+~4,300 requests and ~4,300 handshakes a day — on data that changes by the minute. Three
+things fixed that, and all three are visible in the snapshot's `timing` block:
+
+- **one connection per run**, reused (`api_handshakes` should read `1`, never `6`);
+- **the token is cached between runs** in `/run/omada-stats/token.json` — tmpfs, 0600,
+  `RuntimeDirectoryPreserve=yes` (a oneshot's RuntimeDirectory is otherwise deleted the
+  instant the run ends). ⭐ It must NEVER move to `/var/lib/omada-stats`: that directory
+  is bind-mounted into the hub pod, which holds no tokens by design. A unit test pins it;
+- **the controller half is carried over** for `inventoryMaxAge` (default 300 s). In
+  between, a run is SNMP against the gateway and nothing else: `api_calls: 0`.
+
+The WAN rate keeps the full 2-minute beat, because that is the number that moves.
+
+Two timestamps come out of this and the page reads both: **`collected_at`** (this
+snapshot, stamped when the WAN sample ended) and **`inventory_at`** (when the controller
+was last asked). The wall greys the client/talker/hardware rows on the second one —
+a single timestamp would have claimed those rows were as fresh as the dials.
+
+To watch the controller answer on every beat again (debugging), pass
+`--inventory-max-age 0`.
+
 ## ⭐ Addressing
 
 Both halves are plain LAN routing since **ADR-0063** (docker pools → `172.16.0.0/12`):
@@ -113,12 +146,17 @@ Attended runs need the config the unit gets from its sops-rendered env file — 
 ```sh
 ENV=$(systemctl cat omada-stats | grep -oP -- '--env-file \K\S+')
 sudo omada-stats --env-file "$ENV" --wan        # throughput right now (SNMP only)
-sudo omada-stats --env-file "$ENV" --snapshot   # full JSON to stdout
+sudo omada-stats --env-file "$ENV" --snapshot   # full JSON to stdout (always fetches:
+                                                #   inventory reuse needs --output)
 sudo omada-stats --env-file "$ENV" --discover   # what THIS firmware serves (re-probe after upgrades)
 omada-stats --show-pin                          # cert fingerprint (needs only OMADA_HOST=192.168.0.2)
 systemctl start omada-stats                     # refresh latest.json now
 journalctl -u omada-stats -n 50                 # what the last runs did
 cat /var/lib/omada-stats/latest.json
+
+# what the last run cost the controller — api_handshakes 1 = reuse working,
+# api_calls 0 = that beat carried the inventory over and never dialled it
+jq '{collected_at, inventory_at, inventory_reused, timing}' /var/lib/omada-stats/latest.json
 ```
 
 Exit codes: `0` ok · `1` API/SNMP error · `2` config missing · `3` controller

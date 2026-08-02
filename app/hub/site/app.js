@@ -759,6 +759,16 @@ async function pollOmada() {
     const d = await getJSON("/api/omada");
     setAge(["set-internet", "card-net"], "net-age", d.collected_at, 360);
 
+    // TWO clocks in one payload. The WAN rate is SNMP against the gateway and keeps
+    // the 2-min beat; the controller half (client counts, talkers, hardware) is
+    // refetched only every `inventoryMaxAge` because the OC200 is a small ARM box
+    // that a handshake costs ~60 ms. Those rows therefore grey on their own age —
+    // one timestamp over both would have quietly claimed the device rows were as
+    // fresh as the dials. `?? collected_at` covers the minutes after a deploy, when
+    // the file on disk still predates the split.
+    setAge(["net-facts", "net-talkers", "net-devices"], "inv-age",
+      d.inventory_at ?? d.collected_at, 900);
+
     const wan = d.wan ?? {};
     // A stale baseline (speedtest.timer dead >3 days) stops driving the rings
     // rather than mislead — the dials go blank and show raw Mbps instead.

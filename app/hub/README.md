@@ -34,7 +34,12 @@ only**, because the renderer had been written to their shape in advance.
   `kopia_box` polled from wt0:8731 with a cached fallback, plus the two CI/train
   feeds behind the delivery card below) and
   `/var/lib/omada-stats/latest.json` (2 min timer, `hosts/msa2/omada-stats.nix`,
-  `docs/runbook-omada-stats.md`) and `/var/lib/agenda-stats/latest.json` (5 min timer,
+  `docs/runbook-omada-stats.md` — ⭐ that file carries **two clocks**: the WAN rate is
+  SNMP against the gateway and keeps the 2 min beat, while the OC200 half is only
+  refetched every `inventoryMaxAge` because a handshake to that little box costs ~60 ms.
+  The card greys its client/talker/hardware rows on `inventory_at` and its dials on
+  `collected_at`; one timestamp over both would have claimed the device rows were as
+  fresh as the dials) and `/var/lib/agenda-stats/latest.json` (5 min timer,
   `hosts/msa2/agenda-stats.nix`, schema `agenda-stats/v1` — the agenda page's calendar +
   Todoist feed; it deliberately does NOT relay through hoststats the way kestra-stats
   does, because `/api/host` is a 10 s poll and a day's schedule has no business riding

@@ -82,7 +82,8 @@
         # collector leaving ghost jobs pulsing, a re-run-green workflow still showing
         # red, a truncated sha, a token reaching the JSON every acc_hub browser reads.
         # (hoststats and kestra-stats predate this gate and were never in it — the
-        # 2026-08-02 delivery-card work added to both, so they join here.)
+        # 2026-08-02 delivery-card work added to both, so they join here. omada-stats
+        # predated it too and joined when its OC200 diet landed.)
         hub-collector-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "hub-collector-tests"
@@ -91,6 +92,17 @@
                          ${./hosts/msa2/ci-stats}; do
               ( cd "$suite" && ${pkgs.python3}/bin/python3 -m unittest discover -v . )
             done
+
+            # omada-stats joins with its MODULE copied in beside it: one of its tests
+            # asserts a fact about the UNIT rather than the code — that the cached
+            # controller token lands on tmpfs and never in /var/lib/omada-stats, which
+            # the hub pod bind-mounts. That file is not part of the suite directory,
+            # and the test fails loudly rather than skipping if it is not there.
+            omada="$TMPDIR/omada-stats"
+            install -d "$omada"
+            install -m444 ${./hosts/msa2/omada-stats}/*.py "$omada/"
+            install -m444 ${./hosts/msa2/omada-stats.nix} "$omada/omada-stats.nix"
+            ( cd "$omada" && ${pkgs.python3}/bin/python3 -m unittest discover -v . )
             touch $out
           '';
 

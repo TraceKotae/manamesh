@@ -68,6 +68,26 @@ in
       '';
     };
 
+    inventoryMaxAge = lib.mkOption {
+      type = lib.types.int;
+      default = 300;
+      description = ''
+        How long the controller half of a snapshot (devices, PoE, gateway
+        temperature, client counts and top talkers) may be carried over before the
+        OC200 is asked again. In between, a run talks ONLY to the gateway over SNMP
+        and makes no Open API call at all.
+
+        Why this exists: the OC200 is a small ARM box, and at the old
+        every-2-minutes rate the collector spent ~4,300 requests and ~4,300 TLS
+        handshakes a day on data that changes on a scale of minutes. WAN throughput
+        is the one thing that genuinely needs the 2-minute beat, and it does not
+        come from the controller.
+
+        The page reads `inventory_at` separately from `collected_at` and greys the
+        rows this feeds on their own clock, so raising this stays honest on the wall.
+      '';
+    };
+
     certSha256 = lib.mkOption {
       type = lib.types.str;
       default = "22efc91e65bbdf7083e755e79e283ffb0b715ce865ca0c09e1c6ff2658a5f45b";
@@ -126,11 +146,22 @@ in
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "omada-stats";
+        # ⭐ The access token lives HERE, on tmpfs — never in StateDirectory, because
+        # /var/lib/omada-stats is bind-mounted into the hub pod and "the pod holds no
+        # tokens" is a design invariant of app/hub. This one is not telemetry-grade
+        # either: the Open API's `…/sites/{id}/internet` returns the ISP PPPoE
+        # password in cleartext, so the token is a credential. A unit test pins the
+        # location. RuntimeDirectoryPreserve is what makes it survive at all — a
+        # oneshot's RuntimeDirectory is removed the moment the run ends, so without
+        # it the cache would be deleted before the next run could ever read it.
+        RuntimeDirectory = "omada-stats";
+        RuntimeDirectoryMode = "0700";
+        RuntimeDirectoryPreserve = "yes";
         # A run takes ~35s: the SNMP sampler deliberately waits for the gateway's
         # counters to actually move (they refresh only every ~10-17s), so a short
         # window cannot report a false zero.
         TimeoutStartSec = "3min";
-        ExecStart = "${omada-stats}/bin/omada-stats --env-file ${config.sops.templates."omada-stats.env".path} --snapshot --output /var/lib/omada-stats/latest.json";
+        ExecStart = "${omada-stats}/bin/omada-stats --env-file ${config.sops.templates."omada-stats.env".path} --snapshot --output /var/lib/omada-stats/latest.json --token-cache /run/omada-stats/token.json --inventory-max-age ${toString cfg.inventoryMaxAge}";
       };
     };
 

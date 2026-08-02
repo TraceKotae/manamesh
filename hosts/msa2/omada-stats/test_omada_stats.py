@@ -188,5 +188,324 @@ class TestEnvFile(unittest.TestCase):
             os.environ.pop("OMADA_TEST_VAL", None)
 
 
+class FakeConn:
+    """Stand-in for http.client.HTTPSConnection, with a controllable socket."""
+
+    def __init__(self, status=200, payload=None, fail_with=None):
+        self.sock = object()
+        self.status = status
+        self.payload = payload if payload is not None else {"errorCode": 0, "result": {}}
+        self.fail_with = fail_with
+        self.requests = []
+        self.closed = 0
+
+    def request(self, method, path, body=None, headers=None):
+        if self.fail_with:
+            exc, self.fail_with = self.fail_with, None
+            raise exc
+        self.requests.append((method, path))
+
+    def getresponse(self):
+        conn = self
+
+        class R:
+            status = conn.status
+
+            @staticmethod
+            def read():
+                import json as _json
+                return _json.dumps(conn.payload).encode()
+        return R()
+
+    def close(self):
+        self.closed += 1
+        self.sock = None
+
+
+def _ctrl(**kw):
+    kw.setdefault("cert_sha256", "ab" * 32)
+    return om.Controller("h", "oid", "cid", "secret", **kw)
+
+
+class TestConnectionReuse(unittest.TestCase):
+    """One handshake per run, and never an UNPINNED one.
+
+    The first version opened and closed a connection per API call — ~60 ms of OC200
+    crypto each (measured 2026-08-02), six times every two minutes.
+    """
+
+    def test_one_handshake_serves_many_requests(self):
+        ctrl = _ctrl()
+        conn = FakeConn()
+        with mock.patch.object(ctrl, "_connect", return_value=conn) as connect:
+            for _ in range(5):
+                ctrl._request("GET", "/x")
+        self.assertEqual(connect.call_count, 1)
+        self.assertEqual(ctrl.calls, 5)
+        self.assertEqual(len(conn.requests), 5)
+
+    def test_closed_socket_forces_a_pinned_reconnect(self):
+        # ⭐ The trap this guards: http.client silently re-dials inside request()
+        # when the peer closed the socket, and a silent re-dial is an unpinned
+        # handshake. _live() must route that through _connect() instead.
+        ctrl = _ctrl()
+        dead, fresh = FakeConn(), FakeConn()
+        dead.sock = None
+        ctrl._conn = dead
+        with mock.patch.object(ctrl, "_connect", return_value=fresh) as connect:
+            ctrl._request("GET", "/x")
+        self.assertEqual(connect.call_count, 1)
+        self.assertIs(ctrl._conn, fresh)
+        self.assertEqual(dead.requests, [])
+
+    def test_dropped_keepalive_is_retried_once(self):
+        import http.client as hc
+        ctrl = _ctrl()
+        broken = FakeConn(fail_with=hc.RemoteDisconnected("peer closed"))
+        good = FakeConn()
+        with mock.patch.object(ctrl, "_connect", side_effect=[broken, good]):
+            status, _ = ctrl._request("GET", "/x")
+        self.assertEqual(status, 200)
+        self.assertEqual(ctrl.calls, 1)      # the failed attempt is not counted
+        self.assertEqual(len(good.requests), 1)
+
+    def test_a_pin_mismatch_is_not_retried(self):
+        ctrl = _ctrl()
+        with mock.patch.object(ctrl, "_connect",
+                               side_effect=om.CertPinError("mismatch")) as connect:
+            with self.assertRaises(om.CertPinError):
+                ctrl._request("GET", "/x")
+        self.assertEqual(connect.call_count, 1)
+
+
+class TestTokenCache(unittest.TestCase):
+    """A token good for two hours was being re-minted 720 times a day (one oneshot
+    per run). The cache is credential material — hence the mode and location checks."""
+
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "token.json")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _minted(self, ctrl, expires_in=7200):
+        conn = FakeConn(payload={"errorCode": 0,
+                                 "result": {"accessToken": "TOK", "expiresIn": expires_in}})
+        with mock.patch.object(ctrl, "_connect", return_value=conn):
+            return ctrl.token()
+
+    def test_a_second_run_adopts_the_cached_token(self):
+        first = _ctrl(token_cache=self.path)
+        self.assertEqual(self._minted(first), "TOK")
+
+        second = _ctrl(token_cache=self.path)
+        with mock.patch.object(second, "_connect",
+                               side_effect=AssertionError("re-authorized needlessly")):
+            self.assertEqual(second.token(), "TOK")
+
+    def test_cache_file_is_owner_read_write_only(self):
+        import stat
+        self._minted(_ctrl(token_cache=self.path))
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+
+    def test_cache_carries_no_credential_material(self):
+        self._minted(_ctrl(token_cache=self.path))
+        with open(self.path) as fh:
+            text = fh.read()
+        self.assertNotIn("secret", text)
+        self.assertNotIn("cid", text)
+
+    def test_a_rotated_client_id_invalidates_the_cache(self):
+        self._minted(_ctrl(token_cache=self.path))
+        other = om.Controller("h", "oid", "OTHER-CID", "secret",
+                              cert_sha256="ab" * 32, token_cache=self.path)
+        other._load_cached_token()
+        self.assertIsNone(other._token)
+
+    def test_an_expired_cache_is_ignored(self):
+        self._minted(_ctrl(token_cache=self.path), expires_in=60)  # stored expiry = now+0
+        later = _ctrl(token_cache=self.path)
+        with mock.patch.object(om.time, "time", return_value=om.time.time() + 3600):
+            later._load_cached_token()
+        self.assertIsNone(later._token)
+
+    def test_a_401_drops_the_cached_copy(self):
+        # Otherwise every run for the next two hours re-presents the same dead token.
+        ctrl = _ctrl(token_cache=self.path)
+        self._minted(ctrl)
+        self.assertTrue(os.path.exists(self.path))
+        ctrl._forget_token()
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_missing_cache_directory_is_survivable(self):
+        ctrl = _ctrl(token_cache="/nonexistent/dir/token.json")
+        self.assertEqual(self._minted(ctrl), "TOK")   # in-process only, no crash
+
+
+class TestInventoryReuse(unittest.TestCase):
+    """Most runs must not touch the controller at all."""
+
+    def _prev(self, age_s, **overrides):
+        from datetime import datetime, timedelta, timezone
+        stamp = datetime.now(timezone.utc) - timedelta(seconds=age_s)
+        prev = {
+            "inventory_at": stamp.isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "site": {"id": "s1"}, "devices": [{"mac": "x"}],
+            "overview": {"clients_total": 9}, "clients": {"total": 9},
+            "gateway": {"temp_c": 41},
+        }
+        prev.update(overrides)
+        return prev
+
+    def test_fresh_inventory_is_carried_over(self):
+        carried = om._reusable_inventory(self._prev(60), 300)
+        self.assertIsNotNone(carried)
+        self.assertEqual(carried["overview"]["clients_total"], 9)
+        self.assertEqual(carried["gateway"]["temp_c"], 41)
+
+    def test_old_inventory_is_refetched(self):
+        self.assertIsNone(om._reusable_inventory(self._prev(600), 300))
+
+    def test_pre_split_file_is_refetched(self):
+        # The first run after a deploy: the file on disk has no inventory_at.
+        old = self._prev(60)
+        del old["inventory_at"]
+        self.assertIsNone(om._reusable_inventory(old, 300))
+
+    def test_partial_file_is_refetched_not_half_shipped(self):
+        # A snapshot written by a run that died mid-inventory must not be carried
+        # forward: the card would show four of its five rows and say nothing.
+        partial = {k: v for k, v in self._prev(60).items() if k != "devices"}
+        self.assertIsNone(om._reusable_inventory(partial, 300))
+
+    def test_an_inventory_fault_keeps_saying_so_on_carried_beats(self):
+        # A gateway that would not answer must not look resolved for the four runs
+        # between refetches — `degraded` has to read the same at any moment.
+        import json as _json
+        import tempfile
+        prev = self._prev(30)
+        prev["inventory_notes"] = ["gateway detail unavailable (403)"]
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "latest.json")
+            with open(out, "w") as fh:
+                _json.dump(prev, fh)
+            ctrl = _ctrl()
+            with mock.patch.object(ctrl, "get", side_effect=AssertionError("asked")), \
+                 mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": ""}, clear=False):
+                om.mode_snapshot(ctrl, None, out, 300)
+            with open(out) as fh:
+                snap = _json.load(fh)
+        self.assertIn("gateway detail unavailable (403)", snap["degraded"])
+
+    def test_zero_max_age_disables_reuse(self):
+        self.assertIsNone(om._reusable_inventory(self._prev(1), 0))
+
+    def test_a_reused_run_makes_no_api_call(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "latest.json")
+            with open(out, "w") as fh:
+                import json as _json
+                _json.dump(self._prev(30), fh)
+
+            ctrl = _ctrl()
+            with mock.patch.object(ctrl, "get",
+                                   side_effect=AssertionError("asked the controller")), \
+                 mock.patch.object(ctrl, "_connect",
+                                   side_effect=AssertionError("connected to the controller")), \
+                 mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": "", "OMADA_SNMP_USER": "",
+                                              "OMADA_SNMP_AUTH_PASS": ""}, clear=False):
+                self.assertEqual(om.mode_snapshot(ctrl, None, out, 300), 0)
+
+            with open(out) as fh:
+                import json as _json
+                snap = _json.load(fh)
+        self.assertTrue(snap["inventory_reused"])
+        self.assertEqual(snap["timing"]["api_calls"], 0)
+        self.assertEqual(snap["timing"]["api_handshakes"], 0)
+        self.assertEqual(snap["overview"]["clients_total"], 9)
+        # collected_at advances even when the controller half does not — the page
+        # reads the two clocks separately.
+        self.assertNotEqual(snap["collected_at"], snap["inventory_at"])
+
+
+class TestFreshInventoryRun(unittest.TestCase):
+    """The other side of the split: a run that DOES ask the controller."""
+
+    def _fake_get(self, path, **params):
+        if path.endswith("/sites"):
+            return {"data": [{"siteId": "s1", "name": "home"}]}
+        if path.endswith("/devices"):
+            return {"data": [{"name": "gw", "mac": "AA", "type": "gateway",
+                              "status": 1, "cpuUtil": 7, "model": "ER7412-M2"}]}
+        if path.endswith("/overview-diagram"):
+            return {"totalClientNum": 21, "wiredClientNum": 6, "powerConsumption": 8}
+        if "/gateways/" in path:
+            return {"showModel": "ER7412-M2", "temp": 44}
+        if path.endswith("/clients"):
+            return {"totalRows": 21, "data": [{"name": "msa2", "ip": "192.168.28.3",
+                                               "activity": 1200, "connectType": 2}]}
+        raise AssertionError(f"unexpected call: {path}")
+
+    def test_a_fresh_run_stamps_its_own_inventory_clock(self):
+        import json as _json
+        import tempfile
+        ctrl = _ctrl()
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "latest.json")
+            with mock.patch.object(ctrl, "get", side_effect=self._fake_get), \
+                 mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": "", "OMADA_SNMP_USER": "",
+                                              "OMADA_SNMP_AUTH_PASS": ""}, clear=False):
+                self.assertEqual(om.mode_snapshot(ctrl, None, out, 300), 0)
+            with open(out) as fh:
+                snap = _json.load(fh)
+
+        self.assertFalse(snap["inventory_reused"])
+        self.assertIn("inventory_at", snap)
+        self.assertEqual(snap["site"]["name"], "home")
+        self.assertEqual(snap["overview"]["clients_total"], 21)
+        self.assertEqual(snap["gateway"]["temp_c"], 44)
+        self.assertEqual(snap["clients"]["top_talkers"][0]["name"], "msa2")
+
+        # …and the very next run carries it over instead of asking again.
+        again = _ctrl()
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "latest.json")
+            with open(out, "w") as fh:
+                _json.dump(snap, fh)
+            with mock.patch.object(again, "get",
+                                   side_effect=AssertionError("asked the controller")), \
+                 mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": ""}, clear=False):
+                self.assertEqual(om.mode_snapshot(again, None, out, 300), 0)
+
+
+class TestTokenCacheLocation(unittest.TestCase):
+    def test_the_unit_keeps_the_token_out_of_the_pods_bind_mount(self):
+        # /var/lib/omada-stats is bind-mounted into the hub pod, which holds NO
+        # tokens by design (app/hub/compose.yaml). The cache must live on tmpfs.
+        here = os.path.dirname(os.path.abspath(__file__))
+        # In-tree the module is one level up; under the flake check the suite is
+        # assembled in a temp dir with the module copied in beside it. Missing
+        # entirely is a FAILURE, not a skip — a check that quietly stops checking
+        # is the thing this file exists to prevent.
+        for candidate in (os.path.join(here, "..", "omada-stats.nix"),
+                          os.path.join(here, "omada-stats.nix")):
+            if os.path.exists(candidate):
+                nix = candidate
+                break
+        else:
+            self.fail("omada-stats.nix not found next to the suite — wire it into "
+                      "the flake check (hub-collector-tests) so this stays enforced")
+        with open(nix) as fh:
+            text = fh.read()
+        self.assertIn("--token-cache /run/omada-stats/", text)
+        self.assertNotIn("--token-cache /var/lib", text)
+        # A oneshot's RuntimeDirectory is removed the moment the run ends.
+        self.assertIn("RuntimeDirectoryPreserve", text)
+
+
 if __name__ == "__main__":
     unittest.main()
