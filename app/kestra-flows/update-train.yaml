@@ -25,15 +25,28 @@
 # included, from a token without it) + Actions RO (the green-gate reads workflow runs; the
 # fine-grained PAT UI offers no Checks permission, hence the Actions API, not check-runs).
 # Renews ~2027-07 alongside the taskmesh token set.
-# PAUSE = a one-line PR re-disabling the Schedule trigger (approval-as-code, the gmail-sort
-# precedent), or set the stop flag in the KV `update-train-state` for an immediate remote stop.
+# PAUSE = a one-line PR disabling BOTH Schedule triggers (approval-as-code, the gmail-sort
+# precedent), or set the stop flag in the KV `update-train-state` for an immediate remote stop
+# (the stop flag also drops `update-train-draining`, so a stopped train polls anchors only).
 #
-# Cadence: every 30 min at :15/:45 (am. #7; offset from taskmesh's :00), skipping 03/04 UTC
-# (kopia window + WAN blips). MERGES additionally only happen 07:00–01:59(+1d) UTC (am. #8,
-# 2026-07-31 — the window WRAPS midnight; the hosts' pull window widened in lockstep to
-# 00–03 + 06–24 so night landings verify instead of starving into the 90-min stop);
-# off-window ticks still chase/verify and heartbeat.
-# Landings verify on a 25-min green soak (am. #6) — the next tick after merge, with margin.
+# Cadence (ADR-0066, 2026-08-02 — drain sessions; supersedes am. #7's flat :15/:45): TWO
+# schedules, both skipping 03/04 UTC (kopia window + WAN blips). ANCHORS at :05/:35 always
+# run — discovery, foreign-merge chasing, the daily 2c list, the dead-man heartbeat; the
+# anchor baseline IS the pre-0066 train, so if the drain trigger's kv() condition ever
+# misbehaves the degradation is the status quo, never worse. DRAIN ticks every 5 min run
+# ONLY while the `update-train-draining` KV flag is up — the brain raises it while there is
+# work (an in-flight landing, a foreign soak, or a pump/CI-transient skip) and drops it when
+# the queue drains, when the estate is red, or on the stop flag — so a day's updates flow in
+# ONE contiguous session and the poll goes SILENT afterwards (Daniel: no churn after the
+# drain; a parked/idle train resumes at the next anchor, ≤30 min). MERGES additionally only
+# happen 07:00–01:59(+1d) UTC (am. #8 — wraps midnight; hosts' pull window 00–03 + 06–24 in
+# lockstep); off-window ticks still chase/verify and heartbeat.
+# Landings verify on a PER-CLASS green soak (ADR-0066; was flat 25): t0/CI-only/version-
+# invariant = 10 min (the floor is deploy convergence itself), t1/pins/kokoro/canary/games
+# = 13, build-input phase-1 = 20, and a hand-applied `update/extra-soak` label forces 25 on
+# any PR. The §4 probe bar rides on top wherever it applies. Merging stays STRICTLY serial
+# on the current main — the pump re-bases and re-validates the next PR DURING the previous
+# soak, so serial costs no wall clock: item cadence ≈ its soak + ≤5 min.
 # 2026-07-28 cadence dials (ADR-0056 amendments #2+#3, same day): was hourly :30 / 07:00–16:59
 # with receipts EATING alternate ticks. Now a tick that VERIFIES a landing (the train's own or
 # a foreign one, and likewise the once-daily 2c list) FALLS THROUGH to merge in the same tick —
@@ -78,26 +91,43 @@
 # pins to ANY train-merged single-service deploy-spec-only landing of a FUNC_PROBE service —
 # kokoro's solo digest lane lives in app/tts, so its landing demands fresh services_tts
 # greens (the restarted engine re-proves synthesis), not ambient estate green alone.
+# 2026-08-02 ADR-0066 (fast-follow serial — Daniel: one by one, "without waiting for ages";
+# an earlier everything-at-once convoy draft was REJECTED in design review for weakening the
+# merge-on-validated-main property — this design keeps every serial invariant and only
+# changes the clock): anchors + a KV-gated 5-min drain trigger (see Cadence above), a
+# per-class soak table with an `update/extra-soak` label override, and a `draining` verdict
+# emitted on every exit (the `arm` task persists it; the errors handler force-drops it so a
+# crashing train degrades to anchor cadence instead of a 5-min crash loop).
 id: update-train
 namespace: manamesh
 
 concurrency:
-  limit: 1          # the whole point is one item in flight; overlapping ticks are meaningless
-  behavior: CANCEL
+  limit: 1          # one item in flight; overlapping ticks are meaningless. Also settles the
+  behavior: CANCEL  # anchor/drain same-minute overlap (:05/:35 are on both grids): one wins.
 
 triggers:
-  - id: hourly   # id kept for trigger-state continuity — cadence history: 60 → 30 → 15 → 30
+  # ANCHOR — always on: the baseline train (ADR-0066). Discovery (raises the drain flag when
+  # work appears), foreign-merge chasing, the 2c daily list, the dead-man heartbeat. :05/:35
+  # keeps the pre-0066 half-hourly responsiveness and stays clear of taskmesh's :00.
+  - id: anchor
     type: io.kestra.plugin.core.trigger.Schedule
-    # :15/:45 (am. #7, 2026-07-28 — back from am. #5's quarter-hours, restoring am. #2's
-    # offsets, still clear of taskmesh's :00): with the 25-min soak (am. #6) every mid-chase
-    # quarter-hour tick was structurally silent — the SOAK, not the clock, paces a merge
-    # chain — so 15-min ticks bought only earlier foreign-advance noticing and faster pin
-    # recovery (am. #4: now up to +30 min per phase, still receipted 🚂🔧) at double the
-    # tick/pump traffic on the serial nixci runner. 30/25 is the harmonic pair: every tick
-    # can verify a landing (~5 min boundary margin, no jitter) and fall through to merge.
-    cron: "15,45 0-2,5-23 * * *"
+    cron: "5,35 0-2,5-23 * * *"
     timezone: Etc/UTC
     recoverMissedSchedules: NONE   # a missed tick is worth nothing; the next one reads live state
+  # DRAIN — the fast-follow poll, alive ONLY while the brain holds the KV flag up (the `arm`
+  # task writes it, string "true"/"false"; a separate key because this condition cannot
+  # cheaply parse the main state json). kv() verified against the v1.3.29 source:
+  # kv(key, namespace, errorOnMissing) — missing key with errorOnMissing=false returns null,
+  # so first-deploy bootstraps to anchors-only; ANY condition surprise likewise degrades to
+  # the pre-0066 cadence, never worse.
+  - id: drain
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "*/5 0-2,5-23 * * *"
+    timezone: Etc/UTC
+    recoverMissedSchedules: NONE
+    conditions:
+      - type: io.kestra.plugin.core.condition.Expression
+        expression: "{{ kv('update-train-draining', 'manamesh', false) == 'true' }}"
 
 tasks:
   # Current train state (KV): {"inflight": {...}|null, "stop": bool, ...}. Missing key = fresh.
@@ -155,12 +185,13 @@ tasks:
       REPO: "TraceKotae/manamesh"
       MERGE_WINDOW_UTC: "07-02"   # wraps midnight (am. #8) — see in_merge_window()
       LANDING_TIMEOUT_MIN: "90"
-      # 25 with 30-min ticks (am. #6 + #7, the harmonic pair): the tick after a merge computes
-      # age ≈29.9 min ≥ 25 — verification with ~5 min of boundary margin, never jitter (the
-      # am. #5 era lost the T+15 boundary by the ~7s of merge latency every time — the
-      # observed silent 13:35Z tick). ~25 min of estate-green scrutiny per landing before
-      # the next merge can stack on top.
-      SOAK_MIN: "25"
+      # ADR-0066 per-class soak minutes (was a flat SOAK_MIN=25). The class is decided at
+      # merge time from the diff/labels and stored ON the inflight item, so a mid-soak
+      # table change never moves goalposts. Floors: 10 is deploy convergence itself (5-min
+      # host pulls + apply + reporter push ≈ 8); 13 is Daniel's standard; 20 covers the
+      # rebuild chain's hidden entropy (ADR-0061); `update/extra-soak` on any PR = 25 by
+      # hand. The §4 probe bar extends any of these until the probes re-prove function.
+      SOAK_TABLE: '{"t0": 10, "t1": 13, "pin": 13, "build": 20, "extra": 25}'
     script: |
       import json, os, re, sys, urllib.parse, urllib.request, urllib.error
       from datetime import datetime, timezone
@@ -175,7 +206,12 @@ tasks:
           # nag keys on W_LO alone and is wrap-agnostic.
           return (W_LO <= h < W_HI) if W_LO <= W_HI else (h >= W_LO or h < W_HI)
       TIMEOUT_MIN = int(os.environ["LANDING_TIMEOUT_MIN"])
-      SOAK_MIN = int(os.environ["SOAK_MIN"])
+      # ADR-0066: per-class soak table; defaults keep the flow alive through a bad env edit.
+      _soak_defaults = {"t0": 10, "t1": 13, "pin": 13, "build": 20, "extra": 25}
+      try:
+          SOAKS = {**_soak_defaults, **json.loads(os.environ.get("SOAK_TABLE") or "{}")}
+      except ValueError:
+          SOAKS = _soak_defaults
 
       state = {}
       raw = os.environ.get("TRAIN_STATE", "").strip()
@@ -190,8 +226,22 @@ tasks:
       alarms = []  # non-terminal ntfy lines (ADR-0061 §5: the pin watchdog pages mid-tick
                    # without ending it — only the stop class still alarms via emit(alarm=))
       DRY = bool(os.environ.get("DRY_RUN"))   # ADR-0061: local harness only, never set in prod
+      pending_work = False   # ADR-0066: true when the queue holds train-consumable-SOON work
+                             # (pump/CI transients) — NOT human-class items, which must never
+                             # hold the drain flag up (a build-input PR can sit for days)
 
       def emit(**kw):
+          # ADR-0066: every exit also answers "does the 5-min drain trigger stay alive?".
+          # Default: yes while something is in flight / foreign-soaking / minutes from
+          # mergeable — and never while stopped. Paths that PARK the train (estate red,
+          # empty token) pass draining=False explicitly: a parked or idle train polls at
+          # anchor cadence only, and resumes ≤30 min after the parking condition clears —
+          # the accepted no-churn trade (Daniel, 2026-08-02).
+          drain = kw.pop("draining", None)
+          if drain is None:
+              drain = bool(state.get("inflight") or state.get("foreign") or pending_work) \
+                      and not state.get("stop")
+          out["draining"] = "true" if drain else "false"
           out.update(kw)
           if notes:
               out["notify"] = "\n".join(notes + ([out["notify"]] if out["notify"] else []))
@@ -358,7 +408,8 @@ tasks:
       if state.get("stop"):
           emit()   # stopped: heartbeat still beats (the flow ran), but the train does nothing
       if not TOK:
-          emit(alarm="update-train: TRAIN_GITHUB_TOKEN is empty — arming incomplete")
+          emit(alarm="update-train: TRAIN_GITHUB_TOKEN is empty — arming incomplete",
+               draining=False)
 
       # ---- 1) estate health (ALL visible endpoints green; a missing deploy_nas etc. is
       #         tolerated as absent — ADR-0021-staged hosts can't push yet) -------------------
@@ -382,8 +433,11 @@ tasks:
               state["red_since"] = NOW.isoformat()
               shown = ", ".join(sorted(red)[:6])
               more = " +%d more" % (len(red) - 6) if len(red) > 6 else ""
-              emit(notify="🚂🟥 tick skipped — estate red: %s%s" % (shown, more))
-          emit()   # same episode: quiet skip (Gatus pages the details; receipts wait for green)
+              emit(notify="🚂🟥 tick skipped — estate red: %s%s" % (shown, more),
+                   draining=False)
+          # same episode: quiet skip (Gatus pages the details). draining=False — a red park
+          # polls at anchor cadence only; the recovery anchor re-arms the drain (ADR-0066).
+          emit(draining=False)
       if state.get("red_since"):
           notes.append("🚂🟩 estate green again (red since %s) — resuming"
                        % state.pop("red_since")[:16])
@@ -427,14 +481,18 @@ tasks:
               "/repos/%s/compare/%s...%s" % (REPO, infl["sha"], deploy_sha)
           ).get("status") in ("ahead", "identical")
           # landed = deploy carries it + every deploy_<host> pushed AFTER the merge (am. #3)
-          # + the estate stayed green through the soak (we only reach here with zero red)
-          landed_ok = carried and age_min >= SOAK_MIN and deploys_fresh_since(merged_at)
+          # + the estate stayed green through THIS ITEM'S soak (ADR-0066: the class was
+          # decided at merge time and travels on the item — read-compat default for a
+          # pre-0066 inflight). We only reach here with zero red.
+          soak_min = infl.get("soak", SOAKS["t1"])
+          landed_ok = carried and age_min >= soak_min and deploys_fresh_since(merged_at)
           # ADR-0061 §4: a pin (or, ADR-0065, a probe-coupled compose landing — kokoro's
           # digest lane) swaps the running image — for FUNC_PROBE services the landing
           # must ALSO show >=2 fresh probe greens AFTER the merge, or the restarted pod never
           # re-proved its function (the 19h-deaf class: healthy pod, dropped traffic). The
-          # probes run every 2-5 min, so the 25-min soak always offers enough samples. A
-          # missing/renamed key fails OPEN with a ⚠️ note — never a silent wedge.
+          # probes run every 2-5 min, so even the 13-min classes offer the samples; a slow
+          # probe just holds the slot a tick. A missing/renamed key fails OPEN with a ⚠️
+          # note — never a silent wedge.
           if landed_ok and infl.get("svc") in FUNC_PROBE:
               key = FUNC_PROBE[infl["svc"]]
               ep = next((e for e in gatus if e.get("key") == key), None)
@@ -493,7 +551,9 @@ tasks:
               emit()   # start this landing's soak clock (a further advance restarts it)
           seen_at = datetime.fromisoformat(f["at"])
           age = (NOW - seen_at).total_seconds() / 60
-          if age >= SOAK_MIN and deploys_fresh_since(seen_at):
+          # Foreign landings soak at the standard class — the hand-merge's risk class is
+          # unknowable from here, and 13 is Daniel's chosen default (ADR-0066).
+          if age >= SOAKS["t1"] and deploys_fresh_since(seen_at):
               cmp = gh("/repos/%s/compare/%s...%s" % (REPO, last, deploy_sha))
               all_titles = [c["commit"]["message"].split("\n")[0]
                             for c in cmp.get("commits", [])]
@@ -627,7 +687,10 @@ tasks:
           if gh("/repos/%s/compare/%s...%s" % (REPO, main_sha, p["head"]["sha"])
                 ).get("behind_by", 1) != 0:
               if not is_pin:
-                  continue   # stale renovate PR — the PUMP re-bases it on the next main push
+                  # stale renovate PR — the PUMP re-bases it within minutes of the last
+                  # merge; that is exactly the transient the drain trigger exists for.
+                  pending_work = True
+                  continue
               # Stranded PIN (am. #4, 2026-07-28): NOTHING re-bases a pin branch on its own —
               # the pump repairs only renovate's branches, and pin-bot re-pushes only on that
               # service's NEXT build (weeks, maybe). The pin is cut from the deployed sha at
@@ -645,6 +708,7 @@ tasks:
               try:
                   gh("/repos/%s/pulls/%d/update-branch" % (REPO, n), method="PUT",
                      body={"expected_head_sha": p["head"]["sha"]})
+                  pending_work = True   # the repaired pin merges next tick — drain stays up
                   notes.append("🚂🔧 pin #%d was stranded behind main — update-branch queued, merging next tick" % n)
                   emit()
               except RuntimeError as err:
@@ -657,13 +721,16 @@ tasks:
                     % (REPO, p["head"]["sha"])).get("workflow_runs", [])
           if not runs or any(r["status"] != "completed" or
                              r["conclusion"] not in ("success", "skipped") for r in runs):
-              # A pin whose (re-)checks are merely PENDING — or not yet started, runs empty —
-              # is minutes from mergeable: HOLD rather than merge past it (the re-strand
-              # argument again). A pin with a FAILED check is the human's problem, never the
-              # train's blocker — fall through and let the rest of the queue ride.
-              if is_pin and not any(r["status"] == "completed" and
-                                    r["conclusion"] not in ("success", "skipped")
-                                    for r in runs):
+              # Merely-PENDING checks (or not yet started, runs empty) are minutes from a
+              # verdict — drain-worthy (ADR-0066). A completed FAILURE is the human's
+              # problem: no drain hold, never the train's blocker.
+              pending = not any(r["status"] == "completed" and
+                                r["conclusion"] not in ("success", "skipped") for r in runs)
+              if pending:
+                  pending_work = True
+              # A pending PIN additionally HOLDS the tick rather than being merged past
+              # (the re-strand argument, am. #4).
+              if is_pin and pending:
                   emit()
               continue
           files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, n))
@@ -686,6 +753,7 @@ tasks:
           except RuntimeError as err:
               # §0: a raced hand-merge or a just-pushed branch answers 405/409 — hold the
               # tick and re-read live state next tick; never crash the flow over a lost race.
+              pending_work = True   # the race resolves in minutes — keep the drain alive
               notes.append("🚂↔️ merge #%d refused (%s) — re-evaluating next tick"
                            % (n, str(err)[:120]))
               emit()
@@ -710,17 +778,33 @@ tasks:
                       if f.startswith("app/") and f.count("/") >= 2}
               if len(dirs) == 1:
                   svc = dirs.pop()
-          state["inflight"] = {"pr": n, "title": p["title"],
-                               "sha": merged["sha"], "at": NOW.isoformat()}
+          # ADR-0066: the soak class is decided HERE, from what this item actually is, and
+          # travels on the inflight record — a later table edit never moves a live goalpost.
+          names = {l["name"] for l in p.get("labels", [])}
+          if "update/extra-soak" in names:
+              cls = "extra"    # hand-applied: Daniel flags "important" for the long soak
+          elif invariant:
+              cls = "t0"       # version-invariant: the pod image is unchanged until its pin
+          elif is_pin:
+              cls = "pin"
+          elif any(image_input(f) for f in fnames):
+              cls = "build"    # rebuild chain — the most hidden entropy (ADR-0061)
+          elif "update/t0" in names:
+              cls = "t0"
+          else:
+              cls = "t1"       # t1 compose, kokoro's solo lane, the netbird canary, games
+          state["inflight"] = {"pr": n, "title": p["title"], "sha": merged["sha"],
+                               "at": NOW.isoformat(), "soak": SOAKS.get(cls, 13)}
           if is_pin:
               state["inflight"]["svc"] = svc          # §4 probe coupling keys off this
           elif svc and any(image_input(f) for f in fnames):
               state["inflight"]["expect_pin"] = svc   # §1 arms when this landing verifies
           elif svc in FUNC_PROBE:
               state["inflight"]["svc"] = svc          # ADR-0065 probe-coupled compose landing
-          notes.append("🚂 merged #%d %s — chasing the landing" % (n, p["title"]))
+          notes.append("🚂 merged #%d %s — chasing the landing (%s soak, %d min)"
+                       % (n, p["title"], cls, SOAKS.get(cls, 13)))
           emit()
-      emit()   # nothing eligible this tick (any receipt notes still go out)
+      emit()   # nothing merged — draining stays up only for pump/CI transients (pending_work)
 
   # Receipts to the standing Kestra room; ntfy only for the stop-the-train class.
   - id: notify
@@ -751,6 +835,14 @@ tasks:
     type: io.kestra.plugin.core.kv.Set
     key: update-train-state
     value: "{{ outputs.decide.vars.state_json }}"
+  # ADR-0066: the drain flag the 5-min trigger's kv() condition reads. A SEPARATE key from
+  # the state json (the condition can't cheaply parse json), string-typed on purpose — the
+  # condition string-compares == 'true'.
+  - id: arm
+    type: io.kestra.plugin.core.kv.Set
+    key: update-train-draining
+    value: "{{ outputs.decide.vars.draining }}"
+    kvType: STRING
   - id: heartbeat
     type: io.kestra.plugin.core.http.Request
     uri: "http://100.94.131.135:8080/api/v1/endpoints/services_update-train/external?success=true"
@@ -759,6 +851,13 @@ tasks:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
 
 errors:
+  # ADR-0066: force-drop the drain flag FIRST — a repeatedly-crashing train must degrade to
+  # anchor cadence (2 ❌/hour, the pre-0066 shape), never a 5-minute crash-and-page loop.
+  - id: disarm
+    type: io.kestra.plugin.core.kv.Set
+    key: update-train-draining
+    value: "false"
+    kvType: STRING
   - id: notify_fail
     type: io.kestra.plugin.core.flow.Subflow
     namespace: manamesh

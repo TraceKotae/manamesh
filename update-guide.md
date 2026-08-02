@@ -12,7 +12,7 @@ One update per pass. **Never start the next until the previous has fully landed*
 
 ## How Renovate works now (tiered since 2026-07-21, ADR-0049; daily + safe-t1 since 2026-07-28, ADR-0056)
 
-Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons by hours, and since ADR-0056 nothing depends on the exact hour), and Renovate additionally runs **after every merge to `main`** (the rebase pump: it re-bases the remaining bot queue so the train can land one item per tick). Every update carries a tier label, and the tier plus the **shape of the diff** decide who does what:
+Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons by hours, and since ADR-0056 nothing depends on the exact hour), and Renovate additionally runs **after every merge to `main`** (the rebase pump: it re-bases the next PR *during* the previous item's soak, which is what makes ADR-0066's fast-follow serial free). Every update carries a tier label, and the tier plus the **shape of the diff** decide who does what:
 
 | You see | Tier | Who acts |
 |---|---|---|
@@ -24,6 +24,7 @@ Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons 
 | PR for the kokoro engine digest (solo `update/t1`, never batched) | t1 | **The train** (ADR-0065 — promotion earned by #582's pre-pull). The landing must additionally show ≥2 fresh `services_tts` probe greens post-merge, the §4 bar |
 | Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, flake.lock (kokoro left it 2026-08-02, ADR-0065). Nothing on it ever automerges |
 
+- Since ADR-0066 the train runs **drain sessions**: anchors at :05/:35 are the always-on baseline, and while there is work a 5-minute fast-follow poll takes over — still **strictly one merge at a time on current main**, each landing soaked by **class** (t0/CI/invariant 10 min · t1/pins/kokoro/canary/games 13 · build-input 20 · hand-label `update/extra-soak` for 25) with the §4 probe bar on top. When the day's queue drains, the poll goes silent until the next anchor finds new work. A 12-item day lands in ~3 hours, one attributed landing at a time. Merge your own PRs whenever — a raced tick costs the train one skipped evaluation, nothing more.
 - The **morning briefing speaks this queue** every day (~07:15, the `Updates` section — ADR-0046 source #3): your outstanding PRs, the unticked dashboard, what the train handles alone, and whether the train is stopped.
 - Version updates soak `minimumReleaseAge: 3 days` before a PR appears (yanked releases usually never arrive at all). Digest refreshes are exempt — they're the base-security stream.
 - Build inputs group **per service, not per dependency** — a fastapi release = one PR per service, each a single rebuild+pin cycle, each safe under the GitLab 19.2.0 one-service-per-push constraint.
