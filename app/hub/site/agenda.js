@@ -124,7 +124,22 @@ function renderStrip() {
     dayKey(to) === dayKey(now) ? `the next ${hours} hours`
       : `the next ${hours} hours — through to ${hhmm(to)} tomorrow`;
 
-  const parts = [];
+  // ⭐⭐ EVERY position here is set through the CSSOM (el.style.left = …), NEVER as a
+  // `style="…"` attribute in an innerHTML string. The pod's CSP is `style-src 'self'`
+  // with no 'unsafe-inline', which DROPS parsed inline style attributes — CSSOM writes
+  // are unaffected. Built the first version with style attributes and it rendered
+  // perfectly in local preview and collapsed every block onto the left edge on the wall,
+  // because the local server sent no CSP. If you ever need a position here, assign it as
+  // a property; do not reach for innerHTML.
+  el.textContent = "";
+  const add = (cls, styles, text) => {
+    const d = document.createElement("div");
+    d.className = cls;
+    Object.assign(d.style, styles);
+    if (text != null) d.textContent = text;
+    el.appendChild(d);
+    return d;
+  };
 
   // Gridlines land on ROUND Berlin hours, never "every 2 h counted from now" — an axis
   // whose labels read 20:37, 22:37 is worse than no axis. Step widens with the window so
@@ -133,9 +148,9 @@ function renderStrip() {
   for (let t = Math.ceil(from / 3600) * 3600; t < to; t += 3600) {
     const label = hhmm(t);
     if (Number(label.slice(0, 2)) % step !== 0) continue;
-    const x = pct(t);
-    parts.push(`<div class="hourtick" style="left:${x}%"></div>`);
-    parts.push(`<div class="hourlab" style="left:${x}%">${esc(label)}</div>`);
+    const x = `${pct(t)}%`;
+    add("hourtick", { left: x });
+    add("hourlab", { left: x }, label);
   }
 
   const evs = timed(snap).filter((e) => e.end > from && e.start < to);
@@ -147,20 +162,24 @@ function renderStrip() {
     // Below ~4% the block is a sliver: a title rendered into it is a column of chopped
     // letters, which reads as damage rather than data. Keep the mark, drop the words.
     const tiny = w < 4;
-    parts.push(`<div class="block${live ? " live" : ""}${tiny ? " tiny" : ""}"
-      style="left:${l}%;width:${w}%" title="${esc(e.title)}">
-      <b>${esc(e.title)}</b><i>${esc(hhmm(e.start))}</i></div>`);
+    const b = add(`block${live ? " live" : ""}${tiny ? " tiny" : ""}`,
+      { left: `${l}%`, width: `${w}%` });
+    b.title = e.title;
+    const name = document.createElement("b");
+    name.textContent = e.title;
+    const at = document.createElement("i");
+    at.textContent = hhmm(e.start);
+    b.append(name, at);
   }
 
   const ad = allDay(snap).filter((e) => e.end > from && e.start < to);
   if (ad.length) {
-    parts.push(`<div class="allday">all day · ${ad.map((e) => esc(e.title)).join(" · ")}</div>`);
+    add("allday", {}, "all day · " + ad.map((e) => e.title).join(" · "));
   }
   if (!evs.length && !ad.length) {
-    parts.push(`<div class="stripempty">nothing scheduled</div>`);
+    add("stripempty", {}, "nothing scheduled");
   }
-  parts.push(`<div class="nowmark" style="left:${pct(now)}%"></div>`);
-  el.innerHTML = parts.join("");
+  add("nowmark", { left: `${pct(now)}%` });
 }
 
 function renderNow() {

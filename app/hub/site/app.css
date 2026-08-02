@@ -317,6 +317,10 @@ html.nocursor, html.nocursor * { cursor: none; }
    an empty day is not an alarm — it is the good case. */
 
 /* The big read: what is happening now, and what is next. Sized for 3 m like the clock. */
+/* The agenda band has ONE dialset and it should take the row — as a class, never an
+   inline style attribute: the pod's CSP is `style-src 'self'` and drops those. */
+.dialset.grow { flex: 1; }
+
 .readout { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
 .rnow { font-weight: 200; font-size: clamp(30px, 3.4vw, 58px); line-height: 1;
         letter-spacing: -.025em; color: var(--ink); }
