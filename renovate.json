@@ -104,10 +104,10 @@
       "addLabels": ["update/t0"]
     },
     {
-      "description": "T1 — routine version minors/patches of service images in compose: the PR auto-creates on discovery after the soak; the TRAIN merges it (deploy-spec-only diff, ADR-0056), and verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Risk-listed packages re-gated below; game-server packages carved out to the t1-manual rule next. (olivetin used to ride this lane; ADR-0058 retired it — the dashboard is a hand-rolled static page now, no image to update.)",
+      "description": "T1 — routine version minors/patches of service images in compose: the PR auto-creates on discovery after the soak; the TRAIN merges it (deploy-spec-only diff, ADR-0056), and verifies the landing. Majors are NOT matched — they fall through to the global approval gate. Game-server packages are carved out to the t1-manual rule next, and the RISK-LISTED packages are carved out HERE — 'the t2 rule below re-gates them' was only half true and cost a policy breach on 2026-08-02: a later rule overrides scalars like dependencyDashboardApproval, but `addLabels` is ADDITIVE, so gitlab-ee/gitlab-runner/kestra came out labelled update/t1 AND update/t2 and the train read the t1. Keep this negative list in sync with the t2 rule's package list — every risk-listed compose image belongs in both. (olivetin used to ride this lane; ADR-0058 retired it — the dashboard is a hand-rolled static page now, no image to update.)",
       "matchManagers": ["docker-compose"],
       "matchUpdateTypes": ["minor", "patch"],
-      "matchPackageNames": ["!factoriotools/factorio", "!ghcr.io/felddy/foundryvtt"],
+      "matchPackageNames": ["!factoriotools/factorio", "!ghcr.io/felddy/foundryvtt", "!gitlab/gitlab-ee", "!gitlab/gitlab-runner", "!kestra/kestra", "!quay.io/podman/stable"],
       "dependencyDashboardApproval": false,
       "addLabels": ["update/t1"]
     },

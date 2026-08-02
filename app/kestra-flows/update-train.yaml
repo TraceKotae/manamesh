@@ -666,6 +666,19 @@ tasks:
               return None
           names = {l["name"] for l in p.get("labels", [])}
           is_pin = p["head"]["ref"].startswith("pin/")
+          # t2 is an ABSOLUTE veto — the dashboard tier is Daniel's, never the train's, and
+          # a t2 item that also carries update/t1 is a labelling accident, not a promotion.
+          # It is one: renovate's addLabels is ADDITIVE, so rule "compose minor/patch = t1"
+          # and rule "gitlab-ee/gitlab-runner/kestra = t2" both fire on the same PR and it
+          # comes out labelled BOTH. The label rule is fixed alongside this (renovate.json),
+          # but the train must not depend on labels being mutually exclusive: it is the last
+          # gate before a merge, and a mislabelled risk item is exactly what it should stop.
+          # 2026-08-02: this hole (latent since ADR-0056 gave the train safe-t1) fired for
+          # the first time — #709 gitlab-ee 19.2.0->19.2.1 rode as plain t1, because a
+          # one-line compose bump passes deploy_spec_only and nothing ever read the t2 label.
+          # It took ADR-0066's drain throughput to reach a 20-hour-old PR at the queue's tail.
+          if "update/t2" in names:
+              return None
           is_t0 = "update/t0" in names
           # t1-manual still vetoes the t1 lane even if update/t1 is also present (label
           # refreshes can be additive on existing PRs, ADR-0056) — but since ADR-0065 it
