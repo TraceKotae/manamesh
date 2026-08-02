@@ -805,6 +805,21 @@ resource "netbird_group" "srv_acc_gamesctl" {
   lifecycle { create_before_destroy = true }
 }
 
+# srv_acc_agendactl -> host_msa2:8721 — consumers of the agenda-control daemon (ADR-0067),
+# the hub's write path: the wall closes a task in Todoist and the daemon rings taskmesh-sync.
+# PURELY peers-managed (the srv_acc_gamesctl lesson: a group is EITHER peers-managed OR
+# auto_groups-fed, NEVER both — mixing them let the 5-min reconcile strip the enrolled peer).
+# Members: the hub pod's sidecar (the only caller of the close verb) + the Pi (Gatus pulls the
+# tokenless /healthz). Deliberately NOT kestra — the daemon calls kestra, never the reverse.
+resource "netbird_group" "srv_acc_agendactl" {
+  name = "srv_acc_agendactl"
+  peers = sort([
+    data.netbird_peer.rpi5.id,
+    data.netbird_peer.hub.id, # the hub pod's sidecar (data source in groups.tf/dns.tf)
+  ])
+  lifecycle { create_before_destroy = true }
+}
+
 # srv_acc_ntfy -> scar_ntfy:443 — MACHINE publishers of ntfy pushes (the srv_acc_monitor-for-the-Pi
 # analogue, kept separate so a machine grant never rides the human acc_ntfy group). Members:
 # kestra — the games reaper announces every autonomous stop (ADR-0045 cycle 3; game pods are

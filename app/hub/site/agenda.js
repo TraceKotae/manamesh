@@ -270,11 +270,54 @@ function renderTasks() {
   // Overdue first — it is the only part of this page that is genuinely a problem.
   const rows = [...c.overdue.map((t) => ({ ...t, over: true })), ...c.today];
   $("tasklist").innerHTML = rows.slice(0, 12).map((t) => `
-    <div class="task${t.over ? " over" : ""}${t.priority === 4 ? " p4" : ""}">
+    <div class="task${t.over ? " over" : ""}${t.priority === 4 ? " p4" : ""}${closing.has(t.id) ? " done" : ""}"
+         data-id="${esc(t.id)}">
       <span class="taskwhen">${esc(t.over ? "overdue" : t.due_at ? hhmm(t.due_at) : "today")}</span>
       <span class="taskwhat">${esc(t.title)}</span>
+      <button class="tick" type="button" data-close="${esc(t.id)}"
+              aria-label="mark done: ${esc(t.title)}">✓</button>
     </div>`).join("") || `<div class="taskempty">nothing due · clear</div>`;
 }
+
+// ---------------------------------------------------------------- closing a task
+//
+// The one write on this panel (ADR-0067). POST /api/tasks/<id>/close -> hub nginx injects
+// the bearer -> agenda-control on msa2 closes it in Todoist and rings taskmesh-sync after
+// a minute of quiet. The browser never holds a credential and never talks to Todoist.
+//
+// OPTIMISTIC, because the truth takes minutes to come back: the close lands in Todoist at
+// once, but the reconciler propagates todoist -> hub -> clickup, and only then does Reclaim
+// drop the calendar block. Waiting for /api/agenda to reflect it would leave the row
+// looking untouched for a whole poll cycle, which reads as a dead button. So the row
+// strikes immediately and `closing` holds it struck across re-renders — and if the POST
+// fails the row un-strikes and says so, because an optimistic UI that silently keeps a
+// failed close is worse than no button at all.
+const closing = new Set();
+
+async function closeTask(id, row) {
+  if (!id || closing.has(id)) return;
+  closing.add(id);
+  row?.classList.add("done");
+  try {
+    const r = await fetch(`/api/tasks/${encodeURIComponent(id)}/close`,
+      { method: "POST", cache: "no-store" });
+    if (!r.ok) throw new Error(`close -> ${r.status}`);
+    // Do NOT re-poll immediately: Todoist has it, but our own 5-min collector has not
+    // re-read it yet, so an early refresh would resurrect the row we just struck. The
+    // next scheduled poll (or the one after) drops it for real.
+  } catch {
+    closing.delete(id);
+    row?.classList.remove("done");
+    row?.classList.add("failed");
+    setTimeout(() => row?.classList.remove("failed"), 4000);
+  }
+}
+
+// Delegated: rows are re-rendered on every poll, so per-row listeners would leak.
+$("tasklist").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-close]");
+  if (btn) closeTask(btn.getAttribute("data-close"), btn.closest(".task"));
+});
 
 function renderAll() {
   if (!snap) return;

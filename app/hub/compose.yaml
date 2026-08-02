@@ -44,8 +44,15 @@ services:
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns (wt0 serves 443, reaches the Pi)
     depends_on:
       - sidecar
+    environment:
+      # The bearer for agenda-control's ONE verb (ADR-0067) — NOT a SaaS credential; the
+      # Todoist token never leaves msa2. The stock entrypoint envsubst-renders
+      # config/agenda-token.part.template with it at container start. Needs BOTH halves:
+      # the services.nix template AND this passthrough (the obsidianai lesson).
+      AGENDA_CTL_TOKEN: ${AGENDA_CTL_TOKEN:?set AGENDA_CTL_TOKEN (sops -> EnvironmentFile in services.nix)}
     volumes:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./config/agenda-token.part.template:/etc/nginx/templates/agenda-token.part.template:ro
       - ./site:/srv/site:ro              # the home screen + framed pages, no build step
       - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
       # The data cards' file-contracts — host timers write them, this pod only reads.

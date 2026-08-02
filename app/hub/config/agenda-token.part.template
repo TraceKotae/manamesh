@@ -1,0 +1,14 @@
+# Rendered once at container start by the stock nginx image entrypoint (envsubst over
+# /etc/nginx/templates/*.template into /etc/nginx/conf.d/) — the app/games precedent.
+# ONLY this one-liner goes through envsubst; the main nginx.conf stays a plain mount so
+# nginx's own runtime variables ($request_method, $arg_*, …) can never be mangled by
+# substitution.
+#
+# Included by the single /api/tasks/<id>/close location. The BROWSER never holds a
+# credential, and this pod still holds no SaaS token of any kind: the bearer opens exactly
+# one verb on agenda-control (ADR-0067), and the Todoist token lives only on msa2.
+#
+# NOTE: the token must not contain a literal dollar sign — nginx would try to expand it in
+# the rendered string. Ours is url-safe random (sops app/hub/secrets.yaml
+# agenda_control_token), same shape as games_control_token.
+proxy_set_header Authorization "Bearer ${AGENDA_CTL_TOKEN}";

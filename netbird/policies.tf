@@ -898,6 +898,24 @@ resource "netbird_policy" "srv_acc_gamesctl_tcp" {
   }
 }
 
+# srv_acc_agendactl -> host_msa2:8721 — the agenda-control daemon (ADR-0067): wt0-bound HTTP,
+# bearer token on the close verb, tokenless /healthz for the Pi's Gatus probe. Machine-to-machine
+# (hub sidecar + Pi), so no posture — the srv_acc_ shape (ADR-0013). This is the hub's ONLY
+# write path; the pod holds a bearer for one verb and never a SaaS credential.
+resource "netbird_policy" "srv_acc_agendactl_tcp" {
+  name    = "srv_acc_agendactl_tcp"
+  enabled = true
+  rule {
+    name          = "agenda-control-api"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8721"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_agendactl.id]
+    destinations  = [netbird_group.host_msa2.id]
+  }
+}
+
 # srv_acc_ntfy -> scar_ntfy:443 — machine-published ntfy pushes (first: kestra's games-reaper
 # announcing autonomous stops, ADR-0045 cycle 3). Machine-to-machine, no posture (ADR-0013);
 # the human subscription path stays acc_ntfy above.

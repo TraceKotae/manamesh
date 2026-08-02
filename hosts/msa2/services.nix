@@ -1462,16 +1462,25 @@
   # hub — the wall/desk dashboard, hub.manamesh.org (ADR-0062 context; app/hub/). The
   # games/status mold: sidecar + nginx only, serving the hand-rolled estate home screen
   # over host FILE-contracts (/var/lib/{hoststats,omada-stats}/latest.json, RO bind
-  # mounts in the compose) plus a Gatus reverse-proxy — no app container, no tokens in
-  # the pod; auth = acc_hub (Daniel + wallpi). Backup-exempt (git-reconstructible).
+  # mounts in the compose) plus a Gatus reverse-proxy — no app container. As of ADR-0067
+  # it holds ONE credential, and not a SaaS one: a bearer opening a single verb on
+  # agenda-control (close a task), so the Todoist token stays on the host. Auth =
+  # acc_hub (nixmain + wallpi). Backup-exempt (git-reconstructible).
   sops.secrets."hub_nb_setup_key".sopsFile = ../../app/hub/secrets.yaml;
   sops.templates."hub-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."hub_nb_setup_key"}";
+  # ADR-0067 — the pod's ONE credential, and deliberately not a SaaS one: a bearer that
+  # opens a single verb on agenda-control (close a task). The Todoist token and the Kestra
+  # password stay on the host. The games-token precedent needs BOTH halves — this render
+  # AND the compose `environment:` passthrough — or the envsubst finds nothing.
+  sops.templates."hub-app.env".content =
+    "AGENDA_CTL_TOKEN=${config.sops.placeholder."agenda_control_token"}";
 
   manamesh.pods.hub = {
     enable = true;
     dir = ../../app/hub;
     netbird.keyFile = config.sops.templates."hub-nb.env".path;
+    environmentFiles = [ config.sops.templates."hub-app.env".path ];
   };
 
   systemd.paths.hub-cert-reload = {

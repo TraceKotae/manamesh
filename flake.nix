@@ -76,6 +76,20 @@
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
             touch $out
           '';
+
+        # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
+        # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
+        # aim the POST at a different Todoist endpoint), ring coalescing, and the rule
+        # that a FAILED close never rings — all pinned here, because this is the shape
+        # the future reaper/reboot controls are expected to inherit.
+        agenda-control-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "agenda-control-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/agenda-control}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
       };
 
       # Standalone disko layouts for the data mirrors (ADR-0014). Scoped to ONLY the

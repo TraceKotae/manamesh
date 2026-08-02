@@ -385,6 +385,27 @@ html.nocursor, html.nocursor * { cursor: none; }
 .taskempty { padding: 10px 0; font-family: var(--legend); font-weight: 600; font-size: 12px;
              letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
 
+/* The panel's ONE control (ADR-0067). A wall target, so it is finger-sized and always
+   visible — no hover-to-reveal, the wall has no pointer. Engraved like everything else:
+   it is a control, not a call to action, so it gets no accent hue. ✓ is U+2713, inside
+   the self-hosted Plex subset (an emoji tick would drop to DejaVu or draw tofu). */
+.tick { flex: 0 0 auto; width: 40px; height: 40px; border: 0; border-radius: 9px;
+        background: var(--well); color: var(--dim); font: 400 17px/1 var(--display);
+        box-shadow: inset 0 0 0 1px var(--rule); cursor: pointer; }
+.tick:active { color: var(--ink); }
+.tick:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* Struck the instant the POST is sent: Todoist has it immediately, but the truth only
+   returns minutes later via taskmesh -> ClickUp -> Reclaim, and a row that sat unchanged
+   for a whole poll cycle would read as a dead button. */
+.task.done .taskwhat { text-decoration: line-through; color: var(--dim); }
+.task.done .taskwhen { color: var(--dim); }
+.task.done .tick { opacity: .3; }
+/* …and if the close failed, the row un-strikes and SAYS so — silently keeping a failed
+   close is worse than having no button. */
+.task.failed { box-shadow: inset 0 0 0 1px var(--alarm); border-radius: 6px; }
+.task.failed .taskwhen { color: var(--alarm); }
+
 /* ── offline ──────────────────────────────────────────────────────────────── */
 .offline { position: fixed; inset: 0 0 auto 0; z-index: 9; padding: 10px; text-align: center;
            background: var(--alarm); color: #1a0d0b; font-family: var(--legend);

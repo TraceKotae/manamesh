@@ -68,5 +68,8 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0062](0062-wallpi-wall-display-host.md) | wallpi: Raspberry Pi 5 wall-display host (aarch64, standalone repo) | Accepted |
 | [0063](0063-docker-pool-renumbering.md) | Docker address pools renumbered off the LAN (172.16/12) | Accepted |
 | [0064](0064-media-rescan-doorbell.md) | media rescan: a doorbell and a backstop replace the 5-minute NFS poll | Accepted (amends 0040, 0042) |
+| [0065](0065-per-target-update-machinery.md) | Per-target update machinery: every manual lane earns automation or detection | Accepted |
+| [0066](0066-fast-follow-train.md) | Fast-follow train: drain sessions, serial merges, per-class soak | Accepted |
+| [0067](0067-hub-control-plane.md) | The hub gains a control plane (and it writes to a spoke, not the hub repo) | Accepted |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

@@ -362,6 +362,21 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # agenda-control — the hub's write path on msa2's wt0 (ADR-0067). Without this probe a
+  # dead daemon is INVISIBLE: the wall's close button simply stops working and nothing
+  # says so, because the page's own staleness marker only covers the READ feed. /healthz
+  # is tokenless (a probe must not carry the action credential); the Pi reaches :8721 via
+  # srv_acc_agendactl (peers-managed).
+  - name: agenda-control
+    group: services
+    url: "http://100.94.12.253:8721/healthz"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   # nixcache — the estate nix binary cache, harmonia on msa2's host :5000 (ADR-0060). S2S
   # host service, no vhost -> IP probe (the games-control precedent); grant
   # srv_acc_monitor_nixcache_tcp. /nix-cache-info is harmonia's unauthenticated identity

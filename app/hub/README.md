@@ -13,7 +13,19 @@ purpose: tweaks ride the ETag
 self-reload to the wall, never a host switch; the renderer already understands the
 future `kestra_jobs` and `nixci` feeds, so those land collector-side only.
 
-- **No app container, no tokens, no privileges.** Every data card is a host
+- **No app container, and one capability — not a credential (ADR-0067).** The panel stopped
+  being read-only when the agenda page gained a *close this task* button. What the pod holds
+  is a bearer opening exactly ONE verb on `agenda-control` (msa2 wt0:8721, the games-control
+  shape); the Todoist token and the Kestra password never leave the host, so nothing the pod
+  holds can be replayed against a third party. nginx injects the bearer server-side, so the
+  browser never sees it either. The daemon closes the task in Todoist and then rings
+  `taskmesh-sync` after a minute of quiet — writing to a **spoke**, never the taskmesh hub
+  repo, because ADR-0044 says humans edit in the spokes and the hub-file editing ladder is
+  deliberately unbuilt. Ordering is the safety property: the close is durable in Todoist
+  *before* the bell rings, so a failed or cancelled ring costs latency, never the tap.
+  A dead daemon would otherwise be an invisible failure (the staleness marker covers only
+  the read feed), so Gatus probes its tokenless `/healthz` by name.
+- **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (30 s timer,
   `hosts/msa2/hoststats.nix`, schema `hoststats/v2`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
