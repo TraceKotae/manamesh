@@ -1,163 +1,294 @@
-/* app/hub — dark-first, glanceable-from-across-the-room. System fonts, no externals
-   (the CSP forbids them anyway). Landscape 3-column grid on the wall panel; stacks
-   below 1100px for phones. */
+/* app/hub — "house instrument panel".
+   A wall panel is an object in a room, not a web page: warm graphite backplate,
+   engraved legends, milled dials. It is lit 06:30–00:30 every day, so the resting
+   state is deliberately almost colourless — colour here is an alarm channel, not
+   decoration, and an estate that is fine should look calm from the sofa.
+
+   THE RULES (every component obeys them; see README §design)
+     ring   = a fraction of capacity. A FULL RING IS ALWAYS BAD.
+     hue    = severity only:  ink -> --warn >=70% -> --alarm >=90% -> full+red >=100%
+     motion = activity (job pulse, minute bar). Never hue.
+   Estate health is discrete, not a capacity, so it is a row of teeth — never a ring
+   (44/44 green would draw a full circle, which in this language means alarm).
+
+   Three reading distances drive the type scale: the band reads at 3 m, the column
+   legends at ~1 m, the tables when you walk up and touch the thing.
+   Dark only, on purpose — `color-scheme: dark`, no light variant to keep honest. */
+
+/* IBM Plex, self-hosted: the wall Pi has no font beyond DejaVu, and this panel is
+   the product. Subset to latin + the few symbols used (~85 KB total, cached on the
+   kiosk forever). OFL 1.1 — fonts/LICENSE.txt. CSP carries `font-src 'self'`. */
+@font-face { font-family: "Plex"; font-weight: 200; font-style: normal; font-display: swap;
+             src: url("fonts/plex-sans-200.woff2") format("woff2"); }
+@font-face { font-family: "Plex"; font-weight: 300; font-style: normal; font-display: swap;
+             src: url("fonts/plex-sans-300.woff2") format("woff2"); }
+@font-face { font-family: "Plex"; font-weight: 400; font-style: normal; font-display: swap;
+             src: url("fonts/plex-sans-400.woff2") format("woff2"); }
+@font-face { font-family: "PlexCond"; font-weight: 600; font-style: normal; font-display: swap;
+             src: url("fonts/plex-cond-600.woff2") format("woff2"); }
+@font-face { font-family: "PlexMono"; font-weight: 400; font-style: normal; font-display: swap;
+             src: url("fonts/plex-mono-400.woff2") format("woff2"); }
 
 :root {
-  --bg: #0d1117;
-  --card: #161c24;
-  --edge: #232c38;
-  --fg: #dbe4ee;
-  --dim: #8595a8;
-  --green: #3fb950;
-  --amber: #d29922;
-  --red: #f85149;
-  --accent: #58a6ff;
-}
-@media (prefers-color-scheme: light) {
-  :root { --bg:#f3f5f8; --card:#ffffff; --edge:#d9dee5; --fg:#1c2430; --dim:#5b6875; }
+  color-scheme: dark;
+
+  --ground:  #131211;   /* the backplate                      */
+  --panel:   #1b1a18;   /* milled panels sitting on it        */
+  --well:    #100f0e;   /* recessed wells (nav, trace)        */
+  --rule:    #322e29;   /* engraved hairlines, dial scales    */
+
+  --ink:     #efebe4;   /* readings                           */
+  --ink-2:   #b9b2a7;   /* secondary values                   */
+  --dim:     #8a8279;   /* legends, units, captions           */
+
+  --ok:      #8fb573;   /* healthy — used at low chroma only  */
+  --ok-rest: #4c6440;   /* spine teeth at rest                */
+  --warn:    #dd9243;   /* >=70% of capacity                  */
+  --alarm:   #e0574a;   /* >=90%, and every full ring          */
+  --live:    #ffc233;   /* RESERVED: the one moving part      */
+
+  --display: "Plex", ui-sans-serif, system-ui, sans-serif;
+  --legend:  "PlexCond", "Plex", ui-sans-serif, system-ui, sans-serif;
+  --mono:    "PlexMono", ui-monospace, "DejaVu Sans Mono", monospace;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { height: 100%; }
 body {
-  background: var(--bg); color: var(--fg);
-  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--ground); color: var(--ink);
+  font: 400 15px/1.5 var(--display);
   -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+.hidden { display: none !important; }
+
+/* Payload-driven staleness: a stuck collector greys its own instrument — dim enough
+   to recede across the room, bright enough to still read which one went quiet. */
+.stale { opacity: .42; }
+.card, .dialset, .spine { transition: opacity .5s; }
+
+.panel { min-height: 100vh; display: flex; flex-direction: column;
+         gap: 16px; padding: 18px 20px 20px; }
+
+/* ── engraved legends ─────────────────────────────────────────────────────────
+   The label, then a hairline running to the edge of what it labels. */
+.legend, .sublegend, .setname {
+  font-family: var(--legend); font-weight: 600; text-transform: uppercase;
+  color: var(--dim); display: flex; align-items: center; gap: 10px;
+}
+.legend  { font-size: 13px; letter-spacing: .18em; margin-bottom: 12px; }
+.setname { font-size: 11px; letter-spacing: .18em; margin-bottom: 10px; }
+.sublegend { font-size: 11px; letter-spacing: .16em; margin: 20px 0 9px; }
+.legend::after, .sublegend::after, .setname::after {
+  content: ""; flex: 1; height: 1px; background: var(--rule);
+}
+.legend .age, .sublegend .count, .setname .age { flex: 0 0 auto; order: 3; }
+.count { font-family: var(--mono); font-size: 11px; letter-spacing: 0;
+         text-transform: none; color: var(--dim); }
+.age   { font-family: var(--mono); font-size: 11px; letter-spacing: 0;
+         text-transform: none; color: var(--dim); }
+.age.bad { color: var(--alarm); }
+
+/* ── the load band ────────────────────────────────────────────────────────── */
+.band {
+  background: var(--panel); border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+  padding: 22px 26px 20px;
+  display: flex; align-items: center; gap: 40px; flex-wrap: wrap;
 }
 
-.grid {
-  display: grid; gap: 14px; padding: 14px;
-  grid-template-columns: 24fr 42fr 34fr;
-  min-height: 100vh; align-items: start;
+.now { display: inline-flex; flex-direction: column; }
+.clock {
+  font-weight: 200; font-size: clamp(76px, 7.6vw, 138px); line-height: .92;
+  letter-spacing: -.035em; color: var(--ink);
 }
-.col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-@media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+/* The one moving part on the panel, and its proof of life: this bar fills across
+   each minute. Braun's yellow second hand — the only accent hue on the page. */
+.minute { height: 3px; background: var(--rule); margin: 14px 0 11px; overflow: hidden; }
+.minute i { display: block; height: 100%; width: 0; background: var(--live); }
+.date { font-family: var(--legend); font-weight: 600; font-size: clamp(11px, .78vw, 14px);
+        letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
 
-.card {
-  background: var(--card); border: 1px solid var(--edge); border-radius: 14px;
-  padding: 16px 18px; transition: opacity .4s;
+.dialsets { flex: 1; display: flex; justify-content: space-between; gap: 34px;
+            align-items: flex-start; flex-wrap: wrap; }
+.dialset + .dialset { padding-left: 34px; border-left: 1px solid var(--rule); }
+.dials { display: flex; gap: clamp(18px, 1.9vw, 32px); }
+
+/* ── the dial: engraved scale outside, indicator ring inside ─────────────────
+   A full ring is always bad, so nothing that is good at 100% may use one. */
+/* Band dials are the 3-metre read; storage is the 1-metre read. Size is the hierarchy. */
+.dial { --size: clamp(102px, 8.6vw, 146px); display: flex; flex-direction: column;
+        align-items: center; gap: 10px; }
+.dials.wide .dial { --size: clamp(84px, 6.2vw, 106px); }
+
+.face { position: relative; width: var(--size); height: var(--size); }
+.face svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.face circle { fill: none; }
+.scale { stroke: var(--rule); stroke-width: 2.4; stroke-dasharray: .5 1.5; }
+.track { stroke: var(--well); stroke-width: 7; }
+.arc {
+  stroke: var(--ink-2); stroke-width: 7; stroke-linecap: butt;
+  stroke-dasharray: 100 100; stroke-dashoffset: 100;
+  transition: stroke-dashoffset .9s cubic-bezier(.22,.68,.24,1), stroke .5s;
 }
-.card.stale { opacity: .45; }
+.dial.warn  .arc { stroke: var(--warn); }
+.dial.crit  .arc { stroke: var(--alarm); }
+.dial.over  .arc { stroke: var(--alarm); }
+.dial.over .scale { stroke: var(--alarm); opacity: .55; }
+.dial.blank .arc { stroke: var(--rule); }
 
-h2 { font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
-     color: var(--dim); margin-bottom: 10px; display: flex; align-items: baseline; gap: 8px; }
-h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
-     color: var(--dim); margin: 14px 0 6px; }
-.sub { font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--dim); }
-.age { margin-left: auto; font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--dim); }
-.age.bad { color: var(--red); }
+/* Centred on the ring's middle, with the unit riding the reading's baseline —
+   `inset: 0` + baseline alignment would hang the number off the top of the dial. */
+.read { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+        display: flex; align-items: baseline; justify-content: center; gap: 2px; }
+.val { font-weight: 300; font-size: calc(var(--size) * .27); line-height: 1;
+       letter-spacing: -.02em; color: var(--ink); }
+.suf { font-family: var(--legend); font-weight: 600; font-size: calc(var(--size) * .105);
+       color: var(--dim); }
+.dial.over .val, .dial.crit .val { color: var(--alarm); }
 
-/* clock */
-.clock { font-size: clamp(64px, 7.5vw, 108px); font-weight: 200; line-height: 1;
-         font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-.clockline { display: flex; justify-content: space-between; color: var(--dim); margin-top: 6px; }
+.dial figcaption { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.dname { font-family: var(--legend); font-weight: 600; font-size: 11px;
+         letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.dabs  { font-family: var(--mono); font-size: 11px; color: var(--dim); }
 
-/* estate */
-.estate-hero { display: flex; align-items: baseline; gap: 8px; }
-.big { font-size: 44px; font-weight: 300; font-variant-numeric: tabular-nums; }
-.unit { color: var(--dim); }
-#estate-count.allgreen { color: var(--green); }
-#estate-count.hasred { color: var(--red); }
+/* ── the spine: one tooth per Gatus check, gapped by group ──────────────────
+   Health is discrete and countable, so it gets teeth, not a ring. Resting teeth
+   are a dim sage wash; a failure grows one tooth and lights it. */
+.spine { background: var(--panel); border-radius: 14px;
+         box-shadow: inset 0 1px 0 rgba(255,255,255,.035); padding: 16px 26px 13px; }
+.teeth { display: flex; align-items: flex-end; gap: 4px; height: 15px; }
+.tooth { flex: 1 1 0; height: 5px; border-radius: 1px; background: var(--ok-rest);
+         transition: height .4s, background .4s; }
+.tooth.newgroup { margin-left: 16px; }
+.tooth.down     { height: 15px; background: var(--alarm); }
+.tooth.unknown  { background: var(--rule); }
+.spineline { display: flex; align-items: center; gap: 10px; margin-top: 10px;
+             font-family: var(--legend); font-weight: 600; font-size: 11px;
+             letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+.spineline::after { content: ""; flex: 1; height: 1px; background: var(--rule); order: 2; }
+.spineline .age { order: 3; }
+/* A service being down is the loudest thing this panel ever has to say. */
+#spine-verdict.down { color: var(--alarm); font-size: 14px; letter-spacing: .14em; }
 
-/* nav */
-.navcard { display: flex; gap: 8px; padding: 10px; }
-.navlink {
-  flex: 1; text-align: center; padding: 14px 0; border-radius: 10px;
-  color: var(--fg); text-decoration: none; font-weight: 600; background: var(--bg);
-  border: 1px solid var(--edge);
+/* ── columns ──────────────────────────────────────────────────────────────── */
+/* Columns stretch to one height: three equal panels read as machined parts, where
+   three ragged ones with a void under them read as a page that ran out of content. */
+.grid { flex: 1; display: grid; gap: 16px; grid-template-columns: 27fr 38fr 35fr;
+        align-items: stretch; }
+.card { background: var(--panel); border-radius: 14px; padding: 18px 22px 22px;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.035); min-width: 0;
+        display: flex; flex-direction: column; }
+
+/* ── workload: running rows pulse on top, the queue feeds them from below ──── */
+.joblist { display: flex; flex-direction: column; }
+.jobrow { display: grid; grid-template-columns: 46px 1fr auto; gap: 12px;
+          align-items: baseline; padding: 6px 0; font-size: 14px;
+          border-bottom: 1px solid var(--rule); }
+.jobrow:last-child { border-bottom: 0; }
+.when   { font-family: var(--mono); font-size: 13px; color: var(--dim); }
+.what   { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.impact { font-family: var(--legend); font-weight: 600; font-size: 10px; letter-spacing: .1em;
+          text-transform: uppercase; color: var(--dim); text-align: right;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An unlisted timer is not plumbing — it surfaces itself rather than hide. */
+.jobrow.raw .what { color: var(--warn); }
+.jobrow.running .what { color: var(--ink); }
+.jobrow.running .when { display: flex; align-items: center; justify-content: center; }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+/* The queue spans 26 h, so it crosses midnight; without this the small hours read
+   as rows out of order. */
+.daybreak { font-family: var(--legend); font-weight: 600; font-size: 10px;
+            letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
+            padding: 12px 0 4px; display: flex; align-items: center; gap: 10px; }
+.daybreak::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+
+/* ── plain data rows: containers, talkers, hardware ───────────────────────── */
+.facts { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+/* Severity is global, not per-block: these get set inside legends, facts lines and
+   table cells alike (scoping them to .facts left "1 unhealthy" rendering grey). */
+.hot { color: var(--warn); }
+.bad { color: var(--alarm); }
+table.rows { width: 100%; border-collapse: collapse; }
+table.rows td { padding: 5px 0; font-size: 13px; border-bottom: 1px solid var(--rule);
+                white-space: nowrap; }
+table.rows tr:last-child td { border-bottom: 0; }
+td.name { overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 55%;
+          color: var(--ink-2); }
+/* Inline, not its own column: as a <td> the tag overflowed its 1%-wide cell and
+   collided with the model name ("GATEWAYER7412-M2"). */
+.tag { display: inline-block; min-width: 74px; font-family: var(--legend); font-weight: 600;
+       font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+td.num  { font-family: var(--mono); font-size: 12px; text-align: right; color: var(--dim);
+          padding-left: 12px; }
+td.num.lead { color: var(--ink-2); }
+td.num.hot  { color: var(--warn); }
+td.num.bad  { color: var(--alarm); }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+       margin-right: 9px; background: var(--ok-rest); vertical-align: 1px; }
+.dot.healthy { background: var(--ok); }
+.dot.starting { background: var(--warn); }
+.dot.unhealthy, .dot.down { background: var(--alarm); }
+
+/* ── the trace: the line's last 30 minutes, against its own ceiling ──────────
+   Takes the slack in its column, so the panel fills the wall instead of ending
+   in a dead band above the bezel. */
+.trace { background: var(--well); border-radius: 10px; padding: 12px 14px 10px;
+         flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; }
+#spark { display: block; width: 100%; flex: 1 1 0; min-height: 92px; }
+.tracelabel { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px;
+              font-family: var(--legend); font-weight: 600; font-size: 10px;
+              letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+
+/* ── nav: touch targets, recessed like the trace well ─────────────────────── */
+.nav { display: flex; gap: 8px; margin-top: auto; padding-top: 22px; }
+.navlink { flex: 1; text-align: center; padding: 15px 0; border-radius: 9px;
+           background: var(--well); color: var(--ink-2); text-decoration: none;
+           font-family: var(--legend); font-weight: 600; font-size: 12px;
+           letter-spacing: .16em; text-transform: uppercase; }
+.navlink.current { color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
+.navlink:focus-visible, a:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+
+/* ── games under hub chrome (games.html) ──────────────────────────────────── */
+.framepage { display: flex; flex-direction: column; height: 100vh; padding: 12px; gap: 12px; }
+.framebar { display: flex; align-items: center; gap: 12px; }
+.framebar .navlink { flex: 0 0 auto; padding: 14px 30px; }
+.framename { flex: 1; text-align: center; font-family: var(--legend); font-weight: 600;
+             font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+/* color-scheme propagates to the embedded document's default background, so a games
+   page that fails to load shows a dark slab instead of flashing white at the wall. */
+.frame { flex: 1; border: 0; width: 100%; border-radius: 12px; background: var(--panel);
+         color-scheme: dark; }
+
+/* ── offline ──────────────────────────────────────────────────────────────── */
+.offline { position: fixed; inset: 0 0 auto 0; z-index: 9; padding: 10px; text-align: center;
+           background: var(--alarm); color: #1a0d0b; font-family: var(--legend);
+           font-weight: 600; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; }
+
+/* ── motion: only activity moves, and only when the viewer allows it ──────── */
+@media (prefers-reduced-motion: no-preference) {
+  .minute i { transition: width 1s linear; }
+  .pulse { animation: pulse 1.8s ease-in-out infinite; }
 }
-.navlink.active { border-color: var(--accent); color: var(--accent); }
-
-/* gauges */
-.gauges, .disks { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
-.glabel { display: flex; gap: 6px; align-items: baseline; font-size: 13px; color: var(--dim); }
-.glabel b { color: var(--fg); font-variant-numeric: tabular-nums; }
-.bar { height: 10px; border-radius: 5px; background: var(--bg); overflow: hidden; }
-.bar.slim { height: 6px; }
-.bar i { display: block; height: 100%; width: 0; border-radius: 5px;
-         background: var(--accent); transition: width .6s, background .6s; }
-.bar i.warn { background: var(--amber); }
-.bar i.crit { background: var(--red); }
-
-/* chips */
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
-.chip {
-  font-size: 12px; padding: 4px 10px; border-radius: 999px;
-  background: var(--bg); border: 1px solid var(--edge); color: var(--dim);
-  display: inline-flex; gap: 6px; align-items: center; font-variant-numeric: tabular-nums;
+@media (prefers-reduced-motion: reduce) {
+  .arc { transition: none; }
 }
-.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
-.chip.ok .dot { background: var(--green); }
-.chip.busy { color: var(--fg); border-color: var(--accent); }
-.chip.busy .dot { background: var(--accent); }
-.chip.bad { color: var(--red); border-color: var(--red); }
-.chip.bad .dot { background: var(--red); }
-
-/* storage sub-lines (dataset breakdown / kopia cache note) */
-.setline { margin: 3px 0 0 2px; font-variant-numeric: tabular-nums; }
-
-/* jobs card — running rows pulse on top, the queue feeds them from below.
-   Colors communicate (no relative-time text): big jobs amber, routine dim. */
-.runlist { display: flex; flex-direction: column; gap: 5px; }
-.runlist:not(:empty) { margin-bottom: 8px; }
-.runrow { display: flex; gap: 9px; align-items: center; font-size: 13px; color: var(--fg);
-          border: 1px solid var(--accent); border-radius: 9px; padding: 6px 11px; }
-.runrow .pulse { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: var(--green);
-                 animation: jobpulse 1.6s ease-in-out infinite; }
-@keyframes jobpulse { 0%, 100% { opacity: 1; transform: scale(1); }
-                      50% { opacity: .3; transform: scale(.7); } }
-.sched { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
-.schedrow { display: grid; grid-template-columns: 48px 1fr auto; gap: 9px; align-items: baseline; }
-.schedrow .when { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--dim); }
-.schedrow .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.schedrow .impact { color: var(--dim); font-size: 11px; text-align: right; white-space: nowrap;
-                    overflow: hidden; text-overflow: ellipsis; justify-self: end; }
-/* Every row that renders is load-relevant (the JS map filters plumbing away),
-   so no tier colors — amber marks only UNKNOWN units that self-surfaced.
-   NB: the tier class was originally literally `big`, colliding with the global
-   44px .big (estate hero / WAN number) — the "huge text" bug. */
-.schedrow.raw .what { color: var(--amber); }
-
-/* containers table */
-table.cont { width: 100%; border-collapse: collapse; font-size: 13px; }
-table.cont td { padding: 3px 6px 3px 0; white-space: nowrap; }
-table.cont td.name { overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 60%; }
-table.cont td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
-table.cont .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-                  margin-right: 7px; background: var(--green); vertical-align: 1px; }
-table.cont .dot.starting { background: var(--amber); }
-table.cont .dot.unhealthy, table.cont .dot.running { background: var(--dim); }
-table.cont .dot.unhealthy { background: var(--red); }
-
-/* network */
-.wan { display: flex; align-items: baseline; gap: 18px; }
-.wanline { display: flex; align-items: baseline; gap: 6px; }
-.wanline .arrow { color: var(--accent); font-size: 20px; }
-.wanline.up .arrow { color: var(--dim); }
-/* Upload gets near-equal visual weight: on this line it chokes FIRST (~14 Mbit
-   vs ~92 down), so its saturation state matters at least as much at a glance. */
-.upnum { font-size: 32px; font-variant-numeric: tabular-nums; }
-#wan-down.warn, #wan-up.warn { color: var(--amber); }
-#wan-down.crit, #wan-up.crit { color: var(--red); }
-#spark { width: 100%; height: 60px; margin: 8px 0 4px; }
-.netgrid { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; margin: 8px 0; }
-.netgrid b { display: block; font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.netgrid span { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
-.talkers { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
-.talkers div { display: flex; justify-content: space-between; }
-.talkers span { color: var(--dim); font-variant-numeric: tabular-nums; }
-
-/* games under hub chrome (games.html): slim bar + full-height iframe */
-.framepage { display: flex; flex-direction: column; height: 100vh; }
-.framebar { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
-.framebar .navlink { flex: 0 0 auto; padding: 10px 22px; }
-.framename { flex: 1; text-align: center; color: var(--dim); text-transform: uppercase;
-             letter-spacing: .1em; font-size: 13px; }
-.frame { flex: 1; border: 0; width: 100%; background: var(--bg); }
-
-/* offline banner */
-.offline {
-  position: fixed; inset: 0 0 auto 0; z-index: 9; padding: 8px; text-align: center;
-  background: var(--red); color: #fff; font-weight: 600;
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: .25; transform: scale(.62); }
 }
-.hidden { display: none; }
+
+/* ── narrow: phone / nixmain window. The band unstacks first. ─────────────── */
+@media (max-width: 1400px) {
+  .grid { grid-template-columns: 1fr 1fr; }
+  #card-jobs { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+  .panel { padding: 12px; gap: 12px; }
+  .band { padding: 18px; gap: 22px; }
+  .dialsets { margin-left: 0; gap: 22px; width: 100%; }
+  .dialset + .dialset { padding-left: 0; border-left: 0; }
+  .dials { gap: 18px; }
+  .grid { grid-template-columns: 1fr; }
+  .spine { padding: 14px 18px 11px; }
+}

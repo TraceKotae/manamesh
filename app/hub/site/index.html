@@ -1,105 +1,110 @@
 <!doctype html>
 <!-- app/hub/site — the estate home screen (ADR-0058 mold: vanilla, no build step).
-     Static skeleton only; app.js patches values in place on its poll cadences
-     (host 10s / omada 30s / estate 60s) and greys a card when its source staleness
-     exceeds ~3x its cadence. Built landscape-first for the wallpi 1080p panel,
-     stacks to one column on narrow screens. -->
+     Static skeleton only; app.js builds the dials once and then patches values in
+     place on its poll cadences (host 10s / omada 30s / estate 60s), greying a card
+     when its source staleness exceeds ~3x its cadence.
+
+     Design language — "house instrument panel" (see README §design):
+       ring   = a fraction of capacity; A FULL RING IS ALWAYS BAD
+       hue    = severity only (ink -> warn >=70% -> alarm >=90% -> full+red >=100%)
+       motion = activity (running jobs pulse, the minute bar sweeps); never hue
+       spine  = one tooth per Gatus check; health is discrete, so it is not a ring
+     Built landscape-first for the wallpi 1080p panel, stacks on narrow screens. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="dark">
   <title>manamesh hub</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/plex-sans-200.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/plex-cond-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
   <div id="offline" class="offline hidden">hub unreachable — showing last known data</div>
 
-  <main class="grid">
+  <div class="panel">
 
-    <!-- ················ column 1: now + estate ················ -->
-    <section class="col">
-      <div class="card" id="card-clock">
-        <div id="clock" class="clock">--:--</div>
-        <div class="clockline"><span id="clock-sec">--</span><span id="clock-date">·</span></div>
+    <!-- ═══ the load band: what the estate is doing RIGHT NOW (the 3-metre read) ═══ -->
+    <header class="band">
+      <div class="now">
+        <div class="clock" id="clock">--:--</div>
+        <!-- the one moving part, and the page's own proof of life: fills once a minute -->
+        <div class="minute" aria-hidden="true"><i id="minute-fill"></i></div>
+        <div class="date" id="date">&nbsp;</div>
       </div>
 
-      <div class="card" id="card-estate">
-        <h2>estate <span class="age" id="estate-age"></span></h2>
-        <div class="estate-hero">
-          <span id="estate-count" class="big">–</span>
-          <span class="unit">/ <span id="estate-total">–</span> green</span>
-        </div>
-        <div id="estate-reds" class="chips"></div>
+      <div class="dialsets">
+        <section class="dialset" id="set-internet">
+          <h2 class="setname">internet <span class="age" id="net-age"></span></h2>
+          <div class="dials" id="dials-internet"></div>
+        </section>
+        <section class="dialset" id="set-msa2">
+          <h2 class="setname">msa2 <span class="age" id="host-age"></span></h2>
+          <div class="dials" id="dials-msa2"></div>
+        </section>
       </div>
+    </header>
 
-      <!-- running now (pulsing, empty when idle) fed by the upcoming queue —
-           one card, per Daniel 2026-08-01; colors communicate, no durations -->
-      <div class="card" id="card-jobs">
-        <h2>jobs <span class="age" id="jobs-age"></span></h2>
-        <div id="jobs-running" class="runlist"></div>
-        <div id="jobs-sched" class="sched"></div>
-      </div>
-
-      <nav class="card navcard">
-        <a class="navlink active" href="/">home</a>
-        <a class="navlink" href="/games.html">games</a>
-        <a class="navlink" href="https://status.manamesh.org">status</a>
-      </nav>
+    <!-- ═══ the spine: one tooth per Gatus check, gapped by group ═══ -->
+    <section class="spine" id="spine">
+      <div class="teeth" id="teeth"></div>
+      <p class="spineline">
+        <span id="spine-verdict">waiting for gatus</span>
+        <span class="age" id="estate-age"></span>
+      </p>
     </section>
 
-    <!-- ················ column 2: msa2 ················ -->
-    <section class="col wide">
-      <div class="card" id="card-host">
-        <h2>msa2 <span class="sub" id="host-uptime"></span> <span class="age" id="host-age"></span></h2>
+    <main class="grid">
 
-        <div class="gauges">
-          <div class="gauge"><div class="glabel">cpu <b id="host-cpu">–%</b></div><div class="bar"><i id="host-cpu-bar"></i></div></div>
-          <div class="gauge"><div class="glabel">ram <b id="host-ram">–%</b> <span class="sub" id="host-ram-abs"></span></div><div class="bar"><i id="host-ram-bar"></i></div></div>
-          <div class="gauge"><div class="glabel">load <b id="host-load">–</b> <span class="sub" id="host-cores"></span></div><div class="bar"><i id="host-load-bar"></i></div></div>
+      <!-- ─── column 1: the work — running now, then what is queued to hit msa2 ─── -->
+      <section class="card" id="card-jobs">
+        <h2 class="legend">workload <span class="age" id="jobs-age"></span></h2>
+        <h3 class="sublegend hidden" id="running-legend">running now</h3>
+        <div id="jobs-running" class="joblist"></div>
+        <h3 class="sublegend" id="sched-legend">scheduled</h3>
+        <div id="jobs-sched" class="joblist"></div>
+        <nav class="nav">
+          <a class="navlink current" href="/">home</a>
+          <a class="navlink" href="/games.html">games</a>
+          <a class="navlink" href="https://status.manamesh.org">status</a>
+        </nav>
+      </section>
+
+      <!-- ─── column 2: msa2 in depth — how full, and who is burning the box ─── -->
+      <section class="card" id="card-host">
+        <h2 class="legend">msa2</h2>
+        <p class="facts" id="host-facts">&nbsp;</p>
+
+        <h3 class="sublegend">storage</h3>
+        <div class="dials wide" id="dials-storage"></div>
+        <p class="facts" id="disk-notes">&nbsp;</p>
+
+        <h3 class="sublegend">containers <span class="count" id="cont-count"></span></h3>
+        <table class="rows" id="cont-table"><tbody></tbody></table>
+      </section>
+
+      <!-- ─── column 3: the line — recent throughput, then who is using it ─── -->
+      <section class="card" id="card-net">
+        <h2 class="legend">the line</h2>
+        <div class="trace">
+          <canvas id="spark" width="720" height="200"></canvas>
+          <p class="tracelabel"><span id="wan-ref">&nbsp;</span><span id="trace-window">collecting</span></p>
         </div>
 
-        <div class="chips" id="host-facts"></div>
+        <h3 class="sublegend">clients</h3>
+        <p class="facts" id="net-facts">&nbsp;</p>
 
-        <div class="disks">
-          <div class="gauge"><div class="glabel">root (msa2) <b id="disk-root">–%</b> <span class="sub" id="disk-root-abs"></span></div><div class="bar slim"><i id="disk-root-bar"></i></div></div>
-          <div class="gauge"><div class="glabel">tank (nas) <b id="disk-tank">–%</b> <span class="sub" id="disk-tank-abs"></span></div><div class="bar slim"><i id="disk-tank-bar"></i></div><div class="sub setline" id="disk-tank-sets"></div></div>
-          <div class="gauge"><div class="glabel">backups (kopia) <b id="disk-kopia">–%</b> <span class="sub" id="disk-kopia-abs"></span></div><div class="bar slim"><i id="disk-kopia-bar"></i></div><div class="sub setline" id="disk-kopia-note"></div></div>
-        </div>
+        <h3 class="sublegend">top talkers</h3>
+        <table class="rows" id="net-talkers"><tbody></tbody></table>
 
-        <h3>containers <span class="sub" id="cont-count"></span></h3>
-        <table class="cont" id="cont-table"><tbody></tbody></table>
-      </div>
-    </section>
+        <h3 class="sublegend">hardware</h3>
+        <table class="rows" id="net-devices"><tbody></tbody></table>
+      </section>
 
-    <!-- ················ column 3: network ················ -->
-    <section class="col">
-      <div class="card" id="card-net">
-        <h2>network <span class="age" id="net-age"></span></h2>
-
-        <div class="wan">
-          <div class="wanline"><span class="arrow">↓</span><span id="wan-down" class="big">–</span><span class="unit">Mbps</span></div>
-          <div class="wanline up"><span class="arrow">↑</span><span id="wan-up" class="upnum">–</span><span class="unit">Mbps</span></div>
-        </div>
-        <div class="sub" id="wan-ref"></div>
-        <canvas id="spark" width="640" height="120"></canvas>
-
-        <div class="netgrid">
-          <div><b id="net-clients">–</b><span>clients</span></div>
-          <div><b id="net-wifi">–</b><span>wifi</span></div>
-          <div><b id="net-poe">–</b><span>PoE W</span></div>
-          <div><b id="net-gwtemp">–</b><span>gw °C</span></div>
-        </div>
-
-        <div class="chips" id="net-devices"></div>
-
-        <h3>top talkers</h3>
-        <div id="net-talkers" class="talkers"></div>
-      </div>
-    </section>
-
-  </main>
+    </main>
+  </div>
 
   <script src="app.js"></script>
 </body>

@@ -1,10 +1,14 @@
 // app/hub — the home screen's whole runtime (ADR-0058 mold: vanilla, no framework).
 // Three pollers patch the DOM in place: /api/host 10s, /api/omada 30s, /api/estate 60s.
-// Staleness is per-card and payload-driven: each source carries collected_at, and a card
-// greys itself past ~3x its writer's cadence (hoststats 30s, omada ~2min, gatus live) —
-// so "the page is up but a collector is stuck" is visible, not silently stale.
-// Built for an always-on kiosk: the offline banner covers a dead pod/mesh, and the page
-// reloads itself when index.html's ETag changes (a merged PR reaches the wall untouched).
+// Staleness is per-instrument and payload-driven: each source carries collected_at, and
+// everything it feeds greys itself past ~3x its writer's cadence (hoststats 30s, omada
+// ~2min, gatus live) — so "the page is up but a collector is stuck" is visible, not
+// silently stale. Built for an always-on kiosk: the offline banner covers a dead
+// pod/mesh, and the page reloads itself when index.html's ETag changes (a merged PR
+// reaches the wall untouched).
+//
+// Rendering follows one rule (README §design): a ring is a fraction of capacity and a
+// FULL RING IS ALWAYS BAD. Anything good at 100% — estate health — must not be a ring.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -14,6 +18,17 @@ const $ = (id) => document.getElementById(id);
 // wall — new Date() alone would show a clock two hours wrong to the human in
 // front of it.
 const TZ = "Europe/Berlin";
+
+// Canvas cannot read CSS custom properties, so the trace pulls the palette out of
+// :root once — app.css stays the single source of truth for colour.
+const CSS = getComputedStyle(document.documentElement);
+const C = {
+  ink: CSS.getPropertyValue("--ink-2").trim(),
+  dim: CSS.getPropertyValue("--dim").trim(),
+  rule: CSS.getPropertyValue("--rule").trim(),
+  warn: CSS.getPropertyValue("--warn").trim(),
+  alarm: CSS.getPropertyValue("--alarm").trim(),
+};
 
 // ---------------------------------------------------------------- helpers
 
@@ -32,6 +47,8 @@ async function getJSON(url) {
 const mbps = (bps) => (bps / 1e6).toFixed(bps >= 99.5e6 ? 0 : 1);
 const gib = (b) => (b / 2 ** 30).toFixed(b >= 99.5 * 2 ** 30 ? 0 : 1);
 const tib = (b) => (b / 2 ** 40).toFixed(2);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const MACISH = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
 
 function humanUptime(s) {
   if (s == null) return "";
@@ -39,8 +56,10 @@ function humanUptime(s) {
   return d > 0 ? `up ${d}d ${h}h` : h > 0 ? `up ${h}h ${m}m` : `up ${m}m`;
 }
 
+// Clamped at zero: msa2 stamps collected_at from its own clock, so a second or two of
+// NTP skew against the browser would otherwise render an age of "-2s".
 function ageSeconds(iso) {
-  return iso ? Math.round((Date.now() - Date.parse(iso)) / 1000) : null;
+  return iso ? Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)) : null;
 }
 
 function agoStr(iso) {
@@ -49,72 +68,145 @@ function agoStr(iso) {
   return s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
 }
 
-// Grey the card + show the age once the payload outlives ~3x its writer's cadence.
-function setAge(cardId, ageId, iso, staleAfterS) {
+// Grey every instrument a source feeds once its payload outlives ~3x the writer's cadence.
+function setAge(ids, ageId, iso, staleAfterS) {
   const age = ageSeconds(iso);
   const el = $(ageId);
   const stale = age == null || age > staleAfterS;
-  $(cardId).classList.toggle("stale", stale);
+  for (const id of ids) $(id).classList.toggle("stale", stale);
   el.classList.toggle("bad", stale);
   el.textContent = age == null ? "no data" : age < 90 ? `${age}s` : `${Math.round(age / 60)}m old`;
 }
 
-function bar(el, pct, warn = 75, crit = 90) {
-  el.style.width = `${Math.max(0, Math.min(100, pct ?? 0))}%`;
-  el.className = pct >= crit ? "crit" : pct >= warn ? "warn" : "";
+function markStale(ids, ageId, why) {
+  for (const id of ids) $(id).classList.add("stale");
+  $(ageId).textContent = why;
+  $(ageId).classList.add("bad");
 }
 
-function chip(label, state /* ok|busy|bad|dim */) {
-  return `<span class="chip ${state}"><span class="dot"></span>${label}</span>`;
+// ---------------------------------------------------------------- the dial
+//
+// Engraved scale outside, indicator ring inside, reading in the middle. The ring is
+// ALWAYS a fraction of a real capacity, so a closed ring means "at the limit" —
+// which is why estate health (44/44 green) is teeth, not a dial.
+
+const DIALS = [
+  { id: "wan-down", host: "dials-internet", name: "down" },
+  { id: "wan-up", host: "dials-internet", name: "up" },
+  { id: "cpu", host: "dials-msa2", name: "cpu" },
+  { id: "ram", host: "dials-msa2", name: "memory" },
+  { id: "temp", host: "dials-msa2", name: "temp" },
+  { id: "root", host: "dials-storage", name: "root" },
+  { id: "tank", host: "dials-storage", name: "tank" },
+  { id: "backups", host: "dials-storage", name: "backups" },
+];
+
+function buildDials() {
+  for (const d of DIALS) {
+    const fig = document.createElement("figure");
+    fig.className = "dial blank";
+    fig.id = `dial-${d.id}`;
+    fig.innerHTML = `
+      <div class="face">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle class="scale" cx="50" cy="50" r="46" pathLength="100"></circle>
+          <circle class="track" cx="50" cy="50" r="38" pathLength="100"></circle>
+          <circle class="arc"   cx="50" cy="50" r="38" pathLength="100"></circle>
+        </svg>
+        <div class="read"><span class="val">–</span><span class="suf"></span></div>
+      </div>
+      <figcaption><span class="dname">${esc(d.name)}</span><span class="dabs"></span></figcaption>`;
+    $(d.host).appendChild(fig);
+  }
 }
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// pct drives the ring (null = no denominator, ring stays engraved and empty);
+// val/suf are the reading; abs is the caption underneath.
+function setDial(id, { pct, val, suf = "", abs = "", warn = 70, crit = 90 }) {
+  const fig = $(`dial-${id}`);
+  const arc = fig.querySelector(".arc");
+  const known = pct != null && Number.isFinite(pct);
+  fig.classList.toggle("blank", !known);
+  fig.classList.toggle("warn", known && pct >= warn && pct < crit);
+  fig.classList.toggle("crit", known && pct >= crit && pct < 100);
+  fig.classList.toggle("over", known && pct >= 100);
+  arc.style.strokeDashoffset = 100 - Math.max(0, Math.min(100, known ? pct : 0));
+  fig.querySelector(".val").textContent = val;
+  fig.querySelector(".suf").textContent = suf;
+  fig.querySelector(".dabs").textContent = abs;
+}
 
 // ---------------------------------------------------------------- clock
 
+let lastMinutePct = 0;
 function tickClock() {
   const now = new Date();
   const t = new Intl.DateTimeFormat("de-DE", {
     hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: TZ,
   }).format(now);
   $("clock").textContent = t.slice(0, 5);
-  $("clock-sec").textContent = `:${t.slice(6, 8)}`;
-  $("clock-date").textContent = now.toLocaleDateString(undefined,
+  $("date").textContent = now.toLocaleDateString("en-GB",
     { weekday: "long", day: "numeric", month: "long", timeZone: TZ });
+
+  // The minute bar is the panel's only moving part and its proof of life. Cut the
+  // transition on the wrap so it snaps back to zero instead of sliding leftwards.
+  const pct = (Number(t.slice(6, 8)) / 60) * 100;
+  const fill = $("minute-fill");
+  if (pct < lastMinutePct) {
+    fill.style.transition = "none";
+    fill.style.width = "0%";
+    void fill.offsetWidth;
+    fill.style.transition = "";
+  }
+  fill.style.width = `${pct}%`;
+  lastMinutePct = pct;
 }
-setInterval(tickClock, 1000);
-tickClock();
 
 // ---------------------------------------------------------------- estate (gatus)
+//
+// The spine: one tooth per check, in config order, with a wider gap where the group
+// changes — so the shape of the estate (hosts | mesh | reboot | services …) is legible
+// even though no tooth is labelled. A failure grows its tooth and names itself below.
 
 async function pollEstate() {
   try {
     const eps = await getJSON("/api/estate");
-    const results = eps.map((e) => ({
+    const rows = eps.map((e) => ({
       key: e.key || e.name || "?",
+      name: e.name || e.key || "?",
+      group: e.group || "",
       ok: (e.results && e.results.length) ? e.results[e.results.length - 1].success : null,
     }));
-    const known = results.filter((r) => r.ok !== null);
-    const reds = known.filter((r) => !r.ok);
-    $("estate-total").textContent = known.length;
-    $("estate-count").textContent = known.length - reds.length;
-    $("estate-count").className = "big " + (reds.length ? "hasred" : "allgreen");
-    $("estate-reds").innerHTML = reds.length
-      ? reds.map((r) => chip(esc(r.key), "bad")).join("")
-      : chip("all systems green", "ok");
-    $("card-estate").classList.remove("stale");
+
+    let group = null;
+    $("teeth").innerHTML = rows.map((r) => {
+      const fresh = group !== null && r.group !== group;
+      group = r.group;
+      const cls = r.ok === null ? "unknown" : r.ok ? "" : "down";
+      return `<span class="tooth ${cls}${fresh ? " newgroup" : ""}" title="${esc(r.key)}"></span>`;
+    }).join("");
+
+    const known = rows.filter((r) => r.ok !== null);
+    const down = known.filter((r) => !r.ok);
+    const verdict = $("spine-verdict");
+    verdict.classList.toggle("down", down.length > 0);
+    verdict.textContent = down.length
+      ? `${down.length} down · ${down.map((r) => r.name).join(", ")}`
+      : `${known.length} checks · all green`;
+
+    $("spine").classList.remove("stale");
     $("estate-age").textContent = "";
+    $("estate-age").classList.remove("bad");
     markUp("estate");
   } catch {
-    $("card-estate").classList.add("stale");
-    $("estate-age").textContent = "unreachable";
+    markStale(["spine"], "estate-age", "unreachable");
     markDown("estate");
   }
 }
 
 // ---------------------------------------------------------------- msa2 (hoststats)
 
-// --- the jobs card: running now (top, pulsing) fed by the upcoming queue
+// --- the workload card: running now (top, pulsing) fed by the upcoming queue
 // (below). One card, one data source (/api/host): a timer row lights up while
 // its service runs (the collector's `running` flag), then drops back into the
 // queue — nothing is shown when idle (no filler chips; Daniel 2026-08-01).
@@ -148,7 +240,10 @@ const TIMERS = {
   "systemd-tmpfiles-clean.timer": {},
   "backup-reporter.timer": {},
   "edgewalk-ci-retention.timer": {},
-  "acme-order-renew-manamesh.org.timer": {},
+  // The unit is `acme-renew-<domain>.timer`; the map used to say `acme-order-renew-…`,
+  // a key that never matched — so cert renewal self-surfaced as an unknown amber row
+  // on the wall. The self-surfacing rule did its job; the classification was wrong.
+  "acme-renew-manamesh.org.timer": {},
 };
 
 // A kestra trigger joins the queue only at daily-or-rarer cadence — sub-daily
@@ -187,7 +282,7 @@ function jobRows(d) {
   } else if (backupTimers.length) {
     const at = Math.min(...backupTimers.map((t) => t.next).filter(Boolean));
     queue.push({ at, label: `nightly backups · ${backupTimers.length} services`,
-      impact: "each service pauses briefly" });
+      impact: "services pause briefly" });
   }
 
   for (const t of timers) {
@@ -228,181 +323,259 @@ function jobRows(d) {
   return { running, queue: queue.slice(0, 12) };
 }
 
+const dayOf = (s) => new Date(s * 1000).toLocaleDateString("en-GB", { timeZone: TZ });
+
 function renderJobs(d) {
   const { running, queue } = jobRows(d);
+  // The "running now" legend only exists while something runs — an idle box shows
+  // the schedule and nothing else, rather than an empty labelled shelf.
+  $("running-legend").classList.toggle("hidden", running.length === 0);
   $("jobs-running").innerHTML = running.map((r) => `
-    <div class="runrow"><span class="pulse"></span><span class="what">${esc(r.label)}</span></div>`).join("");
-  $("jobs-sched").innerHTML = queue.map((r) => `
-    <div class="schedrow${r.raw ? " raw" : ""}">
+    <div class="jobrow running">
+      <span class="when"><span class="pulse"></span></span>
+      <span class="what">${esc(r.label)}</span>
+      <span class="impact">${esc(r.impact ?? "")}</span>
+    </div>`).join("");
+
+  // The queue runs 26 h, so it crosses midnight and "00:50" lands under "12:06"
+  // looking out of order. Mark where the day turns over.
+  const today = dayOf(Date.now() / 1000);
+  let day = today;
+  $("jobs-sched").innerHTML = queue.map((r) => {
+    const d2 = dayOf(r.at);
+    const brk = d2 !== day ? `<div class="daybreak">tomorrow</div>` : "";
+    day = d2;
+    return `${brk}
+    <div class="jobrow${r.raw ? " raw" : ""}">
       <span class="when">${fmtT(r.at)}</span>
       <span class="what">${esc(r.label)}</span>
       <span class="impact">${esc(r.impact)}</span>
-    </div>`).join("");
+    </div>`;
+  }).join("");
 }
 
-// --- storage rows. tank renders POOL truth relayed from nas (nas_pool, written
+// --- storage dials. tank renders POOL truth relayed from nas (nas_pool, written
 // by nas itself — statvfs through the NFS pseudo-root sees only the root
 // dataset: the "0 / 5.55T" bug). kopia_box may be a cached answer: that disk
 // only changes during the backup window, so last-known + age is honest while
 // the box sleeps.
-function poolRow(p, valId, absId, barId) {
+function poolDial(id, host, p) {
   const total = p.used_b + p.avail_b;
   const pct = total ? (100 * p.used_b) / total : null;
-  $(valId).textContent = pct != null ? `${pct.toFixed(1)}%` : "–";
-  $(absId).textContent = `${tib(p.used_b)} / ${tib(total)} TiB`;
-  bar($(barId), pct, 80, 92);
+  setDial(id, { pct, val: pct != null ? pct.toFixed(0) : "–", suf: "%",
+    abs: `${host} · ${tib(p.used_b)} / ${tib(total)} TB`, warn: 80, crit: 92 });
 }
 
+// Each dial names the host it lives on: these three disks sit on three different
+// machines, and "tank is filling up" means nothing without knowing that is the nas.
 function renderStorage(d) {
-  $("disk-root").textContent = `${d.disks?.root?.used_pct ?? "–"}%`;
-  $("disk-root-abs").textContent = d.disks?.root ? `${gib(d.disks.root.used_b)} / ${gib(d.disks.root.total_b)} GiB` : "";
-  bar($("disk-root-bar"), d.disks?.root?.used_pct, 80, 92);
+  const r = d.disks?.root;
+  setDial("root", { pct: r?.used_pct ?? null, val: r ? r.used_pct.toFixed(0) : "–", suf: "%",
+    abs: r ? `msa2 · ${gib(r.used_b)} / ${gib(r.total_b)} GB` : "no data", warn: 80, crit: 92 });
 
+  const notes = [];
   const np = d.nas_pool;
   if (np?.root) {
-    poolRow(np.root, "disk-tank", "disk-tank-abs", "disk-tank-bar");
-    $("disk-tank-sets").textContent = (np.datasets ?? [])
+    poolDial("tank", "nas", np.root);
+    const sets = (np.datasets ?? [])
       .filter((x) => x.used_b >= 2 ** 30)
       .sort((a, b) => b.used_b - a.used_b).slice(0, 3)
-      .map((x) => `${x.name} ${x.used_b >= 0.995 * 2 ** 40 ? `${tib(x.used_b)}T` : `${gib(x.used_b)}G`}`)
-      .join(" · ");
+      .map((x) => `${x.name} ${x.used_b >= 0.995 * 2 ** 40 ? `${tib(x.used_b)}T` : `${gib(x.used_b)}G`}`);
+    if (sets.length) notes.push(`tank: ${sets.join(" · ")}`);
   } else {
-    $("disk-tank").textContent = "–";
-    $("disk-tank-abs").textContent = "pool stats pending";
-    $("disk-tank-sets").textContent = "";
-    bar($("disk-tank-bar"), 0, 80, 92);
+    setDial("tank", { pct: null, val: "–", abs: "pool stats pending" });
   }
 
   const kb = d.kopia_box;
   if (kb?.root) {
-    poolRow(kb.root, "disk-kopia", "disk-kopia-abs", "disk-kopia-bar");
-    $("disk-kopia-note").textContent = kb.live
-      ? `repo ${tib(kb.repo_used_b ?? 0)} TiB · ${humanUptime(kb.uptime_s)}`
-      : `box asleep · data ${agoStr(kb.fetched_at)}`;
+    poolDial("backups", "kopia", kb.root);
+    // A live box needs no note — the dial already carries its number. Say something
+    // only when the answer is cached because the box is asleep.
+    if (!kb.live) notes.push(`backups box asleep · data ${agoStr(kb.fetched_at)}`);
   } else {
-    $("disk-kopia").textContent = "–";
-    $("disk-kopia-abs").textContent = "no data yet";
-    $("disk-kopia-note").textContent = "";
-    bar($("disk-kopia-bar"), 0, 80, 92);
+    setDial("backups", { pct: null, val: "–", abs: "no data yet" });
   }
+  $("disk-notes").innerHTML = notes.map(esc).join("  —  ") || "&nbsp;";
 }
 
 async function pollHost() {
   try {
     const d = await getJSON("/api/host");
-    setAge("card-host", "host-age", d.collected_at, 90);
-    $("host-uptime").textContent = humanUptime(d.uptime_s);
+    setAge(["set-msa2", "card-host"], "host-age", d.collected_at, 90);
 
-    $("host-cpu").textContent = `${d.cpu_pct ?? "–"}%`;
-    bar($("host-cpu-bar"), d.cpu_pct);
-    $("host-ram").textContent = `${d.mem?.used_pct ?? "–"}%`;
-    $("host-ram-abs").textContent = d.mem ? `${gib((d.mem.total_kb - d.mem.available_kb) * 1024)} / ${gib(d.mem.total_kb * 1024)} GiB` : "";
-    bar($("host-ram-bar"), d.mem?.used_pct);
-    const loadPct = d.cores ? (d.load?.[0] / d.cores) * 100 : 0;
-    $("host-load").textContent = (d.load ?? []).join("  ");
-    $("host-cores").textContent = d.cores ? `/ ${d.cores} cores` : "";
-    bar($("host-load-bar"), loadPct);
+    // Thermal load reads on its own scale: 30 °C is cold, 85 °C is the ceiling.
+    const t = d.temp_c;
+    setDial("cpu", { pct: d.cpu_pct ?? null, val: d.cpu_pct != null ? d.cpu_pct.toFixed(0) : "–", suf: "%" });
+    setDial("ram", { pct: d.mem?.used_pct ?? null, val: d.mem ? d.mem.used_pct.toFixed(0) : "–", suf: "%",
+      abs: d.mem ? `${gib((d.mem.total_kb - d.mem.available_kb) * 1024)} / ${gib(d.mem.total_kb * 1024)} GB` : "" });
+    setDial("temp", { pct: t != null ? ((t - 30) / 55) * 100 : null,
+      val: t != null ? t.toFixed(0) : "–", suf: "°", abs: t != null ? "of 85 °C" : "" });
 
-    const facts = [];
-    if (d.temp_c != null) facts.push(chip(`${d.temp_c} °C`, d.temp_c >= 85 ? "bad" : "dim"));
-    facts.push(d.tank?.alive
-      ? chip(`tank ok · ${d.tank.latency_ms}ms`, "ok")
-      : chip("TANK FROZEN — nas down?", "bad"));
-    $("host-facts").innerHTML = facts.join("");
+    const facts = [humanUptime(d.uptime_s), `${d.cores ?? "?"} cores`,
+      `load ${(d.load ?? []).join(" ")}`];
+    $("host-facts").innerHTML = facts.map(esc).join(" · ") + " · " + (d.tank?.alive
+      ? esc(`tank ok ${d.tank.latency_ms} ms`)
+      : `<span class="bad">tank frozen — nas down?</span>`);
 
     renderStorage(d);
-    setAge("card-jobs", "jobs-age", d.collected_at, 90);
+    setAge(["card-jobs"], "jobs-age", d.collected_at, 90);
     renderJobs(d);
 
     const c = d.containers ?? {};
-    $("cont-count").textContent = c.total != null
-      ? `${c.total} up${c.unhealthy ? ` · ${c.unhealthy} UNHEALTHY` : ""}` : "";
-    $("cont-table").querySelector("tbody").innerHTML = (c.top ?? []).slice(0, 6).map((t) => `
-      <tr><td class="name"><span class="dot ${esc(t.health)}"></span>${esc(t.name)}</td>
-      <td class="num">${t.cpu_pct?.toFixed(0)}%</td>
-      <td class="num">${(t.mem_mb / 1024).toFixed(1)}G</td></tr>`).join("");
+    $("cont-count").innerHTML = c.total != null
+      ? `${c.total} up${c.unhealthy ? ` · <span class="bad">${c.unhealthy} unhealthy</span>` : ""}` : "";
+    $("cont-table").querySelector("tbody").innerHTML = (c.top ?? []).slice(0, 6).map((x) => {
+      const cpu = x.cpu_pct ?? 0;
+      const mem = x.mem_mb >= 1024 ? `${(x.mem_mb / 1024).toFixed(1)} G` : `${(x.mem_mb ?? 0).toFixed(0)} M`;
+      return `<tr>
+        <td class="name"><span class="dot ${esc(x.health)}"></span>${esc(x.name)}</td>
+        <td class="num ${cpu >= 100 ? "bad" : cpu >= 50 ? "hot" : "lead"}">${cpu.toFixed(0)}%</td>
+        <td class="num">${esc(mem)}</td></tr>`;
+    }).join("");
     markUp("host");
   } catch {
-    $("card-host").classList.add("stale");
-    $("card-jobs").classList.add("stale");
-    $("host-age").textContent = "unreachable";
-    $("jobs-age").textContent = "unreachable";
+    markStale(["set-msa2", "card-host"], "host-age", "unreachable");
+    markStale(["card-jobs"], "jobs-age", "unreachable");
     markDown("host");
   }
 }
 
 // ---------------------------------------------------------------- network (omada)
 
-// Client-side ring buffer for the sparkline — the wall tab is always-on, so history
+// Client-side ring buffer for the trace — the wall tab is always-on, so history
 // accumulates for free (resets on reload; the collector's 2-min cadence sets the grain).
 const spark = { down: [], up: [], max: 60 };
+let lastRefs = { d: null, u: null };
 
-// With a capacity baseline, each direction normalizes to ITS OWN line rate —
-// a percent-of-capacity graph, because "choking" is per direction and this
-// line's ~14 Mbit upload would otherwise be a flat stripe under the ~92 Mbit
-// download scale. Without a baseline (first 24 h), fall back to a shared peak.
-function drawSpark(refD, refU) {
-  const cv = $("spark"), ctx = cv.getContext("2d");
-  ctx.clearRect(0, 0, cv.width, cv.height);
-  if (spark.down.length < 2) return;
+// Each direction is drawn as a fraction of ITS OWN capacity, because choking is
+// per direction and this line's ~12 Mbit upload would otherwise be a flat stripe
+// under the ~99 Mbit download scale. The dashed rule IS the capacity ceiling, so a
+// curve touching it means the same thing as a closed ring. Without a baseline
+// (first 24 h) both fall back to a shared peak and no ceiling is drawn.
+function drawTrace(refD, refU) {
+  const cv = $("spark");
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
   const peak = Math.max(...spark.down, ...spark.up, 1e6);
-  const line = (arr, ref, color, width) => {
-    ctx.beginPath();
-    arr.forEach((v, i) => {
-      const frac = ref ? Math.min(v / ref, 1) : v / peak;
-      const x = (i / (spark.max - 1)) * cv.width;
-      const y = cv.height - 4 - frac * (cv.height - 8);
-      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-    });
-    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+  const fracs = (arr, ref) => arr.map((v) => (ref ? v / ref : v / peak));
+  // The x-axis spans the history we actually have, not the buffer we could fill —
+  // otherwise the ten minutes after every ETag reload draw a stub against 90% empty
+  // canvas. The window label says how much history that is.
+  const n = spark.down.length;
+  const x = (i) => (n > 1 ? (i / (n - 1)) * w : 0);
+  // Headroom above the ceiling so an over-capacity burst is visibly over it, not
+  // clipped flat against the top edge.
+  const FMAX = 1.14;
+  const y = (f) => h - 3 - (Math.min(f, FMAX) / FMAX) * (h - 7);
+  const span = (n - 1) * 30;                      // the omada poll cadence, in seconds
+  $("trace-window").textContent = n < 2 ? "collecting"
+    : span < 90 ? `last ${span} sec` : `last ${Math.round(span / 60)} min`;
+
+  // the ceiling — a full ring, drawn flat
+  if (refD && refU) {
+    ctx.strokeStyle = C.dim; ctx.globalAlpha = .45;
+    ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(0, y(1)); ctx.lineTo(w, y(1)); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+  }
+  if (spark.down.length < 2) return;
+
+  // Colour per segment, so a period of saturation stays legible in the history
+  // instead of being flattened into one average-coloured line.
+  const stroke = (f, width, dimmed) => {
+    for (let i = 1; i < f.length; i++) {
+      const m = Math.max(f[i - 1], f[i]);
+      ctx.strokeStyle = m >= 0.9 ? C.alarm : m >= 0.7 ? C.warn : (dimmed ? C.dim : C.ink);
+      ctx.lineWidth = width; ctx.lineJoin = "round";
+      ctx.beginPath(); ctx.moveTo(x(i - 1), y(f[i - 1])); ctx.lineTo(x(i), y(f[i])); ctx.stroke();
+    }
   };
-  line(spark.up, refU, "#8595a8", 1.5);
-  line(spark.down, refD, "#58a6ff", 2.5);
+
+  const fd = fracs(spark.down, refD);
+  ctx.beginPath();
+  ctx.moveTo(x(0), h);
+  fd.forEach((f, i) => ctx.lineTo(x(i), y(f)));
+  ctx.lineTo(x(fd.length - 1), h);
+  ctx.closePath();
+  ctx.fillStyle = C.ink; ctx.globalAlpha = .07; ctx.fill(); ctx.globalAlpha = 1;
+
+  stroke(fracs(spark.up, refU), 1.5, true);
+  stroke(fd, 2.5, false);
 }
 
 async function pollOmada() {
   try {
     const d = await getJSON("/api/omada");
-    setAge("card-net", "net-age", d.collected_at, 360);
+    setAge(["set-internet", "card-net"], "net-age", d.collected_at, 360);
 
     const wan = d.wan ?? {};
-    // Saturation coloring, PER DIRECTION (either one choking chokes the net):
-    // amber ≥70%, red ≥90% of the 14-day-mean capacity. A stale baseline
-    // (speedtest.timer dead >3 days) stops coloring rather than mislead.
+    // A stale baseline (speedtest.timer dead >3 days) stops driving the rings
+    // rather than mislead — the dials go blank and show raw Mbps instead.
     const st = d.speedtest;
     const refFresh = st?.measured_at && ageSeconds(st.measured_at) < 3 * 86400;
     const refD = refFresh ? st.ref_down_bps : null;
     const refU = refFresh ? st.ref_up_bps : null;
-    const satCls = (v, ref) => (v != null && ref) ? (v >= 0.9 * ref ? " crit" : v >= 0.7 * ref ? " warn" : "") : "";
-    $("wan-down").textContent = wan.down_bps != null ? mbps(wan.down_bps) : "–";
-    $("wan-up").textContent = wan.up_bps != null ? mbps(wan.up_bps) : "–";
-    $("wan-down").className = "big" + satCls(wan.down_bps, refD);
-    $("wan-up").className = "upnum" + satCls(wan.up_bps, refU);
+    lastRefs = { d: refD, u: refU };
+
+    const wanDial = (id, bps, ref) => {
+      const pct = (bps != null && ref) ? (100 * bps) / ref : null;
+      setDial(id, {
+        pct,
+        val: bps == null ? "–" : pct != null ? pct.toFixed(0) : mbps(bps),
+        suf: bps == null ? "" : pct != null ? "%" : "M",
+        abs: bps != null ? `${mbps(bps)} Mbps` : "no reading",
+      });
+    };
+    wanDial("wan-down", wan.down_bps, refD);
+    wanDial("wan-up", wan.up_bps, refU);
+
+    // `samples: 0` means every sample in the window was contended and the collector
+    // fell back to the best single measurement — say so instead of "avg of 0".
     $("wan-ref").textContent = refD && refU
-      ? `of ~${mbps(refD)}↓ · ${mbps(refU)}↑ Mbps (14-day avg of ${st.samples ?? "?"})`
-      : "";
+      ? (st.samples ? `ceiling ${mbps(refD)} / ${mbps(refU)} Mbps · 14-day mean of ${st.samples}`
+        : `ceiling ${mbps(refD)} / ${mbps(refU)} Mbps · provisional`)
+      : "no baseline yet";
+
     if (wan.down_bps != null) {
       spark.down.push(wan.down_bps); spark.up.push(wan.up_bps);
       if (spark.down.length > spark.max) { spark.down.shift(); spark.up.shift(); }
-      drawSpark(refD, refU);
     }
+    drawTrace(refD, refU);
 
-    $("net-clients").textContent = d.overview?.clients_total ?? d.clients?.total ?? "–";
-    $("net-wifi").textContent = d.overview?.clients_wireless ?? "–";
-    $("net-poe").textContent = d.overview?.poe_watts ?? "–";
-    $("net-gwtemp").textContent = d.gateway?.temp_c ?? "–";
+    const o = d.overview ?? {};
+    $("net-facts").textContent = [
+      `${o.clients_total ?? "–"} total`, `${o.clients_wireless ?? "–"} wifi`,
+      `${o.clients_wired ?? "–"} wired`, `${o.poe_watts ?? "–"} W poe`,
+      `${(o.ports_total ?? 0) - (o.ports_available ?? 0)}/${o.ports_total ?? "–"} ports`,
+    ].join(" · ");
 
-    $("net-devices").innerHTML = (d.devices ?? []).map((dev) =>
-      chip(`${esc(dev.name ?? dev.model)}${dev.cpu_pct != null ? ` ${dev.cpu_pct}%` : ""}`,
-        dev.connected ? "ok" : "bad")).join("");
+    $("net-talkers").querySelector("tbody").innerHTML =
+      (d.clients?.top_talkers ?? []).slice(0, 4).map((t) => `
+        <tr><td class="name">${esc(t.name ?? t.ip)}</td>
+        <td class="num lead">${mbps((t.activity_bps ?? 0) * 8)} Mbps</td></tr>`).join("")
+      || `<tr><td class="name">quiet</td><td class="num"></td></tr>`;
 
-    $("net-talkers").innerHTML = (d.clients?.top_talkers ?? []).map((t) =>
-      `<div>${esc(t.name ?? t.ip)}<span>${mbps((t.activity_bps ?? 0) * 8)} Mbps</span></div>`).join("")
-      || `<div><span class="sub">quiet</span></div>`;
+    // Unnamed Omada devices carry their MAC as `name` — the model is the useful
+    // label, so fall back to it rather than print a MAC on the wall.
+    $("net-devices").querySelector("tbody").innerHTML = (d.devices ?? []).map((dev) => {
+      const label = (!dev.name || MACISH.test(dev.name) || dev.name === dev.mac)
+        ? String(dev.model ?? "?").replace(/\s+v[\d.]+$/i, "") : dev.name;
+      const extra = dev.type === "gateway" && d.gateway?.temp_c != null ? `${d.gateway.temp_c} °C` : "";
+      return `<tr>
+        <td class="name"><span class="tag">${esc(dev.type ?? "")}</span>${esc(label)}</td>
+        <td class="num">${esc(extra)}</td>
+        <td class="num ${dev.connected ? "lead" : "bad"}">${dev.connected ? `${dev.cpu_pct ?? 0}%` : "down"}</td>
+      </tr>`;
+    }).join("");
     markUp("omada");
   } catch {
-    $("card-net").classList.add("stale");
-    $("net-age").textContent = "unreachable";
+    markStale(["set-internet", "card-net"], "net-age", "unreachable");
     markDown("omada");
   }
 }
@@ -430,8 +603,16 @@ async function pollVersion() {
 
 // ---------------------------------------------------------------- cadences
 
+buildDials();
+tickClock();
+setInterval(tickClock, 1000);
+
 pollHost(); pollOmada(); pollEstate(); pollVersion();
 setInterval(pollHost, 10_000);
 setInterval(pollOmada, 30_000);
 setInterval(pollEstate, 60_000);
 setInterval(pollVersion, 300_000);
+
+// The trace is the only thing that needs redrawing on a resize (canvas pixels, not
+// layout) — everything else is CSS. Keep the refs it was last drawn with.
+addEventListener("resize", () => drawTrace(lastRefs.d, lastRefs.u), { passive: true });

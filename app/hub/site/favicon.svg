@@ -1,13 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- app/hub — a mesh node with spokes; matches the dark card palette. -->
-  <rect width="32" height="32" rx="7" fill="#161c24"/>
-  <g stroke="#58a6ff" stroke-width="1.6" stroke-linecap="round">
-    <line x1="16" y1="16" x2="16" y2="6"/>
-    <line x1="16" y1="16" x2="24.7" y2="21"/>
-    <line x1="16" y1="16" x2="7.3" y2="21"/>
+  <!-- app/hub — a dial: engraved scale, indicator ring part-filled. The panel's whole
+       language at 32px (never a closed ring — that would read as alarm). -->
+  <rect width="32" height="32" rx="7" fill="#1b1a18"/>
+  <g fill="none" transform="rotate(-90 16 16)">
+    <circle cx="16" cy="16" r="12" stroke="#322e29" stroke-width="1" stroke-dasharray="0.6 1.9"/>
+    <circle cx="16" cy="16" r="8.5" stroke="#100f0e" stroke-width="3.4"/>
+    <circle cx="16" cy="16" r="8.5" stroke="#efebe4" stroke-width="3.4"
+            pathLength="100" stroke-dasharray="62 100"/>
   </g>
-  <circle cx="16" cy="16" r="3.4" fill="#58a6ff"/>
-  <circle cx="16" cy="6" r="2.2" fill="#3fb950"/>
-  <circle cx="24.7" cy="21" r="2.2" fill="#3fb950"/>
-  <circle cx="7.3" cy="21" r="2.2" fill="#3fb950"/>
 </svg>

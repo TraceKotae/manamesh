@@ -2,13 +2,14 @@
 
 The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and equally
 usable from any `acc_hub` browser: clock (Berlin — hosts run UTC, humans don't) + Gatus
-estate rollup, the **jobs card** (running now on top — pulsing, EMPTY when idle — fed
-by the upcoming-timer queue below it; big jobs amber, routine ticks dim, colors over
-countdown text), msa2 vitals, estate storage truth (msa2 root · nas tank pool ·
-kopia backup pool, the latter cached across the box's sleep), and the Omada network
-card. Hand-rolled static page in the ADR-0058 games mold — vanilla JS, no build step,
-no upstream, no update lane (`site/` is the whole UI). Job curation (labels + the
-big/routine tiers) lives in `site/app.js` on purpose: tweaks ride the ETag
+estate rollup, the **workload card** (running now on top — pulsing, EMPTY when idle —
+fed by the load-relevant queue below it; everything that renders can slow msa2, and an
+unlisted timer self-surfaces amber rather than hide), msa2 vitals, estate storage truth
+(msa2 root · nas tank pool · kopia backup pool, the latter cached across the box's
+sleep), and the Omada network card. Hand-rolled static page in the ADR-0058 games
+mold — vanilla JS, no build step, no upstream, no update lane (`site/` is the whole
+UI). Job curation (labels + what counts as plumbing) lives in `site/app.js` on
+purpose: tweaks ride the ETag
 self-reload to the wall, never a host switch; the renderer already understands the
 future `kestra_jobs` and `nixci` feeds, so those land collector-side only.
 
@@ -30,3 +31,43 @@ future `kestra_jobs` and `nixci` feeds, so those land collector-side only.
 - **Secrets**: `app/hub/secrets.yaml` — `hub_nb_setup_key` only (the sidecar's one-off
   enrollment key; spent after first use).
 - Backup-exempt: fully git-reconstructible (config-only, no state).
+
+## §design — the panel reads as a load dashboard
+
+It is an object on a wall in a living room, lit ~18 h a day, so it is styled as a
+domestic instrument rather than a NOC console: warm graphite backplate, engraved
+legends, milled dials. **The resting state is deliberately almost colourless** — colour
+is an alarm channel, not decoration, so an estate that is fine looks calm from the sofa
+and anything wrong is the only coloured thing on the wall.
+
+Four rules; every component obeys them, and breaking one is how this drifts back into
+a generic dashboard:
+
+| rule | meaning |
+| --- | --- |
+| **ring = a fraction of capacity** | …and **a full ring is always bad**. WAN ↓/↑ against the speedtest ceiling, cpu, memory, thermal (30 → 85 °C), and the three disks. Nothing that is *good* at 100 % may be a ring — which is exactly why estate health is teeth. |
+| **hue = severity** | ink → `--warn` ≥ 70 % → `--alarm` ≥ 90 % → full + red ≥ 100 % (disks shift to 80/92). Never hue for identity or decoration. |
+| **motion = activity** | running jobs pulse; the minute bar sweeps. Nothing else moves, and `prefers-reduced-motion` stops it. |
+| **`--live` yellow is reserved** | the minute bar only — the one moving part, and the page's proof it has not frozen. Do not spend it elsewhere. |
+
+Four devices for four kinds of data, so the eye can tell them apart at distance: **dials**
+(capacity), **the spine** (discrete health — one tooth per Gatus check, gapped where the
+group changes, a failure grows its tooth and names itself), **the trace** (rate over time,
+each direction normalised to its own ceiling, drawn per-segment so a period of saturation
+stays legible in the history), **plain rows** (rankings and inventory).
+
+Type scale follows three reading distances: the band at 3 m, the column legends at ~1 m,
+the tables when you walk up and touch it. `site/fonts/` carries five IBM Plex subsets
+(~86 KB, OFL — `fonts/LICENSE.txt`) because the wall Pi has no font past DejaVu and this
+panel is the product; that is the one thing here that needs `font-src 'self'` in the pod
+CSP — **without it `default-src 'none'` silently drops all five back to DejaVu**
+(verified in both directions). Dark only, on purpose: no light variant to keep honest.
+
+Regenerate the subsets (only if the glyph set changes):
+
+```sh
+nix shell nixpkgs#python3Packages.fonttools -c pyftsubset IBMPlexSans-Light.ttf \
+  --output-file=w.ttf --layout-features='kern,liga,calt,tnum,zero,frac' --notdef-outline \
+  --unicodes='U+0020-007E,U+00A0-00FF,U+0131,U+2013-2014,U+2018-201D,U+2022,U+2026,U+2039-203A,U+2190-2199,U+2212,U+2219,U+25CF,U+25B8,U+25C2,U+2713'
+nix shell nixpkgs#woff2 -c woff2_compress w.ttf     # -> w.woff2
+```
