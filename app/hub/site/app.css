@@ -45,7 +45,7 @@
   --ok-rest: #4c6440;   /* spine teeth at rest                */
   --warn:    #dd9243;   /* >=70% of capacity                  */
   --alarm:   #e0574a;   /* >=90%, and every full ring          */
-  --live:    #ffc233;   /* RESERVED: the one moving part      */
+  --live:    #7a736a;   /* the minute bar — proof of life, deliberately quiet */
 
   --display: "Plex", ui-sans-serif, system-ui, sans-serif;
   --legend:  "PlexCond", "Plex", ui-sans-serif, system-ui, sans-serif;
@@ -102,9 +102,11 @@ body {
   font-weight: 200; font-size: clamp(76px, 7.6vw, 138px); line-height: .92;
   letter-spacing: -.035em; color: var(--ink);
 }
-/* The one moving part on the panel, and its proof of life: this bar fills across
-   each minute. Braun's yellow second hand — the only accent hue on the page. */
-.minute { height: 3px; background: var(--rule); margin: 14px 0 11px; overflow: hidden; }
+/* The one moving part on the panel, and its proof of life: this bar fills across each
+   minute. It started as a Braun-yellow second hand and was too much of an eyecatcher on
+   the wall (Daniel, 2026-08-02) — it is a background reassurance, not a reading, so it
+   now sits in the same quiet register as the legends. */
+.minute { height: 2px; background: var(--rule); margin: 14px 0 12px; overflow: hidden; }
 .minute i { display: block; height: 100%; width: 0; background: var(--live); }
 .date { font-family: var(--legend); font-weight: 600; font-size: clamp(11px, .78vw, 14px);
         letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
@@ -247,7 +249,16 @@ td.num.bad  { color: var(--alarm); }
            font-family: var(--legend); font-weight: 600; font-size: 12px;
            letter-spacing: .16em; text-transform: uppercase; }
 .navlink.current { color: var(--ink); box-shadow: inset 0 0 0 1px var(--rule); }
-.navlink:focus-visible, a:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+/* --ink, not --live: the liveness bar's colour went quiet, and a grey focus ring is
+   not a focus ring. */
+.navlink:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* The wall panel has no mouse, so labwc parks a pointer over the clock at every session
+   start and nothing ever moves it away again. Hide it until a REAL mouse moves (app.js
+   drops .nocursor on pointerType === "mouse"); touch must not count, or the first tap
+   would bring it back for good. Any browser with a mouse gets its cursor on the first
+   movement, so this costs a desktop viewer nothing. */
+html.nocursor, html.nocursor * { cursor: none; }
 
 /* ── games under hub chrome (games.html) ──────────────────────────────────── */
 .framepage { display: flex; flex-direction: column; height: 100vh; padding: 12px; gap: 12px; }

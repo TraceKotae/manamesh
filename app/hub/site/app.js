@@ -601,6 +601,19 @@ async function pollVersion() {
   } catch { /* offline banner already covers this */ }
 }
 
+// ---------------------------------------------------------------- the parked cursor
+//
+// The wall has no mouse: labwc draws a pointer at session start and, with nothing to
+// move it, it sits on the clock until someone touches the panel — and it is back after
+// every reboot. Hide it until a real mouse moves. `pointerType` is the whole trick:
+// touch events must NOT reveal it, or the first tap would restore it permanently.
+// (Compositor-side this wants labwc's HideCursor at startup; this covers the browser
+// surface, which on the kiosk is the entire screen.)
+document.documentElement.classList.add("nocursor");
+addEventListener("pointermove", (e) => {
+  if (e.pointerType === "mouse") document.documentElement.classList.remove("nocursor");
+}, { passive: true });
+
 // ---------------------------------------------------------------- cadences
 
 buildDials();

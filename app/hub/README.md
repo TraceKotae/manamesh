@@ -48,13 +48,19 @@ a generic dashboard:
 | **ring = a fraction of capacity** | …and **a full ring is always bad**. WAN ↓/↑ against the speedtest ceiling, cpu, memory, thermal (30 → 85 °C), and the three disks. Nothing that is *good* at 100 % may be a ring — which is exactly why estate health is teeth. |
 | **hue = severity** | ink → `--warn` ≥ 70 % → `--alarm` ≥ 90 % → full + red ≥ 100 % (disks shift to 80/92). Never hue for identity or decoration. |
 | **motion = activity** | running jobs pulse; the minute bar sweeps. Nothing else moves, and `prefers-reduced-motion` stops it. |
-| **`--live` yellow is reserved** | the minute bar only — the one moving part, and the page's proof it has not frozen. Do not spend it elsewhere. |
+| **the minute bar is quiet** | it is the one moving part and the page's proof it has not frozen, but it is background reassurance rather than a reading — it was Braun yellow for about an hour and read as an eyecatcher from the sofa, so `--live` now sits in the legend register. There is deliberately **no** decorative accent hue on this page; if a card wants emphasis it takes a severity colour or none. |
 
 Four devices for four kinds of data, so the eye can tell them apart at distance: **dials**
 (capacity), **the spine** (discrete health — one tooth per Gatus check, gapped where the
 group changes, a failure grows its tooth and names itself), **the trace** (rate over time,
 each direction normalised to its own ceiling, drawn per-segment so a period of saturation
 stays legible in the history), **plain rows** (rankings and inventory).
+
+The wall has no mouse, so labwc parks a pointer over the clock at every session start
+and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves
+(`pointerType === "mouse"` — touch must not count, or the first tap restores it for
+good). That covers the browser surface, which on the kiosk is the whole screen; the
+compositor-side counterpart is labwc `HideCursor` at startup on wallpi, still open.
 
 Type scale follows three reading distances: the band at 3 m, the column legends at ~1 m,
 the tables when you walk up and touch it. `site/fonts/` carries five IBM Plex subsets
