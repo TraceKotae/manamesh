@@ -159,8 +159,10 @@ function renderStrip() {
     const r = clamp(pct(e.end), 0, 100);
     const w = Math.max(r - l, 1.2);              // a 10-minute block must still be visible
     const live = e.start <= now && e.end > now;
-    // Below ~4% the block is a sliver: a title rendered into it is a column of chopped
-    // letters, which reads as damage rather than data. Keep the mark, drop the words.
+    // Below ~4% the block is narrow enough that it drops the start time and shrinks its
+    // type to give the title the whole box (CSS `.tiny`). It does NOT drop the title —
+    // that was the first version's mistake, and a half-hour meeting is ~3% on a 15 h
+    // axis, so "short" is the common case rather than the edge one.
     const tiny = w < 4;
     const b = add(`block${live ? " live" : ""}${tiny ? " tiny" : ""}`,
       { left: `${l}%`, width: `${w}%` });

@@ -339,16 +339,31 @@ html.nocursor, html.nocursor * { cursor: none; }
 .block { position: absolute; top: 10px; height: 74px; border-radius: 5px; overflow: hidden;
          background: var(--panel); box-shadow: inset 0 0 0 1px var(--rule);
          padding: 7px 8px; }
-.block b { display: block; font-family: var(--legend); font-weight: 600; font-size: 11px;
-           letter-spacing: .04em; color: var(--ink-2); white-space: nowrap;
-           overflow: hidden; text-overflow: ellipsis; }
-.block i { font-style: normal; font-family: var(--mono); font-size: 10px; color: var(--dim); }
+/* Titles WRAP down the block and then clamp with an ellipsis, rather than being one
+   nowrap line. A short event is still an event you need to identify: on a 15-hour axis a
+   half-hour meeting is ~3% wide, and a single nowrap line showed nothing readable at all
+   (Daniel, from the wall: "short calendar events dont display their title at all"). The
+   block is 74px tall and only a few px wide, so the space to use is VERTICAL.
+   `break-word` prefers a space and only splits a word that cannot fit at all — which
+   German compounds in a 30px box regularly cannot — and line-clamp supplies the "…"
+   that says there is more. Clamped one line SHORT of what fits, deliberately: a title
+   that exactly filled the box would show no ellipsis and read as complete when it is
+   not. */
+.block b { font-family: var(--legend); font-weight: 600; font-size: 11px;
+           letter-spacing: .04em; color: var(--ink-2); line-height: 1.25;
+           white-space: normal; overflow-wrap: break-word; overflow: hidden;
+           display: -webkit-box; -webkit-box-orient: vertical;
+           -webkit-line-clamp: 3; line-clamp: 3; }
+.block i { display: block; font-style: normal; font-family: var(--mono); font-size: 10px;
+           color: var(--dim); margin-top: 2px; }
 /* An event already under way is the one the eye should land on first. */
 .block.live { background: #232019; box-shadow: inset 0 0 0 1px var(--dim); }
 .block.live b { color: var(--ink); }
-/* A sliver-width block cannot hold words; chopped letters read as damage. */
-.block.tiny { padding: 7px 3px; }
-.block.tiny b, .block.tiny i { display: none; }
+/* Narrow blocks trade the start time for title room — the hour axis underneath already
+   carries the time, so the title is the only thing that is genuinely lost here. */
+.block.tiny { padding: 6px 4px; }
+.block.tiny b { font-size: 10px; letter-spacing: 0; -webkit-line-clamp: 3; line-clamp: 3; }
+.block.tiny i { display: none; }
 /* All-day events are a banner, NOT a block — drawn as a block, a birthday would read
    as eight hours of busy and a free day would look fully committed. */
 .allday { position: absolute; left: 0; right: 0; top: 90px; height: 20px; display: flex;
