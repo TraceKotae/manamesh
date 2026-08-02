@@ -642,6 +642,38 @@ external-endpoints:
       - type: email
       - type: ntfy
 
+  # nextcloud-webhook-patch (ADR-0064) — the estate's ONLY alarm for a drifted Nextcloud patch.
+  #
+  # The custom Nextcloud image patches one line into webhook_listeners' delivery call so webhooks may
+  # reach the mesh (100.64/10 is "local" to Nextcloud, and it has no per-host allowlist). That hook is
+  # NON-FATAL by design — Nextcloud keeps serving if the anchor drifts, because refusing to start
+  # protects nothing: the entrypoint has already migrated the DB by then, and a crash-looping app
+  # container would not even trip the deploy loop's health check (sshd + netbird + tank only).
+  # So the failure is otherwise SILENT: deliveries die in Nextcloud's HTTP client while the daily
+  # backstop keeps services_media-rescan green. This tile is what makes it loud.
+  #
+  # Pushed by msa2's `nextcloud-webhooks` reconciler with the hook's own failure text in `error`, so
+  # the alert names the anchor that moved. It fires ONLY when the image ships the hook AND the patch
+  # is absent — a not-yet-deployed image pushes nothing, so an ordinary rollout can't cry wolf.
+  #
+  # ⭐ NO heartbeat: the reconciler speaks only on a switch (and on an image bump, via its
+  # restartTriggers), so a dead-man's-switch here would page every day forever. The tile holds the
+  # last verdict — the `hosts_wallpi` shape.
+  # ⭐ failure-threshold 1: one push is all this ever gets, so the estate default of 4 would mean
+  # the alarm never fires at all.
+  - name: nextcloud-webhook-patch
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+        send-on-resolved: true
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        send-on-resolved: true
+
   # media-rescan (ADR-0064) replaced the 5-minute host poll that kept Jellyfin's library current.
   # Losing it silently would be invisible in exactly the way the old timer never was: nobody notices
   # "my upload isn't in Jellyfin" until they go looking. One heartbeat covers everything that can go

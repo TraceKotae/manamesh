@@ -126,8 +126,15 @@ leave a rotation half-finished.
 - ⭐ **A failed delivery is not retried** (Nextcloud's `QueuedJob` drops the job after `run()`), so a
   delivery lost during a pod bounce is lost. The backstop is the answer; do not add retry pressure to
   the ringers.
-- ⭐ **After a Nextcloud major upgrade, check `docker logs nextcloud-app | grep adr0064`.** The patch
-  re-applies on every start, and fails the container loudly if upstream reshaped the call — see
-  `app/nextcloud/README.md` §The webhook mesh-delivery hook.
+- ⭐ **A drifted patch pages as Gatus `services_nextcloud-webhook-patch`** (email + ntfy), with the
+  hook's own failure text in the alert. Nextcloud stays UP — the hook is non-fatal — and the daily
+  backstop keeps the library correct, so this is "the doorbell is dead", not an outage. Confirm with
+  `docker logs nextcloud-app | grep adr0064` (expect `applied` / `already applied`), then fix the
+  anchor in `app/nextcloud/hooks/`, rebuild, merge the pin. See `app/nextcloud/README.md`
+  §The webhook mesh-delivery hook.
+- ⭐ That tile is pushed **only** by the `nextcloud-webhooks` reconciler, which runs on a switch and
+  on any `app/nextcloud/compose.yaml` change (its `restartTriggers`) — i.e. exactly when an image
+  bump could break the patch. It stays silent when the image simply predates the hook, so an
+  ordinary rollout never cries wolf.
 - ⭐ **The reconciler skips (exit 0) while the running image lacks the patch.** That is expected right
   after this ADR's first merge, until the `pin/nextcloud` digest PR lands and the pod restarts.

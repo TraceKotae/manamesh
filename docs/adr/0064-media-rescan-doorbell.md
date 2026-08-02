@@ -111,11 +111,26 @@ with it and the reconciler builds the registered URL from it — so the ends can
   tree walk, deletions, instant ytqueue rings, and daily self-healing. ytqueue's ring is immediate.
 - **We now carry a patch to third-party PHP.** It is one line, idempotent, `php -l`-gated, and
   re-applied on every container start (the live tree is the persistent `/var/www/html` bind mount,
-  which an upgrade rsync would otherwise revert). If upstream reshapes the call the hook **exits
-  non-zero and the container fails to start** — deliberately, because the alternative is a dead
-  doorbell hidden behind a green backstop heartbeat. The deploy loop covers that by rolling back to
-  the previous generation, so Nextcloud keeps serving on the last-good image. **Check
-  `docker logs nextcloud-app | grep adr0064` after every NC major.**
+  which an upgrade rsync would otherwise revert). If upstream reshapes the call, the hook **logs and
+  exits 0** — Nextcloud starts and serves normally — and the `nextcloud-webhooks` reconciler raises
+  the alarm instead (below).
+
+  *(Corrected 2026-08-02, same day: this shipped FATAL, on the stated grounds that a failed start
+  would roll back to the last-good image. That was wrong on two counts, both verified. First, the
+  rollback does not happen — `docker compose up -d` returns once containers are **started**, the app
+  container carries `restart: unless-stopped` so a refusing hook merely CRASH-LOOPS, and
+  `deployPull.healthCheckCommand` only asserts sshd + netbird + the tank mount, so the deploy reports
+  "switched and healthy" throughout. Second, even a real rollback would not help: the entrypoint runs
+  its upgrade path **before** `before-starting`, so on a major the database is already migrated and
+  re-pinning the old image would put old code against a newer schema. Refusing to start protected
+  nothing and cost an outage of the estate's most-used service.)*
+
+- **A drifted hook now pages, by name.** Gatus `services_nextcloud-webhook-patch` (email + ntfy,
+  `failure-threshold: 1`, no heartbeat) receives a verdict from the reconciler on every switch and
+  every image bump. It distinguishes *"the patched image isn't deployed yet"* (silent — otherwise
+  every rollout of this shape would cry wolf) from *"the image ships the hook and the patch is still
+  absent"*, which is real drift and carries the hook's own failure text into the alert. Verified by
+  simulating all three states against the live instance.
 - **The nix side lands one merge before the image does** (the pin-bot opens `pin/nextcloud` only after
   CI rebuilds it). The reconciler therefore **skips registration until it sees the patch marker** in
   the running image, rather than registering rows whose deliveries would all fail. It converges on the

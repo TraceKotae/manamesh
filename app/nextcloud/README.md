@@ -83,12 +83,16 @@ install and on every version upgrade, which would silently revert a baked patch 
 - The `cron` container never runs the hook (its entrypoint is `/cron.sh`, no hook support) — and it
   is the container that actually delivers webhooks. It doesn't need to: both mount the same
   `/var/lib/nextcloud/html`, so patching from `app` patches the code `cron` runs.
-- **Failure is FATAL by design.** If a future Nextcloud refactors the call and the anchor stops
-  matching, the hook exits non-zero and the container fails to start — which the deploy loop covers
-  by rolling back to the previous generation, so Nextcloud keeps serving on the last-good image. The
-  alternative (skip quietly) would leave the doorbell dead while the daily backstop kept the Gatus
-  heartbeat green: broken *and* invisible. A patch that produces unparseable PHP is never installed —
-  `php -l` gates the write.
+- **Failure is NON-FATAL, and alarmed elsewhere.** If a future Nextcloud reshapes the call, the hook
+  logs a `FAILED:` line and exits **0** — Nextcloud starts and serves. The alarm is Gatus
+  `services_nextcloud-webhook-patch`, pushed by the `nextcloud-webhooks` reconciler, which quotes the
+  hook's own message so the email names the anchor that moved. A patch that produces unparseable PHP
+  is never installed — the work happens on a temp copy gated by `php -l`, then an atomic `mv`.
+- **Why not fail the start** (it did until 2026-08-02): it buys nothing. `compose up -d` returns once
+  containers are *started* and the app container is `restart: unless-stopped`, so a refusing hook just
+  crash-loops; the deploy health check only asserts sshd + netbird + the tank mount, so nothing rolls
+  back. And the entrypoint's upgrade path runs *before* `before-starting`, so on a major the DB is
+  already migrated — re-pinning the old image would face a newer schema. Serve, and shout.
 - **After an NC major upgrade, check for it:** `docker logs nextcloud-app | grep adr0064` should say
   `applied` or `already applied`. It is also the first thing to check if media rescans go quiet.
 

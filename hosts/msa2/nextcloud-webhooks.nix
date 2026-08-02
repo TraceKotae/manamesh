@@ -34,6 +34,10 @@ let
   # patched image is live would only produce a log full of LocalServerExceptions.
   patchMarker = "'nextcloud' => ['allow_local_address' => true],";
   webhookCallPhp = "/var/www/html/apps/webhook_listeners/lib/BackgroundJobs/WebhookCall.php";
+  # Present iff the RUNNING image ships the hook — the discriminator that separates "the patched
+  # image hasn't been deployed yet" (expected, quiet) from "the hook ran and gave up" (alarm).
+  hookScript = "/docker-entrypoint-hooks.d/before-starting/10-webhook-local-address.sh";
+  gatusPi = "100.94.131.135"; # the observability node (raw IP: estate hosts get no mesh DNS for it)
 
   # WHICH EVENTS, and why these four:
   #   * NodeWritten  — the upload path (new file AND overwrite). NodeCreated is deliberately NOT
@@ -70,7 +74,12 @@ in
     description = "Declarative Nextcloud webhooks: Media file events -> the media-rescan doorbell (ADR-0064)";
     wantedBy = [ "multi-user.target" ];
     after = [ "docker.service" "manamesh-pod-nextcloud.service" ];
-    path = [ pkgs.jq pkgs.coreutils pkgs.gnugrep ];
+    path = [ pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.curl pkgs.gnused ];
+    # ⭐ Re-run whenever the pod's compose file changes — which is exactly what an image bump is.
+    # Without this, `RemainAfterExit = true` means a Nextcloud MAJOR could swap the image underneath
+    # us and this unit would never re-run, so a drifted hook would go unnoticed: the one moment the
+    # alarm above exists for is the one it would sleep through.
+    restartTriggers = [ "${../../app/nextcloud/compose.yaml}" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true; # changed list => changed unit => re-runs on switch
@@ -82,6 +91,23 @@ in
       EnvironmentFile = config.sops.templates."nextcloud-hooks.env".path;
     };
     script = ''
+      # The patch verdict -> Gatus `services_nextcloud-webhook-patch`, which fans out to email + ntfy
+      # from the Pi. It has to be Gatus: msa2's HOST cannot reach ntfy directly (measured — only pods
+      # hold that grant), and the Pi is the off-estate observer that can. The endpoint carries NO
+      # heartbeat (this unit only speaks on a switch, so a dead-man's-switch there would page forever)
+      # and alerts at failure-threshold 1, because one push is all it ever gets. Best-effort by
+      # design: a Pi that is down must not fail this unit — that is what the estate's own monitoring
+      # of the Pi is for.
+      gatus_verdict() { # gatus_verdict true|false <detail>
+        tok="$(cat ${config.sops.secrets."GATUS_PUSH_TOKEN".path})"
+        q=""
+        [ -n "$2" ] && q="&error=$(printf %s "$2" | jq -sRr @uri)"
+        curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
+          "http://${gatusPi}:8080/api/v1/endpoints/services_nextcloud-webhook-patch/external?success=$1$q" \
+          >/dev/null 2>&1 \
+          || echo "WARN: could not push the patch verdict to Gatus (Pi unreachable?)" >&2
+      }
+
       # Pod disabled or down: converge on the next activation instead of failing this one (a failed
       # unit at switch time would trip the deploy loop's rollback) — the nextcloud-users posture.
       if ! ${docker} inspect -f '{{.State.Running}}' nextcloud-app 2>/dev/null | grep -q true; then
@@ -100,15 +126,41 @@ in
       # accepts registrations through the API and then never fires them.
       ${occ} app:enable webhook_listeners >/dev/null
 
-      # ⭐ ORDERING GATE. The nix side of ADR-0064 lands one merge BEFORE the rebuilt Nextcloud image
-      # does (the pin-bot opens pin/nextcloud after CI builds it), so on the first deploy this pod is
-      # still running the UNPATCHED image. Registering now would mean every Media write queues a
-      # delivery that dies in the client with LocalServerException — noise, no doorbell. SKIP instead:
-      # the pod restarts when the pinned digest lands, the hook patches the tree, and the next switch
-      # converges. Deliberately exit 0 (not fail): this is an expected transient, not a fault.
-      if ! ${docker} exec nextcloud-app grep -qF "${patchMarker}" ${webhookCallPhp} 2>/dev/null; then
-        echo "mesh-delivery patch not present in the running image (app/nextcloud/hooks, ADR-0064);"
-        echo "skipping webhook registration until the patched image is deployed — re-runs on next switch"
+      # ⭐⭐ THE PATCH GATE — and the estate's ONLY alarm for a drifted hook.
+      #
+      # The hook (app/nextcloud/hooks/, ADR-0064) is deliberately NON-FATAL: if upstream reshapes
+      # webhook_listeners' delivery call it logs and exits 0, so Nextcloud keeps serving. Nothing
+      # else would then notice — deliveries would just start dying in Nextcloud's HTTP client while
+      # the daily backstop kept the media-rescan heartbeat green. Broken AND invisible. So this unit
+      # is where that gets caught, and it distinguishes three states:
+      #
+      #   patched            -> converge as normal, and push a GREEN verdict.
+      #   no hook in image   -> the patched image simply isn't deployed yet. Expected on the first
+      #                         merge (the nix side lands before the pin-bot's pin/nextcloud does),
+      #                         so stay QUIET and leave the tile alone — pushing red here would cry
+      #                         wolf on every ADR-0064-shaped rollout.
+      #   hook present, no patch -> the hook RAN and gave up. That is real drift. ALARM.
+      #
+      # Registration is skipped in both un-patched cases: rows whose deliveries all fail would only
+      # fill nextcloud.log with LocalServerExceptions. Exit 0 either way — failing this unit would
+      # fail activation and roll the generation back, which after an NC MAJOR is actively harmful
+      # (the entrypoint already migrated the database before the hook ever ran).
+      if ${docker} exec nextcloud-app grep -qF "${patchMarker}" ${webhookCallPhp} 2>/dev/null; then
+        gatus_verdict true ""
+      elif ! ${docker} exec nextcloud-app test -f ${lib.escapeShellArg hookScript} 2>/dev/null; then
+        echo "the running Nextcloud image does not ship the mesh-delivery hook yet (ADR-0064) —"
+        echo "expected until pin/nextcloud lands; skipping registration, re-runs on the next switch"
+        exit 0
+      else
+        # Quote the hook's OWN last words into the alert: it says exactly which anchor moved.
+        why=$(${docker} logs nextcloud-app 2>&1 \
+                | ${pkgs.gnugrep}/bin/grep -F '[adr0064-webhook-local-address] FAILED:' \
+                | tail -1 | sed 's/.*FAILED: //')
+        [ -n "$why" ] || why="the hook produced no FAILED line — inspect: docker logs nextcloud-app | grep adr0064"
+        ncver=$(${occ} status --output=json 2>/dev/null | jq -r '.versionstring // "unknown"')
+        gatus_verdict false "Nextcloud $ncver: the ADR-0064 webhook mesh-delivery patch did NOT apply. $why. Effect: the media-rescan doorbell is DEAD (Nextcloud uploads reach Jellyfin only via the daily 07:20 backstop); Nextcloud itself is healthy. Fix app/nextcloud/hooks/before-starting/10-webhook-local-address.sh, rebuild the image, merge the pin."
+        echo "ALARM: mesh-delivery patch missing though the image ships the hook — $why" >&2
+        echo "pushed a red verdict to Gatus services_nextcloud-webhook-patch; skipping registration"
         exit 0
       fi
 
