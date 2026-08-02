@@ -13,10 +13,12 @@ Every pinned behaviour here is a way this collector could lie to a wall panel:
 """
 
 import base64
+import io
 import json
 import os
 import sys
 import unittest
+import urllib.error
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -184,7 +186,7 @@ class TestSnapshotShape(unittest.TestCase):
         verbatim would 401 and the project would look permanently idle."""
         seen = {}
 
-        def fake(url, headers):
+        def fake(url, headers, cond=None):
             seen["tok"] = headers.get("PRIVATE-TOKEN")
             return []
 
@@ -201,7 +203,7 @@ class TestSnapshotShape(unittest.TestCase):
         seen = []
         with mock.patch.dict(os.environ, {"GL": "t"}, clear=True), \
                 mock.patch.object(cs, "_get_json",
-                                  side_effect=lambda u, h: seen.append(u) or []):
+                                  side_effect=lambda u, h, c=None: seen.append(u) or []):
             cs.collect_gitlab("https://g", [{"id": "manamesh/manamesh",
                                              "token_env": "GL"}], [])
         self.assertTrue(all("projects/manamesh%2Fmanamesh/" in u for u in seen), seen)
@@ -220,6 +222,155 @@ class TestSnapshotShape(unittest.TestCase):
         self.assertNotIn("ghp_topsecret", blob)
         self.assertNotIn("glpat-alsosecret", blob)
         self.assertIn("HTTP 500", blob)   # the failure is still legible on the wall
+
+
+class TestConditionalReads(unittest.TestCase):
+    """A 304 costs no rate limit (measured 2026-08-02) — but only if "unchanged"
+    reliably means "reuse what you already had". Everything that could quietly turn
+    that into "show nothing" or "show it forever" is pinned here."""
+
+    def test_no_previous_snapshot_means_no_conditional_headers(self):
+        # A 304 would otherwise mean "reuse" with nothing to reuse, and the card would
+        # go blank on the first run after latest.json is lost.
+        cond = cs.Conditional("/tmp/nowhere.json", enabled=False)
+        cond.tags["u"] = 'W/"x"'
+        self.assertEqual(cond.headers_for("u"), {})
+
+    def test_unchanged_runs_are_carried_forward(self):
+        prev = {"running": [{"name": "flake-check"}], "failing": [], "ok": 12}
+        deg = []
+        with mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
+            out = cs.collect_github("o/r", "t", 1_000_000, deg, None, prev)
+        self.assertEqual(out["running"], prev["running"])
+        self.assertEqual(out["ok"], 12)
+
+    def test_a_carried_failure_still_ages_out_of_its_window(self):
+        """⭐ The trap: `failing` means "red in the last 12 h". On a repo that is quiet
+        for 13 hours the ETag never changes, so a copied row would sit on the wall
+        forever — naming a branch that was fixed and force-pushed last night."""
+        now = 1_000_000
+        prev = {"running": [], "ok": 3, "failing": [
+            {"name": "old", "at": now - 13 * 3600},
+            {"name": "recent", "at": now - 3600},
+        ]}
+        with mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
+            out = cs.collect_github("o/r", "t", now, [], None, prev)
+        self.assertEqual([f["name"] for f in out["failing"]], ["recent"])
+
+    def test_both_refs_unchanged_carries_the_delivery_gap(self):
+        prev = {"main_sha": "aaa", "deploy_sha": "bbb", "unverified": 2}
+        calls = []
+
+        def fake(url, headers, cond=None):
+            calls.append(url)
+            raise cs.NotModified(url)
+
+        with mock.patch.object(cs, "_get_json", side_effect=fake):
+            out = cs.collect_github("o/r", "t", 1, [], None, prev)
+        self.assertEqual(out["unverified"], 2)
+        # …and no compare call was made for a gap that cannot have changed.
+        self.assertFalse(any("/compare/" in u for u in calls))
+
+    def test_a_ref_304_with_no_remembered_sha_is_reported_not_guessed(self):
+        # The ETag file outliving latest.json must not silently publish a null sha.
+        deg = []
+        with mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
+            out = cs.collect_github("o/r", "t", 1, deg, None, {})
+        self.assertNotIn("main_sha", out)
+        self.assertTrue(any("refs" in d for d in deg), deg)
+
+    def test_an_error_drops_the_etag(self):
+        """Holding an ETag for a resource we could not read would keep answering
+        "unchanged" about a state we never actually saw."""
+        cond = cs.Conditional(None)
+        cond.tags["https://x/y"] = 'W/"stale"'
+        err = urllib.error.HTTPError("https://x/y", 500, "boom", {}, io.BytesIO(b"nope"))
+        with mock.patch.object(cs.urllib.request, "urlopen", side_effect=err):
+            with self.assertRaises(cs.SourceError):
+                cs._get_json("https://x/y", {}, cond)
+        self.assertNotIn("https://x/y", cond.tags)
+
+
+class TestSkipJobsWhenIdle(unittest.TestCase):
+    def _run(self, pipelines, prev=None, cond=None):
+        seen = []
+
+        def fake(url, headers, c=None):
+            seen.append(url)
+            return pipelines if "/pipelines" in url else []
+
+        with mock.patch.dict(os.environ, {"GL": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=fake):
+            out = cs.collect_gitlab("https://g", [{"id": 3, "label": "m",
+                                                   "token_env": "GL"}], [],
+                                    cond, prev, {}, 1_000_000)
+        return out, seen
+
+    def test_idle_project_never_asks_for_running_jobs(self):
+        out, seen = self._run([{"iid": 9, "status": "success", "updated_at": None}])
+        self.assertEqual(out[0]["jobs"], [])
+        self.assertFalse(any("scope" in u for u in seen), seen)
+
+    def test_a_live_pipeline_does_ask(self):
+        out, seen = self._run([{"iid": 10, "status": "running", "created_at": None}])
+        self.assertTrue(any("scope" in u for u in seen), seen)
+
+    def test_going_idle_drops_the_jobs_etag(self):
+        # Otherwise the next build's first poll is answered "unchanged" against a
+        # job list from whenever the previous build ended.
+        cond = cs.Conditional(None)
+        url = "https://g/api/v4/projects/3/jobs?scope[]=running&per_page=10"
+        cond.tags[url] = 'W/"old"'
+        self._run([{"iid": 9, "status": "success"}], cond=cond)
+        self.assertNotIn(url, cond.tags)
+
+
+class TestJobNorms(unittest.TestCase):
+    """"4m" is a fact; "4m of ~11m" is an answer. The norms are what make the
+    difference, and they must never cost anything while the estate is idle."""
+
+    def test_median_ignores_a_contended_outlier(self):
+        got = cs.parse_norms([{"name": "build-whisper", "duration": d}
+                              for d in (600, 640, 660, 2400)])
+        self.assertEqual(got["build-whisper"]["median_s"], 650)
+
+    def test_jobs_without_a_duration_are_skipped(self):
+        got = cs.parse_norms([{"name": "x", "duration": None},
+                              {"name": "x", "duration": 0}, {"name": "x", "duration": 10}])
+        self.assertEqual(got["x"], {"median_s": 10, "samples": 1})
+
+    def test_never_fetched_while_nothing_is_running(self):
+        self.assertFalse(cs.norms_due({}, set(), 1_000_000))
+
+    def test_an_unknown_job_name_refetches_but_not_every_minute(self):
+        now = 1_000_000
+        entry = {"fetched_at": now - 60, "by_name": {"build-a": {"median_s": 5}}}
+        self.assertFalse(cs.norms_due(entry, {"build-b"}, now))     # inside the floor
+        entry["fetched_at"] = now - cs.NORMS_FLOOR_S - 1
+        self.assertTrue(cs.norms_due(entry, {"build-b"}, now))
+        self.assertFalse(cs.norms_due(entry, {"build-a"}, now))     # known: no refetch
+
+    def test_stale_norms_refresh_even_when_every_name_is_known(self):
+        now = 1_000_000
+        entry = {"fetched_at": now - cs.NORMS_TTL_S - 1, "by_name": {"a": {"median_s": 5}}}
+        self.assertTrue(cs.norms_due(entry, {"a"}, now))
+
+    def test_a_running_job_carries_its_norm_to_the_wall(self):
+        def fake(url, headers, c=None):
+            if "/pipelines" in url:
+                return [{"iid": 4, "status": "running"}]
+            if "scope[]=running" in url:
+                return [{"name": "build-whisper", "stage": "build", "ref": "main"}]
+            return [{"name": "build-whisper", "duration": 660}]
+
+        norms = {}
+        with mock.patch.dict(os.environ, {"GL": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=fake):
+            out = cs.collect_gitlab("https://g", [{"id": 3, "label": "m",
+                                                   "token_env": "GL"}], [],
+                                    None, None, norms, 1_000_000)
+        self.assertEqual(out[0]["jobs"][0]["typical_s"], 660)
+        self.assertIn("m", norms)   # …and it is remembered for the next run
 
 
 if __name__ == "__main__":

@@ -125,7 +125,23 @@ in-house GitLab pipelines that rebuild custom images. A **queued** GitHub run co
 as running on purpose — nixci is one serial runner, so "waiting for the runner" is the
 honest state of the work, not idleness — and GitLab reports the JOB name where it has
 one, because `build-whisper` says which service is rebuilding and a pipeline number
-does not.
+does not. A running GitLab job also carries **how far through it is against its own
+recent norm** — `build-whisper · 4m of ~11m` — because "something is building" and
+"should I wait for it" are different questions. The norm is that job name's median
+recent duration; a job that has never yet succeeded shows the elapsed time alone
+rather than an invented estimate.
+
+⭐⭐ That card polls every 60 s and costs almost nothing, because **every CI read is
+conditional**. Measured against the live APIs on 2026-08-02: a GitHub request with
+`If-None-Match` that returns **304 does not decrement `x-ratelimit-remaining`**
+(4754 → 4754 across three endpoints), and GitLab honours the same header. A quiet
+minute is six 304s; the moment a run changes state the payload changes, so the ETag
+changes and the card sees it immediately. The alternative — polling less often — would
+have traded away the only thing this card is for. GitLab's running-jobs call is also
+**skipped entirely while no pipeline is live**, since there cannot be running jobs
+without one; it was being asked 1,440 times a day to be told "none". The snapshot's
+`timing` block reports `requests`/`fetched`/`not_modified` so the claim is checkable
+rather than trusted.
 
 The **delivery card** underneath is *where a change is*. Three standing rows follow the
 pipeline a merge actually walks:

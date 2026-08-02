@@ -35,6 +35,20 @@ urllib, not curl (the agenda-stats precedent): api.github.com is public, GitLab 
 resolvable from msa2 (it is the one host with mesh DNS), and in-process headers keep
 both tokens out of argv entirely — /proc/<pid>/cmdline is world-readable.
 
+⭐⭐ EVERY READ IS CONDITIONAL. The card wants a 60 s beat — "is something in flight"
+is the question it exists to answer — and a 60 s beat used to mean ~5,700 GitHub calls
+a day out of the 5,000/hour budget the UPDATE TRAIN shares. Measured against the real
+APIs on 2026-08-02: an `If-None-Match` request that returns **304 does not decrement
+`x-ratelimit-remaining`** (4754 -> 4754 across three endpoints), and GitLab honours the
+same header on both of its. So the beat stays and the steady-state cost goes to nothing:
+a 304 means "reuse the section you already parsed". A run changing state changes the
+payload, hence the ETag, hence you get the 200 — immediacy is not traded away for this.
+
+⭐ And GitLab's running-jobs call is SKIPPED whenever no pipeline is live: if nothing is
+running, there are no running jobs by definition. That call was being made 1,440 times a
+day to be told "none", against this estate's own Rails workers.
+
+
 Failure shape is PER SOURCE and per project: GitHub down still ships GitLab, a dead
 project still ships its sibling, each with a `degraded` note naming which half died.
 The file is always FRESH — the wall must never show ghost runs — so only the collector
@@ -76,8 +90,72 @@ BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
 HUMAN_LABELS = ("update/t2", "update/t1-manual")
 
 
+# How long a job-duration norm is good for, and the floor between refetches when a
+# never-before-seen job name shows up. The norm is what turns "4m" into "4m of ~11m".
+NORMS_TTL_S = 6 * 3600
+NORMS_FLOOR_S = 300
+# One page of finished jobs is plenty to median a handful of build names.
+NORMS_PER_PAGE = 100
+
+
 class SourceError(Exception):
     """One source failed; the snapshot still ships whatever the others returned."""
+
+
+class NotModified(Exception):
+    """The server says nothing changed — carry the previous snapshot's section forward."""
+
+
+class Conditional:
+    """Per-URL ETag memory, so a poll that finds nothing new costs nothing.
+
+    Verified against the live APIs 2026-08-02: GitHub returns 304 with
+    `x-ratelimit-remaining` UNCHANGED, and GitLab honours If-None-Match on both
+    `/pipelines` and `/jobs?scope[]=running`.
+
+    `enabled` is False whenever there is no previous snapshot to fall back on (first
+    run, deleted or corrupt latest.json, a hand-run to stdout). A 304 would otherwise
+    mean "reuse" with nothing to reuse — one unconditional pass is the honest answer.
+    """
+
+    def __init__(self, path: str | None, enabled: bool = True):
+        self.path = path
+        self.enabled = enabled and bool(path)
+        self.tags: dict[str, str] = {}
+        self.not_modified = 0
+        self.fetched = 0
+        if self.enabled:
+            try:
+                with open(path) as fh:                       # type: ignore[arg-type]
+                    data = json.load(fh)
+                if isinstance(data, dict):
+                    self.tags = {k: v for k, v in data.items() if isinstance(v, str)}
+            except (OSError, ValueError):
+                self.tags = {}
+
+    def headers_for(self, url: str) -> dict:
+        tag = self.tags.get(url) if self.enabled else None
+        return {"If-None-Match": tag} if tag else {}
+
+    def remember(self, url: str, etag: str | None) -> None:
+        if etag:
+            self.tags[url] = etag
+        else:
+            self.tags.pop(url, None)
+
+    def forget(self, url: str) -> None:
+        self.tags.pop(url, None)
+
+    def save(self) -> None:
+        if not self.path:
+            return
+        try:
+            tmp = f"{self.path}.tmp"
+            with open(tmp, "w") as fh:
+                json.dump(self.tags, fh)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass    # no state dir (hand-run): conditional reads simply do not persist
 
 
 def _now() -> str:
@@ -92,15 +170,31 @@ def _epoch(value) -> int | None:
         return None
 
 
-def _get_json(url: str, headers: dict):
-    req = urllib.request.Request(url, headers=headers)
+def _get_json(url: str, headers: dict, cond: Conditional | None = None):
+    hdrs = dict(headers)
+    if cond:
+        hdrs.update(cond.headers_for(url))
+    req = urllib.request.Request(url, headers=hdrs)
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-            return json.load(r)
+            payload = json.load(r)
+            if cond:
+                cond.remember(url, r.headers.get("ETag"))
+                cond.fetched += 1
+            return payload
     except urllib.error.HTTPError as exc:
+        if exc.code == 304 and cond:
+            cond.not_modified += 1
+            raise NotModified(url) from None
+        # Any other error drops the ETag: holding one for a resource we could not read
+        # would keep answering "unchanged" about a state we never actually saw.
+        if cond:
+            cond.forget(url)
         detail = exc.read()[:160].decode(errors="replace")
         raise SourceError(f"HTTP {exc.code}: {detail}") from None
     except (urllib.error.URLError, ValueError, OSError) as exc:
+        if cond:
+            cond.forget(url)
         raise SourceError(str(exc)[:160]) from None
 
 
@@ -179,38 +273,66 @@ def parse_pulls(payload: list) -> dict:
                                for p in waiting[:3]]}
 
 
-def collect_github(repo: str, token: str, now: int, degraded: list[str]) -> dict:
+def collect_github(repo: str, token: str, now: int, degraded: list[str],
+                   cond: Conditional | None = None, prev: dict | None = None) -> dict:
     head = {"Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28"}
+    prev = prev or {}
     out: dict = {"repo": repo}
     try:
         out.update(parse_runs(_get_json(
-            f"{GITHUB_API}/repos/{repo}/actions/runs?per_page={RUNS_PER_PAGE}", head), now))
+            f"{GITHUB_API}/repos/{repo}/actions/runs?per_page={RUNS_PER_PAGE}",
+            head, cond), now))
+    except NotModified:
+        out["running"] = prev.get("running", [])
+        out["ok"] = prev.get("ok")
+        # ⭐ The window is re-applied to carried rows rather than copied. `failing` is
+        # "red in the last 12 h", and a repo quiet for thirteen hours would otherwise
+        # keep a fixed branch on the wall forever — the ETag never changes, so nothing
+        # would ever age the row out.
+        out["failing"] = [f for f in prev.get("failing", [])
+                          if now - (f.get("at") or 0) <= FAIL_WINDOW_H * 3600]
     except SourceError as exc:
         degraded.append(f"github runs: {exc}")
 
     # The delivery gap: main (merged) -> deploy (build-verified, FF'd by CI). Compare
     # only when they actually differ — most of the day they do not, and that keeps the
-    # steady-state cost at two cheap ref reads a minute.
+    # steady-state cost at two cheap ref reads a minute (both usually 304s).
     try:
-        refs = {}
+        refs, moved = {}, False
         for branch in ("main", "deploy"):
-            refs[branch] = _get_json(
-                f"{GITHUB_API}/repos/{repo}/git/ref/heads/{branch}", head)["object"]["sha"]
+            try:
+                refs[branch] = _get_json(
+                    f"{GITHUB_API}/repos/{repo}/git/ref/heads/{branch}",
+                    head, cond)["object"]["sha"]
+                moved = True
+            except NotModified:
+                refs[branch] = prev.get(f"{branch}_sha")
+        if any(sha is None for sha in refs.values()):
+            # 304 with nothing remembered: the ETag file outlived the snapshot.
+            raise SourceError("ref cache out of step with the snapshot")
         out["main_sha"], out["deploy_sha"] = refs["main"], refs["deploy"]
         if refs["main"] == refs["deploy"]:
             out["unverified"] = 0
+        elif not moved and prev.get("unverified") is not None:
+            out["unverified"] = prev["unverified"]      # neither ref moved: same gap
         else:
             cmp = _get_json(f"{GITHUB_API}/repos/{repo}/compare/"
                             f"{refs['deploy']}...{refs['main']}", head)
             out["unverified"] = cmp.get("ahead_by", 0)
     except (SourceError, KeyError, TypeError) as exc:
+        if cond:    # a half-read comparison must re-read both refs next time
+            for branch in ("main", "deploy"):
+                cond.forget(f"{GITHUB_API}/repos/{repo}/git/ref/heads/{branch}")
         degraded.append(f"github refs: {exc}")
 
     try:
-        out["prs"] = parse_pulls(
-            _get_json(f"{GITHUB_API}/repos/{repo}/pulls?state=open&per_page=100", head))
+        out["prs"] = parse_pulls(_get_json(
+            f"{GITHUB_API}/repos/{repo}/pulls?state=open&per_page=100", head, cond))
+    except NotModified:
+        if prev.get("prs") is not None:
+            out["prs"] = prev["prs"]
     except SourceError as exc:
         degraded.append(f"github pulls: {exc}")
     return out
@@ -251,7 +373,68 @@ def parse_jobs(payload: list) -> list[dict]:
             for j in payload]
 
 
-def collect_gitlab(base: str, projects: list[dict], degraded: list[str]) -> list[dict]:
+def median(values: list[float]) -> int:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return int(ordered[mid])
+    return int((ordered[mid - 1] + ordered[mid]) / 2)
+
+
+def parse_norms(payload: list) -> dict:
+    """Finished jobs -> {name: {median_s, samples}}.
+
+    The median, not the mean: one job that once took 40 minutes because the runner was
+    contended should not tell the wall that is normal.
+    """
+    by_name: dict[str, list[float]] = {}
+    for j in payload:
+        name, dur = j.get("name"), j.get("duration")
+        if name and isinstance(dur, (int, float)) and dur > 0:
+            by_name.setdefault(name, []).append(float(dur))
+    return {name: {"median_s": median(durs[:10]), "samples": len(durs[:10])}
+            for name, durs in by_name.items()}
+
+
+def load_norms(path: str | None) -> dict:
+    try:
+        with open(path) as fh:                               # type: ignore[arg-type]
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def save_norms(path: str | None, norms: dict) -> None:
+    if not path:
+        return
+    try:
+        tmp = f"{path}.tmp"
+        with open(tmp, "w") as fh:
+            json.dump(norms, fh)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def norms_due(entry: dict, running_names: set[str], now: int) -> bool:
+    """Refetch the duration norms only when they would actually change an answer.
+
+    Never while the estate is idle — an ETA is meaningless with nothing running — and
+    then at most every NORMS_FLOOR_S, so a job name that has never once succeeded
+    cannot turn "unknown" into a call every single minute.
+    """
+    if not running_names:
+        return False
+    age = now - int(entry.get("fetched_at") or 0)
+    if age < NORMS_FLOOR_S:
+        return False
+    return age > NORMS_TTL_S or bool(running_names - set(entry.get("by_name", {})))
+
+
+def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
+                   cond: Conditional | None = None, prev: list | None = None,
+                   norms: dict | None = None, now: int = 0) -> list[dict]:
     """One entry per configured project; a project's failure never hides its siblings.
 
     Each project names the env var holding ITS token: the two in-house projects are
@@ -265,8 +448,11 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str]) -> list
     that quietly breaks whichever half disagrees.
     """
     out = []
+    norms = norms if norms is not None else {}
+    by_label = {p.get("project"): p for p in (prev or []) if isinstance(p, dict)}
     for proj in projects:
         label = proj.get("label") or str(proj.get("id"))
+        was = by_label.get(label, {})
         entry: dict = {"project": label, "id": proj.get("id"), "running": [], "last": None}
         env_name = proj.get("token_env", "")
         token = os.environ.get(env_name, "").strip()
@@ -285,11 +471,49 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str]) -> list
                 continue
         head = {"PRIVATE-TOKEN": token}
         pid = urllib.parse.quote(str(proj["id"]), safe="")
+        jobs_url = f"{base}/api/v4/projects/{pid}/jobs?scope[]=running&per_page=10"
         try:
-            entry.update(parse_pipelines(
-                _get_json(f"{base}/api/v4/projects/{pid}/pipelines?per_page=10", head)))
-            entry["jobs"] = parse_jobs(_get_json(
-                f"{base}/api/v4/projects/{pid}/jobs?scope[]=running&per_page=10", head))
+            try:
+                entry.update(parse_pipelines(_get_json(
+                    f"{base}/api/v4/projects/{pid}/pipelines?per_page=10", head, cond)))
+            except NotModified:
+                entry["running"] = was.get("running", [])
+                entry["last"] = was.get("last")
+
+            # ⭐ No live pipeline means no running jobs, by definition — so this call is
+            # simply not made. It was being asked 1,440 times a day to be told "none",
+            # and it is the more expensive of the two against our own Rails workers.
+            if entry["running"]:
+                try:
+                    entry["jobs"] = parse_jobs(_get_json(jobs_url, head, cond))
+                except NotModified:
+                    entry["jobs"] = was.get("jobs", [])
+            else:
+                entry["jobs"] = []
+                # Drop the ETag with it: the next live pipeline must read jobs for
+                # real, not be told "unchanged" against a list from an hour ago.
+                if cond:
+                    cond.forget(jobs_url)
+
+            # The ETA context ("4m of ~11m"). Fetched only while something runs, so an
+            # idle estate pays nothing for it; see norms_due.
+            running_names = {j.get("name") for j in entry["jobs"] if j.get("name")}
+            entry_norms = norms.get(label, {})
+            if norms_due(entry_norms, running_names, now):
+                try:
+                    entry_norms = {
+                        "fetched_at": now,
+                        "by_name": parse_norms(_get_json(
+                            f"{base}/api/v4/projects/{pid}/jobs"
+                            f"?scope[]=success&per_page={NORMS_PER_PAGE}", head)),
+                    }
+                    norms[label] = entry_norms
+                except SourceError as exc:
+                    degraded.append(f"gitlab {label} norms: {exc}")
+            for job in entry["jobs"]:
+                norm = entry_norms.get("by_name", {}).get(job.get("name"))
+                if norm:
+                    job["typical_s"] = norm["median_s"]
         except SourceError as exc:
             entry["degraded"] = str(exc)
             degraded.append(f"gitlab {label}: {exc}")
@@ -325,15 +549,36 @@ def emit(payload: dict, output: str | None) -> None:
     os.replace(tmp, output)
 
 
-def snapshot() -> dict:
+def read_snapshot(path: str | None) -> dict | None:
+    """Our own previous output — what a 304 means "reuse"."""
+    if not path:
+        return None
+    try:
+        with open(path) as fh:
+            prev = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return prev if isinstance(prev, dict) else None
+
+
+def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
     degraded: list[str] = []
     now = int(datetime.now(timezone.utc).timestamp())
     snap: dict = {"schema": SCHEMA, "collected_at": _now(), "degraded": degraded,
                   "github": {}, "gitlab": []}
 
+    prev = read_snapshot(output)
+    # No previous snapshot ⇒ no conditional reads: a 304 would mean "reuse" with
+    # nothing to reuse. One full pass, then back to 304s.
+    cond = Conditional(f"{state_dir}/etags.json" if state_dir else None,
+                       enabled=prev is not None)
+    norms_path = f"{state_dir}/job-norms.json" if state_dir else None
+    norms = load_norms(norms_path)
+
     try:
         snap["github"] = collect_github(os.environ["GITHUB_REPO"],
-                                        b64_env("GITHUB_TOKEN_B64"), now, degraded)
+                                        b64_env("GITHUB_TOKEN_B64"), now, degraded,
+                                        cond, (prev or {}).get("github"))
     except (SourceError, KeyError) as exc:
         degraded.append(f"github: {exc}")
 
@@ -344,7 +589,15 @@ def snapshot() -> dict:
         degraded.append(f"GITLAB_PROJECTS is not valid JSON ({exc})")
     if projects:
         snap["gitlab"] = collect_gitlab(
-            os.environ.get("GITLAB_URL", "").rstrip("/"), projects, degraded)
+            os.environ.get("GITLAB_URL", "").rstrip("/"), projects, degraded,
+            cond, (prev or {}).get("gitlab"), norms, now)
+
+    cond.save()
+    save_norms(norms_path, norms)
+    # The claim this file makes about itself, in the file: `not_modified` should be
+    # most of `requests` on a quiet estate, and `fetched` should be near zero.
+    snap["timing"] = {"requests": cond.fetched + cond.not_modified,
+                      "fetched": cond.fetched, "not_modified": cond.not_modified}
     return snap
 
 
@@ -355,10 +608,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="KEY=VALUE config (GITHUB_REPO/GITHUB_TOKEN_B64/GITLAB_*)")
     ap.add_argument("--output", metavar="PATH",
                     help="write the snapshot to PATH atomically instead of stdout")
+    ap.add_argument("--state-dir", metavar="DIR",
+                    help="where the ETag memory and the job-duration norms live "
+                         "(the unit's StateDirectory). Without it every read is "
+                         "unconditional — correct, just not free.")
     args = ap.parse_args(argv)
     if args.env_file:
         load_env_file(args.env_file)
-    emit(snapshot(), args.output)
+    emit(snapshot(args.output, args.state_dir), args.output)
     return 0
 
 

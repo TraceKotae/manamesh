@@ -278,6 +278,18 @@ function jobRows(d) {
   const running = [];
   const queue = [];
 
+  // "how long has this been going, and how long does it usually take" — the two
+  // halves of "should I wait for it". Minutes only: nobody reads seconds from the
+  // sofa. NB `asMin` takes a DURATION; the file's other helper, `mins`, takes an
+  // epoch — two functions of the same name would be a trap worth avoiding.
+  const asMin = (s) => Math.max(0, Math.round(s / 60));
+  function jobProgress(j) {
+    if (!j.since) return "";
+    return j.typical_s
+      ? `${asMin(now - j.since)}m of ~${asMin(j.typical_s)}m`
+      : `${asMin(now - j.since)}m`;
+  }
+
   // Backups collapse into ONE row either way. While any snapshot runs, name
   // the actual services (kopia_active); the rest of the day it's one queued
   // line for the whole window.
@@ -322,7 +334,12 @@ function jobRows(d) {
   }
   for (const p of d.ci?.gitlab ?? []) {
     for (const j of p.jobs ?? []) {
-      running.push({ label: `gitlab: ${j.name ?? "?"}`, impact: p.project });
+      // "4m" says a build is happening; "4m of ~11m" says whether to wait for it.
+      // The norm is that job name's median recent duration (ci-stats fetches it only
+      // while something runs). Without one — a job that has never yet passed — the
+      // elapsed time stands alone rather than inventing an estimate.
+      running.push({ label: `gitlab: ${j.name ?? "?"}`,
+        impact: jobProgress(j) || p.project });
     }
     // A pipeline between jobs (or one whose jobs list failed to read) still shows,
     // rather than a build vanishing from the wall for the gap between its stages.

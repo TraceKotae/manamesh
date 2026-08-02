@@ -98,7 +98,11 @@ in
         Type = "oneshot";
         StateDirectory = "ci-stats";
         TimeoutStartSec = "90s";
-        ExecStart = "${ci-stats}/bin/ci-stats --env-file ${config.sops.templates."ci-stats.env".path} --output /var/lib/ci-stats/latest.json";
+        # --state-dir holds the ETag memory (so a poll that finds nothing new costs no
+        # rate limit) and the job-duration norms behind the wall's "of ~11m". Neither
+        # is a secret: this StateDirectory is NOT bind-mounted anywhere — ci-stats
+        # reaches the pod by way of the hoststats relay, never as a mount.
+        ExecStart = "${ci-stats}/bin/ci-stats --env-file ${config.sops.templates."ci-stats.env".path} --output /var/lib/ci-stats/latest.json --state-dir /var/lib/ci-stats";
       };
     };
 
@@ -107,9 +111,14 @@ in
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "2min";
-        # 60 s: ~3 GitHub calls a tick (the compare only fires when main and deploy
-        # actually differ) is ~180/h against the PAT's 5000/h — the train shares that
-        # budget and is the one that must never be rate-limited.
+        # 60 s, and it stays 60 s: "is something in flight" is the question this card
+        # exists to answer. What changed (2026-08-02) is the price. Every read is now
+        # CONDITIONAL, and a 304 does not decrement `x-ratelimit-remaining` — measured
+        # against the live API, 4754 -> 4754 across three endpoints. So the four GitHub
+        # reads a tick cost the update train's shared 5000/h budget nothing at all
+        # while the repo is quiet, and go back to full 200s the moment a run moves.
+        # (The old note here said ~3 calls a tick; it was four, or five when main and
+        # deploy differ.)
         OnUnitActiveSec = "60s";
         AccuracySec = "10s";
       };
