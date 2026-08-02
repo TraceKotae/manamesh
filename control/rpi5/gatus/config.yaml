@@ -661,6 +661,11 @@ external-endpoints:
   # last verdict — the `hosts_wallpi` shape.
   # ⭐ failure-threshold 1: one push is all this ever gets, so the estate default of 4 would mean
   # the alarm never fires at all.
+  # ⭐ The `description` carries the meaning. An external endpoint has no conditions, so without it
+  # the alert body is just a name — measured on the 2026-08-02 test push, which logged
+  # `description=''`. The pushed `error` text (the hook's own failure line + the NC version) shows on
+  # the dashboard tile; this is what makes the EMAIL itself readable. The claude-usage shape: the
+  # long form for email, a terse one for the phone.
   - name: nextcloud-webhook-patch
     group: services
     token: "${GATUS_PUSH_TOKEN}"
@@ -669,10 +674,21 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
         send-on-resolved: true
+        description: >-
+          Nextcloud's mesh-delivery patch did NOT apply after an image change (ADR-0064), so
+          webhook_listeners deliveries are being refused by Nextcloud's local-address guard and the
+          media-rescan DOORBELL IS DEAD. Nextcloud itself is healthy and serving, and the daily 07:20
+          backstop still reconciles Jellyfin — so uploads appear within a day, not instantly. This is
+          a code chore, NOT an outage: the exact reason is on the dashboard tile and in
+          `docker logs nextcloud-app | grep adr0064`; fix the anchor in
+          app/nextcloud/hooks/before-starting/, rebuild, merge the pin.
       - type: ntfy
         failure-threshold: 1
         success-threshold: 1
         send-on-resolved: true
+        description: >-
+          NC webhook patch didn't apply — media-rescan doorbell dead (daily backstop still runs).
+          Nextcloud is FINE. Fix app/nextcloud/hooks/. Not an outage.
 
   # media-rescan (ADR-0064) replaced the 5-minute host poll that kept Jellyfin's library current.
   # Losing it silently would be invisible in exactly the way the old timer never was: nobody notices
