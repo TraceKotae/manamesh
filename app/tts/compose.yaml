@@ -32,7 +32,7 @@ services:
     restart: unless-stopped
 
   tts-app:
-    image: registry.manamesh.org/manamesh/manamesh/tts-app:9c02f239@sha256:614d4aaa123479336d0af836bca8a8cbcfa68da9272317d9d8992c633e8144e2
+    image: registry.manamesh.org/manamesh/manamesh/tts-app:5677977e@sha256:b29821c698cffb9a5d1a5a6f280772089d5399d09dbe8066be455e3800ecdd9c
     container_name: tts-app
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
