@@ -27,6 +27,16 @@
       ],
       "depNameTemplate": "@anthropic-ai/claude-code",
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "The kestra flow-sync CLI pin in hosts/msa2/services.nix — the only digest-pinned image literal under hosts/, whose comment says KEEP IN LOCKSTEP with app/kestra/compose.yaml and which nothing enforced: the v1.3.29 server bump left this CLI at v1.3.28 (found 2026-08-02, ADR-0065 roadmap 2 — a version-skewed CLI validates and pushes flows against a different Kestra build than the server running them). No enabled manager reads image strings out of .nix (the `nix` manager is flake-inputs only) — the ADR-0059 claude-code regex precedent, applied to nix. The kestra groupName rule below folds this dep into the SAME PR as the compose dep, so server + CLI move together, forever.",
+      "managerFilePatterns": ["/^hosts/msa2/services\\.nix$/"],
+      "matchStrings": [
+        "kestraImage = \"kestra/kestra:(?<currentValue>v[\\d.]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
+      ],
+      "depNameTemplate": "kestra/kestra",
+      "datasourceTemplate": "docker"
     }
   ],
   "separateMultipleMajor": true,
@@ -220,6 +230,11 @@
       "matchUpdateTypes": ["major", "minor", "patch"],
       "dependencyDashboardApproval": true,
       "addLabels": ["update/t2"]
+    },
+    {
+      "description": "kestra server + flow-sync CLI move as ONE PR (the compose dep + the services.nix regex dep above): lockstep is load-bearing — the CLI validates and pushes flows into the server, and a skew means doing that with a different Kestra build than the one running (services.nix's KEEP-IN-LOCKSTEP comment, comment-only until 2026-08-02 and missed once, now enforced by this grouping). Inherits the kestra t2 gate above: dashboard tick, update/t2, human loop.",
+      "matchPackageNames": ["kestra/kestra"],
+      "groupName": "kestra server + flow-sync CLI"
     },
     {
       "description": "T2 — fully dashboard-gated INCLUDING digest refreshes: netbirdio/netbird (a :latest digest bump is an invisible version jump rolling 26 pods; canary-then-fleet ritual #542 — promote by retagging to real versions + a hello canary group, the next PR on the ADR-0065 roadmap). kokoro left this rule 2026-08-02 (ADR-0065) — see its solo rule below.",

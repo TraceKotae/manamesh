@@ -1,0 +1,69 @@
+# exec-heartbeat (ADR-0065 roadmap 2) — the continuous form of the retired exec-smoke: prove the
+# rootless-podman EXEC SANDBOX still runs script tasks, every 10 minutes, with a Gatus dead-man.
+#
+# The class this watches is the 1.3.28 uid saga: /ping green, HTTP tasks green, and every script
+# task dead on storage perms — invisible to every liveness signal the estate had at the time. The
+# engine's other lanes already have coverage at coarser grain (games-reaper = HTTP tasks */10 with
+# a 25m dead-man; update-train's decide runs in THIS sandbox, but only at :15/:45 and entangled
+# with the train's own state machine). This flow isolates the sandbox signal: kestra-app -> podman
+# socket -> a pinned, cached, auto-removed task container -> stdout.
+#
+# The task runner comes from the plugin DEFAULTS (app/kestra/compose.yaml kestra.plugins.defaults:
+# exec socket, --network none, IF_NOT_PRESENT) on purpose — the default path is what real script
+# flows ride, so the default path is what gets probed. Do not pin a taskRunner here. The image is
+# the SAME python pin update-train's decide uses: one already-cached image on the exec host, zero
+# pulls in steady state — bump the two pins together when one moves (no Renovate manager reads
+# kestra-flow YAML; the decide pin's known class).
+#
+# Kestra updates stay a HUMAN lane by decision (ADR-0065). During one, this is the fast function
+# verdict: /ping green + services_exec-heartbeat green within ~10 min = engine AND sandbox proven
+# (the update-guide step-5 check that used to need a hand-run smoke).
+id: exec-heartbeat
+namespace: manamesh
+
+concurrency:
+  limit: 1
+  behavior: CANCEL   # skip, don't queue — the next 10-minute tick retries anyway
+
+tasks:
+  - id: probe
+    type: io.kestra.plugin.scripts.python.Script
+    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+    script: |
+      print("exec-sandbox alive")
+
+  # A tick that RAN arms the dead-man's-switch (services_exec-heartbeat, 25m = ~2 missed ticks —
+  # the games-reaper shape). Push over the mesh to the Pi, the outside observer.
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_exec-heartbeat/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+# A failed probe pushes red immediately AND pings the room (the games-reaper precedent: make
+# failure visible). The Matrix path is worker -> Synapse, independent of both the sandbox under
+# test and the Pi.
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ exec-heartbeat FAILED — script-task sandbox suspect (the 1.3.28 class) — https://kestra.manamesh.org/ui/executions/manamesh/exec-heartbeat/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_exec-heartbeat/external?success=false&error=exec-heartbeat%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+triggers:
+  - id: every-10-min
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "*/10 * * * *"
+    timezone: Etc/UTC
+    # NONE: the probe reads live sandbox state — a boot-time replay of stale ticks proves nothing
+    # the next real tick wouldn't (the games-reaper precedent; media-rescan's LAST rule is for
+    # DAILY backstops under a >24h dead-man, not 10-minute heartbeats).
+    recoverMissedSchedules: NONE

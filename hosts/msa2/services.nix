@@ -1233,14 +1233,14 @@
   systemd.services.manamesh-kestra-flows =
     let
       kestraFlows = ../../app/kestra-flows;
-      # KEEP IN LOCKSTEP with app/kestra/compose.yaml's `app` image — and note the coupling is NOT
-      # enforced anywhere. Renovate's enabledManagers (nix/github-actions/docker-compose/dockerfile/
-      # pip_requirements) contains no manager that reads an image string out of a .nix file — the
-      # `nix` manager handles flake INPUTS only — so Renovate bumps the compose pin and silently
-      # leaves this one behind. This is the ONLY digest-pinned image literal anywhere under hosts/
-      # or modules/, which is exactly why it is easy to miss. Bump both in the SAME PR, or the
-      # flow-sync CLI runs a different Kestra build than the server it pushes flows to.
-      kestraImage = "kestra/kestra:v1.3.28@sha256:0e63d5d9d4c3b12bc2b23ba37803e1cb47b4866c075baa7b3a33c49dd1e085c5";
+      # KEEP IN LOCKSTEP with app/kestra/compose.yaml's `app` image — enforced by Renovate since
+      # ADR-0065 roadmap 2: a custom.regex manager reads THIS literal (renovate.json) and the
+      # kestra groupName rule folds it into the same PR as the compose dep, so server + CLI move
+      # together. The coupling was comment-only before and was missed exactly once — the v1.3.29
+      # server bump left this CLI at v1.3.28 (found + fixed 2026-08-02, the PR that added the
+      # manager). The regex matches this line's exact shape; rename the binding and the manager
+      # goes blind — keep `kestraImage = "kestra/kestra:vX@sha256:…"` intact.
+      kestraImage = "kestra/kestra:v1.3.29@sha256:255108f21668d6cfdd7f4c1100e8636939022853e273d3ead50e7862ee622aa9";
     in
     {
       description = "Sync app/kestra-flows -> Kestra `manamesh` namespace (GitOps push)";
