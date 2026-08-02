@@ -25,7 +25,7 @@ services:
   # NetBird sidecar — the pod's mesh identity (peer name `factorio`). Kernel-mode WireGuard is
   # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/vaultwarden.
   sidecar:
-    image: netbirdio/netbird:0.75.0@sha256:f186c12860d0d0a695a9db29bb32dfe81d8e6fb9d219364020f72c606972acc4
+    image: netbirdio/netbird:0.76.0@sha256:9ac9716cad2961474f44f133850e650ed9f0c71ec774b317de7dc5611a04f411
     container_name: factorio-sidecar
     hostname: factorio                   # mesh peer name -> the factorio.manamesh.org DNS record (cycle 1 PR C)
     environment:

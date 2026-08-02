@@ -12,7 +12,7 @@
 # runtime. Stateless: backup-exempt (README §10).
 services:
   sidecar:
-    image: netbirdio/netbird:0.75.0@sha256:f186c12860d0d0a695a9db29bb32dfe81d8e6fb9d219364020f72c606972acc4
+    image: netbirdio/netbird:0.76.0@sha256:9ac9716cad2961474f44f133850e650ed9f0c71ec774b317de7dc5611a04f411
     container_name: livekit-sidecar
     hostname: livekit                    # peer name -> netbird_peer "livekit" data source (A-record cycle)
     environment:
