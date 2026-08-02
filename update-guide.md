@@ -20,8 +20,9 @@ Discovery runs **twice daily** (nominal 04:05/12:05 UTC — GitHub drifts crons 
 | PR from `manamesh-pinbot[bot]` (`pin/<svc>`) | — | **The train** (completes the two-PR cadence; no second human pass) |
 | PR labeled `update/t1` with a compose-only diff (service version minors/patches) | t1 | **The train**, same as t0 (ADR-0056). The deploy-spec-only path gate is what qualifies it |
 | PR labeled `update/t1` touching build inputs (`renovate/*-build-inputs` branches) | t1 | **You merge whenever** — it starts the two-pass rebuild+pin cycle the train doesn't drive; the train chases the landing and reports the verdict. **Exceptions (ADR-0059 + ADR-0061):** the FUNC_PROBE allowlist — `claude`, `claude-usage`, `obsidianai`, `tts`, `whisper` — is the train's own queue, both phases (admission ticket = a function-grade Gatus probe); and a **version-invariant FROM-digest refresh** (old+new digest resolve to the same `*_VERSION`/OCI-label identity) rides for *any* service. Leave those alone; everything else in this row is yours |
-| PR labeled `update/t1-manual` (factorio, foundry) | t1 | **You merge whenever** — game-server bounces need occupancy judgment. Never train-merged |
-| Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, kokoro, flake.lock. Nothing on it ever automerges |
+| PR labeled `update/t1-manual` (factorio, foundry) | t1 | **You merge whenever** — and since ADR-0065 the train also merges one itself while games-control reports **every game server stopped** (never update an online server; a running server or unknown games state keeps it yours). Ranks last, behind pins/t0/t1 |
+| PR for the kokoro engine digest (solo `update/t1`, never batched) | t1 | **The train** (ADR-0065 — promotion earned by #582's pre-pull). The landing must additionally show ≥2 fresh `services_tts` probe greens post-merge, the §4 bar |
+| Dashboard issue #3, **Pending Approval** | t2 | **You**, with this guide's full loop below. The dashboard is now purely the t2 risk queue — majors, gitlab, kestra, netbird sidecar, flake.lock (kokoro left it 2026-08-02, ADR-0065). Nothing on it ever automerges |
 
 - The **morning briefing speaks this queue** every day (~07:15, the `Updates` section — ADR-0046 source #3): your outstanding PRs, the unticked dashboard, what the train handles alone, and whether the train is stopped.
 - Version updates soak `minimumReleaseAge: 3 days` before a PR appears (yanked releases usually never arrive at all). Digest refreshes are exempt — they're the base-security stream.
@@ -73,7 +74,7 @@ Only when this passes do you go back to step 1.
 
 ## Batching — the one exception
 
-Batching is acceptable **only** for same-tag digest refreshes of runtime images (postgres/redis/nginx-class) that trigger no rebuild — and even then, verify once at the end. Anything with a version change, a build input, or stateful data goes one at a time.
+Batching is acceptable **only** for same-tag digest refreshes of runtime images (postgres/redis/nginx-class) that trigger no rebuild — and even then, verify once at the end. Anything with a version change, a build input, or stateful data goes one at a time. kokoro's engine digest deliberately never joins the batch: its 5.4 GB swap rides a solo t1 lane (ADR-0065) so the landing keeps per-item attribution.
 
 ## CI caveat: multiple services in one push (GitLab 19.2.0)
 
@@ -81,7 +82,7 @@ On the current GitLab, a single push spanning **multiple services' build inputs*
 
 ## Large images: the deploy pre-pulls them (since #582)
 
-`docker compose up` pulls a changed image **during** pod start, inside a 5-minute `TimeoutStartSec`. A digest bump to a large image (roughly >4 GB — kokoro is 5.4 GB) couldn't finish the pull in time: the pod-start timed out, activation failed with exit 4, and the deploy rolled back and quarantined a perfectly good image (kokoro `:latest` digest bump #527, 2026-07-20; TTS stayed up on the old image throughout). Since #582 the apply script **pre-pulls every image of the new closure before any activation** — best-effort, with each pod unit's own `DOCKER_CONFIG`, no unit timeout over the pull — so a large-image bump needs no manual step.
+`docker compose up` pulls a changed image **during** pod start, inside a 5-minute `TimeoutStartSec`. A digest bump to a large image (roughly >4 GB — kokoro is 5.4 GB) couldn't finish the pull in time: the pod-start timed out, activation failed with exit 4, and the deploy rolled back and quarantined a perfectly good image (kokoro `:latest` digest bump #527, 2026-07-20; TTS stayed up on the old image throughout). Since #582 the apply script **pre-pulls every image of the new closure before any activation** — best-effort, with each pod unit's own `DOCKER_CONFIG`, no unit timeout over the pull — so a large-image bump needs no manual step. (Killing this timeout class is also what earned kokoro's digest refreshes their train lane — ADR-0065.)
 
 If a pull-timeout quarantine still happens (a registry failure mid-pre-pull can reproduce it), the same-SHA recovery still applies: pre-pull by hand, then clear:
 

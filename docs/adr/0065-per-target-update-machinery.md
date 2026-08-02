@@ -1,0 +1,119 @@
+# 65. Per-target update machinery: every manual lane earns automation or detection
+
+- Status: Accepted
+- Date: 2026-08-02
+- Deciders: Daniel ("in an effort to reduce manual update efforts — I would prefer to
+  build machinery for each of our manual targets"; amended: "for the games — lets make it
+  simpler — never update a online server"; "if kestra + gitlab are the only manual things
+  left thats fine — lets keep them manual. Better detection mechanisms are always welcome")
+- Amends: [0049](0049-tiered-update-automation.md) (kokoro leaves the t2 risk list),
+  [0056](0056-daily-update-cadence-safe-t1.md) (the t1-manual "never train-merged"
+  clause becomes conditional), [0061](0061-structure-first-automerge-widening.md)
+  (§4 probe coupling widens from pin landings to compose landings)
+
+## Context
+
+After ADR-0061 the manual surface is: the t2 dashboard (majors, gitlab, kestra, the
+netbird sidecar, kokoro, flake.lock), t1-manual (game servers), and the non-trio
+build-input t1 groups. A target-by-target review against ADR-0049's promotion rule —
+*promotion is a one-rule PR, earned by observability coverage, never a silent drift* —
+found the targets in very different states:
+
+- **kokoro** was gated on one blocker: the 5.4 GB pull vs the 5-minute pod-start timeout
+  (the #527 quarantine). #582's deploy pre-pull killed that blocker and its
+  KNOWN-DEFERRED-TODOS entry — but renovate.json still cites the deferral. The promotion
+  is **earned and unexecuted**. Remaining risk (a version jump hiding in a `:latest`
+  digest) has a one-pod blast radius, and that pod carries a function-grade probe
+  (`services_tts`, worker_alive) already inside the train's estate-green soak.
+- **games** were t1-manual because "occupancy is human knowledge the train doesn't have"
+  — false since ADR-0045 cycle 3 / ADR-0058: games-control (`/v1/servers`, msa2 wt0
+  :8720) serves per-server `status` + `players_count`, and the kestra reaper already
+  trusts it enough to stop servers autonomously.
+- **netbird** promotion is pre-sketched in renovate.json itself ("retag to real version
+  tags + split a hello canary group") and stays a follow-up PR (see Roadmap).
+- **kestra and gitlab** stay genuine judgment: kestra hosts the train itself (a bad bump
+  kills the supervisor mid-supervision — the safety net degrades to the dead-man pair),
+  and gitlab carries required-stop chains + stateful migrations. Daniel's decision:
+  **keep both manual permanently; invest in detection instead.**
+
+## Decision
+
+Two mechanizations in this PR, the rest of the program as a serial roadmap.
+
+### 1. Kokoro digest refreshes ride the train — on a solo lane
+
+A new renovate rule labels kokoro digest updates `update/t1`, ungrouped, no dashboard
+tick. Kokoro stays **excluded from the t0 batch** deliberately: a 5.4 GB engine swap
+keeps per-item attribution (one PR, one landing, one verdict — update-guide.md's serial
+argument). The final "fully dashboard-gated" t2 rule shrinks to netbird only.
+
+The landing bar is not just ambient estate green: **§4 probe coupling widens** (this
+ADR's amendment to 0061). The train now sets its probe-coupling key for *any*
+train-merged, deploy-spec-only diff confined to one `app/<svc>/` whose service is in
+FUNC_PROBE — previously only `pin/<svc>` landings were coupled. Kokoro's compose line
+lives in `app/tts/`, so a kokoro landing verifies only after ≥2 fresh `services_tts`
+greens post-merge: the restarted engine must re-prove synthesis, not just process-up.
+
+### 2. Games: never update an online server
+
+`update/t1-manual` PRs become train-ridable under one blunt condition: games-control's
+`/v1/servers` reports **every** server `stopped`. No occupancy judgment, no PR→server
+name mapping — a running minecraft blocks a factorio merge, and that bluntness is the
+point (Daniel: "should be easier detection, no interruptions by design"). A stopped
+server is uninterruptible by definition, and the reaper keeps "stopped" the normal state.
+
+Mechanics:
+
+- The train's worker JVM fetches `/v1/servers` each tick (bearer `GAMES_CONTROL_TOKEN`,
+  the games-reaper's own path) with `allowFailure` — a games-control blip must not park
+  the tick. decide fails **closed** for this lane only: unreachable/unparseable = the
+  lane stays shut, everything else proceeds (a down games-control already pages through
+  the reaper's dead-man; the train adds no duplicate alarm).
+- t1-manual ranks **last** (pins → t0 → t1 → t1-manual), and the 2c "waiting on you"
+  list drops game PRs while the lane is open — they only read as yours when a server is
+  actually online (or games state is unknown).
+- The check is merge-time. A server started inside the ~5–15 min merge→apply lag still
+  catches one bounce; starts are deliberate dashboard clicks and bumps are occasional,
+  so the window is accepted rather than engineered away.
+- Hand-merges stay available anytime; the human lane is unchanged. minecraft never
+  appears here at all (Renovate-disabled, the version-locked trio).
+
+### 3. Kestra + gitlab: manual by decision, detection by roadmap
+
+Neither promotes, ever, absent a new decision. The genuinely uncovered failure classes
+get watchers instead (see Roadmap): kestra's exec sandbox (the 1.3.28 uid saga — script
+tasks broke while HTTP tasks and `/ping` stayed green; today's `exec-smoke` flow is
+manual-only) and gitlab's pipeline function (the 19.2.0 0-jobs class — a green sign_in
+says nothing about CI actually creating jobs).
+
+## Roadmap (serial PRs, one landing at a time)
+
+1. **netbird lane** — retag all sidecars `:latest@digest` → `<version>@digest` (same
+   digest, no image change, but the compose string change recreates every sidecar: the
+   PR lands alone, in-window). Renovate splits a **hello canary group** (train-ridable
+   t1) from the **fleet group** (one PR, dashboard-gated in v1). Plus a digest→version
+   resolver posting PR comments (the train's §2 `version_identity` logic, reused) so no
+   moving-tag bump is ever opaque again. Open #708 dies with the retag; renovate
+   re-proposes as version PRs.
+2. **kestra exec-sandbox heartbeat** — schedule the existing exec-sandbox smoke (~10
+   min) with a Gatus external endpoint + dead-man, closing the "/ping lies about flows"
+   class at real resolution. The reaper (10-min HTTP-task ticks, 25-min dead-man) and
+   the train (30-min Script-task ticks) already cover the other engine classes.
+3. **gitlab pipeline smoke** — a kestra flow triggers a trivial pipeline in a dedicated
+   smoke project, polls to completion, asserts jobs > 0 + success, pushes the verdict to
+   Gatus. Function-grade coverage of runner + pipeline creation between real pushes, and
+   the empirical answer to "did this gitlab bump reintroduce the 0-jobs regression"
+   during manual updates. Needs a one-time bootstrap (smoke project + scoped token).
+
+## Consequences
+
+- The t2 dashboard shrinks to majors, gitlab, kestra, netbird (until roadmap 1), and
+  flake.lock — every remaining item is a judgment call, which is what the dashboard is
+  for. Game PRs mostly self-serve overnight.
+- The invariants survive unchanged: one in flight, landed means verified, one service
+  per push, the t1-manual veto (now conditional, never removed), and ADR-0061's "the
+  gate widens only on proof" — both widenings here are backed by an existing probe
+  (services_tts) or an existing daemon truth (games-control), not by policy optimism.
+- The train's decide step gains its first non-Gatus, non-GitHub input (games-control).
+  Its failure mode is scoped by construction: fail-closed for the one lane it gates,
+  invisible to every other lane.
