@@ -224,8 +224,8 @@
     # (nas-side perms), never here. Backup-EXEMPT: history transient, presets re-creatable (app/ytqueue/README.md).
     "d /var/lib/ytqueue 0750 33 33 -"
     "d /var/lib/ytqueue/config 0750 33 33 -"
-    # ytqueue->Jellyfin rescan timer state (ADR-0042 follow-up): root-owned marker for the find -newer poll.
-    "d /var/lib/ytqueue-rescan 0700 root root -"
+    # (ADR-0064: /var/lib/ytqueue-rescan is GONE with the find -newer poll it held the watermark for.
+    # No tmpfiles line resurrects it; the leftover dir on msa2 is inert and can be removed by hand.)
     # games platform (ADR-0045): factorio saves/mods/config-state. The app container runs as the
     # image's `factorio` user (845:845 — the ADR-0045 non-root hardening profile), so the tree is
     # pre-owned for it (the entrypoint's chown-as-root path is never taken). Saves are DB-class
@@ -992,46 +992,19 @@
     '';
   };
 
-  # ytqueue -> Jellyfin rescan (ADR-0042 follow-up): poll /tank/media every 5 min and POST Jellyfin's
-  # /Library/Refresh when something changed, so ytqueue downloads (+ Nextcloud uploads to the Media external
-  # storage) appear without a manual scan. Jellyfin's real-time monitor uses inotify, which does NOT fire for
-  # NFS writes — hence this host-side poll. The host has mesh DNS so it resolves jellyfin.manamesh.org natively
-  # (srv_acc_jellyfin -> scar_jellyfin:443, netbird/). Change = `find -newer` a state file, EXCLUDING the
-  # .ytptube-tmp churn so it fires AFTER the final move (not mid-download). A failed poke does NOT touch the
-  # state (the same change retries next tick) and does NOT fail the unit (a transient Jellyfin blip must not
-  # alarm). The Jellyfin API key is a sops secret (revocable in Jellyfin's dashboard).
+  # 🪦 ytqueue-jellyfin-rescan (the service + its 5-minute timer) was REMOVED here by ADR-0064.
+  # It answered "did anything change?" by walking all of /tank/media over NFS every 5 minutes,
+  # forever — 288 full tree walks a day to catch a handful of real events, and structurally blind to
+  # DELETIONS (a `find -newer` only ever sees things get newer). The doorbell replaces it: Nextcloud
+  # and YTPTube each ring app/kestra-flows/media-rescan-hook.yaml when they actually change the tree,
+  # and a daily 07:20 Berlin backstop re-reconciles for everything that rings nothing (direct host
+  # writes: tts audiobooks, hand-dropped files). Same media analogue as the edgewalk poll ADR-0047
+  # killed. The Jellyfin key below STAYS: the retention prune still pokes /Library/Refresh directly.
+  #
+  # The Jellyfin API key for the prune's poke (a sops secret, revocable in Jellyfin's dashboard).
+  # The Kestra rescan flow deliberately uses its OWN key (sops media_jellyfin_api_key), so either can
+  # be revoked without breaking the other.
   sops.secrets."jellyfin_refresh_api_key".sopsFile = ../../secrets/hosts/msa2-jellyfin-refresh.yaml;
-
-  systemd.services.ytqueue-jellyfin-rescan = {
-    description = "Poke Jellyfin /Library/Refresh when /tank/media changed (ytqueue downloads)";
-    unitConfig.RequiresMountsFor = "/tank/media";
-    serviceConfig.Type = "oneshot";
-    path = [ pkgs.findutils pkgs.curl pkgs.coreutils ];
-    script = ''
-      state=/var/lib/ytqueue-rescan/last
-      [ -e "$state" ] || touch "$state"
-      changed=$(find /tank/media -newer "$state" -not -path '*/.ytptube-tmp/*' -print -quit 2>/dev/null || true)
-      [ -n "$changed" ] || exit 0
-      key=$(cat ${config.sops.secrets."jellyfin_refresh_api_key".path})
-      if curl -fsS -m 20 -X POST "https://jellyfin.manamesh.org/Library/Refresh" \
-           -H "Authorization: MediaBrowser Token=$key" >/dev/null; then
-        touch "$state"
-        echo "ytqueue-rescan: poked Jellyfin (newer: $changed)"
-      else
-        echo "ytqueue-rescan: Jellyfin poke failed (will retry next tick)" >&2
-      fi
-    '';
-  };
-
-  systemd.timers.ytqueue-jellyfin-rescan = {
-    description = "Periodic ytqueue -> Jellyfin rescan poke (every 5 min)";
-    wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnBootSec = "3min";
-      OnUnitActiveSec = "5min";
-      Persistent = true;
-    };
-  };
 
   # ytqueue retention prune (ADR-0042 follow-up): daily, defensively-scoped eviction of aged downloads from the
   # NAS media tree. `transientTargets` is the prune's SAFETY ALLOWLIST — only these named subfolders under
@@ -1041,8 +1014,9 @@
   # file's mtime to the video's UPLOAD date (the format string has non-merged fallbacks), which would evict a
   # freshly-downloaded old video immediately; ctime is always when the file landed = true "keep N days after
   # download". The download-archive (dedups re-submits) lives on /config (NVMe), OUTSIDE the target, so a prune
-  # never triggers a re-download. On an eviction, poke Jellyfin (the #382 rescan is -newer-based and won't fire
-  # on deletions), reusing the same sops key + srv_acc_jellyfin grant.
+  # never triggers a re-download. On an eviction, poke Jellyfin directly — the prune KNOWS it deleted something,
+  # so it says so immediately rather than waiting on the doorbell's daily backstop (ADR-0064) — reusing the same
+  # sops key + srv_acc_jellyfin grant.
   systemd.services.ytqueue-prune =
     let
       transientTargets = [ { dir = "Youtube"; days = 60; } ];
@@ -1156,6 +1130,14 @@
   # gitlab-users reconciler builds the project hook's URL from it (gitlab-hooks.env below). It is a
   # URL-path secret, so it must never reach a flow's LOG or a git-tracked .nix file.
   sops.secrets."edgewalk_webhook_key".sopsFile = ../../app/edgewalk-ci/secrets.yaml;
+  # media-rescan (ADR-0064; sops app/media-rescan/secrets.yaml, both base64, created encrypt-only —
+  # no YubiKey). A DEDICATED Jellyfin API key named "media-rescan" (revocable in Jellyfin's dashboard
+  # without touching the prune's separate jellyfin_refresh_api_key), plus the doorbell's webhook key.
+  # The webhook key has TWO consumers and ONE value: the kestra pod declares the trigger with it, and
+  # nextcloud-webhooks.nix builds the registered hook URL from it (nextcloud-hooks.env below) — so the
+  # ends cannot drift. It is a URL-PATH secret: never let it reach a flow log or a git-tracked file.
+  sops.secrets."media_jellyfin_api_key".sopsFile = ../../app/media-rescan/secrets.yaml;
+  sops.secrets."media_webhook_key".sopsFile = ../../app/media-rescan/secrets.yaml;
   # update-train (ADR-0049): the manamesh-train fine-grained GitHub PAT (base64; repo-scoped,
   # Contents+PRs+Workflows RW, Actions RO; renews ~2027-07 alongside the taskmesh set). Rendered
   # below as SECRET_TRAIN_GITHUB_TOKEN; consumed ONLY by the update-train flow's decide step.
@@ -1181,6 +1163,8 @@
     SECRET_MAILMESH_CALENDAR_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_calendar_refresh_token"}
     SECRET_EDGEWALK_GITLAB_TOKEN=${config.sops.placeholder."edgewalk_gitlab_token"}
     SECRET_EDGEWALK_WEBHOOK_KEY=${config.sops.placeholder."edgewalk_webhook_key"}
+    SECRET_MEDIA_JELLYFIN_API_KEY=${config.sops.placeholder."media_jellyfin_api_key"}
+    SECRET_MEDIA_WEBHOOK_KEY=${config.sops.placeholder."media_webhook_key"}
   '';
 
   # The SAME webhook key, for the OTHER end: the gitlab-users reconciler (gitlab-users.nix) asserts the
@@ -1189,6 +1173,18 @@
   # drift apart (one sops value, no second copy to rotate).
   sops.templates."gitlab-hooks.env".content =
     "EDGEWALK_WEBHOOK_KEY_B64=${config.sops.placeholder."edgewalk_webhook_key"}";
+
+  # The media-rescan doorbell's OTHER end (ADR-0064), the gitlab-hooks.env shape: nextcloud-webhooks.nix
+  # asserts the webhook_listeners rows, whose uri embeds this key, and needs the NC admin password to
+  # reach the OCS API. Rendered base64 exactly as Kestra's SECRET_* convention stores it — the unit
+  # base64 -d's it when composing the URL, so one sops value feeds both ends with nothing to re-rotate.
+  # ⭐ No restartUnits (the gitlab-hooks.env precedent): a key rotation re-renders this file but does
+  # NOT re-run the reconciler, so rotation means `systemctl start nextcloud-webhooks` by hand. That is
+  # written down in app/media-rescan/README.md rather than paid for on every unrelated switch.
+  sops.templates."nextcloud-hooks.env".content = ''
+    MEDIA_WEBHOOK_KEY_B64=${config.sops.placeholder."media_webhook_key"}
+    NC_ADMIN_PASSWORD=${config.sops.placeholder."nextcloud_admin_password"}
+  '';
 
   manamesh.pods.kestra = {
     enable = true;

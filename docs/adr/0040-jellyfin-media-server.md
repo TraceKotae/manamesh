@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-06-26
 - Deciders: Daniel
+- Amended by [0064](0064-media-rescan-doorbell.md) (2026-08-02) — how the library learns it changed: the host-side 5-minute NFS poll is replaced by a Kestra doorbell (Nextcloud + YTPTube ring it) plus a daily full-reconcile backstop. Jellyfin's own inotify monitor still cannot see NFS writes; only the compensator's shape changed.
 - Amended: 2026-07-23 — the Alternatives' "clean follow-up" landed: the app container is **non-root**
   (dedicated uid 1200 + host `render`-group membership via `group_add: 303`, ADR-0039's per-pod opt-in
   contract; `/var/lib/jellyfin` tmpfiles-owned 1200 with a `Z` re-own of the pre-hardening tree). The

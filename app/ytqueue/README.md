@@ -56,8 +56,9 @@ retention — **Youtube = 60d** (`Movies/` is permanent, never touched). Notes:
   `ctime` is the moment the file landed on disk, so retention always means "keep N days **after download**."
 - **Safety.** Runs as root over the `no_root_squash` NFS mount: hardcoded paths, `-mindepth 1`, a `-d` guard,
   and only the allowlisted subfolders — never the `/tank/media` parent.
-- **Jellyfin.** On an eviction it POSTs `/Library/Refresh` (reusing the rescan's key + grant) so removed items
-  drop from the library (the periodic rescan is `-newer`-based and won't fire on deletions).
+- **Jellyfin.** On an eviction it POSTs `/Library/Refresh` directly (its own sops key + the `srv_acc_jellyfin`
+  grant) so removed items drop from the library immediately — the prune knows it deleted something, so it says
+  so rather than waiting on the media-rescan backstop's daily tick (ADR-0064).
 - **Re-downloads.** `archive.log` (on `/config`, outside the prune target) survives a prune, so re-submitting a
   pruned URL is a **no-op** (yt-dlp treats it as already-downloaded). To deliberately re-pull, first remove its
   line from `/var/lib/ytqueue/config/archive.log`.

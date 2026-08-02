@@ -45,9 +45,52 @@ Watch with `docker logs -f nextcloud-app`.
   rebuilds the image and the bot opens `pin/nextcloud` rewriting **both** the `app` and `cron` image
   lines in one pass — so they always share the **same** digest (a version skew between them re-triggers
   the upgrade path). Don't hand-edit one line.
-- ffmpeg is the ONLY addition — deliberately **no** ghostscript (no PDF previews) and **no** libreoffice
-  (no office previews). Preview *config* (providers incl. video, on-demand) lives in
+- ffmpeg is the ONLY package addition — deliberately **no** ghostscript (no PDF previews) and **no**
+  libreoffice (no office previews). Preview *config* (providers incl. video, on-demand) lives in
   `hosts/msa2/nextcloud-previews.nix`. See ADR-0036.
+- The image also ships **one entrypoint hook** (`hooks/before-starting/`) — see below.
+- **Both** the Dockerfile and `hooks/**` are image inputs, so `.gitlab-ci.yml` gates the build on
+  either changing. Adding another COPYed asset means adding its path to both `changes:` blocks.
+
+## The webhook mesh-delivery hook (ADR-0064)
+
+`hooks/before-starting/10-webhook-local-address.sh` patches one line into
+`apps/webhook_listeners/lib/BackgroundJobs/WebhookCall.php`, adding the per-request
+`'nextcloud' => ['allow_local_address' => true]` option to the delivery call.
+
+**Why it must exist:** Nextcloud's HTTP client refuses "local" destinations, and
+`OC\Net\IpAddressClassifier` counts `100.64.0.0/10` — the CGNAT block the whole NetBird mesh lives in
+— as local. Unpatched, every delivery to `kestra.manamesh.org` dies *inside the client* with
+`LocalServerException: … violates local access rules`, so the media-rescan doorbell never rings.
+Measured on live NC 34.0.2.1 (2026-08-02), then re-measured patched: the POST reaches kestra-nginx
+from the pod's mesh IP.
+
+**Why not the global flag:** `allow_local_remote_servers` is the only *other* escape in
+`OC\Security\RemoteHostValidator` — Nextcloud has **no** per-host outbound allowlist (unlike GitLab's
+`outbound_local_requests_whitelist`, which ADR-0047 used for the same problem; confirmed against the
+NC 34 admin manual and the shipped source). `trusted_domains` / `trusted_proxies` / `trusted_servers`
+are all *inbound* controls and are irrelevant here. Flipping the global flag would open every local
+address — the LAN, the omada gateway, every sibling pod — to every HTTP client in the instance,
+including user-supplied URLs. One narrow grant beats one broad one.
+
+**Why a runtime hook rather than a build-time `RUN sed`:** the tree that executes is the persistent
+`/var/www/html` bind mount, not the image's `/usr/src/nextcloud`. The entrypoint rsyncs src → html on
+install and on every version upgrade, which would silently revert a baked patch at the next major.
+`before-starting` runs *after* that rsync on every container start, so the patch re-applies itself.
+
+**Operational notes:**
+
+- The `cron` container never runs the hook (its entrypoint is `/cron.sh`, no hook support) — and it
+  is the container that actually delivers webhooks. It doesn't need to: both mount the same
+  `/var/lib/nextcloud/html`, so patching from `app` patches the code `cron` runs.
+- **Failure is FATAL by design.** If a future Nextcloud refactors the call and the anchor stops
+  matching, the hook exits non-zero and the container fails to start — which the deploy loop covers
+  by rolling back to the previous generation, so Nextcloud keeps serving on the last-good image. The
+  alternative (skip quietly) would leave the doorbell dead while the daily backstop kept the Gatus
+  heartbeat green: broken *and* invisible. A patch that produces unparseable PHP is never installed —
+  `php -l` gates the write.
+- **After an NC major upgrade, check for it:** `docker logs nextcloud-app | grep adr0064` should say
+  `applied` or `already applied`. It is also the first thing to check if media rescans go quiet.
 
 ## Backup (ADR-0011 / onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 

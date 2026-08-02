@@ -51,6 +51,11 @@ services:
       # games reaper (ADR-0045 cycle 3): pin ntfy's mesh IP for the WORKER's stop-announcement
       # push (TLS wants the name; same belt-over-DNS rationale). Re-pin on ntfy re-enrollment.
       - "ntfy.manamesh.org:100.94.40.26"
+      # media-rescan (ADR-0064): pin Jellyfin's mesh IP for the WORKER's /Library/Refresh POST
+      # (srv_acc_jellyfin -> scar_jellyfin:443, #734). Same belt-over-DNS rationale as above — a
+      # negative-cached NXDOMAIN at pod start must not silently break every rescan until a bounce.
+      # Re-pin on jellyfin re-enrollment.
+      - "jellyfin.manamesh.org:100.94.209.4"
     volumes:
       - nb-state:/var/lib/netbird        # persist the peer identity across down/up
     restart: unless-stopped
@@ -237,6 +242,15 @@ services:
       # in seconds instead of waiting for the daily backstop poll. Same SECRET_* base64 mechanism; the
       # exec sandbox never sees it (the trigger is evaluated server-side).
       SECRET_EDGEWALK_WEBHOOK_KEY: "${SECRET_EDGEWALK_WEBHOOK_KEY:?set SECRET_EDGEWALK_WEBHOOK_KEY (sops edgewalk_webhook_key; base64)}"
+      # media-rescan (ADR-0064; sops app/media-rescan/secrets.yaml, both base64). The Jellyfin key is
+      # a DEDICATED "media-rescan" API key used by the rescan flow's WORKER-side /Library/Refresh POST
+      # ({{ secret('MEDIA_JELLYFIN_API_KEY') }}) — separate from the host prune's key so either can be
+      # revoked alone. The webhook key is the shared secret in the doorbell's URL path, declared by
+      # media-rescan-hook as its trigger `key`; Nextcloud's webhook_listeners rows and YTPTube's
+      # notification target POST to it over the mesh (srv_acc_kestra, #734). The exec sandbox sees
+      # neither (worker-JVM tasks and a server-side trigger).
+      SECRET_MEDIA_JELLYFIN_API_KEY: "${SECRET_MEDIA_JELLYFIN_API_KEY:?set SECRET_MEDIA_JELLYFIN_API_KEY (sops media_jellyfin_api_key; base64)}"
+      SECRET_MEDIA_WEBHOOK_KEY: "${SECRET_MEDIA_WEBHOOK_KEY:?set SECRET_MEDIA_WEBHOOK_KEY (sops media_webhook_key; base64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:

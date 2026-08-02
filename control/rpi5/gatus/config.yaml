@@ -642,6 +642,29 @@ external-endpoints:
       - type: email
       - type: ntfy
 
+  # media-rescan (ADR-0064) replaced the 5-minute host poll that kept Jellyfin's library current.
+  # Losing it silently would be invisible in exactly the way the old timer never was: nobody notices
+  # "my upload isn't in Jellyfin" until they go looking. One heartbeat covers everything that can go
+  # quiet — kestra down, the flow broken or unscheduled, jellyfin unreachable, the API key revoked.
+  #
+  # Sized like edgewalk-archive, for the same reason and by the same arithmetic: the doorbell is the
+  # primary path but the DAILY 07:20 Berlin backstop is the only guaranteed tick, and a Berlin-local
+  # daily cron stretches to ~25h across a DST transition. 28h clears that edge and still catches a
+  # genuinely dead rescan path inside about a day. Webhook-driven runs push the same heartbeat, so
+  # ordinary uploads keep it armed between daily ticks.
+  #
+  # ⭐ This interval and the flow's cron are ONE decision in two files — move them together
+  # (app/kestra-flows/media-rescan.yaml, the `backstop` trigger). Sizing this below the cron's own
+  # period would page every single morning.
+  - name: media-rescan
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 28h
+    alerts:
+      - type: email
+      - type: ntfy
+
   # games-reaper ticks */10 around the clock; 25m = ~2 missed ticks. Fail-open stays the design
   # (kestra down = servers idle until hand-stopped) — now it pages instead of hiding.
   - name: games-reaper

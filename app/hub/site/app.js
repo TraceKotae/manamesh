@@ -143,7 +143,6 @@ const TIMERS = {
   "recording-ingest.timer": {},
   "tts-lane-reporter.timer": {},
   "ytqueue-lane-reporter.timer": {},
-  "ytqueue-jellyfin-rescan.timer": {},
   "ytqueue-prune.timer": {},
   "logrotate.timer": {},
   "systemd-tmpfiles-clean.timer": {},

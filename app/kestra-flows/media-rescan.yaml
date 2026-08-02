@@ -1,0 +1,85 @@
+# media-rescan (ADR-0064) — poke Jellyfin to rescan the /tank/media library.
+#
+# THE ONE RESCAN JOB. Jellyfin's /Library/Refresh is a FULL-library reconcile — it walks the whole
+# tree and picks up everything new, changed, and gone — so every trigger runs this same flow and a
+# doorbell ring carries no payload worth reading (Daniel 2026-08-02: "the webhook can run the same
+# job as the 24h job — some overhead is fine"). Replaces the host-side ytqueue-jellyfin-rescan
+# timer, which walked all of /tank/media over NFS every 5 minutes forever to answer "did anything
+# change?" — the media analogue of the edgewalk poll this pattern already killed (ADR-0047).
+#
+# Two doorbells ring the hook flow (media-rescan-hook -> this, wait:false):
+#   * Nextcloud webhook_listeners — file events on the "Media" external storage, delivered by the
+#     cron container's background jobs (<=5 min after the event; hosts/msa2/nextcloud-webhooks.nix).
+#   * YTPTube — ITEM_COMPLETED/(MOVED/DELETED) notifications the moment a download lands
+#     (in-app target, app/media-rescan/README.md).
+# Direct host writes bypass both (tts audiobooks onto tank/media/audiobooks; hand-managed files):
+# the daily backstop below is what picks those up — and everything a lost delivery ever misses.
+id: media-rescan
+namespace: manamesh
+
+concurrency:
+  limit: 1          # a burst of doorbell rings must collapse, not queue: every run is the same
+  behavior: CANCEL  # full reconcile, so the one already RUNNING does the burst's work. A file that
+                    # lands mid-scan can slip that scan AND have its ring dropped here — accepted,
+                    # exactly like edgewalk: the next ring or the daily backstop picks it up.
+
+triggers:
+  # ONCE PER DAY, 07:20 Berlin — the BACKSTOP, not the primary path (the ADR-0047 shape). Berlin-local
+  # so it keeps its meaning across DST; after the 03-04 UTC kopia/WAN-blip window, clear of
+  # edgewalk-artifacts' 07:00 so the two daily reconciles don't contend for the worker.
+  #
+  # ⭐⭐ COUPLED TO THE GATUS DEAD-MAN: control/rpi5/gatus/config.yaml sizes services_media-rescan to
+  # 28h (24h cron period + DST stretch). Changing this cron WITHOUT that interval pages every morning.
+  - id: backstop
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "20 7 * * *"
+    timezone: Europe/Berlin
+    # A missed slot is worth NOTHING to a reconciler — the next run reads the same live tree, only
+    # fresher. Kestra's default replays every missed slot (the #546 storm). NONE waits for the next
+    # real tick.
+    recoverMissedSchedules: NONE
+
+tasks:
+  # Jellyfin's full-library scan. Worker JVM (the mesh is worker-only): kestra sidecar ->
+  # scar_jellyfin:443 via srv_acc_jellyfin (#734); the name is extra_hosts-pinned in
+  # app/kestra/compose.yaml (belt over mesh DNS, the gitlab/ntfy precedent). The API key is a
+  # DEDICATED "media-rescan" Jellyfin key (sops media_jellyfin_api_key) — revocable in Jellyfin's
+  # dashboard without touching the host prune poke's separate key.
+  - id: refresh
+    type: io.kestra.plugin.core.http.Request
+    uri: "https://jellyfin.manamesh.org/Library/Refresh"
+    method: POST
+    headers:
+      Authorization: "MediaBrowser Token={{ secret('MEDIA_JELLYFIN_API_KEY') }}"
+    retry: # jellyfin briefly refuses during its own deploy bounce / msa2 patch window
+      type: constant
+      interval: PT1M
+      maxAttempt: 3
+
+  # A green cycle arms the dead-man's-switch (services_media-rescan, 28h). One signal covers
+  # everything silent: kestra down, this flow broken or unscheduled, jellyfin unreachable, the key
+  # revoked. A doorbell-triggered run pushes the same heartbeat — uploads keep it armed between
+  # daily ticks, exactly like edgewalk-archive's.
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_media-rescan/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+# Structural failure (jellyfin unreachable after retries, key revoked) -> the estate Kestra room +
+# an immediate red push. Without this a dead rescan path would be a silent WARNING-class nothing
+# until the heartbeat starved a day later.
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ media-rescan FAILED — https://kestra.manamesh.org/ui/executions/manamesh/media-rescan/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_media-rescan/external?success=false&error=media-rescan%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"

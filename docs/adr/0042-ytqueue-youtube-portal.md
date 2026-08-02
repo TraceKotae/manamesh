@@ -4,6 +4,7 @@
 - Date: 2026-06-30
 - Deciders: Daniel
 - Amended: 2026-07-22 — the wedged-lane alarm is built: `hosts/msa2/ytqueue-lane-reporter.nix` reads YTPTube's SQLite every ~5 min and pushes Gatus `services_ytqueue-lane` (16m heartbeat DMS; email+ntfy — the estate alert path, upgrading the sketched bare-ntfy idea)
+- Amended by [0064](0064-media-rescan-doorbell.md) (2026-08-02) — the `ytqueue-jellyfin-rescan` 5-minute `find -newer` timer this ADR shipped is **removed**: YTPTube now rings a Kestra doorbell on `ITEM_COMPLETED` (instant, and it covers deletions, which `-newer` structurally could not), with a daily backstop behind it. The age-prune keeps its own direct `/Library/Refresh` poke.
 
 ## Context
 

@@ -3,11 +3,11 @@
 # OC\Preview\Movie video-preview provider (docs/adr/0036). Included by the ROOT
 # .gitlab-ci.yml of the monorepo mirror (ADR-0025).
 #
-# The ONLY image input is the Dockerfile (the image is FROM + apt, nothing is COPYed),
-# so both jobs gate on `app/nextcloud/Dockerfile` ALONE — a compose.yaml / nginx.conf /
-# php-fpm-tuning edit must NOT rebuild a byte-identical image (ADR-0031 §Churn). There
-# is intentionally NO :test stage (nothing to unit-test); if a COPYed asset is ever
-# added, add its path to BOTH `changes:` blocks below.
+# The image inputs are the Dockerfile PLUS the entrypoint hooks it COPYs (hooks/, ADR-0064),
+# so both jobs gate on exactly those paths — a compose.yaml / nginx.conf / php-fpm-tuning
+# edit must NOT rebuild a byte-identical image (ADR-0031 §Churn), while a hook edit MUST
+# (it changes what ships). There is intentionally NO :test stage (nothing to unit-test); if
+# another COPYed asset is ever added, add its path to BOTH `changes:` blocks below.
 #
 # Tag = short commit SHA (deterministic, never :latest). The digest is bumped by the CI
 # pin-bot (ADR-0031, nextcloud:pin below) — a GitHub pin-PR you merge. The NC version is
@@ -26,6 +26,7 @@ nextcloud:build:
       changes:
         paths:
           - app/nextcloud/Dockerfile
+          - app/nextcloud/hooks/**/*
   before_script:
     # GitLab 19 CI_JOB_TOKEN is a JWT — username/password JSON, NOT base64.
     - mkdir -p ~/.docker
@@ -50,3 +51,4 @@ nextcloud:pin:
       changes:
         paths:
           - app/nextcloud/Dockerfile
+          - app/nextcloud/hooks/**/*

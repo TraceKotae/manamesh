@@ -1,0 +1,56 @@
+# media-rescan-hook (ADR-0064) — the DOORBELL for the media-rescan flow.
+#
+# Two ringers POST here over the mesh (srv_acc_kestra -> scar_kestra:443, #734):
+#   * Nextcloud's webhook_listeners rows (asserted by hosts/msa2/nextcloud-webhooks.nix) — file
+#     events on the "Media" external storage, scoped server-side to /<uid>/files/Media/ paths;
+#   * YTPTube's notification target — a download just landed in /tank/media
+#     (ITEM_COMPLETED/MOVED/DELETED; in-app config, app/media-rescan/README.md).
+#
+# ⭐ THE PAYLOAD IS A DOORBELL, NOT A DATA SOURCE (the edgewalk-artifacts-hook principle). The two
+# ringers send entirely different bodies and nothing downstream reads either: media-rescan is a
+# full-library reconcile, so a malformed, replayed, or hostile body can at worst cause an extra
+# scan, never a wrong one. That is also why — unlike the edgewalk doorbell — there is NO filter
+# task here: both ringers are already scoped at the source to "the media tree changed", so every
+# delivery that arrives is a legitimate reason to scan. The webhook KEY in the URL path is the
+# authentication (no basic-auth on this endpoint); the mesh ACL restricts the source to two pod
+# peers on top.
+#
+# ⭐⭐ NO `conditions:` on the trigger, EVER: Kestra answers a non-matching webhook event with HTTP
+# 409, not the documented 204 (measured on v1.3.29) — the trap that would let a sender's
+# failure-tracking disable a hook. Filters belong in tasks; this flow just answers 200.
+id: media-rescan-hook
+namespace: manamesh
+
+# ⭐ NO `concurrency:` block on purpose. This flow must ACCEPT every delivery — a queued or
+# cancelled execution would answer non-2xx. The debounce lives downstream: media-rescan's own
+# `concurrency: limit 1 / CANCEL` collapses a burst of rings into one full scan.
+
+triggers:
+  - id: hook
+    type: io.kestra.plugin.core.trigger.Webhook
+    # URL: https://kestra.manamesh.org/api/v1/executions/webhook/manamesh/media-rescan-hook/<key>
+    # sops media_webhook_key -> SECRET_MEDIA_WEBHOOK_KEY. The same sops value builds the URL on
+    # both ringer ends (nextcloud-hooks.env; the YTPTube target), so the ends can never drift.
+    key: "{{ secret('MEDIA_WEBHOOK_KEY') }}"
+
+tasks:
+  # wait:false — answer the ringer immediately (a Jellyfin full scan can take minutes; NC's
+  # delivery job and YTPTube's notifier both deserve a fast 200). Failures surface on the child's
+  # own errors: (Matrix + the services_media-rescan heartbeat), not through this response.
+  - id: rescan
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: media-rescan
+    wait: false
+
+# A structural failure HERE (bad Pebble, subflow not found) is invisible to the ringer by design —
+# it already got its 200 — so it must be loud somewhere: the estate Kestra room. Deliberately NOT
+# the services_media-rescan heartbeat: that endpoint means "the rescan cycle is alive", and the
+# daily backstop is what legitimately arms it (the edgewalk-artifacts-hook reasoning, verbatim).
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ media-rescan-hook FAILED — https://kestra.manamesh.org/ui/executions/manamesh/media-rescan-hook/{{ execution.id }}"

@@ -9,6 +9,7 @@
     ./ci-runner.nix     # build-gate runner (ADR-0024 — SUPERSEDED by ADR-0057; drained below, module removal after the nixci soak)
     ./gitlab-mirror.nix # one-way monorepo mirror into in-house GitLab (ADR-0025)
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
+    ./nextcloud-webhooks.nix # declarative NC webhooks: Media file events -> the media-rescan doorbell (ADR-0064)
     ./nextcloud-previews.nix # server-side preview providers (images+video, on-demand) for the laptop fleet (ADR-0036)
     ./recording-ingest.nix # share -> campaign-repo session branches (Phase 8 item 2)
     ./matrix-users.nix # declarative Matrix accounts — same access-matrix split (ADR-0029)
