@@ -14,9 +14,20 @@
 # This Pi is the SINGLE applier — do not also run tofu from nixmain (state would split).
 set -euo pipefail
 REPO=/var/lib/manamesh/repo
+LOCK=/run/manamesh/tofu.lock
 export GIT_SSH_COMMAND="ssh -i /root/.ssh/manamesh-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/root/.ssh/known_hosts_github -o StrictHostKeyChecking=yes"
 export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
 export PATH="$PATH:/usr/local/bin:/opt/opentofu"
+
+# Take the reconcile loop's lock (ADR-0022) before touching the repo or state. The
+# loop skips its tick when this is held; we WAIT instead — a drift check or manual
+# apply runs after the loop finishes, it must not fail on the collision. (Boot fires
+# both at once: the plan timer is Persistent= and the loop is OnBootSec=2min — the
+# 2026-08-02 reboot raced them into a state-lock failure.) fd 9 stays open across
+# the exec below, so the lock covers the whole tofu run.
+mkdir -p /run/manamesh
+exec 9>"$LOCK"
+flock -w 300 9 || { echo "manamesh-tofu: still locked after 300s ($LOCK) — reconcile mid-flight? try again" >&2; exit 1; }
 
 git -C "$REPO" pull --quiet --ff-only origin deploy
 cd "$REPO"
