@@ -11,9 +11,9 @@ change is between "merged" and "on the wall": the update train, the CI gate on
 sleep), and the Omada network card. Hand-rolled static page in the ADR-0058 games
 mold — vanilla JS, no build step, no upstream, no update lane (`site/` is the whole
 UI). Job curation (labels + what counts as plumbing) lives in `site/app.js` on
-purpose: tweaks ride the ETag
-self-reload to the wall, never a host switch; the renderer already understands the
-future `kestra_jobs` and `nixci` feeds, so those land collector-side only.
+purpose: tweaks ride the ETag self-reload to the wall, never a host switch. That has
+paid off twice — the Kestra feed and then the CI feed each landed **collector-side
+only**, because the renderer had been written to their shape in advance.
 
 - **No app container, and one capability — not a credential (ADR-0067).** The panel stopped
   being read-only when the agenda page gained a *close this task* button. What the pod holds
@@ -54,8 +54,11 @@ future `kestra_jobs` and `nixci` feeds, so those land collector-side only.
   (each payload carries `collected_at`), an offline banner covers a dead pod/mesh hop,
   and the page self-reloads when index.html's ETag changes — a merged PR reaches the
   wall without anyone touching it.
-- **Secrets**: `app/hub/secrets.yaml` — `hub_nb_setup_key` only (the sidecar's one-off
-  enrollment key; spent after first use).
+- **Secrets**: `app/hub/secrets.yaml` holds two, and neither is a third-party
+  credential — `hub_nb_setup_key` (the sidecar's one-off enrollment key, spent after
+  first use) and `agenda_control_token` (ADR-0067's capability: one bearer opening one
+  verb on `agenda-control`, injected by nginx server-side so the browser never sees it).
+  Every token that could be replayed against a SaaS or the estate lives on msa2.
 - Backup-exempt: fully git-reconstructible (config-only, no state).
 
 ## §design — the panel reads as a load dashboard
@@ -179,9 +182,11 @@ for timed ones.
 The kiosk's resting page is the home screen, so any other page **returns home after 60
 minutes idle**. Gated on the wall alone — a desktop tab that yanks itself home would be
 obnoxious — via `?wall=1` in wallpi's kiosk URL, stashed in `sessionStorage` so it
-survives navigation between hub pages. ⚠️ **That gate needs a one-line change in the
-`TraceKotae/wallpi` repo** (kiosk URL → `https://hub.manamesh.org/?wall=1`); until it
-lands the pages behave normally and simply never auto-return.
+survives navigation between hub pages. The other half of that gate lives in
+`TraceKotae/wallpi` (`modules/kiosk.nix`) and landed in its #8: the **browser** opens
+`https://hub.manamesh.org/?wall=1` while the readiness gate keeps probing the bare URL,
+so the marker never gates whether the kiosk starts. A desktop viewer never sets it and
+is never affected.
 
 Six devices for six kinds of data, so the eye can tell them apart at distance: **dials**
 (capacity), **the spine** (discrete health — one tooth per Gatus check, gapped where the
@@ -196,7 +201,8 @@ The wall has no mouse, so labwc parks a pointer over the clock at every session 
 and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves
 (`pointerType === "mouse"` — touch must not count, or the first tap restores it for
 good). That covers the browser surface, which on the kiosk is the whole screen; the
-compositor-side counterpart is labwc `HideCursor` at startup on wallpi, still open.
+compositor-side counterpart — labwc `HideCursor` at session start, for the surfaces
+this page does not own — landed in `TraceKotae/wallpi` #6 and is live.
 
 Type scale follows three reading distances: the band at 3 m, the column legends at ~1 m,
 the tables when you walk up and touch it. `site/fonts/` carries five IBM Plex subsets
