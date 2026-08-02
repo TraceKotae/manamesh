@@ -80,14 +80,37 @@ triggers:
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "0 7 * * *"
     timezone: Europe/Berlin
-    # ⭐ A missed poll is worth NOTHING to a poller — the next tick reads the same live GitLab state,
-    # only fresher. Kestra's default replays every missed slot (RecoverMissedSchedules.ALL), which
-    # turns any period of slow or skipped runs into a catch-up storm afterwards. Seen exactly that on
-    # 2026-07-20: while each run took ~45 min (the dedup bug, #545) `concurrency: CANCEL` dropped the
-    # overlapping ticks, and the moment runs got fast again the trigger began replaying the whole day
-    # from 00:15 Berlin at ~42 s/slot — ~70 slots × 32 no-op subflows, each spawning a container, for
-    # zero archived bytes. NONE simply waits for the next real tick.
-    recoverMissedSchedules: NONE
+    # ⭐⭐ LAST, and the flip from NONE is a CONSEQUENCE of the daily cadence above — the two settings
+    # must move together. The old reasoning is kept here precisely because it is what stopped applying:
+    #
+    #   at */15 — Kestra's default (ALL) replays EVERY missed slot, which turns any slow patch into a
+    #   catch-up storm. Seen exactly that on 2026-07-20: while each run took ~45 min (the dedup bug,
+    #   #545) `concurrency: CANCEL` dropped the overlapping ticks, and the moment runs got fast again
+    #   the trigger replayed the whole day from 00:15 Berlin at ~42 s/slot — ~70 slots × 32 no-op
+    #   subflows, each spawning a container, for zero archived bytes. And a dropped slot cost only
+    #   15 minutes, so NONE was free.
+    #
+    # BOTH halves invert at 1 tick/day. Replaying now means AT MOST one slot — and `concurrency:
+    # CANCEL` collapses even that if a webhook already started a run — while DROPPING one costs a full
+    # 24h of backstop cover, which is the entire point of this trigger.
+    #
+    # Proven 2026-08-02: msa2 was powered off through a storm 22:55Z→07:50Z, the 05:00Z (07:00 Berlin)
+    # slot passed while it was down, and NONE advanced straight to the next day — so the estate had no
+    # backstop poll AT ALL that day. LAST replays only the most recent missed slot on recovery, which
+    # is exactly a backstop's job. It is NOT a return to ALL: a week of downtime still yields one run.
+    #
+    # ⭐⭐ THIS IS A DELIBERATE EXCEPTION to the estate-wide "NONE on every clock trigger" convention,
+    # and the axis is NOT cadence — do not "fix" the other flows to match. It is RECONCILER vs
+    # TIME-SENSITIVE DELIVERY:
+    #   * THIS flow re-reads live GitLab state and archives whatever is missing, so a run at 09:50
+    #     after a 07:00 outage is worth exactly as much as the 07:00 run would have been. Replaying
+    #     is free and the work is owed.
+    #   * calendar-agenda (35 6), updates-briefing (37 6) and gmail-sort's (33 6) digest are MORNING
+    #     REPORTS. Replaying one at 10:00 delivers a briefing whose moment has passed — worse than
+    #     skipping. They keep NONE, correctly.
+    # games-reaper / taskmesh-sync / update-train keep NONE for the original reason: they tick often
+    # enough that the next slot is minutes away.
+    recoverMissedSchedules: LAST
 
 tasks:
   # 1) SUCCESSFUL JOBS, newest first (WORKER JVM, over the mesh; srv_acc_gitlab).
