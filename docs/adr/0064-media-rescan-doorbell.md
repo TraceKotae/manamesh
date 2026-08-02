@@ -82,8 +82,10 @@ own image.**
   (two-node, `$or` over `event.source.path` / `event.target.path`).
 - **Ringer 2 — YTPTube**: a notification target on `ITEM_COMPLETED`/`MOVED`/`DELETED`, configured
   in-app (`app/media-rescan/README.md`) since YTPTube's config is not declarative (ADR-0042).
-- **Backstop**: a daily **07:20 Berlin** schedule with `recoverMissedSchedules: NONE` — a missed slot
-  is worth nothing to a reconciler, the next run reads the same live tree only fresher. This is what
+- **Backstop**: a daily **07:20 Berlin** schedule with `recoverMissedSchedules: LAST` — the
+  edgewalk-artifacts setting (ADR-0047, #737) for the same reason. Precisely *because* this is a
+  reconciler, a replayed run is worth full value, so a slot missed during a reboot is **owed**, not
+  skipped; dropping it would cost a full 24h of cover silently, under the 28h heartbeat. This is what
   covers direct host writes, restore-from-trash, and any lost delivery.
 - **The Nextcloud bypass** ships as an entrypoint hook in our existing custom image
   (`app/nextcloud/hooks/before-starting/`), adding `'nextcloud' => ['allow_local_address' => true]` to

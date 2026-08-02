@@ -34,10 +34,25 @@ triggers:
     type: io.kestra.plugin.core.trigger.Schedule
     cron: "20 7 * * *"
     timezone: Europe/Berlin
-    # A missed slot is worth NOTHING to a reconciler — the next run reads the same live tree, only
-    # fresher. Kestra's default replays every missed slot (the #546 storm). NONE waits for the next
-    # real tick.
-    recoverMissedSchedules: NONE
+    # ⭐⭐ LAST, matching edgewalk-artifacts (#737) — the estate's other daily RECONCILER backstop, and
+    # the same reasoning applies unchanged. Kestra's default (ALL) replays every missed slot, which at
+    # a sub-daily cadence turns a slow patch window into a catch-up storm (the #545/#546 lesson). At
+    # 1 tick/day that inverts on both halves: replaying is AT MOST one slot — and the `concurrency:
+    # CANCEL` above collapses even that if a doorbell run is already scanning — while DROPPING one
+    # costs a full 24h of backstop cover, which is the entire point of this trigger.
+    #
+    # NONE would also fail SILENTLY here: a slot missed during a reboot pushes the next run ~24h out,
+    # comfortably under the 28h Gatus heartbeat, so the estate would lose a day of cover with nothing
+    # going red. Proven on 2026-08-02 — msa2 was powered off through a storm 22:55Z→07:50Z and
+    # edgewalk-artifacts' missed slot left it with no backstop at all that day.
+    #
+    # ⭐ The axis is RECONCILER vs TIME-SENSITIVE DELIVERY, not cadence — do not "fix" the other flows
+    # to match. This one re-reads the live tree and refreshes whatever is stale, so a run at 09:50
+    # after a 07:20 outage is worth exactly what the 07:20 run would have been. calendar-agenda /
+    # updates-briefing / gmail-sort's digest are MORNING REPORTS whose moment passes, so they keep
+    # NONE, correctly; games-reaper / taskmesh-sync / update-train keep it because their next slot is
+    # minutes away. LAST is NOT a return to ALL: a week of downtime still yields exactly one run.
+    recoverMissedSchedules: LAST
 
 tasks:
   # Jellyfin's full-library scan. Worker JVM (the mesh is worker-only): kestra sidecar ->
