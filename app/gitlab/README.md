@@ -48,6 +48,7 @@ then **revoke after use** — no admin credential persists):
 | Project access token `monorepo-mirror` | `POST /projects/:id/access_tokens` | `write_repository`, access_level 40 (protected `main`); **expires 2027-06-01** — re-mint + re-sops before then; authenticates as the project bot user, not an admin |
 | Deploy token `msa2-registry-pull` | `POST /projects/:id/deploy_tokens` | `read_registry` only; registry-only identity (no GitLab login); no expiry |
 | Project access token `obsidianai-infra-ro` | `POST /projects/:id/access_tokens` | `read_repository`, access_level 20 (Reporter); obsidianai's READ-ONLY `infra` profile (ADR-0034) — read sibling of the mirror token; **expires ~2027-06**; value sops'd in `app/obsidianai/secrets.yaml` (`obsidianai_infra_read_token`), not here |
+| Project access token `hub-cistats` | `POST /projects/:id/access_tokens` | `read_api`, access_level 20 (Reporter); the hub dashboard's pipeline view (`hosts/msa2/ci-stats.nix`) — the image-build half of every two-phase update, which was otherwise invisible until the train's pin watchdog paged 30 min later. **Expires 2027-08-01**; value sops'd in `secrets/hosts/msa2-cistats.yaml` (`cistats_gitlab_token`), not here. Read-only telemetry over a mirror of already-deployed code |
 
 Both token values live sops-encrypted in `app/gitlab/secrets.yaml`
 (`gitlab_mirror_token`, `gitlab_registry_pull_user`/`_token`); msa2 renders the deploy token

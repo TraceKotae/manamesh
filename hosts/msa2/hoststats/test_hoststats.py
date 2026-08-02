@@ -252,6 +252,15 @@ class TestKestraJobs(unittest.TestCase):
             self.assertEqual(got["running"][0]["flow"], "edgewalk-artifacts")
             self.assertEqual(degraded, [])
 
+    def test_train_state_rides_the_same_relay(self):
+        """The delivery card's train row has no other route into /api/host."""
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"running": [], "next": [],
+                                   "train": {"stop": False, "inflight": {"pr": 768}}})
+            with mock.patch.object(hs, "KESTRA_STATS", path):
+                got = hs.kestra_jobs([])
+            self.assertEqual(got["train"]["inflight"]["pr"], 768)
+
     def test_stale_file_degrades_and_drops_ghost_jobs(self):
         with tempfile.TemporaryDirectory() as d:
             path = self._write(d, {"running": [{"flow": "ghost"}], "next": []}, age_s=700)
@@ -268,7 +277,7 @@ class TestKestraJobs(unittest.TestCase):
             with mock.patch.object(hs, "KESTRA_STATS", path):
                 degraded = []
                 got = hs.kestra_jobs(degraded)
-            self.assertEqual(got, {"running": [], "next": []})
+            self.assertEqual(got, {"running": [], "next": [], "train": None})
             self.assertTrue(any("kestra: curl exit 7" in x for x in degraded))
 
     def test_absent_is_silent(self):
@@ -296,6 +305,95 @@ class TestNasPool(unittest.TestCase):
             got = hs.read_nas_pool(degraded)
         self.assertEqual(got["root"]["used_b"], 3)
         self.assertEqual(degraded, [])
+
+
+class TestCiStats(unittest.TestCase):
+    """The relay half of the delivery card — same contract as the kestra one."""
+
+    def _write(self, d, payload, age_s=0):
+        path = os.path.join(d, "latest.json")
+        json.dump(payload, open(path, "w"))
+        if age_s:
+            t = os.stat(path).st_mtime - age_s
+            os.utime(path, (t, t))
+        return path
+
+    def test_fresh_file_relays_both_systems(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"github": {"running": [{"name": "flake-check"}]},
+                                   "gitlab": [{"project": "manamesh", "running": []}],
+                                   "degraded": []})
+            with mock.patch.object(hs, "CI_STATS", path):
+                degraded = []
+                got = hs.ci_stats(degraded)
+            self.assertEqual(got["github"]["running"][0]["name"], "flake-check")
+            self.assertEqual(got["gitlab"][0]["project"], "manamesh")
+            self.assertEqual(degraded, [])
+
+    def test_stale_file_drops_ghost_runs(self):
+        """A dead collector must not leave a run pulsing on the wall forever."""
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"github": {"running": [{"name": "ghost"}]}}, age_s=700)
+            with mock.patch.object(hs, "CI_STATS", path):
+                degraded = []
+                got = hs.ci_stats(degraded)
+            self.assertIsNone(got)
+            self.assertTrue(any("stale" in x for x in degraded))
+
+    def test_absent_file_is_silent(self):
+        with mock.patch.object(hs, "CI_STATS", "/nonexistent/latest.json"):
+            degraded = []
+            self.assertIsNone(hs.ci_stats(degraded))
+        self.assertEqual(degraded, [])
+
+    def test_collector_notes_are_namespaced(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"github": {}, "gitlab": [],
+                                   "degraded": ["github runs: HTTP 401"]})
+            with mock.patch.object(hs, "CI_STATS", path):
+                degraded = []
+                hs.ci_stats(degraded)
+            self.assertEqual(degraded, ["ci: github runs: HTTP 401"])
+
+
+class TestDeployState(unittest.TestCase):
+    SHA = "0420837ee133d9911fdb77a00c5f0d2e492631c9"
+
+    def test_converged_host_reports_only_applied(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "applied"), "w").write(self.SHA + "\n")
+            with mock.patch.object(hs, "DEPLOY_STATE", d):
+                got = hs.deploy_state()
+        self.assertEqual(got, {"applied": self.SHA, "staged": None,
+                               "staged_since": None, "quarantined": None})
+
+    def test_full_sha_is_never_truncated(self):
+        """Never hand-expand or shorten a sha in the data — a staged-watcher once
+        looped forever on a guessed long form. Shortening is the PAGE's job."""
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "applied"), "w").write(self.SHA)
+            with mock.patch.object(hs, "DEPLOY_STATE", d):
+                self.assertEqual(hs.deploy_state()["applied"], self.SHA)
+
+    def test_reboot_debt_carries_its_clock(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "staged"), "w").write(self.SHA)
+            open(os.path.join(d, "staged_since"), "w").write("1785600000\n")
+            with mock.patch.object(hs, "DEPLOY_STATE", d):
+                got = hs.deploy_state()
+        self.assertEqual(got["staged"], self.SHA)
+        self.assertEqual(got["staged_since"], 1785600000)
+
+    def test_garbage_clock_does_not_crash_the_snapshot(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "staged_since"), "w").write("not-a-number")
+            with mock.patch.object(hs, "DEPLOY_STATE", d):
+                self.assertIsNone(hs.deploy_state()["staged_since"])
+
+    def test_missing_state_dir_is_all_none(self):
+        """A fresh host (or a hand-run before deploy-pull provisioned it)."""
+        with mock.patch.object(hs, "DEPLOY_STATE", "/nonexistent/state"):
+            self.assertEqual(set(hs.deploy_state().values()), {None})
 
 
 class TestEmit(unittest.TestCase):

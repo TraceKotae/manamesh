@@ -3,8 +3,10 @@
 The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and equally
 usable from any `acc_hub` browser: clock (Berlin — hosts run UTC, humans don't) + Gatus
 estate rollup, the **workload card** (running now on top — pulsing, EMPTY when idle —
-fed by the load-relevant queue below it; everything that renders can slow msa2, and an
-unlisted timer self-surfaces amber rather than hide), msa2 vitals, estate storage truth
+fed by the load-relevant queue below it, and since 2026-08-02 by both CI systems too;
+an unlisted timer self-surfaces amber rather than hide), the **delivery card** (where a
+change is between "merged" and "on the wall": the update train, the CI gate on
+`deploy`, and the hosts' next pull), msa2 vitals, estate storage truth
 (msa2 root · nas tank pool · kopia backup pool, the latter cached across the box's
 sleep), and the Omada network card. Hand-rolled static page in the ADR-0058 games
 mold — vanilla JS, no build step, no upstream, no update lane (`site/` is the whole
@@ -27,9 +29,10 @@ future `kestra_jobs` and `nixci` feeds, so those land collector-side only.
   the read feed), so Gatus probes its tokenless `/healthz` by name.
 - **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (30 s timer,
-  `hosts/msa2/hoststats.nix`, schema `hoststats/v2`; it also relays the other boxes'
+  `hosts/msa2/hoststats.nix`, schema `hoststats/v3`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
-  `kopia_box` polled from wt0:8731 with a cached fallback) and
+  `kopia_box` polled from wt0:8731 with a cached fallback, plus the two CI/train
+  feeds behind the delivery card below) and
   `/var/lib/omada-stats/latest.json` (2 min timer, `hosts/msa2/omada-stats.nix`,
   `docs/runbook-omada-stats.md`) and `/var/lib/agenda-stats/latest.json` (5 min timer,
   `hosts/msa2/agenda-stats.nix`, schema `agenda-stats/v1` — the agenda page's calendar +
@@ -37,6 +40,13 @@ future `kestra_jobs` and `nixci` feeds, so those land collector-side only.
   does, because `/api/host` is a 10 s poll and a day's schedule has no business riding
   that cadence) — plus one nginx reverse-proxy of the Pi's Gatus
   statuses (`/api/estate`, the app/status precedent).
+  Two feeds ride INSIDE hoststats rather than earning routes of their own, because
+  they belong beside the running jobs at the same 10 s cadence: `kestra-stats`
+  (running flows, the schedule, and the update train's KV state) and `ci-stats`
+  (GitHub Actions + in-house GitLab pipelines, `hosts/msa2/ci-stats.nix`). The GitHub
+  half deliberately gets **no new secret** — it reuses the train's PAT, whose scopes
+  already include Actions RO, so there is one token to rotate rather than two; the
+  GitLab half has its own `read_api` project token. Neither ever reaches the pod.
   The `/api/*` surface is an explicit four-route allowlist; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
@@ -96,6 +106,45 @@ what rings mean here: a game pod's cpu and memory against **its own cgroup ceili
 closed ring is a server being throttled or nearly OOM-killed. `status.html` keeps Gatus's
 own look — it is upstream software, not ours to restyle.
 
+### the work column: workload, then delivery
+
+Column one answers two questions, so it holds two cards.
+
+The **workload card** is *what the estate is doing*. Since 2026-08-02 that includes
+CI, because both systems that gate a change reaching the estate were invisible here:
+GitHub Actions runs (`hosts/msa2/ci-stats.nix`, relayed through hoststats) and the
+in-house GitLab pipelines that rebuild custom images. A **queued** GitHub run counts
+as running on purpose — nixci is one serial runner, so "waiting for the runner" is the
+honest state of the work, not idleness — and GitLab reports the JOB name where it has
+one, because `build-whisper` says which service is rebuilding and a pipeline number
+does not.
+
+The **delivery card** underneath is *where a change is*. Three standing rows follow the
+pipeline a merge actually walks:
+
+| row | what it answers |
+| --- | --- |
+| **train** | the update train's KV state (ADR-0049/0066) — what is in flight, how far through *its* soak class, or `idle · N queued`. A **stopped** train shows here first: the stop flag does not fail the flow, so its Gatus heartbeat keeps pushing green. |
+| **ci** | `main` versus `deploy`. CI fast-forwards `deploy` only after flake-check passes, so a gap is either a run in flight or a merge that never got its verdict. A red run replaces the row. |
+| **hosts** | the sha this box has APPLIED (`modules/deploy-pull.nix` state files) and **the next pull tick**, read straight off `manamesh-deploy-pull.timer`. That timer renders nowhere in the queue above — every five minutes forever is the definition of plumbing — but "when does my merge reach the hosts" is a real question and this is where it is answered. |
+
+Then a row per **exception**, each of which erases itself when it clears: a quarantined
+sha, an outstanding `pin/<svc>` debt (ADR-0061 §1 — the repo says one image while the
+pod runs another, and nothing else on this panel says so), a failed image build, and
+ADR-0021 reboot debt with its own clock. Exceptions are capped at three plus a count,
+because a panel that prints eight problems has stopped being readable at three metres.
+
+The soak indicator is a **bar, never a ring** — a full soak means a landing *verified*,
+which is good, and in this language a full ring is always bad. It takes the minute
+bar's exact register (2 px, `--live`) because it is the same kind of reading: time
+passing, not capacity filling.
+
+Both cards share **one row budget** (`COLUMN_ROWS` in `app.js`), measured on a 1080p
+wall with the preview harness rather than guessed. When the panel has something urgent
+to say, the schedule is what yields the space — and whatever is cut is *counted*
+(`+N more`), never silently dropped, because a queue that quietly ends reads as the
+whole day.
+
 ### the agenda page (`agenda.html`)
 
 The second full page: **the day**. One source, `/api/agenda`
@@ -134,11 +183,14 @@ survives navigation between hub pages. ⚠️ **That gate needs a one-line chang
 `TraceKotae/wallpi` repo** (kiosk URL → `https://hub.manamesh.org/?wall=1`); until it
 lands the pages behave normally and simply never auto-return.
 
-Five devices for five kinds of data, so the eye can tell them apart at distance: **dials**
+Six devices for six kinds of data, so the eye can tell them apart at distance: **dials**
 (capacity), **the spine** (discrete health — one tooth per Gatus check, gapped where the
 group changes, a failure grows its tooth and names itself), **the trace** (rate over time,
 each direction normalised to its own ceiling, drawn per-segment so a period of saturation
-stays legible in the history), **plain rows** (rankings and inventory), and **the strip** (a day laid out flat — `agenda.html` above).
+stays legible in the history), **plain rows** (rankings and inventory), **the strip** (a
+day laid out flat — `agenda.html` above), and **the bar** (elapsed against a deadline:
+the minute sweep and the train's soak — the one shape whose full state is *good*, which
+is exactly why it may never be drawn as a ring).
 
 The wall has no mouse, so labwc parks a pointer over the clock at every session start
 and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves
@@ -152,6 +204,32 @@ the tables when you walk up and touch it. `site/fonts/` carries five IBM Plex su
 panel is the product; that is the one thing here that needs `font-src 'self'` in the pod
 CSP — **without it `default-src 'none'` silently drops all five back to DejaVu**
 (verified in both directions). Dark only, on purpose: no light variant to keep honest.
+
+### previewing a change (`tools/preview.py`)
+
+This page has now shipped visibly broken to the wall twice for the same reason — the
+local preview did not behave like the pod (#767 decoded the sops secrets on the way in;
+#769 sent no CSP, hiding that `style-src 'self'` **drops parsed inline `style="…"`
+attributes**). So the harness is committed rather than rebuilt from memory each time,
+and it lifts the CSP **out of `config/nginx.conf`** instead of copying it:
+
+```sh
+for r in host omada estate agenda; do
+  curl -fsS https://hub.manamesh.org/api/$r -o /tmp/fx/$r.json; done
+python3 app/hub/tools/preview.py --fixtures /tmp/fx --scenario train
+nix build nixpkgs#chromium   # brave's background services stall headless screenshots
+result/bin/chromium --headless --disable-gpu --no-sandbox --hide-scrollbars \
+  --window-size=1920,1080 --virtual-time-budget=5000 --enable-logging=stderr \
+  --log-level=0 --screenshot=shot.png http://127.0.0.1:8099/
+```
+
+`--scenario list` shows the rest (`idle`, `stress`, `dark`): they mutate the fixtures in
+memory so states that are rare on a healthy estate — a stopped train, a quarantined sha,
+every feed dead — can be looked at on demand. **The rule is verify the way production
+runs it**: real API shapes, real CSP, real secret path. Grep the chromium log for
+`Refused to` — a clean run prints nothing. The row budget above was measured this way
+(`magick shot.png -crop 480x1080+110+0 +repage -fuzz 4% -format %@ info:` gives the
+column's real bounding box), not estimated.
 
 Regenerate the subsets (only if the glyph set changes):
 

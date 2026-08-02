@@ -77,6 +77,23 @@
             touch $out
           '';
 
+        # The hub's read collectors. Each one decides what a wall panel says about the
+        # estate, and every pinned behaviour is a way it could lie quietly: a dead
+        # collector leaving ghost jobs pulsing, a re-run-green workflow still showing
+        # red, a truncated sha, a token reaching the JSON every acc_hub browser reads.
+        # (hoststats and kestra-stats predate this gate and were never in it — the
+        # 2026-08-02 delivery-card work added to both, so they join here.)
+        hub-collector-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "hub-collector-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
+                         ${./hosts/msa2/ci-stats}; do
+              ( cd "$suite" && ${pkgs.python3}/bin/python3 -m unittest discover -v . )
+            done
+            touch $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule

@@ -81,14 +81,29 @@
 
     <main class="grid">
 
-      <!-- ─── column 1: the work — running now, then what is queued to hit msa2 ─── -->
-      <section class="card" id="card-jobs">
-        <h2 class="legend">workload <span class="age" id="jobs-age"></span></h2>
-        <h3 class="sublegend hidden" id="running-legend">running now</h3>
-        <div id="jobs-running" class="joblist"></div>
-        <h3 class="sublegend" id="sched-legend">scheduled</h3>
-        <div id="jobs-sched" class="joblist"></div>
-      </section>
+      <!-- ─── column 1: the work — what is running, then what is shipping ───
+           Two cards, because they answer two questions. The workload card is
+           "what is the estate DOING" (and CI runs are part of that answer since
+           2026-08-02). The delivery card underneath is "where is my change" —
+           merge train, the CI gate on `deploy`, and the hosts' next pull. -->
+      <div class="col">
+        <section class="card" id="card-jobs">
+          <h2 class="legend">workload <span class="age" id="jobs-age"></span></h2>
+          <h3 class="sublegend hidden" id="running-legend">running now</h3>
+          <div id="jobs-running" class="joblist"></div>
+          <h3 class="sublegend" id="sched-legend">scheduled</h3>
+          <div id="jobs-sched" class="joblist"></div>
+        </section>
+
+        <!-- The pipeline a change walks: train merges it -> CI fast-forwards
+             `deploy` -> hosts pull every 5 min. Three standing rows, plus a row
+             per exception (pin debt, reboot debt, a quarantined sha, a failed
+             image build) that erases itself when the exception clears. -->
+        <section class="card" id="card-delivery">
+          <h2 class="legend">delivery <span class="age" id="deliv-age"></span></h2>
+          <div id="deliv-rows" class="delivery"></div>
+        </section>
+      </div>
 
       <!-- ─── column 2: msa2 in depth — how full, and who is burning the box ─── -->
       <section class="card" id="card-host">

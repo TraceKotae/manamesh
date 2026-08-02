@@ -188,6 +188,20 @@ body {
 .card { background: var(--panel); border-radius: 14px; padding: 18px 22px 22px;
         box-shadow: inset 0 1px 0 rgba(255,255,255,.035); min-width: 0;
         display: flex; flex-direction: column; }
+/* Column 1 carries two cards: what the estate is DOING, then where a change IS.
+   The workload card takes the slack so the pair still reaches the same bottom
+   edge as its neighbours — the machined-parts argument above.
+
+   The second card cost the column about 25 px more than a 1080p wall has, so the
+   work column runs on tighter metrics than its neighbours: same type, same
+   hairlines, ~4 px less air per row. Scoped to `.col` rather than applied
+   globally — the agenda page shares .jobrow/.sublegend and has room to breathe. */
+.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.col #card-jobs { flex: 1; }
+.col .card      { padding: 16px 20px 16px; }
+.col .sublegend { margin: 14px 0 8px; }
+.col .jobrow    { padding: 5px 0; }
+.col .daybreak  { padding: 8px 0 3px; }
 
 /* ── workload: running rows pulse on top, the queue feeds them from below ──── */
 .joblist { display: flex; flex-direction: column; }
@@ -202,6 +216,10 @@ body {
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An unlisted timer is not plumbing — it surfaces itself rather than hide. */
 .jobrow.raw .what { color: var(--warn); }
+/* The queue's cap, stated rather than implied: a list that just stops reads as the
+   whole day. Legend register, because it is a note about the instrument, not a job. */
+.jobrow.more .what { font-family: var(--legend); font-weight: 600; font-size: 10px;
+                     letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
 .jobrow.running .what { color: var(--ink); }
 .jobrow.running .when { display: flex; align-items: center; justify-content: center; }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
@@ -211,6 +229,35 @@ body {
             letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
             padding: 12px 0 4px; display: flex; align-items: center; gap: 10px; }
 .daybreak::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+
+/* ── delivery: where a change is between "merged" and "on the wall" ──────────
+   Same row family as the workload card (hairline-separated, legend label, ink
+   value, mono note) but a wider label column: these labels are the stations of a
+   pipeline — train, ci, hosts — not clock times. Exception rows (pins, reboot,
+   quarantine, builds) join the same list and erase themselves when they clear. */
+.delivery { display: flex; flex-direction: column; }
+.delivrow { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px;
+            align-items: baseline; padding: 5px 0; font-size: 14px;
+            border-bottom: 1px solid var(--rule); }
+.delivrow:last-child { border-bottom: 0; }
+.dlabel { font-family: var(--legend); font-weight: 600; font-size: 10px;
+          letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.dval   { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis;
+          white-space: nowrap; }
+.dnote  { font-family: var(--mono); font-size: 11px; color: var(--dim);
+          text-align: right; white-space: nowrap; }
+/* Severity travels on the whole row, so the label reddens with the reading — a
+   grey "CI" beside a red failure reads as two unrelated facts from across a room. */
+.delivrow.bad  .dval, .delivrow.bad  .dlabel, .delivrow.bad  .dnote { color: var(--alarm); }
+.delivrow.warn .dval, .delivrow.warn .dlabel, .delivrow.warn .dnote { color: var(--warn); }
+.delivrow.stale .dval { color: var(--dim); }
+.pulse.inline { display: inline-block; margin-right: 9px; vertical-align: 1px; }
+
+/* The soak bar: the minute bar's register exactly (2 px, --live), because it is the
+   same kind of reading — time passing, not capacity filling. Deliberately NOT a ring:
+   a full soak means a landing VERIFIED, and in this panel a full ring is always bad. */
+.soak { height: 2px; background: var(--rule); margin: 1px 0 8px; overflow: hidden; }
+.soak i { display: block; height: 100%; width: 0; background: var(--live); }
 
 /* ── plain data rows: containers, talkers, hardware ───────────────────────── */
 .facts { font-family: var(--mono); font-size: 12px; color: var(--dim); }
@@ -443,7 +490,13 @@ html.nocursor, html.nocursor * { cursor: none; }
 /* ── narrow: phone / nixmain window. The band unstacks first. ─────────────── */
 @media (max-width: 1400px) {
   .grid { grid-template-columns: 1fr 1fr; }
-  #card-jobs { grid-column: 1 / -1; }
+  /* The work column spans the width and lays its two cards side by side, rather
+     than stacking a tall workload list above a four-row delivery card. */
+  .col { grid-column: 1 / -1; flex-direction: row; align-items: stretch; }
+  .col > .card { flex: 1; }
+}
+@media (max-width: 900px) {
+  .col { flex-direction: column; }
 }
 @media (max-width: 900px) {
   /* A 92px column is a lot of a phone's width, and there is no wall-distance

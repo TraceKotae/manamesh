@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""preview — serve site/ locally the way the POD serves it, for eyes and screenshots.
+
+    python3 app/hub/tools/preview.py --fixtures <dir> [--port 8099] [--scenario stress]
+    # then: chromium --headless --screenshot=shot.png --window-size=1920,1080 \
+    #         --virtual-time-budget=4000 http://127.0.0.1:8099/
+
+This exists because the hub has now shipped visibly broken to the wall TWICE for the
+same reason: **the local preview did not behave like the pod.**
+
+  * #767 — a hand-run verification decoded the sops secrets on the way in, reproducing
+    working credentials the deployed unit never had.
+  * #769 — a preview that sent no CSP hid the fact that `style-src 'self'` DROPS parsed
+    inline `style="…"` attributes, so the agenda strip's blocks all collapsed to the
+    left edge on the wall while looking perfect locally.
+
+So the rule this file implements: **verify the way production runs it.** The CSP below
+is not a copy — it is LIFTED OUT OF `config/nginx.conf` at start-up, so it cannot drift
+from what the pod sends. It is also committed rather than rebuilt from memory each
+time, which is what happened after #745 and again after #769.
+
+Fixtures are whatever `/api/*` JSON you captured from the live pod:
+
+    for r in host omada estate agenda; do
+      curl -fsS https://hub.manamesh.org/api/$r -o fixtures/$r.json; done
+
+Scenarios mutate those fixtures in memory so states that are rare on a healthy estate
+can be looked at on demand — a stopped train, a red CI run, a quarantined sha, a
+saturated line. `--scenario list` prints them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import re
+import sys
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE = os.path.join(HERE, "..", "site")
+NGINX_CONF = os.path.join(HERE, "..", "config", "nginx.conf")
+ROUTES = ("host", "omada", "estate", "agenda")
+
+
+def production_csp(path: str = NGINX_CONF) -> str:
+    """The pod's Content-Security-Policy, read out of the real nginx config.
+
+    Parsed rather than pasted on purpose: a pasted copy is a second source of truth
+    and the whole point of this harness is that there is only one.
+    """
+    with open(path) as fh:
+        m = re.search(r'add_header\s+Content-Security-Policy\s+"([^"]+)"', fh.read())
+    if not m:
+        sys.exit(f"no Content-Security-Policy found in {path} — has the conf moved?")
+    # The pod frames games/status from other origins; nothing here serves those, and
+    # leaving them in only produces console noise about unreachable hosts.
+    return m.group(1)
+
+
+# ---------------------------------------------------------------- scenarios
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def freshen(fx):
+    """Re-stamp every payload's `collected_at` to now.
+
+    Not cosmetic: staleness is payload-driven, so a fixture captured ten minutes ago
+    greys EVERY card it feeds and a screenshot of that is a screenshot of the offline
+    state. Scenarios that want to look at staleness should blank the field explicitly.
+    """
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    for route in ("host", "omada", "agenda"):
+        if isinstance(fx.get(route), dict) and fx[route].get("collected_at"):
+            fx[route]["collected_at"] = stamp
+    return fx
+
+
+def scenario_live(fx):
+    """Untouched — whatever the estate was actually doing when captured."""
+    return fx
+
+
+def scenario_train(fx):
+    """A merge in flight, mid-soak: the delivery card's busiest normal state."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": False, "draining": True, "last_tick": _now() - 40,
+        "inflight": {"pr": 768, "soak_min": 13, "at": _now() - 8 * 60,
+                     "title": "chore(deps): update ghcr.io/arabcoders/ytptube "
+                              "docker tag to v2.6.4"}}
+    gh = host.setdefault("ci", {}).setdefault("github", {})
+    gh.update({"unverified": 1, "ok": 9, "failing": [],
+               "running": [{"name": "flake-check", "branch": "main", "queued": False,
+                            "since": _now() - 90}],
+               "main_sha": "a" * 40, "deploy_sha": "b" * 40,
+               "prs": {"open": 4, "bot": 3, "waiting": 1, "waiting_titles": []}})
+    host["deploy"] = {"applied": "b" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    return fx
+
+
+def scenario_stress(fx):
+    """Everything wrong at once — the one view that proves colour still reads."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": True, "draining": False,
+        "await_pins": [{"svc": "tts", "since": _now() - 47 * 60}]}
+    host.setdefault("ci", {})["github"] = {
+        "ok": 3, "unverified": 2,
+        "failing": [{"name": "flake-check", "branch": "hub/ci-jobs",
+                     "at": _now() - 12 * 60, "conclusion": "failure"},
+                    {"name": "image-ident", "branch": "main",
+                     "at": _now() - 40 * 60, "conclusion": "failure"}],
+        "running": [{"name": "kestra-flows", "branch": "main", "queued": True,
+                     "since": _now() - 300}],
+        "deploy_sha": "c" * 40,
+        "prs": {"open": 9, "bot": 6, "waiting": 2, "waiting_titles": []}}
+    host["ci"]["gitlab"] = [
+        {"project": "manamesh", "running": [{"iid": 198}], "jobs": [
+            {"name": "build-whisper", "stage": "build", "ref": "main",
+             "since": _now() - 200}],
+         "last": {"iid": 197, "ref": "main", "status": "failed", "at": _now() - 900}},
+        {"project": "edgewalk", "running": [], "jobs": [], "last": None,
+         "degraded": "HTTP 401"}]
+    host["deploy"] = {"applied": "d" * 40, "staged": "e" * 40,
+                      "staged_since": _now() - 31 * 3600, "quarantined": "f" * 40}
+    host["cpu_pct"] = 96.0
+    host["temp_c"] = 81.0
+    if host.get("mem"):
+        host["mem"]["used_pct"] = 93.0
+    for e in fx.get("estate", [])[:3]:
+        if e.get("results"):
+            e["results"][-1]["success"] = False
+    return fx
+
+
+def scenario_idle(fx):
+    """The resting state this panel is designed around: nothing wrong, nothing on."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {}).update({"running": [], "train": {
+        "stop": False, "draining": False, "last_tick": _now() - 120}})
+    host.setdefault("ci", {})["github"] = {
+        "ok": 12, "unverified": 0, "failing": [], "running": [],
+        "main_sha": "a" * 40, "deploy_sha": "a" * 40,
+        "prs": {"open": 1, "bot": 0, "waiting": 0, "waiting_titles": []}}
+    host["ci"]["gitlab"] = [
+        {"project": "manamesh", "running": [], "jobs": [],
+         "last": {"iid": 197, "ref": "main", "status": "success", "at": _now() - 7200}}]
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["kopia_active"] = []
+    return fx
+
+
+def scenario_dark(fx):
+    """Every feed dead — the collectors gone, the page still legible."""
+    host = fx["host"]
+    host["ci"] = None
+    host.setdefault("kestra_jobs", {})["train"] = None
+    host["deploy"] = {"applied": None, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    return fx
+
+
+SCENARIOS = {"live": scenario_live, "train": scenario_train, "idle": scenario_idle,
+             "stress": scenario_stress, "dark": scenario_dark}
+
+
+# ---------------------------------------------------------------- server
+
+
+def build_handler(fixtures: dict, csp: str):
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=os.path.abspath(SITE), **kw)
+
+        def end_headers(self):
+            # Exactly the pod's security posture — this is the whole point.
+            self.send_header("Content-Security-Policy", csp)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+        def do_GET(self):
+            route = self.path.split("?")[0].removeprefix("/api/")
+            if self.path.startswith("/api/") and route in fixtures:
+                body = json.dumps(fixtures[route]).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path.startswith("/api/"):
+                self.send_error(404, "no fixture for this route")
+                return
+            super().do_GET()
+
+        def log_message(self, fmt, *args):   # keep the screenshot loop quiet
+            pass
+
+    return Handler
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--fixtures", required=True, metavar="DIR",
+                    help="directory of <route>.json captured from the live pod")
+    ap.add_argument("--port", type=int, default=8099)
+    ap.add_argument("--scenario", default="live",
+                    help=f"one of: {', '.join(SCENARIOS)} (or 'list')")
+    args = ap.parse_args(argv)
+
+    if args.scenario == "list":
+        for name, fn in SCENARIOS.items():
+            print(f"{name:8} {(fn.__doc__ or '').splitlines()[0]}")
+        return 0
+    if args.scenario not in SCENARIOS:
+        sys.exit(f"unknown scenario {args.scenario!r} (try --scenario list)")
+
+    fixtures = {}
+    for route in ROUTES:
+        path = os.path.join(args.fixtures, f"{route}.json")
+        if os.path.exists(path):
+            with open(path) as fh:
+                fixtures[route] = json.load(fh)
+        else:
+            print(f"note: no fixture for /api/{route} — that route will 404", file=sys.stderr)
+    fixtures = SCENARIOS[args.scenario](freshen(copy.deepcopy(fixtures)))
+
+    csp = production_csp()
+    print(f"scenario={args.scenario}  routes={sorted(fixtures)}")
+    print(f"CSP (lifted from config/nginx.conf): {csp[:96]}…")
+    print(f"serving {os.path.abspath(SITE)} on http://127.0.0.1:{args.port}/")
+    ThreadingHTTPServer(("127.0.0.1", args.port),
+                        build_handler(fixtures, csp)).serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

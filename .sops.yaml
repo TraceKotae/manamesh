@@ -57,6 +57,15 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-omada\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # CI stats (hub delivery card): the `hub-cistats` project access token on the in-house
+  # GitLab's manamesh/manamesh mirror — read_api, Reporter, expires 2027-08-01. Strictly
+  # read-only telemetry (pipelines + running jobs); it cannot push, and the monorepo it
+  # reads is a MIRROR of what is already deployed. msa2 decrypts unattended; NOT rpi5.
+  # The GitHub half of that card deliberately gets NO new secret — it reuses the train's
+  # existing PAT (app/kestra/secrets.yaml, Actions RO), so there is one token to rotate.
+  - path_regex: secrets/hosts/msa2-cistats\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-deploy\.yaml$
     key_groups:
       - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]

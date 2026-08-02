@@ -2,7 +2,7 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v2`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v3`): /var/lib/hoststats/latest.json, refreshed by a
 30 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
 
@@ -13,6 +13,9 @@ What the hub's "msa2 job board" card renders from this:
   * "running now": deploy loop, kopia backups, the nixcache builder, omada-stats age
   * "upcoming": the FULL systemd timer inventory (the page curates, so curation
     changes ride the site's ETag reload instead of a host switch)
+  * delivery: this host's GitOps position (applied / staged / quarantined shas) and a
+    relay of ci-stats — GitHub Actions runs and GitLab pipelines. Both ride /api/host
+    because they belong beside the running jobs at the same 10 s cadence.
   * storage truth relayed from the other boxes: nas_pool (nas writes it onto the
     tank it exports) and kopia_box (polled over the mesh, cached across its sleep)
   * containers: total/unhealthy + the top consumers by CPU right now
@@ -34,7 +37,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v2"
+SCHEMA = "hoststats/v3"
 OMADA_LATEST = "/var/lib/omada-stats/latest.json"
 TANK = "/tank"
 # Pool truth written by nas itself (hosts/nas/hubstats.nix): statvfs through the
@@ -49,6 +52,13 @@ KOPIA_CACHE = "/var/lib/hoststats/kopia-cache.json"
 # Kestra jobs, written by the kestra-stats collector (1-min timer) — relayed
 # so the jobs card has ONE source and the hub pod keeps its route allowlist.
 KESTRA_STATS = "/var/lib/kestra-stats/latest.json"
+# GitHub Actions + GitLab pipelines (hosts/msa2/ci-stats.nix, 1-min timer). Relayed
+# for the same reason and on the same terms as kestra-stats above.
+CI_STATS = "/var/lib/ci-stats/latest.json"
+# The GitOps loop's own state (modules/deploy-pull.nix): which sha this host has
+# APPLIED, what is staged behind a reboot, what was quarantined. Plain local files on
+# NVMe — none of the frozen-NFS discipline the /tank reads need.
+DEPLOY_STATE = "/var/lib/manamesh/state"
 TOP_N = 8
 
 # The units the job board watches. Names, not patterns, so a rename shows up as a
@@ -352,7 +362,60 @@ def kestra_jobs(degraded: list[str]) -> dict | None:
         return None
     for note in data.get("degraded", []):
         degraded.append(f"kestra: {note}")
-    return {"running": data.get("running", []), "next": data.get("next", [])}
+    return {"running": data.get("running", []), "next": data.get("next", []),
+            "train": data.get("train")}
+
+
+def ci_stats(degraded: list[str]) -> dict | None:
+    """Relay the ci-stats snapshot (GitHub Actions + GitLab pipelines).
+
+    Same contract as kestra_jobs above: a live collector always writes FRESH files, so
+    a stale mtime means the COLLECTOR died — report and drop rather than pulse a run
+    that finished twenty minutes ago. Absent = not deployed yet: silent.
+    """
+    try:
+        if time.time() - os.stat(CI_STATS).st_mtime > 600:
+            degraded.append("ci stats stale (collector dead?)")
+            return None
+        with open(CI_STATS) as fh:
+            data = json.load(fh)
+    except OSError:
+        return None
+    except ValueError:
+        degraded.append("ci stats unparseable")
+        return None
+    for note in data.get("degraded", []):
+        degraded.append(f"ci: {note}")
+    return {"github": data.get("github", {}), "gitlab": data.get("gitlab", [])}
+
+
+def _state_file(name: str) -> str | None:
+    """One deploy-loop state file's contents, or None when it does not exist."""
+    try:
+        with open(f"{DEPLOY_STATE}/{name}") as fh:
+            return fh.read().strip() or None
+    except OSError:
+        return None
+
+
+def deploy_state() -> dict:
+    """This host's position in the GitOps loop (modules/deploy-pull.nix's state dir).
+
+    The page pairs `applied` with the deploy tip that ci-stats reads off GitHub to
+    answer the only question a wall asks about a merge: has it reached the estate yet.
+    The rest are the loop's exception states — `quarantined` is a sha that built and
+    then failed (deploy_<host> is already red on the spine, but the sha itself is
+    here), and `staged`/`staged_since` is ADR-0021 reboot debt, which is deliberately
+    NOT a failure and therefore invisible in a green estate until it ages.
+
+    ⭐ Shas are reported in full and compared in full. Never hand-expand a short sha:
+    a staged-watcher once looped forever on a guessed long form.
+    """
+    since = _state_file("staged_since")
+    return {"applied": _state_file("applied"),
+            "staged": _state_file("staged"),
+            "staged_since": int(since) if since and since.isdigit() else None,
+            "quarantined": _state_file("quarantined")}
 
 
 def kopia_box(degraded: list[str]) -> dict | None:
@@ -437,6 +500,8 @@ def snapshot() -> dict:
         "nas_pool": read_nas_pool(degraded),
         "kopia_box": kopia_box(degraded),
         "kestra_jobs": kestra_jobs(degraded),
+        "ci": ci_stats(degraded),
+        "deploy": deploy_state(),
         "units": units,
         "kopia_active": kopia_active(),
         "timers": list_timers(degraded),

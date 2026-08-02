@@ -226,10 +226,18 @@ const TIMERS = {
   "nixcache-build.timer": { label: "nixcache builder", major: true, runningOnly: true },
   // known-routine plumbing — classified so it renders NOWHERE (neither queue
   // nor running); an unlisted unit is NOT plumbing and surfaces as major.
+  // The deploy tick renders nowhere as a QUEUE row — every five minutes forever is
+  // the definition of plumbing — but the delivery card below reads its `next`
+  // directly, because "when does my merge reach the hosts" is a real question.
   "manamesh-deploy-pull.timer": {},
   "hoststats.timer": {},
   "omada-stats.timer": {},
   "kestra-stats.timer": {},
+  // The hub's own feed collectors. agenda-stats had been self-surfacing amber on the
+  // wall since #764 shipped it — the rule worked, the classification was simply
+  // missing, exactly like the acme-renew key that named a unit which never existed.
+  "agenda-stats.timer": {},
+  "ci-stats.timer": {},
   "health-publisher.timer": {},
   "gitlab-mirror.timer": {},
   "recording-ingest.timer": {},
@@ -302,6 +310,28 @@ function jobRows(d) {
   for (const j of d.kestra_jobs?.running ?? []) {
     running.push({ label: `kestra: ${j.flow ?? j.id ?? "?"}` });
   }
+  // CI (2026-08-02, Daniel: "include github and gitlab ci runs in the jobs
+  // category"). Both systems gate a change reaching the estate, and both were
+  // invisible here. A QUEUED GitHub run counts as running on purpose: nixci is
+  // one serial runner, so "waiting for the runner" is the honest state of the
+  // work, not idleness. GitLab reports the JOB name where it has one — "build-
+  // whisper" says which service is rebuilding, which a pipeline number does not.
+  for (const r of d.ci?.github?.running ?? []) {
+    running.push({ label: `${r.name} · ${r.branch ?? "?"}`,
+      impact: r.queued ? "queued" : "github" });
+  }
+  for (const p of d.ci?.gitlab ?? []) {
+    for (const j of p.jobs ?? []) {
+      running.push({ label: `gitlab: ${j.name ?? "?"}`, impact: p.project });
+    }
+    // A pipeline between jobs (or one whose jobs list failed to read) still shows,
+    // rather than a build vanishing from the wall for the gap between its stages.
+    if (!(p.jobs ?? []).length) {
+      for (const pl of p.running ?? []) {
+        running.push({ label: `gitlab: pipeline #${pl.iid ?? "?"}`, impact: p.project });
+      }
+    }
+  }
   // Unscheduled heavy work (whisper, kokoro, gitlab build containers, …):
   // any container burning ≥50% of a core IS a running job. Generic on
   // purpose — event-driven pipelines need no per-service wiring here.
@@ -320,22 +350,45 @@ function jobRows(d) {
   }
 
   queue.sort((a, b) => a.at - b.at);
-  return { running, queue: queue.slice(0, 12) };
+  return { running, queue };
+}
+
+// The whole column is one budget. A 1080p wall fits about this many rows across the
+// two cards, measured with the preview harness rather than guessed — and the queue is
+// what gives way, because "a backup runs at 03:05" outranks nothing on a panel that
+// is simultaneously saying the train has stopped and a build failed. Never below
+// three: a schedule that collapses to nothing has stopped answering its own question.
+const COLUMN_ROWS = 13;
+const QUEUE_FLOOR = 3;
+const RUNNING_CAP = 6;
+
+function budgetQueue(running, delivery, queue) {
+  const cap = Math.max(QUEUE_FLOOR, COLUMN_ROWS - Math.min(running, RUNNING_CAP) - delivery);
+  // Anything cut is COUNTED, never silently dropped — a queue that quietly ends at
+  // nine reads as "that is the whole day", which is a lie on a busy one.
+  return { rows: queue.slice(0, cap), hidden: Math.max(0, queue.length - cap) };
 }
 
 const dayOf = (s) => new Date(s * 1000).toLocaleDateString("en-GB", { timeZone: TZ });
 
-function renderJobs(d) {
-  const { running, queue } = jobRows(d);
+function renderJobs(d, deliveryCount) {
+  const all = jobRows(d);
+  const shown = all.running.slice(0, RUNNING_CAP);
+  const runHidden = all.running.length - shown.length;
+  const { rows: queue, hidden } = budgetQueue(all.running.length, deliveryCount, all.queue);
   // The "running now" legend only exists while something runs — an idle box shows
   // the schedule and nothing else, rather than an empty labelled shelf.
-  $("running-legend").classList.toggle("hidden", running.length === 0);
-  $("jobs-running").innerHTML = running.map((r) => `
+  $("running-legend").classList.toggle("hidden", all.running.length === 0);
+  $("jobs-running").innerHTML = shown.map((r) => `
     <div class="jobrow running">
       <span class="when"><span class="pulse"></span></span>
       <span class="what">${esc(r.label)}</span>
       <span class="impact">${esc(r.impact ?? "")}</span>
-    </div>`).join("");
+    </div>`).join("") + (runHidden
+    ? `<div class="jobrow more"><span class="when"></span>
+         <span class="what">+${runHidden} more running</span>
+         <span class="impact"></span></div>`
+    : "");
 
   // The queue runs 26 h, so it crosses midnight and "00:50" lands under "12:06"
   // looking out of order. Mark where the day turns over.
@@ -351,7 +404,192 @@ function renderJobs(d) {
       <span class="what">${esc(r.label)}</span>
       <span class="impact">${esc(r.impact)}</span>
     </div>`;
-  }).join("");
+  }).join("") + (hidden
+    ? `<div class="jobrow more"><span class="when"></span>
+         <span class="what">+${hidden} more in the next 26 h</span>
+         <span class="impact"></span></div>`
+    : "");
+}
+
+// --- the delivery card: where a change is between "merged" and "on the wall".
+//
+// Three standing rows — the train that merges it, the CI gate that fast-forwards
+// `deploy`, and the hosts that pull it — plus one row per exception, each of which
+// erases itself when it clears. Everything here rides /api/host: hoststats relays
+// ci-stats (GitHub + GitLab) and kestra-stats (the train's KV state), and reads its
+// own deploy-loop state files.
+//
+// ⭐ Built with createElement + CSSOM, never innerHTML carrying `style="…"`: the pod's
+// CSP is `style-src 'self'` with no 'unsafe-inline', which DROPS parsed inline style
+// attributes. That is exactly how the agenda strip shipped visibly broken (#769) —
+// element.style.* writes are not covered by style-src, which is why the dial arcs and
+// the minute bar were always fine.
+
+// Renovate/pin-bot titles are written for a changelog, not a wall: strip the
+// conventional-commit prefix and compress the boilerplate so the part that identifies
+// the update survives the column ("chore(deps): update ghcr.io/x/ytptube docker tag to
+// v2.6.4" -> "ghcr.io/x/ytptube → v2.6.4"). CSS ellipsis handles whatever is still long.
+function trainTitle(t) {
+  return String(t ?? "")
+    .replace(/^\w+\([^)]*\):\s*/, "")
+    .replace(/^update\s+/, "")
+    .replace(/\s+docker (tag|digest) to\s+/, " → ")
+    .replace(/\s+(?:to|→)\s+(?=v?\d|sha256|[0-9a-f]{7,})/, " → ");
+}
+
+const shortSha = (s) => (typeof s === "string" && s.length >= 7 ? s.slice(0, 7) : null);
+const mins = (fromEpoch) => Math.max(0, Math.round(Date.now() / 1000 - fromEpoch) / 60);
+
+function delivRow(box, { label, value, note = "", cls = "", pulse = false }) {
+  const row = document.createElement("div");
+  row.className = "delivrow" + (cls ? ` ${cls}` : "");
+  const l = document.createElement("span");
+  l.className = "dlabel";
+  l.textContent = label;
+  const v = document.createElement("span");
+  v.className = "dval";
+  if (pulse) v.appendChild(document.createElement("i")).className = "pulse inline";
+  v.appendChild(document.createTextNode(value));
+  const n = document.createElement("span");
+  n.className = "dnote";
+  n.textContent = note;
+  row.append(l, v, n);
+  box.appendChild(row);
+  return row;
+}
+
+// The soak bar is a BAR, never a ring: a soak reaching 100% means the landing is
+// VERIFIED, which is good — and in this panel's language a full ring is always bad.
+// It borrows the minute bar's exact register (2 px, --live) so it reads as the same
+// kind of object: time passing, not capacity filling.
+function soakBar(box, pct) {
+  const wrap = document.createElement("div");
+  wrap.className = "soak";
+  const fill = document.createElement("i");
+  fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  wrap.appendChild(fill);
+  box.appendChild(wrap);
+}
+
+// The card is built as a LIST first and rendered second, so the page can count its
+// rows before laying out the column above it. Three standing rows (train / ci /
+// hosts), then exceptions — and exceptions are capped, because a wall panel that
+// prints eight problems has stopped being readable at three metres.
+const EXCEPTION_CAP = 3;
+
+function trainRow(train, prs) {
+  if (!train) return { label: "train", value: "no data", cls: "stale" };
+  if (train.stop) {
+    // The stop flag does NOT fail the flow — its Gatus heartbeat still pushes green —
+    // so this panel is genuinely the first place a stopped train becomes visible.
+    return { label: "train", value: "STOPPED", cls: "bad", note: "clear the KV flag" };
+  }
+  if (train.inflight) {
+    const soak = train.inflight.soak_min || 13;
+    const age = train.inflight.at ? mins(train.inflight.at) : 0;
+    return { label: "train", pulse: true, soak: (age / soak) * 100,
+      value: `#${train.inflight.pr} ${trainTitle(train.inflight.title)}`,
+      note: `soak ${Math.floor(age)} / ${soak} min` };
+  }
+  if (train.foreign) {
+    const age = train.foreign.at ? mins(train.foreign.at) : 0;
+    return { label: "train", pulse: true, value: "your merge — chasing it",
+      note: `${Math.floor(age)} min` };
+  }
+  const queued = prs?.bot ?? null;
+  return { label: "train", value: queued ? `idle · ${queued} queued` : "idle",
+    note: prs ? (prs.waiting ? `${prs.waiting} waits on you` : "queue clear") : "" };
+}
+
+function ciRow(gh) {
+  if (!gh || gh.ok == null) return { label: "ci", value: "no data", cls: "stale" };
+  const fails = gh.failing ?? [];
+  if (fails.length) {
+    const f = fails[0];
+    return { label: "ci", cls: "bad", value: `${f.name} failed · ${f.branch}`,
+      note: fails.length > 1 ? `+${fails.length - 1} more`
+        : agoStr(new Date(f.at * 1000).toISOString()) };
+  }
+  // `deploy` is fast-forwarded to `main` only after flake-check passes, so a gap here
+  // is either a run in flight or a merge that never got its verdict.
+  const gap = gh.unverified;
+  if (gap) {
+    return { label: "ci", value: `${gap} commit${gap > 1 ? "s" : ""} unverified`,
+      note: (gh.running ?? []).some((r) => r.branch === "main") ? "checking now" : "waiting" };
+  }
+  return { label: "ci", value: "in step", note: `${gh.ok} green` };
+}
+
+function hostsRow(d, gh) {
+  const dep = d.deploy ?? {};
+  const nextPull = (d.timers ?? []).find((t) => t.unit === "manamesh-deploy-pull.timer")?.next;
+  // Full-sha comparison only. Never hand-expand or match on a short sha — a
+  // staged-watcher once looped forever on a guessed long form.
+  const inStep = dep.applied && gh?.deploy_sha ? dep.applied === gh.deploy_sha : null;
+  const applying = d.units?.deploy_apply === "active";
+  const when = nextPull ? `pull ${fmtT(nextPull)}` : "no timer";
+  return { label: "hosts", pulse: applying, value: shortSha(dep.applied) ?? "unknown",
+    note: applying ? "applying now"
+      : inStep === true ? `in step · ${when}`
+        : inStep === false ? `update pending · ${when}` : when };
+}
+
+// Everything that is only true when something is wrong, worst first — the cap below
+// keeps the head of this list, so the order IS the priority.
+function exceptionRows(d, train, gh) {
+  const rows = [];
+  const dep = d.deploy ?? {};
+  if (dep.quarantined) {
+    rows.push({ label: "quarantine", value: shortSha(dep.quarantined) ?? "yes",
+      cls: "bad", note: "journalctl deploy-apply" });
+  }
+  // ADR-0061 §1 — a build-input landing owes a pin/<svc>. Until it arrives the repo
+  // says one image and the pod runs another, and nothing else on this panel says so.
+  for (const w of train?.await_pins ?? []) {
+    rows.push({ label: "pins", value: `awaiting pin/${w.svc}`, cls: "warn",
+      note: w.since ? `${Math.floor(mins(w.since))} min` : "" });
+  }
+  // Only failed builds: a green one is the resting state and shows nothing, while a
+  // running one is already pulsing in the workload card above.
+  for (const p of gh?.gitlab ?? []) {
+    if (p.degraded) {
+      rows.push({ label: "builds", value: `${p.project} unreadable`, cls: "warn",
+        note: String(p.degraded).slice(0, 22) });
+    } else if (p.last && !["success", "manual"].includes(p.last.status)) {
+      rows.push({ label: "builds", cls: "bad",
+        value: `${p.project} #${p.last.iid} ${p.last.status}`,
+        note: p.last.at ? agoStr(new Date(p.last.at * 1000).toISOString()) : "" });
+    }
+  }
+  if (dep.staged) {
+    // ADR-0021 reboot debt: deliberately NOT a failure (deploy_<host> stays green),
+    // so it needs its own aging signal — red once it is a day old. Last because it is
+    // the one thing here that is a deliberate state rather than a fault.
+    const h = dep.staged_since ? Math.floor(mins(dep.staged_since) / 60) : null;
+    rows.push({ label: "reboot", value: "staged for reboot",
+      cls: h != null && h >= 24 ? "bad" : "warn", note: h != null ? `${h} h` : "" });
+  }
+  return rows;
+}
+
+function deliveryRows(d) {
+  const gh = d.ci?.github;
+  const rows = [trainRow(d.kestra_jobs?.train, gh?.prs), ciRow(gh), hostsRow(d, gh)];
+  const exc = exceptionRows(d, d.kestra_jobs?.train, { ...gh, gitlab: d.ci?.gitlab });
+  rows.push(...exc.slice(0, EXCEPTION_CAP));
+  if (exc.length > EXCEPTION_CAP) {
+    rows.push({ label: "", value: `+${exc.length - EXCEPTION_CAP} more`, cls: "warn" });
+  }
+  return rows;
+}
+
+function renderDelivery(rows) {
+  const box = $("deliv-rows");
+  box.textContent = "";
+  for (const r of rows) {
+    delivRow(box, r);
+    if (r.soak != null) soakBar(box, r.soak);
+  }
 }
 
 // --- storage dials. tank renders POOL truth relayed from nas (nas_pool, written
@@ -418,8 +656,14 @@ async function pollHost() {
       : `<span class="bad">tank frozen — nas down?</span>`);
 
     renderStorage(d);
+    // Delivery is built first so the workload card knows how many rows it left over:
+    // the two share one column, and when the panel has something urgent to say the
+    // schedule is what yields the space.
+    const delivery = deliveryRows(d);
     setAge(["card-jobs"], "jobs-age", d.collected_at, 90);
-    renderJobs(d);
+    renderJobs(d, delivery.length);
+    setAge(["card-delivery"], "deliv-age", d.collected_at, 90);
+    renderDelivery(delivery);
 
     const c = d.containers ?? {};
     $("cont-count").innerHTML = c.total != null
@@ -436,6 +680,7 @@ async function pollHost() {
   } catch {
     markStale(["set-msa2", "card-host"], "host-age", "unreachable");
     markStale(["card-jobs"], "jobs-age", "unreachable");
+    markStale(["card-delivery"], "deliv-age", "unreachable");
     markDown("host");
   }
 }

@@ -24,7 +24,8 @@
     ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card
     ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
     ./speedtest.nix # daily WAN capacity baseline (cfspeedtest) feeding the hub's saturation colors
-    ./kestra-stats.nix # Kestra running executions + schedule for the hub's jobs card
+    ./kestra-stats.nix # Kestra running executions + schedule + the update train, for the hub's jobs/delivery cards
+    ./ci-stats.nix # GitHub Actions runs + in-house GitLab pipelines for the hub's jobs/delivery cards
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
   ];
@@ -45,9 +46,17 @@
   # wan.ref_* embed. Approved 2026-08-01 (upload chokes first on this line).
   manamesh.speedtest.enable = true;
 
-  # Kestra running executions + upcoming schedule for the hub's jobs card
-  # (1-min timer; hoststats relays /var/lib/kestra-stats/latest.json).
+  # Kestra running executions + upcoming schedule for the hub's jobs card, plus the
+  # update train's KV state for its delivery card — what is in flight, how far through
+  # its soak, and any outstanding pin debt (1-min timer; hoststats relays
+  # /var/lib/kestra-stats/latest.json).
   manamesh.kestraStats.enable = true;
+
+  # The two CI systems that gate a change reaching the estate: GitHub Actions (the
+  # flake-check that fast-forwards `deploy`) and the in-house GitLab pipelines that
+  # rebuild custom images. 1-min timer; hoststats relays /var/lib/ci-stats/latest.json.
+  # Reuses the train's GitHub PAT; the GitLab half has its own read_api project token.
+  manamesh.ciStats.enable = true;
 
   # The agenda page's feed: /var/lib/agenda-stats/latest.json every 5 min — today's
   # Google Calendar (where Reclaim.ai time-blocks every ClickUp task, so the calendar
