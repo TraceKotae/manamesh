@@ -1226,7 +1226,7 @@
   # Kestra GitOps flow-sync (ADR-0041): upsert app/kestra-flows/ into the `manamesh` namespace on every
   # switch, over the pod loopback, via a throwaway pinned Kestra CLI container joined to the pod netns.
   # Flows live in a SEPARATE store path (kestraFlows) so editing one re-runs ONLY this oneshot (its
-  # restartTrigger) — never a pod down/up. Prune-by-default makes git the source of truth (the UI is
+  # restartTrigger) — never a pod down/up. `--delete` makes git the source of truth (the UI is
   # read-only/dev). It waits for the API to answer (the mesh-pod-startup-race lesson) and is deliberately
   # OUTSIDE the deploy health gate: it exits 0 even on failure, so a sync hiccup can never quarantine a
   # good generation.
@@ -1265,11 +1265,22 @@
           sleep 3
         done
         # Throwaway CLI joined to the pod netns; mounts the flows store path read-only; prunes drift.
+        # ⭐ --delete is NOT optional and NOT the default: this unit ran without it from ADR-0041
+        # until 2026-08-02, while the comment above claimed prune-by-default. Proof it never
+        # pruned — #746 deleted app/kestra-flows/exec-smoke.yaml, the sync reported "17 flow(s)
+        # successfully updated", and exec-smoke stayed live at its June revision. It was inert
+        # (no triggers), so the gap cost nothing this time; a deleted SCHEDULED flow would have
+        # kept firing forever with nothing in git to explain it. Deletion is scoped to flows
+        # missing from /flows in THIS namespace, so a UI-authored flow is fair game by design —
+        # that IS the read-only-UI contract. (The CLI warns this command is deprecated for
+        # `kestractl nsfile upload`; that migration is its own change, and nsfile has its own
+        # delete semantics — do not conflate the two.)
         ${pkgs.docker}/bin/docker run --rm \
           --network container:kestra-sidecar \
           -v ${kestraFlows}:/flows:ro \
           ${kestraImage} \
           flow namespace update manamesh /flows \
+            --delete \
             --server http://127.0.0.1:8080 \
             --user "daniel@manamesh.org:$KESTRA_BASIC_AUTH_PASSWORD" \
           || echo "manamesh-kestra-flows: sync failed (non-fatal; see journal)"
