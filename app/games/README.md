@@ -54,8 +54,19 @@ that pulse, and the only hue on the page comes from a pod pressing against its c
 dialset in the band, so the ordinary all-stopped estate shows a calm verdict line instead of
 eight empty rings; the cards below list every *offered* server, always, because that is
 where you press Start. A stopped card carries **last played** rather than a column of
-em-dashes (from the unit's `InactiveEnterTimestamp`, so it is blank until a server has run
-once since msa2 booted — an honest gap, not a guess).
+em-dashes.
+
+⭐⭐ That date comes from the **journal**, not from systemd, and the reason is a trap worth
+remembering. `systemctl show -p InactiveEnterTimestamp` is the obvious source and returns
+**empty** for these units: the game pods are `Type=oneshot` + `RemainAfterExit=yes` on the
+default `CollectMode=inactive`, so once one goes inactive systemd garbage-collects its
+*runtime* state — `InvocationID` and every timestamp come back blank while `LoadState`
+still says `loaded`. A unit that a `.timer` holds a reference to keeps its timestamps,
+which is exactly why the systemd idiom verifies fine against `hoststats.service` and then
+ships a permanently empty field for the units that needed it. `journalctl -u <unit> -n 1
+-o json` costs ~5 ms, is bounded with `--since` so a never-run server does not walk 4 GB of
+journal, and — because journald is persistent here — survives a reboot, which the systemd
+read never could have.
 
 **Why the cgroup ceiling is the denominator.** `docker stats` reports CPU in cores, not as a
 fraction of anything. Dividing by the pod's declared `cpus:`/`mem_limit:` is what makes a

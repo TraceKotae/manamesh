@@ -216,6 +216,20 @@ def pct(part, whole) -> float | None:
     return round(100.0 * part / whole, 1) if part is not None and whole else None
 
 
+def parse_journal_epoch(text: str) -> int | None:
+    """One `journalctl -o json` line -> unix SECONDS, or None.
+
+    `__REALTIME_TIMESTAMP` is microseconds, as a decimal STRING. Empty output is the
+    normal answer for a server that has never run — None, so the page shows nothing
+    rather than an invented date.
+    """
+    line = text.strip().splitlines()[-1] if text.strip() else ""
+    try:
+        return int(json.loads(line)["__REALTIME_TIMESTAMP"]) // 1_000_000
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def resource_row(stat: dict, limits: dict, host_cores: int) -> dict:
     """One `resources` block from a docker stats row + that container's HostConfig.
 
@@ -336,22 +350,27 @@ class SystemDeps:
         return max(0, int((now - int(usec) / 1e6) / 60))
 
     def unit_last_stopped(self, unit: str) -> int | None:
-        """Unix seconds of the unit's last inactive-enter, or None if it has not
-        stopped since boot (never started, or running right now).
+        """Unix seconds of the unit's last activity — for a stopped unit, its stop.
 
-        `--timestamp=unix` prints `@<epoch>` (systemd >= 247; msa2 runs 260) —
-        wall time, not the monotonic clock the uptime read uses, so "last played"
-        survives as a real date. It does NOT survive a reboot, which is honest:
-        the page simply omits the fact rather than invent one.
+        ⭐ Read from the JOURNAL, not from systemd. `systemctl show -p
+        InactiveEnterTimestamp` is the obvious source and returns EMPTY for these
+        units: the game pods are `Type=oneshot` + `RemainAfterExit=yes` on the
+        default `CollectMode=inactive`, so once one goes inactive systemd garbage
+        collects its RUNTIME state — `InvocationID` and every timestamp come back
+        blank while `LoadState` still says `loaded`. A unit that a `.timer` holds a
+        reference to keeps its timestamps, which is exactly why the systemd idiom
+        tests fine against everything else on this host and then silently returns
+        nothing for the one class of unit that needed it (Daniel found it on the
+        wall: minecraft started, stopped, and "last played" stayed empty).
+
+        The last journal line for a stopped pod IS its stop ("Stopped manamesh pod:
+        …"). journald is persistent here (/var/log/journal), so this survives a
+        reboot too, which the systemd read never could have. ~5 ms; the `--since`
+        bound keeps a never-run server from walking 4 GB of journal.
         """
-        out = self._run(["systemctl", "show", unit, "-p", "InactiveEnterTimestamp",
-                         "--value", "--timestamp=unix"])
-        if not out.startswith("@"):
-            return None
-        try:
-            return int(out[1:]) or None
-        except ValueError:
-            return None
+        out = self._run(["journalctl", "-u", unit, "--since", "-90 days",
+                         "-n", "1", "-o", "json", "--output-fields=_PID"])
+        return parse_journal_epoch(out)
 
     def systemctl(self, verb: str, unit: str) -> None:
         subprocess.run(["systemctl", verb, "--no-block", unit], check=True, timeout=15)
@@ -439,8 +458,8 @@ def server_status(name: str, game: dict, deps, rcon_password: str,
             # Booting (listener not up yet) or transiently unreachable — visible, not fatal.
             row.update(players="?", players_count=-1)
     elif state == "stopped":
-        # Only when stopped: a running server shows its uptime instead, and this
-        # would otherwise cost every poll a systemctl call for a fact nobody reads.
+        # Only when stopped: a running server shows its uptime instead, and this would
+        # otherwise cost every poll a journal read for a fact the card never displays.
         try:
             row["last_played_at"] = deps.unit_last_stopped(game["unit"])
         except Exception:

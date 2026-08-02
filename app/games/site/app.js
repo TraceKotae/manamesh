@@ -50,15 +50,21 @@
       connect: { value: "minecraft.manamesh.org",
                  hint: "Multiplayer → Direct connect (default port)" },
     },
+    // BOTH worlds carry the same address, because they are the same address: ADR-0052
+    // put them on one vhost with one mesh identity, and whichever world is running
+    // answers there. `link: true` turns the row into a clickable link while it is up —
+    // Foundry is a browser app, unlike the two game clients above.
     "foundryvtt-avernus": {
       title: "Foundry VTT", tag: "Avernus world", icon: "d20",
       exclusiveWith: "foundryvtt-pirates",
-      open: { label: "foundryvtt.manamesh.org", href: "https://foundryvtt.manamesh.org" },
+      connect: { value: "foundryvtt.manamesh.org", link: true,
+                 hint: "One address for whichever world is running (ADR-0052 single vhost)" },
     },
     "foundryvtt-pirates": {
       title: "Foundry VTT", tag: "Pirates world", icon: "d20",
       exclusiveWith: "foundryvtt-avernus",
-      open: { label: "foundryvtt.manamesh.org", href: "https://foundryvtt.manamesh.org" },
+      connect: { value: "foundryvtt.manamesh.org", link: true,
+                 hint: "One address for whichever world is running (ADR-0052 single vhost)" },
     },
   };
   const ORDER = ["factorio", "minecraft", "foundryvtt-avernus", "foundryvtt-pirates"];
@@ -271,8 +277,8 @@
     if (!up.length && !busy.length) {
       head.textContent = all.length ? "all quiet" : "no servers offered";
       head.className = "vnow quiet";
-      // A stopped platform still has something to say. Blank until a server has run once
-      // since msa2 last booted — an honest gap rather than an invented date.
+      // A stopped platform still has something to say. Blank only for a server that has
+      // genuinely never run — an honest gap rather than an invented date.
       const last = all.filter((r) => r.last_played_at)
         .sort((a, b) => b.last_played_at - a.last_played_at)[0];
       sub.innerHTML = `${all.length} servers ready` + (last
@@ -335,11 +341,25 @@
 
     const uptime = factRow("uptime");
 
+    // The address is always shown — knowing where a server WILL be is half the reason
+    // to press Start. Only the clickable form is state-dependent: a dead link on a wall
+    // panel is worse than plain text, so the <a> and the <code> are both built and one
+    // of them is hidden (swapping element types on every patch would be worse).
+    let connectLink = null;
     if (meta.connect) {
       const { v } = factRow("connect");
       const wrap = el("span", "connect");
       const code = el("code", "", meta.connect.value);
       code.title = meta.connect.hint || "";
+      if (meta.connect.link) {
+        connectLink = el("a", "", meta.connect.value);
+        connectLink.href = "https://" + meta.connect.value;
+        connectLink.target = "_blank";
+        connectLink.rel = "noopener";
+        connectLink.title = meta.connect.hint || "";
+        connectLink.hidden = true;
+        wrap.appendChild(connectLink);
+      }
       const btn = el("button", "copy");
       btn.type = "button";
       btn.title = "Copy address";
@@ -348,17 +368,7 @@
       btn.addEventListener("click", () => copyText(meta.connect.value));
       wrap.append(code, btn);
       v.appendChild(wrap);
-    }
-
-    // Foundry's URL only works while its world is up, so the row appears with it.
-    let open = null;
-    if (meta.open) {
-      open = factRow("open");
-      const a = el("a", "", meta.open.label);
-      a.href = meta.open.href;
-      a.target = "_blank";
-      a.rel = "noopener";
-      open.v.appendChild(a);
+      connectLink = connectLink && { link: connectLink, code };
     }
 
     const action = el("div", "action");
@@ -374,7 +384,7 @@
 
     root.append(head, facts, action);
     const refs = { root, state, pulse, stateText, primary, primaryText, names, uptime,
-                   open, btn, note };
+                   connect: connectLink, btn, note };
     cards.set(name, refs);
     return refs;
   }
@@ -423,9 +433,10 @@
       c.uptime.v.hidden = true;
     }
 
-    if (c.open) {
-      c.open.k.hidden = status !== "running";
-      c.open.v.hidden = status !== "running";
+    // Address always visible; only the clickable form follows the state.
+    if (c.connect) {
+      c.connect.link.hidden = status !== "running";
+      c.connect.code.hidden = status === "running";
     }
 
     // Button state machine: transitional > cooldown > license pre-block > plain start/stop.

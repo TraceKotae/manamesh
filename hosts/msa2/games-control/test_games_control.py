@@ -321,10 +321,43 @@ class ResourceSamplingTests(unittest.TestCase):
         row = gc.server_status("factorio", CFG["games"]["factorio"], deps, "pw")
         self.assertEqual(row["last_played_at"], 1785690913)
 
-    def test_last_played_unknown_since_boot_is_none_not_a_guess(self):
+    def test_last_played_unknown_is_none_not_a_guess(self):
         deps = FakeDeps(last_stopped=None)
         self.assertIsNone(gc.server_status("factorio", CFG["games"]["factorio"], deps, "pw")
                           ["last_played_at"])
+
+
+class JournalTimestampTests(unittest.TestCase):
+    """"last played" comes from the JOURNAL, and this is why.
+
+    `systemctl show -p InactiveEnterTimestamp` returns EMPTY for the game pods:
+    they are Type=oneshot + RemainAfterExit=yes on the default
+    CollectMode=inactive, so systemd garbage-collects a stopped unit's runtime
+    state (InvocationID and every timestamp blank, LoadState still `loaded`).
+    Units a .timer references keep theirs — which is why the systemd idiom passed
+    every test against hoststats.service and then shipped a permanently empty
+    field for the units that actually needed it.
+    """
+
+    # Verbatim shape of `journalctl -u <unit> -n 1 -o json --output-fields=_PID`.
+    LINE = ('{"__REALTIME_TIMESTAMP":"1785706048830546","_PID":"1975685",'
+            '"MESSAGE":"Stopped manamesh pod: factorio."}')
+
+    def test_microseconds_become_seconds(self):
+        self.assertEqual(gc.parse_journal_epoch(self.LINE), 1785706048)
+
+    def test_never_run_server_yields_none(self):
+        # journalctl prints NOTHING for a unit with no entries in the window.
+        self.assertIsNone(gc.parse_journal_epoch(""))
+        self.assertIsNone(gc.parse_journal_epoch("\n"))
+
+    def test_only_the_last_line_is_read(self):
+        self.assertEqual(gc.parse_journal_epoch("noise\n" + self.LINE), 1785706048)
+
+    def test_garbage_never_becomes_a_date(self):
+        # A wrong date on the wall is worse than no date: every bad shape is None.
+        for junk in ("-- No entries --", "{}", '{"__REALTIME_TIMESTAMP":"abc"}', "null"):
+            self.assertIsNone(gc.parse_journal_epoch(junk), junk)
 
     def test_reaper_never_pays_for_resources(self):
         # do_reap builds rows too; if it started touching the resource cache (or
