@@ -62,6 +62,20 @@
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
             touch $out
           '';
+
+        # agenda-stats unit tests (the hub's agenda page): the collector decides what
+        # reaches a wall panel, and every pinned behaviour here is a way it could lie —
+        # an all-day event drawn as a block would show a fully-booked day that is empty,
+        # a closed task surviving the filter would show work that is done, and a token
+        # leaking into a `degraded` string would publish it to every acc_hub viewer.
+        agenda-stats-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "agenda-stats-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/agenda-stats}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
       };
 
       # Standalone disko layouts for the data mirrors (ADR-0014). Scoped to ONLY the

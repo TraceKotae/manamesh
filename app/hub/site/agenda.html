@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- app/hub/site/agenda.html — the day. Second full page of the panel (ADR-0062 context).
+     Fed by ONE source, /api/agenda (hosts/msa2/agenda-stats.nix, 5 min): Google Calendar
+     plus Todoist's due/overdue list. The calendar carries appointments AND task work,
+     because Reclaim.ai time-blocks every ClickUp task onto it — verified, not assumed:
+     Reclaim writes to the PRIMARY calendar as the user (63 events / 468 "reclaim" matches
+     over 7 days, and calendarList holds no separate Reclaim calendar).
+
+     Design (README §design): the strip is a FIFTH device, for a fifth kind of data — a
+     day laid out flat. Deliberately not a ring: a ring closes at "fully booked", which is
+     right, but the same ring at 0% would have to mean something too, and an empty day is
+     the good case. Counts are numerals for the same reason — all-tasks-done is 100%.
+     Rolling AND elastic, not a fixed calendar day: at 22:00 a fixed 06:00-24:00 strip is
+     an empty tail — and a fixed 12 h rolling one is all night, which the first live
+     render proved. The window stretches to reach the next events and says so. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>manamesh hub — agenda</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/plex-sans-200.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/plex-cond-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="shell">
+  <div id="offline" class="offline hidden">hub unreachable — showing last known data</div>
+
+  <!-- Kept verbatim in step with index.html, games.html and status.html (no build step). -->
+  <nav class="rail">
+    <a class="railitem" href="/">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+      <span>home</span>
+    </a>
+    <a class="railitem current" href="/agenda.html" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+      <span>agenda</span>
+    </a>
+    <a class="railitem" href="/games.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg>
+      <span>games</span>
+    </a>
+    <a class="railitem" href="/status.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
+      <span>status</span>
+    </a>
+  </nav>
+
+  <div class="panel">
+
+    <!-- ═══ the read at 3 m: what is on now, and what is next ═══ -->
+    <header class="band">
+      <div class="now">
+        <div class="clock" id="clock">--:--</div>
+        <div class="minute" aria-hidden="true"><i id="minute-fill"></i></div>
+        <div class="date" id="date">&nbsp;</div>
+      </div>
+      <div class="dialsets">
+        <section class="dialset" style="flex:1">
+          <h2 class="setname">now <span class="age" id="agenda-age"></span></h2>
+          <div class="readout">
+            <span class="rnow" id="now-read">—</span>
+            <span class="rnext" id="next-read"></span>
+          </div>
+        </section>
+      </div>
+    </header>
+
+    <!-- ═══ the strip: now-30min forward, laid out flat. The span is ELASTIC —
+         nominally 12 h, stretched until it reaches the next few events (capped at
+         26 h), because a fixed evening window is almost entirely night. ═══ -->
+    <section class="spine" id="strip-wrap">
+      <h2 class="legend" id="strip-legend">the next 12 hours</h2>
+      <div class="daystrip" id="daystrip"></div>
+    </section>
+
+    <main class="grid two">
+
+      <section class="card" id="card-upnext">
+        <h2 class="legend">what is coming</h2>
+        <div class="tasklist" id="upnext"></div>
+      </section>
+
+      <section class="card" id="card-tasks">
+        <h2 class="legend">tasks</h2>
+        <div class="tallies">
+          <div class="tally" id="tally-overdue">
+            <span class="tallyn" id="n-overdue">–</span><span class="tallyl">overdue</span>
+          </div>
+          <div class="tally">
+            <span class="tallyn" id="n-today">–</span><span class="tallyl">due today</span>
+          </div>
+          <div class="tally">
+            <span class="tallyn" id="n-free">–</span><span class="tallyl">hours free</span>
+          </div>
+        </div>
+        <h3 class="sublegend">the list</h3>
+        <div class="tasklist" id="tasklist"></div>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="agenda.js"></script>
+</body>
+</html>

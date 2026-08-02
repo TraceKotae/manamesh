@@ -25,6 +25,7 @@
     ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
     ./speedtest.nix # daily WAN capacity baseline (cfspeedtest) feeding the hub's saturation colors
     ./kestra-stats.nix # Kestra running executions + schedule for the hub's jobs card
+    ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
   ];
 
   # Omada stats export for the wallpi hub's network card: refreshes
@@ -46,6 +47,13 @@
   # Kestra running executions + upcoming schedule for the hub's jobs card
   # (1-min timer; hoststats relays /var/lib/kestra-stats/latest.json).
   manamesh.kestraStats.enable = true;
+
+  # The agenda page's feed: /var/lib/agenda-stats/latest.json every 5 min — today's
+  # Google Calendar (where Reclaim.ai time-blocks every ClickUp task, so the calendar
+  # carries appointments AND task work) plus Todoist's due/overdue list. Reuses the
+  # mailmesh calendar.readonly token and the taskmesh Todoist token; no new secrets.
+  # Unlike kestraStats it does NOT relay through hoststats — /api/host is a 10 s poll.
+  manamesh.agendaStats.enable = true;
 
   # ADR-0063: docker's default address pools must NEVER overlap the LAN again. The
   # built-in default carved 192.168.0.0/16 — bridges squatted LAN VLAN 1 and the wifi

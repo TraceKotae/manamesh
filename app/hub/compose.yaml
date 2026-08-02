@@ -53,6 +53,10 @@ services:
       # bind-mounted FILE would pin the old inode forever after the first replace.
       - /var/lib/hoststats:/srv/data/host:ro
       - /var/lib/omada-stats:/srv/data/omada:ro
+      # The agenda page's feed (5 min timer, hosts/msa2/agenda-stats.nix). Its own mount
+      # rather than a hoststats relay: /api/host is polled every 10 s, and the day's
+      # schedule has no business riding that cadence.
+      - /var/lib/agenda-stats:/srv/data/agenda:ro
     restart: unless-stopped
     # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
 

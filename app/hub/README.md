@@ -19,9 +19,13 @@ future `kestra_jobs` and `nixci` feeds, so those land collector-side only.
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
   `kopia_box` polled from wt0:8731 with a cached fallback) and
   `/var/lib/omada-stats/latest.json` (2 min timer, `hosts/msa2/omada-stats.nix`,
-  `docs/runbook-omada-stats.md`) — plus one nginx reverse-proxy of the Pi's Gatus
+  `docs/runbook-omada-stats.md`) and `/var/lib/agenda-stats/latest.json` (5 min timer,
+  `hosts/msa2/agenda-stats.nix`, schema `agenda-stats/v1` — the agenda page's calendar +
+  Todoist feed; it deliberately does NOT relay through hoststats the way kestra-stats
+  does, because `/api/host` is a 10 s poll and a day's schedule has no business riding
+  that cadence) — plus one nginx reverse-proxy of the Pi's Gatus
   statuses (`/api/estate`, the app/status precedent).
-  The `/api/*` surface is an explicit three-route allowlist; auth is the mesh ACL
+  The `/api/*` surface is an explicit four-route allowlist; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
 - **Built for an always-on kiosk**: cards grey themselves when their source goes stale
@@ -75,11 +79,49 @@ that sends no CSP of its own, so a full strict policy would risk its assets for 
 The framed apps keep their own visual language for now — this page is the design being
 chased, and games follows in its own change.
 
-Four devices for four kinds of data, so the eye can tell them apart at distance: **dials**
+### the agenda page (`agenda.html`)
+
+The second full page: **the day**. One source, `/api/agenda`
+(`hosts/msa2/agenda-stats.nix`, 5 min) — Google Calendar plus Todoist's due/overdue
+list. The calendar carries appointments *and task work*, because Reclaim.ai time-blocks
+every ClickUp task onto it; ADR-0044 is why it is ClickUp and not Todoist that feeds
+Reclaim (Todoist has no start-date concept). Verified rather than assumed before any of
+this was written: **Reclaim writes to the PRIMARY calendar as the user** — 63 events and
+468 `reclaim` matches over a 7-day window, and `calendarList` holds no separate Reclaim
+calendar — so the collector safely inherits `calendar-agenda.yaml`'s `calendars/primary`.
+
+It adds a **fifth device**: the strip, a day laid out flat. Deliberately not a ring — a
+ring closes at "fully booked", which is right, but the same ring at 0 % would have to
+mean something too, and an empty day is the *good* case. Task counts are numerals for
+exactly the same reason: all-tasks-done is 100 %.
+
+The strip's window is **rolling and elastic**, and that is a correction the first live
+render forced. A fixed calendar day is an empty tail by evening; a fixed 12 h rolling
+window turned out to be *worse* — at 20:05 it was almost entirely night, with the first
+real event (08:00) sitting just past the right edge. So the span is nominally 12 h,
+stretched until it reaches the next few events, capped at 26 h, and the legend states
+what it actually covers because a stretched axis claiming "the next 12 hours" would be
+lying about its own scale.
+
+All time reasoning lives in `agenda.js`, never in the collector, which ships epochs and
+Todoist's `due` string verbatim: only the page knows Europe/Berlin, and the kiosk's own
+browser zone is UTC. Two traps encoded there — an **all-day event is a banner, never a
+block** (as a block a birthday reads as eight hours of busy and an empty day looks
+committed), and **overdue is a day comparison for date-only tasks**, a moment comparison
+for timed ones.
+
+The kiosk's resting page is the home screen, so any other page **returns home after 60
+minutes idle**. Gated on the wall alone — a desktop tab that yanks itself home would be
+obnoxious — via `?wall=1` in wallpi's kiosk URL, stashed in `sessionStorage` so it
+survives navigation between hub pages. ⚠️ **That gate needs a one-line change in the
+`TraceKotae/wallpi` repo** (kiosk URL → `https://hub.manamesh.org/?wall=1`); until it
+lands the pages behave normally and simply never auto-return.
+
+Five devices for five kinds of data, so the eye can tell them apart at distance: **dials**
 (capacity), **the spine** (discrete health — one tooth per Gatus check, gapped where the
 group changes, a failure grows its tooth and names itself), **the trace** (rate over time,
 each direction normalised to its own ceiling, drawn per-segment so a period of saturation
-stays legible in the history), **plain rows** (rankings and inventory).
+stays legible in the history), **plain rows** (rankings and inventory), and **the strip** (a day laid out flat — `agenda.html` above).
 
 The wall has no mouse, so labwc parks a pointer over the clock at every session start
 and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves

@@ -601,6 +601,16 @@ async function pollVersion() {
   } catch { /* offline banner already covers this */ }
 }
 
+// ---------------------------------------------------------------- the wall marker
+//
+// wallpi's kiosk URL carries `?wall=1`. Home has no idle timer — it IS the resting page
+// the others return to — but it is where the kiosk starts, so this is where the marker
+// gets stashed. sessionStorage, so it survives navigation to /agenda.html within that
+// tab and dies with the session; a desktop viewer never sets it and is never affected.
+if (new URLSearchParams(location.search).get("wall") === "1") {
+  try { sessionStorage.setItem("wall", "1"); } catch { /* private mode: just skip */ }
+}
+
 // ---------------------------------------------------------------- the parked cursor
 //
 // The wall has no mouse: labwc draws a pointer at session start and, with nothing to

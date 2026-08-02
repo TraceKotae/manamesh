@@ -304,6 +304,83 @@ html.nocursor, html.nocursor * { cursor: none; }
 .frame { flex: 1; border: 0; width: 100%; border-radius: 12px; background: var(--panel);
          color-scheme: dark; }
 
+/* Two equal columns for the agenda page — its cards are lists, not instruments of
+   three different widths like the home screen's. */
+.grid.two { grid-template-columns: 1fr 1fr; }
+
+/* ── the agenda page ──────────────────────────────────────────────────────────
+   A FIFTH device, for a fifth kind of data: dials are capacity, teeth are discrete
+   health, the trace is a rate over time, rows are rankings — and none of them is a
+   DAY. The strip is time laid out flat, so committed and free read as the shapes
+   they are. Deliberately not a ring: "how booked am I" would close a ring at a full
+   day, which is right, but the same ring would have to mean something at 0% too, and
+   an empty day is not an alarm — it is the good case. */
+
+/* The big read: what is happening now, and what is next. Sized for 3 m like the clock. */
+.readout { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+.rnow { font-weight: 200; font-size: clamp(30px, 3.4vw, 58px); line-height: 1;
+        letter-spacing: -.025em; color: var(--ink); }
+.rnow.free { color: var(--dim); }
+.rnext { font-family: var(--legend); font-weight: 600; font-size: 13px;
+         letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+.rnext b { color: var(--ink-2); font-weight: 600; }
+
+/* The strip: now-30min on the left, +11.5 h to the right. Blocks are positioned by
+   time, so a dense morning LOOKS dense from the sofa without reading a word. */
+.daystrip { position: relative; background: var(--well); border-radius: 10px;
+            height: 132px; overflow: hidden; }
+.hourtick { position: absolute; top: 0; bottom: 18px; width: 1px; background: var(--rule); }
+.hourlab { position: absolute; bottom: 3px; transform: translateX(-50%);
+           font-family: var(--mono); font-size: 10px; color: var(--dim); }
+.block { position: absolute; top: 10px; height: 74px; border-radius: 5px; overflow: hidden;
+         background: var(--panel); box-shadow: inset 0 0 0 1px var(--rule);
+         padding: 7px 8px; }
+.block b { display: block; font-family: var(--legend); font-weight: 600; font-size: 11px;
+           letter-spacing: .04em; color: var(--ink-2); white-space: nowrap;
+           overflow: hidden; text-overflow: ellipsis; }
+.block i { font-style: normal; font-family: var(--mono); font-size: 10px; color: var(--dim); }
+/* An event already under way is the one the eye should land on first. */
+.block.live { background: #232019; box-shadow: inset 0 0 0 1px var(--dim); }
+.block.live b { color: var(--ink); }
+/* A sliver-width block cannot hold words; chopped letters read as damage. */
+.block.tiny { padding: 7px 3px; }
+.block.tiny b, .block.tiny i { display: none; }
+/* All-day events are a banner, NOT a block — drawn as a block, a birthday would read
+   as eight hours of busy and a free day would look fully committed. */
+.allday { position: absolute; left: 0; right: 0; top: 90px; height: 20px; display: flex;
+          align-items: center; gap: 8px; padding: 0 8px; font-family: var(--legend);
+          font-weight: 600; font-size: 10px; letter-spacing: .14em; text-transform: uppercase;
+          color: var(--dim); }
+.nowmark { position: absolute; top: 0; bottom: 18px; width: 2px; background: var(--ink); }
+.stripempty { position: absolute; inset: 0; display: flex; align-items: center;
+              justify-content: center; font-family: var(--legend); font-weight: 600;
+              font-size: 12px; letter-spacing: .2em; text-transform: uppercase;
+              color: var(--dim); }
+
+/* Counts are numerals, never rings: "all tasks done" is 100% and GOOD, and this
+   panel's ring language reserves a closed ring for trouble. */
+.tallies { display: flex; gap: 30px; margin-bottom: 4px; }
+.tally { display: flex; flex-direction: column; gap: 3px; }
+.tallyn { font-weight: 200; font-size: clamp(26px, 2.5vw, 40px); line-height: 1;
+          color: var(--ink); }
+.tally.bad .tallyn { color: var(--alarm); }
+.tallyl { font-family: var(--legend); font-weight: 600; font-size: 10px;
+          letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
+
+.tasklist { display: flex; flex-direction: column; }
+.task { display: flex; align-items: baseline; gap: 10px; padding: 9px 0;
+        border-top: 1px solid var(--rule); }
+.task:first-child { border-top: 0; }
+.taskwhen { flex: 0 0 62px; font-family: var(--mono); font-size: 11px; color: var(--dim); }
+.task.over .taskwhen { color: var(--alarm); }
+.taskwhat { flex: 1; min-width: 0; color: var(--ink-2); overflow: hidden;
+            text-overflow: ellipsis; white-space: nowrap; }
+/* Todoist priority 4 is urgent (ADR-0044: the scale is inverted vs ClickUp, and
+   Todoist's own docs contradict themselves — the page reads raw and says so here). */
+.task.p4 .taskwhat { color: var(--ink); }
+.taskempty { padding: 10px 0; font-family: var(--legend); font-weight: 600; font-size: 12px;
+             letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+
 /* ── offline ──────────────────────────────────────────────────────────────── */
 .offline { position: fixed; inset: 0 0 auto 0; z-index: 9; padding: 10px; text-align: center;
            background: var(--alarm); color: #1a0d0b; font-family: var(--legend);
