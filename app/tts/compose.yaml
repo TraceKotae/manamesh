@@ -61,7 +61,7 @@ services:
     # The engine: upstream Kokoro-FastAPI (Apache-2.0), CPU build — OpenAI /v1/audio/speech on :8880
     # in the SAME netns, so tts-app reaches it on 127.0.0.1:8880. Renovate-pinned tag+digest
     # (ADR-0010). Model weights are BUNDLED in the image — no HF download, no cache mount needed.
-    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest@sha256:d2c63627e80e32df7fab7f1e969c2b6b26272439d837ef195f40d4a82eca195e
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest@sha256:dcbd4098824dd914574eab2582cc7d515533bc681d06c1e0e511cfdeffcd9b46
     container_name: kokoro
     network_mode: "service:sidecar"
     depends_on:
