@@ -27,13 +27,19 @@ whole job, so do not "optimise" it away.
 
 ## Wiring YTPTube's ringer (one-time, after the flow is live)
 
-YTPTube's config is not declarative (ADR-0042), so this target is set once and recorded here. The
-container has **no curl/wget** (python image) — use the UI, or in-pod python:
+**Done 2026-08-02** — target id 1, `media-rescan doorbell`, enabled. Verified ringing: kestra-nginx
+logged `POST …/media-rescan-hook/<KEY> 200` from `100.94.40.213` with UA `YTPTube/v2.6.3`. The recipe
+is kept because it is also the **rotation** procedure (below) and the rebuild path if `/config` is
+ever lost — YTPTube's config is not declarative (ADR-0042), so nothing recreates this for you.
+
+The container has **no curl/wget** (python image) — use the UI, or in-pod python:
 
 ```sh
-# on msa2. KEY comes from sops; never paste it into a shell that logs.
-KEY=$(base64 -d < /run/secrets/media_webhook_key)
-docker exec -i -e KEY="$KEY" ytqueue-app python3 - <<'PY'
+# on msa2. ⭐ `export` + a BARE `-e KEY`: docker then reads the value from THIS process's
+# environment, so the key never appears in msa2's process list. `-e KEY="$KEY"` would put it
+# straight into docker's argv for anyone running `ps` — the gitlab-users.nix precedent.
+export KEY=$(base64 -d < /run/secrets/media_webhook_key)
+docker exec -i -e KEY ytqueue-app python3 - <<'PY'
 import json, os, urllib.request
 body = {
     "name": "media-rescan doorbell",
