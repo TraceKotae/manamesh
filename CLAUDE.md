@@ -11,7 +11,9 @@ disagrees, reconcile by PR, never by hand.
 **Look it up and verify — don't assume.** Read the file, the ADR, the live endpoint before
 asserting. Prior knowledge of this estate is a hypothesis to check, not a fact — doubly so
 for numbers (ports, subnets, versions, dates) and anything "remembered" from an earlier
-session. Auto-memory is off by choice: the repo is the only memory.
+session — and triply so for subagent reports: an agent's claim about the estate is
+verified against the repo before it becomes a proposal or a diff. Auto-memory is off by
+choice: the repo is the only memory.
 
 ## How work ships
 

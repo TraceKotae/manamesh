@@ -25,7 +25,7 @@ README=$DIR/README.md
 BEGIN_MARK='<!-- BOARD:BEGIN — generated: tools/tasks.sh board — edit task files, not this block -->'
 END_MARK='<!-- BOARD:END -->'
 
-TYPES="change bug chore verify watch"
+TYPES="change bug chore verify watch investigate"
 STATUSES="queued active blocked done dropped"
 PRIORITIES="front next later"
 
