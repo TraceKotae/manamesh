@@ -215,6 +215,18 @@ recent norm** — `build-whisper · 4m of ~11m` — because "something is buildi
 recent duration; a job that has never yet succeeded shows the elapsed time alone
 rather than an invented estimate.
 
+⭐ **Every row on that card names a piece of work.** Until 2026-08-03 container CPU
+also earned rows — any container over ≥50% of a core — which is how `gitlab · 100% cpu`
+came to sit on the wall as a workload. Two things were wrong with it. It was the wrong
+*kind* of fact (Daniel: "100% is a measurement and not the workload that caused it"):
+a percentage names load, never the job that produced it, and the reader is left to
+guess. And it was duplication by construction — ≥50% is the *exact* threshold the
+containers card uses to colour a row hot — so the row repeated what that card already
+said one column over, while spending the shared column budget the queue draws from.
+Load pressure is the containers card's question; this card answers *what is running*.
+The on-demand lanes that rule stood in for (whisper, kokoro) are owed probes that name
+the work — deferred by decision, tracked in `KNOWN-DEFERRED-TODOS.md`.
+
 ⭐⭐ That card polls every 60 s and costs almost nothing, because **every CI read is
 conditional**. Measured against the live APIs on 2026-08-02: a GitHub request with
 `If-None-Match` that returns **304 does not decrement `x-ratelimit-remaining`**

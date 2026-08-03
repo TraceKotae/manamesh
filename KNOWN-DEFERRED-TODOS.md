@@ -175,6 +175,37 @@ auto-applies tofu, which is *why* this gate exists) · ADR-0057 (nixci) · memor
 
 ---
 
+## The hub's on-demand lanes have no workload probe (whisper, kokoro)
+
+- **Logged:** 2026-08-03
+- **Severity:** low — an information gap on one card, not a fault. The work still runs, and
+  the load it makes is still visible (containers card, cpu ring); only its *identity* is
+  missing from the workload card.
+
+**Why deferred.** Until 2026-08-03 those lanes surfaced on the workload card through a
+generic rule: any container over ≥50% of a core became a running row. That rule was removed
+(Daniel: *"we want to show workloads and pipelines exactly, 100% is a measurement and not
+the workload that caused it"*), because a percentage names load and never the job that
+produced it — and because ≥50% is the *exact* threshold the containers card already uses to
+colour a row hot, so it was duplication by construction. Removing it was the cheap, correct
+half; writing honest probes is a separate piece of work and was deferred on purpose.
+
+**The fix (when wanted).** One probe per lane, reporting the *job*, not the machine:
+`whisper: transcribing <session>` and `kokoro: <what>` with elapsed-vs-typical the way the
+GitLab CI rows already do it (`build-whisper · 4m of ~11m`, `jobProgress()` in `app.js`).
+The renderer needs nothing new — `jobRows()` already consumes `running: [{label, impact}]`,
+and the Kestra and CI feeds both landed **collector-side only** for exactly this reason.
+So the work is in `hosts/msa2/hoststats/` (or a sibling collector, as `ci-stats` is): find
+the state each lane already writes — whisper's is session-folder-is-the-job (memory
+`phase7-whisper-reconstruction`) — and relay it under a new key on `/api/host`.
+
+**Pointers.** `app/hub/site/app.js` (`jobRows()`, and the comment above `TIMERS` recording
+this removal) · `app/hub/README.md` §"the work column" · `hosts/msa2/ci-stats/ci_stats.py`
+(the shape to copy — a collector that only asks while something is live) · memory
+`wallpi-hub-dashboard`, `phase7-whisper-reconstruction`.
+
+---
+
 ## Added functionality (lower tier — wishlist, not deferrals)
 
 Capability the estate doesn't have yet; nothing here is broken, blocked, or urgent. Parked

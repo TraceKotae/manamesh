@@ -305,11 +305,19 @@ async function pollEstate() {
 //
 // FILTERED to load-relevant work (round 3, Daniel: "whats interesting to me is
 // mainly stuff that can slow down msa2"): known-routine plumbing renders
-// NOWHERE (the map below classifies it away), the queue keeps only major jobs
-// + daily-or-rarer kestra flows, and unscheduled heavy work (whisper, kokoro,
-// gitlab builds) surfaces in RUNNING via container CPU — anything ≥50% of a
-// core pulses, no per-service plumbing needed. A timer the map doesn't know
-// still surfaces raw as major (self-surfacing, never silently hidden).
+// NOWHERE (the map below classifies it away), and the queue keeps only major
+// jobs + daily-or-rarer kestra flows. A timer the map doesn't know still
+// surfaces raw as major (self-surfacing, never silently hidden).
+//
+// Every row NAMES a piece of work. Container CPU used to earn rows of its own —
+// any container over ≥50% of a core — which is how `gitlab · 100% cpu` reached
+// the wall as a workload (2026-08-03, Daniel: "100% is a measurement and not the
+// workload that caused it"). Duplication by construction, besides: ≥50% is the
+// exact threshold the containers card already colours hot, so the row repeated
+// what that card was saying one column over while spending the shared column
+// budget the queue draws from. Load pressure is the containers card's job. The
+// on-demand lanes the rule stood in for (whisper, kokoro) are owed probes that
+// name the work instead — deferred, see KNOWN-DEFERRED-TODOS.md.
 const TIMERS = {
   // major — can slow the box / pauses services; these render.
   "nix-gc.timer": { label: "nix store cleanup", impact: "frees old generations", major: true },
@@ -443,14 +451,6 @@ function jobRows(d) {
       for (const pl of p.running ?? []) {
         running.push({ label: `gitlab: pipeline #${pl.iid ?? "?"}`, impact: p.project });
       }
-    }
-  }
-  // Unscheduled heavy work (whisper, kokoro, gitlab build containers, …):
-  // any container burning ≥50% of a core IS a running job. Generic on
-  // purpose — event-driven pipelines need no per-service wiring here.
-  for (const c of d.containers?.top ?? []) {
-    if ((c.cpu_pct ?? 0) >= 50) {
-      running.push({ label: `${c.name} · ${c.cpu_pct.toFixed(0)}% cpu` });
     }
   }
   if (d.nixci?.ci_job_running) running.push({ label: "CI job (nixci)" });
