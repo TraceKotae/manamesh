@@ -34,8 +34,10 @@ session. Auto-memory is off by choice: the repo is the only memory.
 
 ## Estate invariants
 
-- Hard P2P: services are mesh-only; no third-party TLS termination, no cloud middleman,
-  nothing exposed to WAN. New capability fits this posture or does not ship.
+- No-third-party posture: services are mesh-only, TLS terminates only on estate hardware,
+  nothing is exposed to WAN. Third parties may carry ciphertext (NetBird's control plane
+  and relays) but never read, terminate or reach anything. New capability fits this
+  posture or does not ship.
 - Container/pod networks live in `172.16.0.0/12`. Never a `192.168.*` docker subnet
   (ADR-0063).
 - Secrets are sops-managed (`nix develop --command sops`). This repo directory is
