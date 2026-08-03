@@ -11,6 +11,14 @@ bottom** is the lower tier — a wishlist of capability the estate simply doesn'
 parked from the 2026-07-22 ADR sweep so future sessions don't re-derive it. Same removal
 contract for both: build it, delete the line.
 
+> **FROZEN 2026-08-03.** This register gains no new entries — the estate's forward queue
+> is now `docs/tasks/` (board: `tools/tasks.sh list`), and new deferrals become task files
+> there. Absorbing this file into that queue — entry by entry, each **re-verified** on the
+> way in (several entries are old, and pointers citing `memory \`…\`` files are dead: the
+> auto-memory store was deleted 2026-08-03) — is itself deferred work, tracked as
+> [[absorb-deferral-register]] in `docs/tasks/`. Until an entry migrates, its removal
+> contract stands unchanged.
+
 ---
 
 ## dnd-worker's python base image has no single-service refresh vehicle
