@@ -9,6 +9,16 @@ so it is PINNED by SHA-256 of the DER certificate — never verify=False. The pi
 checked after the handshake but BEFORE any request bytes are sent, so a swapped cert
 never sees the token.
 
+⭐ EVERY call below works at the Open API app's **Viewer** role, and it must stay that
+way. The controller admin password is held physically (sealed, with intrusion
+detection) and deliberately not stored on the estate, which makes this token the ONLY
+remote door into the router/controller/switch triangle — and the Open API's write
+surface behind it includes FIRMWARE INSTALL and per-port PoE power. Adding one call
+that 403s at Viewer is therefore not a small thing: it argues for re-elevating the app
+and re-opening that door. A test pins this by refusing any request the fake controller
+does not expect; see the `/gateways/{mac}` guard below for the case that already
+happened.
+
 WAN throughput does NOT come from the controller — no Open API version exposes it
 (verified on 5.14.26.23 and 6.2.14.11). It comes from the gateway's SNMP counters.
 See docs/runbook-omada-stats.md for how the WAN interface was identified and why the
@@ -75,6 +85,18 @@ TIMEOUT = 10
 # endpoint returns wanPortSettings.wanPortIpv4Setting.ipv4Pppoe with the ISP PPPoE
 # username AND password in CLEARTEXT. It is config, not telemetry, and it would put
 # ISP credentials into every stored snapshot and every dashboard response.
+#
+# ⚠ NEVER re-add `…/sites/{siteId}/gateways/{mac}` either — this one is a scar, not a
+# hypothetical. Viewer cannot read it (errorCode -1005 "Operation forbidden"), so the
+# app was ELEVATED above Viewer on 2026-08-01 to unlock it, hunting live WAN throughput.
+# The hunt failed: the endpoint is config-only (portConfigs pvid/duplex + `temp`), and
+# throughput came from the gateway's SNMP counters instead. What the elevation actually
+# bought was `temp` — one "39 °C" on a wall panel — because `showModel`/`uptime` are
+# already in the Viewer-readable `/devices` list and `firmwareVersion` was never shown.
+# There is no SNMP fallback: the ER7412-M2 implements neither ENTITY-SENSOR-MIB nor
+# ENTITY-MIB, and its TP-Link enterprise tree exposes nothing thermal (probed 2026-08-03).
+# So the gateway temperature is simply gone, by decision — an always-on credential on the
+# network's control plane is not worth a temperature reading.
 
 
 class OmadaError(RuntimeError):
@@ -611,7 +633,7 @@ def _emit(payload: dict[str, Any], output: str | None) -> None:
 # The controller half of a snapshot: inventory and counts, not rates. These keys are
 # carried over verbatim from the previous file while they are young enough (see
 # _reusable_inventory), which is what lets most runs touch the OC200 not at all.
-INVENTORY_KEYS = ("site", "devices", "overview", "gateway", "clients", "inventory_notes")
+INVENTORY_KEYS = ("site", "devices", "overview", "clients")
 
 # How old a carried-over inventory may be before the controller is asked again.
 INVENTORY_MAX_AGE = 300
@@ -668,12 +690,13 @@ def _finish_snapshot(ctrl: Controller, snap: dict[str, Any], output: str | None)
 
     None of this touches the controller: the WAN rate is the gateway's SNMP counters
     and the capacity baseline is a file the speedtest unit writes.
-    """
-    # Whatever the inventory had to say comes first, on every beat — carried or fresh.
-    # `degraded` has to mean the same thing each time it is read, or a persistent
-    # fault would look intermittent to whoever is triaging it.
-    snap["degraded"] = list(snap.get("inventory_notes") or []) + list(snap["degraded"])
 
+    NB: there is no `inventory_notes` merge here any more. It existed because ONE
+    inventory call (`/gateways/{mac}`) was allowed to fail without failing the run, and
+    a note that emptied itself on four beats out of five would have read as "resolved"
+    when nothing was. Every remaining inventory call is mandatory and propagates, so the
+    mechanism had no producer left once that call was dropped — see its guard above.
+    """
     snap["wan"] = None
     snmp_host = os.environ.get("OMADA_SNMP_HOST")
     snmp_user = os.environ.get("OMADA_SNMP_USER")
@@ -767,7 +790,6 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
 
     # -- devices. The bare path 400s: pagination is mandatory, not optional.
     devices: list[dict] = []
-    gateway_mac = None
     for d in _rows(ctrl.get(f"{base}/devices", page=1, pageSize=100)):
         dev = {
             "name": _pick(d, "name"),
@@ -783,8 +805,6 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
             "uptime": _pick(d, "uptime"),
         }
         devices.append({k: v for k, v in dev.items() if v is not None})
-        if str(_pick(d, "type", default="")).lower() == "gateway":
-            gateway_mac = _pick(d, "mac")
     snap["devices"] = devices
 
     # -- the site rollup: client counts + device health + PoE draw, one call.
@@ -806,22 +826,8 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
         "net_capacity": overview.get("netCapacity"),
     }
 
-    # -- gateway health. This endpoint carries NO traffic counters (verified on both
-    #    5.14 and 6.2) — it is here for temperature, which nothing else reports.
-    #    NB: deliberately NOT fetching `{base}/internet`; see the warning at the top.
-    if gateway_mac:
-        try:
-            gw = ctrl.get(f"{base}/gateways/{gateway_mac}")
-            snap["gateway"] = {"model": _pick(gw, "showModel"),
-                               "firmware": _pick(gw, "firmwareVersion"),
-                               "temp_c": _pick(gw, "temp"),
-                               "uptime": _pick(gw, "uptime")}
-        except OmadaError as exc:
-            # An inventory note, not a run note: it travels WITH the carried-over
-            # inventory (see _finish_snapshot), because a `degraded` list that empties
-            # itself on four runs out of five reads as "resolved" when nothing was.
-            snap.setdefault("inventory_notes", []).append(
-                f"gateway detail unavailable ({str(exc)[:120]})")
+    # NB: neither `{base}/gateways/{mac}` nor `{base}/internet` is fetched here, and
+    # neither may be added back — both guards are at the top of this file.
 
     clients_env = ctrl.get(f"{base}/clients", page=1, pageSize=500)
     rows = _rows(clients_env)

@@ -206,6 +206,83 @@ this removal) · `app/hub/README.md` §"the work column" · `hosts/msa2/ci-stats
 
 ---
 
+## The router/controller/switch triangle is outside the containment model
+
+- **Logged:** 2026-08-03
+- **Severity:** medium — no known compromise; a *recovery* and *detection* gap, not a live
+  hole. The remote attack surface on the triangle is genuinely small (see below); what's
+  missing is the ability to prove it's clean and to restore it if it isn't.
+
+**The gap Daniel named.** The estate's containment primitive is physical: cut power to the
+mesh devices and an attacker stops moving. That works because those hosts are declarative —
+wipe, rebuild from git, clean. The **OC200 + ER7412-M2 + SG2008P + EAP650** are neither
+declarative nor covered by the power cut: they keep running, and they are what a rebuilt-clean
+machine implicitly trusts the moment it reconnects. The feared shape is a *reinfection
+reservoir* — hostile DHCP options / DNS redirection / port mirroring / VLAN collapse aimed at
+a **new** machine that was never compromised.
+
+**What the 2026-08-03 review established (don't re-derive).**
+- **The Open API token cannot reprogram the fabric at any role.** Its entire write surface is
+  device reboot/locate, **firmware install**, per-port PoE, LED, SSID/radio enable-disable,
+  WLAN optimize, and client block/unblock/reconnect. DHCP options, DNS, NAT/port-forwarding,
+  firewall rules, VLANs, port mirroring and controller-user creation are **not in it** — they
+  live in the controller's internal web-UI API behind an admin login session.
+- ⭐⭐ **The controller admin password is physically sealed next to the router with physical
+  intrusion detection** — deliberately *not* in Vaultwarden, not digitally reachable. That is a
+  strong control and it is what actually locks the reprogramming verbs.
+- ⭐⭐⭐ **Consequence: the Open API token is the ONLY remote door into the triangle.** Not one
+  door among several — the door. This *raises* the value of the role downgrade rather than
+  lowering it, and makes "what can Viewer still do" the whole remaining question.
+- **Residual remote surface after the downgrade** = whatever Viewer can do, plus the OC200's
+  **pre-auth web stack**, which *every container on msa2 can reach* (plain docker MASQUERADE;
+  verified `192.168.0.2:443` + `:8043` reachable from inside `hub-nginx`). That is what the
+  `DOCKER-USER` egress rule below addresses, and it is now the top remaining item.
+- **Firmware is below the recovery line.** A config restore does not clean it, and whether the
+  Open API's firmware-install verb accepts an *uploaded* image or only "apply the vendor update
+  the controller already has" is **UNANSWERED** — it is the one question about the token that
+  still matters. Residual risk to accept knowingly on consumer gear.
+- **The declarative fleet is a poor victim**, which is the good news: nix substituters are
+  ed25519 signature-verified (a MITM cannot inject store paths), inter-host traffic is
+  mesh-encrypted, msa2 resolves via 1.1.1.1 directly rather than the router's resolver, and
+  wallpi already treats the LAN as hostile with the mesh as its only door. A hostile triangle
+  can **deny** and **observe metadata**; infecting a NixOS box is hard. The real victims are
+  the things that *do* trust the LAN — phones, winmain, IoT.
+
+**Why deferred.** No incident, and the highest-value piece is a **UI action behind the physical
+seal**, not a repo change — so it can't ride a normal PR anyway. The pieces are also
+independently shippable, so there's no reason to block on doing all of it at once.
+
+**The fix**, in value order:
+1. ⭐ **Give the triangle a known-good — via the controller's OWN Auto Backup, not the API.**
+   Global View → Settings → Maintenance → Auto Backup, targeting a **file server** (or USB).
+   Configured once from behind the seal, it needs **zero standing digital credential on the
+   estate** — which is the whole point, because scripting the backup would require the sealed
+   admin password on msa2 and would convert the best control into the weakest. Point it at a
+   dedicated, narrowly-scoped share on the nas so kopia's existing GFS retention versions it.
+   ⚠ The controller writes those files, so a compromised controller can rewrite/delete the
+   live one — **the survivability comes from kopia's pre-incident snapshots, not the share.**
+   The SMB credential lands *in the controller*, so scope it to that one share only.
+2. **Write the playbook's missing step two.** Power-cut is step one; there is currently no
+   step two. Restore *and verify the triangle from known-good* **before** any endpoint
+   reconnects — otherwise the clean rebuild rejoins a hostile fabric, which is the exact
+   failure this entry is about. Order matters more than any single control here.
+3. **Detection: a Viewer-role config fingerprint** in the omada-stats snapshot (device set,
+   firmware versions, client/VLAN counts — whatever Viewer can actually see), diffed against a
+   committed baseline so a change is *visible* rather than merely *possible*. ⭐⭐⭐ This must
+   **NOT** become a Gatus endpoint — §1 of the update train's gate reads `results`, so a new
+   tile would hand the triangle a full veto over every estate update (the retired wallpi tile
+   lesson).
+4. **`DOCKER-USER` drop for `172.16.0.0/12 → 192.168.0.0/16`** — removes the escape-free path
+   from every container to the network gear's web stack, and costs the hub pod nothing (its
+   job is three local files plus two mesh proxies).
+
+**Pointers.** `hosts/msa2/omada-stats.nix` · `docs/runbook-omada-stats.md` §Security ·
+`app/hub/compose.yaml` (the RO file-contract mounts) · memory `wallpi-hub-dashboard`
+(the full 2026-08-03 review), `observability-monitoring`, `update-machinery-adr-0065-0066`
+(the Gatus-veto rule), `kopia-backup-status`.
+
+---
+
 ## Added functionality (lower tier — wishlist, not deferrals)
 
 Capability the estate doesn't have yet; nothing here is broken, blocked, or urgent. Parked

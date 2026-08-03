@@ -20,9 +20,9 @@ Site `home` = `6674379b6b9920278859b257` · omadacId = `ed0d554d194ca48005675f3b
 
 ## Two sources, because one is not enough
 
-**Inventory + health** comes from the OC200's **Open API** (`client_credentials`):
-device cpu/mem/uptime/status, client counts (total/wired/wireless/guest), PoE draw,
-ports, gateway temperature.
+**Inventory + health** comes from the OC200's **Open API** (`client_credentials`, app role
+**Viewer** — see ⚠ Security): device cpu/mem/uptime/status, client counts
+(total/wired/wireless/guest), PoE draw, ports.
 
 **WAN throughput** comes from **SNMPv3 on the gateway**. This is not a preference —
 no Omada Open API version exposes live throughput. Verified endpoint-by-endpoint on
@@ -177,6 +177,9 @@ failed rather than silently omitting it.
    the nix file means a pin change shows up in a diff and gets reviewed. Current cert is
    valid to **2028-11-03**.
 2. **Verify the Open API app survived** — `omada-stats --snapshot`, expect `degraded: []`.
+   Check its **role is still Viewer** while you are in there; an upgrade that resets it
+   upward would go unnoticed otherwise (the collector needs nothing above Viewer, so a
+   raised role produces no symptom at all — it just re-opens the door).
 3. **Re-probe the surface** — `omada-stats --discover`. Note "not found" changed form
    between versions: HTTP 404 on 5.14, `errorCode -1600 "Unsupported request path."` on
    6.2. Any probe classifier needs to handle both.
@@ -196,6 +199,41 @@ View → Settings → Maintenance. Note v6.0+ removed **Built-in RADIUS** on the
 cleartext**. The collector never calls that endpoint (guard comment at the top of
 `omada_stats.py` — do not add it), but anything holding the token can read it. Hence:
 sops, msa2-only, and no wider distribution of the client pair.
+
+### ⭐⭐ The app's role is Viewer, and that is a decision — not a default
+
+The app was **elevated above Viewer on 2026-08-01** to unlock `…/gateways/{mac}` while
+hunting live WAN throughput. That hunt failed (the endpoint is config-only; SNMP won), and
+the elevation was never walked back. Reviewed 2026-08-03: what it was still buying was the
+gateway's `temp` field — one `39 °C` on the wall — since `showModel`/`uptime` duplicate the
+Viewer-readable `/devices` list and `firmwareVersion` was never displayed. The call and the
+reading are now gone.
+
+Why this is worth more than a temperature:
+
+- The reprogramming verbs people worry about — DHCP options, DNS, NAT/port-forwarding,
+  firewall rules, VLANs, port mirroring, admin-user creation — **are not in the northbound
+  API at any role**. They live in the controller's internal web-UI API, behind the admin
+  password, which is held **physically** (sealed beside the router, with intrusion
+  detection) and deliberately not stored on the estate.
+- That makes this token the **only remote door** into the router/controller/switch
+  triangle. Not one of several. The Open API write surface behind it is device
+  reboot/locate, **firmware install**, per-port **PoE power**, LED, SSID/radio toggles,
+  WLAN optimize, and client block/unblock.
+- The triangle sits outside both estate safety nets: it is not declarative (there is no
+  rebuild-from-git) and the power-cut containment does not reach it — it keeps running and
+  is what a restored-clean machine trusts on reconnect. See `KNOWN-DEFERRED-TODOS.md`,
+  "The router/controller/switch triangle is outside the containment model".
+
+**There is no SNMP fallback for the temperature** — probed 2026-08-03, the ER7412-M2
+implements neither `ENTITY-SENSOR-MIB` (`1.3.6.1.2.1.99`) nor `ENTITY-MIB`
+(`1.3.6.1.2.1.47`), and its TP-Link enterprise tree (`1.3.6.1.4.1.11863`) exposes nothing
+thermal. Don't go looking again.
+
+A unit test guards the role: the fake controller in `test_omada_stats.py` answers only the
+four Viewer-readable paths and raises on anything else, and one test asserts no requested
+path contains `/gateways/` or `/internet`. Verified by injecting the regression and
+watching it fail — a re-elevating call cannot land silently.
 
 The controller's cert is self-signed, so it is **pinned by SHA-256** rather than
 verified — `verify=False` is never used. The pin is checked after the TLS handshake but

@@ -9,6 +9,9 @@ during development and would fail silently in production:
     refreshed yet
   * a gateway reboot resetting counters and producing an absurd negative rate
   * secrets leaking into error messages
+  * a snapshot quietly requiring more than the Open API app's Viewer role — the app
+    was once elevated for a single call, and that token is the only remote door into
+    the network gear (see the guards at the top of omada_stats.py)
 """
 
 import os
@@ -355,7 +358,6 @@ class TestInventoryReuse(unittest.TestCase):
             "inventory_at": stamp.isoformat(timespec="seconds").replace("+00:00", "Z"),
             "site": {"id": "s1"}, "devices": [{"mac": "x"}],
             "overview": {"clients_total": 9}, "clients": {"total": 9},
-            "gateway": {"temp_c": 41},
         }
         prev.update(overrides)
         return prev
@@ -364,7 +366,6 @@ class TestInventoryReuse(unittest.TestCase):
         carried = om._reusable_inventory(self._prev(60), 300)
         self.assertIsNotNone(carried)
         self.assertEqual(carried["overview"]["clients_total"], 9)
-        self.assertEqual(carried["gateway"]["temp_c"], 41)
 
     def test_old_inventory_is_refetched(self):
         self.assertIsNone(om._reusable_inventory(self._prev(600), 300))
@@ -381,24 +382,13 @@ class TestInventoryReuse(unittest.TestCase):
         partial = {k: v for k, v in self._prev(60).items() if k != "devices"}
         self.assertIsNone(om._reusable_inventory(partial, 300))
 
-    def test_an_inventory_fault_keeps_saying_so_on_carried_beats(self):
-        # A gateway that would not answer must not look resolved for the four runs
-        # between refetches — `degraded` has to read the same at any moment.
-        import json as _json
-        import tempfile
-        prev = self._prev(30)
-        prev["inventory_notes"] = ["gateway detail unavailable (403)"]
-        with tempfile.TemporaryDirectory() as d:
-            out = os.path.join(d, "latest.json")
-            with open(out, "w") as fh:
-                _json.dump(prev, fh)
-            ctrl = _ctrl()
-            with mock.patch.object(ctrl, "get", side_effect=AssertionError("asked")), \
-                 mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": ""}, clear=False):
-                om.mode_snapshot(ctrl, None, out, 300)
-            with open(out) as fh:
-                snap = _json.load(fh)
-        self.assertIn("gateway detail unavailable (403)", snap["degraded"])
+    def test_a_stale_gateway_block_is_not_carried_forward(self):
+        # Snapshots written before the /gateways/{mac} call was dropped still have a
+        # `gateway` key on disk. It must NOT survive a carry-over, or the wall would go
+        # on showing a temperature that nothing refreshes any more.
+        carried = om._reusable_inventory(self._prev(60, gateway={"temp_c": 41}), 300)
+        self.assertIsNotNone(carried)
+        self.assertNotIn("gateway", carried)
 
     def test_zero_max_age_disables_reuse(self):
         self.assertIsNone(om._reusable_inventory(self._prev(1), 0))
@@ -435,7 +425,12 @@ class TestInventoryReuse(unittest.TestCase):
 class TestFreshInventoryRun(unittest.TestCase):
     """The other side of the split: a run that DOES ask the controller."""
 
+    # This fake answers ONLY the four Viewer-readable paths a snapshot is allowed to
+    # use. Anything else is an assertion failure rather than a stub — that is the
+    # privilege-creep guard, and `/gateways/{mac}` (Viewer: -1005 "Operation
+    # forbidden") is the call it exists to catch. Do not add a branch for it.
     def _fake_get(self, path, **params):
+        self.asked.append(path)
         if path.endswith("/sites"):
             return {"data": [{"siteId": "s1", "name": "home"}]}
         if path.endswith("/devices"):
@@ -443,12 +438,30 @@ class TestFreshInventoryRun(unittest.TestCase):
                               "status": 1, "cpuUtil": 7, "model": "ER7412-M2"}]}
         if path.endswith("/overview-diagram"):
             return {"totalClientNum": 21, "wiredClientNum": 6, "powerConsumption": 8}
-        if "/gateways/" in path:
-            return {"showModel": "ER7412-M2", "temp": 44}
         if path.endswith("/clients"):
             return {"totalRows": 21, "data": [{"name": "msa2", "ip": "192.168.28.3",
                                                "activity": 1200, "connectType": 2}]}
         raise AssertionError(f"unexpected call: {path}")
+
+    def setUp(self):
+        self.asked: list[str] = []
+
+    def test_a_snapshot_asks_for_nothing_above_viewer(self):
+        # The app's role is Viewer BY DECISION (2026-08-03): the controller admin
+        # password is held physically, so this token is the only remote door into the
+        # router/controller/switch triangle — and the write surface behind that door
+        # includes firmware install. A call that 403s at Viewer would argue for
+        # re-elevating the app, so the snapshot must never make one.
+        import tempfile
+        ctrl = _ctrl()
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(ctrl, "get", side_effect=self._fake_get), \
+                 mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": ""}, clear=False):
+                om.mode_snapshot(ctrl, None, os.path.join(d, "latest.json"), 300)
+        self.assertTrue(self.asked)
+        for path in self.asked:
+            self.assertNotIn("/gateways/", path)   # -1005 at Viewer
+            self.assertNotIn("/internet", path)    # ISP PPPoE password in cleartext
 
     def test_a_fresh_run_stamps_its_own_inventory_clock(self):
         import json as _json
@@ -467,7 +480,7 @@ class TestFreshInventoryRun(unittest.TestCase):
         self.assertIn("inventory_at", snap)
         self.assertEqual(snap["site"]["name"], "home")
         self.assertEqual(snap["overview"]["clients_total"], 21)
-        self.assertEqual(snap["gateway"]["temp_c"], 44)
+        self.assertNotIn("gateway", snap)
         self.assertEqual(snap["clients"]["top_talkers"][0]["name"], "msa2")
 
         # …and the very next run carries it over instead of asking again.

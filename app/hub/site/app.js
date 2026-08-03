@@ -936,10 +936,12 @@ async function pollOmada() {
     $("net-devices").querySelector("tbody").innerHTML = (d.devices ?? []).map((dev) => {
       const label = (!dev.name || MACISH.test(dev.name) || dev.name === dev.mac)
         ? String(dev.model ?? "?").replace(/\s+v[\d.]+$/i, "") : dev.name;
-      const extra = dev.type === "gateway" && d.gateway?.temp_c != null ? `${d.gateway.temp_c} °C` : "";
+      // Two columns, not three: the middle cell only ever held the gateway's
+      // temperature, and that reading is gone — it was the sole return on elevating the
+      // Open API app above Viewer, and the token is the only remote door into the
+      // network gear (guards at the top of hosts/msa2/omada-stats/omada_stats.py).
       return `<tr>
         <td class="name"><span class="tag">${esc(dev.type ?? "")}</span>${esc(label)}</td>
-        <td class="num">${esc(extra)}</td>
         <td class="num ${dev.connected ? "lead" : "bad"}">${dev.connected ? `${dev.cpu_pct ?? 0}%` : "down"}</td>
       </tr>`;
     }).join("");

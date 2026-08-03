@@ -4,7 +4,7 @@
 # one place, so this module wires up two different sources:
 #
 #   1. Inventory + health  <- the OC200's Open API (client_credentials), 192.168.0.2.
-#      Devices (cpu/mem/uptime/status), client counts, PoE draw, gateway temperature.
+#      Devices (cpu/mem/uptime/status), client counts, PoE draw.
 #
 #   2. WAN throughput      <- SNMPv3 on the GATEWAY, 192.168.28.1.
 #      NO Omada Open API version exposes live throughput — verified endpoint-by-endpoint
@@ -32,6 +32,22 @@
 # `…/sites/{siteId}/internet` endpoint returns the ISP PPPoE username and password in
 # CLEARTEXT. The collector never calls it (guard comment in omada_stats.py), and the
 # client secret is treated as a high-value secret accordingly.
+#
+# ⭐⭐ ROLE: the Open API app is **Viewer**, by decision (2026-08-03), and every call the
+# collector makes works at that role. The reasoning is worth keeping, because the app was
+# briefly elevated and the elevation looked harmless:
+#   * The controller admin password is held PHYSICALLY — sealed beside the router with
+#     intrusion detection, deliberately not on the estate. The Open API's reprogramming
+#     verbs (DHCP options, DNS, NAT/port-forwarding, firewall, VLANs, port mirroring,
+#     admin users) are not in the northbound API at all; they need that password.
+#   * So this token is the ONLY remote door into the router/controller/switch triangle —
+#     and the write surface behind it still includes FIRMWARE INSTALL and per-port PoE.
+#   * The triangle is also outside BOTH safety nets: it is not declarative (no rebuild
+#     from git) and it is not covered by the estate's power-cut containment, since it is
+#     what everything implicitly trusts when the power comes back. See
+#     KNOWN-DEFERRED-TODOS.md, "The router/controller/switch triangle".
+# What the elevation bought was one gateway temperature on the wall. A test now refuses
+# any request the fake controller does not expect, so a re-elevating call fails in CI.
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.omadaStats;
@@ -73,10 +89,9 @@ in
       type = lib.types.int;
       default = 300;
       description = ''
-        How long the controller half of a snapshot (devices, PoE, gateway
-        temperature, client counts and top talkers) may be carried over before the
-        OC200 is asked again. In between, a run talks ONLY to the gateway over SNMP
-        and makes no Open API call at all.
+        How long the controller half of a snapshot (devices, PoE, client counts and
+        top talkers) may be carried over before the OC200 is asked again. In between,
+        a run talks ONLY to the gateway over SNMP and makes no Open API call at all.
 
         Why this exists: the OC200 is a small ARM box, and at the old
         every-2-minutes rate the collector spent ~4,300 requests and ~4,300 TLS
