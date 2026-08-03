@@ -255,6 +255,26 @@ class Controller:
 
     # -- auth --------------------------------------------------------------
 
+    # ⭐⭐ A DEAD TOKEN ARRIVES AS HTTP 200. Learned the hard way on 2026-08-03: lowering
+    # the Open API app's role from Administrator to Viewer REVOKED the outstanding
+    # access token, and the controller reported that not as 401 but as a 200 whose body
+    # read {"errorCode": -44112, "msg": "The access token has expired. Please
+    # re-initiate the refreshToken process..."}. Because the retry only looked at the
+    # HTTP status, `get()` raised instead of re-minting — and since the CACHED token was
+    # the dead one, every single timer tick failed the same way until the cache reached
+    # its own expiry. One failed unit turns hosts_msa2 red, which parks the update train.
+    #
+    # So the re-auth trigger has to read the body as well as the status. Anything that
+    # means "this token is no good, get another" belongs in this set.
+    TOKEN_DEAD_CODES = frozenset({-44112})
+
+    @classmethod
+    def _token_is_dead(cls, status: int, data: Any) -> bool:
+        if status == 401:
+            return True
+        return (isinstance(data, dict)
+                and data.get("errorCode") in cls.TOKEN_DEAD_CODES)
+
     # The cache file names the credential it belongs to by hash, never by value, so
     # rotating the client secret (or re-pointing at another controller) invalidates
     # it without the file ever carrying the secret itself.
@@ -334,15 +354,15 @@ class Controller:
         return self._token
 
     def get(self, path: str, **params: Any) -> Any:
-        """GET an Open API path. Retries once on 401 with a fresh token."""
+        """GET an Open API path. Re-mints once if the token turns out to be dead."""
         if params:
             path = f"{path}?{urlencode(params)}"
         for attempt in (1, 2):
             hdr = {"Authorization": f"AccessToken={self.token()}"}
             status, data = self._request("GET", path, headers=hdr)
-            if status == 401 and attempt == 1:
-                # Expired or revoked — drop the CACHED copy too, or every run for the
-                # next two hours would re-present the same dead token before retrying.
+            if self._token_is_dead(status, data) and attempt == 1:
+                # Expired or revoked — drop the CACHED copy too, or every run until the
+                # cache's own expiry would re-present the same dead token before retrying.
                 self._forget_token()
                 continue
             if status != 200:

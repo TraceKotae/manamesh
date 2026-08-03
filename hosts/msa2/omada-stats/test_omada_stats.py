@@ -14,8 +14,10 @@ during development and would fail silently in production:
     the network gear (see the guards at the top of omada_stats.py)
 """
 
+import json
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -493,6 +495,91 @@ class TestFreshInventoryRun(unittest.TestCase):
                                    side_effect=AssertionError("asked the controller")), \
                  mock.patch.dict(os.environ, {"OMADA_SNMP_HOST": ""}, clear=False):
                 self.assertEqual(om.mode_snapshot(again, None, out, 300), 0)
+
+
+class TestDeadTokenIsReMinted(unittest.TestCase):
+    """A revoked token arrives as HTTP 200 with an errorCode in the body.
+
+    The 2026-08-03 outage in one test: lowering the Open API app's role revoked the
+    outstanding token, the controller answered 200 + errorCode -44112, and `get()`
+    raised instead of re-minting. Because the CACHED token was the dead one, every
+    timer tick failed identically until the cache hit its own expiry — one failed unit,
+    hosts_msa2 red, update train parked. A status-only retry cannot catch this.
+    """
+
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "token.json")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _poison_cache(self, ctrl):
+        """Seed the cache with a token the controller will reject — the real setup."""
+        ctrl._token = "DEAD"
+        ctrl._token_expires_at = time.time() + 7200   # cache thinks it is fine
+        ctrl._store_token()
+        ctrl._token = None                            # next run starts cold, loads cache
+
+    def test_a_body_level_dead_token_is_dropped_and_re_minted(self):
+        ctrl = _ctrl(token_cache=self.path)
+        self._poison_cache(ctrl)
+        self.assertTrue(os.path.exists(self.path))
+
+        seen = []
+
+        def fake_request(method, path, body=None, headers=None):
+            seen.append((method, (headers or {}).get("Authorization")))
+            if method == "POST":                      # the re-mint
+                return 200, {"errorCode": 0,
+                             "result": {"accessToken": "FRESH", "expiresIn": 7200}}
+            if (headers or {}).get("Authorization") == "AccessToken=DEAD":
+                return 200, {"errorCode": -44112,
+                             "msg": "The access token has expired. Please re-initiate..."}
+            return 200, {"errorCode": 0, "result": {"ok": True}}
+
+        with mock.patch.object(ctrl, "_request", side_effect=fake_request):
+            self.assertEqual(ctrl.get("/whatever"), {"ok": True})
+
+        # It re-minted rather than raising, and the retry carried the NEW token.
+        self.assertIn("AccessToken=DEAD", [a for _, a in seen])
+        self.assertIn("AccessToken=FRESH", [a for _, a in seen])
+        # …and the poisoned cache was replaced, so the next run cannot inherit it.
+        with open(self.path) as fh:
+            self.assertEqual(json.load(fh)["token"], "FRESH")
+
+    def test_a_dead_token_twice_still_errors_rather_than_looping(self):
+        # If re-minting yields a token the controller also rejects, fail loudly —
+        # never spin re-authorizing against a controller that keeps saying no.
+        ctrl = _ctrl(token_cache=self.path)
+
+        def always_dead(method, path, body=None, headers=None):
+            if method == "POST":
+                return 200, {"errorCode": 0,
+                             "result": {"accessToken": "T", "expiresIn": 7200}}
+            return 200, {"errorCode": -44112, "msg": "expired"}
+
+        with mock.patch.object(ctrl, "_request", side_effect=always_dead):
+            with self.assertRaises(om.OmadaError):
+                ctrl.get("/whatever")
+
+    def test_a_plain_401_still_re_mints(self):
+        # The original status-based path must keep working alongside the body check.
+        ctrl = _ctrl(token_cache=self.path)
+        calls = []
+
+        def fake_request(method, path, body=None, headers=None):
+            calls.append(method)
+            if method == "POST":
+                return 200, {"errorCode": 0,
+                             "result": {"accessToken": "T2", "expiresIn": 7200}}
+            return (401, {}) if calls.count("GET") == 1 else (200, {"errorCode": 0,
+                                                                    "result": {"ok": 1}})
+
+        with mock.patch.object(ctrl, "_request", side_effect=fake_request):
+            self.assertEqual(ctrl.get("/whatever"), {"ok": 1})
 
 
 class TestTokenCacheLocation(unittest.TestCase):
