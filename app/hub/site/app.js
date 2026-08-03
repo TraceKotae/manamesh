@@ -863,14 +863,27 @@ function refreshBanner() {
 
 // The always-on wall must pick up merged PRs by itself: poll index.html's ETag and
 // reload when it changes (nginx serves `expires -1`, so this is one tiny 304 usually).
-let pageTag = null;
+// ⭐ Watch EVERY file the page is made of, not just its HTML. This polled only `/`
+// until 2026-08-03, which meant a PR touching app.js or app.css and NOT index.html
+// never reached the always-on wall at all — the panel just kept running last week's
+// script until something unrelated happened to change the markup. Found the hard way:
+// the demand gate's page half landed, and the wall went on polling through the night
+// on the old code, with nothing anywhere saying so.
+//
+// None of these are /api/* routes, so this costs no demand and keeps no collector
+// awake — three cheap HEADs every five minutes, almost always 304.
+const WATCHED = ["/", "/app.js", "/app.css"];
+const pageTags = new Map();
 async function pollVersion() {
-  try {
-    const r = await fetch("/", { method: "HEAD", cache: "no-store" });
-    const tag = r.headers.get("etag");
-    if (pageTag && tag && tag !== pageTag) location.reload();
-    pageTag = tag ?? pageTag;
-  } catch { /* offline banner already covers this */ }
+  for (const url of WATCHED) {
+    try {
+      const r = await fetch(url, { method: "HEAD", cache: "no-store" });
+      const tag = r.headers.get("etag");
+      if (!tag) continue;
+      if (pageTags.has(url) && pageTags.get(url) !== tag) { location.reload(); return; }
+      pageTags.set(url, tag);
+    } catch { /* offline banner already covers this */ }
+  }
 }
 
 // ---------------------------------------------------------------- the wall marker

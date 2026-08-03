@@ -9,7 +9,12 @@
        hue    = severity only (ink -> warn >=70% -> alarm >=90% -> full+red >=100%)
        motion = activity (running jobs pulse, the minute bar sweeps); never hue
        spine  = one tooth per Gatus check; health is discrete, so it is not a ring
-     Built landscape-first for the wallpi 1080p panel, stacks on narrow screens. -->
+     Built landscape-first for the wallpi 1080p panel, stacks on narrow screens.
+
+     ⭐ The always-on wall reloads itself when any file it is made of changes — app.js
+     polls the ETags of `/`, `/app.js` and `/app.css`. It watched only `/` until
+     2026-08-03, so a PR touching the script and not the markup silently never reached
+     the panel. (Editing this comment is also what breaks that deadlock once.) -->
 <html lang="en">
 <head>
   <meta charset="utf-8">

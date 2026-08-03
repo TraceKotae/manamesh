@@ -364,14 +364,20 @@ function refreshBanner() {
   $("offline").classList.toggle("hidden", Object.values(upState).some(Boolean));
 }
 
-let pageTag = null;
+// Same rule as app.js: watch every file this page is made of. Polling only the HTML
+// meant a change to agenda.js alone never reached the wall.
+const WATCHED = [location.pathname, "/agenda.js", "/app.css"];
+const pageTags = new Map();
 async function pollVersion() {
-  try {
-    const r = await fetch(location.pathname, { method: "HEAD", cache: "no-store" });
-    const tag = r.headers.get("etag");
-    if (pageTag && tag && tag !== pageTag) location.reload();
-    pageTag = tag ?? pageTag;
-  } catch { /* the offline banner already covers this */ }
+  for (const url of WATCHED) {
+    try {
+      const r = await fetch(url, { method: "HEAD", cache: "no-store" });
+      const tag = r.headers.get("etag");
+      if (!tag) continue;
+      if (pageTags.has(url) && pageTags.get(url) !== tag) { location.reload(); return; }
+      pageTags.set(url, tag);
+    } catch { /* the offline banner already covers this */ }
+  }
 }
 
 // ---------------------------------------------------------------- the wall comes home
