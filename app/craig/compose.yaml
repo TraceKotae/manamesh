@@ -105,7 +105,7 @@ services:
     # redis:8 — our explicit pin. Upstream CraigChat/craig floats a bare `image: redis`
     # (no major tracked), so this is our own choice; estate-consistent with nextcloud's
     # redis 8. Ephemeral (no volume, not backed up) → a major is just a recreate.
-    image: redis:8@sha256:077ba791400f390cb96d9d419d90259d5e72e697fca7abc3bbde6d83285d7346
+    image: redis:8@sha256:a7efd4ed5037dcfe1543c0e50b9f06293d3e88827005544bf37f381eea5f01cf
     container_name: craig-redis
     network_mode: "service:sidecar"
     restart: unless-stopped
