@@ -65,6 +65,16 @@ DEFAULT_SPACING = 2.0
 # sample would drag the median somewhere no user would recognise.
 DEFAULT_TIMEOUT = 1.5
 
+# The jitter ring shows the WORST of the recent samples, not the latest one: a single
+# calm minute should not clear the memory of a link that was unusable a moment ago, and
+# jitter is precisely the fault that comes and goes. Ten samples ~= the last ten minutes
+# of watching.
+HISTORY_KEEP = 10
+# …but only if they are actually recent. The collector is demand-gated, so "the last ten
+# samples" can otherwise reach back across a whole night of nobody looking and report
+# last evening's worst minute as if it were now.
+HISTORY_MAX_AGE_S = 1800
+
 
 def default_gateway() -> str | None:
     """This host's first hop, read from /proc/net/route.
@@ -220,6 +230,41 @@ def summarise(rtts: list[float], sent: int) -> dict:
     }
 
 
+def update_history(path: str | None, jitter: float | None, now_epoch: float,
+                   keep: int = HISTORY_KEEP,
+                   max_age: float = HISTORY_MAX_AGE_S) -> list[list[float]]:
+    """Append this sample's jitter, drop what is old or surplus, return the window.
+
+    Kept on disk rather than in the page, because the panel reloads itself whenever a
+    PR lands and the kiosk restarts on reboot — a rolling window that resets on either
+    would quietly become "since the last deploy" instead of "recently".
+    """
+    window: list[list[float]] = []
+    try:
+        with open(path) as fh:                                   # type: ignore[arg-type]
+            data = json.load(fh)
+        if isinstance(data, list):
+            window = [e for e in data
+                      if isinstance(e, list) and len(e) == 2
+                      and all(isinstance(v, (int, float)) for v in e)]
+    except (OSError, ValueError, TypeError):
+        window = []
+
+    if jitter is not None:
+        window.append([now_epoch, float(jitter)])
+    window = [e for e in window if now_epoch - e[0] <= max_age][-keep:]
+
+    if path:
+        try:
+            tmp = f"{path}.tmp"
+            with open(tmp, "w") as fh:
+                json.dump(window, fh)
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    return window
+
+
 def emit(payload: dict, output: str | None) -> None:
     text = json.dumps(payload, indent=2)
     if not output:
@@ -233,7 +278,8 @@ def emit(payload: dict, output: str | None) -> None:
     os.replace(tmp, output)
 
 
-def snapshot(anchor: str, gateway: str | None, count: int, spacing: float) -> dict:
+def snapshot(anchor: str, gateway: str | None, count: int, spacing: float,
+             history: str | None = None) -> dict:
     degraded: list[str] = []
     snap: dict = {"schema": SCHEMA, "collected_at": _now(), "degraded": degraded}
 
@@ -250,6 +296,16 @@ def snapshot(anchor: str, gateway: str | None, count: int, spacing: float) -> di
         snap["lan"] = ping(gateway, max(3, count // 3), spacing)
         if snap["lan"].get("error"):
             degraded.append(f"{gateway}: {snap['lan']['error']}")
+
+    # The jitter ring reads the worst of the recent window; the current sample rides
+    # the same ring as a tick, so a big arc with a small tick says "it was bad a minute
+    # ago, it is calm now" — which is the honest picture of an intermittent link.
+    net = snap["internet"]
+    window = update_history(history, net.get("jitter_ms"), time.time())
+    if window:
+        net["jitter_max_ms"] = round(max(e[1] for e in window), 1)
+        net["jitter_samples"] = len(window)
+        net["jitter_window_s"] = round(window[-1][0] - window[0][0])
 
     snap["window_s"] = round((count - 1) * spacing, 1)
     return snap
@@ -268,6 +324,10 @@ def main(argv: list[str] | None = None) -> int:
                          "is not a monitoring probe)")
     ap.add_argument("--output", metavar="PATH",
                     help="write the snapshot to PATH atomically instead of stdout")
+    ap.add_argument("--history", metavar="PATH",
+                    help=f"rolling jitter window (last {HISTORY_KEEP} samples, none "
+                         f"older than {HISTORY_MAX_AGE_S // 60} min). Without it the "
+                         "jitter ring has only the current sample to show.")
     args = ap.parse_args(argv)
 
     if args.count < 2:
@@ -275,7 +335,8 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
     gateway = default_gateway() if args.gateway == "auto" else (args.gateway or None)
-    emit(snapshot(args.anchor, gateway, args.count, args.spacing), args.output)
+    emit(snapshot(args.anchor, gateway, args.count, args.spacing, args.history),
+         args.output)
     return 0
 
 

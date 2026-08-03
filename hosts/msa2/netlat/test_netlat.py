@@ -85,6 +85,60 @@ class TestPacing(unittest.TestCase):
         self.assertLess(window + nl.DEFAULT_TIMEOUT, 60)
 
 
+class TestJitterWindow(unittest.TestCase):
+    """The jitter ring shows the WORST of the recent window, so the window itself is
+    the thing that can lie: too long and it reports last night as if it were now, too
+    short and an intermittent fault vanishes between glances."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "history.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_window_remembers_the_worst_minute(self):
+        now = 1_000_000
+        for j in (0.4, 18.0, 0.3, 0.5):
+            w = nl.update_history(self.path, j, now)
+        self.assertEqual(max(e[1] for e in w), 18.0)
+
+    def test_a_night_of_nobody_looking_is_not_reported_as_now(self):
+        """⭐ The collector is demand-gated, so "the last ten samples" can otherwise
+        reach back across hours of an idle wall and show last evening's worst minute
+        as if the line were bad this morning."""
+        now = 1_000_000
+        nl.update_history(self.path, 63.0, now)
+        w = nl.update_history(self.path, 0.2, now + nl.HISTORY_MAX_AGE_S + 1)
+        self.assertEqual([round(e[1], 1) for e in w], [0.2])
+
+    def test_the_window_is_capped(self):
+        now = 1_000_000
+        for i in range(nl.HISTORY_KEEP + 5):
+            w = nl.update_history(self.path, float(i), now + i)
+        self.assertEqual(len(w), nl.HISTORY_KEEP)
+        self.assertEqual(w[-1][1], float(nl.HISTORY_KEEP + 4))
+
+    def test_a_sample_with_no_jitter_does_not_pollute_the_window(self):
+        # One reply (or none) yields jitter None — recording it as 0 would read as a
+        # perfectly steady minute that was never measured.
+        now = 1_000_000
+        nl.update_history(self.path, 12.0, now)
+        w = nl.update_history(self.path, None, now + 1)
+        self.assertEqual([e[1] for e in w], [12.0])
+
+    def test_a_corrupt_history_starts_over_rather_than_crashing(self):
+        with open(self.path, "w") as fh:
+            fh.write("{ not json")
+        w = nl.update_history(self.path, 1.5, 1_000_000)
+        self.assertEqual([e[1] for e in w], [1.5])
+
+    def test_no_path_still_returns_this_sample(self):
+        w = nl.update_history(None, 2.5, 1_000_000)
+        self.assertEqual([e[1] for e in w], [2.5])
+
+
 class TestChecksum(unittest.TestCase):
     def test_a_known_echo_header_checksums_to_zero_when_verified(self):
         # Summing a packet that already carries its checksum must yield 0 — the

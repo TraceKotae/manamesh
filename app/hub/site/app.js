@@ -95,9 +95,16 @@ const DIALS = [
   { id: "wan-up", host: "dials-internet", name: "up" },
   // Latency is a fraction of a usable ceiling, so it obeys the ring rule: a closed
   // ring means "the line is unusable", which is exactly what a full ring must mean.
-  // It sits beside the throughput rings on purpose — when the line chokes they fill
+  // These sit beside the throughput rings on purpose — when the line chokes they fill
   // TOGETHER, and that pairing is the whole diagnosis.
-  { id: "ping", host: "dials-internet", name: "ping", mark: true },
+  //
+  // TWO rings rather than one, because they answer different questions and a link can
+  // fail either way independently: `ping` is "how far away does everything feel right
+  // now" (with packet loss colouring it), `jitter` is "how STEADY has it been" — and
+  // steadiness is what calls and games actually need. A line can sit at a respectable
+  // median and still be unusable if it wobbles.
+  { id: "ping", host: "dials-internet", name: "ping" },
+  { id: "jitter", host: "dials-internet", name: "jitter", mark: true },
   { id: "cpu", host: "dials-msa2", name: "cpu" },
   { id: "ram", host: "dials-msa2", name: "memory" },
   { id: "temp", host: "dials-msa2", name: "temp" },
@@ -170,36 +177,54 @@ function setDial(id, { pct, val, suf = "", abs = "", warn = 70, crit = 90,
 // resting at ~9 ms that is a whisper of arc — which is the point, in a room where the
 // resting panel should be almost colourless.
 const PING_CEILING_MS = 100;
+// Jitter has a much lower bar than latency, because it is the fault that actually
+// breaks calls and games: 50 ms of wobble makes a link unusable long before 50 ms of
+// steady delay would bother anyone. Different ceiling, same rule — a closed ring means
+// "unusable".
+const JITTER_CEILING_MS = 50;
 
 function renderPing(n) {
   const net = n?.internet;
   if (!net || net.p50_ms == null) {
     // No sample yet (the first minute after the wall wakes) or the collector could not
-    // reach the anchor at all. Blank ring, no invented number.
+    // reach the anchor at all. Blank rings, no invented numbers.
     setDial("ping", { pct: null, val: "–", abs: net?.loss_pct === 100 ? "no reply" : "" });
+    setDial("jitter", { pct: null, val: "–", mark: null });
     return;
   }
-  const pct = (100 * net.p50_ms) / PING_CEILING_MS;
+
+  // --- ring one: how far away everything feels, coloured by loss ----------------
   // Packet loss outranks slowness. A few percent already ruins a call while the median
   // round trip still looks fine, so loss RAISES the severity without touching the ring:
   // the ring keeps meaning "how slow", and the colour means "how bad".
   const loss = net.loss_pct ?? 0;
-  const floor = loss >= 20 ? 100 : loss >= 5 ? 92 : loss > 0 ? 72 : null;
-  const jitter = net.jitter_ms;
   setDial("ping", {
-    pct,
-    // p95 as the range mark: the gap between the arc and the tick IS the spread, so a
-    // line whose median is fine but whose tail is awful cannot look calm.
-    mark: net.p95_ms != null ? (100 * net.p95_ms) / PING_CEILING_MS : null,
-    floor,
+    pct: (100 * net.p50_ms) / PING_CEILING_MS,
+    floor: loss >= 20 ? 100 : loss >= 5 ? 92 : loss > 0 ? 72 : null,
     val: net.p50_ms.toFixed(net.p50_ms < 10 ? 1 : 0),
     suf: "ms",
-    abs: [jitter != null ? `\u00b1${jitter.toFixed(jitter < 10 ? 1 : 0)}` : null,
-      loss ? `${loss}% loss` : null,
+    abs: [loss ? `${loss}% loss` : null,
       // The LAN leg earns a word only when it is the problem — on a healthy network it
       // is 0.4 ms of noise and would be three metres of wasted panel.
       (n.lan?.p50_ms != null && n.lan.p50_ms > 5) ? `lan ${n.lan.p50_ms.toFixed(0)}ms` : null,
     ].filter(Boolean).join(" · ") || "of 100 ms",
+  });
+
+  // --- ring two: how steady it has BEEN ------------------------------------------
+  // The worst of the recent window rather than the latest sample, because jitter is
+  // intermittent by nature: one calm minute should not erase the memory of a link that
+  // was unusable a moment ago. The window is kept by the collector (last 10 samples,
+  // none older than 30 min) so it survives the page reloading itself on a merged PR.
+  // The CURRENT sample rides the same ring as a tick — a wide arc with a small tick
+  // reads as "it was bad recently, it is calm now", which is the honest picture.
+  const worst = net.jitter_max_ms ?? net.jitter_ms;
+  const now = net.jitter_ms;
+  setDial("jitter", {
+    pct: worst != null ? (100 * worst) / JITTER_CEILING_MS : null,
+    mark: now != null ? (100 * now) / JITTER_CEILING_MS : null,
+    val: worst == null ? "–" : worst.toFixed(worst < 10 ? 1 : 0),
+    suf: "ms",
+    abs: net.jitter_samples ? `worst of ${net.jitter_samples}` : "of 50 ms",
   });
 }
 
@@ -305,6 +330,10 @@ const TIMERS = {
   // missing, exactly like the acme-renew key that named a unit which never existed.
   "agenda-stats.timer": {},
   "ci-stats.timer": {},
+  // netlat joined them and self-surfaced the same way — and worse than most, because
+  // its ~40 s beat put a row in the queue that was ALWAYS about to run. A collector
+  // feeding this very panel is the definition of plumbing.
+  "netlat.timer": {},
   "health-publisher.timer": {},
   "gitlab-mirror.timer": {},
   "recording-ingest.timer": {},

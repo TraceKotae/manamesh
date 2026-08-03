@@ -76,7 +76,7 @@ in
         TimeoutStartSec = "90s";
         # No home screen, no packets. `host` is the home screen's feed.
         ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due host --demand-ttl ${toString demand.ttl.host}";
-        ExecStart = "${netlat}/bin/netlat --anchor ${cfg.anchor} --count ${toString cfg.count} --spacing ${cfg.spacing} --output /var/lib/netlat/latest.json";
+        ExecStart = "${netlat}/bin/netlat --anchor ${cfg.anchor} --count ${toString cfg.count} --spacing ${cfg.spacing} --output /var/lib/netlat/latest.json --history /var/lib/netlat/history.json";
         # ⭐ Raw ICMP sockets need CAP_NET_RAW. Granted ambiently rather than by running
         # as root: this is the ONLY privilege it holds, and everything else is locked
         # off below. (The alternative — widening net.ipv4.ping_group_range — would have

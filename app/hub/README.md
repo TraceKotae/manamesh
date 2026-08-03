@@ -137,27 +137,36 @@ a generic dashboard:
 | **motion = activity** | running jobs pulse; the minute bar sweeps. Nothing else moves, and `prefers-reduced-motion` stops it. |
 | **the minute bar is quiet** | it is the one moving part and the page's proof it has not frozen, but it is background reassurance rather than a reading — it was Braun yellow for about an hour and read as an eyecatcher from the sofa, so `--live` now sits in the legend register. There is deliberately **no** decorative accent hue on this page; if a card wants emphasis it takes a severity colour or none. |
 
-**The ping dial is the newest instrument, and the only one with a range mark.** The WAN
-rings say how much of the line is in use; they cannot say whether using it is pleasant,
-because a saturated line and a responsive one show identical Mbit/s. Latency sits beside
-them on purpose: when the line chokes, the WAN ring fills AND the ping ring reddens, and
-that pairing is bufferbloat — the honest answer to "why is everything laggy right now".
+**The internet set carries two latency rings, and they answer different questions.**
+Throughput says how much of the line is in use; it cannot say whether using it is
+pleasant, because a saturated line and a responsive one show identical Mbit/s. Latency
+sits beside throughput on purpose: when the line chokes, the WAN ring fills AND these
+redden, and that pairing is bufferbloat — the honest answer to "why is everything laggy
+right now".
 
-Its ceiling is a **stated 100 ms**, not a learned baseline: "how slow is too slow" is a
-property of what people do with a link (calls, games, shells), not of this link's
-history. A healthy fibre line resting at ~9 ms is a whisper of arc, which is the point.
-The **p95 rides the same ring as a faint tick**, so the gap between arc and tick IS the
-spread — one instrument, two facts, and a link whose median is fine but whose tail is
-awful cannot look calm. **Packet loss raises the severity without moving the ring**: a
-few percent ruins a call while the median still looks healthy, so the ring keeps meaning
-"how slow" and the colour means "how bad". Jitter is **IPDV** (RFC 3393, mean absolute
-difference between consecutive round trips) rather than a standard deviation — a link
-alternating 10/60/10/60 ms is miserable and its stddev is unremarkable.
+- **ping** — how far away everything feels: p50 against a **stated 100 ms** usable
+  ceiling, not a learned baseline, because "how slow is too slow" is a property of what
+  people do with a link (calls, games, shells) and not of this link's history. **Packet
+  loss raises the severity without moving the ring**: a few percent ruins a call while
+  the median still looks healthy, so the ring keeps meaning *how slow* and the colour
+  means *how bad*.
+- **jitter** — how STEADY it has been, which is what calls and games actually need. The
+  ring is the **worst of the recent window** (the collector keeps the last 10 samples,
+  none older than 30 min) rather than the latest reading, because jitter is intermittent
+  by nature and one calm minute should not erase a link that was unusable a moment ago.
+  The **current sample rides the same ring as a faint tick**, so a wide arc with a small
+  tick reads as "it was bad recently, it is calm now". Ceiling is 50 ms: wobble breaks a
+  link long before steady delay of the same size would bother anyone.
 
-⭐ It pings **every two seconds, ten times a minute, and only while the home screen is
-being looked at** (Daniel: "not at near realtime (500ms)"). The stated cost of that: the
-panel cannot tell you whether the line was bad at 3 a.m. It is a now instrument;
-overnight history is Gatus's job.
+Jitter is **IPDV** (RFC 3393 — mean absolute difference between *consecutive* round
+trips) rather than a standard deviation, and computed in arrival order: a link
+alternating 10/60/10/60 ms is miserable, its stddev is an unremarkable 25, and sorting
+the samples first would smooth every sawtooth into a ramp and make every link look calm.
+
+⭐ They ping **every two seconds, ten times a minute, and only while the home screen is
+being looked at** (Daniel: "not at near realtime (500ms)"). The stated cost: the panel
+cannot tell you whether the line was bad at 3 a.m. It is a now instrument; overnight
+history is Gatus's job.
 
 **Navigation is chrome, not an instrument.** It used to be three tiles at the foot of the
 workload card, which both capped the estate at three destinations and put a control
