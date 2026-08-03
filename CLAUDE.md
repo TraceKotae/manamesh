@@ -20,7 +20,10 @@ session. Auto-memory is off by choice: the repo is the only memory.
   push-deploy.
 - **Merged ≠ landed. Done = outcome-verified**: the change observably behaves on the live
   estate, checked from the right vantage (Gatus, the hub, curl from a mesh peer). A green
-  pipeline is necessary, never sufficient.
+  pipeline is necessary, never sufficient. Exception — repo-only changes (prose nothing on
+  the estate consumes): done at the green main gate + `deploy` fast-forward. The boundary
+  is consumption, not file type: CI workflows, `tools/`, `control/` files and anything
+  nix-built keep full verification.
 - **One change in flight** — merge, watch it land, verify, only then the next.
 - **Best practice is the default; departing from it is Daniel's call.** When a change
   strays from how it's usually done, say so before building — name the convention and why
