@@ -22,6 +22,10 @@ session. Auto-memory is off by choice: the repo is the only memory.
   estate, checked from the right vantage (Gatus, the hub, curl from a mesh peer). A green
   pipeline is necessary, never sufficient.
 - **One change in flight** — merge, watch it land, verify, only then the next.
+- **Best practice is the default; departing from it is Daniel's call.** When a change
+  strays from how it's usually done, say so before building — name the convention and why
+  it exists — then wait for the call on that point. Conventional work needs no pause, and
+  departures already recorded (ADRs) stay decided.
 - Agents merge and babysit deploys autonomously. Ask first only for: destructive or
   hard-to-reverse operations, secret rotation, spending, and anything touching other
   people's devices or accounts.
@@ -48,6 +52,10 @@ commits, no speculative features.) 2. Does the estate already do it — an exist
 pod mold, or pattern to reuse? 3. Does NixOS/systemd/the platform have it built in?
 4. Does an already-running dependency cover it? 5. Only then write new code — the minimal,
 boring, explicit diff.
+
+**Fix the class, not the instance.** A lesson or new rule becomes machinery wherever it
+can — a gate job, a lint check, a module default that makes the wrong thing impossible —
+and prose only where it can't. Enforce > default > document.
 
 ## Sessions & the task queue
 
