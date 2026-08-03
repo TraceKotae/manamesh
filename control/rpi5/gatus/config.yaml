@@ -488,16 +488,23 @@ external-endpoints:
       - type: email
       - type: ntfy
 
-  # wallpi — the wall display (ADR-0062). DELIBERATELY no heartbeat and no alerts (Daniel,
-  # 2026-08-01): the panel is allowed to be OFF for long stretches, and its absence must never
-  # page or go red — so this tile shows the LAST pushed state (possibly stale) while the box
-  # sleeps. A push with success=false (box ON but sick: failed units / disk / dead kiosk
-  # session) shows red on the dashboard and STILL never notifies. The publisher lives in the
-  # WALLPI repo (standalone host, TraceKotae/wallpi); the token is a copy in that repo's own
-  # sops file — the estate side is only this receiving entry. Push key = hosts_wallpi.
-  - name: wallpi
-    group: hosts
-    token: "${GATUS_PUSH_TOKEN}"
+  # wallpi — RETIRED 2026-08-02 (was: a receive-only tile, no heartbeat, no alerts). Two reasons,
+  # and the second is the load-bearing one:
+  #   1) It answered a question the wall answers better. The panel is three metres away; whether
+  #      it is up, dark or showing a stale page is a GLANCE, not a dashboard row.
+  #   2) "Never pages" was implemented here; "never gates" was not. The update train's estate-health
+  #      gate (app/kestra-flows/update-train.yaml §1) walks EVERY endpoint in this file and skips the
+  #      whole tick on any red — it reads `results`, never `alerts`, so an alert-free tile still held
+  #      a full veto over estate updates. And the veto had no way to lift: the box is powered off
+  #      overnight by design, a tile with no heartbeat FREEZES at its last pushed state, and a
+  #      powered-off box cannot push the green that would clear it. A red arriving before the nightly
+  #      power-off (a failed `wallpi-self-update` is enough — a substitute-only gate refusal persists
+  #      until main is fixed) parked the train from then until morning, on ONE Matrix line.
+  # A wall display in its own repo was never worth a veto over the estate's updates, so the tile
+  # goes rather than the gate: nothing here is exempt, which is the property worth keeping.
+  # The publisher went with it (TraceKotae/wallpi, modules/health-publisher.nix), as did the token
+  # copy in that repo's sops file. wallpi stays in `hosts` for admin SSH + mesh DNS; it simply no
+  # longer speaks to this file.
 
   # The Kopia backup seam (ADR-0033 §"The backup seam" / ADR-0011): msa2's `backup-reporter` unit
   # POSTs success|failure here once per night at 07:10 UTC (just OUTSIDE the maintenance mute, so a
@@ -673,7 +680,10 @@ external-endpoints:
   #
   # ⭐ NO heartbeat: the reconciler speaks only on a switch (and on an image bump, via its
   # restartTriggers), so a dead-man's-switch here would page every day forever. The tile holds the
-  # last verdict — the `hosts_wallpi` shape.
+  # last verdict instead. Note what that means for the update train, which skips a tick on ANY red
+  # here: a red on this tile persists until the next switch, so it parks updates until someone acts.
+  # That is CORRECT for this endpoint and was not for the retired wallpi tile above — an unpatched
+  # Nextcloud is an estate defect that should stop the train, and it pages, so someone is on it.
   # ⭐ failure-threshold 1: one push is all this ever gets, so the estate default of 4 would mean
   # the alarm never fires at all.
   # ⭐ The `description` carries the meaning. An external endpoint has no conditions, so without it

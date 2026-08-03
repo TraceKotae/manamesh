@@ -189,12 +189,15 @@ time, standard flow, when wanted.
   rebuild` builds local working-tree states — pre-built main-tips would always miss);
   consumer block in zaneyos optional, marginal.
 - **wallpi estate integration tail** (ADR-0062) — mostly CLOSED 2026-08-01: kiosk live
-  (greetd→labwc→Chromium on hub.manamesh.org), `hosts_wallpi` Gatus tile + q5min
-  publisher, Renovate lane wired (#720 + wallpi renovate.json). The originally-sketched
-  `netbird-wallpi` mesh probe / `deploy_wallpi` push / gatus-push.yaml re-key were
-  SUPERSEDED by Daniel's no-alert constraint (the wall may sleep for long stretches —
-  absence must never page or go red), so the tile is receive-only with NO heartbeat and
-  the push token is a copy in the wallpi repo's own sops file. Remaining:
+  (greetd→labwc→Chromium on hub.manamesh.org), Renovate lane wired (#720 + wallpi
+  renovate.json). The originally-sketched `netbird-wallpi` mesh probe / `deploy_wallpi`
+  push / gatus-push.yaml re-key were SUPERSEDED by Daniel's no-alert constraint (the wall
+  may sleep for long stretches — absence must never page or go red). The `hosts_wallpi`
+  tile that constraint produced is now RETIRED too (2026-08-02): a no-heartbeat tile
+  freezes at its last state, and the update train's §1 gate reads `results` not `alerts`,
+  so an alert-free tile still vetoed every estate update — unliftably, once the panel was
+  powered off for the night. **wallpi now has NO estate health surface by decision**; the
+  wall reports itself by being visible. Remaining:
   (1) `control/rpi3-reaper/reaper-mission.sh` TARGETS entry (dependency order: before
   githubpi) — SD-card-baked, lands at the next armed run's patch window;
   (2) optional `wallpi.manamesh.org` A-record in `netbird/dns.tf` — nothing serves HTTP
