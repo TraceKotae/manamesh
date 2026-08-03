@@ -35,6 +35,7 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.omadaStats;
+  demand = config.manamesh.hubDemand;
 
   src = ./omada-stats;
 
@@ -161,6 +162,9 @@ in
         # counters to actually move (they refresh only every ~10-17s), so a short
         # window cannot report a false zero.
         TimeoutStartSec = "3min";
+        # Nobody looking at /api/omada ⇒ neither the controller nor the gateway is
+        # touched at all. A skipped ExecCondition is a SKIP, never a failure.
+        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due omada --demand-ttl ${toString demand.ttl.omada}";
         ExecStart = "${omada-stats}/bin/omada-stats --env-file ${config.sops.templates."omada-stats.env".path} --snapshot --output /var/lib/omada-stats/latest.json --token-cache /run/omada-stats/token.json --inventory-max-age ${toString cfg.inventoryMaxAge}";
       };
     };
@@ -170,7 +174,9 @@ in
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "3min";
-        OnUnitActiveSec = "2min";
+        # OnUnitInactiveSec because runs can now be SKIPPED — see the note in
+        # hoststats.nix. 90 s + the ~32 s SNMP sample preserves the ~2 min beat.
+        OnUnitInactiveSec = "90s";
         AccuracySec = "10s";
       };
     };

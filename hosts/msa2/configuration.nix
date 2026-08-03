@@ -21,6 +21,7 @@
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them (ADR-0060)
+    ./hub-demand.nix # the gate: hub collectors run only while someone is looking at their feed
     ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card
     ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
     ./speedtest.nix # daily WAN capacity baseline (cfspeedtest) feeding the hub's saturation colors
@@ -29,6 +30,12 @@
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
   ];
+
+  # Collect only what someone is looking at. The hub pod's nginx records each /api/*
+  # request into /var/lib/hub-demand (its one writable mount), and every collector
+  # below carries an ExecCondition against it — so an unwatched panel costs nothing.
+  # The page's own poll IS the signal; nothing new is asked of the browser.
+  manamesh.hubDemand.enable = true;
 
   # Omada stats export for the wallpi hub's network card: refreshes
   # /var/lib/omada-stats/latest.json every 2 min. Inventory/health from the OC200's

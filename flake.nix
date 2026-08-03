@@ -83,13 +83,15 @@
         # red, a truncated sha, a token reaching the JSON every acc_hub browser reads.
         # (hoststats and kestra-stats predate this gate and were never in it — the
         # 2026-08-02 delivery-card work added to both, so they join here. omada-stats
-        # predated it too and joined when its OC200 diet landed.)
+        # predated it too and joined when its OC200 diet landed. hub-demand decides
+        # whether any of them run at all, so it belongs here more than most: its ways
+        # of being wrong are all silent, from "collect forever" to "never again".)
         hub-collector-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "hub-collector-tests"
             { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
-                         ${./hosts/msa2/ci-stats}; do
+                         ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand}; do
               ( cd "$suite" && ${pkgs.python3}/bin/python3 -m unittest discover -v . )
             done
 

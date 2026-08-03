@@ -1,0 +1,79 @@
+# hosts/msa2/hub-demand.nix — collect only what someone is actually looking at.
+#
+# Every hub collector used to run forever: hoststats every 30 s, kestra and ci every
+# minute, omada every two, agenda every five — all night, whether or not a browser
+# existed anywhere on the mesh. Daniel, 2026-08-02: "ideally we only emit pings while
+# the homescreen is active… the same is true for the other stats."
+#
+# ⭐⭐ THE MECHANISM IS THE PAGE'S OWN POLL. No beacon, no endpoint, no daemon: the hub
+# pod's nginx writes a one-byte line to `<feed>.log` in this directory on every
+# `/api/*` request, and the FILE'S MTIME is the signal. Data leaves the host through a
+# bind mount; demand arrives through one. The pod gains exactly one writable mount,
+# holding bytes nothing ever parses.
+#
+# Each collector then carries an `ExecCondition` — chosen over ExecStartPre precisely
+# because systemd records a failed ExecCondition as a clean SKIP rather than a failure,
+# so a gated-off collector never lands in `systemctl --failed` and never pages the
+# health publisher.
+#
+# ⚠ WHAT THIS DOES NOT COVER: the wall's browser keeps polling while the screen is
+# blanked (wlopm does not set `document.hidden`), so the night saving comes from the
+# page pausing itself — see app.js's quiet window, scoped to the `?wall=1` marker so a
+# phone at 02:00 still updates.
+#
+# ⚠ AND: demand can come from a MACHINE. The speedtest quiet gate reads the Omada
+# snapshot at 06:12 UTC with nobody awake; `hub-demand poke omada` is how it says so.
+# Without that it would read a stale file, silently conclude the line was quiet, and
+# poison the WAN baseline it exists to produce — the exact silent-degradation shape
+# this estate keeps getting bitten by.
+{ config, lib, pkgs, ... }:
+let
+  cfg = config.manamesh.hubDemand;
+
+  hub-demand = pkgs.runCommand "hub-demand"
+    { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+      install -Dm755 ${./hub-demand}/hub_demand.py $out/bin/hub-demand
+      wrapProgram $out/bin/hub-demand --prefix PATH : ${lib.makeBinPath [ pkgs.python3 ]}
+    '';
+in
+{
+  options.manamesh.hubDemand = {
+    enable = lib.mkEnableOption "demand-gating for the hub's collectors";
+
+    directory = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/hub-demand";
+      description = ''
+        Where the hub pod's nginx records who asked for what. Bind-mounted into that
+        pod READ-WRITE (app/hub/compose.yaml) — its only writable mount.
+      '';
+    };
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = hub-demand;
+      internal = true;
+      description = "The gate itself, so collector modules can reference one build.";
+    };
+
+    # Every gate in one place, because the numbers only make sense against each other:
+    # each TTL is about three times the cadence at which the PAGE asks for that feed,
+    # so one dropped request (the wall's wifi wobbles under load) can never read as
+    # "nobody is looking".
+    ttl = lib.mkOption {
+      type = lib.types.attrsOf lib.types.int;
+      default = { host = 45; omada = 120; agenda = 180; };
+      description = "Seconds since a feed was last requested before its collector idles.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    environment.systemPackages = [ cfg.package ];
+
+    # 0755, and root-owned: the pod's nginx master runs as uid 0 inside the container,
+    # which is uid 0 here — msa2 runs docker without userns remapping. If that ever
+    # changes, this mode is the thing that breaks and the symptom is every collector
+    # idling forever.
+    systemd.tmpfiles.rules = [ "d ${cfg.directory} 0755 root root -" ];
+  };
+}

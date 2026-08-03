@@ -64,6 +64,13 @@ services:
       # rather than a hoststats relay: /api/host is polled every 10 s, and the day's
       # schedule has no business riding that cadence.
       - /var/lib/agenda-stats:/srv/data/agenda:ro
+      # ⭐ The pod's ONE writable mount, and the only one it will ever need: nginx
+      # appends a byte per /api/* request here, and the collectors on the host read the
+      # resulting mtimes to decide whether to run at all (hosts/msa2/hub-demand.nix).
+      # Data leaves through a bind mount; demand arrives through one. Nothing in this
+      # directory is ever parsed, executed, or served — the worst a compromised pod can
+      # do with it is keep some collectors awake.
+      - /var/lib/hub-demand:/srv/demand
     restart: unless-stopped
     # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
 

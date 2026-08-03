@@ -10,6 +10,7 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.hostStats;
+  demand = config.manamesh.hubDemand;
 
   src = ./hoststats;
 
@@ -36,6 +37,11 @@ in
         StateDirectory = "hoststats";
         # A run is ~4 s (1 s cpu window + docker stats' own ~1.5 s sample window).
         TimeoutStartSec = "45s";
+        # Nobody looking at /api/host ⇒ no docker stats, no systemctl sweep, nothing.
+        # ExecCondition rather than ExecStartPre: systemd records a failed condition as
+        # a SKIP, not a failure, so an idle collector never reaches `systemctl --failed`
+        # and never pages the health publisher.
+        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due host --demand-ttl ${toString demand.ttl.host}";
         ExecStart = "${hoststats}/bin/hoststats --output /var/lib/hoststats/latest.json";
       };
     };
@@ -45,7 +51,12 @@ in
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "2min";
-        OnUnitActiveSec = "30s";
+        # ⭐ OnUnitInactiveSec, NOT OnUnitActiveSec, now that runs can be SKIPPED. A
+        # condition-skipped unit never enters `active`, so an OnUnitActiveSec timer
+        # would keep computing its next elapse from the last REAL run — a time already
+        # in the past — and re-fire in a tight loop. InactiveEnterTimestamp advances on
+        # every attempt, skipped or not. (Cadence preserved: 25 s + a ~4 s run ≈ 30 s.)
+        OnUnitInactiveSec = "25s";
         AccuracySec = "5s";
       };
     };

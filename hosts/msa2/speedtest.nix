@@ -38,7 +38,10 @@ in
       description = "Measure WAN capacity via cfspeedtest and refresh the 14-day baseline";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      path = [ pkgs.cfspeedtest pkgs.jq pkgs.coreutils ];
+      # hub-demand + systemctl: the quiet gate now WAKES the Omada collector rather
+      # than hoping someone left the wall on (see the script).
+      path = [ pkgs.cfspeedtest pkgs.jq pkgs.coreutils
+               config.manamesh.hubDemand.package config.systemd.package ];
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "speedtest";
@@ -49,6 +52,23 @@ in
         set -euo pipefail
         out=/var/lib/speedtest
         omada=/var/lib/omada-stats/latest.json
+
+        # ⭐⭐ This runs at 06:12 UTC, when nobody is looking at the wall — and since
+        # 2026-08-02 the Omada collector only runs while somebody IS. Without the two
+        # lines below the gate would read a snapshot hours old, take the `stale ⇒
+        # assume quiet` branch, and measure straight into a contended line: the
+        # baseline this file exists to produce would quietly get worse, with nothing
+        # anywhere reporting a fault. Demand is not only a human thing.
+        #
+        # `systemctl start` on a oneshot BLOCKS until it finishes, so the snapshot is
+        # fresh by the time `busy()` reads it — no polling, no sleep-and-hope. It has
+        # to be called before EVERY evaluation, including after each 10-minute wait:
+        # ten minutes of nobody looking is ten minutes of no collector.
+        refresh_omada() {
+          hub-demand poke omada
+          systemctl start omada-stats.service || \
+            echo "omada refresh failed — the quiet gate falls back to assume-quiet"
+        }
 
         # Quiet gate (Daniel 2026-08-01): the router's own counters caught the
         # seed test fighting a 41 Mbit background upload (remote mesh peers
@@ -64,11 +84,13 @@ in
           jq -e '(.wan.down_bps // 0) > 10000000 or (.wan.up_bps // 0) > 3000000' \
             "$omada" >/dev/null
         }
+        refresh_omada
         tries=0
         while busy && [ "$tries" -lt 3 ]; do
           tries=$((tries+1))
           echo "line busy — waiting 10 min for a quiet window (attempt $tries/3)"
           sleep 600
+          refresh_omada
         done
         contended=false
         bg_down=0; bg_up=0

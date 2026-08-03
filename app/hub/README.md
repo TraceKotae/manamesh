@@ -66,6 +66,57 @@ only**, because the renderer had been written to their shape in advance.
   Every token that could be replayed against a SaaS or the estate lives on msa2.
 - Backup-exempt: fully git-reconstructible (config-only, no state).
 
+## §demand — the collectors run only while someone is looking
+
+Every feed behind this panel used to be collected forever: msa2 vitals every 30 s, Kestra
+and CI every minute, the OC200 every two, the calendar every five — all night, whether or
+not a browser existed anywhere on the mesh.
+
+⭐⭐ **The page's existing poll IS the demand signal.** No beacon, no extra endpoint, no
+daemon. Each `/api/*` location appends one byte to its own file under `/srv/demand`, the
+pod's single writable mount, and the collector on msa2 reads that file's **mtime**. Data
+leaves the host through a bind mount; demand arrives through one.
+
+| piece | where |
+| --- | --- |
+| the byte | `config/nginx.conf` — `log_format demand ''` + a per-location `access_log` |
+| the mount | `compose.yaml` — `/var/lib/hub-demand:/srv/demand` (the only RW mount) |
+| the gate | `hosts/msa2/hub-demand.nix` + each collector's `ExecCondition` |
+| the page half | `site/app.js` — pauses on `document.hidden`, plus a quiet window for the wall |
+
+Notes that are easy to get wrong, all of them silent when wrong:
+
+- **`ExecCondition`, not `ExecStartPre`.** systemd records a failed condition as a clean
+  SKIP, so a gated-off collector never appears in `systemctl --failed` and never pages
+  the health publisher on msa2.
+- **`OnUnitInactiveSec`, not `OnUnitActiveSec`.** A condition-skipped unit never enters
+  `active`, so an `OnUnitActiveSec` timer would keep computing its next elapse from the
+  last *real* run — a time already in the past — and re-fire in a tight loop.
+- **`PathModified`, not `PathChanged`,** on the agenda's `.path` unit. `PathChanged`
+  waits for `IN_CLOSE_WRITE` and nginx never closes its log, so the unit would simply
+  never fire and the agenda page would look permanently stale with nothing reporting a
+  fault.
+- **The wall does not go `hidden` when it blanks.** wlopm powers the output down; the page
+  has no idea. Hence the quiet window (00:30–06:25 Berlin), scoped to the `?wall=1`
+  marker so a phone at 02:00 still updates — and ending five minutes early, so the panel
+  lights up on fresh readings rather than filling in a grey one.
+- **Machines are allowed to want things.** The speedtest quiet gate runs at 06:12 UTC
+  with nobody awake; it `poke`s the Omada feed and starts the collector rather than
+  reading a stale snapshot and silently concluding the line was quiet.
+- **Gatus probes `/`, not `/api/*`,** so monitoring creates no phantom demand. Keep it
+  that way — a probe pointed at an `/api` route would defeat all of this silently.
+- `hub-demand` truncates a demand log in place past 64 kB, **restoring its mtime**: the
+  clock and the file are the same object, and a naive truncate reads as a fresh request.
+
+Ops:
+
+```sh
+hub-demand status                      # per feed, how long since anyone asked
+hub-demand poke omada                  # want a feed on behalf of a machine
+systemctl list-timers 'hub*' 'omada*'  # the gated cadences
+journalctl -u omada-stats -n 5         # "skipping: omada last wanted 900s ago (ttl 120s)"
+```
+
 ## §design — the panel reads as a load dashboard
 
 It is an object on a wall in a living room, lit ~18 h a day, so it is styled as a

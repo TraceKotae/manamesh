@@ -413,11 +413,21 @@ addEventListener("pointermove", (e) => {
 }, { passive: true });
 
 // ---------------------------------------------------------------- cadences
-
+//
+// ⭐⭐ This poll is the DEMAND SIGNAL for the whole agenda feed — the clearest case in
+// the estate, because /api/agenda is fetched by this page and nothing else. The pod's
+// nginx records the request and a systemd .path unit on msa2 fires the collector on
+// it, so opening this page fetches the day in about a second, and closing it stops
+// every Google and Todoist call dead (hosts/msa2/{hub-demand,agenda-stats}.nix).
+//
+// Which means: DO NOT poll while hidden. A backgrounded tab would keep a calendar
+// collector running against two external APIs for a page nobody is looking at.
 tickClock();
 setInterval(tickClock, 1000);
 pollAgenda(); pollVersion();
-setInterval(pollAgenda, 60_000);
+setInterval(() => { if (!document.hidden) pollAgenda(); }, 60_000);
+// Coming back to the page refreshes it at once rather than up to a minute later.
+addEventListener("visibilitychange", () => { if (!document.hidden) pollAgenda(); });
 // The window is rolling, so the layout ages even when the payload does not.
 setInterval(renderAll, 30_000);
 setInterval(pollVersion, 300_000);

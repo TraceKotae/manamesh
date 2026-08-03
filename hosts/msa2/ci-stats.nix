@@ -21,6 +21,7 @@
 # snapshot carries run/pipeline metadata only — never a token (pinned by a unit test).
 let
   cfg = config.manamesh.ciStats;
+  demand = config.manamesh.hubDemand;
 
   src = ./ci-stats;
 
@@ -98,6 +99,9 @@ in
         Type = "oneshot";
         StateDirectory = "ci-stats";
         TimeoutStartSec = "90s";
+        # This feed is RELAYED into /api/host, so `host` is its demand — it is wanted
+        # exactly when the workload card is being looked at, and never otherwise.
+        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due host --demand-ttl ${toString demand.ttl.host}";
         # --state-dir holds the ETag memory (so a poll that finds nothing new costs no
         # rate limit) and the job-duration norms behind the wall's "of ~11m". Neither
         # is a secret: this StateDirectory is NOT bind-mounted anywhere — ci-stats
@@ -119,7 +123,8 @@ in
         # while the repo is quiet, and go back to full 200s the moment a run moves.
         # (The old note here said ~3 calls a tick; it was four, or five when main and
         # deploy differ.)
-        OnUnitActiveSec = "60s";
+        # OnUnitInactiveSec: a skipped run never enters `active` (see hoststats.nix).
+        OnUnitInactiveSec = "55s";
         AccuracySec = "10s";
       };
     };

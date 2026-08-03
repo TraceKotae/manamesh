@@ -13,6 +13,7 @@
 # normally). Mesh path = netbird policy host_msa2 -> scar_kestra:443.
 let
   cfg = config.manamesh.kestraStats;
+  demand = config.manamesh.hubDemand;
 
   src = ./kestra-stats;
 
@@ -55,6 +56,9 @@ in
         Type = "oneshot";
         StateDirectory = "kestra-stats";
         TimeoutStartSec = "60s";
+        # Relayed into /api/host, so `host` is its demand: this feed is wanted
+        # exactly when the workload card is being looked at.
+        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due host --demand-ttl ${toString demand.ttl.host}";
         ExecStart = "${kestra-stats}/bin/kestra-stats --env-file ${config.sops.templates."kestra-stats.env".path} --output /var/lib/kestra-stats/latest.json";
       };
     };
@@ -64,7 +68,8 @@ in
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "2min";
-        OnUnitActiveSec = "60s";
+        # OnUnitInactiveSec: a skipped run never enters `active` (see hoststats.nix).
+        OnUnitInactiveSec = "55s";
         AccuracySec = "10s";
       };
     };

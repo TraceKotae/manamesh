@@ -896,17 +896,88 @@ addEventListener("pointermove", (e) => {
   if (e.pointerType === "mouse") document.documentElement.classList.remove("nocursor");
 }, { passive: true });
 
+// ---------------------------------------------------------------- asking, and not
+//
+// ⭐⭐ These polls are not just reads — since 2026-08-02 they are the DEMAND SIGNAL.
+// The pod's nginx records each /api/* request, and the collectors on msa2 run only
+// while their feed has been asked for recently (hosts/msa2/hub-demand.nix). So a page
+// that stops asking is a host that stops collecting: no OC200 poll, no SNMP sample, no
+// GitHub read, nothing. Pausing here is the whole saving.
+//
+// Two reasons to stop asking, and they are deliberately different:
+//
+//   * `document.hidden` — a phone in a pocket, a backgrounded desktop tab. Instant,
+//     exact, and by far the common case away from the wall.
+//   * the QUIET WINDOW — the wall itself. wlopm blanking the panel does NOT set
+//     `document.hidden` (the compositor powers the output down; the page has no idea),
+//     so without this the always-on kiosk would keep every collector awake all night
+//     showing a black screen to an empty room. Scoped to the `?wall=1` marker, because
+//     a phone checked at 02:00 must still update.
+//
+// The clock keeps ticking either way — it is the panel's proof of life, and it costs
+// the estate nothing. `pollVersion` keeps running too: it hits `/`, which is NOT a
+// demand route, and it is how a merged PR reaches the wall unattended.
+// 00:30–06:25 Berlin. The panel blanks 00:30 and wakes 06:30, and the window ends
+// FIVE MINUTES EARLY on purpose: the collectors need a cycle to produce anything, so
+// asking from 06:25 means the wall lights up on fresh readings instead of on a grey
+// panel that fills in over the next minute and a half.
+const QUIET = { fromMin: 0 * 60 + 30, toMin: 6 * 60 + 25 };
+
+// Mirrors wallpi's DPMS window (TraceKotae/wallpi, modules/kiosk.nix). A mismatch
+// costs a little collection at the edges and nothing else, which is why the number is
+// duplicated rather than plumbed across two repos.
+function inQuietWindow(now = new Date()) {
+  const hhmm = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ,
+  }).format(now);
+  const mins = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  return QUIET.fromMin < QUIET.toMin
+    ? mins >= QUIET.fromMin && mins < QUIET.toMin
+    : mins >= QUIET.fromMin || mins < QUIET.toMin;      // window crossing midnight
+}
+
+function isWall() {
+  try { return sessionStorage.getItem("wall") === "1"; } catch { return false; }
+}
+
+function shouldPoll() {
+  if (document.hidden) return false;
+  return !(isWall() && inQuietWindow());
+}
+
+// One driver per feed. Each checks demand itself rather than being started and stopped,
+// so there is exactly one place that decides — and a resumed page polls IMMEDIATELY
+// instead of waiting out an interval it never started.
+function drive(fn, everyMs) {
+  let last = 0;
+  const tick = () => {
+    if (!shouldPoll()) return;
+    const now = Date.now();
+    if (now - last < everyMs - 500) return;
+    last = now;
+    fn();
+  };
+  tick();
+  return setInterval(tick, Math.min(everyMs, 5_000));
+}
+
 // ---------------------------------------------------------------- cadences
 
 buildDials();
 tickClock();
 setInterval(tickClock, 1000);
 
-pollHost(); pollOmada(); pollEstate(); pollVersion();
-setInterval(pollHost, 10_000);
-setInterval(pollOmada, 30_000);
-setInterval(pollEstate, 60_000);
+drive(pollHost, 10_000);
+drive(pollOmada, 30_000);
+drive(pollEstate, 60_000);
+pollVersion();
 setInterval(pollVersion, 300_000);
+
+// Coming back to the page (unlocking a phone, waking the wall) must not show a minute
+// of stale panel while an interval runs down.
+addEventListener("visibilitychange", () => {
+  if (!document.hidden && shouldPoll()) { pollHost(); pollOmada(); pollEstate(); }
+});
 
 // The trace is the only thing that needs redrawing on a resize (canvas pixels, not
 // layout) — everything else is CSS. Keep the refs it was last drawn with.

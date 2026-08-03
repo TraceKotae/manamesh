@@ -27,6 +27,7 @@
 # is not a load metric, and the page's own staleness marker covers a stuck collector.
 let
   cfg = config.manamesh.agendaStats;
+  demand = config.manamesh.hubDemand;
 
   src = ./agenda-stats;
 
@@ -41,10 +42,16 @@ in
   options.manamesh.agendaStats = {
     enable = lib.mkEnableOption "Calendar + task export (hub agenda page)";
 
-    interval = lib.mkOption {
-      type = lib.types.str;
-      default = "5min";
-      description = "How often to refresh the snapshot (systemd OnUnitActiveSec).";
+    intervalSeconds = lib.mkOption {
+      type = lib.types.int;
+      default = 300;
+      description = ''
+        How often to refresh the snapshot while its page is open. Seconds rather than
+        a systemd duration string because the demand gate needs the same number: the
+        page re-polls every 60 s and each poll pokes the path unit, so without a
+        matching `--min-interval` this feed would fetch five times more often than it
+        wants to. One number, both places.
+      '';
     };
   };
 
@@ -73,16 +80,42 @@ in
         StateDirectory = "agenda-stats";
         # Two public APIs with a 20 s timeout each, plus paging headroom.
         TimeoutStartSec = "120s";
+        # The clearest case in the estate: /api/agenda is fetched by exactly ONE page,
+        # so its demand is unambiguous. Closed page ⇒ no Google call, no Todoist call.
+        # `--min-interval` is what makes the path unit below safe: the page re-polls
+        # every 60 s, which would otherwise fetch five times more often than the
+        # cadence this feed actually wants.
+        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due agenda --demand-ttl ${toString demand.ttl.agenda} --output /var/lib/agenda-stats/latest.json --min-interval ${toString (cfg.intervalSeconds - 20)}";
         ExecStart = "${agenda-stats}/bin/agenda-stats --env-file ${config.sops.templates."agenda-stats.env".path} --output /var/lib/agenda-stats/latest.json";
       };
     };
 
+    # ⭐ Tap the agenda tile and the page populates in about a second, rather than
+    # waiting out a timer: nginx writes the demand file on the page's very first
+    # /api/agenda request, and this fires on that write.
+    #
+    # ⭐⭐ PathModified, NOT PathChanged. PathChanged waits for IN_CLOSE_WRITE and nginx
+    # NEVER closes its log file — the unit would simply never fire, and the agenda page
+    # would look permanently stale with nothing anywhere reporting a fault.
+    systemd.paths.agenda-stats = {
+      description = "Fetch the agenda the moment its page asks for it";
+      wantedBy = [ "paths.target" ];
+      pathConfig = {
+        PathModified = "${demand.directory}/agenda.log";
+        Unit = "agenda-stats.service";
+      };
+    };
+
+    # The path unit is the responsiveness; this is the cadence AND the backstop for a
+    # lost inotify watch. Gated by the same condition, so a closed page still costs
+    # nothing.
     systemd.timers.agenda-stats = {
       description = "Periodic agenda snapshot";
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "3min";
-        OnUnitActiveSec = cfg.interval;
+        # OnUnitInactiveSec: a skipped run never enters `active` (see hoststats.nix).
+        OnUnitInactiveSec = "${toString cfg.intervalSeconds}s";
         AccuracySec = "20s";
       };
     };
