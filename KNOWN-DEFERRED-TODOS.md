@@ -233,10 +233,10 @@ a **new** machine that was never compromised.
 - ⭐⭐⭐ **Consequence: the Open API token is the ONLY remote door into the triangle.** Not one
   door among several — the door. This *raises* the value of the role downgrade rather than
   lowering it, and makes "what can Viewer still do" the whole remaining question.
-- **Residual remote surface after the downgrade** = whatever Viewer can do, plus the OC200's
-  **pre-auth web stack**, which *every container on msa2 can reach* (plain docker MASQUERADE;
-  verified `192.168.0.2:443` + `:8043` reachable from inside `hub-nginx`). That is what the
-  `DOCKER-USER` egress rule below addresses, and it is now the top remaining item.
+- **Residual remote surface after the downgrade** = whatever Viewer can do, plus the gear's
+  **pre-auth web stacks**, which *every container on msa2 can reach* (plain docker MASQUERADE;
+  verified `192.168.0.2:443` + `:8043` reachable from inside `hub-nginx`). #789 closed most of
+  this; the switch's undocumented second leg is still open — see fix 4, and the LAN entry below.
 - **Firmware is below the recovery line.** A config restore does not clean it, and whether the
   Open API's firmware-install verb accepts an *uploaded* image or only "apply the vendor update
   the controller already has" is **UNANSWERED** — it is the one question about the token that
@@ -272,20 +272,175 @@ independently shippable, so there's no reason to block on doing all of it at onc
    **NOT** become a Gatus endpoint — §1 of the update train's gate reads `results`, so a new
    tile would hand the triangle a full veto over every estate update (the retired wallpi tile
    lesson).
-4. ~~**`DOCKER-USER` drop for `172.16.0.0/12 → 192.168.0.0/16`**~~ — ✅ **DONE 2026-08-03 (#789)**,
-   but **NOT in the form written here, and the form written here is WRONG — do not resurrect it.**
-   A blanket `/16` (or even `/24`) drop breaks two things: `192.168.0.5` is **githubpi**, a mesh
-   peer inside the management subnet that the hub proxies `/api/estate` to; and each sidecar runs
-   its own NetBird, so a direct tunnel to any LAN-local peer leaves the container as
-   `172.16.x → 192.168.x` and a blanket rule pushes it onto a third-party relay — the exact
-   ADR-0063 failure, against hard-P2P. What shipped instead: three explicit gear addresses
-   (`.0.2` OC200, `.0.3` switch, `.0.4` AP) plus ONE u32 rule matching every `192.168.X.1`
-   router leg, present and future. See `hosts/msa2/container-egress.nix`.
+4. **`DOCKER-USER` drop for containers → the gear** — ⚠️ **PARTIALLY DONE (#789), and the part
+   that is missing is a gear address.** #789 shipped an *enumerated* rule: three management
+   addresses (`.0.2` OC200, `.0.3` switch, `.0.4` AP) plus one u32 rule matching every
+   `192.168.X.1` router leg. It works, it is live, and it is **incomplete** — the SG2008P holds a
+   second management leg at `192.168.28.2` that the controller's device inventory never reports,
+   so it was never in the list. With #789 active, `wget http://192.168.28.2/` from inside
+   `hub-nginx` still returns `200 OK / Server: Web Switch`.
+   **This is currently open.** The replacement (default-deny the LAN, carve out only what
+   measurement says would break) is written and tested in **draft PR #792**, parked on purpose
+   pending the wider look — see the entry **"The LAN is an unenforced boundary"** below, which
+   is where the surveys, the option space and the bigger questions live.
 
 **Pointers.** `hosts/msa2/omada-stats.nix` · `docs/runbook-omada-stats.md` §Security ·
 `app/hub/compose.yaml` (the RO file-contract mounts) · memory `wallpi-hub-dashboard`
 (the full 2026-08-03 review), `observability-monitoring`, `update-machinery-adr-0065-0066`
 (the Gatus-veto rule), `kopia-backup-status`.
+
+---
+
+## The LAN is an unenforced boundary
+
+- **Logged:** 2026-08-03
+- **Severity:** medium, and *structural* rather than acute. Nothing is known-compromised. What
+  the surveys below established is that the estate's LAN posture is largely **accidental** —
+  it holds because of router config nobody wrote in this repo, not because of anything the repo
+  enforces — and that one concrete gap (the switch's second management leg) is open today.
+- **Parked deliberately.** Draft PR **#792** contains a working, tested fix for the narrow
+  version of this. It is not merged because the narrow fix answers the small question while the
+  interesting questions are the big ones below. Daniel's call, 2026-08-03: step back first.
+
+### Why this is bigger than one firewall rule
+
+Every pod on msa2 sits on a docker bridge in `172.16/12` (ADR-0063) behind an ordinary
+MASQUERADE, so it **inherits msa2's entire LAN reach for free** — no container escape required.
+Meanwhile the estate's *stated* access model is NetBird policy: pods get named peers and named
+ports, and `netbird/policies.tf` reads like the boundary. For any peer that is also LAN-local,
+it isn't. A container can take the LAN path and no ACL is consulted at all.
+
+Concretely today: the hub pod is authorized for exactly `scar_hub → githubpi:8080` over the
+mesh — and can reach githubpi's **ssh** over the LAN, because nothing stops it.
+
+⭐ **So the real question is not "which addresses should we block". It is: do we want NetBird
+policy to be the actual boundary, or an advisory one?** Everything below is downstream of that.
+
+### ⭐⭐ The uncomfortable finding: our LAN safety is mostly the router's, and the router's config is invisible to us
+
+A container can reach only **3 of the 508 addresses** swept across the two VLANs it can touch
+(below). That is a good number — but *we did not build it*. It is produced by the OC200's
+inter-VLAN ACLs, which are:
+
+- **not declarative** — configured through the controller UI, behind the physical seal;
+- **not backed up** — that is fix 1 of the triangle entry, still open;
+- **not reviewable** — no PR ever showed them, no test asserts them, and they can change without
+  a commit;
+- **the thing a compromised controller edits first**, which closes the loop with the triangle
+  entry: the gear we cannot rebuild from git is also the gear enforcing our segmentation.
+
+A NixOS estate that is declarative end-to-end is relying, for its main lateral-movement control,
+on a vendor appliance's UI state. That is worth a decision either way — accept it explicitly, or
+put a floor under it locally (which is what #792 does) so the repo enforces its own minimum.
+
+### The surveys (2026-08-03) — measured, so nobody re-derives them
+
+**1. What a container can actually reach.** `ping` + `nc -z -w2` from inside `hub-nginx`,
+sweeping `1-254` on both container-reachable VLANs (508 addresses), with #789 active:
+
+```
+192.168.0.5    githubpi     REACHABLE   (ping + tcp/22 open)
+192.168.28.2   switch leg   REACHABLE   (tcp/80 + tcp/443 open)  <- the open gap
+192.168.28.3   msa2 itself  REACHABLE
+                            ...and nothing else answers.
+```
+
+`nas .25.3`, `kopia .27.3`, `wallpi .35.5`, `nixci .35.9`, the wifi VLANs — **already
+unreachable** from containers, via the router ACLs described above, not via anything we wrote.
+⚠️ Use `nc`/`wget`, not `/dev/tcp`: busybox lacks it and the test then reports everything
+cleanly "blocked" — a check that fails closed looks like good news.
+
+**2. The switch has an address the controller never mentions.** The controller's device
+inventory lists the SG2008P only as `192.168.0.3`. It also answers on `192.168.28.2`, on msa2's
+own subnet. Same device, confirmed three ways — ARP returns the switch's MAC
+(`00-00-5E-00-53-07`, vs the controller's `00-00-5E-00-53-15`), the web root is byte-identical
+to `.0.3`'s (sha256 `86a6d5c6…`, 2504 bytes, `Server: Web Switch`), and the controller at `.0.2`
+fingerprints completely differently (`Server: nginx`, 301).
+⭐⭐⭐ **The transferable lesson: a boundary derived from an inventory is only as complete as the
+inventory, and network gear does not have to tell you all of its addresses.** #789 implemented
+its list faithfully; the list was the bug. Worth asking where else the estate enumerates when it
+could default-deny.
+
+**3. Which mesh peers actually use the LAN.** `netbird status -d` from inside four sidecars
+(hub, nextcloud, gitlab, jellyfin):
+
+```
+githubpi     P2P       172.16.x:51820 -> 192.168.0.5:51820    471µs   <- the only LAN-direct peer
+msa2         P2P       172.16.x:51820 -> 172.16.x.1:51820     959µs   (docker bridge gw, not LAN)
+meglaptop    P2P       92.216.x:41119 -> 188.101.x:51820              (across the WAN)
+wallpi, nixmain, kestra, obsidianai, gitlab-runner, phones, iPad  -->  already Relayed
+```
+
+**4. ⭐⭐ Same-host pod-to-pod mesh traffic leaves the house.** `kestra` and `obsidianai` are pods
+*on msa2*, and from `gitlab-sidecar` they show **Relayed** — i.e. two containers on the same
+physical box talk to each other via a relay in Frankfurt. Expected given docker's inter-network
+isolation (each pod's host candidate is a `172.16.x` the other cannot route to), and arguably
+correct isolation-wise, but it means same-box traffic depends on the WAN and on a third party's
+infrastructure. Nobody chose this; it fell out of ADR-0003 + ADR-0063. **Not measured for
+volume** — if it is significant, it is both a performance and a dependency question.
+
+**5. The real client map**, read off the controller rather than assumed (an earlier draft
+guessed and was wrong):
+
+```
+192.168.0.x   management — OC200 .0.2, switch .0.3 AND .28.2, AP .0.4, githubpi .0.5
+192.168.13.x  .13.2 unidentified wired device (00-00-5E-00-53-16)   <- worth identifying
+192.168.22.x  nixmain .22.3      192.168.25.x  nas .25.3
+192.168.27.x  kopia .27.3        192.168.28.x  msa2 .28.3
+192.168.30.x  wifi — iPad .30.9, .30.3
+192.168.35.x  wifi — wallpi .35.5, nixci .35.9, RobinsPC .35.10, phones
+```
+
+Invariant that holds across all thirteen clients: **hosts live at `.2`+, `.1` is always the
+router** — which is what lets one u32 rule cover every router leg, present and future.
+
+### The narrow decision, when we come back to it
+
+If the answer is just "close the gap", the shape is default-deny the LAN with a precise
+exception, and the only live question is **how much of githubpi to keep reachable**:
+
+| | keeps P2P | residual container→LAN surface | cost |
+|---|---|---|---|
+| **A. all UDP to githubpi** | robustly | arbitrary UDP to one host | a permanent asterisk to re-verify |
+| **B. UDP dport 51820 only** | in the observed config | UDP/51820 to one host | if ICE ever picks another port it silently relays |
+| **C. no exception at all** | no | none — mesh becomes the only path | third-party relay + WAN dependency for a link inside the house |
+
+Daniel, 2026-08-03: **speed to githubpi is not a concern** (it serves Gatus + mesh policy), which
+removes B's downside — a silent demotion to relay stops being a failure. That points at B, with
+C defensible if a zero-exception invariant is worth more than the resilience property.
+
+⭐ **The axis that is NOT speed, and the reason C isn't obviously best:** a relayed link between
+two machines in the same house **depends on the WAN**. Today hub→Gatus is P2P over the LAN and an
+established session keeps passing traffic through a WAN outage; relayed, it dies in Frankfurt —
+the wall goes blind about the estate exactly when you'd want to look at it, and
+`wan-blips-break-mesh-backups` says WAN drops here are a pattern, not a hypothetical. (Caveat:
+this protects *established* sessions; a sidecar restarting mid-outage cannot re-establish either
+way.)
+
+### The bigger questions to actually decide
+
+1. **Should NetBird policy be the real boundary?** If yes, the LAN default-deny is not a
+   nice-to-have — it is what makes `policies.tf` mean what it appears to mean.
+2. **How much do we accept depending on the router's invisible ACLs?** Options: accept and
+   document; put a local floor under it (#792); or pull segmentation into something declarative.
+3. **Is "same-house traffic via Frankfurt" acceptable?** It is today's behaviour for most peers
+   and for same-host pod pairs. Worth a deliberate answer rather than a default.
+4. **Where else does the estate enumerate where it could default-deny?** The `.28.2` lesson is
+   not about switches.
+5. **What is `192.168.13.2`?** An unidentified wired device on its own VLAN. Probably benign,
+   currently unknown — and "unknown device on the LAN" is a poor thing to leave in that state
+   while writing a LAN trust model.
+
+**Pointers.** `hosts/msa2/container-egress.nix` (live, enumerated form) · draft PR **#792**
+(default-deny + the shape test, parked) · `netbird/policies.tf` · ADR-0003 (sidecar netns),
+ADR-0063 (docker pools) · the triangle entry above · memory `wallpi-hub-dashboard`,
+`observability-monitoring`, `wan-blips-break-mesh-backups`, `docker-pool-lan-collision`.
+
+**Not the answer: a "door pod".** Considered and rejected 2026-08-03 — one pod acting as the
+internet gateway for all others. Apps share their sidecar's netns (ADR-0003), so a door can only
+sit in front of *sidecars*, where it becomes a mesh-wide SPOF and degrades NAT traversal for
+every peer. It also solves a problem the surveys say we don't have: containers already cannot
+reach the LAN beyond those three addresses.
 
 ---
 
