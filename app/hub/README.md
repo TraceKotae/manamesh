@@ -57,8 +57,10 @@ only**, because the renderer had been written to their shape in advance.
   games.manamesh.org — this one shows operator vitals.
 - **Built for an always-on kiosk**: cards grey themselves when their source goes stale
   (each payload carries `collected_at`), an offline banner covers a dead pod/mesh hop,
-  and the page self-reloads when index.html's ETag changes — a merged PR reaches the
-  wall without anyone touching it.
+  and the page self-reloads when the ETag of ANY file it is made of changes (`/`,
+  `/app.js`, `/app.css`) — a merged PR reaches the wall without anyone touching it. It
+  watched only index.html until 2026-08-03, which meant a script-only PR silently never
+  arrived; #779 fixed the class.
 - **Secrets**: `app/hub/secrets.yaml` holds two, and neither is a third-party
   credential — `hub_nb_setup_key` (the sidecar's one-off enrollment key, spent after
   first use) and `agenda_control_token` (ADR-0067's capability: one bearer opening one
@@ -130,10 +132,32 @@ a generic dashboard:
 
 | rule | meaning |
 | --- | --- |
-| **ring = a fraction of capacity** | …and **a full ring is always bad**. WAN ↓/↑ against the speedtest ceiling, cpu, memory, thermal (30 → 85 °C), and the three disks. Nothing that is *good* at 100 % may be a ring — which is exactly why estate health is teeth. |
+| **ring = a fraction of capacity** | …and **a full ring is always bad**. WAN ↓/↑ against the speedtest ceiling, **ping against a 100 ms usable ceiling**, cpu, memory, thermal (30 → 85 °C), and the three disks. Nothing that is *good* at 100 % may be a ring — which is exactly why estate health is teeth. |
 | **hue = severity** | ink → `--warn` ≥ 70 % → `--alarm` ≥ 90 % → full + red ≥ 100 % (disks shift to 80/92). Never hue for identity or decoration. |
 | **motion = activity** | running jobs pulse; the minute bar sweeps. Nothing else moves, and `prefers-reduced-motion` stops it. |
 | **the minute bar is quiet** | it is the one moving part and the page's proof it has not frozen, but it is background reassurance rather than a reading — it was Braun yellow for about an hour and read as an eyecatcher from the sofa, so `--live` now sits in the legend register. There is deliberately **no** decorative accent hue on this page; if a card wants emphasis it takes a severity colour or none. |
+
+**The ping dial is the newest instrument, and the only one with a range mark.** The WAN
+rings say how much of the line is in use; they cannot say whether using it is pleasant,
+because a saturated line and a responsive one show identical Mbit/s. Latency sits beside
+them on purpose: when the line chokes, the WAN ring fills AND the ping ring reddens, and
+that pairing is bufferbloat — the honest answer to "why is everything laggy right now".
+
+Its ceiling is a **stated 100 ms**, not a learned baseline: "how slow is too slow" is a
+property of what people do with a link (calls, games, shells), not of this link's
+history. A healthy fibre line resting at ~9 ms is a whisper of arc, which is the point.
+The **p95 rides the same ring as a faint tick**, so the gap between arc and tick IS the
+spread — one instrument, two facts, and a link whose median is fine but whose tail is
+awful cannot look calm. **Packet loss raises the severity without moving the ring**: a
+few percent ruins a call while the median still looks healthy, so the ring keeps meaning
+"how slow" and the colour means "how bad". Jitter is **IPDV** (RFC 3393, mean absolute
+difference between consecutive round trips) rather than a standard deviation — a link
+alternating 10/60/10/60 ms is miserable and its stddev is unremarkable.
+
+⭐ It pings **every two seconds, ten times a minute, and only while the home screen is
+being looked at** (Daniel: "not at near realtime (500ms)"). The stated cost of that: the
+panel cannot tell you whether the line was bad at 3 a.m. It is a now instrument;
+overnight history is Gatus's job.
 
 **Navigation is chrome, not an instrument.** It used to be three tiles at the foot of the
 workload card, which both capped the estate at three destinations and put a control

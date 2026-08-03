@@ -140,6 +140,17 @@ body {
   stroke-dasharray: 100 100; stroke-dashoffset: 100;
   transition: stroke-dashoffset .9s cubic-bezier(.22,.68,.24,1), stroke .5s;
 }
+/* The range mark: a short tick further round the ring than the arc, so the GAP
+   between them reads as the spread. Same radius and width as the arc — it is the
+   same instrument, not an annotation on top of it. Kept in the legend register
+   (--dim), because it is context for the reading rather than a reading itself. */
+.mark {
+  stroke: var(--dim); stroke-width: 7; stroke-linecap: butt;
+  stroke-dasharray: 1.2 98.8; stroke-dashoffset: 100;
+  opacity: .55; transition: stroke-dashoffset .9s cubic-bezier(.22,.68,.24,1), opacity .3s;
+}
+.dial.crit .mark, .dial.over .mark { stroke: var(--alarm); }
+
 .dial.warn  .arc { stroke: var(--warn); }
 .dial.crit  .arc { stroke: var(--alarm); }
 .dial.over  .arc { stroke: var(--alarm); }

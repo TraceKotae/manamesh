@@ -91,7 +91,8 @@
           in pkgs.runCommand "hub-collector-tests"
             { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
-                         ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand}; do
+                         ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \
+                         ${./hosts/msa2/netlat}; do
               ( cd "$suite" && ${pkgs.python3}/bin/python3 -m unittest discover -v . )
             done
 

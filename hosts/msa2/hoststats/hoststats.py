@@ -55,6 +55,11 @@ KESTRA_STATS = "/var/lib/kestra-stats/latest.json"
 # GitHub Actions + GitLab pipelines (hosts/msa2/ci-stats.nix, 1-min timer). Relayed
 # for the same reason and on the same terms as kestra-stats above.
 CI_STATS = "/var/lib/ci-stats/latest.json"
+
+# WAN latency + jitter (hosts/msa2/netlat.nix, ~1 min while the home screen is up).
+# Relayed rather than given a route: eight numbers belong beside the vitals at the same
+# 10 s cadence, and the pod's /api allowlist stays at four.
+NETLAT = "/var/lib/netlat/latest.json"
 # The GitOps loop's own state (modules/deploy-pull.nix): which sha this host has
 # APPLIED, what is staged behind a reboot, what was quarantined. Plain local files on
 # NVMe — none of the frozen-NFS discipline the /tank reads need.
@@ -389,6 +394,32 @@ def ci_stats(degraded: list[str]) -> dict | None:
     return {"github": data.get("github", {}), "gitlab": data.get("gitlab", [])}
 
 
+def netlat(degraded: list[str]) -> dict | None:
+    """Relay the WAN latency sample (the home screen's third internet dial).
+
+    ⭐ The staleness rule here is DIFFERENT from its siblings, and deliberately so. This
+    collector is demand-gated on the same feed hoststats itself is, so when nobody is
+    looking BOTH stop — and the first run after the wall wakes is legitimately a minute
+    behind. Reporting that as "collector dead?" would put a false fault on the panel
+    every single morning. So: drop a stale sample (the dial must never show a stale
+    latency as if it were now), but say nothing about it.
+    """
+    try:
+        if time.time() - os.stat(NETLAT).st_mtime > 300:
+            return None
+        with open(NETLAT) as fh:
+            data = json.load(fh)
+    except OSError:
+        return None
+    except ValueError:
+        degraded.append("netlat unparseable")
+        return None
+    for note in data.get("degraded", []):
+        degraded.append(f"net: {note}")
+    return {"internet": data.get("internet"), "lan": data.get("lan"),
+            "collected_at": data.get("collected_at")}
+
+
 def _state_file(name: str) -> str | None:
     """One deploy-loop state file's contents, or None when it does not exist."""
     try:
@@ -501,6 +532,7 @@ def snapshot() -> dict:
         "kopia_box": kopia_box(degraded),
         "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
+        "netlat": netlat(degraded),
         "deploy": deploy_state(),
         "units": units,
         "kopia_active": kopia_active(),

@@ -93,6 +93,11 @@ function markStale(ids, ageId, why) {
 const DIALS = [
   { id: "wan-down", host: "dials-internet", name: "down" },
   { id: "wan-up", host: "dials-internet", name: "up" },
+  // Latency is a fraction of a usable ceiling, so it obeys the ring rule: a closed
+  // ring means "the line is unusable", which is exactly what a full ring must mean.
+  // It sits beside the throughput rings on purpose — when the line chokes they fill
+  // TOGETHER, and that pairing is the whole diagnosis.
+  { id: "ping", host: "dials-internet", name: "ping", mark: true },
   { id: "cpu", host: "dials-msa2", name: "cpu" },
   { id: "ram", host: "dials-msa2", name: "memory" },
   { id: "temp", host: "dials-msa2", name: "temp" },
@@ -112,6 +117,7 @@ function buildDials() {
           <circle class="scale" cx="50" cy="50" r="46" pathLength="100"></circle>
           <circle class="track" cx="50" cy="50" r="38" pathLength="100"></circle>
           <circle class="arc"   cx="50" cy="50" r="38" pathLength="100"></circle>
+          ${d.mark ? '<circle class="mark" cx="50" cy="50" r="38" pathLength="100"></circle>' : ""}
         </svg>
         <div class="read"><span class="val">–</span><span class="suf"></span></div>
       </div>
@@ -122,18 +128,79 @@ function buildDials() {
 
 // pct drives the ring (null = no denominator, ring stays engraved and empty);
 // val/suf are the reading; abs is the caption underneath.
-function setDial(id, { pct, val, suf = "", abs = "", warn = 70, crit = 90 }) {
+function setDial(id, { pct, val, suf = "", abs = "", warn = 70, crit = 90,
+                       mark = null, floor = null }) {
   const fig = $(`dial-${id}`);
   const arc = fig.querySelector(".arc");
   const known = pct != null && Number.isFinite(pct);
   fig.classList.toggle("blank", !known);
-  fig.classList.toggle("warn", known && pct >= warn && pct < crit);
-  fig.classList.toggle("crit", known && pct >= crit && pct < 100);
-  fig.classList.toggle("over", known && pct >= 100);
+  // `floor` lets a second fact raise the severity without touching the ring: packet
+  // loss is worse than slowness, and a dial that stayed ink-coloured through 30% loss
+  // because the median RTT looked fine would be lying by omission.
+  const sev = Math.max(known ? pct : 0, floor ?? 0);
+  fig.classList.toggle("warn", known && sev >= warn && sev < crit);
+  fig.classList.toggle("crit", known && sev >= crit && sev < 100);
+  fig.classList.toggle("over", known && sev >= 100);
   arc.style.strokeDashoffset = 100 - Math.max(0, Math.min(100, known ? pct : 0));
   fig.querySelector(".val").textContent = val;
   fig.querySelector(".suf").textContent = suf;
   fig.querySelector(".dabs").textContent = abs;
+
+  // The range mark: a faint tick further round the same ring. The GAP between the arc
+  // and the tick IS the spread — one instrument carrying two facts, rather than a
+  // second ring for something that has no capacity of its own.
+  const el = fig.querySelector(".mark");
+  if (el) {
+    const show = mark != null && Number.isFinite(mark) && known;
+    el.style.opacity = show ? "" : "0";
+    if (show) el.style.strokeDashoffset = 100 - Math.max(0, Math.min(100, mark));
+  }
+}
+
+// ---------------------------------------------------------------- the line's feel
+//
+// Throughput says how much of the pipe is in use; this says whether using it is
+// pleasant. They belong side by side because the interesting case is BOTH — a full WAN
+// ring next to a full ping ring is bufferbloat, and it is the honest answer to "why is
+// everything laggy right now", which no throughput number gives you.
+//
+// The ceiling is 100 ms of round trip: a fixed, stated number rather than a learned
+// baseline, because "how slow is too slow" is a property of what people do with a link
+// (calls, games, remote shells) and not of this link's history. On a healthy fibre line
+// resting at ~9 ms that is a whisper of arc — which is the point, in a room where the
+// resting panel should be almost colourless.
+const PING_CEILING_MS = 100;
+
+function renderPing(n) {
+  const net = n?.internet;
+  if (!net || net.p50_ms == null) {
+    // No sample yet (the first minute after the wall wakes) or the collector could not
+    // reach the anchor at all. Blank ring, no invented number.
+    setDial("ping", { pct: null, val: "–", abs: net?.loss_pct === 100 ? "no reply" : "" });
+    return;
+  }
+  const pct = (100 * net.p50_ms) / PING_CEILING_MS;
+  // Packet loss outranks slowness. A few percent already ruins a call while the median
+  // round trip still looks fine, so loss RAISES the severity without touching the ring:
+  // the ring keeps meaning "how slow", and the colour means "how bad".
+  const loss = net.loss_pct ?? 0;
+  const floor = loss >= 20 ? 100 : loss >= 5 ? 92 : loss > 0 ? 72 : null;
+  const jitter = net.jitter_ms;
+  setDial("ping", {
+    pct,
+    // p95 as the range mark: the gap between the arc and the tick IS the spread, so a
+    // line whose median is fine but whose tail is awful cannot look calm.
+    mark: net.p95_ms != null ? (100 * net.p95_ms) / PING_CEILING_MS : null,
+    floor,
+    val: net.p50_ms.toFixed(net.p50_ms < 10 ? 1 : 0),
+    suf: "ms",
+    abs: [jitter != null ? `\u00b1${jitter.toFixed(jitter < 10 ? 1 : 0)}` : null,
+      loss ? `${loss}% loss` : null,
+      // The LAN leg earns a word only when it is the problem — on a healthy network it
+      // is 0.4 ms of noise and would be three metres of wasted panel.
+      (n.lan?.p50_ms != null && n.lan.p50_ms > 5) ? `lan ${n.lan.p50_ms.toFixed(0)}ms` : null,
+    ].filter(Boolean).join(" · ") || "of 100 ms",
+  });
 }
 
 // ---------------------------------------------------------------- clock
@@ -665,6 +732,8 @@ async function pollHost() {
       abs: d.mem ? `${gib((d.mem.total_kb - d.mem.available_kb) * 1024)} / ${gib(d.mem.total_kb * 1024)} GB` : "" });
     setDial("temp", { pct: t != null ? ((t - 30) / 55) * 100 : null,
       val: t != null ? t.toFixed(0) : "–", suf: "°", abs: t != null ? "of 85 °C" : "" });
+
+    renderPing(d.netlat);
 
     const facts = [humanUptime(d.uptime_s), `${d.cores ?? "?"} cores`,
       `load ${(d.load ?? []).join(" ")}`];
