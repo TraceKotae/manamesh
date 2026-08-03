@@ -272,9 +272,15 @@ independently shippable, so there's no reason to block on doing all of it at onc
    **NOT** become a Gatus endpoint — §1 of the update train's gate reads `results`, so a new
    tile would hand the triangle a full veto over every estate update (the retired wallpi tile
    lesson).
-4. **`DOCKER-USER` drop for `172.16.0.0/12 → 192.168.0.0/16`** — removes the escape-free path
-   from every container to the network gear's web stack, and costs the hub pod nothing (its
-   job is three local files plus two mesh proxies).
+4. ~~**`DOCKER-USER` drop for `172.16.0.0/12 → 192.168.0.0/16`**~~ — ✅ **DONE 2026-08-03 (#789)**,
+   but **NOT in the form written here, and the form written here is WRONG — do not resurrect it.**
+   A blanket `/16` (or even `/24`) drop breaks two things: `192.168.0.5` is **githubpi**, a mesh
+   peer inside the management subnet that the hub proxies `/api/estate` to; and each sidecar runs
+   its own NetBird, so a direct tunnel to any LAN-local peer leaves the container as
+   `172.16.x → 192.168.x` and a blanket rule pushes it onto a third-party relay — the exact
+   ADR-0063 failure, against hard-P2P. What shipped instead: three explicit gear addresses
+   (`.0.2` OC200, `.0.3` switch, `.0.4` AP) plus ONE u32 rule matching every `192.168.X.1`
+   router leg, present and future. See `hosts/msa2/container-egress.nix`.
 
 **Pointers.** `hosts/msa2/omada-stats.nix` · `docs/runbook-omada-stats.md` §Security ·
 `app/hub/compose.yaml` (the RO file-contract mounts) · memory `wallpi-hub-dashboard`
