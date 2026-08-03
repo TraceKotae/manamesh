@@ -55,6 +55,9 @@ boring, explicit diff.
   `tools/tasks.sh list`, format law in `docs/tasks/README.md`. Any branch whose work
   opens, advances or closes a task updates the task file in the same branch (`tasks.sh
   lint` before committing task changes).
+- **Sessions start at the board; at most one task is `active`** — `active` = the change
+  in flight (lint enforces the cap). An `active` task on `tasks.sh list` is the previous
+  change still landing: verify it before starting the next.
 - Work session-sized: one PR per session is the ideal shape. Oversized intents get split
   into queued tasks before work starts, not discovered mid-flight.
 - When context grows heavy, write the handover *before* quality degrades: update the task

@@ -217,6 +217,13 @@ cmd_lint() {
         done
     done
 
+    # at most one change in flight (CLAUDE.md): active = THE change in flight
+    v=0
+    for s in "${LIVE_SLUGS[@]}"; do
+        if [[ ${F_STATUS[$s]} == active ]]; then v=$((v + 1)); fi
+    done
+    if ((v > 1)); then err "$v tasks active — at most one change in flight"; fi
+
     # every live task renders somewhere — the board must never hide a filed task
     bt=$(board_text)
     for s in "${LIVE_SLUGS[@]}"; do
