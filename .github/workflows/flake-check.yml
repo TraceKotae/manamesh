@@ -148,9 +148,27 @@ jobs:
           [ "$fail" = 0 ] && echo "gatus config shape OK ($(yq eval '.endpoints | length' "$f") endpoints, $(yq eval '.external-endpoints // [] | length' "$f") external)"
           exit "$fail"
 
+  # The task queue's gate (docs/tasks/, format law in its README): the queue's core
+  # promise — task state is exactly as true as the checkout — holds only if a stale
+  # or invalid board cannot merge, so lint is enforced here, not by prose. Secret-less
+  # like every gate job. gawk via `nix shell` because the runner's job PATH has no awk
+  # (NixOS default service path is coreutils/findutils/gnugrep/gnused only, and nixci's
+  # extraPackages adds none) — same idiom as gatus-config's yq.
+  tasks-lint:
+    name: task queue lint
+    runs-on: ${{ inputs.runner || 'nixci' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31.11.0
+        if: (inputs.runner || 'nixci') == 'ubuntu-latest'
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - run: nix shell nixpkgs#gawk --command tools/tasks.sh lint
+
   advance-deploy:
     name: fast-forward deploy
-    needs: [check, tofu-check, sops-guard, gatus-config]
+    needs: [check, tofu-check, sops-guard, gatus-config, tasks-lint]
     # push = the normal path; workflow_dispatch-on-main = the break-glass re-gate
     # advancing deploy after an admin-merge (see header).
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
