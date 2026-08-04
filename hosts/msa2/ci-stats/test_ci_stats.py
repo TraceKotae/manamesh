@@ -92,9 +92,9 @@ class TestRuns(unittest.TestCase):
 
 
 class TestPulls(unittest.TestCase):
-    def _pr(self, n, login, labels):
+    def _pr(self, n, login, labels, head="update/x"):
         return {"number": n, "title": f"pr {n}", "user": {"login": login},
-                "labels": [{"name": x} for x in labels]}
+                "labels": [{"name": x} for x in labels], "head": {"ref": head}}
 
     def test_splits_bot_queue_from_what_waits_on_a_human(self):
         got = cs.parse_pulls([
@@ -104,6 +104,20 @@ class TestPulls(unittest.TestCase):
             self._pr(4, "Daniel", ["update/t1"])])
         self.assertEqual((got["open"], got["bot"], got["waiting"]), (4, 3, 1))
         self.assertEqual(got["waiting_titles"], ["#2 pr 2"])
+
+    def test_queue_counts_what_the_train_takes_alone(self):
+        """The hopper's number — the label half of eligible(): pin/t0/safe-t1 ride.
+        t2 vetoes absolutely (labels are ADDITIVE, the #709 accident: t0+t2 fires
+        both renovate rules and must read as t2) and t1-manual re-routes to Daniel."""
+        got = cs.parse_pulls([
+            self._pr(1, "manamesh-pinbot[bot]", [], head="pin/whisper-app"),
+            self._pr(2, "manamesh-renovate[bot]", ["update/t0"]),
+            self._pr(3, "manamesh-renovate[bot]", ["update/t1"]),
+            self._pr(4, "manamesh-renovate[bot]", ["update/t1", "update/t1-manual"]),
+            self._pr(5, "manamesh-renovate[bot]", ["update/t0", "update/t2"]),
+            self._pr(6, "Daniel", ["update/t0"])])
+        self.assertEqual(got["queue"], 3)
+        self.assertEqual((got["open"], got["bot"], got["waiting"]), (6, 5, 2))
 
     def test_t1_manual_waits_on_a_human_too(self):
         """ADR-0065 opened a lane for these, but only while every server is stopped —

@@ -260,15 +260,31 @@ def parse_runs(payload: dict, now: int) -> dict:
 def parse_pulls(payload: list) -> dict:
     """open PRs -> the train's queue depth, split by who has to act.
 
-    Deliberately COARSE: real eligibility needs each PR's file list (deploy-spec-only,
-    single-service build inputs, …) and that is update-train.yaml's job, not a wall
-    card's. Labels answer the only question the card asks — "is anything waiting on
-    ME?" — and the answer is exactly the two classes the train never merges alone.
+    Deliberately COARSE: real eligibility needs each PR's live state (behind-main,
+    checks green, deploy-spec-only diff, …) and that is update-train.yaml's job, not
+    a wall card's. Labels answer the card's two questions — "is anything waiting on
+    ME?" (`waiting`: the two classes the train never merges alone) and "how many will
+    the train take on its own?" (`queue`: the hopper at the train strip's entry).
     """
     bot = [p for p in payload if (p.get("user") or {}).get("login") in BOTS]
     waiting = [p for p in bot
                if {l.get("name") for l in p.get("labels", [])} & set(HUMAN_LABELS)]
+
+    def lane(p) -> bool:
+        # The label half of eligible() (BOTS above mirrors the same file): lanes are
+        # pin/* heads, t0, and t1 unless t1-manual re-routes it to Daniel. t2 vetoes
+        # ABSOLUTELY, even a pin — labels are additive (the #709 accident), so t1+t2
+        # means t2. The t1-manual lane itself opens on live games state, not a label,
+        # so from here those PRs stay `waiting`, never `queue`.
+        names = {l.get("name") for l in p.get("labels", [])}
+        if "update/t2" in names:
+            return False
+        return (((p.get("head") or {}).get("ref") or "").startswith("pin/")
+                or "update/t0" in names
+                or ("update/t1" in names and "update/t1-manual" not in names))
+
     return {"open": len(payload), "bot": len(bot), "waiting": len(waiting),
+            "queue": sum(1 for p in bot if lane(p)),
             "waiting_titles": [f"#{p['number']} {p.get('title', '')}"[:80]
                                for p in waiting[:3]]}
 
