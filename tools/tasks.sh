@@ -7,7 +7,7 @@
 #
 #   tasks.sh list            the live board (stdout)
 #   tasks.sh lint            validate every task file + board freshness
-#   tasks.sh new SLUG [TYPE] scaffold a task (type: change|bug|chore|verify|watch)
+#   tasks.sh new SLUG [TYPE] scaffold a task (change|bug|chore|verify|watch|investigate|epic)
 #   tasks.sh close SLUG [dropped]  close a task and move it to done/
 #   tasks.sh board           regenerate the board block in docs/tasks/README.md
 #
@@ -25,7 +25,7 @@ README=$DIR/README.md
 BEGIN_MARK='<!-- BOARD:BEGIN — generated: tools/tasks.sh board — edit task files, not this block -->'
 END_MARK='<!-- BOARD:END -->'
 
-TYPES="change bug chore verify watch investigate"
+TYPES="change bug chore verify watch investigate epic"
 STATUSES="queued active blocked done dropped"
 PRIORITIES="front next later"
 
@@ -125,11 +125,11 @@ emit_tree() { # emit_tree SLUG [PAD] [DEPTH] — the task and its live descendan
 }
 
 board_text() {
-    local prio s any printed
+    local prio s any epics printed
     for prio in front next later; do
         any=""
         for s in "${LIVE_SLUGS[@]}"; do
-            if [[ ${F_TYPE[$s]} == watch ]]; then continue; fi
+            if [[ ${F_TYPE[$s]} == watch || ${F_TYPE[$s]} == epic ]]; then continue; fi
             if is_child "$s"; then continue; fi
             if [[ ${F_PRIO[$s]:-later} != "$prio" ]]; then continue; fi
             if [[ -z $any ]]; then printf '### %s\n' "${prio^}"; any=1; fi
@@ -137,6 +137,13 @@ board_text() {
         done
         if [[ -n $any ]]; then printf '\n'; fi
     done
+    epics=""
+    for s in "${LIVE_SLUGS[@]}"; do
+        if [[ ${F_TYPE[$s]} != epic ]]; then continue; fi
+        if [[ -z $epics ]]; then printf '### Epics\n'; epics=1; fi
+        emit_tree "$s"
+    done
+    if [[ -n $epics ]]; then printf '\n'; fi
     printed=""
     for s in "${LIVE_SLUGS[@]}"; do
         if [[ ${F_TYPE[$s]} != watch ]]; then continue; fi
@@ -187,6 +194,8 @@ cmd_lint() {
         if [[ -z ${F_STATUS[$s]} ]]; then err "$s: missing status"
         elif ! in_list "${F_STATUS[$s]}" $STATUSES; then err "$s: bad status '${F_STATUS[$s]}'"; fi
         if [[ -n ${F_TYPE[$s]} ]] && ! in_list "${F_TYPE[$s]}" $TYPES; then err "$s: bad type '${F_TYPE[$s]}'"; fi
+        # an epic is intent before decomposition — it can never be the change in flight
+        if [[ ${F_TYPE[$s]} == epic && ${F_STATUS[$s]} == active ]]; then err "$s: an epic is never active — break it into session-sized tasks first"; fi
         if [[ -n ${F_PRIO[$s]} ]] && ! in_list "${F_PRIO[$s]}" $PRIORITIES; then err "$s: bad priority '${F_PRIO[$s]}'"; fi
         if [[ -n ${F_OPENED[$s]} ]] && ! date_ok "${F_OPENED[$s]}"; then err "$s: bad opened date '${F_OPENED[$s]}'"; fi
         if [[ -n ${F_CLOSED[$s]} ]] && ! date_ok "${F_CLOSED[$s]}"; then err "$s: bad closed date '${F_CLOSED[$s]}'"; fi
