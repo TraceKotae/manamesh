@@ -246,13 +246,19 @@ countdown is not motion. The tick itself comes from `nextTrainRun()` — the
 train's cadence mirrored DISPLAY-ONLY from update-train.yaml (anchors :05/:35,
 the 5-min grid while `draining`, no merges hours 03–06 UTC; the ci-stats BOTS
 mirror precedent), and the fact line says it in words: `next train HH:MM`,
-shown exactly while mergeable PRs wait and the train isn't stopped. The
+shown exactly while mergeable PRs wait and the train isn't stopped. ⭐ The loads
+GLIDE between polls: a bar that only moves when the data does reads as "not
+moving but polling" (Daniel, the same review) — so every render re-anchors the
+load to now's truth and, where the model names an endpoint, hands it to a CSS
+width transition that arrives at the cap exactly when the clock does (the
+minute bar's set → reflow → transition trick). Inline transitions bypass the
+motion media query, so `prefers-reduced-motion` is honoured in JS. The
 row-shaped lists moved to the **activity column**; a fresh landing holds the drawer
 open for its 30-minute lap, and both cards ride `/api/host` and grey together.
 
 The **activity column** is the first grid column again (three columns, 27/38/35):
-queued CI · running now · attention · the next hour, top to bottom on one measured
-budget — running capped at six, attention at three plus a count, and under pressure
+running now · queued CI · attention · the next hour, top to bottom (what IS moving
+leads; Daniel 2026-08-04) on one measured budget — running capped at six, attention at three plus a count, and under pressure
 the schedule yields first, then the queue, everything counted (`+N more`). An open
 strip still buys from the grid (`work-open`): one containers row and the trace's
 minimum height, measured at 1080p so nothing ever clips silently off the wall's

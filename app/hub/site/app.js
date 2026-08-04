@@ -742,6 +742,7 @@ function pipelineModel(d) {
     const typ = gh?.gate_typical_s;
     seg.gate = { st: "on",
       fill: el != null ? Math.min(95, (el / (typ || 600)) * 100) : 0,
+      eta: el != null ? run.since + (typ || 600) : undefined, cap: 95,
       note: `${unverified} at gate · ` + (run
         ? (run.queued ? "queued"
           : `${Math.floor(el / 60)}${typ ? ` of ~${Math.round(typ / 60)}` : ""} min`)
@@ -760,11 +761,13 @@ function pipelineModel(d) {
     // apply wagon never claims done, only deploy-apply exiting does.
     const applyM = mins(applySince ?? Date.now() / 1000);
     seg.apply = { st: "on", fill: Math.min(90, (applyM / 4) * 100),
+      eta: applySince != null ? applySince + 4 * 60 : undefined, cap: 90,
       note: `applying · ${Math.floor(applyM)} min` };
   } else if (walking && inStep === false) {
     // The load is the wait for the hosts' own 5-min timer — a full wagon IS the
     // pull firing, so the fraction is (interval - remaining) / interval.
     seg.pull = { st: "on", note: pullNote,
+      eta: nextPull || undefined, cap: 95,
       fill: nextPull
         ? Math.max(0, Math.min(95, (1 - (nextPull - Date.now() / 1000) / 300) * 100))
         : 0 };
@@ -780,12 +783,14 @@ function pipelineModel(d) {
       const soakMin = inflight.soak_min || 13;
       const m = inflight.at ? mins(inflight.at) : 0;
       seg.soak = { st: "on", fill: Math.min(100, (m / soakMin) * 100),
+        eta: inflight.at ? inflight.at + soakMin * 60 : undefined, cap: 100,
         note: `soak ${Math.floor(m)} / ${soakMin} min` };
     } else if (foreign && foreign.at) {
       // A hand-merge soaks at the flow's own foreign class (update-train.yaml:
       // SOAKS["t1"] = 13) — the denominator is the train's, never invented here.
       const m = mins(foreign.at);
       seg.soak = { st: "on", fill: Math.min(100, (m / 13) * 100),
+        eta: foreign.at + 13 * 60, cap: 100,
         note: `soak ${Math.floor(m)} / 13 min` };
     }
   }
@@ -799,7 +804,7 @@ function pipelineModel(d) {
     const next = nextTrainRun(!!train?.draining, Date.now() / 1000);
     if (!next) return { st: "rest" };
     const iv = train?.draining ? 300 : 1800;
-    return { st: "wait",
+    return { st: "wait", eta: next, cap: 95,
       fill: Math.max(0, Math.min(95, (1 - (next - Date.now() / 1000) / iv) * 100)),
       note: `next train ${fmtT(next)}` };
   };
@@ -827,6 +832,7 @@ function pipelineModel(d) {
     const m = landedFresh ? landedAge : settleAge;
     const M = landedFresh ? (landed.min ?? 13) * 60 : DEFAULT_SOAK_S;
     seg.soak = { st: "on", fill: Math.min(100, (100 * m) / M),
+      eta: Date.now() / 1000 - m + M, cap: 100,
       note: `soak ${Math.floor(m / 60)} / ${Math.round(M / 60)} min` };
     // worst/active were derived before this branch reshaped the segments, so
     // the note is taken explicitly — an empty note here shipped once.
@@ -921,15 +927,34 @@ function renderPipeline(m) {
   // percentage — done/bad fill the wagon, an active or waiting one carries its
   // own fraction (soak class, gate median, pull timer, tick countdown); only
   // `on` pulses, because only `on` is something actually moving.
+  // ⭐ Re-anchor, then GLIDE (Daniel 2026-08-04: a bar that only moves on the
+  // poll "is not moving but polling" — no speed to read). Each load is set to
+  // NOW's truth instantly, then where the model names an endpoint (`eta`) CSS
+  // carries it to its cap arriving exactly when the clock does — the minute
+  // bar's own set → reflow → transition trick, re-anchored every poll so a
+  // reshaped denominator just snaps and glides again. Inline transitions
+  // bypass the house motion media query, so the viewer's choice is honoured
+  // here in JS instead.
+  const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const nowS = Date.now() / 1000;
   for (const s of STATIONS) {
-    const st = m.seg[s].st;
+    const seg = m.seg[s];
+    const st = seg.st;
     const el = $(`seg-${s}`);
     el.className = `wagon${st === "rest" ? "" : ` ${st}`}`;
-    el.querySelector(".wfill").style.width =
-      st === "done" || st === "bad" ? "100%"
-        : st === "on" || st === "wait" ? `${m.seg[s].fill != null
-          ? Math.max(0, Math.min(100, m.seg[s].fill)) : (st === "on" ? 100 : 0)}%`
-          : "0";
+    const f = el.querySelector(".wfill");
+    const live = st === "on" || st === "wait";
+    const width = st === "done" || st === "bad" ? 100
+      : live ? (seg.fill != null
+        ? Math.max(0, Math.min(100, seg.fill)) : (st === "on" ? 100 : 0))
+        : 0;
+    f.style.transition = "none";
+    f.style.width = `${width}%`;
+    if (glide && live && seg.eta > nowS && (seg.cap ?? 100) > width) {
+      void f.offsetWidth;
+      f.style.transition = `width ${Math.round(seg.eta - nowS)}s linear`;
+      f.style.width = `${seg.cap ?? 100}%`;
+    }
   }
   // The locomotive is under steam exactly while the walk or its soak moves.
   const anyOn = STATIONS.some((s) => m.seg[s].st === "on");
