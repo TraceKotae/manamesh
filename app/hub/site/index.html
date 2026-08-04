@@ -84,18 +84,37 @@
       </p>
     </section>
 
-    <main class="grid">
+    <!-- ═══ the work strip: what is moving, full width under the health spine ═══
+         The estate's two horizontal rollups stack: the spine says whether the
+         estate is WELL, this strip says what is MOVING. It is a drawer: while
+         nothing walks, runs, queues or misbehaves it closes to its own engraved
+         legend — one quiet ledger line (idle · queue depth · applied sha · next
+         pull), which also keeps a home for staleness greying and for "N waits
+         on you". Anything happening opens it: the pipe zone, then running /
+         queued / next-hour zones, hairline-separated like dialsets, each only
+         while it has rows. The pipe is the walk EVERY change takes (merge →
+         gate → pull → apply → soak) — hand-merged or train-merged, who merged
+         is an attribute, never a different rendering. -->
+    <section class="card workstrip collapsed" id="card-work">
+      <h2 class="legend">work
+        <span class="ledger" id="work-ledger"></span>
+        <span class="age" id="work-age"></span></h2>
 
-      <!-- ─── column 1: the work — one card, three registers ───
-           The pipe on top is the walk EVERY change takes (merge → gate → pull →
-           apply → soak). Hand-merged or train-merged, the walk is the same, so
-           the stations are engraved in the markup like a dial's scale and the
-           payload only lights them — the card never invents a new state string
-           for who merged. Below it: exceptions that erase themselves, then what
-           is running now, then EVERY queued CI run, then the next hour. -->
-      <section class="card" id="card-work">
-        <h2 class="legend">work <span class="age" id="work-age"></span></h2>
-
+      <div class="workzones">
+        <!-- Zones read LEFT TO RIGHT as the flow of work (Daniel 2026-08-04):
+             checks waiting for the serial runner, checks running, then the
+             hopper of mergeable PRs feeding the train's walk, then the debts
+             the delivery owes, then the estate's own next hour. Work enters on
+             the left and leaves the right edge verified. -->
+        <div class="wzone hidden" id="zone-queued">
+          <h3 class="sublegend">queued</h3>
+          <div id="jobs-queued" class="joblist"></div>
+        </div>
+        <div class="wzone hidden" id="zone-running">
+          <h3 class="sublegend">running now</h3>
+          <div id="jobs-running" class="joblist"></div>
+        </div>
+        <div class="wzone pipezone">
         <div class="pipe">
           <!-- The hopper: the train's queue depth by LABEL (prs.queue, ci-stats;
                falls back to prs.bot until the collector ships it). A count is a
@@ -123,21 +142,22 @@
             <span class="dnote" id="pipe-note"></span>
           </div>
         </div>
+        </div>
+        <!-- Exceptions sit BESIDE the pipe, not under it: the strip's height
+             is the whole panel's vertical budget now, so it grows sideways —
+             its height is the tallest zone, never the sum. -->
+        <div class="wzone hidden" id="zone-exc">
+          <h3 class="sublegend">attention</h3>
+          <div id="pipe-exceptions" class="delivery"></div>
+        </div>
+        <div class="wzone hidden" id="zone-sched">
+          <h3 class="sublegend">scheduled <span class="count">next 60 min</span></h3>
+          <div id="jobs-sched" class="joblist"></div>
+        </div>
+      </div>
+    </section>
 
-        <div id="pipe-exceptions" class="delivery"></div>
-
-        <h3 class="sublegend hidden" id="running-legend">running now</h3>
-        <div id="jobs-running" class="joblist"></div>
-        <!-- ALL queued CI, its own shelf (2026-08-04): nixci is one serial
-             runner, so queue depth is the honest bottleneck signal. A hollow,
-             motionless dot, never a pulse — motion means running. -->
-        <h3 class="sublegend hidden" id="queued-legend">queued</h3>
-        <div id="jobs-queued" class="joblist"></div>
-        <!-- The hour, not the day — the day belongs to the agenda page. The
-             chip states the window: an instrument names its own scale. -->
-        <h3 class="sublegend hidden" id="sched-legend">scheduled <span class="count">next 60 min</span></h3>
-        <div id="jobs-sched" class="joblist"></div>
-      </section>
+    <main class="grid">
 
       <!-- ─── column 2: msa2 in depth — how full, and who is burning the box ─── -->
       <section class="card" id="card-host">

@@ -485,16 +485,10 @@ function jobRows(d) {
   return { running, queuedCi, queue };
 }
 
-// The whole card is one budget. A 1080p wall fits about this many rows, measured
-// with the preview harness rather than guessed. Yield order under pressure:
-// the hour's schedule gives way first, then the queued shelf — "what is the
-// estate about to do" outranks nothing while CI is the bottleneck — and
-// whatever is cut is COUNTED, never silently dropped. The schedule keeps a
-// floor only when it has rows at all: an hour with nothing in it is a fact,
-// not a collapse.
-const COLUMN_ROWS = 14;
-const QUEUE_FLOOR = 3;
-const RUNNING_CAP = 6;
+// Each open zone shows at most this many rows, counted past the cap — the
+// strip's height is now vertical budget the two big cards pay for, so it
+// stays shallow and wide instead of deep.
+const ZONE_ROWS = 3;
 
 const dayOf = (s) => new Date(s * 1000).toLocaleDateString("en-GB", { timeZone: TZ });
 
@@ -503,24 +497,12 @@ const moreRow = (label) => `
       <span class="what">${esc(label)}</span>
       <span class="impact"></span></div>`;
 
-function renderJobs(d, deliveryCount) {
-  const all = jobRows(d);
-  const shownRun = all.running.slice(0, RUNNING_CAP);
-  const runHidden = all.running.length - shownRun.length;
-
-  const pool = Math.max(0, COLUMN_ROWS - deliveryCount
-    - shownRun.length - (runHidden > 0 ? 1 : 0));
-  const schedReserve = Math.min(all.queue.length, QUEUE_FLOOR);
-  const shownQ = all.queuedCi.slice(0, Math.max(0, pool - schedReserve));
-  const qHidden = all.queuedCi.length - shownQ.length;
-  const schedCap = Math.max(schedReserve,
-    pool - shownQ.length - (qHidden > 0 ? 1 : 0));
-  const sched = all.queue.slice(0, schedCap);
-  const schedHidden = all.queue.length - sched.length;
-
-  // A shelf only exists while it has rows — an empty labelled shelf is noise
+function renderJobs(all) {
+  // A zone only exists while it has rows — an empty labelled shelf is noise
   // (the rule that already kept "running now" honest, applied to all three).
-  $("running-legend").classList.toggle("hidden", all.running.length === 0);
+  const shownRun = all.running.slice(0, ZONE_ROWS);
+  const runHidden = all.running.length - shownRun.length;
+  $("zone-running").classList.toggle("hidden", all.running.length === 0);
   $("jobs-running").innerHTML = shownRun.map((r) => `
     <div class="jobrow running">
       <span class="when"><span class="pulse"></span></span>
@@ -528,7 +510,9 @@ function renderJobs(d, deliveryCount) {
       <span class="impact">${esc(r.impact ?? "")}</span>
     </div>`).join("") + (runHidden > 0 ? moreRow(`+${runHidden} more running`) : "");
 
-  $("queued-legend").classList.toggle("hidden", all.queuedCi.length === 0);
+  const shownQ = all.queuedCi.slice(0, ZONE_ROWS);
+  const qHidden = all.queuedCi.length - shownQ.length;
+  $("zone-queued").classList.toggle("hidden", all.queuedCi.length === 0);
   $("jobs-queued").innerHTML = shownQ.map((r) => `
     <div class="jobrow queued">
       <span class="when"><span class="qdot"></span></span>
@@ -538,9 +522,11 @@ function renderJobs(d, deliveryCount) {
 
   // Even a one-hour window can cross midnight (23:30 backups at 00:05), and
   // "00:05" under "23:30" reads as rows out of order. Mark the turn.
+  const sched = all.queue.slice(0, ZONE_ROWS);
+  const schedHidden = all.queue.length - sched.length;
   const today = dayOf(Date.now() / 1000);
   let day = today;
-  $("sched-legend").classList.toggle("hidden", all.queue.length === 0);
+  $("zone-sched").classList.toggle("hidden", all.queue.length === 0);
   $("jobs-sched").innerHTML = sched.map((r) => {
     const d2 = dayOf(r.at);
     const brk = d2 !== day ? `<div class="daybreak">tomorrow</div>` : "";
@@ -608,7 +594,7 @@ function delivRow(box, { label, value, note = "", cls = "", pulse = false }) {
 
 // Exceptions are capped, because a wall panel that prints eight problems has
 // stopped being readable at three metres.
-const EXCEPTION_CAP = 3;
+const EXCEPTION_CAP = 2;
 
 const STATIONS = ["merge", "gate", "pull", "apply", "soak"];
 const LANDED_WARM_S = 30 * 60;   // a fresh landing keeps the pipe full this long
@@ -640,6 +626,8 @@ function pipelineModel(d) {
   // Is anything on the walk? CI + deploy state alone can say so — the pipe does
   // not need the train's say-so to see a hand-merge moving.
   const walking = !!(inflight || foreign || unverified > 0 || inStep === false || applying);
+  // Verified and still warm — the strip stays open for the victory lap.
+  const warm = !walking && !!landed && landedAge != null && landedAge < LANDED_WARM_S;
 
   // merge — the feeder.
   if (!train) seg.merge = { st: "rest", note: "train no data" };
@@ -700,7 +688,7 @@ function pipelineModel(d) {
     what = `${shortSha(gh?.main_sha) ?? "hand-merge"} · hand-merged`;
   } else if (walking) {
     what = shortSha(gh?.main_sha) ?? "change in flight";
-  } else if (landed && landedAge != null && landedAge < LANDED_WARM_S) {
+  } else if (warm) {
     // Verified and still warm — the one state where a FULL bar is the reading.
     for (const s of STATIONS) if (seg[s].st === "rest") seg[s] = { st: "done" };
     what = `landed ${fmtT(landed.at)} · #${landed.pr} ${trainTitle(landed.title)}`;
@@ -723,8 +711,19 @@ function pipelineModel(d) {
   // the old card called "queued".
   const queue = prs ? prs.queue ?? prs.bot ?? null : null;
 
-  return { seg, queue, change: { what, note, cls, bad: !!worst },
-    exceptions: exceptionRows(d, train, { ...gh, gitlab: d.ci?.gitlab }) };
+  const exceptions = exceptionRows(d, train, { ...gh, gitlab: d.ci?.gitlab });
+  // The drawer's spring: anything walking, warm, stopped or wrong holds the
+  // strip open; a truly quiet estate closes it to the ledger line below.
+  const busy = walking || warm || !!train?.stop || exceptions.length > 0;
+  const ledger = [
+    train?.stop ? "train stopped" : "idle",
+    queue != null ? `${queue} queued` : null,
+    prs?.waiting ? `${prs.waiting} waits on you` : null,
+    `${shortSha(dep.applied) ?? "?"} · ${pullNote}`,
+  ].filter(Boolean).join(" · ");
+
+  return { seg, queue, busy, ledger, change: { what, note, cls, bad: !!worst },
+    exceptions };
 }
 
 // Everything that is only true when something is wrong, worst first — the cap below
@@ -782,6 +781,7 @@ function renderPipeline(m) {
   $("pipe-what").textContent = m.change.what;
   $("pipe-note").textContent = m.change.note;
 
+  $("zone-exc").classList.toggle("hidden", m.exceptions.length === 0);
   const box = $("pipe-exceptions");
   box.textContent = "";
   for (const r of m.exceptions.slice(0, EXCEPTION_CAP)) delivRow(box, r);
@@ -857,14 +857,22 @@ async function pollHost() {
       : `<span class="bad">tank frozen — nas down?</span>`);
 
     renderStorage(d);
-    // The pipe is built first so the schedule knows how many rows it left over:
-    // the card is one budget, and when the panel has something urgent to say the
-    // schedule is what yields the space. The pipe block is a fixed ~3 rows'
-    // worth (track + names + change line); exceptions add theirs.
     const model = pipelineModel(d);
     setAge(["card-work"], "work-age", d.collected_at, 90);
     renderPipeline(model);
-    renderJobs(d, 3 + Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
+    const work = jobRows(d);
+    renderJobs(work);
+    // The drawer: closed unless something walks, runs, queues or hurts —
+    // closed is the resting proof that nothing is moving, and the ledger
+    // line keeps the resting facts (and staleness) a visible home.
+    const open = model.busy
+      || work.running.length > 0 || work.queuedCi.length > 0 || work.queue.length > 0;
+    $("card-work").classList.toggle("collapsed", !open);
+    // An open strip is bought from the grid below: the containers ranking
+    // yields two rows while it is up — the old shared-column yield law,
+    // applied across cards. CSS does the trimming off this one class.
+    document.body.classList.toggle("work-open", open);
+    $("work-ledger").textContent = model.ledger;
 
     const c = d.containers ?? {};
     $("cont-count").innerHTML = c.total != null

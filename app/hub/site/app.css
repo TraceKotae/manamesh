@@ -191,10 +191,38 @@ body {
 /* A service being down is the loudest thing this panel ever has to say. */
 #spine-verdict.down { color: var(--alarm); font-size: 14px; letter-spacing: .14em; }
 
+/* ── the work strip: the second horizontal rollup, under the health spine ────
+   A drawer. Closed (nothing moving) it is its own engraved legend plus one
+   mono ledger line — which keeps a visible home for staleness greying and for
+   "N waits on you". Open, its zones sit side by side like dialsets: the pipe,
+   then running / queued / the next hour, each zone only while it has rows. */
+.workstrip .legend { margin-bottom: 14px; }
+.workstrip.collapsed { padding: 13px 22px 11px; }
+.workstrip.collapsed .legend { margin-bottom: 0; }
+.workstrip.collapsed .workzones { display: none; }
+.legend .ledger { display: none; flex: 0 0 auto; order: 2;
+                  font-family: var(--mono); font-size: 11px; letter-spacing: 0;
+                  text-transform: none; color: var(--dim); }
+.workstrip.collapsed .ledger { display: inline; }
+.workzones { display: flex; align-items: flex-start; }
+.wzone { flex: 1 1 0; min-width: 0; }
+.wzone.pipezone { flex: 0 0 430px; }
+/* Hairline between VISIBLE zones only — the pipe is mid-flow now, so a
+   hidden predecessor must not gift the first visible zone a stray border. */
+.wzone:not(.hidden) ~ .wzone:not(.hidden) { border-left: 1px solid var(--rule);
+                  margin-left: 26px; padding-left: 26px; }
+.wzone .sublegend { margin: 0 0 6px; }
+/* An open strip is bought from the grid below it: the containers ranking
+   yields its last two rows while the strip is up — same yield law the old
+   shared column had, so the wall never clips silently at the bottom edge. */
+.work-open #cont-table tbody tr:nth-child(n+5) { display: none; }
+.work-open .trace { min-height: 84px; }
+.work-open #spark { min-height: 58px; }
+
 /* ── columns ──────────────────────────────────────────────────────────────── */
-/* Columns stretch to one height: three equal panels read as machined parts, where
-   three ragged ones with a void under them read as a page that ran out of content. */
-.grid { flex: 1; display: grid; gap: 16px; grid-template-columns: 27fr 38fr 35fr;
+/* Columns stretch to one height: two equal panels read as machined parts, where
+   ragged ones with a void under them read as a page that ran out of content. */
+.grid { flex: 1; display: grid; gap: 16px; grid-template-columns: 52fr 48fr;
         align-items: stretch; }
 .card { background: var(--panel); border-radius: 14px; padding: 18px 22px 22px;
         box-shadow: inset 0 1px 0 rgba(255,255,255,.035); min-width: 0;
@@ -539,9 +567,8 @@ html.nocursor, html.nocursor * { cursor: none; }
 
 /* ── narrow: phone / nixmain window. The band unstacks first. ─────────────── */
 @media (max-width: 1400px) {
-  .grid { grid-template-columns: 1fr 1fr; }
-  /* The work card spans the width; the pipe reads even better with room. */
-  #card-work { grid-column: 1 / -1; }
+  /* The open strip's zones wrap once the row runs out of width. */
+  .workzones { flex-wrap: wrap; gap: 14px 0; }
 }
 @media (max-width: 900px) {
   /* A 92px column is a lot of a phone's width, and there is no wall-distance
@@ -557,4 +584,9 @@ html.nocursor, html.nocursor * { cursor: none; }
   .dials { gap: 18px; }
   .grid { grid-template-columns: 1fr; }
   .spine { padding: 14px 18px 11px; }
+  .workzones { flex-direction: column; }
+  .wzone.pipezone { flex: 0 0 auto; width: 100%; }
+  .wzone:not(.hidden) ~ .wzone:not(.hidden) { border-left: 0; margin-left: 0;
+                    padding-left: 0; border-top: 1px solid var(--rule);
+                    margin-top: 12px; padding-top: 12px; width: 100%; }
 }
