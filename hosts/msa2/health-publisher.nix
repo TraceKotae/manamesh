@@ -4,6 +4,20 @@
 # automount the pods depend on) and POSTs success|failure to Gatus's external endpoint `hosts_msa2`.
 # The Pi only receives — it has no hosts:22 and can't run these checks itself (the role split).
 # A success=false push (a real problem) OR a missed heartbeat (host down / publisher wedged) alerts.
+#
+# ⭐⭐ BEFORE YOU COPY THIS FILE — the rule it obeys by luck, and the next one must obey on purpose:
+# **A HEALTH PUBLISHER MUST NOT BE ABLE TO EXIT BEFORE IT PUSHES.** NixOS wraps
+# `systemd.services.*.script` in `set -e`, and this script adds `pipefail`. Any command
+# substitution whose pipeline can legitimately report "nothing found" — `grep` with no match
+# exits 1 — therefore KILLS the script before the push, and a monitor that dies silently is
+# worse than no monitor, because its last green is load-bearing.
+# Nothing here trips it: `df`, `systemctl list-units` and `mountpoint -q` (in a conditional)
+# all succeed when the answer is "fine". That is luck, not design. The nixci port
+# (TraceKotae/nixci, modules/health-publisher.nix) asks GitHub whether any runner is online —
+# a question whose answer is sometimes "none" — and it exited 1 instead of reporting
+# `no-runner-online`, caught live 2026-08-04 by actually running the "stop it, watch red" test.
+# It now guards every gathering step with `|| var=default`. Do the same in any new publisher:
+# only the push is mandatory, everything it gathers is best-effort.
 { config, pkgs, ... }:
 let
   # The rpi5 control node's stable mesh IP — it has no DNS record (control node), so target the IP
