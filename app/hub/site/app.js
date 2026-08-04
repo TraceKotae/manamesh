@@ -306,7 +306,9 @@ async function pollEstate() {
 // FILTERED to load-relevant work (round 3, Daniel: "whats interesting to me is
 // mainly stuff that can slow down msa2"): known-routine plumbing renders
 // NOWHERE (the map below classifies it away), and the queue keeps only major
-// jobs + daily-or-rarer kestra flows. A timer the map doesn't know still
+// jobs + daily-or-rarer kestra flows — WINDOWED to the next hour since
+// 2026-08-04 (round 4): the day belongs to the agenda page; this card answers
+// what is about to touch the box. A timer the map doesn't know still
 // surfaces raw as major (self-surfacing, never silently hidden).
 //
 // Every row NAMES a piece of work. Container CPU used to earn rows of its own —
@@ -374,12 +376,18 @@ function subDaily(cron) {
 const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
   { hour: "2-digit", minute: "2-digit", timeZone: TZ });
 
-// -> { running: [{label}], queue: [{at, label, impact}] } — everything that
-// renders is load-relevant; classification happened above.
+// The schedule's window. One hour, not the day: the agenda page owns the day,
+// and a wall card listing tomorrow 05:05 at noon was schedule cosplay.
+const SCHED_WINDOW_S = 3600;
+
+// -> { running, queuedCi, queue } — everything that renders is load-relevant;
+// classification happened above. `queuedCi` is CI waiting for the serial
+// runner: its own shelf, because waiting is not activity.
 function jobRows(d) {
   const now = Date.now() / 1000;
   const timers = (d.timers ?? []).filter((t) => t.unit);
   const running = [];
+  const queuedCi = [];
   const queue = [];
 
   // "how long has this been going, and how long does it usually take" — the two
@@ -405,8 +413,10 @@ function jobRows(d) {
     running.push({ label: `backup: ${names.join(", ") || "…"}` });
   } else if (backupTimers.length) {
     const at = Math.min(...backupTimers.map((t) => t.next).filter(Boolean));
-    queue.push({ at, label: `nightly backups · ${backupTimers.length} services`,
-      impact: "services pause briefly" });
+    if (Number.isFinite(at) && at < now + SCHED_WINDOW_S) {
+      queue.push({ at, label: `nightly backups · ${backupTimers.length} services`,
+        impact: "services pause briefly" });
+    }
   }
 
   for (const t of timers) {
@@ -416,7 +426,7 @@ function jobRows(d) {
     const row = { label: k ? k.label : t.unit.replace(/\.timer$/, ""),
       impact: k?.impact ?? "", raw: !k };
     if (t.running) running.push(row);
-    else if (!k?.runningOnly && t.next && t.next < now + 26 * 3600) {
+    else if (!k?.runningOnly && t.next && t.next < now + SCHED_WINDOW_S) {
       queue.push({ ...row, at: t.next });
     }
   }
@@ -428,16 +438,22 @@ function jobRows(d) {
   }
   // CI (2026-08-02, Daniel: "include github and gitlab ci runs in the jobs
   // category"). Both systems gate a change reaching the estate, and both were
-  // invisible here. A QUEUED GitHub run counts as running on purpose: nixci is
-  // one serial runner, so "waiting for the runner" is the honest state of the
-  // work, not idleness. GitLab reports the JOB name where it has one — "build-
-  // whisper" says which service is rebuilding, which a pipeline number does not.
+  // invisible here. Queued runs used to ride the running list disguised by a
+  // small tag; since 2026-08-04 (Daniel: "see all queued github jobs") they are
+  // their own shelf — nixci is one serial runner, so queue DEPTH is the honest
+  // bottleneck signal, and a waiting run must not pulse (motion = activity).
+  // GitLab reports the JOB name where it has one — "build-whisper" says which
+  // service is rebuilding, which a pipeline number does not.
   for (const r of d.ci?.github?.running ?? []) {
     // The gate run renders on the pipe (the gate station pulses), not here —
     // one fact, one instrument. Branch runs and other workflows are plain work.
     if (r.name === "flake-check" && r.branch === "main") continue;
-    running.push({ label: `${r.name} · ${r.branch ?? "?"}`,
-      impact: r.queued ? "queued" : "github" });
+    const label = `${r.name} · ${r.branch ?? "?"}`;
+    if (r.queued) {
+      queuedCi.push({ label, impact: r.since ? `${asMin(now - r.since)}m` : "" });
+    } else {
+      running.push({ label, impact: "github" });
+    }
   }
   for (const p of d.ci?.gitlab ?? []) {
     for (const j of p.jobs ?? []) {
@@ -460,58 +476,72 @@ function jobRows(d) {
 
   for (const j of d.kestra_jobs?.next ?? []) {
     if (subDaily(j.cron)) continue; // sync lanes out, daily briefings in
-    if (j.at && j.at < now + 26 * 3600) {
+    if (j.at && j.at < now + SCHED_WINDOW_S) {
       queue.push({ at: j.at, label: `kestra: ${j.flow ?? "?"}`, impact: j.impact ?? "" });
     }
   }
 
   queue.sort((a, b) => a.at - b.at);
-  return { running, queue };
+  return { running, queuedCi, queue };
 }
 
 // The whole card is one budget. A 1080p wall fits about this many rows, measured
-// with the preview harness rather than guessed — and the queue is what gives way,
-// because "a backup runs at 03:05" outranks nothing on a panel that is
-// simultaneously saying the train has stopped and a build failed. Never below
-// three: a schedule that collapses to nothing has stopped answering its own
-// question. Unification returned the second card's chrome to this budget.
+// with the preview harness rather than guessed. Yield order under pressure:
+// the hour's schedule gives way first, then the queued shelf — "what is the
+// estate about to do" outranks nothing while CI is the bottleneck — and
+// whatever is cut is COUNTED, never silently dropped. The schedule keeps a
+// floor only when it has rows at all: an hour with nothing in it is a fact,
+// not a collapse.
 const COLUMN_ROWS = 14;
 const QUEUE_FLOOR = 3;
 const RUNNING_CAP = 6;
 
-function budgetQueue(running, delivery, queue) {
-  const cap = Math.max(QUEUE_FLOOR, COLUMN_ROWS - Math.min(running, RUNNING_CAP) - delivery);
-  // Anything cut is COUNTED, never silently dropped — a queue that quietly ends at
-  // nine reads as "that is the whole day", which is a lie on a busy one.
-  return { rows: queue.slice(0, cap), hidden: Math.max(0, queue.length - cap) };
-}
-
 const dayOf = (s) => new Date(s * 1000).toLocaleDateString("en-GB", { timeZone: TZ });
+
+const moreRow = (label) => `
+    <div class="jobrow more"><span class="when"></span>
+      <span class="what">${esc(label)}</span>
+      <span class="impact"></span></div>`;
 
 function renderJobs(d, deliveryCount) {
   const all = jobRows(d);
-  const shown = all.running.slice(0, RUNNING_CAP);
-  const runHidden = all.running.length - shown.length;
-  const { rows: queue, hidden } = budgetQueue(all.running.length, deliveryCount, all.queue);
-  // The "running now" legend only exists while something runs — an idle box shows
-  // the schedule and nothing else, rather than an empty labelled shelf.
+  const shownRun = all.running.slice(0, RUNNING_CAP);
+  const runHidden = all.running.length - shownRun.length;
+
+  const pool = Math.max(0, COLUMN_ROWS - deliveryCount
+    - shownRun.length - (runHidden > 0 ? 1 : 0));
+  const schedReserve = Math.min(all.queue.length, QUEUE_FLOOR);
+  const shownQ = all.queuedCi.slice(0, Math.max(0, pool - schedReserve));
+  const qHidden = all.queuedCi.length - shownQ.length;
+  const schedCap = Math.max(schedReserve,
+    pool - shownQ.length - (qHidden > 0 ? 1 : 0));
+  const sched = all.queue.slice(0, schedCap);
+  const schedHidden = all.queue.length - sched.length;
+
+  // A shelf only exists while it has rows — an empty labelled shelf is noise
+  // (the rule that already kept "running now" honest, applied to all three).
   $("running-legend").classList.toggle("hidden", all.running.length === 0);
-  $("jobs-running").innerHTML = shown.map((r) => `
+  $("jobs-running").innerHTML = shownRun.map((r) => `
     <div class="jobrow running">
       <span class="when"><span class="pulse"></span></span>
       <span class="what">${esc(r.label)}</span>
       <span class="impact">${esc(r.impact ?? "")}</span>
-    </div>`).join("") + (runHidden
-    ? `<div class="jobrow more"><span class="when"></span>
-         <span class="what">+${runHidden} more running</span>
-         <span class="impact"></span></div>`
-    : "");
+    </div>`).join("") + (runHidden > 0 ? moreRow(`+${runHidden} more running`) : "");
 
-  // The queue runs 26 h, so it crosses midnight and "00:50" lands under "12:06"
-  // looking out of order. Mark where the day turns over.
+  $("queued-legend").classList.toggle("hidden", all.queuedCi.length === 0);
+  $("jobs-queued").innerHTML = shownQ.map((r) => `
+    <div class="jobrow queued">
+      <span class="when"><span class="qdot"></span></span>
+      <span class="what">${esc(r.label)}</span>
+      <span class="impact">${esc(r.impact ?? "")}</span>
+    </div>`).join("") + (qHidden > 0 ? moreRow(`+${qHidden} more queued`) : "");
+
+  // Even a one-hour window can cross midnight (23:30 backups at 00:05), and
+  // "00:05" under "23:30" reads as rows out of order. Mark the turn.
   const today = dayOf(Date.now() / 1000);
   let day = today;
-  $("jobs-sched").innerHTML = queue.map((r) => {
+  $("sched-legend").classList.toggle("hidden", all.queue.length === 0);
+  $("jobs-sched").innerHTML = sched.map((r) => {
     const d2 = dayOf(r.at);
     const brk = d2 !== day ? `<div class="daybreak">tomorrow</div>` : "";
     day = d2;
@@ -521,11 +551,7 @@ function renderJobs(d, deliveryCount) {
       <span class="what">${esc(r.label)}</span>
       <span class="impact">${esc(r.impact)}</span>
     </div>`;
-  }).join("") + (hidden
-    ? `<div class="jobrow more"><span class="when"></span>
-         <span class="what">+${hidden} more in the next 26 h</span>
-         <span class="impact"></span></div>`
-    : "");
+  }).join("") + (schedHidden > 0 ? moreRow(`+${schedHidden} more this hour`) : "");
 }
 
 // --- the pipe: the walk every change takes, hand-merged or train-merged.

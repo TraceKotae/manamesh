@@ -4,9 +4,10 @@ The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and 
 usable from any `acc_hub` browser: clock (Berlin — hosts run UTC, humans don't) + Gatus
 estate rollup, the **work card** (the pipe — the walk every change takes from merge to
 verified, hand-merged or train-merged, with the train's hopper count at its entry —
-then exceptions, running-now, and the load-relevant schedule; since 2026-08-02 both CI
-systems count as work too, and an unlisted timer self-surfaces amber rather than
-hide), msa2 vitals, estate storage truth
+then exceptions, running-now, the full CI queue, and the next hour's schedule — the
+day belongs to the agenda page; since 2026-08-02 both CI systems count as work too,
+and an unlisted timer self-surfaces amber rather than hide), msa2 vitals, estate
+storage truth
 (msa2 root · nas tank pool · kopia backup pool, the latter cached across the box's
 sleep), and the Omada network card. Hand-rolled static page in the ADR-0058 games
 mold — vanilla JS, no build step, no upstream, no update lane (`site/` is the whole
@@ -201,19 +202,22 @@ own look — it is upstream software, not ours to restyle.
 ### the work card: the hopper, the pipe, then the day
 
 Column one is ONE card since [[hub-pipe-card]] (2026-08-04): the pipe on top — where
-a change is — then exceptions, then running-now, then the schedule. Unifying the old
-workload/delivery pair returned the second card's chrome (a legend, a padding, the
-column gap) to the shared row budget; both halves were always fed by `/api/host` and
-always greyed together, so single-source-per-card survives the merge.
+a change is — then exceptions, then running-now, then every queued CI run on its own
+shelf, then the **next hour's** schedule. Unifying the old workload/delivery pair
+returned the second card's chrome (a legend, a padding, the column gap) to the shared
+row budget; both halves were always fed by `/api/host` and always greyed together, so
+single-source-per-card survives the merge.
 
 The **running/scheduled half** is *what the estate is doing*. Since 2026-08-02 that includes
 CI, because both systems that gate a change reaching the estate were invisible here:
 GitHub Actions runs (`hosts/msa2/ci-stats.nix`, relayed through hoststats) and the
-in-house GitLab pipelines that rebuild custom images. A **queued** GitHub run counts
-as running on purpose — nixci is one serial runner, so "waiting for the runner" is the
-honest state of the work, not idleness — and GitLab reports the JOB name where it has
-one, because `build-whisper` says which service is rebuilding and a pipeline number
-does not. A running GitLab job also carries **how far through it is against its own
+in-house GitLab pipelines that rebuild custom images. **Queued CI is its own shelf,
+and ALL of it renders** (Daniel 2026-08-04; it used to ride the running list disguised
+by a small tag): nixci is one serial runner, so queue depth is the honest bottleneck
+signal — each queued row carries its wait in minutes and a hollow, motionless dot, the
+pulse's empty sibling, because motion means running and waiting is not activity.
+GitLab reports the JOB name where it has one, because `build-whisper` says which
+service is rebuilding and a pipeline number does not. A running GitLab job also carries **how far through it is against its own
 recent norm** — `build-whisper · 4m of ~11m` — because "something is building" and
 "should I wait for it" are different questions. The norm is that job name's median
 recent duration; a job that has never yet succeeded shows the elapsed time alone

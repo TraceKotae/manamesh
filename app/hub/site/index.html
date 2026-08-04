@@ -92,7 +92,7 @@
            the stations are engraved in the markup like a dial's scale and the
            payload only lights them — the card never invents a new state string
            for who merged. Below it: exceptions that erase themselves, then what
-           is running now, then what is scheduled. -->
+           is running now, then EVERY queued CI run, then the next hour. -->
       <section class="card" id="card-work">
         <h2 class="legend">work <span class="age" id="work-age"></span></h2>
 
@@ -128,7 +128,14 @@
 
         <h3 class="sublegend hidden" id="running-legend">running now</h3>
         <div id="jobs-running" class="joblist"></div>
-        <h3 class="sublegend" id="sched-legend">scheduled</h3>
+        <!-- ALL queued CI, its own shelf (2026-08-04): nixci is one serial
+             runner, so queue depth is the honest bottleneck signal. A hollow,
+             motionless dot, never a pulse — motion means running. -->
+        <h3 class="sublegend hidden" id="queued-legend">queued</h3>
+        <div id="jobs-queued" class="joblist"></div>
+        <!-- The hour, not the day — the day belongs to the agenda page. The
+             chip states the window: an instrument names its own scale. -->
+        <h3 class="sublegend hidden" id="sched-legend">scheduled <span class="count">next 60 min</span></h3>
         <div id="jobs-sched" class="joblist"></div>
       </section>
 

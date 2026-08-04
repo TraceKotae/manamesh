@@ -98,8 +98,16 @@ def scenario_train(fx):
                               "docker tag to v2.6.4"}}
     gh = host.setdefault("ci", {}).setdefault("github", {})
     gh.update({"unverified": 1, "ok": 9, "failing": [],
+               # One run at the gate plus a renovate wave waiting on the serial
+               # runner — the queued shelf's demo state.
                "running": [{"name": "flake-check", "branch": "main", "queued": False,
-                            "since": _now() - 90}],
+                            "since": _now() - 90},
+                           {"name": "flake-check", "branch": "renovate/jellyfin-10.x",
+                            "queued": True, "since": _now() - 4 * 60},
+                           {"name": "image-ident", "branch": "renovate/jellyfin-10.x",
+                            "queued": True, "since": _now() - 4 * 60},
+                           {"name": "flake-check", "branch": "renovate/netbird-fleet",
+                            "queued": True, "since": _now() - 7 * 60}],
                "main_sha": "a" * 40, "deploy_sha": "b" * 40,
                "prs": {"open": 4, "bot": 3, "waiting": 1, "queue": 2, "waiting_titles": []}})
     host["deploy"] = {"applied": "b" * 40, "staged": None, "staged_since": None,

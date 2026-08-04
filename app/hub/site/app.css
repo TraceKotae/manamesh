@@ -224,8 +224,13 @@ body {
 .jobrow.running .what { color: var(--ink); }
 .jobrow.running .when { display: flex; align-items: center; justify-content: center; }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-/* The queue spans 26 h, so it crosses midnight; without this the small hours read
-   as rows out of order. */
+/* The queued shelf's marker: the pulse's hollow, motionless sibling — a slot
+   waiting for the serial runner. Never animated: motion means running. */
+.jobrow.queued .when { display: flex; align-items: center; justify-content: center; }
+.qdot { width: 8px; height: 8px; border-radius: 50%;
+        box-shadow: inset 0 0 0 1.5px var(--dim); }
+/* The schedule window is one hour, but it can still cross midnight (23:30 →
+   00:15); without this the small hours read as rows out of order. */
 .daybreak { font-family: var(--legend); font-weight: 600; font-size: 10px;
             letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
             padding: 12px 0 4px; display: flex; align-items: center; gap: 10px; }
