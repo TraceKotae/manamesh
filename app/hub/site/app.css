@@ -118,15 +118,20 @@ body {
 .date { font-family: var(--legend); font-weight: 600; font-size: clamp(11px, .78vw, 14px);
         letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
 
+/* No divider rule between the sets: the sibling border-left/padding-left idiom
+   indented the second set by 34px whenever the row WRAPPED (the #850 eighth ring
+   pushed the wall past the wrap point and msa2 slid right — Daniel, 2026-08-04).
+   The engraved setnames already separate the sets; wrapped rows must left-align. */
 .dialsets { flex: 1; display: flex; justify-content: space-between; gap: 34px;
             align-items: flex-start; flex-wrap: wrap; }
-.dialset + .dialset { padding-left: 34px; border-left: 1px solid var(--rule); }
 .dials { display: flex; gap: clamp(18px, 1.9vw, 32px); }
 
 /* ── the dial: engraved scale outside, indicator ring inside ─────────────────
    A full ring is always bad, so nothing that is good at 100% may use one. */
-/* Band dials are the 3-metre read; storage is the 1-metre read. Size is the hierarchy. */
-.dial { --size: clamp(102px, 8.6vw, 146px); display: flex; flex-direction: column;
+/* Band dials are the 3-metre read. Sized so EIGHT rings (4 + 4) share one line
+   at the wall's 1920px — the band is a single row there, wrap is only for
+   narrower screens. */
+.dial { --size: clamp(96px, 6.8vw, 130px); display: flex; flex-direction: column;
         align-items: center; gap: 10px; }
 
 .face { position: relative; width: var(--size); height: var(--size); }
@@ -593,7 +598,6 @@ html.nocursor, html.nocursor * { cursor: none; }
   .panel { padding: 12px; gap: 12px; }
   .band { padding: 18px; gap: 22px; }
   .dialsets { margin-left: 0; gap: 22px; width: 100%; }
-  .dialset + .dialset { padding-left: 0; border-left: 0; }
   .dials { gap: 18px; }
   .grid { grid-template-columns: 1fr; }
   .spine { padding: 14px 18px 11px; }
