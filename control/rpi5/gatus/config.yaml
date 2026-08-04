@@ -488,6 +488,38 @@ external-endpoints:
       - type: email
       - type: ntfy
 
+  # nixci (2026-08-04) — the estate's ONLY CI runner (ADR-0057; msa2's gate runner is drained)
+  # and, until now, the one host nothing watched. A dead nixci does not announce itself: it looks
+  # like quiet PR checks, which is indistinguishable from a day nobody opened a PR, while the
+  # merge gate — the estate's safety boundary — silently is not running.
+  #
+  # The publisher (TraceKotae/nixci, modules/health-publisher.nix) asserts more than disk and
+  # failed-units, because those would call the box healthy while no job is ever picked up: its
+  # runners are EPHEMERAL (re-registering after every job, so "unit active" is noise) and run
+  # Restart=always (so a crashloop never reaches systemd's `failed` state). It asks GitHub
+  # whether at least one runner is online — never a COUNT, which flaps by design as ephemeral
+  # slots cycle (measured 2 of 4, then 4 of 4, minutes apart on 2026-08-04).
+  #
+  # ⭐ HOURLY, NOT 5-MINUTELY, AND THE INTERVAL BELOW IS WHY. Read the wallpi retirement note
+  # directly below this: every endpoint in this file gates the update train (§1 walks `results`,
+  # never `alerts`), so this tile holds a veto over estate updates. Unlike wallpi's, that veto is
+  # LEGITIMATE — if the runner is down the train cannot validate anything, so parking is the
+  # correct behaviour, not collateral damage. And unlike wallpi's it can LIFT: wallpi was powered
+  # off nightly, so its tile froze at its last state and a dark box could never push the green
+  # that would clear it. nixci is always-on and pushes hourly, so it self-clears on recovery.
+  # The deliberate cost, stated rather than discovered later: detection takes up to ~1h, and a
+  # transient red takes up to ~1h to clear. A 5-minute probe would park the estate on noise.
+  #
+  # 2h15m = one missed push is tolerated, two trip it — the same ratio as the 5m/11m rows above.
+  - name: nixci
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 2h15m
+    alerts:
+      - type: email
+      - type: ntfy
+
   # wallpi — RETIRED 2026-08-02 (was: a receive-only tile, no heartbeat, no alerts). Two reasons,
   # and the second is the load-bearing one:
   #   1) It answered a question the wall answers better. The panel is three metres away; whether
