@@ -50,12 +50,6 @@ const tib = (b) => (b / 2 ** 40).toFixed(2);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MACISH = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
 
-function humanUptime(s) {
-  if (s == null) return "";
-  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  return d > 0 ? `up ${d}d ${h}h` : h > 0 ? `up ${h}h ${m}m` : `up ${m}m`;
-}
-
 // Clamped at zero: msa2 stamps collected_at from its own clock, so a second or two of
 // NTP skew against the browser would otherwise render an age of "-2s".
 function ageSeconds(iso) {
@@ -1105,13 +1099,22 @@ function renderStorage(d) {
   // cannot see is named here, hot, because the worst-of ring is only honest about
   // pools it can read. Healthy = no line at all (presence is signal). All-gaps
   // needs no line either — the ring itself reads "no data yet".
-  const gaps = Object.entries(slots).filter(([, p]) => !p).map(([n]) => n);
+  //
+  // The /tank NFS canary lives here too since the host-facts line went (the second
+  // reclaim, same evening): a frozen mount is a red fault — and the sharper
+  // diagnosis, so it REPLACES the tank read gap it inevitably causes rather than
+  // doubling it. Only an explicit alive:false is a freeze; an absent probe is not.
+  const frozen = d.tank?.alive === false;
+  const gaps = Object.entries(slots).filter(([, p]) => !p).map(([n]) => n)
+    .filter((n) => !(frozen && n === "tank"));
+  const bits = [];
+  if (frozen) bits.push(`<span class="bad">${esc("tank frozen — nas down?")}</span>`);
+  if (gaps.length && pools.length) {
+    bits.push(`<span class="hot">${esc(`storage · ${gaps.map((n) => `${n} ?`).join(" · ")}`)}</span>`);
+  }
   const el = $("disk-notes");
-  const show = gaps.length > 0 && pools.length > 0;
-  el.classList.toggle("hidden", !show);
-  el.innerHTML = show
-    ? `<span class="hot">${esc(`storage · ${gaps.map((n) => `${n} ?`).join(" · ")}`)}</span>`
-    : "&nbsp;";
+  el.classList.toggle("hidden", !bits.length);
+  el.innerHTML = bits.join("  —  ") || "&nbsp;";
 }
 
 // --- the backups line. ONE fact, the oldest last-success across the nightly kopia
@@ -1156,12 +1159,6 @@ async function pollHost() {
       val: t != null ? t.toFixed(0) : "–", suf: "°", abs: t != null ? "of 85 °C" : "" });
 
     renderPing(d.netlat);
-
-    const facts = [humanUptime(d.uptime_s), `${d.cores ?? "?"} cores`,
-      `load ${(d.load ?? []).join(" ")}`];
-    $("host-facts").innerHTML = facts.map(esc).join(" · ") + " · " + (d.tank?.alive
-      ? esc(`tank ok ${d.tank.latency_ms} ms`)
-      : `<span class="bad">tank frozen — nas down?</span>`);
 
     renderStorage(d);
     renderBackups(d);

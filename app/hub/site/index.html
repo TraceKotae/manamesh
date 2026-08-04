@@ -179,14 +179,15 @@
         <div id="jobs-sched" class="joblist"></div>
       </section>
 
-      <!-- ─── column 2: msa2 in depth — the host facts, and who is burning the box.
-           The storage RING lives in the band (worst-of-three); the disk-notes line
-           is a FAULT channel only — hidden while every pool reads, naming the gap
-           when one does not (Daniel reclaimed the standing roll 2026-08-04). The
-           backups line names the stalest nightly job's last success. ─── -->
+      <!-- ─── column 2: msa2 — the backup stats and who is burning the box, nothing
+           else (Daniel slimmed the card to these, 2026-08-04). Vitals live in the
+           band; uptime/cores/load ride /api/host unrendered. The disk-notes line is
+           a FAULT channel only, hidden while healthy: an unreadable pool names
+           itself hot, a frozen /tank mount (the nas canary that lived in the old
+           host-facts line) goes red. The backups line names the stalest nightly
+           job's last success. ─── -->
       <section class="card" id="card-host">
         <h2 class="legend">msa2</h2>
-        <p class="facts" id="host-facts">&nbsp;</p>
         <p class="facts hidden" id="disk-notes">&nbsp;</p>
         <p class="facts" id="backup-note">&nbsp;</p>
 
