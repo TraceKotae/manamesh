@@ -52,7 +52,7 @@ ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/sta
 - A `state/<name>.attempt` file = that rev failed; retried 6-hourly. Persistent build
   failure is **not** an incident (consumers just build locally) — fix at leisure.
 - Gatus `nixcache` watches serving only (`/nix-cache-info`); builder staleness is
-  deliberately unwatched v1 (KNOWN-DEFERRED-TODOS).
+  deliberately unwatched v1 (task: `docs/tasks/nixcache-staleness-alerting.md`).
 - Manual nudge (attended work only): `ssh root@msa2.manamesh.org systemctl start nixcache-build`.
 
 ## Onboard a consumer (point another NixOS machine at the cache)

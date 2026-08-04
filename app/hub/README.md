@@ -225,7 +225,7 @@ containers card uses to colour a row hot — so the row repeated what that card 
 said one column over, while spending the shared column budget the queue draws from.
 Load pressure is the containers card's question; this card answers *what is running*.
 The on-demand lanes that rule stood in for (whisper, kokoro) are owed probes that name
-the work — deferred by decision, tracked in `KNOWN-DEFERRED-TODOS.md`.
+the work — deferred by decision, tracked in `docs/tasks/hub-lane-probes.md`.
 
 ⭐⭐ That card polls every 60 s and costs almost nothing, because **every CI read is
 conditional**. Measured against the live APIs on 2026-08-02: a GitHub request with

@@ -72,7 +72,8 @@ and prose only where it can't. Enforce > default > document.
   lint` before committing task changes).
 - **Sessions start at the board; at most one task is `active`** — `active` = the change
   in flight (lint enforces the cap). An `active` task on `tasks.sh list` is the previous
-  change still landing: verify it before starting the next.
+  change still landing: verify it before starting the next. Parked or absorbed intent is
+  untrusted — its work restarts at re-verifying the premise, never at build.
 - Work session-sized: one PR per session is the ideal shape. Oversized intents get split
   into queued tasks before work starts, not discovered mid-flight.
 - When context grows heavy, write the handover *before* quality degrades: update the task
@@ -88,8 +89,6 @@ and prose only where it can't. Enforce > default > document.
 
 - `docs/adr/` — decisions of record. `update-guide.md` — the update machinery (Renovate,
   pin-bot, gates); read it before touching updates, don't re-derive it.
-- `KNOWN-DEFERRED-TODOS.md` — the deferral register, **frozen 2026-08-03** (absorption
-  into `docs/tasks/` is itself a queued task); treat its entries as stale-until-reverified.
 - `README.md`, `implementation-checklist.md`, `new-service-onboarding.md`,
   `service-offboarding.md`, `new-user-onboarding.md` — the build/onboard/offboard guides.
 

@@ -222,8 +222,8 @@ Why this is worth more than a temperature:
   WLAN optimize, and client block/unblock.
 - The triangle sits outside both estate safety nets: it is not declarative (there is no
   rebuild-from-git) and the power-cut containment does not reach it — it keeps running and
-  is what a restored-clean machine trusts on reconnect. See `KNOWN-DEFERRED-TODOS.md`,
-  "The router/controller/switch triangle is outside the containment model".
+  is what a restored-clean machine trusts on reconnect. See the task
+  `docs/tasks/triangle-containment.md` (and its children) for the containment work.
 
 **There is no SNMP fallback for the temperature** — probed 2026-08-03, the ER7412-M2
 implements neither `ENTITY-SENSOR-MIB` (`1.3.6.1.2.1.99`) nor `ENTITY-MIB`
