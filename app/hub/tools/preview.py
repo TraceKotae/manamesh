@@ -220,12 +220,16 @@ def scenario_handmerge(fx):
 
 
 def scenario_waiting(fx):
-    """Cargo waiting on an idle estate (Daniel 2026-08-04): nothing walks, nothing
-    soaks — the merge wagon refills toward the next tick and the shelf names both
-    PRs. The state the fill-less strip rendered as 'nothing going on'."""
+    """Cargo waiting on a warm estate (Daniel 2026-08-04): a landing 20 min
+    verified, nothing walking — the merge wagon refills toward the next tick,
+    the shelf names both PRs, and (the monotone law) every cart right of the
+    boarding feeder RESTS: the warm full bar around a part-filled merge is the
+    'merge is not complete, everything else is' sighting."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {}).update({"running": [], "train": {
-        "stop": False, "draining": False, "last_tick": _now() - 9 * 60},
+        "stop": False, "draining": False, "last_tick": _now() - 9 * 60,
+        "landed": [{"pr": 806, "at": _now() - 20 * 60, "min": 13,
+                    "title": "chore(deps): update node.js to da42216"}]},
         # The three shelf classes (Daniel 2026-08-04: "everything thats 60min+
         # gets a row"): hourly rides, minute-cadence plumbing stays out, and a
         # daily briefing waits for its window.

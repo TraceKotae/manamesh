@@ -886,6 +886,45 @@ function pipelineModel(d) {
       : note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
   }
 
+  // The apply dwell (Daniel 2026-08-04: the unit finishes in seconds and
+  // reads as a teleport). For ~30 s after the box swallows a change — the
+  // settle clock's stamp — the apply cart carries the walk, filling toward
+  // its 90 cap while a quarantine would still surface and win; soak takes
+  // over only after (the monotone pass below rests it while apply leads).
+  // Fresh sessions have no stamp and skip the dwell, as ever.
+  if (!dep.quarantined && !applying && settleAge != null && settleAge < 30
+      && seg.apply.st === "done") {
+    seg.apply = { st: "on", fill: (settleAge / 30) * 90, cap: 90,
+      eta: changedAt + 30, note: "applying" };
+    if (!worst) note = seg.apply.note;
+    // Any soak lit here is the SAME walker (the dwell needs unverified === 0,
+    // so a true second-walker overlap cannot coincide) — it yields for the
+    // dwell and resumes after. The monotone pass's soak exception is for the
+    // genuine old walker behind a new merge, never for this.
+    if (seg.soak.st === "on") seg.soak = { st: "rest" };
+  }
+
+  // ⭐ The strip reads as ONE walk (Daniel 2026-08-04: "all earlier carts must
+  // be finished, all higher carts must be empty" — a systemic pass, not a rule
+  // per cart): left of the lead active cart everything is done, right of it
+  // everything rests. Exactly two exceptions — `bad` always stays (severity
+  // outranks tidiness) and an `on` soak may ride behind the lead (the second
+  // walker of the double-occupancy law). This is what makes the warm lap
+  // yield the moment the feeder boards the next run: the landed full bar was
+  // reading "complete" around a part-filled merge.
+  const lead = STATIONS.findIndex((s) => ["on", "wait"].includes(seg[s].st));
+  if (lead >= 0) {
+    for (let i = 0; i < lead; i++) {
+      if (seg[STATIONS[i]].st !== "bad") seg[STATIONS[i]] = { st: "done" };
+    }
+    for (let i = lead + 1; i < STATIONS.length; i++) {
+      const st = seg[STATIONS[i]].st;
+      if (st === "bad") continue;
+      if (STATIONS[i] === "soak" && st === "on") continue;
+      seg[STATIONS[i]] = { st: "rest" };
+    }
+  }
+
   const exceptions = exceptionRows(d, train, { ...gh, gitlab: d.ci?.gitlab });
   // The drawer's spring, and the rule is Daniel's verbatim: if something,
   // ANYTHING is running — a soak included — this is never collapsed. Walking,

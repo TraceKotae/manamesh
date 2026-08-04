@@ -336,6 +336,15 @@ For ~30 min after a landing the pipe stays full and names it — `landed HH:MM �
 #798 …`, read from `train.landed`, payload that previously rendered nowhere — then
 rests to the engraved scale. A full pipe is a landing *verified*: bar family, the
 one shape whose full state is good, and exactly why this device may never be a ring.
+⭐ Above every per-cart rule sits ONE systemic pass (Daniel 2026-08-04: "all
+earlier carts must be finished, all higher carts must be empty"): left of the
+lead active cart everything is done, right of it everything rests — `bad`
+always stays, and an `on` soak may ride behind the lead (the double-occupancy
+second walker). So the warm full bar yields the moment the feeder boards the
+next run, instead of reading "complete" around a part-filled merge. And the
+apply cart gets a ~30 s DWELL off the settle clock: the unit finishes in
+seconds and read as a teleport, so apply carries the walk while a quarantine
+would still surface and win, then hands soak the strip.
 
 The **hopper** at the pipe's entry is the train's queue depth — a numeral, never a
 sixth segment (the agenda tallies' law: a count is not a phase, and 0 waiting is the
