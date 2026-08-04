@@ -84,13 +84,23 @@ jobs:
   # by a reviewed lockfile bump, where the old `tofu_version: latest` floated silently.
   # Warm cost ~0.15s per call; the store path is already there from `nix flake check`.
   #
-  # STILL A RUN-TIME DOWNLOAD: `tofu init` installs providers from
-  # registry.opentofu.org (the 4th failure, 2026-08-01). nixpkgs cannot supply them —
-  # no netbird provider exists there and its cloudflare is v5 against our ~> 4.0 pin —
-  # so that half needs a plugin cache: docs/tasks/tofu-gate-provider-cache.md.
+  # ONE run-time download remains, and it stays: `tofu init` installs the netbird +
+  # cloudflare plugins from registry.opentofu.org. nixpkgs cannot supply them (no
+  # netbird provider there; its cloudflare is v5 against our ~> 4.0 pin), and a
+  # mirror or plugin cache is a lot of machinery for what the record actually shows —
+  # ONE client timeout in 1000 runs (2026-08-01), a blip, never an outage. So `init`
+  # just retries: 7 attempts, doubling from 30s, ~31 min of patience. Honest retries,
+  # not a hammer — 7 requests over half an hour cannot trip a rate limit, and a real
+  # outage still fails the gate CLOSED, which is the only correct answer when the Pi
+  # auto-applies whatever reaches `deploy`. fmt and validate are NOT retried: they
+  # touch no network, so a failure there is the HCL being wrong, which retrying only
+  # delays.
   tofu-check:
     name: tofu validate
     runs-on: ${{ inputs.runner || 'nixci' }}
+    # The retry ladder can hold a slot for ~31 min; bound the job so a wedged run
+    # releases it instead of sitting on GitHub's 6-hour default.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31.11.0
@@ -103,11 +113,25 @@ jobs:
       - run: |
           set -eux
           tofu() { nix shell --inputs-from . nixpkgs#opentofu --command tofu "$@"; }
+          # 7 attempts, 30s doubling: waits 30+60+120+240+480+960 = 31.5 min total.
+          tofu_init() {
+            local d=$1 attempt=1 delay=30
+            until tofu -chdir="$d" init -backend=false; do
+              if [ "$attempt" -ge 7 ]; then
+                echo "::error::tofu init ($d) failed $attempt times across ~31 min — registry.opentofu.org is down, not blipping"
+                return 1
+              fi
+              echo "::warning::tofu init ($d) attempt $attempt failed — retrying in ${delay}s"
+              sleep "$delay"
+              attempt=$((attempt + 1))
+              delay=$((delay * 2))
+            done
+          }
           tofu -chdir=netbird fmt -check
-          tofu -chdir=netbird init -backend=false
+          tofu_init netbird
           tofu -chdir=netbird validate
           tofu -chdir=dns fmt -check
-          tofu -chdir=dns init -backend=false
+          tofu_init dns
           tofu -chdir=dns validate
 
   # ADR-0009's stated guard, implemented (2026-07-22): every file at a sops-managed
