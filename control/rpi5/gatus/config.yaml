@@ -509,8 +509,26 @@ external-endpoints:
   # that would clear it. nixci is always-on and pushes hourly, so it self-clears on recovery.
   # The deliberate cost, stated rather than discovered later: detection takes up to ~1h, and a
   # transient red takes up to ~1h to clear. A 5-minute probe would park the estate on noise.
+  # ⭐ A slow probe also needs scaled ALERT thresholds, or the page lands hours after the park —
+  # see the block immediately below, which is where that nearly went wrong.
   #
   # 2h15m = one missed push is tolerated, two trip it — the same ratio as the 5m/11m rows above.
+  # ⭐ THE THRESHOLDS BELOW ARE OVERRIDDEN, AND NOT OPTIONALLY. The provider defaults at the top
+  # of this file (ntfy 2 misses, email 4) are tuned for the 5-MINUTE publishers above, where they
+  # mean ~10 min and ~20 min. This publisher pushes HOURLY, so inheriting them would mean ntfy
+  # paging after ~2 h and email after ~4 h. Measured 2026-08-04: a single red push fired NOTHING,
+  # on either channel.
+  # That is the worst possible combination, because the update train does NOT read alerts — §1
+  # walks `results` and parks on the FIRST red. Inherited, estate updates would stop an hour in
+  # and nobody would be told for another two to four. The page must not lag the park.
+  # So the defaults are scaled by cadence, keeping this file's existing intent — ntfy is the fast
+  # nudge and fires at half email's count, email stays the durable record that rides out one blip:
+  #   ntfy  1 miss  -> pages on the first red (~1 h after the runner dies)
+  #   email 2 misses-> ~2 h, one hourly blip absorbed
+  # Transient API noise is already absorbed one layer down: the publisher retries the GitHub call
+  # (`--retry 2 --retry-delay 5`) before it ever reports a failure.
+  # success-threshold 1 for the same reason — at this cadence, the default 2 would delay the
+  # resolved notice by an hour after the box is demonstrably fine again.
   - name: nixci
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
@@ -518,7 +536,11 @@ external-endpoints:
       interval: 2h15m
     alerts:
       - type: email
+        failure-threshold: 2
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # wallpi — RETIRED 2026-08-02 (was: a receive-only tile, no heartbeat, no alerts). Two reasons,
   # and the second is the load-bearing one:
