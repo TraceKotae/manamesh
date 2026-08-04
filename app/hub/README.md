@@ -316,7 +316,7 @@ properties the old three-row card could not express:
 | property | what it looks like |
 | --- | --- |
 | a stopped train hides nothing | `merge` goes red (`train stopped · clear the KV flag`) while a hand-merge keeps walking the stations to its right — both facts at once. The stop flag does not fail the flow (its Gatus heartbeat keeps pushing green), so this panel remains the first place a stopped train is visible. |
-| double occupancy is honest | an inflight PR soaking while the next commit waits at the gate = two stations lit. The note prefers the inflight PR's soak clock; among red stations the FURTHEST-ALONG speaks — a quarantine is more concrete damage than a stopped feeder, and the red labels name the rest. |
+| double occupancy is honest | an inflight PR soaking while the next commit waits at the gate = two stations lit — and the carts BETWEEN them empty, because pull/apply belong to the newest merge now and it has not reached them (they used to stay full from the old walk; Daniel 2026-08-04). The note prefers the inflight PR's soak clock; among red stations the FURTHEST-ALONG speaks — a quarantine is more concrete damage than a stopped feeder, and the red labels name the rest. |
 
 Station truth rides `/api/host` end to end: `gate` is `unverified` plus main-branch
 runs (ANY red main run reddens it); `pull`/`apply` are deploy-pull's own state files
@@ -348,7 +348,9 @@ NAMED: ci-stats ships `queue_prs` (n/title/lane in `eligible()`'s own rank order
 capped at three), and the activity column's scheduled shelf lists them — the first
 row at the next merge-capable tick's real time, the rest as `then`, because one
 run takes one PR and their times are the train's to decide, never this card's to
-invent. A stopped train schedules nothing — the rows vanish and the red feeder
+invent. While a landing soaks, that time is floored past the soak's end: a tick
+during a soak is a tick the train skips, and the tick that verifies the landing
+is the first that can merge the next PR (same-tick chase → merge). A stopped train schedules nothing — the rows vanish and the red feeder
 says why — and past the cap a `train: +N more` row keeps the count honest.
 
 The **attention section** holds a row per exception, each of which erases itself

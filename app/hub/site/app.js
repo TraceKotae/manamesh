@@ -383,7 +383,7 @@ const SCHED_WINDOW_S = 3600;
 // -> { running, queuedCi, queue } — everything that renders is load-relevant;
 // classification happened above. `queuedCi` is CI waiting for the serial
 // runner: its own shelf, because waiting is not activity.
-function jobRows(d) {
+function jobRows(d, pipe) {
   const now = Date.now() / 1000;
   const timers = (d.timers ?? []).filter((t) => t.unit);
   const running = [];
@@ -488,7 +488,12 @@ function jobRows(d) {
   // A STOPPED train schedules nothing — the strip's red feeder says why.
   const qprs = d.ci?.github?.prs?.queue_prs ?? [];
   if (qprs.length && !d.kestra_jobs?.train?.stop) {
-    const nextRun = nextTrainRun(!!d.kestra_jobs?.train?.draining, now);
+    // A tick during a soak is a tick the train skips: the first row's time is
+    // floored past the active soak's end — the tick that verifies the landing
+    // is the first that can merge the next PR (same-tick chase → merge).
+    const soak = pipe?.seg?.soak;
+    const from = soak?.st === "on" && soak.eta ? Math.max(now, soak.eta) : now;
+    const nextRun = nextTrainRun(!!d.kestra_jobs?.train?.draining, from);
     if (nextRun && nextRun < now + SCHED_WINDOW_S) {
       qprs.forEach((p, i) => queue.push({
         at: nextRun, when: i ? "then" : undefined,
@@ -771,7 +776,12 @@ function pipelineModel(d) {
       fill: nextPull
         ? Math.max(0, Math.min(95, (1 - (nextPull - Date.now() / 1000) / 300) * 100))
         : 0 };
-  } else if (walking && inStep === true) {
+  } else if (walking && inStep === true && unverified === 0) {
+    // Done only for the LEAD change. "In step with deploy" while something
+    // sits at the gate means a NEWER merge just landed: pull and apply belong
+    // to it now and stay empty until the FF hands it to the hosts (Daniel
+    // 2026-08-04: a hand-merge during a soak left the old walk's full carts
+    // standing — and even a pure walk's gate phase rendered them done).
     seg.pull = { st: "done" };
     seg.apply = { st: "done" };
   }
@@ -1051,7 +1061,7 @@ async function pollHost() {
     setAge(["card-work", "card-activity"], "work-age", d.collected_at, 90);
     renderPipeline(model);
     renderAttention(model.exceptions);
-    const work = jobRows(d);
+    const work = jobRows(d, model);
     renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
     // The train drawer: closed only while NOTHING moves on the walk — the
     // lists live in the activity column and no longer hold it open. The
