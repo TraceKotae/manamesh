@@ -270,16 +270,46 @@ def scenario_landed(fx):
     return fx
 
 
+def scenario_carryover(fx):
+    """The wallpi minute nobody could fixture before: an old landing's KV stamp
+    (14 min stale) meets a NEW applied sha two polls in. The soak must RESTART
+    from the settle clock, not arrive reading 14/13 (the 15/13 sighting,
+    2026-08-04). Uses the `_host2` flip — session clocks only exist ACROSS
+    polls, so a static fixture can never catch this class."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": False, "draining": True, "last_tick": _now() - 100,
+        "foreign": {"at": _now() - 14 * 60}}
+    gh = host.setdefault("ci", {}).setdefault("github", {})
+    gh.update({"unverified": 0, "ok": 9, "failing": [], "running": [],
+               "main_sha": "a" * 40, "deploy_sha": "a" * 40, "gate_typical_s": 63,
+               "prs": {"open": 2, "bot": 1, "waiting": 0, "queue": 1,
+                       "queue_prs": [{"n": 806, "lane": "t1", "title":
+                                      "chore(deps): update node.js to da42216"}],
+                       "waiting_titles": []}})
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host2 = copy.deepcopy(host)
+    host2["deploy"]["applied"] = "b" * 40
+    host2["ci"]["github"]["main_sha"] = "b" * 40
+    host2["ci"]["github"]["deploy_sha"] = "b" * 40
+    fx["_host2"] = host2
+    fx["_flip_after"] = 2
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "train": scenario_train, "idle": scenario_idle,
              "stress": scenario_stress, "dark": scenario_dark,
              "handmerge": scenario_handmerge, "landed": scenario_landed,
-             "waiting": scenario_waiting}
+             "waiting": scenario_waiting, "carryover": scenario_carryover}
 
 
 # ---------------------------------------------------------------- server
 
 
 def build_handler(fixtures: dict, csp: str):
+    hits = {"host": 0}
+
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
             super().__init__(*a, directory=os.path.abspath(SITE), **kw)
@@ -293,8 +323,18 @@ def build_handler(fixtures: dict, csp: str):
 
         def do_GET(self):
             route = self.path.split("?")[0].removeprefix("/api/")
-            if self.path.startswith("/api/") and route in fixtures:
-                body = json.dumps(fixtures[route]).encode()
+            if (self.path.startswith("/api/") and route in fixtures
+                    and not route.startswith("_")):
+                payload = fixtures[route]
+                # Session-clock scenarios: after N host polls the applied sha
+                # flips to the `_host2` payload — sessionStorage behaviours
+                # (settle clock, soak carryover) only exist ACROSS polls, so
+                # a static fixture can never exercise them.
+                if route == "host" and "_host2" in fixtures:
+                    hits["host"] += 1
+                    if hits["host"] > fixtures.get("_flip_after", 2):
+                        payload = fixtures["_host2"]
+                body = json.dumps(payload).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))

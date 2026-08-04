@@ -762,12 +762,14 @@ function pipelineModel(d) {
   } else if (applying) {
     seg.pull = { st: "done" };
     // hoststats ships the STATE, not since when — the renderer's own flag clock
-    // fills against a soft ~4 min (this box's usual switch), capped at 90: the
-    // apply wagon never claims done, only deploy-apply exiting does.
-    const applyM = mins(applySince ?? Date.now() / 1000);
-    seg.apply = { st: "on", fill: Math.min(90, (applyM / 4) * 100),
-      eta: applySince != null ? applySince + 4 * 60 : undefined, cap: 90,
-      note: `applying · ${Math.floor(applyM)} min` };
+    // fills against ~20 s (Daniel 2026-08-04: apply is fast on this box; the
+    // old 4 min was invented), capped at 90: the apply wagon never claims
+    // done, only deploy-apply exiting does. No elapsed in the note — the wall
+    // speaks minutes, and apply is over before one.
+    const applyS = applySince != null ? Date.now() / 1000 - applySince : 0;
+    seg.apply = { st: "on", fill: Math.min(90, (applyS / 20) * 100),
+      eta: applySince != null ? applySince + 20 : undefined, cap: 90,
+      note: "applying now" };
   } else if (walking && inStep === false) {
     // The load is the wait for the hosts' own 5-min timer — a full wagon IS the
     // pull firing, so the fraction is (interval - remaining) / interval.
@@ -798,9 +800,16 @@ function pipelineModel(d) {
     } else if (foreign && foreign.at) {
       // A hand-merge soaks at the flow's own foreign class (update-train.yaml:
       // SOAKS["t1"] = 13) — the denominator is the train's, never invented here.
-      const m = mins(foreign.at);
+      // ⭐ But the KV stamp is the PREVIOUS landing's until the next tick
+      // rewrites it (≤5 min): a newer merge that just applied must not inherit
+      // the old clock — it arrived reading 15/13 (Daniel 2026-08-04). The
+      // settle clock knows when THIS box swallowed the change; the later of
+      // the two starts the soak. A fresh session (changedAt null) keeps the
+      // KV stamp and self-corrects at the next tick.
+      const at = changedAt != null ? Math.max(foreign.at, changedAt) : foreign.at;
+      const m = mins(at);
       seg.soak = { st: "on", fill: Math.min(100, (m / 13) * 100),
-        eta: foreign.at + 13 * 60, cap: 100,
+        eta: at + 13 * 60, cap: 100,
         note: `soak ${Math.floor(m)} / 13 min` };
     }
   }

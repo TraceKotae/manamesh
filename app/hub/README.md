@@ -327,7 +327,10 @@ apply station gone red, its old exception row deleted — one fact, one instrume
 `soak` is the train's clock (ADR-0049/0066): an inflight PR fills the segment
 against the class stated on its inflight record; a hand-merge fills against the
 flow's OWN foreign class (update-train.yaml soaks foreign landings at t1 = 13 min,
-so that denominator is the train's, not invented). The walk is computed from CI + deploy state
+so that denominator is the train's, not invented) — starting from the LATER of
+the KV stamp and the settle clock, because `foreign.at` is the previous landing's
+until the next tick rewrites it and a new arrival must not read 15/13 (Daniel
+2026-08-04). The walk is computed from CI + deploy state
 alone, so the pipe sees a hand-merge even before the train's next tick names it.
 For ~30 min after a landing the pipe stays full and names it — `landed HH:MM ·
 #798 …`, read from `train.landed`, payload that previously rendered nowhere — then
@@ -447,7 +450,8 @@ result/bin/chromium --headless --disable-gpu --no-sandbox --hide-scrollbars \
 ```
 
 `--scenario list` shows the rest (`idle`, `stress`, `dark`, `handmerge`, `landed`,
-`waiting`): they
+`waiting`, `carryover` — that last one flips the applied sha mid-session via the
+`_host2` fixture, because session-clock behaviours only exist across polls): they
 mutate the fixtures in memory so states that are rare on a healthy estate — a stopped
 train with a hand-merge walking past it, a fresh verified landing, a quarantined sha,
 every feed dead — can be looked at on demand. **The rule is verify the way production
