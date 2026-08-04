@@ -341,10 +341,12 @@ earlier carts must be finished, all higher carts must be empty"): left of the
 lead active cart everything is done, right of it everything rests — `bad`
 always stays, and an `on` soak may ride behind the lead (the double-occupancy
 second walker). So the warm full bar yields the moment the feeder boards the
-next run, instead of reading "complete" around a part-filled merge. And the
-apply cart gets a ~30 s DWELL off the settle clock: the unit finishes in
-seconds and read as a teleport, so apply carries the walk while a quarantine
-would still surface and win, then hands soak the strip.
+next run, instead of reading "complete" around a part-filled merge. And the landing
+REPLAYS at readable speed off the settle clock — pull moved bytes and apply
+finished in seconds, both read as teleports — a ladder: pull completes in view
+for 10 s, apply carries ~30 s while a quarantine would still surface and win,
+then soak takes the strip. A poll that watched the real deploy_apply unit
+skips the pull beat, so the walk never steps backward.
 
 The **hopper** at the pipe's entry is the train's queue depth — a numeral, never a
 sixth segment (the agenda tallies' law: a count is not a phase, and 0 waiting is the

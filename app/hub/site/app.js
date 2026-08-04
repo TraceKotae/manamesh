@@ -687,6 +687,10 @@ function flagSince(key, active) {
   } catch { return null; }
 }
 
+// Previous poll's REAL deploy_apply state — the landing replay must not step
+// backward to "pulling" when the wall actually watched the unit apply.
+let prevApplying = false;
+
 // -> { seg: {station: {st: rest|wait|done|on|bad, note?, fill?}}, change, exceptions }
 // One model for every state the walk can be in. Full-sha comparison only —
 // never hand-expand or match on a short sha (a staged-watcher once looped
@@ -697,6 +701,8 @@ function pipelineModel(d) {
   const dep = d.deploy ?? {};
   const prs = gh?.prs;
   const applying = d.units?.deploy_apply === "active";
+  const applyLitLastPoll = prevApplying;
+  prevApplying = applying;
   const applySince = flagSince("applyAt", applying);   // clears the moment it ends
   const nextPull = (d.timers ?? []).find((t) => t.unit === "manamesh-deploy-pull.timer")?.next;
   const pullNote = nextPull ? `pull ${fmtT(nextPull)}` : "no timer";
@@ -886,21 +892,29 @@ function pipelineModel(d) {
       : note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
   }
 
-  // The apply dwell (Daniel 2026-08-04: the unit finishes in seconds and
-  // reads as a teleport). For ~30 s after the box swallows a change — the
-  // settle clock's stamp — the apply cart carries the walk, filling toward
-  // its 90 cap while a quarantine would still surface and win; soak takes
-  // over only after (the monotone pass below rests it while apply leads).
-  // Fresh sessions have no stamp and skip the dwell, as ever.
-  if (!dep.quarantined && !applying && settleAge != null && settleAge < 30
+  // The landing replay (Daniel 2026-08-04, twice: pull moves bytes and apply
+  // finishes in seconds — both read as teleports). A LADDER off the settle
+  // clock's stamp: for 10 s the pull cart completes in view, then apply
+  // carries ~30 s while a quarantine would still surface and win; soak takes
+  // the strip only after (the monotone pass rests everything behind the
+  // lead). A poll that watched the real deploy_apply unit skips the pull
+  // beat — the walk never steps backward. Fresh sessions have no stamp and
+  // skip the replay, as ever.
+  if (!dep.quarantined && !applying && settleAge != null && settleAge < 40
       && seg.apply.st === "done") {
-    seg.apply = { st: "on", fill: (settleAge / 30) * 90, cap: 90,
-      eta: changedAt + 30, note: "applying" };
-    if (!worst) note = seg.apply.note;
-    // Any soak lit here is the SAME walker (the dwell needs unverified === 0,
-    // so a true second-walker overlap cannot coincide) — it yields for the
-    // dwell and resumes after. The monotone pass's soak exception is for the
-    // genuine old walker behind a new merge, never for this.
+    if (settleAge < 10 && !applyLitLastPoll) {
+      seg.pull = { st: "on", fill: (settleAge / 10) * 95, cap: 95,
+        eta: changedAt + 10, note: "pulling" };
+    } else {
+      const s = Math.max(0, settleAge - 10);
+      seg.apply = { st: "on", fill: (s / 30) * 90, cap: 90,
+        eta: changedAt + 40, note: "applying" };
+    }
+    if (!worst) note = seg.pull.st === "on" ? seg.pull.note : seg.apply.note;
+    // Any soak lit here is the SAME walker (the replay needs unverified ===
+    // 0, so a true second-walker overlap cannot coincide) — it yields and
+    // resumes after. The monotone pass's soak exception is for the genuine
+    // old walker behind a new merge, never for this.
     if (seg.soak.st === "on") seg.soak = { st: "rest" };
   }
 
