@@ -1065,10 +1065,10 @@ function renderAttention(exceptions) {
 // a cached answer: that disk only changes during the backup window, so last-known
 // + age is honest while the box sleeps.
 function renderStorage(d) {
-  // Fixed slot order, so a missing source stays VISIBLE as `name ?` in the notes —
-  // the merged ring can only speak for one pool, and silence is how gaps would hide.
+  // Fixed slot order, so a missing source stays VISIBLE as `name ?` — the merged
+  // ring can only speak for pools it can actually read, and silence is how gaps
+  // would hide.
   const slots = { root: null, tank: null, backups: null };
-  const notes = [];
 
   const r = d.disks?.root;
   if (r?.used_pct != null) {
@@ -1081,11 +1081,6 @@ function renderStorage(d) {
     const total = np.root.used_b + np.root.avail_b;
     if (total) slots.tank = { pct: (100 * np.root.used_b) / total,
       abs: `nas tank · ${tib(np.root.used_b)} / ${tib(total)} TB` };
-    const sets = (np.datasets ?? [])
-      .filter((x) => x.used_b >= 2 ** 30)
-      .sort((a, b) => b.used_b - a.used_b).slice(0, 3)
-      .map((x) => `${x.name} ${x.used_b >= 0.995 * 2 ** 40 ? `${tib(x.used_b)}T` : `${gib(x.used_b)}G`}`);
-    if (sets.length) notes.push(`tank: ${sets.join(" · ")}`);
   }
 
   const kb = d.kopia_box;
@@ -1093,9 +1088,6 @@ function renderStorage(d) {
     const total = kb.root.used_b + kb.root.avail_b;
     if (total) slots.backups = { pct: (100 * kb.root.used_b) / total,
       abs: `kopia backups · ${tib(kb.root.used_b)} / ${tib(total)} TB` };
-    // A live box needs no note — the numbers speak. Say something only when the
-    // answer is cached because the box is asleep.
-    if (!kb.live) notes.push(`backups box asleep · data ${agoStr(kb.fetched_at)}`);
   }
 
   const pools = Object.values(slots).filter(Boolean);
@@ -1103,13 +1095,23 @@ function renderStorage(d) {
     const worst = pools.reduce((a, b) => (b.pct > a.pct ? b : a));
     setDial("storage", { pct: worst.pct, val: worst.pct.toFixed(0), suf: "%",
       abs: worst.abs, warn: 80, crit: 92 });
-    notes.unshift(Object.entries(slots)
-      .map(([n, p]) => (p ? `${n} ${p.pct.toFixed(0)}%` : `${n} ?`))
-      .join(" · "));
   } else {
     setDial("storage", { pct: null, val: "–", abs: "no data yet", warn: 80, crit: 92 });
   }
-  $("disk-notes").innerHTML = notes.map(esc).join("  —  ") || "&nbsp;";
+
+  // Until 2026-08-04 this line held the full pool roll + dataset breakdown + the
+  // asleep note; Daniel reclaimed the room the same evening — the band ring IS the
+  // storage instrument. What survives is the FAULT channel: a pool the collector
+  // cannot see is named here, hot, because the worst-of ring is only honest about
+  // pools it can read. Healthy = no line at all (presence is signal). All-gaps
+  // needs no line either — the ring itself reads "no data yet".
+  const gaps = Object.entries(slots).filter(([, p]) => !p).map(([n]) => n);
+  const el = $("disk-notes");
+  const show = gaps.length > 0 && pools.length > 0;
+  el.classList.toggle("hidden", !show);
+  el.innerHTML = show
+    ? `<span class="hot">${esc(`storage · ${gaps.map((n) => `${n} ?`).join(" · ")}`)}</span>`
+    : "&nbsp;";
 }
 
 // --- the backups line. ONE fact, the oldest last-success across the nightly kopia
