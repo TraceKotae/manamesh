@@ -360,17 +360,20 @@ const TIMERS = {
   "acme-renew-manamesh.org.timer": {},
 };
 
-// A kestra trigger joins the queue only at daily-or-rarer cadence — sub-daily
-// = it can fire MORE THAN ONCE per day, i.e. minute or hour expresses multiple
-// values. Wildcards/steps alone are not enough: the estate's sync lanes use
-// night-window HOUR RANGES ("15,45 0-2,5-23 * * *"), so commas and ranges
-// count too. Unknown/missing cron stays visible (self-surfacing). Running
-// executions are NOT filtered — real work shows regardless of its schedule.
-function subDaily(cron) {
+// A kestra trigger joins the queue at hourly-or-rarer cadence (Daniel
+// 2026-08-04: "everything thats 60min+ gets a row" — taskmesh-sync entered
+// running-now unannounced under the old sub-DAILY rule). An hour is an event;
+// minutes are plumbing: only the MINUTE field decides — a wildcard/step/list
+// there means more than once an hour, out; a fixed minute is in, hour ranges
+// and all ("0 0-2,5-23" is the hourly sync shape). The train's own crons stay
+// out by the same test (5,35 and */5 — and the strip is their instrument).
+// Unknown/missing cron stays visible (self-surfacing). Running executions are
+// NOT filtered — real work shows regardless of its schedule.
+function subHourly(cron) {
   if (!cron) return false;
   const f = String(cron).trim().split(/\s+/);
   if (f.length < 2) return false;
-  return /[*/,-]/.test(f[0]) || /[*/,-]/.test(f[1]);
+  return /[*/,-]/.test(f[0]);
 }
 
 const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
@@ -475,7 +478,7 @@ function jobRows(d, pipe) {
   if (d.nixci?.ci_job_running) running.push({ label: "CI job (nixci)" });
 
   for (const j of d.kestra_jobs?.next ?? []) {
-    if (subDaily(j.cron)) continue; // sync lanes out, daily briefings in
+    if (subHourly(j.cron)) continue; // minute-cadence plumbing out, hourly+ in
     if (j.at && j.at < now + SCHED_WINDOW_S) {
       queue.push({ at: j.at, label: `kestra: ${j.flow ?? "?"}`, impact: j.impact ?? "" });
     }

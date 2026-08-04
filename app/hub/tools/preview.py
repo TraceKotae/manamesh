@@ -225,7 +225,17 @@ def scenario_waiting(fx):
     PRs. The state the fill-less strip rendered as 'nothing going on'."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {}).update({"running": [], "train": {
-        "stop": False, "draining": False, "last_tick": _now() - 9 * 60}})
+        "stop": False, "draining": False, "last_tick": _now() - 9 * 60},
+        # The three shelf classes (Daniel 2026-08-04: "everything thats 60min+
+        # gets a row"): hourly rides, minute-cadence plumbing stays out, and a
+        # daily briefing waits for its window.
+        "next": [
+            {"flow": "taskmesh-sync", "cron": "0 0-2,5-23 * * *",
+             "at": _now() + 25 * 60},
+            {"flow": "gmail-sort", "cron": "*/5 0-2,5-23 * * *",
+             "at": _now() + 3 * 60},
+            {"flow": "updates-briefing", "cron": "37 6 * * *",
+             "at": _now() + 14 * 3600}]})
     host.setdefault("ci", {})["github"] = {
         "ok": 12, "unverified": 0, "failing": [], "running": [],
         "main_sha": "a" * 40, "deploy_sha": "a" * 40, "gate_typical_s": 540,
