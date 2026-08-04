@@ -331,6 +331,9 @@ body {
 .wagon.bad .wbody { border-color: var(--alarm); }
 .wagon.on .wname  { color: var(--ink); }
 .wagon.bad .wname { color: var(--alarm); }
+/* wait: the feeder refilling toward the next tick — a load accruing, not one
+   moving, so it whispers (no pulse, no name highlight; motion = activity). */
+.wagon.wait .wfill { background: var(--ink-2); opacity: .55; }
 .locobox { flex: 0 0 auto; position: relative; }
 .locosvg { display: block; width: 78px; height: 30px; margin-top: -2px; }
 .locosvg rect, .locosvg circle { fill: none; stroke: var(--dim); stroke-width: 2.6; }

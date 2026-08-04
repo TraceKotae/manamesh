@@ -28,11 +28,13 @@ import ci_stats as cs  # noqa: E402
 NOW = 1785690400  # 2026-08-02T17:06:40Z
 
 
-def run(name, number, status, conclusion, branch="main", updated="2026-08-02T17:00:00Z"):
+def run(name, number, status, conclusion, branch="main",
+        updated="2026-08-02T17:00:00Z", started=None):
     return {"name": name, "run_number": number, "status": status,
             "conclusion": conclusion, "head_branch": branch, "event": "push",
             "html_url": f"https://github.com/x/y/actions/runs/{number}",
-            "run_started_at": updated, "created_at": updated, "updated_at": updated}
+            "run_started_at": started or updated, "created_at": started or updated,
+            "updated_at": updated}
 
 
 class TestEpoch(unittest.TestCase):
@@ -88,13 +90,38 @@ class TestRuns(unittest.TestCase):
         self.assertEqual(got["ok"], 1)
 
     def test_empty_payload_is_quiet(self):
-        self.assertEqual(cs.parse_runs({}, NOW), {"running": [], "failing": [], "ok": 0})
+        self.assertEqual(cs.parse_runs({}, NOW), {"running": [], "failing": [],
+                                                  "ok": 0, "gate_typical_s": None})
+
+    def test_gate_typical_is_the_median_of_green_main_gates_only(self):
+        """The gate wagon's denominator: green flake-check on MAIN, wall time
+        started->updated, dedup-independent (every green run is a sample, not just
+        the latest). Failures, other branches and other workflows never skew it."""
+        runs = [run("flake-check", n, "completed", "success",
+                    started="2026-08-02T17:00:00Z",
+                    updated=f"2026-08-02T17:{m:02d}:00Z")
+                for n, m in ((9, 8), (8, 10), (7, 12))]
+        runs += [run("flake-check", 6, "completed", "failure",
+                     started="2026-08-02T17:00:00Z", updated="2026-08-02T17:59:00Z"),
+                 run("flake-check", 5, "completed", "success", branch="hub/x",
+                     started="2026-08-02T17:00:00Z", updated="2026-08-02T17:45:00Z"),
+                 run("image-ident", 4, "completed", "success",
+                     started="2026-08-02T17:00:00Z", updated="2026-08-02T17:30:00Z")]
+        self.assertEqual(cs.parse_runs({"workflow_runs": runs}, NOW)["gate_typical_s"],
+                         10 * 60)
+
+    def test_gate_typical_needs_three_samples_not_one_lucky_run(self):
+        got = cs.parse_runs({"workflow_runs": [
+            run("flake-check", 9, "completed", "success",
+                started="2026-08-02T17:00:00Z", updated="2026-08-02T17:09:00Z")]}, NOW)
+        self.assertIsNone(got["gate_typical_s"])
 
 
 class TestPulls(unittest.TestCase):
-    def _pr(self, n, login, labels, head="update/x"):
+    def _pr(self, n, login, labels, head="update/x", created=""):
         return {"number": n, "title": f"pr {n}", "user": {"login": login},
-                "labels": [{"name": x} for x in labels], "head": {"ref": head}}
+                "labels": [{"name": x} for x in labels], "head": {"ref": head},
+                "created_at": created}
 
     def test_splits_bot_queue_from_what_waits_on_a_human(self):
         got = cs.parse_pulls([
@@ -118,6 +145,23 @@ class TestPulls(unittest.TestCase):
             self._pr(6, "Daniel", ["update/t0"])])
         self.assertEqual(got["queue"], 3)
         self.assertEqual((got["open"], got["bot"], got["waiting"]), (6, 5, 2))
+
+    def test_queue_prs_ride_in_the_trains_own_order(self):
+        """Row one is the PR the next tick actually takes: pins first, then t0,
+        then safe t1 — oldest first within a class (ADR-0056) — capped at three
+        with `queue` still counting all of them."""
+        got = cs.parse_pulls([
+            self._pr(1, "manamesh-renovate[bot]", ["update/t1"],
+                     created="2026-08-01T00:00:00Z"),
+            self._pr(2, "manamesh-renovate[bot]", ["update/t0"],
+                     created="2026-08-03T00:00:00Z"),
+            self._pr(3, "manamesh-renovate[bot]", ["update/t0"],
+                     created="2026-08-02T00:00:00Z"),
+            self._pr(4, "manamesh-pinbot[bot]", [], head="pin/whisper-app",
+                     created="2026-08-04T00:00:00Z")])
+        self.assertEqual([(p["n"], p["lane"]) for p in got["queue_prs"]],
+                         [(4, "pin"), (3, "t0"), (2, "t0")])
+        self.assertEqual(got["queue"], 4)   # the t1 is counted, capped out of the list
 
     def test_t1_manual_waits_on_a_human_too(self):
         """ADR-0065 opened a lane for these, but only while every server is stopped —
@@ -251,12 +295,14 @@ class TestConditionalReads(unittest.TestCase):
         self.assertEqual(cond.headers_for("u"), {})
 
     def test_unchanged_runs_are_carried_forward(self):
-        prev = {"running": [{"name": "flake-check"}], "failing": [], "ok": 12}
+        prev = {"running": [{"name": "flake-check"}], "failing": [], "ok": 12,
+                "gate_typical_s": 555}
         deg = []
         with mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
             out = cs.collect_github("o/r", "t", 1_000_000, deg, None, prev)
         self.assertEqual(out["running"], prev["running"])
         self.assertEqual(out["ok"], 12)
+        self.assertEqual(out["gate_typical_s"], 555)   # the wagon keeps its denominator
 
     def test_a_carried_failure_still_ages_out_of_its_window(self):
         """⭐ The trap: `failing` means "red in the last 12 h". On a repo that is quiet

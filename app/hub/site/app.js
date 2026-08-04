@@ -481,6 +481,25 @@ function jobRows(d) {
     }
   }
 
+  // The train's cargo, named (Daniel 2026-08-04): the hopper counts them, these
+  // rows say WHAT waits. Only the first carries a time — the next tick that can
+  // merge takes exactly one PR — the rest ride behind as "then", because their
+  // times are the train's to decide, never this card's to invent.
+  // A STOPPED train schedules nothing — the strip's red feeder says why.
+  const qprs = d.ci?.github?.prs?.queue_prs ?? [];
+  if (qprs.length && !d.kestra_jobs?.train?.stop) {
+    const nextRun = nextTrainRun(!!d.kestra_jobs?.train?.draining, now);
+    if (nextRun && nextRun < now + SCHED_WINDOW_S) {
+      qprs.forEach((p, i) => queue.push({
+        at: nextRun, when: i ? "then" : undefined,
+        label: `train: #${p.n} ${trainTitle(p.title)}`, impact: p.lane ?? "" }));
+      const rest = (d.ci.github.prs.queue ?? qprs.length) - qprs.length;
+      if (rest > 0) {
+        queue.push({ at: nextRun, when: "then", label: `train: +${rest} more`, impact: "" });
+      }
+    }
+  }
+
   queue.sort((a, b) => a.at - b.at);
   return { running, queuedCi, queue };
 }
@@ -540,7 +559,7 @@ function renderJobs(all, attRows) {
     day = d2;
     return `${brk}
     <div class="jobrow${r.raw ? " raw" : ""}">
-      <span class="when">${fmtT(r.at)}</span>
+      <span class="when">${r.when ? esc(r.when) : fmtT(r.at)}</span>
       <span class="what">${esc(r.label)}</span>
       <span class="impact">${esc(r.impact)}</span>
     </div>`;
@@ -617,14 +636,50 @@ function appliedChangedAt(applied) {
   if (!applied) return null;
   try {
     const rec = JSON.parse(sessionStorage.getItem("appliedSha") || "null");
-    if (rec && rec.sha === applied) return rec.at;
-    sessionStorage.setItem("appliedSha",
-      JSON.stringify({ sha: applied, at: Date.now() / 1000 }));
+    // A BASELINE stamp (the sha this session first woke to) never becomes a
+    // settle clock — without the flag, poll two read poll one's stamp as a
+    // change and every reboot invented a fresh soak (found by the `waiting`
+    // preview scenario, 2026-08-04). Only a sha that CHANGES mid-session
+    // starts the clock; pre-flag records were real changes and stay honoured.
+    if (rec && rec.sha === applied) return rec.baseline ? null : rec.at;
+    sessionStorage.setItem("appliedSha", JSON.stringify(
+      { sha: applied, at: Date.now() / 1000, baseline: !rec }));
     return rec ? Date.now() / 1000 : null;
   } catch { return null; }
 }
 
-// -> { seg: {station: {st: rest|done|on|bad, note?, fill?}}, change, exceptions }
+// The train's clock, mirrored DISPLAY-ONLY from update-train.yaml (the flow is
+// the truth; this only names the next tick that can merge — the ci-stats BOTS
+// mirror precedent): anchors :05/:35, a 5-min grid while the draining flag is
+// up, and with triggers dark 03-04 and MERGE_WINDOW_UTC 07-02, no tick with an
+// UTC hour in 03-06 can merge.
+function nextTrainRun(draining, fromS) {
+  const t = new Date(fromS * 1000);
+  t.setUTCSeconds(0, 0);
+  for (let i = 0; i < 26 * 60; i++) {
+    t.setUTCMinutes(t.getUTCMinutes() + 1);
+    if (t.getUTCHours() >= 3 && t.getUTCHours() < 7) continue;
+    const m = t.getUTCMinutes();
+    if (draining ? m % 5 === 0 : m === 5 || m === 35) return t.getTime() / 1000;
+  }
+  return null;
+}
+
+// When did KEY's condition become true, by our own watching? The applied-sha
+// stamp's little sibling: hoststats says "applying", never since when — so the
+// renderer clocks the flip itself, and forgets it the moment the state drops.
+function flagSince(key, active) {
+  try {
+    if (!active) { sessionStorage.removeItem(key); return null; }
+    const at = Number(sessionStorage.getItem(key));
+    if (at) return at;
+    const now = Date.now() / 1000;
+    sessionStorage.setItem(key, String(now));
+    return now;
+  } catch { return null; }
+}
+
+// -> { seg: {station: {st: rest|wait|done|on|bad, note?, fill?}}, change, exceptions }
 // One model for every state the walk can be in. Full-sha comparison only —
 // never hand-expand or match on a short sha (a staged-watcher once looped
 // forever on a guessed long form).
@@ -634,6 +689,7 @@ function pipelineModel(d) {
   const dep = d.deploy ?? {};
   const prs = gh?.prs;
   const applying = d.units?.deploy_apply === "active";
+  const applySince = flagSince("applyAt", applying);   // clears the moment it ends
   const nextPull = (d.timers ?? []).find((t) => t.unit === "manamesh-deploy-pull.timer")?.next;
   const pullNote = nextPull ? `pull ${fmtT(nextPull)}` : "no timer";
 
@@ -679,8 +735,17 @@ function pipelineModel(d) {
       (failMain.length > 1 ? ` +${failMain.length - 1}` : "") };
   } else if (unverified > 0) {
     const run = (gh?.running ?? []).find((r) => r.branch === "main" && r.name === "flake-check");
-    seg.gate = { st: "on", note: `${unverified} at gate · ` +
-      (run ? (run.queued ? "queued" : "checking") : "waiting") };
+    // The load: elapsed of the measured median (ci-stats `gate_typical_s`), the
+    // GitLab "4m of ~11m" answer for the gate. Soft 10 min until three greens
+    // exist; capped short of full — only a green FF fills this wagon.
+    const el = run && !run.queued && run.since ? Date.now() / 1000 - run.since : null;
+    const typ = gh?.gate_typical_s;
+    seg.gate = { st: "on",
+      fill: el != null ? Math.min(95, (el / (typ || 600)) * 100) : 0,
+      note: `${unverified} at gate · ` + (run
+        ? (run.queued ? "queued"
+          : `${Math.floor(el / 60)}${typ ? ` of ~${Math.round(typ / 60)}` : ""} min`)
+        : "waiting") };
   } else if (walking) seg.gate = { st: "done" };
 
   // pull + apply — the hosts' half, off deploy-pull's own state files.
@@ -690,9 +755,19 @@ function pipelineModel(d) {
       note: `quarantined ${shortSha(dep.quarantined)} · journalctl deploy-apply` };
   } else if (applying) {
     seg.pull = { st: "done" };
-    seg.apply = { st: "on", note: "applying now" };
+    // hoststats ships the STATE, not since when — the renderer's own flag clock
+    // fills against a soft ~4 min (this box's usual switch), capped at 90: the
+    // apply wagon never claims done, only deploy-apply exiting does.
+    const applyM = mins(applySince ?? Date.now() / 1000);
+    seg.apply = { st: "on", fill: Math.min(90, (applyM / 4) * 100),
+      note: `applying · ${Math.floor(applyM)} min` };
   } else if (walking && inStep === false) {
-    seg.pull = { st: "on", note: pullNote };
+    // The load is the wait for the hosts' own 5-min timer — a full wagon IS the
+    // pull firing, so the fraction is (interval - remaining) / interval.
+    seg.pull = { st: "on", note: pullNote,
+      fill: nextPull
+        ? Math.max(0, Math.min(95, (1 - (nextPull - Date.now() / 1000) / 300) * 100))
+        : 0 };
   } else if (walking && inStep === true) {
     seg.pull = { st: "done" };
     seg.apply = { st: "done" };
@@ -707,9 +782,27 @@ function pipelineModel(d) {
       seg.soak = { st: "on", fill: Math.min(100, (m / soakMin) * 100),
         note: `soak ${Math.floor(m)} / ${soakMin} min` };
     } else if (foreign && foreign.at) {
-      seg.soak = { st: "on", note: `soaking · ${Math.floor(mins(foreign.at))} min` };
+      // A hand-merge soaks at the flow's own foreign class (update-train.yaml:
+      // SOAKS["t1"] = 13) — the denominator is the train's, never invented here.
+      const m = mins(foreign.at);
+      seg.soak = { st: "on", fill: Math.min(100, (m / 13) * 100),
+        note: `soak ${Math.floor(m)} / 13 min` };
     }
   }
+
+  // The feeder refills while cargo waits (Daniel 2026-08-04: "the merge can
+  // progress until the next item merges"): fill is the walked part of the tick
+  // interval — 5 min draining, 30 min anchors, clamped to zero across the
+  // 03-06 UTC gap — and the note is the only place the wall says WHEN. The
+  // state is `wait`, not `on`: nothing is moving, so nothing pulses.
+  const waitSeg = () => {
+    const next = nextTrainRun(!!train?.draining, Date.now() / 1000);
+    if (!next) return { st: "rest" };
+    const iv = train?.draining ? 300 : 1800;
+    return { st: "wait",
+      fill: Math.max(0, Math.min(95, (1 - (next - Date.now() / 1000) / iv) * 100)),
+      note: `next train ${fmtT(next)}` };
+  };
 
   // The change line: WHO is on the walk, and the loudest station's reading.
   // Identity is an attribute here, never a state of its own. Among red
@@ -747,16 +840,22 @@ function pipelineModel(d) {
       ? `landed ${fmtT(landed.at)} · #${landed.pr} ${trainTitle(landed.title)}`
       : `landed ${fmtT(changedAt)} · ${shortSha(dep.applied) ?? "?"}`;
     cls = "rest";
-    note = note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
+    if ((queue ?? 0) > 0 && !train?.stop) seg.merge = waitSeg();
+    note = seg.merge.st === "wait" && seg.merge.note
+      ? `${seg.merge.note} · ${shortSha(dep.applied) ?? "?"}`
+      : note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
   } else if (train?.stop) {
     what = "train stopped";
     note = "clear the KV flag";
   } else {
     // The hopper carries the queue depth now; the line keeps only what is
-    // Daniel-actionable.
+    // Daniel-actionable — and with cargo waiting, WHEN the next tick takes it.
     what = `idle${prs?.waiting ? ` · ${prs.waiting} waits on you` : ""}`;
     cls = "rest";
-    note = note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
+    if ((queue ?? 0) > 0 && !train?.stop) seg.merge = waitSeg();
+    note = seg.merge.st === "wait" && seg.merge.note
+      ? `${seg.merge.note} · ${shortSha(dep.applied) ?? "?"}`
+      : note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
   }
 
   const exceptions = exceptionRows(d, train, { ...gh, gitlab: d.ci?.gitlab });
@@ -819,16 +918,17 @@ function renderPipeline(m) {
   hop.className = `hopper${m.queue ? "" : " none"}`;
   $("queue-n").textContent = m.queue ?? "–";
   // HTML wagons: the load bar inside each wagon is a plain div, sized by
-  // percentage — done/bad fill the wagon, the active one carries the soak's
-  // fraction and pulses.
+  // percentage — done/bad fill the wagon, an active or waiting one carries its
+  // own fraction (soak class, gate median, pull timer, tick countdown); only
+  // `on` pulses, because only `on` is something actually moving.
   for (const s of STATIONS) {
     const st = m.seg[s].st;
     const el = $(`seg-${s}`);
     el.className = `wagon${st === "rest" ? "" : ` ${st}`}`;
     el.querySelector(".wfill").style.width =
       st === "done" || st === "bad" ? "100%"
-        : st === "on" ? `${m.seg[s].fill != null
-          ? Math.max(0, Math.min(100, m.seg[s].fill)) : 100}%`
+        : st === "on" || st === "wait" ? `${m.seg[s].fill != null
+          ? Math.max(0, Math.min(100, m.seg[s].fill)) : (st === "on" ? 100 : 0)}%`
           : "0";
   }
   // The locomotive is under steam exactly while the walk or its soak moves.

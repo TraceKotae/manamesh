@@ -227,8 +227,14 @@ def parse_runs(payload: dict, now: int) -> dict:
     `failing` keeps only the LATEST run per (workflow, branch): a red flake-check that
     was re-run green must vanish, and the runs list is newest-first, so first-seen wins.
     Successes are counted, never listed — a green estate shows nothing (README §design).
+
+    `gate_typical_s` is the median wall time of recent green flake-check runs on main —
+    what turns the gate wagon's "3m" into "3m of ~9m". Measured from the same page
+    (started -> updated), BEFORE the latest-per-branch dedup, and None under three
+    samples rather than a guess from one lucky run.
     """
     running, failing, ok = [], [], 0
+    gate_durs: list[int] = []
     seen: set[tuple] = set()
     for r in payload.get("workflow_runs", []):
         name = r.get("name") or r.get("display_title") or "?"
@@ -241,6 +247,11 @@ def parse_runs(payload: dict, now: int) -> dict:
                                                    or r.get("created_at")),
                             "queued": status != "in_progress"})
             continue
+        if (name, branch) == ("flake-check", "main") and r.get("conclusion") == "success":
+            s0 = _epoch(r.get("run_started_at"))
+            s1 = _epoch(r.get("updated_at"))
+            if s0 is not None and s1 is not None and s1 > s0:
+                gate_durs.append(s1 - s0)
         key = (name, branch)
         if key in seen:
             continue
@@ -254,7 +265,8 @@ def parse_runs(payload: dict, now: int) -> dict:
             at = _epoch(r.get("updated_at") or r.get("created_at"))
             if at is not None and now - at <= FAIL_WINDOW_H * 3600:
                 failing.append({**row, "at": at, "conclusion": conclusion})
-    return {"running": running, "failing": failing, "ok": ok}
+    return {"running": running, "failing": failing, "ok": ok,
+            "gate_typical_s": median(gate_durs[:10]) if len(gate_durs) >= 3 else None}
 
 
 def parse_pulls(payload: list) -> dict:
@@ -270,7 +282,7 @@ def parse_pulls(payload: list) -> dict:
     waiting = [p for p in bot
                if {l.get("name") for l in p.get("labels", [])} & set(HUMAN_LABELS)]
 
-    def lane(p) -> bool:
+    def lane(p) -> str | None:
         # The label half of eligible() (BOTS above mirrors the same file): lanes are
         # pin/* heads, t0, and t1 unless t1-manual re-routes it to Daniel. t2 vetoes
         # ABSOLUTELY, even a pin — labels are additive (the #709 accident), so t1+t2
@@ -278,13 +290,25 @@ def parse_pulls(payload: list) -> dict:
         # so from here those PRs stay `waiting`, never `queue`.
         names = {l.get("name") for l in p.get("labels", [])}
         if "update/t2" in names:
-            return False
-        return (((p.get("head") or {}).get("ref") or "").startswith("pin/")
-                or "update/t0" in names
-                or ("update/t1" in names and "update/t1-manual" not in names))
+            return None
+        if ((p.get("head") or {}).get("ref") or "").startswith("pin/"):
+            return "pin"
+        if "update/t0" in names:
+            return "t0"
+        if "update/t1" in names and "update/t1-manual" not in names:
+            return "t1"
+        return None
 
+    # eligible()'s own rank — pins complete an in-flight two-phase update, then the
+    # security stream, then safe t1; oldest first within a class (ADR-0056) — so the
+    # first row of `queue_prs` is the PR the next tick will actually take.
+    rank = {"pin": 0, "t0": 1, "t1": 2}
+    queued = sorted(((p, ln) for p in bot if (ln := lane(p))),
+                    key=lambda pl: (rank[pl[1]], pl[0].get("created_at") or ""))
     return {"open": len(payload), "bot": len(bot), "waiting": len(waiting),
-            "queue": sum(1 for p in bot if lane(p)),
+            "queue": len(queued),
+            "queue_prs": [{"n": p["number"], "title": (p.get("title") or "")[:80],
+                           "lane": ln} for p, ln in queued[:3]],
             "waiting_titles": [f"#{p['number']} {p.get('title', '')}"[:80]
                                for p in waiting[:3]]}
 
@@ -303,6 +327,7 @@ def collect_github(repo: str, token: str, now: int, degraded: list[str],
     except NotModified:
         out["running"] = prev.get("running", [])
         out["ok"] = prev.get("ok")
+        out["gate_typical_s"] = prev.get("gate_typical_s")
         # ⭐ The window is re-applied to carried rows rather than copied. `failing` is
         # "red in the last 12 h", and a repo quiet for thirteen hours would otherwise
         # keep a fixed branch on the wall forever — the ETag never changes, so nothing

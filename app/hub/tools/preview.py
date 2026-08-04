@@ -109,7 +109,14 @@ def scenario_train(fx):
                            {"name": "flake-check", "branch": "renovate/netbird-fleet",
                             "queued": True, "since": _now() - 7 * 60}],
                "main_sha": "a" * 40, "deploy_sha": "b" * 40,
-               "prs": {"open": 4, "bot": 3, "waiting": 1, "queue": 2, "waiting_titles": []}})
+               "gate_typical_s": 540,
+               "prs": {"open": 4, "bot": 3, "waiting": 1, "queue": 2,
+                       "queue_prs": [
+                           {"n": 771, "lane": "t1", "title": "chore(deps): update "
+                            "jellyfin/jellyfin docker tag to v10.10.8"},
+                           {"n": 774, "lane": "t1", "title": "chore(deps): update "
+                            "ghcr.io/gethomepage/homepage docker tag to v1.5.0"}],
+                       "waiting_titles": []}})
     host["deploy"] = {"applied": "b" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     return fx
@@ -129,8 +136,17 @@ def scenario_stress(fx):
                      "at": _now() - 40 * 60, "conclusion": "failure"}],
         "running": [{"name": "kestra-flows", "branch": "main", "queued": True,
                      "since": _now() - 300}],
-        "deploy_sha": "c" * 40,
-        "prs": {"open": 9, "bot": 6, "waiting": 2, "queue": 4, "waiting_titles": []}}
+        "deploy_sha": "c" * 40, "gate_typical_s": 540,
+        # queue_prs present with the train STOPPED: the sched shelf must NOT
+        # show them (a stopped train schedules nothing).
+        "prs": {"open": 9, "bot": 6, "waiting": 2, "queue": 4,
+                "queue_prs": [
+                    {"n": 771, "lane": "pin", "title": "chore(pin): whisper-app"},
+                    {"n": 772, "lane": "t0", "title": "chore(deps): update alpine "
+                     "docker tag to v3.22.2"},
+                    {"n": 773, "lane": "t1", "title": "chore(deps): update "
+                     "jellyfin/jellyfin docker tag to v10.10.8"}],
+                "waiting_titles": []}}
     host["ci"]["gitlab"] = [
         {"project": "manamesh", "running": [{"iid": 198}], "jobs": [
             {"name": "build-whisper", "stage": "build", "ref": "main",
@@ -189,9 +205,44 @@ def scenario_handmerge(fx):
     gh = host.setdefault("ci", {}).setdefault("github", {})
     gh.update({"unverified": 0, "ok": 11, "failing": [], "running": [],
                "main_sha": "e" * 40, "deploy_sha": "e" * 40,
-               "prs": {"open": 6, "bot": 4, "waiting": 1, "queue": 3, "waiting_titles": []}})
+               "prs": {"open": 6, "bot": 4, "waiting": 1, "queue": 3,
+                       "queue_prs": [
+                           {"n": 781, "lane": "t0", "title": "chore(deps): update "
+                            "alpine docker tag to v3.22.2"},
+                           {"n": 782, "lane": "t1", "title": "chore(deps): update "
+                            "jellyfin/jellyfin docker tag to v10.10.8"},
+                           {"n": 783, "lane": "t1", "title": "chore(deps): update "
+                            "ghcr.io/gethomepage/homepage docker tag to v1.5.0"}],
+                       "waiting_titles": []}})
     host["deploy"] = {"applied": "e" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
+    return fx
+
+
+def scenario_waiting(fx):
+    """Cargo waiting on an idle estate (Daniel 2026-08-04): nothing walks, nothing
+    soaks — the merge wagon refills toward the next tick and the shelf names both
+    PRs. The state the fill-less strip rendered as 'nothing going on'."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {}).update({"running": [], "train": {
+        "stop": False, "draining": False, "last_tick": _now() - 9 * 60}})
+    host.setdefault("ci", {})["github"] = {
+        "ok": 12, "unverified": 0, "failing": [], "running": [],
+        "main_sha": "a" * 40, "deploy_sha": "a" * 40, "gate_typical_s": 540,
+        "prs": {"open": 3, "bot": 2, "waiting": 1, "queue": 2,
+                "queue_prs": [
+                    {"n": 801, "lane": "t1", "title": "chore(deps): update "
+                     "livekit/livekit-server docker tag to v1.13.6"},
+                    {"n": 802, "lane": "t1", "title": "chore(deps): update "
+                     "ghcr.io/arabcoders/ytptube docker tag to v2.6.6"}],
+                "waiting_titles": ["#797 chore(deps): update netbirdio/netbird "
+                                   "docker tag to v0.76.1"]}}
+    host["ci"]["gitlab"] = [
+        {"project": "manamesh", "running": [], "jobs": [],
+         "last": {"iid": 197, "ref": "main", "status": "success", "at": _now() - 7200}}]
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["kopia_active"] = []
     return fx
 
 
@@ -207,7 +258,13 @@ def scenario_landed(fx):
     gh = host.setdefault("ci", {}).setdefault("github", {})
     gh.update({"unverified": 0, "ok": 12, "failing": [], "running": [],
                "main_sha": "a" * 40, "deploy_sha": "a" * 40,
-               "prs": {"open": 3, "bot": 2, "waiting": 0, "queue": 2, "waiting_titles": []}})
+               "prs": {"open": 3, "bot": 2, "waiting": 0, "queue": 2,
+                       "queue_prs": [
+                           {"n": 801, "lane": "t1", "title": "chore(deps): update "
+                            "livekit/livekit-server docker tag to v1.13.6"},
+                           {"n": 802, "lane": "t1", "title": "chore(deps): update "
+                            "ghcr.io/arabcoders/ytptube docker tag to v2.6.6"}],
+                       "waiting_titles": []}})
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     return fx
@@ -215,7 +272,8 @@ def scenario_landed(fx):
 
 SCENARIOS = {"live": scenario_live, "train": scenario_train, "idle": scenario_idle,
              "stress": scenario_stress, "dark": scenario_dark,
-             "handmerge": scenario_handmerge, "landed": scenario_landed}
+             "handmerge": scenario_handmerge, "landed": scenario_landed,
+             "waiting": scenario_waiting}
 
 
 # ---------------------------------------------------------------- server

@@ -217,8 +217,10 @@ presence alone: the train drops `foreign`/`inflight` the moment its chase verifi
 long before the soak is over, and the drawer folding mid-soak read as "nothing going
 on" from the sofa — fundamentally wrong (Daniel, 2026-08-04, the day it shipped). So
 the renderer keeps a settle clock of its own: every change of the applied sha is
-stamped in sessionStorage (survives the self-reload; a fresh session treats its
-first-seen sha as old, so a rebooted wall never invents a soak), the pipe renders
+stamped in sessionStorage (survives the self-reload; ⭐ the first-seen sha is stamped
+as a BASELINE that never becomes a clock — without that flag, poll two read poll
+one's stamp as a change and every reboot invented a fresh soak, found by the
+`waiting` preview scenario on 2026-08-04), the pipe renders
 that soak filling against the honest denominator — the landed record's own class,
 or the 13-minute default for a hand-merge — and the warm lap follows to 30 minutes. Open, the strip holds
 ONLY the train since [[hub-train-strip]] — the day's third reshape, each from
@@ -229,7 +231,22 @@ bogie wheels sit on the chassis line, couplers link them, and the locomotive at 
 head is inline SVG (the rail-icon rule — the Plex subsets carry no box-drawing, so
 literal ASCII would tofu on the wall) that goes under steam, one step up the ink
 ladder, while anything moves. Wagons obey the segment laws exactly: load is the
-progress register, hue is severity only, the active wagon's load pulses. The
+progress register, hue is severity only, the active wagon's load pulses. ⭐ **Every
+load is a real fraction against an honest denominator** (Daniel 2026-08-04, after
+watching the first day: "'Nice' visuals should not compromise function" — the
+train-literal reshape had left active wagons at 100%): soak fills against the
+class on the record (an inflight's `soak_min`; a hand-merge at the flow's own
+foreign class, t1 = 13); gate against the measured flake-check median (ci-stats
+`gate_typical_s`, soft 10 min until three greens exist); pull against the hosts'
+own 5-min timer; apply against a soft ~4 min capped at 90 — that wagon never
+claims done, only deploy-apply exiting does. And while cargo waits on an idle
+estate the FEEDER refills: a `wait`-state merge wagon fills toward the next
+merge-capable tick, quieter than an active load and pulseless, because a
+countdown is not motion. The tick itself comes from `nextTrainRun()` — the
+train's cadence mirrored DISPLAY-ONLY from update-train.yaml (anchors :05/:35,
+the 5-min grid while `draining`, no merges hours 03–06 UTC; the ci-stats BOTS
+mirror precedent), and the fact line says it in words: `next train HH:MM`,
+shown exactly while mergeable PRs wait and the train isn't stopped. The
 row-shaped lists moved to the **activity column**; a fresh landing holds the drawer
 open for its 30-minute lap, and both cards ride `/api/host` and grey together.
 
@@ -302,8 +319,9 @@ nowhere in the queue — every five minutes forever is the definition of plumbin
 but "when does my merge reach the hosts" is answered here); a quarantined sha IS the
 apply station gone red, its old exception row deleted — one fact, one instrument.
 `soak` is the train's clock (ADR-0049/0066): an inflight PR fills the segment
-against the class stated on its inflight record; a hand-merge shows elapsed alone
-rather than an invented denominator. The walk is computed from CI + deploy state
+against the class stated on its inflight record; a hand-merge fills against the
+flow's OWN foreign class (update-train.yaml soaks foreign landings at t1 = 13 min,
+so that denominator is the train's, not invented). The walk is computed from CI + deploy state
 alone, so the pipe sees a hand-merge even before the train's next tick names it.
 For ~30 min after a landing the pipe stays full and names it — `landed HH:MM ·
 #798 …`, read from `train.landed`, payload that previously rendered nowhere — then
@@ -313,13 +331,19 @@ one shape whose full state is good, and exactly why this device may never be a r
 The **hopper** at the pipe's entry is the train's queue depth — a numeral, never a
 sixth segment (the agenda tallies' law: a count is not a phase, and 0 waiting is the
 good case). It reads `prs.queue` — the label half of update-train.yaml's
-`eligible()`: `pin/*`, t0, plain t1, `update/t2` an absolute veto;
-[[hub-ci-queue-field]] ships the field — and falls back to `prs.bot` until then,
-the same approximation the old card printed as "N queued". Two stated edges:
+`eligible()`: `pin/*`, t0, plain t1, `update/t2` an absolute veto; shipped by
+[[hub-ci-queue-field]] (2026-08-04), with `prs.bot` still the renderer's fallback
+for an old payload. Two stated edges:
 t1-manual counts as NOT mergeable (its gate is live games-state, not a label), and
 a red-checked PR still counts — the hopper answers "what is the train fed", never
 "what merges this tick". It keeps counting while the train is stopped, which is
-precisely when the number matters.
+precisely when the number matters. Since [[hub-train-clock]] the cargo is also
+NAMED: ci-stats ships `queue_prs` (n/title/lane in `eligible()`'s own rank order,
+capped at three), and the activity column's scheduled shelf lists them — the first
+row at the next merge-capable tick's real time, the rest as `then`, because one
+run takes one PR and their times are the train's to decide, never this card's to
+invent. A stopped train schedules nothing — the rows vanish and the red feeder
+says why — and past the cap a `train: +N more` row keeps the count honest.
 
 The **attention section** holds a row per exception, each of which erases itself
 when it clears: an outstanding `pin/<svc>` debt (ADR-0061 §1 — the repo says one
@@ -414,7 +438,8 @@ result/bin/chromium --headless --disable-gpu --no-sandbox --hide-scrollbars \
   --log-level=0 --screenshot=shot.png http://127.0.0.1:8099/
 ```
 
-`--scenario list` shows the rest (`idle`, `stress`, `dark`, `handmerge`, `landed`): they
+`--scenario list` shows the rest (`idle`, `stress`, `dark`, `handmerge`, `landed`,
+`waiting`): they
 mutate the fixtures in memory so states that are rare on a healthy estate — a stopped
 train with a hand-merge walking past it, a fresh verified landing, a quarantined sha,
 every feed dead — can be looked at on demand. **The rule is verify the way production
