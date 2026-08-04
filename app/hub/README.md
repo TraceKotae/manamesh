@@ -2,13 +2,15 @@
 
 The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and equally
 usable from any `acc_hub` browser: clock (Berlin — hosts run UTC, humans don't) + Gatus
-estate rollup, the **work strip** (a full-width drawer under the health rollup — closed, one
-engraved ledger line: idle · queue depth · applied sha · next pull; open, zones read
-left to right as the flow of work: queued CI, running CI, the hopper of mergeable PRs
-feeding the pipe's walk (merge → gate → pull → apply → soak), attention debts, the
-next hour — and a verified landing holds it open for its 30-minute lap; since
-2026-08-02 both CI systems count as work too, and an unlisted timer self-surfaces
-amber rather than hide), msa2 vitals, estate storage truth
+estate rollup, the **train strip** (a full-width drawer under the health rollup — closed, one
+engraved ledger line: idle · queue depth · applied sha · next pull; open, the walk
+DRAWN as a train spanning the wall: hopper count, five wagons as the stages
+(merge → gate → pull → apply → soak) with their loads as the progress bars and a
+locomotive under steam while anything moves — soak and hopper hold it open, a
+landing holds it for its 30-minute lap), the **activity column** (queued CI ·
+running now · attention debts · the next hour; since 2026-08-02 both CI systems
+count as work too, and an unlisted timer self-surfaces amber rather than hide),
+msa2 vitals, estate storage truth
 (msa2 root · nas tank pool · kopia backup pool, the latter cached across the box's
 sleep), and the Omada network card. Hand-rolled static page in the ADR-0058 games
 mold — vanilla JS, no build step, no upstream, no update lane (`site/` is the whole
@@ -200,13 +202,13 @@ what rings mean here: a game pod's cpu and memory against **its own cgroup ceili
 closed ring is a server being throttled or nearly OOM-killed. `status.html` keeps Gatus's
 own look — it is upstream software, not ours to restyle.
 
-### the work strip: a drawer that reads left to right
+### the train strip, and the activity column
 
 Since [[hub-work-drawer]] (2026-08-04, the same day [[hub-pipe-card]] unified the
 old workload/delivery pair) the work card is not a column but the estate's SECOND
 horizontal rollup, full width under the spine: the spine says whether the estate is
-well, the strip says what is moving. It is a **drawer**. Closed — nothing walking,
-settling, running, queued in CI *or in the hopper*, draining, warm or wrong — it is
+well, the strip says what is moving. It is a **drawer**. Closed — the walk quiet, no
+soak running, the train neither stopped nor draining, the hopper empty — it is
 its own engraved legend plus one mono ledger line
 (`idle · 0 queued · <sha> · pull HH:MM`), which deliberately keeps two contracts a
 fully hidden card would break: staleness needs somewhere visible to grey, and the
@@ -218,23 +220,28 @@ the renderer keeps a settle clock of its own: every change of the applied sha is
 stamped in sessionStorage (survives the self-reload; a fresh session treats its
 first-seen sha as old, so a rebooted wall never invents a soak), the pipe renders
 that soak filling against the honest denominator — the landed record's own class,
-or the 13-minute default for a hand-merge — and the warm lap follows to 30 minutes. Open, its zones
-sit side by side like dialsets, each existing only while it has rows, so the strip's
-height is the tallest zone, never the sum — and they read LEFT TO RIGHT as the flow
-of work (Daniel): queued CI waiting on the one serial runner, running CI, the hopper
-of mergeable PRs feeding the pipe's walk, the attention debts the delivery owes,
-then the estate's own next hour. Work enters on the left and leaves the right edge
-verified; a fresh landing holds the drawer open for its 30-minute lap. Everything
-here rides `/api/host` and greys together, so single-source-per-card survives.
+or the 13-minute default for a hand-merge — and the warm lap follows to 30 minutes. Open, the strip holds
+ONLY the train since [[hub-train-strip]] — the day's third reshape, each from
+watching the previous one on the wall — and it DRAWS the walk: "something is
+landing — visibly". The wagons are HTML so they stretch the full strip and their
+labels keep the legend register; the progress bars ride INSIDE them as their load;
+bogie wheels sit on the chassis line, couplers link them, and the locomotive at the
+head is inline SVG (the rail-icon rule — the Plex subsets carry no box-drawing, so
+literal ASCII would tofu on the wall) that goes under steam, one step up the ink
+ladder, while anything moves. Wagons obey the segment laws exactly: load is the
+progress register, hue is severity only, the active wagon's load pulses. The
+row-shaped lists moved to the **activity column**; a fresh landing holds the drawer
+open for its 30-minute lap, and both cards ride `/api/host` and grey together.
 
-An open strip is bought from the grid below it, so the yield ladder is explicit and
-measured (1080p, the preview harness): zones cap at three rows (counted `+N more`),
-attention at two plus a count, and while the strip is up the containers ranking
-drops to four rows and the trace releases its minimum height — the shared-budget
-yield law applied across cards, so nothing ever clips silently off the wall's
+The **activity column** is the first grid column again (three columns, 27/38/35):
+queued CI · running now · attention · the next hour, top to bottom on one measured
+budget — running capped at six, attention at three plus a count, and under pressure
+the schedule yields first, then the queue, everything counted (`+N more`). An open
+strip still buys from the grid (`work-open`): one containers row and the trace's
+minimum height, measured at 1080p so nothing ever clips silently off the wall's
 bottom edge.
 
-The **running / queued / scheduled zones** are *what the estate is doing*. Since 2026-08-02 that includes
+The **activity column** is *what the estate is doing*. Since 2026-08-02 that includes
 CI, because both systems that gate a change reaching the estate were invisible here:
 GitHub Actions runs (`hosts/msa2/ci-stats.nix`, relayed through hoststats) and the
 in-house GitLab pipelines that rebuild custom images. **Queued CI is its own shelf,
@@ -314,12 +321,13 @@ a red-checked PR still counts — the hopper answers "what is the train fed", ne
 "what merges this tick". It keeps counting while the train is stopped, which is
 precisely when the number matters.
 
-The **attention zone** holds a row per exception, each of which erases itself when
-it clears: an outstanding `pin/<svc>` debt (ADR-0061 §1 — the repo says one image
-while the pod runs another, and nothing else on this panel says so), a failed image
-build, and ADR-0021 reboot debt with its own clock. Capped at two plus a count,
-because a panel that prints eight problems has stopped being readable at three
-metres — and the worst fault already speaks on the pipe's change line.
+The **attention section** holds a row per exception, each of which erases itself
+when it clears: an outstanding `pin/<svc>` debt (ADR-0061 §1 — the repo says one
+image while the pod runs another, and nothing else on this panel says so), a failed
+image build, and ADR-0021 reboot debt with its own clock. Capped at three plus a
+count, because a panel that prints eight problems has stopped being readable at
+three metres. Faults light this section, not the strip — the walk's own faults
+(a red gate, a quarantine) are red wagons already.
 
 ### the agenda page (`agenda.html`)
 
@@ -370,7 +378,9 @@ strip** (a day laid out flat — `agenda.html` above), **the bar** (elapsed agai
 deadline: the minute sweep — the shape whose full state is *good*, which is exactly why
 it may never be drawn as a ring), and **the pipe** (the bar's discrete sibling: a
 change's walk through fixed engraved stations, full = verified, its hopper count a
-numeral because a count is not a phase).
+numeral because a count is not a phase — drawn, since the train strip, as the
+literal train it always was: wagons for stages, loads for progress, a locomotive
+under steam).
 
 The wall has no mouse, so labwc parks a pointer over the clock at every session start
 and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves

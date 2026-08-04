@@ -84,80 +84,100 @@
       </p>
     </section>
 
-    <!-- ═══ the work strip: what is moving, full width under the health spine ═══
-         The estate's two horizontal rollups stack: the spine says whether the
-         estate is WELL, this strip says what is MOVING. It is a drawer: while
-         nothing walks, runs, queues or misbehaves it closes to its own engraved
-         legend — one quiet ledger line (idle · queue depth · applied sha · next
-         pull), which also keeps a home for staleness greying and for "N waits
-         on you". Anything happening opens it: the pipe zone, then running /
-         queued / next-hour zones, hairline-separated like dialsets, each only
-         while it has rows. The pipe is the walk EVERY change takes (merge →
-         gate → pull → apply → soak) — hand-merged or train-merged, who merged
-         is an attribute, never a different rendering. -->
+    <!-- ═══ the train: the walk every change takes, full width under the spine ═══
+         Drawer contract unchanged (hub-drawer-soak-hold): closed to its engraved
+         legend + one ledger line only while NOTHING moves — walking, settling,
+         warm, a stopped or draining train, or a loaded hopper all hold it open.
+         The lists that shared this strip until tonight live in the activity
+         column (Daniel: the logic disconnect is accepted, the width won back).
+         The train is DRAWN as a train and SPANS the strip — wagons are HTML so
+         they stretch with the wall and the labels keep the legend register;
+         only the locomotive is SVG (the rail-icon rule). Five wagons
+         are the five stages and obey the segment laws exactly: fill is the
+         progress register, hue is severity only, the active wagon pulses, and
+         the locomotive at the head goes under steam while something moves. -->
     <section class="card workstrip collapsed" id="card-work">
-      <h2 class="legend">work
+      <h2 class="legend">train
         <span class="ledger" id="work-ledger"></span>
         <span class="age" id="work-age"></span></h2>
 
-      <div class="workzones">
-        <!-- Zones read LEFT TO RIGHT as the flow of work (Daniel 2026-08-04):
-             checks waiting for the serial runner, checks running, then the
-             hopper of mergeable PRs feeding the train's walk, then the debts
-             the delivery owes, then the estate's own next hour. Work enters on
-             the left and leaves the right edge verified. -->
-        <div class="wzone hidden" id="zone-queued">
-          <h3 class="sublegend">queued</h3>
-          <div id="jobs-queued" class="joblist"></div>
-        </div>
-        <div class="wzone hidden" id="zone-running">
-          <h3 class="sublegend">running now</h3>
-          <div id="jobs-running" class="joblist"></div>
-        </div>
-        <div class="wzone pipezone">
-        <div class="pipe">
-          <!-- The hopper: the train's queue depth by LABEL (prs.queue, ci-stats;
-               falls back to prs.bot until the collector ships it). A count is a
-               numeral, never a segment — the agenda tallies' law: 0 waiting is
-               the good case and must not read as an empty phase. -->
-          <div class="piperow">
-            <div class="hopper"><b id="queue-n">–</b><span>waiting</span></div>
-            <div class="pipebody">
-              <div class="pipetrack" aria-hidden="true">
-                <span class="pipeseg" id="seg-merge"><i></i></span>
-                <span class="pipeseg" id="seg-gate"><i></i></span>
-                <span class="pipeseg" id="seg-pull"><i></i></span>
-                <span class="pipeseg" id="seg-apply"><i></i></span>
-                <span class="pipeseg" id="seg-soak"><i></i></span>
+      <div class="pipe">
+        <!-- The hopper: the train's queue depth by LABEL (prs.queue, ci-stats;
+             falls back to prs.bot until the collector ships it). A count is a
+             numeral, never a wagon — the agenda tallies' law: 0 waiting is the
+             good case and must not read as an empty stage. -->
+        <div class="piperow">
+          <div class="hopper"><b id="queue-n">–</b><span>waiting</span></div>
+          <div class="pipebody">
+            <div class="train" id="train-row" aria-hidden="true">
+              <div class="wagon" id="seg-merge">
+                <div class="wbody"><i class="wfill"></i></div>
+                <span class="wwheel w1"></span><span class="wwheel w2"></span>
+                <span class="wwheel w3"></span><span class="wwheel w4"></span>
+                <span class="wname">merge</span>
               </div>
-              <div class="pipenames">
-                <span id="lbl-merge">merge</span><span id="lbl-gate">gate</span>
-                <span id="lbl-pull">pull</span><span id="lbl-apply">apply</span>
-                <span id="lbl-soak">soak</span>
+              <div class="wagon" id="seg-gate">
+                <div class="wbody"><i class="wfill"></i></div>
+                <span class="wwheel w1"></span><span class="wwheel w2"></span>
+                <span class="wwheel w3"></span><span class="wwheel w4"></span>
+                <span class="wname">gate</span>
+              </div>
+              <div class="wagon" id="seg-pull">
+                <div class="wbody"><i class="wfill"></i></div>
+                <span class="wwheel w1"></span><span class="wwheel w2"></span>
+                <span class="wwheel w3"></span><span class="wwheel w4"></span>
+                <span class="wname">pull</span>
+              </div>
+              <div class="wagon" id="seg-apply">
+                <div class="wbody"><i class="wfill"></i></div>
+                <span class="wwheel w1"></span><span class="wwheel w2"></span>
+                <span class="wwheel w3"></span><span class="wwheel w4"></span>
+                <span class="wname">apply</span>
+              </div>
+              <div class="wagon" id="seg-soak">
+                <div class="wbody"><i class="wfill"></i></div>
+                <span class="wwheel w1"></span><span class="wwheel w2"></span>
+                <span class="wwheel w3"></span><span class="wwheel w4"></span>
+                <span class="wname">soak</span>
+              </div>
+              <div class="locobox">
+                <svg class="locosvg" viewBox="0 0 96 36">
+                  <rect x="3" y="3" width="20" height="19" rx="2.5"/>
+                  <rect x="23" y="10" width="46" height="12" rx="2"/>
+                  <rect x="56" y="3" width="7" height="8"/>
+                  <circle cx="14" cy="27" r="4.6"/>
+                  <circle cx="34" cy="27" r="4.6"/>
+                  <circle cx="56" cy="27" r="4.6"/>
+                  <circle cx="70" cy="27" r="4.6"/>
+                </svg>
               </div>
             </div>
           </div>
-          <div class="pipefact">
-            <span class="dval" id="pipe-what">&nbsp;</span>
-            <span class="dnote" id="pipe-note"></span>
-          </div>
         </div>
-        </div>
-        <!-- Exceptions sit BESIDE the pipe, not under it: the strip's height
-             is the whole panel's vertical budget now, so it grows sideways —
-             its height is the tallest zone, never the sum. -->
-        <div class="wzone hidden" id="zone-exc">
-          <h3 class="sublegend">attention</h3>
-          <div id="pipe-exceptions" class="delivery"></div>
-        </div>
-        <div class="wzone hidden" id="zone-sched">
-          <h3 class="sublegend">scheduled <span class="count">next 60 min</span></h3>
-          <div id="jobs-sched" class="joblist"></div>
+        <div class="pipefact">
+          <span class="dval" id="pipe-what">&nbsp;</span>
+          <span class="dnote" id="pipe-note"></span>
         </div>
       </div>
     </section>
 
     <main class="grid">
+
+      <!-- ─── column 1: activity — queued CI, running, attention, the hour ───
+           Row-shaped data back in a column, where rows fit. Sections exist only
+           while they have rows; the shared budget yields schedule first, then
+           the queue, everything counted. -->
+      <section class="card" id="card-activity">
+        <h2 class="legend">activity</h2>
+        <h3 class="sublegend hidden" id="queued-legend">queued</h3>
+        <div id="jobs-queued" class="joblist"></div>
+        <h3 class="sublegend hidden" id="running-legend">running now</h3>
+        <div id="jobs-running" class="joblist"></div>
+        <h3 class="sublegend hidden" id="att-legend">attention</h3>
+        <div id="pipe-exceptions" class="delivery"></div>
+        <h3 class="sublegend hidden" id="sched-legend">scheduled <span class="count">next 60 min</span></h3>
+        <div id="jobs-sched" class="joblist"></div>
+      </section>
 
       <!-- ─── column 2: msa2 in depth — how full, and who is burning the box ─── -->
       <section class="card" id="card-host">

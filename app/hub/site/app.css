@@ -199,33 +199,22 @@ body {
 .workstrip .legend { margin-bottom: 14px; }
 .workstrip.collapsed { padding: 13px 22px 11px; }
 .workstrip.collapsed .legend { margin-bottom: 0; }
-.workstrip.collapsed .workzones { display: none; }
+.workstrip.collapsed .pipe { display: none; }
 .legend .ledger { display: none; flex: 0 0 auto; order: 2;
                   font-family: var(--mono); font-size: 11px; letter-spacing: 0;
                   text-transform: none; color: var(--dim); }
 .workstrip.collapsed .ledger { display: inline; }
-.workzones { display: flex; align-items: flex-start; }
-.wzone { flex: 1 1 0; min-width: 0; }
-/* The pipe is the flow's terminal instrument, so it is the strip's preferred
-   grower — wide enough for real titles on the change line — capped so a
-   lone-open pipe stays an instrument rather than a banner. */
-.wzone.pipezone { flex: 1 0 500px; max-width: 680px; }
-/* Hairline between VISIBLE zones only — the pipe is mid-flow now, so a
-   hidden predecessor must not gift the first visible zone a stray border. */
-.wzone:not(.hidden) ~ .wzone:not(.hidden) { border-left: 1px solid var(--rule);
-                  margin-left: 26px; padding-left: 26px; }
-.wzone .sublegend { margin: 0 0 6px; }
 /* An open strip is bought from the grid below it: the containers ranking
    yields its last two rows while the strip is up — same yield law the old
    shared column had, so the wall never clips silently at the bottom edge. */
-.work-open #cont-table tbody tr:nth-child(n+5) { display: none; }
+.work-open #cont-table tbody tr:nth-child(n+6) { display: none; }
 .work-open .trace { min-height: 84px; }
 .work-open #spark { min-height: 58px; }
 
 /* ── columns ──────────────────────────────────────────────────────────────── */
-/* Columns stretch to one height: two equal panels read as machined parts, where
+/* Columns stretch to one height: three equal panels read as machined parts, where
    ragged ones with a void under them read as a page that ran out of content. */
-.grid { flex: 1; display: grid; gap: 16px; grid-template-columns: 52fr 48fr;
+.grid { flex: 1; display: grid; gap: 16px; grid-template-columns: 27fr 38fr 35fr;
         align-items: stretch; }
 .card { background: var(--panel); border-radius: 14px; padding: 18px 22px 22px;
         box-shadow: inset 0 1px 0 rgba(255,255,255,.035); min-width: 0;
@@ -303,7 +292,7 @@ body {
    the agenda tallies' law: zero waiting is the good case, and a good 0 may
    never look like an empty phase. Hairline-separated from the track the way
    dialsets separate: input on one side, the walk on the other. */
-.piperow { display: grid; grid-template-columns: 52px 1fr; align-items: stretch; }
+.piperow { display: grid; grid-template-columns: 56px 1fr; align-items: start; }
 .hopper { display: flex; flex-direction: column; align-items: center;
           justify-content: space-between; padding-right: 12px; }
 .hopper b { font-weight: 400; font-size: 19px; line-height: 1; color: var(--ink-2);
@@ -312,21 +301,40 @@ body {
 .hopper span { font-family: var(--legend); font-weight: 600; font-size: 9px;
                letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
 .pipebody { border-left: 1px solid var(--rule); padding-left: 12px; min-width: 0; }
-.pipetrack { display: flex; gap: 3px; }
-.pipeseg { flex: 1 1 0; height: 8px; background: var(--well); border-radius: 2px;
-           overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.02); }
-.pipeseg i { display: block; height: 100%; width: 0; background: var(--live); }
-.pipeseg.done i { width: 100%; }
-/* The active station sits one step up the ink ladder — same register move as a
-   running jobrow's text (--ink-2 vs --ink-2's dim), not a hue. It also pulses. */
-.pipeseg.on i   { width: 100%; background: var(--ink-2); }
-.pipeseg.bad i  { width: 100%; background: var(--alarm); }
-.pipenames { display: flex; gap: 3px; margin-top: 6px; }
-.pipenames span { flex: 1 1 0; text-align: center; font-family: var(--legend);
-                  font-weight: 600; font-size: 10px; letter-spacing: .14em;
-                  text-transform: uppercase; color: var(--dim); }
-.pipenames span.on  { color: var(--ink); }
-.pipenames span.bad { color: var(--alarm); }
+/* The train, drawn as one and spanning the strip — "something is landing,
+   visibly" (Daniel). Wagons are HTML so they stretch full width and the
+   labels keep the legend register; the bars ride INSIDE the wagons as their
+   load. Only the locomotive is SVG (the rail-icon rule). Segment laws
+   unchanged: fill = progress register, hue = severity only, the active
+   wagon's load pulses, the loco goes under steam while anything moves. */
+.train { display: flex; align-items: flex-start; width: 100%; }
+.wagon { flex: 1 1 0; min-width: 0; position: relative; padding-bottom: 30px; }
+.wagon + .wagon, .locobox { margin-left: 16px; }
+.wagon + .wagon::before, .locobox::before {
+  content: ""; position: absolute; left: -16px; top: 9px;
+  width: 16px; height: 1.5px; background: var(--rule);
+}
+.wbody { height: 20px; background: var(--well);
+         border: 1.2px solid var(--rule); border-radius: 4px;
+         overflow: hidden; }
+.wfill { display: block; height: 100%; width: 0; background: var(--live); }
+.wwheel { position: absolute; top: 16px; width: 10px; height: 10px;
+          border-radius: 50%; background: var(--ground);
+          border: 1.2px solid var(--rule); }
+.wwheel.w1 { left: 10%; } .wwheel.w2 { left: calc(10% + 13px); }
+.wwheel.w4 { right: 10%; } .wwheel.w3 { right: calc(10% + 13px); }
+.wname { position: absolute; left: 0; right: 0; top: 32px; text-align: center;
+         font-family: var(--legend); font-weight: 600; font-size: 10.5px;
+         letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.wagon.on .wfill  { background: var(--ink-2); }
+.wagon.bad .wfill { background: var(--alarm); }
+.wagon.bad .wbody { border-color: var(--alarm); }
+.wagon.on .wname  { color: var(--ink); }
+.wagon.bad .wname { color: var(--alarm); }
+.locobox { flex: 0 0 auto; position: relative; }
+.locosvg { display: block; width: 78px; height: 30px; margin-top: -2px; }
+.locosvg rect, .locosvg circle { fill: none; stroke: var(--dim); stroke-width: 2.6; }
+.train.steam .locosvg rect, .train.steam .locosvg circle { stroke: var(--ink-2); }
 /* The change line: what is on the walk, and the active station's reading. */
 .pipefact { display: grid; grid-template-columns: 1fr auto; gap: 12px;
             align-items: baseline; padding: 8px 0 0; font-size: 14px; }
@@ -554,7 +562,7 @@ html.nocursor, html.nocursor * { cursor: none; }
   .pulse { animation: pulse 1.8s ease-in-out infinite; }
   /* The active station is the one place the pipe moves — same law as the job
      pulse: motion says "being worked on right now", never a hue. */
-  .pipeseg.on i { animation: segpulse 1.8s ease-in-out infinite; }
+  .wagon.on .wfill { animation: segpulse 1.8s ease-in-out infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
   .arc { transition: none; }
@@ -570,8 +578,8 @@ html.nocursor, html.nocursor * { cursor: none; }
 
 /* ── narrow: phone / nixmain window. The band unstacks first. ─────────────── */
 @media (max-width: 1400px) {
-  /* The open strip's zones wrap once the row runs out of width. */
-  .workzones { flex-wrap: wrap; gap: 14px 0; }
+  .grid { grid-template-columns: 1fr 1fr; }
+  #card-activity { grid-column: 1 / -1; }
 }
 @media (max-width: 900px) {
   /* A 92px column is a lot of a phone's width, and there is no wall-distance
@@ -587,9 +595,10 @@ html.nocursor, html.nocursor * { cursor: none; }
   .dials { gap: 18px; }
   .grid { grid-template-columns: 1fr; }
   .spine { padding: 14px 18px 11px; }
-  .workzones { flex-direction: column; }
-  .wzone.pipezone { flex: 0 0 auto; width: 100%; }
-  .wzone:not(.hidden) ~ .wzone:not(.hidden) { border-left: 0; margin-left: 0;
-                    padding-left: 0; border-top: 1px solid var(--rule);
-                    margin-top: 12px; padding-top: 12px; width: 100%; }
+  /* At arm's length the wagons compress hard: the loco steps off and the
+     labels drop a size so five stage names still clear each other. */
+  .locobox { display: none; }
+  .wagon + .wagon { margin-left: 10px; }
+  .wagon + .wagon::before { left: -10px; width: 10px; }
+  .wname { font-size: 9px; letter-spacing: .08em; }
 }
