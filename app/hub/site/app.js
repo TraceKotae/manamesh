@@ -597,7 +597,25 @@ function delivRow(box, { label, value, note = "", cls = "", pulse = false }) {
 const EXCEPTION_CAP = 2;
 
 const STATIONS = ["merge", "gate", "pull", "apply", "soak"];
-const LANDED_WARM_S = 30 * 60;   // a fresh landing keeps the pipe full this long
+const LANDED_WARM_S = 30 * 60;   // a fresh landing keeps the drawer open this long
+const DEFAULT_SOAK_S = 13 * 60;  // a hand-merge's settle window (the t1 soak class)
+
+// When did this box last SWALLOW a change? The train's KV drops foreign/inflight
+// the moment its chase verifies — long before anything a human calls the soak is
+// over (2026-08-04, Daniel: the drawer folded mid-soak and read as "nothing going
+// on") — so the renderer keeps its own clock: stamp every change of the applied
+// sha, in sessionStorage so it survives the ETag self-reload. A FRESH session
+// returns null for the sha it first sees — a rebooted wall must not invent a soak.
+function appliedChangedAt(applied) {
+  if (!applied) return null;
+  try {
+    const rec = JSON.parse(sessionStorage.getItem("appliedSha") || "null");
+    if (rec && rec.sha === applied) return rec.at;
+    sessionStorage.setItem("appliedSha",
+      JSON.stringify({ sha: applied, at: Date.now() / 1000 }));
+    return rec ? Date.now() / 1000 : null;
+  } catch { return null; }
+}
 
 // -> { seg: {station: {st: rest|done|on|bad, note?, fill?}}, change, exceptions }
 // One model for every state the walk can be in. Full-sha comparison only —
@@ -620,14 +638,28 @@ function pipelineModel(d) {
   const inStep = dep.applied && gh?.deploy_sha ? dep.applied === gh.deploy_sha : null;
   const inflight = train?.inflight ?? null;
   const foreign = !inflight ? train?.foreign ?? null : null;
+  // The hopper: the train's queue depth by label (ci-stats `prs.queue` —
+  // pin/t0/plain-t1, the exact label half of update-train.yaml's eligible()).
+  // Until the collector ships that field, prs.bot is the same approximation
+  // the old card called "queued".
+  const queue = prs ? prs.queue ?? prs.bot ?? null : null;
   const landed = (train?.landed ?? []).at(-1) ?? null;
   const landedAge = landed?.at != null ? Date.now() / 1000 - landed.at : null;
 
   // Is anything on the walk? CI + deploy state alone can say so — the pipe does
   // not need the train's say-so to see a hand-merge moving.
   const walking = !!(inflight || foreign || unverified > 0 || inStep === false || applying);
-  // Verified and still warm — the strip stays open for the victory lap.
-  const warm = !walking && !!landed && landedAge != null && landedAge < LANDED_WARM_S;
+  // The estate just swallowed a change: soak first (the train's own clock when
+  // it merged; the default class for a hand-merge), then the warm lap to 30 min.
+  const changedAt = appliedChangedAt(dep.applied);
+  const settleAge = changedAt != null ? Date.now() / 1000 - changedAt : null;
+  const landedFresh = !!landed && landedAge != null
+    && landedAge < (landed.min ?? 13) * 60;
+  const settling = !walking && (landedFresh
+    || (settleAge != null && settleAge < DEFAULT_SOAK_S));
+  const warm = !walking && !settling
+    && ((landedAge != null && landedAge < LANDED_WARM_S)
+      || (settleAge != null && settleAge < LANDED_WARM_S));
 
   // merge — the feeder.
   if (!train) seg.merge = { st: "rest", note: "train no data" };
@@ -688,10 +720,25 @@ function pipelineModel(d) {
     what = `${shortSha(gh?.main_sha) ?? "hand-merge"} · hand-merged`;
   } else if (walking) {
     what = shortSha(gh?.main_sha) ?? "change in flight";
+  } else if (settling) {
+    // The walk is done but the soak is NOT — the one state the first drawer
+    // folded on. Stations done, soak filling against the honest denominator.
+    for (const st of ["merge", "gate", "pull", "apply"]) seg[st] = { st: "done" };
+    const m = landedFresh ? landedAge : settleAge;
+    const M = landedFresh ? (landed.min ?? 13) * 60 : DEFAULT_SOAK_S;
+    seg.soak = { st: "on", fill: Math.min(100, (100 * m) / M),
+      note: `soak ${Math.floor(m / 60)} / ${Math.round(M / 60)} min` };
+    // worst/active were derived before this branch reshaped the segments, so
+    // the note is taken explicitly — an empty note here shipped once.
+    note = seg.soak.note;
+    what = landedFresh ? `#${landed.pr} ${trainTitle(landed.title)}`
+      : `${shortSha(dep.applied) ?? "?"} · landed`;
   } else if (warm) {
-    // Verified and still warm — the one state where a FULL bar is the reading.
+    // Soaked and verified — the full bar is the reading, for the rest of the lap.
     for (const s of STATIONS) if (seg[s].st === "rest") seg[s] = { st: "done" };
-    what = `landed ${fmtT(landed.at)} · #${landed.pr} ${trainTitle(landed.title)}`;
+    what = landedAge != null && landedAge < LANDED_WARM_S && landed
+      ? `landed ${fmtT(landed.at)} · #${landed.pr} ${trainTitle(landed.title)}`
+      : `landed ${fmtT(changedAt)} · ${shortSha(dep.applied) ?? "?"}`;
     cls = "rest";
     note = note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
   } else if (train?.stop) {
@@ -705,16 +752,13 @@ function pipelineModel(d) {
     note = note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
   }
 
-  // The hopper: the train's queue depth by label (ci-stats `prs.queue` —
-  // pin/t0/plain-t1, the exact label half of update-train.yaml's eligible()).
-  // Until the collector ships that field, prs.bot is the same approximation
-  // the old card called "queued".
-  const queue = prs ? prs.queue ?? prs.bot ?? null : null;
-
   const exceptions = exceptionRows(d, train, { ...gh, gitlab: d.ci?.gitlab });
-  // The drawer's spring: anything walking, warm, stopped or wrong holds the
-  // strip open; a truly quiet estate closes it to the ledger line below.
-  const busy = walking || warm || !!train?.stop || exceptions.length > 0;
+  // The drawer's spring, and the rule is Daniel's verbatim: if something,
+  // ANYTHING is running — a soak included — this is never collapsed. Walking,
+  // settling, warm, a stopped or draining train, faults, or a non-empty hopper
+  // (mergeable PRs waiting IS pending work) all hold it open.
+  const busy = walking || settling || warm || !!train?.stop || !!train?.draining
+    || exceptions.length > 0 || (queue ?? 0) > 0;
   const ledger = [
     train?.stop ? "train stopped" : "idle",
     queue != null ? `${queue} queued` : null,

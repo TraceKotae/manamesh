@@ -206,7 +206,10 @@ body {
 .workstrip.collapsed .ledger { display: inline; }
 .workzones { display: flex; align-items: flex-start; }
 .wzone { flex: 1 1 0; min-width: 0; }
-.wzone.pipezone { flex: 0 0 430px; }
+/* The pipe is the flow's terminal instrument, so it is the strip's preferred
+   grower — wide enough for real titles on the change line — capped so a
+   lone-open pipe stays an instrument rather than a banner. */
+.wzone.pipezone { flex: 1 0 500px; max-width: 680px; }
 /* Hairline between VISIBLE zones only — the pipe is mid-flow now, so a
    hidden predecessor must not gift the first visible zone a stray border. */
 .wzone:not(.hidden) ~ .wzone:not(.hidden) { border-left: 1px solid var(--rule);
@@ -300,17 +303,17 @@ body {
    the agenda tallies' law: zero waiting is the good case, and a good 0 may
    never look like an empty phase. Hairline-separated from the track the way
    dialsets separate: input on one side, the walk on the other. */
-.piperow { display: grid; grid-template-columns: 46px 1fr; align-items: stretch; }
+.piperow { display: grid; grid-template-columns: 52px 1fr; align-items: stretch; }
 .hopper { display: flex; flex-direction: column; align-items: center;
           justify-content: space-between; padding-right: 12px; }
-.hopper b { font-weight: 400; font-size: 17px; line-height: 1; color: var(--ink-2);
-            margin-top: -3px; }
+.hopper b { font-weight: 400; font-size: 19px; line-height: 1; color: var(--ink-2);
+            margin-top: -4px; }
 .hopper.none b { color: var(--dim); }
 .hopper span { font-family: var(--legend); font-weight: 600; font-size: 9px;
                letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
 .pipebody { border-left: 1px solid var(--rule); padding-left: 12px; min-width: 0; }
 .pipetrack { display: flex; gap: 3px; }
-.pipeseg { flex: 1 1 0; height: 7px; background: var(--well); border-radius: 2px;
+.pipeseg { flex: 1 1 0; height: 8px; background: var(--well); border-radius: 2px;
            overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.02); }
 .pipeseg i { display: block; height: 100%; width: 0; background: var(--live); }
 .pipeseg.done i { width: 100%; }
@@ -320,7 +323,7 @@ body {
 .pipeseg.bad i  { width: 100%; background: var(--alarm); }
 .pipenames { display: flex; gap: 3px; margin-top: 6px; }
 .pipenames span { flex: 1 1 0; text-align: center; font-family: var(--legend);
-                  font-weight: 600; font-size: 9px; letter-spacing: .14em;
+                  font-weight: 600; font-size: 10px; letter-spacing: .14em;
                   text-transform: uppercase; color: var(--dim); }
 .pipenames span.on  { color: var(--ink); }
 .pipenames span.bad { color: var(--alarm); }

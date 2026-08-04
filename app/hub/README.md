@@ -206,10 +206,19 @@ Since [[hub-work-drawer]] (2026-08-04, the same day [[hub-pipe-card]] unified th
 old workload/delivery pair) the work card is not a column but the estate's SECOND
 horizontal rollup, full width under the spine: the spine says whether the estate is
 well, the strip says what is moving. It is a **drawer**. Closed — nothing walking,
-running, queued, warm or wrong — it is its own engraved legend plus one mono ledger
-line (`idle · 3 queued · 1 waits on you · <sha> · pull HH:MM`), which deliberately
-keeps two contracts a fully hidden card would break: staleness needs somewhere
-visible to grey, and the resting facts have no other honest home. Open, its zones
+settling, running, queued in CI *or in the hopper*, draining, warm or wrong — it is
+its own engraved legend plus one mono ledger line
+(`idle · 0 queued · <sha> · pull HH:MM`), which deliberately keeps two contracts a
+fully hidden card would break: staleness needs somewhere visible to grey, and the
+resting facts have no other honest home. ⭐ The fold predicate does NOT trust KV
+presence alone: the train drops `foreign`/`inflight` the moment its chase verifies,
+long before the soak is over, and the drawer folding mid-soak read as "nothing going
+on" from the sofa — fundamentally wrong (Daniel, 2026-08-04, the day it shipped). So
+the renderer keeps a settle clock of its own: every change of the applied sha is
+stamped in sessionStorage (survives the self-reload; a fresh session treats its
+first-seen sha as old, so a rebooted wall never invents a soak), the pipe renders
+that soak filling against the honest denominator — the landed record's own class,
+or the 13-minute default for a hand-merge — and the warm lap follows to 30 minutes. Open, its zones
 sit side by side like dialsets, each existing only while it has rows, so the strip's
 height is the tallest zone, never the sum — and they read LEFT TO RIGHT as the flow
 of work (Daniel): queued CI waiting on the one serial runner, running CI, the hopper
