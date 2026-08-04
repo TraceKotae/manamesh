@@ -108,9 +108,9 @@ const DIALS = [
   { id: "cpu", host: "dials-msa2", name: "cpu" },
   { id: "ram", host: "dials-msa2", name: "memory" },
   { id: "temp", host: "dials-msa2", name: "temp" },
-  { id: "root", host: "dials-storage", name: "root" },
-  { id: "tank", host: "dials-storage", name: "tank" },
-  { id: "backups", host: "dials-storage", name: "backups" },
+  // One ring for all three pools — the worst fill wins the band (Daniel's
+  // 2026-08-04 shape); the caption names the winner, the notes line keeps the roll.
+  { id: "storage", host: "dials-msa2", name: "storage" },
 ];
 
 function buildDials() {
@@ -1056,46 +1056,58 @@ function renderAttention(exceptions) {
   }
 }
 
-// --- storage dials. tank renders POOL truth relayed from nas (nas_pool, written
-// by nas itself — statvfs through the NFS pseudo-root sees only the root
-// dataset: the "0 / 5.55T" bug). kopia_box may be a cached answer: that disk
-// only changes during the backup window, so last-known + age is honest while
-// the box sleeps.
-function poolDial(id, host, p) {
-  const total = p.used_b + p.avail_b;
-  const pct = total ? (100 * p.used_b) / total : null;
-  setDial(id, { pct, val: pct != null ? pct.toFixed(0) : "–", suf: "%",
-    abs: `${host} · ${tib(p.used_b)} / ${tib(total)} TB`, warn: 80, crit: 92 });
-}
-
-// Each dial names the host it lives on: these three disks sit on three different
-// machines, and "tank is filling up" means nothing without knowing that is the nas.
+// --- the storage ring. One ring in the band: the WORST fill of the three pools —
+// msa2 root / nas tank / kopia backups — with the caption naming the winner, host
+// first, because the pools live on three different machines and "tank is filling
+// up" means nothing without knowing that is the nas. tank renders POOL truth
+// relayed from nas (nas_pool, written by nas itself — statvfs through the NFS
+// pseudo-root sees only the root dataset: the "0 / 5.55T" bug). kopia_box may be
+// a cached answer: that disk only changes during the backup window, so last-known
+// + age is honest while the box sleeps.
 function renderStorage(d) {
-  const r = d.disks?.root;
-  setDial("root", { pct: r?.used_pct ?? null, val: r ? r.used_pct.toFixed(0) : "–", suf: "%",
-    abs: r ? `msa2 · ${gib(r.used_b)} / ${gib(r.total_b)} GB` : "no data", warn: 80, crit: 92 });
-
+  // Fixed slot order, so a missing source stays VISIBLE as `name ?` in the notes —
+  // the merged ring can only speak for one pool, and silence is how gaps would hide.
+  const slots = { root: null, tank: null, backups: null };
   const notes = [];
+
+  const r = d.disks?.root;
+  if (r?.used_pct != null) {
+    slots.root = { pct: r.used_pct,
+      abs: `msa2 root · ${gib(r.used_b)} / ${gib(r.total_b)} GB` };
+  }
+
   const np = d.nas_pool;
   if (np?.root) {
-    poolDial("tank", "nas", np.root);
+    const total = np.root.used_b + np.root.avail_b;
+    if (total) slots.tank = { pct: (100 * np.root.used_b) / total,
+      abs: `nas tank · ${tib(np.root.used_b)} / ${tib(total)} TB` };
     const sets = (np.datasets ?? [])
       .filter((x) => x.used_b >= 2 ** 30)
       .sort((a, b) => b.used_b - a.used_b).slice(0, 3)
       .map((x) => `${x.name} ${x.used_b >= 0.995 * 2 ** 40 ? `${tib(x.used_b)}T` : `${gib(x.used_b)}G`}`);
     if (sets.length) notes.push(`tank: ${sets.join(" · ")}`);
-  } else {
-    setDial("tank", { pct: null, val: "–", abs: "pool stats pending" });
   }
 
   const kb = d.kopia_box;
   if (kb?.root) {
-    poolDial("backups", "kopia", kb.root);
-    // A live box needs no note — the dial already carries its number. Say something
-    // only when the answer is cached because the box is asleep.
+    const total = kb.root.used_b + kb.root.avail_b;
+    if (total) slots.backups = { pct: (100 * kb.root.used_b) / total,
+      abs: `kopia backups · ${tib(kb.root.used_b)} / ${tib(total)} TB` };
+    // A live box needs no note — the numbers speak. Say something only when the
+    // answer is cached because the box is asleep.
     if (!kb.live) notes.push(`backups box asleep · data ${agoStr(kb.fetched_at)}`);
+  }
+
+  const pools = Object.values(slots).filter(Boolean);
+  if (pools.length) {
+    const worst = pools.reduce((a, b) => (b.pct > a.pct ? b : a));
+    setDial("storage", { pct: worst.pct, val: worst.pct.toFixed(0), suf: "%",
+      abs: worst.abs, warn: 80, crit: 92 });
+    notes.unshift(Object.entries(slots)
+      .map(([n, p]) => (p ? `${n} ${p.pct.toFixed(0)}%` : `${n} ?`))
+      .join(" · "));
   } else {
-    setDial("backups", { pct: null, val: "–", abs: "no data yet" });
+    setDial("storage", { pct: null, val: "–", abs: "no data yet", warn: 80, crit: 92 });
   }
   $("disk-notes").innerHTML = notes.map(esc).join("  —  ") || "&nbsp;";
 }

@@ -128,7 +128,6 @@ body {
 /* Band dials are the 3-metre read; storage is the 1-metre read. Size is the hierarchy. */
 .dial { --size: clamp(102px, 8.6vw, 146px); display: flex; flex-direction: column;
         align-items: center; gap: 10px; }
-.dials.wide .dial { --size: clamp(84px, 6.2vw, 106px); }
 
 .face { position: relative; width: var(--size); height: var(--size); }
 .face svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
