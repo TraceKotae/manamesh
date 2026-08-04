@@ -18,6 +18,7 @@ What the hub's "msa2 job board" card renders from this:
     because they belong beside the running jobs at the same 10 s cadence.
   * storage truth relayed from the other boxes: nas_pool (nas writes it onto the
     tank it exports) and kopia_box (polled over the mesh, cached across its sleep)
+  * backups: per-job last-success stamps (the home screen's "oldest backup" line)
   * containers: total/unhealthy + the top consumers by CPU right now
 
 ⭐ The tank probe MUST be an external subprocess with a timeout: os.statvfs() on a
@@ -64,6 +65,11 @@ NETLAT = "/var/lib/netlat/latest.json"
 # APPLIED, what is staged behind a reboot, what was quarantined. Plain local files on
 # NVMe — none of the frozen-NFS discipline the /tank reads need.
 DEPLOY_STATE = "/var/lib/manamesh/state"
+# Per-job last-success stamps, touched by the kopia-backup-<svc> units on a clean
+# window (hosts/msa2/backups.nix; mtime IS the record, and survives reboots the way
+# ExecMainExitTimestamp does not). The job list arrives baked into the wrapper from
+# modules/backup-jobs.nix (MANAMESH_BACKUP_JOBS) so it can never drift from the table.
+BACKUP_STAMPS = "/var/lib/kopia-backup-stamps"
 TOP_N = 8
 
 # The units the job board watches. Names, not patterns, so a rename shows up as a
@@ -449,6 +455,28 @@ def deploy_state() -> dict:
             "quarantined": _state_file("quarantined")}
 
 
+def backup_stamps(degraded: list[str]) -> dict | None:
+    """Last-success epoch per backup job from the stamp files; null = no stamp yet.
+
+    Every table job appears, stamped or not — a job that never succeeds since stamps
+    began (or a brand-new job) stays visibly null instead of silently absent. Epochs
+    stay epochs: naming the oldest, the hue, the wording are the page's job. The
+    Gatus seam (backups_nightly + its heartbeat) stays the pager; this is the wall's
+    read of the same night.
+    """
+    names = os.environ.get("MANAMESH_BACKUP_JOBS", "").split()
+    if not names:
+        degraded.append("backup job list unbaked (MANAMESH_BACKUP_JOBS empty)")
+        return None
+    jobs: dict[str, int | None] = {}
+    for name in names:
+        try:
+            jobs[name] = int(os.stat(f"{BACKUP_STAMPS}/{name}").st_mtime)
+        except OSError:
+            jobs[name] = None
+    return {"jobs": jobs}
+
+
 def kopia_box(degraded: list[str]) -> dict | None:
     """The backup box's disk numbers: live when awake, cached while it sleeps.
 
@@ -536,6 +564,7 @@ def snapshot() -> dict:
         "deploy": deploy_state(),
         "units": units,
         "kopia_active": kopia_active(),
+        "backups": backup_stamps(degraded),
         "timers": list_timers(degraded),
         "omada_age_s": omada_age,
         "containers": collect_containers(degraded),

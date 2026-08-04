@@ -59,6 +59,11 @@ let
         # The first full /tank/nextcloud (647G) is hours by design (run by hand); nightly
         # incrementals are minutes. No ceiling.
         TimeoutStartSec = "infinity";
+        # Shared by all nine job units: the per-job last-success stamps (mtime IS the
+        # record). A unit's ExecMainExitTimestamp does not survive a reboot, so the
+        # "when did this job last succeed" datum needs a file. hoststats ships the
+        # stamps; the hub names the oldest.
+        StateDirectory = "kopia-backup-stamps";
       };
       script = ''
         set -uo pipefail
@@ -120,6 +125,11 @@ let
         done
         ${nasTrigger}
         if [ "$rc" -ne 0 ]; then echo "ERROR: one or more ${svc} snapshots FAILED" >&2; fi
+        # Success stamp: the WHOLE job (every msa2 path, and the nas half if any) in one
+        # clean window. Failure paths leave the old mtime standing — staleness is the signal.
+        if [ "$rc" -eq 0 ]; then
+          touch /var/lib/kopia-backup-stamps/${svc} || echo "WARNING: could not write the ${svc} success stamp" >&2
+        fi
         # trap restarts the pod(s) on exit regardless of rc.
         exit $rc
       '';

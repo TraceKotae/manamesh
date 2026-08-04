@@ -1112,6 +1112,34 @@ function renderStorage(d) {
   $("disk-notes").innerHTML = notes.map(esc).join("  —  ") || "&nbsp;";
 }
 
+// --- the backups line. ONE fact, the oldest last-success across the nightly kopia
+// jobs (Daniel's 2026-08-04 shape: one date, never a table). Stamps are touched by
+// the job units themselves on a clean window (hosts/msa2/backups.nix) and ship as
+// per-job epochs; null = no stamp yet, which is a brand-new job or a fresh stamp
+// dir — visible either way, never silently absent. Hue follows the 26h dead-man
+// shape (the backups_nightly heartbeat): one silent night runs hot, two go bad.
+// Gatus stays the pager; this line is the wall's read of the same night.
+function renderBackups(d) {
+  const el = $("backup-note");
+  const jobs = d.backups?.jobs ?? {};
+  const stamped = Object.entries(jobs).filter(([, t]) => t != null);
+  const missing = Object.entries(jobs).filter(([, t]) => t == null).map(([n]) => n);
+  if (!Object.keys(jobs).length) { el.innerHTML = "&nbsp;"; return; }
+  if (!stamped.length) {
+    // Day one: stamps accrue from the next nightly window. No hue — severity would
+    // be a lie when there is nothing to age, and the heartbeat guards real misses.
+    el.innerHTML = esc("backups · no stamps yet · records accrue from the next nightly window");
+    return;
+  }
+  const [svc, t] = stamped.reduce((a, b) => (b[1] < a[1] ? b : a));
+  const iso = new Date(t * 1000).toISOString();
+  const h = ageSeconds(iso) / 3600;
+  const cls = h >= 50 ? "bad" : h >= 26 ? "hot" : "";
+  let html = `<span${cls ? ` class="${cls}"` : ""}>${esc(`backups · oldest ${svc} · ${agoStr(iso)}`)}</span>`;
+  if (missing.length) html += ` <span class="hot">${esc(`· no stamp yet: ${missing.join(", ")}`)}</span>`;
+  el.innerHTML = html;
+}
+
 async function pollHost() {
   try {
     const d = await getJSON("/api/host");
@@ -1134,6 +1162,7 @@ async function pollHost() {
       : `<span class="bad">tank frozen — nas down?</span>`);
 
     renderStorage(d);
+    renderBackups(d);
     const model = pipelineModel(d);
     setAge(["card-work", "card-activity"], "work-age", d.collected_at, 90);
     renderPipeline(model);

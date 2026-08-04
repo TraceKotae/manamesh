@@ -14,10 +14,16 @@ let
 
   src = ./hoststats;
 
+  # The backup job table is the single source of truth (modules/backup-jobs.nix); bake
+  # the list at eval — the backup-reporter idiom — so the stamps this collector reports
+  # can never drift from the units backups.nix actually generates.
+  backupJobs = lib.concatStringsSep " " (lib.attrNames config.manamesh.backups.jobs);
+
   hoststats = pkgs.runCommand "hoststats"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       install -Dm755 ${src}/hoststats.py $out/bin/hoststats
       wrapProgram $out/bin/hoststats \
+        --set MANAMESH_BACKUP_JOBS "${backupJobs}" \
         --prefix PATH : ${lib.makeBinPath [ pkgs.python3 pkgs.docker pkgs.systemd pkgs.coreutils ]}
     '';
 in
