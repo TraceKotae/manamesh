@@ -72,20 +72,43 @@ jobs:
   # Secret-less tofu gate: broken HCL must never reach `deploy`, because the Pi now
   # auto-applies it (ADR-0022). fmt/validate need no token and no state — sops
   # decrypts at host activation, and tofu state lives on the Pi, not here.
-  # setup-opentofu downloads a static binary (works on the NixOS runner; unzip for
-  # its extraction is on the job PATH — nixci modules/ci-runner.nix).
+  #
+  # tofu comes from the flake's OWN pinned nixpkgs, never a run-time download.
+  # setup-opentofu fetched a static binary from get.opentofu.org mid-gate, and that
+  # fetch is what actually broke: unreachable 2026-07-31 (twice, ETIMEDOUT/ENETUNREACH)
+  # and silently off-PATH 2026-07-28 (exit 127) — 3 of the 4 tofu-gate failures in the
+  # 1000 runs since 2026-07-23. A gate job is the safety boundary: when it fails on a
+  # green commit, the deploy FF parks until a human notices. Same `nix shell` idiom as
+  # tasks-lint/gatus-config, but `--inputs-from .` resolves nixpkgs from THIS repo's
+  # flake.lock — so the gate's tofu (26.05 → 1.11.8; both roots need >= 1.6) moves only
+  # by a reviewed lockfile bump, where the old `tofu_version: latest` floated silently.
+  # Warm cost ~0.15s per call; the store path is already there from `nix flake check`.
+  #
+  # STILL A RUN-TIME DOWNLOAD: `tofu init` installs providers from
+  # registry.opentofu.org (the 4th failure, 2026-08-01). nixpkgs cannot supply them —
+  # no netbird provider exists there and its cloudflare is v5 against our ~> 4.0 pin —
+  # so that half needs a plugin cache: docs/tasks/tofu-gate-provider-cache.md.
   tofu-check:
     name: tofu validate
     runs-on: ${{ inputs.runner || 'nixci' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
-      - run: tofu -chdir=netbird fmt -check
-      - run: tofu -chdir=netbird init -backend=false
-      - run: tofu -chdir=netbird validate
-      - run: tofu -chdir=dns fmt -check
-      - run: tofu -chdir=dns init -backend=false
-      - run: tofu -chdir=dns validate
+      - uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31.11.0
+        if: (inputs.runner || 'nixci') == 'ubuntu-latest'
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      # One step, one `tofu()` wrapper — the idiom gatus-config already uses for yq.
+      # `set -x` keeps each command visible in the log, as the six separate steps were.
+      - run: |
+          set -eux
+          tofu() { nix shell --inputs-from . nixpkgs#opentofu --command tofu "$@"; }
+          tofu -chdir=netbird fmt -check
+          tofu -chdir=netbird init -backend=false
+          tofu -chdir=netbird validate
+          tofu -chdir=dns fmt -check
+          tofu -chdir=dns init -backend=false
+          tofu -chdir=dns validate
 
   # ADR-0009's stated guard, implemented (2026-07-22): every file at a sops-managed
   # path — the `.sops.yaml` classes `secrets/**/*.yaml` + `app/**/secrets.yaml` — must
