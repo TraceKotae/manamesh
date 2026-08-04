@@ -317,7 +317,7 @@ async function pollEstate() {
 // what that card was saying one column over while spending the shared column
 // budget the queue draws from. Load pressure is the containers card's job. The
 // on-demand lanes the rule stood in for (whisper, kokoro) are owed probes that
-// name the work instead — deferred, see KNOWN-DEFERRED-TODOS.md.
+// name the work instead — queued as docs/tasks/hub-lane-probes.md.
 const TIMERS = {
   // major — can slow the box / pauses services; these render.
   "nix-gc.timer": { label: "nix store cleanup", impact: "frees old generations", major: true },
@@ -433,6 +433,9 @@ function jobRows(d) {
   // work, not idleness. GitLab reports the JOB name where it has one — "build-
   // whisper" says which service is rebuilding, which a pipeline number does not.
   for (const r of d.ci?.github?.running ?? []) {
+    // The gate run renders on the pipe (the gate station pulses), not here —
+    // one fact, one instrument. Branch runs and other workflows are plain work.
+    if (r.name === "flake-check" && r.branch === "main") continue;
     running.push({ label: `${r.name} · ${r.branch ?? "?"}`,
       impact: r.queued ? "queued" : "github" });
   }
@@ -466,12 +469,13 @@ function jobRows(d) {
   return { running, queue };
 }
 
-// The whole column is one budget. A 1080p wall fits about this many rows across the
-// two cards, measured with the preview harness rather than guessed — and the queue is
-// what gives way, because "a backup runs at 03:05" outranks nothing on a panel that
-// is simultaneously saying the train has stopped and a build failed. Never below
-// three: a schedule that collapses to nothing has stopped answering its own question.
-const COLUMN_ROWS = 13;
+// The whole card is one budget. A 1080p wall fits about this many rows, measured
+// with the preview harness rather than guessed — and the queue is what gives way,
+// because "a backup runs at 03:05" outranks nothing on a panel that is
+// simultaneously saying the train has stopped and a build failed. Never below
+// three: a schedule that collapses to nothing has stopped answering its own
+// question. Unification returned the second card's chrome to this budget.
+const COLUMN_ROWS = 14;
 const QUEUE_FLOOR = 3;
 const RUNNING_CAP = 6;
 
@@ -524,13 +528,18 @@ function renderJobs(d, deliveryCount) {
     : "");
 }
 
-// --- the delivery card: where a change is between "merged" and "on the wall".
+// --- the pipe: the walk every change takes, hand-merged or train-merged.
 //
-// Three standing rows — the train that merges it, the CI gate that fast-forwards
-// `deploy`, and the hosts that pull it — plus one row per exception, each of which
-// erases itself when it clears. Everything here rides /api/host: hoststats relays
-// ci-stats (GitHub + GitLab) and kestra-stats (the train's KV state), and reads its
-// own deploy-loop state files.
+// Five stations, engraved in index.html the way a dial's scale is: merge (the
+// feeder — the train's queue and its stop flag), gate (flake-check on main;
+// `deploy` fast-forwards only after it passes), pull (the hosts' 5-min timer),
+// apply (deploy-apply on the box), soak (the train's verification clock). The
+// payload only LIGHTS stations — done / on (pulsing) / bad — so the card never
+// invents a state string for who merged: a hand-merge walks the same stations
+// as a train merge and renders as the same object with a different name on the
+// change line. The stop flag is a fact about the FEEDER, never about the walk —
+// a hand-merge keeps moving while the train is off, and the pipe shows both at
+// once, which the old three-row card could not.
 //
 // ⭐ Built with createElement + CSSOM, never innerHTML carrying `style="…"`: the pod's
 // CSP is `style-src 'self'` with no 'unsafe-inline', which DROPS parsed inline style
@@ -571,91 +580,133 @@ function delivRow(box, { label, value, note = "", cls = "", pulse = false }) {
   return row;
 }
 
-// The soak bar is a BAR, never a ring: a soak reaching 100% means the landing is
-// VERIFIED, which is good — and in this panel's language a full ring is always bad.
-// It borrows the minute bar's exact register (2 px, --live) so it reads as the same
-// kind of object: time passing, not capacity filling.
-function soakBar(box, pct) {
-  const wrap = document.createElement("div");
-  wrap.className = "soak";
-  const fill = document.createElement("i");
-  fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-  wrap.appendChild(fill);
-  box.appendChild(wrap);
-}
-
-// The card is built as a LIST first and rendered second, so the page can count its
-// rows before laying out the column above it. Three standing rows (train / ci /
-// hosts), then exceptions — and exceptions are capped, because a wall panel that
-// prints eight problems has stopped being readable at three metres.
+// Exceptions are capped, because a wall panel that prints eight problems has
+// stopped being readable at three metres.
 const EXCEPTION_CAP = 3;
 
-function trainRow(train, prs) {
-  if (!train) return { label: "train", value: "no data", cls: "stale" };
-  if (train.stop) {
-    // The stop flag does NOT fail the flow — its Gatus heartbeat still pushes green —
-    // so this panel is genuinely the first place a stopped train becomes visible.
-    return { label: "train", value: "STOPPED", cls: "bad", note: "clear the KV flag" };
-  }
-  if (train.inflight) {
-    const soak = train.inflight.soak_min || 13;
-    const age = train.inflight.at ? mins(train.inflight.at) : 0;
-    return { label: "train", pulse: true, soak: (age / soak) * 100,
-      value: `#${train.inflight.pr} ${trainTitle(train.inflight.title)}`,
-      note: `soak ${Math.floor(age)} / ${soak} min` };
-  }
-  if (train.foreign) {
-    const age = train.foreign.at ? mins(train.foreign.at) : 0;
-    return { label: "train", pulse: true, value: "your merge — chasing it",
-      note: `${Math.floor(age)} min` };
-  }
-  const queued = prs?.bot ?? null;
-  return { label: "train", value: queued ? `idle · ${queued} queued` : "idle",
-    note: prs ? (prs.waiting ? `${prs.waiting} waits on you` : "queue clear") : "" };
-}
+const STATIONS = ["merge", "gate", "pull", "apply", "soak"];
+const LANDED_WARM_S = 30 * 60;   // a fresh landing keeps the pipe full this long
 
-function ciRow(gh) {
-  if (!gh || gh.ok == null) return { label: "ci", value: "no data", cls: "stale" };
-  const fails = gh.failing ?? [];
-  if (fails.length) {
-    const f = fails[0];
-    return { label: "ci", cls: "bad", value: `${f.name} failed · ${f.branch}`,
-      note: fails.length > 1 ? `+${fails.length - 1} more`
-        : agoStr(new Date(f.at * 1000).toISOString()) };
-  }
-  // `deploy` is fast-forwarded to `main` only after flake-check passes, so a gap here
-  // is either a run in flight or a merge that never got its verdict.
-  const gap = gh.unverified;
-  if (gap) {
-    return { label: "ci", value: `${gap} commit${gap > 1 ? "s" : ""} unverified`,
-      note: (gh.running ?? []).some((r) => r.branch === "main") ? "checking now" : "waiting" };
-  }
-  return { label: "ci", value: "in step", note: `${gh.ok} green` };
-}
-
-function hostsRow(d, gh) {
+// -> { seg: {station: {st: rest|done|on|bad, note?, fill?}}, change, exceptions }
+// One model for every state the walk can be in. Full-sha comparison only —
+// never hand-expand or match on a short sha (a staged-watcher once looped
+// forever on a guessed long form).
+function pipelineModel(d) {
+  const gh = d.ci?.github;
+  const train = d.kestra_jobs?.train;
   const dep = d.deploy ?? {};
-  const nextPull = (d.timers ?? []).find((t) => t.unit === "manamesh-deploy-pull.timer")?.next;
-  // Full-sha comparison only. Never hand-expand or match on a short sha — a
-  // staged-watcher once looped forever on a guessed long form.
-  const inStep = dep.applied && gh?.deploy_sha ? dep.applied === gh.deploy_sha : null;
+  const prs = gh?.prs;
   const applying = d.units?.deploy_apply === "active";
-  const when = nextPull ? `pull ${fmtT(nextPull)}` : "no timer";
-  return { label: "hosts", pulse: applying, value: shortSha(dep.applied) ?? "unknown",
-    note: applying ? "applying now"
-      : inStep === true ? `in step · ${when}`
-        : inStep === false ? `update pending · ${when}` : when };
+  const nextPull = (d.timers ?? []).find((t) => t.unit === "manamesh-deploy-pull.timer")?.next;
+  const pullNote = nextPull ? `pull ${fmtT(nextPull)}` : "no timer";
+
+  const seg = {};
+  for (const s of STATIONS) seg[s] = { st: "rest" };
+
+  const unverified = gh?.unverified ?? 0;
+  const failMain = (gh?.failing ?? []).filter((f) => f.branch === "main");
+  const inStep = dep.applied && gh?.deploy_sha ? dep.applied === gh.deploy_sha : null;
+  const inflight = train?.inflight ?? null;
+  const foreign = !inflight ? train?.foreign ?? null : null;
+  const landed = (train?.landed ?? []).at(-1) ?? null;
+  const landedAge = landed?.at != null ? Date.now() / 1000 - landed.at : null;
+
+  // Is anything on the walk? CI + deploy state alone can say so — the pipe does
+  // not need the train's say-so to see a hand-merge moving.
+  const walking = !!(inflight || foreign || unverified > 0 || inStep === false || applying);
+
+  // merge — the feeder.
+  if (!train) seg.merge = { st: "rest", note: "train no data" };
+  else if (train.stop) seg.merge = { st: "bad", note: "train stopped · clear the KV flag" };
+  else if (walking) seg.merge = { st: "done" };
+
+  // gate — flake-check on main; a red main run is a red gate.
+  if (failMain.length) {
+    seg.gate = { st: "bad", note: `${failMain[0].name} failed` +
+      (failMain.length > 1 ? ` +${failMain.length - 1}` : "") };
+  } else if (unverified > 0) {
+    const run = (gh?.running ?? []).find((r) => r.branch === "main" && r.name === "flake-check");
+    seg.gate = { st: "on", note: `${unverified} at gate · ` +
+      (run ? (run.queued ? "queued" : "checking") : "waiting") };
+  } else if (walking) seg.gate = { st: "done" };
+
+  // pull + apply — the hosts' half, off deploy-pull's own state files.
+  if (dep.quarantined) {
+    if (walking) seg.pull = { st: "done" };
+    seg.apply = { st: "bad",
+      note: `quarantined ${shortSha(dep.quarantined)} · journalctl deploy-apply` };
+  } else if (applying) {
+    seg.pull = { st: "done" };
+    seg.apply = { st: "on", note: "applying now" };
+  } else if (walking && inStep === false) {
+    seg.pull = { st: "on", note: pullNote };
+  } else if (walking && inStep === true) {
+    seg.pull = { st: "done" };
+    seg.apply = { st: "done" };
+  }
+
+  // soak — the train's verification clock. An inflight PR states its class; a
+  // hand-merge shows elapsed alone rather than an invented denominator.
+  if (walking && inStep === true && !dep.quarantined && !applying) {
+    if (inflight) {
+      const soakMin = inflight.soak_min || 13;
+      const m = inflight.at ? mins(inflight.at) : 0;
+      seg.soak = { st: "on", fill: Math.min(100, (m / soakMin) * 100),
+        note: `soak ${Math.floor(m)} / ${soakMin} min` };
+    } else if (foreign && foreign.at) {
+      seg.soak = { st: "on", note: `soaking · ${Math.floor(mins(foreign.at))} min` };
+    }
+  }
+
+  // The change line: WHO is on the walk, and the loudest station's reading.
+  // Identity is an attribute here, never a state of its own. Among red
+  // stations the FURTHEST-ALONG one speaks — a quarantine is more concrete
+  // damage than a stopped feeder, and the labels name the rest in red anyway.
+  const worst = STATIONS.map((s) => seg[s]).reverse().find((x) => x.st === "bad");
+  const active = STATIONS.map((s) => seg[s]).find((x) => x.st === "on");
+  let what;
+  let cls = "";
+  let note = worst?.note ??
+    (inflight && seg.soak.st === "on" ? seg.soak.note : active?.note) ?? "";
+  if (inflight) {
+    what = `#${inflight.pr} ${trainTitle(inflight.title)}`;
+  } else if (foreign) {
+    what = `${shortSha(gh?.main_sha) ?? "hand-merge"} · hand-merged`;
+  } else if (walking) {
+    what = shortSha(gh?.main_sha) ?? "change in flight";
+  } else if (landed && landedAge != null && landedAge < LANDED_WARM_S) {
+    // Verified and still warm — the one state where a FULL bar is the reading.
+    for (const s of STATIONS) if (seg[s].st === "rest") seg[s] = { st: "done" };
+    what = `landed ${fmtT(landed.at)} · #${landed.pr} ${trainTitle(landed.title)}`;
+    cls = "rest";
+    note = note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
+  } else if (train?.stop) {
+    what = "train stopped";
+    note = "clear the KV flag";
+  } else {
+    // The hopper carries the queue depth now; the line keeps only what is
+    // Daniel-actionable.
+    what = `idle${prs?.waiting ? ` · ${prs.waiting} waits on you` : ""}`;
+    cls = "rest";
+    note = note || `${shortSha(dep.applied) ?? "?"} · ${pullNote}`;
+  }
+
+  // The hopper: the train's queue depth by label (ci-stats `prs.queue` —
+  // pin/t0/plain-t1, the exact label half of update-train.yaml's eligible()).
+  // Until the collector ships that field, prs.bot is the same approximation
+  // the old card called "queued".
+  const queue = prs ? prs.queue ?? prs.bot ?? null : null;
+
+  return { seg, queue, change: { what, note, cls, bad: !!worst },
+    exceptions: exceptionRows(d, train, { ...gh, gitlab: d.ci?.gitlab }) };
 }
 
 // Everything that is only true when something is wrong, worst first — the cap below
-// keeps the head of this list, so the order IS the priority.
+// keeps the head of this list, so the order IS the priority. A quarantined sha is
+// NOT here: it is the apply station gone red, not a fact beside the walk.
 function exceptionRows(d, train, gh) {
   const rows = [];
   const dep = d.deploy ?? {};
-  if (dep.quarantined) {
-    rows.push({ label: "quarantine", value: shortSha(dep.quarantined) ?? "yes",
-      cls: "bad", note: "journalctl deploy-apply" });
-  }
   // ADR-0061 §1 — a build-input landing owes a pin/<svc>. Until it arrives the repo
   // says one image and the pod runs another, and nothing else on this panel says so.
   for (const w of train?.await_pins ?? []) {
@@ -685,23 +736,32 @@ function exceptionRows(d, train, gh) {
   return rows;
 }
 
-function deliveryRows(d) {
-  const gh = d.ci?.github;
-  const rows = [trainRow(d.kestra_jobs?.train, gh?.prs), ciRow(gh), hostsRow(d, gh)];
-  const exc = exceptionRows(d, d.kestra_jobs?.train, { ...gh, gitlab: d.ci?.gitlab });
-  rows.push(...exc.slice(0, EXCEPTION_CAP));
-  if (exc.length > EXCEPTION_CAP) {
-    rows.push({ label: "", value: `+${exc.length - EXCEPTION_CAP} more`, cls: "warn" });
+function renderPipeline(m) {
+  const hop = $("queue-n").parentElement;
+  hop.className = `hopper${m.queue ? "" : " none"}`;
+  $("queue-n").textContent = m.queue ?? "–";
+  for (const s of STATIONS) {
+    const st = m.seg[s].st;
+    const el = $(`seg-${s}`);
+    el.className = `pipeseg${st === "rest" ? "" : ` ${st}`}`;
+    // Only the soak carries a fractional fill; clearing the inline width lets
+    // the state classes (done/on/bad = 100%) take over everywhere else.
+    el.firstElementChild.style.width = m.seg[s].fill != null
+      ? `${Math.max(0, Math.min(100, m.seg[s].fill))}%` : "";
+    $(`lbl-${s}`).className = st === "on" ? "on" : st === "bad" ? "bad" : "";
   }
-  return rows;
-}
+  const line = $("pipe-what").parentElement;
+  line.className = `pipefact${m.change.bad ? " bad" : ""}`;
+  $("pipe-what").className = `dval${m.change.cls ? ` ${m.change.cls}` : ""}`;
+  $("pipe-what").textContent = m.change.what;
+  $("pipe-note").textContent = m.change.note;
 
-function renderDelivery(rows) {
-  const box = $("deliv-rows");
+  const box = $("pipe-exceptions");
   box.textContent = "";
-  for (const r of rows) {
-    delivRow(box, r);
-    if (r.soak != null) soakBar(box, r.soak);
+  for (const r of m.exceptions.slice(0, EXCEPTION_CAP)) delivRow(box, r);
+  if (m.exceptions.length > EXCEPTION_CAP) {
+    delivRow(box, { label: "", value: `+${m.exceptions.length - EXCEPTION_CAP} more`,
+      cls: "warn" });
   }
 }
 
@@ -771,14 +831,14 @@ async function pollHost() {
       : `<span class="bad">tank frozen — nas down?</span>`);
 
     renderStorage(d);
-    // Delivery is built first so the workload card knows how many rows it left over:
-    // the two share one column, and when the panel has something urgent to say the
-    // schedule is what yields the space.
-    const delivery = deliveryRows(d);
-    setAge(["card-jobs"], "jobs-age", d.collected_at, 90);
-    renderJobs(d, delivery.length);
-    setAge(["card-delivery"], "deliv-age", d.collected_at, 90);
-    renderDelivery(delivery);
+    // The pipe is built first so the schedule knows how many rows it left over:
+    // the card is one budget, and when the panel has something urgent to say the
+    // schedule is what yields the space. The pipe block is a fixed ~3 rows'
+    // worth (track + names + change line); exceptions add theirs.
+    const model = pipelineModel(d);
+    setAge(["card-work"], "work-age", d.collected_at, 90);
+    renderPipeline(model);
+    renderJobs(d, 3 + Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
 
     const c = d.containers ?? {};
     $("cont-count").innerHTML = c.total != null
@@ -794,8 +854,7 @@ async function pollHost() {
     markUp("host");
   } catch {
     markStale(["set-msa2", "card-host"], "host-age", "unreachable");
-    markStale(["card-jobs"], "jobs-age", "unreachable");
-    markStale(["card-delivery"], "deliv-age", "unreachable");
+    markStale(["card-work"], "work-age", "unreachable");
     markDown("host");
   }
 }

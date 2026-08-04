@@ -2,11 +2,11 @@
 
 The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and equally
 usable from any `acc_hub` browser: clock (Berlin — hosts run UTC, humans don't) + Gatus
-estate rollup, the **workload card** (running now on top — pulsing, EMPTY when idle —
-fed by the load-relevant queue below it, and since 2026-08-02 by both CI systems too;
-an unlisted timer self-surfaces amber rather than hide), the **delivery card** (where a
-change is between "merged" and "on the wall": the update train, the CI gate on
-`deploy`, and the hosts' next pull), msa2 vitals, estate storage truth
+estate rollup, the **work card** (the pipe — the walk every change takes from merge to
+verified, hand-merged or train-merged, with the train's hopper count at its entry —
+then exceptions, running-now, and the load-relevant schedule; since 2026-08-02 both CI
+systems count as work too, and an unlisted timer self-surfaces amber rather than
+hide), msa2 vitals, estate storage truth
 (msa2 root · nas tank pool · kopia backup pool, the latter cached across the box's
 sleep), and the Omada network card. Hand-rolled static page in the ADR-0058 games
 mold — vanilla JS, no build step, no upstream, no update lane (`site/` is the whole
@@ -198,11 +198,15 @@ what rings mean here: a game pod's cpu and memory against **its own cgroup ceili
 closed ring is a server being throttled or nearly OOM-killed. `status.html` keeps Gatus's
 own look — it is upstream software, not ours to restyle.
 
-### the work column: workload, then delivery
+### the work card: the hopper, the pipe, then the day
 
-Column one answers two questions, so it holds two cards.
+Column one is ONE card since [[hub-pipe-card]] (2026-08-04): the pipe on top — where
+a change is — then exceptions, then running-now, then the schedule. Unifying the old
+workload/delivery pair returned the second card's chrome (a legend, a padding, the
+column gap) to the shared row budget; both halves were always fed by `/api/host` and
+always greyed together, so single-source-per-card survives the merge.
 
-The **workload card** is *what the estate is doing*. Since 2026-08-02 that includes
+The **running/scheduled half** is *what the estate is doing*. Since 2026-08-02 that includes
 CI, because both systems that gate a change reaching the estate were invisible here:
 GitHub Actions runs (`hosts/msa2/ci-stats.nix`, relayed through hoststats) and the
 in-house GitLab pipelines that rebuild custom images. A **queued** GitHub run counts
@@ -213,7 +217,9 @@ does not. A running GitLab job also carries **how far through it is against its 
 recent norm** — `build-whisper · 4m of ~11m` — because "something is building" and
 "should I wait for it" are different questions. The norm is that job name's median
 recent duration; a job that has never yet succeeded shows the elapsed time alone
-rather than an invented estimate.
+rather than an invented estimate. The one CI run that does NOT earn a row is the
+main-branch flake-check: that run IS the pipe's gate station, and one fact draws one
+instrument.
 
 ⭐ **Every row on that card names a piece of work.** Until 2026-08-03 container CPU
 also earned rows — any container over ≥50% of a core — which is how `gitlab · 100% cpu`
@@ -239,29 +245,56 @@ without one; it was being asked 1,440 times a day to be told "none". The snapsho
 `timing` block reports `requests`/`fetched`/`not_modified` so the claim is checkable
 rather than trusted.
 
-The **delivery card** underneath is *where a change is*. Three standing rows follow the
-pipeline a merge actually walks:
+The **pipe** on top is *where a change is*. Five stations engraved in the markup the
+way a dial's scale is — `merge · gate · pull · apply · soak` — and the payload only
+lights them: done, active (pulsing, one step up the ink ladder — a register, never a
+hue), or red. The walk is the same for every change, so who merged is an ATTRIBUTE
+on the change line, never a different rendering: the old "your merge — chasing it"
+state is now `<sha> · hand-merged` at whatever station the walk has reached. Two
+properties the old three-row card could not express:
 
-| row | what it answers |
+| property | what it looks like |
 | --- | --- |
-| **train** | the update train's KV state (ADR-0049/0066) — what is in flight, how far through *its* soak class, or `idle · N queued`. A **stopped** train shows here first: the stop flag does not fail the flow, so its Gatus heartbeat keeps pushing green. |
-| **ci** | `main` versus `deploy`. CI fast-forwards `deploy` only after flake-check passes, so a gap is either a run in flight or a merge that never got its verdict. A red run replaces the row. |
-| **hosts** | the sha this box has APPLIED (`modules/deploy-pull.nix` state files) and **the next pull tick**, read straight off `manamesh-deploy-pull.timer`. That timer renders nowhere in the queue above — every five minutes forever is the definition of plumbing — but "when does my merge reach the hosts" is a real question and this is where it is answered. |
+| a stopped train hides nothing | `merge` goes red (`train stopped · clear the KV flag`) while a hand-merge keeps walking the stations to its right — both facts at once. The stop flag does not fail the flow (its Gatus heartbeat keeps pushing green), so this panel remains the first place a stopped train is visible. |
+| double occupancy is honest | an inflight PR soaking while the next commit waits at the gate = two stations lit. The note prefers the inflight PR's soak clock; among red stations the FURTHEST-ALONG speaks — a quarantine is more concrete damage than a stopped feeder, and the red labels name the rest. |
 
-Then a row per **exception**, each of which erases itself when it clears: a quarantined
-sha, an outstanding `pin/<svc>` debt (ADR-0061 §1 — the repo says one image while the
-pod runs another, and nothing else on this panel says so), a failed image build, and
-ADR-0021 reboot debt with its own clock. Exceptions are capped at three plus a count,
-because a panel that prints eight problems has stopped being readable at three metres.
+Station truth rides `/api/host` end to end: `gate` is `unverified` plus main-branch
+runs (ANY red main run reddens it); `pull`/`apply` are deploy-pull's own state files
+plus the next pull tick off `manamesh-deploy-pull.timer` (that timer still renders
+nowhere in the queue — every five minutes forever is the definition of plumbing —
+but "when does my merge reach the hosts" is answered here); a quarantined sha IS the
+apply station gone red, its old exception row deleted — one fact, one instrument.
+`soak` is the train's clock (ADR-0049/0066): an inflight PR fills the segment
+against the class stated on its inflight record; a hand-merge shows elapsed alone
+rather than an invented denominator. The walk is computed from CI + deploy state
+alone, so the pipe sees a hand-merge even before the train's next tick names it.
+For ~30 min after a landing the pipe stays full and names it — `landed HH:MM ·
+#798 …`, read from `train.landed`, payload that previously rendered nowhere — then
+rests to the engraved scale. A full pipe is a landing *verified*: bar family, the
+one shape whose full state is good, and exactly why this device may never be a ring.
 
-The soak indicator is a **bar, never a ring** — a full soak means a landing *verified*,
-which is good, and in this language a full ring is always bad. It takes the minute
-bar's exact register (2 px, `--live`) because it is the same kind of reading: time
-passing, not capacity filling.
+The **hopper** at the pipe's entry is the train's queue depth — a numeral, never a
+sixth segment (the agenda tallies' law: a count is not a phase, and 0 waiting is the
+good case). It reads `prs.queue` — the label half of update-train.yaml's
+`eligible()`: `pin/*`, t0, plain t1, `update/t2` an absolute veto;
+[[hub-ci-queue-field]] ships the field — and falls back to `prs.bot` until then,
+the same approximation the old card printed as "N queued". Two stated edges:
+t1-manual counts as NOT mergeable (its gate is live games-state, not a label), and
+a red-checked PR still counts — the hopper answers "what is the train fed", never
+"what merges this tick". It keeps counting while the train is stopped, which is
+precisely when the number matters.
 
-Both cards share **one row budget** (`COLUMN_ROWS` in `app.js`), measured on a 1080p
-wall with the preview harness rather than guessed. When the panel has something urgent
-to say, the schedule is what yields the space — and whatever is cut is *counted*
+Then a row per **exception**, each of which erases itself when it clears: an
+outstanding `pin/<svc>` debt (ADR-0061 §1 — the repo says one image while the pod
+runs another, and nothing else on this panel says so), a failed image build, and
+ADR-0021 reboot debt with its own clock. Exceptions are capped at three plus a
+count, because a panel that prints eight problems has stopped being readable at
+three metres.
+
+The whole card is **one row budget** (`COLUMN_ROWS` in `app.js`), measured on a
+1080p wall with the preview harness rather than guessed; the pipe block is a fixed
+~3 rows' worth and exceptions add theirs. When the panel has something urgent to
+say, the schedule is what yields the space — and whatever is cut is *counted*
 (`+N more`), never silently dropped, because a queue that quietly ends reads as the
 whole day.
 
@@ -305,14 +338,16 @@ survives navigation between hub pages. The other half of that gate lives in
 so the marker never gates whether the kiosk starts. A desktop viewer never sets it and
 is never affected.
 
-Six devices for six kinds of data, so the eye can tell them apart at distance: **dials**
-(capacity), **the spine** (discrete health — one tooth per Gatus check, gapped where the
-group changes, a failure grows its tooth and names itself), **the trace** (rate over time,
-each direction normalised to its own ceiling, drawn per-segment so a period of saturation
-stays legible in the history), **plain rows** (rankings and inventory), **the strip** (a
-day laid out flat — `agenda.html` above), and **the bar** (elapsed against a deadline:
-the minute sweep and the train's soak — the one shape whose full state is *good*, which
-is exactly why it may never be drawn as a ring).
+Seven devices for seven kinds of data, so the eye can tell them apart at distance:
+**dials** (capacity), **the spine** (discrete health — one tooth per Gatus check, gapped
+where the group changes, a failure grows its tooth and names itself), **the trace** (rate
+over time, each direction normalised to its own ceiling, drawn per-segment so a period of
+saturation stays legible in the history), **plain rows** (rankings and inventory), **the
+strip** (a day laid out flat — `agenda.html` above), **the bar** (elapsed against a
+deadline: the minute sweep — the shape whose full state is *good*, which is exactly why
+it may never be drawn as a ring), and **the pipe** (the bar's discrete sibling: a
+change's walk through fixed engraved stations, full = verified, its hopper count a
+numeral because a count is not a phase).
 
 The wall has no mouse, so labwc parks a pointer over the clock at every session start
 and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves
@@ -346,8 +381,9 @@ result/bin/chromium --headless --disable-gpu --no-sandbox --hide-scrollbars \
   --log-level=0 --screenshot=shot.png http://127.0.0.1:8099/
 ```
 
-`--scenario list` shows the rest (`idle`, `stress`, `dark`): they mutate the fixtures in
-memory so states that are rare on a healthy estate — a stopped train, a quarantined sha,
+`--scenario list` shows the rest (`idle`, `stress`, `dark`, `handmerge`, `landed`): they
+mutate the fixtures in memory so states that are rare on a healthy estate — a stopped
+train with a hand-merge walking past it, a fresh verified landing, a quarantined sha,
 every feed dead — can be looked at on demand. **The rule is verify the way production
 runs it**: real API shapes, real CSP, real secret path. Grep the chromium log for
 `Refused to` — a clean run prints nothing. The row budget above was measured this way

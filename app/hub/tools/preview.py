@@ -101,7 +101,7 @@ def scenario_train(fx):
                "running": [{"name": "flake-check", "branch": "main", "queued": False,
                             "since": _now() - 90}],
                "main_sha": "a" * 40, "deploy_sha": "b" * 40,
-               "prs": {"open": 4, "bot": 3, "waiting": 1, "waiting_titles": []}})
+               "prs": {"open": 4, "bot": 3, "waiting": 1, "queue": 2, "waiting_titles": []}})
     host["deploy"] = {"applied": "b" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     return fx
@@ -122,7 +122,7 @@ def scenario_stress(fx):
         "running": [{"name": "kestra-flows", "branch": "main", "queued": True,
                      "since": _now() - 300}],
         "deploy_sha": "c" * 40,
-        "prs": {"open": 9, "bot": 6, "waiting": 2, "waiting_titles": []}}
+        "prs": {"open": 9, "bot": 6, "waiting": 2, "queue": 4, "waiting_titles": []}}
     host["ci"]["gitlab"] = [
         {"project": "manamesh", "running": [{"iid": 198}], "jobs": [
             {"name": "build-whisper", "stage": "build", "ref": "main",
@@ -150,7 +150,7 @@ def scenario_idle(fx):
     host.setdefault("ci", {})["github"] = {
         "ok": 12, "unverified": 0, "failing": [], "running": [],
         "main_sha": "a" * 40, "deploy_sha": "a" * 40,
-        "prs": {"open": 1, "bot": 0, "waiting": 0, "waiting_titles": []}}
+        "prs": {"open": 1, "bot": 0, "waiting": 0, "queue": 0, "waiting_titles": []}}
     host["ci"]["gitlab"] = [
         {"project": "manamesh", "running": [], "jobs": [],
          "last": {"iid": 197, "ref": "main", "status": "success", "at": _now() - 7200}}]
@@ -170,8 +170,44 @@ def scenario_dark(fx):
     return fx
 
 
+def scenario_handmerge(fx):
+    """Train STOPPED while a hand-merge soaks anyway — the state the old card
+    rendered as a bare 'STOPPED', hiding that the walk was still happening."""
+    host = fx["host"]
+    kj = host.setdefault("kestra_jobs", {})
+    kj["train"] = {"stop": True, "draining": False, "last_tick": _now() - 50,
+                   "foreign": {"at": _now() - 4 * 60},
+                   "landed": (kj.get("train") or {}).get("landed") or []}
+    gh = host.setdefault("ci", {}).setdefault("github", {})
+    gh.update({"unverified": 0, "ok": 11, "failing": [], "running": [],
+               "main_sha": "e" * 40, "deploy_sha": "e" * 40,
+               "prs": {"open": 6, "bot": 4, "waiting": 1, "queue": 3, "waiting_titles": []}})
+    host["deploy"] = {"applied": "e" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    return fx
+
+
+def scenario_landed(fx):
+    """A landing six minutes verified — the walk complete, the pipe still warm."""
+    host = fx["host"]
+    kj = host.setdefault("kestra_jobs", {})
+    kj["train"] = {"stop": False, "draining": False, "last_tick": _now() - 40,
+                   "landed": ((kj.get("train") or {}).get("landed") or []) + [
+                       {"pr": 798, "at": _now() - 6 * 60, "min": 15,
+                        "title": "chore(deps): update netbirdio/netbird "
+                                 "docker tag to v0.76.1"}]}
+    gh = host.setdefault("ci", {}).setdefault("github", {})
+    gh.update({"unverified": 0, "ok": 12, "failing": [], "running": [],
+               "main_sha": "a" * 40, "deploy_sha": "a" * 40,
+               "prs": {"open": 3, "bot": 2, "waiting": 0, "queue": 2, "waiting_titles": []}})
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "train": scenario_train, "idle": scenario_idle,
-             "stress": scenario_stress, "dark": scenario_dark}
+             "stress": scenario_stress, "dark": scenario_dark,
+             "handmerge": scenario_handmerge, "landed": scenario_landed}
 
 
 # ---------------------------------------------------------------- server

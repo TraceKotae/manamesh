@@ -86,29 +86,51 @@
 
     <main class="grid">
 
-      <!-- ─── column 1: the work — what is running, then what is shipping ───
-           Two cards, because they answer two questions. The workload card is
-           "what is the estate DOING" (and CI runs are part of that answer since
-           2026-08-02). The delivery card underneath is "where is my change" —
-           merge train, the CI gate on `deploy`, and the hosts' next pull. -->
-      <div class="col">
-        <section class="card" id="card-jobs">
-          <h2 class="legend">workload <span class="age" id="jobs-age"></span></h2>
-          <h3 class="sublegend hidden" id="running-legend">running now</h3>
-          <div id="jobs-running" class="joblist"></div>
-          <h3 class="sublegend" id="sched-legend">scheduled</h3>
-          <div id="jobs-sched" class="joblist"></div>
-        </section>
+      <!-- ─── column 1: the work — one card, three registers ───
+           The pipe on top is the walk EVERY change takes (merge → gate → pull →
+           apply → soak). Hand-merged or train-merged, the walk is the same, so
+           the stations are engraved in the markup like a dial's scale and the
+           payload only lights them — the card never invents a new state string
+           for who merged. Below it: exceptions that erase themselves, then what
+           is running now, then what is scheduled. -->
+      <section class="card" id="card-work">
+        <h2 class="legend">work <span class="age" id="work-age"></span></h2>
 
-        <!-- The pipeline a change walks: train merges it -> CI fast-forwards
-             `deploy` -> hosts pull every 5 min. Three standing rows, plus a row
-             per exception (pin debt, reboot debt, a quarantined sha, a failed
-             image build) that erases itself when the exception clears. -->
-        <section class="card" id="card-delivery">
-          <h2 class="legend">delivery <span class="age" id="deliv-age"></span></h2>
-          <div id="deliv-rows" class="delivery"></div>
-        </section>
-      </div>
+        <div class="pipe">
+          <!-- The hopper: the train's queue depth by LABEL (prs.queue, ci-stats;
+               falls back to prs.bot until the collector ships it). A count is a
+               numeral, never a segment — the agenda tallies' law: 0 waiting is
+               the good case and must not read as an empty phase. -->
+          <div class="piperow">
+            <div class="hopper"><b id="queue-n">–</b><span>waiting</span></div>
+            <div class="pipebody">
+              <div class="pipetrack" aria-hidden="true">
+                <span class="pipeseg" id="seg-merge"><i></i></span>
+                <span class="pipeseg" id="seg-gate"><i></i></span>
+                <span class="pipeseg" id="seg-pull"><i></i></span>
+                <span class="pipeseg" id="seg-apply"><i></i></span>
+                <span class="pipeseg" id="seg-soak"><i></i></span>
+              </div>
+              <div class="pipenames">
+                <span id="lbl-merge">merge</span><span id="lbl-gate">gate</span>
+                <span id="lbl-pull">pull</span><span id="lbl-apply">apply</span>
+                <span id="lbl-soak">soak</span>
+              </div>
+            </div>
+          </div>
+          <div class="pipefact">
+            <span class="dval" id="pipe-what">&nbsp;</span>
+            <span class="dnote" id="pipe-note"></span>
+          </div>
+        </div>
+
+        <div id="pipe-exceptions" class="delivery"></div>
+
+        <h3 class="sublegend hidden" id="running-legend">running now</h3>
+        <div id="jobs-running" class="joblist"></div>
+        <h3 class="sublegend" id="sched-legend">scheduled</h3>
+        <div id="jobs-sched" class="joblist"></div>
+      </section>
 
       <!-- ─── column 2: msa2 in depth — how full, and who is burning the box ─── -->
       <section class="card" id="card-host">

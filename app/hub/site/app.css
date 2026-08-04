@@ -199,20 +199,10 @@ body {
 .card { background: var(--panel); border-radius: 14px; padding: 18px 22px 22px;
         box-shadow: inset 0 1px 0 rgba(255,255,255,.035); min-width: 0;
         display: flex; flex-direction: column; }
-/* Column 1 carries two cards: what the estate is DOING, then where a change IS.
-   The workload card takes the slack so the pair still reaches the same bottom
-   edge as its neighbours — the machined-parts argument above.
-
-   The second card cost the column about 25 px more than a 1080p wall has, so the
-   work column runs on tighter metrics than its neighbours: same type, same
-   hairlines, ~4 px less air per row. Scoped to `.col` rather than applied
-   globally — the agenda page shares .jobrow/.sublegend and has room to breathe. */
-.col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.col #card-jobs { flex: 1; }
-.col .card      { padding: 16px 20px 16px; }
-.col .sublegend { margin: 14px 0 8px; }
-.col .jobrow    { padding: 5px 0; }
-.col .daybreak  { padding: 8px 0 3px; }
+/* Column 1 is ONE card since the unification: the pipe (where a change is),
+   then running, then the schedule — merging the old workload/delivery pair
+   returned their duplicated chrome (a legend, a card padding, the gap) to the
+   row budget, so the column breathes on the same metrics as its neighbours. */
 
 /* ── workload: running rows pulse on top, the queue feeds them from below ──── */
 .joblist { display: flex; flex-direction: column; }
@@ -264,11 +254,48 @@ body {
 .delivrow.stale .dval { color: var(--dim); }
 .pulse.inline { display: inline-block; margin-right: 9px; vertical-align: 1px; }
 
-/* The soak bar: the minute bar's register exactly (2 px, --live), because it is the
-   same kind of reading — time passing, not capacity filling. Deliberately NOT a ring:
-   a full soak means a landing VERIFIED, and in this panel a full ring is always bad. */
-.soak { height: 2px; background: var(--rule); margin: 1px 0 8px; overflow: hidden; }
-.soak i { display: block; height: 100%; width: 0; background: var(--live); }
+/* ── the pipe: the walk every change takes, engraved like a dial's scale ─────
+   merge → gate → pull → apply → soak. Bar family, never a ring: a change that
+   walks all the way off the right edge is VERIFIED, which is good, and in this
+   language a full ring is always bad. Equal segments on purpose — it is a phase
+   map, not a time axis. The fill sits in the soak/minute register (--live):
+   progress through time, not capacity. Severity rides a station's fill and its
+   engraved name together (the delivrow whole-row principle); the active station
+   pulses, because motion is the activity channel. */
+.pipe { margin: 2px 0 4px; }
+/* The hopper: what is waiting to enter the walk. A COUNT, so it is a numeral —
+   the agenda tallies' law: zero waiting is the good case, and a good 0 may
+   never look like an empty phase. Hairline-separated from the track the way
+   dialsets separate: input on one side, the walk on the other. */
+.piperow { display: grid; grid-template-columns: 46px 1fr; align-items: stretch; }
+.hopper { display: flex; flex-direction: column; align-items: center;
+          justify-content: space-between; padding-right: 12px; }
+.hopper b { font-weight: 400; font-size: 17px; line-height: 1; color: var(--ink-2);
+            margin-top: -3px; }
+.hopper.none b { color: var(--dim); }
+.hopper span { font-family: var(--legend); font-weight: 600; font-size: 9px;
+               letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.pipebody { border-left: 1px solid var(--rule); padding-left: 12px; min-width: 0; }
+.pipetrack { display: flex; gap: 3px; }
+.pipeseg { flex: 1 1 0; height: 7px; background: var(--well); border-radius: 2px;
+           overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.02); }
+.pipeseg i { display: block; height: 100%; width: 0; background: var(--live); }
+.pipeseg.done i { width: 100%; }
+/* The active station sits one step up the ink ladder — same register move as a
+   running jobrow's text (--ink-2 vs --ink-2's dim), not a hue. It also pulses. */
+.pipeseg.on i   { width: 100%; background: var(--ink-2); }
+.pipeseg.bad i  { width: 100%; background: var(--alarm); }
+.pipenames { display: flex; gap: 3px; margin-top: 6px; }
+.pipenames span { flex: 1 1 0; text-align: center; font-family: var(--legend);
+                  font-weight: 600; font-size: 9px; letter-spacing: .14em;
+                  text-transform: uppercase; color: var(--dim); }
+.pipenames span.on  { color: var(--ink); }
+.pipenames span.bad { color: var(--alarm); }
+/* The change line: what is on the walk, and the active station's reading. */
+.pipefact { display: grid; grid-template-columns: 1fr auto; gap: 12px;
+            align-items: baseline; padding: 8px 0 0; font-size: 14px; }
+.pipefact .dval.rest { color: var(--dim); }
+.pipefact.bad .dval, .pipefact.bad .dnote { color: var(--alarm); }
 
 /* ── plain data rows: containers, talkers, hardware ───────────────────────── */
 .facts { font-family: var(--mono); font-size: 12px; color: var(--dim); }
@@ -489,6 +516,9 @@ html.nocursor, html.nocursor * { cursor: none; }
 @media (prefers-reduced-motion: no-preference) {
   .minute i { transition: width 1s linear; }
   .pulse { animation: pulse 1.8s ease-in-out infinite; }
+  /* The active station is the one place the pipe moves — same law as the job
+     pulse: motion says "being worked on right now", never a hue. */
+  .pipeseg.on i { animation: segpulse 1.8s ease-in-out infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
   .arc { transition: none; }
@@ -497,17 +527,16 @@ html.nocursor, html.nocursor * { cursor: none; }
   0%, 100% { opacity: 1; transform: scale(1); }
   50%      { opacity: .25; transform: scale(.62); }
 }
+@keyframes segpulse {
+  0%, 100% { opacity: .9; }
+  50%      { opacity: .3; }
+}
 
 /* ── narrow: phone / nixmain window. The band unstacks first. ─────────────── */
 @media (max-width: 1400px) {
   .grid { grid-template-columns: 1fr 1fr; }
-  /* The work column spans the width and lays its two cards side by side, rather
-     than stacking a tall workload list above a four-row delivery card. */
-  .col { grid-column: 1 / -1; flex-direction: row; align-items: stretch; }
-  .col > .card { flex: 1; }
-}
-@media (max-width: 900px) {
-  .col { flex-direction: column; }
+  /* The work card spans the width; the pipe reads even better with room. */
+  #card-work { grid-column: 1 / -1; }
 }
 @media (max-width: 900px) {
   /* A 92px column is a lot of a phone's width, and there is no wall-distance
