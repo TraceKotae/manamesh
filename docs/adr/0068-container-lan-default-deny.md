@@ -1,0 +1,151 @@
+# 68. Containers are denied private address space — no LAN path, no exception
+
+- Status: Accepted
+- Date: 2026-08-03
+- Deciders: Daniel
+- Anchors: 0013 (the access-control model this makes enforceable at the LAN), 0063 (the
+  docker pools this keys on), 0003 (per-service pod: each sidecar runs its own NetBird,
+  which is what made a LAN path possible at all), 0004 (pinned UDP 51820), 0037 (the exit
+  node, unaffected — its routing peer forwards to Mullvad, never to the LAN)
+
+## Context
+
+Every pod on msa2 sits on a docker bridge in `172.16/12` behind an ordinary MASQUERADE,
+so it inherits the host's entire LAN reach for free — no container escape required.
+Measured from inside `hub-nginx`, a container whose whole job is to read three local files
+and reverse-proxy two mesh peers, it could reach the OC200's login page, the gateway, and
+the switch.
+
+**The estate's stated access model is NetBird policy.** Pods get named peers and named
+ports, and `netbird/policies.tf` reads like the boundary. For any peer that is also
+LAN-local, it was not: a container could take the LAN path and no ACL was consulted.
+Concretely, the hub pod is authorized for exactly `scar_hub → githubpi:8080` over the
+mesh, and could reach that same Pi's **ssh** — and that same `:8080` from every *other*
+pod — over the LAN.
+
+The first attempt (#789) enumerated the gear: the three management addresses the Omada
+controller advertises, plus a u32 rule matching every router leg. It was implemented
+faithfully, it went live, and it was incomplete the day it shipped:
+
+```
+$ wget -S http://192.168.28.2/          # from inside hub-nginx, #789 active
+  HTTP/1.1 200 OK
+  Server: Web Switch
+```
+
+The SG2008P holds a **second management leg on msa2's own subnet**. The controller's
+device inventory reports that switch only as `192.168.0.3`, so no block list derived from
+the inventory — the only list you can build programmatically — could ever have contained
+it. Same device, confirmed three ways: ARP for `.28.2` returns the switch's MAC
+(`00:00:5e:00:53:07`), its web root is byte-identical to `.0.3`'s (sha256 `86a6d5c6…`,
+2504 bytes), and the controller at `.0.2` fingerprints completely differently (`nginx`,
+301, 178 bytes). One third of the router/controller/switch triangle was reachable from
+every pod on the box while a file named `container-egress.nix` said otherwise.
+
+⭐ **The transferable lesson: a boundary derived from an inventory is only as complete as
+the inventory, and network gear does not have to tell you all of its addresses.**
+
+A sweep of `1-254` on both container-reachable VLANs (508 addresses, ICMP plus ports
+22/80/443/8080) found a container could reach exactly three: githubpi `.0.5`, the switch
+leg `.28.2`, and msa2 itself `.28.3`. Everything else — nas, kopia, nixmain, wallpi,
+nixci, the wifi VLANs — was already unreachable **via the OC200's inter-VLAN ACLs**, which
+are not declarative, not backed up, not reviewable, and are the first thing a compromised
+controller would edit. The estate's main lateral-movement control was a vendor appliance's
+UI state.
+
+## Decision
+
+Deny private address space to container-originated traffic in `DOCKER-USER`, via a named
+`MANAMESH-LAN` chain. The whole policy:
+
+```
+LOG   -s 172.16.0.0/12 -d {192.168.0.0/16, 10.0.0.0/8}   sampled, 6/hour
+DROP  -s 172.16.0.0/12 -d {192.168.0.0/16, 10.0.0.0/8}   the boundary
+```
+
+- **No exception, and one was measured — so this is a decision, not an oversight.**
+  `netbird status -d` inside five sidecars showed exactly one peer taking a LAN path:
+  githubpi, `172.16.18.2:51820 → 192.168.0.5:51820`, 471µs. Denying its underlay demotes
+  that pair to Relayed on purpose. **Daniel, 2026-08-03: containers get no P2P at all;
+  the msa2-nas-kopia trio is the estate's one sanctioned direct lane, and that is the
+  design.** Three things make that cheap rather than merely tolerable:
+  1. The resilience argument does not survive the topology. A P2P LAN path was supposed to
+     keep the wall's estate rollup alive through a WAN outage — but **wallpi reaches the
+     hub pod Relayed** (212 ms), so the link this protects sits behind an unprotected one.
+     And the wall's behaviour in that state is not a loss of information: it goes stale,
+     with the offline banner and per-card ageing it was built to show. *"The wall doesn't
+     go blind, it goes stale — that's the signal."*
+  2. Alerting is push over the WAN (ntfy + Mailgun). A WAN outage means no alerts
+     regardless of how two peers inside the house are talking.
+  3. The trio is untouched **by construction, not by exemption**: `DOCKER-USER` is a
+     FORWARD chain and msa2 ↔ nas ↔ kopia is host traffic (OUTPUT). The same fact is why
+     the host's own omada collector still reaches the OC200.
+- **The gear addresses stop being rules at all.** They survive as prose in the module
+  header, where a reader looks for them. The deny covers them without being told they
+  exist — which is the point, because so does it cover the next address nobody knows about.
+- **`10.0.0.0/8` is denied although the estate has no 10.x** — precisely because it has
+  none. A VLAN created there later is covered the day it appears, with no edit and no
+  symptom to notice. `172.16/12` is deliberately *not* denied: it is the container pool
+  itself, and `bridge-nf-call-iptables = 1` means same-bridge traffic traverses FORWARD,
+  so denying it would cut every pod's app→database link.
+- **A sampled log (6/hour) sits above the deny** — the only visibility into what
+  containers reach for, since nothing here can be reached. Expect a steady trickle of
+  `DST=192.168.0.5 DPT=51820`: NetBird retrying githubpi's host candidate on its hourly
+  backoff and being refused, i.e. the policy's own receipt. Anything else is worth reading.
+- **An assertion binds the policy to reality**: a docker address pool that escapes
+  `containerSources` fails the build, so ADR-0063's pool and this rule cannot drift.
+- **The test walks the rendered rules** and asserts verdicts for a table of destinations
+  including addresses nobody wrote down — because no test over a *list* would have caught
+  the bug that motivated this, the list having been faithfully implemented. It also pins
+  that nothing is ever permitted: a `RETURN` or `ACCEPT` in this chain fails the gate, so
+  re-granting a container a LAN path has to be an ADR amendment rather than a small,
+  reasonable-looking rule.
+
+### Alternatives rejected
+
+- **Extend the block list with `.28.2`.** The narrow fix for the narrow finding, and it
+  reproduces the reasoning error: the next undisclosed address is not covered either.
+- **Keep a measured exception for githubpi** — either all-UDP (#792, since closed) or
+  UDP/51820 only. Both preserve a 471µs path nothing needs at that speed, and both leave a
+  container-shaped hole in the LAN that has to be re-justified every time the topology
+  changes. The tight variant additionally fails *silently*, demoting to a relay with no
+  symptom.
+- **A "door pod"** fronting all egress. Apps share their sidecar's netns (ADR-0003), so a
+  door can only sit in front of sidecars, where it becomes a mesh-wide SPOF and degrades
+  NAT traversal for every peer.
+
+## Consequences
+
+- **NetBird policy is now the boundary it reads like**, for LAN-local peers as well as
+  remote ones. That answers question 1 of `docs/tasks/lan-trust-model.md` — "should
+  NetBird policy be the *actual* boundary?" — with *enforced*, for containers. The same
+  task's questions 2–5, and the host-level half of question 1, stay open.
+- **Every pod's pair with githubpi becomes Relayed, which includes Gatus probing the pod
+  endpoints**: the monitoring plane's transport for container services moves to the relay.
+  Host-level traffic to githubpi (the `gatus-push` timers) is OUTPUT and keeps its direct
+  path. Latency per probe rises from ~0.5 ms to ~200 ms, which no check cares about.
+- **New behaviour during a WAN outage**: Gatus previously kept probing pods successfully
+  over the LAN and recorded them up; now those checks fail for the duration. No alert can
+  be delivered during the outage either way. Expect, on recovery, a short burst of
+  resolved notifications and — because the update train's §1 gate reads Gatus `results` —
+  a possible parked train until the next tick. The train needs the WAN itself, so it could
+  not have run during the outage regardless.
+- **Container DNS is unaffected**, verified rather than assumed: a pod resolves via its
+  sidecar's NetBird resolver, which falls back to docker's embedded server forwarding to
+  `host(127.0.0.53)` → systemd-resolved → 1.1.1.1. No query egresses to a LAN address.
+- IPv4 only, and complete today: no docker network on msa2 has IPv6, so a bridged
+  container has no v6 path off its bridge. Enabling docker IPv6 later requires an
+  ip6tables twin — the v6 FORWARD policy is ACCEPT.
+- The estate still depends on the router's invisible inter-VLAN ACLs for everything that
+  is *not* a container (phones, winmain, IoT). This puts a local floor under that
+  dependency; it does not remove it. `docs/tasks/triangle-known-good-backup.md` and
+  `docs/tasks/triangle-config-fingerprint.md` stay open.
+- `192.168.28.3` — msa2's own address — is delivered via INPUT, so a container still
+  reaches its host exactly as it does through the bridge gateway. Inherent to bridged
+  networking, and stated in the module's LIMITS rather than left looking like a gap.
+- Rollback is `manamesh.containerEgress.enable = false`: the unit unhooks its chain on
+  stop, so a revert leaves no rules behind. The unit is `partOf docker.service`, so a
+  dockerd restart re-installs the policy rather than dropping it.
+- Migration: #789's chain was `MANAMESH-GEAR`. The new unit deletes it on the way in,
+  because a switch runs the *new* preStop, which would not know the old name — otherwise a
+  stale chain would stay hooked into `DOCKER-USER` until a reboot.

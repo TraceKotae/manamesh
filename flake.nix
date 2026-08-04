@@ -50,6 +50,29 @@
         nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
         kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
 
+        # The container->LAN policy (hosts/msa2/container-egress.nix, ADR-0068). Asserted
+        # against the RENDERED unit script rather than the .nix source, and by WALKING
+        # the rules for a table of destinations rather than checking that any particular
+        # rule exists — because the failure this gate exists for was invisible to both
+        # weaker forms. The file enumerated the gear from the controller's inventory,
+        # implemented that list faithfully, and still left the switch's second management
+        # leg reachable from every pod. What is pinned is the verdict for an address
+        # nobody wrote down.
+        container-egress-policy-test =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            rendered = pkgs.writeText "manamesh-container-egress-rules"
+              self.nixosConfigurations.msa2.config.systemd.services.manamesh-container-egress.script;
+          in pkgs.runCommand "container-egress-policy-test"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.EGRESS_RULES = rendered;
+            } ''
+            cd ${./hosts/msa2/container-egress}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
         # games-control unit tests (ADR-0045): the runtime tier's privileged daemon is
         # stdlib-only python — its unittest suite (RCON wire format, player parsing, the
         # verb router / allowlist / auth) runs in the same gate, so a broken control

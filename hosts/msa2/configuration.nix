@@ -30,15 +30,17 @@
     ./netlat.nix # WAN latency + jitter (ICMP, demand-gated) for the hub's third internet dial
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
-    ./container-egress.nix # pods may not reach the Omada gear's management surfaces (the MASQUERADE gave them the host's LAN reach for free)
+    ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
   ];
 
-  # A compromised pod could reach the OC200/router/switch web stacks with no escape at
-  # all — measured from inside hub-nginx, 2026-08-03. Nothing on msa2 needs that, and
-  # the gear's containment is otherwise physical (sealed admin password). Deliberately a
-  # device list, NOT a subnet: githubpi lives at 192.168.0.5 and LAN-local mesh peers
-  # must keep their direct P2P path. See the module header.
-  manamesh.containerEgress.blockNetworkGear = true;
+  # A pod's paths are the internet and the mesh ports NetBird grants it; the LAN in
+  # between is denied, with no exception (ADR-0068). This started as a device list aimed
+  # at the OC200 / router / switch web stacks — and that list was incomplete the day it
+  # shipped, because the switch answers on a second management leg the controller's
+  # inventory never reports. Containers get no P2P: the one LAN-direct peer any sidecar
+  # had (githubpi, 471µs) now relays like every other. msa2 <-> nas <-> kopia is host
+  # traffic and never traverses this FORWARD chain. See the module header.
+  manamesh.containerEgress.enable = true;
 
   # Collect only what someone is looking at. The hub pod's nginx records each /api/*
   # request into /var/lib/hub-demand (its one writable mount), and every collector

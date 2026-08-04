@@ -1,144 +1,211 @@
-# hosts/msa2/container-egress.nix — containers may not talk to the network gear.
+# hosts/msa2/container-egress.nix — a container may not reach private address space.
 #
-# WHY. Every pod on msa2 sits on a docker bridge in 172.16/12 (ADR-0063) behind an
-# ordinary MASQUERADE, which means it inherits the host's whole LAN reach for free.
-# Measured from inside `hub-nginx` on 2026-08-03 — a container whose entire job is to
-# read three local files and reverse-proxy two mesh peers:
+# The estate rule this enforces: a pod's paths are the internet and the mesh ports
+# NetBird grants it. The LAN in between is not one of them — and until this file existed
+# nothing enforced that. Every pod on msa2 sits on a docker bridge in 172.16/12
+# (ADR-0063) behind an ordinary MASQUERADE, so it inherits the host's whole LAN reach for
+# free. No container escape is required for any of it. ADR-0068 records the decision.
 #
-#     192.168.0.2:443   REACHABLE   (the OC200 served it a login page)
-#     192.168.0.2:8043  REACHABLE
-#     192.168.0.1:443   REACHABLE
-#     192.168.0.3:443   REACHABLE
-#     192.168.28.1:443  REACHABLE   (the router answers on every leg it serves)
+# ⭐⭐⭐ WHY THIS IS A DEFAULT-DENY AND NOT A LIST OF ADDRESSES.
+# The first version of this file (#789) enumerated the network gear: the three
+# management addresses the Omada controller advertises, plus a u32 rule matching every
+# router leg. That list was implemented faithfully, it was live, and it was incomplete
+# the day it shipped:
 #
-# No container escape is needed for any of that. It matters because the estate's
-# containment story for the router/controller/switch triangle is physical — the
-# controller admin password is sealed beside the router with intrusion detection — so
-# the gear's *pre-auth web stack* is the remaining remote surface, and consumer network
-# firmware is not what you want a compromised container able to reach. The triangle is
-# also outside both safety nets: not declarative (no rebuild from git) and not covered
-# by the power-cut containment, since it keeps running and is what a restored-clean
-# machine trusts on reconnect. See KNOWN-DEFERRED-TODOS.md, "The router/controller/switch
-# triangle is outside the containment model".
+#     $ wget -S http://192.168.28.2/          # from inside hub-nginx, #789 ACTIVE
+#       HTTP/1.1 200 OK
+#       Server: Web Switch
 #
-# ⭐⭐⭐ WHY THIS IS NOT `-d 192.168.0.0/16`, OR EVEN `/24`.
-# The obvious blanket rule is WRONG here, twice over:
+# The SG2008P holds a SECOND management leg, on msa2's own subnet. The controller's
+# device inventory reports that switch only as `192.168.0.3` and says nothing about
+# `.28.2` — so no block list derived from the inventory, which is the only list you can
+# build programmatically, could ever have contained it. Same device, confirmed three
+# ways: ARP for `.28.2` returns the switch's MAC (`00:00:5e:00:53:07`), its web root is
+# byte-identical to `.0.3`'s (sha256 `86a6d5c6…`, 2504 bytes, `Server: Web Switch`), and
+# the controller at `.0.2` fingerprints completely differently (`Server: nginx`, 301,
+# 178 bytes). One third of the router/controller/switch triangle was reachable from every
+# pod on the box while a file named `container-egress.nix` said otherwise.
 #
-#   1. `192.168.0.5` is **githubpi** — a mesh peer living inside the management subnet.
-#      A `192.168.0.0/24` drop would cut the pods' direct path to it, and the hub pod
-#      proxies /api/estate to that very peer.
-#   2. Several mesh peers are LAN-local. Each sidecar runs its own NetBird, so a direct
-#      WireGuard tunnel to a LAN peer leaves the container as 172.16.x -> 192.168.x and
-#      would be dropped by a /16 rule — pushing that traffic onto a third-party relay.
-#      ADR-0063 records exactly this ("NetBird permanently relayed"), and hard-P2P is an
-#      estate principle, not a preference.
+# ⭐⭐ THE TRANSFERABLE LESSON — a boundary derived from an inventory is only as complete
+# as the inventory, and network gear does not have to tell you all of its addresses. So
+# the gear addresses are GONE from the ruleset; they are not a longer list now, they are
+# not rules at all — the gear survives only as prose, here, where a reader looks for it.
+# For the record it is `.0.2` (OC200), `.0.3` and `.28.2` (the SAME switch), `.0.4` (AP),
+# and every `192.168.X.1` router leg. The deny covers all of them without being told they
+# exist, which is exactly the point: so does it cover the next address nobody knows about.
 #
-# ⭐⭐ THE REAL SUBNET MAP, read off the controller 2026-08-03 rather than assumed — an
-# earlier draft of this file guessed it and got it wrong (it claimed 192.168.8.x was
-# "wallpi's wired subnet"; wallpi is on wifi at 192.168.35.5):
+# ⭐⭐ THERE IS NO EXCEPTION — AND ONE WAS MEASURED, SO THIS IS A DECISION, NOT AN
+# OVERSIGHT. Each sidecar runs its own NetBird, so a WireGuard tunnel to a LAN-LOCAL peer
+# leaves the container as 172.16.x -> 192.168.x and this policy denies it. Measured
+# 2026-08-03 with `netbird status -d` inside five sidecars (hub, gitlab, nextcloud,
+# jellyfin, kestra), exactly one peer was taking that path:
 #
-#     192.168.0.x   management VLAN — OC200 .0.2, switch .0.3, AP .0.4, **githubpi .0.5**
-#     192.168.13.x  .13.2 (unidentified wired device)
-#     192.168.25.x  nas .25.3
-#     192.168.27.x  kopia .27.3
-#     192.168.28.x  msa2 .28.3
-#     192.168.30.x  wifi — iPad and friends
-#     192.168.35.x  wifi — wallpi .35.5, nixci .35.9, phones/PCs
+#     githubpi   P2P  host/host  172.16.18.2:51820 -> 192.168.0.5:51820   471µs
+#     msa2       P2P  host/prflx 172.16.18.2:51820 -> 172.16.18.1:51820   (bridge gw)
+#     nixmain, wallpi, kestra, obsidianai, gitlab-runner, phones, iPad    Relayed
+#     meglaptop  P2P across the WAN, public addresses — no LAN involvement
 #
-# ⭐ NOTE for the storage/backup lanes: **msa2 <-> nas <-> kopia is untouched by this
-# file**, on two independent grounds. Those hosts are .3 on their own VLANs, never a
-# gear address; and the NFS automount and the kopia client are HOST services, so their
-# traffic is never FORWARDed and never reaches DOCKER-USER at all. Verified live: a
-# container cannot reach .25.3 or .27.3 today regardless (inter-VLAN ACLs).
+# Daniel's call, 2026-08-03: **containers get no P2P at all; the msa2-nas-kopia trio is
+# the estate's one sanctioned direct lane, and that is the design.** So githubpi's pair
+# demotes to Relayed and the LAN keeps no container-shaped hole in it. Three things make
+# that cheap rather than merely acceptable:
 #
-# ⭐⭐ WHY u32 FOR THE ROUTER RATHER THAN A LIST OF LEGS. The gateway answers on `.1` of
-# every subnet it serves, so a hand-list of legs is incomplete the moment a VLAN is
-# added — silently, with no symptom. `-m u32 "16&0xff=1"` matches the low byte of the
-# destination address, i.e. every `192.168.X.1`, present and future, in one rule. It
-# rests on one invariant worth stating: **no host is ever at `.1` — that is the router**.
-# True of all thirteen clients the controller currently lists. If that ever stops being
-# true, this rule would block that host.
+#   1. The resilience argument does not survive the topology. Keeping a P2P LAN path was
+#      supposed to protect the wall's estate rollup through a WAN outage — but **wallpi
+#      itself reaches the hub pod Relayed** (212 ms, measured the same day). The link
+#      this would have protected has an unprotected link in front of it. And the wall's
+#      behaviour there is not a loss of information: it goes STALE, with the offline
+#      banner and per-card ageing that the panel was built to show. ⭐ Daniel: "the wall
+#      doesn't go blind, it goes stale — that's the signal." A fresher estate card behind
+#      a dead link would say nothing the staleness does not already say.
+#   2. Alerting is push over the WAN (ntfy + Mailgun). A WAN outage means no alerts
+#      regardless of how any two peers inside the house are talking.
+#   3. The trio is untouched by construction, not by exemption: DOCKER-USER is a FORWARD
+#      chain, and msa2 <-> nas <-> kopia is HOST traffic (OUTPUT). Nothing here can reach
+#      it — which is also why the host's own omada collector still works.
 #
-# LIMITS, stated rather than implied. This is a FORWARD-path control (DOCKER-USER), so
-# it covers bridged containers only: anything on `network_mode: host` bypasses it, as
-# does the host itself — omada-stats is a host timer and is deliberately unaffected, it
-# still reaches the OC200 and the gateway. The rule keys on the source being 172.16/12,
-# which holds because ADR-0063 pins the docker pools there and forbids 192.168.* pools.
+# ⭐ Consequence to expect, so it does not read as a fault later: every pod's pair with
+# githubpi becomes Relayed, which includes **Gatus probing the pods** — the monitoring
+# plane's transport moves to the relay for container endpoints. Host-level traffic to
+# githubpi (the gatus-push timers) is OUTPUT and keeps its direct path. NetBird retries a
+# failed host candidate on an hourly backoff, so `manamesh-lan-deny:` lines naming
+# `DST=192.168.0.5 DPT=51820` are the EXPECTED background of this policy working, not an
+# anomaly. Anything else in that log is worth reading.
+#
+# ⭐⭐ WHY 172.16/12 IS NOT IN `privateSpaces`, THOUGH IT IS RFC1918. It is the container
+# pool itself, and `net.bridge.bridge-nf-call-iptables = 1` (docker's default, verified
+# on msa2) means same-bridge traffic traverses FORWARD — so denying it would drop every
+# pod's app->db link. `10.0.0.0/8` IS denied: the estate has no 10.x today (verified, no
+# route on msa2), which is exactly why it costs nothing to deny it before one exists.
+# That is the same reasoning as the deny itself — cover the space, not the inventory.
+#
+# LIMITS, stated rather than implied.
+#   * FORWARD-path only. `network_mode: host` containers bypass it, as does the host
+#     itself: omada-stats is a host timer and is deliberately unaffected — it still
+#     reaches the OC200 and the gateway.
+#   * `192.168.28.3` is msa2's OWN address, so a packet from a container to it is
+#     delivered locally (PREROUTING -> INPUT); FORWARD is never traversed and this chain
+#     never sees it. Not worth chasing: a container reaches the host through its bridge
+#     gateway regardless, which is inherent to bridged networking.
+#   * IPv4 only, and that is currently complete: no docker network on msa2 has IPv6
+#     enabled (verified 2026-08-03), so a bridged container has no v6 path off its
+#     bridge — its only v6 address is the mesh ULA on wt0. If docker IPv6 is ever turned
+#     on, this policy needs an ip6tables twin; the v6 FORWARD policy is ACCEPT today.
+#   * Keyed on the SOURCE being a docker pool, which ADR-0063 pins to 172.16/12. An
+#     assertion below fails the build if a declared pool escapes `containerSources`, so
+#     the two cannot drift apart silently.
+#
+# OPS.
+#   iptables -S MANAMESH-LAN                              # the live policy, in order
+#   journalctl -k --since -24h | grep manamesh-lan-deny   # what was denied (sampled)
+#   docker exec hub-sidecar netbird status -d             # every peer Relayed or bridge-
+#                                                         # local: no container P2P is
+#                                                         # the intended steady state
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.containerEgress;
+
+  chain = "MANAMESH-LAN";
+
+  declaredPools =
+    map (p: p.base)
+      (config.virtualisation.docker.daemon.settings.default-address-pools or [ ]);
+
+  # ORDER IS THE POLICY, and there is very little of it: a sampled log of what is about
+  # to be denied, then the deny. No RETURN, no ACCEPT, no host, no port — a container has
+  # no path into private address space at all, which is the property that cannot rot.
+  rules =
+    let
+      forEachSource = f: lib.concatMap f cfg.containerSources;
+    in
+    lib.optionals cfg.logDenied (forEachSource (src: map (space:
+      ''iptables -A ${chain} -s ${src} -d ${space} \
+          -m limit --limit 6/hour --limit-burst 3 \
+          -m comment --comment "manamesh: sampled record of a denied reach" \
+          -j LOG --log-prefix "manamesh-lan-deny: " --log-level 4''
+    ) cfg.privateSpaces))
+    ++ forEachSource (src: map (space:
+      ''iptables -A ${chain} -s ${src} -d ${space} \
+          -m comment --comment "manamesh: private space off-limits to containers" -j DROP''
+    ) cfg.privateSpaces);
 in
 {
   options.manamesh.containerEgress = {
-    blockNetworkGear = lib.mkEnableOption ''
-      dropping container-originated traffic to the Omada gear's management addresses
+    enable = lib.mkEnableOption ''
+      denying container-originated traffic to private address space, with no exception.
+      Internet egress and mesh traffic are untouched; a LAN-local mesh peer simply
+      becomes Relayed like every other peer
     '';
 
     containerSources = lib.mkOption {
-      type = lib.types.str;
-      default = "172.16.0.0/12";
-      description = ''
-        The docker address pool (ADR-0063). Matching on the SOURCE rather than the
-        interface keeps this correct as bridges come and go — a pod restart renumbers
-        its bridge, and ADR-0063's reboot behaviour recreates networks wholesale.
-      '';
-    };
-
-    gear = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [
-        "192.168.0.2"   # OC200 controller (also answers :8043)
-        "192.168.0.3"   # SG2008P switch
-        "192.168.0.4"   # EAP650 AP
-      ];
+      default = [ "172.16.0.0/12" ];
       description = ''
-        Gear that is NOT at a `.1` — the controller, switch and AP sit at fixed
-        management addresses on the management VLAN, so they are named individually.
-        The gateway is not listed here; `blockRouterLegs` covers every one of its legs.
-
-        ⭐ `192.168.0.5` is ABSENT ON PURPOSE — that is githubpi, a mesh peer that
-        happens to sit in the management subnet. Do not "tidy" this list into
-        192.168.0.0/24; see the header.
+        The docker address pools (ADR-0063). Matching on the SOURCE rather than the
+        interface keeps this correct as bridges come and go — a pod restart renumbers its
+        bridge, and ADR-0063's reboot behaviour recreates networks wholesale. An
+        assertion fails the build if dockerd is told to use a pool that is not covered
+        here, so a pool change cannot silently shrink the policy.
       '';
     };
 
-    lanSpace = lib.mkOption {
-      type = lib.types.str;
-      default = "192.168.0.0/16";
-      description = "The address space the router's per-subnet legs live in.";
+    privateSpaces = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ "192.168.0.0/16" "10.0.0.0/8" ];
+      description = ''
+        The address space containers are denied. `192.168.0.0/16` is the estate's LAN;
+        `10.0.0.0/8` is empty here and is denied precisely because it is empty — a VLAN
+        added there later is covered the day it appears, with no edit and no symptom to
+        notice.
+
+        ⭐ `172.16.0.0/12` is deliberately absent even though it is RFC1918: it is the
+        container pool itself, and same-bridge traffic traverses FORWARD, so denying it
+        would cut every pod's app-to-database link. See the header.
+      '';
     };
 
-    blockRouterLegs = lib.mkOption {
+    logDenied = lib.mkOption {
       type = lib.types.bool;
       default = true;
       description = ''
-        Drop container traffic to every `${"\${lanSpace}"}` address ending in `.1` — the
-        gateway's leg on each subnet it serves — via a single u32 match on the low byte
-        of the destination address.
+        Log a sampled line (6/hour) for traffic the deny is about to drop — the only
+        visibility there is into what containers reach for, since nothing here can be
+        reached. It turns "a pod tried to talk to the controller" into an event rather
+        than a non-event.
 
-        A hand-written list of legs was the first attempt and it was both WRONG (it
-        guessed 192.168.8.x was wallpi's subnet; wallpi is on wifi at .35.5) and
-        incomplete-by-design: the estate has seven subnets, and adding an eighth would
-        silently leave its leg reachable. One rule covers them all, now and later.
-
-        Rests on the invariant that no HOST is ever at `.1`. True of every client the
-        controller lists; if it stops being true, that host would be blocked.
+        ⭐ Expect a steady trickle of `DST=192.168.0.5 DPT=51820`: that is NetBird
+        retrying githubpi's LAN host candidate on its hourly backoff and being denied,
+        which is this policy working as designed. Anything else in the log is worth
+        reading.
       '';
     };
   };
 
-  config = lib.mkIf cfg.blockNetworkGear {
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion = lib.all (pool: lib.elem pool cfg.containerSources) declaredPools;
+        message = ''
+          manamesh.containerEgress: dockerd is configured with an address pool that
+          containerSources does not cover (declared: ${lib.concatStringsSep ", " declaredPools};
+          covered: ${lib.concatStringsSep ", " cfg.containerSources}). Containers in the
+          uncovered pool would reach the LAN unfiltered. Add the pool to
+          containerSources, or keep ADR-0063's 172.16.0.0/12.
+        '';
+      }
+    ];
+
     # A named chain rather than rules spliced into DOCKER-USER directly: it makes the
-    # whole policy greppable in one place (`iptables -S MANAMESH-GEAR`), and it lets a
-    # re-run rebuild the policy atomically without having to know which of its own
-    # rules it added last time.
+    # whole policy greppable in one place (`iptables -S MANAMESH-LAN`), and it lets a
+    # re-run rebuild the policy atomically without having to know which of its own rules
+    # it added last time.
     systemd.services.manamesh-container-egress = {
-      description = "Deny container-originated traffic to the Omada network gear";
+      description = "Deny container-originated traffic to private address space";
       after = [ "docker.service" ];
       requires = [ "docker.service" ];
       wantedBy = [ "multi-user.target" ];
-      # DOCKER-USER is created by dockerd, and dockerd recreates it on restart — so
-      # this must re-run whenever docker does, not just at boot.
+      # DOCKER-USER is created by dockerd, and dockerd recreates it on restart — so this
+      # must re-run whenever docker does, not just at boot.
       partOf = [ "docker.service" ];
       serviceConfig = {
         Type = "oneshot";
@@ -148,40 +215,39 @@ in
       script = ''
         set -eu
 
-        # Build (or rebuild) our own chain from scratch — idempotent by construction.
-        iptables -N MANAMESH-GEAR 2>/dev/null || iptables -F MANAMESH-GEAR
-        ${lib.concatMapStringsSep "\n" (ip: ''
-          iptables -A MANAMESH-GEAR -s ${cfg.containerSources} -d ${ip} \
-            -m comment --comment "manamesh: gear off-limits to containers" -j DROP
-        '') cfg.gear}
-        ${lib.optionalString cfg.blockRouterLegs ''
-          # Every router leg in one rule: u32 loads the 4 bytes at IP-header offset 16
-          # (the destination address) and masks the low byte, so this matches
-          # ${cfg.lanSpace} hosts ending in .1 — and nothing else. Hosts live at .2+.
-          iptables -A MANAMESH-GEAR -s ${cfg.containerSources} -d ${cfg.lanSpace} \
-            -m u32 --u32 "16&0x000000ff=1" \
-            -m comment --comment "manamesh: router legs off-limits to containers" -j DROP
-        ''}
-
-        # DOCKER-USER belongs to dockerd, and `requires`+`after` should mean it exists
-        # by now — but "docker.service is active" and "dockerd has finished writing its
-        # iptables chains" are not the same instant. Create it tolerantly rather than
-        # bet on that: under `set -e` a missing chain would fail this unit, and a failed
-        # activation rolls the whole deploy back and can quarantine the host. dockerd
-        # is equally tolerant of finding the chain already there.
-        iptables -N DOCKER-USER 2>/dev/null || true
-
-        # Hook it in exactly once, at the top. `-C` is the idempotence test; without it
-        # a docker restart would stack a second jump every time.
-        iptables -C DOCKER-USER -j MANAMESH-GEAR 2>/dev/null \
-          || iptables -I DOCKER-USER 1 -j MANAMESH-GEAR
-      '';
-      # Leaving the rules in place on stop would make a `systemctl stop` look like it
-      # did nothing; unhooking makes the switch honest and keeps a rollback clean.
-      preStop = ''
+        # MIGRATION (#789 -> ADR-0068): the chain used to be called MANAMESH-GEAR. A
+        # switch installs this unit's new definition before stopping the old one, so the
+        # old preStop no longer knows that name — without this, the previous chain would
+        # stay hooked into DOCKER-USER until a reboot, enforcing a stale policy nobody
+        # can see in this file. Tolerant of every state, including "already gone".
         iptables -D DOCKER-USER -j MANAMESH-GEAR 2>/dev/null || true
         iptables -F MANAMESH-GEAR 2>/dev/null || true
         iptables -X MANAMESH-GEAR 2>/dev/null || true
+
+        # Build (or rebuild) our own chain from scratch — idempotent by construction.
+        iptables -N ${chain} 2>/dev/null || iptables -F ${chain}
+
+        ${lib.concatStringsSep "\n" rules}
+
+        # DOCKER-USER belongs to dockerd, and `requires`+`after` should mean it exists by
+        # now — but "docker.service is active" and "dockerd has finished writing its
+        # iptables chains" are not the same instant. Create it tolerantly rather than bet
+        # on that: under `set -e` a missing chain would fail this unit, and a failed
+        # activation rolls the whole deploy back and can quarantine the host. dockerd is
+        # equally tolerant of finding the chain already there.
+        iptables -N DOCKER-USER 2>/dev/null || true
+
+        # Hook it in exactly once, at the top. `-C` is the idempotence test; without it a
+        # docker restart would stack a second jump every time.
+        iptables -C DOCKER-USER -j ${chain} 2>/dev/null \
+          || iptables -I DOCKER-USER 1 -j ${chain}
+      '';
+      # Leaving the rules in place on stop would make a `systemctl stop` look like it did
+      # nothing; unhooking makes the switch honest and keeps a rollback clean.
+      preStop = ''
+        iptables -D DOCKER-USER -j ${chain} 2>/dev/null || true
+        iptables -F ${chain} 2>/dev/null || true
+        iptables -X ${chain} 2>/dev/null || true
       '';
     };
   };
