@@ -149,3 +149,21 @@ DROP  -s 172.16.0.0/12 -d {192.168.0.0/16, 10.0.0.0/8}   the boundary
 - Migration: #789's chain was `MANAMESH-GEAR`. The new unit deletes it on the way in,
   because a switch runs the *new* preStop, which would not know the old name — otherwise a
   stale chain would stay hooked into `DOCKER-USER` until a reboot.
+
+*(Amended 2026-08-04 #1 — the two questions this ADR left implicit, decided rather than
+inherited, closing `docs/tasks/lan-trust-model.md`. **(a) The scope is containers, and
+that is a decision, not an artefact.** `DOCKER-USER` is a FORWARD chain and host traffic
+is OUTPUT, so hosts kept their LAN paths by construction — which is not the same as
+having chosen it. Daniel's call: hosts keep their direct lanes, consistent with "the
+msa2-nas-kopia trio is the estate's one sanctioned direct lane". Extending the deny to
+hosts would move `gatus-push` and possibly the backup lanes onto the relay; that would be
+its own ADR and its own staged change, not a quiet widening of this one. **(b) The
+residual dependency on the OC200's inter-VLAN ACLs is accepted and documented, not
+closed.** Everything that is not a container — phones, winmain, IoT, and the wired device
+on VLAN 13 (the Philips Hue bridge, identified by Daniel 2026-08-04; the estate's own
+data could not name it) — still rests on vendor UI state that is not declarative, not
+backed up and not reviewable. The estate's position is now explicit: the repo enforces a
+floor where it owns the host; the fabric's segmentation is the vendor's, and that is a
+known, recorded dependency rather than an assumed safety. Making the fabric declarative was considered and
+rejected for now — it fights the triangle's nature, which is deliberately sealed and
+manual; `docs/tasks/triangle-known-good-backup.md` is the piece that pays off first.)*
