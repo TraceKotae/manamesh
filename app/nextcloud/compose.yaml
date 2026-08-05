@@ -99,7 +99,7 @@ services:
     # Custom image: upstream nextcloud:34-fpm + ffmpeg (video previews — app/nextcloud/Dockerfile,
     # ADR-0036). Pipeline-built; this digest and cron's are pin-bot-maintained in lockstep
     # (ADR-0031, PIN_MAP["nextcloud"]) — don't hand-edit one line. The NC VERSION lives in the FROM.
-    image: registry.manamesh.org/manamesh/manamesh/nextcloud:aa8f518f@sha256:cf095d5025a1ef09e6cc41ca62742e2e7afd9c2bf2874429cc85cd891c2e2eaf
+    image: registry.manamesh.org/manamesh/manamesh/nextcloud:67bed691@sha256:a6e0bceee2ea8d12095245d703c205d64d9972598cf5f4155f4cc15e90c577cc
     container_name: nextcloud-app
     network_mode: "service:sidecar"
     depends_on:
@@ -194,7 +194,7 @@ services:
   # same html + /data as the app. Same custom image + DIGEST as app — the pin-bot keeps both lines
   # equal (a version skew between them re-triggers the upgrade path).
   cron:
-    image: registry.manamesh.org/manamesh/manamesh/nextcloud:aa8f518f@sha256:cf095d5025a1ef09e6cc41ca62742e2e7afd9c2bf2874429cc85cd891c2e2eaf
+    image: registry.manamesh.org/manamesh/manamesh/nextcloud:67bed691@sha256:a6e0bceee2ea8d12095245d703c205d64d9972598cf5f4155f4cc15e90c577cc
     container_name: nextcloud-cron
     network_mode: "service:sidecar"
     depends_on:
