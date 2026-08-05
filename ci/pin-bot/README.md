@@ -95,14 +95,21 @@ skip) until all three exist. Re-provision: regenerate the App key in GitHub → 
 - **Watch it on GitLab, not GitHub.** The `<svc>:pin` jobs run in the GitLab pipeline
   (`gitlab.manamesh.org/manamesh/manamesh/-/pipelines`); the resulting PR lands on **GitHub →
   Pull requests** (not Actions). GitHub Actions only ever shows `flake-check`.
-- **First-run / no-op-rebuild PRs.** Editing a service's `app/<svc>/.gitlab-ci.yml` or compose
-  triggers a rebuild (the `.gitlab-ci.yml` isn't copied into the image, so the content is
-  identical) and the bot opens a `pin/<svc>` PR bumping to that identical rebuild. **Close it**
+- **No-op-rebuild PRs.** A rebuild fires only on `Dockerfile`/`app/**` changes — compose and
+  `.gitlab-ci.yml` edits build nothing (ADR-0031 §Churn; corrected 2026-08-05 — the old claim
+  that a ci-file edit triggers a rebuild predates the current rules). A rebuild whose image
+  inputs are content-identical (comment-only Dockerfile touch, cold-cache re-run) can still
+  push a new digest, and the bot opens a `pin/<svc>` PR for it. **Close it**
   (`gh pr close <n> --delete-branch`) — merging would restart the pod for nothing. Genuine
-  pin-PRs follow only on real code changes.
+  pin-PRs follow real input changes.
 - **A failed `:pin` job** is `allow_failure` (orange, non-blocking): read the trace
   (`glab api projects/3/jobs/<id>/trace`); the image is still built + pushed, so hand-pinning
   remains available as the fallback.
+- **A failed pipeline with zero jobs** (created == finished, nothing to trace) failed at
+  CREATION — the config, not a job, and no image was built, so there is nothing to hand-pin.
+  REST hides the reason (`failure_reason: null`); read the pipeline page's banner or GraphQL
+  `errorMessages`. Known class: a `needs` target excluded by narrower `rules:changes` paths
+  (update-guide §CI caveat; the gate is queued as [[gitlab-ci-needs-lint]]).
 - **One PR per service**, on a deterministic `pin/<svc>` branch (force-pushed) — a re-run
   updates the same PR rather than piling new ones up.
 

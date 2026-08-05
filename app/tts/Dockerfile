@@ -2,6 +2,9 @@
 # POSTs to the co-located engine's OpenAI /v1/audio/speech. Built rootless by the manamesh-ci
 # runner per app/tts/.gitlab-ci.yml (ADR-0017); the pin-bot bumps the compose digest (ADR-0031).
 # Same pinned base as whisper (no model, no ffmpeg — opus is the engine's native output).
+# 2026-08-05: touched to trigger the make-up rebuild owed by #869/#876 — both base bumps
+# merged but their pipelines died at creation (needs/rules mismatch, fixed alongside in
+# .gitlab-ci.yml), leaving the running image two base digests behind this file.
 FROM python:3.14-slim@sha256:7bec7ddcddeff7975d6ba9b4be7dd6f6b2f55e7491539145e2978f7f97ce9144
 
 WORKDIR /app

@@ -6,9 +6,14 @@
 # Tag = short commit SHA (deterministic + traceable, never :latest). The digest is bumped by the
 # CI pin-bot (ADR-0031, the tts-app:pin job below) — a GitHub pin-PR you merge.
 
-# ---- Stage 1: blocking quality gate (portal app only) -----------------------
+# ---- Stage 1: blocking quality gate -----------------------------------------
 # A red portal test stops the portal image from ever reaching the registry. (The engine is an
 # upstream image — nothing to build or gate here.)
+# ⭐ Paths are the WHOLE service dir — a strict superset of build's — because build `needs`
+# this job: a job selected without its needs target kills the pipeline AT CREATION (zero
+# jobs, no rebuild, no pin; REST records no reason, only GraphQL errorMessages does). The
+# old app/**/* scope let every Dockerfile-only base bump die exactly that way — pipelines
+# 674/871/876 (2026-07-20, 2026-08-05 twice).
 tts-app:test:
   stage: test
   image: python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0
@@ -16,7 +21,7 @@ tts-app:test:
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
-          - app/tts/app/**/*
+          - app/tts/**/*
   script:
     # httpx: fastapi TestClient transport (also the portal's engine client — already a runtime dep).
     - pip install --no-cache-dir -r app/tts/app/requirements.txt pytest httpx
@@ -40,7 +45,11 @@ tts-app:test:
 
 tts-app:build:
   extends: .tts-buildkit
-  needs: ["tts-app:test"]
+  # optional = belt to the superset-paths suspenders above: if the two gates ever drift
+  # apart again, a test-less pipeline builds instead of dying at creation.
+  needs:
+    - job: "tts-app:test"
+      optional: true
   rules:
     # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
     - if: '$CI_COMMIT_BRANCH == "main"'
