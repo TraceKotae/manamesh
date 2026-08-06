@@ -50,9 +50,14 @@ services:
       # config/agenda-token.part.template with it at container start. Needs BOTH halves:
       # the services.nix template AND this passthrough (the obsidianai lesson).
       AGENDA_CTL_TOKEN: ${AGENDA_CTL_TOKEN:?set AGENDA_CTL_TOKEN (sops -> EnvironmentFile in services.nix)}
+      # The train button's webhook key (ADR-0069) — a capability that starts exactly one
+      # Kestra flow (train-start), embedded server-side into the /api/train/start
+      # proxy_pass by config/train-hook.part.template. Same both-halves rule as above.
+      TRAIN_HOOK_KEY: ${TRAIN_HOOK_KEY:?set TRAIN_HOOK_KEY (sops -> EnvironmentFile in services.nix)}
     volumes:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./config/agenda-token.part.template:/etc/nginx/templates/agenda-token.part.template:ro
+      - ./config/train-hook.part.template:/etc/nginx/templates/train-hook.part.template:ro
       - ./site:/srv/site:ro              # the home screen + framed pages, no build step
       - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
       # The data cards' file-contracts — host timers write them, this pod only reads.

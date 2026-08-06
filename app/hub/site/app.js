@@ -1470,6 +1470,41 @@ function drive(fn, everyMs) {
   return setInterval(tick, Math.min(everyMs, 5_000));
 }
 
+// ---------------------------------------------------------------- the train button
+//
+// The panel's second control (ADR-0069, the agenda-close mold). POST /api/train/start ->
+// hub nginx appends the webhook key server-side -> kestra runs train-start: Renovate
+// discovers at the button, the drain flag rises, the train lands the batch serially.
+// The real feedback loop is the activity card itself — train-start appears under
+// "running now" via kestra_jobs within a poll or two, and the pipe walks every landing —
+// so the note only bridges the first seconds. Locked for 60 s after a press: a double
+// press is harmless end to end (dispatches queue, the flag raise is idempotent), the
+// lockout just keeps the wall from inviting one.
+let trainLock = null;
+
+async function startTrain() {
+  const btn = $("train-start-btn"), note = $("train-note");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  note.classList.remove("bad");
+  note.textContent = "starting session…";
+  try {
+    const r = await fetch("/api/train/start", { method: "POST", cache: "no-store" });
+    if (!r.ok) throw new Error(`train-start -> ${r.status}`);
+    note.textContent = "session started — watch running now";
+    clearTimeout(trainLock);
+    trainLock = setTimeout(() => { btn.disabled = false; note.textContent = ""; }, 60_000);
+  } catch {
+    // Loud, like a failed close: a silently dead button is worse than none.
+    note.classList.add("bad");
+    note.textContent = "failed — press again, or start it from kestra";
+    clearTimeout(trainLock);
+    trainLock = setTimeout(() => { btn.disabled = false; }, 5_000);
+  }
+}
+
+$("train-start-btn").addEventListener("click", startTrain);
+
 // ---------------------------------------------------------------- cadences
 
 buildDials();

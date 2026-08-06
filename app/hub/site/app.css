@@ -558,6 +558,21 @@ html.nocursor, html.nocursor * { cursor: none; }
 .task.failed { box-shadow: inset 0 0 0 1px var(--alarm); border-radius: 6px; }
 .task.failed .taskwhen { color: var(--alarm); }
 
+/* The SECOND control (ADR-0069): start the train — one press, one attended update
+   session. The .tick's engraving at wall size, stretched to a word: a control, not a
+   call to action, so still no accent hue. Lives at the activity card's foot. */
+.trainrow { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.verb { flex: 0 0 auto; height: 40px; padding: 0 16px; border: 0; border-radius: 9px;
+        background: var(--well); color: var(--dim); box-shadow: inset 0 0 0 1px var(--rule);
+        cursor: pointer; font-family: var(--legend); font-weight: 600; font-size: 12px;
+        letter-spacing: .18em; text-transform: uppercase; }
+.verb:active { color: var(--ink); }
+.verb:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.verb:disabled { opacity: .35; cursor: default; }
+.verbnote { font-family: var(--legend); font-weight: 600; font-size: 11px;
+            letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.verbnote.bad { color: var(--alarm); }
+
 /* ── offline ──────────────────────────────────────────────────────────────── */
 .offline { position: fixed; inset: 0 0 auto 0; z-index: 9; padding: 10px; text-align: center;
            background: var(--alarm); color: #1a0d0b; font-family: var(--legend);

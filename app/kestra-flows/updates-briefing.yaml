@@ -9,10 +9,12 @@
 #
 # Timing: 06:37 Europe/Berlin — after calendar-agenda's 06:35 (stagger avoids racing two
 # commits into obsidianbuddy the same minute), ~20 min before the 07:00 scan that triggers
-# assembly. NOTE the discovery seam: renovate runs 05:00 UTC (07:00 Berlin in summer), so the
-# briefing speaks YESTERDAY's discovery state — open PRs persist, only brand-new items lag
-# one morning. Section is OPTIONAL to the assembler: a failed run costs the updates
-# paragraph, never the briefing.
+# assembly. THE DISCOVERY SEAM since ADR-0069: Renovate runs only at the button, so this
+# section speaks the state AS OF THE LAST ATTENDED SESSION — open PRs persist, brand-new
+# upstream releases are invisible until the next press. That is why the section now ends
+# with the last session's age (KV `update-train-last-session`, stamped by train-start):
+# the security stream's staleness must be audible, not silent. Section is OPTIONAL to the
+# assembler: a failed run costs the updates paragraph, never the briefing.
 #
 # Credentials, all pre-existing (zero new plumbing): the train PAT reads PRs (public-egress
 # bridge netns, api.github.com — the update-train precedent); the DASHBOARD read needs
@@ -53,6 +55,13 @@ tasks:
     key: update-train-state
     errorOnMissing: false
 
+  # When the button was last pressed (ADR-0069; yyyy-MM-dd, stamped by train-start).
+  # Missing = no session since the ADR landed — spoken as such, never an error.
+  - id: last_session
+    type: io.kestra.plugin.core.kv.Get
+    key: update-train-last-session
+    errorOnMissing: false
+
   - id: report
     type: io.kestra.plugin.scripts.python.Script
     # same digest-pinned image as gmail-sort / calendar-agenda / update-train (shared cache)
@@ -69,6 +78,7 @@ tasks:
       REPO: "TraceKotae/manamesh"
       DASH_ISSUE: "3"
       TRAIN_STATE: "{{ outputs.train_state.value ?? '' }}"
+      LAST_SESSION: "{{ outputs.last_session.value ?? '' }}"
       RUN_DATE: "{{ execution.startDate | date('yyyy-MM-dd', timeZone='Europe/Berlin') }}"
       COMMIT_ACTION: "{{ inputs.action }}"
     script: |
@@ -234,6 +244,24 @@ tasks:
       if landed_y:
           n = len(landed_y)
           paras.append("Yesterday the train landed %d update%s for you." % (n, "" if n == 1 else "s"))
+
+      # ADR-0069: discovery happens only at the button, so say how stale this picture is.
+      # Gentle until a week, then a nudge — the accepted security-stream trade made audible.
+      last = os.environ.get("LAST_SESSION", "").strip()
+      if last:
+          try:
+              days = (datetime.strptime(RUN_DATE, "%Y-%m-%d")
+                      - datetime.strptime(last, "%Y-%m-%d")).days
+              age = ("today" if days <= 0 else
+                     "yesterday" if days == 1 else "%d days ago" % days)
+              line = "The last update session was %s." % age
+              if days >= 7:
+                  line += " Worth pressing the train button when you get a minute."
+              paras.append(line)
+          except ValueError:
+              pass
+      else:
+          paras.append("No update session on record yet — updates now start at the train button.")
 
       section = "# Updates\n\n" + "\n\n".join(paras) + "\n"
       print(section)

@@ -4,6 +4,29 @@
 # (unlike the default GITHUB_TOKEN, whose PRs don't — GitHub's anti-recursion rule).
 # So Renovate's bumps flow through the same gate as any other change.
 #
+# ATTENDED SESSIONS since ADR-0069 (2026-08-06): NO crons, NO push trigger — a Renovate
+# run (= discovery = new bot PRs) happens only when something dispatches it. Three
+# igniters, nothing else:
+#   * `train-session` (repository_dispatch) — the train-start Kestra flow, i.e. THE
+#     BUTTON (hub dashboard / Execute in the Kestra UI): open the day's batch, then the
+#     train drains it. Fired by the train PAT — Contents:write covers repository_dispatch,
+#     verified live 2026-08-06, so the PAT needed no change.
+#   * `train-pump` (repository_dispatch) — decide's in-flow rebase pump: after every merge
+#     the train performs, and on a foreign main-advance while an open train-class bot PR
+#     is stranded behind it (rebaseWhen: behind-base-branch means only a Renovate run
+#     re-bases; Renovate stays the ONLY writer of its branches — a GitHub update-branch
+#     call from the train would mark them human-modified and wedge its management,
+#     the long-documented rejection). A pump run is full discovery by design: mid-session
+#     riders are wanted (Daniel's call — "the button communicates: get autoupdatable
+#     stuff up to date").
+#   * workflow_dispatch — the human knob, unchanged: t2 flow (`gh workflow run
+#     renovate.yml` after ticking the dashboard) and debug forensics.
+# wallpi rides this same workflow, so its updates are button-paced too (accepted in the
+# task; its substitute-only gate stays the safety net). The concurrency group below queues
+# burst dispatches (running + pending, cancel-in-progress false), so a pump storm
+# collapses to at most one queued run. No self-trigger loop: repository_dispatch is
+# API-only and Renovate never calls it.
+#
 # Requires two repo secrets (from the App): RENOVATE_APP_ID, RENOVATE_APP_PRIVATE_KEY.
 name: renovate
 
@@ -15,28 +38,8 @@ on:
         type: choice
         options: [info, debug]
         default: info
-  # THE REBASE PUMP (ADR-0056 amendment, 2026-07-28): every merge advances main and puts the
-  # rest of the bot queue behind-base — and only a Renovate run rebases them (rebaseWhen:
-  # behind-base-branch). Without this trigger the train's throughput was capped at one merge
-  # per DISCOVERY run (~2/day); with it, each merge immediately re-bases the survivors, their
-  # checks re-run, and the next merge-capable tick takes the next item. Renovate stays the ONLY writer of its branches (a GitHub update-branch call
-  # from the train would mark them human-modified and wedge Renovate's management — rejected).
-  # The concurrency group below dedupes burst merges into running + newest-pending; superseded
-  # pending runs show as canceled, which is expected and harmless. No self-trigger loop:
-  # Renovate never pushes to main.
-  push:
-    branches: [main]
-  schedule:
-    # Twice daily, nominal 04:05 + 12:05 UTC (ADR-0056; was 03:23, before that 05:00).
-    # These are the DISCOVERY runs (new upstream versions on quiet days); the rebase pump
-    # above owns un-stranding, so their exact timing matters even less than before.
-    # Drift reality: GitHub delivers crons 3–4h late under load (03:23 fired 06:17–07:19;
-    # 05:00 fired 07:19–07:35 and killed the first live Friday's windows). Nothing depends
-    # on the exact hour anymore — renovate.json carries no schedule windows except the
-    # Friday lockfile — so drift is harmless. 04:05 = nominally after the kopia window
-    # (03:05–03:55; intent-documentation only — the ENFORCED backups-before-merges coupling
-    # is the train's 07:00 merge floor + its backups/nightly-green preflight).
-    - cron: "5 4,12 * * *"
+  repository_dispatch:
+    types: [train-session, train-pump]
 
 permissions:
   contents: read
@@ -72,7 +75,7 @@ jobs:
         env:
           RENOVATE_REPOSITORIES: "${{ github.repository }},${{ github.repository_owner }}/wallpi"
           RENOVATE_ONBOARDING: "false"
-          # Scheduled runs have no inputs -> info. Dispatch with debug to see WHY a
-          # dependency is parked (first needed 2026-07-25: three post-soak updates stuck
-          # in Pending Status Checks with their force-ticks ignored).
+          # repository_dispatch runs have no inputs -> info. workflow_dispatch with debug
+          # to see WHY a dependency is parked (first needed 2026-07-25: three post-soak
+          # updates stuck in Pending Status Checks with their force-ticks ignored).
           LOG_LEVEL: ${{ inputs.log_level || 'info' }}

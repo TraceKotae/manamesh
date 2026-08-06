@@ -1140,8 +1140,19 @@
   sops.secrets."media_webhook_key".sopsFile = ../../app/media-rescan/secrets.yaml;
   # update-train (ADR-0049): the manamesh-train fine-grained GitHub PAT (base64; repo-scoped,
   # Contents+PRs+Workflows RW, Actions RO; renews ~2027-07 alongside the taskmesh set). Rendered
-  # below as SECRET_TRAIN_GITHUB_TOKEN; consumed ONLY by the update-train flow's decide step.
+  # below as SECRET_TRAIN_GITHUB_TOKEN; consumed by the update-train and train-start flows
+  # (since ADR-0069 it also fires repository_dispatch — Contents:write covers that, verified
+  # live 2026-08-06, so the PAT's permission set is unchanged).
   sops.secrets."kestra_train_github_token".sopsFile = ../../app/kestra/secrets.yaml;
+  # train-start doorbell key pair (ADR-0069) — ONE random value in TWO sops encodings,
+  # because the two consumers can't share a form: Kestra's SECRET_* transport must be
+  # base64, while the hub's stock-nginx envsubst has no decoder and needs the plaintext
+  # for the proxy_pass URL. Generated together, rotated together (the file says so too).
+  # Own file (not app/hub/secrets.yaml): sops can CREATE a file with recipients' public
+  # keys alone, but EDITING the existing one needs a YubiKey touch — fold together at
+  # the next attended sops session if the split bothers you.
+  sops.secrets."train_start_webhook_key".sopsFile = ../../app/hub/secrets-train.yaml;
+  sops.secrets."train_start_webhook_key_b64".sopsFile = ../../app/hub/secrets-train.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1165,6 +1176,7 @@
     SECRET_EDGEWALK_WEBHOOK_KEY=${config.sops.placeholder."edgewalk_webhook_key"}
     SECRET_MEDIA_JELLYFIN_API_KEY=${config.sops.placeholder."media_jellyfin_api_key"}
     SECRET_MEDIA_WEBHOOK_KEY=${config.sops.placeholder."media_webhook_key"}
+    SECRET_TRAIN_START_WEBHOOK_KEY=${config.sops.placeholder."train_start_webhook_key_b64"}
   '';
 
   # The SAME webhook key, for the OTHER end: the gitlab-users reconciler (gitlab-users.nix) asserts the
@@ -1469,12 +1481,17 @@
   sops.secrets."hub_nb_setup_key".sopsFile = ../../app/hub/secrets.yaml;
   sops.templates."hub-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."hub_nb_setup_key"}";
-  # ADR-0067 — the pod's ONE credential, and deliberately not a SaaS one: a bearer that
-  # opens a single verb on agenda-control (close a task). The Todoist token and the Kestra
-  # password stay on the host. The games-token precedent needs BOTH halves — this render
-  # AND the compose `environment:` passthrough — or the envsubst finds nothing.
-  sops.templates."hub-app.env".content =
-    "AGENDA_CTL_TOKEN=${config.sops.placeholder."agenda_control_token"}";
+  # ADR-0067 — a bearer that opens a single verb on agenda-control (close a task); the
+  # Todoist token and the Kestra password stay on the host. ADR-0069 adds the second
+  # capability, same shape: the train-start webhook key (plaintext twin of the
+  # train_start_webhook_key_b64 Kestra holds), embedded server-side into the
+  # /api/train/start proxy_pass — it can start exactly one flow and nothing else. The
+  # games-token precedent needs BOTH halves — this render AND the compose
+  # `environment:` passthrough — or the envsubst finds nothing.
+  sops.templates."hub-app.env".content = ''
+    AGENDA_CTL_TOKEN=${config.sops.placeholder."agenda_control_token"}
+    TRAIN_HOOK_KEY=${config.sops.placeholder."train_start_webhook_key"}
+  '';
 
   manamesh.pods.hub = {
     enable = true;

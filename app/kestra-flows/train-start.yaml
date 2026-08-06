@@ -1,0 +1,153 @@
+# train-start (ADR-0069) — THE BUTTON. One press means "get autoupdatable stuff up to
+# date": dispatch Renovate's discovery run (repository_dispatch `train-session` — the only
+# thing that opens bot PRs since ADR-0069), WAIT for that run to finish, then raise the
+# `update-train-draining` KV so the train's 5-minute drain trigger takes over and lands the
+# batch serially. Order matters: raised before the PRs exist, the first drain tick would
+# find no work and drop the flag again.
+#
+# Two ways to press: Execute in the Kestra UI, or the hub dashboard's "start the train"
+# button -> hub nginx appends the webhook key server-side -> this trigger
+# (https://kestra.manamesh.org/api/v1/executions/webhook/manamesh/train-start/<key>).
+# The key pair lives in sops app/hub/secrets-train.yaml: `train_start_webhook_key`
+# (plaintext — envsubst'd into the hub's proxy_pass, nginx cannot base64 -d) and
+# `train_start_webhook_key_b64` (Kestra's SECRET_* transport form). Generated together,
+# rotated together — the one-value-two-ends media-rescan ideal bends here because the hub
+# end has no decoder.
+#
+# ⭐ NO `conditions:` on the trigger (Kestra answers non-matching events 409, not 204 —
+# the media-rescan-hook trap) and NO `concurrency:` block (a queued/cancelled execution
+# answers non-2xx to the button). A double press is harmless by construction: two
+# dispatches queue serially under renovate.yml's own concurrency group, the flag raise is
+# idempotent, and the hub button additionally debounces client-side.
+id: train-start
+namespace: manamesh
+
+triggers:
+  - id: hook
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: "{{ secret('TRAIN_START_WEBHOOK_KEY') }}"
+
+tasks:
+  # Dispatch discovery and babysit it: fire `train-session`, watch renovate.yml's
+  # repository_dispatch run to completion, then read the queue for the receipt. Exec
+  # sandbox with PUBLIC egress only (bridge — api.github.com; no mesh): the decide /
+  # updates-briefing mold, same image, same token.
+  - id: session
+    type: io.kestra.plugin.scripts.python.Script
+    timeout: PT45M
+    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      host: unix:///run/kestra-exec/podman.sock
+      networkMode: bridge
+      pullPolicy: IF_NOT_PRESENT
+      fileHandlingStrategy: VOLUME
+    env:
+      # secret() returns the DECODED plaintext (the update-train tick-#2 lesson).
+      GH_TOKEN: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
+      REPO: "TraceKotae/manamesh"
+    script: |
+      import json, os, sys, time, urllib.request, urllib.error
+      from datetime import datetime, timezone
+
+      REPO = os.environ["REPO"]
+      API = "https://api.github.com"
+      TOK = os.environ.get("GH_TOKEN", "").strip()
+      if not TOK:
+          print("train-start: TRAIN_GITHUB_TOKEN is empty — arming incomplete", file=sys.stderr)
+          sys.exit(1)   # errors: -> Matrix; nothing to dispatch with
+
+      def gh(path, method="GET", body=None):
+          req = urllib.request.Request(API + path, method=method,
+              headers={"Authorization": "Bearer " + TOK,
+                       "Accept": "application/vnd.github+json",
+                       "X-GitHub-Api-Version": "2022-11-28"},
+              data=json.dumps(body).encode() if body is not None else None)
+          with urllib.request.urlopen(req, timeout=30) as r:
+              return json.load(r) if r.length != 0 else {}
+
+      t0 = datetime.now(timezone.utc)
+      # Contents:write fires this — verified live 2026-08-06 (204 from this pod's own
+      # token, no PAT change needed). The dispatch is the ONLY discovery ignition left:
+      # renovate.yml has no crons and no push trigger since ADR-0069.
+      gh("/repos/%s/dispatches" % REPO, method="POST", body={"event_type": "train-session"})
+
+      # Wait for THE run this dispatch caused: renovate.yml runs with
+      # event=repository_dispatch created after t0. Client-side filtering — the API's
+      # `created=>=` filter syntax is quirk-prone and a 5-row page is cheap. No run
+      # within ~6 min = the event was dropped (Actions incident class): proceed with an
+      # honest note — anything Renovate DID open still drains, and the next anchor
+      # re-discovers state within 30 min regardless.
+      run, verdict, waited = None, "not observed", 0
+      while waited < 40 * 60:
+          time.sleep(20); waited += 20
+          if run is None:
+              cand = gh("/repos/%s/actions/workflows/renovate.yml/runs?per_page=5" % REPO
+                        ).get("workflow_runs", [])
+              run = next((r for r in cand if r.get("event") == "repository_dispatch"
+                          and datetime.fromisoformat(
+                              r["created_at"].replace("Z", "+00:00")) >= t0), None)
+              if run is None and waited >= 6 * 60:
+                  break
+              continue
+          run = gh("/repos/%s/actions/runs/%s" % (REPO, run["id"]))
+          if run.get("status") == "completed":
+              verdict = run.get("conclusion") or "completed"
+              break
+          verdict = "still running"
+
+      # Receipt the queue. Prose-grade bucket heuristic (the updates-briefing shape) —
+      # the train itself gates by the real changed-files check, never by this.
+      BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
+      train_q, yours = 0, 0
+      for p in gh("/repos/%s/pulls?state=open&per_page=100" % REPO):
+          if (p.get("user") or {}).get("login") not in BOTS:
+              continue
+          labels = {l["name"] for l in (p.get("labels") or [])}
+          if ("update/t0" in labels or p["head"]["ref"].startswith("pin/")
+                  or ("update/t1" in labels and "update/t1-manual" not in labels
+                      and not p["head"]["ref"].endswith("-build-inputs"))):
+              train_q += 1
+          else:
+              yours += 1
+
+      mins = round((datetime.now(timezone.utc) - t0).total_seconds() / 60)
+      note = ("🚂▶️ attended session: renovate %s after %d min — %d train item%s open"
+              % (verdict, mins, train_q, "" if train_q == 1 else "s"))
+      if yours:
+          note += ", %d waiting on you" % yours
+      note += " — draining at 5-min cadence" if train_q else " — nothing to drain"
+      print(note)
+      print("::" + json.dumps({"outputs": {"note": note}}) + "::")
+
+  # The flag the drain trigger's kv() condition reads (ADR-0066). Raised uncondition-
+  # ally: with an empty queue the first drain tick drops it again — one no-op tick is
+  # the whole cost, and the receipt above already said "nothing to drain".
+  - id: arm
+    type: io.kestra.plugin.core.kv.Set
+    key: update-train-draining
+    value: "true"
+    kvType: STRING
+
+  # The staleness stamp the morning briefing reads (ADR-0069's accepted trade: the
+  # security stream now waits for a press, so its age must be audible somewhere).
+  - id: stamp
+    type: io.kestra.plugin.core.kv.Set
+    key: update-train-last-session
+    value: "{{ execution.startDate | date('yyyy-MM-dd', timeZone='Etc/UTC') }}"
+    kvType: STRING
+
+  - id: receipt
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "{{ outputs.session.vars.note }}"
+
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ train-start FAILED — https://kestra.manamesh.org/ui/executions/manamesh/train-start/{{ execution.id }}"

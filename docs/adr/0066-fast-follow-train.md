@@ -9,6 +9,10 @@
 - Amends: [0049](0049-tiered-update-automation.md) /
   [0056](0056-daily-update-cadence-safe-t1.md) (cadence + soak dials only — every serial
   invariant survives)
+- Amended by: [0069](0069-attended-update-sessions.md) (2026-08-06 — a drain session now
+  starts at the button (train-start raises the flag after discovery), the per-class soak
+  table flattens to 5 with `extra` 25 surviving, and a young pin debt also holds the
+  flag; anchors, the drain trigger and every serial invariant survive)
 
 ## Context
 

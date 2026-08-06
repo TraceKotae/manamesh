@@ -1,0 +1,16 @@
+# Rendered once at container start by the stock nginx image entrypoint (envsubst over
+# /etc/nginx/templates/*.template into /etc/nginx/conf.d/) — the agenda-token.part mold.
+# ONLY this one-liner goes through envsubst; the main nginx.conf stays a plain mount so
+# nginx's own runtime variables can never be mangled by substitution.
+#
+# Included by the single /api/train/start location (ADR-0069). The key IS the auth on
+# Kestra's webhook endpoint (the media-rescan doorbell precedent) and rides the URL path,
+# which is why the whole proxy_pass lives here: the BROWSER never holds it, and it opens
+# exactly one verb — start the train-start flow. 100.94.231.201 = the kestra pod's mesh
+# IP (literal, no resolver; TLS/SNI handled by the location's proxy_ssl block).
+#
+# NOTE: the key must not contain a literal dollar sign — nginx would try to expand it in
+# the rendered string. Ours is url-safe random (sops app/hub/secrets-train.yaml
+# train_start_webhook_key; its _b64 twin feeds Kestra's SECRET_* transport — generated
+# together, rotate together).
+proxy_pass https://100.94.231.201/api/v1/executions/webhook/manamesh/train-start/${TRAIN_HOOK_KEY};

@@ -5,6 +5,9 @@
 - Deciders: Daniel
 - Amends: ADR-0049 (the weekend shape — Friday t0 batches; exercises its "a later phase
   hands the train t1 merges" clause)
+- Amended by: [0069](0069-attended-update-sessions.md) (2026-08-06 — the discovery crons
+  and the push-to-main rebase pump are gone: discovery happens at the button, the pump
+  rides in-flow in the train; every tier/gate rule here survives)
 
 ## Context
 

@@ -93,6 +93,13 @@ creation_rules:
   - path_regex: app/.*/secrets\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The train button's webhook key pair (ADR-0069) — same recipients as the rule above.
+  # Its own file because a session without the YubiKey can CREATE a sops file (public
+  # keys suffice to encrypt) but cannot EDIT app/hub/secrets.yaml (that needs a data-key
+  # decrypt). Fold into app/hub/secrets.yaml at any attended sops session if preferred.
+  - path_regex: app/hub/secrets-train\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Pi-side observability secrets (ADR-0033): the Mailgun alerts@ password (+ future ntfy/
   # NetBird-API tokens) for Gatus on the rpi5 control node. The Pi (Gatus host) + admin set —
   # NOT msa2 (Gatus runs on the Pi, the cloudflare-tofu precedent above).

@@ -251,6 +251,10 @@ services:
       # neither (worker-JVM tasks and a server-side trigger).
       SECRET_MEDIA_JELLYFIN_API_KEY: "${SECRET_MEDIA_JELLYFIN_API_KEY:?set SECRET_MEDIA_JELLYFIN_API_KEY (sops media_jellyfin_api_key; base64)}"
       SECRET_MEDIA_WEBHOOK_KEY: "${SECRET_MEDIA_WEBHOOK_KEY:?set SECRET_MEDIA_WEBHOOK_KEY (sops media_webhook_key; base64)}"
+      # train-start doorbell (ADR-0069): the key the flow's webhook trigger declares. Its
+      # plaintext twin rides the hub's proxy_pass URL (app/hub/secrets-train.yaml holds
+      # both encodings — generated together, rotated together).
+      SECRET_TRAIN_START_WEBHOOK_KEY: "${SECRET_TRAIN_START_WEBHOOK_KEY:?set SECRET_TRAIN_START_WEBHOOK_KEY (sops train_start_webhook_key_b64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:

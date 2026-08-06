@@ -35,16 +35,17 @@
 # anchor baseline IS the pre-0066 train, so if the drain trigger's kv() condition ever
 # misbehaves the degradation is the status quo, never worse. DRAIN ticks every 5 min run
 # ONLY while the `update-train-draining` KV flag is up — the brain raises it while there is
-# work (an in-flight landing, a foreign soak, or a pump/CI-transient skip) and drops it when
+# work (an in-flight landing, a foreign soak, a young pin debt, or a pump/CI-transient
+# skip; train-start raises it at the button, ADR-0069) and drops it when
 # the queue drains, when the estate is red, or on the stop flag — so a day's updates flow in
 # ONE contiguous session and the poll goes SILENT afterwards (Daniel: no churn after the
 # drain; a parked/idle train resumes at the next anchor, ≤30 min). MERGES additionally only
 # happen 07:00–01:59(+1d) UTC (am. #8 — wraps midnight; hosts' pull window 00–03 + 06–24 in
 # lockstep); off-window ticks still chase/verify and heartbeat.
-# Landings verify on a PER-CLASS green soak (ADR-0066; was flat 25): t0/CI-only/version-
-# invariant = 10 min (the floor is deploy convergence itself), t1/pins/kokoro/canary/games
-# = 13, build-input phase-1 = 20, and a hand-applied `update/extra-soak` label forces 25 on
-# any PR. The §4 probe bar rides on top wherever it applies. Merging stays STRICTLY serial
+# Landings verify on a FLAT 5-minute soak (ADR-0069; ADR-0066 ran per-class 10/13/13/20)
+# with the hand-applied `update/extra-soak` label still forcing 25 on any PR — the landing
+# bar's reporter-freshness clause, not the soak, is the real clock (~8-10 min physical).
+# The §4 probe bar rides on top wherever it applies. Merging stays STRICTLY serial
 # on the current main — the pump re-bases and re-validates the next PR DURING the previous
 # soak, so serial costs no wall clock: item cadence ≈ its soak + ≤5 min.
 # 2026-07-28 cadence dials (ADR-0056 amendments #2+#3, same day): was hourly :30 / 07:00–16:59
@@ -98,6 +99,23 @@
 # per-class soak table with an `update/extra-soak` label override, and a `draining` verdict
 # emitted on every exit (the `arm` task persists it; the errors handler force-drops it so a
 # crashing train degrades to anchor cadence instead of a 5-min crash loop).
+# 2026-08-06 ADR-0069 (attended sessions — discovery at the button): renovate.yml keeps
+# ONLY workflow_dispatch + repository_dispatch — no crons, no push pump — so new bot PRs
+# exist because train-start (the hub button, or Execute in the Kestra UI) dispatched a
+# `train-session` discovery run and then raised the drain flag. The rebase pump moved
+# IN-FLOW: decide dispatches `train-pump` after EVERY merge it performs (pins included —
+# a pump run is full discovery and mid-session riders are wanted, Daniel's call), and on
+# a foreign main-advance ONLY while an open train-class bot PR could be un-stranded by
+# it — a docs merge on a drained queue wakes nothing, or every human merge would restart
+# unattended discovery through the back door. A failed dispatch is owed in state and
+# retried at the next tick's start. The soak table flattens to 5 (`extra` 25 survives):
+# the landing bar itself — every deploy_<host> reporter fresh post-merge, §4 probes on
+# top — is the physical floor (~8-10 min), so the soak stops padding it; blast radius on
+# a fault = the faulty item plus at most one behind it (red parks the train, the 90-min
+# timeout hard-stops). A pin debt younger than PIN_WAIT_MIN now also holds the drain
+# flag, so a session's pin tail keeps the 5-min follow. Anchors are UNCHANGED and remain
+# the degradation baseline: a button that is never pressed leaves exactly the pre-0069
+# train minus unattended discovery.
 id: update-train
 namespace: manamesh
 
@@ -185,13 +203,16 @@ tasks:
       REPO: "TraceKotae/manamesh"
       MERGE_WINDOW_UTC: "07-02"   # wraps midnight (am. #8) — see in_merge_window()
       LANDING_TIMEOUT_MIN: "90"
-      # ADR-0066 per-class soak minutes (was a flat SOAK_MIN=25). The class is decided at
-      # merge time from the diff/labels and stored ON the inflight item, so a mid-soak
-      # table change never moves goalposts. Floors: 10 is deploy convergence itself (5-min
-      # host pulls + apply + reporter push ≈ 8); 13 is Daniel's standard; 20 covers the
-      # rebuild chain's hidden entropy (ADR-0061); `update/extra-soak` on any PR = 25 by
-      # hand. The §4 probe bar extends any of these until the probes re-prove function.
-      SOAK_TABLE: '{"t0": 10, "t1": 13, "pin": 13, "build": 20, "extra": 25}'
+      # FLAT 5 since ADR-0069 (Daniel, 2026-08-06; ADR-0066 ran per-class 10/13/13/20).
+      # The soak stops padding the landing bar: deploys_fresh_since() needs every
+      # deploy_<host> reporter to push AFTER the merge (~8-10 min physical) and the §4
+      # probe bar still extends any landing until function re-proves, so 5 only removes
+      # the wait BEYOND convergence. Accepted blast radius: red parks the train, so a
+      # fault catches the faulty item plus at most the one merged behind it — "turns an
+      # update day into an update hour". `extra` (the hand-label escape hatch) survives
+      # at 25. The class is still decided at merge time and stored ON the inflight item,
+      # so a table edit never moves a live goalpost.
+      SOAK_TABLE: '{"t0": 5, "t1": 5, "pin": 5, "build": 5, "extra": 25}'
     script: |
       import json, os, re, sys, urllib.parse, urllib.request, urllib.error
       from datetime import datetime, timezone
@@ -206,6 +227,8 @@ tasks:
           # nag keys on W_LO alone and is wrap-agnostic.
           return (W_LO <= h < W_HI) if W_LO <= W_HI else (h >= W_LO or h < W_HI)
       TIMEOUT_MIN = int(os.environ["LANDING_TIMEOUT_MIN"])
+      PIN_WAIT_MIN = 30   # §1's page threshold — and, since ADR-0069, the drain-hold bound
+      BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
       # ADR-0066: per-class soak table; defaults keep the flow alive through a bad env edit.
       _soak_defaults = {"t0": 10, "t1": 13, "pin": 13, "build": 20, "extra": 25}
       try:
@@ -239,7 +262,16 @@ tasks:
           # the accepted no-churn trade (Daniel, 2026-08-02).
           drain = kw.pop("draining", None)
           if drain is None:
-              drain = bool(state.get("inflight") or state.get("foreign") or pending_work) \
+              # ADR-0069: a pin debt younger than the §1 page threshold also holds the
+              # 5-min cadence, so a session's pin tail keeps its fast follow through the
+              # normal build+mirror transit. BOUNDED on purpose: past PIN_WAIT_MIN the
+              # watchdog has paged and the anchors (≤30 min) own the wait — never a
+              # 5-minute spin on a wedged rebuild.
+              pins_soon = any(
+                  (NOW - datetime.fromisoformat(w["since"])).total_seconds() / 60
+                  < PIN_WAIT_MIN for w in state.get("await_pins") or [])
+              drain = bool(state.get("inflight") or state.get("foreign")
+                           or pending_work or pins_soon) \
                       and not state.get("stop")
           out["draining"] = "true" if drain else "false"
           out.update(kw)
@@ -267,6 +299,27 @@ tasks:
           except urllib.error.HTTPError as e:
               raise RuntimeError("GitHub %s %s -> HTTP %s: %s"
                                  % (method, path, e.code, e.read()[:200])) from None
+
+      # ---- ADR-0069: the IN-FLOW pump. renovate.yml lost its push trigger (and its
+      # discovery crons — train-start owns those), so the train itself asks Renovate to
+      # re-base the queue. Called unconditionally after every merge decide performs, and
+      # conditionally on a foreign main-advance (see 2b). A pump run is FULL discovery —
+      # mid-session riders are wanted (Daniel 2026-08-06: "the button communicates get
+      # autoupdatable stuff up to date"). A failed dispatch never blocks the tick that
+      # just merged: it is owed in state and retried at the next tick's start, noted
+      # once per episode.
+      def pump(why):
+          if not TOK:
+              return
+          try:
+              gh("/repos/%s/dispatches" % REPO, method="POST",
+                 body={"event_type": "train-pump", "client_payload": {"why": why}})
+              state.pop("pump_owed", None)
+          except Exception as err:
+              if not state.get("pump_owed"):
+                  notes.append("🚂⚠️ pump dispatch failed (%s) — owed, retrying next tick"
+                               % str(err)[:80])
+              state["pump_owed"] = why
 
       # Path safety, shared by the merge gate (4) and the nag filter (2c). ADR-0056: the
       # train merges deploy-spec-only diffs — an image-input path means a GitLab rebuild
@@ -410,6 +463,8 @@ tasks:
       if not TOK:
           emit(alarm="update-train: TRAIN_GITHUB_TOKEN is empty — arming incomplete",
                draining=False)
+      if state.get("pump_owed"):
+          pump(state["pump_owed"])   # ADR-0069: settle an owed dispatch first (idempotent)
 
       # ---- 1) estate health (ALL visible endpoints green; a missing deploy_nas etc. is
       #         tolerated as absent — ADR-0021-staged hosts can't push yet) -------------------
@@ -548,6 +603,20 @@ tasks:
           f = state.get("foreign")
           if not f or f.get("sha") != deploy_sha:
               state["foreign"] = {"sha": deploy_sha, "at": NOW.isoformat()}
+              # ADR-0069: a foreign advance strands every open train-class bot PR behind
+              # main, and nothing else re-bases them anymore. Pump ONLY while such a PR
+              # exists (label-grade check — the real gate stays 4's diff check): with the
+              # queue drained a docs/t2 merge wakes nothing, which is the whole
+              # no-unattended-discovery point; with an interrupted batch open, any human
+              # merge un-strands it and the anchors finish the session (Daniel's call).
+              def _train_class(p):
+                  names = {l["name"] for l in p.get("labels", [])}
+                  return (p["head"]["ref"].startswith("pin/") or "update/t0" in names
+                          or ("update/t1" in names and "update/t2" not in names))
+              if any(_train_class(p)
+                     for p in gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
+                     if p.get("user", {}).get("login") in BOTS):
+                  pump("foreign-advance")
               emit()   # start this landing's soak clock (a further advance restarts it)
           seen_at = datetime.fromisoformat(f["at"])
           age = (NOW - seen_at).total_seconds() / 60
@@ -621,7 +690,6 @@ tasks:
       # age entries out at 24 h. Runs on every tick, off-window included — it is a chase
       # duty, not a merge. `pulls` is fetched here and reused by the merge step (4).
       pulls = gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
-      PIN_WAIT_MIN = 30
       awaiting = state.get("await_pins") or []
       if awaiting:
           open_heads = {p["head"]["ref"] for p in pulls}
@@ -659,7 +727,6 @@ tasks:
       #         class (ADR-0056) ------------------------------------------------------------
       main_sha = gh("/repos/%s/git/ref/heads/main" % REPO)["object"]["sha"]
       # `pulls` was fetched in 2d (the watchdog shares it) — still this tick's live view.
-      BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
 
       def eligible(p):
           if p.get("user", {}).get("login") not in BOTS:
@@ -770,6 +837,10 @@ tasks:
               notes.append("🚂↔️ merge #%d refused (%s) — re-evaluating next tick"
                            % (n, str(err)[:120]))
               emit()
+          # ADR-0069: this merge just moved main — ask Renovate to re-base the remainder
+          # NOW, so the next item re-greens DURING this landing's soak (the push-trigger
+          # pump's throughput argument, carried in-flow). Unconditional, pins included.
+          pump("post-merge")
           # svc = the app DIRECTORY, never the pin-branch suffix: multi-image services
           # pin as pin/<image> (pin/tts-app, pin/craig-export) while FUNC_PROBE and the
           # watchdog debts key on the service dir — derive it from the pin's own diff

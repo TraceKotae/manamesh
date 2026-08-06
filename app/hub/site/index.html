@@ -177,6 +177,14 @@
         <div id="pipe-exceptions" class="delivery"></div>
         <h3 class="sublegend hidden" id="sched-legend">scheduled <span class="count">next 60 min</span></h3>
         <div id="jobs-sched" class="joblist"></div>
+        <!-- The panel's second control (ADR-0069): one press = one attended update
+             session — Renovate discovers, the train drains, then silence. Parked at
+             the card's foot until it finds a permanent home. Unlike the data shelves
+             above, a control does not hide while idle. -->
+        <div class="trainrow">
+          <button class="verb" type="button" id="train-start-btn">start the train</button>
+          <span class="verbnote" id="train-note"></span>
+        </div>
       </section>
 
       <!-- ─── column 2: msa2 — the backup stats and who is burning the box, nothing
