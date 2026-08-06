@@ -44,7 +44,7 @@ services:
           - claude
 
   claude:
-    image: registry.manamesh.org/manamesh/manamesh/claude:ce6ef8fb@sha256:07a8a792f5e019c42f2d6f201f1f43fb3e9e4413854723e6cf2636aaa23c0585
+    image: registry.manamesh.org/manamesh/manamesh/claude:467cf8ab@sha256:e58a800a307b212460e0bb24cfd41cc936b0862a4f6023ee98e738ca3b2b8f89
     container_name: claude-api
     network_mode: "service:sidecar"      # one netns: the API binds in the sidecar's namespaces
     depends_on:
