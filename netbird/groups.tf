@@ -44,6 +44,10 @@ resource "netbird_group" "host_wallpi" { # Pi-5 wall-display host (standalone re
   name = "host_wallpi"
   lifecycle { create_before_destroy = true }
 }
+resource "netbird_group" "host_forgepi" { # Pi-5 architecture-forge host (standalone repo manamesh/forgepi on msa2's GitLab; ADR-0070)
+  name = "host_forgepi"
+  lifecycle { create_before_destroy = true }
+}
 resource "netbird_group" "hosts" { # aggregate; every host_* also joins it
   name = "hosts"
   lifecycle { create_before_destroy = true }

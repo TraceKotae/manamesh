@@ -96,6 +96,29 @@ resource "netbird_setup_key" "wallpi" {
   ]
 }
 
+# forgepi — the Pi-5 architecture-forge host (standalone repo manamesh/forgepi on msa2's
+# GitLab, never on the box itself; ADR-0070 §4). Host-class peer: host_forgepi + hosts —
+# inherits admin -> hosts:22, the mesh DNS zone and the hosts -> rpi5:8080 Gatus-push
+# route with zero policy changes. PLUS srv_acc_kopia (the nas shape): the box joins the
+# orchestrated backup window (ADR-0070 §10), and auto_groups are not retroactive — the
+# tier must ride the key at mint time. Deliberately NOT srv_acc_gitlab: that group is
+# peers-MANAGED, so self-update's reach to scar_gitlab:443 lands as a post-enrollment
+# peers append (the srv_acc_whisper lesson), never an auto_groups seed. Source-of-truth
+# for the key value -> the FORGEPI repo's secrets/forgepi.yaml (sops key
+# `netbird-setup-key`), not a manamesh sops file.
+resource "netbird_setup_key" "forgepi" {
+  name           = "host-forgepi"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_forgepi.id,
+    netbird_group.hosts.id,
+    netbird_group.srv_acc_kopia.id, # forgepi-resident kopia client -> kopia (GitLab data; ADR-0070 §10)
+  ]
+}
+
 resource "netbird_setup_key" "admin_nixmain" {
   name           = "admin-nixmain"
   type           = "one-off"

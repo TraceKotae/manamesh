@@ -27,6 +27,13 @@ output "setup_key_wallpi" {
   value     = netbird_setup_key.wallpi.key
   sensitive = true
 }
+# forgepi — the architecture-forge Pi (ADR-0070). Read on the Pi (`sudo manamesh-tofu
+# output -raw setup_key_forgepi`) after the identity applies, then into the forgepi
+# repo's secrets/forgepi.yaml (sops) — the box self-updates it onto disk.
+output "setup_key_forgepi" {
+  value     = netbird_setup_key.forgepi.key
+  sensitive = true
+}
 output "setup_key_admin_nixmain" {
   value     = netbird_setup_key.admin_nixmain.key
   sensitive = true
