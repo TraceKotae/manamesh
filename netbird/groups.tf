@@ -249,6 +249,7 @@ resource "netbird_group" "acc_nextcloud" {
 # monorepo to gitlab.manamesh.org (one sidecar peer serves both names by SNI, so ONE grant covers
 # both). Declarative membership (msa2 enrolled long ago; auto_groups can't retag it) via the
 # data source declared in dns.tf. Humans stay on acc_gitlab — never conflated (ADR-0013).
+data "netbird_peer" "forgepi" { name = "forgepi" } # host peer; enrolled at commissioning (ADR-0070)
 resource "netbird_group" "srv_acc_gitlab" {
   name = "srv_acc_gitlab"
   peers = sort([
@@ -262,6 +263,10 @@ resource "netbird_group" "srv_acc_gitlab" {
     # reaches GitLab, the matrix-notify precedent). Post-enrollment append (the
     # srv_acc_matrix/srv_acc_tts pattern): the kestra key seeds only scar_kestra.
     data.netbird_peer.kestra.id,
+    # forgepi's self-update pulls manamesh/forgepi from msa2's GitLab q15min over a
+    # read-only deploy token (ADR-0070 §4: msa2 gates the forge Pi's config; this
+    # grant is that sentence's mesh half). Post-enrollment append, same lesson.
+    data.netbird_peer.forgepi.id,
   ])
   lifecycle { create_before_destroy = true }
 }
