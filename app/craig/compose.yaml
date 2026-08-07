@@ -79,7 +79,7 @@ services:
     restart: unless-stopped
 
   db:
-    image: postgres:18@sha256:d129b9577d274bb96cbd44d902bdeb1b935c89247d161241e9154cba64e13df4
+    image: postgres:18@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636
     container_name: craig-db
     network_mode: "service:sidecar"
     # Shared netns = 0.0.0.0 would sit on the mesh IP too (default-deny covers
@@ -105,7 +105,7 @@ services:
     # redis:8 — our explicit pin. Upstream CraigChat/craig floats a bare `image: redis`
     # (no major tracked), so this is our own choice; estate-consistent with nextcloud's
     # redis 8. Ephemeral (no volume, not backed up) → a major is just a recreate.
-    image: redis:8@sha256:39353c6a2f310da333374e1290c91805d15a85def073b5090f58e4ac646d284c
+    image: redis:8@sha256:344e3945a0b431c8ff1eecd58c5573538126bd756f02fc7e218ddf1fc2546366
     container_name: craig-redis
     network_mode: "service:sidecar"
     restart: unless-stopped

@@ -50,7 +50,7 @@ services:
   # by tmpfiles so the entrypoint's chown path is never needed), all caps dropped, no privilege
   # re-escalation, bounded pids/memory so a runaway can never starve GitLab/Nextcloud.
   app:
-    image: factoriotools/factorio:stable-2.0.77@sha256:051f021bb411ae31279b0e2f5f15f41bda2caef3dc7abba79098db86146f2113
+    image: factoriotools/factorio:stable-2.0.77@sha256:c21d798e75a8333ddca2f7029290325b3f2085841c72ab31cc64f7a916872841
     container_name: factorio-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
