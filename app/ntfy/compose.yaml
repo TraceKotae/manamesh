@@ -39,7 +39,7 @@ services:
   # message cache + (empty) auth db on msa2 NVMe at /var/lib/ntfy (ADR-0014). Runs as root
   # (image default), matching the 0700 root tmpfiles dir.
   app:
-    image: binwiederhier/ntfy:v2.26.3@sha256:081b53dbb20674fcfe05fdb4eb8af9036a2645ef979543d16f7f80803af467b1
+    image: binwiederhier/ntfy:v2.27.0@sha256:f2419f405127afa868f10985c1a41449e673477cee1eb19994339a5ae8b592e7
     container_name: ntfy-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
