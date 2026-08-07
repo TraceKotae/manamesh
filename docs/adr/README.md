@@ -73,5 +73,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0067](0067-hub-control-plane.md) | The hub gains a control plane (and it writes to a spoke, not the hub repo) | Accepted |
 | [0068](0068-container-lan-default-deny.md) | Containers are denied private address space — no LAN path, no exception | Accepted |
 | [0069](0069-attended-update-sessions.md) | Attended update sessions — discovery at the button | Accepted (amends 0056, 0066) |
+| [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Proposed (will amend 0018, 0020, 0024, 0025, 0057; extends 0062) |
 
-All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
+All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046/0070 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

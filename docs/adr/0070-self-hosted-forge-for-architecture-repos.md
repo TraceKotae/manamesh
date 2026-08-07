@@ -1,0 +1,212 @@
+# 70. Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi
+
+- Status: Proposed
+- Date: 2026-08-06
+- Deciders: Daniel
+- **On acceptance this amends** ADR-0018 and ADR-0020 (their category ban on an in-house
+  forge in the deploy path), ADR-0024/ADR-0057 (the cloud un-wedge lane), and ADR-0025
+  (the mirror retires). It extends ADR-0062 (the aarch64 standalone-repo pattern) to a
+  second Pi. Status stays **Proposed** until the first repo actually serves from the new
+  forge — the decision is made, nothing is built, and ADRs are immutable once Accepted.
+
+## Context
+
+CLAUDE.md's no-third-party posture governs *services*: mesh-only, TLS on estate hardware,
+nothing on WAN. It has never governed the repo itself. Five architecture repos —
+`manamesh`, `nixci`, `meglaptop`, `nixsurfer`, `wallpi` — live on github.com, where GitHub
+both stores the estate's source of truth and gates every deploy into it. Daniel's call
+2026-08-04: a **full exit**, not a mirror. This ADR settles the shape.
+
+The blocker was our own architecture. ADR-0018 forbids hosts pulling `deploy` from
+"in-house GitLab"; ADR-0020 names it the ouroboros and reduces GitLab to image-build +
+registry precisely to break the circle — a forge deployed *by* the loop must not be the
+engine *of* it.
+
+Measured in the checkout, 2026-08-06:
+
+| | |
+|---|---|
+| GitHub Actions to replace | **749 lines** — manamesh 472 (5 workflows), nixci 77, meglaptop 85, nixsurfer 82, wallpi 33 |
+| GitLab CI already authored here | **1,286 lines** — 12 `.gitlab-ci.yml` files plus `ci/recording-*.yml` |
+| every repo we own, packed | 265 MB (`manamesh`: 5.0 MB over 919 commits) |
+| hosts on the pull loop | 3 — msa2, nas, kopia, each holding a `github_deploy_key` in sops |
+| msa2's live GitLab | `gitlab/gitlab-ee:19.2.1-ee.0` + a runner pod on its own CI network |
+
+## Decision
+
+### 1. The invariant — a relationship ban, not a category ban
+
+> **No component hosts or gates the architecture that controls it.**
+
+This replaces ADR-0018/0020's rule that hosts must never pull from an in-house forge. That
+ban was always a *proxy* for the relationship it was trying to prevent, and it
+over-forbids: a forge that the deploy loop does not deploy is not an ouroboros, whatever
+its brand or address. Stating the relationship directly is both stricter (it also catches
+a runner gating its own host, which the old rule missed — the reason ADR-0057 moved CI off
+msa2) and permissive enough to allow this migration without carving an exception.
+
+### 2. The forge — GitLab EE omnibus, in a container, on `forgepi`
+
+A dedicated Raspberry Pi 5 (8 GB, NVMe), separate from `githubpi`, running **NixOS
+aarch64** with GitLab EE as an **omnibus container** — the estate's standard pod mold
+(ADR-0003/0007), the same image family msa2 already runs.
+
+Deliberately **not** NixOS's `services.gitlab`: that is not omnibus — different units,
+different upgrade surface — so the operational knowledge we actually have would not
+transfer. Running the container makes the host OS almost irrelevant to the forge, which is
+what lets two years of Daniel's omnibus-on-Pi experience (arm64 EE, under Raspberry Pi OS)
+carry over intact.
+
+The host follows **ADR-0062's wallpi pattern**, which already solved aarch64 NixOS on a Pi
+5: standalone repo (out-of-flake), `nixos-raspberrypi` vendor kernel for NVMe boot,
+image built on the Pi under an RPi OS SD system and `dd`'d across — no nixos-anywhere,
+because kexec is broken on Pi kernels.
+
+### 3. Scope — architecture repos only
+
+`forgepi` holds exactly the repos that deploy-loop clients converge on, present and future.
+That is ~265 MB of git and a near-idle box. Everything else — recording pipelines, daily
+notes, and every other larger workload — **stays on msa2's GitLab**, which also keeps the
+42 GB registry and the image-build CI. The Pi is not a general forge and must not become
+one; msa2 and the NAS are what the bulky work is for.
+
+### 4. Topology
+
+| Repo | Hosted on | Gated by |
+|---|---|---|
+| `manamesh` (msa2, nas, kopia) | forgepi | nixci → msa2 fallback |
+| `meglaptop`, `nixsurfer`, `wallpi` | forgepi | nixci → msa2 fallback |
+| `nixci` | forgepi | **msa2 only** — never nixci |
+| **`forgepi`'s own config** | **msa2 GitLab** | **msa2** |
+| recording pipelines, notes, larger work | msa2 GitLab | msa2 |
+| custom images → registry | msa2 GitLab | msa2 |
+
+The two forges are each other's fallback exactly as the two runners are: neither instance
+hosts the repo that controls it. `forgepi`'s config is therefore a **standalone repo on
+msa2**, not a `control/` directory inside `manamesh` — the `control/rpi5` and
+`control/rpi3-reaper` precedent cannot be followed here, because `manamesh` will live on
+the very box being configured.
+
+### 5. Runners — two, mutually fallback
+
+Both **msa2** and **nixci** register runners to forgepi's GitLab; each is the other's
+un-wedge. nixci is primary for everything except its own config and forgepi's, which msa2
+gates. This restores a code-exec agent to msa2, so ADR-0024's safety condition is carried
+forward explicitly: **msa2's gate runner is nix-only, no docker socket** — msa2 holds the
+estate age key, and ADR-0057 only inverted that posture on a box holding no secrets. The
+existing image-build runner keeps its own docker surface, unchanged.
+
+### 6. Gates for aarch64 hosts are eval-only
+
+msa2 is x86_64 and cannot build an aarch64 toplevel — and does not need to. ADR-0062
+already settled this: `nix flake check` **evaluates** `nixosConfigurations.<pi>` cross-arch
+on an x86 runner just fine, catching removed/renamed options; the build gate is the Pi's
+own atomic `nixos-rebuild switch` plus generation rollback. `wallpi`'s existing 33-line
+workflow is the template — it ports to `.gitlab-ci.yml` and points at the msa2 runner.
+
+Corollary, inherited from ADR-0062: **the Pi never compiles.** msa2's harmonia cache serves
+x86_64 only (ADR-0060, deliberately not extended), so forgepi substitutes from
+cache.nixos.org and `nixos-raspberrypi.cachix.org`. Its closure stays small — base NixOS,
+container runtime, netbird, sops — precisely because GitLab is a container.
+
+### 7. No cloud un-wedge lane
+
+Daniel's call, 2026-08-06. ADR-0057 §5 kept nixci's own repo CI on `ubuntu-latest`, and
+flake-check kept a `workflow_dispatch` override to `ubuntu-latest`; both are third-party
+compute and both go away. What replaces them:
+
+- **Alert loudly.** A failed pipeline pages through Gatus → ntfy + email (ADR-0033); the
+  alerting plane runs on `githubpi` and is independent of both forges. Retry where a retry
+  is honest, then alert on repeat failure.
+- **Recovery is manual and already blessed.** ADR-0020 names two advancers: Actions, "or a
+  human fast-forward from nixmain". That path needs no third party and survives untouched.
+  A wedged runner is a LAN-reachable box: `nixos-rebuild switch --rollback`.
+
+The accepted trade: an unattended escape hatch becomes an attended one. `[[verify-break-glass-path]]`
+records that the outgoing lane had **0 dispatch runs in 300** — it was never exercised, so
+what is being given up is a hatch of unproven value.
+
+### 8. What retires
+
+ADR-0025's mirror (`hosts/msa2/gitlab-mirror.nix` and its 5-minute timer) exists because
+"GitLab is mesh-only, GitHub can't push to it". Once origin is itself a mesh peer, msa2's
+runner clones forgepi directly and the mirror has no purpose. It is deleted, not moved.
+
+### 9. What GitHub keeps doing — forever
+
+The estate stops **hosting** on GitHub. It does not stop **consuming** GitHub: `nixpkgs` is
+`github:NixOS/nixpkgs` and the Pi pattern needs `github:nvmd/nixos-raspberrypi`. "GitHub
+holds nothing" is about our repos, never about upstream package sources.
+
+### 10. Backups
+
+forgepi joins msa2's orchestrated kopia window (ADR-0011) via `modules/kopia-client.nix`,
+which applies now that the box is NixOS. Backup is **stop → snapshot → start**, never local
+`gitlab-backup` tarballs — those would double DB+repos on disk for no benefit. This needs a
+mesh policy from forgepi to the kopia repo.
+
+## Consequences
+
+- **The estate's source of truth sits on owned hardware.** The no-third-party posture now
+  reaches one layer above services.
+- **The invariant is enforceable where the old ban was not.** "No self-gating" is a
+  property you can check per repo; "no in-house GitLab" was a brand check that both
+  under- and over-fired.
+- **Deletions outnumber additions in several places**: ADR-0025's mirror, the cloud
+  un-wedge lane, the `manamesh-renovate` and `manamesh-pinbot` GitHub Apps, three
+  `github_deploy_key` entries, and the pin-bot's cross-forge hop (msa2 and forgepi are one
+  API family, one `glab`).
+- **Two GitLab instances to operate and update.** Accepted: their roles do not overlap, and
+  merging them would either put 42 GB of registry on a Pi or put the source of truth on a
+  box the loop deploys.
+- **A second aarch64 Pi**, with ADR-0062's costs attached: manual commissioning, a Cachix
+  trust entry, and a `nixos-raspberrypi` input pinned to a `nixos-26.05` branch — a second
+  upstream to track beside nixpkgs.
+- **The free off-estate replica is lost.** GitHub has been a no-cost off-site copy of every
+  repo; kopia covers forgepi but kopia is on-site. This lands squarely on
+  `[[kopia-offsite-second-box]]` and is the migration's one genuine regression in
+  durability.
+- **A wedge now needs a human.** Bounded: hosts stay on the last good `deploy`, quarantine
+  and rollback are local and need no network, and git is replicated to every host checkout,
+  nixmain and the workstation — so a dead forge costs deploys, not data.
+- **The Pi becomes a deploy-loop client of msa2's GitLab.** A broken msa2 pauses
+  forge-config updates while forgepi keeps serving git off its running generation. This is
+  the one place the old ADR-0018 wording is literally violated, and the invariant is what
+  permits it: msa2 does not gate itself here, and forgepi does not gate itself either.
+- **Agent ergonomics move from `gh` to `glab`** — the update train, `ci-stats`, and the
+  ADR-0059 trio are `gh`- and `api.github.com`-shaped today. This is the least-trodden path
+  in the plan and is deliberately sequenced last.
+
+## Alternatives considered
+
+- **Forgejo.** Genuinely close. First-class NixOS module, official arm64, one Go binary,
+  and Actions that run GitHub-workflow syntax — which would let most of the 749 lines port
+  rather than be rewritten. It lost on four counts: this repo already authors **1,286 lines
+  of GitLab CI against 749 of Actions**, so GitLab CI is the language the estate speaks
+  more fluently; two years of operating omnibus beats a forge we have never run; `glab` is
+  mature where `tea`/`fj` are not, and agent ergonomics is the plan's weakest link; and the
+  "free port" is not free — `actions/create-github-app-token` (Renovate's auth) cannot work
+  off GitHub on *any* forge, while the gate jobs are mostly `run:` shell bodies that
+  transfer verbatim into `script:`.
+- **GitLab via NixOS `services.gitlab`.** Not omnibus: different units, different upgrade
+  surface, a large Rails closure on aarch64. The "we already run it" advantage evaporates
+  precisely where it would be needed. Rejected.
+- **No forge — bare git plus a `post-receive` hook.** The ladder's first rung, and origin
+  plus `deploy`-advance really are trivial without a forge. Rejected on Daniel's hard
+  dependency: the gates (`nix flake check`, tofu validate, sops-guard, gatus-config,
+  tasks-lint) are the estate's safety boundary and they belong in a pipelines ecosystem,
+  not in hand-rolled hooks.
+- **The forge on msa2.** The ouroboros, unchanged: msa2 is deployed by the loop. Rejected
+  by the invariant.
+- **Retiring msa2's GitLab entirely** and replacing the registry with a plain OCI registry.
+  Attractive on paper — one instance instead of two — but msa2's GitLab also holds the
+  non-architecture repos and the larger workloads the Pi is deliberately not for. Rejected
+  2026-08-06.
+- **Mirror only, keeping GitHub as origin.** Rejected 2026-08-04: a full exit is the point.
+- **Keeping a hosted-cloud un-wedge lane.** Rejected 2026-08-06 — see §7.
+
+## Verification
+
+Nothing is built. Realization is decomposed across `[[github-exit]]`'s children, each of
+which carries its own outcome verification. This ADR moves to **Accepted** when the first
+architecture repo serves from forgepi and its gate runs green on an estate runner.
