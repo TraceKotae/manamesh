@@ -70,6 +70,15 @@ let
       memberships = [
         { group = "campaigns"; access = "owner"; } # the DM owns the campaign repos
         { project = "manamesh/manamesh"; access = "reporter"; } # reads the deployed monorepo mirror
+        # forgepi's box config (ADR-0070 §4): the forge Pi's standalone repo lives on THIS
+        # GitLab — manamesh will live on the box it configures, so it can never host it —
+        # and msa2 gates it. Maintainer, and PROJECT-level on purpose: daniel must stay
+        # Reporter on the mirror (one-way by design; a `manamesh` GROUP grant would inherit
+        # write access past it). Project created 2026-08-07 by rails one-shot (id 21,
+        # private, merges need a green pipeline) — the DB-side provisioning class,
+        # app/gitlab/README.md. Created BEFORE this line merges: the reconciler below
+        # raises on a declared-but-missing project and would roll the deploy back.
+        { project = "manamesh/forgepi"; access = "maintainer"; }
       ];
     };
     # Roberta (Robin) — first FRIEND with GitLab access (2026-06-13; mainpc only, acc_gitlab.peers).
