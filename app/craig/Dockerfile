@@ -14,7 +14,7 @@
 # Base = ubuntu 24.04 LTS (noble). Deliberate major migration 2026-06-26 (22.04→24.04 — a major is
 # reviewed, never implicit, ADR-0010 spirit); CI-proven the Node 18.18.2 toolchain + apt deps still
 # build (fdkaac is multiverse, on by default in the ubuntu image). Next major (26.04) stays held in renovate.json.
-FROM ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 AS builder
+FROM ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea AS builder
 ENV DEBIAN_FRONTEND=noninteractive TZ=UTC
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git ca-certificates curl xz-utils \
@@ -82,7 +82,7 @@ RUN cp apps/bot/config/_default.js apps/bot/config/default.js && \
 RUN bash scripts/buildCook.sh && mkdir -p rec
 
 # ---- runtime: audio toolchain + node + the built tree, no compilers ---------
-FROM ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90
+FROM ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
 ENV DEBIAN_FRONTEND=noninteractive TZ=UTC LANG=C.UTF-8 NODE_ENV=production
 # cook.sh's runtime toolchain (the bee1-proven set; 'at' is deliberately absent
 # there and here — cook.sh's `| at 'now + 2 hours'` tmp-sweep degrades to its
