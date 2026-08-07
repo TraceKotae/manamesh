@@ -626,7 +626,7 @@ const EXCEPTION_CAP = 3;
 
 const STATIONS = ["merge", "gate", "pull", "apply", "soak"];
 const LANDED_WARM_S = 30 * 60;   // a fresh landing keeps the drawer open this long
-const DEFAULT_SOAK_S = 13 * 60;  // a hand-merge's settle window (the t1 soak class)
+const DEFAULT_SOAK_S = 5 * 60;   // a hand-merge's settle window (the t1 class — flat 5 since ADR-0069)
 
 // When did this box last SWALLOW a change? The train's KV drops foreign/inflight
 // the moment its chase verifies — long before anything a human calls the soak is
@@ -795,14 +795,15 @@ function pipelineModel(d) {
   // hand-merge shows elapsed alone rather than an invented denominator.
   if (walking && inStep === true && !dep.quarantined && !applying) {
     if (inflight) {
-      const soakMin = inflight.soak_min || 13;
+      const soakMin = inflight.soak_min || 5;
       const m = inflight.at ? mins(inflight.at) : 0;
       seg.soak = { st: "on", fill: Math.min(100, (m / soakMin) * 100),
         eta: inflight.at ? inflight.at + soakMin * 60 : undefined, cap: 100,
         note: `soak ${Math.floor(m)} / ${soakMin} min` };
     } else if (foreign && foreign.at) {
       // A hand-merge soaks at the flow's own foreign class (update-train.yaml:
-      // SOAKS["t1"] = 13) — the denominator is the train's, never invented here.
+      // SOAKS["t1"] = 5, ADR-0069) — the denominator is the train's, never
+      // invented here.
       // ⭐ But the KV stamp is the PREVIOUS landing's until the next tick
       // rewrites it (≤5 min): a newer merge that just applied must not inherit
       // the old clock — it arrived reading 15/13 (Daniel 2026-08-04). The
@@ -811,9 +812,9 @@ function pipelineModel(d) {
       // KV stamp and self-corrects at the next tick.
       const at = changedAt != null ? Math.max(foreign.at, changedAt) : foreign.at;
       const m = mins(at);
-      seg.soak = { st: "on", fill: Math.min(100, (m / 13) * 100),
-        eta: at + 13 * 60, cap: 100,
-        note: `soak ${Math.floor(m)} / 13 min` };
+      seg.soak = { st: "on", fill: Math.min(100, (m / 5) * 100),
+        eta: at + 5 * 60, cap: 100,
+        note: `soak ${Math.floor(m)} / 5 min` };
     }
   }
 
@@ -852,7 +853,7 @@ function pipelineModel(d) {
     // folded on. Stations done, soak filling against the honest denominator.
     for (const st of ["merge", "gate", "pull", "apply"]) seg[st] = { st: "done" };
     const m = landedFresh ? landedAge : settleAge;
-    const M = landedFresh ? (landed.min ?? 13) * 60 : DEFAULT_SOAK_S;
+    const M = landedFresh ? (landed.min ?? 5) * 60 : DEFAULT_SOAK_S;
     seg.soak = { st: "on", fill: Math.min(100, (100 * m) / M),
       eta: Date.now() / 1000 - m + M, cap: 100,
       note: `soak ${Math.floor(m / 60)} / ${Math.round(M / 60)} min` };
