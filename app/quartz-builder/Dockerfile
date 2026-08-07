@@ -10,7 +10,7 @@
 #
 # Node 24 (Quartz v5 requires >=22; upstream's own CI uses 24). Base is
 # tag+digest pinned; Renovate bumps the digest (renovate.json docker manager).
-FROM node:24-bookworm@sha256:19cd848a0e073d34bd8cd5545a1b6b4d28489b3e3b607366621ced442bd5f6b4
+FROM node:24-bookworm@sha256:934240a162082fd8b8a2f90cd5114446443f1eba1c5378f6687167ca405e6584
 
 # git + git-lfs + rsync: `quartz plugin install` git-clones plugin repos; the
 # publish job builds IN the content-repo checkout (git history -> accurate
