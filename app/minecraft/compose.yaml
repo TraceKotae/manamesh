@@ -27,7 +27,7 @@ services:
   # NetBird sidecar — the pod's mesh identity (peer name `minecraft`). Kernel-mode WireGuard is
   # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/factorio.
   sidecar:
-    image: netbirdio/netbird:0.76.0@sha256:9ac9716cad2961474f44f133850e650ed9f0c71ec774b317de7dc5611a04f411
+    image: netbirdio/netbird:0.76.1@sha256:c3d8ca93ee3b3564cc2c595148183b24dcdc78cd4942b4eb07750cbda31ac173
     container_name: minecraft-sidecar
     hostname: minecraft                  # mesh peer name -> the minecraft.manamesh.org DNS record (PR-C)
     environment:

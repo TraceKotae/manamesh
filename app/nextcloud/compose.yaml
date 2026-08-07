@@ -22,7 +22,7 @@ services:
   # NetBird sidecar — the pod's mesh identity (peer name `nextcloud`). Kernel-mode WireGuard is
   # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/hello + app/gitlab.
   sidecar:
-    image: netbirdio/netbird:0.76.0@sha256:9ac9716cad2961474f44f133850e650ed9f0c71ec774b317de7dc5611a04f411
+    image: netbirdio/netbird:0.76.1@sha256:c3d8ca93ee3b3564cc2c595148183b24dcdc78cd4942b4eb07750cbda31ac173
     container_name: nextcloud-sidecar
     hostname: nextcloud                  # mesh peer name -> the netbird_peer "nextcloud" data source resolves this (cycle 3 DNS)
     environment:
