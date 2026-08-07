@@ -23,7 +23,7 @@ RUN apk add --no-cache \
 
 # The claude CLI, version-pinned (matches app/claude; Renovate's npm manager
 # bumps this). The print-mode flags are the API contract — bump deliberately.
-RUN npm install -g @anthropic-ai/claude-code@2.1.220
+RUN npm install -g @anthropic-ai/claude-code@2.1.221
 
 # Unprivileged runtime user. ~/.claude is pre-created WITH ownership so the
 # `claude-state` named volume that mounts there (compose.yaml) inherits uid
