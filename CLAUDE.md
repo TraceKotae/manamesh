@@ -15,6 +15,27 @@ session — and triply so for subagent reports: an agent's claim about the estat
 verified against the repo before it becomes a proposal or a diff. Auto-memory is off by
 choice: the repo is the only memory.
 
+## Task-relevant context (2026-08-07)
+
+**The goal is the best possible outcome; the route is investigation.** Both failure modes
+are on record: context stuffed with stale memory (before 2026-08-03), context empty (the
+sessions after). The target is task-relevant context, built fresh each session:
+`README.md` is the estate map — read it and follow its pointers before planning
+estate-shaped work. Who-may-reach-whom lives declaratively in `netbird/` (groups →
+policies, default-deny); a service is its `app/<svc>/` pod plus the `hosts/` entry that
+enables it; the why behind any shape is its ADR. Investigation is sized to the task at
+hand — and it is never the thing to economize.
+
+- **A proposal states what it read.** An impossibility verdict carries the heaviest
+  burden of all: it names the invariant, ADR or platform limit that blocks it, found this
+  session after walking ladder rungs 2–4 for a way through. No blocker named = "no path
+  found yet" — never "can't be done".
+- **Broad in exploration, conservative in diffs.** The minimal-boring rule governs what
+  ships, not what's considered: when the path isn't obvious, lay out the real options
+  before choosing. Constraints (mesh-only, sops, ADRs) shape solutions — they don't veto
+  problems; process rules (one-in-flight, session-sized) are scheduling, never
+  feasibility.
+
 ## How work ships
 
 - PR → squash-merge to `main` → CI fast-forwards `deploy` (`flake-check.yml`; the FF gate
@@ -89,8 +110,10 @@ and prose only where it can't. Enforce > default > document.
 
 - `docs/adr/` — decisions of record. `update-guide.md` — the update machinery (Renovate,
   pin-bot, gates); read it before touching updates, don't re-derive it.
-- `README.md`, `implementation-checklist.md`, `new-service-onboarding.md`,
-  `service-offboarding.md`, `new-user-onboarding.md` — the build/onboard/offboard guides.
+- `README.md` — the estate map: architecture, services, hosts, repo layout, ADR pointers.
+  Session orientation starts here; the ADRs it cites are the truth.
+- `implementation-checklist.md`, `new-service-onboarding.md`, `service-offboarding.md`,
+  `new-user-onboarding.md` — the build/onboard/offboard guides.
 
 ## Repo cautions
 

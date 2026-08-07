@@ -2,7 +2,7 @@
 
 One repository for a small home estate of self-hosted services — Nextcloud, GitLab, Matrix, a D&D recording pipeline, an AI vault assistant, and more — shared with a handful of friends over a private **NetBird** mesh. There is **no public attack surface**: services publish no public DNS and open no ports, and you reach them only as an authorized peer on the mesh. Everything is **declarative NixOS + Docker** and **GitOps** — the estate is changed by merging to `main`, after which the hardware converges itself.
 
-Every load-bearing choice — with its reasoning, alternatives, and consequences — is written down as an **Architecture Decision Record** in [`docs/adr/`](docs/adr/) ([index](docs/adr/README.md); 34 records and counting; start at [ADR-0001](docs/adr/0001-record-architecture-decisions.md)). This README summarizes those decisions and maps the repo; **the ADRs are the source of truth.**
+Every load-bearing choice — with its reasoning, alternatives, and consequences — is written down as an **Architecture Decision Record** in [`docs/adr/`](docs/adr/) ([index](docs/adr/README.md); start at [ADR-0001](docs/adr/0001-record-architecture-decisions.md)). This README summarizes those decisions and maps the repo; **the ADRs are the source of truth.**
 
 ## Architecture
 
@@ -20,7 +20,7 @@ Every load-bearing choice — with its reasoning, alternatives, and consequences
 
 ### GitOps that can't brick itself
 
-- The deploy path is deliberately **decoupled from the estate it deploys** ([ADR-0020](docs/adr/0020-gitops-engine-decoupled-deploy-path.md)): a **secret-less** GitHub Actions gate runs `nix flake check` — which *builds* every host's toplevel, not just evaluates it — and fast-forwards a `deploy` branch (fast build on a self-hosted msa2 runner, cloud fallback; [ADR-0024](docs/adr/0024-self-hosted-github-runner-build-gate.md)). Each host then **pulls and rebuilds** that branch on a ~5-minute timer with a detached apply, storage-aware health-check, and **auto-rollback** ([ADR-0008](docs/adr/0008-gitops-deploy-pull-runner.md)). The always-on Pi applies the mesh Terraform on its own timer ([ADR-0022](docs/adr/0022-mesh-auto-reconcile.md)). No part of the loop depends on a box it deploys.
+- The deploy path is deliberately **decoupled from the estate it deploys** ([ADR-0020](docs/adr/0020-gitops-engine-decoupled-deploy-path.md)): a **secret-less** GitHub Actions gate runs `nix flake check` — which *builds* every host's toplevel, not just evaluates it — and fast-forwards a `deploy` branch (fast build on the dedicated self-hosted `nixci` runner, cloud fallback; [ADR-0057](docs/adr/0057-dedicated-ci-host-nixci.md)). Each host then **pulls and rebuilds** that branch on a ~5-minute timer with a detached apply, storage-aware health-check, and **auto-rollback** ([ADR-0008](docs/adr/0008-gitops-deploy-pull-runner.md)). The always-on Pi applies the mesh Terraform on its own timer ([ADR-0022](docs/adr/0022-mesh-auto-reconcile.md)). No part of the loop depends on a box it deploys.
 - Reconciliation is tiered: **hosts pull-only**, **mesh plan-then-apply**, **containers self-heal** via restart policy ([ADR-0018](docs/adr/0018-gitops-reconciliation-model.md)). Reboot-required changes (kernel, initrd, dbus) are **staged and orchestrated** in a maintenance window — never live-switched ([ADR-0021](docs/adr/0021-reboot-required-updates-orchestration.md)).
 - Every image is **pinned by tag + digest**; Renovate proposes upstream bumps ([ADR-0010](docs/adr/0010-image-pinning-renovate.md)). Custom images **build in-house** on GitLab CI with rootless BuildKit and publish to the GitLab registry, fed by a write-only monorepo mirror ([ADR-0017](docs/adr/0017-custom-image-build-and-gitlab-storage.md), [ADR-0025](docs/adr/0025-monorepo-mirror-and-registry-pull-path.md)); a **pin-bot** opens their digest-bump PRs ([ADR-0031](docs/adr/0031-custom-image-pin-bot.md)). You merge; the loop ships.
 
@@ -73,7 +73,7 @@ Three NixOS hosts, plus two off-estate control Pis (not part of the flake):
 
 | Host | Role |
 |------|------|
-| **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab, hosts the fast CI runner |
+| **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab |
 | **nas** | ZFS mirror + NFS server; serves `/tank` over the mesh |
 | **kopia** | ZFS mirror holding the ECC-protected Kopia backup repo; wakes on a schedule |
 | **rpi5** (`control/`) | always-on — applies the mesh Terraform and runs Gatus, the outside observer |
