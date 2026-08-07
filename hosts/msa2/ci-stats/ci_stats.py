@@ -88,6 +88,15 @@ BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
 # an absolute veto, t1-manual needs every game server stopped. Anything else the train
 # either rides today or is waiting on a rebuild for.
 HUMAN_LABELS = ("update/t2", "update/t1-manual")
+# Display-grade mirror of update-train.yaml's AUTO_BUILD (ADR-0059/0061 §3): the only
+# services whose build-input PRs the train merges end-to-end. Any other
+# renovate/<svc>-build-inputs head is Daniel's two-phase class whatever its label says —
+# the label half alone filed those under the hopper, and the wall showed a full queue
+# beside an idle 30-min feeder (2026-08-07, the first attended session's tail). Coarse
+# like everything here, and coarse in the right direction: a version-invariant base
+# refresh (§2) may still ride one of these — the train surprising the hopper beats the
+# hopper promising the train.
+FUNC_PROBE_SVCS = ("claude", "claude-usage", "obsidianai", "tts", "whisper")
 
 
 # How long a job-duration norm is good for, and the floor between refetches when a
@@ -274,22 +283,36 @@ def parse_pulls(payload: list) -> dict:
 
     Deliberately COARSE: real eligibility needs each PR's live state (behind-main,
     checks green, deploy-spec-only diff, …) and that is update-train.yaml's job, not
-    a wall card's. Labels answer the card's two questions — "is anything waiting on
-    ME?" (`waiting`: the two classes the train never merges alone) and "how many will
-    the train take on its own?" (`queue`: the hopper at the train strip's entry).
+    a wall card's. Labels — plus the one branch-suffix fact that is just as cheap —
+    answer the card's two questions: "is anything waiting on ME?" (`waiting`: the
+    classes the train never merges alone, build-input two-phase included) and "how
+    many will the train take on its own?" (`queue`: the hopper at the strip's entry).
     """
     bot = [p for p in payload if (p.get("user") or {}).get("login") in BOTS]
+
+    def human_build_input(p) -> bool:
+        # renovate groups build inputs as renovate/<svc>-build-inputs (the same
+        # prose-grade heuristic updates-briefing and train-start use). Outside the
+        # FUNC_PROBE allowlist that is the rebuild -> pin two-phase class: yours.
+        ref = (p.get("head") or {}).get("ref") or ""
+        return (ref.startswith("renovate/") and ref.endswith("-build-inputs")
+                and ref[len("renovate/"):-len("-build-inputs")] not in FUNC_PROBE_SVCS)
+
     waiting = [p for p in bot
-               if {l.get("name") for l in p.get("labels", [])} & set(HUMAN_LABELS)]
+               if {l.get("name") for l in p.get("labels", [])} & set(HUMAN_LABELS)
+               or human_build_input(p)]
 
     def lane(p) -> str | None:
         # The label half of eligible() (BOTS above mirrors the same file): lanes are
         # pin/* heads, t0, and t1 unless t1-manual re-routes it to Daniel. t2 vetoes
         # ABSOLUTELY, even a pin — labels are additive (the #709 accident), so t1+t2
         # means t2. The t1-manual lane itself opens on live games state, not a label,
-        # so from here those PRs stay `waiting`, never `queue`.
+        # so from here those PRs stay `waiting`, never `queue` — and a non-FUNC_PROBE
+        # build-input group is `waiting` by branch shape however it is labelled.
         names = {l.get("name") for l in p.get("labels", [])}
         if "update/t2" in names:
+            return None
+        if human_build_input(p):
             return None
         if ((p.get("head") or {}).get("ref") or "").startswith("pin/"):
             return "pin"

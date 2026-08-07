@@ -163,6 +163,22 @@ class TestPulls(unittest.TestCase):
                          [(4, "pin"), (3, "t0"), (2, "t0")])
         self.assertEqual(got["queue"], 4)   # the t1 is counted, capped out of the list
 
+    def test_build_inputs_without_probes_wait_on_a_human(self):
+        """The branch-suffix half (2026-08-07, the first attended session's tail):
+        craig's and dnd-worker's build inputs carry update/t1 but the train never
+        takes them — only FUNC_PROBE services ride end-to-end; the rest is the
+        two-phase class and belongs in `waiting`, not the hopper."""
+        got = cs.parse_pulls([
+            self._pr(1, "manamesh-renovate[bot]", ["update/t1"],
+                     head="renovate/craig-build-inputs"),
+            self._pr(2, "manamesh-renovate[bot]", ["update/t1"],
+                     head="renovate/claude-usage-build-inputs"),
+            self._pr(3, "manamesh-renovate[bot]", ["update/t1"],
+                     head="renovate/dnd-worker-build-inputs")])
+        self.assertEqual(got["queue"], 1)
+        self.assertEqual(got["waiting"], 2)
+        self.assertEqual([p["n"] for p in got["queue_prs"]], [2])
+
     def test_t1_manual_waits_on_a_human_too(self):
         """ADR-0065 opened a lane for these, but only while every server is stopped —
         from a wall card's distance that is still 'yours'."""
