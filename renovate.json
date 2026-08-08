@@ -37,6 +37,16 @@
       ],
       "depNameTemplate": "kestra/kestra",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The THIRD kestra pin: the forge gate's kestra-validate job image (ci/forge-gate.yml, ADR-0070). GitLab's `image:` is static YAML — it cannot read the pin out of compose.yaml the way the Actions twin does — so the job carries a COPY and asserts lockstep against app/kestra/compose.yaml in-job, red on drift. No enabled manager sees it: the gitlabci manager only matches .gitlab-ci.yml, and this project's CI config path is ci/forge-gate.yml. Without this entry a kestra bump moves compose.yaml + services.nix and leaves the gate image behind, turning the lockstep assert into a self-inflicted forge red (green on Actions, which reads the pin at run time) — a manufactured soak divergence plus a Gatus page. The groupName rule below folds all three into one PR: server, CLI and gate image move together, forever.",
+      "managerFilePatterns": ["/^ci/forge-gate\\.yml$/"],
+      "matchStrings": [
+        "name: kestra/kestra:(?<currentValue>v[\\d.]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "kestra/kestra",
+      "datasourceTemplate": "docker"
     }
   ],
   "separateMultipleMajor": true,
@@ -232,7 +242,7 @@
       "addLabels": ["update/t2"]
     },
     {
-      "description": "kestra server + flow-sync CLI move as ONE PR (the compose dep + the services.nix regex dep above): lockstep is load-bearing — the CLI validates and pushes flows into the server, and a skew means doing that with a different Kestra build than the one running (services.nix's KEEP-IN-LOCKSTEP comment, comment-only until 2026-08-02 and missed once, now enforced by this grouping). Inherits the kestra t2 gate above: dashboard tick, update/t2, human loop.",
+      "description": "kestra server + flow-sync CLI + forge-gate job image move as ONE PR (the compose dep + BOTH regex deps above): lockstep is load-bearing twice over — the CLI validates and pushes flows into the server, and a skew means doing that with a different Kestra build than the one running (services.nix's KEEP-IN-LOCKSTEP comment, comment-only until 2026-08-02 and missed once, now enforced by this grouping); and since 2026-08-08 ci/forge-gate.yml's kestra-validate job carries its own copy of the pin, asserted against compose.yaml in-job — left behind by a bump it fails the gate on the forge alone. Inherits the kestra t2 gate above: dashboard tick, update/t2, human loop.",
       "matchPackageNames": ["kestra/kestra"],
       "groupName": "kestra server + flow-sync CLI"
     },
