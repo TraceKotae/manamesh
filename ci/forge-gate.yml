@@ -131,6 +131,64 @@ needs-lint:
       fi
       echo "fixture correctly rejected"
 
+# The kestra flow-validation gate (ADR-0041), ported per the 2026-08-08 port
+# decisions (forge-manamesh-gate log): job-runs-IN-the-image — the Actions twin
+# (.github/workflows/kestra-flows.yml) only `docker run`s because that runner
+# executes on the host shell; this runner is docker-executor with no socket, so
+# `image:` IS the container. Two Actions properties translate, not transfer:
+#   * the pin cannot be READ from compose.yaml (image: is static YAML) — the job
+#     carries a COPY and its first step asserts lockstep against
+#     app/kestra/compose.yaml, red on drift until both move together (Renovate's
+#     gitlabci manager takes both over at forge-train-and-bots);
+#   * the path filter becomes rules:changes, including THIS file (a gate edit
+#     re-proves the gate — the Actions on: block's own-file trigger, and what makes
+#     this job's landing push its own maiden run).
+# entrypoint [""] because the image's docker-entrypoint.sh would swallow the
+# runner's script shell; the script calls it explicitly instead. KESTRA_CONFIGURATION
+# pins the in-memory H2 backend — without it any input-bearing flow false-fails on
+# the missing KV bean (the Actions header's lesson, verbatim). Fence: nixci's
+# allowed_images admits kestra/kestra* (nixci MR !3, same decision session).
+kestra-validate:
+  stage: lint
+  timeout: 10m
+  image:
+    name: kestra/kestra:v1.3.30@sha256:6442cd361bdaf317484c282ed45a7529c1d90ae433a17f02cb378fd24362d297
+    entrypoint: [""]
+  variables:
+    KESTRA_CONFIGURATION: |
+      kestra:
+        repository:
+          type: memory
+        queue:
+          type: memory
+        storage:
+          type: local
+          local:
+            base-path: /tmp/kstore
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        paths:
+          - app/kestra-flows/**/*
+          - app/kestra/compose.yaml
+          - ci/forge-gate.yml
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+      changes:
+        paths:
+          - app/kestra-flows/**/*
+          - app/kestra/compose.yaml
+          - ci/forge-gate.yml
+  script:
+    - pin=$(grep -oE 'kestra/kestra:[^ ]+' app/kestra/compose.yaml | head -1)
+    - |
+      if [ "$pin" != "$CI_JOB_IMAGE" ]; then
+        echo "ERROR: job image and compose pin have drifted — bump them together:"
+        echo "  compose.yaml:   $pin"
+        echo "  this job image: $CI_JOB_IMAGE"
+        exit 1
+      fi
+    - docker-entrypoint.sh flow validate --local app/kestra-flows
+
 # Secret-less tofu gate: broken HCL must never reach `deploy` — the Pi auto-applies
 # it (ADR-0022). fmt/validate need no token and no state. tofu from THIS repo's
 # locked nixpkgs; the ONE run-time download that stays is `tofu init`'s provider
