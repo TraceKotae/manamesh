@@ -267,6 +267,10 @@ resource "netbird_group" "srv_acc_gitlab" {
     # read-only deploy token (ADR-0070 §4: msa2 gates the forge Pi's config; this
     # grant is that sentence's mesh half). Post-enrollment append, same lesson.
     data.netbird_peer.forgepi.id,
+    # nixci's forgepi-project runner long-polls msa2's GitLab for the forgepi repo's
+    # gate jobs (ADR-0070 §4/§5 as revised 2026-08-08: architecture gates on nixci,
+    # including the one architecture repo hosted HERE). Peers-managed append.
+    data.netbird_peer.nixci.id,
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -928,19 +932,20 @@ resource "netbird_group" "acc_forge" {
   lifecycle { create_before_destroy = true }
 }
 
-# srv_acc_forge -> scar_forge:443 — SERVER-side forge reach (ADR-0070 §5, the
-# forge-runners task): the two gate runners long-poll forgepi's GitLab for jobs and
-# clone over git-HTTPS — nixci (primary) and msa2 (nix-only gate runner, no docker
-# socket; also the fallback that un-wedges nixci). Machine-to-machine, so it mirrors
-# srv_acc_gitlab: humans stay on acc_forge, never conflated (ADR-0013). Peers-MANAGED
-# (both enrolled long ago; auto_groups can't retag them). GROWS at cutover
-# (forge-manamesh-cutover): msa2/nas/kopia deploy-pull + rpi5's tofu reconcile join
-# here when the origin flips — membership accretes, the rule never widens.
+# srv_acc_forge -> scar_forge:443 — SERVER-side forge reach (ADR-0070 §5 as revised
+# 2026-08-08, the forge-runners task): nixci's instance runner long-polls forgepi's
+# GitLab for jobs and clones over git-HTTPS — the SOLE architecture gate box; the
+# msa2 forge-runner was not built. Machine-to-machine, so it mirrors srv_acc_gitlab:
+# humans stay on acc_forge, never conflated (ADR-0013). Peers-MANAGED (both enrolled
+# long ago; auto_groups can't retag them). msa2 sits here EARLY: it has no forge
+# consumer today — its membership is the pre-staged cutover grant (deploy-pull flips
+# to the forge at forge-manamesh-cutover, which also adds nas/kopia + rpi5).
+# Membership accretes; the rule never widens.
 resource "netbird_group" "srv_acc_forge" {
   name = "srv_acc_forge"
   peers = sort([
-    data.netbird_peer.msa2.id,  # nix-only gate runner (no docker socket — ADR-0070 §5)
-    data.netbird_peer.nixci.id, # primary gate runner (ADR-0057's box, second master)
+    data.netbird_peer.msa2.id,  # pre-staged: deploy-pull joins the forge at cutover
+    data.netbird_peer.nixci.id, # the architecture gate runner (ADR-0070 §5 revised)
   ])
   lifecycle { create_before_destroy = true }
 }

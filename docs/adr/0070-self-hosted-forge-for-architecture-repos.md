@@ -5,7 +5,9 @@
 - Deciders: Daniel
 - Revised: 2026-08-08 — cutover planning session: §7's page named as a hook to build, §8
   becomes native push-mirroring instead of plain deletion, the endgame becomes
-  archive-then-delete. Decisions recorded in [[github-exit]]'s log.
+  archive-then-delete. Decisions recorded in [[github-exit]]'s log. Later the same day:
+  §4/§5 runner topology revised — nixci becomes the sole architecture gate box, the
+  msa2 forge-runner is not built (simplicity over runner redundancy; Daniel).
 - **On acceptance this amends** ADR-0018 and ADR-0020 (their category ban on an in-house
   forge in the deploy path), ADR-0024/ADR-0057 (the cloud un-wedge lane), and ADR-0025
   (the mirror retires). It extends ADR-0062 (the aarch64 standalone-repo pattern) to a
@@ -77,10 +79,10 @@ one; msa2 and the NAS are what the bulky work is for.
 
 | Repo | Hosted on | Gated by |
 |---|---|---|
-| `manamesh` (msa2, nas, kopia) | forgepi | nixci → msa2 fallback |
-| `meglaptop`, `nixsurfer`, `wallpi` | forgepi | nixci → msa2 fallback |
-| `nixci` | forgepi | **msa2 only** — never nixci |
-| **`forgepi`'s own config** | **msa2 GitLab** | **msa2** |
+| `manamesh` (msa2, nas, kopia) | forgepi | nixci |
+| `meglaptop`, `nixsurfer`, `wallpi` | forgepi | nixci |
+| `nixci` | forgepi | *open — §5 revision; decided at [[forge-nixci-repo]]* |
+| **`forgepi`'s own config** | **msa2 GitLab** | **nixci** (project runner; was msa2 — revised 2026-08-08) |
 | recording pipelines, notes, larger work | msa2 GitLab | msa2 |
 | custom images → registry | msa2 GitLab | msa2 |
 
@@ -90,14 +92,27 @@ msa2**, not a `control/` directory inside `manamesh` — the `control/rpi5` and
 `control/rpi3-reaper` precedent cannot be followed here, because `manamesh` will live on
 the very box being configured.
 
-### 5. Runners — two, mutually fallback
+### 5. Runners — revised 2026-08-08: one gate box, no new agent on msa2
 
-Both **msa2** and **nixci** register runners to forgepi's GitLab; each is the other's
-un-wedge. nixci is primary for everything except its own config and forgepi's, which msa2
-gates. This restores a code-exec agent to msa2, so ADR-0024's safety condition is carried
-forward explicitly: **msa2's gate runner is nix-only, no docker socket** — msa2 holds the
-estate age key, and ADR-0057 only inverted that posture on a box holding no secrets. The
-existing image-build runner keeps its own docker surface, unchanged.
+Daniel's call (simplicity over runner redundancy, superseding the same-day
+msa2-primary idea and the original mutual-fallback design): **nixci runs the
+architecture gate for both instances** — an instance runner registered to forgepi's
+GitLab (every architecture repo hosted there) and a project runner registered to msa2's
+GitLab scoped to `manamesh/forgepi` (the one architecture repo living beside the
+workloads). **msa2 registers nothing new**: the earlier §5's nix-only msa2 runner is not
+built, ADR-0057's no-code-exec-on-msa2 posture survives intact, and the existing
+image-build runner pod keeps its docker surface and its scope (workloads and images,
+minus the forgepi gate) unchanged.
+
+The accepted trade, with §7's eyes: **no mutual runner fallback** — forge gates pause
+while nixci is down. Recovery is §7's manual path: nixci is a LAN-reachable box
+(`nixos-rebuild switch --rollback`), and an Owner override-merge exists on the forge.
+
+Open corner, decided at [[forge-nixci-repo]]: who gates nixci's own repo once it leaves
+github.com — self-gating with the manual un-wedge (uniform, but the invariant's
+"a runner gating its own host" case), or hosting it beside forgepi's config on msa2's
+GitLab under the existing pod gate (invariant-clean, the #930 precedent). The
+invariant's **hosting** ban is untouched either way.
 
 ### 6. Gates for aarch64 hosts are eval-only
 
