@@ -27,6 +27,9 @@ let
   nasMeshIp = "100.94.1.94"; # nas wt0 (stable per peer); re-pin if nas re-enrolls
   nasKeyPath = config.sops.secrets.nas_backup_ssh_key.path;
 
+  forgepiMeshIp = "100.94.239.217"; # forgepi wt0 (enrolled 2026-08-07); re-pin if it re-enrolls
+  forgepiKeyPath = config.sops.secrets.forgepi_backup_ssh_key.path;
+
   # The enabled foundry instance(s) own the running pod(s) to stop; every other service is
   # the classic single pod. Disabled foundry world = cold tree, snapshotted without a stop.
   podUnitsFor = svc:
@@ -47,6 +50,16 @@ let
         ssh -i ${nasKeyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
           -o ConnectTimeout=20 -o ServerAliveInterval=60 -o ServerAliveCountMax=240 \
           kopiatrigger@${nasMeshIp} "${svc}" || rc=1
+      '';
+      # The forge Pi's snapshots ride the exact nas idiom: forced command, --wait,
+      # keepalive. The pod stop/start half lives forgepi-SIDE (the pod is local there;
+      # ADR-0070 §10) — msa2 only triggers and waits. For a forgepi-only service this
+      # unit's pod loop no-ops by the existing absent-unit tolerance.
+      forgepiTrigger = lib.optionalString (job.forgepiPaths or [ ] != [ ]) ''
+        echo "==> triggering forgepi-resident snapshot for ${svc}"
+        ssh -i ${forgepiKeyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+          -o ConnectTimeout=20 -o ServerAliveInterval=60 -o ServerAliveCountMax=240 \
+          kopiatrigger@${forgepiMeshIp} "${svc}" || rc=1
       '';
     in
     lib.nameValuePair "kopia-backup-${svc}" {
@@ -124,6 +137,7 @@ let
           kopia-mesh snapshot create "$p" || rc=1
         done
         ${nasTrigger}
+        ${forgepiTrigger}
         if [ "$rc" -ne 0 ]; then echo "ERROR: one or more ${svc} snapshots FAILED" >&2; fi
         # Success stamp: the WHOLE job (every msa2 path, and the nas half if any) in one
         # clean window. Failure paths leave the old mtime standing — staleness is the signal.
@@ -161,6 +175,21 @@ in
   programs.ssh.knownHosts.nas-mesh = {
     hostNames = [ nasMeshIp ];
     publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGOcGcLOYSnGgHTSiHpKplAv5xzsKfaMqV0WdroOC/Ee";
+  };
+
+  # Private key for the msa2 -> forgepi snapshot trigger (forced command on the forge Pi,
+  # ADR-0070 §10 — the nas idiom verbatim). host_msa2 decrypts unattended.
+  sops.secrets.forgepi_backup_ssh_key = {
+    sopsFile = ../../secrets/hosts/msa2-forgepi-backup.yaml;
+    key = "ssh_key";
+    mode = "0400";
+  };
+
+  # forgepi's host key, generated + staged at commissioning (2026-08-07) — the same key
+  # that is its sops age identity. Pinned for the trigger SSH.
+  programs.ssh.knownHosts.forgepi-mesh = {
+    hostNames = [ forgepiMeshIp ];
+    publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFwmGqHCK9xxE8/Y2SEsCSmCczVtq3CkH+Snz9IIRdh";
   };
 
   systemd.services = lib.mapAttrs' mkService jobs;
