@@ -944,8 +944,9 @@ resource "netbird_group" "acc_forge" {
 resource "netbird_group" "srv_acc_forge" {
   name = "srv_acc_forge"
   peers = sort([
-    data.netbird_peer.msa2.id,  # pre-staged: deploy-pull joins the forge at cutover
-    data.netbird_peer.nixci.id, # the architecture gate runner (ADR-0070 §5 revised)
+    data.netbird_peer.msa2.id,   # pre-staged: deploy-pull joins the forge at cutover
+    data.netbird_peer.nixci.id,  # the architecture gate runner (ADR-0070 §5 revised)
+    data.netbird_peer.wallpi.id, # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
   ])
   lifecycle { create_before_destroy = true }
 }
