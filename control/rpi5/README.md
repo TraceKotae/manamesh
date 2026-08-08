@@ -96,8 +96,12 @@ service (`config.yaml` `endpoints`), RECEIVES host-health pushes from msa2/nas *
   against netbird keeps the DHCP resolvers forever — all mesh probes red, update-train parked
   (2026-07-29). Wrapper edits are hand-installed (NOT auto-synced):
   `sudo install -m755 /var/lib/manamesh/repo/control/rpi5/manamesh-gatus /usr/local/bin/ && sudo systemctl restart gatus`.
-- Secrets via `sops exec-env` at run time (never on disk): `secrets/monitoring.yaml` (Mailgun pw)
-  + `secrets/gatus-push.yaml` (the host-push token). History in the `gatus-data` Podman volume.
+- Secrets via `sops exec-env` at run time (never on disk): `secrets/monitoring.yaml` (Mailgun pw
+  + the forge gate-verdict read token, ADR-0070 §7) + `secrets/gatus-push.yaml` (the host-push
+  token). History in the `gatus-data` Podman volume. ⚠ A NEW secret var needs both a source file
+  in the chain AND its own `-e` line in the wrapper — and wrapper edits are the hand-install
+  above, so install the new wrapper BEFORE merging the config that references the var (an
+  installed-but-unreferenced `-e` is inert; the reverse pages a false red).
 - Served to humans at `status.manamesh.org` (an msa2 reverse-proxy pod, `app/status/`).
 - `journalctl -u gatus -n 50` for probe results; `sudo podman inspect gatus` for the env (the
   image has no `printenv`).

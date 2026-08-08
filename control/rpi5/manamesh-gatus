@@ -16,7 +16,8 @@ export PATH="$PATH:/usr/local/bin:/opt/opentofu"
 cd "$REPO"
 
 # Decrypt the secret files into the env (set -a exports each sourced var); podman -e passes them
-# through. monitoring.yaml = Mailgun pw (Pi-only); gatus-push.yaml = the external-endpoint push
+# through. monitoring.yaml = Mailgun pw + the forge gate-verdict read token (Pi-only, ADR-0070
+# §7); gatus-push.yaml = the external-endpoint push
 # token shared with the msa2/nas health publishers (Increment 3); netbird-token.yaml = the NetBird
 # admin token (REUSED — the reconcile loop already holds it) for the netbird-mesh check.
 set -a
@@ -49,6 +50,7 @@ exec podman run --rm --replace --name gatus \
   -e MAILGUN_ALERTS_PASSWORD \
   -e GATUS_PUSH_TOKEN \
   -e NETBIRD_API_TOKEN \
+  -e FORGE_PIPELINES_TOKEN \
   -v "$REPO/control/rpi5/gatus/config.yaml:/config/config.yaml:ro" \
   -v gatus-data:/data \
   "$IMAGE"

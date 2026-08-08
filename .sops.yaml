@@ -111,9 +111,11 @@ creation_rules:
   - path_regex: app/hub/secrets-train\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # Pi-side observability secrets (ADR-0033): the Mailgun alerts@ password (+ future ntfy/
-  # NetBird-API tokens) for Gatus on the rpi5 control node. The Pi (Gatus host) + admin set —
-  # NOT msa2 (Gatus runs on the Pi, the cloudflare-tofu precedent above).
+  # Pi-side observability secrets (ADR-0033): the Mailgun alerts@ password + the forge
+  # gate-verdict read token (ADR-0070 §7: group access token `gatus-pipelines-ro` on
+  # `architecture`, read_api/Reporter, expires 2027-08-01) for Gatus on the rpi5 control
+  # node. The Pi (Gatus host) + admin set — NOT msa2 (Gatus runs on the Pi, the
+  # cloudflare-tofu precedent above).
   - path_regex: secrets/monitoring\.yaml$
     key_groups:
       - age: [*rpi5, *nixmain, *yubikey1, *yubikey2, *breakglass]

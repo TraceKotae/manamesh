@@ -111,6 +111,58 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # forge-gate verdicts — ADR-0070 §7's promised page ("a failed pipeline pages through Gatus →
+  # ntfy + email"), realized as a PULL check (this file's native shape) rather than the forge
+  # webhook / on_failure job the gate task sketched: a pipeline webhook cannot filter to
+  # failures (every green run would push) and needs new mesh wiring from the forge pod, and an
+  # on_failure job cannot fire when the runner itself is the casualty. Latest FINISHED pipeline
+  # on main must be green: a running/pending one keeps the previous verdict (no flap), a red one
+  # stays red until a later green run — persistent, not edge-triggered. Boundary: this watches
+  # VERDICTS — a pipeline stuck un-finished is invisible here; a dead nixci (the gate box) pages
+  # via its own heartbeat push (external-endpoints below). Auth: group access token
+  # `gatus-pipelines-ro` on `architecture` (read_api, Reporter, expires 2027-08-01) — the
+  # netbird-mesh header pattern, token via secrets/monitoring.yaml. The forge's nightly backup
+  # stop reds the API inside the maintenance window = suppressed, by design.
+  - name: forge-gate-manamesh
+    group: deploy
+    url: "https://forge.manamesh.org/api/v4/projects/1/pipelines?ref=main&scope=finished&per_page=1"  # id 1 = architecture/manamesh
+    interval: 5m
+    headers:
+      PRIVATE-TOKEN: "${FORGE_PIPELINES_TOKEN}"
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY][0].status == success"
+    alerts:
+      - type: email
+        description: >-
+          The manamesh gate on the FORGE (ci/forge-gate.yml, ADR-0070 §7) finished red on main.
+          During the soak (forge-manamesh-gate): compare the same SHA's verdict on GitHub —
+          matching reds are a real gate failure, a lone forge red is soak divergence; either way
+          it goes into the task Log. Post-cutover: deploys are PAUSED until green — recover via
+          nixci on the LAN or an Owner override-merge (ADR-0070 §7).
+      - type: ntfy
+        description: >-
+          forge gate (manamesh) red on main — compare the same SHA on GitHub; log it in
+          forge-manamesh-gate. ADR-0070 §7.
+  - name: forge-gate-wallpi
+    group: deploy
+    url: "https://forge.manamesh.org/api/v4/projects/3/pipelines?ref=main&scope=finished&per_page=1"  # id 3 = architecture/wallpi
+    interval: 5m
+    headers:
+      PRIVATE-TOKEN: "${FORGE_PIPELINES_TOKEN}"
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY][0].status == success"
+    alerts:
+      - type: email
+        description: >-
+          wallpi's gate on the forge finished red on main (ADR-0062/0070). The box keeps serving
+          its last generation and self-updates again once a later run is green — a convergence
+          pause, not an outage.
+      - type: ntfy
+        description: >-
+          forge gate (wallpi) red — convergence paused, box itself fine. ADR-0062/0070.
+
   - name: matrix
     group: services
     url: "https://matrix.manamesh.org/_matrix/client/versions"
