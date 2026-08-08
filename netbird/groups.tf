@@ -895,3 +895,35 @@ resource "netbird_group" "acc_hub" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# ---- forge (ADR-0070): the architecture forge on forgepi ----
+
+# scar_forge -> the forge GitLab pod's sidecar ON FORGEPI — the one pod whose compose
+# lives in the forgepi repo, not app/ here (§4: forgepi's config is never gated by what
+# forgepi hosts), while its mesh identity stays in THIS tofu root like every peer
+# (netbird/ is the single access-control plane, ADR-0013). The omnibus bundled nginx
+# terminates its OWN *.manamesh.org wildcard on :443 — forgepi runs a second
+# security.acme issuer (the ADR-0006 2026-08-08 amendment). Attribute-less, seeded
+# solely by the scar-forge key (the scar_* convention).
+resource "netbird_group" "scar_forge" {
+  name = "scar_forge"
+  lifecycle { create_before_destroy = true }
+}
+
+# acc_forge -> scar_forge:443 — who may open forge.manamesh.org: Daniel's dev seats ONLY
+# (nixmain + WinMain + nixsurfer). Deliberately NO friends at birth: the forge hosts the
+# architecture repos — the estate's control plane — an operator surface (the acc_hub
+# posture), not a friend service; the friend dev audience stays on msa2's GitLab via
+# acc_gitlab, never conflated. Machine consumers (runners, host self-updates) get their
+# own srv_acc_ grants when the forge-runners/cutover tasks land — never this group
+# (ADR-0013). Declarative membership (all three enrolled long ago; auto_groups can't
+# retag them) via the data sources declared above for acc_nextcloud.
+resource "netbird_group" "acc_forge" {
+  name = "acc_forge"
+  peers = sort([
+    data.netbird_peer.nixmain.id,      # admin workstation (use + administer)
+    data.netbird_peer.me_winmain.id,   # Daniel's WinMain (the forge from the Windows desktop)
+    data.netbird_peer.me_nixsurfer.id, # Daniel's nixsurfer laptop (the forge from NixOS)
+  ])
+  lifecycle { create_before_destroy = true }
+}

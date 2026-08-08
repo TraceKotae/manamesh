@@ -662,6 +662,7 @@ resource "netbird_policy" "srv_acc_monitor_tcp" {
       netbird_group.scar_kestra.id,      # the orchestrator's HTTPS surface (200 on /ping + cert-expiry; ADR-0041)
       netbird_group.scar_ytqueue.id,     # the download portal's HTTPS surface (200 on /api/ping + cert-expiry; ADR-0042)
       netbird_group.scar_hub.id,         # the wall/desk dashboard's HTTPS surface (200 on / + cert-expiry; ADR-0062)
+      netbird_group.scar_forge.id,       # the architecture forge's HTTPS surface on forgepi (ADR-0070) — its cert comes from forgepi's OWN issuer, so its probe carries its own cert-expiry condition
     ]
   }
 }
@@ -1005,5 +1006,29 @@ resource "netbird_policy" "acc_hub_tcp" {
     bidirectional = false
     sources       = [netbird_group.acc_hub.id]
     destinations  = [netbird_group.scar_hub.id]
+  }
+}
+
+# acc_forge -> scar_forge:443 — forge.manamesh.org, the architecture forge on forgepi
+# (ADR-0070): GitLab web/API/git-over-HTTPS behind the omnibus bundled nginx. Daniel's
+# dev seats only — the estate's control plane lives here, so the audience is the
+# operator's (the acc_hub posture); the friend dev audience stays on acc_gitlab. Human-
+# facing => the acc_baseline hygiene floor applies to its SOURCES (posture-checks.tf).
+# Forge *box* admin is separate and unchanged (ADR-0013): host_forgepi is in `hosts`,
+# so the existing admin -> hosts:22 grant covers SSHing forgepi for gitlab-ctl /
+# gitlab-rails console. Machine reach (runners, self-updates) arrives as its own
+# srv_acc_ grant with the forge-runners task, never by widening this rule.
+resource "netbird_policy" "acc_forge_tcp" {
+  name                  = "acc_forge_tcp"
+  enabled               = true
+  source_posture_checks = [netbird_posture_check.acc_baseline.id]
+  rule {
+    name          = "forge-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.acc_forge.id]
+    destinations  = [netbird_group.scar_forge.id]
   }
 }

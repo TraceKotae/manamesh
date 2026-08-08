@@ -255,3 +255,11 @@ output "setup_key_hub" {
   value     = netbird_setup_key.hub.key
   sensitive = true
 }
+
+# forge — the architecture-forge pod on forgepi (ADR-0070). Read on the Pi (`sudo manamesh-tofu
+# output -raw setup_key_forge`) after the identity applies, then into the FORGEPI repo's
+# secrets/forgepi.yaml (sops) for the pod deploy — never a manamesh sops file.
+output "setup_key_forge" {
+  value     = netbird_setup_key.forge.key
+  sensitive = true
+}

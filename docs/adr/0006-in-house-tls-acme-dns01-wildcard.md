@@ -27,3 +27,34 @@ TLS must terminate on our own hardware (nginx in each pod, ADR-0003); services a
 - **Self-signed / internal CA** — avoids a public CA but forces trust-store management on every friend device; rejected for friction.
 
 > Confirmed 2026-06-06: the wildcard via `security.acme` + Cloudflare DNS-01 is accepted. Per-host certs remain a future option if isolation needs grow. nginx is the terminator per ADR-0012.
+
+## Amendment (2026-08-08): a second issuer — forgepi issues the same wildcard itself
+
+ADR-0070 puts a second TLS-terminating box on the mesh: forgepi, the architecture forge.
+Its GitLab pod needs a browser-trusted cert, and msa2's copy cannot reach it — the
+bind-mount model above is single-host by construction, no off-msa2 cert distribution
+exists, and building one would couple the forge's TLS renewal to msa2 being alive:
+exactly the dependency ADR-0070 exists to remove (the forge must stay serviceable while
+the estate it serves is broken).
+
+Decided by Daniel 2026-08-07 (recorded in the forge-gitlab-pod task):
+
+- **forgepi runs its own `security.acme`** — msa2's `hosts/msa2/tls.nix` ported into the
+  forgepi repo — issuing the **same `*.manamesh.org` wildcard** (+ apex) via Cloudflare
+  DNS-01. Two independent issuers, two certs for the same name set: Let's Encrypt's
+  duplicate-certificate limit is 5/week, and two boxes renewing ~every 60 days never
+  approach it.
+- **A second, separately-scoped Cloudflare token** (Zone → DNS → Edit on `manamesh.org`
+  only), sops-managed in the forgepi repo. This is the per-consumer-token pattern the
+  estate already runs — msa2's ACME token (`secrets/cloudflare.yaml`) and the Pi's
+  public-DNS tofu token (`secrets/cloudflare-tofu.yaml`, ADR-0023) — each revocable
+  alone, so a compromised box burns only its own token.
+- **Deliberately the wildcard, not a `forge.manamesh.org` cert**: a per-name cert would
+  publish the service name in public CT logs; the wildcard keeps disclosure at
+  "manamesh.org exists" — the ADR-0005/0006 posture, unchanged.
+
+"Keep the wildcard in one place" narrows to **one issuer + one token per
+TLS-terminating host**; pods still never touch ACME or Cloudflare. Observability
+consequence: each box's cert now expires on its own clock, so the forge's Gatus probe
+carries its own `[CERTIFICATE_EXPIRATION]` condition — the hello canary only ever
+proves msa2's copy.

@@ -51,6 +51,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.acc_exit.id,           # exit-node users resolve mesh names via the zone, NOT Mullvad (ADR-0037)
     netbird_group.acc_games.id,          # the gaming audience resolves games./factorio.manamesh.org (ADR-0045; friend-facing as friends join)
     netbird_group.srv_acc_nixcache.id,   # cache consumers resolve nixcache.manamesh.org (ADR-0060) — membership alone suffices, whatever other groups a fleet machine has
+    netbird_group.acc_forge.id,          # Daniel's dev seats resolve forge.manamesh.org (ADR-0070; the A-record itself lands once the pod sidecar enrolls)
   ]
 }
 

@@ -748,3 +748,22 @@ resource "netbird_setup_key" "hub" {
     netbird_group.scar_hub.id,
   ]
 }
+
+# forge — the architecture-forge GitLab pod ON FORGEPI (ADR-0070; the estate's second
+# omnibus). The one pod whose compose lives in the FORGEPI repo, not app/ here (§4:
+# forgepi's config is never gated by what forgepi hosts) — but its mesh identity stays in
+# this tofu root like every peer (ADR-0013). H2S shape: persistent peer so its mesh IP
+# stays stable for the forge.manamesh.org DNS record (added once the sidecar enrolls, the
+# standard two-step). auto_groups seed ONLY scar_forge — acc_forge is peers-managed and
+# human-only anyway (the srv_acc_whisper lesson). Source-of-truth for NB_SETUP_KEY ->
+# the FORGEPI repo's secrets/forgepi.yaml (sops), not a manamesh sops file.
+resource "netbird_setup_key" "forge" {
+  name           = "scar-forge"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_forge.id,
+  ]
+}
