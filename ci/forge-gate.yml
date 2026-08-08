@@ -1,0 +1,163 @@
+# The forge gate for manamesh (ADR-0070; task forge-manamesh-gate): the six-job
+# Actions gate ported to GitLab CI, running ONLY on forge.manamesh.org — the project's
+# custom CI config path points here, so the root .gitlab-ci.yml (msa2's monorepo
+# mirror CI, ADR-0025) stays inert on the forge and this file stays inert on msa2.
+# Each instance reads exactly its own file; neither can run the other's jobs.
+#
+# While the soak runs, .github/workflows/flake-check.yml REMAINS the authority: both
+# gates see the same commits (msa2's forge-mirror unit pushes the deployed HEAD), and
+# verdicts are compared per SHA before any host ever pulls from the forge.
+#
+# STAGE ORDERING (Daniel, 2026-08-08): cheap gates first, expensive eval last —
+# lint (tasks-lint, sops-guard, gatus-config, tofu-validate; each seconds-cheap) →
+# check (`nix flake check`, the every-host BUILD gate, ADR-0020) → deploy (advance).
+# Unlike Actions' all-parallel jobs, a failing cheap gate never spends one of nixci's
+# two GitLab slots on the eval. Accepted trade: all-green pipelines grow by the lint
+# stage's wall-clock. Stage barriers ARE the `needs:` DAG — advance-deploy runs only
+# after every earlier job passed.
+#
+# EXECUTOR REALITY (nixci's forge-gate runner; its repo's forge-runners.nix is the
+# record): docker executor, this digest-pinned nixos/nix image, plain nix against a
+# PERSISTENT pin-keyed /nix volume (the child-7 decision, 2026-08-08 — delta-only
+# substitution; a wiped volume just means one cold run). Jobs must carry tags: [nix]
+# — the runner record is untagged-off.
+#
+# TOOL DISCIPLINE: every nix invocation resolves nixpkgs from THIS repo's flake.lock
+# via `--inputs-from .` — never the flake registry. On the Actions host store a bare
+# `nixpkgs#` was a cached convenience; in a container it would fetch UNSTABLE nixpkgs
+# per cold run. The tofu job's pin rationale, made uniform.
+#
+# SECRET-LESS like the Actions gate: nix never decrypts sops (secrets decrypt at host
+# activation, ADR-0009), and advance-deploy pushes with CI_JOB_TOKEN — enabled by the
+# project's ci_push_repository_for_job_token_allowed opt-in (the forge-prove-throwaway
+# drill) — zero stored credentials, GITHUB_TOKEN parity.
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+
+stages: [lint, check, deploy]
+
+default:
+  image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01
+  tags: [nix]
+  # A superseding push cancels in-flight jobs (project auto-cancel is on) — the
+  # Actions `concurrency: cancel-in-progress` shape, per the drill.
+  interruptible: true
+
+variables:
+  NIX_CONFIG: |
+    experimental-features = nix-command flakes
+    accept-flake-config = true
+
+# The task queue's gate (docs/tasks/, format law in its README) — board state is
+# exactly as true as the checkout only if a stale board cannot merge. gawk via nix:
+# neither the NixOS runner PATH nor this image guarantees awk.
+tasks-lint:
+  stage: lint
+  timeout: 10m
+  script:
+    - nix shell --inputs-from . nixpkgs#gawk --command tools/tasks.sh lint
+
+# ADR-0009's stated guard: every file at a sops-managed path must BE ciphertext —
+# a top-level `sops:` block AND ENC[ payloads — before it can reach `deploy`.
+# Plain for-loop, not process substitution: the estate has no spaces in tracked
+# paths, and the body stays portable across the image's shells.
+sops-guard:
+  stage: lint
+  timeout: 10m
+  script:
+    - |
+      fail=0
+      for f in $(git ls-files 'secrets/*.yaml' 'secrets/**/*.yaml' 'app/*/secrets.yaml' 'app/**/secrets.yaml' | sort -u); do
+        if ! grep -q '^sops:' "$f" || ! grep -q 'ENC\[AES256_GCM' "$f"; then
+          echo "ERROR: $f — at a sops-managed path but not sops ciphertext"
+          fail=1
+        fi
+      done
+      [ "$fail" = 0 ] && echo "all sops-managed files are ciphertext"
+      exit "$fail"
+
+# The #714 lesson: gatus config deploys by file copy (no nix eval validates it), and
+# a probe appended under external-endpoints crash-loops the alerting plane on a green
+# merge. Shape check, secret-less — env placeholders are opaque strings to yq.
+gatus-config:
+  stage: lint
+  timeout: 10m
+  script:
+    - |
+      f=control/rpi5/gatus/config.yaml
+      yq() { nix run --inputs-from . nixpkgs#yq-go -- "$@"; }
+      fail=0
+      [ "$(yq eval '.endpoints | length' "$f")" -gt 0 ] \
+        || { echo "ERROR: $f — no endpoints[]: parse failure or gutted file"; fail=1; }
+      bad=$(yq eval '.endpoints[] | select((.url // "") == "" or ((.conditions // []) | length) == 0 or (.name // "") == "" or (.group // "") == "") | .name // "<unnamed>"' "$f")
+      [ -z "$bad" ] \
+        || { echo "ERROR: $f — endpoints entries missing url/conditions/name/group: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
+      bad=$(yq eval '(.external-endpoints // [])[] | select((.name // "") == "" or (.group // "") == "" or (.token // "") == "") | .name // "<unnamed>"' "$f")
+      [ -z "$bad" ] \
+        || { echo "ERROR: $f — external-endpoints entries missing name/group/token: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
+      bad=$(yq eval '(.external-endpoints // [])[] | select(has("url") or has("conditions") or has("interval")) | .name // "<unnamed>"' "$f")
+      [ -z "$bad" ] \
+        || { echo "ERROR: $f — external-endpoints entries carrying pull-probe keys (url/conditions/interval), the #714 crash shape: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
+      [ "$fail" = 0 ] && echo "gatus config shape OK"
+      exit "$fail"
+
+# Secret-less tofu gate: broken HCL must never reach `deploy` — the Pi auto-applies
+# it (ADR-0022). fmt/validate need no token and no state. tofu from THIS repo's
+# locked nixpkgs; the ONE run-time download that stays is `tofu init`'s provider
+# fetch from registry.opentofu.org (nixpkgs cannot supply those plugins) — retried
+# on the Actions gate's honest ladder: 7 attempts, 30s doubling, ~31 min patience,
+# then fail CLOSED. fmt/validate are never retried: no network, a failure is the
+# HCL being wrong.
+tofu-validate:
+  stage: lint
+  timeout: 45m # the init retry ladder alone can hold ~31 min
+  script:
+    - |
+      set -eux
+      tofu() { nix shell --inputs-from . nixpkgs#opentofu --command tofu "$@"; }
+      tofu_init() {
+        local d=$1 attempt=1 delay=30
+        until tofu -chdir="$d" init -backend=false; do
+          if [ "$attempt" -ge 7 ]; then
+            echo "ERROR: tofu init ($d) failed $attempt times across ~31 min — registry.opentofu.org is down, not blipping"
+            return 1
+          fi
+          echo "WARNING: tofu init ($d) attempt $attempt failed — retrying in ${delay}s"
+          sleep "$delay"
+          attempt=$((attempt + 1))
+          delay=$((delay * 2))
+        done
+      }
+      tofu -chdir=netbird fmt -check
+      tofu_init netbird
+      tofu -chdir=netbird validate
+      tofu -chdir=dns fmt -check
+      tofu_init dns
+      tofu -chdir=dns validate
+
+# `nix flake check` BUILDS every host toplevel (ADR-0020/0024) — on the warm volume
+# that is delta substitution plus the config layer; a fresh volume makes it a full
+# closure download (bounded by the timeout; if the maiden run busts it, the number
+# is the finding).
+flake-check:
+  stage: check
+  timeout: 45m
+  script:
+    - nix flake check --print-build-logs
+
+# Non-force push = fast-forward-or-fail: `deploy` only ever points at a
+# previously-gated `main` commit. First successful run creates the branch. Two main
+# pipelines racing their advance is Actions-parity safe: auto-cancel supersedes the
+# older pipeline's interruptible stages, and a stale advance that slips through
+# loses non-FF, loudly. Not interruptible — never cancel a ref update mid-flight.
+advance-deploy:
+  stage: deploy
+  interruptible: false
+  timeout: 10m
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+  script:
+    - git push "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "${CI_COMMIT_SHA}:refs/heads/deploy"
