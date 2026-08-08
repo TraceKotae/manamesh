@@ -30,6 +30,10 @@ Credentials, and why there is only one new one:
     stored RAW. It is read-only over a mirror of already-deployed code, so the blast
     radius of the wall holding a view of it is nil — and the pod never sees the token
     at all, only the JSON.
+  * **The forge** (ADR-0070) is a SECOND GitLab instance: its project rows carry a
+    per-project `url` and their own `hub-cistats` twin token (same scope/expiry
+    calendar, same sops file, key `cistats_forge_token`). During the soak this is the
+    gate-verdict wall view; post-cutover it is the half that replaces the GitHub rows.
 
 urllib, not curl (the agenda-stats precedent): api.github.com is public, GitLab is
 resolvable from msa2 (it is the one host with mesh DNS), and in-process headers keep
@@ -510,6 +514,9 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
     (edgewalk's is; the monorepo's own is not). Declaring it per project keeps that
     encoding an explicit property of the source rather than a house-wide assumption
     that quietly breaks whichever half disagrees.
+
+    `url` (optional) points a project at a DIFFERENT GitLab instance than `base` —
+    the architecture forge (ADR-0070) is the second one this estate runs.
     """
     out = []
     norms = norms if norms is not None else {}
@@ -534,12 +541,17 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
                 out.append(entry)
                 continue
         head = {"PRIVATE-TOKEN": token}
+        # ADR-0070: the architecture forge is a SECOND GitLab instance, so a project
+        # may carry its own base `url`, falling back to GITLAB_URL. Everything
+        # downstream — ETag memory, failure isolation, norms — is already per-URL and
+        # per-project, so a second instance costs exactly this one line.
+        pbase = (proj.get("url") or base).rstrip("/")
         pid = urllib.parse.quote(str(proj["id"]), safe="")
-        jobs_url = f"{base}/api/v4/projects/{pid}/jobs?scope[]=running&per_page=10"
+        jobs_url = f"{pbase}/api/v4/projects/{pid}/jobs?scope[]=running&per_page=10"
         try:
             try:
                 entry.update(parse_pipelines(_get_json(
-                    f"{base}/api/v4/projects/{pid}/pipelines?per_page=10", head, cond)))
+                    f"{pbase}/api/v4/projects/{pid}/pipelines?per_page=10", head, cond)))
             except NotModified:
                 entry["running"] = was.get("running", [])
                 entry["last"] = was.get("last")
@@ -568,7 +580,7 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
                     entry_norms = {
                         "fetched_at": now,
                         "by_name": parse_norms(_get_json(
-                            f"{base}/api/v4/projects/{pid}/jobs"
+                            f"{pbase}/api/v4/projects/{pid}/jobs"
                             f"?scope[]=success&per_page={NORMS_PER_PAGE}", head)),
                     }
                     norms[label] = entry_norms

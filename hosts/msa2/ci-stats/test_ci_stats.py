@@ -255,6 +255,32 @@ class TestSnapshotShape(unittest.TestCase):
         self.assertEqual(got[0]["degraded"], "no token")
         self.assertEqual(got[0]["running"], [])
 
+    def test_forge_project_uses_its_own_instance_url(self):
+        """ADR-0070: the architecture forge is a SECOND GitLab instance. A project
+        carrying `url` must be read from there while its siblings stay on GITLAB_URL —
+        one collector, two instances; a base-URL mixup would read the wrong forge's
+        pipelines and the wall would lie about the deploy gate."""
+        seen = []
+
+        def fake(url, headers, cond=None):
+            seen.append(url)
+            return []
+
+        env = {"A": "glpat-a", "B": "glpat-b"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=fake):
+            cs.collect_gitlab("https://gitlab.manamesh.org",
+                              [{"id": "manamesh/manamesh", "label": "manamesh",
+                                "token_env": "A"},
+                               {"id": "architecture/manamesh", "label": "forge",
+                                "token_env": "B",
+                                "url": "https://forge.manamesh.org"}], [])
+        self.assertTrue(seen[0].startswith(
+            "https://gitlab.manamesh.org/api/v4/projects/manamesh%2Fmanamesh/"))
+        self.assertTrue(any(u.startswith(
+            "https://forge.manamesh.org/api/v4/projects/architecture%2Fmanamesh/")
+            for u in seen))
+
     def test_b64_project_token_is_decoded_not_used_raw(self):
         """edgewalk's read_api token is shared with Kestra ⇒ base64 in sops. Using it
         verbatim would 401 and the project would look permanently idle."""

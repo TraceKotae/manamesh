@@ -63,12 +63,13 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-omada\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # CI stats (hub delivery card): the `hub-cistats` project access token on the in-house
-  # GitLab's manamesh/manamesh mirror — read_api, Reporter, expires 2027-08-01. Strictly
-  # read-only telemetry (pipelines + running jobs); it cannot push, and the monorepo it
-  # reads is a MIRROR of what is already deployed. msa2 decrypts unattended; NOT rpi5.
-  # The GitHub half of that card deliberately gets NO new secret — it reuses the train's
-  # existing PAT (app/kestra/secrets.yaml, Actions RO), so there is one token to rotate.
+  # CI stats (hub delivery card): the `hub-cistats` project access tokens on BOTH
+  # GitLab instances — msa2's manamesh/manamesh mirror (`cistats_gitlab_token`) and the
+  # forge's architecture/manamesh (`cistats_forge_token`, ADR-0070) — each read_api,
+  # Reporter, expires 2027-08-01. Strictly read-only telemetry (pipelines + running
+  # jobs); neither can push. msa2 decrypts unattended; NOT rpi5. The GitHub half of
+  # that card deliberately gets NO new secret — it reuses the train's existing PAT
+  # (app/kestra/secrets.yaml, Actions RO), so there is one token per source to rotate.
   - path_regex: secrets/hosts/msa2-cistats\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]

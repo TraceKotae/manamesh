@@ -7,7 +7,7 @@
 # ci-stats/v1) and hoststats RELAYS it into its own snapshot as `ci` — the hub pod keeps
 # its four-route allowlist and the jobs card keeps ONE source at ONE cadence.
 #
-# Two credentials, one of them new:
+# Three credentials:
 #   * GitHub — REUSES the update train's PAT (kestra_train_github_token; its scope set
 #     already includes Actions RO, which is exactly this read). Minting a second PAT for
 #     the same repo would have doubled the rotation surface for nothing. ⭐ Shared with
@@ -16,6 +16,12 @@
 #     Reporter, expires 2027-08-01; a DB-side object, so it is recorded in
 #     app/gitlab/README.md alongside the mirror token). Not shared with Kestra ⇒ raw.
 #     edgewalk keeps its own existing read_api token, which IS Kestra's ⇒ b64 = true.
+#   * The FORGE (ADR-0070, forge-manamesh-gate pre-staging) — the `hub-cistats` twin on
+#     architecture/manamesh (read_api, Reporter, expires 2027-08-01; forge DB object),
+#     key `cistats_forge_token` in the same sops file. The project row carries its own
+#     `url`: the forge is a second instance, reached over msa2's native mesh DNS on the
+#     same srv_acc_forge grant the soak mirror already uses. Soak = gate-verdict wall
+#     view; post-cutover = the half that replaces the GitHub Actions rows.
 #
 # Read-only by construction: read_api cannot push, Actions RO cannot dispatch, and the
 # snapshot carries run/pipeline metadata only — never a token (pinned by a unit test).
@@ -62,13 +68,18 @@ in
         { id = "manamesh/manamesh"; label = "manamesh"; token_env = "GL_TOKEN_MONOREPO"; }
         # Daniel's own project, on the same instance and the same wall.
         { id = "edgewalk/edgewalk"; label = "edgewalk"; token_env = "GL_TOKEN_EDGEWALK"; b64 = true; }
+        # The architecture forge (ADR-0070) — a SECOND instance, hence the per-project
+        # `url`. The manamesh gate pipelines: soak verdicts now, the deploy gate after
+        # the cutover.
+        { id = "architecture/manamesh"; label = "forge"; token_env = "GL_TOKEN_FORGE"; url = "https://forge.manamesh.org"; }
       ];
       description = ''
         Projects to report, each naming the env var holding ITS OWN token — a
         project-scoped token is what keeps a dashboard read from being an
         instance-wide credential. `b64 = true` marks a token shared with Kestra
-        (stored base64). A project whose token env is empty ships an explicit
-        "no token" row rather than disappearing.
+        (stored base64). `url` points a project at a different GitLab instance
+        than gitlabUrl (the forge, ADR-0070). A project whose token env is empty
+        ships an explicit "no token" row rather than disappearing.
       '';
     };
   };
@@ -78,6 +89,7 @@ in
     # token. msa2 already decrypts both files; no new recipient, no re-key.
     sops.secrets."kestra_train_github_token".sopsFile = ../../app/kestra/secrets.yaml;
     sops.secrets."cistats_gitlab_token".sopsFile = ../../secrets/hosts/msa2-cistats.yaml;
+    sops.secrets."cistats_forge_token".sopsFile = ../../secrets/hosts/msa2-cistats.yaml;
     sops.secrets."edgewalk_gitlab_token".sopsFile = ../../app/edgewalk-ci/secrets.yaml;
 
     sops.templates."ci-stats.env".content = ''
@@ -87,6 +99,7 @@ in
       GITLAB_PROJECTS=${projectsJson}
       GL_TOKEN_MONOREPO=${config.sops.placeholder."cistats_gitlab_token"}
       GL_TOKEN_EDGEWALK=${config.sops.placeholder."edgewalk_gitlab_token"}
+      GL_TOKEN_FORGE=${config.sops.placeholder."cistats_forge_token"}
     '';
 
     environment.systemPackages = [ ci-stats ];
