@@ -8,6 +8,11 @@
   archive-then-delete. Decisions recorded in [[github-exit]]'s log. Later the same day:
   §4/§5 runner topology revised — nixci becomes the sole architecture gate box, the
   msa2 forge-runner is not built (simplicity over runner redundancy; Daniel).
+- Revised: 2026-08-08, scope session (post-[[forge-runners]]): `nixsurfer` + `meglaptop`
+  reclassified out of the exit — personal device repos that stay GitHub-native (§3/§4) —
+  and §5's parked corner closes: `nixci`'s repo is hosted **and** gated by msa2, the one
+  deliberate exception to nixci-gates-all (self-gating circularity; Daniel). Recorded in
+  [[github-exit]]'s log.
 - **On acceptance this amends** ADR-0018 and ADR-0020 (their category ban on an in-house
   forge in the deploy path), ADR-0024/ADR-0057 (the cloud un-wedge lane), and ADR-0025
   (the mirror retires). It extends ADR-0062 (the aarch64 standalone-repo pattern) to a
@@ -20,7 +25,9 @@ CLAUDE.md's no-third-party posture governs *services*: mesh-only, TLS on estate 
 nothing on WAN. It has never governed the repo itself. Five architecture repos —
 `manamesh`, `nixci`, `meglaptop`, `nixsurfer`, `wallpi` — live on github.com, where GitHub
 both stores the estate's source of truth and gates every deploy into it. Daniel's call
-2026-08-04: a **full exit**, not a mirror. This ADR settles the shape.
+2026-08-04: a **full exit**, not a mirror. This ADR settles the shape. (Revised
+2026-08-08: the exit's boundary is the *estate* — `nixsurfer` and `meglaptop` are
+personal device configs and stay on github.com; see §3.)
 
 The blocker was our own architecture. ADR-0018 forbids hosts pulling `deploy` from
 "in-house GitLab"; ADR-0020 names it the ouroboros and reduces GitLab to image-build +
@@ -69,8 +76,15 @@ because kexec is broken on Pi kernels.
 
 ### 3. Scope — architecture repos only
 
-`forgepi` holds exactly the repos that deploy-loop clients converge on, present and future.
-That is ~265 MB of git and a near-idle box. Everything else — recording pipelines, daily
+`forgepi` holds the repos the **estate's** deploy loop converges on — `manamesh` and
+`wallpi` — except where hosting there would be circular: `nixci`'s repo and `forgepi`'s
+own config live on msa2's GitLab instead (§4). Revised 2026-08-08: `nixsurfer` and
+`meglaptop` are **not estate architecture** — personal device configs (Daniel's Surface,
+mum's laptop) that stay on github.com, GitHub-native on purpose: gates and weekly
+Renovate-with-automerge on `ubuntu-latest` free minutes (already their live shape), the
+mesh deliberately kept out of their deploy path. The devices remain mesh *peers*; the
+mesh is just never load-bearing for their convergence. What moves is a fraction of the
+measured 265 MB, onto a near-idle box. Everything else — recording pipelines, daily
 notes, and every other larger workload — **stays on msa2's GitLab**, which also keeps the
 42 GB registry and the image-build CI. The Pi is not a general forge and must not become
 one; msa2 and the NAS are what the bulky work is for.
@@ -80,17 +94,21 @@ one; msa2 and the NAS are what the bulky work is for.
 | Repo | Hosted on | Gated by |
 |---|---|---|
 | `manamesh` (msa2, nas, kopia) | forgepi | nixci |
-| `meglaptop`, `nixsurfer`, `wallpi` | forgepi | nixci |
-| `nixci` | forgepi | *open — §5 revision; decided at [[forge-nixci-repo]]* |
+| `wallpi` | forgepi | nixci |
+| `nixci` | **msa2 GitLab** (revised 2026-08-08) | **msa2** — untagged build lane; the one exception to nixci-gates-all |
 | **`forgepi`'s own config** | **msa2 GitLab** | **nixci** (project runner; was msa2 — revised 2026-08-08) |
+| `meglaptop`, `nixsurfer` | **github.com — stays** (device carve-out, 2026-08-08) | GitHub-hosted runners (`ubuntu-latest`; already true today) |
 | recording pipelines, notes, larger work | msa2 GitLab | msa2 |
 | custom images → registry | msa2 GitLab | msa2 |
 
-The two forges are each other's fallback exactly as the two runners are: neither instance
-hosts the repo that controls it. `forgepi`'s config is therefore a **standalone repo on
-msa2**, not a `control/` directory inside `manamesh` — the `control/rpi5` and
-`control/rpi3-reaper` precedent cannot be followed here, because `manamesh` will live on
-the very box being configured.
+The two GitLab instances are each other's fallback: neither hosts the repo that controls
+it. `forgepi`'s config is therefore a **standalone repo on msa2**, not a `control/`
+directory inside `manamesh` — the `control/rpi5` and `control/rpi3-reaper` precedent
+cannot be followed here, because `manamesh` will live on the very box being configured.
+`nixci`'s repo joins it there for the same class of reason (decided 2026-08-08, closing
+§5's corner): gating it on nixci's own runner would be exactly the "runner gating its own
+host" case the invariant names, so msa2 hosts *and* gates it — the one deliberate
+exception to "all architecture gates on nixci".
 
 ### 5. Runners — revised 2026-08-08: one gate box, no new agent on msa2
 
@@ -108,11 +126,10 @@ The accepted trade, with §7's eyes: **no mutual runner fallback** — forge gat
 while nixci is down. Recovery is §7's manual path: nixci is a LAN-reachable box
 (`nixos-rebuild switch --rollback`), and an Owner override-merge exists on the forge.
 
-Open corner, decided at [[forge-nixci-repo]]: who gates nixci's own repo once it leaves
-github.com — self-gating with the manual un-wedge (uniform, but the invariant's
-"a runner gating its own host" case), or hosting it beside forgepi's config on msa2's
-GitLab under the existing pod gate (invariant-clean, the #930 precedent). The
-invariant's **hosting** ban is untouched either way.
+That corner closed 2026-08-08 (Daniel): `nixci`'s repo is hosted beside `forgepi`'s
+config on msa2's GitLab and gated by msa2's untagged build lane (invariant-clean, the
+#930 precedent). Self-gating was rejected — "a runner gating its own host" is exactly
+the case the invariant names. Execution: [[forge-nixci-repo]].
 
 ### 6. Gates for aarch64 hosts are eval-only
 
@@ -169,6 +186,12 @@ The estate stops **hosting** on GitHub. It does not stop **consuming** GitHub: `
 `github:NixOS/nixpkgs` and the Pi pattern needs `github:nvmd/nixos-raspberrypi`. "GitHub
 holds nothing" is about our repos, never about upstream package sources.
 
+And two things GitHub keeps doing by choice (2026-08-08): **hosting the two device
+repos** — `nixsurfer` and `meglaptop`, outside the estate boundary (§3) — with the
+`manamesh-renovate` App surviving descoped to exactly those two, and msa2 keeping its
+read-only nixcache deploy key for `nixsurfer` (ADR-0060's prebuild keeps consuming a
+repo that stays; the cache is never in a deploy path by that ADR's own invariant).
+
 ### 10. Backups
 
 forgepi joins msa2's orchestrated kopia window (ADR-0011) via `modules/kopia-client.nix`,
@@ -184,9 +207,9 @@ mesh policy from forgepi to the kopia repo.
   property you can check per repo; "no in-house GitLab" was a brand check that both
   under- and over-fired.
 - **Deletions outnumber additions in several places**: ADR-0025's mirror unit, the cloud
-  un-wedge lane, the `manamesh-renovate` and `manamesh-pinbot` GitHub Apps, three
-  `github_deploy_key` entries, and the pin-bot's cross-forge hop (msa2 and forgepi are one
-  API family, one `glab`).
+  un-wedge lane, the `manamesh-pinbot` GitHub App (`manamesh-renovate` survives descoped
+  to the two device repos — §9), three `github_deploy_key` entries, and the pin-bot's
+  cross-forge hop (msa2 and forgepi are one API family, one `glab`).
 - **Two GitLab instances to operate and update.** Accepted: their roles do not overlap, and
   merging them would either put 42 GB of registry on a Pi or put the source of truth on a
   box the loop deploys.
