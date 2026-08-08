@@ -157,6 +157,19 @@ in
         [ "$i" = 60 ] && { echo "gitlab DB not accepting connections after 300s; skipping (re-runs next switch)"; exit 0; }
         sleep 5
       done
+      # …and a fresh DB answers `SELECT 1` long before the SCHEMA lands (the forge's
+      # maiden boot, 2026-08-08: the runner raised PG::UndefinedTable on
+      # application_settings — omnibus loads schema + data migrations during the first
+      # reconfigure, AFTER postgres is up and AFTER health flips). On msa2 this gate
+      # passes instantly in normal life; only a DR/from-scratch rebuild exercises it.
+      # Poll the DEFAULT ORGANIZATION row — present only once schema + data migrations
+      # are in, and the exact row the create path dereferences. SKIP on the bound.
+      for i in $(seq 1 120); do
+        n=$(${docker} exec gitlab gitlab-psql -t -c 'SELECT COUNT(*) FROM organizations' 2>/dev/null | tr -d '[:space:]')
+        [ -n "$n" ] && [ "$n" -ge 1 ] && break
+        [ "$i" = 120 ] && { echo "schema/seeds not ready after 1800s (first reconfigure still running?); skipping (re-runs next switch)"; exit 0; }
+        sleep 15
+      done
       # The declared list travels as a shell-escaped env var (quote-safe for any name/email) and
       # is read from ENV inside the runner — the Ruby source never embeds it.
       # The archive webhook URL. The key rides sops as base64 (Kestra's SECRET_* transport convention),

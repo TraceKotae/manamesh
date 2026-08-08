@@ -96,6 +96,21 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # forge — the architecture forge on forgepi (ADR-0070). Carries its OWN cert-expiry
+  # condition: forgepi runs the estate's SECOND ACME issuer (ADR-0006 amendment
+  # 2026-08-08), so its wildcard copy renews on its own clock — the hello canary above
+  # only ever proves msa2's copy.
+  - name: forge
+    group: services
+    url: "https://forge.manamesh.org/"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"                              # sign_in redirect -> 200, the gitlab probe's shape
+      - "[CERTIFICATE_EXPIRATION] > 240h"              # forgepi's own issuer: 10-day early warning
+    alerts:
+      - type: email
+      - type: ntfy
+
   - name: matrix
     group: services
     url: "https://matrix.manamesh.org/_matrix/client/versions"
