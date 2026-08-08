@@ -1,0 +1,21 @@
+# Fixture for ci/needs-lint.py — INERT: no GitLab instance reads this file; only the
+# needs-lint gate job runs the linter against this directory and asserts it FAILS.
+#
+# app/tts/.gitlab-ci.yml here is the REAL pre-fix tts mold, verbatim from 03cddd1^
+# (the state that killed pipelines 674/871/876 at creation — update-guide §CI
+# caveat): tts-app:test gates on app/tts/app/**/* while tts-app:build hard-needs it
+# and also gates on app/tts/Dockerfile — so a Dockerfile-only push selects build
+# without its needs target and GitLab rejects the whole pipeline. Expected lint
+# result: exactly one violation, tts-app:build → tts-app:test, app/tts/Dockerfile
+# uncovered. If the linter ever passes this fixture, the gate job goes red: the
+# lint lost its teeth.
+stages: [test, build, pin]
+
+include:
+  - local: app/tts/.gitlab-ci.yml
+
+# Minimal stand-in for ci/pin-bot/pin.gitlab-ci.yml's template, so tts-app:pin's
+# `extends: .open-pin-pr` resolves (the template carries no rules/needs — same as
+# the real one, which is all the linter cares about).
+.open-pin-pr:
+  stage: pin

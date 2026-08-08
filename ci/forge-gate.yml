@@ -113,6 +113,24 @@ gatus-config:
       [ "$fail" = 0 ] && echo "gatus config shape OK"
       exit "$fail"
 
+# The update-guide §CI-caveat invariant as a gate ([[gitlab-ci-needs-lint]] → done/):
+# in the mirror CI, a `needs` target must be selected by a superset of the needer's
+# `rules:changes` paths or be needs:optional — violated, a push touching only the
+# needer's extra paths kills the whole mirror pipeline at creation (pipelines
+# 674/871/876). Second run: the linter must still REJECT the real pre-fix tts mold
+# (ci/needs-lint-fixture/) — red-on-seeded, proven every run.
+needs-lint:
+  stage: lint
+  timeout: 10m
+  script:
+    - nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 ci/needs-lint.py
+    - |
+      if nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 ci/needs-lint.py --root ci/needs-lint-fixture; then
+        echo "ERROR: the pre-fix-tts fixture PASSED the lint — the gate lost its teeth"
+        exit 1
+      fi
+      echo "fixture correctly rejected"
+
 # Secret-less tofu gate: broken HCL must never reach `deploy` — the Pi auto-applies
 # it (ADR-0022). fmt/validate need no token and no state. tofu from THIS repo's
 # locked nixpkgs; the ONE run-time download that stays is `tofu init`'s provider

@@ -213,9 +213,36 @@ jobs:
             experimental-features = nix-command flakes
       - run: nix shell nixpkgs#gawk --command tools/tasks.sh lint
 
+  # The update-guide §CI-caveat invariant as a gate ([[gitlab-ci-needs-lint]] →
+  # done/): in the mirror CI, a `needs` target must be selected by a superset of
+  # the needer's `rules:changes` paths or be needs:optional — violated, a push
+  # touching only the needer's extra paths kills the WHOLE mirror pipeline at
+  # creation (zero jobs, no rebuild, no pin; pipelines 674/871/876 — the tts mold,
+  # five weeks, twice misdiagnosed). Static YAML + set logic (ci/needs-lint.py,
+  # runner-agnostic); the second run asserts the linter still REJECTS the real
+  # pre-fix tts mold (ci/needs-lint-fixture/) — red-on-seeded, proven every run.
+  needs-lint:
+    name: gitlab-ci needs lint
+    runs-on: ${{ inputs.runner || 'nixci' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@630ae543ea3a38a9a4166f03376c02c50f408342 # v31.11.0
+        if: (inputs.runner || 'nixci') == 'ubuntu-latest'
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - run: |
+          lint() { nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 ci/needs-lint.py "$@"; }
+          lint
+          if lint --root ci/needs-lint-fixture; then
+            echo "::error::the pre-fix-tts fixture PASSED the lint — the gate lost its teeth"
+            exit 1
+          fi
+          echo "fixture correctly rejected"
+
   advance-deploy:
     name: fast-forward deploy
-    needs: [check, tofu-check, sops-guard, gatus-config, tasks-lint]
+    needs: [check, tofu-check, sops-guard, gatus-config, tasks-lint, needs-lint]
     # push = the normal path; workflow_dispatch-on-main = the break-glass re-gate
     # advancing deploy after an admin-merge (see header).
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
