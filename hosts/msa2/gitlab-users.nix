@@ -79,6 +79,15 @@ let
         # app/gitlab/README.md. Created BEFORE this line merges: the reconciler below
         # raises on a declared-but-missing project and would roll the deploy back.
         { project = "manamesh/forgepi"; access = "maintainer"; }
+        # nixci's box config (ADR-0070 §4 as revised 2026-08-08; forge-nixci-repo): the
+        # CI box runs every OTHER architecture repo's gate, so its own config is the one
+        # deliberate exception to nixci-gates-all — hosted here beside forgepi's and
+        # gated by msa2's untagged lane (self-gating circularity). Maintainer,
+        # PROJECT-level for the same one-way reason as forgepi above. Project created
+        # 2026-08-08 by the README's short-lived-PAT one-shot (id 23, private, ff-only
+        # merges, squash default, merges need a green pipeline) — BEFORE this line
+        # merges, for the same reconciler-raises reason.
+        { project = "manamesh/nixci"; access = "maintainer"; }
       ];
     };
     # Roberta (Robin) — first FRIEND with GitLab access (2026-06-13; mainpc only, acc_gitlab.peers).

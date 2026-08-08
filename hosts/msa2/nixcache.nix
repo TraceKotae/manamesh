@@ -38,11 +38,13 @@ let
   root = "/var/lib/nixcache";
 
   # The build-target registry (the games-control allowlist shape): one entry per fleet
-  # machine msa2 pre-builds. Adding one = an entry here + its read-only deploy key in
-  # secrets/hosts/msa2-nixcache.yaml (+ sops.secrets below) — docs/runbook-nixcache.md
-  # has the recipe. repo URLs MUST be ssh over :443 (ssh.github.com) — the router only
-  # allows single-port outbound 443/3478 (ADR-0004), port-22 git is unreachable.
-  # GitHub's host keys are already pinned system-wide by modules/deploy-pull.nix.
+  # machine msa2 pre-builds. Adding one = an entry here + its read-only credential in
+  # sops (+ sops.secrets below) — docs/runbook-nixcache.md has the recipe. Two auth
+  # shapes: GITHUB-hosted repos (`keyFile`) MUST be ssh over :443 (ssh.github.com) —
+  # the router only allows single-port outbound 443/3478 (ADR-0004), port-22 git is
+  # unreachable; host keys pinned system-wide by modules/deploy-pull.nix. Repos on
+  # msa2's OWN GitLab (`tokenUserFile` + `tokenFile`) ride https over the mesh with a
+  # read-only project deploy token — the gitlab-mirror.nix credential-helper idiom.
   targets = {
     nixsurfer = {
       repo = "ssh://git@ssh.github.com:443/TraceKotae/nixsurfer.git";
@@ -51,14 +53,19 @@ let
       keyFile = config.sops.secrets.nixcache_key_nixsurfer.path;
     };
     # The 2nd proving lane (2026-07-31): nixsurfer = manual-consent machinery, nixci =
-    # UNATTENDED (its self-update switches every 10 min off its repo's main). Stock
+    # UNATTENDED (its self-update switches every 15 min off its repo's main). Stock
     # kernel, so its closure is mostly upstream-cached — the wins are instant
     # self-updates + manamesh flake-checks substituting from this warm store.
+    # Origin flipped 2026-08-08 (ADR-0070 §4, forge-nixci-repo): the CI box gates every
+    # OTHER architecture repo, so msa2 hosts AND gates its config — and this prebuild
+    # target follows the origin. Token pair: read_repository, no expiry, minted on
+    # manamesh/nixci (app/gitlab/README.md's DB-side table).
     nixci = {
-      repo = "ssh://git@ssh.github.com:443/TraceKotae/nixci.git";
+      repo = "https://gitlab.manamesh.org/manamesh/nixci.git";
       branch = "main";
       attr = "nixosConfigurations.nixci.config.system.build.toplevel";
-      keyFile = config.sops.secrets.nixcache_key_nixci.path;
+      tokenUserFile = config.sops.secrets.nixcache_token_nixci_user.path;
+      tokenFile = config.sops.secrets.nixcache_token_nixci.path;
     };
   };
 
@@ -75,19 +82,31 @@ let
       url=${lib.escapeShellArg t.repo}
       branch=${lib.escapeShellArg t.branch}
       attr=${lib.escapeShellArg t.attr}
-      export GIT_SSH_COMMAND="ssh -i ${t.keyFile} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+      ${
+        if t ? keyFile then ''
+          export GIT_SSH_COMMAND="ssh -i ${t.keyFile} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          auth=()
+        '' else ''
+          # https + read-only deploy token (the gitlab-mirror.nix lazy-helper idiom):
+          # git runs the helper and reads stdout, so the token stays out of argv and
+          # the environment — only the secret PATHS appear in the process list. The
+          # single quotes are the point: git expands $(cat …) lazily, not this shell.
+          helper='!f() { echo "username=$(cat ${t.tokenUserFile})"; echo "password=$(cat ${t.tokenFile})"; }; f'
+          auth=(-c credential.helper="$helper")
+        ''
+      }
       src="$ROOT/src/$name"
 
       if [ ! -d "$src/.git" ]; then
         log "$name: first run — cloning $url"
         rm -rf "$src"
-        git clone --branch "$branch" --single-branch "$url" "$src" \
-          || { log "$name: clone failed (deploy key present? repo reachable?)"; exit 0; }
+        git "''${auth[@]}" clone --branch "$branch" --single-branch "$url" "$src" \
+          || { log "$name: clone failed (credential present? repo reachable?)"; exit 0; }
       fi
       git config --global --add safe.directory "$src" 2>/dev/null || true
       git -C "$src" remote set-url origin "$url"
 
-      remote_sha=$(git -C "$src" ls-remote origin "refs/heads/$branch" | cut -f1)
+      remote_sha=$(git "''${auth[@]}" -C "$src" ls-remote origin "refs/heads/$branch" | cut -f1)
       [ -n "$remote_sha" ] || { log "$name: ls-remote failed (offline?)"; exit 0; }
 
       built=$(cat "$ROOT/state/$name.rev" 2>/dev/null || echo "")
@@ -101,7 +120,7 @@ let
         exit 0
       fi
 
-      git -C "$src" fetch --force origin "$branch" || { log "$name: fetch failed"; exit 0; }
+      git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { log "$name: fetch failed"; exit 0; }
       git -C "$src" checkout --force --detach "$remote_sha" || { log "$name: checkout failed"; exit 0; }
 
       log "$name: building $remote_sha ($attr)"
@@ -123,11 +142,13 @@ in
   '';
 
   config = lib.mkIf cfg.enable {
-    # Secrets (secrets/hosts/msa2-nixcache.yaml; .sops.yaml scopes it msa2+admin, NOT the
-    # Pi): the narinfo signing key + one read-only deploy key per external target repo.
+    # Secrets (secrets/hosts/msa2-nixcache.yaml + its -nixci sibling; .sops.yaml scopes
+    # both msa2+admin, NOT the Pi): the narinfo signing key + one read-only credential
+    # per external target repo — GitHub deploy key or GitLab deploy-token pair.
     sops.secrets.nixcache_signing_key.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
     sops.secrets.nixcache_key_nixsurfer.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
-    sops.secrets.nixcache_key_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
+    sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
+    sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
 
     # The cache server. Binds [::]:5000 (module default) on ALL interfaces — deliberately
     # NOT the wt0 IP, so the unit never races netbird-mesh at boot; the interface-scoped

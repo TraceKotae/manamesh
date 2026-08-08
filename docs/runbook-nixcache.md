@@ -28,7 +28,7 @@ game/recording loads). All times Berlin (crons are UTC; −1h shifts in winter):
 
 | ~Time (Fri) | What happens |
 |---|---|
-| 08:17 | Renovate opens the `flake.lock` PRs (nixsurfer, nixci) |
+| 08:17 | Renovate opens the `flake.lock` PRs (nixsurfer; nixci's own lane retired 2026-08-08 with the forge move — Renovate for it returns via [[forge-train-and-bots]], the accepted dark window) |
 | 10:17 | Renovate merges them on green |
 | **10:22–~11:05** | **msa2 build hour** — `nixcache-build` (:07/15 tick) compiles the week's closures (Surface-kernel weeks ≈ 25 min; capped at CPUWeight 20 either way) |
 | 10:29 | nixci self-updates, substituting (its timer is phase-locked at :14/15 — always 7 min behind the builder tick) |
@@ -127,19 +127,28 @@ Only worthwhile for machines whose closures contain **uncached compiles** (custo
 in-repo packages) or that are too weak/power-gated to build comfortably (nas, kopia,
 nixci). A machine can be a consumer without being a target.
 
-1. **Mint a per-repo read-only deploy key** (GitHub deploy keys are strictly one-repo):
-   `ssh-keygen -t ed25519 -N "" -C msa2-nixcache-ro-<name> -f <scratchpad>/deploy_<name>`
-   — plaintext only in a scratchpad, never the (Nextcloud-synced) repo dir. Register the
-   `.pub` on the GitHub repo (Settings → Deploy keys, read-only), e.g.
+1. **Mint a per-repo read-only credential.** GitHub-hosted repo (deploy keys are
+   strictly one-repo): `ssh-keygen -t ed25519 -N "" -C msa2-nixcache-ro-<name> -f
+   <scratchpad>/deploy_<name>` — plaintext only in a scratchpad, never the
+   (Nextcloud-synced) repo dir. Register the `.pub` on the GitHub repo (Settings →
+   Deploy keys, read-only), e.g.
    `gh api repos/TraceKotae/<repo>/keys -f title="msa2 nixcache builder (read-only, ADR-0060)" -f key="$(cat …pub)" -F read_only=true`.
-2. **Add the private half to sops**: `nix develop --command sops secrets/hosts/msa2-nixcache.yaml`,
-   new key `nixcache_key_<name>` (the file already carries the signing key +
-   `nixcache_key_nixsurfer`). manamesh-repo targets (nas/kopia) skip 1–2: reuse the
-   existing `github_deploy_key` and the `deploy` branch.
-3. **Register the target** in `hosts/msa2/nixcache.nix`: one `targets.<name>` entry
-   (repo **ssh over :443** — `ssh://git@ssh.github.com:443/…` — port-22 git is
-   router-blocked, ADR-0004; branch; `attr` if not `nixosConfigurations.<name>.…toplevel`)
-   plus its `sops.secrets.nixcache_key_<name>` line next to the existing ones.
+   Repo on **msa2's own GitLab** (nixci since 2026-08-08 — ADR-0070 §4): mint a
+   project **deploy token** instead (`read_repository`, no expiry — the
+   app/gitlab/README.md DB-side class); the credential is a username+token pair.
+2. **Add the credential to sops**: GitHub key → `nix develop --command sops
+   secrets/hosts/msa2-nixcache.yaml`, new key `nixcache_key_<name>` (the file already
+   carries the signing key + `nixcache_key_nixsurfer`). GitLab pair →
+   `nixcache_token_<name>_user`/`_token` (nixci's live in
+   `secrets/hosts/msa2-nixcache-nixci.yaml` — its own file so creation was a pure
+   encrypt; fold-in note in .sops.yaml). manamesh-repo targets (nas/kopia) skip 1–2:
+   reuse the existing `github_deploy_key` and the `deploy` branch.
+3. **Register the target** in `hosts/msa2/nixcache.nix`: one `targets.<name>` entry —
+   GitHub: repo **ssh over :443** (`ssh://git@ssh.github.com:443/…` — port-22 git is
+   router-blocked, ADR-0004) + `keyFile`; msa2's GitLab: plain
+   `https://gitlab.manamesh.org/…` over the mesh + `tokenUserFile`/`tokenFile`
+   (branch; `attr` if not `nixosConfigurations.<name>.…toplevel`) — plus the matching
+   `sops.secrets.…` line next to the existing ones.
 4. **Verify after deploy**: next tick (or an attended `systemctl start nixcache-build`)
    → journal shows `built + rooted`, `roots/<name>` exists, and from a member peer:
    `nix path-info --store http://nixcache.manamesh.org:5000 $(ssh root@msa2.manamesh.org readlink -f /var/lib/nixcache/roots/<name>)`.
@@ -155,6 +164,7 @@ switches to `-2` at the msa2 deploy.
 ## Traps (learned / by construction)
 
 - **ssh.github.com:443 only** — a `git@github.com:` URL hangs forever from the estate LAN.
+  (GitHub targets; a target on msa2's own GitLab rides plain https :443 over the mesh.)
 - **Create mesh objects before consumer references** — NXDOMAIN negative-caching
   (vaultwarden lesson) makes a premature name lookup sticky.
 - **Same rev is the whole cache-hit contract** — the builder checks out the exact branch
