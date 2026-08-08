@@ -45,6 +45,15 @@ default:
   # A superseding push cancels in-flight jobs (project auto-cancel is on) — the
   # Actions `concurrency: cancel-in-progress` shape, per the drill.
   interruptible: true
+  # A FRESH pin-keyed /nix volume's first-mount seeding races concurrent job starts:
+  # the racing container sees a partially-copied /nix, the image's /bin/sh symlink
+  # dangles, docker reports "system failure" (maiden pipeline 13, 2026-08-08 — two
+  # lint jobs). The seed completes in seconds, so one retry covers it — and every
+  # other runner-side blip. runner_system_failure ONLY: a real gate verdict is
+  # never retried.
+  retry:
+    max: 1
+    when: runner_system_failure
 
 variables:
   NIX_CONFIG: |

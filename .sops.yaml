@@ -72,6 +72,11 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-cistats\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # Forge soak-transport push credential (forge-manamesh-gate): msa2's forge-mirror
+  # unit only. TEMPORARY — the unit and this file retire at the cutover.
+  - path_regex: secrets/hosts/msa2-forge-mirror\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-deploy\.yaml$
     key_groups:
       - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
