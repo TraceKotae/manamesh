@@ -927,3 +927,20 @@ resource "netbird_group" "acc_forge" {
   ])
   lifecycle { create_before_destroy = true }
 }
+
+# srv_acc_forge -> scar_forge:443 — SERVER-side forge reach (ADR-0070 §5, the
+# forge-runners task): the two gate runners long-poll forgepi's GitLab for jobs and
+# clone over git-HTTPS — nixci (primary) and msa2 (nix-only gate runner, no docker
+# socket; also the fallback that un-wedges nixci). Machine-to-machine, so it mirrors
+# srv_acc_gitlab: humans stay on acc_forge, never conflated (ADR-0013). Peers-MANAGED
+# (both enrolled long ago; auto_groups can't retag them). GROWS at cutover
+# (forge-manamesh-cutover): msa2/nas/kopia deploy-pull + rpi5's tofu reconcile join
+# here when the origin flips — membership accretes, the rule never widens.
+resource "netbird_group" "srv_acc_forge" {
+  name = "srv_acc_forge"
+  peers = sort([
+    data.netbird_peer.msa2.id,  # nix-only gate runner (no docker socket — ADR-0070 §5)
+    data.netbird_peer.nixci.id, # primary gate runner (ADR-0057's box, second master)
+  ])
+  lifecycle { create_before_destroy = true }
+}

@@ -1032,3 +1032,23 @@ resource "netbird_policy" "acc_forge_tcp" {
     destinations  = [netbird_group.scar_forge.id]
   }
 }
+
+# srv_acc_forge -> scar_forge:443 — server-side forge reach (ADR-0070 §5 / the
+# forge-runners task): gate runners on msa2 + nixci long-poll for jobs and clone over
+# git-HTTPS. Machine-to-machine => NO posture check (the srv_acc_gitlab precedent);
+# one-way like every grant here. Auth happens above L4 (per-runner authentication
+# tokens); this only opens the path. Grows at cutover: the deploy-pull hosts + rpi5
+# join the SOURCE group there — the rule itself never widens.
+resource "netbird_policy" "srv_acc_forge_tcp" {
+  name    = "srv_acc_forge_tcp"
+  enabled = true
+  rule {
+    name          = "forge-server-https"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_forge.id]
+    destinations  = [netbird_group.scar_forge.id]
+  }
+}
