@@ -1,0 +1,67 @@
+# renovate.json's gate — the one estate-consumed config nothing validated.
+#
+# It is read by the Renovate run, not by a host, so no nix eval and no deploy ever
+# touches it: a malformed config fails SILENTLY. Discovery simply stops producing
+# PRs, and the only signal is the morning briefing noticing how old the last session
+# is (ADR-0069) — days later. Found 2026-08-08 adding the forge gate's kestra pin as
+# the third customManager (ADR-0070, forge-manamesh-gate): a broken regex there would
+# have been invisible until the next press.
+#
+# `renovate-config-validator` resolves from THIS repo's locked nixpkgs via
+# `--inputs-from .`, never the flake registry — ci/forge-gate.yml's tool discipline.
+# Measured teeth (2026-08-08, nixpkgs renovate 43.150.1): it rejects unknown options,
+# wrong types, and unbalanced groups in customManagers matchStrings — the class this
+# repo actually risks. It ACCEPTS `matchDatasources: "docker"` (a bare string where
+# an array is normal) because Renovate coerces that itself; correct behaviour, not a
+# gap. Version skew against the Renovate the action actually runs is possible in
+# principle; the config schema moves slowly and a false red here is cheap to read.
+#
+# PATH-FILTERED, and a SEPARATE workflow rather than a job in flake-check.yml: that
+# workflow's advance-deploy `needs:` the gate jobs, so a path-filtered job inside it
+# would skip advance-deploy on every PR that leaves renovate.json alone — the exact
+# needs-skip class ci/needs-lint.py gates against on the GitLab side. Separate is
+# also the kestra-flows.yml precedent, and it keeps nixci's ONE serial runner free:
+# renovate.json changes roughly monthly, so this costs nothing on a normal PR while
+# still catching the breakage BEFORE the merge rather than after it.
+name: renovate-config
+
+on:
+  pull_request:
+    paths:
+      - "renovate.json"
+      - ".github/workflows/renovate-config.yml"
+  push:
+    branches: [main]
+    paths:
+      - "renovate.json"
+      - ".github/workflows/renovate-config.yml"
+
+permissions:
+  contents: read
+
+# A newer push to the same ref supersedes an in-flight run.
+concurrency:
+  group: renovate-config-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: renovate config validate
+    runs-on: nixci
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: validate renovate.json, then prove the validator still has teeth
+        run: |
+          set -euo pipefail
+          validate() { nix shell --inputs-from . nixpkgs#renovate --command renovate-config-validator "$@"; }
+          validate renovate.json
+          # red-on-seeded, the needs-lint mold: a customManager regex with an
+          # unbalanced group MUST be rejected, or this gate is decorative.
+          seed=$(mktemp -d)
+          printf '%s\n' '{"customManagers":[{"customType":"regex","managerFilePatterns":["/^seed$/"],"matchStrings":["seed:(?<currentValue>["],"depNameTemplate":"seed","datasourceTemplate":"docker"}]}' > "$seed/renovate.json"
+          if validate "$seed/renovate.json"; then
+            echo "::error::the seeded broken-regex config PASSED validation — the gate lost its teeth"
+            exit 1
+          fi
+          echo "seeded broken-regex config correctly rejected"

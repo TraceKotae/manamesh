@@ -131,6 +131,43 @@ needs-lint:
       fi
       echo "fixture correctly rejected"
 
+# renovate.json's gate (the Actions twin is .github/workflows/renovate-config.yml,
+# whose header holds the full reasoning): the config is consumed by the Renovate run,
+# never by a host, so nothing else in either gate reads it and a malformed file fails
+# SILENTLY — discovery just stops opening PRs. Measured teeth: unknown options, wrong
+# types and unbalanced groups in customManagers matchStrings all red; the second run
+# asserts that last class on a seeded config, the needs-lint red-on-seeded mold.
+# Path-filtered including THIS file, like kestra-validate — a gate edit re-proves the
+# gate. Stage barriers mean a skipped job is simply absent, so unlike the Actions side
+# there is no needs-skip hazard in putting it here. The one cost is ~214 MB of
+# `renovate` in the pin-keyed /nix volume, downloaded once and delta-substituted after.
+renovate-validate:
+  stage: lint
+  timeout: 10m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        paths:
+          - renovate.json
+          - ci/forge-gate.yml
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+      changes:
+        paths:
+          - renovate.json
+          - ci/forge-gate.yml
+  script:
+    - |
+      set -eu
+      validate() { nix shell --inputs-from . nixpkgs#renovate --command renovate-config-validator "$@"; }
+      validate renovate.json
+      seed=$(mktemp -d)
+      printf '%s\n' '{"customManagers":[{"customType":"regex","managerFilePatterns":["/^seed$/"],"matchStrings":["seed:(?<currentValue>["],"depNameTemplate":"seed","datasourceTemplate":"docker"}]}' > "$seed/renovate.json"
+      if validate "$seed/renovate.json"; then
+        echo "ERROR: the seeded broken-regex config PASSED validation — the gate lost its teeth"
+        exit 1
+      fi
+      echo "seeded broken-regex config correctly rejected"
+
 # The kestra flow-validation gate (ADR-0041), ported per the 2026-08-08 port
 # decisions (forge-manamesh-gate log): job-runs-IN-the-image — the Actions twin
 # (.github/workflows/kestra-flows.yml) only `docker run`s because that runner
