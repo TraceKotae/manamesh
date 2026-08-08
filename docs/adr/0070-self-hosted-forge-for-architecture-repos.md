@@ -3,6 +3,9 @@
 - Status: Proposed
 - Date: 2026-08-06
 - Deciders: Daniel
+- Revised: 2026-08-08 — cutover planning session: §7's page named as a hook to build, §8
+  becomes native push-mirroring instead of plain deletion, the endgame becomes
+  archive-then-delete. Decisions recorded in [[github-exit]]'s log.
 - **On acceptance this amends** ADR-0018 and ADR-0020 (their category ban on an in-house
   forge in the deploy path), ADR-0024/ADR-0057 (the cloud un-wedge lane), and ADR-0025
   (the mirror retires). It extends ADR-0062 (the aarch64 standalone-repo pattern) to a
@@ -122,15 +125,28 @@ compute and both go away. What replaces them:
   human fast-forward from nixmain". That path needs no third party and survives untouched.
   A wedged runner is a LAN-reachable box: `nixos-rebuild switch --rollback`.
 
+The "alert loudly" half is a hook to *build*, not an existing wire — nothing today
+connects pipeline verdicts to the alerting plane. The forge being a mesh peer is what
+makes it buildable: a project webhook (or an `on_failure` job) can reach ntfy directly,
+which GitHub never could. It ships with the gate port ([[forge-manamesh-gate]]).
+
 The accepted trade: an unattended escape hatch becomes an attended one. `[[verify-break-glass-path]]`
 records that the outgoing lane had **0 dispatch runs in 300** — it was never exercised, so
 what is being given up is a hatch of unproven value.
 
-### 8. What retires
+### 8. What retires — revised 2026-08-08
 
-ADR-0025's mirror (`hosts/msa2/gitlab-mirror.nix` and its 5-minute timer) exists because
-"GitLab is mesh-only, GitHub can't push to it". Once origin is itself a mesh peer, msa2's
-runner clones forgepi directly and the mirror has no purpose. It is deleted, not moved.
+ADR-0025's mirror **unit** (`hosts/msa2/gitlab-mirror.nix` and its 5-minute timer) exists
+because "GitLab is mesh-only, GitHub can't push to it"; the unit is deleted. The mirror
+*relationship* survives, because msa2's `manamesh/manamesh` project is load-bearing
+beyond source delivery: its pushes are what trigger the image-build and pin-bot pipelines
+(ADR-0017/0031), and obsidianai's infra profile reads it with a Reporter token
+(ADR-0034). The replacement is GitLab-native **push-mirroring** — the forge mirrors
+`manamesh` to that project, free tier, protected branches only — so every consumer keeps
+working untouched and the estate deletes code instead of porting it. Semantics shift from
+deployed-HEAD to merged-HEAD (both gate-passed; branch-scoped mirroring preserves "an
+unmerged branch never builds"). That mirrored pushes trigger pipelines on the receiving
+instance is a named unknown, drilled at [[forge-prove-throwaway]].
 
 ### 9. What GitHub keeps doing — forever
 
@@ -152,7 +168,7 @@ mesh policy from forgepi to the kopia repo.
 - **The invariant is enforceable where the old ban was not.** "No self-gating" is a
   property you can check per repo; "no in-house GitLab" was a brand check that both
   under- and over-fired.
-- **Deletions outnumber additions in several places**: ADR-0025's mirror, the cloud
+- **Deletions outnumber additions in several places**: ADR-0025's mirror unit, the cloud
   un-wedge lane, the `manamesh-renovate` and `manamesh-pinbot` GitHub Apps, three
   `github_deploy_key` entries, and the pin-bot's cross-forge hop (msa2 and forgepi are one
   API family, one `glab`).
@@ -165,7 +181,10 @@ mesh policy from forgepi to the kopia repo.
 - **The free off-estate replica is lost.** GitHub has been a no-cost off-site copy of every
   repo; kopia covers forgepi but kopia is on-site. This lands squarely on
   `[[kopia-offsite-second-box]]` and is the migration's one genuine regression in
-  durability.
+  durability. Sequenced accordingly (2026-08-08): [[forge-cut-github]] only **archives**
+  — read-only, credential-free — and deletion waits for the off-site box
+  ([[github-delete-archives]]), so the frozen replica holds the DR floor until it is
+  replaced.
 - **A wedge now needs a human.** Bounded: hosts stay on the last good `deploy`, quarantine
   and rollback are local and need no network, and git is replicated to every host checkout,
   nixmain and the workstation — so a dead forge costs deploys, not data.
