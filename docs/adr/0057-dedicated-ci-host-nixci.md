@@ -6,6 +6,14 @@
 - Amends: ADR-0024 (supersedes it — the msa2 fast-lane runner, its `pick` router, and
   the cloud floor all retire); exercises ADR-0056 unchanged (the pump's triggers move
   hosts, not shape)
+- Amended: 2026-08-08 (ADR-0070 accepted) — nixci is now the architecture gate box for
+  **both** GitLab instances (the `forge-gate` instance runner on forgepi's GitLab + the
+  `nix`-tagged lane on msa2's, gating forgepi's and later nixci's own repo — the
+  forge-runners task), beside its four Actions slots until the Actions lane retires at
+  the manamesh cutover. §5's own-repo cloud CI (`ubuntu-latest`) retires at
+  forge-nixci-repo: msa2 hosts *and* gates nixci's repo, so a broken runner structurally
+  cannot gate its own fix. The no-code-exec-on-msa2 posture survives — msa2 registered
+  no new runner (ADR-0070 §5 as revised 2026-08-08).
 
 ## Context
 

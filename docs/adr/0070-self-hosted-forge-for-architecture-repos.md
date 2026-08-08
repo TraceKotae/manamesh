@@ -1,6 +1,6 @@
 # 70. Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi
 
-- Status: Proposed
+- Status: Accepted (2026-08-08)
 - Date: 2026-08-06
 - Deciders: Daniel
 - Revised: 2026-08-08 — cutover planning session: §7's page named as a hook to build, §8
@@ -13,11 +13,14 @@
   and §5's parked corner closes: `nixci`'s repo is hosted **and** gated by msa2, the one
   deliberate exception to nixci-gates-all (self-gating circularity; Daniel). Recorded in
   [[github-exit]]'s log.
-- **On acceptance this amends** ADR-0018 and ADR-0020 (their category ban on an in-house
-  forge in the deploy path), ADR-0024/ADR-0057 (the cloud un-wedge lane), and ADR-0025
-  (the mirror retires). It extends ADR-0062 (the aarch64 standalone-repo pattern) to a
-  second Pi. Status stays **Proposed** until the first repo actually serves from the new
-  forge — the decision is made, nothing is built, and ADRs are immutable once Accepted.
+- **This ADR amends** ADR-0018 and ADR-0020 (their category ban on an in-house forge in
+  the deploy path), ADR-0024/ADR-0057 (the cloud un-wedge lane), and ADR-0025 (the
+  mirror retires). It extends ADR-0062 (the aarch64 standalone-repo pattern) to a second
+  Pi. **Accepted 2026-08-08** (Daniel): the Verification condition was met the same day —
+  `wallpi` serves from forgepi with its gate green on nixci and its self-update
+  converging from the forge (the forge-fleet-repos task). The amendment notes on
+  0018/0020/0024/0025/0057 landed with acceptance; from here the ADR is immutable and
+  later refinements arrive as dated amendment bullets.
 
 ## Context
 
@@ -264,6 +267,10 @@ mesh policy from forgepi to the kopia repo.
 
 ## Verification
 
-Nothing is built. Realization is decomposed across `[[github-exit]]`'s children, each of
-which carries its own outcome verification. This ADR moves to **Accepted** when the first
-architecture repo serves from forgepi and its gate runs green on an estate runner.
+Realization is decomposed across `[[github-exit]]`'s children, each of which carries its
+own outcome verification. This ADR moves to **Accepted** when the first architecture repo
+serves from forgepi and its gate runs green on an estate runner.
+
+**Met 2026-08-08** — `wallpi` (forge-fleet-repos): hosted at `architecture/wallpi` on
+forgepi, gate pipelines green on nixci's `forge-gate` runner, and the box's self-update
+applied a forge-only commit unassisted. Accepted the same day.

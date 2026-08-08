@@ -4,6 +4,12 @@
 - Date: 2026-06-09
 - Deciders: Daniel
 - Amends: ADR-0008, ADR-0017, ADR-0018 (the "one GitLab runner builds images + applies terraform + advances `deploy`" model)
+- **Amended 2026-08-08 (ADR-0070 accepted):** the ouroboros ban generalizes to ADR-0070
+  §1's invariant — the deploy path stays decoupled because the forge (forgepi) is
+  deliberately *not* deployed by the loop it feeds: its config is hosted and gated on
+  msa2's GitLab. At the manamesh cutover the Actions gate's advancer role passes to the
+  forge pipeline; "a human fast-forward from nixmain" remains the second advancer. The
+  cloud un-wedge dispatch retires (ADR-0070 §7: alert loudly, recover by hand).
 - **Amended 2026-06-10: activation-failure rollback.** "Atomic switch" only ever covered
   eval/build failures. A commit that *builds* but fails to *activate* (`nixos-rebuild switch`
   nonzero — a unit refused to start, e.g. a pod's `compose up`) has already moved the profile

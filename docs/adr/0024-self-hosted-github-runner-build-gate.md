@@ -4,6 +4,10 @@
   implemented, gate passed)
 - Date: 2026-06-09
 - Deciders: Daniel
+- Amended: 2026-08-08 (ADR-0070 accepted) — the break-glass cloud runner override this
+  ADR bequeathed to flake-check retires with the GitHub exit: no third-party compute
+  remains in any lane (ADR-0070 §7); recovery is the manual path. The lane was never
+  exercised (0 dispatch runs in 300).
 - **Superseded 2026-07-28 (ADR-0057):** every workflow job moved to the dedicated CI
   host `nixci` — the msa2 runner, the `pick` router, and the billable cloud floor all
   retire (the floor's replacement is a break-glass `workflow_dispatch` runner

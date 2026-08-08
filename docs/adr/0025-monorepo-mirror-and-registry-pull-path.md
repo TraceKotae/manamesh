@@ -4,6 +4,13 @@
 - Date: 2026-06-10
 - Deciders: Daniel
 - Extends: ADR-0017 (custom-image build), ADR-0020 (engine decoupled from estate)
+- Amended: 2026-08-08 (ADR-0070 accepted) — at forge-train-and-bots the mirror **unit**
+  (`hosts/msa2/gitlab-mirror.nix`) retires in favour of GitLab-native push-mirroring,
+  forge → `manamesh/manamesh` (protected branches only; semantics shift deployed-HEAD →
+  merged-HEAD, both gate-passed). The mirror **project** and every consumer — image-build
+  triggers, pin-bot, obsidianai's Reporter read — survive untouched, and the registry
+  pull path is unaffected. Receiver-side pipeline triggering was proven 2026-08-08
+  (forge-prove-throwaway).
 
 ## Context
 

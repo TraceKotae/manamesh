@@ -21,14 +21,14 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Superseded by 0033 |
 | [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted (amended by 0028, 0045, 0052) |
 | [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted (amended by 0020) |
-| [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021/0022) |
+| [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021/0022/0070) |
 | [0019](0019-netbird-from-unstable-overlay.md) | NetBird from nixpkgs-unstable via overlay, CLI-only | Accepted |
-| [0020](0020-gitops-engine-decoupled-deploy-path.md) | GitOps engine: deploy path decoupled from the estate (Actions gate + pull loop + Pi terraform) | Accepted (amended by 0022) |
+| [0020](0020-gitops-engine-decoupled-deploy-path.md) | GitOps engine: deploy path decoupled from the estate (Actions gate + pull loop + Pi terraform) | Accepted (amended by 0022/0070) |
 | [0021](0021-reboot-required-updates-orchestration.md) | Reboot-required updates: staged boot + storage-aware orchestration | Proposed |
 | [0022](0022-mesh-auto-reconcile.md) | Mesh control plane auto-reconciles from git | Accepted |
 | [0023](0023-public-dns-transactional-email.md) | Public DNS for transactional email (the one public footprint) | Accepted |
-| [0024](0024-self-hosted-github-runner-build-gate.md) | Self-hosted GitHub runner on msa2 for a fast build gate (with cloud fallback) | Superseded by 0057 |
-| [0025](0025-monorepo-mirror-and-registry-pull-path.md) | Monorepo mirror into GitLab + deploy-time registry pull path | Accepted |
+| [0024](0024-self-hosted-github-runner-build-gate.md) | Self-hosted GitHub runner on msa2 for a fast build gate (with cloud fallback) | Superseded by 0057 (amended by 0070) |
+| [0025](0025-monorepo-mirror-and-registry-pull-path.md) | Monorepo mirror into GitLab + deploy-time registry pull path | Accepted (amended by 0070) |
 | [0026](0026-break-glass-fleet-shutdown-reaper.md) | Break-glass fleet shutdown: the reaper Pi (power-on = graceful estate poweroff) | Accepted |
 | [0027](0027-recording-pipeline.md) | The recording pipeline: Craig → campaign repos → published sites | Accepted (amended by 0030, 0038) |
 | [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted (amended by 0052) |
@@ -60,7 +60,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0054](0054-nextcloud-trash-retention.md) | Nextcloud trash-bin retention: purge trashed files after 180 days | Accepted |
 | [0055](0055-obsidianai-transcription-lane.md) | obsidianai: the transcription lane no longer waits for the claude lane | Accepted (amends 0030) |
 | [0056](0056-daily-update-cadence-safe-t1.md) | Daily update cadence + safe-t1 handover (the train's second dial) | Accepted (amends 0049; amended by 0059) |
-| [0057](0057-dedicated-ci-host-nixci.md) | Dedicated CI host: every manamesh workflow runs on nixci | Accepted (supersedes 0024) |
+| [0057](0057-dedicated-ci-host-nixci.md) | Dedicated CI host: every manamesh workflow runs on nixci | Accepted (supersedes 0024; amended by 0070) |
 | [0058](0058-hand-rolled-games-dashboard.md) | Hand-rolled games dashboard: OliveTin retired | Accepted (amends 0045, 0052) |
 | [0059](0059-ai-trio-build-input-automerge.md) | claude-code CLI discovery + AI-trio build-input automerge (the train's third dial) | Accepted (amends 0049, 0056) |
 | [0060](0060-estate-nix-build-cache.md) | Estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them | Accepted |
@@ -73,6 +73,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0067](0067-hub-control-plane.md) | The hub gains a control plane (and it writes to a spoke, not the hub repo) | Accepted |
 | [0068](0068-container-lan-default-deny.md) | Containers are denied private address space — no LAN path, no exception | Accepted |
 | [0069](0069-attended-update-sessions.md) | Attended update sessions — discovery at the button | Accepted (amends 0056, 0066) |
-| [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Proposed (will amend 0018, 0020, 0024, 0025, 0057; extends 0062) |
+| [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062) |
 
-All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046/0070 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
+All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
