@@ -36,7 +36,7 @@ resource "netbird_group" "host_kopia" {
   name = "host_kopia"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "host_nixci" { # dedicated CI host (standalone repo TraceKotae/nixci; ADR-0057 in prep)
+resource "netbird_group" "host_nixci" { # dedicated CI host (standalone repo manamesh/nixci on msa2's GitLab — ADR-0070 §4; ADR-0057)
   name = "host_nixci"
   lifecycle { create_before_destroy = true }
 }

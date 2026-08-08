@@ -14,6 +14,14 @@
   forge-nixci-repo: msa2 hosts *and* gates nixci's repo, so a broken runner structurally
   cannot gate its own fix. The no-code-exec-on-msa2 posture survives — msa2 registered
   no new runner (ADR-0070 §5 as revised 2026-08-08).
+  **Executed later the same day** (forge-nixci-repo closed): `manamesh/nixci` lives on
+  msa2's GitLab, the gate runs UNTAGGED on the `manamesh-ci` lane, and the box
+  self-updates over a read-only deploy token on the mesh. Decision 5's replacement was
+  *demonstrated*, not assumed — the move's last MR gated green and landed on the box
+  with nixci's runner service deliberately stopped. The `ubuntu-latest` lane and the
+  repo's weekly Renovate lane are gone (Renovate returns via manamesh's
+  forge-train-and-bots); Decision 3's `workflow_dispatch` cloud override on manamesh's
+  flake-check remains until the manamesh cutover retires it (ADR-0070 §7).
 
 ## Context
 
@@ -65,7 +73,9 @@ Beelink Mini S (Intel N100, 4c/16 GB/512 GB) sat unused.
    nixci leaves nothing to advance from cloud anyway.
 5. **The un-wedge property**: nixci's own repo CI (its flake-check gate + weekly
    Renovate) stays on `ubuntu-latest` — a config that breaks the runner must not gate
-   its own fix. ~30 cloud-minutes/month, the entire residual bill.
+   its own fix. ~30 cloud-minutes/month, the entire residual bill. *(Retired
+   2026-08-08 — the amendment note above: the property is structural now, msa2 hosts
+   and gates this repo; no cloud minutes remain.)*
 6. **Mesh**: host-class peer (#632) — `host_nixci` + the `hosts` aggregate, the kopia
    shape: admin → :22 and the hosts → rpi5:8080 Gatus route inherited with zero policy
    changes; no `srv_acc_*`. CI traffic itself never rides the mesh (the runner

@@ -55,13 +55,16 @@ resource "netbird_setup_key" "kopia" {
   ]
 }
 
-# nixci — the dedicated CI host (Beelink Mini S; standalone repo TraceKotae/nixci, the
-# nixsurfer pattern gone headless). Runs ALL manamesh GitHub Actions once the runs-on flip
-# lands (ADR-0057 in prep; will supersede the msa2 ADR-0024 fast-lane). Host-class peer:
-# host_nixci + hosts — inherits admin -> hosts:22 and the hosts -> rpi5:8080 Gatus-push
-# route with zero policy changes; deliberately NO srv_acc_* (touches neither nas NFS nor
-# kopia). CI traffic itself never rides the mesh — the runner long-polls github.com
-# outbound on 443. NB: the reaper's hosts:22 grant now reaches nixci too — inert (no
+# nixci — the dedicated CI host (Beelink Mini S; standalone repo manamesh/nixci on
+# msa2's GitLab since 2026-08-08 — ADR-0070 §4, the forge-nixci-repo move; the nixsurfer
+# pattern gone headless). Runs ALL manamesh GitHub Actions (ADR-0057; superseded the
+# msa2 ADR-0024 fast-lane) plus both GitLab architecture gate runners (ADR-0070 §5).
+# Host-class peer: host_nixci + hosts — inherits admin -> hosts:22 and the
+# hosts -> rpi5:8080 Gatus-push route with zero policy changes. srv_acc_* grew with the
+# estate lanes: nixcache (2026-07-31), gitlab + forge (forge-runners, 2026-08-08) — the
+# Actions runners still long-poll github.com outbound on 443, but the GitLab gate
+# runners and the box's own self-update ride the mesh to gitlab/forge on :443.
+# NB: the reaper's hosts:22 grant now reaches nixci too — inert (no
 # reaper user on the box; L4 open, auth refused), and powering off CI in an estate-dark
 # drill would be correct anyway. Source-of-truth for the key value -> the NIXCI repo's
 # secrets/nixci.yaml (sops key `netbird-setup-key`), not a manamesh sops file.
