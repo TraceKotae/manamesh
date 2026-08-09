@@ -1,23 +1,26 @@
 # pin-bot template (ADR-0031). Each app/<svc>/.gitlab-ci.yml defines a `<svc>:pin`
 # job that `extends: .open-pin-pr`, sets `SVC`, and `needs:` its build job(s). After a
 # service's image is built+pushed, the bot reads the new digest from the registry and
-# opens/updates a GitHub PR bumping that service's digest pin(s) — the on-mesh
-# equivalent of a Renovate bump (Renovate is GitHub-hosted and can't reach the mesh-only
-# registry; ADR-0025/0010). A human merges the PR; the GitOps loop deploys it. The PR is
-# authored by the manamesh-pinbot GitHub App so it triggers flake-check.
+# opens/updates a **forge** MR bumping that service's digest pin(s) — the on-mesh
+# equivalent of a Renovate bump (Renovate cannot reach the mesh-only registry;
+# ADR-0025/0010). A human merges the MR; the GitOps loop deploys it.
+#
+# The job runs HERE (msa2) because only this instance builds the image and can read the
+# registry; the MR lands on the FORGE because msa2's `manamesh/manamesh` is the forge's
+# push-mirror target and its `main` is force-updated (ADR-0070 §8). The job container is
+# on the `manamesh-ci` docker network and reaches forge.manamesh.org:443 from there.
 #
 # allow_failure: best-effort — a pin hiccup never fails the build that pushed the image;
-# hand-pinning stays the fallback. INERT until the PINBOT_GH_APP_* CI variables exist
+# hand-pinning stays the fallback. INERT until the PINBOT_FORGE_TOKEN CI variable exists
 # (the script logs a skip and exits clean). Reuses the same pinned python image as :test.
 .open-pin-pr:
   stage: pin
   image: python:3.11-slim@sha256:a3ab0b966bc4e91546a033e22093cb840908979487a9fc0e6e38295747e49ac0
   allow_failure: true
   variables:
-    GIT_DEPTH: "20"                  # need the build SHA present to branch + push to GitHub
-    GITHUB_REPO: "TraceKotae/manamesh"
+    GIT_DEPTH: "20"                  # need the build SHA present to branch + push to the forge
+    FORGE_PROJECT: "architecture/manamesh"
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates >/dev/null
-    - pip install --no-cache-dir 'pyjwt[crypto]' >/dev/null
   script:
     - python3 ci/pin-bot/open-pin-pr.py

@@ -107,3 +107,37 @@ manifests first), so "pin by digest only" / "content-hash tag" were rejected —
    `compose.yaml` no longer rebuilds the image; re-run the pipeline manually if a build-script
    change must take effect immediately. (This is why *this* change — which edits only the CI
    files — triggers no rebuilds on merge.)
+
+## Addendum (2026-08-09): the proposal moves to the forge, and the App's reason evaporates
+
+The GitHub exit (ADR-0070) splits this ADR's two halves across two instances. **Where the job
+runs is unchanged** — msa2's GitLab CI, because that is where the image is built and the only
+place the mesh-only registry can be read. **Where the proposal lands changes to the forge**
+(`architecture/manamesh`): since ADR-0070 §8, msa2's `manamesh/manamesh` is the forge's
+push-mirror target and its `main` is force-updated, so an MR merged there would be overwritten
+unread. Authoring lives on the forge; msa2 only builds. The cross-instance hop this ADR
+described is therefore not removed by the exit — both of its ends simply become GitLab.
+
+**The `manamesh-pinbot` GitHub App is retired, and the property it was chosen for does not
+need replacing.** The Decision above picked an App because *"its PRs trigger flake-check (a raw
+`GITHUB_TOKEN`'s would not)"* — that is GitHub's anti-recursion rule, and GitLab has no
+equivalent. Measured 2026-08-09 on the live forge: an MR opened by the `pinbot` project access
+token created a `merge_request_event` pipeline on both the initial push and a force-push
+refresh, and it passed the full gate in 54 s. So the App, its JWT dance and the
+`pyjwt[crypto]` dependency all drop out; the bot sheds a dependency rather than porting one.
+
+**Propose-only stops being a convention and becomes a platform property.** The new credential
+is a project access token at **Developer** (`api` + `write_repository`), and forge `main` is
+`push: No one` / `merge: Maintainers` — the bot *cannot* merge its own MR. Developer is also
+deliberately the ceiling: a Maintainer token on this project reads `GET /projects/1/variables`
+in plaintext, which would put the forge's Renovate credentials inside every pin job. Verified:
+`403` on variables, `401` on `remote_mirrors`, `200` on the project and its merge requests.
+
+**One reach caveat, recorded because it is load-bearing and borrowed.** The job container sits
+on the `manamesh-ci` docker network, which has no mesh sidecar; it reaches
+`forge.manamesh.org:443` by NAT out of **msa2's host** mesh identity, which holds
+`srv_acc_forge`. That path is the same unintended container→mesh opening
+`kestra-sandbox-mesh-fence` exists to close, so this bot is a named consumer of it: fencing
+`100.64.0.0/10` at `containerEgress.privateSpaces` breaks the pin lane unless it is excepted.
+The Alternatives above are unchanged — a host timer is still rejected, now for a forge-write
+credential rather than a GitHub-write one.

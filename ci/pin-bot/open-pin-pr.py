@@ -5,24 +5,32 @@ Runs as a GitLab CI ``<svc>:pin`` job right after ``<svc>:build`` pushes
 ``registry.manamesh.org/manamesh/manamesh/<img>:<short-sha>``. For the service named
 in ``$SVC`` it:
 
-  1. reads the just-built image digest from the GitLab registry API (``JOB-TOKEN``),
+  1. reads the just-built image digest from msa2's GitLab registry API (``JOB-TOKEN``),
   2. rewrites the matching ``<img>:<tag>@sha256:<digest>`` pin line(s) in this
      checkout's compose / CI files,
-  3. if anything changed, opens/updates a GitHub PR ``pin/<svc>`` against ``main``,
-     authored by the manamesh-pinbot GitHub App (whose PRs trigger the flake-check
-     gate, unlike a raw ``GITHUB_TOKEN``).
+  3. if anything changed, opens/updates a **forge** MR ``pin/<svc>`` against ``main``.
 
-A human merges the PR; the existing GitOps loop (ADR-0018) deploys it. The bot never
+A human merges the MR; the existing GitOps loop (ADR-0018) deploys it. The bot never
 deploys and never merges — ``main`` is protected + gated. A no-op (already pinned to
-this digest) opens no PR.
+this digest) opens no MR.
 
-Why GitLab CI + a GitHub App: only on-mesh CI can read the mesh-only registry, and the
-deploy hosts stay read-only toward GitHub (the write credential lives in disposable CI).
-See ADR-0031. Best-effort: the ``:pin`` jobs are ``allow_failure: true`` so a hiccup (or
-missing credentials) never blocks the build that pushed the image — hand-pinning stays
-available as the fallback.
+**Two instances, one direction** (ADR-0070 §8, 2026-08-09). The job runs on msa2 because
+only on-mesh CI can read the mesh-only registry, and it is msa2's build that triggers it.
+The MR goes to the **forge**, because `manamesh/manamesh` on msa2 is now the forge's
+push-mirror target: its `main` is force-updated from `architecture/manamesh`, so anything
+merged there is overwritten unread. Authoring lives on the forge; msa2 only builds.
 
-Local dry-run (no GitHub creds needed):
+The GitHub App this bot used to authenticate as is gone, and so is the reason it existed:
+GitHub suppresses workflow triggers on ``GITHUB_TOKEN`` pushes, so an App identity was the
+only way a bot PR could trigger the gate. GitLab has no such rule — a project-access-token
+MR fires the gate like any other — so the App, its JWT dance and the ``pyjwt[crypto]``
+dependency all drop out. See ADR-0031's 2026-08-09 addendum.
+
+Best-effort: the ``:pin`` jobs are ``allow_failure: true`` so a hiccup (or missing
+credentials) never blocks the build that pushed the image — hand-pinning stays available
+as the fallback.
+
+Local dry-run (no forge creds needed):
     SVC=claude CI_COMMIT_SHORT_SHA=60e1bf40 PINBOT_GITLAB_TOKEN=<read_api> \\
         python3 ci/pin-bot/open-pin-pr.py --dry-run
     # or skip the registry too, to exercise the rewrite/no-op logic:
@@ -30,21 +38,21 @@ Local dry-run (no GitHub creds needed):
         python3 ci/pin-bot/open-pin-pr.py --dry-run --digest sha256:<known>
 """
 
-import base64
 import json
 import os
 import re
 import subprocess
 import sys
-import time
 import urllib.parse
 import urllib.request
 
-REPO = os.environ.get("GITHUB_REPO", "TraceKotae/manamesh")
-OWNER = REPO.split("/", 1)[0]
+# The forge (architecture/manamesh on forgepi) — where the MR lands. Mesh-only; the job
+# container resolves and reaches it from the `manamesh-ci` docker network.
+FORGE_URL = os.environ.get("FORGE_URL", "https://forge.manamesh.org").rstrip("/")
+FORGE_PROJECT = os.environ.get("FORGE_PROJECT", "architecture/manamesh")
 REGISTRY = "registry.manamesh.org/manamesh/manamesh"
 
-# Service -> {image: [files the image is pinned in]}. One PR per service. craig and
+# Service -> {image: [files the image is pinned in]}. One MR per service. craig and
 # craig-export are INDEPENDENT services: each pins only its own line in the shared
 # app/craig/compose.yaml (repin()'s trailing-colon regex keeps `craig:` from matching
 # `craig-export:`), so a craig-only or exporter-only change rebuilds+pins just that
@@ -116,46 +124,29 @@ def repin(path: str, img: str, tag: str, digest: str) -> bool:
     return True
 
 
-# --- GitHub App auth + PR ------------------------------------------------------------
+# --- the forge: push the branch, open/refresh the MR ---------------------------------
 
-def _load_key() -> str:
-    """The App private key, however it was delivered: file-type CI var (path), raw PEM, or base64."""
-    v = os.environ["PINBOT_GH_APP_PRIVATE_KEY"]
-    if os.path.isfile(v):
-        return open(v).read()
-    if "BEGIN" in v:
-        return v
-    return base64.b64decode(v).decode()
+def forge_push_url(token: str) -> str:
+    """`git push` URL carrying the project access token. The token is a MASKED CI
+    variable, so GitLab redacts it from the job log if git ever echoes this back."""
+    scheme, _, rest = FORGE_URL.partition("://")
+    return f"{scheme}://pinbot:{urllib.parse.quote(token, safe='')}@{rest}/{FORGE_PROJECT}.git"
 
 
-def gh_token() -> str:
-    import jwt  # PyJWT[crypto]; lazy so dry-run / no-op needs no crypto dep
-
-    now = int(time.time())
-    assertion = jwt.encode(
-        {"iat": now - 30, "exp": now + 540, "iss": os.environ["PINBOT_GH_APP_ID"]},
-        _load_key(), algorithm="RS256",
-    )
-    out = _api(
-        f"https://api.github.com/app/installations/{os.environ['PINBOT_GH_APP_INSTALL_ID']}/access_tokens",
-        {"Authorization": f"Bearer {assertion}", "Accept": "application/vnd.github+json",
-         "User-Agent": "manamesh-pinbot"},
-        data=b"", method="POST",
-    )
-    return out["token"]
-
-
-def gh_open_or_get_pr(token: str, branch: str, title: str, body: str) -> str:
-    h = {"Authorization": f"token {token}", "Accept": "application/vnd.github+json",
-         "User-Agent": "manamesh-pinbot"}
-    head = urllib.parse.quote(f"{OWNER}:{branch}", safe=":")
-    existing = _api(f"https://api.github.com/repos/{REPO}/pulls?head={head}&base=main&state=open", h)
+def forge_open_or_get_mr(token: str, branch: str, title: str, body: str) -> str:
+    h = {"PRIVATE-TOKEN": token, "Content-Type": "application/json"}
+    proj = urllib.parse.quote(FORGE_PROJECT, safe="")
+    q = urllib.parse.urlencode({"source_branch": branch, "target_branch": "main",
+                                "state": "opened"})
+    existing = _api(f"{FORGE_URL}/api/v4/projects/{proj}/merge_requests?{q}", h)
     if existing:  # force-push already refreshed it
-        return existing[0]["html_url"]
-    out = _api(f"https://api.github.com/repos/{REPO}/pulls", h,
-               data=json.dumps({"title": title, "head": branch, "base": "main", "body": body}).encode(),
+        return existing[0]["web_url"]
+    out = _api(f"{FORGE_URL}/api/v4/projects/{proj}/merge_requests", h,
+               data=json.dumps({"source_branch": branch, "target_branch": "main",
+                                "title": title, "description": body,
+                                "remove_source_branch": True}).encode(),
                method="POST")
-    return out["html_url"]
+    return out["web_url"]
 
 
 def _git(*args):
@@ -188,21 +179,21 @@ def main():
         return
 
     # Credentials are a prerequisite (ADR-0031); absent ⇒ clean skip (hand-pin fallback).
-    if not os.environ.get("PINBOT_GH_APP_ID"):
-        print("pin-bot: WARNING PINBOT_GH_APP_* not set — skipping PR (hand-pin remains the fallback)")
+    token = os.environ.get("PINBOT_FORGE_TOKEN")
+    if not token:
+        print("pin-bot: WARNING PINBOT_FORGE_TOKEN not set — skipping MR (hand-pin remains the fallback)")
         return
 
     branch = f"pin/{svc}"
-    token = gh_token()
-    _git("config", "user.name", "manamesh-pinbot[bot]")
-    _git("config", "user.email", "manamesh-pinbot@users.noreply.github.com")
+    _git("config", "user.name", "manamesh-pinbot")
+    _git("config", "user.email", "pinbot@manamesh.org")
     _git("checkout", "-B", branch)
     _git("commit", "-am", f"chore(pin): {svc} → {tag}")
-    _git("remote", "add", "gh", f"https://x-access-token:{token}@github.com/{REPO}.git")
-    _git("push", "-f", "gh", branch)
+    _git("remote", "add", "forge", forge_push_url(token))
+    _git("push", "-f", "forge", branch)
     body = (f"Automated digest pin (ADR-0031). Built by {os.environ.get('CI_PIPELINE_URL', 'CI')}.\n\n"
             + "\n".join(summary) + "\n\nMerge to roll out via the GitOps deploy loop.")
-    print(f"pin-bot: {gh_open_or_get_pr(token, branch, f'chore(pin): {svc} images → {tag}', body)}")
+    print(f"pin-bot: {forge_open_or_get_mr(token, branch, f'chore(pin): {svc} images → {tag}', body)}")
 
 
 if __name__ == "__main__":
