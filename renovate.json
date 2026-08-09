@@ -47,6 +47,16 @@
       ],
       "depNameTemplate": "kestra/kestra",
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The renovate-dry-run job's own image (ci/forge-gate.yml, ADR-0070) — Renovate watching the Renovate it rehearses with. Needs this entry for exactly the reason the kestra sibling above does, and the reason is worth restating because it is counter-intuitive: the gitlabci manager matches ONLY .gitlab-ci.yml, and this project's ci_config_path is ci/forge-gate.yml, so NO enabled manager reads this file. [[forge-train-and-bots]]'s note that 'Renovate's gitlabci manager takes both over' does not hold here — checked 2026-08-09, not assumed. Without this entry the pin would be unmanaged from the day it landed: no bump, no digest refresh, and no signal, which is the silent-drift class ADR-0010 pins against. Rides the global dependencyDashboardApproval gate — no bespoke rule, because a rehearsal image earns no lane of its own.",
+      "managerFilePatterns": ["/^ci/forge-gate\\.yml$/"],
+      "matchStrings": [
+        "name: renovate/renovate:(?<currentValue>[\\d.]+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "depNameTemplate": "renovate/renovate",
+      "datasourceTemplate": "docker"
     }
   ],
   "separateMultipleMajor": true,

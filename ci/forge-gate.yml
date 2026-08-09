@@ -36,6 +36,18 @@ workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+    # The renovate-dry-run rehearsal's ONLY door (that job's header holds the
+    # reasoning): a web-started pipeline. Every job below is gated on
+    # merge_request_event or main+push, so a web pipeline materialises EXACTLY the
+    # one rehearsal job and nothing else — no gate job re-runs, and `advance-deploy`
+    # (main+push) can never fire from this door. Deliberately NOT a `when: manual`
+    # job inside the normal pipeline: inside `rules:`, GitLab defaults manual jobs to
+    # allow_failure FALSE, which would leave every main pipeline reporting `manual`
+    # instead of `success` — and Gatus's forge-gate-manamesh probe asserts
+    # `[BODY][0].status == success`, so the gate would page on every green merge.
+    # Post-cutover that page reads "deploys are paused". A separate door costs one
+    # workflow rule and cannot do that.
+    - if: $CI_PIPELINE_SOURCE == "web"
 
 stages: [lint, check, deploy]
 
@@ -283,3 +295,64 @@ advance-deploy:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
   script:
     - git push "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "${CI_COMMIT_SHA}:refs/heads/deploy"
+
+# The Renovate platform=gitlab REHEARSAL ([[forge-train-and-bots]]'s carried item,
+# staged here during the cutover prep so child 9 starts from a record instead of a
+# guess). Renovate's GitHub App auth cannot follow the estate off github.com —
+# `actions/create-github-app-token` is GitHub-only on any forge — so the bot becomes a
+# plain account + PAT (forgepi MR !12 declares it). What this job answers, BEFORE the
+# cutover makes it urgent: does `platform=gitlab` read this repo's renovate.json at
+# all, and what would it open?
+#
+# NOT part of the gate. It runs only from the `web` door above, alone in its pipeline,
+# so `stage:` here is cosmetic — it never shares a pipeline with another job. Never
+# gates a merge, never advances `deploy`.
+#
+# `allow_failure: true` is belt-and-braces on top of the separate door: a red rehearsal
+# must never be mistakable for a gate verdict.
+#
+# CREDENTIAL — the one place this file is not secret-less. The gate's own header claims
+# zero stored credentials, and that stays TRUE for every automatic path; this manual
+# door needs a token because Renovate's GitLab platform requires `api` scope, and
+# CI_JOB_TOKEN cannot supply it. sops is not an option: the runner never decrypts
+# (secrets decrypt at host activation, ADR-0009). So `RENOVATE_TOKEN` is a MASKED
+# CI/CD variable on architecture/manamesh, set out-of-band, owned by the declarative
+# `renovate` account — Developer, so it cannot merge what it proposes.
+#
+# NO github.com credential is wired, DELIBERATELY. Renovate wants one for changelogs
+# and GitHub-hosted datasources (ADR-0070 §9 keeps consuming github.com forever), and
+# without it those lookups hit anonymous rate limits. Whether that degrades a real run
+# is exactly one of the unknowns child 9 has to size — so the first rehearsal runs
+# WITHOUT it and the log becomes the evidence, rather than the question being
+# pre-answered by a credential nobody measured the need for.
+#
+# entrypoint [""] for the kestra-validate reason: the image's launcher would swallow
+# the runner's script shell. Fence: nixci's allowed_images admits `renovate/renovate*`
+# (verified in nixci modules/forge-runners.nix, not assumed). Slim image on purpose —
+# containerbase fetches tool binaries on demand over nixci's WAN egress; if the log
+# shows tool-install failures, the `-full` tag is the documented fallback and costs
+# only a re-run of a manual job.
+renovate-dry-run:
+  stage: lint
+  timeout: 30m
+  interruptible: false
+  allow_failure: true
+  image:
+    name: renovate/renovate:44.15.0@sha256:6fb0345765089a52768fd8e586d2bc3f0f6323b4197396be5615a13ef31b619d
+    entrypoint: [""]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"
+  variables:
+    RENOVATE_PLATFORM: gitlab
+    RENOVATE_ENDPOINT: https://forge.manamesh.org/api/v4/
+    RENOVATE_REPOSITORIES: architecture/manamesh
+    RENOVATE_DRY_RUN: full
+    LOG_LEVEL: debug
+  script:
+    - |
+      if [ -z "${RENOVATE_TOKEN:-}" ]; then
+        echo "ERROR: RENOVATE_TOKEN is unset — set the masked CI/CD variable to the"
+        echo "       renovate bot's PAT (api scope). Nothing was attempted."
+        exit 1
+      fi
+    - renovate
