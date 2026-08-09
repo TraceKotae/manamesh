@@ -75,6 +75,33 @@ in {
       # /tank/nextcloud/appdata_<instanceid>/preview. Zero restore risk — Nextcloud re-renders.
       ${kopia} policy set root@nas:/tank/nextcloud \
         --add-ignore '/appdata_*/preview'
+      # GitLab's log tree, on BOTH omnibus instances (Daniel, 2026-08-09). Logs help you
+      # TROUBLESHOOT, not RESTORE — and a restored log is 24 h stale by construction, so it
+      # could never tell the story of the incident you are restoring from. The live tree on
+      # the box is what forensics actually reads, and it is untouched: this excludes the
+      # logs from the BACKUP only, never from disk, where omnibus keeps its normal rotations.
+      #
+      # Measured 2026-08-09, the reason this stopped being theoretical: msa2's log tree is
+      # 2.3 GB of a 4.3 GB source — sidekiq 1.3 GB, gitlab-workhorse 686 MB. Those two are
+      # written by svlogd, which rotates into TAI64N-named files (@400000006a73fdd4….u) of
+      # ~150 MB, UNCOMPRESSED. A rotation is therefore not "a changed file" to a
+      # content-addressed store — it is ~150 MB of wholly new content that cannot dedup.
+      # Worse, the backup causes the rotation it later pays for: stopping the pod closes
+      # svlogd's current file (hence the .u "unclean" suffix on every one) and opens a new
+      # one, so each window uploads the previous window's rotation in full.
+      #
+      # That cost ~200 MB per backup before Postgres churn, which msa2 absorbs in 53 s and
+      # forgepi — relayed, on a saturated uplink at ~80 KiB/s — could not: its 2026-08-09
+      # run passed 558 MiB over an hour without finishing, against a 477 MB whole-tree
+      # snapshot the day before. Cancelled and re-run behind this exclusion.
+      #
+      # `/logs` anchors at the source root (the nextcloud precedent above), so it matches
+      # /var/lib/gitlab/logs and nothing deeper-named. config/ (omnibus config +
+      # gitlab-secrets.json) and data/ (Postgres + Gitaly + Redis) — everything a restore
+      # actually needs — are untouched.
+      for src in root@msa2:/var/lib/gitlab root@forgepi:/var/lib/gitlab; do
+        ${kopia} policy set "$src" --add-ignore '/logs'
+      done
       # Client accounts are username@hostname; clients connect with this password.
       # add-or-set keeps it idempotent across restarts. nas is pre-provisioned for the
       # Phase-9 NAS-resident Nextcloud client; msa2 is the orchestrator/client; forgepi
