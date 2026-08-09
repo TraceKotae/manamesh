@@ -37,6 +37,12 @@
   # (and an interim `nixos-rebuild --target-host` would break too). One-line switch.
   manamesh.deployPull.enable = true; # gitops loop live on all hosts (bootstrapped 2026-06-08)
 
+  # The trigger half of the same loop (ADR-0008 amendment 2026-08-09): subscribe to the
+  # forge's deploy poke so a merge converges in seconds instead of waiting out the timer.
+  # Fleet-wide like the pull it starts — a host that missed the poke is not a special
+  # case, it just converges on the fallback tick.
+  manamesh.deployPoke.enable = true;
+
   # sops-nix: each host decrypts its own secrets unattended using its SSH host key
   # (converted to an age identity); recipients live in the root .sops.yaml (ADR-0009).
   sops.age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];

@@ -27,6 +27,13 @@
   # If the peer is ever re-enrolled, re-verify with `netbird status -d` and edit here.
   networking.hosts."100.94.117.57" = [ "forge.manamesh.org" ];
 
+  # ntfy.manamesh.org -> the `ntfy` pod's mesh IP, for the same reason and by the same
+  # rule as the forge pin above: no mesh DNS on this host, and the caller is the `ntfy`
+  # CLI holding the deploy-poke subscription (modules/deploy-poke.nix). ⭐ This box also
+  # SLEEPS, so it misses pokes by design and converges on the fallback tick when it wakes
+  # — the pin matters for the awake case only, and nothing here depends on it.
+  networking.hosts."100.94.40.26" = [ "ntfy.manamesh.org" ];
+
   # Forge deploy credential (ADR-0070). `repoUrl` needs no override any more — the forge
   # is the module default as of PR B; this host led the way and now just matches.
   # The token pair lives in its OWN sops file, not beside the github_deploy_key it

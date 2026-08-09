@@ -28,6 +28,7 @@
           ./modules/service-pod.nix
           ./modules/netbird-host.nix
           ./modules/deploy-pull.nix
+          ./modules/deploy-poke.nix
           ./modules/reaper-target.nix
           ./modules/kopia-client.nix
           ./modules/backup-jobs.nix

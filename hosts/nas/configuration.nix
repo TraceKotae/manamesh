@@ -25,6 +25,12 @@
   # the caller is **git**, which takes no curl --resolve. LOAD-BEARING since PR B.
   networking.hosts."100.94.117.57" = [ "forge.manamesh.org" ];
 
+  # ntfy.manamesh.org -> the `ntfy` pod's mesh IP. Same reason as the forge pin above:
+  # no mesh DNS here, and the caller is the `ntfy` CLI holding the deploy-poke
+  # subscription (modules/deploy-poke.nix), which takes no --resolve either. TLS is
+  # untouched — msa2's wildcard still verifies the name.
+  networking.hosts."100.94.40.26" = [ "ntfy.manamesh.org" ];
+
   # Forge deploy credential (ADR-0070) — its own sops file, the kopia twin. `repoUrl`
   # is the module default now, so there is nothing to override here.
   sops.secrets.forge_deploy_token_user.sopsFile = ../../secrets/hosts/nas-forge.yaml;
