@@ -841,11 +841,28 @@ resource "netbird_group" "srv_acc_agendactl" {
 # dead-man (2026-07-22, hosts/nas/pi-watchdog.nix: if the Pi's Gatus goes dark, nas is the one
 # path left that can still page the phone — ntfy lives on msa2, sharing nothing with the Pi).
 # ntfy has no app-level auth: this mesh grant is the entire gate (app/ntfy/config/server.yml).
+#
+# ⭐ THE GROUP NOW CARRIES SUBSCRIBERS TOO (2026-08-09, [[deploy-event-poke]]). ntfy
+# subscribe is an ordinary outbound GET to the same :443, so the existing
+# srv_acc_ntfy_tcp rule covers listening as well as publishing — no second policy, and
+# the RULE has not widened. msa2/nas/kopia join to RECEIVE the deploy poke; `forge` joins
+# to SEND it. nas was already here as a publisher and simply gains a second reason.
+#
+# ⚠ ACCEPTED CONSEQUENCE, Daniel 2026-08-09: with no app-level auth, every member can
+# publish ANY topic — so the forge could, in principle, post a convincing fake alert to
+# the topics Daniel's phone subscribes to. Accepted because it is not a new class of
+# trust (kestra has held exactly this since ADR-0045 cycle 3) and because the poke itself
+# carries zero capability: spamming it only causes an early pull that still FF-verifies
+# against a signed, gate-passed `deploy`. Narrowing it means giving ntfy real ACLs — the
+# first app-level auth on that pod, and its own task if it is ever wanted.
 resource "netbird_group" "srv_acc_ntfy" {
   name = "srv_acc_ntfy"
   peers = sort([
     data.netbird_peer.kestra.id,
-    data.netbird_peer.nas.id, # the pi-watchdog publisher (peer declared in dns.tf)
+    data.netbird_peer.nas.id,   # pi-watchdog publisher (peer declared in dns.tf) + poke subscriber
+    data.netbird_peer.msa2.id,  # poke subscriber (deploy-event-poke)
+    data.netbird_peer.kopia.id, # poke subscriber — sleeps through pokes, converges on wake
+    data.netbird_peer.forge.id, # the POKE PUBLISHER: the forge webhook on `deploy` pushes
   ])
   lifecycle { create_before_destroy = true }
 }
