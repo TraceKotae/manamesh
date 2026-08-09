@@ -125,6 +125,10 @@ and prose only where it can't. Enforce > default > document.
 
 ## Repo cautions
 
+- **`git fetch` before you branch.** `origin/main` is a local ref, only as fresh as your
+  last fetch — cut from a stale one and the branch silently omits merges that are already
+  on the forge, including your own from earlier in the session. Costs nothing; caught late
+  it costs a rebase and a confusing diff.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
 - Renovate: closing a bot PR buries that update permanently. Custom-image digests belong
