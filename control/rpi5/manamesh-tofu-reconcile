@@ -10,11 +10,18 @@
 #
 # A tofu apply has no per-host health-check/rollback like nixos-rebuild, so safety
 # rests on: (1) the CI `tofu validate` gate — broken HCL never reaches `deploy`;
-# (2) the applier cannot lock itself out — the Pi reaches api.netbird.io (token,
-# internet 443) and GitHub (ssh-443) off the mesh data plane, and THIS script runs
-# from /usr/local/bin (hand-installed), not the repo, so no merged change can break
-# the loop or its recovery; a bad-but-valid change is fixed by `git revert`, which
-# the loop then auto-applies. See ADR-0022.
+# (2) THIS script runs from /usr/local/bin (hand-installed), not the repo, so no
+# merged change can break the loop or its own recovery; a bad-but-valid change is
+# fixed by `git revert`, which the loop then auto-applies. See ADR-0022.
+#
+# ⚠ CHANGED AT THE CUTOVER (ADR-0070): the applier CAN now lock itself out. The
+# source moved from GitHub (ssh-443, off the mesh data plane) to forge.manamesh.org,
+# a MESH PEER — so a merged policy that revokes this Pi's reach to the forge blocks
+# the pull that would deliver its own revert. Recovery is unchanged in kind and still
+# needs no third party: api.netbird.io is plain internet 443, so the NetBird dashboard
+# (break-glass, ADR-0022) restores reach by hand and the next tick converges. The Pi
+# is also LAN-reachable at 192.168.0.5. What is gone is the property that this loop
+# could never be cut off — it is now a recoverable lock-out, not an impossible one.
 set -euo pipefail
 
 REPO=/var/lib/manamesh/repo
@@ -22,7 +29,12 @@ STATE_DIR=/var/lib/manamesh/state
 PLAN=/run/manamesh/tfplan
 PLAN_DNS=/run/manamesh/tfplan-dns
 LOCK=/run/manamesh/tofu.lock
-export GIT_SSH_COMMAND="ssh -i /root/.ssh/manamesh-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/root/.ssh/known_hosts_github -o StrictHostKeyChecking=yes"
+# Forge origin over :443 + lazy credential helper — the manamesh-tofu twin; that
+# script's header holds the reasoning. Keep the two in lockstep.
+FORGE_URL=https://forge.manamesh.org/architecture/manamesh.git
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0=credential.helper
+export GIT_CONFIG_VALUE_0='!f() { echo "username=$(cat /root/.forge-deploy-token-user)"; echo "password=$(cat /root/.forge-deploy-token)"; }; f'
 export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
 export PATH="$PATH:/usr/local/bin:/opt/opentofu"
 
@@ -72,6 +84,9 @@ if ! flock -n 9; then
   exit 0
 fi
 
+# Idempotent re-point (the manamesh-tofu twin): hand-installing this script IS the
+# cutover for this box, with no separate `git remote set-url` step to forget.
+git -C "$REPO" remote set-url origin "$FORGE_URL"
 git -C "$REPO" pull --quiet --ff-only origin deploy
 cd "$REPO"
 sops exec-env secrets/netbird-token.yaml "$0 --apply-inner"

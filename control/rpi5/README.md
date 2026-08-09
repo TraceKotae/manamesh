@@ -62,10 +62,12 @@ while the applier is **off**:
 
 | Path | What |
 |---|---|
-| `/var/lib/manamesh/repo` | `deploy` checkout (pulled via the `rpi5-ro` read-only deploy key over SSH-443) |
+| `/var/lib/manamesh/repo` | `deploy` checkout — pulled from **forge.manamesh.org over :443** since the ADR-0070 cutover (was: GitHub via SSH-443) |
 | `/var/lib/manamesh/repo/netbird/terraform.tfstate` | **canonical** state — the Pi is the single applier (don't also run tofu from nixmain) |
 | `/var/lib/manamesh/age.key` | host-key-derived age identity; decrypts the sops'd NetBird token |
-| `/root/.ssh/manamesh-deploy` | `rpi5-ro` read-only GitHub deploy key |
+| `/root/.forge-deploy-token-user` | forge deploy-token **username** (`rpi5-deploy-pull`) — hand-placed, `chmod 600`; this box has no sops rendering |
+| `/root/.forge-deploy-token` | forge deploy token, `read_repository` only, no expiry — the pull credential for both wrappers |
+| `/root/.ssh/manamesh-deploy` | `rpi5-ro` read-only GitHub deploy key — **dead after the cutover**, left in place pending the deliberate GitHub-credential sweep ([[forge-cut-github]] Log) |
 | `/usr/local/bin/manamesh-tofu` | break-glass wrapper (manual plan/apply) |
 | `/usr/local/bin/manamesh-tofu-reconcile` | the 5-min auto-apply loop (ADR-0022) |
 | `/usr/local/bin/manamesh-health-publisher` | the Pi self-watch push (ADR-0033; failed-units + disk → local Gatus) |

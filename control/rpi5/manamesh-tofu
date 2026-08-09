@@ -15,7 +15,15 @@
 set -euo pipefail
 REPO=/var/lib/manamesh/repo
 LOCK=/run/manamesh/tofu.lock
-export GIT_SSH_COMMAND="ssh -i /root/.ssh/manamesh-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=/root/.ssh/known_hosts_github -o StrictHostKeyChecking=yes"
+# Origin is the estate's own forge over :443 (ADR-0070, [[forge-manamesh-cutover]]).
+# Lazy credential helper: git reads the helper's stdout, so the deploy token never
+# enters argv or the environment — only its path does. The two halves are hand-placed
+# on this box (it is the estate's one non-NixOS host, so there is no sops rendering
+# here); see control/rpi5/README.md.
+FORGE_URL=https://forge.manamesh.org/architecture/manamesh.git
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0=credential.helper
+export GIT_CONFIG_VALUE_0='!f() { echo "username=$(cat /root/.forge-deploy-token-user)"; echo "password=$(cat /root/.forge-deploy-token)"; }; f'
 export SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key
 export PATH="$PATH:/usr/local/bin:/opt/opentofu"
 
@@ -29,6 +37,9 @@ mkdir -p /run/manamesh
 exec 9>"$LOCK"
 flock -w 300 9 || { echo "manamesh-tofu: still locked after 300s ($LOCK) — reconcile mid-flight? try again" >&2; exit 1; }
 
+# Idempotent re-point, the deploy-pull.nix pattern: hand-installing this script IS the
+# cutover for this box, with no separate `git remote set-url` step to forget.
+git -C "$REPO" remote set-url origin "$FORGE_URL"
 git -C "$REPO" pull --quiet --ff-only origin deploy
 cd "$REPO"
 exec sops exec-env secrets/netbird-token.yaml "tofu -chdir=netbird ${*:-plan}"
