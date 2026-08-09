@@ -93,7 +93,7 @@ The defence in depth:
   `exec` container is capped (`mem_limit`) to bound total task memory (per-task limits = follow-up).
 
 Two flows in `app/kestra-flows/` keep this honest: **`exec-smoke`** proves a script runs in the sandbox,
-and **`exec-isolation-probe`** (the runner-probe analogue) exits non-zero if a task can reach the network,
+and **`exec-isolation-probe`** (same shape as the retired Actions runner-probe) exits non-zero if a task can reach the network,
 Kestra's secret env, or the podman socket — so a green run is the isolation property holding. The breakout
 uid → host 1100 is asserted host-side (a container only ever sees itself as uid 0).
 

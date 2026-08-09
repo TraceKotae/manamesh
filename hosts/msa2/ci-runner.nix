@@ -17,8 +17,7 @@ in
   # code-exec agent is GONE from msa2, not merely unrouted; the router needs no
   # knowledge of the switch (registration state IS the interface). Both directions
   # self-apply through the loop: the disabling merge still gates on msa2, the enabling
-  # merge gates on cloud and the runner is live for the next one. A runner-probe
-  # dispatched while off just queues — cancel it.
+  # merge gates on cloud and the runner is live for the next one.
   options.manamesh.ciRunner.enable = lib.mkOption {
     type = lib.types.bool;
     default = true;

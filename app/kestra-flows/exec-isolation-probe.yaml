@@ -2,8 +2,8 @@ id: exec-isolation-probe
 namespace: manamesh
 
 description: |
-  Cycle-2b SECURITY assertion (ADR-0041) — the runner-probe analogue (.github/workflows/runner-probe.yml)
-  for the Kestra exec sandbox. A script task must NOT be able to: reach the network, see Kestra's secret
+  Cycle-2b SECURITY assertion (ADR-0041) — the same shape as the Actions runner-probe
+  that retired at the ADR-0070 cutover, but for the Kestra exec sandbox. A script task must NOT be able to: reach the network, see Kestra's secret
   env, or reach the podman control socket. The task EXITS NON-ZERO if any hole is found, so a green run is
   the isolation property holding — re-checkable after any change to the sandbox. The strongest property
   (a task-container breakout maps to the unprivileged host uid 1100, never root/reaper) is asserted

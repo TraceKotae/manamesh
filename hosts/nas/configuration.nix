@@ -1,4 +1,4 @@
-{ ... }:
+{ config, ... }:
 # nas — weak-but-1G-capable CPU, 2×8TB Ironwolf. Storage box: serves NFS over the
 # overlay and runs the host-NetBird agent only — no service pods (ADR-0014/0016).
 {
@@ -22,9 +22,15 @@
 
   # forge.manamesh.org -> the `forge` peer's mesh IP — the kopia twin; that host's
   # configuration.nix carries the full rationale. Short version: no mesh DNS here, and
-  # the caller at the cutover will be **git**, which takes no curl --resolve. INERT
-  # until [[forge-manamesh-cutover]] flips deployPull.repoUrl.
+  # the caller is **git**, which takes no curl --resolve. LOAD-BEARING since PR B.
   networking.hosts."100.94.117.57" = [ "forge.manamesh.org" ];
+
+  # Forge deploy credential (ADR-0070) — its own sops file, the kopia twin. `repoUrl`
+  # is the module default now, so there is nothing to override here.
+  sops.secrets.forge_deploy_token_user.sopsFile = ../../secrets/hosts/nas-forge.yaml;
+  sops.secrets.forge_deploy_token.sopsFile = ../../secrets/hosts/nas-forge.yaml;
+  manamesh.deployPull.deployTokenUserFile = config.sops.secrets.forge_deploy_token_user.path;
+  manamesh.deployPull.deployTokenFile = config.sops.secrets.forge_deploy_token.path;
 
   # Stagger GitOps switches so a build-passing-but-runtime-broken deploy can't take
   # all three hosts down at once (ADR-0018). msa2=0, nas=90, kopia=180.

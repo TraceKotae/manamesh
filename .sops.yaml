@@ -73,27 +73,29 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-cistats\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # Forge soak-transport push credential (forge-manamesh-gate): msa2's forge-mirror
-  # unit only. TEMPORARY — the unit and this file retire at the cutover.
-  - path_regex: secrets/hosts/msa2-forge-mirror\.yaml$
-    key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-deploy\.yaml$
     key_groups:
       - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/kopia-deploy\.yaml$
     key_groups:
       - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # Forge deploy-token pair (ADR-0070, [[forge-manamesh-cutover]]): the host's read-only
+  # Forge deploy-token pairs (ADR-0070, [[forge-manamesh-cutover]]): each host's read-only
   # `read_repository` credential for architecture/manamesh on forgepi, replacing the
-  # `github_deploy_key` in the -deploy sibling. Its OWN file for the msa2-nixcache-nixci
-  # reason — a new file is a PURE ENCRYPT, needing only the recipients' public keys, so
-  # the cutover lands without an attended YubiKey session to re-key the existing file.
-  # Fold into the -deploy sibling at any attended sops session if preferred; the GitHub
-  # key it replaces dies at [[forge-cut-github]] and takes that file with it.
+  # `github_deploy_key` in the -deploy siblings. Their OWN files for the
+  # msa2-nixcache-nixci reason — a new file is a PURE ENCRYPT, needing only the
+  # recipients' public keys, so the cutover landed without an attended YubiKey session to
+  # re-key three existing files. Fold into the -deploy siblings at any attended sops
+  # session if preferred; the GitHub keys they replace die at [[forge-cut-github]] and
+  # take those files with them.
   - path_regex: secrets/hosts/kopia-forge\.yaml$
     key_groups:
       - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  - path_regex: secrets/hosts/nas-forge\.yaml$
+    key_groups:
+      - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  - path_regex: secrets/hosts/msa2-forge\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Kopia repo/server creds: the kopia host runs the server (repo + control pw); msa2
   # and nas are clients that connect over the mesh (server pw) — ADR-0011.
   - path_regex: secrets/kopia\.yaml$

@@ -27,22 +27,10 @@
   # If the peer is ever re-enrolled, re-verify with `netbird status -d` and edit here.
   networking.hosts."100.94.117.57" = [ "forge.manamesh.org" ];
 
-  # ── THE CUTOVER, host 1 of 3 (ADR-0070, [[forge-manamesh-cutover]] PR A) ────────────
-  # This host stops converging on github.com and converges on the estate's own forge.
-  # kopia goes first deliberately: it runs no service anyone else depends on, so a
-  # transport that silently stops delivering costs backups-of-the-day, not the estate.
-  # msa2 and nas follow in PR B once this has converged on a real change.
-  #
-  # Note the splay makes "kopia first" impossible to express inside ONE PR — msa2=0,
-  # nas=90, kopia=180 would switch this host LAST. Hence the two-PR shape.
-  #
-  # Reachability, TLS and read-only-ness were all proven before this line landed: a full
-  # `deploy` clone over :443 took 4 s / 12 MB from a mesh peer, and the same credential
-  # is refused on push (403, "You are not allowed to upload code").
-  manamesh.deployPull.repoUrl = "https://forge.manamesh.org/architecture/manamesh.git";
-
+  # Forge deploy credential (ADR-0070). `repoUrl` needs no override any more — the forge
+  # is the module default as of PR B; this host led the way and now just matches.
   # The token pair lives in its OWN sops file, not beside the github_deploy_key it
-  # replaces: a new file is a pure encrypt (public keys only), so the cutover needed no
+  # replaced: a new file is a pure encrypt (public keys only), so the cutover needed no
   # attended YubiKey session to re-key an existing one. The msa2-nixcache-nixci
   # precedent, reasoning recorded in .sops.yaml.
   sops.secrets.forge_deploy_token_user.sopsFile = ../../secrets/hosts/kopia-forge.yaml;

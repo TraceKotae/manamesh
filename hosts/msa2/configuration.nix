@@ -1,4 +1,4 @@
-{ ... }:
+{ config, ... }:
 # msa2 — Ryzen 9 / 2TB NVMe. Hosts every service pod (ADR-0016).
 {
   imports = [
@@ -8,7 +8,6 @@
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
     ./ci-runner.nix     # build-gate runner (ADR-0024 — SUPERSEDED by ADR-0057; drained below, module removal after the nixci soak)
     ./gitlab-mirror.nix # one-way monorepo mirror into in-house GitLab (ADR-0025)
-    ./forge-mirror.nix # deployed-HEAD -> forge, the gate soak's transport — dies at cutover (forge-manamesh-gate)
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
     ./nextcloud-webhooks.nix # declarative NC webhooks: Media file events -> the media-rescan doorbell (ADR-0064)
     ./nextcloud-previews.nix # server-side preview providers (images+video, on-demand) for the laptop fleet (ADR-0036)
@@ -127,6 +126,15 @@
 
   # Storage health gate (ADR-0014): the NAS tank automount must survive a deploy.
   manamesh.deployPull.extraHealthChecks = "systemctl is-active --quiet tank.automount";
+
+  # Forge deploy credential (ADR-0070) — its own sops file, the kopia/nas twin. msa2
+  # needs no networking.hosts pin: it runs systemd-resolved and gets the netbird zone
+  # natively (the split-horizon block below), which is how its mirror and ci-stats have
+  # been reaching the forge by name since the soak.
+  sops.secrets.forge_deploy_token_user.sopsFile = ../../secrets/hosts/msa2-forge.yaml;
+  sops.secrets.forge_deploy_token.sopsFile = ../../secrets/hosts/msa2-forge.yaml;
+  manamesh.deployPull.deployTokenUserFile = config.sops.secrets.forge_deploy_token_user.path;
+  manamesh.deployPull.deployTokenFile = config.sops.secrets.forge_deploy_token.path;
 
   # Push the deploy loop's verdict (converged / staged / QUARANTINED) to Gatus `deploy_msa2` —
   # quarantine visibility + the landing signal for update verification (ADR-0033 push pattern).

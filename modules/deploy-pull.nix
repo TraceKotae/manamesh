@@ -1,27 +1,32 @@
 # modules/deploy-pull.nix — the host side of the GitOps loop (ADR-0008/0018).
 #
-# Every host PULLS the build-verified `deploy` branch from the EXTERNAL remote
-# (GitHub) and `nixos-rebuild switch`es to it on a cadence — no inbound, no
-# runner→host push. `deploy` is only ever fast-forwarded by CI after `nix flake
-# check` passes (.github/workflows/flake-check.yml), so a host only ever deploys a
-# build-verified commit. GitLab is deliberately NOT the source — a GitLab outage
-# must never block deploying its own fix (no circular dependency).
+# Every host PULLS the build-verified `deploy` branch from the estate's own forge
+# (forgepi) and `nixos-rebuild switch`es to it on a cadence — no inbound, no
+# runner→host push. `deploy` is only ever fast-forwarded by the forge gate's
+# `advance-deploy` job after `nix flake check` passes (ci/forge-gate.yml), so a host
+# only ever deploys a build-verified commit.
 #
-# Transport is chosen by `repoUrl`'s SCHEME — the estate is mid-cutover to its own
-# forge (ADR-0070, [[forge-manamesh-cutover]]) and both must work at once:
+# The old "GitLab is deliberately NOT the source" rule died with ADR-0070: the ban was
+# always a proxy for the relationship it meant to prevent. The rule now is the
+# invariant itself — **no component hosts or gates the architecture that controls it**.
+# forgepi is not deployed by this loop, and nixci gates it, so the circle the old
+# wording forbade is still open; msa2's GitLab remains a pure build consumer.
 #
-#   * https:// — a mesh peer (forge.manamesh.org) over plain :443, authenticated by a
-#     per-host read-only GitLab **deploy token** pair. TLS verifies the estate wildcard.
-#     The mesh becomes load-bearing for deploys here; host-level breakage still
-#     self-heals, because quarantine and rollback are local and need no network.
-#   * ssh://  — the legacy GitHub path. SSH-over-443 to ssh.github.com, because the
-#     router only allows single-port outbound 443/3478 (ADR-0004) so port-22 git is
-#     unreachable. Auth = the host's read-only deploy key (per-host, sops; ADR-0009).
-#     SSH-over-443 was only ever that router workaround; to a mesh peer it disappears.
+# Transport: HTTPS to forge.manamesh.org, a MESH PEER, on plain :443 — authenticated by
+# a per-host read-only GitLab **deploy token** pair (sops; ADR-0009/ADR-0070). TLS
+# verifies the estate wildcard, so the trust anchor is the CA chain.
 #
-# The https branch exists so kopia can flip first (least blast radius) while msa2 and
-# nas stay on GitHub. When the last host flips, the ssh branch and its pinned host keys
-# are deleted outright — this is a migration seam, not a permanent choice.
+# What this replaced, and why none of it is coming back: the source used to be GitHub
+# over SSH-on-443, with three of GitHub's host keys pinned against TOFU. The odd port
+# was never a security choice — the router allows only single-port outbound 443/3478
+# (ADR-0004), so port-22 git could not leave the house. A mesh peer makes the whole
+# question disappear.
+#
+# ⚠ THE MESH IS NOW LOAD-BEARING FOR DEPLOYS. Hosts used to reach the source over plain
+# outbound 443 with no mesh involved; a bad NetBird policy can now block the very fix
+# that would repair it. What still holds: host-level breakage self-heals regardless,
+# because the quarantine and the rollback are local and need no network at all, and
+# every host keeps a full checkout — so a dead forge costs deploys, not data.
 #
 # Safety in layers (recovery backstop = physical/USB console — accepted, fork C):
 #   * ls-remote gate  — an idle tick is one cheap `git ls-remote`; no fetch / eval /
@@ -58,15 +63,6 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.deployPull;
-
-  # Transport is derived from the URL scheme, never configured twice
-  # ([[forge-manamesh-cutover]], 2026-08-09). https => GitLab deploy token over :443;
-  # anything else => the legacy SSH-over-443 key. One knob (`repoUrl`) decides both
-  # which remote is dialled and how, so the two can never disagree — and the assertion
-  # below makes "https without a token" a build error rather than a 3 a.m. clone failure.
-  # The SSH half is deliberately still here: kopia flips first and msa2/nas keep the old
-  # transport until PR B, so both must be expressible at once. PR B deletes this branch.
-  isHttps = lib.hasPrefix "https://" cfg.repoUrl;
 
   # The switch + health-check + rollback run HERE, in a transient systemd unit
   # (systemd-run), DETACHED from manamesh-deploy-pull.service. A deploy that changes
@@ -258,8 +254,8 @@ in {
 
     repoUrl = lib.mkOption {
       type = lib.types.str;
-      default = "ssh://git@ssh.github.com:443/TraceKotae/manamesh.git";
-      description = "SSH-over-443 URL of the external remote holding the deploy branch.";
+      default = "https://forge.manamesh.org/architecture/manamesh.git";
+      description = "HTTPS URL of the estate forge remote holding the deploy branch (ADR-0070).";
     };
 
     branch = lib.mkOption {
@@ -274,19 +270,13 @@ in {
       description = "Root holding the checkout (./repo) and loop state (./state), kept separate so the git tree stays clean for nix.";
     };
 
-    deployKeyFile = lib.mkOption {
-      type = lib.types.str;
-      default = config.sops.secrets.github_deploy_key.path;
-      description = "Path to the host's read-only GitHub deploy private key (sops; ADR-0009). SSH transport only — unused when repoUrl is https.";
-    };
-
     deployTokenUserFile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = ''
-        HTTPS transport only (ADR-0070): path to the file holding the GitLab **deploy
-        token username**. Deploy tokens are a user/token pair — unlike a PAT, `oauth2`
-        will not do — so both halves are secrets and both are sops-rendered.
+        Path to the file holding the GitLab **deploy token username** (ADR-0070).
+        Deploy tokens are a user/token pair — unlike a PAT, `oauth2` will not do — so
+        both halves are secrets and both are sops-rendered.
       '';
     };
 
@@ -294,8 +284,8 @@ in {
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = ''
-        HTTPS transport only (ADR-0070): path to the file holding the read-only GitLab
-        deploy token (`read_repository`). Read through a lazy credential helper, so the
+        Path to the file holding the host's read-only GitLab deploy token
+        (`read_repository`, ADR-0070). Read through a lazy credential helper, so the
         value stays out of argv and the environment — only this path is ever visible in
         the process list (the `hosts/msa2/gitlab-mirror.nix` pattern).
       '';
@@ -347,58 +337,26 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
-    # The loop needs the host's read-only deploy key (ADR-0009), decrypted at
-    # activation by the host's own SSH→age key — same pattern as the netbird key.
-    # NOTE: the key must be present in secrets/hosts/<host>.yaml before this host is
-    # (hand-)deployed, or activation fails (sops can't find the key). On a host that
-    # is already pulling, a missing key just fails the switch atomically + quarantines.
-    # Fail the BUILD, not the 5-min tick: an https repoUrl without both halves of the
-    # deploy token would clone-fail on the host at activation, where the blast radius is
-    # a quarantined generation instead of a nix error on the workstation.
+    # Fail the BUILD, not the 5-min tick: a missing token half would clone-fail on the
+    # host at activation, where the blast radius is a quarantined generation instead of
+    # a nix error on the workstation.
     assertions = [
       {
-        assertion = isHttps -> (cfg.deployTokenFile != null && cfg.deployTokenUserFile != null);
+        assertion = cfg.deployTokenFile != null && cfg.deployTokenUserFile != null;
         message = ''
-          manamesh.deployPull.repoUrl is https (${cfg.repoUrl}) but deployTokenFile
-          and/or deployTokenUserFile is unset. The HTTPS transport authenticates with a
-          GitLab deploy token pair — set both, or use an ssh:// URL.
+          manamesh.deployPull needs both deployTokenUserFile and deployTokenFile — the
+          forge authenticates with a GitLab deploy token PAIR (ADR-0070). Mint a
+          read-only `read_repository` token on architecture/manamesh and sops it into
+          secrets/hosts/<host>-forge.yaml.
         '';
       }
     ];
-
-    # SSH transport only. Under https the key is not merely unused — declaring it would
-    # keep a dead GitHub credential rendered on a host that no longer talks to GitHub.
-    sops.secrets.github_deploy_key = lib.mkIf (!isHttps) {
-      sopsFile = ../secrets/hosts/${config.networking.hostName}-deploy.yaml;
-    };
 
     # Verdict-push credential (only when reporting): the shared Gatus push token — the same
     # secret the host health-publishers use (mkDefault so their declaration wins where both
     # exist). The host must be a recipient of secrets/gatus-push.yaml or activation fails.
     sops.secrets.GATUS_PUSH_TOKEN = lib.mkIf cfg.reportToGatus {
       sopsFile = lib.mkDefault ../secrets/gatus-push.yaml;
-    };
-
-    # Pin GitHub's SSH host keys (from `gh api meta`) instead of TOFU — covers the
-    # default host and the 443 endpoint we actually dial. StrictHostKeyChecking=yes
-    # then has an authoritative match, so a swapped key fails closed.
-    #
-    # The https transport needs none of this: TLS verifies forge.manamesh.org against
-    # the estate wildcard, so the trust anchor is the CA chain rather than three pinned
-    # host keys. Retires entirely with the SSH branch in PR B.
-    programs.ssh.knownHosts = lib.mkIf (!isHttps) {
-      github-ed25519 = {
-        hostNames = [ "github.com" "ssh.github.com" "[ssh.github.com]:443" ];
-        publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
-      };
-      github-ecdsa = {
-        hostNames = [ "github.com" "ssh.github.com" "[ssh.github.com]:443" ];
-        publicKey = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=";
-      };
-      github-rsa = {
-        hostNames = [ "github.com" "ssh.github.com" "[ssh.github.com]:443" ];
-        publicKey = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=";
-      };
     };
 
     systemd.services.manamesh-deploy-pull = {
@@ -412,10 +370,14 @@ in {
       restartIfChanged = false;
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
+      # `openssh` is residue of the retired ssh transport and nothing in this unit calls
+      # it any more. Left in deliberately for one soak: dropping it is unverifiable by
+      # `nix flake check` (a missing runtime binary is a RUN-time failure), and the cost
+      # of being wrong is the whole fleet failing to converge. Remove it once the forge
+      # transport has a few weeks behind it.
       path = with pkgs; [ git openssh nix nixos-rebuild config.systemd.package coreutils ];
       environment = {
         HOME = "/root";
-      } // (if isHttps then {
         # Lazy credential helper, delivered through GIT_CONFIG_* rather than
         # `git -c ...` because this script makes five separate git calls (clone,
         # remote set-url, ls-remote, fetch, checkout) and every one of them needs it.
@@ -425,9 +387,7 @@ in {
         GIT_CONFIG_KEY_0 = "credential.helper";
         GIT_CONFIG_VALUE_0 =
           "!f() { echo \"username=$(cat ${cfg.deployTokenUserFile})\"; echo \"password=$(cat ${cfg.deployTokenFile})\"; }; f";
-      } else {
-        GIT_SSH_COMMAND = "ssh -i ${cfg.deployKeyFile} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes";
-      });
+      };
       serviceConfig = {
         Type = "oneshot";
         # Build can be long on a fresh host; don't let the timer kill a real rebuild.

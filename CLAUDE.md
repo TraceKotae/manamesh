@@ -38,9 +38,17 @@ hand — and it is never the thing to economize.
 
 ## How work ships
 
-- PR → squash-merge to `main` → CI fast-forwards `deploy` (`flake-check.yml`; the FF gate
-  is the safety boundary) → hosts self-pull and converge on their own timers. There is no
-  push-deploy.
+- **The forge is `forge.manamesh.org`** — GitLab EE on `forgepi`, mesh-only, ADR-0070.
+  `architecture/manamesh` is the origin; github.com hosts nothing the estate deploys.
+  MR → squash-merge to `main` → the gate fast-forwards `deploy` (`ci/forge-gate.yml`'s
+  `advance-deploy`; the FF gate is the safety boundary) → hosts self-pull and converge on
+  their own timers. There is no push-deploy.
+- **A red forge gate now means deploys are paused**, not merely "a gate is red" — nothing
+  advances `deploy` while it fails. Recovery is ADR-0070 §7: nixci is a LAN-reachable box,
+  and an Owner override-merge exists on the forge. There is no cloud un-wedge lane.
+- Work reaches the forge over the mesh, so **a NetBird policy that cuts a host off can
+  block the fix for itself**. Host-level breakage still self-heals — quarantine and
+  rollback are local and need no network.
 - **Merged ≠ landed. Done = outcome-verified**: the change observably behaves on the live
   estate, checked from the right vantage (Gatus, the hub, curl from a mesh peer). A green
   pipeline is necessary, never sufficient. Exception — repo-only changes (prose nothing on

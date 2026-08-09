@@ -4,9 +4,15 @@
 # mirror CI, ADR-0025) stays inert on the forge and this file stays inert on msa2.
 # Each instance reads exactly its own file; neither can run the other's jobs.
 #
-# While the soak runs, .github/workflows/flake-check.yml REMAINS the authority: both
-# gates see the same commits (msa2's forge-mirror unit pushes the deployed HEAD), and
-# verdicts are compared per SHA before any host ever pulls from the forge.
+# THIS FILE IS NOW THE AUTHORITY (cutover, 2026-08-09). The soak is over: the mirror
+# unit that fed this instance from GitHub is deleted, `main` here is fed by merged MRs,
+# and `advance-deploy` below is the only thing that fast-forwards the `deploy` branch
+# every host converges on. .github/workflows/flake-check.yml still runs on the GitHub
+# copy but nothing consumes its verdict any more — it retires at [[forge-cut-github]].
+#
+# The consequence to keep in mind when editing: a red gate here PAUSES DEPLOYS estate-
+# wide, and Gatus's forge-gate-manamesh pages exactly that. ADR-0070 §7's recovery is
+# nixci on the LAN or an Owner override-merge — there is deliberately no cloud lane.
 #
 # STAGE ORDERING (Daniel, 2026-08-08): cheap gates first, expensive eval last —
 # lint (tasks-lint, sops-guard, gatus-config, tofu-validate; each seconds-cheap) →
