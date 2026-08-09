@@ -14,7 +14,7 @@ What the hub's "msa2 job board" card renders from this:
   * "upcoming": the FULL systemd timer inventory (the page curates, so curation
     changes ride the site's ETag reload instead of a host switch)
   * delivery: this host's GitOps position (applied / staged / quarantined shas) and a
-    relay of ci-stats — GitHub Actions runs and GitLab pipelines. Both ride /api/host
+    relay of ci-stats — the forge gate and the GitLab pipelines. Both ride /api/host
     because they belong beside the running jobs at the same 10 s cadence.
   * storage truth relayed from the other boxes: nas_pool (nas writes it onto the
     tank it exports) and kopia_box (polled over the mesh, cached across its sleep)
@@ -53,7 +53,7 @@ KOPIA_CACHE = "/var/lib/hoststats/kopia-cache.json"
 # Kestra jobs, written by the kestra-stats collector (1-min timer) — relayed
 # so the jobs card has ONE source and the hub pod keeps its route allowlist.
 KESTRA_STATS = "/var/lib/kestra-stats/latest.json"
-# GitHub Actions + GitLab pipelines (hosts/msa2/ci-stats.nix, 1-min timer). Relayed
+# Forge gate + GitLab pipelines (hosts/msa2/ci-stats.nix, 1-min timer). Relayed
 # for the same reason and on the same terms as kestra-stats above.
 CI_STATS = "/var/lib/ci-stats/latest.json"
 
@@ -378,11 +378,16 @@ def kestra_jobs(degraded: list[str]) -> dict | None:
 
 
 def ci_stats(degraded: list[str]) -> dict | None:
-    """Relay the ci-stats snapshot (GitHub Actions + GitLab pipelines).
+    """Relay the ci-stats snapshot (the forge gate + in-house GitLab pipelines).
 
     Same contract as kestra_jobs above: a live collector always writes FRESH files, so
     a stale mtime means the COLLECTOR died — report and drop rather than pulse a run
     that finished twenty minutes ago. Absent = not deployed yet: silent.
+
+    ⭐ The relay NAMES its keys rather than forwarding the blob, so a section the
+    collector stops emitting has to be dropped here too. `github` went that way on
+    2026-08-09 (ci-stats/v2): re-injecting an empty `{}` for it would have been a
+    section the wall could read forever from a producer that no longer exists.
     """
     try:
         if time.time() - os.stat(CI_STATS).st_mtime > 600:
@@ -397,7 +402,7 @@ def ci_stats(degraded: list[str]) -> dict | None:
         return None
     for note in data.get("degraded", []):
         degraded.append(f"ci: {note}")
-    return {"github": data.get("github", {}), "gitlab": data.get("gitlab", [])}
+    return {"gitlab": data.get("gitlab", [])}
 
 
 def netlat(degraded: list[str]) -> dict | None:
@@ -438,7 +443,7 @@ def _state_file(name: str) -> str | None:
 def deploy_state() -> dict:
     """This host's position in the GitOps loop (modules/deploy-pull.nix's state dir).
 
-    The page pairs `applied` with the deploy tip that ci-stats reads off GitHub to
+    The page pairs `applied` with the deploy tip that ci-stats reads off the forge to
     answer the only question a wall asks about a merge: has it reached the estate yet.
     The rest are the loop's exception states — `quarantined` is a sha that built and
     then failed (deploy_<host> is already red on the spine, but the sha itself is

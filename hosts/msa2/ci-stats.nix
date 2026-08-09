@@ -1,30 +1,33 @@
 { config, lib, pkgs, ... }:
-# hosts/msa2/ci-stats.nix — GitHub Actions + in-house GitLab pipelines for the hub's
+# hosts/msa2/ci-stats.nix — the forge gate + in-house GitLab pipelines for the hub's
 # workload/delivery cards (Daniel 2026-08-02: "include github and gitlab ci runs in the
 # jobs category… the next gitops deploy timers as well as the merge trains tasks").
 #
 # The kestra-stats mold: a 1-min timer refreshes /var/lib/ci-stats/latest.json (schema
-# ci-stats/v1) and hoststats RELAYS it into its own snapshot as `ci` — the hub pod keeps
+# ci-stats/v2) and hoststats RELAYS it into its own snapshot as `ci` — the hub pod keeps
 # its four-route allowlist and the jobs card keeps ONE source at ONE cadence.
 #
-# Three credentials:
-#   * GitHub — REUSES the update train's PAT (kestra_train_github_token; its scope set
-#     already includes Actions RO, which is exactly this read). Minting a second PAT for
-#     the same repo would have doubled the rotation surface for nothing. ⭐ Shared with
-#     Kestra ⇒ the sops value is BASE64; the collector decodes it and the env var says so.
-#   * GitLab — a NEW `hub-cistats` project access token on manamesh/manamesh (read_api,
+# ⭐ The GitHub half is gone (2026-08-09, [[forge-train-and-bots]] step 4). What it
+# carried did not die with it: the delivery gap, the gate's red rows and its median green
+# duration all moved onto the FORGE's project row, which already had a read_api token and
+# was already being read every tick. The PR-queue half went with the train, which does not
+# run on the forge yet — step 6 rebuilds it there, keyed on branch shape rather than a bot
+# author (the forge's bot is an opaque project_1_bot_… string).
+#
+# Three project tokens, none shared across instances:
+#   * GitLab — a `hub-cistats` project access token on manamesh/manamesh (read_api,
 #     Reporter, expires 2027-08-01; a DB-side object, so it is recorded in
 #     app/gitlab/README.md alongside the mirror token). Not shared with Kestra ⇒ raw.
-#     edgewalk keeps its own existing read_api token, which IS Kestra's ⇒ b64 = true.
-#   * The FORGE (ADR-0070, forge-manamesh-gate pre-staging) — the `hub-cistats` twin on
-#     architecture/manamesh (read_api, Reporter, expires 2027-08-01; forge DB object),
-#     key `cistats_forge_token` in the same sops file. The project row carries its own
-#     `url`: the forge is a second instance, reached over msa2's native mesh DNS on the
-#     same srv_acc_forge grant the soak mirror already uses. Soak = gate-verdict wall
-#     view; post-cutover = the half that replaces the GitHub Actions rows.
+#   * edgewalk keeps its own existing read_api token, which IS Kestra's ⇒ b64 = true.
+#   * The FORGE (ADR-0070) — the `hub-cistats` twin on architecture/manamesh (read_api,
+#     Reporter, expires 2027-08-01; forge DB object), key `cistats_forge_token` in the
+#     same sops file. The project row carries its own `url`: the forge is a second
+#     instance, reached over msa2's native mesh DNS on the same srv_acc_forge grant. It
+#     is the row marked `delivery`, because its green pipeline is what fast-forwards
+#     `deploy` — so it is the one that knows how far a merge is from the wall.
 #
-# Read-only by construction: read_api cannot push, Actions RO cannot dispatch, and the
-# snapshot carries run/pipeline metadata only — never a token (pinned by a unit test).
+# Read-only by construction: read_api cannot push, and the snapshot carries
+# pipeline/ref metadata only — never a token (pinned by a unit test).
 let
   cfg = config.manamesh.ciStats;
   demand = config.manamesh.hubDemand;
@@ -41,13 +44,7 @@ let
 in
 {
   options.manamesh.ciStats = {
-    enable = lib.mkEnableOption "GitHub Actions + GitLab CI export (hub workload/delivery cards)";
-
-    githubRepo = lib.mkOption {
-      type = lib.types.str;
-      default = "TraceKotae/manamesh";
-      description = "owner/repo whose workflow runs, refs and open PRs the card shows.";
-    };
+    enable = lib.mkEnableOption "GitLab CI export (hub workload/delivery cards)";
 
     gitlabUrl = lib.mkOption {
       type = lib.types.str;
@@ -69,32 +66,37 @@ in
         # Daniel's own project, on the same instance and the same wall.
         { id = "edgewalk/edgewalk"; label = "edgewalk"; token_env = "GL_TOKEN_EDGEWALK"; b64 = true; }
         # The architecture forge (ADR-0070) — a SECOND instance, hence the per-project
-        # `url`. The manamesh gate pipelines: soak verdicts now, the deploy gate after
-        # the cutover.
-        { id = "architecture/manamesh"; label = "forge"; token_env = "GL_TOKEN_FORGE"; url = "https://forge.manamesh.org"; }
+        # `url`, and THE delivery path: its green pipeline is what fast-forwards
+        # `deploy`, so `delivery = true` puts the main..deploy gap, the gate's red rows
+        # and its median green duration on this row. Exactly one project carries it.
+        { id = "architecture/manamesh"; label = "forge"; token_env = "GL_TOKEN_FORGE"; url = "https://forge.manamesh.org"; delivery = true; }
       ];
       description = ''
         Projects to report, each naming the env var holding ITS OWN token — a
         project-scoped token is what keeps a dashboard read from being an
         instance-wide credential. `b64 = true` marks a token shared with Kestra
         (stored base64). `url` points a project at a different GitLab instance
-        than gitlabUrl (the forge, ADR-0070). A project whose token env is empty
-        ships an explicit "no token" row rather than disappearing.
+        than gitlabUrl (the forge, ADR-0070). `delivery = true` marks the project
+        that IS the estate's delivery path: it additionally reports main/deploy
+        and the distance between them, plus the gate's red rows and its median
+        green duration — the half that replaced the GitHub Actions rows. Its refs
+        default to main/deploy (`gate_ref`/`deploy_ref` to override). A project
+        whose token env is empty ships an explicit "no token" row rather than
+        disappearing.
       '';
     };
   };
 
   config = lib.mkIf cfg.enable {
-    # The train's PAT (base64, shared with Kestra) and the hub's own read_api GitLab
-    # token. msa2 already decrypts both files; no new recipient, no re-key.
-    sops.secrets."kestra_train_github_token".sopsFile = ../../app/kestra/secrets.yaml;
+    # One read_api token per project. The train's GitHub PAT
+    # (kestra_train_github_token) was read here until 2026-08-09 and is NOT revoked —
+    # it is Kestra's own, and the update train still uses it until step 6 ports the
+    # train off api.github.com. It simply stopped being this module's business.
     sops.secrets."cistats_gitlab_token".sopsFile = ../../secrets/hosts/msa2-cistats.yaml;
     sops.secrets."cistats_forge_token".sopsFile = ../../secrets/hosts/msa2-cistats.yaml;
     sops.secrets."edgewalk_gitlab_token".sopsFile = ../../app/edgewalk-ci/secrets.yaml;
 
     sops.templates."ci-stats.env".content = ''
-      GITHUB_REPO=${cfg.githubRepo}
-      GITHUB_TOKEN_B64=${config.sops.placeholder."kestra_train_github_token"}
       GITLAB_URL=${cfg.gitlabUrl}
       GITLAB_PROJECTS=${projectsJson}
       GL_TOKEN_MONOREPO=${config.sops.placeholder."cistats_gitlab_token"}
@@ -129,13 +131,14 @@ in
       timerConfig = {
         OnBootSec = "2min";
         # 60 s, and it stays 60 s: "is something in flight" is the question this card
-        # exists to answer. What changed (2026-08-02) is the price. Every read is now
-        # CONDITIONAL, and a 304 does not decrement `x-ratelimit-remaining` — measured
-        # against the live API, 4754 -> 4754 across three endpoints. So the four GitHub
-        # reads a tick cost the update train's shared 5000/h budget nothing at all
-        # while the repo is quiet, and go back to full 200s the moment a run moves.
-        # (The old note here said ~3 calls a tick; it was four, or five when main and
-        # deploy differ.)
+        # exists to answer. What changed (2026-08-02) is the price. Every read is
+        # CONDITIONAL, and both instances answer 304 to If-None-Match — re-measured on
+        # the forge 2026-08-09 for the two ref reads that replaced the GitHub half. The
+        # rate-limit argument retired with api.github.com; the 304s did not, because the
+        # cost is now msa2's own Rails workers. A quiet estate is five cheap conditional
+        # reads a tick (three pipeline lists, two forge refs), all 304, and goes to full
+        # 200s the moment a pipeline moves. The compare fires only when main and deploy
+        # actually differ.
         # OnUnitInactiveSec: a skipped run never enters `active` (see hoststats.nix).
         OnUnitInactiveSec = "55s";
         AccuracySec = "10s";

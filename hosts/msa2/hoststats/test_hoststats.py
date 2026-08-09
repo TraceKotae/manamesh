@@ -318,22 +318,36 @@ class TestCiStats(unittest.TestCase):
             os.utime(path, (t, t))
         return path
 
-    def test_fresh_file_relays_both_systems(self):
+    def test_fresh_file_relays_every_project(self):
         with tempfile.TemporaryDirectory() as d:
-            path = self._write(d, {"github": {"running": [{"name": "flake-check"}]},
-                                   "gitlab": [{"project": "manamesh", "running": []}],
-                                   "degraded": []})
+            path = self._write(d, {"gitlab": [
+                {"project": "manamesh", "running": []},
+                {"project": "forge", "running": [], "unverified": 2}],
+                "degraded": []})
             with mock.patch.object(hs, "CI_STATS", path):
                 degraded = []
                 got = hs.ci_stats(degraded)
-            self.assertEqual(got["github"]["running"][0]["name"], "flake-check")
-            self.assertEqual(got["gitlab"][0]["project"], "manamesh")
+            self.assertEqual([p["project"] for p in got["gitlab"]],
+                             ["manamesh", "forge"])
+            self.assertEqual(got["gitlab"][1]["unverified"], 2)
             self.assertEqual(degraded, [])
+
+    def test_a_retired_section_is_not_re_injected_as_empty(self):
+        """⭐ This relay NAMES its keys, so a section the collector stops emitting has to
+        be dropped here too. `github` went that way at ci-stats/v2 (2026-08-09) — passing
+        it through as `{}` would have left the wall a section to read forever from a
+        producer that no longer exists."""
+        with tempfile.TemporaryDirectory() as d:
+            path = self._write(d, {"github": {"running": [{"name": "zombie"}]},
+                                   "gitlab": [], "degraded": []})
+            with mock.patch.object(hs, "CI_STATS", path):
+                got = hs.ci_stats([])
+            self.assertNotIn("github", got)
 
     def test_stale_file_drops_ghost_runs(self):
         """A dead collector must not leave a run pulsing on the wall forever."""
         with tempfile.TemporaryDirectory() as d:
-            path = self._write(d, {"github": {"running": [{"name": "ghost"}]}}, age_s=700)
+            path = self._write(d, {"gitlab": [{"running": [{"iid": 1}]}]}, age_s=700)
             with mock.patch.object(hs, "CI_STATS", path):
                 degraded = []
                 got = hs.ci_stats(degraded)

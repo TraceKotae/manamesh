@@ -26,7 +26,7 @@
     ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
     ./speedtest.nix # daily WAN capacity baseline (cfspeedtest) feeding the hub's saturation colors
     ./kestra-stats.nix # Kestra running executions + schedule + the update train, for the hub's jobs/delivery cards
-    ./ci-stats.nix # GitHub Actions runs + in-house GitLab pipelines for the hub's jobs/delivery cards
+    ./ci-stats.nix # Forge gate + in-house GitLab pipelines for the hub's jobs/delivery cards
     ./netlat.nix # WAN latency + jitter (ICMP, demand-gated) for the hub's third internet dial
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
@@ -70,10 +70,10 @@
   # /var/lib/kestra-stats/latest.json).
   manamesh.kestraStats.enable = true;
 
-  # The two CI systems that gate a change reaching the estate: GitHub Actions (the
-  # flake-check that fast-forwards `deploy`) and the in-house GitLab pipelines that
+  # The two pipelines that gate a change reaching the estate: the forge's gate (whose
+  # green fast-forwards `deploy`, ADR-0070) and the in-house GitLab pipelines that
   # rebuild custom images. 1-min timer; hoststats relays /var/lib/ci-stats/latest.json.
-  # Reuses the train's GitHub PAT; the GitLab half has its own read_api project token.
+  # Both instances now; each project reads with its own read_api project token.
   manamesh.ciStats.enable = true;
 
   # Round-trip time + jitter to 1.1.1.1 (and this host's first hop as a LAN

@@ -3,12 +3,15 @@
 Run:  python3 -m unittest discover -s hosts/msa2/ci-stats -v
 
 Every pinned behaviour here is a way this collector could lie to a wall panel:
-  * a re-run-green workflow still showing red (latest-per-branch wins)
-  * a queued run counted as idle, when waiting on the ONE serial nixci runner is
+  * a re-run-green pipeline still showing red (latest-per-ref wins)
+  * a queued pipeline counted as idle, when waiting on the ONE serial nixci runner is
     exactly the "CI is the bottleneck" signal the card exists for
   * a running pipeline blanking the "did the last image build pass" answer
-  * the GitHub PAT used verbatim — it is shared with Kestra and stored BASE64, and
-    v1 of agenda-stats shipped that bug to the wall as a plausible empty day
+  * ⭐ a red `main` hidden behind a newer green MR pipeline — `last` is newest-on-any-ref,
+    so the gate's red rows must be an EXPLICIT list, never inferred from it (2026-08-09,
+    when the forge row replaced the GitHub Actions half and `failing` came with it)
+  * a Kestra-shared token used verbatim — those are stored BASE64, and v1 of
+    agenda-stats shipped that bug to the wall as a plausible empty day
   * a token reaching the snapshot or a `degraded` string, i.e. every acc_hub viewer
 """
 
@@ -28,17 +31,16 @@ import ci_stats as cs  # noqa: E402
 NOW = 1785690400  # 2026-08-02T17:06:40Z
 
 
-def run(name, number, status, conclusion, branch="main",
-        updated="2026-08-02T17:00:00Z", started=None):
-    return {"name": name, "run_number": number, "status": status,
-            "conclusion": conclusion, "head_branch": branch, "event": "push",
-            "html_url": f"https://github.com/x/y/actions/runs/{number}",
-            "run_started_at": started or updated, "created_at": started or updated,
-            "updated_at": updated}
+def pl(iid, status, ref="main", updated="2026-08-02T17:00:00Z", created=None):
+    """A GitLab pipeline row as the /pipelines LIST returns it — note it carries no
+    `duration` field, which is why the gate median is measured created -> updated."""
+    return {"iid": iid, "id": 900 + iid, "ref": ref, "status": status,
+            "web_url": f"https://forge/x/y/-/pipelines/{900 + iid}",
+            "created_at": created or updated, "updated_at": updated}
 
 
 class TestEpoch(unittest.TestCase):
-    def test_github_zulu_and_gitlab_offset_and_millis(self):
+    def test_zulu_and_offset_and_millis(self):
         self.assertEqual(cs._epoch("2026-08-02T17:00:00Z"), 1785690000)
         self.assertEqual(cs._epoch("2026-08-02T19:00:00+02:00"), 1785690000)
         self.assertEqual(cs._epoch("2026-08-02T17:17:59.498Z"), 1785691079)
@@ -46,148 +48,158 @@ class TestEpoch(unittest.TestCase):
         self.assertIsNone(cs._epoch("later"))
 
 
-class TestRuns(unittest.TestCase):
-    def test_queued_counts_as_running(self):
-        """The serial nixci runner means `queued` IS the interesting state."""
-        got = cs.parse_runs({"workflow_runs": [
-            run("flake-check", 2, "queued", None),
-            run("image-ident", 3, "in_progress", None)]}, NOW)
-        self.assertEqual([r["name"] for r in got["running"]], ["flake-check", "image-ident"])
-        self.assertEqual([r["queued"] for r in got["running"]], [True, False])
-        self.assertEqual(got["failing"], [])
+class TestGate(unittest.TestCase):
+    """parse_gate — the half that replaced the GitHub Actions rows (2026-08-09).
+
+    Same pinned behaviours parse_runs carried, re-expressed against GitLab pipelines:
+    the wall must not keep a red row for a gate that was re-run green, must not age a
+    fixed one forever, and must not invent an ETA from one lucky run.
+    """
+
+    def test_a_red_gate_is_not_hidden_by_a_newer_green_mr_pipeline(self):
+        """⭐ The reason `failing` exists at all. `last` is the newest FINISHED pipeline
+        on ANY ref, so a green MR pipeline landing after a red `main` makes `last` green
+        — and a wall reading only `last` would call the gate healthy while `deploy` sits
+        behind a broken build. This is the failure signal that came across with the
+        Actions half; inferring it from `last` would have deleted it silently."""
+        payload = [pl(9, "success", ref="pin/whisper"),
+                   pl(8, "failed", ref="main")]
+        self.assertEqual(cs.parse_pipelines(payload)["last"]["status"], "success")
+        self.assertEqual([f["iid"] for f in cs.parse_gate(payload, "main", NOW)["failing"]],
+                         [8])
 
     def test_rerun_green_hides_the_earlier_failure(self):
-        """Newest-first: a workflow re-run green must not keep a red row on the wall."""
-        got = cs.parse_runs({"workflow_runs": [
-            run("flake-check", 9, "completed", "success", "hub/x"),
-            run("flake-check", 8, "completed", "failure", "hub/x")]}, NOW)
-        self.assertEqual(got["failing"], [])
-        self.assertEqual(got["ok"], 1)
+        """Newest-first: a gate re-run green must not keep a red row on the wall."""
+        self.assertEqual(cs.parse_gate([pl(9, "success"), pl(8, "failed")],
+                                       "main", NOW)["failing"], [])
 
-    def test_failure_on_another_branch_still_shows(self):
-        got = cs.parse_runs({"workflow_runs": [
-            run("flake-check", 9, "completed", "success", "main"),
-            run("flake-check", 8, "completed", "failure", "hub/x")]}, NOW)
-        self.assertEqual([(f["name"], f["branch"]) for f in got["failing"]],
-                         [("flake-check", "hub/x")])
+    def test_a_green_gate_over_an_older_red_one_is_still_green(self):
+        """The inverse of the trap above, and the reason only the NEWEST finished row is
+        judged: yesterday's red must not resurface because it is still on the page."""
+        got = cs.parse_gate([pl(9, "success"), pl(8, "failed"), pl(7, "failed")],
+                            "main", NOW)
+        self.assertEqual(got["failing"], [])
+
+    def test_another_refs_failure_is_not_the_gate(self):
+        """The gate is one ref. A red feature branch is the author's problem; this card
+        is about what reaches the estate."""
+        self.assertEqual(cs.parse_gate([pl(8, "failed", ref="hub/x")],
+                                       "main", NOW)["failing"], [])
 
     def test_stale_failure_is_history_not_news(self):
         old = "2026-08-01T00:00:00Z"   # ~41 h before NOW, past FAIL_WINDOW_H
-        got = cs.parse_runs({"workflow_runs": [
-            run("flake-check", 8, "completed", "failure", "hub/x", old)]}, NOW)
-        self.assertEqual(got["failing"], [])
+        self.assertEqual(cs.parse_gate([pl(8, "failed", updated=old)],
+                                       "main", NOW)["failing"], [])
 
-    def test_cancelled_is_neither_failure_nor_success(self):
-        got = cs.parse_runs({"workflow_runs": [
-            run("renovate", 5, "completed", "cancelled")]}, NOW)
-        self.assertEqual(got["failing"], [])
-        self.assertEqual(got["ok"], 0)
+    def test_canceled_with_one_l_is_not_a_failure(self):
+        """⭐ GitLab spells it `canceled`; the API rejects `cancelled` with HTTP 400
+        (measured 2026-08-09). The GitHub spelling would fall through to the red branch
+        and paint the wall on every cancel."""
+        self.assertEqual(cs.parse_gate([pl(5, "canceled")], "main", NOW)["failing"], [])
 
-    def test_skipped_counts_green(self):
-        """The train treats skipped as success (kestra-flows on an unrelated diff)."""
-        got = cs.parse_runs({"workflow_runs": [
-            run("kestra-flows", 5, "completed", "skipped")]}, NOW)
-        self.assertEqual(got["ok"], 1)
+    def test_skipped_is_not_red(self):
+        self.assertEqual(cs.parse_gate([pl(5, "skipped")], "main", NOW)["failing"], [])
+
+    def test_a_running_pipeline_is_neither_red_nor_a_sample(self):
+        got = cs.parse_gate([pl(9, "running"), pl(8, "pending")], "main", NOW)
+        self.assertEqual(got["failing"], [])
+        self.assertIsNone(got["gate_typical_s"])
+
+    def test_a_running_pipeline_does_not_shield_the_red_one_under_it(self):
+        """A gate re-running after a failure is still a failed gate until it goes green
+        — the running row is skipped, so the verdict is the newest FINISHED one."""
+        got = cs.parse_gate([pl(9, "running"), pl(8, "failed")], "main", NOW)
+        self.assertEqual([f["iid"] for f in got["failing"]], [8])
 
     def test_empty_payload_is_quiet(self):
-        self.assertEqual(cs.parse_runs({}, NOW), {"running": [], "failing": [],
-                                                  "ok": 0, "gate_typical_s": None})
+        self.assertEqual(cs.parse_gate([], "main", NOW),
+                         {"failing": [], "gate_typical_s": None})
 
-    def test_gate_typical_is_the_median_of_green_main_gates_only(self):
-        """The gate wagon's denominator: green flake-check on MAIN, wall time
-        started->updated, dedup-independent (every green run is a sample, not just
-        the latest). Failures, other branches and other workflows never skew it."""
-        runs = [run("flake-check", n, "completed", "success",
-                    started="2026-08-02T17:00:00Z",
-                    updated=f"2026-08-02T17:{m:02d}:00Z")
-                for n, m in ((9, 8), (8, 10), (7, 12))]
-        runs += [run("flake-check", 6, "completed", "failure",
-                     started="2026-08-02T17:00:00Z", updated="2026-08-02T17:59:00Z"),
-                 run("flake-check", 5, "completed", "success", branch="hub/x",
-                     started="2026-08-02T17:00:00Z", updated="2026-08-02T17:45:00Z"),
-                 run("image-ident", 4, "completed", "success",
-                     started="2026-08-02T17:00:00Z", updated="2026-08-02T17:30:00Z")]
-        self.assertEqual(cs.parse_runs({"workflow_runs": runs}, NOW)["gate_typical_s"],
-                         10 * 60)
+    def test_gate_typical_is_the_median_of_green_gates_on_the_gate_ref_only(self):
+        """The gate wagon's denominator: green pipelines on the gate ref, wall time
+        created->updated (the LIST carries no `duration`), and every green pipeline is a
+        sample rather than only the newest. Failures and other refs never skew it."""
+        payload = [pl(n, "success", created="2026-08-02T17:00:00Z",
+                      updated=f"2026-08-02T17:{m:02d}:00Z")
+                   for n, m in ((9, 8), (8, 10), (7, 12))]
+        payload += [pl(6, "failed", created="2026-08-02T17:00:00Z",
+                       updated="2026-08-02T17:59:00Z"),
+                    pl(5, "success", ref="hub/x", created="2026-08-02T17:00:00Z",
+                       updated="2026-08-02T17:45:00Z")]
+        self.assertEqual(cs.parse_gate(payload, "main", NOW)["gate_typical_s"], 10 * 60)
 
     def test_gate_typical_needs_three_samples_not_one_lucky_run(self):
-        got = cs.parse_runs({"workflow_runs": [
-            run("flake-check", 9, "completed", "success",
-                started="2026-08-02T17:00:00Z", updated="2026-08-02T17:09:00Z")]}, NOW)
+        got = cs.parse_gate([pl(9, "success", created="2026-08-02T17:00:00Z",
+                                updated="2026-08-02T17:09:00Z")], "main", NOW)
         self.assertIsNone(got["gate_typical_s"])
 
 
-class TestPulls(unittest.TestCase):
-    def _pr(self, n, login, labels, head="update/x", created=""):
-        return {"number": n, "title": f"pr {n}", "user": {"login": login},
-                "labels": [{"name": x} for x in labels], "head": {"ref": head},
-                "created_at": created}
+class TestDelivery(unittest.TestCase):
+    """collect_delivery — main..deploy, ported from the GitHub half unchanged in meaning.
 
-    def test_splits_bot_queue_from_what_waits_on_a_human(self):
-        got = cs.parse_pulls([
-            self._pr(1, "manamesh-renovate[bot]", ["update/t0"]),
-            self._pr(2, "manamesh-renovate[bot]", ["update/t2"]),
-            self._pr(3, "manamesh-pinbot[bot]", []),
-            self._pr(4, "Daniel", ["update/t1"])])
-        self.assertEqual((got["open"], got["bot"], got["waiting"]), (4, 3, 1))
-        self.assertEqual(got["waiting_titles"], ["#2 pr 2"])
+    `main` merged, `deploy` build-verified, the distance between them is what the gate
+    wagon carries. Every test here is a way the wall could show the wrong distance.
+    """
 
-    def test_queue_counts_what_the_train_takes_alone(self):
-        """The hopper's number — the label half of eligible(): pin/t0/safe-t1 ride.
-        t2 vetoes absolutely (labels are ADDITIVE, the #709 accident: t0+t2 fires
-        both renovate rules and must read as t2) and t1-manual re-routes to Daniel."""
-        got = cs.parse_pulls([
-            self._pr(1, "manamesh-pinbot[bot]", [], head="pin/whisper-app"),
-            self._pr(2, "manamesh-renovate[bot]", ["update/t0"]),
-            self._pr(3, "manamesh-renovate[bot]", ["update/t1"]),
-            self._pr(4, "manamesh-renovate[bot]", ["update/t1", "update/t1-manual"]),
-            self._pr(5, "manamesh-renovate[bot]", ["update/t0", "update/t2"]),
-            self._pr(6, "Daniel", ["update/t0"])])
-        self.assertEqual(got["queue"], 3)
-        self.assertEqual((got["open"], got["bot"], got["waiting"]), (6, 5, 2))
+    def _run(self, replies, was=None, deg=None):
+        seen = []
 
-    def test_queue_prs_ride_in_the_trains_own_order(self):
-        """Row one is the PR the next tick actually takes: pins first, then t0,
-        then safe t1 — oldest first within a class (ADR-0056) — capped at three
-        with `queue` still counting all of them."""
-        got = cs.parse_pulls([
-            self._pr(1, "manamesh-renovate[bot]", ["update/t1"],
-                     created="2026-08-01T00:00:00Z"),
-            self._pr(2, "manamesh-renovate[bot]", ["update/t0"],
-                     created="2026-08-03T00:00:00Z"),
-            self._pr(3, "manamesh-renovate[bot]", ["update/t0"],
-                     created="2026-08-02T00:00:00Z"),
-            self._pr(4, "manamesh-pinbot[bot]", [], head="pin/whisper-app",
-                     created="2026-08-04T00:00:00Z")])
-        self.assertEqual([(p["n"], p["lane"]) for p in got["queue_prs"]],
-                         [(4, "pin"), (3, "t0"), (2, "t0")])
-        self.assertEqual(got["queue"], 4)   # the t1 is counted, capped out of the list
+        def fake(url, headers, cond=None):
+            seen.append(url)
+            for frag, val in replies.items():
+                if frag in url:
+                    if isinstance(val, Exception):
+                        raise val
+                    return val
+            raise AssertionError(f"unstubbed call: {url}")
 
-    def test_build_inputs_without_probes_wait_on_a_human(self):
-        """The branch-suffix half (2026-08-07, the first attended session's tail):
-        craig's and dnd-worker's build inputs carry update/t1 but the train never
-        takes them — only FUNC_PROBE services ride end-to-end; the rest is the
-        two-phase class and belongs in `waiting`, not the hopper."""
-        got = cs.parse_pulls([
-            self._pr(1, "manamesh-renovate[bot]", ["update/t1"],
-                     head="renovate/craig-build-inputs"),
-            self._pr(2, "manamesh-renovate[bot]", ["update/t1"],
-                     head="renovate/claude-usage-build-inputs"),
-            self._pr(3, "manamesh-renovate[bot]", ["update/t1"],
-                     head="renovate/dnd-worker-build-inputs")])
-        self.assertEqual(got["queue"], 1)
-        self.assertEqual(got["waiting"], 2)
-        self.assertEqual([p["n"] for p in got["queue_prs"]], [2])
+        with mock.patch.object(cs, "_get_json", side_effect=fake):
+            out = cs.collect_delivery("https://f", "1", {}, ("main", "deploy"),
+                                      deg if deg is not None else [], "forge",
+                                      None, was)
+        return out, seen
 
-    def test_t1_manual_waits_on_a_human_too(self):
-        """ADR-0065 opened a lane for these, but only while every server is stopped —
-        from a wall card's distance that is still 'yours'."""
-        got = cs.parse_pulls([
-            self._pr(9, "manamesh-renovate[bot]", ["update/t1", "update/t1-manual"])])
-        self.assertEqual(got["waiting"], 1)
+    def test_equal_tips_mean_nothing_is_at_the_gate_and_no_compare_is_made(self):
+        out, seen = self._run({"branches/main": {"commit": {"id": "aaa"}},
+                               "branches/deploy": {"commit": {"id": "aaa"}}})
+        self.assertEqual(out, {"main_sha": "aaa", "deploy_sha": "aaa", "unverified": 0})
+        self.assertFalse(any("compare" in u for u in seen), seen)
 
-    def test_missing_user_object_does_not_crash(self):
-        self.assertEqual(cs.parse_pulls([{"number": 1, "labels": []}])["bot"], 0)
+    def test_a_gap_is_counted_by_comparing(self):
+        out, _ = self._run({"branches/main": {"commit": {"id": "bbb"}},
+                            "branches/deploy": {"commit": {"id": "aaa"}},
+                            "compare": {"commits": [{"id": "x"}, {"id": "y"}]}})
+        self.assertEqual(out["unverified"], 2)
+        self.assertEqual((out["main_sha"], out["deploy_sha"]), ("bbb", "aaa"))
+
+    def test_the_compare_runs_deploy_to_main_not_the_other_way(self):
+        """Backwards and the gate wagon reads 0 forever: `deploy` never leads `main`."""
+        _, seen = self._run({"branches/main": {"commit": {"id": "bbb"}},
+                             "branches/deploy": {"commit": {"id": "aaa"}},
+                             "compare": {"commits": []}})
+        cmp_url = next(u for u in seen if "compare" in u)
+        self.assertIn("from=deploy", cmp_url)
+        self.assertIn("to=main", cmp_url)
+
+    def test_a_ref_read_that_fails_is_reported_never_published_as_null(self):
+        deg = []
+        out, _ = self._run({"branches/main": cs.SourceError("HTTP 404: gone"),
+                            "branches/deploy": {"commit": {"id": "aaa"}}}, deg=deg)
+        self.assertNotIn("main_sha", out)
+        self.assertTrue(any("forge refs" in d for d in deg), deg)
+
+    def test_a_branch_name_with_a_slash_is_url_encoded(self):
+        """A release/x ref must reach the API as release%2Fx — a bare slash makes it a
+        different (nonexistent) route and every read 404s."""
+        seen = []
+
+        def fake(url, headers, cond=None):
+            seen.append(url)
+            return {"commit": {"id": "aaa"}}
+
+        with mock.patch.object(cs, "_get_json", side_effect=fake):
+            cs.collect_delivery("https://f", "1", {}, ("release/x", "deploy"), [], "forge")
+        self.assertTrue(any("branches/release%2Fx" in u for u in seen), seen)
 
 
 class TestPipelines(unittest.TestCase):
@@ -310,18 +322,29 @@ class TestSnapshotShape(unittest.TestCase):
 
     def test_no_token_ever_reaches_the_snapshot(self):
         """acc_hub is small but the JSON is served to every one of its browsers."""
-        env = {"GITHUB_REPO": "o/r", "GITHUB_TOKEN_B64": base64.b64encode(
-            b"ghp_topsecret").decode(), "GITLAB_URL": "https://g",
-            "GITLAB_PROJECTS": json.dumps([{"id": 3, "label": "m",
-                                            "token_env": "GL"}]),
-            "GL": "glpat-alsosecret"}
+        env = {"GITLAB_URL": "https://g",
+               "GITLAB_PROJECTS": json.dumps([
+                   {"id": 3, "label": "m", "token_env": "GL"},
+                   {"id": 1, "label": "forge", "token_env": "GLF",
+                    "url": "https://f", "delivery": True}]),
+               "GL": "glpat-alsosecret", "GLF": "glpat-forgesecret"}
         with mock.patch.dict(os.environ, env, clear=True), \
                 mock.patch.object(cs, "_get_json",
                                   side_effect=cs.SourceError("HTTP 500: boom")):
             blob = json.dumps(cs.snapshot())
-        self.assertNotIn("ghp_topsecret", blob)
         self.assertNotIn("glpat-alsosecret", blob)
+        self.assertNotIn("glpat-forgesecret", blob)
         self.assertIn("HTTP 500", blob)   # the failure is still legible on the wall
+
+    def test_the_snapshot_no_longer_carries_a_github_section(self):
+        """[[forge-train-and-bots]] step 4. The wall reads `ci.github.*` through optional
+        chaining, so an ABSENT section degrades correctly where a frozen one lied — the
+        delivery card's inStep collapses to null instead of a permanent false. Pinned so
+        a later change cannot quietly reintroduce a half nothing feeds."""
+        with mock.patch.dict(os.environ, {"GITLAB_PROJECTS": "[]"}, clear=True):
+            snap = cs.snapshot()
+        self.assertNotIn("github", snap)
+        self.assertEqual(snap["schema"], "ci-stats/v2")
 
 
 class TestConditionalReads(unittest.TestCase):
@@ -336,50 +359,71 @@ class TestConditionalReads(unittest.TestCase):
         cond.tags["u"] = 'W/"x"'
         self.assertEqual(cond.headers_for("u"), {})
 
-    def test_unchanged_runs_are_carried_forward(self):
-        prev = {"running": [{"name": "flake-check"}], "failing": [], "ok": 12,
-                "gate_typical_s": 555}
-        deg = []
-        with mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
-            out = cs.collect_github("o/r", "t", 1_000_000, deg, None, prev)
-        self.assertEqual(out["running"], prev["running"])
-        self.assertEqual(out["ok"], 12)
+    def _delivery_project(self):
+        return [{"id": 1, "label": "forge", "token_env": "GLF", "delivery": True}]
+
+    def _carry(self, prev_entry, now):
+        """A whole delivery project read where every call answers 304."""
+        with mock.patch.dict(os.environ, {"GLF": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
+            return cs.collect_gitlab("https://f", self._delivery_project(), [],
+                                     cs.Conditional(None), [prev_entry], {}, now)[0]
+
+    def test_unchanged_pipelines_are_carried_forward(self):
+        out = self._carry({"project": "forge", "running": [{"iid": 9}], "last": {"iid": 8},
+                           "failing": [], "gate_typical_s": 555}, 1_000_000)
+        self.assertEqual(out["running"], [{"iid": 9}])
+        self.assertEqual(out["last"], {"iid": 8})
         self.assertEqual(out["gate_typical_s"], 555)   # the wagon keeps its denominator
 
     def test_a_carried_failure_still_ages_out_of_its_window(self):
-        """⭐ The trap: `failing` means "red in the last 12 h". On a repo that is quiet
-        for 13 hours the ETag never changes, so a copied row would sit on the wall
-        forever — naming a branch that was fixed and force-pushed last night."""
+        """⭐ The trap: `failing` means "red in the last 12 h". On a project quiet for
+        13 hours the ETag never changes, so a copied row would sit on the wall forever —
+        naming a gate that was fixed and re-run green last night."""
         now = 1_000_000
-        prev = {"running": [], "ok": 3, "failing": [
-            {"name": "old", "at": now - 13 * 3600},
-            {"name": "recent", "at": now - 3600},
-        ]}
-        with mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
-            out = cs.collect_github("o/r", "t", now, [], None, prev)
-        self.assertEqual([f["name"] for f in out["failing"]], ["recent"])
+        out = self._carry({"project": "forge", "running": [], "failing": [
+            {"iid": 1, "at": now - 13 * 3600},
+            {"iid": 2, "at": now - 3600},
+        ]}, now)
+        self.assertEqual([f["iid"] for f in out["failing"]], [2])
 
     def test_both_refs_unchanged_carries_the_delivery_gap(self):
-        prev = {"main_sha": "aaa", "deploy_sha": "bbb", "unverified": 2}
+        prev = {"project": "forge", "main_sha": "aaa", "deploy_sha": "bbb",
+                "unverified": 2}
         calls = []
 
         def fake(url, headers, cond=None):
             calls.append(url)
             raise cs.NotModified(url)
 
-        with mock.patch.object(cs, "_get_json", side_effect=fake):
-            out = cs.collect_github("o/r", "t", 1, [], None, prev)
+        with mock.patch.dict(os.environ, {"GLF": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=fake):
+            out = cs.collect_gitlab("https://f", self._delivery_project(), [],
+                                    cs.Conditional(None), [prev], {}, 1)[0]
         self.assertEqual(out["unverified"], 2)
         # …and no compare call was made for a gap that cannot have changed.
-        self.assertFalse(any("/compare/" in u for u in calls))
+        self.assertFalse(any("compare" in u for u in calls), calls)
 
     def test_a_ref_304_with_no_remembered_sha_is_reported_not_guessed(self):
         # The ETag file outliving latest.json must not silently publish a null sha.
         deg = []
-        with mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
-            out = cs.collect_github("o/r", "t", 1, deg, None, {})
+        with mock.patch.dict(os.environ, {"GLF": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
+            out = cs.collect_gitlab("https://f", self._delivery_project(), deg,
+                                    cs.Conditional(None), [], {}, 1)[0]
         self.assertNotIn("main_sha", out)
         self.assertTrue(any("refs" in d for d in deg), deg)
+
+    def test_a_plain_project_never_pays_for_the_delivery_reads(self):
+        """Only the project that IS the delivery path reads refs — edgewalk and the
+        image-build mirror would each add two calls a minute for a gap they do not have."""
+        seen = []
+        with mock.patch.dict(os.environ, {"GL": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json",
+                                  side_effect=lambda u, h, c=None: seen.append(u) or []):
+            cs.collect_gitlab("https://g", [{"id": 3, "label": "m", "token_env": "GL"}], [])
+        self.assertFalse(any("branches" in u or "compare" in u for u in seen), seen)
+        self.assertTrue(any(f"per_page={cs.PIPELINES_PER_PAGE}" in u for u in seen), seen)
 
     def test_an_error_drops_the_etag(self):
         """Holding an ETag for a resource we could not read would keep answering
