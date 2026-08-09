@@ -20,9 +20,15 @@ reboot everything, verify everything once.
 
 ## The round (~15 min, one sitting)
 
-Do it **outside 00:00–06:00 UTC** (the deploy loop is quiet then — the post-reboot finalize
-and the resolving Gatus push would wait for the 06:00 tick) and clear of the 03:05–03:55
-backup window.
+Do it **outside 03:00–06:00 UTC** — the deploy loop's quiet hours, where the post-reboot
+finalize and the resolving Gatus push would wait for the 06:00 tick. That window already
+contains the 03:05–03:55 backup window, so avoiding it covers both.
+
+> Corrected 2026-08-09 (it read `00:00–06:00`, and a round was run at 01:50 UTC against the
+> real cadence). ADR-0056 amendment #8 widened the loop's night window to **00:00–02:55** in
+> lockstep with the train's merge window, so the small hours before 03:00 are a fine time to
+> run a round — the loop is ticking every 5 min and finalizes promptly. Verified against the
+> live timer, which is the authority here: `OnCalendar=00..02,06..23:00/5:00 UTC`.
 
 1. **Stop all pods on msa2** — frees nas's NFS hard mount (nas's shutdown otherwise hangs
    while msa2 holds it — the reaper-mission ordering lesson):
