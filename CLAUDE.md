@@ -93,6 +93,13 @@ boring, explicit diff.
 can — a gate job, a lint check, a module default that makes the wrong thing impossible —
 and prose only where it can't. Enforce > default > document.
 
+**When you replace a mechanism, name the failure signal you delete with it.** The smarter
+thing usually fails more quietly than the thing it replaced: a systemd unit that went red
+becomes an API field nobody reads; a poke's death hides behind the fallback that covers
+for it; a cached setting reads back correct while the worker serves the old one. Ship the
+replacement signal in the same change, or say plainly that it's missing — a capability
+nobody can see fail is not finished (2026-08-09, four instances in one session).
+
 ## Sessions & the task queue
 
 - **The live queue is `docs/tasks/`** — one file per task, slug = identity, board via
