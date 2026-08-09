@@ -125,9 +125,6 @@ and prose only where it can't. Enforce > default > document.
 
 ## Repo cautions
 
-- `.claude/worktrees/` holds other sessions' checkouts — one may have `main` checked out.
-  Branch from `origin/main`; never `git checkout main` here. Plain `find`/`grep -r` sees
-  those copies; scope searches or use tools that honor `.gitignore`.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
 - Renovate: closing a bot PR buries that update permanently. Custom-image digests belong
