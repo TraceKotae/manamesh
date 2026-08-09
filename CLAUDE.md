@@ -96,9 +96,11 @@ and prose only where it can't. Enforce > default > document.
 **When you replace a mechanism, name the failure signal you delete with it.** The smarter
 thing usually fails more quietly than the thing it replaced: a systemd unit that went red
 becomes an API field nobody reads; a poke's death hides behind the fallback that covers
-for it; a cached setting reads back correct while the worker serves the old one. Ship the
-replacement signal in the same change, or say plainly that it's missing — a capability
-nobody can see fail is not finished (2026-08-09, four instances in one session).
+for it; a cached setting reads back correct while the worker serves the old one; a
+stuck-detector's timer is reset by the very thing it watches for, so it stays green
+exactly when the estate is busiest. Ship the replacement signal in the same change, or say
+plainly that it's missing — a capability nobody can see fail is not finished (2026-08-09,
+five instances in one session). And prove it: make the new signal fire once, on purpose.
 
 ## Sessions & the task queue
 

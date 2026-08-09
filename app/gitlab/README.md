@@ -47,6 +47,15 @@ headlessly with a short-lived admin PAT (mint via `gitlab-rails runner`, e.g.
 `user.personal_access_tokens.create!(scopes: ['api'], name: …, expires_at: 1.day.from_now)`,
 then **revoke after use** — no admin credential persists):
 
+> **You will also need that PAT for routine token work here, not just for a rebuild**
+> (2026-08-09). The `Daniel` account is only **Reporter (20)** on `manamesh/manamesh`;
+> `root` (50) owns it. So `POST /projects/3/access_tokens` as Daniel fails with *"User
+> does not have permission to create project access token"* — minting anything in the
+> table below goes through the admin path above, or through the UI as `root`. This is not
+> a misconfiguration to fix on sight: the project was created by admin during Phase 7 and
+> nothing has needed Daniel to own it. Worth knowing before you plan a change around
+> "I'll just mint a token".
+
 | Object | API | Notes |
 |---|---|---|
 | Group `manamesh` + private project `manamesh/manamesh` | `POST /groups`, `POST /projects` | default branch `main` (created by the first mirror push) |

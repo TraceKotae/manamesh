@@ -18,6 +18,16 @@
 # `no-runner-online`, caught live 2026-08-04 by actually running the "stop it, watch red" test.
 # It now guards every gathering step with `|| var=default`. Do the same in any new publisher:
 # only the push is mandatory, everything it gathers is best-effort.
+#
+# READING THE VERDICT BACK (2026-08-09, learned while drilling gitlab-mirror-watch's failure
+# path — the same "stop it, watch red" test as above). You do not have to wait for an alert to
+# find out whether a push landed red: msa2 can GET Gatus's own status API,
+#   ssh root@msa2 'curl -s http://100.94.131.135:8080/api/v1/endpoints/statuses' > /tmp/g.json
+# and the `hosts_msa2` entry's last `results[]` element carries `success` and `errors` (e.g.
+# `['1-failed-units,']`) with a timestamp. Two things that will otherwise cost time: **msa2 has
+# no `python3`**, so parse that JSON on the workstation and not over ssh; and pushes are ~5 min
+# apart while Gatus pages ntfy at 2 consecutive misses and email at 4 — so a deliberate
+# failure test has roughly one push of slack to be observed and undone without paging anyone.
 { config, pkgs, ... }:
 let
   # The rpi5 control node's stable mesh IP — it has no DNS record (control node), so target the IP
