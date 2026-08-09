@@ -20,6 +20,12 @@
   # units + msa2 forced-command trigger live in ./backups.nix.
   manamesh.kopiaClient.enable = true;
 
+  # forge.manamesh.org -> the `forge` peer's mesh IP — the kopia twin; that host's
+  # configuration.nix carries the full rationale. Short version: no mesh DNS here, and
+  # the caller at the cutover will be **git**, which takes no curl --resolve. INERT
+  # until [[forge-manamesh-cutover]] flips deployPull.repoUrl.
+  networking.hosts."100.94.117.57" = [ "forge.manamesh.org" ];
+
   # Stagger GitOps switches so a build-passing-but-runtime-broken deploy can't take
   # all three hosts down at once (ADR-0018). msa2=0, nas=90, kopia=180.
   manamesh.deployPull.splaySeconds = 90;

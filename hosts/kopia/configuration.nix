@@ -13,6 +13,20 @@
   networking.hostName = "kopia";
   disko.devices.disk.main.device = "/dev/nvme0n1";
 
+  # forge.manamesh.org -> the `forge` peer's mesh IP. INERT until [[forge-manamesh-cutover]]
+  # flips deployPull.repoUrl: nothing on this host dials the name today (verified
+  # 2026-08-09 — `getent hosts forge.manamesh.org` resolves nothing here).
+  #
+  # This host gets no mesh DNS. The NetBird zone is distributed per-group (netbird/dns.tf)
+  # to resolvers that can program systemd-resolved; msa2 can, this host cannot. curl's
+  # --resolve — the estate's usual answer (CLAUDE.md; hosts/msa2/kestra-stats.nix) — is no
+  # help here because the caller will be **git**, which takes no such flag. So the same
+  # whisper-IP precedent (a literal mesh IP at the point of use, with the peer as its
+  # truth) lands as an /etc/hosts pin for the one name the deploy loop will need.
+  # SNI and TLS are untouched: the wildcard still verifies forge.manamesh.org.
+  # If the peer is ever re-enrolled, re-verify with `netbird status -d` and edit here.
+  networking.hosts."100.94.117.57" = [ "forge.manamesh.org" ];
+
   # Stagger GitOps switches (ADR-0018). msa2=0, nas=90, kopia=180.
   manamesh.deployPull.splaySeconds = 180;
 
