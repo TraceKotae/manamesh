@@ -42,7 +42,9 @@ let
   # sops (+ sops.secrets below) — docs/runbook-nixcache.md has the recipe. Two auth
   # shapes: GITHUB-hosted repos (`keyFile`) MUST be ssh over :443 (ssh.github.com) —
   # the router only allows single-port outbound 443/3478 (ADR-0004), port-22 git is
-  # unreachable; host keys pinned system-wide by modules/deploy-pull.nix. Repos on
+  # unreachable; host keys pinned by THIS file (see programs.ssh.knownHosts below —
+  # they used to live in modules/deploy-pull.nix and moved here when the deploy loop
+  # left GitHub, ADR-0070). Repos on
   # msa2's OWN GitLab (`tokenUserFile` + `tokenFile`) ride https over the mesh with a
   # read-only project deploy token — the gitlab-mirror.nix credential-helper idiom.
   targets = {
@@ -142,6 +144,35 @@ in
   '';
 
   config = lib.mkIf cfg.enable {
+    # GitHub's SSH host keys, pinned instead of TOFU so StrictHostKeyChecking=yes has an
+    # authoritative match and a swapped key fails closed.
+    #
+    # These lived in modules/deploy-pull.nix until the ADR-0070 cutover, which deleted
+    # them along with the deploy loop's SSH transport — and broke THIS unit, because the
+    # `nixsurfer` target still dials ssh.github.com by design (§9: the estate stops
+    # HOSTING on GitHub, it never stops CONSUMING it, and the two device repos stay).
+    # Found the same day by `nixcache-build` failing "No ED25519 host key is known for
+    # [ssh.github.com]:443", which reddened hosts/msa2 on Gatus.
+    #
+    # The lesson, and why they live here now: a pin belongs to the consumer that dials
+    # the host, not to whichever module happened to need it first. This is the last
+    # GitHub-SSH consumer on the estate — when `nixsurfer` stops being pre-built, this
+    # block goes with it and nothing else has to be checked.
+    programs.ssh.knownHosts = {
+      github-ed25519 = {
+        hostNames = [ "github.com" "ssh.github.com" "[ssh.github.com]:443" ];
+        publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+      };
+      github-ecdsa = {
+        hostNames = [ "github.com" "ssh.github.com" "[ssh.github.com]:443" ];
+        publicKey = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=";
+      };
+      github-rsa = {
+        hostNames = [ "github.com" "ssh.github.com" "[ssh.github.com]:443" ];
+        publicKey = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=";
+      };
+    };
+
     # Secrets (secrets/hosts/msa2-nixcache.yaml + its -nixci sibling; .sops.yaml scopes
     # both msa2+admin, NOT the Pi): the narinfo signing key + one read-only credential
     # per external target repo — GitHub deploy key or GitLab deploy-token pair.
