@@ -28,4 +28,17 @@ auth-default-access: "read-write"
 # delivery from this server directly. Omitting upstream-base-url keeps push fully on-estate
 # (no topic hashes leave to ntfy.sh). Add it only if an iOS subscriber ever needs it.
 
+# ⭐ 32K, not the 4K default — a MEASURED requirement, not headroom for its own sake
+# (2026-08-09, deploy-event-poke). The forge's `deploy`-push webhook POSTs GitLab's whole
+# push payload as the message body, and ntfy rejects an over-limit body with HTTP 400
+# BEFORE it decides what the message is (verified: 4000B -> 200, 4200B -> 400, and a
+# `?message=` override does NOT exempt the body). A one-commit push measured **3171 B** —
+# fine, but only 78% of the 4K cap, and GitLab includes up to 20 commits, so any
+# multi-merge fast-forward would have tipped over it. The failure mode is what makes this
+# worth pre-empting rather than waiting for: repeated delivery failures make GitLab
+# **auto-disable the hook**, after which the estate silently falls back to the timer — the
+# exact quiet degradation the poke exists to remove. 32K holds a full 20-commit payload
+# with room to spare; the cost is a slightly larger rolling cache for 12h.
+message-size-limit: "32K"
+
 log-level: "info"

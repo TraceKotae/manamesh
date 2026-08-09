@@ -293,8 +293,21 @@ in {
 
     onCalendar = lib.mkOption {
       type = lib.types.str;
-      default = "00..02,06..23:00/5:00 UTC";
-      description = "systemd OnCalendar cadence — every 5 min, 06:00–23:55 + 00:00–02:55 UTC (ADR-0056 am. #8: the train's night window needs landings until ~02:30; quiet hours are now 03:00–06:00, still clear of the kopia backup window 03:05–03:55 and the nightly WAN blips).";
+      default = "00..02,06..23:00/30:00 UTC";
+      description = ''
+        systemd OnCalendar cadence — every 30 min, 06:00–23:30 + 00:00–02:30 UTC.
+
+        ⭐ THIS IS THE FALLBACK, NOT THE TRIGGER (2026-08-09, ADR-0008 amendment). The
+        normal path is now the forge's deploy poke (modules/deploy-poke.nix), which
+        converges in seconds; this tick exists for when the poke does not arrive — the
+        subscriber is down, ntfy is restarting, the hook got disabled, or the host was
+        asleep. Relaxed 5 → 30 min on Daniel's call once the poke was proven end to end.
+
+        The 03:00–06:00 gap is UNCHANGED (ADR-0056 am. #8: the train's night window needs
+        landings until ~02:30; the gap stays clear of kopia's 03:05–03:55 backup and the
+        nightly WAN blips) — and the poke honours the same window, so an event cannot
+        smuggle a deploy into it.
+      '';
     };
 
     splaySeconds = lib.mkOption {
