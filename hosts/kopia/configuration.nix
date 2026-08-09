@@ -47,5 +47,17 @@
   manamesh.deployPull.reportToGatus = true;
 
   # Storage health gate (ADR-0014): tank + the kopia repo dataset must import/mount.
-  manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank/kopia";
+  # ⚠ QUARANTINE DRILL, 2026-08-09 — REVERTED BY THE VERY NEXT COMMIT.
+  # Proves the layer the gate cannot: a commit that BUILDS clean, passes every gate and
+  # then fails at runtime. `nix flake check` cannot catch this by construction — the
+  # config is valid, the probe just returns non-zero — which is exactly the case the
+  # health-check → auto-rollback → quarantine path exists for (ADR-0018).
+  # kopia is the subject because it runs no service anything else depends on, and the
+  # "failure" is a deliberate `false`, not a real defect: the host stays healthy the
+  # whole way through and simply refuses to certify the new generation.
+  manamesh.deployPull.extraHealthChecks = ''
+    zpool list -H tank >/dev/null; mountpoint -q /tank/kopia
+    echo "QUARANTINE DRILL: deliberate health-check failure, forge-manamesh-cutover"
+    false
+  '';
 }
