@@ -936,15 +936,23 @@ resource "netbird_group" "acc_forge" {
 # 2026-08-08, the forge-runners task): nixci's instance runner long-polls forgepi's
 # GitLab for jobs and clones over git-HTTPS — the SOLE architecture gate box; the
 # msa2 forge-runner was not built. Machine-to-machine, so it mirrors srv_acc_gitlab:
-# humans stay on acc_forge, never conflated (ADR-0013). Peers-MANAGED (both enrolled
-# long ago; auto_groups can't retag them). msa2 sits here EARLY: it has no forge
-# consumer today — its membership is the pre-staged cutover grant (deploy-pull flips
-# to the forge at forge-manamesh-cutover, which also adds nas/kopia + rpi5).
-# Membership accretes; the rule never widens.
+# humans stay on acc_forge, never conflated (ADR-0013). Peers-MANAGED (all enrolled
+# long ago; auto_groups can't retag them). Membership accretes; the rule never widens.
+#
+# FOUR members are PRE-STAGED, not yet consumers (2026-08-09, forge-manamesh-cutover
+# step 1): msa2, nas and kopia still pull `deploy` from github.com, and rpi5 still
+# reconciles tofu from there. The grant lands FIRST and alone so the flip diff that
+# follows is repoUrl + tokens only — and so mesh reach is proven before it is
+# load-bearing (post-flip, a missing grant would block the deploy that fixes it).
+# rpi5 needed its own membership rather than piggybacking srv_acc_monitor_tcp: that
+# is the Gatus PROBE grant, and the control lane must not ride a monitoring policy.
 resource "netbird_group" "srv_acc_forge" {
   name = "srv_acc_forge"
   peers = sort([
     data.netbird_peer.msa2.id,   # pre-staged: deploy-pull joins the forge at cutover
+    data.netbird_peer.nas.id,    # pre-staged: deploy-pull (forge-manamesh-cutover)
+    data.netbird_peer.kopia.id,  # pre-staged: deploy-pull, the first host to flip
+    data.netbird_peer.rpi5.id,   # pre-staged: control/ tofu reconcile clones from the forge
     data.netbird_peer.nixci.id,  # the architecture gate runner (ADR-0070 §5 revised)
     data.netbird_peer.wallpi.id, # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
   ])
