@@ -13,6 +13,29 @@
   and §5's parked corner closes: `nixci`'s repo is hosted **and** gated by msa2, the one
   deliberate exception to nixci-gates-all (self-gating circularity; Daniel). Recorded in
   [[github-exit]]'s log.
+- Amended 2026-08-09 — **workstation forge auth is `glab` + the OS keyring** (Daniel's
+  call, at the first post-cutover clone). The cutover notes had recorded "no long-lived
+  forge PAT exists by design"; that posture is deliberately replaced, because after the
+  cutover the forge is the ONLY way to ship and minting a throwaway token per session is
+  friction on every change. A durable `daniel` PAT (`api` + `write_repository`, expires
+  2027-08-01) lives in the OS keyring via `glab auth login --use-keyring` — not in
+  `~/.config/glab-cli/config.yml`, which holds only `use_keyring: "true"`. Git reaches it
+  through `credential.https://forge.manamesh.org.helper = glab auth git-credential`,
+  preceded by an EMPTY helper entry that resets the chain — the `gh`/github.com pattern
+  already on the box. Two traps this closes, both hit for real:
+  (a) **libsecret will happily serve the wrong forge identity.** It had captured
+  `kopia-deploy-pull` — a HOST deploy token — as the workstation's ambient forge
+  credential, because a git command ran with that token in the URL and git's helper chain
+  stores on success. Read worked, pushes would not have, and a rotation of kopia's token
+  would have broken the workstation for no visible reason. Erased; the empty-first chain
+  is what keeps it from recurring.
+  (b) **`glab` subcommands need `GITLAB_HOST=forge.manamesh.org`** from a forge clone —
+  glab's default host is msa2's instance, and per-repo `glab config --local` is not
+  supported. Git fetch/push need no env var (the helper is URL-scoped); only `glab` does.
+  **Not yet declarative**: NixMain's `~/.config/git/config` is home-manager-generated and
+  read-only, and NixMain is not configured from this repo, so the helper currently lives
+  in the clone's local `.git/config`. The global entry belongs in NixMain's own config
+  beside its existing `gh auth git-credential` line.
 - **This ADR amends** ADR-0018 and ADR-0020 (their category ban on an in-house forge in
   the deploy path), ADR-0024/ADR-0057 (the cloud un-wedge lane), and ADR-0025 (the
   mirror retires). It extends ADR-0062 (the aarch64 standalone-repo pattern) to a second
