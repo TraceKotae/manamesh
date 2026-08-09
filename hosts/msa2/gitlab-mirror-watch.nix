@@ -25,11 +25,13 @@
 # the target being ahead means someone pushed to the mirror directly, which is just as wrong.
 { config, pkgs, ... }:
 {
-  # Read credential for the TARGET side. `gitlab_mirror_token` is inherited from the push
-  # unit (project access token on manamesh/manamesh); only `ls-remote` uses it now, so it is
-  # over-scoped at `write_repository` — a `read_repository` downgrade is a free follow-up
-  # the next time the sops file is opened. The FORGE side reuses deploy-pull's own read-only
-  # deploy token (hosts/msa2/configuration.nix), so this unit mints no new reach at all.
+  # Read credential for the TARGET side. `gitlab_mirror_token` is the `monorepo-mirror`
+  # project access token on manamesh/manamesh — the same credential the FORGE now pushes the
+  # mirror with (it is embedded in remote-mirror id 3 there), which is why it kept its
+  # `write_repository` scope rather than being downgraded: it is still a push token, this
+  # unit just happens to only read with it. Rotating it therefore has two consumers, noted in
+  # app/gitlab/README.md. The FORGE side reuses deploy-pull's own read-only deploy token
+  # (hosts/msa2/configuration.nix), so this unit mints no new reach at all.
   sops.secrets.gitlab_mirror_token.sopsFile = ../../app/gitlab/secrets.yaml;
 
   systemd.services.gitlab-mirror-watch = {

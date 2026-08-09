@@ -225,7 +225,17 @@ that holds read-only Reporter reach by design (ADR-0033) — so that check would
 forge-write and a github.com credential on the one box whose whole premise is that it can
 only read. The watcher runs instead on msa2, which already holds deploy-grade secrets, and
 mints no new reach at all: it reuses deploy-pull's read-only forge deploy token on one side
-and the retired push token on the other.
+and, on the other, the same `monorepo-mirror` token the forge pushes the mirror with.
+
+**The mirror went live 2026-08-09** as remote-mirror id 3 on `architecture/manamesh`:
+`only_protected_branches: true`, `keep_divergent_refs: false`, target
+`manamesh/manamesh`. Only `main` is protected on the forge, so `main` is the only ref the
+mirror carries — `deploy` does not appear on the target and nothing there needs it. The
+push credential is `monorepo-mirror`, the retiring unit's own token, reused rather than
+replaced: the `Daniel` account is only **Reporter** on the target project (`root` owns it),
+so minting a fresh purpose-named token needs the admin path in `app/gitlab/README.md`, and
+one credential doing exactly the job it was named for beats a duplicate. The cost is a
+two-consumer rotation, recorded there.
 
 ### 9. What GitHub keeps doing — forever
 
