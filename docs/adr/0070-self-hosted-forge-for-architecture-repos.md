@@ -206,6 +206,27 @@ deployed-HEAD to merged-HEAD (both gate-passed; branch-scoped mirroring preserve
 unmerged branch never builds"). That mirrored pushes trigger pipelines on the receiving
 instance is a named unknown, drilled at [[forge-prove-throwaway]].
 
+**The unit's second job survives — as a watcher (2026-08-09).** The push unit also *was*
+the estate's only mirror-health signal: it failed loudly, `health-publisher` counted the
+failed unit, and Gatus paged. Deleting it outright would have removed that signal, and a
+dead mirror is silent by construction — it breaks no deploy, it just stops the image-build
+and pin-bot pipelines (ADR-0017/0031) and starves obsidianai's infra profile (ADR-0034).
+So `hosts/msa2/gitlab-mirror-watch.nix` replaces it: same file, same guards, same loud-
+failure path, minus the push — it compares the forge's `main` to the target's and fails
+only when they stay apart across a full 20-minute window.
+
+The obvious shape — a Gatus check on `GET /projects/:id/remote_mirrors` beside
+`forge-gate-manamesh` — was **rejected on measurement**, not on taste. That endpoint needs
+**Maintainer**: Reporter+`read_api` and Reporter+`api` both return 401, Maintainer+`read_api`
+returns 200. And a Maintainer+`read_api` token on the project reads every project CI/CD
+variable back in plaintext, masking notwithstanding (verified against `RENOVATE_TOKEN` and
+`RENOVATE_GITHUB_COM_TOKEN`). Gatus runs on the rpi5 control node — the outside observer
+that holds read-only Reporter reach by design (ADR-0033) — so that check would have put a
+forge-write and a github.com credential on the one box whose whole premise is that it can
+only read. The watcher runs instead on msa2, which already holds deploy-grade secrets, and
+mints no new reach at all: it reuses deploy-pull's read-only forge deploy token on one side
+and the retired push token on the other.
+
 ### 9. What GitHub keeps doing — forever
 
 The estate stops **hosting** on GitHub. It does not stop **consuming** GitHub: `nixpkgs` is

@@ -21,10 +21,17 @@ read-only.
 
 The monorepo carries secrets, but only as **sops ciphertext** — the dangerous
 plaintext (`*.tfstate` with setup keys, `.env`, age keys) is gitignored and
-never committed. The estate already mirrors the deployed checkout to the private
-GitLab project `manamesh/manamesh` every 5 minutes (ADR-0025,
-`hosts/msa2/gitlab-mirror.nix`), so a fresh clone of that mirror is the safe,
+never committed. The estate already mirrors to the private GitLab project
+`manamesh/manamesh`, so a fresh clone of that mirror is the safe,
 already-maintained surface to expose.
+
+> **Amended 2026-08-09 (ADR-0070 §8).** The mirror was msa2 pushing its *deployed*
+> checkout every 5 minutes; it is now GitLab-native push-mirroring from the forge,
+> carrying *merged* `main`. The profile below reads whatever the mirror holds, so it
+> keeps working untouched — but the "reads the deployed SHA, what is actually
+> running" claim in the Decision no longer holds: it now reads what is merged, which
+> can be ahead of every host between the gate and the next pull. For infra Q&A that
+> is arguably the better view; it is recorded here because it changed silently.
 
 ## Decision
 

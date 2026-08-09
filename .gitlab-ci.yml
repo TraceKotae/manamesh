@@ -1,6 +1,9 @@
-# Monorepo CI for the GitLab MIRROR (ADR-0025). This file is inert on GitHub —
-# only gitlab.manamesh.org/manamesh/manamesh runs it, on every mirror push of
-# the deployed monorepo (hosts/msa2/gitlab-mirror.nix).
+# Monorepo CI for the GitLab MIRROR (ADR-0025). Only gitlab.manamesh.org/manamesh/manamesh
+# runs it, on every mirror push — which since ADR-0070 §8 is GitLab-native push-mirroring
+# from the forge, protected branches only. What that changed: the mirror carries MERGED
+# `main`, not the deployed checkout, so a pipeline here now fires at squash-merge rather
+# than after msa2 had already switched to the sha. Both are gate-passed; nothing about the
+# build itself moved. Mirror health is watched by hosts/msa2/gitlab-mirror-watch.nix.
 #
 # Per ADR-0016, each custom service keeps its own CI in app/<svc>/.gitlab-ci.yml
 # and is include:d here; its jobs gate themselves with rules:changes on the

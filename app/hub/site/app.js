@@ -339,7 +339,7 @@ const TIMERS = {
   // feeding this very panel is the definition of plumbing.
   "netlat.timer": {},
   "health-publisher.timer": {},
-  "gitlab-mirror.timer": {},
+  "gitlab-mirror-watch.timer": {},
   "recording-ingest.timer": {},
   "tts-lane-reporter.timer": {},
   "ytqueue-lane-reporter.timer": {},

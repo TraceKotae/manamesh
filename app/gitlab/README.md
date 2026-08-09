@@ -31,10 +31,15 @@ wildcard, no separate nginx/db container); the host wiring is in `hosts/msa2/ser
 
 ## Monorepo mirror + registry pull (Phase 7, ADR-0025) — DB-side objects
 
-The custom-image pipeline builds from a **one-way mirror** of the monorepo: msa2 pushes its
-deployed checkout to the private project **`manamesh/manamesh`** every 5 min
-(`hosts/msa2/gitlab-mirror.nix`). GitHub stays the only source of truth; never push to the
-mirror directly (the mirror unit will then fail by design — plain push, no force).
+The custom-image pipeline builds from a **one-way mirror** of the monorepo into the private
+project **`manamesh/manamesh`**. Since ADR-0070 §8 the mirror is **GitLab-native
+push-mirroring from the forge** (`architecture/manamesh`, protected branches only) — msa2's
+5-minute push unit is gone. The forge is the source of truth; never push to the mirror
+directly (it diverges silently — the mirror force-updates protected refs, so a direct push
+is simply overwritten, and `hosts/msa2/gitlab-mirror-watch.nix` reds a systemd unit until it
+is). Two consequences of the swap: the mirror carries **merged** `main` rather than the
+deployed checkout, and mirror health now lives in the forge's API instead of in a local
+unit's exit code — which is what the watcher exists to translate back into a page.
 
 Like the runner registration and `auto_devops_enabled=false` above, these are **DB-side**
 objects — captured by the backup, not by git. On a from-scratch rebuild, re-provision
@@ -45,7 +50,7 @@ then **revoke after use** — no admin credential persists):
 | Object | API | Notes |
 |---|---|---|
 | Group `manamesh` + private project `manamesh/manamesh` | `POST /groups`, `POST /projects` | default branch `main` (created by the first mirror push) |
-| Project access token `monorepo-mirror` | `POST /projects/:id/access_tokens` | `write_repository`, access_level 40 (protected `main`); **expires 2027-06-01** — re-mint + re-sops before then; authenticates as the project bot user, not an admin |
+| Project access token `monorepo-mirror` | `POST /projects/:id/access_tokens` | `write_repository`, access_level 40 (protected `main`); **expires 2027-06-01** — re-mint + re-sops before then; authenticates as the project bot user, not an admin. Since ADR-0070 §8 it no longer pushes — the forge's own mirror credential does — and it survives only as the READ side of `hosts/msa2/gitlab-mirror-watch.nix`'s `ls-remote`. Over-scoped for that; downgrade to `read_repository` next time this sops file is opened |
 | Deploy token `msa2-registry-pull` | `POST /projects/:id/deploy_tokens` | `read_registry` only; registry-only identity (no GitLab login); no expiry |
 | Project access token `obsidianai-infra-ro` | `POST /projects/:id/access_tokens` | `read_repository`, access_level 20 (Reporter); obsidianai's READ-ONLY `infra` profile (ADR-0034) — read sibling of the mirror token; **expires ~2027-06**; value sops'd in `app/obsidianai/secrets.yaml` (`obsidianai_infra_read_token`), not here |
 | Project access token `hub-cistats` | `POST /projects/:id/access_tokens` | `read_api`, access_level 20 (Reporter); the hub dashboard's pipeline view (`hosts/msa2/ci-stats.nix`) — the image-build half of every two-phase update, which was otherwise invisible until the train's pin watchdog paged 30 min later. **Expires 2027-08-01**; value sops'd in `secrets/hosts/msa2-cistats.yaml` (`cistats_gitlab_token`), not here. Read-only telemetry over a mirror of already-deployed code |

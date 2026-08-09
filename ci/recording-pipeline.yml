@@ -16,7 +16,10 @@
 #
 # The include resolves at pipeline-creation time against the MIRROR's main —
 # template changes here go live for campaign pipelines only after the mirror
-# syncs (force: `systemctl start gitlab-mirror.service` on msa2).
+# syncs. Since ADR-0070 §8 that sync is GitLab-native and fires on the merge
+# itself, so the wait is seconds; to force it, use the forge's Settings ->
+# Repository -> Mirroring repositories -> Update now (the old escape hatch,
+# `systemctl start gitlab-mirror.service` on msa2, went with the push unit).
 #
 # How a session runs (one job per stage, app/dnd-worker is the tool image —
 # its README documents the stage contract; the repo is the checkpoint store):

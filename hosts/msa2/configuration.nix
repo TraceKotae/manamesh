@@ -7,7 +7,7 @@
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
     ./ci-runner.nix     # build-gate runner (ADR-0024 — SUPERSEDED by ADR-0057; drained below, module removal after the nixci soak)
-    ./gitlab-mirror.nix # one-way monorepo mirror into in-house GitLab (ADR-0025)
+    ./gitlab-mirror-watch.nix # the mirror is GitLab-native now; this only watches it (ADR-0070 §8)
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
     ./nextcloud-webhooks.nix # declarative NC webhooks: Media file events -> the media-rescan doorbell (ADR-0064)
     ./nextcloud-previews.nix # server-side preview providers (images+video, on-demand) for the laptop fleet (ADR-0036)
@@ -143,7 +143,7 @@
   # Split-horizon mesh DNS on the HOST (Phase 7 / ADR-0025): netbird needs a resolver it can
   # program, and with systemd-resolved it pushes ~manamesh.org -> wt0 (the nixmain-proven path).
   # msa2 must resolve registry./gitlab.manamesh.org itself for deploy-time `docker pull` of
-  # custom images and the gitlab-mirror push. Containers are unaffected: dockerd detects the
+  # custom images and the mirror watcher's ls-remote. Containers are unaffected: dockerd detects the
   # 127.0.0.53 stub and hands them the real upstreams (pods never needed mesh DNS).
   services.resolved.enable = true;
   # The hardened (non-root) agent can't program resolved — polkit denies the D-Bus call and

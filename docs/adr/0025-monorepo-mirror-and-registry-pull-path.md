@@ -11,6 +11,11 @@
   triggers, pin-bot, obsidianai's Reporter read — survive untouched, and the registry
   pull path is unaffected. Receiver-side pipeline triggering was proven 2026-08-08
   (forge-prove-throwaway).
+- Amended: 2026-08-09 — the unit retires as a **pusher** only. Its other job, being the
+  estate's sole mirror-health signal, survives as `hosts/msa2/gitlab-mirror-watch.nix`:
+  it compares the forge's `main` to the target's and fails loudly on sustained divergence,
+  so the failed-unit → health-publisher → Gatus path that paged on a rejected push still
+  pages on a dead mirror. Rationale and the rejected Gatus-check alternative: ADR-0070 §8.
 
 ## Context
 
