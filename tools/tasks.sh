@@ -214,7 +214,17 @@ cmd_lint() {
         if [[ -n ${F_BLOCK[$s]} ]]; then
             IFS=', ' read -ra deps <<< "${F_BLOCK[$s]}"
             for v in "${deps[@]}"; do
-                if [[ -n $v ]] && ! exists "$v"; then err "$s: blocked-by '$v' does not exist"; fi
+                if [[ -n $v ]] && ! exists "$v"; then
+                    err "$s: blocked-by '$v' does not exist"
+                # A blocker that has CLOSED is not a blocker, and leaving it in the
+                # front matter makes the board render a ready task as blocked — which
+                # is how a session skips work that is actually next. Only live tasks
+                # gate; clearing this is part of closing the blocker (2026-08-09,
+                # found when forge-manamesh-cutover closed and its dependent still
+                # read as blocked).
+                elif [[ -n $v && ${F_LIVE[$s]} == yes && ${F_LIVE[$v]:-} != yes ]]; then
+                    err "$s: blocked-by '$v' is closed — remove it (the blocker is done)"
+                fi
             done
         fi
 
