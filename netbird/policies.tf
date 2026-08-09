@@ -1054,3 +1054,34 @@ resource "netbird_policy" "srv_acc_forge_tcp" {
     destinations  = [netbird_group.scar_forge.id]
   }
 }
+
+# scar_forge -> scar_gitlab:443 — the forge pod pushes its own mirror to msa2's GitLab
+# (ADR-0070 §8, the forge-train-and-bots swap). This is the FIRST rule anywhere with
+# scar_forge as a SOURCE: until now the forge has only ever been reached, and ADR-0025's
+# mirror ran the other way round — msa2 pushing what it had deployed, under
+# srv_acc_gitlab. Native push-mirroring inverts the direction, so the forge needs its own
+# one-way grant rather than inheriting one. Pod-to-pod, so NO posture check (the
+# scar_gitlab_runner -> scar_gitlab precedent directly above this file's gitlab section);
+# auth is above L4 (a project access token on manamesh/manamesh), and this only opens the
+# path.
+#
+# LANDS FIRST AND ALONE, before anything uses it — the srv_acc_forge pattern from the
+# cutover (groups.tf): mesh reach gets proven while it is not yet load-bearing, so the
+# swap that follows is mirror config only. Nothing changes for the running ADR-0025 unit;
+# the two mirrors must NOT both write manamesh/manamesh:main (the unit pushes deployed-
+# HEAD, the forge would push merged-HEAD, and the unit fails LOUDLY on the resulting
+# non-fast-forward — gitlab-mirror.nix:57), so the unit is deleted before the real target
+# is switched on.
+resource "netbird_policy" "forge_mirror_tcp" {
+  name    = "forge_mirror_tcp"
+  enabled = true
+  rule {
+    name          = "forge-to-gitlab"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["443"]
+    bidirectional = false
+    sources       = [netbird_group.scar_forge.id]
+    destinations  = [netbird_group.scar_gitlab.id]
+  }
+}
