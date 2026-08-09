@@ -32,6 +32,7 @@ resource "netbird_dns_zone" "manamesh" {
     netbird_group.hosts.id,
     netbird_group.acc_gitlab.id,         # GitLab users resolve gitlab/registry.manamesh.org (trusted dev audience)
     netbird_group.scar_gitlab_runner.id, # the CI runner resolves gitlab.manamesh.org (coordinator); it has no A-record of its own
+    netbird_group.scar_forge.id,         # the forge pod resolves gitlab.manamesh.org to push its own mirror (ADR-0070 §8) — same shape as the runner above
     netbird_group.acc_nextcloud.id,      # Nextcloud users resolve nextcloud.manamesh.org (Phase 6)
     netbird_group.acc_craig.id,          # Craig users resolve craig.manamesh.org (Phase 8) — dashboard + DM download links
     netbird_group.acc_dndlog.id,         # campaign-site readers resolve dndlog.manamesh.org (Phase 8 item 2, P4)
