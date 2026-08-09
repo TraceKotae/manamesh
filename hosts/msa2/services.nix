@@ -1252,7 +1252,7 @@
       # server bump left this CLI at v1.3.28 (found + fixed 2026-08-02, the PR that added the
       # manager). The regex matches this line's exact shape; rename the binding and the manager
       # goes blind — keep `kestraImage = "kestra/kestra:vX@sha256:…"` intact.
-      kestraImage = "kestra/kestra:v1.3.30@sha256:6442cd361bdaf317484c282ed45a7529c1d90ae433a17f02cb378fd24362d297";
+      kestraImage = "kestra/kestra:v1.3.31@sha256:dc72aeda0c5216223b55f981b49359cab1a60c9de0d2bb0df5b35edfedd49d58";
     in
     {
       description = "Sync app/kestra-flows -> Kestra `manamesh` namespace (GitOps push)";
