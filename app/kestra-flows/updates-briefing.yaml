@@ -1,11 +1,11 @@
 # updates-briefing (ADR-0049 × ADR-0046, briefing source #3) — the update queue, SPOKEN.
 # Every morning the briefing reads the manamesh update state back to Daniel: outstanding
-# t1/t2 pull requests as hearable sentences ("gitlab ee has a major version bump, 19.2.0 to
+# t1/t2 merge requests as hearable sentences ("gitlab ee has a major version bump, 19.2.0 to
 # 19.3.0"), the still-unticked t2 dashboard queue, what the train will merge on its own, a
 # stopped-train warning, and yesterday's train landings. All PURE CODE — every version number
-# is regex-extracted from Renovate's own PR text (the calendar-agenda rule: prose the LLM
-# speech pass may smooth, numbers it must never invent). Human (non-bot) PRs are deliberately
-# out of scope: this is the update queue, not a PR tracker.
+# is regex-extracted from Renovate's own MR text (the calendar-agenda rule: prose the LLM
+# speech pass may smooth, numbers it must never invent). Human (non-bot) MRs are deliberately
+# out of scope: this is the update queue, not an MR tracker.
 #
 # Timing: 06:37 Europe/Berlin — after calendar-agenda's 06:35 (stagger avoids racing two
 # commits into obsidianbuddy the same minute), ~20 min before the 07:00 scan that triggers
@@ -16,12 +16,15 @@
 # the security stream's staleness must be audible, not silent. Section is OPTIONAL to the
 # assembler: a failed run costs the updates paragraph, never the briefing.
 #
-# Credentials, all pre-existing (zero new plumbing): the train PAT reads PRs (public-egress
-# bridge netns, api.github.com — the update-train precedent); the DASHBOARD read needs
-# Issues:read-only on that PAT — until granted, the flow logs the 403 and simply omits the
-# dashboard paragraph (fail-soft: the PAT gap must not cost the briefing); mailmesh-bot
-# commits the section from the WORKER netns (the calendar-agenda precedent); the KV
-# `update-train-state` (same namespace) supplies stop flag + landing history read-only.
+# Credentials: the forge project access token `kestra-briefing` (id 23 on
+# architecture/manamesh — `read_api`, access_level 20/Reporter, expires 2027-08-01) reads the
+# open MRs and the dashboard issue. Reporter is the ceiling ON PURPOSE and it was measured,
+# not assumed: 200 on `merge_requests` and `issues/1`, **403 on `/variables`** — so this
+# flow cannot read the forge's `RENOVATE_TOKEN` / `RENOVATE_GITHUB_COM_TOKEN`, which a
+# Maintainer token returns in plaintext. The dashboard read stays fail-soft: a lost scope or
+# a missing issue costs the paragraph, never the briefing. mailmesh-bot commits the section
+# from the WORKER netns (the calendar-agenda precedent); the KV `update-train-state` (same
+# namespace) supplies stop flag + landing history read-only.
 id: updates-briefing
 namespace: manamesh
 description: Outstanding update PRs + t2 dashboard queue + train status, spoken -> the morning-report updates section (ADR-0049 x ADR-0046).
@@ -69,14 +72,27 @@ tasks:
     taskRunner:
       type: io.kestra.plugin.scripts.runner.docker.Docker
       host: unix:///run/kestra-exec/podman.sock
-      networkMode: bridge          # public NAT egress to api.github.com, no mesh
+      # ⚠ `bridge` is NOT "public egress, no mesh" — that comment stood here until
+      # 2026-08-10 and was false. Measured twice: a bridge task NATs out of msa2's HOST mesh
+      # identity (2026-08-09, this flow's sandbox probed directly), and it resolves mesh
+      # names too — forge.manamesh.org -> 100.94.117.57, HTTPS with a verifying chain
+      # (2026-08-10). This flow NEEDS that reach now that its API target is mesh-only, so it
+      # is a declared consumer in [[kestra-sandbox-mesh-fence]], not an accident for that
+      # task to fence away silently.
+      networkMode: bridge
       pullPolicy: IF_NOT_PRESENT
       fileHandlingStrategy: VOLUME
     env:
       # secret() returns DECODED plaintext (the update-train tick-#2 lesson)
-      GH_TOKEN: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
-      REPO: "TraceKotae/manamesh"
-      DASH_ISSUE: "3"
+      FORGE_TOKEN: "{{ secret('TRAIN_FORGE_TOKEN') }}"
+      FORGE_PROJECT: "architecture%2Fmanamesh"
+      DASH_ISSUE: "1"
+      # MIGRATION GUARD with a stated expiry — flip to "true" at [[forge-train-attended-run]],
+      # the session where the ported train drains its first forge MR. Until then the train
+      # still reads github.com and cannot see these MRs, so the section must not promise they
+      # merge on their own. Shipping that sentence would replace the lie this port just fixed
+      # with a quieter one.
+      TRAIN_ON_FORGE: "false"
       TRAIN_STATE: "{{ outputs.train_state.value ?? '' }}"
       LAST_SESSION: "{{ outputs.last_session.value ?? '' }}"
       RUN_DATE: "{{ execution.startDate | date('yyyy-MM-dd', timeZone='Europe/Berlin') }}"
@@ -85,20 +101,25 @@ tasks:
       import json, os, re, urllib.error, urllib.request
       from datetime import datetime, timedelta
 
-      REPO = os.environ["REPO"]
-      API = "https://api.github.com"
-      TOK = os.environ["GH_TOKEN"].strip()
+      PROJECT = os.environ["FORGE_PROJECT"]
+      API = "https://forge.manamesh.org/api/v4"
+      TOK = os.environ["FORGE_TOKEN"].strip()
       RUN_DATE = os.environ["RUN_DATE"]
       PREV_DATE = (datetime.strptime(RUN_DATE, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
       ACTION = os.environ.get("COMMIT_ACTION", "create")
-      DASH_ISSUE = os.environ.get("DASH_ISSUE", "3")
+      DASH_ISSUE = os.environ.get("DASH_ISSUE", "1")
+      TRAIN_ON_FORGE = os.environ.get("TRAIN_ON_FORGE", "false").strip().lower() == "true"
+
+      # An empty token reads as "no updates outstanding" — a quiet, plausible briefing that
+      # is simply wrong. Say so instead; `errors:` then pages and the section is absent
+      # rather than falsely reassuring.
+      if not TOK:
+          raise SystemExit("FORGE_TOKEN is empty — refusing to speak an unauthenticated queue")
 
 
-      def gh(path):
-          req = urllib.request.Request(API + path, headers={
-              "Authorization": "Bearer " + TOK,
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28"})
+      def forge(path):
+          req = urllib.request.Request(API + "/projects/" + PROJECT + path,
+                                       headers={"PRIVATE-TOKEN": TOK})
           with urllib.request.urlopen(req, timeout=30) as r:
               return json.load(r)
 
@@ -170,33 +191,40 @@ tasks:
               return "%s has an update to %s" % (name, to)
           return t
 
-      # --- bucket the open PRs by who acts (the ADR-0049 tier table, REST logins verified
-      #     against #540/#549: GitHub-App authors carry the [bot] suffix)
-      BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
+      # --- bucket the open MRs by who acts (the ADR-0049 tier table). Keyed on BRANCH SHAPE,
+      #     not author: on the forge Renovate authenticates as a real account (`renovate`)
+      #     while the pin-bot is a project access token whose username
+      #     (`project_1_bot_<hex>`) EMBEDS ITS TOKEN ID — re-mint the token and an
+      #     author-based match stops matching with nothing red. The branch is the bots' own
+      #     contract and cannot rot that way; ci-stats' retired parse_pulls keyed on it too.
+      BOT_BRANCHES = ("renovate/", "pin/")
       yours, train_q = [], []
-      for p in gh("/repos/%s/pulls?state=open&per_page=100" % REPO):
-          if (p.get("user") or {}).get("login") not in BOTS:
+      for p in forge("/merge_requests?state=opened&per_page=100"):
+          src = p.get("source_branch") or ""
+          if not src.startswith(BOT_BRANCHES):
               continue
-          labels = {l["name"] for l in (p.get("labels") or [])}
-          ph = phrase(p["title"], p.get("body") or "")
+          labels = set(p.get("labels") or [])       # GitLab returns plain strings, not objects
+          ph = phrase(p["title"], p.get("description") or "")
           # ADR-0056: safe (compose-only) t1 rides the train. Branch-suffix heuristic — every
           # build-input group's branch ends "-build-inputs" (renovate groupName slugs), and
           # that class plus update/t1-manual stays human. Prose-grade only: the train itself
           # decides by the real changed-files check, not by branch name.
-          if ("update/t0" in labels or p["head"]["ref"].startswith("pin/")
+          if ("update/t0" in labels or src.startswith("pin/")
                   or ("update/t1" in labels and "update/t1-manual" not in labels
-                      and not p["head"]["ref"].endswith("-build-inputs"))):
+                      and not src.endswith("-build-inputs"))):
               train_q.append(ph)
           else:                                # t2 first (bigger decisions lead), then
               yours.append((0 if "update/t2" in labels else 1, ph))   # build-input t1 / t1-manual
       yours = [ph for _, ph in sorted(yours, key=lambda x: x[0])]
 
       # --- the t2 dashboard queue (Pending Approval only — soaking/scheduled items become
-      #     PRs on their own and would be double-announced). Fail-SOFT: reading an issue
-      #     needs Issues:read-only on the train PAT; until granted this logs and omits.
+      #     MRs on their own and would be double-announced). Renovate writes the same
+      #     `## Pending Approval` + `- [ ] <!-- approve-branch=… -->` shape on GitLab as on
+      #     GitHub (checked on forge issue #1, 2026-08-10), so the parsing below is unchanged.
+      #     Fail-SOFT by design: a lost scope or a missing issue omits the paragraph.
       dash = []
       try:
-          body = gh("/repos/%s/issues/%s" % (REPO, DASH_ISSUE)).get("body") or ""
+          body = forge("/issues/%s" % DASH_ISSUE).get("description") or ""
           m = re.search(r"##\s*Pending Approval\s*\n(.*?)(?:\n##|\Z)", body, re.S)
           for raw in (m.group(1).splitlines() if m else []):
               if "approve-all" in raw:         # the "create all PRs at once" master checkbox
@@ -205,7 +233,8 @@ tasks:
               if lm:
                   dash.append(phrase(lm.group(1).replace("`", "")))
       except urllib.error.HTTPError as e:
-          print("dashboard skipped: HTTP %s (grant Issues:read-only on the train PAT to include it)" % e.code)
+          print("dashboard skipped: HTTP %s on forge issue %s (kestra-briefing token needs "
+                "read_api on architecture/manamesh)" % (e.code, DASH_ISSUE))
 
       # --- train state (stop flag + yesterday's landings)
       state = {}
@@ -230,17 +259,23 @@ tasks:
           paras.append("Heads up: the update train is stopped and waiting for your all-clear — "
                        "nothing merges automatically until the stop flag is cleared.")
       if yours:
-          paras.append("Here are your outstanding pull requests for the manamesh repository. "
+          paras.append("Here are your outstanding merge requests for the manamesh repository. "
                        + sentence(yours))
       else:
-          paras.append("No pull requests are waiting on you in the manamesh repository.")
+          paras.append("No merge requests are waiting on you in the manamesh repository.")
       if dash:
           paras.append("Still unticked on the approval dashboard: " + sentence(dash))
       if train_q:
           n = len(train_q)
-          paras.append("%d train item%s held by the stop flag." % (n, " is" if n == 1 else "s are")
-                       if stopped else
-                       "The train has %d item%s queued to merge on its own." % (n, "" if n == 1 else "s"))
+          if stopped:
+              paras.append("%d train item%s held by the stop flag." % (n, " is" if n == 1 else "s are"))
+          elif not TRAIN_ON_FORGE:
+              paras.append("%d update%s train class, but the train itself has not moved to the "
+                           "forge yet, so %s waiting on you until it has."
+                           % (n, " is" if n == 1 else "s are", "it is" if n == 1 else "they are"))
+          else:
+              paras.append("The train has %d item%s queued to merge on its own."
+                           % (n, "" if n == 1 else "s"))
       if landed_y:
           n = len(landed_y)
           paras.append("Yesterday the train landed %d update%s for you." % (n, "" if n == 1 else "s"))
@@ -298,7 +333,7 @@ tasks:
 
   # A committed section arms the dead-man's-switch (services_updates-briefing, 26h — the
   # calendar-agenda shape). Catches the SILENT absences: flow unscheduled, kestra dead at
-  # 06:37, GitHub/PAT auth rot — a missing section otherwise just drops out of the briefing.
+  # 06:37, forge-token rot — a missing section otherwise just drops out of the briefing.
   - id: heartbeat
     type: io.kestra.plugin.core.http.Request
     uri: "http://100.94.131.135:8080/api/v1/endpoints/services_updates-briefing/external?success=true"

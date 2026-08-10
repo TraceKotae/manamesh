@@ -1144,6 +1144,15 @@
   # (since ADR-0069 it also fires repository_dispatch — Contents:write covers that, verified
   # live 2026-08-06, so the PAT's permission set is unchanged).
   sops.secrets."kestra_train_github_token".sopsFile = ../../app/kestra/secrets.yaml;
+  # The forge half of the same lane (ADR-0070 step 6): project access token `kestra-briefing`
+  # (id 23 on architecture/manamesh — `read_api`, access_level 20/Reporter, expires
+  # 2027-08-01), base64. Rendered below as SECRET_TRAIN_FORGE_TOKEN; consumed by
+  # updates-briefing today and by train-start / update-train as they port. Reporter is the
+  # ceiling ON PURPOSE and it is measured, not assumed: 200 on `merge_requests` and
+  # `issues/1`, **403 on `/projects/1/variables`** — a Maintainer token there returns
+  # RENOVATE_TOKEN and RENOVATE_GITHUB_COM_TOKEN in plaintext, so a read-only flow must
+  # never hold one. The GitHub PAT above stays until update-train ports; do not revoke it here.
+  sops.secrets."kestra_train_forge_token".sopsFile = ../../app/kestra/secrets.yaml;
   # train-start doorbell key pair (ADR-0069) — ONE random value in TWO sops encodings,
   # because the two consumers can't share a form: Kestra's SECRET_* transport must be
   # base64, while the hub's stock-nginx envsubst has no decoder and needs the plaintext
@@ -1167,6 +1176,7 @@
     SECRET_TASKMESH_GATUS_PUSH_TOKEN=${config.sops.placeholder."taskmesh_gatus_push_token"}
     SECRET_GAMES_CONTROL_TOKEN=${config.sops.placeholder."games_control_token_b64"}
     SECRET_TRAIN_GITHUB_TOKEN=${config.sops.placeholder."kestra_train_github_token"}
+    SECRET_TRAIN_FORGE_TOKEN=${config.sops.placeholder."kestra_train_forge_token"}
     SECRET_MAILMESH_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
     SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
     SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}
