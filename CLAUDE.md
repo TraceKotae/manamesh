@@ -76,7 +76,13 @@ hand — and it is never the thing to economize.
   (ADR-0063).
 - Secrets are sops-managed (`nix develop --command sops`). This repo directory is
   Nextcloud-synced: secret plaintext belongs only in the session scratchpad — never here,
-  not even transiently.
+  not even transiently. **`sops` picks `.sops.yaml` by CWD, not by the file's path** — and
+  the devShell that holds `age-plugin-yubikey` is *this* repo's, so editing another repo's
+  secrets (nixci, forgepi) from here silently re-encrypts them to THIS repo's recipients,
+  dropping their host key. `cd` into the target repo AND pass `sops --config <path>` before
+  the subcommand (after it, sops treats it as a positional and ignores it). Always verify
+  the recipient set after writing: `nix flake check` cannot see this, and the box only
+  fails at activation (2026-08-10, caught by a post-encrypt check, not by the gate).
 - Estate hosts have no mesh DNS — from a host, reach mesh services via `curl --resolve` to
   the pod's mesh IP (pattern: `hosts/msa2/kestra-stats.nix`).
 - Architecture changes ship their ADR in the same PR (`docs/adr/`, index in its README).
