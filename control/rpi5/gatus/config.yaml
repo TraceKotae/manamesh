@@ -622,6 +622,47 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
+  # forgepi (2026-08-10) — since the GitHub cutover EVERY estate change ships through this box,
+  # and until now it was the only estate host nothing watched from the INSIDE. The three signals
+  # that existed — services/forge and the two deploy/forge-gate-* rows — are all outside-in HTTP:
+  # they answer "is GitLab answering?", never "is the host healthy?". On 2026-08-10 the box hung
+  # hard for ~54 min, needed a physical power cut, and paused estate deploys throughout
+  # (ADR-0070 §7) — and the estate saw it only as a service red, with no host-level evidence of
+  # any kind. That gap is what this tile closes.
+  #
+  # ⭐ WHAT IT CATCHES THAT NOTHING ELSE DOES: a failed `forgepi-self-update`. The box then stops
+  # converging while GitLab keeps serving happily, so every outside-in probe stays green and
+  # `main` quietly stops reaching the forge's own host. Seen twice in the hour this was built
+  # (transient NetBird-stub DNS: `cache.nixos.org` at 21:11, `gitlab.manamesh.org` at 21:46) —
+  # both self-cleared, and nothing anywhere knew either had happened.
+  #
+  # ⭐ THIS TILE VETOES ESTATE UPDATES, and here that is legitimate in the strongest form
+  # available. The update train's §1 health gate walks every endpoint in this file and parks the
+  # tick on any red (it reads `results`, never `alerts`). forgepi HOSTS THE ORIGIN — a sick
+  # forgepi means nothing can be merged, mirrored or deployed anyway, so parking is correct
+  # behaviour rather than collateral damage. That is the nixci test, met for the same reason.
+  #
+  # 5-minute cadence / 11m heartbeat / inherited thresholds — the msa2+nas+githubpi shape, NOT
+  # nixci's hourly special case. nixci pushes hourly because its predicate is a remote API call
+  # that can flap; everything forgepi's publisher asserts (failed units, root disk, MemAvailable)
+  # is a cheap local read that cannot, so there is no reason to accept nixci's deliberate ~1 h
+  # detection lag on the box the whole estate now ships through.
+  #
+  # Deliberately NOT asserted, so a green tile is never over-read: GitLab's own health (already
+  # probed from outside, which is stronger evidence than the box's opinion of itself — duplicating
+  # it would turn one failure into two pages), and memory PRESSURE (`psi=1` landed only on
+  # 2026-08-10, so there is no baseline; a threshold with a veto over estate updates attached must
+  # not be a guess. forgepi's flight recorder samples PSI every 60 s and a gate can be added here
+  # later on that evidence).
+  - name: forgepi
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 11m          # publisher pushes every ~5m; a >11m gap = host down / publisher wedged
+    alerts:
+      - type: email
+      - type: ntfy
+
   # wallpi — RETIRED 2026-08-02 (was: a receive-only tile, no heartbeat, no alerts). Two reasons,
   # and the second is the load-bearing one:
   #   1) It answered a question the wall answers better. The panel is three metres away; whether
