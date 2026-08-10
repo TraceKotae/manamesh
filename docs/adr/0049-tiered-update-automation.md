@@ -4,7 +4,7 @@
 - Date: 2026-07-21
 - Deciders: Daniel
 - Amends: ADR-0010 (image pinning + Renovate — the "applied deliberately" clause), ADR-0031 (pin-bot — the "nothing auto-merges" consequence)
-- Amended by: ADR-0056 (daily cadence replaces the Friday t0 batches; the train additionally merges deploy-spec-only t1)
+- Amended by: ADR-0056 (daily cadence replaces the Friday t0 batches; the train additionally merges deploy-spec-only t1); ADR-0071 (2026-08-10 — the t2 propose-time tick retires: a press opens every lane, and the t2 gate is the `update/t2` label + the train's absolute veto + a deliberate human merge. The t2 table row's "Dashboard Pending-Approval" reads accordingly; `lockFileMaintenance` carries an explicit `update/t2` label, having ridden the global tick unlabelled before. The dashboard issue remains for overview and the closed-PR/recreate machinery)
 - Extends: ADR-0033 (observability — the push/DMS pattern becomes the update-verification substrate), ADR-0041 (Kestra hosts the train)
 
 ## Context

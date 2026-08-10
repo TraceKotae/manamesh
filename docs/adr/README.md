@@ -52,7 +52,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0046](0046-mailmesh-gmail-automation.md) | mailmesh: Gmail sorting on Kestra + agentic daily digest on the portal | Proposed |
 | [0047](0047-edgewalk-ci-artifact-archive.md) | edgewalk CI artifact archive: Kestra → host folder → Nextcloud external storage | Accepted |
 | [0048](0048-whatsapp-bridge.md) | WhatsApp bridging: mautrix-whatsapp appservice inside the matrix pod | Accepted (amends 0029) |
-| [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Accepted (amends 0010, 0031; amended by 0056) |
+| [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Accepted (amends 0010, 0031; amended by 0056, 0071) |
 | [0050](0050-fable-first-portal-model-policy.md) | Fable-first portal model selection with scoped-usage fallback | Accepted (amends 0030, 0038; amended by 0051) |
 | [0051](0051-per-room-model-selection.md) | Per-room model selection commands + the 95% Fable guard | Accepted (amends 0050) |
 | [0052](0052-foundry-on-demand.md) | Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion | Accepted (amends 0016, 0028, 0045; amended by 0058) |
@@ -73,6 +73,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0067](0067-hub-control-plane.md) | The hub gains a control plane (and it writes to a spoke, not the hub repo) | Accepted |
 | [0068](0068-container-lan-default-deny.md) | Containers are denied private address space — no LAN path, no exception | Accepted |
 | [0069](0069-attended-update-sessions.md) | Attended update sessions — discovery at the button | Accepted (amends 0056, 0066) |
-| [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062) |
+| [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062; amended by 0071) |
+| [0071](0071-touch-driven-update-ownership.md) | Touch-driven updates: one press opens every lane; the forge pair gets an owner | Accepted (amends 0049, 0070; anchors 0069) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

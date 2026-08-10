@@ -1,0 +1,117 @@
+# 71. Touch-driven updates: one press opens every lane, and the forge pair gets an owner
+
+- Status: Accepted
+- Date: 2026-08-10
+- Deciders: Daniel — target: "I want one manual update mechanic — that's the train. […]
+  Train touch → all PRs open, including for other repositories (requires ticked dash
+  right now) → automerge per train rules, attend gitlab etc."
+- Amends: [0049](0049-tiered-update-automation.md) (the t2 propose-time tick retires —
+  the `update/t2` label + the train's veto + a deliberate merge are the whole gate) /
+  [0070](0070-self-hosted-forge-for-architecture-repos.md) (the forge pair — `forgepi` +
+  `nixci` — gains the update owner that ADR left open)
+- Anchors: [0069](0069-attended-update-sessions.md) (press-only discovery — unchanged,
+  and now the one igniter for *both* GitLab instances), 0057/0070 (self-control
+  invariant: the new lane is hosted and gated off the forge)
+
+## Context
+
+The GitHub exit left exactly two repos outside every update mechanism: `manamesh/forgepi`
+(the forge's own box — its `gitlab-ee` pin is the **birth pin**, never bumped, and its
+`flake.lock` has never moved since init) and `manamesh/nixci` (whose `gitlab-runner`
+rides the nixpkgs module default with no override — the sole runner gating **both**
+GitLab instances). Measured 2026-08-10:
+
+- Both servers run **19.2.1-ee in lockstep**; msa2's own runners match at 19.2.1 (that
+  pin is Renovate-t2 in this repo). The nixci runner is **18.11.3 — a full major behind**
+  the servers it gates, outside GitLab's "runner major.minor should stay in sync" policy.
+- The skew is not fixable from stable: **nixpkgs `nixos-26.05` carries gitlab-runner
+  18.11.3; only unstable has 19.1.1.**
+- GitLab requires upgrade stops at x.2/x.5/x.8/x.11 (never cross two at once —
+  `update-guide.md`), and security backports cover only the **current + two previous
+  minors**: quarterly is the hard floor for the server pin.
+- The server↔runner pairing constraint was stated **nowhere durable** — a task file and
+  one commit message ("follows the server"), not an ADR, not machinery.
+- Estate posture (ADR-0069): **zero clock-driven proposers.** Every Renovate run fires
+  from a press; the pin-bot fires from merges. Meanwhile the t2 dashboard tick meant a
+  press opened t0/t1 MRs but t2 items waited for a *second* human action before even
+  existing as MRs — three gates (press, tick, merge-veto) where two carry the safety.
+
+Two shapes were considered for the forge pair and rejected: **full train integration**
+(teach `decide()` a second instance — rejected: the pair's surface is t2-dominated, so
+the train would merge almost nothing there, at the cost of widening a freshly rebuilt and
+soaked flow) and **daily scheduled discovery with attended merges** (rejected by Daniel
+as incoherent: "attended or daily discovery are two things — if we discover daily →
+unattended"; it would also be the estate's first clock proposer, buying freshness the
+press already provides).
+
+## Decision
+
+**One press opens every lane, on both instances; labels — not ticks — are the gate; the
+forge pair automerges below an attend line that keeps `gitlab-ee` human.**
+
+1. **`dependencyDashboardApproval` retires estate-wide.** At a press, every pending
+   update becomes a real MR — majors, the t2 risk list, `lockFileMaintenance` included.
+   The merge gate is unchanged and verified independent: the train merges only labeled
+   `update/t0` / clean `update/t1` (`update-train.yaml` label-allowlist), `update/t2` is
+   its absolute veto, and an unlabeled MR matches no lane and sits. `lockFileMaintenance`
+   gains an explicit `update/t2` label — before this it carried none and the global tick
+   was its only gate. The dashboard issue remains as overview and the
+   closed-PR/recreate-branch machinery; its Pending-Approval section is empty forever by
+   design.
+2. **The forge pair's owner is a second, press-fired Renovate lane against msa2's
+   instance.** `RENOVATE_REPOSITORIES` lists exactly `manamesh/forgepi` +
+   `manamesh/nixci` — no autodiscovery, no schedule; the estate keeps zero clock
+   proposers. Venue: a `renovate` job in the forgepi repo's CI, `tags: [nix]`, so it runs
+   on nixci's fenced runner (`allowed_images` already admits `renovate/renovate*`) —
+   hosted and gated off the forge, per the self-control invariant. Ignition: the train's
+   session opener fires it as a second pipeline-trigger call beside the forge one.
+3. **Automerge below the attend line** (msa2 lane only): lock-file maintenance, digest
+   refreshes, patches, and `gitlab-runner` bumps merge on a green gate
+   (merge-when-pipeline-succeeds). The msa2 bot therefore holds merge rights on exactly
+   those two projects — a deliberate, recorded contrast to the forge bot's
+   Developer-cannot-merge posture. Safety floor: forgepi's self-update refuses any
+   switch that would build heavyweight derivations locally and **fails loudly** into the
+   `hosts_forgepi` tile (chain drilled 2026-08-10); nixci MRs are gated by msa2's
+   untagged lane before merge.
+4. **The attend line is `gitlab-ee` version moves.** They open at the press and wait for
+   Daniel — a server upgrade is a deliberate window (forge briefly down, estate deploys
+   paused, tiles red, stop-walking rules in force). The upgrade runbook ships with the
+   forgepi machinery PR.
+5. **`gitlab-runner` comes from a `nixpkgs-unstable` input in nixci** — the only way to
+   close the major skew (stable's ceiling is 18.11.3). If unstable proves unreliable,
+   pivot then; the skew watcher is the failure signal.
+6. **The pairing becomes an invariant with a tooth**: a skew watcher on msa2 (the
+   `gitlab-mirror-watch` mold — timer → state file → failed unit → health publisher →
+   Gatus → ntfy) with three arms: forge↔msa2 server-version divergence, runner↔server
+   major skew, and forge-behind-upstream (public tag read, consuming-never-hosting §9
+   posture — the arm that still fires when *both* instances rot). Thresholds set at
+   build.
+
+## Consequences
+
+- The t2 decision point moves from "tick to propose" to "merge or don't" — one surface
+  (open MRs) instead of two. The briefing's "still unticked" sentence goes quiet
+  permanently (its parse is fail-soft, measured); pending t2 decisions surface in its
+  open-PR listing instead.
+- The netbird canary-then-fleet interlock degrades from tick-order to **merge-order
+  procedure**: the fleet MR now opens beside the canary's, the train's veto still keeps
+  the machine out of it, and the rule text carries the order. Accepted for one-semantic
+  simplicity.
+- Open t2 MRs rebase on every pump (`rebaseWhen: behind-base-branch`) — accepted cost.
+- The forge pair advances only at presses, like the rest of the estate; the watcher's
+  upstream arm is the guard against silent rot, and the runner override means routine
+  lock bumps now move a gate-critical binary — gated, automerged, watched.
+- Machinery ships as three follow-up changes, each its own PR: **nixci** (unstable
+  override + `renovate.json`), **forgepi** (`renovate.json` + the `renovate` CI job +
+  upgrade runbook + the bot user; the PAT mint on msa2 is Daniel's), **manamesh** (the
+  session opener's second trigger + the skew watcher). Until they land the forge pair's
+  owner remains Daniel by hand — now written down, with this ADR as the plan of record.
+
+## Alternatives considered
+
+- **Full train integration** and **daily scheduled discovery** — rejected above.
+- **Manual cadence + slip signal only** — rejected: "drifting is not an answer" was this
+  decision's opening premise, and prose cadences are how the pair got to never-bumped.
+- **Keeping the tick only for the netbird fleet** (as the ordering interlock) —
+  considered, dropped: one proposal semantic beats a special case; the veto still blocks
+  machine merges, so the interlock's loss is order, not safety.

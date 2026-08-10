@@ -36,6 +36,14 @@
   read-only, and NixMain is not configured from this repo, so the helper currently lives
   in the clone's local `.git/config`. The global entry belongs in NixMain's own config
   beside its existing `gh auth git-credential` line.
+- Amended 2026-08-10 — **the forge pair's update owner is decided**
+  ([ADR-0071](0071-touch-driven-update-ownership.md)): a second, press-fired Renovate
+  lane on msa2's instance covers `manamesh/forgepi` + `manamesh/nixci` — automerge below
+  an attend line that keeps `gitlab-ee` version moves human, `gitlab-runner` from a
+  nixpkgs-unstable override in nixci (stable's ceiling is 18.11.3 against 19.x servers),
+  and a skew watcher enforcing the server↔runner pairing this ADR never stated. Closes
+  the "no bot reaches this GitLab until forge-train-and-bots" interim recorded in the
+  forgepi repo.
 - **This ADR amends** ADR-0018 and ADR-0020 (their category ban on an in-house forge in
   the deploy path), ADR-0024/ADR-0057 (the cloud un-wedge lane), and ADR-0025 (the
   mirror retires). It extends ADR-0062 (the aarch64 standalone-repo pattern) to a second
