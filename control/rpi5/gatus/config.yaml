@@ -560,12 +560,25 @@ external-endpoints:
   # like quiet PR checks, which is indistinguishable from a day nobody opened a PR, while the
   # merge gate — the estate's safety boundary — silently is not running.
   #
-  # The publisher (TraceKotae/nixci, modules/health-publisher.nix) asserts more than disk and
-  # failed-units, because those would call the box healthy while no job is ever picked up: its
-  # runners are EPHEMERAL (re-registering after every job, so "unit active" is noise) and run
-  # Restart=always (so a crashloop never reaches systemd's `failed` state). It asks GitHub
-  # whether at least one runner is online — never a COUNT, which flaps by design as ephemeral
-  # slots cycle (measured 2 of 4, then 4 of 4, minutes apart on 2026-08-04).
+  # ⭐ THIS TILE IS THE ESTATE'S ONLY DETECTOR FOR "GATE BOX UP, NOTHING PICKING UP JOBS", and
+  # the forge-gate rows above say so themselves: they watch VERDICTS, so a pipeline that is never
+  # CLAIMED simply keeps showing the previous green and pages nobody. Post-cutover that failure
+  # pauses estate deploys (ADR-0070 §7), so what this publisher asserts is load-bearing.
+  #
+  # The publisher (manamesh/nixci on msa2's GitLab, modules/health-publisher.nix) therefore
+  # asserts more than disk and failed-units, which would call the box healthy while no job is
+  # ever picked up. Two halves, REPOINTED 2026-08-10 when the GitHub Actions slots retired
+  # (nixci-github-runner-retire) — it used to ask api.github.com whether at least one ephemeral
+  # runner was online:
+  #   - `systemctl is-active gitlab-runner` — one long-lived unit now, and Restart=no (measured),
+  #     so a crash DOES reach `failed`; a clean exit reaches `inactive`, which is why the state is
+  #     asserted rather than left to the failed-units count.
+  #   - `POST /api/v4/runners/verify` against the FORGE with the runner's own auth token — 200
+  #     means reachable, token valid, record alive. No new credential, and no count: a count would
+  #     flap, which at this cadence would park the train.
+  # Deliberately NOT asserted, so a green tile is not over-read: forgepi-gate (msa2's instance is
+  # not in the estate's deploy path, and a veto over updates must fire only for what blocks them),
+  # token expiry in advance, and a runner that is alive and authenticated but wedged mid-poll.
   #
   # ⭐ HOURLY, NOT 5-MINUTELY, AND THE INTERVAL BELOW IS WHY. Read the wallpi retirement note
   # directly below this: every endpoint in this file gates the update train (§1 walks `results`,
