@@ -1,0 +1,132 @@
+# Runbook: operating the update train
+
+**Scope: how to look at the train, stop it, restart it, and read what it says.** The
+*policy* (tiers, who merges what, the button) is `update-guide.md`; the *decisions* are
+ADR-0049/0056/0059/0061/0065/0066/0069/0070. This file is the third thing — the operational
+knowledge that lived only in session context until 2026-08-10, when the first full drive on
+the forge kept re-teaching it.
+
+The train is the Kestra flow `manamesh.update-train`
+(`app/kestra-flows/update-train.yaml`), one Python `decide` task in a podman exec sandbox
+on **msa2**. It merges MRs on `forge.manamesh.org` (project 1), one at a time, and watches
+each one land on the estate before taking the next.
+
+## Reaching it
+
+**Drive everything from msa2** — it is the one estate host with working mesh DNS.
+
+```sh
+ssh root@msa2
+set -a; . /run/secrets/rendered/kestra-stats.env; set +a
+printf 'user = "%s:%s"\n' "$KESTRA_USER" "$KESTRA_PASSWORD" > /tmp/k.cfg
+K() { curl -sS -K /tmp/k.cfg --resolve "$KESTRA_RESOLVE" "https://kestra.manamesh.org/api/v1/main$1"; }
+
+K /executions/search?namespace=manamesh'&'flowId=update-train'&'size=5'&'sort=state.startDate:desc
+K /namespaces/manamesh/kv/update-train-state
+K /flows/manamesh/update-train            # `revision` — see "is my change live?"
+rm -f /tmp/k.cfg                          # do not leave credentials in /tmp
+```
+
+`main` in the path is the **tenant**, not a branch. Trigger a run by hand with
+`curl -X POST …/executions/manamesh/update-train`.
+
+⚠ **msa2 has no `python3` on the non-interactive PATH.** Pipe JSON back to your workstation
+to parse it; do not try to process it on the host.
+
+## The two KV keys
+
+| key | type | meaning |
+|---|---|---|
+| `update-train-state` | STRING holding JSON | everything the train remembers |
+| `update-train-draining` | STRING `"true"`/`"false"` | gates the 5-min drain trigger |
+
+Cadence follows the flag: **anchors** `5,35` (always) and a **drain** poll `*/5` that only
+fires while `update-train-draining` is `"true"`. The brain raises it whenever there is work
+(`inflight`, `foreign`, pending eligible MRs, or a pin debt younger than 30 min) and drops
+it when there is not. `concurrency: limit 1, CANCEL`, so an overrunning tick cancels the
+next one — a CANCELLED execution in the list is normal, not a fault.
+
+Fields inside `update-train-state` worth knowing:
+
+- `stop` — **the remote stop button.** Present and truthy = the train does nothing.
+- `inflight` — the item being chased (`pr`, `sha`, `at`, `soak`, `expect_pin`, `svc`).
+- `foreign` — a `deploy` advance the train did not cause, being verified.
+- `last_deploy` — the last `deploy` sha it has verified.
+- `await_pins` — build-input landings owing a `pin/<svc>`.
+- `held_since` / `held_paged` / `held_noted` — the §2e held-lane episode.
+- `landed` — the last 20 receipts. `platform` — cutover stamp, leave alone.
+
+## ⚠ Writing the KV: the trap that eats state
+
+**Kestra infers a KV entry's type from the request body.** Send a raw JSON *object* with
+`Content-Type: text/plain` and it stores as type **JSON** — then `{{ outputs.state.value }}`
+renders something `json.loads` cannot parse, `decide` reads an **empty state**, and
+silently re-baselines: stop flag gone, cache gone, `last_deploy` reset. `application/json`
+is refused outright (415).
+
+**Send a JSON _string literal_ with `text/plain`, then read it back and assert the type.**
+Build the body as `json.dumps(json.dumps(state))` — the value is a *string that contains*
+JSON:
+
+```sh
+# on your workstation: read, modify, and re-emit as a string literal
+python3 -c "
+import json
+d = json.load(open('state.json'))          # the GET response
+s = json.loads(d['value']); assert d['type'] == 'STRING'
+s.pop('stop', None)                        # ← your edit
+open('body.txt','w').write(json.dumps(json.dumps(s, separators=(',',':'))))"
+# on msa2:
+curl -sS -K /tmp/k.cfg --resolve "$KESTRA_RESOLVE" -X PUT -H 'Content-Type: text/plain' \
+  --data-binary @body.txt ".../kv/update-train-state"
+# then GET it again and assert type == STRING and your field actually changed
+```
+
+Take a backup of the GET response first. The read-back is not optional: this failed
+silently once and cost a stop flag.
+
+## Stopping and restarting
+
+- **Stop:** set `"stop": true` in the state (procedure above), or let the train stop itself
+  — a 90-min landing timeout, or an estate red, parks it and pages.
+- **Restart:** remove `stop`. The next tick re-reads live state; if `deploy` moved while it
+  was stopped, that reads as a foreign advance and the train verifies it before merging
+  anything.
+- **Stopping does not stop the estate.** Hosts still self-pull; only *merging* pauses.
+
+## Is my change to the flow actually live?
+
+A merge to `main` is not a deployed flow. `deploy` fast-forwards, msa2 pulls, and the flow
+syncs into Kestra — **check the revision**, and check for a string only your change has:
+
+```sh
+K /flows/manamesh/update-train   # -> .revision, and grep the decide task's script
+```
+
+## Reading the signals
+
+Receipts go to Matrix (`notify`), pages to ntfy (`alarm`), plus a Gatus heartbeat every
+tick. What you will see:
+
+| signal | meaning |
+|---|---|
+| `🚂 merged !N …` | taken; now chasing the landing |
+| `🚂✅ landed !N … (n min)` | verified on the estate, slot free |
+| `🚂✅ landed (your merges): …` | a foreign advance it verified for you |
+| `🚂⏸️ queue held … behind pin/<svc>` | §2e: nothing else merges until that pin lands |
+| `🚂⚠️ no pin/<svc> N min after …` | the rebuild did not produce a pin — silent-drift risk |
+| `🚂🛑 STOPPED: !N not landed after N min` | stop flag raised, triage in the message |
+
+**A landing takes ~9–10 minutes minimum** and that is not the soak (a flat 5 since
+ADR-0069). The real bar is `deploys_fresh_since()`: every `deploy_<host>` Gatus reporter
+must push *after* the merge. A **foreign** advance can cost far more — see
+[[train-foreign-freshness-anchor]], because that check anchors to when the train *noticed*,
+not when `deploy` moved, and the deploy poke makes beating it more likely, not less.
+
+## Credentials
+
+`kestra_train_forge_merge` (Maintainer on project 1 — merges) and
+`kestra_train_forge_trigger` (pipeline trigger — the rebase pump), both sops, both rendered
+into the pod env. `secret()` returns **decoded** plaintext; the sops values are base64.
+Project 1 deliberately holds almost no CI variables *because* this token could read them —
+see `ci/forge-gate.yml`'s header for the one exception and why it is safe.

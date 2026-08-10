@@ -1,5 +1,9 @@
 # Applying Updates
 
+**Operating the train itself** — reading its state, stopping it, restarting it, what its
+receipts mean — is [`docs/runbook-update-train.md`](docs/runbook-update-train.md). This file
+is the policy: who merges what, and why.
+
 **Read this before applying any dependency update.** Renovate proposes; you apply, one at a time. This is the repeatable loop and the reasoning behind it. It exists because a session on 2026-07-20 that batched merges and moved fast caused a quarantine, a silent kestra breakage, and several hours of untangling — none of which would have happened one-update-at-a-time.
 
 ## The loop
