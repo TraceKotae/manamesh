@@ -42,7 +42,7 @@ workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
-    # The renovate-dry-run rehearsal's ONLY door (that job's header holds the
+    # The `renovate` job's ONLY door (that job's header holds the
     # reasoning): a web-started pipeline. Isolation comes from `.gate-job` below, NOT
     # from this rule — opening a door here admits every job that has no rules of its
     # own, which is how web pipeline 37 came out with seven jobs instead of one
@@ -82,8 +82,8 @@ variables:
     accept-flake-config = true
 
 # The two REAL gate doors, named once. Every job that has no rules of its own inherits
-# `workflow:` — which now also admits the `web` source for the renovate-dry-run
-# rehearsal, so without this the rehearsal would drag the whole gate into its pipeline.
+# `workflow:` — which now also admits the `web` source for the `renovate` job, so
+# without this a Renovate press would drag the whole gate into its pipeline.
 # Measured, not theorised: web pipeline 37 (2026-08-09) materialised SEVEN jobs when it
 # should have run one. `advance-deploy` was correctly absent — it carries its own
 # main+push rule, so `deploy` was never at risk — but the six unruled jobs all ran.
@@ -95,7 +95,7 @@ variables:
 # to manufacture that.
 #
 # Jobs with their own `rules:` (renovate-validate, kestra-validate, advance-deploy,
-# renovate-dry-run) do NOT extend this — theirs are narrower by design.
+# renovate) do NOT extend this — theirs are narrower by design.
 .gate-job:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -331,35 +331,48 @@ advance-deploy:
   script:
     - git push "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "${CI_COMMIT_SHA}:refs/heads/deploy"
 
-# The Renovate platform=gitlab REHEARSAL ([[forge-train-and-bots]]'s carried item,
-# staged here during the cutover prep so child 9 starts from a record instead of a
-# guess). Renovate's GitHub App auth cannot follow the estate off github.com —
-# `actions/create-github-app-token` is GitHub-only on any forge — so the bot becomes a
-# plain account + PAT (forgepi MR !12 declares it). What this job answers, BEFORE the
-# cutover makes it urgent: does `platform=gitlab` read this repo's renovate.json at
-# all, and what would it open?
+# RENOVATE — LIVE since 2026-08-09 ([[forge-train-and-bots]] step 5). Renovate's GitHub
+# App auth could not follow the estate off github.com (`actions/create-github-app-token`
+# is GitHub-only on any forge), so the bot is a plain account + PAT (forgepi MR !12
+# declares it) and this job replaced .github/workflows/renovate.yml, which was deleted
+# in the same change rather than left looking alive.
 #
-# NOT part of the gate. It runs only from the `web` door above and — since `.gate-job`
-# pinned the six unruled jobs to the two real doors — alone in its pipeline, so
-# `stage:` here is cosmetic. Never gates a merge, never advances `deploy`.
+# It ran as a DRY RUN first (three rehearsals on 2026-08-09; job 388 is the record) and
+# the questions that staging existed to answer came back answered: platform=gitlab reads
+# this repo's renovate.json (`onboarded: true`, `enabled: true`, `result: done`),
+# extracts all six managers — 60 package files, 151 deps — and resolved 34 updates into
+# 8 branches. Nothing about the config needed changing for the platform; only the door
+# did.
 #
-# `allow_failure: true` is belt-and-braces on top of the separate door: a red rehearsal
-# must never be mistakable for a gate verdict.
+# ⭐ NOT part of the gate, and that is what preserves ADR-0069's attendedness. Admitted
+# by the `web` door ALONE — no schedule, no push trigger — so no press means no
+# discovery and no new bot MR, ever, exactly as on GitHub. Since `.gate-job` pinned the
+# six unruled jobs to the two real doors, this also runs alone in its pipeline, so
+# `stage:` is cosmetic. It never gates a merge and never advances `deploy`.
 #
-# CREDENTIAL — the one place this file is not secret-less. The gate's own header claims
+# `allow_failure: true` is belt-and-braces on top of the separate door: a red Renovate
+# run must never be mistakable for a gate verdict.
+#
+# CREDENTIALS — the one place this file is not secret-less. The gate's own header claims
 # zero stored credentials, and that stays TRUE for every automatic path; this manual
 # door needs a token because Renovate's GitLab platform requires `api` scope, and
 # CI_JOB_TOKEN cannot supply it. sops is not an option: the runner never decrypts
 # (secrets decrypt at host activation, ADR-0009). So `RENOVATE_TOKEN` is a MASKED
 # CI/CD variable on architecture/manamesh, set out-of-band, owned by the declarative
-# `renovate` account — Developer, so it cannot merge what it proposes.
+# `renovate` account — Developer, so it CANNOT MERGE what it proposes. That is the same
+# propose-only property the pin-bot got at step 3, and it is platform-enforced here
+# (main is `push: No one` / `merge: Maintainers`), not merely intended.
 #
-# NO github.com credential is wired, DELIBERATELY. Renovate wants one for changelogs
-# and GitHub-hosted datasources (ADR-0070 §9 keeps consuming github.com forever), and
-# without it those lookups hit anonymous rate limits. Whether that degrades a real run
-# is exactly one of the unknowns child 9 has to size — so the first rehearsal runs
-# WITHOUT it and the log becomes the evidence, rather than the question being
-# pre-answered by a credential nobody measured the need for.
+# ⭐ A github.com credential IS wired, and the note that used to sit here saying
+# otherwise was wrong. `RENOVATE_GITHUB_COM_TOKEN` is a second masked+PROTECTED project
+# variable; this job runs on `main`, which is protected, so it injects automatically and
+# Renovate converts it into a global host rule ("hostRules: authentication already set
+# for api.github.com" — job 388, line 1327). It is read-only and consuming-only, exactly
+# what ADR-0070 §9 permits: changelogs and GitHub-hosted datasources, never hosting.
+# Worth stating plainly because the old comment claimed the opposite AND claimed the
+# first rehearsal would measure whether anonymous rate limits hurt — the variable
+# silently disarmed that experiment, so the question was never actually answered. It is
+# not open either: with the credential wired, the lookups simply work.
 #
 # entrypoint [""] for the kestra-validate reason: the image's launcher would swallow
 # the runner's script shell. Fence: nixci's allowed_images admits `renovate/renovate*`
@@ -367,7 +380,7 @@ advance-deploy:
 # containerbase fetches tool binaries on demand over nixci's WAN egress; if the log
 # shows tool-install failures, the `-full` tag is the documented fallback and costs
 # only a re-run of a manual job.
-renovate-dry-run:
+renovate:
   stage: lint
   timeout: 30m
   interruptible: false
@@ -381,13 +394,24 @@ renovate-dry-run:
     RENOVATE_PLATFORM: gitlab
     RENOVATE_ENDPOINT: https://forge.manamesh.org/api/v4/
     RENOVATE_REPOSITORIES: architecture/manamesh
-    RENOVATE_DRY_RUN: full
+    # debug stays on for the first live sessions: this lane is one day old on this
+    # platform, and `info` hides WHY a dependency is parked — the forensics that were
+    # first needed on 2026-07-25. Drop to info once step 6 has driven a full session.
     LOG_LEVEL: debug
   script:
     - |
       if [ -z "${RENOVATE_TOKEN:-}" ]; then
         echo "ERROR: RENOVATE_TOKEN is unset — set the masked CI/CD variable to the"
         echo "       renovate bot's PAT (api scope). Nothing was attempted."
+        exit 1
+      fi
+      # A dry run writes nothing, so a stray RENOVATE_DRY_RUN left in the environment
+      # would look exactly like a healthy live run that happened to find nothing —
+      # silence is the failure mode. Say which one this is, in the log, every time.
+      echo "renovate: LIVE (prConcurrentLimit 3 — the step-5 migration guard; see renovate.json)"
+      if [ -n "${RENOVATE_DRY_RUN:-}" ]; then
+        echo "ERROR: RENOVATE_DRY_RUN=${RENOVATE_DRY_RUN} is set — this job is the LIVE"
+        echo "       lane. Refusing to run silently as a no-op."
         exit 1
       fi
     - renovate

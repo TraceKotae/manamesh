@@ -12,7 +12,11 @@ One update per pass. **Never start the next until the previous has fully landed*
 
 ## How Renovate works now (tiered since 2026-07-21, ADR-0049; safe-t1 since 2026-07-28, ADR-0056; attended sessions since 2026-08-06, ADR-0069)
 
-**Discovery happens at the button, nowhere else.** renovate.yml has no crons and no push trigger: no press → no Renovate run → no new bot PR, ever (wallpi rides the same workflow and is button-paced with it). Pressing — the hub dashboard's "start the train" control, or Execute on `train-start` in the Kestra UI — dispatches one discovery run, waits for it, then raises the train's drain flag: the day's batch opens and lands as **one contiguous session**, then silence. The rebase pump rides *in-flow* now: the train dispatches a fresh Renovate run after every merge it performs (which re-bases the next PR *during* the previous item's soak — mid-session discoveries ride along by design), and after a foreign merge only while a train-class bot PR is stranded behind it. Every update still carries a tier label, and the tier plus the **shape of the diff** decide who does what:
+**Discovery happens at the button, nowhere else.** The `renovate` job in `ci/forge-gate.yml` has no schedule and no push trigger — it is admitted by a web-started pipeline alone: no press → no Renovate run → no new bot MR, ever. That property is ADR-0069's and it survived the forge move unchanged; only the door moved.
+
+> ⚠️ **Between steps 5 and 6 of [[forge-train-and-bots]] the button is a manual one.** Renovate went live on the forge on 2026-08-09, but the train that drains its queue has not ported yet — so **the hub's "start the train" control and `train-start` in the Kestra UI do nothing today** (they dispatch to github.com, which hosts nothing). To run discovery now: **Run pipeline** on `architecture/manamesh` on the forge. And `prConcurrentLimit` is temporarily **3**, so a press opens at most three MRs and lists the rest on the dashboard as held. Both revert at step 6.
+
+Once step 6 lands, pressing — the hub dashboard's control, or Execute on `train-start` — triggers one discovery run, waits for it, then raises the train's drain flag: the day's batch opens and lands as **one contiguous session**, then silence. The rebase pump rides *in-flow*: the train triggers a fresh Renovate run after every merge it performs (which re-bases the next MR *during* the previous item's soak — mid-session discoveries ride along by design), and after a foreign merge only while a train-class bot MR is stranded behind it. Every update still carries a tier label, and the tier plus the **shape of the diff** decide who does what:
 
 | You see | Tier | Who acts |
 |---|---|---|
@@ -28,7 +32,7 @@ One update per pass. **Never start the next until the previous has fully landed*
 - The **morning briefing speaks this queue** every day (~07:15, the `Updates` section — ADR-0046 source #3): your outstanding PRs, the unticked dashboard, what the train handles alone, whether the train is stopped — and, since ADR-0069, **how old the last session is**: with discovery at the button, the digest security stream waits for a press, and its age must be audible instead of silently growing.
 - Version updates soak `minimumReleaseAge: 3 days` before a PR appears (yanked releases usually never arrive at all; the age is evaluated at press time). Digest refreshes are exempt — they're the base-security stream. The Friday `lockFileMaintenance` window is press-time too: the lockfile PR appears at the first session on/after a Friday.
 - Build inputs group **per service, not per dependency** — a fastapi release = one PR per service, each a single rebuild+pin cycle with clean per-service attribution (once also credited with dodging "the 19.2.0 regression" — see the CI caveat below for the 2026-08-05 correction).
-- To open a ticked t2 item's PR: `gh workflow run renovate.yml` (there is no scheduled run to wait for anymore — the manual t2 loop is unchanged, the dispatch is now simply *the* way any PR gets opened).
+- To open a ticked t2 item's MR: **Run pipeline** on `architecture/manamesh` on the forge (replaced `gh workflow run renovate.yml` on 2026-08-09). There is no scheduled run to wait for — the manual t2 loop is unchanged, the press is simply *the* way any MR gets opened.
 - Renovate force-pushes each branch in place, so **PRs never go stale for long** — an out-of-date PR is rebased onto current `main` on the next run (`rebaseWhen: behind-base-branch`, explicit since ADR-0056: the default only rebased on *conflict*, which left behind-main PRs permanently ineligible for the train and starved it its entire first week). Since ADR-0069 "the next run" means: the next in-flow pump, or the next press.
 - ⭐ **Closing a bot PR retires that update for good.** It moves to dashboard #3's *PR Closed (Blocked)* list, which no Renovate run — pressed or pumped — ever revisits. That matters because **rules and labels do not retro-apply to open PRs**, so promoting a dependency to a new tier (kokoro → the solo t1 lane, ADR-0065) means the *existing* PR has to go and come back: close it, then tick its `<!-- recreate-branch=… -->` box so the next run reopens it under the current config. Skip the tick and the dependency silently leaves the update stream — the promotion looks done and nothing ever rides it (2026-08-02, #738 → #752).
 
@@ -37,7 +41,7 @@ Everything below this line is the **t2 loop** (and what the train does, mechaniz
 ## The five steps in detail
 
 ### 1. Renovate PR — pick ONE from the dashboard
-Tick one box on issue #3, run `renovate.yml`, wait for the PR. Choose deliberately: a required security stop before a cosmetic digest refresh. The dashboard no longer orders itself by risk.
+Tick one box on the Dependency Dashboard issue, press Run pipeline on the forge, wait for the MR. Choose deliberately: a required security stop before a cosmetic digest refresh. The dashboard no longer orders itself by risk.
 
 ### 2. Double-check — before merging
 The PR title can hide what the change really is. Check:
