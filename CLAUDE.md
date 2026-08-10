@@ -102,6 +102,24 @@ exactly when the estate is busiest. Ship the replacement signal in the same chan
 plainly that it's missing — a capability nobody can see fail is not finished (2026-08-09,
 five instances in one session). And prove it: make the new signal fire once, on purpose.
 
+**A removal only takes effect where the thing is actually read from.** Deleting a file, a
+variable or a workflow makes it gone in the repo, not gone in the world — a frozen mirror
+keeps running what you deleted, with credentials that still work (2026-08-10:
+`.github/workflows/renovate.yml` was deleted on the forge while github.com's `main` stayed
+frozen at a commit from before it, live and dispatchable). Ask where the thing is READ from
+and check *there*; that question, not the diff, is what says an exit step is finished. The
+mirror image holds too — a capability you switch OFF is a change to what something can do,
+never a cosmetic setting: wallpi's CI looked like an inert flag and was how the box deploys
+(2026-08-10, Gatus red four minutes later).
+
+**Verify the property you actually care about, not the one that is easy to print.** A check
+written to avoid echoing a secret asserted `masked` and `protected` and nothing whatsoever
+about the value — so two live credentials were destroyed by a flag that stored a file *path*
+instead of the file's contents, and a length comparison would have caught it while leaking
+nothing (2026-08-10). When a credential or capability MOVES, the proof belongs BETWEEN the
+create and the delete: create the new one, prove it with a real run, and only then remove the
+old one. Create-then-delete-then-hope is how a reversible move becomes an unrecoverable one.
+
 ## Sessions & the task queue
 
 - **The live queue is `docs/tasks/`** — one file per task, slug = identity, board via
