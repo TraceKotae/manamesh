@@ -414,9 +414,9 @@ renovate:
     RENOVATE_PLATFORM: gitlab
     RENOVATE_ENDPOINT: https://forge.manamesh.org/api/v4/
     RENOVATE_REPOSITORIES: architecture/manamesh
-    # debug stays on for the first live sessions: this lane is one day old on this
-    # platform, and `info` hides WHY a dependency is parked — the forensics that were
-    # first needed on 2026-07-25. Drop to info once step 6 has driven a full session.
+    # Back to info on 2026-08-10: debug was a migration guard for this lane's first live
+    # sessions, and [[forge-train-attended-run]] drove a full one (ten merges), which was
+    # the stated condition for dropping it.
     LOG_LEVEL: info
   script:
     - |
@@ -428,7 +428,7 @@ renovate:
       # A dry run writes nothing, so a stray RENOVATE_DRY_RUN left in the environment
       # would look exactly like a healthy live run that happened to find nothing —
       # silence is the failure mode. Say which one this is, in the log, every time.
-      echo "renovate: LIVE (prConcurrentLimit 3 — the step-5 migration guard; see renovate.json)"
+      echo "renovate: LIVE (prConcurrentLimit $(grep -o '"prConcurrentLimit": *[0-9]*' renovate.json | grep -o '[0-9]*$'), read from renovate.json)"
       if [ -n "${RENOVATE_DRY_RUN:-}" ]; then
         echo "ERROR: RENOVATE_DRY_RUN=${RENOVATE_DRY_RUN} is set — this job is the LIVE"
         echo "       lane. Refusing to run silently as a no-op."
