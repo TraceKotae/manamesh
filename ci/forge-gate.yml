@@ -57,6 +57,18 @@ workflow:
     # would page on every green merge. Post-cutover that page reads "deploys are
     # paused". A separate door cannot do that; a manual job in the gate could.
     - if: $CI_PIPELINE_SOURCE == "web"
+    # The SAME door, for a program. `web` is UI-ONLY — measured 2026-08-09: `glab ci run`
+    # posts to `/projects/:id/pipeline`, which yields `source=api` and is refused outright
+    # ("The pipeline did not run", HTTP 400, no pipeline created). train-start cannot press
+    # a browser button, so ADR-0069's ignition arrives as a pipeline TRIGGER token. Chosen
+    # over admitting `api`: a trigger token authenticates the pipeline start and nothing
+    # else, where an `api`-scoped PAT would also carry every other right that token has.
+    # Isolation is `.gate-job`'s job here exactly as it is for `web` — audited before this
+    # rule landed: every other job either extends `.gate-job` (merge_request_event, or
+    # main+push) or carries its own main+push/MR rule, so `trigger` matches `renovate`
+    # alone. Verify the job COUNT on the first trigger-sourced run anyway; that is what
+    # web pipeline 37 taught, and this is a new door.
+    - if: $CI_PIPELINE_SOURCE == "trigger"
 
 stages: [lint, check, deploy]
 
@@ -385,11 +397,19 @@ renovate:
   timeout: 30m
   interruptible: false
   allow_failure: true
+  # The Actions `concurrency:` group this lane lost in the port, rebuilt. train-start's
+  # header promises a double press is harmless, and on GitHub that held because renovate.yml
+  # serialised its own dispatches. Nothing here did: two presses would start two pipelines,
+  # and `interruptible: false` (correctly) stops auto-cancel from tidying up — so two
+  # Renovate runs would work the same repo at once. `resource_group` serialises them: the
+  # second waits, then runs against the first's result, which is what a second press means.
+  resource_group: renovate
   image:
     name: renovate/renovate:44.15.0@sha256:6fb0345765089a52768fd8e586d2bc3f0f6323b4197396be5615a13ef31b619d
     entrypoint: [""]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "web"      # Daniel, from the forge UI
+    - if: $CI_PIPELINE_SOURCE == "trigger"  # train-start, via the pipeline-trigger token
   variables:
     RENOVATE_PLATFORM: gitlab
     RENOVATE_ENDPOINT: https://forge.manamesh.org/api/v4/

@@ -1153,6 +1153,13 @@
   # RENOVATE_TOKEN and RENOVATE_GITHUB_COM_TOKEN in plaintext, so a read-only flow must
   # never hold one. The GitHub PAT above stays until update-train ports; do not revoke it here.
   sops.secrets."kestra_train_forge_token".sopsFile = ../../app/kestra/secrets.yaml;
+  # ADR-0069's ignition, post-port: a forge PIPELINE TRIGGER token (id 1 on project 1),
+  # base64. Deliberately NOT a PAT — it can start the pipeline `ci/forge-gate.yml` admits
+  # under `source == "trigger"` and carries no API rights whatsoever, so the button cannot
+  # read, write or merge anything even if the flow is wrong. Rendered below as
+  # SECRET_TRAIN_FORGE_TRIGGER; consumed by train-start (and by update-train's `train-pump`
+  # dispatch when it ports).
+  sops.secrets."kestra_train_forge_trigger".sopsFile = ../../app/kestra/secrets.yaml;
   # train-start doorbell key pair (ADR-0069) — ONE random value in TWO sops encodings,
   # because the two consumers can't share a form: Kestra's SECRET_* transport must be
   # base64, while the hub's stock-nginx envsubst has no decoder and needs the plaintext
@@ -1177,6 +1184,7 @@
     SECRET_GAMES_CONTROL_TOKEN=${config.sops.placeholder."games_control_token_b64"}
     SECRET_TRAIN_GITHUB_TOKEN=${config.sops.placeholder."kestra_train_github_token"}
     SECRET_TRAIN_FORGE_TOKEN=${config.sops.placeholder."kestra_train_forge_token"}
+    SECRET_TRAIN_FORGE_TRIGGER=${config.sops.placeholder."kestra_train_forge_trigger"}
     SECRET_MAILMESH_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
     SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
     SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}

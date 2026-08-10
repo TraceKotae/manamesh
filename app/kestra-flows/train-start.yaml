@@ -1,9 +1,15 @@
 # train-start (ADR-0069) — THE BUTTON. One press means "get autoupdatable stuff up to
-# date": dispatch Renovate's discovery run (repository_dispatch `train-session` — the only
-# thing that opens bot PRs since ADR-0069), WAIT for that run to finish, then raise the
+# date": start Renovate's discovery run on the forge (a pipeline-TRIGGER call — the only
+# thing that opens bot MRs since ADR-0069), WAIT for that job to finish, then raise the
 # `update-train-draining` KV so the train's 5-minute drain trigger takes over and lands the
-# batch serially. Order matters: raised before the PRs exist, the first drain tick would
+# batch serially. Order matters: raised before the MRs exist, the first drain tick would
 # find no work and drop the flag again.
+#
+# Ignition moved off `repository_dispatch` on 2026-08-10 (ADR-0070 step 6). Why a trigger
+# token and not the API: `ci/forge-gate.yml`'s renovate door was `web`-only, and **`web` is
+# UI-ONLY** — a program POSTing `/projects/:id/pipeline` gets `source=api` and an outright
+# refusal. The door now also admits `source=trigger`, and a trigger token can start that
+# pipeline and do nothing else.
 #
 # Two ways to press: Execute in the Kestra UI, or the hub dashboard's "start the train"
 # button -> hub nginx appends the webhook key server-side -> this trigger
@@ -16,9 +22,11 @@
 #
 # ⭐ NO `conditions:` on the trigger (Kestra answers non-matching events 409, not 204 —
 # the media-rescan-hook trap) and NO `concurrency:` block (a queued/cancelled execution
-# answers non-2xx to the button). A double press is harmless by construction: two
-# dispatches queue serially under renovate.yml's own concurrency group, the flag raise is
-# idempotent, and the hub button additionally debounces client-side.
+# answers non-2xx to the button). A double press is harmless by construction: the two
+# pipelines' renovate jobs queue serially on `resource_group: renovate` (the forge rebuild
+# of renovate.yml's `concurrency:` group — nothing else replaced it, and `interruptible:
+# false` correctly stops auto-cancel from tidying up), the flag raise is idempotent, and
+# the hub button additionally debounces client-side.
 id: train-start
 namespace: manamesh
 
@@ -28,10 +36,9 @@ triggers:
     key: "{{ secret('TRAIN_START_WEBHOOK_KEY') }}"
 
 tasks:
-  # Dispatch discovery and babysit it: fire `train-session`, watch renovate.yml's
-  # repository_dispatch run to completion, then read the queue for the receipt. Exec
-  # sandbox with PUBLIC egress only (bridge — api.github.com; no mesh): the decide /
-  # updates-briefing mold, same image, same token.
+  # Start discovery and babysit it: trigger the forge's `renovate` job, watch THAT JOB to
+  # completion, then read the queue for the receipt. Exec sandbox on the updates-briefing
+  # mold — same image, same forge read token, and the same measured mesh reach.
   - id: session
     type: io.kestra.plugin.scripts.python.Script
     timeout: PT45M
@@ -39,74 +46,93 @@ tasks:
     taskRunner:
       type: io.kestra.plugin.scripts.runner.docker.Docker
       host: unix:///run/kestra-exec/podman.sock
+      # `bridge` is NOT "public egress, no mesh" — measured 2026-08-09/10: a bridge task
+      # NATs out of msa2's HOST mesh identity AND resolves mesh names, so it reaches
+      # forge.manamesh.org over verified TLS. This flow needs that; it is a declared
+      # consumer in [[kestra-sandbox-mesh-fence]], not an accident to fence away.
       networkMode: bridge
       pullPolicy: IF_NOT_PRESENT
       fileHandlingStrategy: VOLUME
     env:
       # secret() returns the DECODED plaintext (the update-train tick-#2 lesson).
-      GH_TOKEN: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
-      REPO: "TraceKotae/manamesh"
+      # TWO credentials, deliberately split: the trigger token can ONLY start a pipeline
+      # (no API rights at all), the read token can ONLY read (read_api, Reporter). Neither
+      # can merge, which is the property that keeps the button propose-only.
+      TRIGGER_TOKEN: "{{ secret('TRAIN_FORGE_TRIGGER') }}"
+      FORGE_TOKEN: "{{ secret('TRAIN_FORGE_TOKEN') }}"
+      FORGE_PROJECT: "architecture%2Fmanamesh"
+      FORGE_REF: "main"
     script: |
-      import json, os, sys, time, urllib.request, urllib.error
+      import json, os, sys, time, urllib.parse, urllib.request, urllib.error
       from datetime import datetime, timezone
 
-      REPO = os.environ["REPO"]
-      API = "https://api.github.com"
-      TOK = os.environ.get("GH_TOKEN", "").strip()
-      if not TOK:
-          print("train-start: TRAIN_GITHUB_TOKEN is empty — arming incomplete", file=sys.stderr)
+      PROJECT = os.environ["FORGE_PROJECT"]
+      REF = os.environ.get("FORGE_REF", "main")
+      API = "https://forge.manamesh.org/api/v4"
+      TOK = os.environ.get("FORGE_TOKEN", "").strip()
+      TRIG = os.environ.get("TRIGGER_TOKEN", "").strip()
+      if not TOK or not TRIG:
+          which = "TRAIN_FORGE_TOKEN" if not TOK else "TRAIN_FORGE_TRIGGER"
+          print("train-start: %s is empty — arming incomplete" % which, file=sys.stderr)
           sys.exit(1)   # errors: -> Matrix; nothing to dispatch with
 
-      def gh(path, method="GET", body=None):
-          req = urllib.request.Request(API + path, method=method,
-              headers={"Authorization": "Bearer " + TOK,
-                       "Accept": "application/vnd.github+json",
-                       "X-GitHub-Api-Version": "2022-11-28"},
-              data=json.dumps(body).encode() if body is not None else None)
+      def forge(path, method="GET", data=None):
+          req = urllib.request.Request(API + "/projects/" + PROJECT + path, method=method,
+                                       headers={"PRIVATE-TOKEN": TOK},
+                                       data=data)
           with urllib.request.urlopen(req, timeout=30) as r:
               return json.load(r) if r.length != 0 else {}
 
       t0 = datetime.now(timezone.utc)
-      # Contents:write fires this — verified live 2026-08-06 (204 from this pod's own
-      # token, no PAT change needed). The dispatch is the ONLY discovery ignition left:
-      # renovate.yml has no crons and no push trigger since ADR-0069.
-      gh("/repos/%s/dispatches" % REPO, method="POST", body={"event_type": "train-session"})
+      # The trigger token starts the pipeline and can do nothing else. GitLab RETURNS the
+      # pipeline it created, so unlike repository_dispatch (204, no id — which is why the
+      # old code had to hunt for its own run) there is nothing to discover. The door is
+      # `ci/forge-gate.yml`'s `trigger` rule, admitting the `renovate` job alone.
+      req = urllib.request.Request(
+          API + "/projects/" + PROJECT + "/trigger/pipeline", method="POST",
+          data=urllib.parse.urlencode({"token": TRIG, "ref": REF}).encode())
+      with urllib.request.urlopen(req, timeout=30) as r:
+          pipe = json.load(r)
+      pid = pipe["id"]
+      print("train-start: pipeline %s on %s — %s" % (pid, REF, pipe.get("web_url", "")))
 
-      # Wait for THE run this dispatch caused: renovate.yml runs with
-      # event=repository_dispatch created after t0. Client-side filtering — the API's
-      # `created=>=` filter syntax is quirk-prone and a 5-row page is cheap. No run
-      # within ~6 min = the event was dropped (Actions incident class): proceed with an
-      # honest note — anything Renovate DID open still drains, and the next anchor
-      # re-discovers state within 30 min regardless.
-      run, verdict, waited = None, "not observed", 0
+      # ⚠ Poll the JOB, never the pipeline. `renovate` is `allow_failure: true` on purpose —
+      # a Renovate blip must not make main's gate red, because post-cutover that page reads
+      # "deploys are paused". The cost is that a CANCELED or FAILED renovate job still leaves
+      # its pipeline reporting SUCCESS: measured 2026-08-10 on this door's rehearsal, job
+      # canceled at 6.7 s, pipeline `success`. A pipeline-level verdict here would receipt a
+      # healthy attended session that never actually ran discovery.
+      verdict, waited = "not observed", 0
       while waited < 40 * 60:
           time.sleep(20); waited += 20
-          if run is None:
-              cand = gh("/repos/%s/actions/workflows/renovate.yml/runs?per_page=5" % REPO
-                        ).get("workflow_runs", [])
-              run = next((r for r in cand if r.get("event") == "repository_dispatch"
-                          and datetime.fromisoformat(
-                              r["created_at"].replace("Z", "+00:00")) >= t0), None)
-              if run is None and waited >= 6 * 60:
+          jobs = [j for j in forge("/pipelines/%d/jobs" % pid) if j["name"] == "renovate"]
+          if not jobs:
+              # The door admitted the pipeline but not the job — a rules change, not a blip.
+              # Say so honestly rather than waiting out 40 minutes for a job that cannot come.
+              if waited >= 6 * 60:
                   break
               continue
-          run = gh("/repos/%s/actions/runs/%s" % (REPO, run["id"]))
-          if run.get("status") == "completed":
-              verdict = run.get("conclusion") or "completed"
+          st = jobs[0]["status"]
+          if st in ("success", "failed", "canceled", "skipped"):
+              verdict = st
               break
           verdict = "still running"
 
       # Receipt the queue. Prose-grade bucket heuristic (the updates-briefing shape) —
       # the train itself gates by the real changed-files check, never by this.
-      BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
+      # Keyed on BRANCH SHAPE, not author: the pin-bot's forge username embeds its token id
+      # (`project_1_bot_<hex>`), so an author match would stop matching on a re-mint with
+      # nothing red. The updates-briefing port established this and proved it live.
+      BOT_BRANCHES = ("renovate/", "pin/")
       train_q, yours = 0, 0
-      for p in gh("/repos/%s/pulls?state=open&per_page=100" % REPO):
-          if (p.get("user") or {}).get("login") not in BOTS:
+      for p in forge("/merge_requests?state=opened&per_page=100"):
+          src = p.get("source_branch") or ""
+          if not src.startswith(BOT_BRANCHES):
               continue
-          labels = {l["name"] for l in (p.get("labels") or [])}
-          if ("update/t0" in labels or p["head"]["ref"].startswith("pin/")
+          labels = set(p.get("labels") or [])       # GitLab returns plain strings, not objects
+          if ("update/t0" in labels or src.startswith("pin/")
                   or ("update/t1" in labels and "update/t1-manual" not in labels
-                      and not p["head"]["ref"].endswith("-build-inputs"))):
+                      and not src.endswith("-build-inputs"))):
               train_q += 1
           else:
               yours += 1
