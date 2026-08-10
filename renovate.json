@@ -15,7 +15,7 @@
     "docker:pinDigests",
     "helpers:pinGitHubActionDigests"
   ],
-  "enabledManagers": ["nix", "github-actions", "docker-compose", "dockerfile", "pip_requirements", "custom.regex"],
+  "enabledManagers": ["nix", "docker-compose", "dockerfile", "pip_requirements", "custom.regex"],
   "customManagers": [
     {
       "customType": "regex",

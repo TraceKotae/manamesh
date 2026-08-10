@@ -406,7 +406,7 @@ tasks:
       # HERE (len(owners)==1), not assumed from renovate's per-service grouping — the
       # one-service-per-push rule the GitLab 19.2.0 regression demands. Every other
       # service's build inputs stay the human two-phase class.
-      ALLOWED = ("app/", ".github/workflows/", "ci/")   # coarse; image_input is the fine check
+      ALLOWED = ("app/", "ci/")   # coarse; image_input is the fine check (.github/ died 2026-08-10)
       # ADR-0059 trio + ADR-0061 §3: the end-to-end build-input allowlist. Admission ticket =
       # a function-grade Gatus probe (FUNC_PROBE below is the SAME list) — the two-phase loop
       # is machine-owned only where the pin landing can SEE the service misbehaving.

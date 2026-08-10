@@ -7,8 +7,10 @@
 # THIS FILE IS NOW THE AUTHORITY (cutover, 2026-08-09). The soak is over: the mirror
 # unit that fed this instance from GitHub is deleted, `main` here is fed by merged MRs,
 # and `advance-deploy` below is the only thing that fast-forwards the `deploy` branch
-# every host converges on. .github/workflows/flake-check.yml still runs on the GitHub
-# copy but nothing consumes its verdict any more — it retires at [[forge-cut-github]].
+# every host converges on. `.github/` is GONE as of 2026-08-10 ([[forge-image-ident]]):
+# its last live workflow ports to the `image-ident` job below, and every workflow on the
+# frozen github.com copy is disabled_manually — deleted here AND unable to run there,
+# because a removal only takes effect where the thing is read from.
 #
 # The consequence to keep in mind when editing: a red gate here PAUSES DEPLOYS estate-
 # wide, and Gatus's forge-gate-manamesh pages exactly that. ADR-0070 §7's recovery is
@@ -33,10 +35,20 @@
 # `nixpkgs#` was a cached convenience; in a container it would fetch UNSTABLE nixpkgs
 # per cold run. The tofu job's pin rationale, made uniform.
 #
-# SECRET-LESS like the Actions gate: nix never decrypts sops (secrets decrypt at host
-# activation, ADR-0009), and advance-deploy pushes with CI_JOB_TOKEN — enabled by the
-# project's ci_push_repository_for_job_token_allowed opt-in (the forge-prove-throwaway
-# drill) — zero stored credentials, GITHUB_TOKEN parity.
+# SECRET-LESS BY DEFAULT, with TWO NAMED EXCEPTIONS. nix never decrypts sops (secrets
+# decrypt at host activation, ADR-0009), and advance-deploy pushes with CI_JOB_TOKEN —
+# enabled by the project's ci_push_repository_for_job_token_allowed opt-in (the
+# forge-prove-throwaway drill). Every gate verdict is still reached with no stored
+# credential. The exceptions, each justified at its job:
+#   * `renovate` — RENOVATE_TOKEN (+ RENOVATE_GITHUB_COM_TOKEN), masked and PROTECTED, on
+#     a MANUAL door only. This was the sole exception until 2026-08-10.
+#   * `image-ident` — IMAGE_IDENT_TOKEN, masked and UNPROTECTED, on the automatic
+#     merge_request_event door. Added 2026-08-10 ([[forge-image-ident]]) after measuring
+#     that CI_JOB_TOKEN cannot post an MR note (401) or read a diff (404). This one is
+#     the real narrowing: an automatic path now carries a credential, and unprotected at
+#     that, because MR pipelines do not run on a protected ref. It is a project-1
+#     Developer token whose whole power is writing a note, and the job that uses it is
+#     allow_failure — but the honest statement is two exceptions, not one.
 
 workflow:
   rules:
@@ -123,6 +135,56 @@ tasks-lint:
   script:
     - nix shell --inputs-from . nixpkgs#gawk --command tools/tasks.sh lint
 
+# image-ident (ADR-0065 roadmap 1, ported from .github/workflows/image-ident.yml on
+# 2026-08-10) — say what a digest bump REALLY is, on the MR itself. The scars: netbird
+# 0.73.2->0.74.7 across 26 pods, and #708's 0.75.0->0.76.1, both wearing digest clothing.
+#
+# INFORMATIONAL, NEVER A GATE — hence allow_failure. An unresolvable digest is an honest
+# verdict, not a failure, and the script exits 0 for it; only plumbing (cannot post the
+# note) exits non-zero, and allow_failure keeps even that a warning. A red merge verdict
+# from this job would pause estate deploys, which is wildly out of proportion to "I could
+# not identify a hex string".
+#
+# THE DIFF COMES FROM GIT, NOT THE API. The GitHub job fetched the PR diff; here the
+# runner already has a checkout, so `git diff` produces it. GIT_DEPTH: 0 because the
+# default shallow clone need not contain CI_MERGE_REQUEST_DIFF_BASE_SHA — the repo is
+# ~6 MB, so a full clone is cheaper than the class of bug where a deep MR silently
+# reports nothing.
+#
+# CREDENTIALS — this file's second exception, and the header's claim is amended to match
+# rather than quietly stretched. Measured 2026-08-10 on this exact door: CI_JOB_TOKEN gets
+# 404 on /merge_requests/:iid/changes and 401 on posting a note, so a token is
+# unavoidable. IMAGE_IDENT_TOKEN is a project-1 access token, Developer, `api` scope,
+# masked and deliberately UNPROTECTED — merge-request pipelines run on
+# refs/merge-requests/*, which is not a protected ref, so the protected RENOVATE_TOKEN
+# pattern would simply never inject here. Project-scoped rather than group-scoped on
+# purpose: unprotected at group level would hand it to architecture/wallpi's CI too.
+# It is strictly weaker than the train's Maintainer token, so "project 1 holds zero CI
+# variables" (which exists to keep Renovate's tokens away from that Maintainer token)
+# buys nothing by excluding it.
+image-ident:
+  stage: lint
+  timeout: 10m
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "app/**/compose.yaml"
+        - "app/**/Dockerfile"
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - |
+      if [ -z "${IMAGE_IDENT_TOKEN:-}" ]; then
+        echo "ERROR: IMAGE_IDENT_TOKEN is unset — set the masked, UNPROTECTED CI/CD"
+        echo "       variable on project 1 to a Developer project access token (api)."
+        echo "       Nothing was attempted; no verdict was computed or posted."
+        exit 1
+      fi
+    - |
+      git diff "${CI_MERGE_REQUEST_DIFF_BASE_SHA}...HEAD" -- 'app/**/compose.yaml' 'app/**/Dockerfile' \
+        | nix shell --inputs-from . nixpkgs#python3 --command python3 ci/image-ident.py --mr "$CI_MERGE_REQUEST_IID"
+
 # ADR-0009's stated guard: every file at a sops-managed path must BE ciphertext —
 # a top-level `sops:` block AND ENC[ payloads — before it can reach `deploy`.
 # Plain for-loop, not process substitution: the estate has no spaces in tracked
@@ -188,8 +250,8 @@ needs-lint:
       fi
       echo "fixture correctly rejected"
 
-# renovate.json's gate (the Actions twin is .github/workflows/renovate-config.yml,
-# whose header holds the full reasoning): the config is consumed by the Renovate run,
+# renovate.json's gate (its reasoning came from the retired Actions twin
+# .github/workflows/renovate-config.yml): the config is consumed by the Renovate run,
 # never by a host, so nothing else in either gate reads it and a malformed file fails
 # SILENTLY — discovery just stops opening PRs. Measured teeth: unknown options, wrong
 # types and unbalanced groups in customManagers matchStrings all red; the second run
@@ -227,7 +289,7 @@ renovate-validate:
 
 # The kestra flow-validation gate (ADR-0041), ported per the 2026-08-08 port
 # decisions (forge-manamesh-gate log): job-runs-IN-the-image — the Actions twin
-# (.github/workflows/kestra-flows.yml) only `docker run`s because that runner
+# (the retired .github/workflows/kestra-flows.yml) only `docker run`s because that runner
 # executes on the host shell; this runner is docker-executor with no socket, so
 # `image:` IS the container. Two Actions properties translate, not transfer:
 #   * the pin cannot be READ from compose.yaml (image: is static YAML) — the job

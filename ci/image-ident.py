@@ -24,11 +24,19 @@ Registries: docker.io + ghcr.io (anonymous pull tokens). Others report unresolva
 
 Modes:
   git diff … | ci/image-ident.py            # markdown report to stdout (local use)
-  ci/image-ident.py --pr N                  # fetch the PR diff from the GitHub API and
-                                            # upsert ONE sticky comment (marker-keyed);
-                                            # needs GH_TOKEN + GITHUB_REPOSITORY.
-Resolution failures never exit non-zero in --pr mode (the comment is informational,
-never a gate); plumbing failures (cannot post the comment) do.
+  git diff … | ci/image-ident.py --mr N     # the same report, upserted as ONE sticky
+                                            # NOTE (marker-keyed) on forge MR N; needs
+                                            # IMAGE_IDENT_TOKEN, plus CI_API_V4_URL and
+                                            # CI_PROJECT_ID when running in CI.
+Resolution failures never exit non-zero in --mr mode (the note is informational, never a
+gate); plumbing failures (cannot post the note) do — and the gate job carries
+allow_failure so even that is a warning, never a merge verdict.
+
+BOTH modes read the diff from stdin. The GitHub port fetched it from the API; the forge
+port does not, because it does not have to — the runner has a checkout, so git produces
+the diff locally. That also sidesteps a measured limit: CI_JOB_TOKEN answers 404 on
+/merge_requests/:iid/changes and 401 on posting a note (2026-08-10), so the API is used
+for exactly one thing here, and the credential it needs is only note-write.
 """
 
 import json
@@ -194,42 +202,45 @@ def report(diff):
     ])
 
 
-def gh(path, token, method="GET", body=None, raw=False):
+def forge(api, token, path, method="GET", body=None):
+    """One project-scoped forge call. `api` already ends at /projects/:id, so a call site
+    cannot accidentally address another project (the update-train convention)."""
     req = urllib.request.Request(
-        "https://api.github.com" + path, method=method,
-        headers={"Authorization": "Bearer " + token,
-                 "Accept": "application/vnd.github.diff" if raw
-                           else "application/vnd.github+json",
-                 "X-GitHub-Api-Version": "2022-11-28"},
+        api + path, method=method,
+        headers={"PRIVATE-TOKEN": token, "Content-Type": "application/json"},
         data=json.dumps(body).encode() if body is not None else None)
     with urllib.request.urlopen(req, timeout=30) as r:
         data = r.read()
-    return data.decode() if raw else (json.loads(data) if data else {})
+    return json.loads(data) if data.strip() else {}
 
 
 def main():
-    if "--pr" in sys.argv:
-        pr = int(sys.argv[sys.argv.index("--pr") + 1])
-        token = os.environ["GH_TOKEN"]
-        repo = os.environ["GITHUB_REPOSITORY"]
-        diff = gh("/repos/%s/pulls/%d" % (repo, pr), token, raw=True)
-        body = report(diff)
-        if body is None:
-            print("no compared digest pairs in this diff — nothing to say")
-            return
-        existing = next((c for c in gh("/repos/%s/issues/%d/comments?per_page=100"
-                                       % (repo, pr), token)
-                         if MARKER in (c.get("body") or "")), None)
-        if existing:
-            gh("/repos/%s/issues/comments/%d" % (repo, existing["id"]), token,
-               method="PATCH", body={"body": body})
-        else:
-            gh("/repos/%s/issues/%d/comments" % (repo, pr), token,
-               method="POST", body={"body": body})
-        print(body)
-    else:
-        body = report(sys.stdin.read())
+    body = report(sys.stdin.read())
+    if "--mr" not in sys.argv:
         print(body if body else "no compared digest pairs found")
+        return
+    iid = int(sys.argv[sys.argv.index("--mr") + 1])
+    if body is None:
+        # Not silence-by-accident: the path filter fires on any compose/Dockerfile edit,
+        # and most of those carry no compared digest pair at all. Say so in the log.
+        print("no compared digest pairs in this diff — nothing to say")
+        return
+    api = "%s/projects/%s" % (os.environ.get("CI_API_V4_URL",
+                                             "https://forge.manamesh.org/api/v4"),
+                              os.environ.get("CI_PROJECT_ID", "1"))
+    token = os.environ["IMAGE_IDENT_TOKEN"]
+    # Marker-keyed upsert, the sticky-comment property carried over: a Renovate force-push
+    # re-runs this job, and the verdict must REPLACE its predecessor rather than stack.
+    existing = next((n for n in forge(api, token,
+                                      "/merge_requests/%d/notes?per_page=100" % iid)
+                     if MARKER in (n.get("body") or "")), None)
+    if existing:
+        forge(api, token, "/merge_requests/%d/notes/%d" % (iid, existing["id"]),
+              method="PUT", body={"body": body})
+    else:
+        forge(api, token, "/merge_requests/%d/notes" % iid,
+              method="POST", body={"body": body})
+    print(body)
 
 
 if __name__ == "__main__":
