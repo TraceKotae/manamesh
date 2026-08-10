@@ -12,11 +12,11 @@
 # follow-up the pins-first rank completes). One merge per tick, never two in flight. Any
 # failure or a 90-min landing timeout sets a STOP FLAG (KV) + ntfy — the train never limps
 # past a problem.
-# PINS ARE NOT STRANDED IN THE FIRST PLACE (2026-08-10, Daniel — 2e): while a build-input
-# landing owes a pin/<svc>, the ONLY thing the train will merge is a pin that settles that
-# debt, so main cannot move out from under a pin cut at build time. This forge merges `ff`
-# only, which makes a behind-main pin unmergeable rather than merely stale, and nothing
-# re-bases pin/* on its own. The rebase in 4 is therefore RECOVERY ONLY — for the one
+# PINS ARE NOT STRANDED IN THE FIRST PLACE (2026-08-10, Daniel — 2e): while a pin/<svc> is
+# owed by a build-input landing OR open and not yet landed, the ONLY thing the train will
+# merge is a pin, so main cannot move out from under a pin cut at build time. This forge
+# merges `ff` only, which makes a behind-main pin unmergeable rather than merely stale, and
+# nothing re-bases pin/* on its own. The rebase in 4 is therefore RECOVERY ONLY — for the one
 # remaining way to strand a pin, a hand-merge while the debt is open.
 #
 # The gate is deliberately POST-DEPLOY: a green flake-check cannot vouch for a digest (nix
@@ -827,9 +827,36 @@ tasks:
       #     watchdog above pages and the note below says the queue is parked. Once per episode:
       #     a held lane is a state, and a state that re-announces itself every 5 minutes is
       #     noise the red-episode rule already taught us to avoid.
-      held_by_pins = {w["svc"] for w in (state.get("await_pins") or [])}
+      # 2d settles a debt the moment a pin/<svc> BRANCH EXISTS — the right question for the
+      # watchdog, whose job is "did the rebuild produce a pin at all?". It is the WRONG
+      # question for this hold: a pin that is open but not yet mergeable (gate still running,
+      # or red) needs main to stand still just as much as one not yet cut, and clearing the
+      # debt on mere existence hands the lane back at exactly that moment. Measured on the
+      # first real drain (2026-08-10, ten merges): every debt was settled by 2d within 49-86 s
+      # of its merge, so this hold NEVER ONCE ENGAGED — pins ranking "0-pin" was the only
+      # thing keeping main still, and a pin whose gate was slower than the t1 behind it would
+      # have stranded on the ff-only forge exactly as 2e was written to prevent. So read both
+      # halves of the invariant: a pin OWED (not cut yet) and a pin OPEN (cut, not landed).
+      open_pin_svcs = {(p.get("source_branch") or "")[len("pin/"):]
+                       for p in mrs if (p.get("source_branch") or "").startswith("pin/")}
+      held_by_pins = {w["svc"] for w in (state.get("await_pins") or [])} | open_pin_svcs
       if not held_by_pins:
-          state.pop("held_noted", None)
+          for _k in ("held_noted", "held_since", "held_paged"):
+              state.pop(_k, None)
+      else:
+          # The widened hold BUYS a new silent-park mode, so it ships its own signal in the
+          # same change: 2d pages for a MISSING pin, never a STUCK one, and a pin whose gate
+          # never goes green would now park the whole queue with nothing saying so. Page once
+          # at the same threshold. (The healthy window cannot reach it: while the build-input
+          # is in flight the chase in 2 exits before this point, so held_since is only ever
+          # stamped on a tick that actually falls through to merge.)
+          state.setdefault("held_since", NOW.isoformat())
+          held_min = (NOW - datetime.fromisoformat(state["held_since"])).total_seconds() / 60
+          if held_min > PIN_WAIT_MIN and not state.get("held_paged"):
+              state["held_paged"] = True
+              alarms.append("update-train: queue held %d min by pin/%s — the pin is open but "
+                            "not merging; check its gate, nothing else merges until it does"
+                            % (held_min, ", ".join(sorted(held_by_pins))))
 
       # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
       if not in_merge_window(NOW.hour):
@@ -884,7 +911,7 @@ tasks:
           if len(settling) < len(ranked) and not state.get("held_noted"):
               state["held_noted"] = True
               n_held = len(ranked) - len(settling)
-              notes.append("🚂⏸️ queue held: %d item%s behind the pin owed for %s — the "
+              notes.append("🚂⏸️ queue held: %d item%s behind pin/%s — the "
                            "train stops advancing main until it lands, because an ff-merge "
                            "forge cannot merge a pin that main has moved past"
                            % (n_held, " waits" if n_held == 1 else "s wait",

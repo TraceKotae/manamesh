@@ -417,7 +417,7 @@ renovate:
     # debug stays on for the first live sessions: this lane is one day old on this
     # platform, and `info` hides WHY a dependency is parked — the forensics that were
     # first needed on 2026-07-25. Drop to info once step 6 has driven a full session.
-    LOG_LEVEL: debug
+    LOG_LEVEL: info
   script:
     - |
       if [ -z "${RENOVATE_TOKEN:-}" ]; then

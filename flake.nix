@@ -168,6 +168,13 @@
           packages = with pkgs; [ sops age ssh-to-age age-plugin-yubikey jq ];
           shellHook = ''
             git config --local core.hooksPath .githooks 2>/dev/null || true
+            # The estate runs TWO GitLabs — forgepi's forge.manamesh.org (this repo's origin,
+            # ADR-0070) and msa2's gitlab.manamesh.org (which hosts manamesh/forgepi). glab
+            # does NOT infer the host from the git remote; it uses its configured default, so
+            # a bare `glab api projects/1/...` here answered from msa2 (2026-08-10). It failed
+            # loudly only because project 1 does not exist there — a matching id would have
+            # answered from the wrong instance, and `glab mr merge` would have merged on it.
+            export GITLAB_HOST=forge.manamesh.org
           '';
         };
     };

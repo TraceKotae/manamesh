@@ -62,9 +62,9 @@
   "separateMultipleMajor": true,
   "dependencyDashboard": true,
   "dependencyDashboardApproval": true,
-  "dependencyDashboardHeader": "This dashboard is the **t2 risk queue** — if it is here, it is yours (ADR-0049).\n\n> ⚠️ **`prConcurrentLimit` is 3, not 0 — a migration guard, not a policy.** It was set for Renovate's first live run on the forge ([[forge-train-and-bots]] step 5, 2026-08-09) so a bad first run costs 3 stray MRs instead of 8; closing a bot MR retires that update permanently, so a small mess is a cheap one. **Remove it at step 6**, when the train can drain the queue again. Anything held back by it is listed on this dashboard — held, never dropped.",
+  "dependencyDashboardHeader": "This dashboard is the **t2 risk queue** — if it is here, it is yours (ADR-0049).",
   "prHourlyLimit": 0,
-  "prConcurrentLimit": 3,
+  "prConcurrentLimit": 0,
   "rebaseWhen": "behind-base-branch",
   "labels": ["dependencies"],
   "lockFileMaintenance": {

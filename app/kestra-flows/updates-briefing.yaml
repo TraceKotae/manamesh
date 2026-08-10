@@ -87,12 +87,11 @@ tasks:
       FORGE_TOKEN: "{{ secret('TRAIN_FORGE_TOKEN') }}"
       FORGE_PROJECT: "architecture%2Fmanamesh"
       DASH_ISSUE: "1"
-      # MIGRATION GUARD with a stated expiry — flip to "true" at [[forge-train-attended-run]],
-      # the session where the ported train drains its first forge MR. Until then the train
-      # still reads github.com and cannot see these MRs, so the section must not promise they
-      # merge on their own. Shipping that sentence would replace the lie this port just fixed
-      # with a quieter one.
-      TRAIN_ON_FORGE: "false"
+      # True since 2026-08-10: [[forge-train-attended-run]] drained ten forge MRs end to end
+      # (six train-class updates + four pin/<svc>), so the section may promise again that
+      # train-class items merge on their own. It was a migration guard with a stated expiry,
+      # and this is the expiry.
+      TRAIN_ON_FORGE: "true"
       TRAIN_STATE: "{{ outputs.train_state.value ?? '' }}"
       LAST_SESSION: "{{ outputs.last_session.value ?? '' }}"
       RUN_DATE: "{{ execution.startDate | date('yyyy-MM-dd', timeZone='Europe/Berlin') }}"
