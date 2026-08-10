@@ -3,28 +3,39 @@
 # One item in flight, ever. Each tick: PREFLIGHT (estate green, no stop flag) -> CHASE the
 # in-flight item (deploy tip carries the merge sha -> EVERY deploy_<host> reporter pushed
 # AFTER it -> all Gatus endpoints green through a soak -> Matrix receipt) -> and once a
-# landing is VERIFIED COMPLETE the same tick FALLS THROUGH to MERGE the next eligible PR
-# (renovate/pinbot author; pin/* branch, update/t0, update/t1 WITHOUT the t1-manual
-# veto — ADR-0056 — or t1-manual itself while every game server is STOPPED, ADR-0065;
-# checks green, on the current main, diff deploy-spec-only with ZERO
-# image-input paths — or, ADR-0059, a build-input diff confined to ONE AI-trio service
-# (app/claude | app/claude-usage | app/obsidianai), whose rebuild's pin/<svc> follow-up
-# the pins-first rank completes). One merge per tick, never two in flight. Any failure or a 90-min
-# landing timeout sets a STOP FLAG (KV) + ntfy — the train never limps past a problem.
-# Stranded PINS self-recover (am. #4): a stale pin/* PR gets an update-branch merge
-# commit (never a force-push) and the tick HOLDS; the re-greened pin merges next tick.
+# landing is VERIFIED COMPLETE the same tick FALLS THROUGH to MERGE the next eligible MR
+# (renovate/* or pin/* branch — the bot key is the BRANCH, not an author login; update/t0,
+# update/t1 WITHOUT the t1-manual veto — ADR-0056 — or t1-manual itself while every game
+# server is STOPPED, ADR-0065; gate pipeline green, not behind main, diff deploy-spec-only
+# with ZERO image-input paths — or, ADR-0059, a build-input diff confined to ONE AI-trio
+# service (app/claude | app/claude-usage | app/obsidianai), whose rebuild's pin/<svc>
+# follow-up the pins-first rank completes). One merge per tick, never two in flight. Any
+# failure or a 90-min landing timeout sets a STOP FLAG (KV) + ntfy — the train never limps
+# past a problem.
+# PINS ARE NOT STRANDED IN THE FIRST PLACE (2026-08-10, Daniel — 2e): while a build-input
+# landing owes a pin/<svc>, the ONLY thing the train will merge is a pin that settles that
+# debt, so main cannot move out from under a pin cut at build time. This forge merges `ff`
+# only, which makes a behind-main pin unmergeable rather than merely stale, and nothing
+# re-bases pin/* on its own. The rebase in 4 is therefore RECOVERY ONLY — for the one
+# remaining way to strand a pin, a hand-merge while the debt is open.
 #
 # The gate is deliberately POST-DEPLOY: a green flake-check cannot vouch for a digest (nix
 # never opens compose.yaml — the renovate.json description has the full argument). What this
 # flow trusts instead: the #551 deploy-reporter (converged/quarantined as Gatus pushes), the
 # #553/#554 probe+heartbeat depth, and the serial one-in-flight rule from update-guide.md.
 #
-# ── ARMED 2026-07-21 (the arming PR). Token = the manamesh-train fine-grained PAT in sops
-# (kestra_train_github_token, base64): repo-scoped, Contents RW + Pull requests RW + Workflows
-# RW (t0 batches touch .github/workflows/ — GitHub refuses workflow-file commits, merges
-# included, from a token without it) + Actions RO (the green-gate reads workflow runs; the
-# fine-grained PAT UI offers no Checks permission, hence the Actions API, not check-runs).
-# Renews ~2027-07 alongside the taskmesh token set.
+# ── ARMED 2026-07-21; MOVED TO THE FORGE 2026-08-10 ([[forge-train-brain]], ADR-0070 step 6).
+# TWO credentials now, and the split is the point:
+#   * kestra_train_forge_merge (SECRET_TRAIN_FORGE_MERGE) — the train's OWN project access
+#     token, `api` + Maintainer on architecture/manamesh, because forge `main` is protected
+#     `merge: Maintainers` and merging is this flow's job. It is NOT the Reporter/read_api
+#     TRAIN_FORGE_TOKEN the briefing and train-start hold.
+#   * kestra_train_forge_trigger (SECRET_TRAIN_FORGE_TRIGGER) — the pipeline-trigger token,
+#     zero API rights, used only by pump(). Shared with train-start (ADR-0069).
+# A Maintainer token can read a project's CI/CD variables in plaintext, so the project's two
+# Renovate credentials were moved UP to the `architecture` group in the same change, leaving
+# architecture/manamesh with no CI variables at all for this token to read. The github.com
+# PAT (kestra_train_github_token) is dead here and retires at [[forge-cut-github]].
 # PAUSE = a one-line PR disabling BOTH Schedule triggers (approval-as-code, the gmail-sort
 # precedent), or set the stop flag in the KV `update-train-state` for an immediate remote stop
 # (the stop flag also drops `update-train-draining`, so a stopped train polls anchors only).
@@ -174,9 +185,14 @@ tasks:
       Authorization: "Bearer {{ secret('GAMES_CONTROL_TOKEN') }}"
     allowFailure: true
 
-  # The brain: pure deterministic python in the exec sandbox with PUBLIC egress only (bridge —
-  # api.github.com; no mesh). Emits: state_json (always), notify (Matrix text or ""), alarm
-  # (ntfy text or ""). It MERGES at most one PR per tick via the GitHub API.
+  # The brain: pure deterministic python in the exec sandbox. `bridge` carries BOTH halves it
+  # needs — public egress (docker.io, for §2's version-identity resolution) AND the mesh, so
+  # forge.manamesh.org resolves and answers from here. That second half was measured on
+  # 2026-08-09 ([[kestra-sandbox-mesh-fence]]) and again by the briefing port: the sandbox
+  # resolves mesh NAMES, not merely routes to mesh IPs. The old comment here said "no mesh"
+  # and was written when nothing in this flow needed it.
+  # Emits: state_json (always), notify (Matrix text or ""), alarm (ntfy text or ""). It MERGES
+  # at most one MR per tick via the forge API.
   - id: decide
     type: io.kestra.plugin.scripts.python.Script
     containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
@@ -199,8 +215,17 @@ tasks:
       # secret() returns the DECODED plaintext — the base64 in sops/env is transport encoding
       # only (the taskmesh `Bearer {{ secret(...) }}` precedent; proven by tick #2's
       # "Incorrect padding" when this script double-decoded).
-      GH_TOKEN: "{{ secret('TRAIN_GITHUB_TOKEN') }}"
-      REPO: "TraceKotae/manamesh"
+      #
+      # TWO forge credentials, and the split is deliberate. FORGE_TOKEN is the train's own
+      # project access token — Maintainer, because merging IS this flow's job and forge `main`
+      # is protected `merge: Maintainers`. It is NOT the `TRAIN_FORGE_TOKEN` the briefing and
+      # train-start hold: that one is Reporter/read_api on purpose, and a read-only flow must
+      # never carry merge rights. TRIGGER_TOKEN is the pipeline-trigger token child 2 wired —
+      # zero API rights, it can only start the `renovate` job — and it is what `pump()` fires.
+      FORGE_TOKEN: "{{ secret('TRAIN_FORGE_MERGE') }}"
+      TRIGGER_TOKEN: "{{ secret('TRAIN_FORGE_TRIGGER') }}"
+      FORGE_PROJECT: "architecture%2Fmanamesh"
+      FORGE_REF: "main"
       MERGE_WINDOW_UTC: "07-02"   # wraps midnight (am. #8) — see in_merge_window()
       LANDING_TIMEOUT_MIN: "90"
       # FLAT 5 since ADR-0069 (Daniel, 2026-08-06; ADR-0066 ran per-class 10/13/13/20).
@@ -217,9 +242,12 @@ tasks:
       import json, os, re, sys, urllib.parse, urllib.request, urllib.error
       from datetime import datetime, timezone
 
-      REPO = os.environ["REPO"]
-      API = "https://api.github.com"
-      TOK = os.environ.get("GH_TOKEN", "").strip()
+      # Project-scoped base: every path below is relative to THIS project, so a call site can
+      # never accidentally address another one. FORGE_PROJECT is URL-encoded already.
+      API = "https://forge.manamesh.org/api/v4/projects/" + os.environ["FORGE_PROJECT"]
+      TOK = os.environ.get("FORGE_TOKEN", "").strip()
+      TRIG = os.environ.get("TRIGGER_TOKEN", "").strip()
+      REF = os.environ.get("FORGE_REF", "main")
       NOW = datetime.now(timezone.utc)
       W_LO, W_HI = (int(x) for x in os.environ["MERGE_WINDOW_UTC"].split("-"))
       def in_merge_window(h):
@@ -228,7 +256,11 @@ tasks:
           return (W_LO <= h < W_HI) if W_LO <= W_HI else (h >= W_LO or h < W_HI)
       TIMEOUT_MIN = int(os.environ["LANDING_TIMEOUT_MIN"])
       PIN_WAIT_MIN = 30   # §1's page threshold — and, since ADR-0069, the drain-hold bound
-      BOTS = ("manamesh-renovate[bot]", "manamesh-pinbot[bot]")
+      # The bot key is the BRANCH SHAPE, not an author login (settled by the briefing port,
+      # 2026-08-10). On the forge the pin-bot authors as `project_1_bot_<hex>` with its token
+      # id baked into the name, so the login changes on every rotation; `renovate/` and `pin/`
+      # are declared in renovate.json and ci/pin-bot respectively, stable, and greppable.
+      BOT_BRANCHES = ("renovate/", "pin/")
       # ADR-0066: per-class soak table; defaults keep the flow alive through a bad env edit.
       _soak_defaults = {"t0": 10, "t1": 13, "pin": 13, "build": 20, "extra": 25}
       try:
@@ -283,22 +315,52 @@ tasks:
           print("::" + json.dumps({"outputs": out}) + "::")
           sys.exit(0)
 
-      def gh(path, method="GET", body=None):
+      def forge(path, method="GET", body=None):
           if DRY and method != "GET":
               print("DRY-RUN suppressed: %s %s %s" % (method, path, json.dumps(body or {})),
                     file=sys.stderr)
-              return {"sha": "0" * 40, "merged": True}
+              return {"squash_commit_sha": "0" * 40, "state": "merged"}
           req = urllib.request.Request(API + path, method=method,
-              headers={"Authorization": "Bearer " + TOK,
-                       "Accept": "application/vnd.github+json",
-                       "X-GitHub-Api-Version": "2022-11-28"},
+              headers={"PRIVATE-TOKEN": TOK, "Content-Type": "application/json"},
               data=json.dumps(body).encode() if body is not None else None)
           try:
+              # Read-then-parse, not `r.length != 0`: GitLab answers 202/204 with an empty or
+              # chunked body on the write paths (rebase), where Content-Length is absent and
+              # the length test would send json.load at nothing.
               with urllib.request.urlopen(req, timeout=30) as r:
-                  return json.load(r) if r.length != 0 else {}
+                  raw = r.read()
+              return json.loads(raw) if raw.strip() else {}
           except urllib.error.HTTPError as e:
-              raise RuntimeError("GitHub %s %s -> HTTP %s: %s"
+              raise RuntimeError("forge %s %s -> HTTP %s: %s"
                                  % (method, path, e.code, e.read()[:200])) from None
+
+      def branch_sha(name):
+          return forge("/repository/branches/" + name)["commit"]["id"]
+
+      def contains(tip, sha):
+          # "does `tip` carry `sha`?" GitLab's compare returns no `status` field, so GitHub's
+          # ahead/identical test becomes a MERGE BASE: tip contains sha exactly when the merge
+          # base of the two IS sha. Brackets stay percent-encoded — the array form is
+          # `refs[]=`, and urllib will not encode them for us.
+          if tip == sha:
+              return True
+          base = forge("/repository/merge_base?refs%%5B%%5D=%s&refs%%5B%%5D=%s"
+                       % (urllib.parse.quote(sha), urllib.parse.quote(tip)))
+          return (base or {}).get("id") == sha
+
+      def open_mrs():
+          return forge("/merge_requests?state=opened&per_page=50")
+
+      def labels_of(p):
+          return set(p.get("labels") or [])   # GitLab sends plain strings, not label objects
+
+      def is_bot(p):
+          return (p.get("source_branch") or "").startswith(BOT_BRANCHES)
+
+      def mr_paths(iid):
+          # /diffs, not the deprecated /changes (which re-sends the whole MR object with it).
+          # `new_path` is GitHub's `filename`; `diff` is its `patch`.
+          return forge("/merge_requests/%d/diffs?per_page=100" % iid)
 
       # ---- ADR-0069: the IN-FLOW pump. renovate.yml lost its push trigger (and its
       # discovery crons — train-start owns those), so the train itself asks Renovate to
@@ -309,11 +371,24 @@ tasks:
       # just merged: it is owed in state and retried at the next tick's start, noted
       # once per episode.
       def pump(why):
-          if not TOK:
+          # Post-port this is a PIPELINE TRIGGER, not a repository_dispatch — that verb is
+          # GitHub-only and has no GitLab equivalent. Same door train-start presses (child 2
+          # proved it: trigger pipeline 133 on `main`, the `renovate` job alone, 108 s) and the
+          # same trigger-scoped token, which can start that job and do nothing else — so even
+          # a wrong pump cannot read, write or merge. `why` stays local: GitHub's client_payload
+          # was never read by renovate.yml either, so sending it would be cargo.
+          if not TRIG:
+              return
+          if DRY:
+              print("DRY-RUN suppressed: pump(%s)" % why, file=sys.stderr)
+              state.pop("pump_owed", None)
               return
           try:
-              gh("/repos/%s/dispatches" % REPO, method="POST",
-                 body={"event_type": "train-pump", "client_payload": {"why": why}})
+              req = urllib.request.Request(
+                  API + "/trigger/pipeline", method="POST",
+                  data=urllib.parse.urlencode({"token": TRIG, "ref": REF}).encode())
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  r.read()
               state.pop("pump_owed", None)
           except Exception as err:
               if not state.get("pump_owed"):
@@ -429,9 +504,9 @@ tasks:
           if len(files) != 1:
               return None
           f = files[0]
-          if not re.fullmatch(r"app/[^/]+/Dockerfile", f.get("filename") or ""):
+          if not re.fullmatch(r"app/[^/]+/Dockerfile", f.get("new_path") or ""):
               return None
-          hunks = _FROM.findall(f.get("patch") or "")
+          hunks = _FROM.findall(f.get("diff") or "")
           olds = [(i, d) for s, i, d in hunks if s == "-"]
           news = [(i, d) for s, i, d in hunks if s == "+"]
           if len(olds) != 1 or len(news) != 1 or olds[0][0] != news[0][0]:
@@ -460,9 +535,13 @@ tasks:
       # ---- 0) hard stops -------------------------------------------------------------------
       if state.get("stop"):
           emit()   # stopped: heartbeat still beats (the flow ran), but the train does nothing
-      if not TOK:
-          emit(alarm="update-train: TRAIN_GITHUB_TOKEN is empty — arming incomplete",
-               draining=False)
+      if not TOK or not TRIG:
+          # Names the one that is actually missing — the two credentials arm different halves
+          # (reads+merge vs. the pump), and "arming incomplete" without a name sent the last
+          # cold pickup looking at the wrong secret.
+          missing = " and ".join(n for n, v in (("TRAIN_FORGE_MERGE", TOK),
+                                                ("TRAIN_FORGE_TRIGGER", TRIG)) if not v)
+          emit(alarm="update-train: %s empty — arming incomplete" % missing, draining=False)
       if state.get("pump_owed"):
           pump(state["pump_owed"])   # ADR-0069: settle an owed dispatch first (idempotent)
 
@@ -531,10 +610,8 @@ tasks:
       if infl:
           merged_at = datetime.fromisoformat(infl["at"])
           age_min = (NOW - merged_at).total_seconds() / 60
-          deploy_sha = gh("/repos/%s/git/ref/heads/deploy" % REPO)["object"]["sha"]
-          carried = deploy_sha == infl["sha"] or gh(
-              "/repos/%s/compare/%s...%s" % (REPO, infl["sha"], deploy_sha)
-          ).get("status") in ("ahead", "identical")
+          deploy_sha = branch_sha("deploy")
+          carried = contains(deploy_sha, infl["sha"])
           # landed = deploy carries it + every deploy_<host> pushed AFTER the merge (am. #3)
           # + the estate stayed green through THIS ITEM'S soak (ADR-0066: the class was
           # decided at merge time and travels on the item — read-compat default for a
@@ -552,7 +629,7 @@ tasks:
               key = FUNC_PROBE[infl["svc"]]
               ep = next((e for e in gatus if e.get("key") == key), None)
               if ep is None:
-                  notes.append("🚂⚠️ FUNC_PROBE key %s absent from gatus — landing #%s on the "
+                  notes.append("🚂⚠️ FUNC_PROBE key %s absent from gatus — landing !%s on the "
                                "standard bar" % (key, infl["pr"]))
               else:
                   fresh = [r for r in (ep.get("results") or []) if r.get("success")
@@ -564,7 +641,7 @@ tasks:
               state["inflight"] = None
               state["landed"] = (state.get("landed") or [])[-19:] + [
                   {"pr": infl["pr"], "title": infl["title"], "at": NOW.isoformat(), "min": round(age_min)}]
-              notes.append("🚂✅ landed #%s %s (%d min)" % (infl["pr"], infl["title"], age_min))
+              notes.append("🚂✅ landed !%s %s (%d min)" % (infl["pr"], infl["title"], age_min))
               if infl.get("expect_pin"):
                   # §1: this build-input landing owes a pin/<svc> from the GitLab rebuild —
                   # arm the watchdog (2d) so a silently-failed rebuild pages instead of drifting
@@ -584,9 +661,9 @@ tasks:
               diag = ("carried=%s stale-reporters=%s deploy=%s — `journalctl -u "
                       "manamesh-deploy-apply` on the stale host is the verdict"
                       % (carried, ",".join(stale) or "none", deploy_sha[:8]))
-              emit(notify="🚂🛑 STOPPED: #%s not landed after %d min — %s — clear the KV stop "
+              emit(notify="🚂🛑 STOPPED: !%s not landed after %d min — %s — clear the KV stop "
                           "flag when resolved" % (infl["pr"], age_min, diag),
-                   alarm="update-train STOPPED: #%s (%s) not landed after %d min — %s"
+                   alarm="update-train STOPPED: !%s (%s) not landed after %d min — %s"
                          % (infl["pr"], infl["title"], age_min, diag))
           else:
               emit()   # still landing (soak / pulls / hosts mid-apply) — the item keeps its slot
@@ -595,7 +672,25 @@ tasks:
       #          without a train merge, hold the exact same bar (estate green through the soak
       #          — we are past the red-check), receipt the landing. This is the t1 "signal from
       #          the train": you merge on your own time, it babysits (2026-07-21 amendment).
-      deploy_sha = gh("/repos/%s/git/ref/heads/deploy" % REPO)["object"]["sha"]
+      deploy_sha = branch_sha("deploy")
+      # PLATFORM CUTOVER (one-shot, stamped). The KV baseline carried across the move is
+      # github.com's frozen `deploy` tip — and the tempting guard, "re-baseline if the forge
+      # has never heard of that sha", DOES NOT WORK: the forge was seeded from github.com
+      # during the ADR-0070 soak, so it knows that commit perfectly well (measured in the
+      # dry-run harness, 2026-08-10 — the guard silently never fired). What 2b would actually
+      # do is read every commit since the cutover as ONE enormous foreign landing, receipt it,
+      # and arm a pin debt for every image_input path in that range — which since 2e would park
+      # the queue on debts no rebuild will ever settle. So: stamp the platform, re-baseline
+      # once, and say so. A genuine history rewrite is deliberately NOT swallowed here — its
+      # compare 404s, the flow goes red, and that is the right kind of loud.
+      if state.get("platform") != "forge":
+          if state.get("last_deploy"):
+              notes.append("🚂🧭 platform cutover — re-baselining `deploy` at %s; the previous "
+                           "baseline %s predates the move to the forge"
+                           % (deploy_sha[:8], state["last_deploy"][:8]))
+          state["platform"] = "forge"
+          state["last_deploy"] = deploy_sha
+          state["foreign"] = None
       last = state.get("last_deploy")
       if last is None:
           state["last_deploy"] = deploy_sha   # first run: baseline silently, no receipt
@@ -610,12 +705,11 @@ tasks:
               # no-unattended-discovery point; with an interrupted batch open, any human
               # merge un-strands it and the anchors finish the session (Daniel's call).
               def _train_class(p):
-                  names = {l["name"] for l in p.get("labels", [])}
-                  return (p["head"]["ref"].startswith("pin/") or "update/t0" in names
+                  names = labels_of(p)
+                  return ((p.get("source_branch") or "").startswith("pin/")
+                          or "update/t0" in names
                           or ("update/t1" in names and "update/t2" not in names))
-              if any(_train_class(p)
-                     for p in gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
-                     if p.get("user", {}).get("login") in BOTS):
+              if any(_train_class(p) for p in open_mrs() if is_bot(p)):
                   pump("foreign-advance")
               emit()   # start this landing's soak clock (a further advance restarts it)
           seen_at = datetime.fromisoformat(f["at"])
@@ -623,8 +717,9 @@ tasks:
           # Foreign landings soak at the standard class — the hand-merge's risk class is
           # unknowable from here, and 13 is Daniel's chosen default (ADR-0066).
           if age >= SOAKS["t1"] and deploys_fresh_since(seen_at):
-              cmp = gh("/repos/%s/compare/%s...%s" % (REPO, last, deploy_sha))
-              all_titles = [c["commit"]["message"].split("\n")[0]
+              cmp = forge("/repository/compare?from=%s&to=%s"
+                          % (urllib.parse.quote(last), urllib.parse.quote(deploy_sha)))
+              all_titles = [c.get("title") or (c.get("message") or "").split("\n")[0]
                             for c in cmp.get("commits", [])]
               titles = all_titles[:6]
               # §1: foreign build-input landings owe pins too — the watchdog is exactly for
@@ -637,8 +732,8 @@ tasks:
               # batch #669+#688). The compare is CUMULATIVE (last verified tip → deploy),
               # so any pin merged before this verification is necessarily in all_titles;
               # same prefix semantics as the §1 settle (pin/tts-app settles tts).
-              owed = {p["filename"].split("/")[1] for p in cmp.get("files", [])
-                      if image_input(p["filename"])}
+              owed = {d["new_path"].split("/")[1] for d in cmp.get("diffs", [])
+                      if image_input(d["new_path"])}
               owed = {s for s in owed
                       if not any(t.startswith("chore(pin): " + s) for t in all_titles)}
               if owed:
@@ -664,7 +759,7 @@ tasks:
       if NOW.hour == W_LO and state.get("summary_date") != today:
           state["summary_date"] = today
           def waits_on_daniel(p):
-              names = {l["name"] for l in p.get("labels", [])}
+              names = labels_of(p)
               if "update/t1-manual" in names:
                   # ADR-0065: with every server stopped the train handles these itself
                   # (possibly this very tick) — only an ONLINE server, or unknown games
@@ -672,13 +767,11 @@ tasks:
                   return not games_all_stopped
               if "update/t1" not in names:
                   return False
-              files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, p["number"]))
-              return not train_ridable([f["filename"] for f in files])
-          waiting = [p for p in gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
-                     if waits_on_daniel(p)]
+              return not train_ridable([d["new_path"] for d in mr_paths(p["iid"])])
+          waiting = [p for p in open_mrs() if waits_on_daniel(p)]
           if waiting:
               notes.append("🚂📋 waiting on you: "
-                           + "; ".join("#%d %s" % (p["number"], p["title"]) for p in waiting[:8]))
+                           + "; ".join("!%d %s" % (p["iid"], p["title"]) for p in waiting[:8]))
               # fall through (am. #3): the daily list no longer costs the first tick its merge
 
       # ---- 2d) pin-arrival watchdog (ADR-0061 §1) ------------------------------------------
@@ -688,15 +781,15 @@ tasks:
       # watchdog NOTHING alarmed (the human lane self-healed by the human noticing; the
       # ADR-0059 trio lane did not). Page ONCE per debt, never stop the train over it, and
       # age entries out at 24 h. Runs on every tick, off-window included — it is a chase
-      # duty, not a merge. `pulls` is fetched here and reused by the merge step (4).
-      pulls = gh("/repos/%s/pulls?state=open&per_page=50" % REPO)
+      # duty, not a merge. `mrs` is fetched here and reused by the merge step (4).
+      mrs = open_mrs()
       awaiting = state.get("await_pins") or []
       if awaiting:
-          open_heads = {p["head"]["ref"] for p in pulls}
+          open_heads = {p.get("source_branch") or "" for p in mrs}
           oldest = min(w["since"] for w in awaiting)
-          recent = [c["commit"]["message"].split("\n")[0]
-                    for c in gh("/repos/%s/commits?since=%s&per_page=30"
-                                % (REPO, oldest)) or []]
+          recent = [c.get("title") or ""
+                    for c in forge("/repository/commits?since=%s&per_page=30"
+                                   % urllib.parse.quote(oldest)) or []]
           keep = []
           for w in awaiting:
               # PREFIX match, not equality: pin/tts-app settles the tts debt, and a
@@ -718,21 +811,43 @@ tasks:
               keep.append(w)
           state["await_pins"] = keep
 
+      # ---- 2e) HOLD THE LANE while a pin is owed (2026-08-10, Daniel) ----------------------
+      # A build-input landing owes a pin/<svc>, and that pin is cut from the sha deployed at
+      # BUILD time. Every merge the train performs while the debt is open moves main out from
+      # under it — and this forge merges `ff` only, so a pin left behind main cannot merge at
+      # all until something rewrites its branch. Nothing does on its own: Renovate manages
+      # renovate/* alone, and the pin-bot re-pushes only on that service's NEXT build (weeks).
+      # So the train simply stops advancing main until the debt settles. Two consequences:
+      #   * the strand the train used to CAUSE is now impossible rather than merely repaired,
+      #     which is why the rebase in 4 is recovery-only — a hand-merge of yours is the one
+      #     remaining way to strand a pin;
+      #   * a rebuild that never produces its pin PARKS the queue. That is the right answer —
+      #     repo and running pod already disagree, and merging on top of that is exactly the
+      #     silent-drift class ADR-0061 §1 exists to stop — but it must not be silent, so the
+      #     watchdog above pages and the note below says the queue is parked. Once per episode:
+      #     a held lane is a state, and a state that re-announces itself every 5 minutes is
+      #     noise the red-episode rule already taught us to avoid.
+      held_by_pins = {w["svc"] for w in (state.get("await_pins") or [])}
+      if not held_by_pins:
+          state.pop("held_noted", None)
+
       # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
       if not in_merge_window(NOW.hour):
           emit()
 
-      # ---- 4) pick the next eligible PR: pins first (they complete an in-flight two-phase
+      # ---- 4) pick the next eligible MR: pins first (they complete an in-flight two-phase
       #         update), then t0 (the security stream), then safe t1; oldest first within a
       #         class (ADR-0056) ------------------------------------------------------------
-      main_sha = gh("/repos/%s/git/ref/heads/main" % REPO)["object"]["sha"]
-      # `pulls` was fetched in 2d (the watchdog shares it) — still this tick's live view.
+      # `mrs` was fetched in 2d (the watchdog shares it) — still this tick's live view. No
+      # main_sha is read here any more: "is this branch behind main?" is a question the forge
+      # answers about the MR itself (diverged_commits_count / detailed_merge_status), and with
+      # merge_method=ff its answer is also the platform's refusal.
 
       def eligible(p):
-          if p.get("user", {}).get("login") not in BOTS:
+          if not is_bot(p):
               return None
-          names = {l["name"] for l in p.get("labels", [])}
-          is_pin = p["head"]["ref"].startswith("pin/")
+          names = labels_of(p)
+          is_pin = (p.get("source_branch") or "").startswith("pin/")
           # t2 is an ABSOLUTE veto — the dashboard tier is Daniel's, never the train's, and
           # a t2 item that also carries update/t1 is a labelling accident, not a promotion.
           # It is one: renovate's addLabels is ADDITIVE, so rule "compose minor/patch = t1"
@@ -759,53 +874,80 @@ tasks:
                   "1-t0" if is_t0 else "2-t1" if is_t1 else "3-t1m")
           return rank + p["created_at"], p
 
-      ranked = sorted(filter(None, (eligible(p) for p in pulls)))
+      ranked = sorted(filter(None, (eligible(p) for p in mrs)))
+      if held_by_pins:
+          # 2e: only a pin that SETTLES an open debt may ride. Prefix match, matching the
+          # watchdog's own semantics — pin/tts-app settles the tts debt.
+          settling = [(r, p) for r, p in ranked
+                      if any((p.get("source_branch") or "").startswith("pin/" + s)
+                             for s in held_by_pins)]
+          if len(settling) < len(ranked) and not state.get("held_noted"):
+              state["held_noted"] = True
+              n_held = len(ranked) - len(settling)
+              notes.append("🚂⏸️ queue held: %d item%s behind the pin owed for %s — the "
+                           "train stops advancing main until it lands, because an ff-merge "
+                           "forge cannot merge a pin that main has moved past"
+                           % (n_held, " waits" if n_held == 1 else "s wait",
+                              ", ".join(sorted(held_by_pins))))
+          ranked = settling
       for _, p in ranked:
-          n = p["number"]
-          is_pin = p["head"]["ref"].startswith("pin/")
-          # on the CURRENT main, checks all green, no conflicts
-          if gh("/repos/%s/compare/%s...%s" % (REPO, main_sha, p["head"]["sha"])
-                ).get("behind_by", 1) != 0:
+          n = p["iid"]
+          is_pin = (p.get("source_branch") or "").startswith("pin/")
+          # Ask the forge whether this can merge rather than re-deriving it: it is the
+          # authority, and with merge_method=ff its verdict IS the refusal we would hit.
+          # diverged_commits_count is null on the LIST endpoint — it needs this per-MR read.
+          mr = forge("/merge_requests/%d?include_diverged_commits_count=true" % n)
+          dms = mr.get("detailed_merge_status") or ""
+          head = mr.get("sha") or p.get("sha")
+          if dms in ("checking", "unchecked", "preparing"):
+              # GitLab computes mergeability ASYNCHRONOUSLY: the first read of a freshly pushed
+              # MR answers `checking` and the next answers the truth (measured on !36,
+              # 2026-08-10). Minutes from a verdict, so drain-worthy — never a refusal.
+              pending_work = True
+              continue
+          if dms == "conflict" or mr.get("has_conflicts"):
+              continue   # a real conflict is the human's; never the train's to resolve
+          if (mr.get("diverged_commits_count") or 0) > 0 or dms == "need_rebase":
               if not is_pin:
-                  # stale renovate PR — the PUMP re-bases it within minutes of the last
-                  # merge; that is exactly the transient the drain trigger exists for.
+                  # stale renovate MR — the PUMP re-bases it within minutes of the last
+                  # merge (rebaseWhen: behind-base-branch); that is exactly the transient the
+                  # drain trigger exists for. Renovate branches NEVER get rebased from here:
+                  # doing so marks them human-modified and wedges Renovate's own management.
                   pending_work = True
                   continue
-              # Stranded PIN (am. #4, 2026-07-28): NOTHING re-bases a pin branch on its own —
-              # the pump repairs only renovate's branches, and pin-bot re-pushes only on that
-              # service's NEXT build (weeks, maybe). The pin is cut from the deployed sha at
-              # build time, so any merge landing during the ~30-60 min build+mirror transit
-              # strands it and silently stalls phase 2 of a two-phase update. Recovery:
-              # update-branch in MERGE mode — an additive merge commit, never a force-push
-              # (Daniel's call) — then HOLD this tick: merging anything else now would advance
-              # main and re-strand the pin just repaired. Checks re-green in ~3 min on nixci;
-              # the next tick merges it pins-first. expected_head_sha fences a concurrent
-              # pin-bot re-push (the API refuses on mismatch -> clean retry next tick). A pin
-              # that CANNOT update (a real conflict: someone edited the same lines) must never
-              # park the train — note it for the human and evaluate the rest of the queue.
-              # Renovate branches NEVER get update-branch: it would mark them human-modified
-              # and wedge Renovate's own rebase management (renovate.yml's documented rule).
+              # Stranded PIN — RECOVERY ONLY since 2e holds the lane, so reaching here means a
+              # hand-merge moved main under a pin the train had no way to prevent.
+              # The forge offers exactly one branch-update verb: rebase, which FORCE-PUSHES.
+              # GitHub's additive update-branch has no equivalent, and the obvious workaround
+              # (an MR from main INTO pin/<svc>) is refused by ff mode itself. Recorded
+              # 2026-08-10 as superseding "an additive merge commit, never a force-push": the
+              # pin-bot already force-pushes this very branch on every build (ci/pin-bot), it
+              # has one writer and no readers, and the rewritten commit's content is identical.
+              # The `expected_head_sha` fence dies with update-branch — rebase takes no such
+              # parameter — but it does not vanish: the merge below passes `sha`, so a
+              # concurrent pin-bot re-push is caught there instead, one tick later.
+              # Then HOLD this tick: merging anything else now would re-strand the repair.
               try:
-                  gh("/repos/%s/pulls/%d/update-branch" % (REPO, n), method="PUT",
-                     body={"expected_head_sha": p["head"]["sha"]})
+                  forge("/merge_requests/%d/rebase" % n, method="PUT")
                   pending_work = True   # the repaired pin merges next tick — drain stays up
-                  notes.append("🚂🔧 pin #%d was stranded behind main — update-branch queued, merging next tick" % n)
+                  notes.append("🚂🔧 pin !%d was stranded behind main — rebase queued, merging next tick" % n)
                   emit()
               except RuntimeError as err:
-                  notes.append("🚂⚠️ pin #%d stranded and update-branch refused (%s) — hand-merge or re-run the build" % (n, str(err)[:120]))
+                  notes.append("🚂⚠️ pin !%d stranded and rebase refused (%s) — hand-merge or re-run the build" % (n, str(err)[:120]))
                   continue
-          # Actions API, not check-runs: the fine-grained PAT UI offers no Checks permission.
-          # Every workflow run on the head sha (flake-check; kestra-flows when paths match)
-          # must have concluded success — and at least one must exist (none = never validated).
-          runs = gh("/repos/%s/actions/runs?head_sha=%s&per_page=20"
-                    % (REPO, p["head"]["sha"])).get("workflow_runs", [])
-          if not runs or any(r["status"] != "completed" or
-                             r["conclusion"] not in ("success", "skipped") for r in runs):
-              # Merely-PENDING checks (or not yet started, runs empty) are minutes from a
-              # verdict — drain-worthy (ADR-0066). A completed FAILURE is the human's
-              # problem: no drain hold, never the train's blocker.
-              pending = not any(r["status"] == "completed" and
-                                r["conclusion"] not in ("success", "skipped") for r in runs)
+          # The MR's OWN head pipeline — NOT `pipelines?sha=`. That list also returns Renovate's
+          # `source: external` pipeline, which is its stability-days commit status materialised
+          # as a jobless pipeline (measured on !36: ids 139 gate + 138 external). Reading that
+          # as a gate verdict is wrong in both directions. head_pipeline is the gate run alone,
+          # and its absence means never validated — fail closed, exactly as before.
+          pipe = mr.get("head_pipeline") or {}
+          st = pipe.get("status")
+          if st != "success":
+              # Merely-PENDING (or not yet created) is minutes from a verdict — drain-worthy
+              # (ADR-0066). A completed FAILURE is the human's problem: no drain hold, never
+              # the train's blocker.
+              pending = st in (None, "created", "waiting_for_resource", "preparing",
+                               "pending", "running", "scheduled")
               if pending:
                   pending_work = True
               # A pending PIN additionally HOLDS the tick rather than being merged past
@@ -813,8 +955,8 @@ tasks:
               if is_pin and pending:
                   emit()
               continue
-          files = gh("/repos/%s/pulls/%d/files?per_page=100" % (REPO, n))
-          fnames = [f["filename"] for f in files]
+          files = mr_paths(n)
+          fnames = [f["new_path"] for f in files]
           # Everything the train merges must be train-ridable: deploy-spec-only, an
           # allowlisted build-input diff (ADR-0059 trio + ADR-0061 §3 tts/whisper — one
           # FUNC_PROBE service, single-service enforced by train_ridable), or a
@@ -825,18 +967,36 @@ tasks:
               invariant = version_invariant_bump(files)
               if not invariant:
                   continue
-              notes.append("🚂🔬 #%d rides: %s (version-invariant base refresh, ADR-0061 §2)"
+              notes.append("🚂🔬 !%d rides: %s (version-invariant base refresh, ADR-0061 §2)"
                            % (n, invariant))
           try:
-              merged = gh("/repos/%s/pulls/%d/merge" % (REPO, n), method="PUT",
-                          body={"merge_method": "squash"})
+              # `sha` is the fence: GitLab refuses if the source branch moved since we read it,
+              # which is where the `expected_head_sha` guarantee lands now that rebase cannot
+              # carry it. squash_commit_message is explicit because GitLab's default
+              # concatenates every commit message — the estate's squash convention is the MR
+              # title plus its reference (2026-08-10: the first forge merges silently dropped
+              # commit bodies, and only the title survived anyway).
+              merged = forge("/merge_requests/%d/merge" % n, method="PUT",
+                             body={"sha": head, "squash": True,
+                                   "squash_commit_message": "%s\n\nSee merge request !%d"
+                                                            % (p["title"], n)})
           except RuntimeError as err:
-              # §0: a raced hand-merge or a just-pushed branch answers 405/409 — hold the
-              # tick and re-read live state next tick; never crash the flow over a lost race.
+              # A raced hand-merge, a just-pushed branch or a durable block answers 405/406/409
+              # — hold the tick and re-read live state next tick; never crash the flow over a
+              # lost race. Episode-keyed: unlike GitHub's minutes-long races, this forge can
+              # refuse DURABLY (need_rebase with nothing to rebase it, ci_must_pass on red), and
+              # an un-keyed note would be a Matrix line every five minutes for days.
               pending_work = True   # the race resolves in minutes — keep the drain alive
-              notes.append("🚂↔️ merge #%d refused (%s) — re-evaluating next tick"
-                           % (n, str(err)[:120]))
+              if state.get("merge_refused") != n:
+                  state["merge_refused"] = n
+                  notes.append("🚂↔️ merge !%d refused (%s) — re-evaluating next tick"
+                               % (n, str(err)[:120]))
               emit()
+          state.pop("merge_refused", None)
+          # merge_method is `ff` and squash is on, so what lands on main is the SQUASH commit;
+          # merge_commit_sha stays null. The fallbacks keep this honest if either ever changes.
+          merged_sha = (merged.get("squash_commit_sha") or merged.get("merge_commit_sha")
+                        or merged.get("sha"))
           # ADR-0069: this merge just moved main — ask Renovate to re-base the remainder
           # NOW, so the next item re-greens DURING this landing's soak (the push-trigger
           # pump's throughput argument, carried in-flow). Unconditional, pins included.
@@ -848,7 +1008,7 @@ tasks:
           # found live on pin/tts-app#683, the maiden §3 chain).
           if is_pin:
               svc = (fnames[0].split("/")[1]
-                     if fnames and fnames[0].startswith("app/") else p["head"]["ref"][4:])
+                     if fnames and fnames[0].startswith("app/") else p["source_branch"][4:])
           else:
               svc = next((s.split("/")[1] for s in AUTO_BUILD
                           if any(f.startswith(s) for f in fnames)), None)
@@ -864,7 +1024,7 @@ tasks:
                   svc = dirs.pop()
           # ADR-0066: the soak class is decided HERE, from what this item actually is, and
           # travels on the inflight record — a later table edit never moves a live goalpost.
-          names = {l["name"] for l in p.get("labels", [])}
+          names = labels_of(p)
           if "update/extra-soak" in names:
               cls = "extra"    # hand-applied: Daniel flags "important" for the long soak
           elif invariant:
@@ -877,7 +1037,10 @@ tasks:
               cls = "t0"
           else:
               cls = "t1"       # t1 compose, kokoro's solo lane, the netbird canary, games
-          state["inflight"] = {"pr": n, "title": p["title"], "sha": merged["sha"],
+          # `pr` stays the key name across the platform move: it is an internal identifier the
+          # landed history already carries, and renaming it would need read-compat code for
+          # nothing. It holds a forge MR iid now, and the receipts say `!` rather than `#`.
+          state["inflight"] = {"pr": n, "title": p["title"], "sha": merged_sha,
                                "at": NOW.isoformat(), "soak": SOAKS.get(cls, 13)}
           if is_pin:
               state["inflight"]["svc"] = svc          # §4 probe coupling keys off this
@@ -885,7 +1048,7 @@ tasks:
               state["inflight"]["expect_pin"] = svc   # §1 arms when this landing verifies
           elif svc in FUNC_PROBE:
               state["inflight"]["svc"] = svc          # ADR-0065 probe-coupled compose landing
-          notes.append("🚂 merged #%d %s — chasing the landing (%s soak, %d min)"
+          notes.append("🚂 merged !%d %s — chasing the landing (%s soak, %d min)"
                        % (n, p["title"], cls, SOAKS.get(cls, 13)))
           emit()
       emit()   # nothing merged — draining stays up only for pump/CI transients (pending_work)

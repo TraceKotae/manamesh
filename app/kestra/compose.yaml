@@ -222,6 +222,12 @@ services:
       # TRIGGER token — starts the gate's `renovate` job and carries no API rights at all.
       # `:-` as above; train-start refuses to run on an empty one rather than half-arming.
       SECRET_TRAIN_FORGE_TRIGGER: "${SECRET_TRAIN_FORGE_TRIGGER:-}"
+      # The train's own merge credential ([[forge-train-brain]]; sops kestra_train_forge_merge,
+      # base64): `api` at MAINTAINER on architecture/manamesh, held ONLY by update-train's
+      # decide. Deliberately a second token rather than a promotion of TRAIN_FORGE_TOKEN above
+      # — the briefing and train-start must stay read-only. `:-` as above; decide refuses to
+      # run on an empty one and names which credential is missing, so it cannot half-arm.
+      SECRET_TRAIN_FORGE_MERGE: "${SECRET_TRAIN_FORGE_MERGE:-}"
       # games reaper (ADR-0045 cycle 3; sops app/games/secrets.yaml games_control_token_b64):
       # {{ secret('GAMES_CONTROL_TOKEN') }} authorizes the WORKER-side /v1/reap tick against
       # games-control on msa2's wt0 (srv_acc_gamesctl). Same SECRET_* base64 mechanism as above.

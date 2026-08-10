@@ -1160,6 +1160,17 @@
   # SECRET_TRAIN_FORGE_TRIGGER; consumed by train-start (and by update-train's `train-pump`
   # dispatch when it ports).
   sops.secrets."kestra_train_forge_trigger".sopsFile = ../../app/kestra/secrets.yaml;
+  # The train's OWN forge credential ([[forge-train-brain]]) — project access token
+  # `train-merge` on architecture/manamesh, `api` scope at access_level 40/MAINTAINER, base64.
+  # Rendered below as SECRET_TRAIN_FORGE_MERGE; consumed by update-train's `decide` and
+  # nothing else. Maintainer is not a convenience here, it is the platform's requirement:
+  # forge `main` is protected `merge: Maintainers`, and merging is what this flow does.
+  # ⭐ A Maintainer token reads that project's CI/CD variables in PLAINTEXT (measured
+  # 2026-08-09, masking notwithstanding), which is why the same change moved the project's two
+  # Renovate credentials up to the `architecture` GROUP — architecture/manamesh now holds zero
+  # CI variables, so this token's extra reach reads nothing. Keep it that way: a new project
+  # variable here is readable by the train.
+  sops.secrets."kestra_train_forge_merge".sopsFile = ../../app/kestra/secrets.yaml;
   # train-start doorbell key pair (ADR-0069) — ONE random value in TWO sops encodings,
   # because the two consumers can't share a form: Kestra's SECRET_* transport must be
   # base64, while the hub's stock-nginx envsubst has no decoder and needs the plaintext
@@ -1185,6 +1196,7 @@
     SECRET_TRAIN_GITHUB_TOKEN=${config.sops.placeholder."kestra_train_github_token"}
     SECRET_TRAIN_FORGE_TOKEN=${config.sops.placeholder."kestra_train_forge_token"}
     SECRET_TRAIN_FORGE_TRIGGER=${config.sops.placeholder."kestra_train_forge_trigger"}
+    SECRET_TRAIN_FORGE_MERGE=${config.sops.placeholder."kestra_train_forge_merge"}
     SECRET_MAILMESH_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
     SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
     SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}
