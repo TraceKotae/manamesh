@@ -240,7 +240,15 @@ in
         # allow_local_requests_from_web_hooks_and_services, which would open EVERY local address to
         # every hook and integration. Default-deny plus a narrow grant — the estate's ACL posture,
         # applied inside the app. Asserted as the whole array, so this is also the declared ceiling.
-        outbound_local_requests_whitelist: ["kestra.manamesh.org"]
+        outbound_local_requests_whitelist: ["kestra.manamesh.org"],
+        # Bot/lane tokens are non-expiring by Daniel's call (2026-08-11, ADR-0071
+        # arming): with this true, GitLab enforces a hard 365-day ceiling ("Expiration
+        # date must be before …", measured on the pair-lane PAT mint) and every lane
+        # credential becomes an annual re-mint chore. Rotation stays a deliberate act,
+        # recorded per token in app/gitlab/README.md's DB-side table. Asserted so a
+        # from-scratch rebuild cannot quietly re-cap the mints. Flipped live via the
+        # admin API the same day; this line makes it survive.
+        require_personal_access_token_expiry: false
       }
       drift = want.reject { |k, v| s.public_send(k) == v }
       if drift.empty?
