@@ -16,13 +16,19 @@
 # wide, and Gatus's forge-gate-manamesh pages exactly that. ADR-0070 §7's recovery is
 # nixci on the LAN or an Owner override-merge — there is deliberately no cloud lane.
 #
-# STAGE ORDERING (Daniel, 2026-08-08): cheap gates first, expensive eval last —
-# lint (tasks-lint, sops-guard, gatus-config, tofu-validate; each seconds-cheap) →
-# check (`nix flake check`, the every-host BUILD gate, ADR-0020) → deploy (advance).
-# Unlike Actions' all-parallel jobs, a failing cheap gate never spends one of nixci's
-# two GitLab slots on the eval. Accepted trade: all-green pipelines grow by the lint
-# stage's wall-clock. Stage barriers ARE the `needs:` DAG — advance-deploy runs only
-# after every earlier job passed.
+# STAGE ORDERING (Daniel, 2026-08-11, superseding his 2026-08-08 three-stage shape):
+# FULLY SERIAL, one job per stage, cheapest first — "run a single pipeline in
+# sequence, ordered from the cheapest job to the most expensive one in order to fail
+# fast". Order is MEASURED, not guessed (medians over the last 100 green jobs,
+# 2026-08-11): sops-guard 5s → needs-lint 6s → tasks-lint 7s → gatus-config 7s →
+# image-ident 7s (MR-only) → tofu-validate 11s → kestra-validate 16s (conditional) →
+# renovate-validate 16s (conditional) → flake-check 19s warm (minutes cold — the
+# expensive eval stays last) → advance-deploy 5s. Accepted trade: an all-green
+# pipeline pays the serialization (sum of jobs + a runner pickup per stage) instead
+# of lint-parallelism; a red one now costs only the failing gate and everything
+# cheaper. The wall's gate strip renders one cell per stage, so this order IS the
+# display (docs/tasks/forge-wall-stats.md). Stage barriers ARE the `needs:` DAG —
+# advance-deploy runs only after every earlier job passed.
 #
 # EXECUTOR REALITY (nixci's forge-gate runner; its repo's forge-runners.nix is the
 # record): docker executor, this digest-pinned nixos/nix image, plain nix against a
@@ -82,7 +88,9 @@ workflow:
     # web pipeline 37 taught, and this is a new door.
     - if: $CI_PIPELINE_SOURCE == "trigger"
 
-stages: [lint, check, deploy]
+stages: [sops-guard, needs-lint, tasks-lint, gatus-config, image-ident,
+         tofu-validate, kestra-validate, renovate-validate, check, deploy,
+         renovate]
 
 default:
   image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01
@@ -130,7 +138,7 @@ variables:
 # neither the NixOS runner PATH nor this image guarantees awk.
 tasks-lint:
   extends: .gate-job
-  stage: lint
+  stage: tasks-lint
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#gawk --command tools/tasks.sh lint
@@ -163,7 +171,7 @@ tasks-lint:
 # variables" (which exists to keep Renovate's tokens away from that Maintainer token)
 # buys nothing by excluding it.
 image-ident:
-  stage: lint
+  stage: image-ident
   timeout: 10m
   allow_failure: true
   rules:
@@ -191,7 +199,7 @@ image-ident:
 # paths, and the body stays portable across the image's shells.
 sops-guard:
   extends: .gate-job
-  stage: lint
+  stage: sops-guard
   timeout: 10m
   script:
     - |
@@ -210,7 +218,7 @@ sops-guard:
 # merge. Shape check, secret-less — env placeholders are opaque strings to yq.
 gatus-config:
   extends: .gate-job
-  stage: lint
+  stage: gatus-config
   timeout: 10m
   script:
     - |
@@ -239,7 +247,7 @@ gatus-config:
 # (ci/needs-lint-fixture/) — red-on-seeded, proven every run.
 needs-lint:
   extends: .gate-job
-  stage: lint
+  stage: needs-lint
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 ci/needs-lint.py
@@ -261,7 +269,7 @@ needs-lint:
 # there is no needs-skip hazard in putting it here. The one cost is ~214 MB of
 # `renovate` in the pin-keyed /nix volume, downloaded once and delta-substituted after.
 renovate-validate:
-  stage: lint
+  stage: renovate-validate
   timeout: 10m
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -305,7 +313,7 @@ renovate-validate:
 # the missing KV bean (the Actions header's lesson, verbatim). Fence: nixci's
 # allowed_images admits kestra/kestra* (nixci MR !3, same decision session).
 kestra-validate:
-  stage: lint
+  stage: kestra-validate
   timeout: 10m
   image:
     name: kestra/kestra:v1.3.31@sha256:dc72aeda0c5216223b55f981b49359cab1a60c9de0d2bb0df5b35edfedd49d58
@@ -354,7 +362,7 @@ kestra-validate:
 # HCL being wrong.
 tofu-validate:
   extends: .gate-job
-  stage: lint
+  stage: tofu-validate
   timeout: 45m # the init retry ladder alone can hold ~31 min
   script:
     - |
@@ -455,7 +463,7 @@ advance-deploy:
 # shows tool-install failures, the `-full` tag is the documented fallback and costs
 # only a re-run of a manual job.
 renovate:
-  stage: lint
+  stage: renovate
   timeout: 30m
   interruptible: false
   allow_failure: true

@@ -3,13 +3,12 @@
 The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and equally
 usable from any `acc_hub` browser: clock (Berlin — hosts run UTC, humans don't) + Gatus
 estate rollup, the **in-flight zone** (full width under the health rollup, and the
-2026-08-11 forge rebuild's centrepiece — present only while something MOVES: the walk
-drawn as a train spanning the wall — hopper count, five wagons as the stages
-(merge → gate → pull → apply → soak), the GATE wagon's load subdivided into the gate
-pipeline's real stages as cells, a locomotive under steam — plus one full-width pipe
-of stage cells per OTHER running pipeline (image builds, MR checks, Renovate
-sessions); a verified landing folds it to one engraved line for its 10-minute lap,
-and an idle estate has NO strip at all), the **activity column** (running now ·
+2026-08-11 forge rebuild's centrepiece — present only while something MOVES: one
+full-width STRIP of stage cells per live pipeline, running or queued — the gate's
+cells are its actual serialized jobs — plus the LANDING strip (gate ✓ · estate ·
+soak) and the train's engraved status line; a verified landing folds it to one
+engraved line for its 10-minute lap, and an idle estate has NO strip at all), the
+**activity column** (running now ·
 queued CI · attention debts · the next hour; an unlisted timer self-surfaces amber
 rather than hide), the **ledger card** (the delivery system at rest: applied sha +
 the pull fallback, open MRs + the gate median, train state — its row carrying the
@@ -214,96 +213,77 @@ own look — it is upstream software, not ours to restyle.
 
 ### the in-flight zone, the ledger, and the activity column
 
-Since the forge rebuild ([[forge-wall-stats]], 2026-08-11 — Daniel: *"'The Train or
-CI is actively running' → it's huge. If it's not running or idle it should not be
-there"*) the estate's SECOND horizontal rollup is the **in-flight zone**: full
-width under the spine, and pure MOTION. Three states, and the third is absence:
+The estate's SECOND horizontal rollup is the **in-flight zone**: full width under
+the spine, and pure MOTION. Rebuilt twice on 2026-08-11 — first as a literal
+train of wagons, then, the same evening, as what it is now (Daniel, watching a
+live session: *"Im happy for a full redesign or a departure from the 'train'
+aesthetic … you kept too much of the older, partially crappy code"*). Three
+states, and the third is absence:
 
 | state | what shows |
 | --- | --- |
-| **live** | the train drawn big — hopper numeral, five tall wagons, the loco under steam — while the walk moves or a fault demands it drawn (stopped feeder, red gate, quarantine, draining); below it, one full-width **CI pipe** of stage cells per other running pipeline. |
-| **landed** | one engraved line — `landed HH:MM · !N <title> · verified` — for the 10-minute lap after the soak verifies (30 until 2026-08-11, cut the day it shipped: "soak should be over by now and the train should disappear"). |
+| **live** | one full-width STRIP of stage cells per live pipeline — running or queued, every one of them — plus the LANDING strip and, during sessions, the train's engraved status line. |
+| **landed** | one engraved line — `landed HH:MM · !N <title> · verified` — for the 10-minute lap after the soak verifies. |
 | **hidden** | `display:none`. An idle, fresh estate has no strip at all. |
 
-That deliberately retires two 2026-08-04 rules by the same voice that set them:
-the closed drawer's ledger line — its resting facts moved to the **ledger card**,
-which is also the staleness home while the zone is hidden, so absence always
-honestly means "idle and fresh" — and the loaded hopper holding the drawer open:
-queued cargo now rides the activity column as named rows, and the ledger counts
-it. What did NOT change: the segment laws (load = progress register, hue =
-severity only, only `on` pulses), ⭐ **every load a real fraction against an
-honest denominator** (Daniel 2026-08-04: "'Nice' visuals should not compromise
-function"), ⭐ the GLIDE (a bar that only moves on the poll "is not moving but
-polling" — every render re-anchors to now's truth, then a CSS width transition
-arrives at the cap exactly when the model's own `eta` does; inline transitions
-bypass the motion media query, so `prefers-reduced-motion` is honoured in JS),
-the monotone one-walk pass, and double occupancy as a first-class state.
+The rules, each one bought by a live sighting:
 
-The walk is **sha-keyed** now (the [[hub-pipe-model-refactor]] intent, rebuilt
-against forge sources): a walk IS the sha `main` advances to, and the model is a
-pure function `(payload, mem) → model`. `mem` is ONE sessionStorage record — the
-sha → first-seen settle clocks with a baseline flag (⭐ the sha a session wakes to
-never becomes a clock, or every reboot invents a fresh soak), the apply flip
-clock, the previous poll's apply state — surviving the ETag self-reload; the old
-per-key sessionStorage patchwork is gone. Station truth, per wagon:
+- **Every live pipeline is a strip.** The gate (serialized one job per stage —
+  ci/forge-gate.yml, cheapest first by measured medians — so the cells ARE the
+  gates: `sops-guard · needs-lint · tasks-lint · gatus-config · tofu-validate ·
+  check · deploy`), Renovate sessions, MR checks, image builds. A pipeline
+  QUEUED behind nixci's serial slots draws quiet in place — dim, motionless,
+  `queued Nm` — because "I don't see all running pipelines" was the finding:
+  nothing live is ever hidden, and waiting is a fact, not motion.
+- **Cells fill against their own job's norm** (`7s of ~11s`), glide to the
+  norm's endpoint, and pulse only while active; no norm means a full pulsing
+  cell ("active, progress unknown"). The note answers the question in words:
+  `#iid · <job> · elapsed of ~norm · k/n`. ⭐ Strips and cells are PERSISTENT,
+  KEYED DOM, updated in place — the first cell renderer rebuilt per poll on
+  detached nodes, the browser skipped the width transition on insert, and every
+  bar spawned at its glide TARGET ("renovate at almost complete while reading
+  1/6 min"). Never re-insert a node whose transition is running.
+- **The LANDING is its own strip** — `gate ✓ · estate · soak` — the delivery
+  tail of the sha the estate is swallowing. Pull and apply are sub-poll events
+  on the poke lane (modules/deploy-poke.nix), so `estate` is a BINARY cell:
+  lit when this box runs the sha, pulsing in the short gap, red on quarantine
+  (`journalctl deploy-apply` in the note) — and a pull genuinely overdue
+  (> 2 min behind the FF: a dead poke) warns in words with the 30-min fallback
+  tick, never a crawl toward an invented denominator. Only the soak fills: an
+  inflight MR against its own `soak_min`, a hand-merge against the flow's flat
+  5 (ADR-0069), starting at the LATER of the KV stamp and the session's settle
+  clock (the 15/13 sighting) — and once past its denominator the note says
+  `soaked · verifying at the next train tick`, because the estate is fine and
+  only the train's bookkeeping is pending.
+- **Double occupancy is two strips.** The newer merge's gate strip above the
+  older sha's landing strip — no wagon choreography, no monotone pass, and the
+  identity question answers itself.
+- **A red gate stays.** No live re-run → a red `gate` strip with the failing
+  pipeline and the train's own `red_since` clock; a re-run's live cells replace
+  it until they go green or join it.
+- **The train's own state is ONE engraved line** above the strips: red
+  `train stopped · clear the KV flag`; `train draining · N in hopper · next
+  merge HH:MM` (the merge-capable tick — UTC hours 2–6 skipped, floored past an
+  active soak); `train draining · discovering` while Renovate runs with nothing
+  eligible yet. A feeder must never animate toward a merge with an empty hopper
+  — the "0 hopper moving towards merge" sighting.
 
-- **merge** — the feeder: red on the KV stop flag; `wait`-refilling toward the
-  next merge-capable tick while the train drains. The mirrored clock
-  (`nextTrainRun()`, DISPLAY-ONLY off update-train.yaml: anchors :05/:35, 5-min
-  grid while draining) skips UTC hours **2–6** — triggers are dark 03–04 and
-  MERGE_WINDOW_UTC=07-02 excludes hour 2, whose ticks run and chase but cannot
-  merge. The old mirror returned 02:05 as a merge tick and lied by five hours.
-- **gate** — the PUSH pipeline on the walk's sha; `web`/`trigger` pipelines on
-  main are Renovate sessions, never the gate (collector and wall agree on this).
-  The wagon's load subdivides into the pipeline's REAL stages as cells
-  (lint · check · deploy, ci/forge-gate.yml) — done full, the active cell
-  advancing on its job's own norm, a real failure red while allow_failure
-  soft-fails cannot redden — and the note reads
-  `N at gate · <job> · stage x/y · Nm of ~Mm` against the measured gate median.
-  A red gate names `failing[0]` plus the train's own `red_since` clock, and a
-  re-run's live cells still draw inside the red wagon.
-- **pull** — the poke lane (modules/deploy-poke.nix): after the FF the host's
-  pull normally starts within SECONDS, so this wagon slowly filling toward the
-  **30-minute fallback timer** IS the dead-poke failure signal, and the note
-  names when the estate self-heals regardless (`poke due · fallback HH:MM`).
-  The landing replay — 10 s pull beat, ~30 s apply, a quarantine still surfacing
-  and winning, skipped when the wall watched the real unit — is what a healthy
-  poke looks like.
-- **apply** — deploy_apply live, filling against ~20 s capped at 90: the wagon
-  never claims done, only the unit exiting does. A quarantined sha is this wagon
-  gone red, `journalctl deploy-apply` in the note.
-- **soak** — the train's clock on the sha the host actually RUNS: qualifying on
-  `applied == deploy_sha` is what lets a predecessor keep soaking behind a newer
-  merge holding the gate (double occupancy as model, not exception). An inflight
-  MR states its class (`soak_min`); a hand-merge soaks at the flow's own foreign
-  class (**flat 5 since ADR-0069**), starting at the LATER of the KV stamp and
-  the settle clock (the 15/13 sighting).
-
-**CI pipes** are the pipe device generalised: every running pipeline that is not
-the gate — an image rebuild on msa2's GitLab, an MR pipeline, a Renovate session
-(rendered `renovate` off its `trigger`/`web` source) — draws as
-label · stage cells · `#iid · <job> · Nm of ~Mm · stage x/y`. No wheels: only the
-estate's own delivery is the train. Pipelines merely QUEUED (nixci is one serial
-runner) are not motion — they ride the activity column's queued shelf,
-hollow-dotted, wait in minutes.
-
-The **activity column** stays the first grid column (three columns, 30/32/38):
-running now · queued CI · attention · the next hour, on one measured budget —
-running capped at six, attention at three plus a count, and under pressure the
-schedule yields first, then the queue, everything counted (`+N more`) — the column
-budget is what keeps the wall from clipping silently at the bottom edge now that
-the grid has no flexible instrument left to yield.
-
+The walk stays **sha-keyed** and the model PURE (`(payload, mem) → model`, one
+sessionStorage record: the sha→first-seen settle clocks with their baseline
+flag, plus the overdue-pull stamp). The hopper count lives in the train line
+and on the ledger's train row; the cargo is NAMED on the activity column's
+scheduled shelf (`mrs.queue_mrs`, eligible()'s own rank order, `train: !N` at
+the next merge-capable tick, `+N more` past the cap) — a stopped train
+schedules nothing, and the zone's red line says why.
 The **activity column** is *what the box is doing*: kestra flows, major timers,
 backups naming their services — running pipelines render on the zone's pipes
-instead (one fact, one instrument), and deploy APPLY is the apply wagon. A running
-job's "how far against its own recent norm" (`build-whisper · 4m of ~11m`) moved
-with them onto the stage cells; the norm is still that job name's median recent
-duration, and a job that has never yet succeeded shows elapsed alone rather than
-an invented estimate. **Queued CI keeps its own shelf** (Daniel 2026-08-04): nixci
-is one serial runner, so queue depth is the honest bottleneck signal — each queued
-row a hollow, motionless dot, because motion means running and waiting is not
-activity.
+instead (one fact, one instrument), and deploy APPLY is the landing strip's
+estate cell. A running job's "how far against its own recent norm" moved with
+them onto the stage cells; the norm is still that job name's median recent
+duration, and a job that has never yet succeeded pulses full rather than invent
+an estimate. Queued CI moved to the zone too (2026-08-11, the strips redesign):
+a pipeline waiting on nixci's serial slots is a quiet strip in place, so queue
+depth reads where the pipelines are — the old hollow-dot shelf is gone.
 
 ⭐ **Every row on that card names a piece of work.** Container CPU rows died of
 that rule on 2026-08-03 (`gitlab · 100% cpu` — "a measurement and not the workload
@@ -323,39 +303,6 @@ LIVE pipeline and none at all while idle (the retired running-jobs call was aske
 norms fetch only runs while something builds. The snapshot's `timing` block still
 reports `requests`/`fetched`/`not_modified` so the claim is checkable rather than
 trusted.
-
-The **walk itself** keeps its two hardest-won properties. A stopped train hides
-nothing: `merge` goes red (`train stopped · clear the KV flag`) while a hand-merge
-keeps walking the stations to its right — both facts at once, and this panel stays
-the first place a stopped train is visible (the stop flag does not fail the flow;
-its Gatus heartbeat keeps pushing green). And double occupancy is honest: a
-predecessor soaking while the next merge holds the gate = two stations lit, the
-carts between them EMPTY because pull/apply belong to the newest sha now. The note
-prefers the inflight MR's soak clock; among red stations the FURTHEST-ALONG
-speaks — a quarantine is more concrete damage than a stopped feeder. ⭐ Above
-every per-cart rule sits ONE systemic pass (Daniel 2026-08-04: "all earlier carts
-must be finished, all higher carts must be empty"): left of the lead active cart
-everything is done, right of it everything rests — `bad` always stays, and an `on`
-soak may ride behind the lead. A full pipe is a landing *verified*: bar family,
-the one shape whose full state is good, and exactly why this device may never be a
-ring.
-
-The **hopper** at the pipe's entry is the train's feedable cargo — a numeral,
-never a sixth segment (the agenda tallies' law: a count is not a phase, and 0
-waiting is the good case). It reads the delivery row's `mrs.queue`, produced by
-ci-stats v3 from the forge's open MRs — the label half of update-train.yaml's
-`eligible()`, keyed on branch shape + labels: `pin/*` first, then `update/t0`,
-then plain `update/t1`, oldest first within a lane; `update/t2` an absolute veto.
-Two stated edges carry over verbatim: t1-manual counts as NOT feedable (its gate
-is live games-state, not a label), and a red-checked MR still counts — the hopper
-answers "what is the train fed", never "what merges this tick" (drafts, though,
-are not cargo). It keeps counting while the train is stopped, which is precisely
-when the number matters. The cargo is NAMED on the activity column's scheduled
-shelf (`mrs.queue_mrs`, eligible()'s own rank order, capped at three): the first
-row at the next merge-capable tick's real time, the rest as `then`, floored past
-an active soak's end — a tick during a soak is a tick the train skips. A stopped
-train schedules nothing — the rows vanish and the zone's red feeder says why —
-and past the cap a `train: +N more` row keeps the count honest.
 
 The **ledger card** (middle column) is the delivery system at rest — the standing
 facts the zone must not keep a strip open for: `estate` (applied sha · in
@@ -377,7 +324,7 @@ auto-cancel changing their mind, parse_gate's own judgment), ADR-0021 reboot deb
 with its own clock, and the `feeds` rows above. Capped at three plus a count,
 because a panel that prints eight problems has stopped being readable at three
 metres. Faults light this section, not the zone — the walk's own faults (a red
-gate, a quarantine) are red wagons already.
+gate, a quarantine) are red strips already.
 
 ### the agenda page (`agenda.html`)
 
@@ -425,11 +372,12 @@ where the group changes, a failure grows its tooth and names itself), **plain ro
 (rankings and inventory), **the strip** (a day laid out flat — `agenda.html` above),
 **the bar** (elapsed against a deadline: the minute sweep — the shape whose full state
 is *good*, which is exactly why it may never be drawn as a ring), and **the pipe**
-(the bar's discrete sibling: a change's walk through fixed engraved stations, full =
-verified, its hopper count a numeral because a count is not a phase — drawn as the
-literal train it always was: wagons for stages, loads for progress, a locomotive
-under steam). A seventh — **the trace**, rate over time — left with the WAN graph on
-2026-08-11; if a rate-history instrument returns, its laws are in git.
+(the bar's discrete sibling: a walk through fixed engraved stations, one cell per
+stage, full = complete — a count like the hopper stays a numeral because a count is
+not a phase). The wagon-and-locomotive rendering of the pipe retired 2026-08-11
+(Daniel's call — it now draws as plain strips of cells), and a seventh device —
+**the trace**, rate over time — left with the WAN graph the same day; the laws of
+both stay in git.
 
 The wall has no mouse, so labwc parks a pointer over the clock at every session start
 and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves

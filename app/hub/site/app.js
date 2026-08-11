@@ -368,12 +368,10 @@ const fmtT = (s) => new Date(s * 1000).toLocaleTimeString("de-DE",
 // and a wall card listing tomorrow 05:05 at noon was schedule cosplay.
 const SCHED_WINDOW_S = 3600;
 
-// -> { running, queuedCi, queue } — everything that renders is load-relevant;
-// classification happened above. `queuedCi` is CI waiting for the serial
-// runner: its own shelf, because waiting is not activity. RUNNING pipelines
-// are deliberately absent since the forge rebuild — they are the in-flight
-// zone's whole subject, stages and all, and deploy APPLY is its apply wagon
-// (one fact, one instrument).
+// -> { running, queue } — everything that renders is load-relevant;
+// classification happened above. Pipelines render NOWHERE here since the strip
+// redesign — running AND queued, they are the in-flight zone's whole subject
+// (one fact, one instrument), and deploy APPLY is its landing strip.
 function jobRows(d, m) {
   const now = Date.now() / 1000;
   const timers = (d.timers ?? []).filter((t) => t.unit);
@@ -421,14 +419,6 @@ function jobRows(d, m) {
     running.push({ label: `kestra: ${j.flow ?? j.id ?? "?"}` });
   }
 
-  // A pipeline waiting for nixci's serial runner: the queued shelf, hollow
-  // dot — queue DEPTH is the honest bottleneck signal, and a waiting run must
-  // not pulse (motion = activity). Split off by the model: the zone is motion.
-  const queuedCi = (m.queuedCi ?? []).map((q) => ({
-    label: `${q.project} #${q.iid ?? "?"} · ${q.ref}`,
-    impact: q.since ? `${asMin(now - q.since)}m` : "",
-  }));
-
   for (const j of d.kestra_jobs?.next ?? []) {
     if (subHourly(j.cron)) continue; // minute-cadence plumbing out, hourly+ in
     if (j.at && j.at < now + SCHED_WINDOW_S) {
@@ -449,8 +439,7 @@ function jobRows(d, m) {
     // A tick during a soak is a tick the train skips: the first row's time is
     // floored past the active soak's end — the tick that verifies the landing
     // is the first that can merge the next MR (same-tick chase → merge).
-    const soak = m.seg?.soak;
-    const from = soak?.st === "on" && soak.eta ? Math.max(now, soak.eta) : now;
+    const from = m.soakEta ? Math.max(now, m.soakEta) : now;
     const nextRun = nextTrainRun(!!d.kestra_jobs?.train?.draining, from);
     if (nextRun && nextRun < now + SCHED_WINDOW_S) {
       qmrs.forEach((p, i) => queue.push({
@@ -464,7 +453,7 @@ function jobRows(d, m) {
   }
 
   queue.sort((a, b) => a.at - b.at);
-  return { running, queuedCi, queue };
+  return { running, queue };
 }
 
 // The column is one budget again, measured on a 1080p wall with the harness:
@@ -486,23 +475,10 @@ function renderJobs(all, attRows) {
   const runHidden = all.running.length - shownRun.length;
   const pool = Math.max(0, COLUMN_ROWS - attRows
     - shownRun.length - (runHidden > 0 ? 1 : 0));
-  const schedReserve = Math.min(all.queue.length, SCHED_FLOOR);
-  const shownQ = all.queuedCi.slice(0, Math.max(0, pool - schedReserve));
-  const qHidden = all.queuedCi.length - shownQ.length;
-  const schedCap = Math.max(schedReserve,
-    pool - shownQ.length - (qHidden > 0 ? 1 : 0));
-  const sched = all.queue.slice(0, schedCap);
+  const sched = all.queue.slice(0, Math.max(SCHED_FLOOR, pool));
   const schedHidden = all.queue.length - sched.length;
 
   // A section only exists while it has rows — no empty labelled shelves.
-  $("queued-legend").classList.toggle("hidden", all.queuedCi.length === 0);
-  $("jobs-queued").innerHTML = shownQ.map((r) => `
-    <div class="jobrow queued">
-      <span class="when"><span class="qdot"></span></span>
-      <span class="what">${esc(r.label)}</span>
-      <span class="impact">${esc(r.impact ?? "")}</span>
-    </div>`).join("") + (qHidden > 0 ? moreRow(`+${qHidden} more queued`) : "");
-
   $("running-legend").classList.toggle("hidden", all.running.length === 0);
   $("jobs-running").innerHTML = shownRun.map((r) => `
     <div class="jobrow running">
@@ -529,31 +505,40 @@ function renderJobs(all, attRows) {
   }).join("") + (schedHidden > 0 ? moreRow(`+${schedHidden} more this hour`) : "");
 }
 
-// --- the in-flight zone: the walk every change takes, and every pipeline while it runs.
+// --- the in-flight zone: one segmented STRIP per live pipeline, plus the landing.
 //
-// One rule from Daniel (2026-08-11, the forge rebuild): the zone is MOTION — huge
-// while the train or CI actually moves, one quiet line for a landed change's lap,
-// and NOT THERE at all when the estate is idle. The resting facts the old drawer's
-// closed ledger line carried (applied sha, next pull, queue depth) live on the
-// ledger card, which is also where staleness greys while the zone is hidden — so
-// absence here always honestly means "idle and fresh". Queued cargo shows as named
-// rows in the activity column. That deliberately retires the 2026-08-04
-// drawer-spring rule ("a loaded hopper holds it open"), by the same voice.
+// The second reimagination in one day (Daniel 2026-08-11: "Im happy for a full
+// redesign or a departure from the 'train' aesthetic" — after the wagon version
+// kept too much of the old model's shape). The rules that survived it:
 //
-// The walk is SHA-KEYED (the hub-pipe-model-refactor intent, rebuilt against the
-// forge sources): a walk IS the sha `main` advances to. gate: the push pipeline on
-// that sha, its REAL stages as cells inside the wagon; pull/apply: `applied`
-// catching up to `deploy_sha` (the poke lane — modules/deploy-poke.nix — with the
-// 30-min timer as fallback); soak: the train's clock on the landing. Stations only
-// LIGHT (done / on / wait / bad); identity rides the change line, so a hand-merge
-// walks the same stations as a train merge. The stop flag is a fact about the
-// FEEDER, never about the walk — both render at once.
+//   * The zone is MOTION: present while anything runs or a fault demands it,
+//     one quiet line for a landed change's 10-minute lap, display:none when
+//     idle. The ledger carries the resting facts and the staleness home.
+//   * EVERY live pipeline is one full-width strip of stage cells — the gate
+//     (serialized one job per stage, ci/forge-gate.yml, so the cells ARE the
+//     gates), Renovate sessions, MR checks, image builds. Queued pipelines
+//     draw quiet in place (waiting for nixci's serial slots is a fact worth
+//     seeing, not motion) — nothing live is ever hidden.
+//   * The LANDING is its own strip — gate ✓ · estate · soak — because after
+//     the green FF the only real duration left is the soak: pull and apply are
+//     sub-poll events on the poke lane and render as a binary estate cell
+//     (Daniel: "pull and apply should not be progress bars at all"). The old
+//     replay ladder and the fallback-crawl fills died with them; a pull
+//     genuinely overdue (poke dead) warns in words instead.
+//   * Double occupancy is just two strips: the newer merge's gate strip above
+//     the older sha's landing strip. No monotone pass, no wagon choreography.
+//   * The train's own state is ONE engraved line (stopped red · draining with
+//     hopper count and the next merge-capable tick · discovering while
+//     Renovate runs with nothing eligible yet). A feeder must never animate
+//     toward a merge with an empty hopper.
 //
 // ⭐ Built with createElement + CSSOM, never innerHTML carrying `style="…"`: the pod's
 // CSP is `style-src 'self'` with no 'unsafe-inline', which DROPS parsed inline style
-// attributes. That is exactly how the agenda strip shipped visibly broken (#769) —
-// element.style.* writes are not covered by style-src, which is why the dial arcs and
-// the minute bar were always fine.
+// attributes (#769). And strips/cells are PERSISTENT, KEYED DOM — the first cell
+// renderer rebuilt every poll on detached nodes, so the browser skipped the width
+// transition on insert and every bar spawned at its glide TARGET ("renovate at
+// almost complete while reading 1/6 min"). Update in place; never re-insert a node
+// whose transition is running.
 
 // Renovate/pin-bot titles are written for a changelog, not a wall: strip the
 // conventional-commit prefix and compress the boilerplate so the part that identifies
@@ -592,30 +577,28 @@ function delivRow(box, { label, value, note = "", cls = "", pulse = false }) {
 // stopped being readable at three metres.
 const EXCEPTION_CAP = 3;
 
-const STATIONS = ["merge", "gate", "pull", "apply", "soak"];
 // The landed line's lap after a verified landing — cut from 30 min on 2026-08-11
 // (Daniel, the day the zone shipped: "soak should be over by now and the train
 // should disappear"). The applied sha keeps its permanent home on the ledger.
 const LANDED_WARM_S = 10 * 60;
 const DEFAULT_SOAK_S = 5 * 60;   // the flat t1 class (ADR-0069; update-train.yaml SOAK_TABLE)
-const APPLY_SOFT_S = 20;         // apply is fast on this box (Daniel 2026-08-04)
-const PULL_FALLBACK_S = 30 * 60; // deploy-pull.timer is a 30-min FALLBACK behind the poke
+// The poke lane lands a pull within seconds of the FF; deploy ahead of applied
+// for longer than this is a dead poke, and the landing strip says so in words.
+const PULL_OVERDUE_S = 120;
 
 // The renderer's own clocks, ONE object in sessionStorage so they survive the
-// ETag self-reload — the refactor task's ask: the old appliedSha/applyAt
-// patchwork collapsed into a single record the pure model reads and updates.
+// ETag self-reload — the refactor task's ask, kept through the redesign:
 //   seen:     sha -> epoch this session first saw it APPLIED (the settle clock)
 //   baseline: the sha the session woke to — it never becomes a settle clock, or
 //             every reboot invents a fresh soak (the `waiting` scenario, 2026-08-04)
-//   applyAt:  when deploy_apply flipped active, by our own watching
-//   applyLit: the PREVIOUS poll's apply state — the landing replay must not step
-//             backward to "pulling" when the wall actually watched the unit apply
+//   behindAt: when deploy first ran ahead of applied, by our own watching — the
+//             overdue-pull clock (hoststats ships states, never since-when)
 function loadMem() {
   try {
     const m = JSON.parse(sessionStorage.getItem("forgeMem") || "{}");
     return { seen: m.seen || {}, baseline: m.baseline ?? null,
-             applyAt: m.applyAt ?? null, applyLit: !!m.applyLit };
-  } catch { return { seen: {}, baseline: null, applyAt: null, applyLit: false }; }
+             behindAt: m.behindAt ?? null };
+  } catch { return { seen: {}, baseline: null, behindAt: null }; }
 }
 function saveMem(mem) {
   try { sessionStorage.setItem("forgeMem", JSON.stringify(mem)); } catch { /* private mode */ }
@@ -648,20 +631,13 @@ function refPretty(p) {
   return mr ? `!${mr[1]}` : (p.ref ?? "?");
 }
 
-// The feeder refilling toward the next merge-capable tick: a load accruing,
-// not one moving, so the state is `wait` and nothing pulses. The note is the
-// only place the wall says WHEN.
-function waitSeg(train) {
-  const next = nextTrainRun(!!train?.draining, Date.now() / 1000);
-  if (!next) return { st: "rest" };
-  const iv = train?.draining ? 300 : 1800;
-  return { st: "wait", eta: next, cap: 95,
-    fill: Math.max(0, Math.min(95, (1 - (next - Date.now() / 1000) / iv) * 100)),
-    note: `next train ${fmtT(next)}` };
-}
+// Serial gate stages run 5-20 s each: the wall speaks seconds below 90 and
+// minutes above, rather than flooring an 8-second job to "0m".
+const fmtDur = (s) => (s < 90 ? `${Math.max(0, Math.round(s))}s`
+  : `${Math.floor(s / 60)}m`);
 
-// -> { mode, trainVisible, seg, gateCells, queue, cipipes, queuedCi, exceptions,
-//      landedLine, forge, inStepMain, nextPull, change }
+// -> { mode, strips, trainLine, landedLine, queue, soakEta, exceptions, forge,
+//      inStepMain, nextPull }
 // One PURE model for every state the zone can be in: (payload, mem) -> model,
 // with mem the sessionStorage record loadMem/saveMem carry across polls and
 // reloads. Full-sha comparison only — never hand-expand or match on a short
@@ -689,10 +665,6 @@ function forgeModel(d, mem) {
   }
   const settleAge = applied && applied !== mem.baseline && mem.seen[applied] != null
     ? now - mem.seen[applied] : null;
-  const applyLitLastPoll = mem.applyLit;
-  mem.applyLit = applying;
-  if (applying && mem.applyAt == null) mem.applyAt = now;
-  else if (!applying) mem.applyAt = null;
 
   // -- the walk's facts, keyed on shas --
   const main = forge?.main_sha ?? null;
@@ -702,264 +674,189 @@ function forgeModel(d, mem) {
   const inStepMain = applied && main ? applied === main : null;
   const behindPull = !!(deploySha && applied && deploySha !== applied);
   const hostCurrent = !!(deploySha && applied && deploySha === applied);
+  if (behindPull && mem.behindAt == null) mem.behindAt = now;
+  else if (!behindPull) mem.behindAt = null;
   const inflight = train?.inflight ?? null;
   const foreign = !inflight ? train?.foreign ?? null : null;
   const landed = (train?.landed ?? []).at(-1) ?? null;
   const landedAge = landed?.at != null ? now - landed.at : null;
+  const mrs = forge?.mrs ?? null;
+  const queue = mrs?.queue ?? null;
   // The gate's own pipeline: push-source on main, matching the walk's sha when
   // both sides know it. web/trigger pipelines on main are Renovate sessions.
   const gatePipe = (forge?.running ?? []).find((r) =>
     r.ref === "main" && (r.source == null || r.source === "push")
     && (!main || !r.sha || r.sha === main)) ?? null;
 
-  const walking = !!(inflight || foreign || unverified > 0 || gateRed || gatePipe
-    || behindPull || applying);
-  const landedFresh = !!landed && landedAge != null
-    && landedAge < (landed.min ?? 5) * 60;
-  const settling = !walking && (landedFresh
-    || (settleAge != null && settleAge < DEFAULT_SOAK_S));
-  const warm = !walking && !settling
-    && ((landedAge != null && landedAge < LANDED_WARM_S)
-      || (settleAge != null && settleAge < LANDED_WARM_S));
-  const mrs = forge?.mrs ?? null;
-  const queue = mrs?.queue ?? null;
+  const QUEUED = ["created", "pending", "waiting_for_resource", "scheduled"];
+  const strips = [];
 
-  const seg = {};
-  for (const s of STATIONS) seg[s] = { st: "rest" };
-
-  // merge — the feeder.
-  if (!train) seg.merge = { st: "rest", note: "train no data" };
-  else if (train.stop) seg.merge = { st: "bad", note: "train stopped · clear the KV flag" };
-  else if (walking) seg.merge = { st: "done" };
-
-  // gate — the push pipeline on the walk's sha; its stages are the wagon's cells.
-  let gateCells = null;
-  if (gateRed) {
-    const f = forge.failing[0];
-    // red_since is the train's own chase clock (kestra KV) — the wall shows it
-    // rather than keeping a second clock for the same fact.
-    seg.gate = { st: "bad",
-      note: `gate ${f.status} · #${f.iid}` + (train?.red_since
-        ? ` · red since ${fmtT(train.red_since)}` : "") };
-    gateCells = gatePipe?.stages?.length ? gatePipe.stages : null; // a re-run's live cells still draw
-  } else if (unverified > 0 || gatePipe) {
-    const queuedPipe = gatePipe && ["created", "pending", "waiting_for_resource",
-      "scheduled"].includes(gatePipe.status);
-    const el = gatePipe && !queuedPipe && gatePipe.since ? now - gatePipe.since : null;
-    const typ = forge?.gate_typical_s;
-    const stages = gatePipe?.stages ?? [];
-    const doneS = stages.filter((s) => s.st === "done").length;
-    const act = stages.find((s) => s.st === "on");
-    // The load: stages done of stages total, the active cell advancing on its
-    // own job's norm — real fractions, honest denominators, capped short of
-    // full: only a green FF fills this wagon.
-    let fill = 0;
-    let eta;
-    if (stages.length) {
-      const j = act?.job;
-      const frac = j?.typical_s && j.since
-        ? Math.min(1, (now - j.since) / j.typical_s) : 0;
-      fill = Math.min(95, ((doneS + frac) / stages.length) * 100);
-      if (j?.typical_s && j.since) eta = j.since + j.typical_s;
-    } else if (el != null) {
-      fill = Math.min(95, (el / (typ || 600)) * 100);
-      eta = gatePipe.since + (typ || 600);
+  // Collector stages -> a strip's cells. An active cell fills against its own
+  // job's norm and glides to the norm's endpoint; without one it pulses full
+  // ("active, progress unknown" — the house convention). Queued work waits.
+  const cells = (stages) => (stages ?? []).map((s) => {
+    const j = s.job;
+    const c = { name: s.name, st: s.st };
+    if (s.st === "on" && j?.typical_s && j.since) {
+      c.fill = Math.min(95, ((now - j.since) / j.typical_s) * 100);
+      c.eta = j.since + j.typical_s;
+      c.cap = 95;
     }
-    seg.gate = { st: "on", fill, eta, cap: 95,
-      note: [
-        unverified > 0 ? `${unverified} at gate` : null,
-        act ? `${act.job?.name ?? act.name} · stage ${Math.min(doneS + 1, stages.length)}/${stages.length}`
-          : queuedPipe ? "queued" : gatePipe ? "starting" : "waiting",
-        el != null
-          ? `${Math.floor(el / 60)}${typ ? ` of ~${Math.round(typ / 60)}` : ""} min`
-          : null,
-      ].filter(Boolean).join(" · ") };
-    gateCells = stages.length ? stages : null;
-  } else if (walking) seg.gate = { st: "done" };
+    return c;
+  });
 
-  // pull + apply — the hosts' half, off deploy-pull's own state files.
-  if (dep.quarantined) {
-    if (walking) seg.pull = { st: "done" };
-    seg.apply = { st: "bad",
-      note: `quarantined ${shortSha(dep.quarantined)} · journalctl deploy-apply` };
-  } else if (applying) {
-    seg.pull = { st: "done" };
-    // hoststats ships the STATE, not since when — mem.applyAt is the renderer's
-    // own flip clock, filling against ~20 s (apply is fast on this box; the old
-    // 4 min was invented), capped at 90: the apply wagon never claims done,
-    // only deploy-apply exiting does.
-    const applyS = mem.applyAt != null ? now - mem.applyAt : 0;
-    seg.apply = { st: "on", fill: Math.min(90, (applyS / APPLY_SOFT_S) * 100),
-      eta: mem.applyAt != null ? mem.applyAt + APPLY_SOFT_S : undefined, cap: 90,
-      note: "applying now" };
-  } else if (behindPull) {
-    // The poke lane (modules/deploy-poke.nix): deploy advanced, and the host's
-    // pull normally starts within SECONDS of the FF; the 30-min timer is the
-    // FALLBACK. So this wagon crawling toward the fallback tick IS the
-    // dead-poke failure signal — and the note names when the estate self-heals
-    // regardless. The landing replay below is what a healthy poke looks like.
-    seg.pull = { st: "on", cap: 95, eta: nextPull || undefined,
-      fill: nextPull
-        ? Math.max(0, Math.min(95, (1 - (nextPull - now) / PULL_FALLBACK_S) * 100))
-        : 0,
-      note: nextPull ? `poke due · fallback ${fmtT(nextPull)}` : "no timer" };
-  } else if (walking && hostCurrent && unverified === 0 && !gateRed && !gatePipe) {
-    // Done only for the LEAD change: the host is current with everything the
-    // gate has verified, and nothing new sits at the gate.
-    seg.pull = { st: "done" };
-    seg.apply = { st: "done" };
+  const stripNote = (r) => {
+    const st = r.stages ?? [];
+    const act = st.find((s) => s.st === "on");
+    const doneN = st.filter((s) => s.st === "done").length;
+    const bits = [`#${r.iid ?? "?"}`];
+    if (act?.job?.name && act.job.name !== act.name) bits.push(act.job.name);
+    if (act?.job?.since != null) {
+      bits.push(fmtDur(now - act.job.since)
+        + (act.job.typical_s ? ` of ~${fmtDur(act.job.typical_s)}` : ""));
+    }
+    if (st.length) bits.push(`${Math.min(doneN + 1, st.length)}/${st.length}`);
+    return bits.join(" · ");
+  };
+
+  const pipeStrip = (r, label) => {
+    const queued = QUEUED.includes(r.status);
+    return { key: `p${r.id ?? `${label}-${r.iid}`}`, label,
+      cls: queued ? "queued" : "",
+      cells: r.stages?.length ? cells(r.stages)
+        : [{ name: queued ? "queued" : "starting", st: "wait" }],
+      note: queued
+        ? `#${r.iid ?? "?"} · queued${r.since != null ? ` ${fmtDur(now - r.since)}` : ""}`
+        : stripNote(r) };
+  };
+
+  // The gate leads: its live pipeline, or the red verdict, or the wait for a
+  // runner — a red gate stays on the wall until a re-run goes green.
+  if (gatePipe) {
+    strips.push(pipeStrip(gatePipe, `gate · ${shortSha(gatePipe.sha ?? main) ?? "main"}`));
+  } else if (gateRed) {
+    const f = forge.failing[0];
+    strips.push({ key: "gate-red", cls: "bad",
+      label: `gate · ${shortSha(f.sha ?? main) ?? "main"}`,
+      cells: [{ name: "gate", st: "bad" }],
+      note: `failed #${f.iid}` + (train?.red_since
+        ? ` · red since ${fmtT(train.red_since)}` : "") });
+  } else if (unverified > 0) {
+    strips.push({ key: "gate-wait", label: `gate · ${shortSha(main) ?? "main"}`,
+      cells: [{ name: "gate", st: "wait" }],
+      note: `${unverified} at gate · waiting for a runner` });
   }
 
-  // soak — the train's clock on the sha this host actually RUNS. Qualifying on
-  // hostCurrent (applied == deploy_sha) is what makes double occupancy the
-  // model, not the exception: a predecessor keeps soaking here while a newer
-  // merge holds the gate wagon, because pull/apply belong to the newer sha.
+  // Every OTHER live pipeline — running or queued, ALL of them ("I don't see
+  // all running pipelines" was the finding; waiting on nixci's serial slots is
+  // a fact worth seeing, drawn quiet). Running first, queued behind.
+  const others = [];
+  for (const p of rows) {
+    for (const r of p.running ?? []) {
+      if (r === gatePipe) continue;
+      others.push(pipeStrip(r, `${p.project} · ${refPretty(r)}`));
+    }
+  }
+  strips.push(...others.filter((s) => !s.cls), ...others.filter((s) => s.cls));
+
+  // -- the landing strip: gate ✓ · estate · soak — the delivery tail of the
+  // sha the estate is swallowing. Pull and apply are sub-poll events on the
+  // poke lane (Daniel: "they are instant to our watcher"), so `estate` is
+  // BINARY: lit when this box runs the sha, pulsing in the short gap, red on
+  // quarantine — and a genuinely overdue pull warns in words, never a crawl
+  // toward an invented denominator.
+  const landedFresh = !!landed && landedAge != null
+    && landedAge < (landed.min ?? 5) * 60;
+  let soak = null;
+  let landingLabel = null;
   if (hostCurrent && !dep.quarantined && !applying) {
     if (inflight) {
       const soakMin = inflight.soak_min || 5;
       const m = inflight.at ? mins(inflight.at) : 0;
-      seg.soak = { st: "on", fill: Math.min(100, (m / soakMin) * 100),
-        eta: inflight.at ? inflight.at + soakMin * 60 : undefined, cap: 100,
-        note: `soak ${Math.floor(m)} / ${soakMin} min` };
+      soak = { fill: Math.min(100, (m / soakMin) * 100),
+        eta: inflight.at ? inflight.at + soakMin * 60 : undefined,
+        note: m < soakMin ? `soak ${Math.floor(m)} / ${soakMin} min`
+          : "soaked · verifying at the next train tick" };
+      landingLabel = `!${inflight.pr} ${trainTitle(inflight.title)}`;
     } else if (foreign && foreign.at) {
-      // A hand-merge soaks at the flow's own foreign class (SOAKS.t1 = 5 flat,
-      // ADR-0069) — the denominator is the train's, never invented here.
-      // ⭐ The KV stamp is the PREVIOUS landing's until the next tick rewrites
-      // it: the settle clock knows when THIS box swallowed the change — the
-      // later of the two starts the soak (the 15/13 sighting, 2026-08-04). A
-      // fresh session (no stamp) keeps the KV time and self-corrects at the
-      // next tick.
+      // Hand-merge: the flow's own foreign class (flat 5, ADR-0069). ⭐ The KV
+      // stamp is the PREVIOUS landing's until the next tick rewrites it — the
+      // settle clock knows when THIS box swallowed the change; the later of
+      // the two starts the soak (the 15/13 sighting, 2026-08-04).
       const at = settleAge != null ? Math.max(foreign.at, mem.seen[applied]) : foreign.at;
       const m = mins(at);
-      seg.soak = { st: "on", fill: Math.min(100, (m / (DEFAULT_SOAK_S / 60)) * 100),
-        eta: at + DEFAULT_SOAK_S, cap: 100,
-        note: `soak ${Math.floor(m)} / ${DEFAULT_SOAK_S / 60} min` };
+      soak = { fill: Math.min(100, (m / (DEFAULT_SOAK_S / 60)) * 100),
+        eta: at + DEFAULT_SOAK_S,
+        note: m < DEFAULT_SOAK_S / 60
+          ? `soak ${Math.floor(m)} / ${DEFAULT_SOAK_S / 60} min`
+          : "soaked · verifying at the next train tick" };
+      landingLabel = `${shortSha(applied) ?? "?"} · hand-merged`;
+    } else if (landedFresh) {
+      soak = { fill: Math.min(100, (100 * landedAge) / ((landed.min ?? 5) * 60)),
+        eta: landed.at + (landed.min ?? 5) * 60,
+        note: `soak ${Math.floor(landedAge / 60)} / ${landed.min ?? 5} min` };
+      landingLabel = `!${landed.pr} ${trainTitle(landed.title)}`;
+    } else if (settleAge != null && settleAge < DEFAULT_SOAK_S) {
+      soak = { fill: Math.min(100, (100 * settleAge) / DEFAULT_SOAK_S),
+        eta: mem.seen[applied] + DEFAULT_SOAK_S,
+        note: `soak ${Math.floor(settleAge / 60)} / ${DEFAULT_SOAK_S / 60} min` };
+      landingLabel = `${shortSha(applied) ?? "?"} · landed`;
     }
   }
+  const behindLong = behindPull && mem.behindAt != null
+    && now - mem.behindAt > PULL_OVERDUE_S;
+  if (dep.quarantined || applying || behindPull || soak) {
+    const estate = dep.quarantined ? { name: "estate", st: "bad" }
+      : soak ? { name: "estate", st: "done" }
+      : { name: "estate", st: "on" };
+    const soakCell = soak
+      ? { name: "soak", st: "on", fill: soak.fill, eta: soak.eta, cap: 100 }
+      : { name: "soak", st: "wait" };
+    strips.push({ key: "landing",
+      cls: dep.quarantined ? "bad" : behindLong ? "warn" : "",
+      label: dep.quarantined
+        ? `${shortSha(dep.quarantined) ?? "?"} · quarantined`
+        : landingLabel ?? `${shortSha(deploySha ?? applied) ?? "?"} · landing`,
+      cells: [{ name: "gate", st: "done" }, estate, soakCell],
+      note: dep.quarantined ? "journalctl deploy-apply"
+        : soak ? soak.note
+        : applying ? "applying"
+        : behindLong ? `pull overdue · fallback ${nextPull ? fmtT(nextPull) : "?"}`
+        : "pull due (poke)" });
+  }
 
-  // The change line: WHO is on the walk, and the loudest station's reading.
-  // Identity is an attribute here, never a state of its own. Among red
-  // stations the FURTHEST-ALONG one speaks — a quarantine is more concrete
-  // damage than a stopped feeder, and the labels name the rest in red anyway.
-  const worst = STATIONS.map((s) => seg[s]).reverse().find((x) => x.st === "bad");
-  const active = STATIONS.map((s) => seg[s]).find((x) => x.st === "on");
-  let what;
-  let cls = "";
-  let note = worst?.note ??
-    (inflight && seg.soak.st === "on" ? seg.soak.note : active?.note) ?? "";
-  if (inflight) {
-    what = `!${inflight.pr} ${trainTitle(inflight.title)}`;
-  } else if (foreign) {
-    what = `${shortSha(main) ?? "hand-merge"} · hand-merged`;
-  } else if (walking) {
-    what = shortSha(main) ?? "change in flight";
-  } else if (settling) {
-    // The walk is done but the soak is NOT — the state the first drawer folded
-    // on. Stations done, soak filling against the honest denominator (the
-    // landed record's class, or the flat t1 default for a hand-merge).
-    for (const st of ["merge", "gate", "pull", "apply"]) seg[st] = { st: "done" };
-    const m = landedFresh ? landedAge : settleAge;
-    const M = landedFresh ? (landed.min ?? 5) * 60 : DEFAULT_SOAK_S;
-    seg.soak = { st: "on", fill: Math.min(100, (100 * m) / M),
-      eta: now - m + M, cap: 100,
-      note: `soak ${Math.floor(m / 60)} / ${Math.round(M / 60)} min` };
-    // worst/active were derived before this branch reshaped the segments, so
-    // the note is taken explicitly — an empty note here shipped once.
-    note = seg.soak.note;
-    what = landedFresh ? `!${landed.pr} ${trainTitle(landed.title)}`
-      : `${shortSha(applied) ?? "?"} · landed`;
-  } else if (train?.stop) {
-    what = "train stopped";
-    note = "clear the KV flag";
+  // -- the train's own line: stopped / draining. A feeder must never animate
+  // toward a merge with an empty hopper — with nothing eligible the line says
+  // what is actually happening instead.
+  const renovating = strips.some((s) => !s.cls && s.label.endsWith("renovate"));
+  let trainLine = null;
+  if (train?.stop) {
+    trainLine = { cls: "bad", text: "train stopped · clear the KV flag" };
   } else if (train?.draining) {
-    // Between merges of an attended session: the feeder refills toward the
-    // next 5-min tick — the one wait state that keeps the train on the wall.
-    seg.merge = waitSeg(train);
-    what = "train draining";
-    cls = "rest";
-    note = seg.merge.note ?? "";
-  } else {
-    what = "";   // CI-only zone: the pipes below speak for themselves
-    cls = "rest";
-  }
-
-  // The landing replay (Daniel 2026-08-04, twice: pull moves bytes and apply
-  // finishes in seconds — both read as teleports). A LADDER off the settle
-  // clock's stamp: for 10 s the pull cart completes in view, then apply
-  // carries ~30 s while a quarantine would still surface and win; soak takes
-  // the strip only after. A poll that watched the real deploy_apply unit skips
-  // the pull beat — the walk never steps backward. Fresh sessions have no
-  // stamp and skip the replay, as ever.
-  let replay = false;
-  if (!dep.quarantined && !applying && hostCurrent && unverified === 0 && !gatePipe
-      && !gateRed && settleAge != null && settleAge < 40) {
-    for (const st of ["merge", "gate"]) if (seg[st].st === "rest") seg[st] = { st: "done" };
-    if (settleAge < 10 && !applyLitLastPoll) {
-      seg.pull = { st: "on", fill: (settleAge / 10) * 95, cap: 95,
-        eta: mem.seen[applied] + 10, note: "pulling" };
+    if ((queue ?? 0) > 0) {
+      const next = nextTrainRun(true, soak?.eta ? Math.max(now, soak.eta) : now);
+      trainLine = { cls: "", text: `train draining · ${queue} in hopper`
+        + (next ? ` · next merge ${fmtT(next)}` : "") };
     } else {
-      const s = Math.max(0, settleAge - 10);
-      seg.apply = { st: "on", fill: (s / 30) * 90, cap: 90,
-        eta: mem.seen[applied] + 40, note: "applying" };
-    }
-    if (!worst) note = seg.pull.st === "on" ? seg.pull.note : seg.apply.note;
-    // Any soak lit here is the SAME walker — it yields and resumes after. The
-    // monotone pass's soak exception is for the genuine old walker behind a
-    // new merge, never for this.
-    if (seg.soak.st === "on") seg.soak = { st: "rest" };
-    replay = true;
-  }
-
-  // ⭐ The strip reads as ONE walk (Daniel 2026-08-04: "all earlier carts must
-  // be finished, all higher carts must be empty" — a systemic pass, not a rule
-  // per cart): left of the lead active cart everything is done, right of it
-  // everything rests. Exactly two exceptions — `bad` always stays (severity
-  // outranks tidiness) and an `on` soak may ride behind the lead (the second
-  // walker of the double-occupancy law).
-  const lead = STATIONS.findIndex((s) => ["on", "wait"].includes(seg[s].st));
-  if (lead >= 0) {
-    for (let i = 0; i < lead; i++) {
-      if (seg[STATIONS[i]].st !== "bad") seg[STATIONS[i]] = { st: "done" };
-    }
-    for (let i = lead + 1; i < STATIONS.length; i++) {
-      const st = seg[STATIONS[i]].st;
-      if (st === "bad") continue;
-      if (STATIONS[i] === "soak" && st === "on") continue;
-      seg[STATIONS[i]] = { st: "rest" };
+      trainLine = { cls: "", text: renovating
+        ? "train draining · discovering" : "train draining · awaiting cargo" };
     }
   }
 
-  // Every OTHER running pipeline is a CI pipe below the train; queued ones are
-  // the activity column's shelf. The zone is motion — waiting is not.
-  const cipipes = [];
-  const queuedCi = [];
-  for (const p of rows) {
-    for (const r of p.running ?? []) {
-      if (r === gatePipe) continue;
-      const row = { project: p.project, iid: r.iid, ref: refPretty(r),
-        since: r.since, stages: r.stages ?? [] };
-      if (r.status === "running" || r.status === "preparing") cipipes.push(row);
-      else queuedCi.push(row);
-    }
-  }
-
-  const exceptions = exceptionRows(d, train, rows, forge);
-
-  // Presence: the zone exists while something MOVES (or a fault demands the
-  // train drawn — stop, quarantine, a red gate ride the walk itself), shrinks
-  // to one engraved line for the landed lap, and is display:none otherwise.
-  const trainVisible = walking || settling || replay || !!train?.stop
-    || !!train?.draining || !!dep.quarantined;
-  const mode = trainVisible || cipipes.length ? "live" : warm ? "landed" : "hidden";
-  const landedLine = warm
+  const warm = !strips.length && !trainLine
+    && ((landedAge != null && landedAge < LANDED_WARM_S)
+      || (settleAge != null && settleAge < LANDED_WARM_S));
+  const mode = strips.length || trainLine ? "live" : warm ? "landed" : "hidden";
+  const landedLine = mode === "landed"
     ? (landed && landedAge != null && landedAge < LANDED_WARM_S
       ? `landed ${fmtT(landed.at)} · !${landed.pr} ${trainTitle(landed.title)} · verified`
       : `landed ${fmtT(mem.seen[applied] ?? now)} · ${shortSha(applied) ?? "?"} · verified`)
     : "";
 
-  return { mode, trainVisible, seg, gateCells, queue, cipipes, queuedCi,
-    exceptions, landedLine, forge, inStepMain, nextPull,
-    change: { what, note, cls, bad: !!worst } };
+  const exceptions = exceptionRows(d, train, rows, forge);
+
+  return { mode, strips, trainLine, landedLine, queue, soakEta: soak?.eta ?? null,
+    exceptions, forge, inStepMain, nextPull };
 }
 
 // Everything that is only true when something is wrong, worst first — the cap below
@@ -1033,95 +930,69 @@ function setLoad(f, seg, glide, nowS) {
   }
 }
 
-// A stage cell's own load: done/bad are full, the active one advances on its
-// job's norm — no norm, no invented denominator: a full pulsing cell says
-// "active, progress unknown", exactly the wagons' own convention.
-function stageLoad(s, nowS) {
-  if (s.st !== "on") return { st: s.st };
-  const j = s.job;
-  return j?.typical_s && j.since
-    ? { st: "on", fill: Math.min(95, ((nowS - j.since) / j.typical_s) * 100),
-        eta: j.since + j.typical_s, cap: 95 }
-    : { st: "on" };
+function buildStrip(key) {
+  const el = document.createElement("div");
+  el.className = "strip";
+  el.dataset.key = key;
+  const label = document.createElement("span");
+  label.className = "plabel";
+  const cellsBox = document.createElement("div");
+  cellsBox.className = "cistrip";
+  const note = document.createElement("span");
+  note.className = "cinote";
+  el.append(label, cellsBox, note);
+  return el;
 }
 
-// The gate wagon's load subdivides into the pipeline's REAL stages when the
-// collector has them; without cells the single fill against the gate median
-// keeps the old wagon behaviour.
-function renderGateCells(stages, seg, glide, nowS) {
-  const body = $("seg-gate").querySelector(".wbody");
-  body.textContent = "";
-  if (!stages || !stages.length) {
-    const f = document.createElement("i");
-    f.className = "wfill";
-    body.appendChild(f);
-    setLoad(f, seg, glide, nowS);
-    return;
+// ⭐ Persistent, KEYED DOM. A strip and its cells are created once and updated
+// in place: re-inserting a node kills its running width transition — the first
+// cell renderer rebuilt everything per poll on detached nodes, and the browser
+// skipped the transition on insert, so every bar spawned at its glide TARGET
+// ("renovate at almost complete while reading 1/6 min"). Rebuild a strip's
+// cells only when its stage NAMES change; reorder only when order changed.
+function renderStrips(strips) {
+  const box = $("strips");
+  const want = new Set(strips.map((s) => s.key));
+  for (const el of [...box.children]) {
+    if (!want.has(el.dataset.key)) el.remove();
   }
-  const wrap = document.createElement("span");
-  wrap.className = "wcells";
-  for (const s of stages) {
-    const c = document.createElement("span");
-    c.className = `wcell ${s.st}`;
-    const f = document.createElement("i");
-    c.appendChild(f);
-    wrap.appendChild(c);
-    setLoad(f, stageLoad(s, nowS), glide, nowS);
-  }
-  body.appendChild(wrap);
-}
-
-// One full-width pipe of stage cells per running pipeline — the pipe device
-// generalised. No wheels: only the estate's own delivery is the train.
-function renderCipipes(list, glide, nowS) {
-  const box = $("ci-pipes");
-  box.textContent = "";
-  for (const p of list) {
-    const row = document.createElement("div");
-    row.className = "cipipe";
-    const label = document.createElement("span");
-    label.className = "plabel";
-    label.textContent = `${p.project} · ${p.ref}`;
-    const strip = document.createElement("div");
-    strip.className = "cistrip";
-    for (const s of p.stages) {
-      const cell = document.createElement("span");
-      cell.className = `cistage ${s.st}`;
-      const bodyEl = document.createElement("span");
-      bodyEl.className = "cibody";
-      const f = document.createElement("i");
-      bodyEl.appendChild(f);
-      const name = document.createElement("b");
-      name.className = "ciname";
-      name.textContent = s.name;
-      cell.append(bodyEl, name);
-      strip.appendChild(cell);
-      setLoad(f, stageLoad(s, nowS), glide, nowS);
+  const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const nowS = Date.now() / 1000;
+  strips.forEach((s, i) => {
+    let el = [...box.children].find((c) => c.dataset.key === s.key);
+    if (!el) {
+      el = buildStrip(s.key);
+      box.insertBefore(el, box.children[i] ?? null);
+    } else if (box.children[i] !== el) {
+      box.insertBefore(el, box.children[i] ?? null);
     }
-    if (!p.stages.length) {
-      const n = document.createElement("span");
-      n.className = "ciempty";
-      n.textContent = "starting";
-      strip.appendChild(n);
+    el.className = `strip${s.cls ? ` ${s.cls}` : ""}`;
+    el.querySelector(".plabel").textContent = s.label;
+    el.querySelector(".cinote").textContent = s.note;
+    const cellsBox = el.querySelector(".cistrip");
+    const sig = s.cells.map((c) => c.name).join("|");
+    if (el.dataset.sig !== sig) {
+      el.dataset.sig = sig;
+      cellsBox.textContent = "";
+      for (const c of s.cells) {
+        const cell = document.createElement("span");
+        cell.className = "cistage";
+        const body = document.createElement("span");
+        body.className = "cibody";
+        body.appendChild(document.createElement("i"));
+        const name = document.createElement("b");
+        name.className = "ciname";
+        cell.append(body, name);
+        cellsBox.appendChild(cell);
+      }
     }
-    const note = document.createElement("span");
-    note.className = "cinote";
-    const act = p.stages.find((s) => s.st === "on");
-    const doneS = p.stages.filter((s) => s.st === "done").length;
-    const j = act?.job;
-    const bits = [`#${p.iid ?? "?"}`];
-    if (j?.name) bits.push(j.name);
-    if (j?.since != null) {
-      const el = Math.max(0, Math.floor((nowS - j.since) / 60));
-      bits.push(`${el}m${j.typical_s ? ` of ~${Math.round(j.typical_s / 60)}m` : ""}`);
-    }
-    if (p.stages.length) {
-      bits.push(`stage ${Math.min(doneS + 1, p.stages.length)}/${p.stages.length}`);
-    }
-    note.textContent = bits.join(" · ");
-    row.append(label, strip, note);
-    box.appendChild(row);
-  }
+    s.cells.forEach((c, j) => {
+      const cell = cellsBox.children[j];
+      cell.className = `cistage ${c.st === "rest" ? "wait" : c.st}`;
+      cell.querySelector(".ciname").textContent = c.name;
+      setLoad(cell.querySelector("i"), c, glide, nowS);
+    });
+  });
 }
 
 function renderForge(m) {
@@ -1129,36 +1000,15 @@ function renderForge(m) {
   card.classList.toggle("hidden", m.mode === "hidden");
   card.classList.toggle("landed", m.mode === "landed");
   $("forge-line").textContent = m.landedLine;
-  const pipesBox = $("ci-pipes");
-  if (m.mode !== "live") { pipesBox.textContent = ""; return; }
-
-  const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const nowS = Date.now() / 1000;
-
-  $("forge-train").classList.toggle("hidden", !m.trainVisible);
-  if (m.trainVisible) {
-    const hop = $("queue-n").parentElement;
-    hop.className = `hopper${m.queue ? "" : " none"}`;
-    $("queue-n").textContent = m.queue ?? "–";
-    for (const s of STATIONS) {
-      const seg = m.seg[s];
-      const el = $(`seg-${s}`);
-      el.className = `wagon${seg.st === "rest" ? "" : ` ${seg.st}`}`;
-      if (s === "gate") renderGateCells(m.gateCells, seg, glide, nowS);
-      else setLoad(el.querySelector(".wfill"), seg, glide, nowS);
-    }
-    // The locomotive is under steam exactly while the walk or its soak moves.
-    const anyOn = STATIONS.some((s) => m.seg[s].st === "on");
-    const allDone = STATIONS.every((s) => m.seg[s].st === "done");
-    $("train-row").className = `train${anyOn || allDone ? " steam" : ""}`;
-
-    const line = $("pipe-what").parentElement;
-    line.className = `pipefact${m.change.bad ? " bad" : ""}`;
-    $("pipe-what").className = `dval${m.change.cls ? ` ${m.change.cls}` : ""}`;
-    $("pipe-what").textContent = m.change.what;
-    $("pipe-note").textContent = m.change.note;
+  const line = $("train-line");
+  if (m.mode === "live" && m.trainLine) {
+    line.className = `trainline${m.trainLine.cls ? ` ${m.trainLine.cls}` : ""}`;
+    line.textContent = m.trainLine.text;
+  } else {
+    line.className = "trainline hidden";
+    line.textContent = "";
   }
-  renderCipipes(m.cipipes, glide, nowS);
+  renderStrips(m.mode === "live" ? m.strips : []);
 }
 
 // The ledger: the delivery system at rest — the standing facts the zone must

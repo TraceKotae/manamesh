@@ -94,14 +94,27 @@ def _stage(name, st, done, total, job=None):
     return {"name": name, "st": st, "done": done, "total": total, "job": job}
 
 
-def gate_stages(elapsed_s=90):
-    """The forge gate mid-check: lint done, flake-check running, deploy waiting."""
-    return [
-        _stage("lint", "done", 5, 5),
-        _stage("check", "on", 0, 1,
-               {"name": "flake-check", "since": _now() - elapsed_s, "typical_s": 340}),
-        _stage("deploy", "wait", 0, 1),
-    ]
+GATE_ORDER = [("sops-guard", 5), ("needs-lint", 6), ("tasks-lint", 7),
+              ("gatus-config", 7), ("tofu-validate", 11), ("check", 19),
+              ("deploy", 5)]
+
+
+def gate_stages(done=4, elapsed_s=6):
+    """The SERIALIZED forge gate mid-walk: one job per stage, cheapest first
+    (ci/forge-gate.yml, 2026-08-11) — `done` stages passed, the next running
+    against its measured norm, the rest waiting."""
+    out = []
+    for i, (name, typical) in enumerate(GATE_ORDER):
+        if i < done:
+            out.append(_stage(name, "done", 1, 1))
+        elif i == done:
+            job = {"name": "flake-check" if name == "check"
+                   else "advance-deploy" if name == "deploy" else name,
+                   "since": _now() - elapsed_s, "typical_s": typical}
+            out.append(_stage(name, "on", 0, 1, job))
+        else:
+            out.append(_stage(name, "wait", 0, 1))
+    return out
 
 
 def forge_row(**over):
@@ -139,9 +152,11 @@ def _pull_timer(host, mins_ahead=7):
 
 
 def scenario_train(fx):
-    """Double occupancy, the ADR-0069 normal: the previous landing (!91) soaks
-    while a NEW merge holds the gate — cells mid-check, hopper loaded, an MR
-    pipeline waiting on the serial runner, the drain grid ticking."""
+    """A live session, everything at once: the previous landing (!91) soaking on
+    its landing strip, a NEW merge mid-gate (serial cells), the Renovate session
+    still running, an MR pipeline queued behind nixci's slots, cargo in the
+    hopper — the state that found the spawns-at-target and only-one-pipeline
+    bugs on 2026-08-11."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {})["train"] = {
         "stop": False, "draining": True, "last_tick": _now() - 40,
@@ -157,7 +172,13 @@ def scenario_train(fx):
             running=[
                 {"iid": 352, "id": 365, "ref": "main", "sha": "b" * 40,
                  "source": "push", "status": "running", "url": "https://forge/x",
-                 "since": _now() - 95, "stages": gate_stages(elapsed_s=85)},
+                 "since": _now() - 30, "stages": gate_stages(done=4, elapsed_s=6)},
+                {"iid": 351, "id": 364, "ref": "main", "sha": "z" * 40,
+                 "source": "trigger", "status": "running", "url": "https://forge/x",
+                 "since": _now() - 65, "stages": [
+                     _stage("renovate", "on", 0, 1,
+                            {"name": "renovate", "since": _now() - 65,
+                             "typical_s": 416})]},
                 {"iid": 353, "id": 366, "ref": "refs/merge-requests/93/head",
                  "sha": "c" * 40, "source": "merge_request_event",
                  "status": "pending", "url": "https://forge/x",
@@ -224,12 +245,7 @@ def scenario_stress(fx):
             running=[{"iid": 354, "id": 368, "ref": "main", "sha": "c" * 40,
                       "source": "push", "status": "running",
                       "url": "https://forge/x", "since": _now() - 40,
-                      "stages": [
-                          _stage("lint", "on", 2, 5,
-                                 {"name": "tofu-validate", "since": _now() - 30,
-                                  "typical_s": 60}),
-                          _stage("check", "wait", 0, 1),
-                          _stage("deploy", "wait", 0, 1)]}],
+                      "stages": gate_stages(done=1, elapsed_s=3)}],
             mrs={"open": 9, "queue": 3, "queue_mrs": [
                 {"n": 71, "lane": "pin", "title": "chore(pin): whisper-app"},
                 {"n": 72, "lane": "t0", "title": "chore(deps): update alpine "

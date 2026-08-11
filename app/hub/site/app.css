@@ -34,7 +34,7 @@
 
   --ground:  #131211;   /* the backplate                      */
   --panel:   #1b1a18;   /* milled panels sitting on it        */
-  --well:    #100f0e;   /* recessed wells (nav, wagon bodies) */
+  --well:    #100f0e;   /* recessed wells (nav, stage cells)  */
   --rule:    #322e29;   /* engraved hairlines, dial scales    */
 
   --ink:     #efebe4;   /* readings                           */
@@ -203,7 +203,7 @@ body {
 .forge .legend { margin-bottom: 18px; }
 .forge.landed { padding: 13px 22px 11px; }
 .forge.landed .legend { margin-bottom: 0; }
-.forge.landed .pipe, .forge.landed .cipipes { display: none; }
+.forge.landed .trainline, .forge.landed .strips { display: none; }
 .legend .ledger { display: none; flex: 0 0 auto; order: 2;
                   font-family: var(--mono); font-size: 11px; letter-spacing: 0;
                   text-transform: none; color: var(--dim); }
@@ -242,11 +242,6 @@ body {
 .jobrow.running .what { color: var(--ink); }
 .jobrow.running .when { display: flex; align-items: center; justify-content: center; }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
-/* The queued shelf's marker: the pulse's hollow, motionless sibling — a slot
-   waiting for the serial runner. Never animated: motion means running. */
-.jobrow.queued .when { display: flex; align-items: center; justify-content: center; }
-.qdot { width: 8px; height: 8px; border-radius: 50%;
-        box-shadow: inset 0 0 0 1.5px var(--dim); }
 /* The schedule window is one hour, but it can still cross midnight (23:30 →
    00:15); without this the small hours read as rows out of order. */
 .daybreak { font-family: var(--legend); font-weight: 600; font-size: 10px;
@@ -277,108 +272,32 @@ body {
 .delivrow.stale .dval { color: var(--dim); }
 .pulse.inline { display: inline-block; margin-right: 9px; vertical-align: 1px; }
 
-/* ── the pipe: the walk every change takes, engraved like a dial's scale ─────
-   merge → gate → pull → apply → soak. Bar family, never a ring: a change that
-   walks all the way off the right edge is VERIFIED, which is good, and in this
-   language a full ring is always bad. Equal segments on purpose — it is a phase
-   map, not a time axis. The fill sits in the soak/minute register (--live):
-   progress through time, not capacity. Severity rides a station's fill and its
-   engraved name together (the delivrow whole-row principle); the active station
-   pulses, because motion is the activity channel.
-
-   Sized to be the loudest thing on the wall while it exists: the zone only
-   appears when something moves, so it may take the room it needs — tall
-   wagons, a change line one register under the clock. */
-.pipe { margin: 2px 0 4px; }
-/* The hopper: the train's feedable cargo. A COUNT, so it is a numeral — the
-   agenda tallies' law: zero waiting is the good case, and a good 0 may never
-   look like an empty phase. Hairline-separated from the track the way dialsets
-   separate: input on one side, the walk on the other. */
-.piperow { display: grid; grid-template-columns: 84px 1fr; align-items: start; }
-.hopper { display: flex; flex-direction: column; align-items: center; gap: 6px;
-          padding-right: 14px; }
-.hopper b { font-weight: 200; font-size: 44px; line-height: 1; color: var(--ink-2); }
-.hopper.none b { color: var(--dim); }
-.hopper span { font-family: var(--legend); font-weight: 600; font-size: 10px;
-               letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
-.pipebody { border-left: 1px solid var(--rule); padding-left: 16px; min-width: 0; }
-/* The train, drawn as one and spanning the strip — "something is landing,
-   visibly" (Daniel). Wagons are HTML so they stretch full width and the
-   labels keep the legend register; the bars ride INSIDE the wagons as their
-   load. Only the locomotive is SVG (the rail-icon rule). Segment laws
-   unchanged: fill = progress register, hue = severity only, the active
-   wagon's load pulses, the loco goes under steam while anything moves. */
-.train { display: flex; align-items: flex-start; width: 100%; }
-.wagon { flex: 1 1 0; min-width: 0; position: relative; padding-bottom: 52px; }
-.wagon + .wagon, .locobox { margin-left: 18px; }
-.wagon + .wagon::before, .locobox::before {
-  content: ""; position: absolute; left: -18px; top: 17px;
-  width: 18px; height: 1.5px; background: var(--rule);
-}
-.wbody { height: 36px; background: var(--well);
-         border: 1.2px solid var(--rule); border-radius: 5px;
-         overflow: hidden; }
-.wfill { display: block; height: 100%; width: 0; background: var(--live); }
-/* The gate wagon's load subdivides into the pipeline's REAL stages: cells in
-   the same register as the load bar, separated by the card's own ground so the
-   count is readable at three metres. Each cell is its own fraction — done
-   full, the active one advancing on its job's norm, waiting empty. */
-.wcells { display: flex; gap: 4px; height: 100%; padding: 3px; }
-.wcell { flex: 1 1 0; min-width: 0; border-radius: 3px; overflow: hidden;
-         background: var(--ground); }
-.wcell i { display: block; height: 100%; width: 0; background: var(--live); }
-.wcell.done i { width: 100%; }
-.wcell.on i { background: var(--ink-2); }
-.wcell.bad { box-shadow: inset 0 0 0 1.2px var(--alarm); }
-.wcell.bad i { background: var(--alarm); width: 100%; }
-.wwheel { position: absolute; top: 31px; width: 13px; height: 13px;
-          border-radius: 50%; background: var(--ground);
-          border: 1.2px solid var(--rule); }
-.wwheel.w1 { left: 10%; } .wwheel.w2 { left: calc(10% + 17px); }
-.wwheel.w4 { right: 10%; } .wwheel.w3 { right: calc(10% + 17px); }
-.wname { position: absolute; left: 0; right: 0; top: 50px; text-align: center;
-         font-family: var(--legend); font-weight: 600; font-size: 12px;
-         letter-spacing: .16em; text-transform: uppercase; color: var(--dim); }
-.wagon.on .wfill  { background: var(--ink-2); }
-.wagon.bad .wfill { background: var(--alarm); }
-.wagon.bad .wbody { border-color: var(--alarm); }
-.wagon.on .wname  { color: var(--ink); }
-.wagon.bad .wname { color: var(--alarm); }
-/* wait: the feeder refilling toward the next tick — a load accruing, not one
-   moving, so it whispers (no pulse, no name highlight; motion = activity). */
-.wagon.wait .wfill { background: var(--ink-2); opacity: .55; }
-.locobox { flex: 0 0 auto; position: relative; }
-.locosvg { display: block; width: 122px; height: 46px; margin-top: -3px; }
-.locosvg rect, .locosvg circle { fill: none; stroke: var(--dim); stroke-width: 2.6; }
-.train.steam .locosvg rect, .train.steam .locosvg circle { stroke: var(--ink-2); }
-/* The change line: what is on the walk, and the active station's reading —
-   the zone's 3-metre read, so it sits one register under the clock. */
-.pipefact { display: grid; grid-template-columns: 1fr auto; gap: 14px;
-            align-items: baseline; padding: 12px 0 0; }
-.pipefact .dval { font-weight: 300; font-size: 21px; letter-spacing: -.01em;
-                  color: var(--ink); }
-.pipefact .dnote { font-size: 13px; }
-.pipefact .dval.rest { color: var(--dim); }
-.pipefact.bad .dval, .pipefact.bad .dnote { color: var(--alarm); }
-
-/* ── CI pipes: every running pipeline that is not the gate ───────────────────
-   The pipe device generalised: a pipeline's stages are a walk through fixed
-   stations, so each running pipeline draws as one full-width strip of stage
+/* ── the strips: one segmented bar per live pipeline, plus the landing ───────
+   The pipe device is the whole instrument now (the wagon/locomotive aesthetic
+   retired 2026-08-11, Daniel's call): a pipeline's stages are a walk through
+   fixed stations, so each live pipeline draws as one full-width strip of stage
    cells — done filled, the active cell pulsing and advancing on its job's own
-   norm, waiting empty, a real failure red. No wheels: only the estate's own
-   delivery is the train. */
-.cipipes { display: flex; flex-direction: column; gap: 16px; }
-.pipe + .cipipes:not(:empty), #forge-train.hidden + .cipipes { margin-top: 14px; }
-.cipipe { display: grid; grid-template-columns: 200px 1fr auto; gap: 18px;
-          align-items: start; }
-.plabel { font-family: var(--legend); font-weight: 600; font-size: 12px;
+   norm, waiting empty, a real failure red. Bar family, never a ring: a full
+   strip is a walk COMPLETE, which is good. The gate runs one job per stage, so
+   its cells are the actual gates; the landing strip's estate cell is binary
+   (pull/apply are sub-poll events) and only its soak fills. Queued pipelines
+   draw quiet — present, dim, motionless. */
+.trainline { display: flex; align-items: center; gap: 10px; margin: 2px 0 16px;
+             font-family: var(--legend); font-weight: 600; font-size: 12px;
+             letter-spacing: .16em; text-transform: uppercase; color: var(--ink-2); }
+.trainline::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.trainline.bad { color: var(--alarm); }
+.strips { display: flex; flex-direction: column; gap: 20px; }
+.strip { display: grid; grid-template-columns: 230px 1fr auto; gap: 18px;
+         align-items: start; }
+.plabel { font-family: var(--legend); font-weight: 600; font-size: 13px;
           letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2);
-          padding-top: 7px; overflow: hidden; text-overflow: ellipsis;
+          padding-top: 9px; overflow: hidden; text-overflow: ellipsis;
           white-space: nowrap; }
 .cistrip { display: flex; gap: 10px; min-width: 0; }
 .cistage { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column;
            gap: 7px; }
-.cibody { height: 30px; background: var(--well); border: 1.2px solid var(--rule);
+.cibody { height: 34px; background: var(--well); border: 1.2px solid var(--rule);
           border-radius: 5px; overflow: hidden; }
 .cibody i { display: block; height: 100%; width: 0; background: var(--live); }
 .cistage.done .cibody i { width: 100%; }
@@ -386,16 +305,18 @@ body {
 .cistage.bad .cibody { border-color: var(--alarm); }
 .cistage.bad .cibody i { background: var(--alarm); width: 100%; }
 .ciname { text-align: center; font-family: var(--legend); font-weight: 600;
-          font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase;
+          font-size: 11px; letter-spacing: .14em; text-transform: uppercase;
           color: var(--dim); overflow: hidden; text-overflow: ellipsis;
           white-space: nowrap; }
 .cistage.on .ciname { color: var(--ink); }
 .cistage.bad .ciname { color: var(--alarm); }
-.ciempty { font-family: var(--legend); font-weight: 600; font-size: 11px;
-           letter-spacing: .16em; text-transform: uppercase; color: var(--dim);
-           padding-top: 8px; }
 .cinote { font-family: var(--mono); font-size: 12px; color: var(--dim);
-          text-align: right; white-space: nowrap; padding-top: 8px; }
+          text-align: right; white-space: nowrap; padding-top: 10px; }
+/* Queued: a fact, not motion — the whole strip recedes and nothing pulses. */
+.strip.queued .plabel, .strip.queued .cinote { color: var(--dim); }
+.strip.queued .cibody, .strip.queued .ciname { opacity: .55; }
+.strip.bad .plabel, .strip.bad .cinote { color: var(--alarm); }
+.strip.warn .plabel, .strip.warn .cinote { color: var(--warn); }
 
 /* ── plain data rows: facts lines, talkers, hardware ──────────────────────── */
 .facts { font-family: var(--mono); font-size: 12px; color: var(--dim); }
@@ -626,11 +547,9 @@ html.nocursor, html.nocursor * { cursor: none; }
 @media (prefers-reduced-motion: no-preference) {
   .minute i { transition: width 1s linear; }
   .pulse { animation: pulse 1.8s ease-in-out infinite; }
-  /* The active station is the one place the pipe moves — same law as the job
-     pulse: motion says "being worked on right now", never a hue. The active
-     stage CELL inherits the law wherever it rides. */
-  .wagon.on .wfill, .wcell.on i, .cistage.on .cibody i {
-    animation: segpulse 1.8s ease-in-out infinite; }
+  /* The active stage cell is the one place a strip moves — same law as the
+     job pulse: motion says "being worked on right now", never a hue. */
+  .cistage.on .cibody i { animation: segpulse 1.8s ease-in-out infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
   .arc { transition: none; }
@@ -662,17 +581,10 @@ html.nocursor, html.nocursor * { cursor: none; }
   .dials { gap: 18px; }
   .grid { grid-template-columns: 1fr; }
   .spine { padding: 14px 18px 11px; }
-  /* At arm's length the wagons compress hard: the loco steps off and the
-     labels drop a size so five stage names still clear each other. */
-  .locobox { display: none; }
-  .wagon + .wagon { margin-left: 10px; }
-  .wagon + .wagon::before { left: -10px; width: 10px; }
-  .wname { font-size: 9px; letter-spacing: .08em; }
-  /* A CI pipe stacks: the label rides above its cells, the mono note steps
-     off — the strip itself is the reading at arm's length. */
-  .cipipe { grid-template-columns: 1fr; gap: 8px; }
+  /* A strip stacks at arm's length: the label rides above its cells, the mono
+     note steps off — the cells themselves are the reading. */
+  .strip { grid-template-columns: 1fr; gap: 8px; }
   .plabel { padding-top: 0; }
   .cinote { display: none; }
-  .piperow { grid-template-columns: 56px 1fr; }
-  .hopper b { font-size: 26px; }
+  .ciname { font-size: 9px; letter-spacing: .08em; }
 }

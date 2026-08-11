@@ -122,9 +122,11 @@ NORMS_PER_PAGE = 100
 
 # Stage detail (v3): one conditional read per LIVE pipeline, none while idle. A
 # pipeline flood (auto-cancel racing a push burst) must not turn one tick into a dozen
-# job reads — the newest few live pipelines get cells, the rest stay a count.
+# job reads — the newest few live pipelines get cells, the rest stay a count. Raised
+# 3 -> 6 when the wall started drawing EVERY live pipeline as a strip (2026-08-11):
+# a train session runs a Renovate session plus a handful of MR pipelines at once.
 STAGE_JOBS_PER_PAGE = 100
-MAX_STAGE_PIPELINES = 3
+MAX_STAGE_PIPELINES = 6
 
 # The delivery row's MR read (v3): one page covers this forge's realistic open set —
 # renovate.json's own prConcurrentLimit is far below it — and the hopper cap is the

@@ -84,95 +84,32 @@
       </p>
     </section>
 
-    <!-- ═══ in flight: the walk every change takes, and every pipeline while it runs ═══
-         The zone is MOTION (Daniel 2026-08-11, the forge rebuild): HUGE while the
-         train or CI actually moves, one quiet engraved line for a landed change's
-         10-minute lap, and NOT THERE at all when the estate is idle — the resting
-         facts the old drawer's ledger line carried (applied sha, next pull, queue)
-         live on the ledger card now, which is also where staleness greys while this
-         zone is hidden. That deliberately retires the 2026-08-04 drawer-spring rule
-         ("a loaded hopper holds it open"): queued cargo shows as named rows in the
-         activity column instead, by the same voice that set the old rule.
+    <!-- ═══ in flight: one strip per live pipeline, plus the landing ═══
+         Second reimagination of 2026-08-11 (Daniel: "Im happy for a full redesign
+         or a departure from the 'train' aesthetic"). The zone is MOTION: present
+         while anything runs or a fault demands it, one engraved line for a landed
+         change's 10-minute lap, display:none when idle — the ledger card holds the
+         resting facts and the staleness home.
 
-         The train is DRAWN as a train and SPANS the strip — wagons are HTML so they
-         stretch with the wall and the labels keep the legend register; only the
-         locomotive is SVG (the rail-icon rule). Five wagons are the five stages and
-         obey the segment laws exactly: fill is the progress register, hue is
-         severity only, the active wagon pulses, and the locomotive at the head goes
-         under steam while something moves. The GATE wagon's load is subdivided into
-         the gate pipeline's real stages (lint · check · deploy — ci/forge-gate.yml),
-         cells filled by the collector's per-stage truth. Every OTHER running
-         pipeline (image builds, MR checks, a Renovate session) draws below the
-         train as its own full-width pipe of stage cells. -->
+         EVERY live pipeline draws as a full-width strip of stage cells, built by
+         app.js as persistent keyed DOM (rebuilding per poll on detached nodes made
+         the browser skip width transitions and every bar spawned at its glide
+         target). The gate runs one job per stage (ci/forge-gate.yml, serialized
+         cheapest-first 2026-08-11), so its cells ARE the gates. Queued pipelines
+         draw quiet in place — waiting on nixci's serial slots is a fact worth
+         seeing, not motion. The LANDING is its own strip (gate ✓ · estate · soak):
+         pull and apply are sub-poll events on the poke lane, so estate is a binary
+         cell and only the soak fills. The train's own state is the one engraved
+         line above the strips: stopped red, draining with hopper count and the
+         next merge-capable tick, discovering while Renovate runs with nothing
+         eligible — a feeder must never animate toward a merge with an empty
+         hopper. -->
     <section class="card forge hidden" id="card-forge">
       <h2 class="legend">in flight
         <span class="ledger" id="forge-line"></span>
         <span class="age" id="work-age"></span></h2>
-
-      <div class="pipe" id="forge-train">
-        <!-- The hopper: the train's feedable cargo (mrs.queue — eligible()'s label
-             half, produced by ci-stats v3). A count is a numeral, never a wagon —
-             the agenda tallies' law: 0 waiting is the good case and must not read
-             as an empty stage. -->
-        <div class="piperow">
-          <div class="hopper"><b id="queue-n">–</b><span>hopper</span></div>
-          <div class="pipebody">
-            <div class="train" id="train-row" aria-hidden="true">
-              <div class="wagon" id="seg-merge">
-                <div class="wbody"><i class="wfill"></i></div>
-                <span class="wwheel w1"></span><span class="wwheel w2"></span>
-                <span class="wwheel w3"></span><span class="wwheel w4"></span>
-                <span class="wname">merge</span>
-              </div>
-              <div class="wagon" id="seg-gate">
-                <div class="wbody"><i class="wfill"></i></div>
-                <span class="wwheel w1"></span><span class="wwheel w2"></span>
-                <span class="wwheel w3"></span><span class="wwheel w4"></span>
-                <span class="wname">gate</span>
-              </div>
-              <div class="wagon" id="seg-pull">
-                <div class="wbody"><i class="wfill"></i></div>
-                <span class="wwheel w1"></span><span class="wwheel w2"></span>
-                <span class="wwheel w3"></span><span class="wwheel w4"></span>
-                <span class="wname">pull</span>
-              </div>
-              <div class="wagon" id="seg-apply">
-                <div class="wbody"><i class="wfill"></i></div>
-                <span class="wwheel w1"></span><span class="wwheel w2"></span>
-                <span class="wwheel w3"></span><span class="wwheel w4"></span>
-                <span class="wname">apply</span>
-              </div>
-              <div class="wagon" id="seg-soak">
-                <div class="wbody"><i class="wfill"></i></div>
-                <span class="wwheel w1"></span><span class="wwheel w2"></span>
-                <span class="wwheel w3"></span><span class="wwheel w4"></span>
-                <span class="wname">soak</span>
-              </div>
-              <div class="locobox">
-                <svg class="locosvg" viewBox="0 0 96 36">
-                  <rect x="3" y="3" width="20" height="19" rx="2.5"/>
-                  <rect x="23" y="10" width="46" height="12" rx="2"/>
-                  <rect x="56" y="3" width="7" height="8"/>
-                  <circle cx="14" cy="27" r="4.6"/>
-                  <circle cx="34" cy="27" r="4.6"/>
-                  <circle cx="56" cy="27" r="4.6"/>
-                  <circle cx="70" cy="27" r="4.6"/>
-                </svg>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="pipefact">
-          <span class="dval" id="pipe-what">&nbsp;</span>
-          <span class="dnote" id="pipe-note"></span>
-        </div>
-      </div>
-
-      <!-- Every running pipeline that is NOT the gate: one pipe of stage cells per
-           pipeline, built by app.js (createElement + CSSOM — the CSP drops inline
-           style attributes, #769). Queued pipelines ride the activity column's
-           queued shelf instead: the zone is motion, waiting is not. -->
-      <div class="cipipes" id="ci-pipes"></div>
+      <p class="trainline hidden" id="train-line"></p>
+      <div class="strips" id="strips"></div>
     </section>
 
     <main class="grid">
@@ -185,8 +122,6 @@
         <h2 class="legend">activity</h2>
         <h3 class="sublegend hidden" id="running-legend">running now</h3>
         <div id="jobs-running" class="joblist"></div>
-        <h3 class="sublegend hidden" id="queued-legend">queued</h3>
-        <div id="jobs-queued" class="joblist"></div>
         <h3 class="sublegend hidden" id="att-legend">attention</h3>
         <div id="pipe-exceptions" class="delivery"></div>
         <h3 class="sublegend hidden" id="sched-legend">scheduled <span class="count">next 60 min</span></h3>
