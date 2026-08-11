@@ -73,6 +73,12 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-cistats\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The pair lane's trigger token (ADR-0071) — its own file beside app/kestra/secrets.yaml
+  # so it could be CREATED without a YubiKey decrypt of the main file (encrypt-only needs
+  # public keys; the app/hub/secrets-train.yaml separate-file precedent).
+  - path_regex: app/kestra/secrets-pair\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   - path_regex: secrets/hosts/nas-deploy\.yaml$
     key_groups:
       - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]

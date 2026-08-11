@@ -62,6 +62,10 @@ tasks:
       FORGE_TOKEN: "{{ secret('TRAIN_FORGE_TOKEN') }}"
       FORGE_PROJECT: "architecture%2Fmanamesh"
       FORGE_REF: "main"
+      # The pair lane's igniter (ADR-0071): a trigger token on msa2's OWN GitLab, project
+      # manamesh/forgepi, whose `renovate` job tends forgepi + nixci. Empty => the receipt
+      # says so; it never blocks the estate session.
+      PAIR_TRIGGER: "{{ secret('TRAIN_PAIR_TRIGGER') }}"
     script: |
       import json, os, sys, time, urllib.parse, urllib.request, urllib.error
       from datetime import datetime, timezone
@@ -95,6 +99,29 @@ tasks:
           pipe = json.load(r)
       pid = pipe["id"]
       print("train-start: pipeline %s on %s — %s" % (pid, REF, pipe.get("web_url", "")))
+
+      # Second igniter (manamesh ADR-0071): the forge PAIR's renovate lane on msa2's
+      # GitLab (manamesh/forgepi + manamesh/nixci — that repo's own `renovate` job).
+      # Fire-and-forget with an HONEST receipt: a pair-lane failure rides the note, never
+      # the exit code — msa2's GitLab being down must not wedge the estate's own session,
+      # but a quietly unfired lane is the silent-failure class, so the note always says
+      # which of the three states happened (armed+fired / unarmed / failed).
+      PAIR = os.environ.get("PAIR_TRIGGER", "").strip()
+      if not PAIR:
+          pair_note = "; pair lane NOT armed (TRAIN_PAIR_TRIGGER empty)"
+      else:
+          try:
+              preq = urllib.request.Request(
+                  "https://gitlab.manamesh.org/api/v4/projects/21/trigger/pipeline",
+                  method="POST",
+                  data=urllib.parse.urlencode({"token": PAIR, "ref": "main"}).encode())
+              with urllib.request.urlopen(preq, timeout=30) as r:
+                  ppipe = json.load(r)
+              print("train-start: pair-lane pipeline %s — %s" % (ppipe["id"], ppipe.get("web_url", "")))
+              pair_note = "; pair lane pipeline %s" % ppipe["id"]
+          except Exception as e:
+              pair_note = "; ⚠ pair lane trigger FAILED (%s)" % e.__class__.__name__
+              print("train-start: pair-lane trigger failed: %s" % e, file=sys.stderr)
 
       # ⚠ Poll the JOB, never the pipeline. `renovate` is `allow_failure: true` on purpose —
       # a Renovate blip must not make main's gate red, because post-cutover that page reads
@@ -143,6 +170,7 @@ tasks:
       if yours:
           note += ", %d waiting on you" % yours
       note += " — draining at 5-min cadence" if train_q else " — nothing to drain"
+      note += pair_note
       print(note)
       print("::" + json.dumps({"outputs": {"note": note}}) + "::")
 

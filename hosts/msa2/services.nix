@@ -1160,6 +1160,12 @@
   # SECRET_TRAIN_FORGE_TRIGGER; consumed by train-start (and by update-train's `train-pump`
   # dispatch when it ports).
   sops.secrets."kestra_train_forge_trigger".sopsFile = ../../app/kestra/secrets.yaml;
+  # The PAIR lane's igniter (manamesh ADR-0071) — a pipeline TRIGGER token on msa2's own
+  # GitLab, project manamesh/forgepi (id 21), whose `renovate` job tends the forge pair
+  # (forgepi + nixci). Starts that one pipeline, carries no API rights. Rendered below as
+  # SECRET_TRAIN_PAIR_TRIGGER; consumed by train-start's second igniter call. Its own sops
+  # file (recipients = the msa2 host set) so it could be sealed without a YubiKey session.
+  sops.secrets."kestra_train_pair_trigger".sopsFile = ../../app/kestra/secrets-pair.yaml;
   # The train's OWN forge credential ([[forge-train-brain]]) — project access token
   # `train-merge` on architecture/manamesh, `api` scope at access_level 40/MAINTAINER, base64.
   # Rendered below as SECRET_TRAIN_FORGE_MERGE; consumed by update-train's `decide` and
@@ -1196,6 +1202,7 @@
     SECRET_TRAIN_GITHUB_TOKEN=${config.sops.placeholder."kestra_train_github_token"}
     SECRET_TRAIN_FORGE_TOKEN=${config.sops.placeholder."kestra_train_forge_token"}
     SECRET_TRAIN_FORGE_TRIGGER=${config.sops.placeholder."kestra_train_forge_trigger"}
+    SECRET_TRAIN_PAIR_TRIGGER=${config.sops.placeholder."kestra_train_pair_trigger"}
     SECRET_TRAIN_FORGE_MERGE=${config.sops.placeholder."kestra_train_forge_merge"}
     SECRET_MAILMESH_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
     SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}

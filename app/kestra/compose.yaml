@@ -222,6 +222,12 @@ services:
       # TRIGGER token — starts the gate's `renovate` job and carries no API rights at all.
       # `:-` as above; train-start refuses to run on an empty one rather than half-arming.
       SECRET_TRAIN_FORGE_TRIGGER: "${SECRET_TRAIN_FORGE_TRIGGER:-}"
+      # ADR-0071 pair-lane ignition (sops kestra_train_pair_trigger in secrets-pair.yaml,
+      # base64): a pipeline TRIGGER token on msa2's OWN GitLab, project manamesh/forgepi —
+      # starts that repo's `renovate` job (which tends forgepi + nixci) and can do nothing
+      # else. `:-` as above; train-start reports an unarmed pair lane in its receipt
+      # rather than failing the estate session over it.
+      SECRET_TRAIN_PAIR_TRIGGER: "${SECRET_TRAIN_PAIR_TRIGGER:-}"
       # The train's own merge credential ([[forge-train-brain]]; sops kestra_train_forge_merge,
       # base64): `api` at MAINTAINER on architecture/manamesh, held ONLY by update-train's
       # decide. Deliberately a second token rather than a promotion of TRAIN_FORGE_TOKEN above

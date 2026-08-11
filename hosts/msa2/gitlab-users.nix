@@ -105,6 +105,27 @@ let
         { project = "campaigns/descent-into-avernus"; access = "developer"; }
       ];
     };
+    # renovate — the forge pair's bot (manamesh ADR-0071): opens the press-fired lane's
+    # MRs on manamesh/forgepi + manamesh/nixci and MERGES the automerge classes (lock
+    # maintenance, gate-image bumps) via merge-when-pipeline-succeeds. MAINTAINER on
+    # exactly the two pair projects, PROJECT-level — the deliberate contrast to the
+    # forge's renovate bot (Developer, cannot merge): there the train is the merge
+    # authority, here green-gate automerge IS the design, and merging protected `main`
+    # is a Maintainer act. Non-admin, locked down (no `unrestricted`). Its PAT is
+    # root-minted (app/gitlab/README.md's short-lived-PAT recipe, run FOR this user)
+    # and lives as masked CI/CD variables on manamesh/forgepi — never in git, never in
+    # sops (the CI job that consumes it cannot decrypt sops). The welcome mail goes to
+    # a dead mailbox by design: the account is never logged into, only impersonated.
+    renovate = {
+      name = "Renovate (forge pair)";
+      email = "renovate-bot@manamesh.org";
+      admin = false;
+      enabled = true;
+      memberships = [
+        { project = "manamesh/forgepi"; access = "maintainer"; }
+        { project = "manamesh/nixci"; access = "maintainer"; }
+      ];
+    };
   };
 
   # Instance-wide OAuth applications (public/PKCE clients). The glab CLI needs a registered
