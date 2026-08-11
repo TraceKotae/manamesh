@@ -771,12 +771,19 @@ function forgeModel(d, mem) {
     const cells = (s.acts ?? []).map((a) => {
       const c = { name: a.name, st: a.st };
       if (a.st === "on") {
+        // ⭐ These fills may reach 100, unlike the CI cells' 95 cap — different
+        // denominators. A CI cell fills against a NORM (median duration: past it
+        // the job is slower, not done, and 100 would lie), but k/n is counted
+        // work and `eta` here is a KNOWN deadline (the quiescence gate): past
+        // either, the wait/work genuinely is complete and the act is only
+        // waiting to be collected — full + pulsing, not parked at 95
+        // (Daniel 2026-08-12: "bars that should show completed stop just short").
         if (a.k != null && a.n) {
-          c.fill = Math.min(95, (a.k / a.n) * 100);
+          c.fill = Math.min(100, (a.k / a.n) * 100);
         } else if (a.since != null && a.eta > a.since) {
-          c.fill = Math.max(0, Math.min(95, (100 * (now - a.since)) / (a.eta - a.since)));
+          c.fill = Math.max(0, Math.min(100, (100 * (now - a.since)) / (a.eta - a.since)));
           c.eta = a.eta;
-          c.cap = 95;
+          c.cap = 100;
         }
       }
       return c;
