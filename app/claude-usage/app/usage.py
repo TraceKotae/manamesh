@@ -34,7 +34,7 @@ CLAUDE_CONFIG_DIR = os.environ.get("CLAUDE_CONFIG_DIR", "/data/usage-claude")
 CREDENTIALS_PATH = Path(CLAUDE_CONFIG_DIR) / ".credentials.json"
 CLAUDE_BIN = os.environ.get("CLAUDE_CODE_PATH", "claude")
 # Mirror the pinned CLI's request to the usage endpoint (keep in sync with the Dockerfile).
-USER_AGENT = os.environ.get("CLAUDE_USAGE_USER_AGENT", "claude-code/2.1.224")
+USER_AGENT = os.environ.get("CLAUDE_USAGE_USER_AGENT", "claude-code/2.1.226")
 CACHE_TTL = int(os.environ.get("USAGE_CACHE_TTL", "300"))            # 5 min on-demand cache
 REFRESH_FLOOR = int(os.environ.get("USAGE_REFRESH_FLOOR", "10800"))  # 3 h baseline floor
 HTTP_TIMEOUT = int(os.environ.get("USAGE_HTTP_TIMEOUT", "20"))
