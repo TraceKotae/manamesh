@@ -270,9 +270,14 @@ class TestStages(unittest.TestCase):
     manual door making a stage read unfinished forever, stages in config order rather
     than the pipeline's own."""
 
-    @staticmethod
-    def job(name, stage, status, allow_failure=False, started="2026-08-02T17:00:00Z"):
-        return {"name": name, "stage": stage, "status": status,
+    _ids = 0
+
+    @classmethod
+    def job(cls, name, stage, status, allow_failure=False,
+            started="2026-08-02T17:00:00Z", jid=None):
+        cls._ids += 1
+        return {"id": jid if jid is not None else cls._ids, "name": name,
+                "stage": stage, "status": status,
                 "allow_failure": allow_failure, "started_at": started}
 
     def test_stage_order_is_the_pipelines_own(self):
@@ -281,6 +286,17 @@ class TestStages(unittest.TestCase):
                                self.job("advance-deploy", "deploy", "created")])
         self.assertEqual([s["name"] for s in got], ["lint", "check", "deploy"])
         self.assertEqual([s["st"] for s in got], ["done", "on", "wait"])
+
+    def test_the_api_pages_newest_first_and_the_order_survives(self):
+        """⭐ /pipelines/:id/jobs returns jobs id-DESCENDING. Trusting payload order
+        reversed every strip on the wall — completed cells piling up on the RIGHT,
+        the active one walking left ("its running right to left", Daniel, on the
+        serialized gate's maiden run). Creation ids are the truth; sort by them."""
+        got = cs.parse_stages([
+            self.job("advance-deploy", "deploy", "created", jid=903),
+            self.job("flake-check", "check", "running", jid=902),
+            self.job("tasks-lint", "lint", "success", jid=901)])
+        self.assertEqual([s["name"] for s in got], ["lint", "check", "deploy"])
 
     def test_a_running_stage_speaks_its_job(self):
         got = cs.parse_stages([self.job("flake-check", "check", "running")])

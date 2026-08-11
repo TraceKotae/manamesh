@@ -358,10 +358,12 @@ def parse_stages(payload: list) -> list[dict]:
 
     [{name, st: done|on|wait|bad, done, total, job: {name, since} | None}, …]
 
-    Order is job-creation order: GitLab materialises every job stage by stage at
-    pipeline creation and the /pipelines/:id/jobs route pages them id-ascending, which
-    is the only place the pipeline's stage ORDER is visible at all (`stages:` itself
-    never reaches the API).
+    Order is job-creation order — GitLab materialises every job stage by stage at
+    pipeline creation, and job ids are the only place the pipeline's stage ORDER is
+    visible at all (`stages:` itself never reaches the API). ⭐ The route pages them
+    id-DESCENDING (newest first), so the payload is sorted here before grouping: the
+    first version trusted payload order, every strip ran right-to-left on the wall,
+    and Daniel caught it on the serialized gate's maiden run (2026-08-11).
 
     st is the wagon vocabulary on purpose — the wall draws both with one ink:
       * `bad` only on a REAL failure. An allow_failure job cannot redden a stage its
@@ -377,7 +379,7 @@ def parse_stages(payload: list) -> list[dict]:
     """
     order: list[str] = []
     by_stage: dict[str, list[dict]] = {}
-    for j in payload:
+    for j in sorted(payload, key=lambda j: j.get("id") or 0):
         if j.get("status") == "manual":
             continue
         stage = j.get("stage") or "?"
