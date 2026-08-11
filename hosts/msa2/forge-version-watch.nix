@@ -51,23 +51,28 @@
       tolerance=604800   # 7 days, both arms — rot clocks, not incident clocks
 
       # --- inputs (each unreachable/unparseable => that read is skipped, never a red) ---
+      # ⚠ The unit script runs under `bash -e` (the NixOS `script =` shebang), so every
+      # fallible fetch is if-guarded — the mold's shape, and not cosmetic: a bare
+      # `var=$(curl -f …)` DIES with curl's code on an HTTP error instead of skipping
+      # (measured 2026-08-11: a forge micro-blip returned an error page, the tick
+      # exited 22, and hosts_msa2 went red off a watcher that promised skip-on-
+      # unreachable — while the harness had passed, because it ran the same text
+      # under plain bash without -e).
       forge_v="''${FVW_TEST_FORGE:-}"
       if [ -z "$forge_v" ]; then
-        forge_v=$(curl -sf -m 20 -H "PRIVATE-TOKEN: $(cat ${config.sops.secrets."cistats_forge_token".path})" \
-          https://forge.manamesh.org/api/v4/version | jq -r '.version // empty' | sed 's/-ee$//')
-      fi
-      if [ -z "$forge_v" ]; then
-        echo "forge unreachable — skipping this tick"
-        exit 0
+        if ! forge_v=$(curl -sf -m 20 -H "PRIVATE-TOKEN: $(cat ${config.sops.secrets."cistats_forge_token".path})" \
+          https://forge.manamesh.org/api/v4/version | jq -r '.version // empty' | sed 's/-ee$//') || [ -z "$forge_v" ]; then
+          echo "forge unreachable — skipping this tick"
+          exit 0
+        fi
       fi
 
       pin_v="''${FVW_TEST_PIN:-}"
       if [ -z "$pin_v" ]; then
-        pin_v=$(grep -om1 'gitlab/gitlab-ee:[0-9][0-9.]*' /var/lib/manamesh/repo/app/gitlab/compose.yaml 2>/dev/null | cut -d: -f2)
-      fi
-      if [ -z "$pin_v" ]; then
-        echo "msa2 pin unreadable (checkout mid-clone?) — skipping this tick"
-        exit 0
+        if ! pin_v=$(grep -om1 'gitlab/gitlab-ee:[0-9][0-9.]*' /var/lib/manamesh/repo/app/gitlab/compose.yaml 2>/dev/null | cut -d: -f2) || [ -z "$pin_v" ]; then
+          echo "msa2 pin unreadable (checkout mid-clone?) — skipping this tick"
+          exit 0
+        fi
       fi
 
       up_v="''${FVW_TEST_UP:-}"
@@ -82,7 +87,8 @@
       aged() {
         f="$state_dir/$1"; key="$2"
         seen=""; since=0
-        [ -r "$f" ] && { since=$(awk '{print $NF}' "$f"); seen=$(sed 's/ [0-9]*$//' "$f"); }
+        # `if`, not `[ … ] && { … }` — a false &&-list at statement level trips -e.
+        if [ -r "$f" ]; then since=$(awk '{print $NF}' "$f"); seen=$(sed 's/ [0-9]*$//' "$f"); fi
         if [ "$seen" != "$key" ]; then
           printf '%s %s\n' "$key" "$now" > "$f"
           echo "$3 — first seen or changed, tolerating (7d clock started)"
