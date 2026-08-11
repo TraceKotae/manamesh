@@ -13,9 +13,11 @@
   and now the one igniter for *both* GitLab instances), 0057/0070 (self-control
   invariant: the new lane is hosted and gated off the forge)
 - Amended 2026-08-11 — **flow control** (Daniel, watching the first post-flip press
-  open 7 MRs whose every train merge would re-gate the other 6): `prConcurrentLimit: 3`
-  on all three lanes. "One press opens every lane" becomes "one press opens the
-  *queue*, three MRs at a time" — the in-flow pump refills a slot the moment the train
+  open 7 MRs whose every train merge would re-gate the other 6): `prConcurrentLimit`
+  on all three lanes — set to 3 at first, **raised to 5 the same day** (Daniel's second
+  look after watching the first drain: more queue lookahead per press, still ~4 rebase
+  waves per landing instead of 6+). "One press opens every lane" becomes "one press
+  opens the *queue*, five MRs at a time" — the in-flow pump refills a slot the moment the train
   lands an item, `prPriority` stacks the conveyor t0 > t1 > t2/majors so automation
   food always opens first, the dashboard's rate-limited section is the visible
   overflow, and the limit never closes an existing MR. The tick stays dead: this is
