@@ -607,20 +607,28 @@ html.nocursor, html.nocursor * { cursor: none; }
 .task.failed .taskwhen { color: var(--alarm); }
 
 /* The SECOND control (ADR-0069): start the train — one press, one attended update
-   session. The .tick's engraving at wall size, stretched to a word: a control, not a
-   call to action, so still no accent hue. Lives at the ledger card's foot, beside
-   the facts it acts on; margin-top:auto pins it there through the card's flex. */
-.trainrow { display: flex; align-items: center; gap: 10px; margin-top: auto;
-            padding-top: 14px; }
-.verb { flex: 0 0 auto; height: 40px; padding: 0 16px; border: 0; border-radius: 9px;
+   session. It RIDES the ledger's train row (Daniel 2026-08-11: parked at a card's
+   foot it "screams 'and here is a button'"): the delivrow grid with a slim verb in
+   the note column — a control integrated into the fact it acts on, engraved, no
+   accent hue. The row continues the rows' hairline rhythm via border-top. */
+.trainrow { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px;
+            align-items: center; padding: 5px 0;
+            border-top: 1px solid var(--rule); font-size: 14px; }
+.trainrow .dval { color: var(--ink-2); }
+.trainrow.bad .dval, .trainrow.bad .dlabel { color: var(--alarm); }
+.trainrow.warn .dval, .trainrow.warn .dlabel { color: var(--warn); }
+.verb { flex: 0 0 auto; height: 34px; padding: 0 14px; border: 0; border-radius: 8px;
         background: var(--well); color: var(--dim); box-shadow: inset 0 0 0 1px var(--rule);
-        cursor: pointer; font-family: var(--legend); font-weight: 600; font-size: 12px;
-        letter-spacing: .18em; text-transform: uppercase; }
+        cursor: pointer; font-family: var(--legend); font-weight: 600; font-size: 11px;
+        letter-spacing: .16em; text-transform: uppercase; }
 .verb:active { color: var(--ink); }
 .verb:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .verb:disabled { opacity: .35; cursor: default; }
+/* The press feedback line: silent (and gone) except during/after a press. */
 .verbnote { font-family: var(--legend); font-weight: 600; font-size: 11px;
-            letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+            letter-spacing: .14em; text-transform: uppercase; color: var(--dim);
+            padding: 4px 0 2px 84px; }
+.verbnote:empty { display: none; }
 .verbnote.bad { color: var(--alarm); }
 
 /* ── offline ──────────────────────────────────────────────────────────────── */

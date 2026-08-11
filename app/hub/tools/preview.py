@@ -358,11 +358,11 @@ def scenario_landed(fx):
 
 
 def scenario_lap(fx):
-    """Soaked and VERIFIED, twelve minutes ago: the zone folds to its one
-    engraved landed line for the rest of the 30-minute lap, then vanishes."""
+    """Soaked and VERIFIED, seven minutes ago: the zone folds to its one
+    engraved landed line for the rest of the 10-minute lap, then vanishes."""
     fx = scenario_landed(fx)
     fx["host"]["kestra_jobs"]["train"]["landed"][-1].update(
-        {"at": _now() - 12 * 60, "min": 5})
+        {"at": _now() - 7 * 60, "min": 5})
     return fx
 
 

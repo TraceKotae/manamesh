@@ -87,7 +87,7 @@
     <!-- ═══ in flight: the walk every change takes, and every pipeline while it runs ═══
          The zone is MOTION (Daniel 2026-08-11, the forge rebuild): HUGE while the
          train or CI actually moves, one quiet engraved line for a landed change's
-         30-minute lap, and NOT THERE at all when the estate is idle — the resting
+         10-minute lap, and NOT THERE at all when the estate is idle — the resting
          facts the old drawer's ledger line carried (applied sha, next pull, queue)
          live on the ledger card now, which is also where staleness greys while this
          zone is hidden. That deliberately retires the 2026-08-04 drawer-spring rule
@@ -202,18 +202,25 @@
            value"; its unhealthy-count signal is Gatus's per-service probes, which
            page — this card never did). This is also where staleness greys while
            the zone is hidden, and where a fleet-convergence row would land
-           (docs/tasks/hub-fleet-convergence.md). The train button lives at its
-           foot: the one control, beside the facts it acts on (ADR-0069; it was
-           "parked until it finds a permanent home" — this is the home). -->
+           (docs/tasks/hub-fleet-convergence.md). The train's row carries the
+           start control inline (ADR-0069; it was "parked until it finds a
+           permanent home" — the row about the train is the home). -->
       <section class="card" id="card-ledger">
         <h2 class="legend">the ledger</h2>
         <div class="delivery" id="ledger-rows"></div>
+        <!-- The train row is static markup, not a rebuilt delivrow: the start
+             button (ADR-0069) rides the row it acts on, and rebuilding it each
+             poll would drop its listener and lockout state. app.js patches only
+             the value + severity. The note line beneath speaks only during and
+             after a press. -->
+        <div class="trainrow" id="train-row-ledger">
+          <span class="dlabel">train</span>
+          <span class="dval" id="train-state">–</span>
+          <button class="verb" type="button" id="train-start-btn">start</button>
+        </div>
+        <p class="verbnote" id="train-note"></p>
         <p class="facts hidden" id="disk-notes">&nbsp;</p>
         <p class="facts" id="backup-note">&nbsp;</p>
-        <div class="trainrow">
-          <button class="verb" type="button" id="train-start-btn">start the train</button>
-          <span class="verbnote" id="train-note"></span>
-        </div>
       </section>
 
       <!-- ─── column 3: the line — recent throughput, then who is using it ─── -->

@@ -604,7 +604,10 @@ function delivRow(box, { label, value, note = "", cls = "", pulse = false }) {
 const EXCEPTION_CAP = 3;
 
 const STATIONS = ["merge", "gate", "pull", "apply", "soak"];
-const LANDED_WARM_S = 30 * 60;   // the landed line's lap after a verified landing
+// The landed line's lap after a verified landing — cut from 30 min on 2026-08-11
+// (Daniel, the day the zone shipped: "soak should be over by now and the train
+// should disappear"). The applied sha keeps its permanent home on the ledger.
+const LANDED_WARM_S = 10 * 60;
 const DEFAULT_SOAK_S = 5 * 60;   // the flat t1 class (ADR-0069; update-train.yaml SOAK_TABLE)
 const APPLY_SOFT_S = 20;         // apply is fast on this box (Daniel 2026-08-04)
 const PULL_FALLBACK_S = 30 * 60; // deploy-pull.timer is a 30-min FALLBACK behind the poke
@@ -1189,11 +1192,17 @@ function renderLedger(d, m) {
     note: m.forge?.gate_typical_s
       ? `gate ~${Math.max(1, Math.round(m.forge.gate_typical_s / 60))}m` : "",
     cls: mrs ? "" : "warn" });
+  // The train row is the PERSISTENT .trainrow below the rebuilt rows — the
+  // start button rides it (a control integrated into the fact it acts on;
+  // Daniel 2026-08-11: parked at a card's foot it "screams 'and here is a
+  // button'"), and rebuilding it each poll would drop the button's listener
+  // and its lockout state. Only the value and severity are patched.
   const t = d.kestra_jobs?.train;
-  delivRow(box, { label: "train",
-    value: !t ? "no data" : t.stop ? "stopped" : t.draining ? "draining" : "ready",
-    note: mrs?.queue ? `${mrs.queue} queued` : "",
-    cls: !t ? "warn" : t.stop ? "bad" : "" });
+  $("train-row-ledger").className =
+    `trainrow${!t ? " warn" : t.stop ? " bad" : ""}`;
+  $("train-state").textContent =
+    (!t ? "no data" : t.stop ? "stopped" : t.draining ? "draining" : "ready")
+    + (mrs?.queue ? ` · ${mrs.queue} queued` : "");
 }
 
 // Attention lives in the activity column: the delivery's standing debts, capped,

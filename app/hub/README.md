@@ -8,12 +8,12 @@ drawn as a train spanning the wall — hopper count, five wagons as the stages
 (merge → gate → pull → apply → soak), the GATE wagon's load subdivided into the gate
 pipeline's real stages as cells, a locomotive under steam — plus one full-width pipe
 of stage cells per OTHER running pipeline (image builds, MR checks, Renovate
-sessions); a verified landing folds it to one engraved line for its 30-minute lap,
+sessions); a verified landing folds it to one engraved line for its 10-minute lap,
 and an idle estate has NO strip at all), the **activity column** (running now ·
 queued CI · attention debts · the next hour; an unlisted timer self-surfaces amber
 rather than hide), the **ledger card** (the delivery system at rest: applied sha +
-the pull fallback, open MRs + the gate median, train state, the backups line, the
-disk FAULT channel — and the start-the-train control at its foot), msa2 vitals,
+the pull fallback, open MRs + the gate median, train state — its row carrying the
+start control inline — the backups line, the disk FAULT channel), msa2 vitals,
 estate storage truth (msa2 root · nas tank pool · kopia backup pool, the latter
 cached across the box's sleep), and the Omada network card. Hand-rolled static page
 in the ADR-0058 games mold — vanilla JS, no build step, no upstream, no update lane
@@ -218,7 +218,7 @@ width under the spine, and pure MOTION. Three states, and the third is absence:
 | state | what shows |
 | --- | --- |
 | **live** | the train drawn big — hopper numeral, five tall wagons, the loco under steam — while the walk moves or a fault demands it drawn (stopped feeder, red gate, quarantine, draining); below it, one full-width **CI pipe** of stage cells per other running pipeline. |
-| **landed** | one engraved line — `landed HH:MM · !N <title> · verified` — for the 30-minute lap after the soak verifies. |
+| **landed** | one engraved line — `landed HH:MM · !N <title> · verified` — for the 10-minute lap after the soak verifies (30 until 2026-08-11, cut the day it shipped: "soak should be over by now and the train should disappear"). |
 | **hidden** | `display:none`. An idle, fresh estate has no strip at all. |
 
 That deliberately retires two 2026-08-04 rules by the same voice that set them:
@@ -356,10 +356,12 @@ and past the cap a `train: +N more` row keeps the count honest.
 The **ledger card** (middle column) is the delivery system at rest — the standing
 facts the zone must not keep a strip open for: `estate` (applied sha · in
 step/behind · the pull fallback tick), `forge` (open MRs · the gate's measured
-median), `train` (ready/draining/stopped · queue count), the backups line and the
-disk FAULT channel from the old msa2 card, and the start-the-train control
-(ADR-0069) at its foot — beside the facts it acts on, its "parked until it finds a
-permanent home" note retired. The card greys on host-feed staleness, so the zone
+median), `train` (ready/draining/stopped · queue count) — whose row CARRIES the
+start control (ADR-0069) as a slim inline verb: parked at a card's foot it read as
+a stray button (Daniel, the day it shipped), and a control integrated into the
+fact it acts on is the "permanent home" its old note promised. The press feedback
+line under the row speaks only during/after a press. Then the backups line and the
+disk FAULT channel from the old msa2 card. The card greys on host-feed staleness, so the zone
 being hidden never hides a dead feed — and hoststats' own `degraded` notes ("ci
 stats stale (collector dead?)") surface as `feeds` rows under attention, which the
 old wall never rendered at all.
