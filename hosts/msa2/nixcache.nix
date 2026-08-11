@@ -7,7 +7,7 @@
 #      registry: ls-remote cheap-gate (the deploy-pull idiom), clean checkout at the exact
 #      branch tip — same rev ⇒ same drv hashes ⇒ the consumer's own build becomes pure
 #      substitution — then `nix build --out-link` under roots/, which doubles as the GC
-#      root (`nix.gc` in ci-runner.nix prunes superseded paths on its Mon 02:30 cadence).
+#      root (`nix.gc` in configuration.nix prunes superseded paths on its Mon 02:30 cadence).
 #   2. `harmonia` — serves msa2's /nix/store over the mesh with on-the-fly narinfo
 #      signing (socket-activated upstream unit, hardened + DynamicUser; the sign key
 #      arrives via LoadCredential so the root-owned sops path just works). Whatever msa2

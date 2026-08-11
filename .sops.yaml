@@ -27,17 +27,6 @@ creation_rules:
   - path_regex: secrets/hosts/kopia\.yaml$
     key_groups:
       - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # GitHub read-only deploy keys (Phase 5.0): per-host file, same recipients as the
-  # host's other secrets so it decrypts unattended at activation (ADR-0009).
-  - path_regex: secrets/hosts/msa2-deploy\.yaml$
-    key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # GitHub fine-grained PAT (Administration RW, manamesh repo only) for the msa2 CI
-  # runner (ADR-0024): mints per-job registration tokens — the ephemeral runner
-  # re-registers after every job. msa2 decrypts unattended; NOT the Pi (no business).
-  - path_regex: secrets/hosts/msa2-github-runner\.yaml$
-    key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # msa2 -> nas Kopia backup-trigger SSH private key (ADR-0011 Phase 9): a forced command on
   # the NAS bounds it to running one snapshot unit. msa2 decrypts unattended at activation.
   - path_regex: secrets/hosts/msa2-nas-backup\.yaml$
@@ -67,9 +56,8 @@ creation_rules:
   # GitLab instances — msa2's manamesh/manamesh mirror (`cistats_gitlab_token`) and the
   # forge's architecture/manamesh (`cistats_forge_token`, ADR-0070) — each read_api,
   # Reporter, expires 2027-08-01. Strictly read-only telemetry (pipelines + running
-  # jobs); neither can push. msa2 decrypts unattended; NOT rpi5. The GitHub half of
-  # that card deliberately gets NO new secret — it reuses the train's existing PAT
-  # (app/kestra/secrets.yaml, Actions RO), so there is one token per source to rotate.
+  # jobs); neither can push. msa2 decrypts unattended; NOT rpi5. (The card's GitHub
+  # half retired with the exit — these two GitLab tokens are the whole credential set.)
   - path_regex: secrets/hosts/msa2-cistats\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
@@ -79,20 +67,12 @@ creation_rules:
   - path_regex: app/kestra/secrets-pair\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  - path_regex: secrets/hosts/nas-deploy\.yaml$
-    key_groups:
-      - age: [*host_nas, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  - path_regex: secrets/hosts/kopia-deploy\.yaml$
-    key_groups:
-      - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Forge deploy-token pairs (ADR-0070, [[forge-manamesh-cutover]]): each host's read-only
   # `read_repository` credential for architecture/manamesh on forgepi, replacing the
-  # `github_deploy_key` in the -deploy siblings. Their OWN files for the
-  # msa2-nixcache-nixci reason — a new file is a PURE ENCRYPT, needing only the
-  # recipients' public keys, so the cutover landed without an attended YubiKey session to
-  # re-key three existing files. Fold into the -deploy siblings at any attended sops
-  # session if preferred; the GitHub keys they replace die at [[forge-cut-github]] and
-  # take those files with them.
+  # `github_deploy_key` -deploy siblings (deleted at [[forge-cut-github]], 2026-08-11).
+  # Their OWN files for the msa2-nixcache-nixci reason — a new file is a PURE ENCRYPT,
+  # needing only the recipients' public keys, so the cutover landed without an attended
+  # YubiKey session to re-key three existing files.
   - path_regex: secrets/hosts/kopia-forge\.yaml$
     key_groups:
       - age: [*host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]

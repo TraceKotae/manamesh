@@ -10,7 +10,8 @@
 #   1. terraform `frd_me_rpi5` group + `control-rpi5` setup key (netbird/); apply.
 #   2. install netbird, `netbird up --setup-key <key>` (enroll on the mesh).
 #   3. .sops.yaml: add the Pi host-key age id; `sops updatekeys secrets/netbird-token.yaml`.
-#   4. mint a read-only `rpi5-ro` GitHub deploy key -> /root/.ssh/manamesh-deploy.
+#   4. place the forge deploy-token pair (read_repository on architecture/manamesh,
+#      ADR-0070) -> /root/.forge-deploy-token-user + /root/.forge-deploy-token (0600).
 #   5. seed /var/lib/manamesh/repo/netbird/terraform.tfstate from nixmain (one-time
 #      handoff; the Pi is the canonical applier thereafter).
 set -euo pipefail

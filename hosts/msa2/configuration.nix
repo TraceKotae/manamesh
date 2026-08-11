@@ -6,7 +6,6 @@
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
-    ./ci-runner.nix     # build-gate runner (ADR-0024 — SUPERSEDED by ADR-0057; drained below, module removal after the nixci soak)
     ./gitlab-mirror-watch.nix # the mirror is GitLab-native now; this only watches it (ADR-0070 §8)
     ./forge-version-watch.nix # the ADR-0071 pairing invariant's tooth: pair skew + upstream window
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
@@ -111,11 +110,18 @@
     { base = "172.16.0.0/12"; size = 24; }
   ];
 
-  # ADR-0057 (2026-07-28): every workflow runs on nixci — drain the msa2 runner. OFF
-  # stops the unit and gracefully DEREGISTERS the ephemeral runner (the switch's
-  # documented semantics); msa2 sheds its second code-exec agent. The import stays so
-  # the switch can flip back until the module is removed after the nixci soak.
-  manamesh.ciRunner.enable = false;
+  # Weekly store GC (ADR-0024's runner brought it; outlives the runner — moved here at
+  # the module's deletion, forge-cut-github). Deploy-pull churn writes into the store on
+  # every converge and nothing else on the estate GCs; bound it. 30d keeps a month of
+  # rollback generations, and the warm-store majority survives GC via the system-profile
+  # root (msa2's own closure covers most of nas/kopia's too). Mon 02:30 Berlin =
+  # 00:30/01:30 UTC — inside the deploy quiet window (00:00–06:00, ADR-0018) and clear
+  # of the 03:00 backup window (ADR-0011).
+  nix.gc = {
+    automatic = true;
+    dates = "Mon 02:30";
+    options = "--delete-older-than 30d";
+  };
 
   # Estate nix build + binary cache (ADR-0060): pre-build the fleet closures (proving
   # lanes: nixsurfer = consented, nixci = unattended) + serve the store signed on :5000

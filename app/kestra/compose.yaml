@@ -208,15 +208,11 @@ services:
       SECRET_TASKMESH_CLICKUP_TOKEN: "${SECRET_TASKMESH_CLICKUP_TOKEN:?set SECRET_TASKMESH_CLICKUP_TOKEN (sops taskmesh_clickup_token; base64)}"
       SECRET_TASKMESH_GITLAB_TOKEN: "${SECRET_TASKMESH_GITLAB_TOKEN:?set SECRET_TASKMESH_GITLAB_TOKEN (sops taskmesh_gitlab_token; base64)}"
       SECRET_TASKMESH_GATUS_PUSH_TOKEN: "${SECRET_TASKMESH_GATUS_PUSH_TOKEN:?set SECRET_TASKMESH_GATUS_PUSH_TOKEN (sops taskmesh_gatus_push_token; base64)}"
-      # update-train (ADR-0049): the manamesh-train GitHub PAT (sops kestra_train_github_token,
-      # base64). Deliberately `:-` not `:?`: an absent value must never block the pod start — the
-      # flow itself alarms on an empty token (its arming-incomplete branch).
-      SECRET_TRAIN_GITHUB_TOKEN: "${SECRET_TRAIN_GITHUB_TOKEN:-}"
-      # The forge half (ADR-0070 step 6; sops kestra_train_forge_token, base64): the
-      # `kestra-briefing` read_api/Reporter project token on architecture/manamesh.
-      # `:-` for the same reason as the line above — an absent value must not block the pod
-      # start. It cannot fail silently either: updates-briefing REFUSES to run on an empty
-      # token rather than speak an empty queue, so the errors handler pages.
+      # The forge train credential (ADR-0070 step 6; sops kestra_train_forge_token,
+      # base64): the `kestra-briefing` read_api/Reporter project token on
+      # architecture/manamesh. Deliberately `:-` not `:?`: an absent value must not block
+      # the pod start. It cannot fail silently either: updates-briefing REFUSES to run on
+      # an empty token rather than speak an empty queue, so the errors handler pages.
       SECRET_TRAIN_FORGE_TOKEN: "${SECRET_TRAIN_FORGE_TOKEN:-}"
       # ADR-0069 ignition (sops kestra_train_forge_trigger, base64): a forge pipeline
       # TRIGGER token — starts the gate's `renovate` job and carries no API rights at all.

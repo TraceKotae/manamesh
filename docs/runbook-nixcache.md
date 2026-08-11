@@ -142,7 +142,8 @@ nixci). A machine can be a consumer without being a target.
    `nixcache_token_<name>_user`/`_token` (nixci's live in
    `secrets/hosts/msa2-nixcache-nixci.yaml` — its own file so creation was a pure
    encrypt; fold-in note in .sops.yaml). manamesh-repo targets (nas/kopia) skip 1–2:
-   reuse the existing `github_deploy_key` and the `deploy` branch.
+   reuse msa2's existing forge deploy-token pair (`secrets/hosts/msa2-forge.yaml`) and
+   the `deploy` branch (the `github_deploy_key` lane died at forge-cut-github).
 3. **Register the target** in `hosts/msa2/nixcache.nix`: one `targets.<name>` entry —
    GitHub: repo **ssh over :443** (`ssh://git@ssh.github.com:443/…` — port-22 git is
    router-blocked, ADR-0004) + `keyFile`; msa2's GitLab: plain

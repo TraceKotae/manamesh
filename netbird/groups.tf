@@ -956,10 +956,10 @@ resource "netbird_group" "acc_forge" {
 # humans stay on acc_forge, never conflated (ADR-0013). Peers-MANAGED (all enrolled
 # long ago; auto_groups can't retag them). Membership accretes; the rule never widens.
 #
-# FOUR members are PRE-STAGED, not yet consumers (2026-08-09, forge-manamesh-cutover
-# step 1): msa2, nas and kopia still pull `deploy` from github.com, and rpi5 still
-# reconciles tofu from there. The grant lands FIRST and alone so the flip diff that
-# follows is repoUrl + tokens only — and so mesh reach is proven before it is
+# Four members were PRE-STAGED before they consumed (2026-08-09, forge-manamesh-cutover
+# step 1, while msa2/nas/kopia still pulled `deploy` from github.com and rpi5 still
+# reconciled tofu from there): the grant landed FIRST and alone so the flip diff that
+# followed was repoUrl + tokens only — and so mesh reach was proven before it became
 # load-bearing (post-flip, a missing grant would block the deploy that fixes it).
 # rpi5 needed its own membership rather than piggybacking srv_acc_monitor_tcp: that
 # is the Gatus PROBE grant, and the control lane must not ride a monitoring policy.

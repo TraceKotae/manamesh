@@ -35,7 +35,7 @@
 # A Maintainer token can read a project's CI/CD variables in plaintext, so the project's two
 # Renovate credentials were moved UP to the `architecture` group in the same change, leaving
 # architecture/manamesh with no CI variables at all for this token to read. The github.com
-# PAT (kestra_train_github_token) is dead here and retires at [[forge-cut-github]].
+# PAT (kestra_train_github_token) retired at [[forge-cut-github]].
 # PAUSE = a one-line PR disabling BOTH Schedule triggers (approval-as-code, the gmail-sort
 # precedent), or set the stop flag in the KV `update-train-state` for an immediate remote stop
 # (the stop flag also drops `update-train-draining`, so a stopped train polls anchors only).

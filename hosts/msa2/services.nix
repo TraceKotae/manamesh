@@ -1138,20 +1138,14 @@
   # ends cannot drift. It is a URL-PATH secret: never let it reach a flow log or a git-tracked file.
   sops.secrets."media_jellyfin_api_key".sopsFile = ../../app/media-rescan/secrets.yaml;
   sops.secrets."media_webhook_key".sopsFile = ../../app/media-rescan/secrets.yaml;
-  # update-train (ADR-0049): the manamesh-train fine-grained GitHub PAT (base64; repo-scoped,
-  # Contents+PRs+Workflows RW, Actions RO; renews ~2027-07 alongside the taskmesh set). Rendered
-  # below as SECRET_TRAIN_GITHUB_TOKEN; consumed by the update-train and train-start flows
-  # (since ADR-0069 it also fires repository_dispatch — Contents:write covers that, verified
-  # live 2026-08-06, so the PAT's permission set is unchanged).
-  sops.secrets."kestra_train_github_token".sopsFile = ../../app/kestra/secrets.yaml;
-  # The forge half of the same lane (ADR-0070 step 6): project access token `kestra-briefing`
+  # The forge half of the train lane (ADR-0070 step 6): project access token `kestra-briefing`
   # (id 23 on architecture/manamesh — `read_api`, access_level 20/Reporter, expires
   # 2027-08-01), base64. Rendered below as SECRET_TRAIN_FORGE_TOKEN; consumed by
   # updates-briefing today and by train-start / update-train as they port. Reporter is the
   # ceiling ON PURPOSE and it is measured, not assumed: 200 on `merge_requests` and
   # `issues/1`, **403 on `/projects/1/variables`** — a Maintainer token there returns
   # RENOVATE_TOKEN and RENOVATE_GITHUB_COM_TOKEN in plaintext, so a read-only flow must
-  # never hold one. The GitHub PAT above stays until update-train ports; do not revoke it here.
+  # never hold one.
   sops.secrets."kestra_train_forge_token".sopsFile = ../../app/kestra/secrets.yaml;
   # ADR-0069's ignition, post-port: a forge PIPELINE TRIGGER token (id 1 on project 1),
   # base64. Deliberately NOT a PAT — it can start the pipeline `ci/forge-gate.yml` admits
@@ -1199,7 +1193,6 @@
     SECRET_TASKMESH_GITLAB_TOKEN=${config.sops.placeholder."taskmesh_gitlab_token"}
     SECRET_TASKMESH_GATUS_PUSH_TOKEN=${config.sops.placeholder."taskmesh_gatus_push_token"}
     SECRET_GAMES_CONTROL_TOKEN=${config.sops.placeholder."games_control_token_b64"}
-    SECRET_TRAIN_GITHUB_TOKEN=${config.sops.placeholder."kestra_train_github_token"}
     SECRET_TRAIN_FORGE_TOKEN=${config.sops.placeholder."kestra_train_forge_token"}
     SECRET_TRAIN_FORGE_TRIGGER=${config.sops.placeholder."kestra_train_forge_trigger"}
     SECRET_TRAIN_PAIR_TRIGGER=${config.sops.placeholder."kestra_train_pair_trigger"}

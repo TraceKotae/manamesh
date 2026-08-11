@@ -89,9 +89,8 @@ in
 
   config = lib.mkIf cfg.enable {
     # One read_api token per project. The train's GitHub PAT
-    # (kestra_train_github_token) was read here until 2026-08-09 and is NOT revoked —
-    # it is Kestra's own, and the update train still uses it until step 6 ports the
-    # train off api.github.com. It simply stopped being this module's business.
+    # (kestra_train_github_token) was read here until 2026-08-09, then stopped being
+    # this module's business; it retired estate-wide at [[forge-cut-github]].
     sops.secrets."cistats_gitlab_token".sopsFile = ../../secrets/hosts/msa2-cistats.yaml;
     sops.secrets."cistats_forge_token".sopsFile = ../../secrets/hosts/msa2-cistats.yaml;
     sops.secrets."edgewalk_gitlab_token".sopsFile = ../../app/edgewalk-ci/secrets.yaml;
