@@ -1,0 +1,527 @@
+#!/usr/bin/env python3
+"""recording-stats — the recording pipeline's whole story, session by session.
+
+Measured 2026-08-11 on a live test recording ([[recording-story-wall]]): the CI part
+ran 90 seconds while ~13 min sat in the settle/ingest gates and up to 60 min in
+obsidianai's hourly scanner — and the wall showed nothing at any point, because the
+campaigns repos are not ci-stats' projects and nothing else looks. This collector
+emits ONE row per in-flight session, walking the acts the estate actually performs:
+
+    cook -> ingest -> transcribe -> notes -> publish
+
+  * cook       the craig exporter downloading + unpacking (share `.tmp/`)
+  * ingest     the cooked folder settling toward the quiescence gate
+               (hosts/msa2/recording-ingest.nix: newest mtime + 10 min)
+  * transcribe the CI pipeline on `session/<s>` — with REAL progress: the
+               dnd-worker commits `transcribe(<s>): track <stem> [i/total]` per
+               track (app/dnd-worker/app/cli.py), so the fill is k/n, not a norm
+  * notes      the git-as-queue leg: `recording-jobs/pending/<s>__*.json` waiting,
+               then obsidianai's job processing (ADR-0038)
+  * publish    the quartz pipeline on `main` after the notes land
+
+The ci-stats/kestra-stats file-contract mold: a 60 s demand-gated timer writes
+/var/lib/recording-stats/latest.json and hoststats RELAYS it (`recordings`), so the
+hub pod keeps its four-route allowlist. The hub draws each row with the strip/pipe
+machinery it already has — stations, fills, notes.
+
+Credential: ONE group access token, `hub-recstats` on gitlab.manamesh.org/campaigns
+(read_api, Reporter — recorded in app/gitlab/README.md, value in
+secrets/hosts/msa2-recstats.yaml). Read-only telemetry; push verified 403 at mint.
+The token never reaches the pod: only this JSON does (pinned by a unit test).
+
+Local sources cost nothing and need no credential: the share tree under
+/tank/recordings/craig (the exporter's output = the ingest queue) and obsidianai's
+queue db at /var/lib/obsidianai/assistant.db, opened read-only.
+
+⭐ Every GitLab read is conditional (the ci_stats.py discipline; helpers copied, not
+imported — the unittest suites run standalone per directory; keep them in step). On
+304 the per-repo section carries forward from the previous snapshot's `repos` cache.
+⚠ Checkpoint pushes during transcription use `-o ci.skip` and can leave "skipped"
+pipeline records — LIVE_PIPELINE excludes them by construction, but any future read
+of finished pipelines must filter `status != skipped` (the ci_stats lesson).
+
+Failure shape is PER SOURCE: a dead GitLab still ships the share/db acts, each
+failure a `degraded` note naming what died. The file is always FRESH — only the
+collector itself dying leaves a stale snapshot, which hoststats reports.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sqlite3
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+SCHEMA = "recording-stats/v1"
+
+TIMEOUT = 20
+# GitLab's own scope names for a pipeline that has not finished (skipped is finished).
+LIVE_PIPELINE = ("running", "pending", "created", "waiting_for_resource", "preparing",
+                 "scheduled")
+PIPELINES_PER_PAGE = 10
+TREE_PER_PAGE = 100
+# Mirror of hosts/msa2/recording-ingest.nix's quiescence gate: a session folder is
+# pushed once its newest mtime is this old (plus up to a 5-min timer tick).
+QUIESCE_S = 600
+ACTS = ("cook", "ingest", "transcribe", "notes", "publish")
+
+SESSION_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_[A-Za-z0-9]+$")
+SESSION_ANY_RE = re.compile(r"\d{4}-\d{2}-\d{2}_[A-Za-z0-9]+")
+# app/dnd-worker/app/cli.py: "transcribe(<s>): track <stem> [i/total]"
+TRACK_RE = re.compile(r"\[(\d+)/(\d+)\]\s*$")
+
+
+class SourceError(Exception):
+    """One source failed; the snapshot still ships whatever the others returned."""
+
+
+class NotModified(Exception):
+    """The server says nothing changed — carry the previous snapshot's section forward."""
+
+
+class Conditional:
+    """Per-URL ETag memory (the ci_stats.py class, kept in step — see module doc)."""
+
+    def __init__(self, path: str | None, enabled: bool = True):
+        self.path = path
+        self.enabled = enabled and bool(path)
+        self.tags: dict[str, str] = {}
+        self.not_modified = 0
+        self.fetched = 0
+        if self.enabled:
+            try:
+                with open(path) as fh:                       # type: ignore[arg-type]
+                    data = json.load(fh)
+                if isinstance(data, dict):
+                    self.tags = {k: v for k, v in data.items() if isinstance(v, str)}
+            except (OSError, ValueError):
+                self.tags = {}
+
+    def headers_for(self, url: str) -> dict:
+        tag = self.tags.get(url) if self.enabled else None
+        return {"If-None-Match": tag} if tag else {}
+
+    def remember(self, url: str, etag: str | None) -> None:
+        if etag:
+            self.tags[url] = etag
+        else:
+            self.tags.pop(url, None)
+
+    def forget(self, url: str) -> None:
+        self.tags.pop(url, None)
+
+    def save(self) -> None:
+        if not self.path:
+            return
+        try:
+            tmp = f"{self.path}.tmp"
+            with open(tmp, "w") as fh:
+                json.dump(self.tags, fh)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass    # no state dir (hand-run): conditional reads simply do not persist
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _epoch(value) -> int | None:
+    try:
+        return int(datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp())
+    except (ValueError, TypeError):
+        return None
+
+
+def _get_json(url: str, headers: dict, cond: Conditional | None = None):
+    hdrs = dict(headers)
+    if cond:
+        hdrs.update(cond.headers_for(url))
+    req = urllib.request.Request(url, headers=hdrs)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            payload = json.load(r)
+            if cond:
+                cond.remember(url, r.headers.get("ETag"))
+                cond.fetched += 1
+            return payload
+    except urllib.error.HTTPError as exc:
+        if exc.code == 304 and cond:
+            cond.not_modified += 1
+            raise NotModified(url) from None
+        if cond:
+            cond.forget(url)
+        detail = exc.read()[:160].decode(errors="replace")
+        raise SourceError(f"HTTP {exc.code}: {detail}") from None
+    except (urllib.error.URLError, ValueError, OSError) as exc:
+        if cond:
+            cond.forget(url)
+        raise SourceError(str(exc)[:160]) from None
+
+
+# ---------------------------------------------------------------- share tree
+
+def share_sessions(share_dir: str, now: int, degraded: list[str]) -> list[dict]:
+    """The exporter's output = the ingest queue: <guild>/<channel>/<session>/.
+
+    A folder here means cooked-and-settling; `.tmp/<id>` means the exporter is still
+    downloading/unpacking (cook act live — the id is the session's tail, the date
+    prefix arrives with the atomic rename). The manual door
+    (`manual/<channel-hint>/<session>/`) ingests exactly like a cook.
+    """
+    rows: list[dict] = []
+    if not os.path.isdir(share_dir):
+        degraded.append("recording share unreadable (tank unmounted?)")
+        return rows
+    try:
+        for tmp in sorted(os.listdir(os.path.join(share_dir, ".tmp"))
+                          if os.path.isdir(os.path.join(share_dir, ".tmp")) else []):
+            p = os.path.join(share_dir, ".tmp", tmp)
+            if os.path.isdir(p):
+                rows.append({"session": tmp, "channel": None,
+                             "cooking": True, "since": int(os.stat(p).st_mtime)})
+        for guild in sorted(os.listdir(share_dir)):
+            gdir = os.path.join(share_dir, guild)
+            if guild.startswith(".") or not os.path.isdir(gdir):
+                continue
+            for channel in sorted(os.listdir(gdir)):
+                cdir = os.path.join(gdir, channel)
+                if not os.path.isdir(cdir):
+                    continue
+                for sess in sorted(os.listdir(cdir)):
+                    sdir = os.path.join(cdir, sess)
+                    if not SESSION_RE.match(sess) or not os.path.isdir(sdir):
+                        continue
+                    newest = os.stat(sdir).st_mtime
+                    for root, _dirs, files in os.walk(sdir):
+                        for f in files:
+                            try:
+                                newest = max(newest,
+                                             os.stat(os.path.join(root, f)).st_mtime)
+                            except OSError:
+                                continue
+                    rows.append({"session": sess, "channel": channel,
+                                 "cooking": False, "since": int(newest),
+                                 "quiesce_at": int(newest) + QUIESCE_S})
+    except OSError as exc:
+        degraded.append(f"recording share walk failed ({str(exc)[:60]})")
+    return rows
+
+
+# ---------------------------------------------------------------- obsidianai queue
+
+def obsidianai_jobs(db_path: str, degraded: list[str]) -> list[dict]:
+    """Recording jobs still open in obsidianai's queue (`pending`/`processing`).
+
+    Read-only over the host path the pod bind-mounts (/var/lib/obsidianai) — the
+    tts-lane-reporter precedent: msa2 reads the db, no new grant, no API change.
+    """
+    rows: list[dict] = []
+    if not os.path.exists(db_path):
+        return rows    # not deployed / first boot: silent, the kestra_jobs contract
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2)
+        try:
+            cur = con.execute(
+                "SELECT type, status, payload, created_at, picked_up_at FROM jobs "
+                "WHERE status IN ('pending', 'processing') AND type LIKE 'recording_%'")
+            for jtype, status, payload, created, picked in cur:
+                try:
+                    body = json.loads(payload or "{}")
+                except ValueError:
+                    body = {}
+                m = SESSION_ANY_RE.search(str(body.get("job_file", "")))
+                rows.append({
+                    "session": m.group(0) if m else None,
+                    "type": jtype, "status": status,
+                    "since": _epoch(picked if status == "processing" else created)})
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        degraded.append(f"obsidianai queue unreadable ({str(exc)[:60]})")
+    return rows
+
+
+# ---------------------------------------------------------------- gitlab (campaigns)
+
+def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
+                 prev: dict | None, degraded: list[str]) -> dict:
+    """One campaign repo -> {"pipelines": [...], "pending": [...], "failed": [...]}.
+
+    Each section carries forward from the previous snapshot on 304; a failed read
+    degrades THIS repo's section and ships the siblings (the ci_stats failure shape).
+    """
+    pid = urllib.parse.quote(str(repo["id"]), safe="")
+    headers = {"PRIVATE-TOKEN": token}
+    out = {"pipelines": (prev or {}).get("pipelines", []),
+           "pending": (prev or {}).get("pending", []),
+           "failed": (prev or {}).get("failed", [])}
+    label = repo.get("label", repo["id"])
+
+    try:
+        payload = _get_json(
+            f"{base}/api/v4/projects/{pid}/pipelines?per_page={PIPELINES_PER_PAGE}",
+            headers, cond)
+        live = []
+        for p in payload:
+            if p.get("status") not in LIVE_PIPELINE:
+                continue
+            row = {"ref": p.get("ref"), "status": p.get("status"), "id": p.get("id"),
+                   "sha": p.get("sha"), "url": p.get("web_url"),
+                   "since": _epoch(p.get("created_at"))}
+            # The transcribe act's REAL numerator: the newest commit subject on the
+            # session branch is "transcribe(<s>): track <stem> [i/total]" while the
+            # dnd-worker checkpoints. One conditional read per LIVE session pipeline.
+            if str(p.get("ref", "")).startswith("session/"):
+                bref = urllib.parse.quote(str(p["ref"]), safe="")
+                try:
+                    commits = _get_json(
+                        f"{base}/api/v4/projects/{pid}/repository/commits"
+                        f"?ref_name={bref}&per_page=1", headers, cond)
+                    m = TRACK_RE.search(commits[0]["title"]) if commits else None
+                    if m:
+                        row["k"], row["n"] = int(m.group(1)), int(m.group(2))
+                except NotModified:
+                    old = next((q for q in out["pipelines"]
+                                if q.get("ref") == row["ref"]), {})
+                    row["k"], row["n"] = old.get("k"), old.get("n")
+                except SourceError:
+                    pass    # progress is garnish; the act itself still shows
+            elif p.get("ref") == "main" and p.get("sha"):
+                # A live main pipeline is the publish act; its commit title names the
+                # session when the notes handler pushed it. No match -> repo-wide row.
+                try:
+                    c = _get_json(
+                        f"{base}/api/v4/projects/{pid}/repository/commits/{p['sha']}",
+                        headers, cond)
+                    m = SESSION_ANY_RE.search(str(c.get("title", "")))
+                    if m:
+                        row["session"] = m.group(0)
+                except (NotModified, SourceError):
+                    pass
+            live.append(row)
+        out["pipelines"] = live
+    except NotModified:
+        pass
+    except SourceError as exc:
+        degraded.append(f"{label} pipelines: {exc}")
+
+    for section, path in (("pending", "recording-jobs/pending"),
+                          ("failed", "recording-jobs/failed")):
+        try:
+            tree = _get_json(
+                f"{base}/api/v4/projects/{pid}/repository/tree"
+                f"?path={urllib.parse.quote(path, safe='')}"
+                f"&ref=main&per_page={TREE_PER_PAGE}", headers, cond)
+            out[section] = [t["name"] for t in tree
+                            if t.get("type") == "blob"
+                            and SESSION_ANY_RE.search(t.get("name", ""))]
+        except NotModified:
+            pass
+        except SourceError as exc:
+            # An empty dir can 404 once its last file leaves — that is "none", not a
+            # fault (GitLab prunes empty trees).
+            if "HTTP 404" in str(exc):
+                out[section] = []
+            else:
+                degraded.append(f"{label} {section}: {exc}")
+    return out
+
+
+# ---------------------------------------------------------------- assembly
+
+def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
+             repo_rows: list[dict], now: int) -> list[dict]:
+    """Merge every source into one row per session, acts in story order.
+
+    An act with any live signal is `on` (or `bad`); everything left of the
+    furthest signal is `done`, everything right is `wait` — the pipe device's
+    monotonic walk. A session no source knows is over and simply not a row.
+    """
+    by_channel = {}
+    for r in repo_rows:
+        for sub in r.get("match", []):
+            by_channel[sub] = r.get("label", r["id"])
+    default_label = next((r.get("label", r["id"]) for r in repo_rows
+                          if r.get("default")), None)
+
+    def repo_for(channel: str | None) -> str | None:
+        for sub, label in by_channel.items():
+            if channel and sub in channel.lower():
+                return label
+        return default_label
+
+    sessions: dict[str, dict] = {}
+
+    def row(sess: str) -> dict:
+        return sessions.setdefault(sess, {"session": sess, "channel": None,
+                                          "repo": None, "acts": {}})
+
+    for s in share:
+        r = row(s["session"])
+        r["channel"] = s["channel"] or r["channel"]
+        r["repo"] = repo_for(s["channel"]) or r["repo"]
+        if s.get("cooking"):
+            r["acts"]["cook"] = {"st": "on", "since": s["since"]}
+        else:
+            r["acts"]["ingest"] = {"st": "on", "since": s["since"],
+                                   "eta": s["quiesce_at"]}
+
+    for label, cache in repos.items():
+        for p in cache.get("pipelines", []):
+            ref = str(p.get("ref", ""))
+            if ref.startswith("session/"):
+                sess = ref.removeprefix("session/")
+                r = row(sess)
+                r["repo"] = label
+                act = {"st": "on", "since": p.get("since"), "url": p.get("url")}
+                if p.get("k") is not None and p.get("n"):
+                    act["k"], act["n"] = p["k"], p["n"]
+                r["acts"]["transcribe"] = act
+            elif ref == "main":
+                sess = p.get("session") or f"{label} publish"
+                r = row(sess)
+                r["repo"] = label
+                r["acts"]["publish"] = {"st": "on", "since": p.get("since"),
+                                        "url": p.get("url")}
+        for name in cache.get("pending", []):
+            m = SESSION_ANY_RE.search(name)
+            if m:
+                r = row(m.group(0))
+                r["repo"] = r["repo"] or label
+                r["acts"].setdefault("notes", {"st": "wait", "since": now})
+        for name in cache.get("failed", []):
+            m = SESSION_ANY_RE.search(name)
+            if m:
+                r = row(m.group(0))
+                r["repo"] = r["repo"] or label
+                r["acts"]["notes"] = {"st": "bad"}
+
+    for j in jobs:
+        if not j["session"]:
+            continue
+        r = row(j["session"])
+        if j["status"] == "processing":
+            r["acts"]["notes"] = {"st": "on", "since": j["since"]}
+        elif r["acts"].get("notes", {}).get("st") != "on":
+            r["acts"].setdefault("notes", {"st": "wait", "since": j["since"]})
+
+    out = []
+    for sess in sorted(sessions, reverse=True):
+        r = sessions[sess]
+        marked = [i for i, a in enumerate(ACTS) if a in r["acts"]]
+        furthest = max(marked) if marked else 0
+        acts = []
+        for i, name in enumerate(ACTS):
+            a = r["acts"].get(name)
+            if a:
+                acts.append({"name": name, **a})
+            else:
+                acts.append({"name": name, "st": "done" if i < furthest else "wait"})
+        out.append({"session": r["session"], "channel": r["channel"],
+                    "repo": r["repo"], "acts": acts})
+    return out
+
+
+# ---------------------------------------------------------------- plumbing
+
+def load_env_file(path: str) -> None:
+    with open(path) as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            os.environ[key] = value
+
+
+def emit(payload: dict, output: str | None) -> None:
+    text = json.dumps(payload, indent=2)
+    if not output:
+        print(text)
+        return
+    tmp = f"{output}.tmp"
+    with open(tmp, "w") as fh:
+        fh.write(text + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, output)
+
+
+def read_snapshot(path: str | None) -> dict | None:
+    if not path:
+        return None
+    try:
+        with open(path) as fh:
+            prev = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return prev if isinstance(prev, dict) else None
+
+
+def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
+    degraded: list[str] = []
+    now = int(datetime.now(timezone.utc).timestamp())
+    snap: dict = {"schema": SCHEMA, "collected_at": _now(), "degraded": degraded,
+                  "sessions": [], "repos": {}}
+
+    prev = read_snapshot(output)
+    cond = Conditional(f"{state_dir}/etags.json" if state_dir else None,
+                       enabled=prev is not None)
+
+    share = share_sessions(os.environ.get("SHARE_DIR", "/tank/recordings/craig"),
+                           now, degraded)
+    jobs = obsidianai_jobs(
+        os.environ.get("OBSIDIANAI_DB", "/var/lib/obsidianai/assistant.db"), degraded)
+
+    try:
+        repo_rows = json.loads(os.environ.get("RECORDING_REPOS") or "[]")
+    except ValueError as exc:
+        repo_rows = []
+        degraded.append(f"RECORDING_REPOS is not valid JSON ({exc})")
+    token = os.environ.get("GL_TOKEN_CAMPAIGNS", "")
+    base = os.environ.get("GITLAB_URL", "https://gitlab.manamesh.org").rstrip("/")
+    # A missing token or repo list is a MISCONFIGURED collector, not a quiet estate
+    # (the ci_stats GITLAB_PROJECTS lesson): say so, and still ship the local acts.
+    if not repo_rows:
+        degraded.append("RECORDING_REPOS is empty — campaign repos unread")
+    elif not token:
+        degraded.append("GL_TOKEN_CAMPAIGNS is empty — campaign repos unread")
+    else:
+        for r in repo_rows:
+            label = r.get("label", r["id"])
+            snap["repos"][label] = collect_repo(
+                base, r, token, cond, (prev or {}).get("repos", {}).get(label),
+                degraded)
+
+    snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now)
+    cond.save()
+    snap["timing"] = {"requests": cond.fetched + cond.not_modified,
+                      "fetched": cond.fetched, "not_modified": cond.not_modified}
+    return snap
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--env-file", metavar="PATH",
+                    help="KEY=VALUE config (GITLAB_URL/RECORDING_REPOS/"
+                         "GL_TOKEN_CAMPAIGNS/SHARE_DIR/OBSIDIANAI_DB)")
+    ap.add_argument("--output", metavar="PATH",
+                    help="write the snapshot to PATH atomically instead of stdout")
+    ap.add_argument("--state-dir", metavar="DIR",
+                    help="where the ETag memory lives (the unit's StateDirectory)")
+    args = ap.parse_args(argv)
+    if args.env_file:
+        load_env_file(args.env_file)
+    emit(snapshot(args.output, args.state_dir), args.output)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -61,6 +61,15 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-cistats\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # Recording-story stats (hub, [[recording-story-wall]]): the `hub-recstats` group access
+  # token on gitlab.manamesh.org/campaigns (read_api, Reporter, no practical expiry —
+  # 2999-12-31, instance allows; a DB-side object, recorded in app/gitlab/README.md).
+  # Strictly read-only telemetry over the campaign repos' pipelines/commits/trees; cannot
+  # push (403 verified at mint). msa2 decrypts unattended; NOT rpi5. Its own file = the
+  # pure-encrypt precedent (msa2-nixcache-nixci below).
+  - path_regex: secrets/hosts/msa2-recstats\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # The pair lane's trigger token (ADR-0071) — its own file beside app/kestra/secrets.yaml
   # so it could be CREATED without a YubiKey decrypt of the main file (encrypt-only needs
   # public keys; the app/hub/secrets-train.yaml separate-file precedent).

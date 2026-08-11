@@ -759,6 +759,43 @@ function forgeModel(d, mem) {
   }
   strips.push(...others.filter((s) => !s.cls), ...others.filter((s) => s.cls));
 
+  // -- the recording story ([[recording-story-wall]]): one strip per in-flight
+  // session — the pipe device: fixed engraved stations, full = complete. The
+  // collector (hosts/msa2/recording-stats.nix) ships the acts pre-walked
+  // (done/on/wait/bad in story order); this only turns them into cells. Fills:
+  // ingest glides toward its known quiescence deadline, transcribe fills k/n
+  // (the dnd-worker's own per-track commits — real progress, not a norm), and
+  // an `on` act with neither pulses full ("active, progress unknown"). A
+  // session parked in a wait is a quiet strip — waiting is a fact, not motion.
+  for (const s of d.recordings?.sessions ?? []) {
+    const cells = (s.acts ?? []).map((a) => {
+      const c = { name: a.name, st: a.st };
+      if (a.st === "on") {
+        if (a.k != null && a.n) {
+          c.fill = Math.min(95, (a.k / a.n) * 100);
+        } else if (a.since != null && a.eta > a.since) {
+          c.fill = Math.max(0, Math.min(95, (100 * (now - a.since)) / (a.eta - a.since)));
+          c.eta = a.eta;
+          c.cap = 95;
+        }
+      }
+      return c;
+    });
+    const cur = (s.acts ?? []).find((a) => a.st !== "done") ?? null;
+    const bits = [s.session];
+    if (cur?.st === "bad") bits.push(`${cur.name} failed`);
+    else if (cur?.k != null && cur.n) bits.push(`track ${cur.k}/${cur.n}`);
+    else if (cur?.st === "on") {
+      bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
+    } else if (cur?.st === "wait" && cur.since != null) {
+      bits.push(`${cur.name} queued ${fmtDur(now - cur.since)}`);
+    }
+    strips.push({ key: `rec-${s.session}`,
+      cls: cur?.st === "bad" ? "bad" : cur?.st === "wait" ? "queued" : "",
+      label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells,
+      note: bits.join(" · ") });
+  }
+
   // -- the landing strip: gate ✓ · estate · soak — the delivery tail of the
   // sha the estate is swallowing. Pull and apply are sub-poll events on the
   // poke lane (Daniel: "they are instant to our watcher"), so `estate` is

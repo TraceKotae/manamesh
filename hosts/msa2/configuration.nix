@@ -27,6 +27,7 @@
     ./speedtest.nix # daily WAN capacity baseline (cfspeedtest) feeding the hub's saturation colors
     ./kestra-stats.nix # Kestra running executions + schedule + the update train, for the hub's jobs/delivery cards
     ./ci-stats.nix # Forge gate + in-house GitLab pipelines for the hub's jobs/delivery cards
+    ./recording-stats.nix # the recording pipeline's story (cook→ingest→transcribe→notes→publish) for the hub's in-flight zone
     ./netlat.nix # WAN latency + jitter (ICMP, demand-gated) for the hub's third internet dial
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
@@ -75,6 +76,12 @@
   # rebuild custom images. 1-min timer; hoststats relays /var/lib/ci-stats/latest.json.
   # Both instances now; each project reads with its own read_api project token.
   manamesh.ciStats.enable = true;
+
+  # The recording pipeline's whole story, session by session — cook, ingest,
+  # transcribe (track k/n), notes, publish ([[recording-story-wall]]). 1-min
+  # demand-gated timer; hoststats relays /var/lib/recording-stats/latest.json.
+  # One `hub-recstats` group token over the three campaign repos.
+  manamesh.recordingStats.enable = true;
 
   # Round-trip time + jitter to 1.1.1.1 (and this host's first hop as a LAN
   # tiebreaker), for the home screen's third internet dial. The WAN rings say how much

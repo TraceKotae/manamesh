@@ -56,6 +56,9 @@ KESTRA_STATS = "/var/lib/kestra-stats/latest.json"
 # Forge gate + GitLab pipelines (hosts/msa2/ci-stats.nix, 1-min timer). Relayed
 # for the same reason and on the same terms as kestra-stats above.
 CI_STATS = "/var/lib/ci-stats/latest.json"
+# The recording pipeline's story (hosts/msa2/recording-stats.nix, 1-min timer).
+# Relayed for the same reason and on the same terms as kestra-stats above.
+RECORDING_STATS = "/var/lib/recording-stats/latest.json"
 
 # WAN latency + jitter (hosts/msa2/netlat.nix, ~1 min while the home screen is up).
 # Relayed rather than given a route: eight numbers belong beside the vitals at the same
@@ -405,6 +408,31 @@ def ci_stats(degraded: list[str]) -> dict | None:
     return {"gitlab": data.get("gitlab", [])}
 
 
+def recording_stats(degraded: list[str]) -> dict | None:
+    """Relay the recording-story snapshot (the in-flight zone's session strips).
+
+    Same contract as kestra_jobs above: a live collector always writes FRESH files, so
+    a stale mtime means the COLLECTOR died — report and drop rather than leave a
+    session strip walking acts that finished half an hour ago. Absent = not deployed
+    yet: silent. The relay NAMES its key (`sessions`) rather than forwarding the blob —
+    the collector's `repos` carry-forward cache and `timing` are its own business.
+    """
+    try:
+        if time.time() - os.stat(RECORDING_STATS).st_mtime > 600:
+            degraded.append("recording stats stale (collector dead?)")
+            return None
+        with open(RECORDING_STATS) as fh:
+            data = json.load(fh)
+    except OSError:
+        return None
+    except ValueError:
+        degraded.append("recording stats unparseable")
+        return None
+    for note in data.get("degraded", []):
+        degraded.append(f"recordings: {note}")
+    return {"sessions": data.get("sessions", [])}
+
+
 def netlat(degraded: list[str]) -> dict | None:
     """Relay the WAN latency sample (the home screen's third internet dial).
 
@@ -565,6 +593,7 @@ def snapshot() -> dict:
         "kopia_box": kopia_box(degraded),
         "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
+        "recordings": recording_stats(degraded),
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
         "units": units,

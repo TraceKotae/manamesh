@@ -1,0 +1,114 @@
+{ config, lib, pkgs, ... }:
+# hosts/msa2/recording-stats.nix — the recording pipeline's story for the hub's
+# in-flight zone ([[recording-story-wall]], Daniel 2026-08-11: one visual for the
+# transcription pipeline, cook to published site).
+#
+# The ci-stats mold exactly: a 60 s demand-gated oneshot writes
+# /var/lib/recording-stats/latest.json (schema recording-stats/v1) and hoststats
+# RELAYS it into its own snapshot as `recordings` — the hub pod keeps its four-route
+# allowlist and the zone keeps ONE source at ONE cadence.
+#
+# Sources: the share tree (/tank/recordings/craig — the exporter's output = the
+# ingest queue), the campaigns GitLab group (ONE `hub-recstats` group token,
+# read_api/Reporter, app/gitlab/README.md; push verified 403 at mint), the git-as-
+# queue dirs (recording-jobs/{pending,failed} on main) and obsidianai's queue db
+# read host-side read-only (/var/lib/obsidianai — the tts-lane-reporter precedent).
+#
+# Read-only by construction: read_api cannot push, the db opens mode=ro, and the
+# snapshot carries session/act metadata only — never a token (pinned by a unit test).
+let
+  cfg = config.manamesh.recordingStats;
+  demand = config.manamesh.hubDemand;
+
+  src = ./recording-stats;
+
+  recording-stats = pkgs.runCommand "recording-stats"
+    { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+      install -Dm755 ${src}/recording_stats.py $out/bin/recording-stats
+      wrapProgram $out/bin/recording-stats --prefix PATH : ${lib.makeBinPath [ pkgs.python3 ]}
+    '';
+
+  reposJson = builtins.toJSON cfg.repos;
+in
+{
+  options.manamesh.recordingStats = {
+    enable = lib.mkEnableOption "recording-story export (hub in-flight zone)";
+
+    gitlabUrl = lib.mkOption {
+      type = lib.types.str;
+      default = "https://gitlab.manamesh.org";
+      description = "The in-house GitLab hosting the campaigns group (msa2 resolves mesh DNS natively).";
+    };
+
+    shareDir = lib.mkOption {
+      type = lib.types.str;
+      default = "/tank/recordings/craig";
+      description = "The exporter's output tree = recording-ingest's queue (ADR-0027).";
+    };
+
+    obsidianaiDb = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/obsidianai/assistant.db";
+      description = "obsidianai's job queue, read host-side read-only (ADR-0038 notes leg).";
+    };
+
+    repos = lib.mkOption {
+      type = lib.types.listOf (lib.types.attrsOf lib.types.anything);
+      default = [
+        # `match` mirrors recording-ingest.nix's channel-substring routing, so a
+        # session still on the share already knows which repo it will land in;
+        # `default = true` is the anything-else row (meetings). Keep the two in step.
+        { id = "campaigns/descent-into-avernus-recordings"; label = "avernus"; match = [ "avernus" ]; }
+        { id = "campaigns/pirate-campaign-recordings"; label = "pirates"; match = [ "pirate" ]; }
+        { id = "campaigns/meeting-minutes"; label = "meetings"; default = true; }
+      ];
+      description = ''
+        Campaign repos to walk. All three ride ONE group access token
+        (`hub-recstats` on `campaigns` — the per-project-token rule bends here
+        because the group IS the trust boundary: three same-shaped content repos,
+        one read-only consumer).
+      '';
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    sops.secrets."recstats_campaigns_token".sopsFile = ../../secrets/hosts/msa2-recstats.yaml;
+
+    sops.templates."recording-stats.env".content = ''
+      GITLAB_URL=${cfg.gitlabUrl}
+      RECORDING_REPOS=${reposJson}
+      SHARE_DIR=${cfg.shareDir}
+      OBSIDIANAI_DB=${cfg.obsidianaiDb}
+      GL_TOKEN_CAMPAIGNS=${config.sops.placeholder."recstats_campaigns_token"}
+    '';
+
+    environment.systemPackages = [ recording-stats ];
+
+    systemd.services.recording-stats = {
+      description = "Refresh the recording-story snapshot (hub in-flight zone)";
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        StateDirectory = "recording-stats";
+        TimeoutStartSec = "90s";
+        # Relayed into /api/host, so `host` is its demand — wanted exactly when the
+        # zone is being looked at, never otherwise (app/hub/README.md §demand).
+        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due host --demand-ttl ${toString demand.ttl.host}";
+        ExecStart = "${recording-stats}/bin/recording-stats --env-file ${config.sops.templates."recording-stats.env".path} --output /var/lib/recording-stats/latest.json --state-dir /var/lib/recording-stats";
+      };
+    };
+
+    systemd.timers.recording-stats = {
+      description = "Periodic recording-story snapshot";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "2min";
+        # OnUnitInactiveSec, not OnUnitActiveSec: a condition-skipped run never
+        # enters `active` (see hoststats.nix / hub README §demand).
+        OnUnitInactiveSec = "55s";
+        AccuracySec = "10s";
+      };
+    };
+  };
+}

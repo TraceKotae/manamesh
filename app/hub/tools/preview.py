@@ -222,6 +222,45 @@ def scenario_ci(fx):
     return fx
 
 
+def scenario_recording(fx):
+    """The recording story ([[recording-story-wall]]): three sessions mid-walk —
+    one transcribing with real track progress, one settling toward the ingest
+    gate, one parked waiting for obsidianai (quiet strip: waiting is a fact,
+    not motion) — plus a failed notes leg to prove the alarm channel."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": False, "draining": False, "last_tick": _now() - 120}
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["recordings"] = {"sessions": [
+        {"session": "2026-08-11_x9KpQ2vRw4Ts", "channel": "Avernus Voice",
+         "repo": "avernus", "acts": [
+             {"name": "cook", "st": "done"}, {"name": "ingest", "st": "done"},
+             {"name": "transcribe", "st": "on", "since": _now() - 22 * 60,
+              "k": 4, "n": 9, "url": "https://g/x"},
+             {"name": "notes", "st": "wait"}, {"name": "publish", "st": "wait"}]},
+        {"session": "2026-08-11_7a9gUneDEWrT", "channel": "Trace",
+         "repo": "meetings", "acts": [
+             {"name": "cook", "st": "done"},
+             {"name": "ingest", "st": "on", "since": _now() - 240,
+              "eta": _now() + 360},
+             {"name": "transcribe", "st": "wait"}, {"name": "notes", "st": "wait"},
+             {"name": "publish", "st": "wait"}]},
+        {"session": "2026-08-11_WaGlFhbp5xpQ", "channel": "sound",
+         "repo": "meetings", "acts": [
+             {"name": "cook", "st": "done"}, {"name": "ingest", "st": "done"},
+             {"name": "transcribe", "st": "done"},
+             {"name": "notes", "st": "wait", "since": _now() - 31 * 60},
+             {"name": "publish", "st": "wait"}]},
+        {"session": "2026-08-10_oldBadSess1", "channel": "Trace",
+         "repo": "meetings", "acts": [
+             {"name": "cook", "st": "done"}, {"name": "ingest", "st": "done"},
+             {"name": "transcribe", "st": "done"}, {"name": "notes", "st": "bad"},
+             {"name": "publish", "st": "wait"}]}]}
+    _pull_timer(host)
+    return fx
+
+
 def scenario_stress(fx):
     """Everything wrong at once — the one view that proves colour still reads:
     stopped feeder, red gate (re-run mid-lint), quarantined apply, reboot debt,
@@ -415,7 +454,7 @@ SCENARIOS = {"live": scenario_live, "train": scenario_train, "ci": scenario_ci,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "handmerge": scenario_handmerge, "landed": scenario_landed,
              "lap": scenario_lap, "waiting": scenario_waiting,
-             "carryover": scenario_carryover}
+             "carryover": scenario_carryover, "recording": scenario_recording}
 
 
 # ---------------------------------------------------------------- server
