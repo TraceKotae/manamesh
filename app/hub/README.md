@@ -15,10 +15,11 @@ rather than hide), the **ledger card** (the delivery system at rest: applied sha
 the pull fallback, open MRs + the gate median, train state — its row carrying the
 start control inline — the backups line, the disk FAULT channel), msa2 vitals,
 estate storage truth (msa2 root · nas tank pool · kopia backup pool, the latter
-cached across the box's sleep), and the **internet card** — the WAN trace alone
-since 2026-08-11 (Daniel: "just the graph and its header"; the controller
-inventory — clients, talkers, hardware — left the wall, display-only: omada-stats
-still gathers it and the band's four internet dials are untouched). Hand-rolled static page
+cached across the box's sleep), and the **internet card** — the controller
+inventory: clients · top talkers · hardware. The WAN trace that headed it left the
+wall on 2026-08-11 (Daniel: "Remove the WAN Graph. Keep all of the rest") — the
+band's four internet dials carry the line's now-numbers, and overnight history is
+Gatus's job. Hand-rolled static page
 in the ADR-0058 games mold — vanilla JS, no build step, no upstream, no update lane
 (`site/` is the whole UI). Job curation (labels + what counts as plumbing) lives in
 `site/app.js` on purpose: tweaks ride the ETag self-reload to the wall, never a host
@@ -48,9 +49,9 @@ advance.
   `docs/runbook-omada-stats.md` — ⭐ that file carries **two clocks**: the WAN rate is
   SNMP against the gateway and keeps the 2 min beat, while the OC200 half is only
   refetched every `inventoryMaxAge` because a handshake to that little box costs ~60 ms.
-  Since 2026-08-11 the wall reads only the WAN half — the inventory rows left the
-  internet card, so `inventory_at` currently greys nothing; the split stays in the
-  payload for whatever reads it next) and `/var/lib/agenda-stats/latest.json` (5 min timer,
+  The card greys its client/talker/hardware rows on `inventory_at` and the band's
+  dials on `collected_at`; one timestamp over both would have claimed the device
+  rows were as fresh as the dials) and `/var/lib/agenda-stats/latest.json` (5 min timer,
   `hosts/msa2/agenda-stats.nix`, schema `agenda-stats/v1` — the agenda page's calendar +
   Todoist feed; it deliberately does NOT relay through hoststats the way kestra-stats
   does, because `/api/host` is a 10 s poll and a day's schedule has no business riding
@@ -289,9 +290,9 @@ hollow-dotted, wait in minutes.
 The **activity column** stays the first grid column (three columns, 30/32/38):
 running now · queued CI · attention · the next hour, on one measured budget —
 running capped at six, attention at three plus a count, and under pressure the
-schedule yields first, then the queue, everything counted (`+N more`). An open
-zone still buys from the grid (`forge-open`: the trace gives back its slack), so
-nothing ever clips silently off the wall's bottom edge.
+schedule yields first, then the queue, everything counted (`+N more`) — the column
+budget is what keeps the wall from clipping silently at the bottom edge now that
+the grid has no flexible instrument left to yield.
 
 The **activity column** is *what the box is doing*: kestra flows, major timers,
 backups naming their services — running pipelines render on the zone's pipes
@@ -418,18 +419,17 @@ survives navigation between hub pages. The other half of that gate lives in
 so the marker never gates whether the kiosk starts. A desktop viewer never sets it and
 is never affected.
 
-Seven devices for seven kinds of data, so the eye can tell them apart at distance:
+Six devices for six kinds of data, so the eye can tell them apart at distance:
 **dials** (capacity), **the spine** (discrete health — one tooth per Gatus check, gapped
-where the group changes, a failure grows its tooth and names itself), **the trace** (rate
-over time, each direction normalised to its own ceiling, drawn per-segment so a period of
-saturation stays legible in the history), **plain rows** (rankings and inventory), **the
-strip** (a day laid out flat — `agenda.html` above), **the bar** (elapsed against a
-deadline: the minute sweep — the shape whose full state is *good*, which is exactly why
-it may never be drawn as a ring), and **the pipe** (the bar's discrete sibling: a
-change's walk through fixed engraved stations, full = verified, its hopper count a
-numeral because a count is not a phase — drawn, since the train strip, as the
+where the group changes, a failure grows its tooth and names itself), **plain rows**
+(rankings and inventory), **the strip** (a day laid out flat — `agenda.html` above),
+**the bar** (elapsed against a deadline: the minute sweep — the shape whose full state
+is *good*, which is exactly why it may never be drawn as a ring), and **the pipe**
+(the bar's discrete sibling: a change's walk through fixed engraved stations, full =
+verified, its hopper count a numeral because a count is not a phase — drawn as the
 literal train it always was: wagons for stages, loads for progress, a locomotive
-under steam).
+under steam). A seventh — **the trace**, rate over time — left with the WAN graph on
+2026-08-11; if a rate-history instrument returns, its laws are in git.
 
 The wall has no mouse, so labwc parks a pointer over the clock at every session start
 and nothing moves it away again. `html.nocursor` hides it until a **real** mouse moves

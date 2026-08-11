@@ -19,17 +19,6 @@ const $ = (id) => document.getElementById(id);
 // front of it.
 const TZ = "Europe/Berlin";
 
-// Canvas cannot read CSS custom properties, so the trace pulls the palette out of
-// :root once — app.css stays the single source of truth for colour.
-const CSS = getComputedStyle(document.documentElement);
-const C = {
-  ink: CSS.getPropertyValue("--ink-2").trim(),
-  dim: CSS.getPropertyValue("--dim").trim(),
-  rule: CSS.getPropertyValue("--rule").trim(),
-  warn: CSS.getPropertyValue("--warn").trim(),
-  alarm: CSS.getPropertyValue("--alarm").trim(),
-};
-
 // ---------------------------------------------------------------- helpers
 
 async function getJSON(url) {
@@ -48,6 +37,7 @@ const mbps = (bps) => (bps / 1e6).toFixed(bps >= 99.5e6 ? 0 : 1);
 const gib = (b) => (b / 2 ** 30).toFixed(b >= 99.5 * 2 ** 30 ? 0 : 1);
 const tib = (b) => (b / 2 ** 40).toFixed(2);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const MACISH = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
 
 // Clamped at zero: msa2 stamps collected_at from its own clock, so a second or two of
 // NTP skew against the browser would otherwise render an age of "-2s".
@@ -1138,7 +1128,6 @@ function renderForge(m) {
   const card = $("card-forge");
   card.classList.toggle("hidden", m.mode === "hidden");
   card.classList.toggle("landed", m.mode === "landed");
-  document.body.classList.toggle("forge-open", m.mode === "live");
   $("forge-line").textContent = m.landedLine;
   const pipesBox = $("ci-pipes");
   if (m.mode !== "live") { pipesBox.textContent = ""; return; }
@@ -1349,78 +1338,26 @@ async function pollHost() {
 }
 
 // ---------------------------------------------------------------- network (omada)
-
-// Client-side ring buffer for the trace — the wall tab is always-on, so history
-// accumulates for free (resets on reload; the collector's 2-min cadence sets the grain).
-const spark = { down: [], up: [], max: 60 };
-let lastRefs = { d: null, u: null };
-
-// Each direction is drawn as a fraction of ITS OWN capacity, because choking is
-// per direction and this line's ~12 Mbit upload would otherwise be a flat stripe
-// under the ~99 Mbit download scale. The dashed rule IS the capacity ceiling, so a
-// curve touching it means the same thing as a closed ring. Without a baseline
-// (first 24 h) both fall back to a shared peak and no ceiling is drawn.
-function drawTrace(refD, refU) {
-  const cv = $("spark");
-  const w = cv.clientWidth, h = cv.clientHeight;
-  if (!w || !h) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-  const ctx = cv.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-
-  const peak = Math.max(...spark.down, ...spark.up, 1e6);
-  const fracs = (arr, ref) => arr.map((v) => (ref ? v / ref : v / peak));
-  // The x-axis spans the history we actually have, not the buffer we could fill —
-  // otherwise the ten minutes after every ETag reload draw a stub against 90% empty
-  // canvas. The window label says how much history that is.
-  const n = spark.down.length;
-  const x = (i) => (n > 1 ? (i / (n - 1)) * w : 0);
-  // Headroom above the ceiling so an over-capacity burst is visibly over it, not
-  // clipped flat against the top edge.
-  const FMAX = 1.14;
-  const y = (f) => h - 3 - (Math.min(f, FMAX) / FMAX) * (h - 7);
-  const span = (n - 1) * 30;                      // the omada poll cadence, in seconds
-  $("trace-window").textContent = n < 2 ? "collecting"
-    : span < 90 ? `last ${span} sec` : `last ${Math.round(span / 60)} min`;
-
-  // the ceiling — a full ring, drawn flat
-  if (refD && refU) {
-    ctx.strokeStyle = C.dim; ctx.globalAlpha = .45;
-    ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
-    ctx.beginPath(); ctx.moveTo(0, y(1)); ctx.lineTo(w, y(1)); ctx.stroke();
-    ctx.setLineDash([]); ctx.globalAlpha = 1;
-  }
-  if (spark.down.length < 2) return;
-
-  // Colour per segment, so a period of saturation stays legible in the history
-  // instead of being flattened into one average-coloured line.
-  const stroke = (f, width, dimmed) => {
-    for (let i = 1; i < f.length; i++) {
-      const m = Math.max(f[i - 1], f[i]);
-      ctx.strokeStyle = m >= 0.9 ? C.alarm : m >= 0.7 ? C.warn : (dimmed ? C.dim : C.ink);
-      ctx.lineWidth = width; ctx.lineJoin = "round";
-      ctx.beginPath(); ctx.moveTo(x(i - 1), y(f[i - 1])); ctx.lineTo(x(i), y(f[i])); ctx.stroke();
-    }
-  };
-
-  const fd = fracs(spark.down, refD);
-  ctx.beginPath();
-  ctx.moveTo(x(0), h);
-  fd.forEach((f, i) => ctx.lineTo(x(i), y(f)));
-  ctx.lineTo(x(fd.length - 1), h);
-  ctx.closePath();
-  ctx.fillStyle = C.ink; ctx.globalAlpha = .07; ctx.fill(); ctx.globalAlpha = 1;
-
-  stroke(fracs(spark.up, refU), 1.5, true);
-  stroke(fd, 2.5, false);
-}
+//
+// The WAN trace (a 30-min canvas history of the line) lived here until
+// 2026-08-11 — Daniel: "Remove the WAN Graph. Keep all of the rest." The band's
+// wan/ping/jitter dials carry the line's now-numbers; overnight history is
+// Gatus's job. What remains of this card is the controller inventory.
 
 async function pollOmada() {
   try {
     const d = await getJSON("/api/omada");
     setAge(["set-internet", "card-net"], "net-age", d.collected_at, 360);
+
+    // TWO clocks in one payload. The WAN rate is SNMP against the gateway and keeps
+    // the 2-min beat; the controller half (client counts, talkers, hardware) is
+    // refetched only every `inventoryMaxAge` because the OC200 is a small ARM box
+    // that a handshake costs ~60 ms. Those rows therefore grey on their own age —
+    // one timestamp over both would have quietly claimed the device rows were as
+    // fresh as the dials. `?? collected_at` covers the minutes after a deploy, when
+    // the file on disk still predates the split.
+    setAge(["net-facts", "net-talkers", "net-devices"], "inv-age",
+      d.inventory_at ?? d.collected_at, 900);
 
     const wan = d.wan ?? {};
     // A stale baseline (speedtest.timer dead >3 days) stops driving the rings
@@ -1429,7 +1366,6 @@ async function pollOmada() {
     const refFresh = st?.measured_at && ageSeconds(st.measured_at) < 3 * 86400;
     const refD = refFresh ? st.ref_down_bps : null;
     const refU = refFresh ? st.ref_up_bps : null;
-    lastRefs = { d: refD, u: refU };
 
     const wanDial = (id, bps, ref) => {
       const pct = (bps != null && ref) ? (100 * bps) / ref : null;
@@ -1443,24 +1379,37 @@ async function pollOmada() {
     wanDial("wan-down", wan.down_bps, refD);
     wanDial("wan-up", wan.up_bps, refU);
 
-    // `samples: 0` means every sample in the window was contended and the collector
-    // fell back to the best single measurement — say so instead of "avg of 0".
-    $("wan-ref").textContent = refD && refU
-      ? (st.samples ? `ceiling ${mbps(refD)} / ${mbps(refU)} Mbps · 14-day mean of ${st.samples}`
-        : `ceiling ${mbps(refD)} / ${mbps(refU)} Mbps · provisional`)
-      : "no baseline yet";
+    const o = d.overview ?? {};
+    $("net-facts").textContent = [
+      `${o.clients_total ?? "–"} total`, `${o.clients_wireless ?? "–"} wifi`,
+      `${o.clients_wired ?? "–"} wired`, `${o.poe_watts ?? "–"} W poe`,
+      `${(o.ports_total ?? 0) - (o.ports_available ?? 0)}/${o.ports_total ?? "–"} ports`,
+    ].join(" · ");
 
-    if (wan.down_bps != null) {
-      spark.down.push(wan.down_bps); spark.up.push(wan.up_bps);
-      if (spark.down.length > spark.max) { spark.down.shift(); spark.up.shift(); }
-    }
-    drawTrace(refD, refU);
-    // The controller inventory (clients · talkers · hardware) rendered here
-    // until 2026-08-11 (Daniel: "just the graph and its header") — omada-stats
-    // still gathers it at its own slow clock; only the wall stopped reading it.
+    $("net-talkers").querySelector("tbody").innerHTML =
+      (d.clients?.top_talkers ?? []).slice(0, 4).map((t) => `
+        <tr><td class="name">${esc(t.name ?? t.ip)}</td>
+        <td class="num lead">${mbps((t.activity_bps ?? 0) * 8)} Mbps</td></tr>`).join("")
+      || `<tr><td class="name">quiet</td><td class="num"></td></tr>`;
+
+    // Unnamed Omada devices carry their MAC as `name` — the model is the useful
+    // label, so fall back to it rather than print a MAC on the wall.
+    $("net-devices").querySelector("tbody").innerHTML = (d.devices ?? []).map((dev) => {
+      const label = (!dev.name || MACISH.test(dev.name) || dev.name === dev.mac)
+        ? String(dev.model ?? "?").replace(/\s+v[\d.]+$/i, "") : dev.name;
+      // Two columns, not three: the middle cell only ever held the gateway's
+      // temperature, and that reading is gone — it was the sole return on elevating the
+      // Open API app above Viewer, and the token is the only remote door into the
+      // network gear (guards at the top of hosts/msa2/omada-stats/omada_stats.py).
+      return `<tr>
+        <td class="name"><span class="tag">${esc(dev.type ?? "")}</span>${esc(label)}</td>
+        <td class="num ${dev.connected ? "lead" : "bad"}">${dev.connected ? `${dev.cpu_pct ?? 0}%` : "down"}</td>
+      </tr>`;
+    }).join("");
     markUp("omada");
   } catch {
     markStale(["set-internet", "card-net"], "net-age", "unreachable");
+    markStale(["net-facts", "net-talkers", "net-devices"], "inv-age", "unreachable");
     markDown("omada");
   }
 }
@@ -1647,6 +1596,3 @@ addEventListener("visibilitychange", () => {
   if (!document.hidden && shouldPoll()) { pollHost(); pollOmada(); pollEstate(); }
 });
 
-// The trace is the only thing that needs redrawing on a resize (canvas pixels, not
-// layout) — everything else is CSS. Keep the refs it was last drawn with.
-addEventListener("resize", () => drawTrace(lastRefs.d, lastRefs.u), { passive: true });

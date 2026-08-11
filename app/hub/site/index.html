@@ -223,18 +223,24 @@
         <p class="facts" id="backup-note">&nbsp;</p>
       </section>
 
-      <!-- ─── column 3: internet — the WAN trace, and nothing else. The
-           controller inventory (clients · top talkers · hardware) left the wall
-           on 2026-08-11 (Daniel: "just the graph and its header") — a
-           display-only cut: omada-stats still gathers it, and the band's four
-           internet dials are untouched. With the column to itself the trace
-           stretches the card, so recent throughput IS the instrument. -->
+      <!-- ─── column 3: internet — who is on the network and what the gear is
+           doing. The WAN trace lived at the top of this card until 2026-08-11
+           (Daniel: "Remove the WAN Graph. Keep all of the rest") — the band's
+           four internet dials carry the line's now-numbers, and overnight
+           history is Gatus's job. Everything below the legend comes from the
+           CONTROLLER, which is asked far less often than the WAN rate (the
+           OC200 is a small box) — so it carries its own age chip and greys on
+           its own clock. -->
       <section class="card" id="card-net">
         <h2 class="legend">internet</h2>
-        <div class="trace">
-          <canvas id="spark" width="720" height="200"></canvas>
-          <p class="tracelabel"><span id="wan-ref">&nbsp;</span><span id="trace-window">collecting</span></p>
-        </div>
+        <h3 class="sublegend">clients <span class="age" id="inv-age"></span></h3>
+        <p class="facts" id="net-facts">&nbsp;</p>
+
+        <h3 class="sublegend">top talkers</h3>
+        <table class="rows" id="net-talkers"><tbody></tbody></table>
+
+        <h3 class="sublegend">hardware</h3>
+        <table class="rows" id="net-devices"><tbody></tbody></table>
       </section>
 
     </main>

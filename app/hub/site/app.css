@@ -34,7 +34,7 @@
 
   --ground:  #131211;   /* the backplate                      */
   --panel:   #1b1a18;   /* milled panels sitting on it        */
-  --well:    #100f0e;   /* recessed wells (nav, trace)        */
+  --well:    #100f0e;   /* recessed wells (nav, wagon bodies) */
   --rule:    #322e29;   /* engraved hairlines, dial scales    */
 
   --ink:     #efebe4;   /* readings                           */
@@ -208,10 +208,6 @@ body {
                   font-family: var(--mono); font-size: 11px; letter-spacing: 0;
                   text-transform: none; color: var(--dim); }
 .forge.landed .ledger { display: inline; }
-/* An open zone is bought from the grid below it — the trace gives back its
-   slack first, so the wall never clips silently at the bottom edge. */
-.forge-open .trace { min-height: 84px; }
-.forge-open #spark { min-height: 58px; }
 
 /* ── columns ──────────────────────────────────────────────────────────────── */
 /* Columns stretch to one height: three equal panels read as machined parts, where
@@ -401,24 +397,29 @@ body {
 .cinote { font-family: var(--mono); font-size: 12px; color: var(--dim);
           text-align: right; white-space: nowrap; padding-top: 8px; }
 
-/* ── facts lines (backups, disk faults) ───────────────────────────────────── */
+/* ── plain data rows: facts lines, talkers, hardware ──────────────────────── */
 .facts { font-family: var(--mono); font-size: 12px; color: var(--dim); }
-/* Severity is global, not per-block: these get set inside legends and facts
-   lines alike (scoping them to .facts once left "1 unhealthy" rendering grey). */
+/* Severity is global, not per-block: these get set inside legends, facts lines and
+   table cells alike (scoping them to .facts once left "1 unhealthy" rendering grey). */
 .hot { color: var(--warn); }
 .bad { color: var(--alarm); }
+table.rows { width: 100%; border-collapse: collapse; }
+table.rows td { padding: 5px 0; font-size: 13px; border-bottom: 1px solid var(--rule);
+                white-space: nowrap; }
+table.rows tr:last-child td { border-bottom: 0; }
+td.name { overflow: hidden; text-overflow: ellipsis; max-width: 0; width: 55%;
+          color: var(--ink-2); }
+/* Inline, not its own column: as a <td> the tag overflowed its 1%-wide cell and
+   collided with the model name ("GATEWAYER7412-M2"). */
+.tag { display: inline-block; min-width: 74px; font-family: var(--legend); font-weight: 600;
+       font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+td.num  { font-family: var(--mono); font-size: 12px; text-align: right; color: var(--dim);
+          padding-left: 12px; }
+td.num.lead { color: var(--ink-2); }
+td.num.hot  { color: var(--warn); }
+td.num.bad  { color: var(--alarm); }
 
-/* ── the trace: the line's last 30 minutes, against its own ceiling ──────────
-   Takes the slack in its column, so the panel fills the wall instead of ending
-   in a dead band above the bezel. */
-.trace { background: var(--well); border-radius: 10px; padding: 12px 14px 10px;
-         flex: 1 1 auto; min-height: 120px; display: flex; flex-direction: column; }
-#spark { display: block; width: 100%; flex: 1 1 0; min-height: 92px; }
-.tracelabel { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px;
-              font-family: var(--legend); font-weight: 600; font-size: 10px;
-              letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
-
-/* ── the rail: engraved chrome, recessed like the trace well ──────────────────
+/* ── the rail: engraved chrome, a recessed well ───────────────────────────────
    Touch targets first — this is a wall panel, so every destination is a fat
    tap area with its label always visible (no hover, no tooltip, no flyout).
    The current page is marked the way a dial names itself: ink + a hairline.
@@ -479,12 +480,12 @@ html.nocursor, html.nocursor * { cursor: none; }
 .grid.two { grid-template-columns: 1fr 1fr; }
 
 /* ── the agenda page ──────────────────────────────────────────────────────────
-   A FIFTH device, for a fifth kind of data: dials are capacity, teeth are discrete
-   health, the trace is a rate over time, rows are rankings — and none of them is a
-   DAY. The strip is time laid out flat, so committed and free read as the shapes
-   they are. Deliberately not a ring: "how booked am I" would close a ring at a full
-   day, which is right, but the same ring would have to mean something at 0% too, and
-   an empty day is not an alarm — it is the good case. */
+   Its own device, for its own kind of data: dials are capacity, teeth are discrete
+   health, rows are rankings — and none of them is a DAY. The strip is time laid
+   out flat, so committed and free read as the shapes they are. Deliberately not a
+   ring: "how booked am I" would close a ring at a full day, which is right, but
+   the same ring would have to mean something at 0% too, and an empty day is not
+   an alarm — it is the good case. */
 
 /* The big read: what is happening now, and what is next. Sized for 3 m like the clock. */
 /* The agenda band has ONE dialset and it should take the row — as a class, never an
