@@ -67,7 +67,7 @@ while the applier is **off**:
 | `/var/lib/manamesh/age.key` | host-key-derived age identity; decrypts the sops'd NetBird token |
 | `/root/.forge-deploy-token-user` | forge deploy-token **username** (`rpi5-deploy-pull`) — hand-placed, `chmod 600`; this box has no sops rendering |
 | `/root/.forge-deploy-token` | forge deploy token, `read_repository` only, no expiry — the pull credential for both wrappers |
-| `/root/.ssh/manamesh-deploy` | `rpi5-ro` read-only GitHub deploy key — **dead after the cutover**, left in place pending the deliberate GitHub-credential sweep ([[forge-cut-github]] Log) |
+| `/root/.ssh/manamesh-deploy` | `rpi5-ro`'s private half — its public key was **revoked at [[forge-cut-github]]** (2026-08-11); inert residue, file removal at [[github-credential-audit]] |
 | `/usr/local/bin/manamesh-tofu` | break-glass wrapper (manual plan/apply) |
 | `/usr/local/bin/manamesh-tofu-reconcile` | the 5-min auto-apply loop (ADR-0022) |
 | `/usr/local/bin/manamesh-health-publisher` | the Pi self-watch push (ADR-0033; failed-units + disk → local Gatus) |
