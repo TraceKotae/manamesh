@@ -56,9 +56,10 @@ the cost was never only the budget: it is msa2's CPU, and a 304 means "reuse the
 you already parsed". A pipeline changing state changes the payload, hence the ETag,
 hence you get the 200 — immediacy is not traded away for this.
 
-⭐ And GitLab's running-jobs call is SKIPPED whenever no pipeline is live: if nothing is
-running, there are no running jobs by definition. That call was being made 1,440 times a
-day to be told "none", against this estate's own Rails workers.
+⭐ And job-level reads happen ONLY while a pipeline is live: stage detail (v3) is one
+conditional read per live pipeline, and an idle project makes none at all. The v2
+running-jobs call this replaces was being made 1,440 times a day to be told "none",
+against this estate's own Rails workers.
 
 
 Failure shape is PER PROJECT: a dead project still ships its siblings, each with a
@@ -80,9 +81,18 @@ import urllib.request
 from datetime import datetime, timezone
 
 # v2 (2026-08-09): the `github` section is gone. Its delivery gap, gate median and red
-# rows live on the forge's project row; its PR-queue half went with the train, which
-# does not run on the forge yet ([[forge-train-and-bots]] step 6 rebuilds it there).
-SCHEMA = "ci-stats/v2"
+# rows live on the forge's project row.
+# v3 (2026-08-11, [[forge-wall-stats]]): the wall's CI display was rebuilt around
+# pipelines-with-stages, so a running pipeline row now carries `stages` (one summary per
+# stage: status, done/total, the speaking job with its duration norm) instead of the old
+# flat per-project `jobs` list; pipeline rows gain `sha` (walk identity) and `source`
+# (a `trigger` pipeline is a Renovate session, not a merge). The delivery row finally
+# EMITS its `delivery: true` flag — the wall was told to find the row by flag while the
+# flag existed only in this collector's config — and carries `mrs`: the open MR count
+# plus the train's hopper (lane by BRANCH SHAPE, the step-6 shape: the forge's bot
+# author is an opaque project_1_bot_… string, branch prefixes are declared in
+# renovate.json/pin-bot and stable).
+SCHEMA = "ci-stats/v3"
 
 TIMEOUT = 20
 
@@ -109,6 +119,18 @@ NORMS_TTL_S = 6 * 3600
 NORMS_FLOOR_S = 300
 # One page of finished jobs is plenty to median a handful of build names.
 NORMS_PER_PAGE = 100
+
+# Stage detail (v3): one conditional read per LIVE pipeline, none while idle. A
+# pipeline flood (auto-cancel racing a push burst) must not turn one tick into a dozen
+# job reads — the newest few live pipelines get cells, the rest stay a count.
+STAGE_JOBS_PER_PAGE = 100
+MAX_STAGE_PIPELINES = 3
+
+# The delivery row's MR read (v3): one page covers this forge's realistic open set —
+# renovate.json's own prConcurrentLimit is far below it — and the hopper cap is the
+# wall's, not the API's.
+MRS_PER_PAGE = 50
+QUEUE_MRS_CAP = 3
 
 
 class SourceError(Exception):
@@ -243,11 +265,17 @@ def parse_pipelines(payload: list) -> dict:
     `running` covers everything not finished (LIVE_PIPELINE). `last` is the newest
     FINISHED pipeline, which is what "did the last image build pass" means; a pipeline
     still running must not overwrite that answer with a blank one.
+
+    v3: every row carries `id` (the instance-global id — the per-pipeline jobs route
+    needs it, and `iid` cannot reconstruct it), `sha` (the wall keys a walk on the
+    commit, not the pipeline) and `source` (a `trigger`/`web` pipeline on `main` is a
+    Renovate session, not a merge being verified — the wall must not read it as one).
     """
     running, last = [], None
     for p in payload:
-        row = {"iid": p.get("iid"), "ref": p.get("ref"), "status": p.get("status"),
-               "url": p.get("web_url")}
+        row = {"iid": p.get("iid"), "id": p.get("id"), "ref": p.get("ref"),
+               "sha": p.get("sha"), "source": p.get("source"),
+               "status": p.get("status"), "url": p.get("web_url")}
         if p.get("status") in LIVE_PIPELINE:
             running.append({**row, "since": _epoch(p.get("created_at"))})
         elif last is None and p.get("status") != "skipped":
@@ -291,12 +319,21 @@ def parse_gate(payload: list, ref: str, now: int) -> dict:
     2026-08-09). The wagon is answering "how long until this lands", which is what a
     human waits through — and fetching the honest-but-wrong number would cost one extra
     call per pipeline.
+
+    ⭐ Only `push` pipelines are the gate (v3). Renovate sessions arrive by the `web`
+    and `trigger` doors and land on ref `main` too (ci/forge-gate.yml) — a 20-minute
+    green session would have skewed the median the wagon fills against, and a canceled
+    one is a human changing their mind about DISCOVERY, not a gate verdict. A row
+    without `source` (an old fixture, a carried v2 snapshot) still counts: the field is
+    a filter for the known-other doors, never a requirement.
     """
     failing, durs, verdict_seen = [], [], False
     for p in payload:
         status = p.get("status")
         if p.get("ref") != ref or status in LIVE_PIPELINE:
             continue
+        if p.get("source") in ("web", "trigger"):
+            continue        # a Renovate session on main is not the gate
         started, ended = _epoch(p.get("created_at")), _epoch(p.get("updated_at"))
         if status == "success" and started is not None and ended is not None \
                 and ended > started:
@@ -308,21 +345,111 @@ def parse_gate(payload: list, ref: str, now: int) -> dict:
             continue        # green, not-run, or a human changing their mind
         at = ended or started
         if at is not None and now - at <= FAIL_WINDOW_H * 3600:
-            failing.append({"iid": p.get("iid"), "ref": p.get("ref"),
+            failing.append({"iid": p.get("iid"), "ref": p.get("ref"), "sha": p.get("sha"),
                             "url": p.get("web_url"), "at": at, "status": status})
     return {"failing": failing,
             "gate_typical_s": median(durs[:10]) if len(durs) >= GATE_MIN_SAMPLES else None}
 
 
-def parse_jobs(payload: list) -> list[dict]:
-    """running jobs -> the NAMES the wall shows ("build-whisper"), newest first.
+def parse_stages(payload: list) -> list[dict]:
+    """ONE pipeline's jobs -> ordered stage summaries, the wall's cells (v3).
 
-    A pipeline id says nothing from three metres; the job name says which service is
-    rebuilding, which is the whole point of putting GitLab on this card.
+    [{name, st: done|on|wait|bad, done, total, job: {name, since} | None}, …]
+
+    Order is job-creation order: GitLab materialises every job stage by stage at
+    pipeline creation and the /pipelines/:id/jobs route pages them id-ascending, which
+    is the only place the pipeline's stage ORDER is visible at all (`stages:` itself
+    never reaches the API).
+
+    st is the wagon vocabulary on purpose — the wall draws both with one ink:
+      * `bad` only on a REAL failure. An allow_failure job cannot redden a stage its
+        own pipeline would keep green — image-ident is allow_failure BY DESIGN
+        (ci/forge-gate.yml: a soft-failed note-poster must never read as a red gate).
+      * `on` while any job runs, `wait` while queued work remains, `done` after.
+      * `manual` jobs are doors, not work: excluded from the totals entirely, or a
+        stage holding one would read n-1/n forever and never complete.
+
+    `job` is the stage's speaking job — the running one (its elapsed becomes
+    "2m of ~5m" once the norms land), or the failed one on a bad stage, so the wall
+    names the culprit and not just the stage.
     """
-    return [{"name": j.get("name"), "stage": j.get("stage"), "ref": j.get("ref"),
-             "since": _epoch(j.get("started_at") or j.get("created_at"))}
-            for j in payload]
+    order: list[str] = []
+    by_stage: dict[str, list[dict]] = {}
+    for j in payload:
+        if j.get("status") == "manual":
+            continue
+        stage = j.get("stage") or "?"
+        if stage not in by_stage:
+            order.append(stage)
+            by_stage[stage] = []
+        by_stage[stage].append(j)
+    out = []
+    for name in order:
+        jobs = by_stage[name]
+        bad = [j for j in jobs if j.get("status") in ("failed", "canceled")
+               and not j.get("allow_failure")]
+        running = [j for j in jobs if j.get("status") in ("running", "preparing")]
+        done = [j for j in jobs
+                if j.get("status") in ("success", "failed", "canceled", "skipped")]
+        st = ("bad" if bad else "on" if running
+              else "wait" if len(done) < len(jobs) else "done")
+        speak = running[0] if running else (bad[0] if bad else None)
+        out.append({"name": name, "st": st, "done": len(done), "total": len(jobs),
+                    "job": {"name": speak.get("name"),
+                            "since": _epoch(speak.get("started_at")
+                                            or speak.get("created_at"))}
+                    if speak else None})
+    return out
+
+
+def lane_for(mr: dict) -> str | None:
+    """eligible()'s label half (update-train.yaml), the hopper's lane — or None.
+
+    Keyed on BRANCH SHAPE plus labels, never on the author: the forge's bot is an
+    opaque `project_1_bot_…` string, while `pin/*` and the update/t* labels are
+    declared in this repo (ci/pin-bot, renovate.json) and stable. The two stated
+    edges carry over from the GitHub hopper verbatim: `update/t2` is an absolute
+    veto even beside a t1 label, and t1-manual rides only on live games-state this
+    collector cannot see — both count as NOT feedable.
+    """
+    labels = set(mr.get("labels") or [])
+    if "update/t2" in labels:
+        return None
+    if str(mr.get("source_branch") or "").startswith("pin/"):
+        return "pin"
+    if "update/t0" in labels:
+        return "t0"
+    if "update/t1" in labels and "update/t1-manual" not in labels:
+        return "t1"
+    return None
+
+
+def parse_mrs(payload: list) -> dict:
+    """Opened MRs -> {open, queue, queue_mrs} — the MR count and the train's hopper (v3).
+
+    `open` is EVERY opened MR, drafts and human branches included: "how many MRs are
+    open" is a fact about the forge, not about the train. `queue` is the label half of
+    eligible() — what the train could feed itself — deliberately ignoring the live
+    gates (merge status, head pipeline, games): the hopper answers "what is the train
+    fed", never "what merges this tick". A red-checked MR still counts, exactly as the
+    GitHub hopper stated; a draft does not (the train's own list skips WIP).
+
+    `queue_mrs` is the shelf's named cargo: eligible()'s own rank order — pins first,
+    then t0, then plain t1, oldest first within a lane — capped at QUEUE_MRS_CAP.
+    """
+    rows = []
+    for mr in payload:
+        if mr.get("draft"):
+            continue
+        lane = lane_for(mr)
+        if lane:
+            rows.append({"n": mr.get("iid"), "lane": lane, "title": mr.get("title"),
+                         "rank": {"pin": 0, "t0": 1, "t1": 2}[lane],
+                         "at": _epoch(mr.get("created_at")) or 0})
+    rows.sort(key=lambda r: (r["rank"], r["at"]))
+    return {"open": len(payload), "queue": len(rows),
+            "queue_mrs": [{"n": r["n"], "lane": r["lane"], "title": r["title"]}
+                          for r in rows[:QUEUE_MRS_CAP]]}
 
 
 def median(values: list[float]) -> int:
@@ -490,10 +617,15 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
         # per-project, so a second instance costs exactly this one line.
         pbase = (proj.get("url") or base).rstrip("/")
         pid = urllib.parse.quote(str(proj["id"]), safe="")
-        jobs_url = f"{pbase}/api/v4/projects/{pid}/jobs?scope[]=running&per_page=10"
         delivery = bool(proj.get("delivery"))
+        if delivery:
+            # v3: the flag reaches the wire. The wall is told to find the delivery row
+            # BY flag (docs/tasks/forge-wall-stats.md) — until now the flag lived only
+            # in this config, and every consumer quietly keyed on the label instead.
+            entry["delivery"] = True
         gate_ref = proj.get("gate_ref", "main")
         per_page = DELIVERY_PIPELINES_PER_PAGE if delivery else PIPELINES_PER_PAGE
+        stages_base = f"{pbase}/api/v4/projects/{pid}/pipelines/"
         try:
             try:
                 pipelines = _get_json(
@@ -519,25 +651,61 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
                 entry.update(collect_delivery(pbase, pid, head,
                                               (gate_ref, proj.get("deploy_ref", "deploy")),
                                               degraded, label, cond, was))
-
-            # ⭐ No live pipeline means no running jobs, by definition — so this call is
-            # simply not made. It was being asked 1,440 times a day to be told "none",
-            # and it is the more expensive of the two against our own Rails workers.
-            if entry["running"]:
+                # The MR count and the train's hopper (v3) ride the delivery row: one
+                # conditional page of opened MRs, parsed into open/queue/queue_mrs.
+                # A failure leaves the key ABSENT (the delivery-keys style), with the
+                # why in degraded — never a plausible 0 on the wall.
+                mrs_url = (f"{pbase}/api/v4/projects/{pid}"
+                           f"/merge_requests?state=opened&per_page={MRS_PER_PAGE}")
                 try:
-                    entry["jobs"] = parse_jobs(_get_json(jobs_url, head, cond))
+                    entry["mrs"] = parse_mrs(_get_json(mrs_url, head, cond))
                 except NotModified:
-                    entry["jobs"] = was.get("jobs", [])
-            else:
-                entry["jobs"] = []
-                # Drop the ETag with it: the next live pipeline must read jobs for
-                # real, not be told "unchanged" against a list from an hour ago.
-                if cond:
-                    cond.forget(jobs_url)
+                    if was.get("mrs") is not None:
+                        entry["mrs"] = was["mrs"]
+                    elif cond:
+                        # A 304 with nothing remembered (the ETag file outlived the
+                        # snapshot): drop the tag so the next tick reads for real.
+                        cond.forget(mrs_url)
+                except SourceError as exc:
+                    degraded.append(f"gitlab {label} mrs: {exc}")
 
-            # The ETA context ("4m of ~11m"). Fetched only while something runs, so an
-            # idle estate pays nothing for it; see norms_due.
-            running_names = {j.get("name") for j in entry["jobs"] if j.get("name")}
+            # ⭐ Stage detail (v3) is read per LIVE pipeline and not at all while the
+            # project is idle — the same skip that retired the old running-jobs call
+            # (it was asked 1,440 times a day to be told "none"). Carried rows keep
+            # their ids, so a 304 on the pipelines list still refreshes the cells
+            # underneath it — job progress moves faster than the list's ETag.
+            prev_rows = {r.get("id"): r for r in was.get("running", [])
+                         if isinstance(r, dict)}
+            stage_urls = []
+            for row in entry["running"][:MAX_STAGE_PIPELINES]:
+                if not row.get("id"):
+                    continue        # a carried v2 row: no id, no cells, next 200 heals it
+                surl = f"{stages_base}{row['id']}/jobs?per_page={STAGE_JOBS_PER_PAGE}"
+                stage_urls.append(surl)
+                try:
+                    row["stages"] = parse_stages(_get_json(surl, head, cond))
+                except NotModified:
+                    row["stages"] = (prev_rows.get(row["id"]) or {}).get("stages", [])
+                except SourceError as exc:
+                    degraded.append(f"gitlab {label} stages: {exc}")
+            if cond:
+                # Stage ETags are keyed by per-pipeline URL and a finished pipeline's
+                # id never recurs — prune what this run stopped reading, or the memory
+                # grows one dead key per pipeline forever. The v2 running-jobs URL is
+                # the same kind of leftover, once.
+                for url in list(cond.tags):
+                    if url.startswith(stages_base) and "/jobs?" in url \
+                            and url not in stage_urls:
+                        cond.forget(url)
+                cond.forget(f"{pbase}/api/v4/projects/{pid}/jobs"
+                            "?scope[]=running&per_page=10")
+
+            # The ETA context ("2m of ~5m"). Fetched only while something runs, so an
+            # idle estate pays nothing for it; see norms_due. The speaking jobs are the
+            # per-stage ones now — same norms store, new riders.
+            speaking = [s["job"] for r in entry["running"]
+                        for s in r.get("stages", []) if s.get("job")]
+            running_names = {j["name"] for j in speaking if j.get("name")}
             entry_norms = norms.get(label, {})
             if norms_due(entry_norms, running_names, now):
                 try:
@@ -550,7 +718,7 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
                     norms[label] = entry_norms
                 except SourceError as exc:
                     degraded.append(f"gitlab {label} norms: {exc}")
-            for job in entry["jobs"]:
+            for job in speaking:
                 norm = entry_norms.get("by_name", {}).get(job.get("name"))
                 if norm:
                     job["typical_s"] = norm["median_s"]

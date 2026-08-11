@@ -88,74 +88,157 @@ def scenario_live(fx):
     return fx
 
 
+# -- v3 fixture kit: the shapes ci-stats/v3 really emits (hosts/msa2/ci-stats) --
+
+def _stage(name, st, done, total, job=None):
+    return {"name": name, "st": st, "done": done, "total": total, "job": job}
+
+
+def gate_stages(elapsed_s=90):
+    """The forge gate mid-check: lint done, flake-check running, deploy waiting."""
+    return [
+        _stage("lint", "done", 5, 5),
+        _stage("check", "on", 0, 1,
+               {"name": "flake-check", "since": _now() - elapsed_s, "typical_s": 340}),
+        _stage("deploy", "wait", 0, 1),
+    ]
+
+
+def forge_row(**over):
+    """The delivery row as v3 ships it — `delivery` on the wire, `mrs` beside it."""
+    row = {"project": "forge", "id": "architecture/manamesh", "delivery": True,
+           "running": [], "last": {"iid": 351, "id": 363, "ref": "main",
+                                   "sha": "a" * 40, "source": "push",
+                                   "status": "success", "url": "https://forge/x",
+                                   "at": _now() - 7200},
+           "failing": [], "gate_typical_s": 79,
+           "main_sha": "a" * 40, "deploy_sha": "a" * 40, "unverified": 0,
+           "mrs": {"open": 1, "queue": 0, "queue_mrs": []}}
+    row.update(over)
+    return row
+
+
+def idle_row(project="manamesh"):
+    return {"project": project, "id": f"{project}/{project}", "running": [],
+            "last": {"iid": 197, "id": 900, "ref": "main", "sha": "b" * 40,
+                     "source": "push", "status": "success",
+                     "url": "https://g/x", "at": _now() - 7200}}
+
+
+def _pull_timer(host, mins_ahead=7):
+    """A sane next-pull tick: the ledger names it, and the pull wagon's fallback
+    fill reads against it. Captured fixtures often carry one already in the past."""
+    timers = host.setdefault("timers", [])
+    for t in timers:
+        if t.get("unit") == "manamesh-deploy-pull.timer":
+            t["next"] = _now() + mins_ahead * 60
+            return
+    timers.append({"unit": "manamesh-deploy-pull.timer", "activates": "",
+                   "next": _now() + mins_ahead * 60, "last": _now() - 1380,
+                   "running": False})
+
+
 def scenario_train(fx):
-    """A merge in flight, mid-soak: the delivery card's busiest normal state."""
+    """Double occupancy, the ADR-0069 normal: the previous landing (!91) soaks
+    while a NEW merge holds the gate — cells mid-check, hopper loaded, an MR
+    pipeline waiting on the serial runner, the drain grid ticking."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {})["train"] = {
         "stop": False, "draining": True, "last_tick": _now() - 40,
-        "inflight": {"pr": 768, "soak_min": 13, "at": _now() - 8 * 60,
+        "inflight": {"pr": 91, "soak_min": 5, "at": _now() - 3 * 60,
                      "title": "chore(deps): update ghcr.io/arabcoders/ytptube "
-                              "docker tag to v2.6.4"}}
-    gh = host.setdefault("ci", {}).setdefault("github", {})
-    gh.update({"unverified": 1, "ok": 9, "failing": [],
-               # One run at the gate plus a renovate wave waiting on the serial
-               # runner — the queued shelf's demo state.
-               "running": [{"name": "flake-check", "branch": "main", "queued": False,
-                            "since": _now() - 90},
-                           {"name": "flake-check", "branch": "renovate/jellyfin-10.x",
-                            "queued": True, "since": _now() - 4 * 60},
-                           {"name": "image-ident", "branch": "renovate/jellyfin-10.x",
-                            "queued": True, "since": _now() - 4 * 60},
-                           {"name": "flake-check", "branch": "renovate/netbird-fleet",
-                            "queued": True, "since": _now() - 7 * 60}],
-               "main_sha": "a" * 40, "deploy_sha": "b" * 40,
-               "gate_typical_s": 540,
-               "prs": {"open": 4, "bot": 3, "waiting": 1, "queue": 2,
-                       "queue_prs": [
-                           {"n": 771, "lane": "t1", "title": "chore(deps): update "
-                            "jellyfin/jellyfin docker tag to v10.10.8"},
-                           {"n": 774, "lane": "t1", "title": "chore(deps): update "
-                            "ghcr.io/gethomepage/homepage docker tag to v1.5.0"}],
-                       "waiting_titles": []}})
-    host["deploy"] = {"applied": "b" * 40, "staged": None, "staged_since": None,
+                              "docker tag to v2.6.7"},
+        "landed": [{"pr": 89, "title": "chore(pin): obsidianai images → 267f5d96",
+                    "at": _now() - 13 * 60, "min": 10}]}
+    host["ci"] = {"gitlab": [
+        idle_row("manamesh"), idle_row("edgewalk"),
+        forge_row(
+            main_sha="b" * 40, deploy_sha="a" * 40, unverified=1,
+            running=[
+                {"iid": 352, "id": 365, "ref": "main", "sha": "b" * 40,
+                 "source": "push", "status": "running", "url": "https://forge/x",
+                 "since": _now() - 95, "stages": gate_stages(elapsed_s=85)},
+                {"iid": 353, "id": 366, "ref": "refs/merge-requests/93/head",
+                 "sha": "c" * 40, "source": "merge_request_event",
+                 "status": "pending", "url": "https://forge/x",
+                 "since": _now() - 3 * 60, "stages": []},
+            ],
+            mrs={"open": 5, "queue": 2, "queue_mrs": [
+                {"n": 92, "lane": "t1", "title": "chore(deps): update "
+                 "jellyfin/jellyfin docker tag to v10.10.8"},
+                {"n": 93, "lane": "t1", "title": "chore(deps): update "
+                 "ghcr.io/gethomepage/homepage docker tag to v1.5.0"}]})]}
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
+    _pull_timer(host)
+    return fx
+
+
+def scenario_ci(fx):
+    """CI without a walk: an image rebuild mid-build — the zone is all pipe, the
+    train row absent, and the wall still answers 'how far did we proceed'."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": False, "draining": False, "last_tick": _now() - 120}
+    host["ci"] = {"gitlab": [
+        {"project": "manamesh", "id": "manamesh/manamesh",
+         "running": [{"iid": 199, "id": 1050, "ref": "main", "sha": "d" * 40,
+                      "source": "push", "status": "running", "url": "https://g/x",
+                      "since": _now() - 4 * 60, "stages": [
+                          _stage("prepare", "done", 1, 1),
+                          _stage("build", "on", 0, 2,
+                                 {"name": "build-whisper", "since": _now() - 200,
+                                  "typical_s": 660}),
+                          _stage("push", "wait", 0, 2)]}],
+         "last": {"iid": 197, "id": 900, "ref": "main", "sha": "b" * 40,
+                  "source": "push", "status": "success", "url": "https://g/x",
+                  "at": _now() - 7200}},
+        idle_row("edgewalk"),
+        forge_row(mrs={"open": 2, "queue": 0, "queue_mrs": []})]}
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    _pull_timer(host)
     return fx
 
 
 def scenario_stress(fx):
-    """Everything wrong at once — the one view that proves colour still reads."""
+    """Everything wrong at once — the one view that proves colour still reads:
+    stopped feeder, red gate (re-run mid-lint), quarantined apply, reboot debt,
+    a failed image build, an unreadable project, a dead feed note."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": True, "draining": False,
+        "stop": True, "draining": False, "red_since": _now() - 25 * 60,
         "await_pins": [{"svc": "tts", "since": _now() - 47 * 60}]}
-    host.setdefault("ci", {})["github"] = {
-        "ok": 3, "unverified": 2,
-        "failing": [{"name": "flake-check", "branch": "hub/ci-jobs",
-                     "at": _now() - 12 * 60, "conclusion": "failure"},
-                    {"name": "image-ident", "branch": "main",
-                     "at": _now() - 40 * 60, "conclusion": "failure"}],
-        "running": [{"name": "kestra-flows", "branch": "main", "queued": True,
-                     "since": _now() - 300}],
-        "deploy_sha": "c" * 40, "gate_typical_s": 540,
-        # queue_prs present with the train STOPPED: the sched shelf must NOT
-        # show them (a stopped train schedules nothing).
-        "prs": {"open": 9, "bot": 6, "waiting": 2, "queue": 4,
-                "queue_prs": [
-                    {"n": 771, "lane": "pin", "title": "chore(pin): whisper-app"},
-                    {"n": 772, "lane": "t0", "title": "chore(deps): update alpine "
-                     "docker tag to v3.22.2"},
-                    {"n": 773, "lane": "t1", "title": "chore(deps): update "
-                     "jellyfin/jellyfin docker tag to v10.10.8"}],
-                "waiting_titles": []}}
-    host["ci"]["gitlab"] = [
-        {"project": "manamesh", "running": [{"iid": 198}], "jobs": [
-            {"name": "build-whisper", "stage": "build", "ref": "main",
-             "since": _now() - 200}],
-         "last": {"iid": 197, "ref": "main", "status": "failed", "at": _now() - 900}},
-        {"project": "edgewalk", "running": [], "jobs": [], "last": None,
-         "degraded": "HTTP 401"}]
+    host["ci"] = {"gitlab": [
+        {"project": "manamesh", "id": "manamesh/manamesh", "running": [],
+         "last": {"iid": 198, "id": 1049, "ref": "main", "sha": "b" * 40,
+                  "source": "push", "status": "failed", "url": "https://g/x",
+                  "at": _now() - 900}},
+        {"project": "edgewalk", "id": "edgewalk/edgewalk", "running": [],
+         "last": None, "degraded": "HTTP 401"},
+        forge_row(
+            main_sha="c" * 40, deploy_sha="b" * 40, unverified=2,
+            failing=[{"iid": 350, "ref": "main", "sha": "c" * 40,
+                      "url": "https://forge/x", "at": _now() - 12 * 60,
+                      "status": "failed"}],
+            running=[{"iid": 354, "id": 368, "ref": "main", "sha": "c" * 40,
+                      "source": "push", "status": "running",
+                      "url": "https://forge/x", "since": _now() - 40,
+                      "stages": [
+                          _stage("lint", "on", 2, 5,
+                                 {"name": "tofu-validate", "since": _now() - 30,
+                                  "typical_s": 60}),
+                          _stage("check", "wait", 0, 1),
+                          _stage("deploy", "wait", 0, 1)]}],
+            mrs={"open": 9, "queue": 3, "queue_mrs": [
+                {"n": 71, "lane": "pin", "title": "chore(pin): whisper-app"},
+                {"n": 72, "lane": "t0", "title": "chore(deps): update alpine "
+                 "docker tag to v3.22.2"},
+                {"n": 73, "lane": "t1", "title": "chore(deps): update "
+                 "jellyfin/jellyfin docker tag to v10.10.8"}]})]}
     host["deploy"] = {"applied": "d" * 40, "staged": "e" * 40,
                       "staged_since": _now() - 31 * 3600, "quarantined": "f" * 40}
+    host["degraded"] = ["ci: gitlab edgewalk: HTTP 401"]
     host["cpu_pct"] = 96.0
     host["temp_c"] = 81.0
     if host.get("mem"):
@@ -163,24 +246,22 @@ def scenario_stress(fx):
     for e in fx.get("estate", [])[:3]:
         if e.get("results"):
             e["results"][-1]["success"] = False
+    _pull_timer(host)
     return fx
 
 
 def scenario_idle(fx):
-    """The resting state this panel is designed around: nothing wrong, nothing on."""
+    """The resting state this panel is designed around: nothing wrong, nothing
+    on — and since the rebuild, NO ZONE AT ALL. The ledger holds the facts."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {}).update({"running": [], "train": {
         "stop": False, "draining": False, "last_tick": _now() - 120}})
-    host.setdefault("ci", {})["github"] = {
-        "ok": 12, "unverified": 0, "failing": [], "running": [],
-        "main_sha": "a" * 40, "deploy_sha": "a" * 40,
-        "prs": {"open": 1, "bot": 0, "waiting": 0, "queue": 0, "waiting_titles": []}}
-    host["ci"]["gitlab"] = [
-        {"project": "manamesh", "running": [], "jobs": [],
-         "last": {"iid": 197, "ref": "main", "status": "success", "at": _now() - 7200}}]
+    host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
+                             forge_row(mrs={"open": 2, "queue": 0, "queue_mrs": []})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     host["kopia_active"] = []
+    _pull_timer(host)
     return fx
 
 
@@ -202,33 +283,31 @@ def scenario_handmerge(fx):
     kj["train"] = {"stop": True, "draining": False, "last_tick": _now() - 50,
                    "foreign": {"at": _now() - 4 * 60},
                    "landed": (kj.get("train") or {}).get("landed") or []}
-    gh = host.setdefault("ci", {}).setdefault("github", {})
-    gh.update({"unverified": 0, "ok": 11, "failing": [], "running": [],
-               "main_sha": "e" * 40, "deploy_sha": "e" * 40,
-               "prs": {"open": 6, "bot": 4, "waiting": 1, "queue": 3,
-                       "queue_prs": [
-                           {"n": 781, "lane": "t0", "title": "chore(deps): update "
-                            "alpine docker tag to v3.22.2"},
-                           {"n": 782, "lane": "t1", "title": "chore(deps): update "
-                            "jellyfin/jellyfin docker tag to v10.10.8"},
-                           {"n": 783, "lane": "t1", "title": "chore(deps): update "
-                            "ghcr.io/gethomepage/homepage docker tag to v1.5.0"}],
-                       "waiting_titles": []}})
+    host["ci"] = {"gitlab": [
+        idle_row("manamesh"), idle_row("edgewalk"),
+        forge_row(main_sha="e" * 40, deploy_sha="e" * 40,
+                  mrs={"open": 6, "queue": 3, "queue_mrs": [
+                      {"n": 81, "lane": "t0", "title": "chore(deps): update "
+                       "alpine docker tag to v3.22.2"},
+                      {"n": 82, "lane": "t1", "title": "chore(deps): update "
+                       "jellyfin/jellyfin docker tag to v10.10.8"},
+                      {"n": 83, "lane": "t1", "title": "chore(deps): update "
+                       "ghcr.io/gethomepage/homepage docker tag to v1.5.0"}]})]}
     host["deploy"] = {"applied": "e" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
+    _pull_timer(host)
     return fx
 
 
 def scenario_waiting(fx):
-    """Cargo waiting on a warm estate (Daniel 2026-08-04): a landing 20 min
-    verified, nothing walking — the merge wagon refills toward the next tick,
-    the shelf names both PRs, and (the monotone law) every cart right of the
-    boarding feeder RESTS: the warm full bar around a part-filled merge is the
-    'merge is not complete, everything else is' sighting."""
+    """Cargo waiting on an idle estate: since the rebuild the zone stays HIDDEN
+    — the hopper's old holding-the-drawer-open job moved to the activity
+    column's named train rows and the ledger's queue count. This scenario is
+    the proof the facts survived the strip."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {}).update({"running": [], "train": {
         "stop": False, "draining": False, "last_tick": _now() - 9 * 60,
-        "landed": [{"pr": 806, "at": _now() - 20 * 60, "min": 13,
+        "landed": [{"pr": 86, "at": _now() - 50 * 60, "min": 5,
                     "title": "chore(deps): update node.js to da42216"}]},
         # The three shelf classes (Daniel 2026-08-04: "everything thats 60min+
         # gets a row"): hourly rides, minute-cadence plumbing stays out, and a
@@ -240,82 +319,87 @@ def scenario_waiting(fx):
              "at": _now() + 3 * 60},
             {"flow": "updates-briefing", "cron": "37 6 * * *",
              "at": _now() + 14 * 3600}]})
-    host.setdefault("ci", {})["github"] = {
-        "ok": 12, "unverified": 0, "failing": [], "running": [],
-        "main_sha": "a" * 40, "deploy_sha": "a" * 40, "gate_typical_s": 540,
-        "prs": {"open": 3, "bot": 2, "waiting": 1, "queue": 2,
-                "queue_prs": [
-                    {"n": 801, "lane": "t1", "title": "chore(deps): update "
-                     "livekit/livekit-server docker tag to v1.13.6"},
-                    {"n": 802, "lane": "t1", "title": "chore(deps): update "
-                     "ghcr.io/arabcoders/ytptube docker tag to v2.6.6"}],
-                "waiting_titles": ["#797 chore(deps): update netbirdio/netbird "
-                                   "docker tag to v0.76.1"]}}
-    host["ci"]["gitlab"] = [
-        {"project": "manamesh", "running": [], "jobs": [],
-         "last": {"iid": 197, "ref": "main", "status": "success", "at": _now() - 7200}}]
+    host["ci"] = {"gitlab": [
+        idle_row("manamesh"), idle_row("edgewalk"),
+        forge_row(mrs={"open": 3, "queue": 2, "queue_mrs": [
+            {"n": 101, "lane": "t1", "title": "chore(deps): update "
+             "livekit/livekit-server docker tag to v1.13.6"},
+            {"n": 102, "lane": "t1", "title": "chore(deps): update "
+             "ghcr.io/arabcoders/ytptube docker tag to v2.6.6"}]})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     host["kopia_active"] = []
+    _pull_timer(host)
     return fx
 
 
 def scenario_landed(fx):
-    """A landing six minutes verified — the walk complete, the pipe still warm."""
+    """A landing three minutes into its ten-minute soak — the walk complete,
+    the soak wagon filling against the record's own class."""
     host = fx["host"]
     kj = host.setdefault("kestra_jobs", {})
     kj["train"] = {"stop": False, "draining": False, "last_tick": _now() - 40,
                    "landed": ((kj.get("train") or {}).get("landed") or []) + [
-                       {"pr": 798, "at": _now() - 6 * 60, "min": 15,
+                       {"pr": 98, "at": _now() - 3 * 60, "min": 10,
                         "title": "chore(deps): update netbirdio/netbird "
-                                 "docker tag to v0.76.1"}]}
-    gh = host.setdefault("ci", {}).setdefault("github", {})
-    gh.update({"unverified": 0, "ok": 12, "failing": [], "running": [],
-               "main_sha": "a" * 40, "deploy_sha": "a" * 40,
-               "prs": {"open": 3, "bot": 2, "waiting": 0, "queue": 2,
-                       "queue_prs": [
-                           {"n": 801, "lane": "t1", "title": "chore(deps): update "
-                            "livekit/livekit-server docker tag to v1.13.6"},
-                           {"n": 802, "lane": "t1", "title": "chore(deps): update "
-                            "ghcr.io/arabcoders/ytptube docker tag to v2.6.6"}],
-                       "waiting_titles": []}})
+                                 "docker tag to v0.76.3"}]}
+    host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
+                             forge_row(mrs={"open": 3, "queue": 2, "queue_mrs": [
+                                 {"n": 101, "lane": "t1", "title": "chore(deps): "
+                                  "update livekit/livekit-server docker tag to "
+                                  "v1.13.6"},
+                                 {"n": 102, "lane": "t1", "title": "chore(deps): "
+                                  "update ghcr.io/arabcoders/ytptube docker tag "
+                                  "to v2.6.6"}]})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
+    _pull_timer(host)
+    return fx
+
+
+def scenario_lap(fx):
+    """Soaked and VERIFIED, twelve minutes ago: the zone folds to its one
+    engraved landed line for the rest of the 30-minute lap, then vanishes."""
+    fx = scenario_landed(fx)
+    fx["host"]["kestra_jobs"]["train"]["landed"][-1].update(
+        {"at": _now() - 12 * 60, "min": 5})
     return fx
 
 
 def scenario_carryover(fx):
     """The wallpi minute nobody could fixture before: an old landing's KV stamp
     (14 min stale) meets a NEW applied sha two polls in. The soak must RESTART
-    from the settle clock, not arrive reading 14/13 (the 15/13 sighting,
+    from the settle clock, not arrive reading 14/5 (the 15/13 sighting,
     2026-08-04). Uses the `_host2` flip — session clocks only exist ACROSS
     polls, so a static fixture can never catch this class."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {})["train"] = {
         "stop": False, "draining": True, "last_tick": _now() - 100,
         "foreign": {"at": _now() - 14 * 60}}
-    gh = host.setdefault("ci", {}).setdefault("github", {})
-    gh.update({"unverified": 0, "ok": 9, "failing": [], "running": [],
-               "main_sha": "a" * 40, "deploy_sha": "a" * 40, "gate_typical_s": 63,
-               "prs": {"open": 2, "bot": 1, "waiting": 0, "queue": 1,
-                       "queue_prs": [{"n": 806, "lane": "t1", "title":
-                                      "chore(deps): update node.js to da42216"}],
-                       "waiting_titles": []}})
+    host["ci"] = {"gitlab": [
+        idle_row("manamesh"), idle_row("edgewalk"),
+        forge_row(mrs={"open": 2, "queue": 1, "queue_mrs": [
+            {"n": 106, "lane": "t1",
+             "title": "chore(deps): update node.js to da42216"}]})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
+    _pull_timer(host)
     host2 = copy.deepcopy(host)
     host2["deploy"]["applied"] = "b" * 40
-    host2["ci"]["github"]["main_sha"] = "b" * 40
-    host2["ci"]["github"]["deploy_sha"] = "b" * 40
+    for row in host2["ci"]["gitlab"]:
+        if row.get("delivery"):
+            row["main_sha"] = "b" * 40
+            row["deploy_sha"] = "b" * 40
     fx["_host2"] = host2
     fx["_flip_after"] = 2
     return fx
 
 
-SCENARIOS = {"live": scenario_live, "train": scenario_train, "idle": scenario_idle,
-             "stress": scenario_stress, "dark": scenario_dark,
+SCENARIOS = {"live": scenario_live, "train": scenario_train, "ci": scenario_ci,
+             "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "handmerge": scenario_handmerge, "landed": scenario_landed,
-             "waiting": scenario_waiting, "carryover": scenario_carryover}
+             "lap": scenario_lap, "waiting": scenario_waiting,
+             "carryover": scenario_carryover}
 
 
 # ---------------------------------------------------------------- server

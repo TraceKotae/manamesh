@@ -4,15 +4,17 @@
 # jobs category… the next gitops deploy timers as well as the merge trains tasks").
 #
 # The kestra-stats mold: a 1-min timer refreshes /var/lib/ci-stats/latest.json (schema
-# ci-stats/v2) and hoststats RELAYS it into its own snapshot as `ci` — the hub pod keeps
+# ci-stats/v3) and hoststats RELAYS it into its own snapshot as `ci` — the hub pod keeps
 # its four-route allowlist and the jobs card keeps ONE source at ONE cadence.
 #
 # ⭐ The GitHub half is gone (2026-08-09, [[forge-train-and-bots]] step 4). What it
 # carried did not die with it: the delivery gap, the gate's red rows and its median green
 # duration all moved onto the FORGE's project row, which already had a read_api token and
-# was already being read every tick. The PR-queue half went with the train, which does not
-# run on the forge yet — step 6 rebuilds it there, keyed on branch shape rather than a bot
-# author (the forge's bot is an opaque project_1_bot_… string).
+# was already being read every tick. v3 (2026-08-11, [[forge-wall-stats]]) rebuilt the
+# PR-queue half HERE as `mrs` on the delivery row — [[forge-train-and-bots]] step 6
+# closed without it, so this collector is the hopper's one producer, keyed on branch
+# shape + labels rather than a bot author (the forge's bot is an opaque
+# project_1_bot_… string) — and added per-stage detail on every live pipeline.
 #
 # Three project tokens, none shared across instances:
 #   * GitLab — a `hub-cistats` project access token on manamesh/manamesh (read_api,

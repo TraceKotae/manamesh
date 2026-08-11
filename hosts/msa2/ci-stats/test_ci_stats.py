@@ -31,10 +31,13 @@ import ci_stats as cs  # noqa: E402
 NOW = 1785690400  # 2026-08-02T17:06:40Z
 
 
-def pl(iid, status, ref="main", updated="2026-08-02T17:00:00Z", created=None):
+def pl(iid, status, ref="main", updated="2026-08-02T17:00:00Z", created=None,
+       source="push"):
     """A GitLab pipeline row as the /pipelines LIST returns it — note it carries no
-    `duration` field, which is why the gate median is measured created -> updated."""
+    `duration` field, which is why the gate median is measured created -> updated.
+    `source` defaults to the gate's own door; web/trigger are Renovate sessions."""
     return {"iid": iid, "id": 900 + iid, "ref": ref, "status": status,
+            "sha": f"sha{iid:03d}" + "0" * 34, "source": source,
             "web_url": f"https://forge/x/y/-/pipelines/{900 + iid}",
             "created_at": created or updated, "updated_at": updated}
 
@@ -133,6 +136,29 @@ class TestGate(unittest.TestCase):
                                 updated="2026-08-02T17:09:00Z")], "main", NOW)
         self.assertIsNone(got["gate_typical_s"])
 
+    def test_a_renovate_session_on_main_is_not_the_gate_verdict(self):
+        """⭐ web/trigger pipelines land on ref `main` too (ci/forge-gate.yml's manual
+        doors). A failed or canceled Renovate SESSION is a fact about discovery, never
+        a gate verdict — reading it as one would page 'deploys are paused' over a
+        button-press somebody cancelled."""
+        got = cs.parse_gate([pl(9, "failed", source="trigger"), pl(8, "success")],
+                            "main", NOW)
+        self.assertEqual(got["failing"], [])
+
+    def test_a_session_green_does_not_skew_the_gate_median(self):
+        """A green Renovate session takes 20-30 min on the same ref; one of those in
+        the median and the gate wagon's denominator triples."""
+        payload = [pl(n, "success", created="2026-08-02T17:00:00Z",
+                      updated=f"2026-08-02T17:{m:02d}:00Z")
+                   for n, m in ((9, 8), (8, 10), (7, 12))]
+        payload.append(pl(6, "success", source="web", created="2026-08-02T17:00:00Z",
+                          updated="2026-08-02T17:30:00Z"))
+        self.assertEqual(cs.parse_gate(payload, "main", NOW)["gate_typical_s"], 10 * 60)
+
+    def test_gate_rows_carry_the_sha_the_walk_is_keyed_on(self):
+        got = cs.parse_gate([pl(8, "failed")], "main", NOW)
+        self.assertTrue(got["failing"][0]["sha"].startswith("sha008"))
+
 
 class TestDelivery(unittest.TestCase):
     """collect_delivery — main..deploy, ported from the GitHub half unchanged in meaning.
@@ -228,11 +254,116 @@ class TestPipelines(unittest.TestCase):
             {"iid": 8, "status": "success", "updated_at": "2026-08-02T16:00:00Z"}])
         self.assertEqual(got["last"]["iid"], 8)
 
-    def test_jobs_carry_the_service_name(self):
-        got = cs.parse_jobs([{"name": "build-whisper", "stage": "build", "ref": "main",
-                              "started_at": "2026-08-02T17:00:00Z"}])
-        self.assertEqual(got[0]["name"], "build-whisper")
-        self.assertEqual(got[0]["since"], 1785690000)
+    def test_rows_carry_identity_for_the_walk(self):
+        """v3: `sha` keys the wall's walk, `id` reaches the per-pipeline jobs route,
+        `source` tells a merge from a Renovate session."""
+        got = cs.parse_pipelines([pl(9, "running", created="2026-08-02T17:00:00Z")])
+        row = got["running"][0]
+        self.assertEqual(row["id"], 909)
+        self.assertTrue(row["sha"].startswith("sha009"))
+        self.assertEqual(row["source"], "push")
+
+
+class TestStages(unittest.TestCase):
+    """parse_stages — one pipeline's jobs become the wall's cells. Every pin here is a
+    way a stage bar could lie: a soft-failed note-poster reading as a red gate, a
+    manual door making a stage read unfinished forever, stages in config order rather
+    than the pipeline's own."""
+
+    @staticmethod
+    def job(name, stage, status, allow_failure=False, started="2026-08-02T17:00:00Z"):
+        return {"name": name, "stage": stage, "status": status,
+                "allow_failure": allow_failure, "started_at": started}
+
+    def test_stage_order_is_the_pipelines_own(self):
+        got = cs.parse_stages([self.job("tasks-lint", "lint", "success"),
+                               self.job("flake-check", "check", "running"),
+                               self.job("advance-deploy", "deploy", "created")])
+        self.assertEqual([s["name"] for s in got], ["lint", "check", "deploy"])
+        self.assertEqual([s["st"] for s in got], ["done", "on", "wait"])
+
+    def test_a_running_stage_speaks_its_job(self):
+        got = cs.parse_stages([self.job("flake-check", "check", "running")])
+        self.assertEqual(got[0]["job"]["name"], "flake-check")
+        self.assertEqual(got[0]["job"]["since"], 1785690000)
+
+    def test_an_allow_failure_job_cannot_redden_a_stage(self):
+        """image-ident is allow_failure BY DESIGN (ci/forge-gate.yml): its pipeline
+        stays green, so its stage must too — a red cell here would read as a paused
+        estate over a note-poster hiccup."""
+        got = cs.parse_stages([self.job("image-ident", "lint", "failed",
+                                        allow_failure=True),
+                               self.job("tasks-lint", "lint", "success")])
+        self.assertEqual(got[0]["st"], "done")
+        self.assertEqual(got[0]["done"], 2)
+
+    def test_a_real_failure_reddens_and_names_the_culprit(self):
+        got = cs.parse_stages([self.job("sops-guard", "lint", "failed"),
+                               self.job("tasks-lint", "lint", "success")])
+        self.assertEqual(got[0]["st"], "bad")
+        self.assertEqual(got[0]["job"]["name"], "sops-guard")
+
+    def test_manual_jobs_are_doors_not_work(self):
+        """A `manual` job never runs unless pressed — counted, its stage would read
+        1/2 done forever and the bar would never complete."""
+        got = cs.parse_stages([self.job("tasks-lint", "lint", "success"),
+                               self.job("renovate", "lint", "manual")])
+        self.assertEqual(got[0]["total"], 1)
+        self.assertEqual(got[0]["st"], "done")
+
+    def test_pending_jobs_leave_the_stage_waiting(self):
+        got = cs.parse_stages([self.job("flake-check", "check", "pending")])
+        self.assertEqual(got[0]["st"], "wait")
+        self.assertIsNone(got[0]["job"])
+
+
+class TestMrs(unittest.TestCase):
+    """parse_mrs / lane_for — the MR count and the train's hopper, produced HERE now:
+    step 6 of [[forge-train-and-bots]] closed without rebuilding the queue anywhere,
+    so this collector is the hopper's one producer."""
+
+    @staticmethod
+    def mr(iid, branch="renovate/x", labels=(), draft=False,
+           created="2026-08-02T17:00:00Z", title=None):
+        return {"iid": iid, "source_branch": branch, "labels": list(labels),
+                "draft": draft, "created_at": created,
+                "title": title or f"mr {iid}"}
+
+    def test_the_t2_veto_is_absolute(self):
+        """update-train.yaml eligible(): `update/t2` vetoes even beside a t1 label."""
+        self.assertIsNone(cs.lane_for(self.mr(1, labels=["update/t1", "update/t2"])))
+
+    def test_lanes_follow_branch_shape_and_labels(self):
+        self.assertEqual(cs.lane_for(self.mr(1, branch="pin/whisper")), "pin")
+        self.assertEqual(cs.lane_for(self.mr(2, labels=["update/t0"])), "t0")
+        self.assertEqual(cs.lane_for(self.mr(3, labels=["update/t1"])), "t1")
+
+    def test_t1_manual_is_not_feedable(self):
+        """Its gate is live games-state this collector cannot see — the old hopper's
+        stated edge, kept: it counts as NOT mergeable."""
+        self.assertIsNone(cs.lane_for(
+            self.mr(4, labels=["update/t1", "update/t1-manual"])))
+
+    def test_a_human_branch_is_open_but_never_queue(self):
+        got = cs.parse_mrs([self.mr(5, branch="task/forge-wall-stats"),
+                            self.mr(6, branch="pin/tts")])
+        self.assertEqual(got["open"], 2)
+        self.assertEqual(got["queue"], 1)
+        self.assertEqual(got["queue_mrs"][0]["n"], 6)
+
+    def test_a_draft_counts_as_open_but_not_as_cargo(self):
+        got = cs.parse_mrs([self.mr(7, branch="pin/tts", draft=True)])
+        self.assertEqual(got["open"], 1)
+        self.assertEqual(got["queue"], 0)
+
+    def test_rank_is_eligibles_own_pins_first_then_age(self):
+        got = cs.parse_mrs([
+            self.mr(10, labels=["update/t1"], created="2026-08-02T10:00:00Z"),
+            self.mr(11, branch="pin/whisper", created="2026-08-02T12:00:00Z"),
+            self.mr(12, labels=["update/t0"], created="2026-08-02T11:00:00Z"),
+            self.mr(13, labels=["update/t1"], created="2026-08-02T09:00:00Z")])
+        self.assertEqual([q["n"] for q in got["queue_mrs"]], [11, 12, 13])
+        self.assertEqual(got["queue"], 4)   # the cap trims the shelf, never the count
 
 
 class TestBase64Contract(unittest.TestCase):
@@ -344,7 +475,53 @@ class TestSnapshotShape(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GITLAB_PROJECTS": "[]"}, clear=True):
             snap = cs.snapshot()
         self.assertNotIn("github", snap)
-        self.assertEqual(snap["schema"], "ci-stats/v2")
+        self.assertEqual(snap["schema"], "ci-stats/v3")
+
+    def test_the_delivery_flag_reaches_the_wire(self):
+        """v3: the wall finds the delivery row BY flag (forge-wall-stats's own brief) —
+        until now the flag lived only in this collector's config and consumers quietly
+        keyed on the label, which a relabel would have broken silently."""
+        with mock.patch.dict(os.environ, {"GL": "t", "GLF": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json",
+                                  side_effect=lambda u, h, c=None: []):
+            got = cs.collect_gitlab("https://g", [
+                {"id": 3, "label": "m", "token_env": "GL"},
+                {"id": 1, "label": "forge", "token_env": "GLF",
+                 "url": "https://f", "delivery": True}], [])
+        self.assertNotIn("delivery", got[0])
+        self.assertIs(got[1]["delivery"], True)
+
+    def test_the_delivery_row_reads_mrs_and_a_plain_row_does_not(self):
+        seen = []
+
+        def fake(url, headers, c=None):
+            seen.append(url)
+            if "merge_requests" in url:
+                return [TestMrs.mr(1, branch="pin/tts")]
+            return []
+
+        with mock.patch.dict(os.environ, {"GL": "t", "GLF": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=fake):
+            got = cs.collect_gitlab("https://g", [
+                {"id": 3, "label": "m", "token_env": "GL"},
+                {"id": 1, "label": "forge", "token_env": "GLF",
+                 "url": "https://f", "delivery": True}], [])
+        mr_urls = [u for u in seen if "merge_requests" in u]
+        self.assertEqual(len(mr_urls), 1)
+        self.assertIn("https://f/", mr_urls[0])
+        self.assertEqual(got[1]["mrs"], {"open": 1, "queue": 1, "queue_mrs": [
+            {"n": 1, "lane": "pin", "title": "mr 1"}]})
+        self.assertNotIn("mrs", got[0])
+
+    def test_unchanged_mrs_are_carried_forward(self):
+        """The MR page 304s most of the day; the count must ride through, not blank."""
+        prev = {"project": "forge", "mrs": {"open": 4, "queue": 2, "queue_mrs": []}}
+        with mock.patch.dict(os.environ, {"GLF": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
+            got = cs.collect_gitlab("https://f", [
+                {"id": 1, "label": "forge", "token_env": "GLF", "delivery": True}], [],
+                cs.Conditional(None), [prev], {}, 1_000_000)
+        self.assertEqual(got[0]["mrs"]["open"], 4)
 
 
 class TestConditionalReads(unittest.TestCase):
@@ -437,13 +614,21 @@ class TestConditionalReads(unittest.TestCase):
         self.assertNotIn("https://x/y", cond.tags)
 
 
-class TestSkipJobsWhenIdle(unittest.TestCase):
-    def _run(self, pipelines, prev=None, cond=None):
+class TestStageReads(unittest.TestCase):
+    """v3's idle-cost discipline: job-level reads exist ONLY while a pipeline is live,
+    one conditional read per live pipeline — the same skip that retired the v2
+    running-jobs call."""
+
+    def _run(self, pipelines, jobs=None, prev=None, cond=None):
         seen = []
 
         def fake(url, headers, c=None):
             seen.append(url)
-            return pipelines if "/pipelines" in url else []
+            if "/pipelines?" in url:
+                return pipelines
+            if "/pipelines/" in url and "/jobs" in url:
+                return jobs or []
+            return []
 
         with mock.patch.dict(os.environ, {"GL": "t"}, clear=True), \
                 mock.patch.object(cs, "_get_json", side_effect=fake):
@@ -452,23 +637,51 @@ class TestSkipJobsWhenIdle(unittest.TestCase):
                                     cond, prev, {}, 1_000_000)
         return out, seen
 
-    def test_idle_project_never_asks_for_running_jobs(self):
-        out, seen = self._run([{"iid": 9, "status": "success", "updated_at": None}])
-        self.assertEqual(out[0]["jobs"], [])
-        self.assertFalse(any("scope" in u for u in seen), seen)
+    def test_an_idle_project_reads_no_jobs_at_all(self):
+        _, seen = self._run([pl(9, "success")])
+        self.assertFalse(any("/pipelines/" in u and "/jobs" in u for u in seen), seen)
 
-    def test_a_live_pipeline_does_ask(self):
-        out, seen = self._run([{"iid": 10, "status": "running", "created_at": None}])
-        self.assertTrue(any("scope" in u for u in seen), seen)
+    def test_a_live_pipeline_gets_its_stage_cells(self):
+        out, seen = self._run([pl(10, "running")],
+                              jobs=[TestStages.job("flake-check", "check", "running")])
+        self.assertTrue(any(u.endswith(
+            f"/pipelines/910/jobs?per_page={cs.STAGE_JOBS_PER_PAGE}") for u in seen), seen)
+        self.assertEqual(out[0]["running"][0]["stages"][0]["name"], "check")
 
-    def test_going_idle_drops_the_jobs_etag(self):
-        # Otherwise the next build's first poll is answered "unchanged" against a
-        # job list from whenever the previous build ended.
+    def test_a_pipeline_flood_is_capped(self):
+        """Auto-cancel racing a push burst can leave many rows live at once; the tick
+        must not turn into a dozen job reads."""
+        _, seen = self._run([pl(n, "running") for n in range(20, 26)])
+        self.assertEqual(sum("/pipelines/9" in u and "/jobs" in u for u in seen),
+                         cs.MAX_STAGE_PIPELINES)
+
+    def test_a_304_on_the_jobs_read_carries_the_previous_cells(self):
+        def fake(url, headers, c=None):
+            if "/pipelines?" in url:
+                return [pl(10, "running")]
+            raise cs.NotModified(url)
+
+        prev = [{"project": "m", "running": [
+            {"iid": 10, "id": 910, "stages": [{"name": "check", "st": "on"}]}]}]
+        with mock.patch.dict(os.environ, {"GL": "t"}, clear=True), \
+                mock.patch.object(cs, "_get_json", side_effect=fake):
+            out = cs.collect_gitlab("https://g", [{"id": 3, "label": "m",
+                                                   "token_env": "GL"}], [],
+                                    None, prev, {}, 1_000_000)
+        self.assertEqual(out[0]["running"][0]["stages"][0]["name"], "check")
+
+    def test_a_finished_pipelines_stage_etag_is_pruned(self):
+        """A pipeline id never recurs — an unpruned key per pipeline would grow the
+        ETag memory forever, and the v2 running-jobs key is the same kind of leftover."""
         cond = cs.Conditional(None)
-        url = "https://g/api/v4/projects/3/jobs?scope[]=running&per_page=10"
-        cond.tags[url] = 'W/"old"'
-        self._run([{"iid": 9, "status": "success"}], cond=cond)
-        self.assertNotIn(url, cond.tags)
+        dead = (f"https://g/api/v4/projects/3/pipelines/777/jobs"
+                f"?per_page={cs.STAGE_JOBS_PER_PAGE}")
+        legacy = "https://g/api/v4/projects/3/jobs?scope[]=running&per_page=10"
+        cond.tags[dead] = 'W/"old"'
+        cond.tags[legacy] = 'W/"older"'
+        self._run([pl(9, "success")], cond=cond)
+        self.assertNotIn(dead, cond.tags)
+        self.assertNotIn(legacy, cond.tags)
 
 
 class TestJobNorms(unittest.TestCase):
@@ -501,12 +714,13 @@ class TestJobNorms(unittest.TestCase):
         entry = {"fetched_at": now - cs.NORMS_TTL_S - 1, "by_name": {"a": {"median_s": 5}}}
         self.assertTrue(cs.norms_due(entry, {"a"}, now))
 
-    def test_a_running_job_carries_its_norm_to_the_wall(self):
+    def test_a_speaking_job_carries_its_norm_to_the_wall(self):
+        """The stage cell's "2m of ~11m": the norm rides the stage's speaking job."""
         def fake(url, headers, c=None):
-            if "/pipelines" in url:
-                return [{"iid": 4, "status": "running"}]
-            if "scope[]=running" in url:
-                return [{"name": "build-whisper", "stage": "build", "ref": "main"}]
+            if "/pipelines?" in url:
+                return [pl(4, "running")]
+            if "/pipelines/" in url and "/jobs" in url:
+                return [TestStages.job("build-whisper", "build", "running")]
             return [{"name": "build-whisper", "duration": 660}]
 
         norms = {}
@@ -515,7 +729,7 @@ class TestJobNorms(unittest.TestCase):
             out = cs.collect_gitlab("https://g", [{"id": 3, "label": "m",
                                                    "token_env": "GL"}], [],
                                     None, None, norms, 1_000_000)
-        self.assertEqual(out[0]["jobs"][0]["typical_s"], 660)
+        self.assertEqual(out[0]["running"][0]["stages"][0]["job"]["typical_s"], 660)
         self.assertIn("m", norms)   # …and it is remembered for the next run
 
 

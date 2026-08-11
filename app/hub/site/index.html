@@ -84,30 +84,38 @@
       </p>
     </section>
 
-    <!-- ═══ the train: the walk every change takes, full width under the spine ═══
-         Drawer contract unchanged (hub-drawer-soak-hold): closed to its engraved
-         legend + one ledger line only while NOTHING moves — walking, settling,
-         warm, a stopped or draining train, or a loaded hopper all hold it open.
-         The lists that shared this strip until tonight live in the activity
-         column (Daniel: the logic disconnect is accepted, the width won back).
-         The train is DRAWN as a train and SPANS the strip — wagons are HTML so
-         they stretch with the wall and the labels keep the legend register;
-         only the locomotive is SVG (the rail-icon rule). Five wagons
-         are the five stages and obey the segment laws exactly: fill is the
-         progress register, hue is severity only, the active wagon pulses, and
-         the locomotive at the head goes under steam while something moves. -->
-    <section class="card workstrip collapsed" id="card-work">
-      <h2 class="legend">train
-        <span class="ledger" id="work-ledger"></span>
+    <!-- ═══ in flight: the walk every change takes, and every pipeline while it runs ═══
+         The zone is MOTION (Daniel 2026-08-11, the forge rebuild): HUGE while the
+         train or CI actually moves, one quiet engraved line for a landed change's
+         30-minute lap, and NOT THERE at all when the estate is idle — the resting
+         facts the old drawer's ledger line carried (applied sha, next pull, queue)
+         live on the ledger card now, which is also where staleness greys while this
+         zone is hidden. That deliberately retires the 2026-08-04 drawer-spring rule
+         ("a loaded hopper holds it open"): queued cargo shows as named rows in the
+         activity column instead, by the same voice that set the old rule.
+
+         The train is DRAWN as a train and SPANS the strip — wagons are HTML so they
+         stretch with the wall and the labels keep the legend register; only the
+         locomotive is SVG (the rail-icon rule). Five wagons are the five stages and
+         obey the segment laws exactly: fill is the progress register, hue is
+         severity only, the active wagon pulses, and the locomotive at the head goes
+         under steam while something moves. The GATE wagon's load is subdivided into
+         the gate pipeline's real stages (lint · check · deploy — ci/forge-gate.yml),
+         cells filled by the collector's per-stage truth. Every OTHER running
+         pipeline (image builds, MR checks, a Renovate session) draws below the
+         train as its own full-width pipe of stage cells. -->
+    <section class="card forge hidden" id="card-forge">
+      <h2 class="legend">in flight
+        <span class="ledger" id="forge-line"></span>
         <span class="age" id="work-age"></span></h2>
 
-      <div class="pipe">
-        <!-- The hopper: the train's queue depth by LABEL (prs.queue, ci-stats;
-             falls back to prs.bot until the collector ships it). A count is a
-             numeral, never a wagon — the agenda tallies' law: 0 waiting is the
-             good case and must not read as an empty stage. -->
+      <div class="pipe" id="forge-train">
+        <!-- The hopper: the train's feedable cargo (mrs.queue — eligible()'s label
+             half, produced by ci-stats v3). A count is a numeral, never a wagon —
+             the agenda tallies' law: 0 waiting is the good case and must not read
+             as an empty stage. -->
         <div class="piperow">
-          <div class="hopper"><b id="queue-n">–</b><span>waiting</span></div>
+          <div class="hopper"><b id="queue-n">–</b><span>hopper</span></div>
           <div class="pipebody">
             <div class="train" id="train-row" aria-hidden="true">
               <div class="wagon" id="seg-merge">
@@ -159,6 +167,12 @@
           <span class="dnote" id="pipe-note"></span>
         </div>
       </div>
+
+      <!-- Every running pipeline that is NOT the gate: one pipe of stage cells per
+           pipeline, built by app.js (createElement + CSSOM — the CSP drops inline
+           style attributes, #769). Queued pipelines ride the activity column's
+           queued shelf instead: the zone is motion, waiting is not. -->
+      <div class="cipipes" id="ci-pipes"></div>
     </section>
 
     <main class="grid">
@@ -177,30 +191,29 @@
         <div id="pipe-exceptions" class="delivery"></div>
         <h3 class="sublegend hidden" id="sched-legend">scheduled <span class="count">next 60 min</span></h3>
         <div id="jobs-sched" class="joblist"></div>
-        <!-- The panel's second control (ADR-0069): one press = one attended update
-             session — Renovate discovers, the train drains, then silence. Parked at
-             the card's foot until it finds a permanent home. Unlike the data shelves
-             above, a control does not hide while idle. -->
+      </section>
+
+      <!-- ─── column 2: the ledger — the delivery system at rest ───
+           The standing facts the in-flight zone must NOT keep a strip open for
+           (Daniel 2026-08-11: idle means not there): applied sha + the pull
+           fallback, open MRs + the gate's median, the train's state — plus the
+           backups line and the disk FAULT channel that lived on the old msa2 card
+           (the containers ranking is gone the same day: "doesn't tell me much of
+           value"; its unhealthy-count signal is Gatus's per-service probes, which
+           page — this card never did). This is also where staleness greys while
+           the zone is hidden, and where a fleet-convergence row would land
+           (docs/tasks/hub-fleet-convergence.md). The train button lives at its
+           foot: the one control, beside the facts it acts on (ADR-0069; it was
+           "parked until it finds a permanent home" — this is the home). -->
+      <section class="card" id="card-ledger">
+        <h2 class="legend">the ledger</h2>
+        <div class="delivery" id="ledger-rows"></div>
+        <p class="facts hidden" id="disk-notes">&nbsp;</p>
+        <p class="facts" id="backup-note">&nbsp;</p>
         <div class="trainrow">
           <button class="verb" type="button" id="train-start-btn">start the train</button>
           <span class="verbnote" id="train-note"></span>
         </div>
-      </section>
-
-      <!-- ─── column 2: msa2 — the backup stats and who is burning the box, nothing
-           else (Daniel slimmed the card to these, 2026-08-04). Vitals live in the
-           band; uptime/cores/load ride /api/host unrendered. The disk-notes line is
-           a FAULT channel only, hidden while healthy: an unreadable pool names
-           itself hot, a frozen /tank mount (the nas canary that lived in the old
-           host-facts line) goes red. The backups line names the stalest nightly
-           job's last success. ─── -->
-      <section class="card" id="card-host">
-        <h2 class="legend">msa2</h2>
-        <p class="facts hidden" id="disk-notes">&nbsp;</p>
-        <p class="facts" id="backup-note">&nbsp;</p>
-
-        <h3 class="sublegend">containers <span class="count" id="cont-count"></span></h3>
-        <table class="rows" id="cont-table"><tbody></tbody></table>
       </section>
 
       <!-- ─── column 3: the line — recent throughput, then who is using it ─── -->
