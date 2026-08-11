@@ -48,7 +48,6 @@ const mbps = (bps) => (bps / 1e6).toFixed(bps >= 99.5e6 ? 0 : 1);
 const gib = (b) => (b / 2 ** 30).toFixed(b >= 99.5 * 2 ** 30 ? 0 : 1);
 const tib = (b) => (b / 2 ** 40).toFixed(2);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const MACISH = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
 
 // Clamped at zero: msa2 stamps collected_at from its own clock, so a second or two of
 // NTP skew against the browser would otherwise render an age of "-2s".
@@ -1423,16 +1422,6 @@ async function pollOmada() {
     const d = await getJSON("/api/omada");
     setAge(["set-internet", "card-net"], "net-age", d.collected_at, 360);
 
-    // TWO clocks in one payload. The WAN rate is SNMP against the gateway and keeps
-    // the 2-min beat; the controller half (client counts, talkers, hardware) is
-    // refetched only every `inventoryMaxAge` because the OC200 is a small ARM box
-    // that a handshake costs ~60 ms. Those rows therefore grey on their own age —
-    // one timestamp over both would have quietly claimed the device rows were as
-    // fresh as the dials. `?? collected_at` covers the minutes after a deploy, when
-    // the file on disk still predates the split.
-    setAge(["net-facts", "net-talkers", "net-devices"], "inv-age",
-      d.inventory_at ?? d.collected_at, 900);
-
     const wan = d.wan ?? {};
     // A stale baseline (speedtest.timer dead >3 days) stops driving the rings
     // rather than mislead — the dials go blank and show raw Mbps instead.
@@ -1466,34 +1455,9 @@ async function pollOmada() {
       if (spark.down.length > spark.max) { spark.down.shift(); spark.up.shift(); }
     }
     drawTrace(refD, refU);
-
-    const o = d.overview ?? {};
-    $("net-facts").textContent = [
-      `${o.clients_total ?? "–"} total`, `${o.clients_wireless ?? "–"} wifi`,
-      `${o.clients_wired ?? "–"} wired`, `${o.poe_watts ?? "–"} W poe`,
-      `${(o.ports_total ?? 0) - (o.ports_available ?? 0)}/${o.ports_total ?? "–"} ports`,
-    ].join(" · ");
-
-    $("net-talkers").querySelector("tbody").innerHTML =
-      (d.clients?.top_talkers ?? []).slice(0, 4).map((t) => `
-        <tr><td class="name">${esc(t.name ?? t.ip)}</td>
-        <td class="num lead">${mbps((t.activity_bps ?? 0) * 8)} Mbps</td></tr>`).join("")
-      || `<tr><td class="name">quiet</td><td class="num"></td></tr>`;
-
-    // Unnamed Omada devices carry their MAC as `name` — the model is the useful
-    // label, so fall back to it rather than print a MAC on the wall.
-    $("net-devices").querySelector("tbody").innerHTML = (d.devices ?? []).map((dev) => {
-      const label = (!dev.name || MACISH.test(dev.name) || dev.name === dev.mac)
-        ? String(dev.model ?? "?").replace(/\s+v[\d.]+$/i, "") : dev.name;
-      // Two columns, not three: the middle cell only ever held the gateway's
-      // temperature, and that reading is gone — it was the sole return on elevating the
-      // Open API app above Viewer, and the token is the only remote door into the
-      // network gear (guards at the top of hosts/msa2/omada-stats/omada_stats.py).
-      return `<tr>
-        <td class="name"><span class="tag">${esc(dev.type ?? "")}</span>${esc(label)}</td>
-        <td class="num ${dev.connected ? "lead" : "bad"}">${dev.connected ? `${dev.cpu_pct ?? 0}%` : "down"}</td>
-      </tr>`;
-    }).join("");
+    // The controller inventory (clients · talkers · hardware) rendered here
+    // until 2026-08-11 (Daniel: "just the graph and its header") — omada-stats
+    // still gathers it at its own slow clock; only the wall stopped reading it.
     markUp("omada");
   } catch {
     markStale(["set-internet", "card-net"], "net-age", "unreachable");

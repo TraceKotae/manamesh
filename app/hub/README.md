@@ -15,7 +15,10 @@ rather than hide), the **ledger card** (the delivery system at rest: applied sha
 the pull fallback, open MRs + the gate median, train state — its row carrying the
 start control inline — the backups line, the disk FAULT channel), msa2 vitals,
 estate storage truth (msa2 root · nas tank pool · kopia backup pool, the latter
-cached across the box's sleep), and the Omada network card. Hand-rolled static page
+cached across the box's sleep), and the **internet card** — the WAN trace alone
+since 2026-08-11 (Daniel: "just the graph and its header"; the controller
+inventory — clients, talkers, hardware — left the wall, display-only: omada-stats
+still gathers it and the band's four internet dials are untouched). Hand-rolled static page
 in the ADR-0058 games mold — vanilla JS, no build step, no upstream, no update lane
 (`site/` is the whole UI). Job curation (labels + what counts as plumbing) lives in
 `site/app.js` on purpose: tweaks ride the ETag self-reload to the wall, never a host
@@ -45,9 +48,9 @@ advance.
   `docs/runbook-omada-stats.md` — ⭐ that file carries **two clocks**: the WAN rate is
   SNMP against the gateway and keeps the 2 min beat, while the OC200 half is only
   refetched every `inventoryMaxAge` because a handshake to that little box costs ~60 ms.
-  The card greys its client/talker/hardware rows on `inventory_at` and its dials on
-  `collected_at`; one timestamp over both would have claimed the device rows were as
-  fresh as the dials) and `/var/lib/agenda-stats/latest.json` (5 min timer,
+  Since 2026-08-11 the wall reads only the WAN half — the inventory rows left the
+  internet card, so `inventory_at` currently greys nothing; the split stays in the
+  payload for whatever reads it next) and `/var/lib/agenda-stats/latest.json` (5 min timer,
   `hosts/msa2/agenda-stats.nix`, schema `agenda-stats/v1` — the agenda page's calendar +
   Todoist feed; it deliberately does NOT relay through hoststats the way kestra-stats
   does, because `/api/host` is a 10 s poll and a day's schedule has no business riding
