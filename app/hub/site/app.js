@@ -608,8 +608,12 @@ function loadMem() {
     const m = JSON.parse(sessionStorage.getItem("forgeMem") || "{}");
     return { seen: m.seen || {}, baseline: m.baseline ?? null,
              behindAt: m.behindAt ?? null,
-             pipes: m.pipes || {}, done: m.done || {} };
-  } catch { return { seen: {}, baseline: null, behindAt: null, pipes: {}, done: {} }; }
+             pipes: m.pipes || {}, done: m.done || {},
+             verifiedEta: m.verifiedEta ?? null, verifiedAt: m.verifiedAt ?? null };
+  } catch {
+    return { seen: {}, baseline: null, behindAt: null, pipes: {}, done: {},
+             verifiedEta: null, verifiedAt: null };
+  }
 }
 function saveMem(mem) {
   try { sessionStorage.setItem("forgeMem", JSON.stringify(mem)); } catch { /* private mode */ }
@@ -981,9 +985,32 @@ function forgeModel(d, mem) {
         eta: verifyTick, cap: 100 };
     }
   }
+  // ⭐ Verified is a VERDICT, not a station (Daniel, 2026-08-12, round two): a
+  // lone green cell beside three grey ones read as an oddity, and the strip
+  // never ENDED — the foreign KV stamp lingers until the next hand-merge
+  // overwrites it, so a verified landing sat on the zone indefinitely,
+  // re-animating on every re-stamp. On verification the whole strip takes the
+  // done-lap face (every cell the whispered green, cls `done`, the note the
+  // verdict), holds one DONE_LAP_S, then leaves — the zone folds back to
+  // whatever the train line still honestly says. The lap clock is OURS
+  // (mem.verifiedAt): last_tick keeps advancing every tick and could never
+  // age past a lap.
+  let landingDone = false;
+  if (verifyDone) {
+    if (mem.verifiedEta !== (soak.eta ?? null)) {
+      mem.verifiedEta = soak.eta ?? null;
+      mem.verifiedAt = now;
+    }
+    if (now - mem.verifiedAt > DONE_LAP_S) {
+      soak = null;
+      verifyCell = null;
+    } else {
+      landingDone = true;
+    }
+  }
   if (soak?.soaked) {
-    if (train?.stop) soak.note = "soaked · train stopped";
-    else if (verifyDone) soak.note = `soaked · verified ${fmtT(train.last_tick)}`;
+    if (landingDone) soak.note = `✓ verified · ${fmtT(mem.verifiedAt)}`;
+    else if (train?.stop) soak.note = "soaked · train stopped";
     else if (verifyPassed) soak.note = `soaked · tick ${fmtT(verifyTick)} passed`;
     else if (verifyCell && verifyTick != null) {
       soak.note = `soaked · verifying ~${fmtT(verifyTick)}`;
@@ -1002,12 +1029,14 @@ function forgeModel(d, mem) {
       : soak.soaked ? { name: "soak", st: "done" }
       : { name: "soak", st: "on", fill: soak.fill, eta: soak.eta, cap: 100 };
     strips.push({ key: "landing",
-      cls: dep.quarantined ? "bad" : behindLong ? "warn" : "",
+      cls: dep.quarantined ? "bad" : behindLong ? "warn" : landingDone ? "done" : "",
       label: dep.quarantined
         ? `${shortSha(dep.quarantined) ?? "?"} · quarantined`
         : landingLabel ?? `${shortSha(deploySha ?? applied) ?? "?"} · landing`,
-      cells: [{ name: "gate", st: "done" }, estate, soakCell,
-        ...(verifyCell ? [verifyCell] : [])],
+      cells: landingDone
+        ? ["gate", "estate", "soak", "verify"].map((n) => ({ name: n, st: "ok" }))
+        : [{ name: "gate", st: "done" }, estate, soakCell,
+          ...(verifyCell ? [verifyCell] : [])],
       note: dep.quarantined ? "journalctl deploy-apply"
         : soak ? soak.note
         : applying ? "applying"

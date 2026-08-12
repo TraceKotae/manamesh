@@ -261,12 +261,17 @@ The rules, each one bought by a live sighting:
   hours included), note `soaked · verifying ~HH:MM`. ⭐ `last_tick` is the
   verdict on a passed tick (Daniel's sighting, 2026-08-12): a hand-merged
   landing is verified SILENTLY — the tick drops the drain flag and writes no
-  `landed` event — so `last_tick ≥` the target means verified (quiet green
-  `ok` cell, `soaked · verified HH:MM`), and only `last_tick` still BEFORE a
-  passed target earns full + pulsing with the missed tick named. Train
-  stopped, or Kestra dark → NO cell, words instead. One active station at a
-  time: a completed soak parks on the static done face while verify glides —
-  two pulsing cells on one strip was the same sighting.
+  `landed` event — so `last_tick ≥` the target means verified, and only
+  `last_tick` still BEFORE a passed target earns full + pulsing with the
+  missed tick named. Train stopped, or Kestra dark → NO cell, words instead.
+  One active station at a time: a completed soak parks on the static done
+  face while verify glides — two pulsing cells on one strip was the same
+  sighting. ⭐ Verified is a VERDICT, not a station (round two, same day):
+  the whole strip takes the done-lap face — all four cells whispered green,
+  `✓ verified · HH:MM` — holds one ~3-min lap on the session's own clock
+  (`mem.verifiedAt`; last_tick keeps advancing and can never age), then
+  LEAVES. A lone green cell read as an oddity, and a strip with no end sat
+  on the zone until the next hand-merge overwrote the foreign KV stamp.
 - **A finished pipeline holds a ~3-min DONE LAP** (ci-stats v4 `recent`,
   [[hub-ci-done-strips]] — "jobs sometimes land on the dash already 100%
   done"): same strip key as the live walk, so the watched cells complete IN

@@ -570,10 +570,12 @@ def scenario_tickpassed(fx):
 
 
 def scenario_verified(fx):
-    """The verified-silently face (Daniel's sighting, 2026-08-12): a
+    """The verified-silently face (Daniel's sightings, 2026-08-12): a
     hand-merged landing whose tick RAN (fresh last_tick ≥ the verify target)
-    but wrote no `landed` event — verify parks quiet green, the soak cell is
-    the static done face, NOTHING pulses, and the note says when."""
+    but wrote no `landed` event — the WHOLE strip takes the done-lap face
+    (round two: a lone green verify beside grey cells read as an oddity),
+    all four cells whispered green, note `✓ verified · HH:MM`, nothing
+    pulses, and after one ~3-min lap the strip leaves so the zone can fold."""
     host = fx["host"]
     host.setdefault("kestra_jobs", {})["train"] = {
         "stop": False, "draining": False, "last_tick": _now() - 60,
