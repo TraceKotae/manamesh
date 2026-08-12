@@ -163,6 +163,15 @@
 # retires the sighting-anchored foreign soak ([[train-foreign-freshness-anchor]]
 # absorbed: with the deploy poke the fleet often converged before the train ever saw
 # the advance, and the old clause then waited for the next pull-tick pushes).
+# 2026-08-13 [[kestra-lane]] (ADR-0065 amendment — the engine updates itself): kestra
+# minors/patches left the t2 risk list, its written promotion criterion met (flow-outcome
+# heartbeats soaked: services_exec-heartbeat live since 2026-08-02). Two mechanics here:
+# KESTRA_LOCKSTEP admits the grouped three-pin MR by EXACT file-set match (the one
+# hosts/-touching diff the train merges — partial moves stay human, fail-closed), and
+# FUNC_PROBE gains kestra -> services_exec-heartbeat, so the landing bar demands the
+# restarted engine re-prove script tasks. The landing kills its own chaser by design;
+# KV state resumes it, and a kestra that never returns pages through the dead-man pair
+# (exec-heartbeat 25m, update-train 3h15m), never through this flow.
 id: update-train
 namespace: manamesh
 
@@ -482,7 +491,24 @@ tasks:
                     "claude-usage": "services_claude-usage-credential",
                     "obsidianai": "services_obsidianai",
                     "tts": "services_tts",
-                    "whisper": "services_whisper"}
+                    "whisper": "services_whisper",
+                    # kestra (ADR-0065 amendment 2026-08-13, [[kestra-lane]]): the engine's own
+                    # landing must re-prove SCRIPT TASKS, not /ping (the 1.3.28 uid saga). The
+                    # probe ticks every 10 min, so >=2 fresh greens ≈ +20 min after convergence
+                    # — well inside the 90-min stop. A kestra landing kills the execution that
+                    # chases it (pod bounce); KV state + the drain trigger resume the chase on
+                    # the next tick. If kestra never returns, THIS flow cannot page its own
+                    # death: the net is the probe's 25-min Gatus dead-man + services_update-train
+                    # at 3h15m (ADR-0065 §3's "degrades to the dead-man pair", now load-bearing).
+                    "kestra": "services_exec-heartbeat"}
+      # The kestra three-pin lockstep set ([[kestra-lane]]): server compose + flow-sync CLI +
+      # the gate's kestra-validate image move as ONE renovate group MR, and hosts/ makes it
+      # fail deploy_spec_only — this is the ONLY hosts/-touching diff the train may merge.
+      # EXACT set equality, fail-closed: a partial diff (say services.nix alone) would skew a
+      # pin with no gate to catch it — kestra-validate's in-job assert covers compose <-> gate
+      # image, and Renovate's grouping covers the rest ONLY when all three files move together.
+      KESTRA_LOCKSTEP = {"app/kestra/compose.yaml", "hosts/msa2/services.nix",
+                         "ci/forge-gate.yml"}
       def image_input(pth):
           parts = pth.split("/")
           return (len(parts) >= 3 and parts[0] == "app"
@@ -492,6 +518,8 @@ tasks:
                   and not any(image_input(p) for p in paths))
       def train_ridable(paths):
           if deploy_spec_only(paths):
+              return True
+          if set(paths) == KESTRA_LOCKSTEP:   # the three-pin move, whole or not at all
               return True
           owners = {next((s for s in AUTO_BUILD if p.startswith(s)), None) for p in paths}
           return bool(paths) and None not in owners and len(owners) == 1

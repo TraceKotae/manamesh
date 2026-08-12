@@ -1,6 +1,6 @@
 # 65. Per-target update machinery: every manual lane earns automation or detection
 
-- Status: Accepted
+- Status: Accepted (amended 2026-08-13: kestra promotes — see the amendment at the end)
 - Date: 2026-08-02
 - Deciders: Daniel ("in an effort to reduce manual update efforts — I would prefer to
   build machinery for each of our manual targets"; amended: "for the games — lets make it
@@ -80,7 +80,9 @@ Mechanics:
 
 ### 3. Kestra + gitlab: manual by decision, detection by roadmap
 
-Neither promotes, ever, absent a new decision. The genuinely uncovered failure classes
+Neither promotes, ever, absent a new decision. *(That decision arrived for kestra:
+[[one-press-estate-update]], 2026-08-12 — executed by the amendment below on 2026-08-13.
+gitlab remains manual; [[gitlab-lane]] is its open successor.)* The genuinely uncovered failure classes
 get watchers instead (see Roadmap): kestra's exec sandbox (the 1.3.28 uid saga — script
 tasks broke while HTTP tasks and `/ping` stayed green; today's `exec-smoke` flow is
 manual-only) and gitlab's pipeline function (the 19.2.0 0-jobs class — a green sign_in
@@ -117,3 +119,36 @@ says nothing about CI actually creating jobs).
 - The train's decide step gains its first non-Gatus, non-GitHub input (games-control).
   Its failure mode is scoped by construction: fail-closed for the one lane it gates,
   invisible to every other lane.
+
+## Amendment (2026-08-13): kestra promotes — §3's "new decision", executed
+
+Decider: Daniel — the [[one-press-estate-update]] arc (2026-08-12) reversed §3's
+keep-manual for kestra ("every risk class earns its own lane the kokoro way");
+[[kestra-lane]] is the executing child. gitlab's half of §3 stands untouched.
+
+The promotion criterion renovate.json had carried since this ADR — *promote to t1 only
+after its flow-outcome heartbeats have soaked* — is met: roadmap item 2's
+`services_exec-heartbeat` has probed the script-task sandbox at 10-minute resolution
+since 2026-08-02, exactly the class `/ping` lied about in the 1.3.28 uid saga.
+
+What ships:
+
+- **Tier**: kestra/kestra minors/patches label `update/t1` (carve-outs removed from the
+  t1/t2 rules); digest refreshes keep their additive `update/t0` and fold into the same
+  grouped branch; majors match no label rule and stay human. The podman sandbox base
+  stays t2 — digest-pinned moving image, the opaque-bump class netbird had before its
+  retag.
+- **Admission**: the grouped MR touches exactly three files (server compose, the
+  flow-sync CLI pin in `hosts/msa2/services.nix`, the gate's kestra-validate image) and
+  fails `deploy_spec_only` on the hosts/ path — the train admits it by **exact file-set
+  equality** (`KESTRA_LOCKSTEP`), fail-closed on any partial or wider diff. Version
+  agreement is proven where it always was: the gate's in-job lockstep assert plus
+  Renovate's grouping.
+- **Landing bar**: kestra joins FUNC_PROBE keyed to `services_exec-heartbeat` — §4
+  demands ≥2 fresh probe greens after per-host convergence, so the restarted engine
+  re-proves script tasks, not process-up (~+20 min at the probe's cadence).
+- **The self-reference, made explicit**: a kestra landing kills the execution chasing
+  it. KV-persisted state and the drain trigger resume the chase on the next tick; a
+  kestra that never returns cannot be paged by the train — the net is the dead-man pair
+  (`services_exec-heartbeat` 25 min, `services_update-train` 3h15m), fired once on
+  purpose as part of this promotion.

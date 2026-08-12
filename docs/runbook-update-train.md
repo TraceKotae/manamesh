@@ -136,6 +136,20 @@ once per episode after 15 min, and the 90-min stop still hard-stops with per-hos
 Foreign advances hold the same bar from their own convergence — the old
 sighting-anchored wait ([[train-foreign-freshness-anchor]]) is gone with it.
 
+## When the train merges kestra itself
+
+Since the [[kestra-lane]] promotion (ADR-0065 amendment 2026-08-13) the train merges the
+kestra three-pin MR — and that landing **bounces the pod the train runs on**. Expected
+shape, not a fault: the tick chasing the landing dies at the pod restart (a
+KILLED/CANCELLED execution in the list), the KV state survives, and the next anchor/drain
+tick resumes the chase. The landing bar adds ≥2 fresh `services_exec-heartbeat` greens
+after convergence (10-min probe cadence → ~20 extra minutes; the restarted engine must
+re-prove script tasks). If kestra **doesn't** come back, no train signal will say so —
+the page is the dead-man pair: `services_exec-heartbeat` red ≤25 min after the last
+pre-restart tick, `services_update-train` red at 3h15m. Triage then starts at
+`journalctl -u manamesh-pod-kestra` on msa2, and the estate red parks all merging by
+itself once Gatus sees it.
+
 ## Credentials
 
 `kestra_train_forge_merge` (Maintainer on project 1 — merges) and
