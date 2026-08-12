@@ -64,6 +64,11 @@ RECORDING_STATS = "/var/lib/recording-stats/latest.json"
 # SQLite peek is exactly the class of fact hoststats already collects every tick —
 # ladder rung 3, decided at [[obsidianai-wall-card]]. The pod bind-mounts this path.
 OBSIDIANAI_DB = "/var/lib/obsidianai/assistant.db"
+# The usage gate's last VERDICT, written by the worker's own UsageGate (the code
+# that enforces it — no thresholds re-derived here; override and fail-open
+# included). Written only while claude-lane work is pending, so staleness means
+# "no verdict", never "not gated".
+OBSIDIANAI_GATE = "/var/lib/obsidianai/usage-gate.json"
 
 # WAN latency + jitter (hosts/msa2/netlat.nix, ~1 min while the home screen is up).
 # Relayed rather than given a route: eight numbers belong beside the vitals at the same
@@ -487,8 +492,9 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
 
     jobs, queue = [], {"claude": 0, "transcribe": 0}
     for jid, jtype, status, conv, msg, vault, created, picked in open_rows:
+        lane = "transcribe" if jtype in _OAI_TRANSCRIBE_LANE else "claude"
         if status == "pending":
-            queue["transcribe" if jtype in _OAI_TRANSCRIBE_LANE else "claude"] += 1
+            queue[lane] += 1
         st = "on" if status == "processing" else "wait"
         since = _ep(picked if status == "processing" else created)
         kind = _OAI_KIND.get(jtype, jtype)
@@ -501,8 +507,23 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
                     {"name": "reply", "st": st, "since": since}]
         else:
             acts = [{"name": _OAI_ACT.get(jtype, kind), "st": st, "since": since}]
-        jobs.append({"id": str(jid)[:8], "kind": kind, "vault": vault, "acts": acts})
-    return {"jobs": jobs, "queue": queue}
+        jobs.append({"id": str(jid)[:8], "kind": kind, "vault": vault,
+                     "lane": lane, "acts": acts})
+
+    out = {"jobs": jobs, "queue": queue}
+    # The gate verdict rides along only while FRESH (the worker rewrites it at
+    # least per minute while claude-lane work is pending — the one time it
+    # matters). A stale file is an idle queue's residue, not a gate state.
+    try:
+        with open(OBSIDIANAI_GATE) as fh:
+            gate = json.load(fh)
+        if isinstance(gate, dict) and time.time() - gate.get("checked_at", 0) < 600:
+            out["gate"] = {k: gate.get(k) for k in
+                           ("gated", "tripped", "resets_at", "override",
+                            "fail_open", "u5h", "u7d")}
+    except (OSError, ValueError):
+        pass    # absent/unreadable verdict = no verdict; jobs still ship
+    return out
 
 
 def netlat(degraded: list[str]) -> dict | None:

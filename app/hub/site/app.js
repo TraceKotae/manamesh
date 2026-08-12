@@ -640,6 +640,18 @@ function refPretty(p) {
 const fmtDur = (s) => (s < 90 ? `${Math.max(0, Math.round(s))}s`
   : `${Math.floor(s / 60)}m`);
 
+// The usage gate's verdict as note words, for a PARKED claude-lane job
+// ([[obsidianai-wall-card]]). The verdict is the WORKER's own (hoststats relays
+// its /data/usage-gate.json, fresh-only), so override and fail-open are already
+// honoured — this only speaks when the gate actually holds work. Reset epoch
+// formats here, never collector-side, so it can't go stale in prose.
+function gateNote(gate, now) {
+  if (!gate?.gated) return [];
+  const left = gate.resets_at != null && gate.resets_at > now
+    ? ` · resets ${fmtDur(gate.resets_at - now)}` : "";
+  return [`usage-gated${left}`];
+}
+
 // -> { mode, strips, trainLine, landedLine, queue, soakEta, exceptions, forge,
 //      inStepMain, nextPull }
 // One PURE model for every state the zone can be in: (payload, mem) -> model,
@@ -800,6 +812,10 @@ function forgeModel(d, mem) {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
     } else if (cur?.st === "wait" && cur.since != null) {
       bits.push(`${cur.name} queued ${fmtDur(now - cur.since)}`);
+      // The notes act is claude-lane work: a parked one under an active usage
+      // gate names the gate (Daniel 2026-08-12: "did we account for that?"),
+      // so a budget hold never reads as a stuck scanner.
+      if (cur.name === "notes") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
     strips.push({ key: `rec-${s.session}`,
       cls: cur?.st === "bad" ? "bad" : cur?.st === "wait" ? "queued" : "",
@@ -822,6 +838,7 @@ function forgeModel(d, mem) {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
     } else if (cur?.st === "wait") {
       bits.push(`queued${cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""}`);
+      if (j.lane === "claude") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
     strips.push({ key: `oai-${j.id}`,
       cls: cur?.st === "wait" ? "queued" : "",

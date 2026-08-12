@@ -499,3 +499,30 @@ class TestObsidianaiJobs(unittest.TestCase):
         with mock.patch.object(hs, "OBSIDIANAI_DB", "/nonexistent/assistant.db"):
             self.assertIsNone(hs.obsidianai_jobs(degraded))
         self.assertEqual(degraded, [])
+
+    def test_fresh_gate_verdict_rides_along_stale_is_dropped(self):
+        import time as _time
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "ask_claude", "pending",
+                 "2026-08-12T10:00:00+00:00", None, "daily"),
+            ])
+            gate_path = os.path.join(tmp, "usage-gate.json")
+            with open(gate_path, "w") as fh:
+                json.dump({"gated": True, "tripped": ["five_hour"],
+                           "resets_at": 1780000000, "override": False,
+                           "fail_open": False, "u5h": 91.0, "u7d": 40.0,
+                           "checked_at": int(_time.time())}, fh)
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path), \
+                 mock.patch.object(hs, "OBSIDIANAI_GATE", gate_path):
+                out = hs.obsidianai_jobs([])
+            self.assertTrue(out["gate"]["gated"])
+            self.assertEqual(out["gate"]["resets_at"], 1780000000)
+            self.assertEqual(out["jobs"][0]["lane"], "claude")
+            # stale verdict (idle-queue residue) must NOT read as a gate state
+            with open(gate_path, "w") as fh:
+                json.dump({"gated": True, "checked_at": int(_time.time()) - 3600}, fh)
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path), \
+                 mock.patch.object(hs, "OBSIDIANAI_GATE", gate_path):
+                out = hs.obsidianai_jobs([])
+            self.assertNotIn("gate", out)

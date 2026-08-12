@@ -11,7 +11,9 @@ Fail-open: if claude-usage is unreachable or reports the credential unavailable
 !unpause bot command) bypasses gating for 6 hours.
 """
 
+import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,6 +23,15 @@ import requests
 logger = logging.getLogger(__name__)
 
 UNPAUSE_FILE = Path("/data/usage-unpause")
+
+# The gate's last VERDICT, written for the wall ([[obsidianai-wall-card]]): /data is
+# host-visible (/var/lib/obsidianai), so msa2's hoststats reads this the same way it
+# reads the queue db — no new grant, no API change, and no re-derived thresholds
+# host-side (the verdict is authored by the code that enforces it, override and
+# fail-open included). Written only from allows_processing(), i.e. only while
+# claude-lane work is pending — the one time the verdict means anything — so the
+# reader treats a stale checked_at as "no verdict", never as "not gated".
+VERDICT_FILE = Path("/data/usage-gate.json")
 
 # Thresholds (utilization percentage). Lowered for ADR-0038: agentic recording
 # jobs share the serial claude-lane FIFO + the account-wide subscription
@@ -71,6 +82,8 @@ class UsageGate:
         self._cached_at: float = 0
         self._paused: bool = False
         self._fable_exhausted: bool = False
+        self._last_verdict: dict | None = None
+        self._verdict_written_at: float = 0
 
     def _is_override_active(self) -> bool:
         """Check if the !unpause override is currently active."""
@@ -115,6 +128,48 @@ class UsageGate:
             self._cached_at = now
         return self._cached
 
+    def _write_verdict(self, gated: bool, *, tripped: list[str] | None = None,
+                       override: bool = False, fail_open: bool = False,
+                       data: dict | None = None) -> None:
+        """Persist the decision just made, atomically, for the wall's reader.
+
+        `resets_at` is the BINDING window's reset (soonest tripped one) as an
+        epoch — the reader formats "resets in Xm" itself, so nothing here goes
+        stale the way a pre-formatted string would. Re-written only when the
+        verdict changes or a minute has passed (allows_processing runs per
+        pending job); write failures are swallowed — the gate must never fail
+        because its telemetry did.
+        """
+        def _ep(window):
+            try:
+                return int(datetime.fromisoformat(
+                    (data or {}).get(window, {}).get("resets_at", "")).timestamp())
+            except (ValueError, TypeError):
+                return None
+
+        resets = [e for w in (tripped or []) if (e := _ep(w)) is not None]
+        verdict = {
+            "gated": gated,
+            "tripped": tripped or [],
+            "resets_at": min(resets) if resets else None,
+            "u5h": (data or {}).get("five_hour", {}).get("utilization"),
+            "u7d": (data or {}).get("seven_day", {}).get("utilization"),
+            "override": override,
+            "fail_open": fail_open,
+        }
+        now = time.time()
+        if verdict == self._last_verdict and now - self._verdict_written_at < 60:
+            return
+        try:
+            tmp = f"{VERDICT_FILE}.tmp"
+            with open(tmp, "w") as fh:
+                json.dump({**verdict, "checked_at": int(now)}, fh)
+            os.replace(tmp, VERDICT_FILE)
+            self._last_verdict = verdict
+            self._verdict_written_at = now
+        except OSError:
+            pass
+
     def allows_processing(self) -> bool:
         """Return True if the worker should claim and process jobs.
 
@@ -127,21 +182,25 @@ class UsageGate:
                 self._client.send_notification(
                     "Usage override active. Processing queued jobs."
                 )
+            self._write_verdict(False, override=True, data=self._cached)
             return True
 
         data = self._get_usage()
         if data is None:
             # Fail open — can't check, let jobs through
+            self._write_verdict(False, fail_open=True)
             return True
 
         # Evaluate thresholds
         reasons = []
+        tripped = []
         five_hour = data.get("five_hour")
         if five_hour and (five_hour.get("utilization") or 0) >= THRESHOLD_5H:
             reset = _format_reset_delta(five_hour.get("resets_at", ""))
             reasons.append(
                 f"5-hour at {five_hour['utilization']:.0f}% (resets in {reset})"
             )
+            tripped.append("five_hour")
 
         seven_day = data.get("seven_day")
         if seven_day and (seven_day.get("utilization") or 0) >= THRESHOLD_7D:
@@ -149,7 +208,9 @@ class UsageGate:
             reasons.append(
                 f"7-day at {seven_day['utilization']:.0f}% (resets in {reset})"
             )
+            tripped.append("seven_day")
 
+        self._write_verdict(bool(reasons), tripped=tripped, data=data)
         if reasons:
             if not self._paused:
                 self._paused = True

@@ -281,16 +281,22 @@ def scenario_bots(fx):
         "stop": False, "draining": False, "last_tick": _now() - 120}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
-    host["obsidianai"] = {"queue": {"claude": 1, "transcribe": 0}, "jobs": [
-        {"id": "aa11bb22", "kind": "voice", "vault": "daily", "acts": [
+    host["obsidianai"] = {"queue": {"claude": 1, "transcribe": 0},
+        # the worker's own verdict (fresh): the parked briefing below must say
+        # "usage-gated · resets 47m", never a bare queued
+        "gate": {"gated": True, "tripped": ["five_hour"],
+                 "resets_at": _now() + 47 * 60, "override": False,
+                 "fail_open": False, "u5h": 88.0, "u7d": 41.0},
+        "jobs": [
+        {"id": "aa11bb22", "kind": "voice", "vault": "daily", "lane": "transcribe", "acts": [
             {"name": "transcribe", "st": "on", "since": _now() - 24},
             {"name": "reply", "st": "wait"}]},
-        {"id": "cc33dd44", "kind": "voice", "vault": "avernus", "acts": [
+        {"id": "cc33dd44", "kind": "voice", "vault": "avernus", "lane": "claude", "acts": [
             {"name": "transcribe", "st": "done"},
             {"name": "reply", "st": "on", "since": _now() - 3 * 60}]},
-        {"id": "ee55ff66", "kind": "chat", "vault": "daily", "acts": [
+        {"id": "ee55ff66", "kind": "chat", "vault": "daily", "lane": "claude", "acts": [
             {"name": "reply", "st": "on", "since": _now() - 45}]},
-        {"id": "gg77hh88", "kind": "briefing", "vault": "briefing", "acts": [
+        {"id": "gg77hh88", "kind": "briefing", "vault": "briefing", "lane": "claude", "acts": [
             {"name": "briefing", "st": "wait", "since": _now() - 11 * 60}]}]}
     _pull_timer(host)
     return fx
