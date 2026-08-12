@@ -87,6 +87,46 @@ class TestDue(Base):
                           os.path.join(self.dir, "nope.json"), min_interval=300)
         self.assertTrue(ok)
 
+    def test_floor_outranks_absent_demand(self):
+        # [[train-landing-evidence]] 2026-08-12, caught live: the update train reads
+        # the `host` payload from a sandbox that cannot poke, and its landing bar
+        # starved the moment nobody watched the wall. Old payload + zero demand must
+        # still run.
+        out = os.path.join(self.dir, "latest.json")
+        with open(out, "w") as fh:
+            fh.write("{}")
+        old = time.time() - 300
+        os.utime(out, (old, old))
+        ok, why = hd.is_due(self.dir, "host", 45, out, stale_floor=120)
+        self.assertTrue(ok)
+        self.assertIn("floor", why)
+
+    def test_floor_missing_payload_runs_without_demand(self):
+        ok, why = hd.is_due(self.dir, "host", 45,
+                            os.path.join(self.dir, "nope.json"), stale_floor=120)
+        self.assertTrue(ok)
+        self.assertIn("missing", why)
+
+    def test_fresh_payload_without_demand_still_skips(self):
+        # The floor buys a bounded idle cadence, not an always-on collector: under
+        # the floor age with nobody watching, the demand gate still says skip.
+        out = os.path.join(self.dir, "latest.json")
+        with open(out, "w") as fh:
+            fh.write("{}")
+        ok, why = hd.is_due(self.dir, "host", 45, out, stale_floor=120)
+        self.assertFalse(ok)
+        self.assertIn("ever asked", why)
+
+    def test_floor_zero_changes_nothing(self):
+        # Feeds without the flag keep pure demand gating (kestra-stats etc.).
+        out = os.path.join(self.dir, "latest.json")
+        with open(out, "w") as fh:
+            fh.write("{}")
+        old = time.time() - 3600
+        os.utime(out, (old, old))
+        ok, _ = hd.is_due(self.dir, "host", 45, out, stale_floor=0.0)
+        self.assertFalse(ok)
+
     def test_a_clock_that_jumps_forward_does_not_lock_the_gate_open(self):
         # utime in the future -> age clamps to 0, i.e. "just asked". Wrong direction is
         # the safe one: a collector that runs is never a lie, only a cost.

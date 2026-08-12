@@ -29,6 +29,11 @@ Two verbs:
       a stale snapshot, silently decide the line was quiet, and poison the WAN baseline
       it exists to produce. Machines are allowed to want things too.
 
+      A machine that CANNOT poke gets `due … --stale-floor S` instead: run regardless
+      of demand once the payload is older than S. The update train reads `host` from
+      its exec sandbox (no path to this directory by design), and its landing bar
+      starves without it ([[train-landing-evidence]], caught live 2026-08-12).
+
   hub-demand status
       What the gate currently believes, for triage.
 
@@ -87,8 +92,22 @@ def truncate_if_large(path: str, limit: int = MAX_LOG_BYTES) -> None:
 
 
 def is_due(directory: str, feed: str, ttl: float,
-           output: str | None = None, min_interval: float = 0.0) -> tuple[bool, str]:
+           output: str | None = None, min_interval: float = 0.0,
+           stale_floor: float = 0.0) -> tuple[bool, str]:
     """(should the collector run, why). The `why` is what lands in the journal."""
+    # ⭐ The staleness FLOOR outranks demand ([[train-landing-evidence]], 2026-08-12):
+    # a feed with a MACHINE consumer that cannot poke (the update train reads `host`
+    # from its exec sandbox — no path to this directory by design) must never starve.
+    # Found live: the train's landing bar read evidence frozen at "last wanted 2253 s
+    # ago" the moment Daniel stopped watching the wall — every unattended landing
+    # would have parked unknown. The floor bounds idle staleness at ~stale_floor
+    # while viewers still buy the fast demand-gated cadence.
+    if output and stale_floor > 0:
+        data_age = age_of(output)
+        if data_age is None or data_age > stale_floor:
+            return True, (f"{feed} floor: payload "
+                          + ("missing" if data_age is None else f"{data_age:.0f}s old")
+                          + f" (floor {stale_floor:.0f}s)")
     path = demand_path(directory, feed)
     demand_age = age_of(path)
     if demand_age is None:
@@ -106,7 +125,7 @@ def is_due(directory: str, feed: str, ttl: float,
 
 def cmd_due(args: argparse.Namespace) -> int:
     ok, why = is_due(args.dir, args.feed, args.demand_ttl,
-                     args.output, args.min_interval)
+                     args.output, args.min_interval, args.stale_floor)
     truncate_if_large(demand_path(args.dir, args.feed), args.max_log)
     # Journalled either way: "why is this collector not running" must be answerable
     # without reading this file.
@@ -158,6 +177,10 @@ def main(argv: list[str] | None = None) -> int:
     due.add_argument("--output", help="the collector's payload — its age is the other half")
     due.add_argument("--min-interval", type=float, default=0.0,
                      help="skip while the payload is younger than this (seconds)")
+    due.add_argument("--stale-floor", type=float, default=0.0,
+                     help="run REGARDLESS of demand once the payload is older than this"
+                          " — for feeds with a machine consumer that cannot poke"
+                          " (the update train's landing evidence)")
     due.add_argument("--max-log", type=int, default=MAX_LOG_BYTES,
                      help=argparse.SUPPRESS)
     due.set_defaults(func=cmd_due)

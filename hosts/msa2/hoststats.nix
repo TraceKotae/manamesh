@@ -50,11 +50,17 @@ in
         # probe timeouts, worst-case a few seconds with the tank frozen AND the
         # kopia box asleep — the 45 s ceiling still clears that comfortably.
         TimeoutStartSec = "45s";
-        # Nobody looking at /api/host ⇒ no docker stats, no systemctl sweep, nothing.
-        # ExecCondition rather than ExecStartPre: systemd records a failed condition as
-        # a SKIP, not a failure, so an idle collector never reaches `systemctl --failed`
-        # and never pages the health publisher.
-        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due host --demand-ttl ${toString demand.ttl.host}";
+        # Nobody looking at /api/host ⇒ the fast lane rests — but never fully: the
+        # update train reads THIS file as its landing evidence from a sandbox that
+        # cannot poke ([[train-landing-evidence]]), so `--stale-floor 120` runs the
+        # collector regardless of demand once the payload is 2 min old. Caught live
+        # 2026-08-12: the moment the wall stopped polling, the train's fleet evidence
+        # froze and an unattended landing would have parked unknown. 120 s keeps
+        # worst-case evidence age far under the flow's 15-min staleness bar at ~1/30th
+        # of the watched cadence. ExecCondition rather than ExecStartPre: systemd
+        # records a failed condition as a SKIP, not a failure, so an idle collector
+        # never reaches `systemctl --failed` and never pages the health publisher.
+        ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due host --demand-ttl ${toString demand.ttl.host} --output /var/lib/hoststats/latest.json --stale-floor 120";
         ExecStart = "${hoststats}/bin/hoststats --output /var/lib/hoststats/latest.json";
       };
     };

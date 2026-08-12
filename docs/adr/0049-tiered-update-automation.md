@@ -142,6 +142,11 @@ and the §4 probe bar counts only greens after it (a green between merge and pod
 proved the *old* pod). Foreign landings hold the same bar, which retires the
 sighting-anchored foreign wait ([[train-foreign-freshness-anchor]] absorbed).
 
+The evidence file is demand-gated (hub-demand) and the flow's sandbox cannot poke, so
+hoststats carries a `--stale-floor 120`: the collector runs regardless of viewers once
+its payload is 2 minutes old — without it the bar starved the moment nobody watched the
+wall (caught live on the first unattended evening, 2026-08-12).
+
 The replacement-signal rule: the one thing the timestamp bar genuinely caught — a host
 whose reporter went silent mid-landing — survives as the explicit **unknown** verdict.
 Evidence that is unreadable, stale (> 15 min), or missing for a rostered host never fires

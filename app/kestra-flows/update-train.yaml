@@ -222,8 +222,10 @@ tasks:
     allowFailure: true
 
   # Fleet convergence evidence ([[train-landing-evidence]]): msa2's hoststats snapshot —
-  # its own deploy state (fast lane, ~5 s) plus nas/kopia's positions (`fleet` block,
-  # heavy lane ≤60 s over the producers' 5-min timers + on-verdict path units). Read as a
+  # its own deploy state (fast lane, ~5 s watched; hub-demand `--stale-floor 120` keeps
+  # it ≤~2 min unattended — the collector is demand-gated and this flow cannot poke,
+  # caught live 2026-08-12) plus nas/kopia's positions (`fleet` block, heavy lane ≤60 s
+  # over the producers' 5-min timers + on-verdict path units). Read as a
   # worker-JVM file task off the pod's read-only bind mount (app/kestra/compose.yaml, the
   # ADR-0047 edgewalk mold) — the hub's /api/host serves this same file, but its inbound
   # surface is deliberately Daniel+wall (acc_hub), and the evidence is local to the box
