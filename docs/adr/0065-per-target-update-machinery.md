@@ -150,5 +150,12 @@ What ships:
 - **The self-reference, made explicit**: a kestra landing kills the execution chasing
   it. KV-persisted state and the drain trigger resume the chase on the next tick; a
   kestra that never returns cannot be paged by the train — the net is the dead-man pair
-  (`services_exec-heartbeat` 25 min, `services_update-train` 3h15m), fired once on
-  purpose as part of this promotion.
+  (`services_exec-heartbeat`, interval 25m; `services_update-train`, interval 3h15m),
+  fired once on purpose as part of this promotion. The drill (2026-08-13) found the pair
+  was fiction as configured: Gatus evaluates a heartbeat once per interval (worst-case
+  detection 2× interval, phase reset at restart), and the endpoints inherited alert
+  thresholds sized for 2-minute active probes — silence would have paged hours late, or
+  never (a heartbeat-inserted failure can satisfy the next tick's freshness check, making
+  consecutive-failure counting a race). Fixed in the same change: dead-man endpoints pin
+  `failure-threshold: 1` — on a heartbeat, tolerance lives in the interval, never the
+  threshold. The estate-wide sweep of the class is [[heartbeat-threshold-audit]].

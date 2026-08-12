@@ -171,7 +171,7 @@
 # FUNC_PROBE gains kestra -> services_exec-heartbeat, so the landing bar demands the
 # restarted engine re-prove script tasks. The landing kills its own chaser by design;
 # KV state resumes it, and a kestra that never returns pages through the dead-man pair
-# (exec-heartbeat 25m, update-train 3h15m), never through this flow.
+# (exec-heartbeat ≤50 min, update-train ≤6h30m — thresholds 1), never through this flow.
 id: update-train
 namespace: manamesh
 
@@ -498,8 +498,10 @@ tasks:
                     # — well inside the 90-min stop. A kestra landing kills the execution that
                     # chases it (pod bounce); KV state + the drain trigger resume the chase on
                     # the next tick. If kestra never returns, THIS flow cannot page its own
-                    # death: the net is the probe's 25-min Gatus dead-man + services_update-train
-                    # at 3h15m (ADR-0065 §3's "degrades to the dead-man pair", now load-bearing).
+                    # death: the net is the dead-man pair — exec-heartbeat pages in 25-50 min,
+                    # update-train in 3h15m-6h30m (heartbeat evaluation is once per interval;
+                    # thresholds pinned to 1 since the 2026-08-13 drill found the defaults
+                    # paged hours late or never — ADR-0065 amendment, now load-bearing).
                     "kestra": "services_exec-heartbeat"}
       # The kestra three-pin lockstep set ([[kestra-lane]]): server compose + flow-sync CLI +
       # the gate's kestra-validate image move as ONE renovate group MR, and hosts/ makes it

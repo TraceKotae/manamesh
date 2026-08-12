@@ -145,8 +145,11 @@ KILLED/CANCELLED execution in the list), the KV state survives, and the next anc
 tick resumes the chase. The landing bar adds ≥2 fresh `services_exec-heartbeat` greens
 after convergence (10-min probe cadence → ~20 extra minutes; the restarted engine must
 re-prove script tasks). If kestra **doesn't** come back, no train signal will say so —
-the page is the dead-man pair: `services_exec-heartbeat` red ≤25 min after the last
-pre-restart tick, `services_update-train` red at 3h15m. Triage then starts at
+the page is the dead-man pair: `services_exec-heartbeat` pages within 25–50 min of the
+last pre-restart tick (the heartbeat ticker fires once per interval and its phase resets
+at a Gatus restart, so the honest bound is ≤2× interval; alert thresholds are pinned to 1
+— the 2026-08-13 drill found the defaults would have paged hours late or never), and
+`services_update-train` within 3h15m–6h30m. Triage then starts at
 `journalctl -u manamesh-pod-kestra` on msa2, and the estate red parks all merging by
 itself once Gatus sees it.
 
