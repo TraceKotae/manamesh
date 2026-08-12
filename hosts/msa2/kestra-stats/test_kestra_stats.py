@@ -112,11 +112,22 @@ class TestTrain(unittest.TestCase):
         got = ks.parse_train(self.STATE, self.DRAIN)
         self.assertEqual(got["inflight"], {"pr": 768, "soak_min": 13,
                                            "title": "chore(deps): update ytptube to v2.6.4",
-                                           "at": 1785699003})
+                                           "at": 1785699003,
+                                           "converged_at": None})
         self.assertTrue(got["draining"])
         self.assertEqual(got["last_tick"], 1785699010)
         self.assertEqual(got["await_pins"], [{"svc": "tts", "since": 1785697200}])
         self.assertFalse(got["stop"])
+
+    def test_converged_at_rides_the_relay(self):
+        # [[train-landing-evidence]] — the flow's confirmed-switch stamp is the wall's
+        # soak anchor; a converging record (absent stamp) maps to None, never a guess.
+        raw = json.loads(self.STATE["value"])
+        raw["inflight"]["converged_at"] = "2026-08-02T19:38:00+00:00"
+        raw["foreign"] = {"sha": "abc", "at": "2026-08-02T19:31:00+00:00"}
+        got = ks.parse_train({"type": "STRING", "value": json.dumps(raw)}, self.DRAIN)
+        self.assertEqual(got["inflight"]["converged_at"], 1785699480)
+        self.assertEqual(got["foreign"], {"at": 1785699060, "converged_at": None})
 
     def test_landed_history_is_trimmed_for_a_wall(self):
         self.assertEqual([l["pr"] for l in ks.parse_train(self.STATE, self.DRAIN)["landed"]],

@@ -118,15 +118,20 @@ def parse_train(state_raw, draining_raw) -> dict | None:
         train["draining"] = str(draining_raw.get("value")).lower() == "true"
         train["last_tick"] = iso_to_epoch(draining_raw.get("updated"))
 
+    # converged_at ([[train-landing-evidence]]) is the flow's OWN soak anchor — the
+    # confirmed-switch stamp. The wall keys its soak/verify clocks on it rather than
+    # inventing a parallel estimate; absent (still converging) maps to None.
     infl = state.get("inflight")
     if isinstance(infl, dict):
         train["inflight"] = {"pr": infl.get("pr"), "title": infl.get("title"),
                              "at": iso_to_epoch(infl.get("at")),
-                             "soak_min": infl.get("soak")}
+                             "soak_min": infl.get("soak"),
+                             "converged_at": iso_to_epoch(infl.get("converged_at"))}
     # A hand-merge the train is babysitting: same bar, no PR number to show.
     foreign = state.get("foreign")
     if isinstance(foreign, dict):
-        train["foreign"] = {"at": iso_to_epoch(foreign.get("at"))}
+        train["foreign"] = {"at": iso_to_epoch(foreign.get("at")),
+                            "converged_at": iso_to_epoch(foreign.get("converged_at"))}
     # ADR-0061 §1 — a build-input landing owes a pin/<svc>; nothing else in the estate
     # makes "repo updated, pod still on the old image" visible before the 30-min page.
     pins = [{"svc": w.get("svc"), "since": iso_to_epoch(w.get("since"))}

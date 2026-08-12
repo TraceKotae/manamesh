@@ -720,6 +720,19 @@ function forgeModel(d, mem) {
   const hostCurrent = !!(deploySha && applied && deploySha === applied);
   if (behindPull && mem.behindAt == null) mem.behindAt = now;
   else if (!behindPull) mem.behindAt = null;
+  // [[train-landing-evidence]] — the fleet's position against the deploy tip: the
+  // landing strip's estate station is the WHOLE fleet, not this box (a receipt means
+  // every host swallowed the sha). Accounted-not-blocking mirrors the flow's bar:
+  // staged-at-target (ADR-0021) and a sleeping producer count as converged; a host
+  // with no applied evidence shows nothing (the exceptionRows rule) — the flow holds
+  // the authoritative unknown.
+  const fleetHosts = [["msa2", { applied, staged: dep.staged ?? null, live: true }],
+    ...Object.entries(d.fleet ?? {})];
+  const fleetKnown = fleetHosts.filter(([, f]) => f?.live !== false && f?.applied);
+  const fleetLag = deploySha
+    ? fleetKnown.filter(([, f]) => f.applied !== deploySha && f.staged !== deploySha)
+        .map(([h]) => h)
+    : [];
   const inflight = train?.inflight ?? null;
   const foreign = !inflight ? train?.foreign ?? null : null;
   const landed = (train?.landed ?? []).at(-1) ?? null;
@@ -927,35 +940,49 @@ function forgeModel(d, mem) {
     && landedAge < (landed.min ?? 5) * 60;
   let soak = null;
   let landingLabel = null;
+  let converging = null;
   if (hostCurrent && !dep.quarantined && !applying) {
     if (inflight) {
       const soakMin = inflight.soak_min || 5;
-      const m = inflight.at ? mins(inflight.at) : 0;
-      soak = { fill: Math.min(100, (m / soakMin) * 100),
-        eta: inflight.at ? inflight.at + soakMin * 60 : undefined,
-        // The FLOW's own soak clock — what the verifying tick actually gates on.
-        kEta: inflight.at ? inflight.at + soakMin * 60 : undefined,
-        soaked: m >= soakMin, verifiable: true,
-        note: m < soakMin ? `soak ${Math.floor(m)} / ${soakMin} min`
-          : "soaked · verifying at the next train tick" };
+      // ⭐ The soak anchors at the FLOW's confirmed-switch stamp (converged_at,
+      // [[train-landing-evidence]]) — never at the merge, and never at a display
+      // guess: until the train's tick proves every host on the sha, the strip
+      // stays on the estate station (converging below), which is what the
+      // verifying tick actually gates on.
+      const convAt = inflight.converged_at ?? null;
+      if (convAt) {
+        const m = mins(convAt);
+        soak = { fill: Math.min(100, (m / soakMin) * 100),
+          eta: convAt + soakMin * 60,
+          kEta: convAt + soakMin * 60,
+          soaked: m >= soakMin, verifiable: true,
+          note: m < soakMin ? `soak ${Math.floor(m)} / ${soakMin} min`
+            : "soaked · verifying at the next train tick" };
+      } else {
+        converging = fleetLag.length
+          ? { note: `converging · ${fleetLag.join(" ")}` }
+          : { note: "converged · confirming at the next train tick" };
+      }
       landingLabel = `!${inflight.pr} ${trainTitle(inflight.title)}`;
     } else if (foreign && foreign.at) {
-      // Hand-merge: the flow's own foreign class (flat 5, ADR-0069). ⭐ The KV
-      // stamp is the PREVIOUS landing's until the next tick rewrites it — the
-      // settle clock knows when THIS box swallowed the change; the later of
-      // the two starts the soak (the 15/13 sighting, 2026-08-04).
-      const at = settleAge != null ? Math.max(foreign.at, mem.seen[applied]) : foreign.at;
-      const m = mins(at);
-      soak = { fill: Math.min(100, (m / (DEFAULT_SOAK_S / 60)) * 100),
-        eta: at + DEFAULT_SOAK_S,
-        // ⭐ The flow's clock runs from ITS stamp, not our settle-maxed display
-        // clock — the tick can verify a grid-step before our soak bar reads
-        // full (Daniel's sighting: train closed mid-glide).
-        kEta: foreign.at + DEFAULT_SOAK_S,
-        soaked: m >= DEFAULT_SOAK_S / 60, verifiable: true,
-        note: m < DEFAULT_SOAK_S / 60
-          ? `soak ${Math.floor(m)} / ${DEFAULT_SOAK_S / 60} min`
-          : "soaked · verifying at the next train tick" };
+      // Hand-merge: the flow's own foreign class (flat 5, ADR-0069) — the same
+      // confirmed-switch anchor as the train's items. The old settle-maxed
+      // display clock (the 15/13 sighting) died with sighting anchoring itself.
+      const convAt = foreign.converged_at ?? null;
+      if (convAt) {
+        const m = mins(convAt);
+        soak = { fill: Math.min(100, (m / (DEFAULT_SOAK_S / 60)) * 100),
+          eta: convAt + DEFAULT_SOAK_S,
+          kEta: convAt + DEFAULT_SOAK_S,
+          soaked: m >= DEFAULT_SOAK_S / 60, verifiable: true,
+          note: m < DEFAULT_SOAK_S / 60
+            ? `soak ${Math.floor(m)} / ${DEFAULT_SOAK_S / 60} min`
+            : "soaked · verifying at the next train tick" };
+      } else {
+        converging = fleetLag.length
+          ? { note: `converging · ${fleetLag.join(" ")}` }
+          : { note: "converged · confirming at the next train tick" };
+      }
       landingLabel = `${shortSha(applied) ?? "?"} · hand-merged`;
     } else if (landedFresh) {
       soak = { fill: Math.min(100, (100 * landedAge) / ((landed.min ?? 5) * 60)),
@@ -1051,9 +1078,18 @@ function forgeModel(d, mem) {
   }
   const behindLong = behindPull && mem.behindAt != null
     && now - mem.behindAt > PULL_OVERDUE_S;
-  if (dep.quarantined || applying || behindPull || soak) {
+  if (dep.quarantined || applying || behindPull || soak || converging) {
+    // The estate station is the fleet ([[train-landing-evidence]]): fill counts
+    // hosts already on the sha (counted work, the recording k/n precedent), done
+    // only when everything the wall can see converged — the flow's stamp then
+    // hands the walk to soak.
     const estate = dep.quarantined ? { name: "estate", st: "bad" }
       : soak ? { name: "estate", st: "done" }
+      : converging ? (fleetLag.length
+        ? { name: "estate", st: "on", cap: 100,
+          fill: (100 * (fleetKnown.length - fleetLag.length))
+            / Math.max(1, fleetKnown.length) }
+        : { name: "estate", st: "done" })
       : { name: "estate", st: "on" };
     // One active station at a time (Daniel's sighting: soak and verify pulsing
     // together): a completed soak is a FACT, so its cell parks on the static
@@ -1072,6 +1108,7 @@ function forgeModel(d, mem) {
           ...(verifyCell ? [verifyCell] : [])],
       note: dep.quarantined ? "journalctl deploy-apply"
         : soak ? soak.note
+        : converging ? converging.note
         : applying ? "applying"
         : behindLong ? `pull overdue · fallback ${nextPull ? fmtT(nextPull) : "?"}`
         : "pull due (poke)" });

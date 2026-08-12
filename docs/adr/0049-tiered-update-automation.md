@@ -5,6 +5,8 @@
 - Deciders: Daniel
 - Amends: ADR-0010 (image pinning + Renovate — the "applied deliberately" clause), ADR-0031 (pin-bot — the "nothing auto-merges" consequence)
 - Amended by: ADR-0056 (daily cadence replaces the Friday t0 batches; the train additionally merges deploy-spec-only t1); ADR-0071 (2026-08-10 — the t2 propose-time tick retires: a press opens every lane, and the t2 gate is the `update/t2` label + the train's absolute veto + a deliberate human merge. The t2 table row's "Dashboard Pending-Approval" reads accordingly; `lockFileMaintenance` carries an explicit `update/t2` label, having ridden the global tick unlabelled before. The dashboard issue remains for overview and the closed-PR/recreate machinery)
+- Amended 2026-08-12 — **the landing bar reads convergence evidence, and the soak anchors
+  at confirmed switch** (see the amendment at the end; [[train-landing-evidence]])
 - Extends: ADR-0033 (observability — the push/DMS pattern becomes the update-verification substrate), ADR-0041 (Kestra hosts the train)
 
 ## Context
@@ -108,3 +110,38 @@ automation.
   timing is right; this only relocates a write credential.
 - **An agentic updater on cron** — rejected for the loop itself (determinism preference,
   ADR-0041 spirit); agents remain the t2 assistant.
+
+## Amendment 2026-08-12 — landed means convergence evidence; the soak starts at confirmed switch ([[train-landing-evidence]])
+
+The Decision's landing clause read "deploy tip contains the merge SHA → fresh converged
+push → green soak", and "fresh converged push" was implemented as a **timestamp** test:
+every `deploy_<host>` Gatus reporter must have pushed after the merge. That never proved
+what it claimed. The reporter (`modules/deploy-pull.nix`) pushes a green heartbeat on
+every idle pull tick while the host sits on the **old** tip, pushes nothing at the
+deploy-moved handoff, and delivers the true verdict only at the apply's EXIT trap — so all
+three "fresh" pushes could be stale-tip greens stamped after the merge while a host was
+still mid-apply. A receipt could fire mid-apply, and the flat soak could elapse entirely
+*during* an apply ("soaked" covering zero seconds of the new config running). It usually
+looked right only because the gate takes ≥ ~8 min and applies are fast — a timing
+coincidence, not a checked property (caught live by Daniel, 2026-08-12).
+
+The bar is now **per-host convergence evidence**: the decide step reads each host's
+`applied`/`staged`/`quarantined` shas (msa2's hoststats snapshot — its own state on the
+fast lane, nas/kopia relayed from their [[hub-fleet-convergence]] producers with their own
+stamps and kopia's sleep-cache flag) and a landing verifies only when every **rostered**
+host carries the item's sha. The roster is the `deploy_*` endpoints in the live Gatus
+payload — never the evidence file's own keys, so a dead producer cannot silently shrink
+the fleet. Accounted-not-blocking: ADR-0021-staged-at-sha and asleep-on-cache count as
+converged. The soak clock anchors at `converged_at` — the tick that proves the last host —
+and the §4 probe bar counts only greens after it (a green between merge and pod swap
+proved the *old* pod). Foreign landings hold the same bar, which retires the
+sighting-anchored foreign wait ([[train-foreign-freshness-anchor]] absorbed).
+
+The replacement-signal rule: the one thing the timestamp bar genuinely caught — a host
+whose reporter went silent mid-landing — survives as the explicit **unknown** verdict.
+Evidence that is unreadable, stale (> 15 min), or missing for a rostered host never fires
+a receipt: it holds the slot and pages once per episode, and the 90-min stop still
+hard-stops with per-host triage. The `deploy_<host>` red veto (§1) and the estate-green
+preflight are unchanged. Accepted cost: the item cadence grows from ~10 to ~13–15 min
+(convergence ~8–10 min + a soak that now measures real running time) — the soak finally
+measures what it always claimed to.

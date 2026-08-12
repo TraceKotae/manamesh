@@ -55,7 +55,9 @@
 # lockstep); off-window ticks still chase/verify and heartbeat.
 # Landings verify on a FLAT 5-minute soak (ADR-0069; ADR-0066 ran per-class 10/13/13/20)
 # with the hand-applied `update/extra-soak` label still forcing 25 on any PR — the landing
-# bar's reporter-freshness clause, not the soak, is the real clock (~8-10 min physical).
+# bar's convergence clause, not the soak, is the real clock (~8-10 min physical), and the
+# soak runs FROM confirmed switch (2026-08-12, [[train-landing-evidence]]) so expect
+# ~13-15 min/item end to end.
 # The §4 probe bar rides on top wherever it applies. Merging stays STRICTLY serial
 # on the current main — the pump re-bases and re-validates the next PR DURING the previous
 # soak, so serial costs no wall clock: item cadence ≈ its soak + ≤5 min.
@@ -120,7 +122,7 @@
 # it — a docs merge on a drained queue wakes nothing, or every human merge would restart
 # unattended discovery through the back door. A failed dispatch is owed in state and
 # retried at the next tick's start. The soak table flattens to 5 (`extra` 25 survives):
-# the landing bar itself — every deploy_<host> reporter fresh post-merge, §4 probes on
+# the landing bar itself — every rostered host converged on the item's sha, §4 probes on
 # top — is the physical floor (~8-10 min), so the soak stops padding it; blast radius on
 # a fault = the faulty item plus at most one behind it (red parks the train, the 90-min
 # timeout hard-stops). A pin debt younger than PIN_WAIT_MIN now also holds the drain
@@ -141,6 +143,25 @@
 # verifies its own commit_email against gitIgnoredAuthors on main before the first rebase
 # of a tick, and a mismatch (the token-rotation trap: a rotated token is a NEW bot user)
 # parks the sweep and pages instead of silently marking every bot branch user-modified.
+# 2026-08-12 [[train-landing-evidence]] (ADR-0049 amendment): LANDED = CONVERGENCE
+# EVIDENCE, and the soak anchors at CONFIRMED SWITCH. The old bar ("every deploy_<host>
+# reporter pushed after the merge") read push TIMESTAMPS, and the reporter pushes
+# stale-tip greens on every idle pull tick — so all three "fresh" pushes could be
+# stamped after the merge while a host was still mid-apply: a receipt could fire
+# mid-apply, and the soak could elapse entirely DURING an apply. Now decide reads
+# per-host applied/staged SHAS (hoststate.json — msa2's hoststats snapshot: own state
+# fast-lane + nas/kopia via the hub-fleet-convergence producers) and a landing verifies
+# only when every ROSTERED host (the deploy_* Gatus endpoints — never the evidence file
+# itself, or a dead producer would silently shrink the fleet) carries THIS item's sha:
+# applied, ADR-0021-staged, or asleep-on-cache (kopia) counting as accounted. The soak
+# clock starts at converged_at (stamped when the last host is proven), §4 probe greens
+# count only after it, and evidence that cannot be read or has gone stale is UNKNOWN:
+# unknown never fires a receipt — it holds the slot and pages once per episode, which
+# keeps the one catch the timestamp bar genuinely had (a host whose loop went silent
+# mid-landing) as an explicit red. Foreign landings hold the same bar, which also
+# retires the sighting-anchored foreign soak ([[train-foreign-freshness-anchor]]
+# absorbed: with the deploy poke the fleet often converged before the train ever saw
+# the advance, and the old clause then waited for the next pull-tick pushes).
 id: update-train
 namespace: manamesh
 
@@ -199,6 +220,19 @@ tasks:
       Authorization: "Bearer {{ secret('GAMES_CONTROL_TOKEN') }}"
     allowFailure: true
 
+  # Fleet convergence evidence ([[train-landing-evidence]]): msa2's hoststats snapshot —
+  # its own deploy state (fast lane, ~5 s) plus nas/kopia's positions (`fleet` block,
+  # heavy lane ≤60 s over the producers' 5-min timers + on-verdict path units). Read as a
+  # worker-JVM file task off the pod's read-only bind mount (app/kestra/compose.yaml, the
+  # ADR-0047 edgewalk mold) — the hub's /api/host serves this same file, but its inbound
+  # surface is deliberately Daniel+wall (acc_hub), and the evidence is local to the box
+  # the brain runs on. allowFailure: an unreadable file must not park the tick — decide
+  # treats missing evidence as UNKNOWN, which HOLDS receipts and pages, never fires them.
+  - id: hoststate
+    type: io.kestra.plugin.fs.local.Download
+    from: /hoststats/latest.json
+    allowFailure: true
+
   # The brain: pure deterministic python in the exec sandbox. `bridge` carries BOTH halves it
   # needs — public egress (docker.io, for §2's version-identity resolution) AND the mesh, so
   # forge.manamesh.org resolves and answers from here. That second half was measured on
@@ -224,6 +258,10 @@ tasks:
       # Tolerant by design, unlike gatus.json: a failed/absent games fetch writes '' and
       # decide treats unparseable as UNKNOWN = the t1-manual lane stays shut (fail-closed).
       games.json: "{{ outputs.games.body ?? '' }}"
+      # Same tolerance: the value is the Download task's internal-storage URI (Kestra
+      # copies the object in); a failed/absent fetch writes '' and decide treats
+      # unparseable as UNKNOWN = receipts hold, never fire ([[train-landing-evidence]]).
+      hoststate.json: "{{ outputs.hoststate.uri ?? '' }}"
     env:
       TRAIN_STATE: "{{ outputs.state.value ?? '' }}"
       # secret() returns the DECODED plaintext — the base64 in sops/env is transport encoding
@@ -243,14 +281,15 @@ tasks:
       MERGE_WINDOW_UTC: "07-02"   # wraps midnight (am. #8) — see in_merge_window()
       LANDING_TIMEOUT_MIN: "90"
       # FLAT 5 since ADR-0069 (Daniel, 2026-08-06; ADR-0066 ran per-class 10/13/13/20).
-      # The soak stops padding the landing bar: deploys_fresh_since() needs every
-      # deploy_<host> reporter to push AFTER the merge (~8-10 min physical) and the §4
-      # probe bar still extends any landing until function re-proves, so 5 only removes
-      # the wait BEYOND convergence. Accepted blast radius: red parks the train, so a
-      # fault catches the faulty item plus at most the one merged behind it — "turns an
-      # update day into an update hour". `extra` (the hand-label escape hatch) survives
-      # at 25. The class is still decided at merge time and stored ON the inflight item,
-      # so a table edit never moves a live goalpost.
+      # The soak stops padding the landing bar: converged_state() needs every rostered
+      # host to CARRY the item's sha (~8-10 min physical), the soak runs from CONFIRMED
+      # SWITCH ([[train-landing-evidence]]), and the §4 probe bar still extends any
+      # landing until function re-proves — so 5 only removes the wait BEYOND
+      # convergence. Accepted blast radius: red parks the train, so a fault catches the
+      # faulty item plus at most the one merged behind it — "turns an update day into
+      # an update hour". `extra` (the hand-label escape hatch) survives at 25. The
+      # class is still decided at merge time and stored ON the inflight item, so a
+      # table edit never moves a live goalpost.
       SOAK_TABLE: '{"t0": 5, "t1": 5, "pin": 5, "build": 5, "extra": 25}'
     script: |
       import json, os, re, sys, urllib.parse, urllib.request, urllib.error
@@ -707,19 +746,124 @@ tasks:
       except Exception:
           pass
 
-      # Deploy freshness (am. #3): a receipt requires every deploy_<host> reporter to have
-      # pushed AFTER the given moment — ADR-0049's "fresh converged push" clause implemented
-      # literally; the deploy REF moving is not the hosts applying. Absent endpoints stay
-      # tolerated (ADR-0021-staged hosts); an endpoint whose last push predates the moment
-      # blocks the receipt and the landing keeps its slot for another tick.
-      def deploys_fresh_since(moment):
-          for e in gatus:
-              if not str(e.get("key", "")).startswith("deploy_"):
-                  continue
-              rs = e.get("results") or []
-              if not rs or datetime.fromisoformat(rs[-1]["timestamp"]) <= moment:
+      # Fleet convergence evidence ([[train-landing-evidence]], ADR-0049 amendment): the
+      # landing bar reads per-host applied/staged SHAS, not reporter push timestamps —
+      # the reporter pushes stale-tip greens on every idle pull tick, so "pushed after
+      # the merge" never proved a host applied THIS sha (a receipt could fire mid-apply,
+      # and the soak could elapse entirely during an apply). The deleted signal that bar
+      # genuinely carried — a host whose reporter goes silent mid-landing — survives as
+      # the explicit UNKNOWN verdict below: stale/absent evidence holds the landing and
+      # pages, it never proceeds.
+      EVIDENCE_STALE_MIN = 15   # producers stamp every ≤5 min (timer) + seconds on a verdict
+      EVIDENCE_PAGE_MIN = 15    # unknown blocking a landing this long pages (90-min stop remains)
+
+      def fleet_evidence():
+          # None = unreadable; else {host: {applied, staged, quarantined, at: dt|None,
+          # live: bool}}. msa2 rides the snapshot's top-level `deploy` (fast lane — its
+          # stamp is the file's collected_at); nas/kopia ride the `fleet` block with
+          # their producers' own `at` + kopia's sleep-cache `live` flag (hoststats.py
+          # fleet_block, [[hub-fleet-convergence]]).
+          try:
+              with open("hoststate.json") as fh:
+                  snap = json.load(fh)
+          except (OSError, ValueError):
+              return None
+          if not isinstance(snap, dict):
+              return None
+          out = {}
+          dep = snap.get("deploy")
+          if isinstance(dep, dict):
+              out["msa2"] = {**dep, "at": snap.get("collected_at"), "live": True}
+          for name, pos in (snap.get("fleet") or {}).items():
+              if isinstance(pos, dict):
+                  out[name] = dict(pos)
+          for pos in out.values():
+              try:
+                  pos["at"] = datetime.fromisoformat(str(pos.get("at")).replace("Z", "+00:00"))
+              except ValueError:
+                  pos["at"] = None
+          return out
+
+      def fleet_roster():
+          # The hosts a landing must prove = the deploy-reporter enrollment (deploy_*
+          # endpoints in the live Gatus payload), NEVER the evidence file's own keys —
+          # a dead producer must not silently shrink the fleet. A host with no reporter
+          # is not expected (the old bar's absent-endpoint tolerance, same boundary).
+          return {str(e.get("key"))[len("deploy_"):] for e in gatus
+                  if str(e.get("key", "")).startswith("deploy_")}
+
+      def converged_state(sha, memo):
+          # "Does every rostered host carry `sha`?" -> ('converged'|'pending'|'unknown',
+          # per-host detail). Accounted-not-blocking, per the ADR-0021 family:
+          # staged-at-sha (the reboot debt names it) and kopia asleep on its cache (a
+          # sleeping box is not out of step). A quarantine reads `pending` here — the
+          # deploy_<host> red veto in 1 is the loud half and parks the next tick anyway.
+          # `memo` persists on the in-flight record: convergence is monotonic per host,
+          # so each host is proven once (contains() costs a forge call while a host sits
+          # on an older tip that might still carry the sha).
+          ev = fleet_evidence()
+          if ev is None:
+              return "unknown", ["fleet evidence unreadable (hoststats)"]
+          roster = fleet_roster() or set(ev)
+          if not roster:
+              return "unknown", ["roster empty: no deploy_* endpoints, no evidence"]
+
+          def carries(tip):
+              # A host sha the forge does not know answers HTTP 400 on merge_base
+              # (found by the harness, 2026-08-12). That is "not carrying" — the
+              # host reads pending with its sha named in det — never a flow crash.
+              try:
+                  return bool(tip) and contains(tip, sha)
+              except RuntimeError:
                   return False
-          return True
+          verdict, det = "converged", []
+          for h in sorted(roster):
+              if memo.get(h):
+                  continue
+              pos = ev.get(h)
+              if pos is None:
+                  det.append("%s: no evidence" % h)
+                  verdict = "unknown"
+                  continue
+              if not pos.get("live", True):
+                  memo[h] = "asleep"   # accounted, like staged — final for this landing
+                  continue
+              age = ((NOW - pos["at"]).total_seconds() / 60 if pos.get("at") else None)
+              if age is None or age > EVIDENCE_STALE_MIN:
+                  det.append("%s: evidence stale (%s)"
+                             % (h, "no stamp" if age is None else "%d min" % age))
+                  verdict = "unknown"
+                  continue
+              applied, staged = pos.get("applied") or "", pos.get("staged") or ""
+              if sha in (applied, staged) or carries(applied) or carries(staged):
+                  memo[h] = applied[:8] or "staged"
+                  continue
+              det.append("%s: applied %s%s%s" % (
+                  h, applied[:8] or "none",
+                  " staged %s" % staged[:8] if staged else "",
+                  " QUARANTINED %s" % pos["quarantined"][:8] if pos.get("quarantined") else ""))
+              if verdict != "unknown":
+                  verdict = "pending"
+          return verdict, det
+
+      def evidence_gap(rec, verdict, det, what):
+          # The unknown red path, once per episode per record ([[train-landing-evidence]]
+          # replacement-signal clause): evidence that cannot be read must never quietly
+          # ride a landing to the 90-min stop with nothing saying why. Cleared on
+          # recovery, so a relapse pages again (episodes are rare; churn is not).
+          if verdict != "unknown":
+              rec.pop("ev_since", None)
+              rec.pop("ev_paged", None)
+              return
+          rec.setdefault("ev_since", NOW.isoformat())
+          gap_min = (NOW - datetime.fromisoformat(rec["ev_since"])).total_seconds() / 60
+          if gap_min > EVIDENCE_PAGE_MIN and not rec.get("ev_paged"):
+              rec["ev_paged"] = True
+              why = "; ".join(det)[:200]
+              notes.append("🚂⚠️ %s blocked %d min — fleet evidence unknown (%s)"
+                           % (what, gap_min, why))
+              alarms.append("update-train: %s blocked %d min — fleet evidence unknown (%s)"
+                            % (what, gap_min, why))
 
       # ---- 2) chase the in-flight item -----------------------------------------------------
       infl = state.get("inflight")
@@ -727,19 +871,29 @@ tasks:
           merged_at = datetime.fromisoformat(infl["at"])
           age_min = (NOW - merged_at).total_seconds() / 60
           deploy_sha = branch_sha("deploy")
-          carried = contains(deploy_sha, infl["sha"])
-          # landed = deploy carries it + every deploy_<host> pushed AFTER the merge (am. #3)
-          # + the estate stayed green through THIS ITEM'S soak (ADR-0066: the class was
-          # decided at merge time and travels on the item — read-compat default for a
-          # pre-0066 inflight). We only reach here with zero red.
+          # landed = every rostered host carries THIS item's sha (converged / staged /
+          # asleep, [[train-landing-evidence]]) + the estate stayed green through the
+          # soak — and the soak clock starts at CONFIRMED SWITCH (converged_at, stamped
+          # by the first tick that proves full convergence), never at the merge. We only
+          # reach here with zero red. Read-compat: a pre-evidence inflight record grows
+          # conv/converged_at on its first tick under this bar (its soak restarts from
+          # the confirmed switch — once, at the cutover, by design).
           soak_min = infl.get("soak", SOAKS["t1"])
-          landed_ok = carried and age_min >= soak_min and deploys_fresh_since(merged_at)
+          conv = infl.setdefault("conv", {})
+          verdict, det = converged_state(infl["sha"], conv)
+          if verdict == "converged" and not infl.get("converged_at"):
+              infl["converged_at"] = NOW.isoformat()
+          conv_at = (datetime.fromisoformat(infl["converged_at"])
+                     if infl.get("converged_at") else None)
+          landed_ok = (conv_at is not None
+                       and (NOW - conv_at).total_seconds() / 60 >= soak_min)
           # ADR-0061 §4: a pin (or, ADR-0065, a probe-coupled compose landing — kokoro's
           # digest lane) swaps the running image — for FUNC_PROBE services the landing
-          # must ALSO show >=2 fresh probe greens AFTER the merge, or the restarted pod never
-          # re-proved its function (the 19h-deaf class: healthy pod, dropped traffic). The
-          # probes run every 2-5 min, so even the 13-min classes offer the samples; a slow
-          # probe just holds the slot a tick. A missing/renamed key fails OPEN with a ⚠️
+          # must ALSO show >=2 fresh probe greens AFTER the confirmed switch (anchoring
+          # at the merge counted greens that predated the pod swap and proved the OLD
+          # pod), or the restarted pod never re-proved its function (the 19h-deaf class:
+          # healthy pod, dropped traffic). The probes run every 2-5 min; a slow probe
+          # just holds the slot a tick. A missing/renamed key fails OPEN with a ⚠️
           # note — never a silent wedge.
           if landed_ok and infl.get("svc") in FUNC_PROBE:
               key = FUNC_PROBE[infl["svc"]]
@@ -749,7 +903,7 @@ tasks:
                                "standard bar" % (key, infl["pr"]))
               else:
                   fresh = [r for r in (ep.get("results") or []) if r.get("success")
-                           and datetime.fromisoformat(r["timestamp"]) > merged_at]
+                           and datetime.fromisoformat(r["timestamp"]) > conv_at]
                   if len(fresh) < 2:
                       landed_ok = False   # hold the slot; the probe cadence catches up
           if landed_ok:
@@ -769,20 +923,23 @@ tasks:
               state["stop"] = True
               # §5: the stop carries its own triage — cold pickup starts at the verdict, not
               # at "which bar failed?" archaeology. Estate is green here (red-gated above), so
-              # the failure is carriage or reporter freshness by construction.
-              stale = [str(e.get("key")) for e in gatus
-                       if str(e.get("key", "")).startswith("deploy_")
-                       and (e.get("results") or [{}])[-1].get("timestamp")
-                       and datetime.fromisoformat(e["results"][-1]["timestamp"]) <= merged_at]
-              diag = ("carried=%s stale-reporters=%s deploy=%s — `journalctl -u "
-                      "manamesh-deploy-apply` on the stale host is the verdict"
-                      % (carried, ",".join(stale) or "none", deploy_sha[:8]))
+              # the failure is carriage, convergence, or evidence by construction: carried
+              # says whether deploy even holds the sha (a gate/FF failure), det names each
+              # host's honest position (or that its evidence went dark).
+              carried = contains(deploy_sha, infl["sha"])
+              diag = ("carried=%s fleet=[%s] deploy=%s — `journalctl -u "
+                      "manamesh-deploy-apply` on the lagging host is the verdict"
+                      % (carried, "; ".join(det) or "all converged; soak/probe unmet",
+                         deploy_sha[:8]))
               emit(notify="🚂🛑 STOPPED: !%s not landed after %d min — %s — clear the KV stop "
                           "flag when resolved" % (infl["pr"], age_min, diag),
                    alarm="update-train STOPPED: !%s (%s) not landed after %d min — %s"
                          % (infl["pr"], infl["title"], age_min, diag))
           else:
-              emit()   # still landing (soak / pulls / hosts mid-apply) — the item keeps its slot
+              # still landing (converging / soaking / probes) — the item keeps its slot;
+              # unknown evidence pages once per episode past EVIDENCE_PAGE_MIN.
+              evidence_gap(infl, verdict, det, "landing !%s" % infl["pr"])
+              emit()
 
       # ---- 2b) chase FOREIGN merges (Daniel's t1/t2 hand-merges): notice `deploy` advancing
       #          without a train merge, hold the exact same bar (estate green through the soak
@@ -825,11 +982,20 @@ tasks:
               if any(train_class(p) for p in open_mrs() if is_bot(p)):
                   pump("foreign-advance")
               emit()   # start this landing's soak clock (a further advance restarts it)
-          seen_at = datetime.fromisoformat(f["at"])
-          age = (NOW - seen_at).total_seconds() / 60
           # Foreign landings soak at the standard class — the hand-merge's risk class is
-          # unknowable from here, and 13 is Daniel's chosen default (ADR-0066).
-          if age >= SOAKS["t1"] and deploys_fresh_since(seen_at):
+          # unknowable from here (ADR-0066) — and hold the SAME evidence bar as 2: soak
+          # from CONFIRMED SWITCH, not from the sighting. With the deploy poke the fleet
+          # often converged before the train ever saw the advance; the old
+          # reporter-freshness clause then waited for the NEXT pull-tick pushes (≤30 min
+          # of pure wait — [[train-foreign-freshness-anchor]], absorbed here). A further
+          # advance replaces the record (above), so conv/converged_at reset with it.
+          conv = f.setdefault("conv", {})
+          verdict, det = converged_state(f["sha"], conv)
+          if verdict == "converged" and not f.get("converged_at"):
+              f["converged_at"] = NOW.isoformat()
+          conv_at = (datetime.fromisoformat(f["converged_at"])
+                     if f.get("converged_at") else None)
+          if conv_at is not None and (NOW - conv_at).total_seconds() / 60 >= SOAKS["t1"]:
               cmp = forge("/repository/compare?from=%s&to=%s"
                           % (urllib.parse.quote(last), urllib.parse.quote(deploy_sha)))
               all_titles = [c.get("title") or (c.get("message") or "").split("\n")[0]
@@ -861,7 +1027,9 @@ tasks:
                               "; ".join(titles) or deploy_sha[:8]))
               # fall through (am. #3): the foreign landing is verified — this tick may merge
           else:
-              emit()   # soaking
+              # converging / soaking; unknown evidence pages once per episode.
+              evidence_gap(f, verdict, det, "foreign landing %s" % deploy_sha[:8])
+              emit()
 
       # ---- 2c) once a day, at the first in-window tick (weekends included): list what waits
       #          on Daniel. Since ADR-0056 that is NOT all of t1 — safe (deploy-spec-only) t1

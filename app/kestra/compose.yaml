@@ -192,6 +192,13 @@ services:
                 values:
                   allowed-paths:
                     - /artifacts
+              # [[train-landing-evidence]]: update-train's worker-JVM read of msa2's
+              # hoststats snapshot (the RO mount below) — the train's fleet-convergence
+              # evidence. Download only, and only that directory.
+              - type: io.kestra.plugin.fs.local.Download
+                values:
+                  allowed-paths:
+                    - /hoststats
       # Kestra OSS secret backend: a SECRET_<NAME> env (base64) is exposed to flows as {{ secret('NAME') }}.
       # SECRET_MATRIX_TOKEN = the @kestra bot's access token (sops kestra_matrix_access_token, base64),
       # interpolated here by docker-compose from the sops EnvironmentFile (services.nix). It is a DISCRETE
@@ -279,6 +286,7 @@ services:
       - /var/lib/kestra/storage:/app/storage   # NVMe — Kestra internal storage (task outputs/artifacts)
       - /var/lib/kestra/run:/run/kestra-exec   # the exec sandbox's API socket (DOCKER_HOST); group-gated (group_add 1100)
       - /var/lib/edgewalk-ci:/artifacts        # ADR-0047 — the edgewalk CI build archive; worker-JVM fs.local.Upload writes here (allowed-paths above), Nextcloud views it via files_external
+      - /var/lib/hoststats:/hoststats:ro       # [[train-landing-evidence]] — msa2's hoststats snapshot (own deploy state + nas/kopia fleet block, hosts/msa2/hoststats.nix): the train's landing bar reads per-host convergence from it (fs.local.Download, allowed-paths above)
     healthcheck:                               # readiness on the management port (8081); nothing gates on app *healthy*
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health >/dev/null || exit 1"]
       interval: 15s

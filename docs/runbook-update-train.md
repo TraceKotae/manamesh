@@ -121,11 +121,17 @@ tick. What you will see:
 | `🚂⚠️ !N rebase refused (…)` | the sweep tried and the forge said no — the MR stays behind main until you act |
 | ntfy: `my commit email … not in gitIgnoredAuthors` | residue sweep parked itself, fail-closed — usually a rotated train token; add the NEW bot's commit email to `renovate.json` `gitIgnoredAuthors` |
 
-**A landing takes ~9–10 minutes minimum** and that is not the soak (a flat 5 since
-ADR-0069). The real bar is `deploys_fresh_since()`: every `deploy_<host>` Gatus reporter
-must push *after* the merge. A **foreign** advance can cost far more — see
-[[train-foreign-freshness-anchor]], because that check anchors to when the train *noticed*,
-not when `deploy` moved, and the deploy poke makes beating it more likely, not less.
+**A landing takes ~13–15 minutes end to end** and that is not the soak (a flat 5 since
+ADR-0069). The real bar is `converged_state()` ([[train-landing-evidence]], ADR-0049
+amendment 2026-08-12): every rostered host (the `deploy_*` Gatus endpoints) must **carry
+the item's sha** — applied, ADR-0021-staged, or asleep-on-cache — read from msa2's
+hoststats snapshot (own state + the nas/kopia fleet block), and the soak runs from
+`converged_at`, the tick that proved the last host. Convergence is ~8–10 min physical,
+then the soak measures real running time. Evidence that is unreadable or stale (>15 min)
+is **unknown**: the landing holds its slot, a `🚂⚠️ … fleet evidence unknown` page fires
+once per episode after 15 min, and the 90-min stop still hard-stops with per-host triage.
+Foreign advances hold the same bar from their own convergence — the old
+sighting-anchored wait ([[train-foreign-freshness-anchor]]) is gone with it.
 
 ## Credentials
 
