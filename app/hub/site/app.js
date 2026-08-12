@@ -805,7 +805,9 @@ function forgeModel(d, mem) {
       return c;
     });
     const cur = (s.acts ?? []).find((a) => a.st !== "done") ?? null;
-    const bits = [s.session];
+    // The session's DATE is for humans; its hash tail is an id and ids are not
+    // for the wall (Daniel 2026-08-12) — the strip key keeps the full identity.
+    const bits = [s.session.slice(0, 10)];
     if (cur?.st === "bad") bits.push(`${cur.name} failed`);
     else if (cur?.k != null && cur.n) bits.push(`track ${cur.k}/${cur.n}`);
     else if (cur?.st === "on") {
@@ -832,17 +834,20 @@ function forgeModel(d, mem) {
   // A pending job draws quiet — the usage-gated lane parking is a fact.
   for (const j of d.obsidianai?.jobs ?? []) {
     const cur = (j.acts ?? []).find((a) => a.st !== "done") ?? null;
-    const bits = [];
-    if (j.vault && j.vault !== "daily") bits.push(j.vault);
+    const bits = [j.kind];
     if (cur?.st === "on") {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
     } else if (cur?.st === "wait") {
       bits.push(`queued${cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""}`);
       if (j.lane === "claude") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
+    // The label speaks HUMAN identity, never a kind slug and never an id
+    // (Daniel 2026-08-12): the Matrix room's title when the conversation has
+    // one, the vault when it is a named one, the service name otherwise.
+    const who = j.room ?? (j.vault && j.vault !== "daily" ? j.vault : "obsidianai");
     strips.push({ key: `oai-${j.id}`,
       cls: cur?.st === "wait" ? "queued" : "",
-      label: `oai · ${j.kind}`,
+      label: `oai · ${who.slice(0, 26)}`,
       cells: (j.acts ?? []).map((a) => ({ name: a.name, st: a.st })),
       note: bits.join(" · ") });
   }

@@ -476,14 +476,23 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
     try:
         con = sqlite3.connect(f"file:{OBSIDIANAI_DB}?mode=ro", uri=True, timeout=2)
         try:
+            # room_title joins along so the wall speaks the ROOM's name, never an
+            # id (Daniel 2026-08-12: "ids are not for the wall").
             open_rows = list(con.execute(
-                "SELECT id, type, status, conversation_id, message_id, vault_id, "
-                "created_at, picked_up_at FROM jobs "
-                "WHERE status IN ('pending', 'processing') "
-                "AND type NOT LIKE 'recording_%' ORDER BY created_at"))
+                "SELECT j.id, j.type, j.status, j.conversation_id, j.message_id, "
+                "j.vault_id, j.created_at, j.picked_up_at, j.payload, c.room_title "
+                "FROM jobs j LEFT JOIN conversations c ON c.id = j.conversation_id "
+                "WHERE j.status IN ('pending', 'processing') "
+                "AND j.type NOT LIKE 'recording_%' ORDER BY j.created_at"))
+            # A DONE job here means the open ask_claude that shares its
+            # (conversation, message) is a VOICE reply. create_room counts only
+            # when it actually carried audio — its handler transcribes exactly
+            # then (Daniel's live test was two create_room commands; the walk
+            # drew one cell because only plain `transcribe` was in this set).
             voiced = set(con.execute(
                 "SELECT conversation_id, message_id FROM jobs "
-                "WHERE type = 'transcribe' AND status = 'done'"))
+                "WHERE status = 'done' AND (type = 'transcribe' OR "
+                "(type = 'create_room' AND payload LIKE '%audio_filename%'))"))
         finally:
             con.close()
     except sqlite3.Error as exc:
@@ -491,7 +500,7 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
         return None
 
     jobs, queue = [], {"claude": 0, "transcribe": 0}
-    for jid, jtype, status, conv, msg, vault, created, picked in open_rows:
+    for jid, jtype, status, conv, msg, vault, created, picked, payload, title in open_rows:
         lane = "transcribe" if jtype in _OAI_TRANSCRIBE_LANE else "claude"
         if status == "pending":
             queue[lane] += 1
@@ -501,6 +510,13 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
         if jtype == "transcribe":
             acts = [{"name": "transcribe", "st": st, "since": since},
                     {"name": "reply", "st": "wait"}]
+        elif jtype == "create_room":
+            # Voice command or text command — either way the chained reply
+            # follows, so the walk is two wagons; the first names what the
+            # handler is actually doing.
+            first = "transcribe" if "audio_filename" in (payload or "") else "room"
+            acts = [{"name": first, "st": st, "since": since},
+                    {"name": "reply", "st": "wait"}]
         elif jtype == "ask_claude" and (conv, msg) in voiced:
             kind = "voice"
             acts = [{"name": "transcribe", "st": "done"},
@@ -508,7 +524,7 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
         else:
             acts = [{"name": _OAI_ACT.get(jtype, kind), "st": st, "since": since}]
         jobs.append({"id": str(jid)[:8], "kind": kind, "vault": vault,
-                     "lane": lane, "acts": acts})
+                     "room": title, "lane": lane, "acts": acts})
 
     out = {"jobs": jobs, "queue": queue}
     # The gate verdict rides along only while FRESH (the worker rewrites it at

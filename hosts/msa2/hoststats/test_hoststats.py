@@ -437,6 +437,10 @@ class TestObsidianaiJobs(unittest.TestCase):
                     "message_id TEXT, type TEXT, status TEXT, payload TEXT, "
                     "result TEXT, error TEXT, created_at TEXT, picked_up_at TEXT, "
                     "completed_at TEXT, vault_id TEXT, retry_count INT)")
+        con.execute("CREATE TABLE conversations (id TEXT, room_title TEXT, "
+                    "vault_id TEXT)")
+        con.execute("INSERT INTO conversations VALUES "
+                    "('c1', 'Recap D&D sessions', 'dnd')")
         for r in rows:
             con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, "
                         "status, created_at, picked_up_at, vault_id) "
@@ -493,6 +497,52 @@ class TestObsidianaiJobs(unittest.TestCase):
                 out = hs.obsidianai_jobs([])
             self.assertEqual({j["id"] for j in out["jobs"]}, {"j2", "j3"})
             self.assertEqual(out["queue"], {"claude": 1, "transcribe": 1})
+
+    def test_create_room_voice_walks_two_wagons_and_room_title_labels(self):
+        # The live 2026-08-12 sighting: a voice create_room drew ONE cell and the
+        # label said nothing — the walk must be transcribe→reply while running,
+        # the chained reply must join via the done create_room, and the row must
+        # carry the ROOM's title, never an id.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "create_room", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "dnd"),
+            ])
+            import sqlite3 as _sq
+            con = _sq.connect(path)
+            con.execute("UPDATE jobs SET payload='{\"audio_filename\": \"a.ogg\"}' "
+                        "WHERE id='j1'")
+            con.commit(); con.close()
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            row = out["jobs"][0]
+            self.assertEqual([(a["name"], a["st"]) for a in row["acts"]],
+                             [("transcribe", "on"), ("reply", "wait")])
+            self.assertEqual(row["room"], "Recap D&D sessions")
+            # ...and once done, its chained ask_claude reads as voice
+            con = _sq.connect(path)
+            con.execute("UPDATE jobs SET status='done' WHERE id='j1'")
+            con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, "
+                        "status, created_at, picked_up_at, vault_id) VALUES "
+                        "('j2','c1','m1','ask_claude','processing',"
+                        "'2026-08-12T10:01:00+00:00','2026-08-12T10:01:01+00:00','dnd')")
+            con.commit(); con.close()
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            row = out["jobs"][0]
+            self.assertEqual(row["kind"], "voice")
+            self.assertEqual([(a["name"], a["st"]) for a in row["acts"]],
+                             [("transcribe", "done"), ("reply", "on")])
+
+    def test_text_create_room_first_wagon_is_room_not_transcribe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "create_room", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "dnd"),
+            ])
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            self.assertEqual(out["jobs"][0]["acts"][0]["name"], "room")
 
     def test_absent_db_is_silent_none(self):
         degraded = []
