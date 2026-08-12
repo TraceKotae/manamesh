@@ -1157,6 +1157,22 @@ function exceptionRows(d, train, rows, forgeRow) {
     out.push({ label: "reboot", value: "staged for reboot",
       cls: h != null && h >= 24 ? "bad" : "warn", note: h != null ? `${h} h` : "" });
   }
+  // [[update-manual-residue]] item 1 — the human update lane, aged. These bot MRs
+  // are the train's complement (t2, non-allowlist build inputs, t1-manual,
+  // unlabelled): nothing merges them for Daniel, so the one failure mode is silent
+  // aging. Oldest first from ci-stats; fresh rows stay neutral and only age turns
+  // them warn (3 d = the release-soak rhythm — escalation semantics beyond a hue
+  // are [[train-pin-debt-semantics]]'s, not this row's).
+  const res = forgeRow?.mrs;
+  for (const r of res?.residue_mrs ?? []) {
+    out.push({ label: "updates", value: `!${r.n} ${trainTitle(r.title)}`,
+      cls: (r.days ?? 0) >= 3 ? "warn" : "",
+      note: `${r.kind ? r.kind + " · " : ""}${r.days ?? "?"} d` });
+  }
+  const resHidden = (res?.residue ?? 0) - (res?.residue_mrs?.length ?? 0);
+  if (resHidden > 0) {
+    out.push({ label: "updates", value: `+${resHidden} more waiting on you`, cls: "" });
+  }
   // hoststats' own degraded notes, last: the replacement signal for the drawer
   // that used to grey — a dead ci-stats collector ("ci stats stale") now NAMES
   // itself on the wall instead of quietly emptying the zone.

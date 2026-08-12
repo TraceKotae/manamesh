@@ -599,7 +599,8 @@ class TestSnapshotShape(unittest.TestCase):
         self.assertEqual(len(mr_urls), 1)
         self.assertIn("https://f/", mr_urls[0])
         self.assertEqual(got[1]["mrs"], {"open": 1, "queue": 1, "queue_mrs": [
-            {"n": 1, "lane": "pin", "title": "mr 1"}]})
+            {"n": 1, "lane": "pin", "title": "mr 1"}],
+            "residue": 0, "residue_mrs": []})
         self.assertNotIn("mrs", got[0])
 
     def test_unchanged_mrs_are_carried_forward(self):
@@ -820,6 +821,63 @@ class TestJobNorms(unittest.TestCase):
                                     None, None, norms, 1_000_000)
         self.assertEqual(out[0]["running"][0]["stages"][0]["job"]["typical_s"], 660)
         self.assertIn("m", norms)   # …and it is remembered for the next run
+
+
+def mr(n, branch, labels=(), title="t", created="2026-08-01T00:00:00Z", draft=False):
+    """An opened-MR row as /merge_requests?state=opened returns it (the fields
+    parse_mrs reads)."""
+    return {"iid": n, "source_branch": branch, "labels": list(labels),
+            "title": title, "created_at": created, "draft": draft}
+
+
+class TestHopperAndResidue(unittest.TestCase):
+    """lane_for must match the train's own train_class (update-train.yaml), and the
+    residue is its complement — a wall that counts a human-class MR as train cargo
+    hides exactly the MR that is quietly aging ([[update-manual-residue]] item 1)."""
+
+    def test_t2_is_an_absolute_veto_even_beside_t1(self):
+        self.assertIsNone(cs.lane_for(mr(1, "renovate/netbird-fleet-sidecars",
+                                         ["update/t1", "update/t2"])))
+
+    def test_build_input_outside_the_allowlist_is_not_cargo(self):
+        """The hopper's copy of the pump's over-fire (done/train-pump-class-gate.md):
+        step 4 hands these back to the human, so the wall must not call them cargo."""
+        self.assertIsNone(cs.lane_for(mr(2, "renovate/nextcloud-build-inputs",
+                                         ["update/t1"])))
+
+    def test_allowlisted_build_input_is_cargo(self):
+        self.assertEqual("t1", cs.lane_for(mr(3, "renovate/claude-usage-build-inputs",
+                                              ["update/t1"])))
+
+    def test_plain_compose_t1_is_still_cargo(self):
+        self.assertEqual("t1", cs.lane_for(mr(4, "renovate/nginx-1.x", ["update/t1"])))
+
+    def test_residue_is_bot_only_oldest_first_with_kind_and_age(self):
+        out = cs.parse_mrs([
+            mr(79, "renovate/netbird-fleet-sidecars", ["update/t2"],
+               created="2026-01-01T00:00:00Z"),
+            mr(81, "renovate/renovate-renovate-44.x", [],
+               created="2026-08-01T00:00:00Z"),
+            mr(7, "my-feature", []),                   # human branch: never residue
+            mr(8, "renovate/digests", ["update/t0"]),  # cargo, not residue
+        ])
+        self.assertEqual(1, out["queue"])
+        self.assertEqual(2, out["residue"])
+        self.assertEqual([79, 81], [r["n"] for r in out["residue_mrs"]])
+        self.assertEqual(["t2", ""], [r["kind"] for r in out["residue_mrs"]])
+        self.assertGreater(out["residue_mrs"][0]["days"],
+                           out["residue_mrs"][1]["days"])
+
+    def test_the_cap_hides_rows_but_the_count_still_says(self):
+        out = cs.parse_mrs([mr(i, f"renovate/x{i}", ["update/t2"])
+                            for i in range(10, 16)])
+        self.assertEqual(6, out["residue"])
+        self.assertEqual(cs.RESIDUE_MRS_CAP, len(out["residue_mrs"]))
+
+    def test_a_draft_is_neither_cargo_nor_residue(self):
+        out = cs.parse_mrs([mr(9, "renovate/z", ["update/t2"], draft=True)])
+        self.assertEqual(0, out["residue"])
+        self.assertEqual(0, out["queue"])
 
 
 if __name__ == "__main__":

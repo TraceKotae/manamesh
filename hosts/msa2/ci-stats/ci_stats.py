@@ -75,6 +75,7 @@ import base64
 import binascii
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -146,6 +147,7 @@ MAX_STAGE_PIPELINES = 6
 # wall's, not the API's.
 MRS_PER_PAGE = 50
 QUEUE_MRS_CAP = 3
+RESIDUE_MRS_CAP = 4   # the human lane, oldest first; `residue` counts what the cap hides
 
 
 class SourceError(Exception):
@@ -453,15 +455,25 @@ def parse_stages(payload: list) -> list[dict]:
     return out
 
 
+# KEEP IN LOCKSTEP with update-train.yaml's FUNC_PROBE/AUTO_BUILD: the services whose
+# build-input MRs the train merges end-to-end (ADR-0059 trio + ADR-0061 §3). Everything
+# else's `renovate/<svc>-build-inputs` branch is the human two-phase class.
+FUNC_PROBE_SVCS = ("claude", "claude-usage", "obsidianai", "tts", "whisper")
+
+
 def lane_for(mr: dict) -> str | None:
-    """eligible()'s label half (update-train.yaml), the hopper's lane — or None.
+    """train_class (update-train.yaml), the hopper's lane — or None.
 
     Keyed on BRANCH SHAPE plus labels, never on the author: the forge's bot is an
     opaque `project_1_bot_…` string, while `pin/*` and the update/t* labels are
     declared in this repo (ci/pin-bot, renovate.json) and stable. The two stated
     edges carry over from the GitHub hopper verbatim: `update/t2` is an absolute
     veto even beside a t1 label, and t1-manual rides only on live games-state this
-    collector cannot see — both count as NOT feedable.
+    collector cannot see — both count as NOT feedable. Since 2026-08-12 the branch
+    shape splits t1 the same way the train's own train_class does: a build-input
+    branch outside FUNC_PROBE_SVCS is the human two-phase class step 4 always hands
+    back — counting it as cargo was the hopper's copy of the pump's over-fire
+    (done/train-pump-class-gate.md).
     """
     labels = set(mr.get("labels") or [])
     if "update/t2" in labels:
@@ -471,6 +483,10 @@ def lane_for(mr: dict) -> str | None:
     if "update/t0" in labels:
         return "t0"
     if "update/t1" in labels and "update/t1-manual" not in labels:
+        m = re.fullmatch(r"renovate/(.+)-build-inputs",
+                         str(mr.get("source_branch") or ""))
+        if m and m.group(1) not in FUNC_PROBE_SVCS:
+            return None
         return "t1"
     return None
 
@@ -487,20 +503,42 @@ def parse_mrs(payload: list) -> dict:
 
     `queue_mrs` is the shelf's named cargo: eligible()'s own rank order — pins first,
     then t0, then plain t1, oldest first within a lane — capped at QUEUE_MRS_CAP.
+
+    `residue`/`residue_mrs` ([[update-manual-residue]] item 1) are the complement:
+    open BOT MRs the train will never touch — update/t2, build-input t1 outside the
+    allowlist, t1-manual, unlabelled (renovate's own image) — each with its age in
+    days, OLDEST first, because silent aging is this lane's one failure mode and the
+    wall is where Daniel already looks. Human feature branches are neither cargo nor
+    residue: the bot-branch prefixes are the boundary, exactly the train's own test.
     """
-    rows = []
+    now = datetime.now(timezone.utc).timestamp()
+    rows, residue = [], []
     for mr in payload:
         if mr.get("draft"):
             continue
         lane = lane_for(mr)
+        branch = str(mr.get("source_branch") or "")
         if lane:
             rows.append({"n": mr.get("iid"), "lane": lane, "title": mr.get("title"),
                          "rank": {"pin": 0, "t0": 1, "t1": 2}[lane],
                          "at": _epoch(mr.get("created_at")) or 0})
+        elif branch.startswith(("renovate/", "pin/")):
+            labels = set(mr.get("labels") or [])
+            kind = ("t2" if "update/t2" in labels
+                    else "manual" if "update/t1-manual" in labels
+                    else "build" if "update/t1" in labels else "")
+            opened = _epoch(mr.get("created_at"))
+            residue.append({"n": mr.get("iid"), "title": mr.get("title"),
+                            "kind": kind,
+                            "days": int(max(0.0, now - opened) // 86400)
+                                    if opened else None})
     rows.sort(key=lambda r: (r["rank"], r["at"]))
+    residue.sort(key=lambda r: -(r["days"] or 0))
     return {"open": len(payload), "queue": len(rows),
             "queue_mrs": [{"n": r["n"], "lane": r["lane"], "title": r["title"]}
-                          for r in rows[:QUEUE_MRS_CAP]]}
+                          for r in rows[:QUEUE_MRS_CAP]],
+            "residue": len(residue),
+            "residue_mrs": residue[:RESIDUE_MRS_CAP]}
 
 
 def median(values: list[float]) -> int:
