@@ -55,6 +55,14 @@ in
       read -r _ size alloc free _ <<<"$(zpool list -Hp tank)"
       read -r _ used avail <<<"$(zfs list -Hp -o name,used,avail tank)"
       read -r _ repo_used <<<"$(zfs list -Hp -o name,used tank/kopia)"
+      # This host's GitOps position (modules/deploy-pull.nix state files) rides the
+      # same file, so the hub can show fleet convergence ([[hub-fleet-convergence]]).
+      # msa2's cache carries it across this box's sleep — a sleeping box's row logic
+      # lives with the reader; here we only state what was true when awake.
+      state=/var/lib/manamesh/state
+      sha() { s=$(cat "$state/$1" 2>/dev/null) && [ -n "$s" ] && printf '"%s"' "$s" || printf 'null'; }
+      since=$(cat "$state/staged_since" 2>/dev/null || true)
+      case $since in (""|*[!0-9]*) since=null ;; esac
       {
         printf '{\n'
         printf '  "schema": "kopia-hubstats/v1",\n'
@@ -63,6 +71,8 @@ in
         printf '  "uptime_s": %s,\n' "$(cut -d. -f1 /proc/uptime)"
         printf '  "pool": {"size_b": %s, "alloc_b": %s, "free_b": %s},\n' "$size" "$alloc" "$free"
         printf '  "root": {"used_b": %s, "avail_b": %s},\n' "$used" "$avail"
+        printf '  "deploy": {"applied": %s, "staged": %s, "staged_since": %s, "quarantined": %s},\n' \
+          "$(sha applied)" "$(sha staged)" "$since" "$(sha quarantined)"
         printf '  "repo_used_b": %s\n' "$repo_used"
         printf '}\n'
       } >/run/hubstats/.latest.json.tmp
@@ -80,6 +90,20 @@ in
       OnUnitActiveSec = "5min";
       AccuracySec = "30s";
     };
+  };
+
+  # A deploy verdict republishes promptly — the nas twin's reasoning
+  # ([[hub-fleet-convergence]]): rows must clear as hosts converge, and the 5-min
+  # timer alone would leave them minutes stale. Watches the files deploy-apply
+  # writes its verdict to; the timer stays as the freshness floor.
+  systemd.paths.hubstats = {
+    description = "Republish hubstats on a deploy verdict (fleet convergence)";
+    wantedBy = [ "paths.target" ];
+    pathConfig.PathChanged = [
+      "/var/lib/manamesh/state/applied"
+      "/var/lib/manamesh/state/staged"
+      "/var/lib/manamesh/state/quarantined"
+    ];
   };
 
   systemd.services.hubstats-server = {

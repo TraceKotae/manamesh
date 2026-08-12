@@ -27,6 +27,9 @@ What the hub's "msa2 job board" card renders from this:
     because they belong beside the running jobs at the same 5 s cadence.
   * storage truth relayed from the other boxes: nas_pool (nas writes it onto the
     tank it exports) and kopia_box (polled over the mesh, cached across its sleep)
+  * fleet: nas's and kopia's own GitOps positions (applied/staged/quarantined),
+    named out of those same two blobs for the wall's convergence rows
+    ([[hub-fleet-convergence]]); msa2 stays off it — its walk is the train strip
   * backups: per-job last-success stamps (the home screen's "oldest backup" line)
 
 The `containers` section (docker ps + a ~1.5 s docker-stats sample) is NOT collected
@@ -670,6 +673,45 @@ def kopia_box(degraded: list[str]) -> dict | None:
         return None
 
 
+def fleet_host(src: dict | None, live: bool = True) -> dict | None:
+    """One fleet host's GitOps position, named out of its hubstats blob.
+
+    [[hub-fleet-convergence]]: nas and kopia write modules/deploy-pull.nix's
+    verdict files (applied / staged / quarantined shas) into the stats channels
+    this collector already reads, and the relay NAMES its keys (the ci_stats
+    github lesson) — a producer that stops emitting `deploy` drops out here
+    instead of ghosting on the wall forever. `at` is the producer's own stamp;
+    `live` says whether the blob is a live read or kopia's sleep cache, because
+    a sleeping box is not out of step, it is asleep — that call is the page's,
+    made on these two fields.
+    """
+    dep = src.get("deploy") if isinstance(src, dict) else None
+    if not isinstance(dep, dict):
+        return None
+    return {"applied": dep.get("applied"), "staged": dep.get("staged"),
+            "staged_since": dep.get("staged_since"),
+            "quarantined": dep.get("quarantined"),
+            "at": src.get("collected_at"), "live": live}
+
+
+def fleet_block(nas_pool: dict | None, kopia_box: dict | None) -> dict | None:
+    """The fleet's deploy positions for /api/host; absent producers stay absent.
+
+    Derived every tick from the heavy lane's carried blobs — pure computation,
+    no I/O, so it does not join HEAVY_KEYS. None (not {}) when neither producer
+    speaks yet: a key the wall could read forever from producers that don't
+    exist is the section-ghost class the ci_stats relay names.
+    """
+    out = {}
+    nas = fleet_host(nas_pool)
+    if nas:
+        out["nas"] = nas
+    kop = fleet_host(kopia_box, live=bool(kopia_box and kopia_box.get("live")))
+    if kop:
+        out["kopia"] = kop
+    return out or None
+
+
 # ---------------------------------------------------------------- the heavy lane
 
 
@@ -760,6 +802,8 @@ def snapshot(output: str | None = None) -> dict:
     except OSError:
         degraded.append("omada latest.json missing")
 
+    heavy = heavy_lane(read_prev(output), degraded)
+
     # `containers` (collect_containers) is deliberately NOT collected — see the
     # module docstring. Nothing re-injects an empty section: a key the wall could
     # read forever from a producer that no longer runs (the ci_stats github lesson).
@@ -774,7 +818,8 @@ def snapshot(output: str | None = None) -> dict:
         "cpu_pct": cpu_pct(a, b),
         "mem": mem,
         "temp_c": read_temp_c(),
-        **heavy_lane(read_prev(output), degraded),
+        **heavy,
+        "fleet": fleet_block(heavy.get("nas_pool"), heavy.get("kopia_box")),
         "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
         "recordings": recording_stats(degraded),

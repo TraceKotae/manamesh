@@ -32,6 +32,13 @@
       # zfs used/avail of the pool root = what can actually be stored (slop/
       # reservations already subtracted) — the human-honest denominator.
       read -r _ used avail <<<"$(zfs list -Hp -o name,used,avail tank)"
+      # This host's GitOps position (modules/deploy-pull.nix state files) rides the
+      # same file, so the hub can show fleet convergence ([[hub-fleet-convergence]]).
+      # Absent file = null (fresh host, or debt cleared) — never an empty string.
+      state=/var/lib/manamesh/state
+      sha() { s=$(cat "$state/$1" 2>/dev/null) && [ -n "$s" ] && printf '"%s"' "$s" || printf 'null'; }
+      since=$(cat "$state/staged_since" 2>/dev/null || true)
+      case $since in (""|*[!0-9]*) since=null ;; esac
       {
         printf '{\n'
         printf '  "schema": "tank-hubstats/v1",\n'
@@ -40,6 +47,8 @@
         printf '  "uptime_s": %s,\n' "$(cut -d. -f1 /proc/uptime)"
         printf '  "pool": {"size_b": %s, "alloc_b": %s, "free_b": %s},\n' "$size" "$alloc" "$free"
         printf '  "root": {"used_b": %s, "avail_b": %s},\n' "$used" "$avail"
+        printf '  "deploy": {"applied": %s, "staged": %s, "staged_since": %s, "quarantined": %s},\n' \
+          "$(sha applied)" "$(sha staged)" "$since" "$(sha quarantined)"
         printf '  "datasets": ['
         first=1
         while IFS=$'\t' read -r name dused; do
@@ -63,5 +72,21 @@
       OnUnitActiveSec = "5min";
       AccuracySec = "30s";
     };
+  };
+
+  # A deploy verdict republishes promptly: on the 5-min timer alone, a convergence
+  # row would sit on the wall for minutes after this host already switched — the
+  # rows must clear as hosts converge ([[hub-fleet-convergence]]). The path unit
+  # fires the collector on the files deploy-apply writes its verdict to (systemd
+  # watches the nearest existing parent until a file appears, so absent files are
+  # fine). The timer stays as the freshness floor while nothing deploys.
+  systemd.paths.tank-hubstats = {
+    description = "Republish tank hubstats on a deploy verdict (fleet convergence)";
+    wantedBy = [ "paths.target" ];
+    pathConfig.PathChanged = [
+      "/var/lib/manamesh/state/applied"
+      "/var/lib/manamesh/state/staged"
+      "/var/lib/manamesh/state/quarantined"
+    ];
   };
 }

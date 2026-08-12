@@ -142,6 +142,40 @@ class TestKopiaActive(unittest.TestCase):
         self.assertEqual(got, ["kopia-backup-matrix.service"])
 
 
+class TestFleet(unittest.TestCase):
+    # [[hub-fleet-convergence]] — the named relay of nas/kopia deploy positions.
+    NAS = {"schema": "tank-hubstats/v1", "collected_at": "2026-08-12T16:00:00Z",
+           "deploy": {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None},
+           "pool": {"size_b": 1}}
+
+    def test_names_keys_and_carries_producer_stamp(self):
+        got = hs.fleet_block(self.NAS, None)
+        self.assertEqual(got["nas"]["applied"], "a" * 40)
+        self.assertEqual(got["nas"]["at"], "2026-08-12T16:00:00Z")
+        self.assertTrue(got["nas"]["live"])
+        self.assertNotIn("kopia", got)
+        # Only the named keys travel — pool truth stays in nas_pool.
+        self.assertNotIn("pool", got["nas"])
+
+    def test_producer_without_deploy_block_stays_absent(self):
+        # A pre-upgrade nas.json (no `deploy` key) must not ghost an empty entry.
+        old = {k: v for k, v in self.NAS.items() if k != "deploy"}
+        self.assertIsNone(hs.fleet_block(old, None))
+
+    def test_kopia_sleep_cache_is_not_live(self):
+        kopia = {"live": False, "collected_at": "2026-08-12T03:30:00Z",
+                 "deploy": {"applied": "b" * 40, "staged": "c" * 40,
+                            "staged_since": 1754980000, "quarantined": None}}
+        got = hs.fleet_block(None, kopia)
+        self.assertFalse(got["kopia"]["live"])
+        self.assertEqual(got["kopia"]["staged"], "c" * 40)
+        self.assertEqual(got["kopia"]["staged_since"], 1754980000)
+
+    def test_no_producers_is_none_not_empty(self):
+        self.assertIsNone(hs.fleet_block(None, None))
+
+
 class TestTimers(unittest.TestCase):
     def test_usec_epochs_become_seconds_and_null_survives(self):
         text = json.dumps([

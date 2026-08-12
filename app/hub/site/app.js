@@ -1150,6 +1150,31 @@ function exceptionRows(d, train, rows, forgeRow) {
         note: last.at ? agoStr(new Date(last.at * 1000).toISOString()) : "" });
     }
   }
+  // [[hub-fleet-convergence]] — one row per out-of-step fleet host, gone on
+  // converge. nas/kopia only: msa2's own walk is the train strip (one fact, one
+  // instrument). Staged-at-target counts as converged (ADR-0021 — the reboot row
+  // carries the debt), a sleeping kopia is not out of step, and an unknown side
+  // (no deploy target, no applied sha) shows nothing rather than a false row.
+  // A quarantined host jumps the whole list — tidiness never outranks bad.
+  const target = forgeRow?.deploy_sha ?? null;
+  for (const [host, f] of Object.entries(d.fleet ?? {})) {
+    if (f?.quarantined) {
+      out.unshift({ label: host, cls: "bad",
+        value: `${shortSha(f.quarantined) ?? "?"} quarantined`,
+        note: "journalctl deploy-apply" });
+      continue;
+    }
+    if (f?.staged) {
+      const h = f.staged_since ? Math.floor(mins(f.staged_since) / 60) : null;
+      out.push({ label: "reboot", value: `${host} staged for reboot`,
+        cls: h != null && h >= 24 ? "bad" : "warn", note: h != null ? `${h} h` : "" });
+    }
+    if (!f?.live || !target || !f.applied) continue;
+    if (f.applied !== target && f.staged !== target) {
+      out.push({ label: host, value: `${shortSha(f.applied) ?? "?"} → ${shortSha(target)}`,
+        note: "converging" });
+    }
+  }
   if (dep.staged) {
     // ADR-0021 reboot debt: deliberately NOT a failure (deploy_<host> stays green),
     // so it needs its own aging signal — red once it is a day old.
