@@ -614,6 +614,10 @@ resource "netbird_group" "scar_hello" { # hello canary sidecar (minimal-pod refe
   name = "scar_hello"
   lifecycle { create_before_destroy = true }
 }
+resource "netbird_group" "scar_meshcanary" { # mesh BROKERING canary (scratch sidecar on msa2, restarted ~5min by its reporter to force a fresh handshake — [[mesh-handshake-canary]], ADR-0072)
+  name = "scar_meshcanary"
+  lifecycle { create_before_destroy = true }
+}
 resource "netbird_group" "scar_gitlab" { # GitLab omnibus pod (bundled nginx serves web + registry on :443)
   name = "scar_gitlab"
   lifecycle { create_before_destroy = true }

@@ -162,6 +162,24 @@ resource "netbird_setup_key" "hello" {
   ]
 }
 
+# meshcanary — the mesh BROKERING canary ([[mesh-handshake-canary]], ADR-0072): a scratch
+# sidecar-only pod on msa2 whose reporter restarts it every ~5 min and asserts a FRESH
+# connection to Gatus on the Pi still brokers. Exists because established-tunnels-green was
+# blind to the 2026-08-11/12 signal outage (restarted peers unbrokerable, zero reds).
+# Persistent identity (nb-state volume survives the restarts) — the bounce is the probe, so
+# the peer must NOT auto-remove during its brief offline windows; one-off key like every
+# other sidecar (a restart re-connects, it never re-enrolls).
+resource "netbird_setup_key" "meshcanary" {
+  name           = "scar-meshcanary"
+  type           = "one-off"
+  ephemeral      = false # brief offline windows every tick are the probe working, not a dead peer
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.scar_meshcanary.id,
+  ]
+}
+
 # gitlab — Phase 5.2 image-build + registry engine (ADR-0017/0020). Omnibus pod;
 # persistent peer so its mesh IP stays stable for the gitlab + registry DNS records.
 resource "netbird_setup_key" "gitlab" {

@@ -794,6 +794,9 @@ resource "netbird_policy" "srv_acc_jellyfin_tcp" {
 # besides admin -> rpi5:22.
 # 2026-07-02 (ADR-0044): + scar_kestra — the taskmesh flow's final task POSTs success/failure to
 # the same push API (the services_taskmesh heartbeat DMS), from the kestra worker/sidecar netns.
+# 2026-08-12 (ADR-0072): + scar_meshcanary — the brokering canary's probe TARGET is Gatus's
+# unauthenticated /health on the same port: reaching it over a freshly restarted tunnel IS the
+# check. No separate policy — the canary needs exactly this one destination.
 resource "netbird_policy" "srv_acc_gatus_tcp" {
   name    = "srv_acc_gatus_tcp"
   enabled = true
@@ -805,9 +808,10 @@ resource "netbird_policy" "srv_acc_gatus_tcp" {
     bidirectional = false
     sources = [
       netbird_group.hosts.id,
-      netbird_group.scar_status.id, # the status pod reverse-proxies the Gatus dashboard (Increment 4)
-      netbird_group.scar_kestra.id, # the taskmesh heartbeat push (ADR-0044)
-      netbird_group.scar_hub.id,    # the hub dashboard's estate-rollup card proxies /api/estate -> Gatus (ADR-0062)
+      netbird_group.scar_status.id,     # the status pod reverse-proxies the Gatus dashboard (Increment 4)
+      netbird_group.scar_kestra.id,     # the taskmesh heartbeat push (ADR-0044)
+      netbird_group.scar_hub.id,        # the hub dashboard's estate-rollup card proxies /api/estate -> Gatus (ADR-0062)
+      netbird_group.scar_meshcanary.id, # the brokering canary probes /health over a fresh tunnel (ADR-0072)
     ]
     destinations = [netbird_group.frd_me_rpi5.id]
   }

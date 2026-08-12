@@ -48,6 +48,11 @@ output "setup_key_hello" {
   sensitive = true
 }
 
+output "setup_key_meshcanary" {
+  value     = netbird_setup_key.meshcanary.key
+  sensitive = true
+}
+
 output "setup_key_gitlab" {
   value     = netbird_setup_key.gitlab.key
   sensitive = true
