@@ -1,0 +1,36 @@
+# app/meshcanary/ — the mesh BROKERING canary (ADR-0072).
+#
+# A scratch NetBird peer with no app behind it. msa2's `meshcanary-reporter` restarts this
+# sidecar every ~5 min and asserts, from inside its netns, that a FRESH connection to Gatus
+# on rpi5 can still be brokered — the capability the 2026-08-11/12 signal outage broke while
+# every established tunnel (and therefore every ordinary probe) stayed green.
+#
+# Sidecar-only by design: the probe (busybox wget, present in the netbird image) runs via
+# `docker exec`, so the pod needs no second container. Identity persists in nb-state across
+# the restarts — the peer re-connects each tick, it never re-enrolls (one-off key, ADR-0013).
+# Its entire mesh reach is Gatus /health (srv_acc_gatus_tcp); nothing reaches it inbound.
+
+services:
+  sidecar:
+    # Rides the netbird FLEET lane (update/t2) like the other sidecars — hello alone is the
+    # VERSION canary (ADR-0065); this pod is a brokering probe, not a version probe.
+    image: netbirdio/netbird:0.76.1@sha256:c3d8ca93ee3b3564cc2c595148183b24dcdc78cd4942b4eb07750cbda31ac173
+    container_name: meshcanary-sidecar
+    hostname: meshcanary                 # peer name shown in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set NB_SETUP_KEY (sops template via services.nix)}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: meshcanary
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel mode: create wt0
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across the deliberate restarts
+    restart: unless-stopped
+
+volumes:
+  nb-state:

@@ -1,0 +1,20 @@
+# meshcanary — the mesh brokering canary
+
+**Decision: ADR-0072.** A scratch NetBird sidecar whose only job is to be restarted every
+~5 minutes by `hosts/msa2/meshcanary-reporter.nix` and prove that the mesh can still broker
+a **fresh** connection — the capability that died in the 2026-08-11/12 signal outage while
+every established tunnel stayed green and every ordinary probe with it.
+
+- **The restart is the probe.** A restarted agent loses its in-memory state and must
+  re-broker every connection through NetBird's signal plane. The reporter then runs
+  `docker exec meshcanary-sidecar wget …/health` against Gatus on rpi5 (up to 120 s).
+- **The verdict travels over msa2's own established tunnel**, which survives a brokering
+  outage — so a red arrives as `success=false` on the `mesh_handshake-canary` tile, not
+  merely a missed heartbeat.
+- **Nothing depends on this pod.** No inbound policy, no DNS record, no data. It rides the
+  netbird *fleet* update lane; `hello` remains the version canary (ADR-0065).
+- **When this tile is red: do NOT restart mesh-facing pods.** A restart trades a working
+  established tunnel for an unbrokerable fresh one — the outage's operational lesson.
+
+Secrets: `secrets.yaml` holds `meshcanary_nb_setup_key` (one-off, minted by
+`netbird/setup-keys.tf`, read via `tofu output -raw setup_key_meshcanary` on rpi5).

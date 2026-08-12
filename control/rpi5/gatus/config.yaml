@@ -694,6 +694,27 @@ external-endpoints:
       - type: email
       - type: ntfy
 
+  # mesh BROKERING canary (ADR-0072): msa2's `meshcanary-reporter` restarts a scratch sidecar
+  # every ~5m and asserts a FRESH connection to this box brokers within 120s; the verdict rides
+  # msa2's own established tunnel, so a red arrives as success=false with an error string.
+  # Red = signal cannot broker NEW connections — exactly what the 2026-08-11/12 outage did while
+  # every ordinary probe stayed green (the netbird-* API checks above included: connected==true
+  # reads ESTABLISHED state). Operational rule while red: do NOT restart mesh-facing pods — a
+  # restart trades a working tunnel for an unbrokerable one. One flaky broker attempt never
+  # pages: 120s of in-run retries, then ntfy at 2 consecutive failed ticks (~12 min), email at
+  # the default 4. A missed heartbeat = msa2 down / reporter wedged (hosts_msa2 also covers).
+  # Push key = mesh_handshake-canary.
+  - name: handshake-canary
+    group: mesh
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 16m
+    alerts:
+      - type: ntfy
+        description: "mesh cannot form NEW connections (established tunnels can still look green; do NOT restart mesh-facing pods)"
+      - type: email
+        description: "Mesh brokering canary red: a freshly restarted peer could not reach Gatus within 120s, so NetBird signal likely cannot broker new connections. Established tunnels stay up — services look green while any restarted or waking peer is cut off. Do NOT restart mesh-facing pods during this condition (a restart trades a working tunnel for an unbrokerable one). ADR-0072."
+
   # tts portal lane health (ADR-0043 wedged-lane compensator): msa2's `tts-lane-reporter` reads the
   # portal's SQLite queue every ~5m and POSTs success=false if a job is wedged in 'processing' past
   # the ~45m threshold, or the worker has stalled (pending piling up, nothing processing). The tts pod

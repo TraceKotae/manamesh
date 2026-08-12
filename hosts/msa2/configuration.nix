@@ -18,6 +18,7 @@
     ./health-publisher.nix # push host health to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
     ./backup-reporter.nix # push the night's Kopia backup status to Gatus — the ADR-0033 backup seam
     ./tts-lane-reporter.nix # push tts-portal lane health (wedged-job / stalled-worker) to Gatus (ADR-0043)
+    ./meshcanary-reporter.nix # bounce the meshcanary sidecar + push fresh-handshake health to Gatus (ADR-0072)
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them (ADR-0060)

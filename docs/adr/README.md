@@ -75,5 +75,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0069](0069-attended-update-sessions.md) | Attended update sessions — discovery at the button | Accepted (amends 0056, 0066) |
 | [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062; amended by 0071) |
 | [0071](0071-touch-driven-update-ownership.md) | Touch-driven updates: one press opens every lane; the forge pair gets an owner | Accepted (amends 0049, 0070; anchors 0069) |
+| [0072](0072-mesh-brokering-canary.md) | Mesh brokering canary: a restarted scratch peer is the probe | Accepted (extends 0013, 0033) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

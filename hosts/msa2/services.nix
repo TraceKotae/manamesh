@@ -25,6 +25,21 @@
     netbird.keyFile = config.sops.templates."hello-nb.env".path;
   };
 
+  # meshcanary — the mesh BROKERING canary (ADR-0072): a scratch sidecar-only pod whose one
+  # job is to be restarted by meshcanary-reporter.nix every ~5 min and prove a FRESH handshake
+  # still brokers (established-tunnels-green was blind to the 2026-08-11/12 signal outage —
+  # hello above proves the mesh SERVES; this proves it still CONNECTS). Nothing depends on it,
+  # nothing reaches it inbound; its entire mesh reach is Gatus /health on the Pi.
+  sops.secrets."meshcanary_nb_setup_key".sopsFile = ../../app/meshcanary/secrets.yaml;
+  sops.templates."meshcanary-nb.env".content =
+    "NB_SETUP_KEY=${config.sops.placeholder."meshcanary_nb_setup_key"}";
+
+  manamesh.pods.meshcanary = {
+    enable = true; # ON — deliberately bounced by its reporter; a stopped canary is a red tile, not drift
+    dir = ../../app/meshcanary;
+    netbird.keyFile = config.sops.templates."meshcanary-nb.env".path;
+  };
+
   # gitlab — Phase 5.2 image-build + registry engine (ADR-0017/0020). Omnibus monolith
   # (bundled nginx terminates the wildcard; no separate nginx/db container). DB + git repos
   # on NVMe; registry/artifacts/LFS on tank/gitlab NFS; tuned for ~8 users (app/gitlab/).
