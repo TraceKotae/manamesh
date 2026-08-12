@@ -557,12 +557,32 @@ def scenario_verify(fx):
 
 
 def scenario_tickpassed(fx):
-    """The verify cell's alarm face: soaked twenty minutes ago, so the tick
-    that should have verified is long past — full + pulsing, the note names
-    the missed tick. (Inside UTC 02-07 the walk returns a future tick and this
-    legitimately renders as a very long glide instead.)"""
+    """The verify cell's alarm face: soaked twenty minutes ago AND last_tick
+    still predates the verify target — the tick genuinely never ran, so the
+    cell is full + pulsing and the note names the missed tick. (Inside UTC
+    02-07 the walk returns a future tick and this legitimately renders as a
+    very long glide instead.)"""
     fx = scenario_verify(fx)
-    fx["host"]["kestra_jobs"]["train"]["inflight"]["at"] = _now() - 25 * 60
+    train = fx["host"]["kestra_jobs"]["train"]
+    train["inflight"]["at"] = _now() - 25 * 60
+    train["last_tick"] = _now() - 26 * 60   # frozen BEFORE the verify target
+    return fx
+
+
+def scenario_verified(fx):
+    """The verified-silently face (Daniel's sighting, 2026-08-12): a
+    hand-merged landing whose tick RAN (fresh last_tick ≥ the verify target)
+    but wrote no `landed` event — verify parks quiet green, the soak cell is
+    the static done face, NOTHING pulses, and the note says when."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": False, "draining": False, "last_tick": _now() - 60,
+        "foreign": {"at": _now() - 40 * 60}}
+    host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
+                             forge_row()]}
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    _pull_timer(host)
     return fx
 
 
@@ -572,7 +592,8 @@ SCENARIOS = {"live": scenario_live, "train": scenario_train, "ci": scenario_ci,
              "lap": scenario_lap, "waiting": scenario_waiting,
              "carryover": scenario_carryover, "recording": scenario_recording,
              "bots": scenario_bots, "done": scenario_done,
-             "verify": scenario_verify, "tickpassed": scenario_tickpassed}
+             "verify": scenario_verify, "tickpassed": scenario_tickpassed,
+             "verified": scenario_verified}
 
 
 # ---------------------------------------------------------------- server

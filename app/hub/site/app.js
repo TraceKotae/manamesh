@@ -951,15 +951,27 @@ function forgeModel(d, mem) {
   // full + pulsing. Train stopped, or kestra dark → NO cell, words instead: a
   // bar gliding toward a tick that cannot come is the empty-hopper lie in new
   // clothes. Completion is the landed line (the existing fold), never this cell.
-  let verifyTick = null, verifyPassed = false, verifyCell = null;
+  let verifyTick = null, verifyPassed = false, verifyDone = false, verifyCell = null;
   if (soak?.verifiable && train && !train.stop) {
     verifyTick = nextTrainRun(!!train.draining, soak.eta ?? now);
+    const lastTick = train.last_tick ?? null;
     if (!soak.soaked) {
       verifyCell = { name: "verify", st: "wait" };
+    } else if (verifyTick != null && lastTick != null && lastTick >= verifyTick) {
+      // ⭐ The tick CAME — and for a hand-merged (foreign) landing it verifies
+      // SILENTLY: the drain flag drops, no `landed` event is ever written, so
+      // "tick time passed and no landed" is not evidence of anything wrong.
+      // last_tick is the discriminator (Daniel's sighting, 2026-08-12: a
+      // permanently pulsing verify on a long-verified hand-merge). Quiet green:
+      // verified is a fact at rest, not activity.
+      verifyDone = true;
+      verifyCell = { name: "verify", st: "ok" };
     } else if (verifyTick != null && now >= verifyTick) {
-      verifyPassed = true;
+      // Tick time passed and last_tick still predates it: the tick genuinely
+      // has not run — the one state that earns the alarm-adjacent face.
       // fill 100, NOT the indet sweep: "should have completed, hasn't" is the
       // recording pipeline's full-and-pulsing face, never "progress unknown".
+      verifyPassed = true;
       verifyCell = { name: "verify", st: "on", fill: 100 };
     } else if (verifyTick != null) {
       const from = soak.eta ?? now;
@@ -971,6 +983,7 @@ function forgeModel(d, mem) {
   }
   if (soak?.soaked) {
     if (train?.stop) soak.note = "soaked · train stopped";
+    else if (verifyDone) soak.note = `soaked · verified ${fmtT(train.last_tick)}`;
     else if (verifyPassed) soak.note = `soaked · tick ${fmtT(verifyTick)} passed`;
     else if (verifyCell && verifyTick != null) {
       soak.note = `soaked · verifying ~${fmtT(verifyTick)}`;
@@ -982,9 +995,12 @@ function forgeModel(d, mem) {
     const estate = dep.quarantined ? { name: "estate", st: "bad" }
       : soak ? { name: "estate", st: "done" }
       : { name: "estate", st: "on" };
-    const soakCell = soak
-      ? { name: "soak", st: "on", fill: soak.fill, eta: soak.eta, cap: 100 }
-      : { name: "soak", st: "wait" };
+    // One active station at a time (Daniel's sighting: soak and verify pulsing
+    // together): a completed soak is a FACT, so its cell parks on the static
+    // done face and hands "active" to the verify glide.
+    const soakCell = !soak ? { name: "soak", st: "wait" }
+      : soak.soaked ? { name: "soak", st: "done" }
+      : { name: "soak", st: "on", fill: soak.fill, eta: soak.eta, cap: 100 };
     strips.push({ key: "landing",
       cls: dep.quarantined ? "bad" : behindLong ? "warn" : "",
       label: dep.quarantined
@@ -1011,9 +1027,11 @@ function forgeModel(d, mem) {
       const next = nextTrainRun(true, soak?.eta ? Math.max(now, soak.eta) : now);
       trainLine = { cls: "", text: `train draining · ${queue} in hopper`
         + (next ? ` · next merge ${fmtT(next)}` : "") };
-    } else if (soak?.soaked && verifyTick != null) {
+    } else if (soak?.soaked && verifyTick != null && !verifyDone) {
       // The drain flag up with an empty hopper during a soaked landing is not
       // pending cargo — it is the tick's verification the flag is waiting for.
+      // Once last_tick shows the tick ran (verifyDone), this line must NOT
+      // keep saying "verifying" — fall through to the drain states.
       trainLine = { cls: "", text: "train draining · verifying prior landing"
         + (verifyPassed ? ` · tick ${fmtT(verifyTick)} passed` : ` ~${fmtT(verifyTick)}`) };
     } else {

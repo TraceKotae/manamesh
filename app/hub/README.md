@@ -258,11 +258,15 @@ The rules, each one bought by a live sighting:
   bar used to sit at a silent 100% for up to ~30 min while the drain flag
   waited for the tick. The fourth cell waits through the soak, then GLIDES
   from soak-complete toward the next merge-capable tick (`nextTrainRun`, dark
-  hours included), note `soaked · verifying ~HH:MM`; a tick that passes
-  without the landed event goes full + pulsing and the note names the missed
-  tick. Train stopped, or Kestra dark → NO cell, words instead — a bar
-  gliding toward a tick that cannot come is the empty-hopper lie in new
-  clothes. Its completion is the landed fold, never the cell itself.
+  hours included), note `soaked · verifying ~HH:MM`. ⭐ `last_tick` is the
+  verdict on a passed tick (Daniel's sighting, 2026-08-12): a hand-merged
+  landing is verified SILENTLY — the tick drops the drain flag and writes no
+  `landed` event — so `last_tick ≥` the target means verified (quiet green
+  `ok` cell, `soaked · verified HH:MM`), and only `last_tick` still BEFORE a
+  passed target earns full + pulsing with the missed tick named. Train
+  stopped, or Kestra dark → NO cell, words instead. One active station at a
+  time: a completed soak parks on the static done face while verify glides —
+  two pulsing cells on one strip was the same sighting.
 - **A finished pipeline holds a ~3-min DONE LAP** (ci-stats v4 `recent`,
   [[hub-ci-done-strips]] — "jobs sometimes land on the dash already 100%
   done"): same strip key as the live walk, so the watched cells complete IN
