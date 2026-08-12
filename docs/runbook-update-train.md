@@ -123,12 +123,15 @@ tick. What you will see:
 
 **A landing takes ~13–15 minutes end to end** and that is not the soak (a flat 5 since
 ADR-0069). The real bar is `converged_state()` ([[train-landing-evidence]], ADR-0049
-amendment 2026-08-12): every rostered host (the `deploy_*` Gatus endpoints) must **carry
-the item's sha** — applied, ADR-0021-staged, or asleep-on-cache — read from msa2's
-hoststats snapshot (own state + the nas/kopia fleet block), and the soak runs from
-`converged_at`, the tick that proved the last host. Convergence is ~8–10 min physical,
-then the soak measures real running time. Evidence that is unreadable or stale (>15 min)
-is **unknown**: the landing holds its slot, a `🚂⚠️ … fleet evidence unknown` page fires
+amendment 2026-08-12): every rostered host must **carry the item's sha** — applied,
+ADR-0021-staged, or asleep-on-cache — read from msa2's hoststats snapshot (own state +
+the nas/kopia fleet block), and the soak runs from `converged_at`, the tick that proved
+the last host. The roster is KV-remembered (`fleet_hosts` in `update-train-state`):
+every host the evidence has ever named. **Retiring a host** therefore needs one piece of
+state surgery — remove its name from `fleet_hosts` (and stop its producer), or every
+future landing parks unknown on it. Convergence is ~8–10 min physical, then the soak
+measures real running time. Evidence that is unreadable or stale (>15 min) is
+**unknown**: the landing holds its slot, a `🚂⚠️ … fleet evidence unknown` page fires
 once per episode after 15 min, and the 90-min stop still hard-stops with per-host triage.
 Foreign advances hold the same bar from their own convergence — the old
 sighting-anchored wait ([[train-foreign-freshness-anchor]]) is gone with it.

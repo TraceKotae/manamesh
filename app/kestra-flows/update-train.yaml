@@ -151,8 +151,9 @@
 # mid-apply, and the soak could elapse entirely DURING an apply. Now decide reads
 # per-host applied/staged SHAS (hoststate.json — msa2's hoststats snapshot: own state
 # fast-lane + nas/kopia via the hub-fleet-convergence producers) and a landing verifies
-# only when every ROSTERED host (the deploy_* Gatus endpoints — never the evidence file
-# itself, or a dead producer would silently shrink the fleet) carries THIS item's sha:
+# only when every ROSTERED host (KV-remembered: every host the evidence has ever named,
+# so a dead producer reads unknown rather than shrinking the fleet — NOT the deploy_*
+# Gatus keys, which also carry the forge-gate probes) carries THIS item's sha:
 # applied, ADR-0021-staged, or asleep-on-cache (kopia) counting as accounted. The soak
 # clock starts at converged_at (stamped when the last host is proven), §4 probe greens
 # count only after it, and evidence that cannot be read or has gone stale is UNKNOWN:
@@ -752,8 +753,8 @@ tasks:
       # the merge" never proved a host applied THIS sha (a receipt could fire mid-apply,
       # and the soak could elapse entirely during an apply). The deleted signal that bar
       # genuinely carried — a host whose reporter goes silent mid-landing — survives as
-      # the explicit UNKNOWN verdict below: stale/absent evidence holds the landing and
-      # pages, it never proceeds.
+      # the explicit UNKNOWN verdict below: stale/absent evidence for a KV-remembered
+      # fleet host holds the landing and pages, it never proceeds.
       EVIDENCE_STALE_MIN = 15   # producers stamp every ≤5 min (timer) + seconds on a verdict
       EVIDENCE_PAGE_MIN = 15    # unknown blocking a landing this long pages (90-min stop remains)
 
@@ -784,13 +785,20 @@ tasks:
                   pos["at"] = None
           return out
 
-      def fleet_roster():
-          # The hosts a landing must prove = the deploy-reporter enrollment (deploy_*
-          # endpoints in the live Gatus payload), NEVER the evidence file's own keys —
-          # a dead producer must not silently shrink the fleet. A host with no reporter
-          # is not expected (the old bar's absent-endpoint tolerance, same boundary).
-          return {str(e.get("key"))[len("deploy_"):] for e in gatus
-                  if str(e.get("key", "")).startswith("deploy_")}
+      def fleet_roster(ev):
+          # The hosts a landing must prove: learned from the evidence itself and
+          # REMEMBERED in KV state — once a host has published deploy evidence it
+          # stays rostered, so a dead producer reads unknown (holds + pages) instead
+          # of silently shrinking the fleet. Deliberately NOT the deploy_* Gatus
+          # keys: that namespace also carries the forge-gate probes
+          # (deploy_forge-gate-*), which are checks, not hosts — the first roster
+          # read them as evidence-less hosts and parked this change's own landing
+          # (2026-08-12, caught live within two ticks). Host retirement is
+          # deliberate state surgery: remove the name from state["fleet_hosts"]
+          # (docs/runbook-update-train.md).
+          roster = set(state.get("fleet_hosts") or []) | set(ev)
+          state["fleet_hosts"] = sorted(roster)
+          return roster
 
       def converged_state(sha, memo):
           # "Does every rostered host carry `sha`?" -> ('converged'|'pending'|'unknown',
@@ -804,9 +812,9 @@ tasks:
           ev = fleet_evidence()
           if ev is None:
               return "unknown", ["fleet evidence unreadable (hoststats)"]
-          roster = fleet_roster() or set(ev)
+          roster = fleet_roster(ev)
           if not roster:
-              return "unknown", ["roster empty: no deploy_* endpoints, no evidence"]
+              return "unknown", ["roster empty: no evidence and no remembered hosts"]
 
           def carries(tip):
               # A host sha the forge does not know answers HTTP 400 on merge_base

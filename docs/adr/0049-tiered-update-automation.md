@@ -129,9 +129,14 @@ The bar is now **per-host convergence evidence**: the decide step reads each hos
 `applied`/`staged`/`quarantined` shas (msa2's hoststats snapshot — its own state on the
 fast lane, nas/kopia relayed from their [[hub-fleet-convergence]] producers with their own
 stamps and kopia's sleep-cache flag) and a landing verifies only when every **rostered**
-host carries the item's sha. The roster is the `deploy_*` endpoints in the live Gatus
-payload — never the evidence file's own keys, so a dead producer cannot silently shrink
-the fleet. Accounted-not-blocking: ADR-0021-staged-at-sha and asleep-on-cache count as
+host carries the item's sha. The roster is learned from the evidence and **remembered in
+KV state**: once a host has published deploy evidence it stays rostered, so a dead
+producer reads unknown rather than silently shrinking the fleet (host retirement is
+deliberate state surgery — the runbook has it). It is deliberately *not* the `deploy_*`
+Gatus namespace: that also carries the forge-gate probes (`deploy_forge-gate-*`), which
+are checks, not hosts — the first cut rostered them, read them as evidence-less hosts,
+and parked its own landing (caught live within two ticks, 2026-08-12).
+Accounted-not-blocking: ADR-0021-staged-at-sha and asleep-on-cache count as
 converged. The soak clock anchors at `converged_at` — the tick that proves the last host —
 and the §4 probe bar counts only greens after it (a green between merge and pod swap
 proved the *old* pod). Foreign landings hold the same bar, which retires the
