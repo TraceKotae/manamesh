@@ -244,18 +244,35 @@ The rules, each one bought by a live sighting:
   detached nodes, the browser skipped the width transition on insert, and every
   bar spawned at its glide TARGET ("renovate at almost complete while reading
   1/6 min"). Never re-insert a node whose transition is running.
-- **The LANDING is its own strip** — `gate ✓ · estate · soak` — the delivery
-  tail of the sha the estate is swallowing. Pull and apply are sub-poll events
-  on the poke lane (modules/deploy-poke.nix), so `estate` is a BINARY cell:
-  lit when this box runs the sha, pulsing in the short gap, red on quarantine
-  (`journalctl deploy-apply` in the note) — and a pull genuinely overdue
-  (> 2 min behind the FF: a dead poke) warns in words with the 30-min fallback
-  tick, never a crawl toward an invented denominator. Only the soak fills: an
-  inflight MR against its own `soak_min`, a hand-merge against the flow's flat
-  5 (ADR-0069), starting at the LATER of the KV stamp and the session's settle
-  clock (the 15/13 sighting) — and once past its denominator the note says
-  `soaked · verifying at the next train tick`, because the estate is fine and
-  only the train's bookkeeping is pending.
+- **The LANDING is its own strip** — `gate ✓ · estate · soak · verify` — the
+  delivery tail of the sha the estate is swallowing. Pull and apply are
+  sub-poll events on the poke lane (modules/deploy-poke.nix), so `estate` is a
+  BINARY cell: lit when this box runs the sha, pulsing in the short gap, red on
+  quarantine (`journalctl deploy-apply` in the note) — and a pull genuinely
+  overdue (> 2 min behind the FF: a dead poke) warns in words with the 30-min
+  fallback tick, never a crawl toward an invented denominator. The soak fills:
+  an inflight MR against its own `soak_min`, a hand-merge against the flow's
+  flat 5 (ADR-0069), starting at the LATER of the KV stamp and the session's
+  settle clock (the 15/13 sighting).
+- **The VERIFY station is the honest tail** ([[hub-ci-done-strips]]): a soaked
+  bar used to sit at a silent 100% for up to ~30 min while the drain flag
+  waited for the tick. The fourth cell waits through the soak, then GLIDES
+  from soak-complete toward the next merge-capable tick (`nextTrainRun`, dark
+  hours included), note `soaked · verifying ~HH:MM`; a tick that passes
+  without the landed event goes full + pulsing and the note names the missed
+  tick. Train stopped, or Kestra dark → NO cell, words instead — a bar
+  gliding toward a tick that cannot come is the empty-hopper lie in new
+  clothes. Its completion is the landed fold, never the cell itself.
+- **A finished pipeline holds a ~3-min DONE LAP** (ci-stats v4 `recent`,
+  [[hub-ci-done-strips]] — "jobs sometimes land on the dash already 100%
+  done"): same strip key as the live walk, so the watched cells complete IN
+  PLACE — filled with the whispered `--ok-rest` green (the first green on any
+  cell, and it must not outshout live work), note flipped to `✓ passed ·
+  HH:MM`; a wall that never saw the walk draws one full green cell. A failed
+  pipeline draws its red lap the same way. The producer already judged the
+  page: canceled never ships, a red buried by a newer pipeline on its ref
+  never ships (the Renovate-rebase respawn guard), and the delivery gate ref
+  never ships — the gate/red-gate strips own it.
 - **Double occupancy is two strips.** The newer merge's gate strip above the
   older sha's landing strip — no wagon choreography, no monotone pass, and the
   identity question answers itself.
@@ -265,9 +282,11 @@ The rules, each one bought by a live sighting:
 - **The train's own state is ONE engraved line** above the strips: red
   `train stopped · clear the KV flag`; `train draining · N in hopper · next
   merge HH:MM` (the merge-capable tick — UTC hours 2–6 skipped, floored past an
-  active soak); `train draining · discovering` while Renovate runs with nothing
-  eligible yet. A feeder must never animate toward a merge with an empty hopper
-  — the "0 hopper moving towards merge" sighting.
+  active soak); `train draining · verifying prior landing ~HH:MM` when the
+  hopper is empty but a soaked landing awaits its tick (the drain flag is
+  bookkeeping then, not pending cargo); `train draining · discovering` while
+  Renovate runs with nothing eligible yet. A feeder must never animate toward
+  a merge with an empty hopper — the "0 hopper moving towards merge" sighting.
 
 The walk stays **sha-keyed** and the model PURE (`(payload, mem) → model`, one
 sessionStorage record: the sha→first-seen settle clocks with their baseline

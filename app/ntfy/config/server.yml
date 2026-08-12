@@ -38,12 +38,15 @@ auth-default-access: "read-write"
 #     timer degradation the pokes exist to remove — so the cap sits far above any real
 #     payload (a one-commit push measured 3171 B; a pipeline event on a ~10-job gate is
 #     ~25K worst-realistic, giving ~5x margin);
-#   * past ~126K a message cannot reach an exec-style subscriber anyway: `ntfy subscribe
-#     <topic> <cmd>` passes $NTFY_MESSAGE *and* $NTFY_RAW as env vars, and Linux caps a
-#     single env string at 128KiB (MAX_ARG_STRLEN; measured 2026-08-12: 126K execs fine,
-#     131.5K is E2BIG). That failure is CLIENT-side only — the message still publishes
-#     (the hook stays healthy), one poke exec dies, the fallback timer covers — so server
-#     acceptance past the cliff buys nothing.
+#   * past ~64K a message cannot reach an exec-style subscriber anyway — measured LIVE
+#     2026-08-12 on manamesh-ci-poke: 50K delivered + exec'd, 70K and 100K published (200)
+#     but the ntfy CLI dropped them without a log line and the subscription carried on
+#     (its stream scanner's buffer, sitting in FRONT of the kernel's 128KiB-per-env-string
+#     exec cap, which was measured separately: 126K execs, 131.5K is E2BIG). That failure
+#     is CLIENT-side only — the message still publishes (the hook stays healthy), one poke
+#     is lost, the fallback timer covers — so server acceptance past the cliff buys
+#     nothing, and GitLab's realistic ~25K payloads keep ~2.5x margin under the REAL 64K
+#     ceiling.
 # The docs' FCM/APNS >4K warning is the relay path, unused here (no upstream-base-url;
 # the phone subscribes directly). Cost of the raise: a slightly larger rolling 12h cache.
 message-size-limit: "128K"

@@ -496,12 +496,83 @@ def scenario_carryover(fx):
     return fx
 
 
+def scenario_done(fx):
+    """Done laps ([[hub-ci-done-strips]]): poll 1 shows manamesh's image build
+    mid-walk; after the flip the same pipeline id arrives in `recent` as
+    success — the SAME strip key, so the watched cells must complete in place
+    (whispered green, note flips to the verdict) and hold a ~3 min lap.
+    edgewalk carries a fresh red lap throughout (no walk seen: one failed
+    cell). The gate ref never appears in `recent` — producer-suppressed."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": False, "draining": False, "last_tick": _now() - 120}
+    walk = {"iid": 199, "id": 1050, "ref": "main", "sha": "d" * 40,
+            "source": "push", "status": "running", "url": "https://g/x",
+            "since": _now() - 4 * 60, "stages": [
+                _stage("prepare", "done", 1, 1),
+                _stage("build", "on", 0, 2,
+                       {"name": "build-whisper", "since": _now() - 200,
+                        "typical_s": 240}),
+                _stage("push", "wait", 0, 2)]}
+    fail_lap = {"iid": 84, "id": 2201, "ref": "renovate/zigbee2mqtt",
+                "sha": "e" * 40, "source": "push", "status": "failed",
+                "url": "https://g/x", "at": _now() - 45}
+    host["ci"] = {"gitlab": [
+        {**idle_row("manamesh"), "running": [walk], "recent": []},
+        {**idle_row("edgewalk"), "recent": [fail_lap]},
+        forge_row()]}
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    _pull_timer(host)
+    host2 = copy.deepcopy(host)
+    host2["ci"]["gitlab"][0]["running"] = []
+    host2["ci"]["gitlab"][0]["recent"] = [
+        {"iid": 199, "id": 1050, "ref": "main", "sha": "d" * 40,
+         "source": "push", "status": "success", "url": "https://g/x",
+         "at": _now() + 8}]
+    fx["_host2"] = host2
+    fx["_flip_after"] = 2
+    return fx
+
+
+def scenario_verify(fx):
+    """The verify station mid-glide: !91's soak completed SECONDS ago (at is
+    pinned 5m10s back so the next merge-capable tick is almost surely still
+    ahead), the drain flag still up — the fourth cell glides from
+    soak-complete toward the tick (the REAL clock: nextTrainRun mirrors
+    update-train.yaml, so during UTC 02-07 the tick sits hours out), and the
+    train line says verifying, never awaiting-cargo (the despawn sighting)."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": False, "draining": True, "last_tick": _now() - 40,
+        "inflight": {"pr": 91, "soak_min": 5, "at": _now() - 5 * 60 - 10,
+                     "title": "chore(deps): update ghcr.io/arabcoders/ytptube "
+                              "docker tag to v2.6.7"}}
+    host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
+                             forge_row()]}
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    _pull_timer(host)
+    return fx
+
+
+def scenario_tickpassed(fx):
+    """The verify cell's alarm face: soaked twenty minutes ago, so the tick
+    that should have verified is long past — full + pulsing, the note names
+    the missed tick. (Inside UTC 02-07 the walk returns a future tick and this
+    legitimately renders as a very long glide instead.)"""
+    fx = scenario_verify(fx)
+    fx["host"]["kestra_jobs"]["train"]["inflight"]["at"] = _now() - 25 * 60
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "train": scenario_train, "ci": scenario_ci,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "handmerge": scenario_handmerge, "landed": scenario_landed,
              "lap": scenario_lap, "waiting": scenario_waiting,
              "carryover": scenario_carryover, "recording": scenario_recording,
-             "bots": scenario_bots}
+             "bots": scenario_bots, "done": scenario_done,
+             "verify": scenario_verify, "tickpassed": scenario_tickpassed}
 
 
 # ---------------------------------------------------------------- server

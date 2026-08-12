@@ -586,6 +586,9 @@ const EXCEPTION_CAP = 3;
 // should disappear"). The applied sha keeps its permanent home on the ledger.
 const LANDED_WARM_S = 10 * 60;
 const DEFAULT_SOAK_S = 5 * 60;   // the flat t1 class (ADR-0069; update-train.yaml SOAK_TABLE)
+// A finished pipeline holds its ✓/red lap this long ([[hub-ci-done-strips]]) —
+// long enough to be seen from the sofa, short enough that the zone stays "now".
+const DONE_LAP_S = 3 * 60;
 // The poke lane lands a pull within seconds of the FF; deploy ahead of applied
 // for longer than this is a dead poke, and the landing strip says so in words.
 const PULL_OVERDUE_S = 120;
@@ -597,12 +600,16 @@ const PULL_OVERDUE_S = 120;
 //             every reboot invents a fresh soak (the `waiting` scenario, 2026-08-04)
 //   behindAt: when deploy first ran ahead of applied, by our own watching — the
 //             overdue-pull clock (hoststats ships states, never since-when)
+//   pipes:    pipeline id -> stage names last seen on its LIVE walk, so a done lap
+//             can complete the engraved cells in place ([[hub-ci-done-strips]])
+//   done:     pipeline id -> epoch this session first saw it FINISHED (the lap clock)
 function loadMem() {
   try {
     const m = JSON.parse(sessionStorage.getItem("forgeMem") || "{}");
     return { seen: m.seen || {}, baseline: m.baseline ?? null,
-             behindAt: m.behindAt ?? null };
-  } catch { return { seen: {}, baseline: null, behindAt: null }; }
+             behindAt: m.behindAt ?? null,
+             pipes: m.pipes || {}, done: m.done || {} };
+  } catch { return { seen: {}, baseline: null, behindAt: null, pipes: {}, done: {} }; }
 }
 function saveMem(mem) {
   try { sessionStorage.setItem("forgeMem", JSON.stringify(mem)); } catch { /* private mode */ }
@@ -737,6 +744,11 @@ function forgeModel(d, mem) {
 
   const pipeStrip = (r, label) => {
     const queued = QUEUED.includes(r.status);
+    // Remember the walk's engraved stations while we can see them: the done lap
+    // completes THESE cells in place once the pipeline finishes.
+    if (r.id != null && r.stages?.length) {
+      mem.pipes[r.id] = r.stages.map((s) => s.name);
+    }
     return { key: `p${r.id ?? `${label}-${r.iid}`}`, label,
       cls: queued ? "queued" : "",
       cells: r.stages?.length ? cells(r.stages)
@@ -774,6 +786,38 @@ function forgeModel(d, mem) {
     }
   }
   strips.push(...others.filter((s) => !s.cls), ...others.filter((s) => s.cls));
+
+  // -- done laps ([[hub-ci-done-strips]]): ci-stats v4 ships `recent` — finished
+  // pipelines, already judged (no canceled, no buried reds, never the gate ref).
+  // Same strip key as the live walk, so the persistent DOM node completes IN
+  // PLACE: cells the session watched fill to a whispered green, the note flips to
+  // the verdict. The lap clock is OURS (first-seen-finished), not the collector's
+  // — a wall waking mid-window must still grant a full lap.
+  const liveIds = new Set(rows.flatMap((p) => (p.running ?? []).map((r) => r.id)));
+  for (const p of rows) {
+    for (const r of p.recent ?? []) {
+      if (r.id == null || liveIds.has(r.id)) continue;
+      if (mem.done[r.id] == null) mem.done[r.id] = now;
+      if (now - mem.done[r.id] > DONE_LAP_S) continue;
+      const ok = r.status === "success";
+      const names = mem.pipes[r.id] ?? [];
+      strips.push({ key: `p${r.id}`, label: `${p.project} · ${refPretty(r)}`,
+        cls: ok ? "done" : "bad",
+        cells: ok
+          ? (names.length ? names : ["done"]).map((n) => ({ name: n, st: "ok" }))
+          : [{ name: "failed", st: "bad" }],
+        note: ok ? `✓ passed · ${fmtT(r.at)}`
+          : `failed #${r.iid ?? "?"} · ${fmtT(r.at)}` });
+    }
+  }
+  // The lap clocks and remembered walks would otherwise grow one key per pipeline
+  // forever — sessionStorage is small and the ids never recur.
+  for (const [id, at] of Object.entries(mem.done)) {
+    if (now - at > 2 * DONE_LAP_S) { delete mem.done[id]; delete mem.pipes[id]; }
+  }
+  for (const id of Object.keys(mem.pipes)) {
+    if (!liveIds.has(Number(id)) && mem.done[id] == null) delete mem.pipes[id];
+  }
 
   // -- the recording story ([[recording-story-wall]]): one strip per in-flight
   // session — the pipe device: fixed engraved stations, full = complete. The
@@ -868,6 +912,7 @@ function forgeModel(d, mem) {
       const m = inflight.at ? mins(inflight.at) : 0;
       soak = { fill: Math.min(100, (m / soakMin) * 100),
         eta: inflight.at ? inflight.at + soakMin * 60 : undefined,
+        soaked: m >= soakMin, verifiable: true,
         note: m < soakMin ? `soak ${Math.floor(m)} / ${soakMin} min`
           : "soaked · verifying at the next train tick" };
       landingLabel = `!${inflight.pr} ${trainTitle(inflight.title)}`;
@@ -880,6 +925,7 @@ function forgeModel(d, mem) {
       const m = mins(at);
       soak = { fill: Math.min(100, (m / (DEFAULT_SOAK_S / 60)) * 100),
         eta: at + DEFAULT_SOAK_S,
+        soaked: m >= DEFAULT_SOAK_S / 60, verifiable: true,
         note: m < DEFAULT_SOAK_S / 60
           ? `soak ${Math.floor(m)} / ${DEFAULT_SOAK_S / 60} min`
           : "soaked · verifying at the next train tick" };
@@ -896,6 +942,40 @@ function forgeModel(d, mem) {
       landingLabel = `${shortSha(applied) ?? "?"} · landed`;
     }
   }
+  // -- the verify station ([[hub-ci-done-strips]]): the honest tail of the walk.
+  // A soaked bar used to sit at a silent 100% for up to ~30 min — the drain flag
+  // legitimately stays up until the train's tick verifies the landing, but the
+  // wall read it as pending cargo. The fourth cell waits through the soak, then
+  // GLIDES from soak-complete toward the next merge-capable tick (nextTrainRun —
+  // dark hours and anchors included); tick passed without the landed event =
+  // full + pulsing. Train stopped, or kestra dark → NO cell, words instead: a
+  // bar gliding toward a tick that cannot come is the empty-hopper lie in new
+  // clothes. Completion is the landed line (the existing fold), never this cell.
+  let verifyTick = null, verifyPassed = false, verifyCell = null;
+  if (soak?.verifiable && train && !train.stop) {
+    verifyTick = nextTrainRun(!!train.draining, soak.eta ?? now);
+    if (!soak.soaked) {
+      verifyCell = { name: "verify", st: "wait" };
+    } else if (verifyTick != null && now >= verifyTick) {
+      verifyPassed = true;
+      // fill 100, NOT the indet sweep: "should have completed, hasn't" is the
+      // recording pipeline's full-and-pulsing face, never "progress unknown".
+      verifyCell = { name: "verify", st: "on", fill: 100 };
+    } else if (verifyTick != null) {
+      const from = soak.eta ?? now;
+      verifyCell = { name: "verify", st: "on",
+        fill: Math.min(100, Math.max(0,
+          (100 * (now - from)) / Math.max(1, verifyTick - from))),
+        eta: verifyTick, cap: 100 };
+    }
+  }
+  if (soak?.soaked) {
+    if (train?.stop) soak.note = "soaked · train stopped";
+    else if (verifyPassed) soak.note = `soaked · tick ${fmtT(verifyTick)} passed`;
+    else if (verifyCell && verifyTick != null) {
+      soak.note = `soaked · verifying ~${fmtT(verifyTick)}`;
+    }
+  }
   const behindLong = behindPull && mem.behindAt != null
     && now - mem.behindAt > PULL_OVERDUE_S;
   if (dep.quarantined || applying || behindPull || soak) {
@@ -910,7 +990,8 @@ function forgeModel(d, mem) {
       label: dep.quarantined
         ? `${shortSha(dep.quarantined) ?? "?"} · quarantined`
         : landingLabel ?? `${shortSha(deploySha ?? applied) ?? "?"} · landing`,
-      cells: [{ name: "gate", st: "done" }, estate, soakCell],
+      cells: [{ name: "gate", st: "done" }, estate, soakCell,
+        ...(verifyCell ? [verifyCell] : [])],
       note: dep.quarantined ? "journalctl deploy-apply"
         : soak ? soak.note
         : applying ? "applying"
@@ -930,6 +1011,11 @@ function forgeModel(d, mem) {
       const next = nextTrainRun(true, soak?.eta ? Math.max(now, soak.eta) : now);
       trainLine = { cls: "", text: `train draining · ${queue} in hopper`
         + (next ? ` · next merge ${fmtT(next)}` : "") };
+    } else if (soak?.soaked && verifyTick != null) {
+      // The drain flag up with an empty hopper during a soaked landing is not
+      // pending cargo — it is the tick's verification the flag is waiting for.
+      trainLine = { cls: "", text: "train draining · verifying prior landing"
+        + (verifyPassed ? ` · tick ${fmtT(verifyTick)} passed` : ` ~${fmtT(verifyTick)}`) };
     } else {
       trainLine = { cls: "", text: renovating
         ? "train draining · discovering" : "train draining · awaiting cargo" };
@@ -1018,7 +1104,7 @@ function setLoad(f, seg, glide, nowS) {
     return;
   }
   const live = st === "on" || st === "wait";
-  const width = st === "done" || st === "bad" ? 100
+  const width = st === "done" || st === "bad" || st === "ok" ? 100
     : live ? Math.max(0, Math.min(100, seg.fill ?? 0)) : 0;
   f.style.transition = "none";
   f.style.width = `${width}%`;

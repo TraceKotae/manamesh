@@ -92,7 +92,15 @@ from datetime import datetime, timezone
 # plus the train's hopper (lane by BRANCH SHAPE, the step-6 shape: the forge's bot
 # author is an opaque project_1_bot_… string, branch prefixes are declared in
 # renovate.json/pin-bot and stable).
-SCHEMA = "ci-stats/v3"
+#
+# v4 (2026-08-12, [[hub-ci-done-strips]]): every project row carries `recent` —
+# finished pipelines from the last RECENT_WINDOW_S out of the pipelines page already
+# fetched (zero extra calls), so the wall can hold a done/failed lap instead of
+# despawning a strip the moment it completes. Suppression is the producer's job
+# (parse_pipelines docstring): canceled/skipped never ship, a red row buried by a
+# newer pipeline on its ref never ships, and the delivery gate ref never ships at
+# all — the gate/red-gate strips own it.
+SCHEMA = "ci-stats/v4"
 
 TIMEOUT = 20
 
@@ -108,6 +116,11 @@ LIVE_PIPELINE = ("running", "pending", "created", "waiting_for_resource", "prepa
 # `main` among them. Only `delivery` projects pay for the bigger page.
 PIPELINES_PER_PAGE = 10
 DELIVERY_PIPELINES_PER_PAGE = 30
+# A finished pipeline is news for this long (v4 `recent`); the wall's lap is shorter
+# (~3 min) and page-side — this window only bounds what rides the wire, and the cap
+# bounds a pathological page (a mass-cancel spree) the same way QUEUE_MRS_CAP does.
+RECENT_WINDOW_S = 600
+RECENT_CAP = 6
 # Under this many green samples the median is a guess from one lucky run, so the wall
 # gets None and shows elapsed alone rather than an invented denominator.
 GATE_MIN_SAMPLES = 3
@@ -261,8 +274,9 @@ def b64_env(name: str) -> str:
 # ---------------------------------------------------------------- gitlab
 
 
-def parse_pipelines(payload: list) -> dict:
-    """pipelines -> {running: [...], last: {...}}.
+def parse_pipelines(payload: list, now: int | None = None,
+                    exclude_ref: str | None = None) -> dict:
+    """pipelines -> {running: [...], last: {...}, recent: [...]}.
 
     `running` covers everything not finished (LIVE_PIPELINE). `last` is the newest
     FINISHED pipeline, which is what "did the last image build pass" means; a pipeline
@@ -272,17 +286,50 @@ def parse_pipelines(payload: list) -> dict:
     needs it, and `iid` cannot reconstruct it), `sha` (the wall keys a walk on the
     commit, not the pipeline) and `source` (a `trigger`/`web` pipeline on `main` is a
     Renovate session, not a merge being verified — the wall must not read it as one).
+
+    v4: `recent` — finished pipelines from the last RECENT_WINDOW_S, the wall's
+    done/failed laps ([[hub-ci-done-strips]]). Emitted only when `now` is given (the
+    collect site's clock); to a reader, an absent key is simply "no laps". Judgments,
+    parse_gate's precedents re-applied:
+
+    * `canceled`/`skipped` never ship — a human changing their mind is not news.
+    * only the NEWEST finished row per ref ships — two greens on one ref are one fact
+      (the page is newest-first, so "newer" == already walked).
+    * a NON-green row is additionally buried by a newer pipeline of ANY status on its
+      ref, live rows included — the Renovate-rebase respawn guard: GitLab spells an
+      auto-canceled rebase `failed` (Daniel's sighting, 2026-08-12), and the respawned
+      pipeline is the same intent, so the corpse must not draw a red lap beside it.
+    * `exclude_ref` (the delivery gate ref) never ships — the gate/red-gate strips own
+      that ref's whole story, and a `recent` twin would double-render.
     """
-    running, last = [], None
+    running, last, recent = [], None, []
+    seen_any, seen_done = set(), set()
     for p in payload:
-        row = {"iid": p.get("iid"), "id": p.get("id"), "ref": p.get("ref"),
+        ref = p.get("ref")
+        status = p.get("status")
+        row = {"iid": p.get("iid"), "id": p.get("id"), "ref": ref,
                "sha": p.get("sha"), "source": p.get("source"),
-               "status": p.get("status"), "url": p.get("web_url")}
-        if p.get("status") in LIVE_PIPELINE:
+               "status": status, "url": p.get("web_url")}
+        if status in LIVE_PIPELINE:
             running.append({**row, "since": _epoch(p.get("created_at"))})
-        elif last is None and p.get("status") != "skipped":
+            seen_any.add(ref)
+            continue
+        if last is None and status != "skipped":
             last = {**row, "at": _epoch(p.get("updated_at") or p.get("created_at"))}
-    return {"running": running, "last": last}
+        at = _epoch(p.get("updated_at") or p.get("created_at"))
+        if (now is not None and at is not None and now - at <= RECENT_WINDOW_S
+                and len(recent) < RECENT_CAP
+                and status not in ("canceled", "skipped")
+                and ref != exclude_ref
+                and ref not in seen_done
+                and not (status != "success" and ref in seen_any)):
+            recent.append({**row, "at": at})
+        seen_any.add(ref)
+        seen_done.add(ref)
+    out = {"running": running, "last": last}
+    if now is not None:
+        out["recent"] = recent
+    return out
 
 
 def parse_gate(payload: list, ref: str, now: int) -> dict:
@@ -635,12 +682,18 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
                 pipelines = _get_json(
                     f"{pbase}/api/v4/projects/{pid}/pipelines?per_page={per_page}",
                     head, cond)
-                entry.update(parse_pipelines(pipelines))
+                entry.update(parse_pipelines(
+                    pipelines, now, gate_ref if delivery else None))
                 if delivery:
                     entry.update(parse_gate(pipelines, gate_ref, now))
             except NotModified:
                 entry["running"] = was.get("running", [])
                 entry["last"] = was.get("last")
+                # v4: like `failing` below, the window is re-applied to carried rows —
+                # a quiet project's ETag never changes, so nothing else would age a
+                # lap out and the wall would hold a "✓ passed" forever.
+                entry["recent"] = [r for r in was.get("recent", [])
+                                   if now - (r.get("at") or 0) <= RECENT_WINDOW_S]
                 if delivery:
                     # ⭐ The window is re-applied to carried rows rather than copied.
                     # `failing` is "red in the last 12 h", and a project quiet for

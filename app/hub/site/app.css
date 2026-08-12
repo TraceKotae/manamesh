@@ -308,6 +308,10 @@ body {
 .cibody i { display: block; height: 100%; width: 0; background: var(--live); }
 .cistage.done .cibody i { width: 100%; }
 .cistage.on .cibody i { background: var(--ink-2); }
+/* A done lap's completed cell ([[hub-ci-done-strips]]): the first green on any
+   cell, and it WHISPERS — the resting ok, not the probe ok (Daniel: "including
+   green color"; a wall of bright green would outshout the live work). */
+.cistage.ok .cibody i { width: 100%; background: var(--ok-rest); }
 .cistage.bad .cibody { border-color: var(--alarm); }
 .cistage.bad .cibody i { background: var(--alarm); width: 100%; }
 .ciname { text-align: center; font-family: var(--legend); font-weight: 600;
@@ -327,6 +331,11 @@ body {
 .strip.queued .cibody, .strip.queued .ciname { opacity: .55; }
 .strip.bad .plabel, .strip.bad .cinote { color: var(--alarm); }
 .strip.warn .plabel, .strip.warn .cinote { color: var(--warn); }
+/* A finished lap recedes like queued work — done is a fact, not motion — and its
+   verdict note takes the same whispered green as its cells. */
+.strip.done .plabel { color: var(--dim); }
+.strip.done .cibody, .strip.done .ciname { opacity: .7; }
+.strip.done .cinote { color: var(--ok-rest); }
 
 /* ── plain data rows: facts lines, talkers, hardware ──────────────────────── */
 .facts { font-family: var(--mono); font-size: 12px; color: var(--dim); }

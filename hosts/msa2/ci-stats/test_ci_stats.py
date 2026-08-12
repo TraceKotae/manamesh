@@ -264,6 +264,79 @@ class TestPipelines(unittest.TestCase):
         self.assertEqual(row["source"], "push")
 
 
+class TestRecent(unittest.TestCase):
+    """parse_pipelines' v4 `recent` — the wall's done/failed laps
+    ([[hub-ci-done-strips]]). The rules are parse_gate's judgments re-applied to
+    EVERY ref, plus the no-double rule for the delivery gate ref."""
+
+    def test_a_fresh_green_ships_and_an_old_one_is_history(self):
+        """The window bounds the wire: pl() is 400 s before NOW (inside), the old row
+        far outside RECENT_WINDOW_S."""
+        got = cs.parse_pipelines([pl(9, "success", ref="mr/9"),
+                                  pl(3, "success", ref="mr/3",
+                                     updated="2026-08-01T00:00:00Z")], NOW)
+        self.assertEqual([r["iid"] for r in got["recent"]], [9])
+
+    def test_without_a_clock_the_key_is_absent_not_empty(self):
+        """v3 callers (and carried snapshots) read by presence — absent means
+        "no laps", never a fabricated empty list from a judgment that never ran."""
+        self.assertNotIn("recent", cs.parse_pipelines([pl(9, "success")]))
+
+    def test_canceled_one_l_never_ships(self):
+        """parse_gate's spelling lesson holds here too: GitLab spells it `canceled`,
+        and a human changing their mind is not news for the wall."""
+        got = cs.parse_pipelines([pl(9, "canceled", ref="mr/9")], NOW)
+        self.assertEqual(got["recent"], [])
+
+    def test_a_failed_row_buried_by_a_newer_pipeline_on_its_ref_never_ships(self):
+        """⭐ The Renovate-rebase respawn guard (Daniel's sighting): GitLab spells an
+        auto-canceled rebase `failed`, and the respawn — finished OR still running —
+        is the same intent, so the corpse must not draw a red lap beside it."""
+        got = cs.parse_pipelines([pl(9, "success", ref="renovate/x"),
+                                  pl(8, "failed", ref="renovate/x")], NOW)
+        self.assertEqual([r["iid"] for r in got["recent"]], [9])
+        got = cs.parse_pipelines([pl(9, "running", ref="renovate/x"),
+                                  pl(8, "failed", ref="renovate/x")], NOW)
+        self.assertEqual(got["recent"], [])
+
+    def test_a_fresh_failed_row_with_no_successor_ships_red(self):
+        got = cs.parse_pipelines([pl(8, "failed", ref="mr/8")], NOW)
+        self.assertEqual([(r["iid"], r["status"]) for r in got["recent"]],
+                         [(8, "failed")])
+
+    def test_only_the_newest_finished_row_per_ref_ships(self):
+        """Two greens on one ref are one fact — the newest."""
+        got = cs.parse_pipelines([pl(9, "success", ref="mr/9"),
+                                  pl(8, "success", ref="mr/9")], NOW)
+        self.assertEqual([r["iid"] for r in got["recent"]], [9])
+
+    def test_the_delivery_gate_ref_never_ships(self):
+        """The no-double rule: the gate/red-gate strips own the gate ref's whole
+        story; a `recent` twin on the same wall would render it twice."""
+        got = cs.parse_pipelines([pl(9, "success", ref="main"),
+                                  pl(8, "success", ref="mr/8")],
+                                 NOW, exclude_ref="main")
+        self.assertEqual([r["iid"] for r in got["recent"]], [8])
+
+    def test_a_success_behind_a_newer_live_walk_on_its_ref_still_ships(self):
+        """Suppression-by-live is for red rows only: a green lap beside the ref's
+        fresh walk is completion plus new work, not a duplicate."""
+        got = cs.parse_pipelines([pl(9, "running", ref="mr/9"),
+                                  pl(8, "success", ref="mr/9")], NOW)
+        self.assertEqual([r["iid"] for r in got["recent"]], [8])
+
+    def test_the_cap_bounds_a_mass_cancel_spree(self):
+        payload = [pl(i, "success", ref=f"mr/{i}") for i in range(20, 8, -1)]
+        got = cs.parse_pipelines(payload, NOW)
+        self.assertEqual(len(got["recent"]), cs.RECENT_CAP)
+
+    def test_rows_carry_identity_and_a_timestamp(self):
+        r = cs.parse_pipelines([pl(9, "success", ref="mr/9")], NOW)["recent"][0]
+        self.assertEqual((r["id"], r["ref"], r["sha"][:6], r["source"]),
+                         (909, "mr/9", "sha009", "push"))
+        self.assertEqual(r["at"], 1785690000)
+
+
 class TestStages(unittest.TestCase):
     """parse_stages — one pipeline's jobs become the wall's cells. Every pin here is a
     way a stage bar could lie: a soft-failed note-poster reading as a red gate, a
@@ -491,7 +564,7 @@ class TestSnapshotShape(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GITLAB_PROJECTS": "[]"}, clear=True):
             snap = cs.snapshot()
         self.assertNotIn("github", snap)
-        self.assertEqual(snap["schema"], "ci-stats/v3")
+        self.assertEqual(snap["schema"], "ci-stats/v4")
 
     def test_the_delivery_flag_reaches_the_wire(self):
         """v3: the wall finds the delivery row BY flag (forge-wall-stats's own brief) —
