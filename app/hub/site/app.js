@@ -1009,11 +1009,17 @@ function exceptionRows(d, train, rows, forgeRow) {
 // the house motion media query, so the viewer's choice is honoured in JS.
 function setLoad(f, seg, glide, nowS) {
   const st = seg.st;
+  // Active with no honest numerator ("active, progress unknown"): the CSS sweep
+  // owns this bar (.cistage.on.indet), so no inline width may be left behind —
+  // it would override the sweep AND the reduced-motion fallback.
+  if (st === "on" && seg.fill == null) {
+    f.style.transition = "none";
+    f.style.width = "";
+    return;
+  }
   const live = st === "on" || st === "wait";
   const width = st === "done" || st === "bad" ? 100
-    : live ? (seg.fill != null
-      ? Math.max(0, Math.min(100, seg.fill)) : (st === "on" ? 100 : 0))
-      : 0;
+    : live ? Math.max(0, Math.min(100, seg.fill ?? 0)) : 0;
   f.style.transition = "none";
   f.style.width = `${width}%`;
   if (glide && live && seg.eta > nowS && (seg.cap ?? 100) > width) {
@@ -1081,7 +1087,9 @@ function renderStrips(strips) {
     }
     s.cells.forEach((c, j) => {
       const cell = cellsBox.children[j];
-      cell.className = `cistage ${c.st === "rest" ? "wait" : c.st}`;
+      const st = c.st === "rest" ? "wait" : c.st;
+      // `indet` = active with no fill to claim: the sweep, not a full bar.
+      cell.className = `cistage ${st}${st === "on" && c.fill == null ? " indet" : ""}`;
       cell.querySelector(".ciname").textContent = c.name;
       setLoad(cell.querySelector("i"), c, glide, nowS);
     });

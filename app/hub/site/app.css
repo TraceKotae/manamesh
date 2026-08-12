@@ -288,13 +288,19 @@ body {
 .trainline::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
 .trainline.bad { color: var(--alarm); }
 .strips { display: flex; flex-direction: column; gap: 20px; }
-.strip { display: grid; grid-template-columns: 230px 1fr auto; gap: 18px;
-         align-items: start; }
-.plabel { font-family: var(--legend); font-weight: 600; font-size: 13px;
+/* Label over its mono status line on the LEFT, cells owning the full lane to the
+   right edge (Daniel 2026-08-12: with the note as a right-hand column, its
+   per-strip width left every cells-lane ending at a different x — strips read
+   as misaligned). Two named rows, one shared column edge: every strip's cells
+   now start and end flush. */
+.strip { display: grid; grid-template-columns: 280px 1fr; gap: 2px 18px;
+         grid-template-areas: "label cells" "note cells"; align-items: start; }
+.plabel { grid-area: label;
+          font-family: var(--legend); font-weight: 600; font-size: 13px;
           letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2);
-          padding-top: 9px; overflow: hidden; text-overflow: ellipsis;
+          overflow: hidden; text-overflow: ellipsis;
           white-space: nowrap; }
-.cistrip { display: flex; gap: 10px; min-width: 0; }
+.cistrip { grid-area: cells; display: flex; gap: 10px; min-width: 0; }
 .cistage { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column;
            gap: 7px; }
 .cibody { height: 34px; background: var(--well); border: 1.2px solid var(--rule);
@@ -310,8 +316,12 @@ body {
           white-space: nowrap; }
 .cistage.on .ciname { color: var(--ink); }
 .cistage.bad .ciname { color: var(--alarm); }
-.cinote { font-family: var(--mono); font-size: 12px; color: var(--dim);
-          text-align: right; white-space: nowrap; padding-top: 10px; }
+/* The note WRAPS rather than truncates: it carries facts with no other home on
+   the wall (the usage-gate's reset clock, the overdue-pull fallback tick), and
+   at 280px an ellipsis was eating exactly those. Two lines still sit shorter
+   than the cells beside them. */
+.cinote { grid-area: note; font-family: var(--mono); font-size: 12px;
+          color: var(--dim); overflow-wrap: break-word; min-width: 0; }
 /* Queued: a fact, not motion — the whole strip recedes and nothing pulses. */
 .strip.queued .plabel, .strip.queued .cinote { color: var(--dim); }
 .strip.queued .cibody, .strip.queued .ciname { opacity: .55; }
@@ -550,9 +560,19 @@ html.nocursor, html.nocursor * { cursor: none; }
   /* The active stage cell is the one place a strip moves — same law as the
      job pulse: motion says "being worked on right now", never a hue. */
   .cistage.on .cibody i { animation: segpulse 1.8s ease-in-out infinite; }
+  /* Active with NO honest numerator (no norm, no counted work): a soft segment
+     sweeps the cell instead of a full pulsing bar — on the pipe device full
+     means "walk complete", and an unknown must not wear a finished station's
+     shape (Daniel 2026-08-12). The width lives HERE, not inline: setLoad leaves
+     these bars unstyled so the reduced-motion fallback below can own them —
+     an inline 28% would survive into that branch and read as real progress. */
+  .cistage.on.indet .cibody i { width: 28%;
+                                animation: sweep 2.4s ease-in-out infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
   .arc { transition: none; }
+  /* No motion allowed, no fraction known: the old quiet full bar, dimmed. */
+  .cistage.on.indet .cibody i { width: 100%; opacity: .5; }
 }
 @keyframes pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
@@ -561,6 +581,13 @@ html.nocursor, html.nocursor * { cursor: none; }
 @keyframes segpulse {
   0%, 100% { opacity: .9; }
   50%      { opacity: .3; }
+}
+/* The segment is 28% of its cell, so crossing the whole cell edge-to-edge is
+   -100% -> 100/28 ≈ 360% of its own width; .cibody's overflow:hidden clips the
+   entry and the exit. One direction only — a bounce reads as a scanner. */
+@keyframes sweep {
+  from { transform: translateX(-100%); }
+  to   { transform: translateX(360%); }
 }
 
 /* ── narrow: phone / nixmain window. The band unstacks first. ─────────────── */
@@ -583,8 +610,8 @@ html.nocursor, html.nocursor * { cursor: none; }
   .spine { padding: 14px 18px 11px; }
   /* A strip stacks at arm's length: the label rides above its cells, the mono
      note steps off — the cells themselves are the reading. */
-  .strip { grid-template-columns: 1fr; gap: 8px; }
-  .plabel { padding-top: 0; }
+  .strip { grid-template-columns: 1fr; grid-template-areas: "label" "cells";
+           gap: 8px; }
   .cinote { display: none; }
   .ciname { font-size: 9px; letter-spacing: .08em; }
 }
