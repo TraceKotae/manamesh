@@ -1,9 +1,9 @@
 // app/hub — the home screen's whole runtime (ADR-0058 mold: vanilla, no framework).
-// Three pollers patch the DOM in place: /api/host 10s, /api/omada 30s, /api/estate 60s.
+// Three pollers patch the DOM in place: /api/host 5s, /api/omada 30s, /api/estate 60s.
 // Staleness is per-instrument and payload-driven: each source carries collected_at, and
-// everything it feeds greys itself past ~3x its writer's cadence (hoststats 30s, omada
-// ~2min, gatus live) — so "the page is up but a collector is stuck" is visible, not
-// silently stale. Built for an always-on kiosk: the offline banner covers a dead
+// everything it feeds greys itself past ~3x its writer's cadence (hoststats ~5s fast
+// lane / 60s heavy lane via heavy_at, omada ~2min, gatus live) — so "the page is up
+// but a collector is stuck" is visible, not silently stale. Built for an always-on kiosk: the offline banner covers a dead
 // pod/mesh, and the page reloads itself when index.html's ETag changes (a merged PR
 // reaches the wall untouched).
 //
@@ -1255,7 +1255,8 @@ function renderBackups(d) {
 async function pollHost() {
   try {
     const d = await getJSON("/api/host");
-    setAge(["set-msa2", "card-ledger"], "host-age", d.collected_at, 90);
+    // ~3x the fast lane's ~5s beat, plus the demand gate's wake-up cycle.
+    setAge(["set-msa2", "card-ledger"], "host-age", d.collected_at, 30);
 
     // Thermal load reads on its own scale: 30 °C is cold, 85 °C is the ceiling.
     const t = d.temp_c;
@@ -1269,12 +1270,20 @@ async function pollHost() {
 
     renderStorage(d);
     renderBackups(d);
+    // The heavy lane's own clock (hoststats v4): collected_at stamps every fast
+    // tick now, so it can no longer vouch for disk/pool/backup truth — without
+    // this check a dead heavy refresh would hide behind a fresh timestamp
+    // (the replacement-signal rule; the omada inventory_at precedent).
+    const heavyAge = ageSeconds(d.heavy_at);
+    const heavyStale = heavyAge == null || heavyAge > 180;
+    $("dial-storage").classList.toggle("stale", heavyStale);
+    $("backup-note").classList.toggle("stale", heavyStale);
     // The model is pure; its clocks ride the mem record, saved back each poll
     // so they survive the ETag self-reload.
     const mem = loadMem();
     const model = forgeModel(d, mem);
     saveMem(mem);
-    setAge(["card-forge", "card-activity"], "work-age", d.collected_at, 90);
+    setAge(["card-forge", "card-activity"], "work-age", d.collected_at, 30);
     renderForge(model);
     renderLedger(d, model);
     renderAttention(model.exceptions);
@@ -1535,7 +1544,7 @@ buildDials();
 tickClock();
 setInterval(tickClock, 1000);
 
-drive(pollHost, 10_000);
+drive(pollHost, 5_000);
 drive(pollOmada, 30_000);
 drive(pollEstate, 60_000);
 pollVersion();

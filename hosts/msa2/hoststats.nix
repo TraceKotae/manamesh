@@ -1,9 +1,13 @@
 # hosts/msa2/hoststats.nix — msa2 vitals + job board as JSON (hub dashboard card).
 #
-# The omada-stats sibling: a 30 s timer refreshes /var/lib/hoststats/latest.json
-# (schema hoststats/v3), and the hub pod bind-mounts the directory read-only —
+# The omada-stats sibling: a ~5 s timer refreshes /var/lib/hoststats/latest.json
+# (schema hoststats/v4), and the hub pod bind-mounts the directory read-only —
 # the file IS the contract (no mesh hop, no bearer, nothing listening). Carries
-# NO secrets by construction: host vitals, unit states, container top-list.
+# NO secrets by construction: host vitals, unit states, the collector relays.
+# The fast beat is safe because the file is TWO LANES (hoststats.py): each tick
+# reads /proc and relays sibling files; the expensive probes (disk, tank, nas,
+# kopia, backup stamps) refresh on their own 60 s TTL inside the script and are
+# carried in between — so the tick costs ~1.3 s, most of it the 1 s cpu window.
 #
 # ⭐ The /tank probe runs as a killed-after-2s child, never statvfs in-process —
 # a frozen hard-NFS mount would D-state the collector (see hoststats.py).
@@ -41,7 +45,10 @@ in
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "hoststats";
-        # A run is ~4 s (1 s cpu window + docker stats' own ~1.5 s sample window).
+        # A fast tick is ~1.3 s (the 1 s cpu window dominates; the docker-stats
+        # sample retired with the containers section). A heavy tick adds the
+        # probe timeouts, worst-case a few seconds with the tank frozen AND the
+        # kopia box asleep — the 45 s ceiling still clears that comfortably.
         TimeoutStartSec = "45s";
         # Nobody looking at /api/host ⇒ no docker stats, no systemctl sweep, nothing.
         # ExecCondition rather than ExecStartPre: systemd records a failed condition as
@@ -61,9 +68,11 @@ in
         # condition-skipped unit never enters `active`, so an OnUnitActiveSec timer
         # would keep computing its next elapse from the last REAL run — a time already
         # in the past — and re-fire in a tight loop. InactiveEnterTimestamp advances on
-        # every attempt, skipped or not. (Cadence preserved: 25 s + a ~4 s run ≈ 30 s.)
-        OnUnitInactiveSec = "25s";
-        AccuracySec = "5s";
+        # every attempt, skipped or not.
+        # 4 s + a ~1.3 s run ≈ 5-6 s effective — the v4 fast lane (Daniel 2026-08-12:
+        # cpu/memory refresh fast; the heavy lane keeps its own 60 s TTL in-script).
+        OnUnitInactiveSec = "4s";
+        AccuracySec = "1s";
       };
     };
   };

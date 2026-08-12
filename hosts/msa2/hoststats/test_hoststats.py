@@ -410,6 +410,59 @@ class TestDeployState(unittest.TestCase):
             self.assertEqual(set(hs.deploy_state().values()), {None})
 
 
+class TestHeavyLane(unittest.TestCase):
+    """v4's two-lane split: the ways it could quietly lie — a fresh carry that
+    still runs the expensive probes, a refresh that never comes, a degraded
+    note that flaps off the wall between refreshes, a clock step freezing the
+    lane forever."""
+
+    FRESH = {"heavy_at": None,  # filled per-test
+             "disks": {"root": {"used_pct": 33.0}}, "tank": {"alive": True},
+             "nas_pool": {"root": {"used_b": 1, "avail_b": 9}},
+             "kopia_box": None, "backups": {"jobs": {"x": 1}},
+             "heavy_degraded": ["kopia box unreachable, no cached stats"]}
+
+    def _prev(self, age_s):
+        from datetime import datetime, timedelta, timezone
+        prev = dict(self.FRESH)
+        at = datetime.now(timezone.utc) - timedelta(seconds=age_s)
+        prev["heavy_at"] = at.isoformat(timespec="seconds").replace("+00:00", "Z")
+        return prev
+
+    def test_fresh_prev_carries_without_touching_probes(self):
+        def boom(*a, **k):
+            raise AssertionError("heavy probe ran during a carry")
+        degraded = []
+        with mock.patch.object(hs, "probe_tank", side_effect=boom), \
+             mock.patch.object(hs, "kopia_box", side_effect=boom), \
+             mock.patch.object(hs, "disk_usage", side_effect=boom):
+            got = hs.heavy_lane(self._prev(age_s=10), degraded)
+        self.assertEqual(got["disks"]["root"]["used_pct"], 33.0)
+        # the refresh's notes must ride every carried tick, not flap off
+        self.assertIn("kopia box unreachable, no cached stats", degraded)
+
+    def test_expired_prev_refreshes(self):
+        degraded = []
+        with mock.patch.object(hs, "probe_tank", return_value={"alive": True}), \
+             mock.patch.object(hs, "kopia_box", return_value=None), \
+             mock.patch.object(hs, "read_nas_pool", return_value=None), \
+             mock.patch.object(hs, "backup_stamps", return_value=None), \
+             mock.patch.object(hs, "disk_usage", return_value={"used_pct": 44.0}):
+            got = hs.heavy_lane(self._prev(age_s=120), degraded)
+        self.assertEqual(got["disks"]["root"]["used_pct"], 44.0)
+        self.assertTrue(got["heavy_at"])
+
+    def test_no_prev_and_garbled_stamp_both_refresh(self):
+        for prev in (None, {}, {"heavy_at": "not-a-time"}):
+            self.assertTrue(hs.heavy_due(prev, 1_000_000.0), prev)
+
+    def test_future_stamp_refreshes_not_freezes(self):
+        # A clock stepping backwards must not leave a heavy_at that is forever
+        # "fresh": age < 0 is due, same as age > TTL.
+        prev = self._prev(age_s=-3600)
+        self.assertTrue(hs.heavy_due(prev, __import__("time").time()))
+
+
 class TestEmit(unittest.TestCase):
     def test_atomic_write_leaves_no_tmp(self):
         with tempfile.TemporaryDirectory() as d:

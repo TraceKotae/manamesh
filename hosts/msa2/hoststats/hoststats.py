@@ -2,9 +2,18 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v3`): /var/lib/hoststats/latest.json, refreshed by a
-30 s timer and bind-mounted read-only into the hub pod — the same file-contract
+contract (schema `hoststats/v4`): /var/lib/hoststats/latest.json, refreshed by a
+~5 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
+
+⭐ TWO LANES IN ONE FILE since v4 (Daniel 2026-08-12: "CPU and Memory stats should
+refresh fast. Disk usage etc. can refresh very slowly"). Every tick reads /proc and
+relays the sibling collectors' files — cheap. Everything that costs real I/O (the
+statvfs, the tank child, the NFS read, the kopia HTTP fetch, the stamp dir) lives in
+heavy_lane() behind its own HEAVY_TTL_S clock and is CARRIED between refreshes.
+`heavy_at` is that lane's own staleness stamp (the omada inventory_at precedent):
+`collected_at` now vouches only for the fast keys, and a page that greyed disk truth
+on it would be claiming freshness the lane no longer has.
 
 What the hub's "msa2 job board" card renders from this:
   * vitals: cpu%, load, ram, swap, temperature, uptime, root + tank usage
@@ -15,11 +24,16 @@ What the hub's "msa2 job board" card renders from this:
     changes ride the site's ETag reload instead of a host switch)
   * delivery: this host's GitOps position (applied / staged / quarantined shas) and a
     relay of ci-stats — the forge gate and the GitLab pipelines. Both ride /api/host
-    because they belong beside the running jobs at the same 10 s cadence.
+    because they belong beside the running jobs at the same 5 s cadence.
   * storage truth relayed from the other boxes: nas_pool (nas writes it onto the
     tank it exports) and kopia_box (polled over the mesh, cached across its sleep)
   * backups: per-job last-success stamps (the home screen's "oldest backup" line)
-  * containers: total/unhealthy + the top consumers by CPU right now
+
+The `containers` section (docker ps + a ~1.5 s docker-stats sample) is NOT collected
+since v4: nothing on the wall has read it since the ranking left on 2026-08-11, and
+it was the single most expensive subcollector. The code and its tests stay (Daniel
+2026-08-12: "disable the poll, dont delete the code") — re-enabling is one line in
+snapshot(), and it belongs in the heavy lane when it returns.
 
 ⭐ The tank probe MUST be an external subprocess with a timeout: os.statvfs() on a
 frozen hard-NFS mount blocks the caller in D-state — in-process "timeouts" cannot
@@ -39,7 +53,15 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v3"
+SCHEMA = "hoststats/v4"
+# How long the heavy lane's answer stays good. Disk and pool numbers move on the
+# scale of backups and downloads, not seconds — and the expensive probes (the kopia
+# box's 2 s timeout when it sleeps, a frozen tank's 2 s child) must not ride a 5 s
+# beat. The stamp is heavy_at; the page greys the storage dial on ~3x this.
+HEAVY_TTL_S = 60
+# The keys the heavy lane owns — carried verbatim from the previous snapshot while
+# the TTL holds, refreshed together when it expires.
+HEAVY_KEYS = ("disks", "tank", "nas_pool", "kopia_box", "backups")
 OMADA_LATEST = "/var/lib/omada-stats/latest.json"
 TANK = "/tank"
 # Pool truth written by nas itself (hosts/nas/hubstats.nix): statvfs through the
@@ -72,7 +94,7 @@ OBSIDIANAI_GATE = "/var/lib/obsidianai/usage-gate.json"
 
 # WAN latency + jitter (hosts/msa2/netlat.nix, ~1 min while the home screen is up).
 # Relayed rather than given a route: eight numbers belong beside the vitals at the same
-# 10 s cadence, and the pod's /api allowlist stays at four.
+# 5 s cadence, and the pod's /api allowlist stays at four.
 NETLAT = "/var/lib/netlat/latest.json"
 # The GitOps loop's own state (modules/deploy-pull.nix): which sha this host has
 # APPLIED, what is staged behind a reboot, what was quarantined. Plain local files on
@@ -648,6 +670,59 @@ def kopia_box(degraded: list[str]) -> dict | None:
         return None
 
 
+# ---------------------------------------------------------------- the heavy lane
+
+
+def read_prev(output: str | None) -> dict | None:
+    """Our own previous snapshot — what the heavy lane carries between refreshes."""
+    if not output:
+        return None
+    try:
+        with open(output) as fh:
+            prev = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return prev if isinstance(prev, dict) else None
+
+
+def heavy_due(prev: dict | None, now_s: float) -> bool:
+    """Refresh when the previous heavy_at is absent, unparseable, from the future
+    (a clock step must not freeze the lane), or older than HEAVY_TTL_S."""
+    try:
+        at = datetime.fromisoformat(str(prev["heavy_at"]).replace("Z", "+00:00"))
+    except (TypeError, KeyError, ValueError):
+        return True
+    age = now_s - at.timestamp()
+    return not 0 <= age <= HEAVY_TTL_S
+
+
+def heavy_lane(prev: dict | None, degraded: list[str]) -> dict:
+    """The slow half of the snapshot: disk / pool / backup truth on its own clock.
+
+    Carried runs RE-EMIT the refresh's notes (heavy_degraded rides the file for
+    exactly this): "nas pool stats unreadable" surfaced by a 60 s refresh must not
+    flap off the wall for the eleven fast ticks in between.
+    """
+    if not heavy_due(prev, time.time()):
+        out = {k: prev.get(k) for k in HEAVY_KEYS}                # type: ignore[union-attr]
+        out["heavy_at"] = prev["heavy_at"]                        # type: ignore[index]
+        out["heavy_degraded"] = list(prev.get("heavy_degraded") or [])  # type: ignore[union-attr]
+        degraded.extend(out["heavy_degraded"])
+        return out
+    hdeg: list[str] = []
+    out = {
+        "disks": {"root": disk_usage("/")},
+        "tank": probe_tank(),
+        "nas_pool": read_nas_pool(hdeg),
+        "kopia_box": kopia_box(hdeg),
+        "backups": backup_stamps(hdeg),
+        "heavy_at": _now(),
+        "heavy_degraded": hdeg,
+    }
+    degraded.extend(hdeg)
+    return out
+
+
 # ---------------------------------------------------------------- snapshot
 
 
@@ -665,7 +740,7 @@ def emit(payload: dict, output: str | None) -> None:
     os.replace(tmp, output)
 
 
-def snapshot() -> dict:
+def snapshot(output: str | None = None) -> dict:
     degraded: list[str] = []
 
     a = parse_proc_stat(open("/proc/stat").read())
@@ -685,21 +760,21 @@ def snapshot() -> dict:
     except OSError:
         degraded.append("omada latest.json missing")
 
+    # `containers` (collect_containers) is deliberately NOT collected — see the
+    # module docstring. Nothing re-injects an empty section: a key the wall could
+    # read forever from a producer that no longer runs (the ci_stats github lesson).
     return {
         "schema": SCHEMA,
         "collected_at": _now(),
         "host": "msa2",
-        "degraded": degraded,  # mutated by collect_containers below; position is cosmetic
+        "degraded": degraded,
         "uptime_s": uptime_s,
         "cores": os.cpu_count(),
         "load": load,
         "cpu_pct": cpu_pct(a, b),
         "mem": mem,
         "temp_c": read_temp_c(),
-        "disks": {"root": disk_usage("/")},
-        "tank": probe_tank(),
-        "nas_pool": read_nas_pool(degraded),
-        "kopia_box": kopia_box(degraded),
+        **heavy_lane(read_prev(output), degraded),
         "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
         "recordings": recording_stats(degraded),
@@ -708,10 +783,8 @@ def snapshot() -> dict:
         "deploy": deploy_state(),
         "units": units,
         "kopia_active": kopia_active(),
-        "backups": backup_stamps(degraded),
         "timers": list_timers(degraded),
         "omada_age_s": omada_age,
-        "containers": collect_containers(degraded),
     }
 
 
@@ -721,7 +794,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--output", metavar="PATH",
                     help="write the snapshot to PATH atomically instead of stdout")
     args = ap.parse_args(argv)
-    emit(snapshot(), args.output)
+    emit(snapshot(args.output), args.output)
     return 0
 
 

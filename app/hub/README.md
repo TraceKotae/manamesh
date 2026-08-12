@@ -39,8 +39,9 @@ advance.
   A dead daemon would otherwise be an invisible failure (the staleness marker covers only
   the read feed), so Gatus probes its tokenless `/healthz` by name.
 - **Every data card is still read-only.** Each is a host
-  file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (30 s timer,
-  `hosts/msa2/hoststats.nix`, schema `hoststats/v3`; it also relays the other boxes'
+  file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (~5 s timer,
+  `hosts/msa2/hoststats.nix`, schema `hoststats/v4` — two lanes: vitals every tick,
+  the heavy disk/pool/backup probes on a 60 s in-script TTL stamped `heavy_at`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
   `kopia_box` polled from wt0:8731 with a cached fallback, plus the two CI/train
   feeds behind the delivery card below) and
@@ -53,11 +54,11 @@ advance.
   rows were as fresh as the dials) and `/var/lib/agenda-stats/latest.json` (5 min timer,
   `hosts/msa2/agenda-stats.nix`, schema `agenda-stats/v1` — the agenda page's calendar +
   Todoist feed; it deliberately does NOT relay through hoststats the way kestra-stats
-  does, because `/api/host` is a 10 s poll and a day's schedule has no business riding
+  does, because `/api/host` is a 5 s poll and a day's schedule has no business riding
   that cadence) — plus one nginx reverse-proxy of the Pi's Gatus
   statuses (`/api/estate`, the app/status precedent).
   Two feeds ride INSIDE hoststats rather than earning routes of their own, because
-  they belong beside the running jobs at the same 10 s cadence: `kestra-stats`
+  they belong beside the running jobs at the same 5 s cadence: `kestra-stats`
   (running flows, the schedule, and the update train's KV state) and `ci-stats`
   (`hosts/msa2/ci-stats.nix`, schema `ci-stats/v3` — the forge gate and the in-house
   GitLab pipelines, two instances: per-stage detail on every LIVE pipeline, the

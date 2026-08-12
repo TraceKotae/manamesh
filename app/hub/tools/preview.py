@@ -80,6 +80,11 @@ def freshen(fx):
     for route in ("host", "omada", "agenda"):
         if isinstance(fx.get(route), dict) and fx[route].get("collected_at"):
             fx[route]["collected_at"] = stamp
+    # hoststats/v4: the heavy lane carries its own clock, and the page greys the
+    # storage dial on it — a fixture without a fresh heavy_at screenshots as a
+    # dead heavy refresh. Stamped even on a v3-era capture (harmless extra key).
+    if isinstance(fx.get("host"), dict):
+        fx["host"]["heavy_at"] = stamp
     return fx
 
 
