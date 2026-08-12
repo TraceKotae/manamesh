@@ -116,6 +116,10 @@ tick. What you will see:
 | `🚂⏸️ queue held … behind pin/<svc>` | §2e: nothing else merges until that pin lands |
 | `🚂⚠️ no pin/<svc> N min after …` | the rebuild did not produce a pin — silent-drift risk |
 | `🚂🛑 STOPPED: !N not landed after N min` | stop flag raised, triage in the message |
+| `🚂🔁 !N rebased onto current main (human lane…)` | the residue sweep kept a t2/human MR fresh — no discovery ran |
+| `🚂🖐️ !N conflicts with main` | no rebase can fix it; the MR waits for your hands (once per episode) |
+| `🚂⚠️ !N rebase refused (…)` | the sweep tried and the forge said no — the MR stays behind main until you act |
+| ntfy: `my commit email … not in gitIgnoredAuthors` | residue sweep parked itself, fail-closed — usually a rotated train token; add the NEW bot's commit email to `renovate.json` `gitIgnoredAuthors` |
 
 **A landing takes ~9–10 minutes minimum** and that is not the soak (a flat 5 since
 ADR-0069). The real bar is `deploys_fresh_since()`: every `deploy_<host>` Gatus reporter
@@ -130,3 +134,10 @@ not when `deploy` moved, and the deploy poke makes beating it more likely, not l
 into the pod env. `secret()` returns **decoded** plaintext; the sops values are base64.
 Project 1 deliberately holds almost no CI variables *because* this token could read them —
 see `ci/forge-gate.yml`'s header for the one exception and why it is safe.
+
+⚠️ **Rotating `kestra_train_forge_merge` creates a NEW project-bot user** (the username
+carries the token id), so its commit email changes — update `renovate.json`
+`gitIgnoredAuthors` with the new bot's email in the same change. Until you do, the residue
+sweep parks itself and pages (fail-closed by design, ADR-0069 amendment 2026-08-12); it
+never rebases with an unverified identity, because that would silently mark every bot
+branch user-modified.

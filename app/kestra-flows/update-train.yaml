@@ -127,6 +127,20 @@
 # flag, so a session's pin tail keeps the 5-min follow. Anchors are UNCHANGED and remain
 # the degradation baseline: a button that is never pressed leaves exactly the pre-0069
 # train minus unattended discovery.
+# 2026-08-12 [[update-manual-residue]] (ADR-0069 amendment): (a) the foreign-advance pump's
+# class test reads BRANCH SHAPE as well as labels — a build-input t1 outside FUNC_PROBE is
+# the human two-phase class and its being open no longer re-arms full discovery on every
+# foreign merge (done/train-pump-class-gate.md, reproduced 2026-08-07); (b) a residue sweep
+# (0b) keeps human-lane bot MRs (update/t2, non-allowlist build inputs, t1-manual,
+# unlabelled bot MRs) rebased onto current main via the forge rebase verb — no Renovate
+# run, no discovery, so a hand-merged t2 no longer strands the rest until the next press.
+# Safe for Renovate-managed branches because renovate.json `gitIgnoredAuthors` carries the
+# train-merge bot's commit email (isBranchModified reads author AND committer; a server
+# rebase keeps the author and stamps the ACTING user as committer — verified live
+# 2026-08-12 on probe !129), and fail-closed behind a live identity check: the sweep
+# verifies its own commit_email against gitIgnoredAuthors on main before the first rebase
+# of a tick, and a mismatch (the token-rotation trap: a rotated token is a NEW bot user)
+# parks the sweep and pages instead of silently marking every bot branch user-modified.
 id: update-train
 namespace: manamesh
 
@@ -244,7 +258,8 @@ tasks:
 
       # Project-scoped base: every path below is relative to THIS project, so a call site can
       # never accidentally address another one. FORGE_PROJECT is URL-encoded already.
-      API = "https://forge.manamesh.org/api/v4/projects/" + os.environ["FORGE_PROJECT"]
+      ROOT = "https://forge.manamesh.org/api/v4"
+      API = ROOT + "/projects/" + os.environ["FORGE_PROJECT"]
       TOK = os.environ.get("FORGE_TOKEN", "").strip()
       TRIG = os.environ.get("TRIGGER_TOKEN", "").strip()
       REF = os.environ.get("FORGE_REF", "main")
@@ -320,7 +335,8 @@ tasks:
               print("DRY-RUN suppressed: %s %s %s" % (method, path, json.dumps(body or {})),
                     file=sys.stderr)
               return {"squash_commit_sha": "0" * 40, "state": "merged"}
-          req = urllib.request.Request(API + path, method=method,
+          req = urllib.request.Request(
+              path if path.startswith("https:") else API + path, method=method,
               headers={"PRIVATE-TOKEN": TOK, "Content-Type": "application/json"},
               data=json.dumps(body).encode() if body is not None else None)
           try:
@@ -438,6 +454,33 @@ tasks:
           owners = {next((s for s in AUTO_BUILD if p.startswith(s)), None) for p in paths}
           return bool(paths) and None not in owners and len(owners) == 1
 
+      def train_class(p):
+          # The CLASS TEST shared by the foreign-advance pump (2b) and the residue sweep
+          # (0b): could the train EVER merge this unattended? Cheap by design — labels plus
+          # branch shape, no per-MR file fetch; the real merge gate stays 4's diff check.
+          # [[update-manual-residue]] closed the label-only gap 2026-08-12: build-input t1
+          # branches OUTSIDE the FUNC_PROBE allowlist passed the old test, but step 4 always
+          # hands them back (image_input → the human two-phase class), so one of them left
+          # open re-armed full discovery on every foreign merge — 2026-08-07's timestamped
+          # reproduction, done/train-pump-class-gate.md. The branch name carries the verdict
+          # for free: per-service build-input groups are `renovate/<svc>-build-inputs`
+          # (renovate.json groupName slugs) and FUNC_PROBE's keys are the allowlist.
+          b = p.get("source_branch") or ""
+          if b.startswith("pin/"):
+              return True
+          names = labels_of(p)
+          if "update/t2" in names:        # the absolute veto, exactly as in eligible()
+              return False
+          if "update/t0" in names:
+              return True
+          if "update/t1" not in names or "update/t1-manual" in names:
+              # t1-manual is only CONDITIONALLY the train's (games all stopped) — never
+              # worth a discovery run; the residue sweep keeps it fresh instead. Unlabelled
+              # bot MRs (renovate's own image) are the human's, same answer.
+              return False
+          m = re.fullmatch(r"renovate/(.+)-build-inputs", b)
+          return not m or m.group(1) in FUNC_PROBE
+
       # ---- ADR-0061 §2: version-INVARIANT base refreshes ride ------------------------------
       # A Dockerfile FROM-digest bump is a rebuild trigger, but when old+new digests carry the
       # SAME version identity it is the t0 security stream in build-input clothing (today's
@@ -544,6 +587,79 @@ tasks:
           emit(alarm="update-train: %s empty — arming incomplete" % missing, draining=False)
       if state.get("pump_owed"):
           pump(state["pump_owed"])   # ADR-0069: settle an owed dispatch first (idempotent)
+
+      # ---- 0b) residue keep-fresh ([[update-manual-residue]], 2026-08-12) -----------------
+      # Rebase and discovery are the same Renovate run, and the pump (2b) deliberately fires
+      # only for train-class strands — so human-lane bot MRs (update/t2, build-input t1
+      # outside FUNC_PROBE, t1-manual, unlabelled) went stale the moment main moved: on an
+      # ff-only forge behind-main IS unmergeable, and a hand-merge of one t2 stranded the
+      # rest until the next press. The forge rebase verb keeps them on current main with no
+      # discovery. It acts as the train-merge bot, whose commit email renovate.json
+      # `gitIgnoredAuthors` carries — without that entry a platform rebase marks the branch
+      # user-modified and Renovate silently stops managing it (verified live 2026-08-12:
+      # a server rebase keeps the author, stamps the acting user as committer). The identity
+      # check below is that guarantee made fail-closed: a rotated train token is a NEW bot
+      # user with a new email, so the sweep re-verifies its own commit_email against the
+      # list on main before the first rebase of each tick and PARKS+pages on mismatch —
+      # the failure mode must page, never silently poison every bot branch. Runs on every
+      # non-stopped tick, before the estate gate: a rebase touches only the forge, and a
+      # red estate is exactly when a fix lands on main and strands the queue behind it.
+      # Never sets pending_work — human-class items must not hold the drain flag (ADR-0066).
+      def rebase_identity_ok():
+          try:
+              me = forge(ROOT + "/user").get("commit_email") or ""
+              allowed = forge("/repository/files/renovate.json/raw?ref=%s"
+                              % REF).get("gitIgnoredAuthors") or []
+          except (RuntimeError, ValueError) as err:
+              if not state.get("ident_bad"):
+                  notes.append("🚂⚠️ residue sweep: identity check unreadable (%s) — "
+                               "no rebases this tick" % str(err)[:100])
+              state["ident_bad"] = True
+              return False
+          if me in allowed:
+              state.pop("ident_bad", None)
+              return True
+          if not state.get("ident_bad"):
+              alarms.append("update-train: my commit email %s is not in renovate.json "
+                            "gitIgnoredAuthors — a rebase would mark bot branches "
+                            "user-modified, residue sweep parked (rotated token? update "
+                            "the list)" % (me or "<empty>"))
+          state["ident_bad"] = True
+          return False
+
+      residue = [p for p in open_mrs() if is_bot(p) and not train_class(p)]
+      prev_stuck = set(state.get("residue_stuck") or [])
+      stuck, ident_ok = [], None
+      for p in residue:
+          n = p["iid"]
+          mr = forge("/merge_requests/%d?include_diverged_commits_count=true" % n)
+          dms = mr.get("detailed_merge_status") or ""
+          if dms == "conflict" or mr.get("has_conflicts"):
+              stuck.append(n)
+              if n not in prev_stuck:
+                  notes.append("🚂🖐️ !%d conflicts with main — no rebase can fix that; "
+                               "it waits for your hands" % n)
+              continue
+          if not ((mr.get("diverged_commits_count") or 0) > 0 or dms == "need_rebase"):
+              continue   # fresh (or still `checking` — next tick answers)
+          if ident_ok is None:
+              ident_ok = rebase_identity_ok()
+          if not ident_ok:
+              stuck = list(prev_stuck)   # keep episode keys; nothing was attempted
+              break
+          try:
+              forge("/merge_requests/%d/rebase" % n, method="PUT")
+              notes.append("🚂🔁 !%d rebased onto current main (human lane, no discovery "
+                           "run): %s" % (n, (p.get("title") or "")[:70]))
+          except RuntimeError as err:
+              stuck.append(n)
+              if n not in prev_stuck:
+                  notes.append("🚂⚠️ !%d rebase refused (%s) — it stays behind main "
+                               "until you act" % (n, str(err)[:100]))
+      if stuck:
+          state["residue_stuck"] = sorted(stuck)
+      else:
+          state.pop("residue_stuck", None)
 
       # ---- 1) estate health (ALL visible endpoints green; a missing deploy_nas etc. is
       #         tolerated as absent — ADR-0021-staged hosts can't push yet) -------------------
@@ -699,17 +815,14 @@ tasks:
           if not f or f.get("sha") != deploy_sha:
               state["foreign"] = {"sha": deploy_sha, "at": NOW.isoformat()}
               # ADR-0069: a foreign advance strands every open train-class bot PR behind
-              # main, and nothing else re-bases them anymore. Pump ONLY while such a PR
-              # exists (label-grade check — the real gate stays 4's diff check): with the
-              # queue drained a docs/t2 merge wakes nothing, which is the whole
-              # no-unattended-discovery point; with an interrupted batch open, any human
-              # merge un-strands it and the anchors finish the session (Daniel's call).
-              def _train_class(p):
-                  names = labels_of(p)
-                  return ((p.get("source_branch") or "").startswith("pin/")
-                          or "update/t0" in names
-                          or ("update/t1" in names and "update/t2" not in names))
-              if any(_train_class(p) for p in open_mrs() if is_bot(p)):
+              # main, and only a Renovate run re-bases THOSE. Pump ONLY while such a PR
+              # exists (train_class — branch+label grade since 2026-08-12; the real gate
+              # stays 4's diff check): with the queue drained a docs/t2 merge wakes
+              # nothing, which is the whole no-unattended-discovery point; with an
+              # interrupted batch open, any human merge un-strands it and the anchors
+              # finish the session (Daniel's call). Human-lane MRs stranded by this same
+              # advance are the sweep's (0b), next tick — no discovery for them.
+              if any(train_class(p) for p in open_mrs() if is_bot(p)):
                   pump("foreign-advance")
               emit()   # start this landing's soak clock (a further advance restarts it)
           seen_at = datetime.fromisoformat(f["at"])
@@ -938,8 +1051,11 @@ tasks:
               if not is_pin:
                   # stale renovate MR — the PUMP re-bases it within minutes of the last
                   # merge (rebaseWhen: behind-base-branch); that is exactly the transient the
-                  # drain trigger exists for. Renovate branches NEVER get rebased from here:
-                  # doing so marks them human-modified and wedges Renovate's own management.
+                  # drain trigger exists for. Train-class renovate branches still aren't
+                  # rebased from here: mid-session they are minutes from a pump rebase that
+                  # also re-runs discovery, which the verb below cannot. (The old reason —
+                  # "a rebase marks them human-modified" — died 2026-08-12 with
+                  # gitIgnoredAuthors; the residue sweep in 0b leans on exactly that.)
                   pending_work = True
                   continue
               # Stranded PIN — RECOVERY ONLY since 2e holds the lane, so reaching here means a

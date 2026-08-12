@@ -13,6 +13,8 @@
 - Anchors: [0067](0067-hub-control-plane.md) (the hub-button shape this extends),
   [0064](0064-media-rescan-doorbell.md) (the webhook-doorbell mold), 0049/0061/0065
   (eligibility, probes, watchdogs — all untouched)
+- Amended 2026-08-12 — **the pump's class test + the residue sweep** (see the amendment at
+  the end; [[update-manual-residue]])
 
 ## Context
 
@@ -123,3 +125,26 @@ workflow run renovate.yml`) is exactly as before.
 - **A 12-minute flat soak** (Daniel's first sketch) — superseded by his own 5-minute
   call once the table showed 12 would *slow* t0/t1; 5 with the landing bar as the real
   floor keeps every safety property that matters.
+
+*(Amended 2026-08-12 — the pump's class test + the residue sweep,
+[[update-manual-residue]]: two halves of keeping decision #3's conditional honest.
+**(1)** "Train-class bot PR" is now judged by branch shape as well as label: build-input
+t1 branches (`renovate/<svc>-build-inputs`) outside the FUNC_PROBE allowlist are the human
+two-phase class step 4 always hands back, so one of them being open no longer re-arms full
+discovery on every foreign merge — 2026-08-07's timestamped reproduction
+(`done/train-pump-class-gate.md`) showed the back door this decision said it closed was
+standing open through the gap between the cheap label check and the real gate.
+**(2)** With the pump genuinely conditional, nothing re-based human-lane MRs between
+presses — rebase and discovery are the same Renovate run, and on an ff-only forge
+behind-main is unmergeable, so a hand-merge of one t2 stranded the rest until the next
+press. The train now re-bases residue MRs itself (step 0b) via the forge rebase verb —
+platform-side, no discovery, acting as its own `train-merge` bot. Made safe by
+`renovate.json` `gitIgnoredAuthors` carrying that bot's commit email: Renovate's
+`isBranchModified` reads author AND committer, and a server-side rebase keeps the author
+while stamping the acting user as committer (verified live 2026-08-12, probe !129).
+Fail-closed against the token-rotation trap: before its first rebase of a tick the sweep
+re-reads `gitIgnoredAuthors` from main and checks its own `commit_email` against it — a
+rotated token is a NEW bot user, and the mismatch parks the sweep and pages instead of
+silently marking every bot branch user-modified. The no-unattended-discovery property is
+untouched: the sweep never runs Renovate, never opens an MR, and never holds the drain
+flag.)*
