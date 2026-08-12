@@ -916,6 +916,8 @@ function forgeModel(d, mem) {
       const m = inflight.at ? mins(inflight.at) : 0;
       soak = { fill: Math.min(100, (m / soakMin) * 100),
         eta: inflight.at ? inflight.at + soakMin * 60 : undefined,
+        // The FLOW's own soak clock — what the verifying tick actually gates on.
+        kEta: inflight.at ? inflight.at + soakMin * 60 : undefined,
         soaked: m >= soakMin, verifiable: true,
         note: m < soakMin ? `soak ${Math.floor(m)} / ${soakMin} min`
           : "soaked · verifying at the next train tick" };
@@ -929,6 +931,10 @@ function forgeModel(d, mem) {
       const m = mins(at);
       soak = { fill: Math.min(100, (m / (DEFAULT_SOAK_S / 60)) * 100),
         eta: at + DEFAULT_SOAK_S,
+        // ⭐ The flow's clock runs from ITS stamp, not our settle-maxed display
+        // clock — the tick can verify a grid-step before our soak bar reads
+        // full (Daniel's sighting: train closed mid-glide).
+        kEta: foreign.at + DEFAULT_SOAK_S,
         soaked: m >= DEFAULT_SOAK_S / 60, verifiable: true,
         note: m < DEFAULT_SOAK_S / 60
           ? `soak ${Math.floor(m)} / ${DEFAULT_SOAK_S / 60} min`
@@ -957,17 +963,27 @@ function forgeModel(d, mem) {
   // clothes. Completion is the landed line (the existing fold), never this cell.
   let verifyTick = null, verifyPassed = false, verifyDone = false, verifyCell = null;
   if (soak?.verifiable && train && !train.stop) {
-    verifyTick = nextTrainRun(!!train.draining, soak.eta ?? now);
+    // ⭐ The target anchors to the FLOW's clock (kEta — its stamp + its soak
+    // floor), not our display soak's settle-maxed eta: the wall's clock starts
+    // later on purpose, and projecting the tick from it named a tick one
+    // 5-min step AFTER the one Kestra actually verified at (Daniel's
+    // sighting: the train closed while verify was still mid-glide).
+    verifyTick = nextTrainRun(!!train.draining, soak.kEta ?? soak.eta ?? now);
     const lastTick = train.last_tick ?? null;
+    // The drain flag dropping IS the verification event for a hand-merge —
+    // it is what the flag was waiting for. Read it as a verdict in its own
+    // right, so the glide ends the moment the train closes, however early.
+    const drainDropped = soak.soaked && train.draining === false
+      && lastTick != null;
     if (!soak.soaked) {
       verifyCell = { name: "verify", st: "wait" };
-    } else if (verifyTick != null && lastTick != null && lastTick >= verifyTick) {
+    } else if (drainDropped
+        || (verifyTick != null && lastTick != null && lastTick >= verifyTick)) {
       // ⭐ The tick CAME — and for a hand-merged (foreign) landing it verifies
       // SILENTLY: the drain flag drops, no `landed` event is ever written, so
       // "tick time passed and no landed" is not evidence of anything wrong.
-      // last_tick is the discriminator (Daniel's sighting, 2026-08-12: a
-      // permanently pulsing verify on a long-verified hand-merge). Quiet green:
-      // verified is a fact at rest, not activity.
+      // last_tick / the dropped flag are the discriminators (Daniel's
+      // sightings, 2026-08-12). Quiet green: verified is a fact at rest.
       verifyDone = true;
       verifyCell = { name: "verify", st: "ok" };
     } else if (verifyTick != null && now >= verifyTick) {

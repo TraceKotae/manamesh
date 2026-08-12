@@ -261,9 +261,16 @@ The rules, each one bought by a live sighting:
   hours included), note `soaked · verifying ~HH:MM`. ⭐ `last_tick` is the
   verdict on a passed tick (Daniel's sighting, 2026-08-12): a hand-merged
   landing is verified SILENTLY — the tick drops the drain flag and writes no
-  `landed` event — so `last_tick ≥` the target means verified, and only
-  `last_tick` still BEFORE a passed target earns full + pulsing with the
-  missed tick named. Train stopped, or Kestra dark → NO cell, words instead.
+  `landed` event — so `last_tick ≥` the target means verified, **the drain
+  flag dropping is a verdict in its own right** (round three: the flag's
+  drop IS the verification event, and the glide must end the moment the
+  train closes, however early), and only `last_tick` still BEFORE a passed
+  target with the drain still up earns full + pulsing with the missed tick
+  named. The target anchors to the FLOW's own clock (its KV stamp + its
+  soak floor), never the display soak's settle-maxed eta — the wall's clock
+  starts later on purpose, and projecting from it named a tick one grid
+  step after the one Kestra verified at. Train stopped, or Kestra dark →
+  NO cell, words instead.
   One active station at a time: a completed soak parks on the static done
   face while verify glides — two pulsing cells on one strip was the same
   sighting. ⭐ Verified is a VERDICT, not a station (round two, same day):
