@@ -43,6 +43,24 @@ let
     '';
 
   projectsJson = builtins.toJSON cfg.gitlabProjects;
+
+  # Runs once per received ntfy message, detached from the subscription ([[hub-ci-poke]]).
+  # The DEBOUNCE lives here, not in a StartLimit on ci-stats: a 7-stage gate emits a job
+  # event per stage transition and a burst must collapse into one refresh — a rate-limited
+  # unit would land in `failed` and page for perfectly ordinary load. ~5s is enough: any
+  # event arriving later than that deserves its own refresh.
+  pokeScript = pkgs.writeShellScript "ci-poke" ''
+    set -uo pipefail
+    stamp=/run/ci-poke/last
+    now=$(${pkgs.coreutils}/bin/date +%s)
+    if [ -f "$stamp" ] && [ $(( now - $(${pkgs.coreutils}/bin/stat -c %Y "$stamp") )) -lt 5 ]; then
+      exit 0
+    fi
+    ${pkgs.coreutils}/bin/touch "$stamp"
+    # --no-block is LOAD-BEARING (the deploy-poke lesson): never hold the subscription
+    # open behind a run. An already-running ci-stats absorbs the start as a no-op join.
+    exec ${pkgs.systemd}/bin/systemctl start --no-block ci-stats.service
+  '';
 in
 {
   options.manamesh.ciStats = {
@@ -111,6 +129,13 @@ in
       description = "Refresh the CI snapshot (hub workload/delivery cards)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
+      unitConfig = {
+        # Close the relay hop ([[hub-ci-poke]]): a fresh snapshot is invisible until
+        # hoststats folds it into /api/host, and the v4 fast lane made that a ~1.1s tick —
+        # cheap enough to chain on every success, poked or timered. A demand-gate skip also
+        # counts as success and chains a tick that then skips on the same gate: harmless.
+        OnSuccess = lib.optional config.manamesh.hostStats.enable "hoststats.service";
+      };
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "ci-stats";
@@ -123,6 +148,37 @@ in
         # is a secret: this StateDirectory is NOT bind-mounted anywhere — ci-stats
         # reaches the pod by way of the hoststats relay, never as a mount.
         ExecStart = "${ci-stats}/bin/ci-stats --env-file ${config.sops.templates."ci-stats.env".path} --output /var/lib/ci-stats/latest.json --state-dir /var/lib/ci-stats";
+      };
+    };
+
+    # The poke lane ([[hub-ci-poke]], the modules/deploy-poke.nix shape): pipeline/job
+    # webhooks on both GitLab instances publish to a mesh-only topic; this subscription
+    # turns each arrival into an immediate refresh, and ci-stats' OnSuccess= closes the
+    # relay hop. The 60s timer below stays as the fallback lane. NO quiet-hours guard,
+    # deliberately (contrast deploy-poke): ci-stats' ExecCondition demand gate already
+    # makes a nobody-watching poke a clean skip, and a refresh is five conditional reads,
+    # not a rebuild — there is no backup window to protect. Death is visible the
+    # deploy-poke way: Restart=always rides out blips (mesh flap, ntfy restarting), the
+    # start limit lands persistent failure in `failed`, and the health publisher counts it.
+    # The topic is a full URL: msa2 resolves mesh names natively (see gitlabUrl above).
+    systemd.services.ci-poke = {
+      description = "Subscribe to the CI poke and refresh the CI snapshot ([[hub-ci-poke]])";
+      after = [ "network-online.target" "netbird-mesh.service" ];
+      wants = [ "network-online.target" ];
+      wantedBy = [ "multi-user.target" ];
+      unitConfig = {
+        StartLimitIntervalSec = 300;
+        StartLimitBurst = 5;
+      };
+      serviceConfig = {
+        Type = "simple";
+        RuntimeDirectory = "ci-poke"; # the debounce stamp lives (and dies) with the subscription
+        ExecStart = "${pkgs.ntfy-sh}/bin/ntfy subscribe https://ntfy.manamesh.org/manamesh-ci-poke ${pokeScript}";
+        Restart = "always";
+        RestartSec = "20s";
+        # Root: the exec starts a system unit. No credential is read — the topic is
+        # unauthenticated by design (srv_acc_ntfy is the entire gate, netbird/groups.tf).
+        User = "root";
       };
     };
 

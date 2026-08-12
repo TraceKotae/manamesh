@@ -240,7 +240,9 @@ in
         # allow_local_requests_from_web_hooks_and_services, which would open EVERY local address to
         # every hook and integration. Default-deny plus a narrow grant — the estate's ACL posture,
         # applied inside the app. Asserted as the whole array, so this is also the declared ceiling.
-        outbound_local_requests_whitelist: ["kestra.manamesh.org"],
+        # ntfy joined 2026-08-12 ([[hub-ci-poke]] — the RFC-6598 UrlBlocker lesson, third instance):
+        # the ci-poke hooks below POST there, and without this line they fail silently forever.
+        outbound_local_requests_whitelist: ["kestra.manamesh.org", "ntfy.manamesh.org"],
         # Bot/lane tokens are non-expiring by Daniel's call (2026-08-11, ADR-0071
         # arming): with this true, GitLab enforces a hard 365-day ceiling ("Expiration
         # date must be before …", measured on the pair-lane PAT mint) and every lane
@@ -302,6 +304,55 @@ in
         if hook.persisted? && (hook.recent_failures.to_i > 0 || !hook.disabled_until.nil?)
           hook.update!(recent_failures: 0, disabled_until: nil)
           puts "edgewalk pipeline webhook re-armed (was backing off after delivery failures)"
+        end
+      end
+
+      # --- CI poke webhooks ([[hub-ci-poke]]): pipeline + job events -> the mesh ntfy topic ---
+      # The poke carries ZERO capability (the ADR-0008 amendment posture): its content is never
+      # read — msa2's ci-poke subscription just starts the ci-stats collector, which reads back
+      # over its own read_api tokens. So the URL is a plain literal (no key to rotate, unlike the
+      # Kestra doorbell above), and job_events IS wanted here, in deliberate contrast to the
+      # doorbell's job_events:false: per-stage granularity out-of-band is the whole point, and
+      # the ~6x delivery multiplication lands on ntfy + the subscriber's 5s debounce — never
+      # inside a pipeline. The forge's twin hook is a DB-side object (app/gitlab/README.md).
+      poke_url = "https://ntfy.manamesh.org/manamesh-ci-poke"
+      ["manamesh/manamesh", "edgewalk/edgewalk"].each do |path|
+        proj = Project.find_by_full_path(path)
+        if proj.nil?
+          # Doorbell posture: a from-scratch rebuild may not have the project yet (the mirror
+          # push creates manamesh/manamesh). Converges on a later switch.
+          puts "#{path} not found; skipping ci-poke webhook assert"
+          next
+        end
+        hook = proj.hooks.find { |h| h.url.to_s == poke_url } || proj.hooks.new
+        poke_want = {
+          url: poke_url,
+          pipeline_events: true,
+          job_events: true,               # per-stage pokes; the subscriber debounce collapses the burst
+          push_events: false,             # (a hook defaults to push_events: true — assert it OFF)
+          tag_push_events: false,
+          merge_requests_events: false,
+          issues_events: false,
+          confidential_issues_events: false,
+          note_events: false,
+          wiki_page_events: false,
+          deployment_events: false,
+          releases_events: false,
+          enable_ssl_verification: true   # real ACME wildcard on ntfy-nginx; never disable this
+        }
+        poke_drift = poke_want.reject { |k, v| hook.persisted? && hook.public_send(k) == v }
+        if poke_drift.empty?
+          puts "#{path} ci-poke webhook already converged"
+        else
+          poke_drift.each { |k, v| hook.public_send("#{k}=", v) }
+          hook.save!
+          puts "#{path} ci-poke webhook asserted: #{poke_drift.keys.join(", ")}"
+        end
+        # Re-arm an auto-disabled hook on switch (the doorbell precedent). Between switches the
+        # auto-disable gap stays NAMED, not covered — shared with deploy-event-poke.
+        if hook.persisted? && (hook.recent_failures.to_i > 0 || !hook.disabled_until.nil?)
+          hook.update!(recent_failures: 0, disabled_until: nil)
+          puts "#{path} ci-poke webhook re-armed (was backing off after delivery failures)"
         end
       end
 

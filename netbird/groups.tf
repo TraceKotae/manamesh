@@ -847,6 +847,11 @@ resource "netbird_group" "srv_acc_agendactl" {
 # srv_acc_ntfy_tcp rule covers listening as well as publishing — no second policy, and
 # the RULE has not widened. msa2/nas/kopia join to RECEIVE the deploy poke; `forge` joins
 # to SEND it. nas was already here as a publisher and simply gains a second reason.
+# 2026-08-12 ([[hub-ci-poke]]): `gitlab` (msa2's pod) joins to SEND the CI poke —
+# pipeline/job webhooks on the mirror + edgewalk publish to `manamesh-ci-poke`; msa2's
+# host subscription gains a second topic (ci-poke.service, hosts/msa2/ci-stats.nix).
+# `forge` publishes the same topic through its grant below. Same accepted consequence
+# as the forge (the ⚠ block): one more trusted pod that could publish any topic.
 #
 # ⚠ ACCEPTED CONSEQUENCE, Daniel 2026-08-09: with no app-level auth, every member can
 # publish ANY topic — so the forge could, in principle, post a convincing fake alert to
@@ -859,10 +864,11 @@ resource "netbird_group" "srv_acc_ntfy" {
   name = "srv_acc_ntfy"
   peers = sort([
     data.netbird_peer.kestra.id,
-    data.netbird_peer.nas.id,   # pi-watchdog publisher (peer declared in dns.tf) + poke subscriber
-    data.netbird_peer.msa2.id,  # poke subscriber (deploy-event-poke)
-    data.netbird_peer.kopia.id, # poke subscriber — sleeps through pokes, converges on wake
-    data.netbird_peer.forge.id, # the POKE PUBLISHER: the forge webhook on `deploy` pushes
+    data.netbird_peer.nas.id,    # pi-watchdog publisher (peer declared in dns.tf) + poke subscriber
+    data.netbird_peer.msa2.id,   # poke subscriber (deploy-event-poke)
+    data.netbird_peer.kopia.id,  # poke subscriber — sleeps through pokes, converges on wake
+    data.netbird_peer.forge.id,  # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events
+    data.netbird_peer.gitlab.id, # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]])
   ])
   lifecycle { create_before_destroy = true }
 }

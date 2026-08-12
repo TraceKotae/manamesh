@@ -28,17 +28,24 @@ auth-default-access: "read-write"
 # delivery from this server directly. Omitting upstream-base-url keeps push fully on-estate
 # (no topic hashes leave to ntfy.sh). Add it only if an iOS subscriber ever needs it.
 
-# ⭐ 32K, not the 4K default — a MEASURED requirement, not headroom for its own sake
-# (2026-08-09, deploy-event-poke). The forge's `deploy`-push webhook POSTs GitLab's whole
-# push payload as the message body, and ntfy rejects an over-limit body with HTTP 400
-# BEFORE it decides what the message is (verified: 4000B -> 200, 4200B -> 400, and a
-# `?message=` override does NOT exempt the body). A one-commit push measured **3171 B** —
-# fine, but only 78% of the 4K cap, and GitLab includes up to 20 commits, so any
-# multi-merge fast-forward would have tipped over it. The failure mode is what makes this
-# worth pre-empting rather than waiting for: repeated delivery failures make GitLab
-# **auto-disable the hook**, after which the estate silently falls back to the timer — the
-# exact quiet degradation the poke exists to remove. 32K holds a full 20-commit payload
-# with room to spare; the cost is a slightly larger rolling cache for 12h.
-message-size-limit: "32K"
+# ⭐ 128K, not the 4K default — sized against two MEASURED boundaries, not headroom for
+# its own sake (32K 2026-08-09 deploy-event-poke; 128K 2026-08-12 hub-ci-poke). GitLab
+# webhooks POST their whole JSON payload as the message body, and ntfy rejects an
+# over-limit body with HTTP 400 BEFORE it decides what the message is (verified: 4000B ->
+# 200, 4200B -> 400, and a `?message=` override does NOT exempt the body). The failure
+# ASYMMETRY is what sets the number:
+#   * a server-side 400 feeds GitLab's webhook AUTO-DISABLE — the silent fall-back-to-
+#     timer degradation the pokes exist to remove — so the cap sits far above any real
+#     payload (a one-commit push measured 3171 B; a pipeline event on a ~10-job gate is
+#     ~25K worst-realistic, giving ~5x margin);
+#   * past ~126K a message cannot reach an exec-style subscriber anyway: `ntfy subscribe
+#     <topic> <cmd>` passes $NTFY_MESSAGE *and* $NTFY_RAW as env vars, and Linux caps a
+#     single env string at 128KiB (MAX_ARG_STRLEN; measured 2026-08-12: 126K execs fine,
+#     131.5K is E2BIG). That failure is CLIENT-side only — the message still publishes
+#     (the hook stays healthy), one poke exec dies, the fallback timer covers — so server
+#     acceptance past the cliff buys nothing.
+# The docs' FCM/APNS >4K warning is the relay path, unused here (no upstream-base-url;
+# the phone subscribes directly). Cost of the raise: a slightly larger rolling 12h cache.
+message-size-limit: "128K"
 
 log-level: "info"
