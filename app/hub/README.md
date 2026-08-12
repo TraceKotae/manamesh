@@ -74,7 +74,12 @@ advance.
   and the page self-reloads when the ETag of ANY file it is made of changes (`/`,
   `/app.js`, `/app.css`) — a merged PR reaches the wall without anyone touching it. It
   watched only index.html until 2026-08-03, which meant a script-only PR silently never
-  arrived; #779 fixed the class.
+  arrived; #779 fixed the class. A throw in the page's OWN model/render code is a third
+  state, never conflated with the first two: the fed cards grey with the age chip
+  reading `render error` (stack in the console), because a transient exception once
+  froze the zone on its last good frame while the CSS glides kept it looking alive
+  (hub-wall-render-freeze, 2026-08-12) — `--scenario renderfault` fires the class on
+  purpose.
 - **Secrets**: `app/hub/secrets.yaml` holds two, and neither is a third-party
   credential — `hub_nb_setup_key` (the sidecar's one-off enrollment key, spent after
   first use) and `agenda_control_token` (ADR-0067's capability: one bearer opening one

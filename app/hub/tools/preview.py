@@ -588,7 +588,23 @@ def scenario_verified(fx):
     return fx
 
 
+def scenario_renderfault(fx):
+    """The freeze class, fired on purpose ([[hub-wall-render-freeze]]): two
+    clean polls draw scenario_train's live walk, then /api/host flips to a
+    payload whose `timers` is an OBJECT — `(d.timers ?? []).find` throws a
+    genuine TypeError inside forgeModel. The zone's cards must grey with the
+    age chip reading `render error` (stack in the console) instead of
+    freezing silently on the last good frame."""
+    fx = scenario_train(fx)
+    bad = copy.deepcopy(fx["host"])
+    bad["timers"] = {}
+    fx["_host2"] = bad
+    fx["_flip_after"] = 2
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "train": scenario_train, "ci": scenario_ci,
+             "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "handmerge": scenario_handmerge, "landed": scenario_landed,
              "lap": scenario_lap, "waiting": scenario_waiting,

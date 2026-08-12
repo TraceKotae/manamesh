@@ -67,6 +67,17 @@ function markStale(ids, ageId, why) {
   $(ageId).classList.add("bad");
 }
 
+// A throw in model/render code is NOT "unreachable" — the payload arrived and
+// the fault is the page's own. Grey the same instruments with the state NAMED
+// and keep the stack in the console: a transient throw used to die in the same
+// catch as a dead pod, freezing the zone on its last good frame — whose CSS
+// glides kept running, so it LOOKED alive (hub-wall-render-freeze, 2026-08-12).
+// The state self-clears on the next clean render, exactly like staleness.
+function renderFault(err, ...marks) {
+  console.error("hub render error:", err);
+  for (const [ids, ageId] of marks) markStale(ids, ageId, "render error");
+}
+
 // ---------------------------------------------------------------- the dial
 //
 // Engraved scale outside, indicator ring inside, reading in the middle. The ring is
@@ -244,8 +255,16 @@ function tickClock() {
 // even though no tooth is labelled. A failure grows its tooth and names itself below.
 
 async function pollEstate() {
+  let eps;
   try {
-    const eps = await getJSON("/api/estate");
+    eps = await getJSON("/api/estate");
+    markUp("estate");
+  } catch {
+    markStale(["spine"], "estate-age", "unreachable");
+    markDown("estate");
+    return;
+  }
+  try {
     const rows = eps.map((e) => ({
       key: e.key || e.name || "?",
       name: e.name || e.key || "?",
@@ -272,10 +291,8 @@ async function pollEstate() {
     $("spine").classList.remove("stale");
     $("estate-age").textContent = "";
     $("estate-age").classList.remove("bad");
-    markUp("estate");
-  } catch {
-    markStale(["spine"], "estate-age", "unreachable");
-    markDown("estate");
+  } catch (err) {
+    renderFault(err, [["spine"], "estate-age"]);
   }
 }
 
@@ -1401,9 +1418,21 @@ function renderBackups(d) {
   el.innerHTML = html;
 }
 
+// Fetch and render are SEPARATE catches in every poll (hub-wall-render-freeze):
+// only a failed fetch is "unreachable"; a throw past it is the page's own and
+// says so, instead of borrowing the dead-pod face while the DOM sits frozen.
 async function pollHost() {
+  let d;
   try {
-    const d = await getJSON("/api/host");
+    d = await getJSON("/api/host");
+    markUp("host");
+  } catch {
+    markStale(["set-msa2", "card-ledger"], "host-age", "unreachable");
+    markStale(["card-forge", "card-activity"], "work-age", "unreachable");
+    markDown("host");
+    return;
+  }
+  try {
     // ~3x the fast lane's ~5s beat, plus the demand gate's wake-up cycle.
     setAge(["set-msa2", "card-ledger"], "host-age", d.collected_at, 30);
 
@@ -1438,11 +1467,9 @@ async function pollHost() {
     renderAttention(model.exceptions);
     const work = jobRows(d, model);
     renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
-    markUp("host");
-  } catch {
-    markStale(["set-msa2", "card-ledger"], "host-age", "unreachable");
-    markStale(["card-forge", "card-activity"], "work-age", "unreachable");
-    markDown("host");
+  } catch (err) {
+    renderFault(err, [["set-msa2", "card-ledger"], "host-age"],
+      [["card-forge", "card-activity"], "work-age"]);
   }
 }
 
@@ -1454,8 +1481,17 @@ async function pollHost() {
 // Gatus's job. What remains of this card is the controller inventory.
 
 async function pollOmada() {
+  let d;
   try {
-    const d = await getJSON("/api/omada");
+    d = await getJSON("/api/omada");
+    markUp("omada");
+  } catch {
+    markStale(["set-internet", "card-net"], "net-age", "unreachable");
+    markStale(["net-facts", "net-talkers", "net-devices"], "inv-age", "unreachable");
+    markDown("omada");
+    return;
+  }
+  try {
     setAge(["set-internet", "card-net"], "net-age", d.collected_at, 360);
 
     // TWO clocks in one payload. The WAN rate is SNMP against the gateway and keeps
@@ -1515,11 +1551,9 @@ async function pollOmada() {
         <td class="num ${dev.connected ? "lead" : "bad"}">${dev.connected ? `${dev.cpu_pct ?? 0}%` : "down"}</td>
       </tr>`;
     }).join("");
-    markUp("omada");
-  } catch {
-    markStale(["set-internet", "card-net"], "net-age", "unreachable");
-    markStale(["net-facts", "net-talkers", "net-devices"], "inv-age", "unreachable");
-    markDown("omada");
+  } catch (err) {
+    renderFault(err, [["set-internet", "card-net"], "net-age"],
+      [["net-facts", "net-talkers", "net-devices"], "inv-age"]);
   }
 }
 
