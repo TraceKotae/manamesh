@@ -271,6 +271,31 @@ def scenario_recording(fx):
     return fx
 
 
+def scenario_bots(fx):
+    """obsidianai's bots ([[obsidianai-wall-card]]): differing stage walks —
+    a voice message mid-transcription (reply waiting), a voice reply being
+    written (transcribe done), a plain text reply, and a queued job parked on
+    the usage-gated lane, drawn quiet."""
+    host = fx["host"]
+    host.setdefault("kestra_jobs", {})["train"] = {
+        "stop": False, "draining": False, "last_tick": _now() - 120}
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["obsidianai"] = {"queue": {"claude": 1, "transcribe": 0}, "jobs": [
+        {"id": "aa11bb22", "kind": "voice", "vault": "daily", "acts": [
+            {"name": "transcribe", "st": "on", "since": _now() - 24},
+            {"name": "reply", "st": "wait"}]},
+        {"id": "cc33dd44", "kind": "voice", "vault": "avernus", "acts": [
+            {"name": "transcribe", "st": "done"},
+            {"name": "reply", "st": "on", "since": _now() - 3 * 60}]},
+        {"id": "ee55ff66", "kind": "chat", "vault": "daily", "acts": [
+            {"name": "reply", "st": "on", "since": _now() - 45}]},
+        {"id": "gg77hh88", "kind": "briefing", "vault": "briefing", "acts": [
+            {"name": "briefing", "st": "wait", "since": _now() - 11 * 60}]}]}
+    _pull_timer(host)
+    return fx
+
+
 def scenario_stress(fx):
     """Everything wrong at once — the one view that proves colour still reads:
     stopped feeder, red gate (re-run mid-lint), quarantined apply, reboot debt,
@@ -464,7 +489,8 @@ SCENARIOS = {"live": scenario_live, "train": scenario_train, "ci": scenario_ci,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "handmerge": scenario_handmerge, "landed": scenario_landed,
              "lap": scenario_lap, "waiting": scenario_waiting,
-             "carryover": scenario_carryover, "recording": scenario_recording}
+             "carryover": scenario_carryover, "recording": scenario_recording,
+             "bots": scenario_bots}
 
 
 # ---------------------------------------------------------------- server

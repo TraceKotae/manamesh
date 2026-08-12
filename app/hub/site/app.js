@@ -326,6 +326,10 @@ const TIMERS = {
   // its ~40 s beat put a row in the queue that was ALWAYS about to run. A collector
   // feeding this very panel is the definition of plumbing.
   "netlat.timer": {},
+  // Self-surfaced amber the day after [[recording-story-wall]] shipped it — the
+  // rule worked, the classification was missing, the acme-renew shape again
+  // (caught in the `bots` preview screenshot, 2026-08-12).
+  "recording-stats.timer": {},
   "health-publisher.timer": {},
   "gitlab-mirror-watch.timer": {},
   // Self-surfaced amber after the forge cutover added it (2026-08-11) — the
@@ -800,6 +804,29 @@ function forgeModel(d, mem) {
     strips.push({ key: `rec-${s.session}`,
       cls: cur?.st === "bad" ? "bad" : cur?.st === "wait" ? "queued" : "",
       label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells,
+      note: bits.join(" · ") });
+  }
+
+  // -- obsidianai's bots ([[obsidianai-wall-card]]): one strip per open message
+  // job, and the walks DIFFER by kind — a voice message is transcribe → reply
+  // (two chained db jobs, joined collector-side), a text message is reply
+  // alone, digests/briefings their own single station. Same pipe device, no
+  // fills: these stages have no honest numerator (a Claude reply has no
+  // denominator), so an active cell pulses full and the note carries elapsed.
+  // A pending job draws quiet — the usage-gated lane parking is a fact.
+  for (const j of d.obsidianai?.jobs ?? []) {
+    const cur = (j.acts ?? []).find((a) => a.st !== "done") ?? null;
+    const bits = [];
+    if (j.vault && j.vault !== "daily") bits.push(j.vault);
+    if (cur?.st === "on") {
+      bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
+    } else if (cur?.st === "wait") {
+      bits.push(`queued${cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""}`);
+    }
+    strips.push({ key: `oai-${j.id}`,
+      cls: cur?.st === "wait" ? "queued" : "",
+      label: `oai · ${j.kind}`,
+      cells: (j.acts ?? []).map((a) => ({ name: a.name, st: a.st })),
       note: bits.join(" · ") });
   }
 

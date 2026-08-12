@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -59,6 +60,10 @@ CI_STATS = "/var/lib/ci-stats/latest.json"
 # The recording pipeline's story (hosts/msa2/recording-stats.nix, 1-min timer).
 # Relayed for the same reason and on the same terms as kestra-stats above.
 RECORDING_STATS = "/var/lib/recording-stats/latest.json"
+# obsidianai's job queue, read DIRECTLY (no collector module): a local read-only
+# SQLite peek is exactly the class of fact hoststats already collects every tick —
+# ladder rung 3, decided at [[obsidianai-wall-card]]. The pod bind-mounts this path.
+OBSIDIANAI_DB = "/var/lib/obsidianai/assistant.db"
 
 # WAN latency + jitter (hosts/msa2/netlat.nix, ~1 min while the home screen is up).
 # Relayed rather than given a route: eight numbers belong beside the vitals at the same
@@ -433,6 +438,73 @@ def recording_stats(degraded: list[str]) -> dict | None:
     return {"sessions": data.get("sessions", [])}
 
 
+# The message-bot kinds; recording_* jobs are deliberately EXCLUDED here — they are
+# the story strip's `notes` act (recording-stats), and one fact gets one instrument.
+_OAI_TRANSCRIBE_LANE = ("transcribe", "create_room")
+_OAI_KIND = {"transcribe": "voice", "ask_claude": "chat", "create_room": "room",
+             "email_digest": "digest", "briefing_assemble": "briefing"}
+_OAI_ACT = {"ask_claude": "reply", "create_room": "room",
+            "email_digest": "digest", "briefing_assemble": "briefing"}
+
+
+def obsidianai_jobs(degraded: list[str]) -> dict | None:
+    """obsidianai's open message jobs as pre-walked stage rows, plus lane depth.
+
+    [[obsidianai-wall-card]] (Daniel: the bots "can have a differing amount of
+    stages"): a VOICE message is two chained db jobs — `transcribe`, whose
+    completion creates the `ask_claude` reply with the SAME conversation_id +
+    message_id (src/api/router.py `_complete_transcribe`) — so its row walks
+    transcribe → reply, while a text message walks reply alone. The voice/text
+    call is that (conversation_id, message_id) join against a DONE transcribe,
+    never a heuristic. Absent db = not deployed: silent (the kestra_jobs
+    contract); unreadable = degraded. Read-only URI open; the pod owns the file.
+    """
+    if not os.path.exists(OBSIDIANAI_DB):
+        return None
+
+    def _ep(v):
+        try:
+            return int(datetime.fromisoformat(str(v)).timestamp())
+        except (ValueError, TypeError):
+            return None
+
+    try:
+        con = sqlite3.connect(f"file:{OBSIDIANAI_DB}?mode=ro", uri=True, timeout=2)
+        try:
+            open_rows = list(con.execute(
+                "SELECT id, type, status, conversation_id, message_id, vault_id, "
+                "created_at, picked_up_at FROM jobs "
+                "WHERE status IN ('pending', 'processing') "
+                "AND type NOT LIKE 'recording_%' ORDER BY created_at"))
+            voiced = set(con.execute(
+                "SELECT conversation_id, message_id FROM jobs "
+                "WHERE type = 'transcribe' AND status = 'done'"))
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        degraded.append(f"obsidianai queue unreadable ({str(exc)[:60]})")
+        return None
+
+    jobs, queue = [], {"claude": 0, "transcribe": 0}
+    for jid, jtype, status, conv, msg, vault, created, picked in open_rows:
+        if status == "pending":
+            queue["transcribe" if jtype in _OAI_TRANSCRIBE_LANE else "claude"] += 1
+        st = "on" if status == "processing" else "wait"
+        since = _ep(picked if status == "processing" else created)
+        kind = _OAI_KIND.get(jtype, jtype)
+        if jtype == "transcribe":
+            acts = [{"name": "transcribe", "st": st, "since": since},
+                    {"name": "reply", "st": "wait"}]
+        elif jtype == "ask_claude" and (conv, msg) in voiced:
+            kind = "voice"
+            acts = [{"name": "transcribe", "st": "done"},
+                    {"name": "reply", "st": st, "since": since}]
+        else:
+            acts = [{"name": _OAI_ACT.get(jtype, kind), "st": st, "since": since}]
+        jobs.append({"id": str(jid)[:8], "kind": kind, "vault": vault, "acts": acts})
+    return {"jobs": jobs, "queue": queue}
+
+
 def netlat(degraded: list[str]) -> dict | None:
     """Relay the WAN latency sample (the home screen's third internet dial).
 
@@ -594,6 +666,7 @@ def snapshot() -> dict:
         "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
         "recordings": recording_stats(degraded),
+        "obsidianai": obsidianai_jobs(degraded),
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
         "units": units,

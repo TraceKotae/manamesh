@@ -421,3 +421,81 @@ class TestEmit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestObsidianaiJobs(unittest.TestCase):
+    """[[obsidianai-wall-card]]: the ways the bot rows could lie to the wall —
+    a text reply drawn as a voice walk (or vice versa), recording jobs leaking
+    in beside their story strip, a pending job miscounted into the wrong lane,
+    an absent pod paging instead of staying silent."""
+
+    def _db(self, tmp, rows):
+        import sqlite3
+        path = os.path.join(tmp, "assistant.db")
+        con = sqlite3.connect(path)
+        con.execute("CREATE TABLE jobs (id TEXT, conversation_id TEXT, "
+                    "message_id TEXT, type TEXT, status TEXT, payload TEXT, "
+                    "result TEXT, error TEXT, created_at TEXT, picked_up_at TEXT, "
+                    "completed_at TEXT, vault_id TEXT, retry_count INT)")
+        for r in rows:
+            con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, "
+                        "status, created_at, picked_up_at, vault_id) "
+                        "VALUES (?,?,?,?,?,?,?,?)", r)
+        con.commit()
+        con.close()
+        return path
+
+    def test_voice_chain_walks_two_stages_text_walks_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "done",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+                ("j2", "c1", "m1", "ask_claude", "processing",
+                 "2026-08-12T10:00:30+00:00", "2026-08-12T10:00:31+00:00", "daily"),
+                ("j3", "c2", "m9", "ask_claude", "processing",
+                 "2026-08-12T10:01:00+00:00", "2026-08-12T10:01:01+00:00", "avernus"),
+            ])
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            by = {j["id"]: j for j in out["jobs"]}
+            voice = by["j2"]
+            self.assertEqual(voice["kind"], "voice")
+            self.assertEqual([(a["name"], a["st"]) for a in voice["acts"]],
+                             [("transcribe", "done"), ("reply", "on")])
+            text = by["j3"]
+            self.assertEqual(text["kind"], "chat")
+            self.assertEqual([(a["name"], a["st"]) for a in text["acts"]],
+                             [("reply", "on")])
+            self.assertEqual(text["vault"], "avernus")
+
+    def test_running_transcribe_shows_reply_waiting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+            ])
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            self.assertEqual([(a["name"], a["st"]) for a in out["jobs"][0]["acts"]],
+                             [("transcribe", "on"), ("reply", "wait")])
+
+    def test_recording_jobs_excluded_and_lanes_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "recording_meeting", "pending",
+                 "2026-08-12T10:00:00+00:00", None, "meetings"),
+                ("j2", "c2", "m2", "ask_claude", "pending",
+                 "2026-08-12T10:00:00+00:00", None, "daily"),
+                ("j3", "c3", "m3", "transcribe", "pending",
+                 "2026-08-12T10:00:00+00:00", None, "daily"),
+            ])
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            self.assertEqual({j["id"] for j in out["jobs"]}, {"j2", "j3"})
+            self.assertEqual(out["queue"], {"claude": 1, "transcribe": 1})
+
+    def test_absent_db_is_silent_none(self):
+        degraded = []
+        with mock.patch.object(hs, "OBSIDIANAI_DB", "/nonexistent/assistant.db"):
+            self.assertIsNone(hs.obsidianai_jobs(degraded))
+        self.assertEqual(degraded, [])
