@@ -26,6 +26,25 @@
   residual, accepted: attend-class MRs left sitting can hold slots between sittings,
   delaying new arrivals until the next attended action clears one. On the forgepi
   lane the cap also naturally sequences the gitlab-ee stop-walk.
+- Amended 2026-08-13 — **the attend line moves through `app/forge/`** (Daniel,
+  [[gitlab-lane]] — the third t2 promotion, after kestra and netbird on ADR-0065):
+  decision point 4 said gitlab-ee version moves wait for a human because a server
+  upgrade is a deliberate window with stop-walking rules in force. Every line of that
+  walk is now machine-enforced fail-closed, so **stop-safe gitlab-ee minors/patches
+  automerge on a green gate**: admissibility by the `upgrade-ticket` gate job (no
+  downgrade, no unvisited required stop — computed live against upstream's
+  authoritative `config/upgrade_path.yml`, unfetchable = red — and runner pairing
+  within 2 minors; drilled red on a fictional 19.99.0 naming stop 19.5), and the
+  one-way door by `forgepi-upgrade-preflight` inside the self-update switch (batched
+  background migrations = 0 plus a fresh `kopia-backup-forgepi-forge` snapshot bought
+  immediately before the pod recreates; refusal fails the unit → red `hosts_forgepi`,
+  the current generation keeps serving; drilled both directions 2026-08-13).
+  Concurrent minor-stream MRs serialize themselves — all edit the same image line, so
+  after one merges the rest sit in conflict until the next press's rebase: one walked
+  step per press, in order, which is the runbook's "never cross two stops" as a
+  mechanical property. **Attended remains**: gitlab-ee majors, digest-only refreshes
+  of either pod image (no version path for the ticket to judge), and the netbird
+  sidecar. Promotion evidence: recreated forgepi !33 (gitlab-ee 19.2.1 → 19.2.2).
 
 ## Context
 
