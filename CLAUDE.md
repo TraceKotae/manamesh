@@ -127,12 +127,18 @@ five instances in one session). And prove it: make the new signal fire once, on 
 
 **A probe you can summon beats one that always runs.** When the check costs real work — a
 pipeline, a build, a synthesis, anything that consumes the capacity it is testing — fire it
-when something needs proving (a landing, a press, a question) instead of on a tight timer
-that burns the estate to produce mostly-identical greens. Two conditions come with it: keep
-a slow dead-man beside it so the capability's death is still visible between summons, and
-make the summon path itself provable — an on-demand probe nobody can trigger is not a
-signal. Cheap read-side checks (an HTTP probe, an API read) stay periodic; this rule is
-about probes whose cost *is* the thing they exercise (2026-08-13, Daniel).
+when something needs proving (a landing, a press, a question) instead of on a timer that
+burns the estate to produce mostly-identical greens. Two conditions come with it: make the
+summon path itself provable (an on-demand probe nobody can trigger is not a signal), and
+keep a dead-man beside it so the capability's death is still visible between summons —
+**but the dead-man must be the cheap read-side kind, never a slower copy of the expensive
+probe**. A daily pipeline is still CI on a timer; an unauthenticated `/v2/` that answers 401
+costs nothing and proves the registry is alive. Ask what the expensive probe uniquely proves
+(here: that a build actually runs and pushes) and buy only *that* on demand — everything
+else is usually readable. Corollary: an on-demand signal cannot carry a liveness heartbeat,
+because it has no guaranteed cadence to be late against; size that heartbeat as a rot
+detector or drop it, or it reds on a quiet weekend and teaches everyone to ignore it
+(2026-08-13, Daniel — who rejected both the 15-minute version and the daily one).
 
 **A removal only takes effect where the thing is actually read from.** Deleting a file, a
 variable or a workflow makes it gone in the repo, not gone in the world — a frozen mirror

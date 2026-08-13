@@ -8,16 +8,12 @@
 # whose CI and registry are dead).
 #
 # ⭐ ON DEMAND BY DESIGN (CLAUDE.md, 2026-08-13 — Daniel): a probe whose cost IS the capacity
-# it tests runs when something needs proving, not on a tight timer. Three summons:
+# it tests runs when something needs proving, not on a timer. Two summons, both deliberate:
 #   * Execute in the Kestra UI — the human "is the build engine alive?" answer, which used to
 #     be a hand-run pipeline.
 #   * Subflow from update-train — [[gitlab-pod-lane]]'s landing bar: after a gitlab-ee
 #     landing converges, ONE canary run must go green. That is why this flow is namespace-
 #     local and credential-free to call: the train needs no token to summon it.
-#   * The daily Schedule below — the DEAD-MAN half of the rule: without it a build engine
-#     that died between landings is invisible until someone lands a build input (today's
-#     only notice is ADR-0061's 30-min pin watchdog, which fires only when a rebuild was
-#     already owed).
 #
 # Why the landing bar is NOT update-train's §4 FUNC_PROBE rule (>=2 fresh probe greens after
 # the switch): that rule is written for PERIODIC probes, where two greens buy confidence
@@ -168,13 +164,19 @@ errors:
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
 
-triggers:
-  # The dead-man, once a day: 05:30 UTC sits after the backup window (03:05-04:00) and before
-  # the morning briefing (~07:15), so a red is already on the board when the day is read.
-  - id: daily
-    type: io.kestra.plugin.core.trigger.Schedule
-    cron: "30 5 * * *"
-    timezone: Etc/UTC
-    # LAST (the media-rescan rule for DAILY backstops under a >24h dead-man): after an
-    # engine restart, run once rather than replaying every missed day.
-    recoverMissedSchedules: LAST
+# ⭐ NO TRIGGERS, DELIBERATELY (Daniel, 2026-08-13: "no scheduled CI"). This flow spends a
+# real pipeline, a real runner slot and a real registry push every time it runs, so nothing
+# fires it on a clock — it runs when a human asks, or when the train needs a gitlab landing
+# proven. A daily schedule was built first and REMOVED the same evening: one 4-second job a
+# day is cheap, but it is still CI on a timer, and the estate has read-side ways to answer
+# "is the instance alive" that spend nothing.
+#
+# What replaced it as the dead-man (the CLAUDE.md rule's second condition, now satisfied
+# without any scheduled CI):
+#   * `services_gitlab-registry` — a native Gatus check that the registry answers its v2 API.
+#     Credential-free: an unauthenticated /v2/ returns 401, and a 401 IS the liveness proof.
+#   * the existing `services_gitlab` page-load probe — web + rails.
+#   * runner liveness — `POST /api/v4/runners/verify` with the runner's OWN token, the nixci
+#     health-publisher precedent (no new credential). NOT YET BUILT — see [[gitlab-pod-lane]];
+#     until it is, a runner that is registered but picking up nothing is caught only by the
+#     next summon, and that gap is named rather than papered over.

@@ -112,6 +112,27 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # gitlab-registry ([[gitlab-pod-lane]], 2026-08-13) — the in-house registry's OWN liveness,
+  # which nothing watched before: `gitlab` above proves rails serves a login page, and the
+  # registry is a separate service in that pod. A dead registry stops every image build and
+  # every pod pull, and until now it surfaced only when a build happened to fail.
+  # ⭐ CREDENTIAL-FREE BY CONSTRUCTION: an unauthenticated /v2/ answers 401 (measured
+  # 2026-08-13) because that is how the OCI dance starts — so the 401 IS the proof that the
+  # registry is up and speaking v2. A dead registry gives a connection error or nginx's 502,
+  # neither of which is 401. Asserting the 401 rather than "any response" is the point: it
+  # distinguishes "registry serving" from "something answered on that vhost".
+  # This is the read-side half of the no-scheduled-CI dead-man — it spends nothing, so it can
+  # run at probe cadence while the real build+push stays on demand.
+  - name: gitlab-registry
+    group: services
+    url: "https://registry.manamesh.org/v2/"
+    interval: 5m
+    conditions:
+      - "[STATUS] == 401"
+    alerts:
+      - type: email
+      - type: ntfy
+
   # forge — the architecture forge on forgepi (ADR-0070). Carries its OWN cert-expiry
   # condition: forgepi runs the estate's SECOND ACME issuer (ADR-0006 amendment
   # 2026-08-08), so its wildcard copy renews on its own clock — the hello canary above
@@ -1082,18 +1103,27 @@ external-endpoints:
   # `gitlab` page-load probe above cannot see: a sign-in page renders fine on an instance
   # whose runner, BuildKit or registry are dead. Pushed by app/kestra-flows/gitlab-canary.yaml
   # after a real trigger -> build -> registry push.
-  # ⭐ ON DEMAND, not on a timer (CLAUDE.md 2026-08-13): the flow is summoned by a human, by
-  # the train after a gitlab landing, and by its own DAILY schedule (05:30 UTC) — this
-  # heartbeat is the dead-man for that daily half. 26h = the calendar-agenda shape (one
-  # missed day), and it is deliberately NOT sized for the on-demand summons: an extra green
-  # from a landing only ever refreshes it early.
+  # ⭐ ON DEMAND, NOTHING SCHEDULED (Daniel, 2026-08-13: "no scheduled CI"). The flow is
+  # summoned by a human or by the train after a gitlab landing — there is no clock behind it,
+  # so this heartbeat CANNOT be a liveness dead-man: with no guaranteed push cadence, a 26h
+  # window (the shape shipped hours earlier, with a daily run behind it) would red on a quiet
+  # weekend and mean nothing. Liveness moved to signals that spend nothing —
+  # `services_gitlab-registry` below, the `gitlab` page-load probe above, and (still to build)
+  # the runner-verify check named in [[gitlab-pod-lane]].
+  # 30d is therefore a ROT detector, not a dead-man: it fires only if NOBODY — no human, no
+  # train landing — has proven this instance's build path in a month, which is a real thing to
+  # hear about and impossible to hit while the lane is in use.
+  # Dropping the block entirely was equally available and is NOT what was chosen: `heartbeat`
+  # is optional here (verified 2026-08-13 — msa2, nas, kopia and nextcloud-webhook-patch below
+  # carry none). A rot signal at zero cost beat no signal; revisit if it ever fires for a
+  # reason nobody cares about.
   # threshold 1: the heartbeat rule (2026-08-13 drill) — on a heartbeat endpoint a threshold
   # above 1 multiplies the interval and can race the freshness check into never firing.
   - name: gitlab-canary
     group: services
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
-      interval: 26h
+      interval: 720h
     alerts:
       - type: email
         failure-threshold: 1
