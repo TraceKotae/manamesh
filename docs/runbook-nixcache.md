@@ -164,6 +164,14 @@ switches to `-2` at the msa2 deploy.
 
 ## Traps (learned / by construction)
 
+- **A github degradation reads as a dead key.** 2026-08-13: gh's Git-Operations
+  incident (14:32–14:46 UTC, their status history) returned `Permission denied
+  (publickey)` for the nixsurfer target — the key was untouched and active, the unit
+  failed, `hosts_msa2` went red, and a direct key test *during* the window "confirmed"
+  the false diagnosis. Check githubstatus.com before declaring a credential dead; the
+  unit self-heals on the next tick once upstream recovers. The dependency's disposition
+  (skip-on-unreachable vs move) is [[github-dependency-resolution]].
+
 - **ssh.github.com:443 only** — a `git@github.com:` URL hangs forever from the estate LAN.
   (GitHub targets; a target on msa2's own GitLab rides plain https :443 over the mesh.)
 - **Create mesh objects before consumer references** — NXDOMAIN negative-caching

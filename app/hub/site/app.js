@@ -1366,7 +1366,10 @@ function renderLedger(d, m) {
     value: `${shortSha(dep.applied) ?? "?"} applied`,
     note: [
       m.inStepMain == null ? null : m.inStepMain ? "in step" : "behind",
-      m.nextPull ? `pull ${fmtT(m.nextPull)}` : null,
+      // "fallback": the poke converges hosts in seconds after a deploy FF (ADR-0008
+      // amendment 2026-08-09) — this timer is only the net under it. The bare word
+      // "pull" here read as "next convergence" and cost a false alarm (2026-08-13).
+      m.nextPull ? `fallback pull ${fmtT(m.nextPull)}` : null,
     ].filter(Boolean).join(" · "),
     cls: dep.quarantined ? "bad" : "" });
   const mrs = m.forge?.mrs;
