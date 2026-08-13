@@ -115,6 +115,9 @@ tick. What you will see:
 | `🚂✅ landed (your merges): …` | a foreign advance it verified for you |
 | `🚂⏸️ queue held … behind pin/<svc>` | §2e: nothing else merges until that pin lands |
 | `🚂⚠️ no pin/<svc> N min after …` | the rebuild did not produce a pin — silent-drift risk |
+| `🚂🔧 collected stranded pin pin/<svc> → !N` | §0c opened the MR the pin-bot failed to open. The queue heals itself; **the pin-bot is still broken** ([[pin-bot-mr-race]]) and this note is the only thing saying so |
+| `🚂🔧 pin !N was behind main — rebased` | §0c un-stranded a pin that `main` moved past; it merges once the forge re-checks it |
+| `🚂⚠️ … off-shape … stranded pin not collected` | the branch's diff is not image-lines-in-compose for the owed service — fail-closed, left for your hands |
 | `🚂🛑 STOPPED: !N not landed after N min` | stop flag raised, triage in the message |
 | `🚂🔁 !N rebased onto current main (human lane…)` | the residue sweep kept a t2/human MR fresh — no discovery ran |
 | `🚂🖐️ !N conflicts with main` | no rebase can fix it; the MR waits for your hands (once per episode) |

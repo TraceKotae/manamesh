@@ -15,9 +15,11 @@
 # PINS ARE NOT STRANDED IN THE FIRST PLACE (2026-08-10, Daniel — 2e): while a pin/<svc> is
 # owed by a build-input landing OR open and not yet landed, the ONLY thing the train will
 # merge is a pin, so main cannot move out from under a pin cut at build time. This forge
-# merges `ff` only, which makes a behind-main pin unmergeable rather than merely stale, and
-# nothing re-bases pin/* on its own. The rebase in 4 is therefore RECOVERY ONLY — for the one
-# remaining way to strand a pin, a hand-merge while the debt is open.
+# merges `ff` only, which makes a behind-main pin unmergeable rather than merely stale.
+# That invariant covers strands the TRAIN could cause; it never covered the producer side.
+# Since 2026-08-13 ([[stranded-pin-collector]]) 0c owns both remaining ways to strand a pin —
+# a pin-bot MR-create that failed, and a hand-merge while the debt is open — and it runs in
+# FRONT of the estate gate, because the 2h05 strand that bought this ran into a red estate.
 #
 # The gate is deliberately POST-DEPLOY: a green flake-check cannot vouch for a digest (nix
 # never opens compose.yaml — the renovate.json description has the full argument). What this
@@ -802,7 +804,10 @@ tasks:
           state["ident_bad"] = True
           return False
 
-      residue = [p for p in open_mrs() if is_bot(p) and not train_class(p)]
+      # One snapshot for both sweeps (0c reuses it): the per-MR reads below are the live view
+      # that matters, and 2d re-fetches the list after anything here may have changed it.
+      open_now = open_mrs()
+      residue = [p for p in open_now if is_bot(p) and not train_class(p)]
       prev_stuck = set(state.get("residue_stuck") or [])
       stuck, ident_ok = [], None
       for p in residue:
@@ -835,6 +840,202 @@ tasks:
           state["residue_stuck"] = sorted(stuck)
       else:
           state.pop("residue_stuck", None)
+
+      # ---- 0c) stranded-pin collector ([[stranded-pin-collector]], 2026-08-13) -------------
+      # A pin that cannot merge holds the WHOLE queue (2e), so its repair belongs HERE, in
+      # front of the estate gate, for exactly the reason 0b states about human-lane MRs: a
+      # forge-side create/rebase touches nothing on the estate, and a red estate is precisely
+      # when a fix lands on main and strands what is behind it. Measured 2026-08-13
+      # (execution tMBZEgs2Ml…): pin/whisper's MR-create lost the forge's branch-visibility
+      # race ([[pin-bot-mr-race]]), a foreign merge moved main under the stranded branch, and
+      # the 14:40 tick — the one that should have repaired it — parked at 1 on `estate red:
+      # hosts_msa2` and dropped the drain flag with it, so the next tick was the 15:05 anchor
+      # and BOTH repair steps were done by hand. 2h05 of held queue. Note 2d's watchdog sits
+      # downstream of that same gate, so a red estate silences the nag too — the repair had to
+      # move in front of the gate, not merely become smarter behind it.
+      # TWO stranded states, one owner:
+      #   1. branch pushed, NO MR — invisible to every other part of this flow, which sees the
+      #      forge only through open_mrs(); the single-branch read at branch_sha() is the only
+      #      other branch lens and it is never used to enumerate. The collector opens the MR
+      #      itself: the bot key is the branch PREFIX (is_bot), so authorship is irrelevant —
+      #      this is exactly the hand recovery performed twice in two days.
+      #   2. open pin MR behind main — 4 already owns this, but only inside the merge window
+      #      and only on a green estate; repairing it here makes it unconditional.
+      # `gitIgnoredAuthors` does NOT apply: Renovate manages renovate/* alone and never reads
+      # pin/*, so a platform rebase of a pin branch marks nothing user-modified. That is why
+      # this needs no identity guard while 0b's rebase does.
+      # FAIL-CLOSED: a branch is collected only when its diff against main is the pin SHAPE
+      # for the OWED service — image lines in app/<svc>*/compose.yaml, nothing else. Anything
+      # off that shape stays stranded and pages; 2d's nag keeps carrying the debt.
+      # ⚠ THE SIGNAL THIS REPLACES: a collected pin settles the debt, so 2d's "no pin/<svc>"
+      # page — today the ONLY visible symptom of a pin-bot MR-create failure — goes quiet on
+      # the very class it exists to catch. So every collect ANNOUNCES the producer defect by
+      # name in the Matrix receipt: that note IS the replacement signal for
+      # [[pin-bot-mr-race]]. Deliberately a note and not an ntfy page — the drift is repaired
+      # within the tick, so what remains is "the pin-bot is still broken", a next-session
+      # concern, not a 3 a.m. one. A collect that FAILS keeps the page.
+      def pin_shape(svc, diffs):
+          # (ok, why-not). Every changed file a compose spec of the OWED service, every
+          # changed line an image line. Nothing else may ride in on a pin.
+          if not diffs:
+              return False, "no diff against main"
+          for d in diffs:
+              p = d.get("new_path") or ""
+              if d.get("new_file") or d.get("renamed_file") or d.get("deleted_file"):
+                  return False, "adds/renames/deletes %s" % p
+              if not (p.startswith("app/" + svc) and p.endswith("/compose.yaml")):
+                  return False, "touches %s" % p
+              for ln in (d.get("diff") or "").splitlines():
+                  if ln[:3] in ("+++", "---") or ln[:1] not in ("+", "-"):
+                      continue
+                  if not ln[1:].lstrip().startswith("image:"):
+                      return False, "non-image line in %s" % p
+          return True, ""
+
+      def collect_pins():
+          # Returns the iids rebased here — 4 must not rebase them a second time this tick.
+          rebased, acted = set(), False
+          owed = sorted({w["svc"] for w in (state.get("await_pins") or [])})
+          noted = state.setdefault("pin_stuck", {})
+          pin_mrs = [p for p in open_now
+                     if (p.get("source_branch") or "").startswith("pin/")]
+          if not owed and not pin_mrs:
+              state.pop("pin_stuck", None)   # nothing owed, nothing open — no episode to keep
+              return rebased, acted
+          heads = {(p.get("source_branch") or "") for p in pin_mrs}
+
+          # --- state 1: an owed debt whose branch exists with no MR --------------------------
+          orphans = [s for s in owed if not any(h.startswith("pin/" + s) for h in heads)]
+          if orphans:
+              try:
+                  # `^pin/` is GitLab's starts-with search; the client-side filter below is the
+                  # belt to its braces, and per_page caps a runaway branch list.
+                  branches = [b.get("name") or "" for b in
+                              forge("/repository/branches?per_page=100&search=%5Epin%2F") or []]
+              except RuntimeError as err:
+                  branches = []
+                  if noted.get("_branches") != str(err)[:60]:
+                      noted["_branches"] = str(err)[:60]
+                      notes.append("🚂⚠️ pin collector: branch list unreadable (%s)"
+                                   % str(err)[:80])
+              else:
+                  noted.pop("_branches", None)
+              for svc in orphans:
+                  cand = sorted(b for b in branches if b.startswith("pin/" + svc))
+                  if len(cand) != 1:
+                      # 0 = the rebuild genuinely never pushed (2d's nag is the right signal,
+                      # not this); >1 = ambiguous, and guessing which branch settles the debt
+                      # is exactly the judgment a fail-closed collector must refuse.
+                      if len(cand) > 1 and noted.get(svc) != "ambiguous":
+                          noted[svc] = "ambiguous"
+                          notes.append("🚂⚠️ %d branches match pin/%s (%s) — collector will not "
+                                       "guess; open the right MR by hand"
+                                       % (len(cand), svc, ", ".join(cand)))
+                          alarms.append("update-train: %d branches match pin/%s — stranded pin "
+                                        "not collected" % (len(cand), svc))
+                      continue
+                  br = cand[0]
+                  try:
+                      cmp_ = forge("/repository/compare?from=%s&to=%s"
+                                   % (REF, urllib.parse.quote(br, safe="")))
+                      ok, why = pin_shape(svc, (cmp_ or {}).get("diffs") or [])
+                  except RuntimeError as err:
+                      ok, why = False, "compare failed: %s" % str(err)[:80]
+                  if not ok:
+                      if noted.get(svc) != why:
+                          noted[svc] = why
+                          if why == "no diff against main":
+                              # Already merged, branch left behind: nothing to collect and
+                              # nothing wrong with the estate. Say it once, never page.
+                              notes.append("🚂 %s carries no diff against main — leftover "
+                                           "branch, not a stranded pin" % br)
+                          else:
+                              notes.append("🚂⚠️ %s is not the pin shape for %s (%s) — left "
+                                           "stranded, the debt keeps nagging" % (br, svc, why))
+                              alarms.append("update-train: %s off-shape (%s) — stranded pin "
+                                            "not collected" % (br, why))
+                      continue
+                  head = (forge("/repository/branches/"
+                                + urllib.parse.quote(br, safe="")).get("commit") or {})
+                  ct = head.get("title") or ""
+                  try:
+                      mr = forge("/merge_requests", method="POST", body={
+                          "source_branch": br, "target_branch": REF,
+                          # The pin-bot's own commit title already carries `chore(pin): <svc> →
+                          # <tag>`, which is what 2d's merged-commit settle matches — reuse it
+                          # rather than re-deriving a tag the collector cannot know.
+                          "title": ct if ct.startswith("chore(pin): ")
+                                   else "chore(pin): %s images" % svc,
+                          "description":
+                              "Opened by the update train's pin collector "
+                              "([[stranded-pin-collector]]): the pin-bot pushed `%s` but never "
+                              "opened this MR ([[pin-bot-mr-race]]). Branch content untouched; "
+                              "its diff was verified as the pin shape for `%s` before this MR "
+                              "existed." % (br, svc),
+                          "remove_source_branch": True})
+                  except RuntimeError as err:
+                      if noted.get(svc) != "create":
+                          noted[svc] = "create"
+                          notes.append("🚂⚠️ could not open an MR for %s (%s)"
+                                       % (br, str(err)[:100]))
+                          alarms.append("update-train: MR create failed for stranded %s" % br)
+                      continue
+                  noted.pop(svc, None)
+                  acted = True
+                  iid = (mr or {}).get("iid")
+                  notes.append("🚂🔧 collected stranded pin %s → %s — the pin-bot pushed the "
+                               "branch but never opened the MR ([[pin-bot-mr-race]] is still "
+                               "the producer fix)"
+                               % (br, ("!%d" % iid) if iid else "(dry-run)"))
+                  if iid:
+                      pin_mrs.append({"iid": iid, "source_branch": br})
+
+          # --- state 2: an open pin MR behind main -------------------------------------------
+          for p in pin_mrs:
+              n = p["iid"]
+              try:
+                  mr = forge("/merge_requests/%d?include_diverged_commits_count=true" % n)
+              except RuntimeError:
+                  continue   # transient; 4 re-reads it this tick anyway
+              dms = mr.get("detailed_merge_status") or ""
+              if dms == "conflict" or mr.get("has_conflicts"):
+                  if noted.get("!%d" % n) != "conflict":
+                      noted["!%d" % n] = "conflict"
+                      notes.append("🚂🖐️ pin !%d conflicts with main — no rebase fixes that; "
+                                   "the queue stays held until you act" % n)
+                      alarms.append("update-train: pin !%d conflicts with main — queue held" % n)
+                  continue
+              if not ((mr.get("diverged_commits_count") or 0) > 0 or dms == "need_rebase"):
+                  noted.pop("!%d" % n, None)
+                  continue
+              try:
+                  forge("/merge_requests/%d/rebase" % n, method="PUT")
+              except RuntimeError as err:
+                  if noted.get("!%d" % n) != "rebase":
+                      noted["!%d" % n] = "rebase"
+                      notes.append("🚂⚠️ pin !%d rebase refused (%s) — hand-merge or re-run "
+                                   "the build" % (n, str(err)[:100]))
+                      alarms.append("update-train: pin !%d rebase refused — queue held" % n)
+                  continue
+              noted.pop("!%d" % n, None)
+              rebased.add(n)
+              acted = True
+              notes.append("🚂🔧 pin !%d was behind main — rebased; it merges once the forge "
+                           "re-checks it" % n)
+          # Episode keys for services no longer owed (or MRs no longer open) are dead weight.
+          live = set(owed) | {"!%d" % p["iid"] for p in pin_mrs}
+          for k in [k for k in noted if not k.startswith("_") and k not in live]:
+              noted.pop(k)
+          if not noted:
+              state.pop("pin_stuck", None)
+          return rebased, acted
+
+      pin_rebased, _pin_acted = collect_pins()
+      if _pin_acted:
+          # A repair that needs one more tick to complete keeps the 5-minute cadence: unlike
+          # 0b's human-lane items, a pin IS train-class and 2e is holding the whole queue on
+          # it. (An estate-red park still overrides this — that trade is ADR-0066's and stays.)
+          pending_work = True
 
       # ---- 1) estate health (ALL visible endpoints green; a missing deploy_nas etc. is
       #         tolerated as absent — ADR-0021-staged hosts can't push yet) -------------------
@@ -1239,12 +1440,14 @@ tasks:
       # A build-input landing owes a pin/<svc>, and that pin is cut from the sha deployed at
       # BUILD time. Every merge the train performs while the debt is open moves main out from
       # under it — and this forge merges `ff` only, so a pin left behind main cannot merge at
-      # all until something rewrites its branch. Nothing does on its own: Renovate manages
-      # renovate/* alone, and the pin-bot re-pushes only on that service's NEXT build (weeks).
-      # So the train simply stops advancing main until the debt settles. Two consequences:
-      #   * the strand the train used to CAUSE is now impossible rather than merely repaired,
-      #     which is why the rebase in 4 is recovery-only — a hand-merge of yours is the one
-      #     remaining way to strand a pin;
+      # all until something rewrites its branch. Renovate will not: it manages renovate/*
+      # alone, and the pin-bot re-pushes only on that service's NEXT build (weeks). Since
+      # 2026-08-13 the train rewrites it itself in 0c — but this hold stays, because 0c
+      # REPAIRS a strand and this PREVENTS one, and prevention is still the cheaper half.
+      # So the train stops advancing main until the debt settles. Two consequences:
+      #   * the strand the train used to CAUSE is impossible rather than merely repaired;
+      #     the strands 0c collects are the ones it never could — a failed MR-create by the
+      #     pin-bot, or a hand-merge of yours while the debt is open;
       #   * a rebuild that never produces its pin PARKS the queue. That is the right answer —
       #     repo and running pod already disagree, and merging on top of that is exactly the
       #     silent-drift class ADR-0061 §1 exists to stop — but it must not be silent, so the
@@ -1369,8 +1572,15 @@ tasks:
                   # gitIgnoredAuthors; the residue sweep in 0b leans on exactly that.)
                   pending_work = True
                   continue
-              # Stranded PIN — RECOVERY ONLY since 2e holds the lane, so reaching here means a
-              # hand-merge moved main under a pin the train had no way to prevent.
+              if n in pin_rebased:
+                  # 0c queued this rebase earlier in the SAME tick and the forge still answers
+                  # need_rebase until it finishes. Hold the lane — merging anything else now
+                  # would re-strand the repair — and let the next tick merge it.
+                  pending_work = True
+                  emit()
+              # Stranded PIN — 0c ([[stranded-pin-collector]]) is the primary owner since
+              # 2026-08-13 and repairs this unconditionally, in front of the estate gate;
+              # reaching here means the strand appeared after 0c ran this tick.
               # The forge offers exactly one branch-update verb: rebase, which FORCE-PUSHES.
               # GitHub's additive update-branch has no equivalent, and the obvious workaround
               # (an MR from main INTO pin/<svc>) is refused by ff mode itself. Recorded

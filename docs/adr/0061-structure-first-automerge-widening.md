@@ -102,3 +102,59 @@ already bypass it legitimately by hand-merging (2b is documented as exactly that
 - The probe-admission ratchet is the standing path for future widening: whisper/tts
   precedent, then per-service probe PRs (NC preview render, quartz publish freshness) as
   and when wanted. KNOWN-DEFERRED-TODOS carries that wishlist.
+
+## Amendment (2026-08-13): §1's watchdog gains a repair — the train collects stranded pins
+
+§1 gave the pin seam a *voice*: no `pin/<svc>` within 30 min and the train pages. Two
+strands in two days ([[pin-bot-mr-race]], nextcloud !154 and whisper !175) showed the
+voice is not enough — both needed hands, and the second held the queue 2h05, because
+§2e stops the whole train while a pin is owed. A page that reliably summons a human to
+perform the same two API calls is a lane the daily-unattended goal cannot keep
+([[one-press-estate-update]]: "Daniel eyeballs the canary" is not a lane).
+
+**Decision: the debt gains an owner.** A new §0c in the decide step repairs both stranded
+states, fail-closed:
+
+- **Branch pushed, no MR.** `open_mrs()` was the flow's only lens on the forge, so a pin
+  branch without an MR was invisible to everything except §1's nag. §0c enumerates
+  `^pin/` branches for services with an owed debt and opens the MR itself — the bot key
+  is the branch prefix, so authorship never mattered.
+- **Open pin MR behind main.** §4 already rebased these, but only inside the merge window
+  and only on a green estate. §0c does it unconditionally.
+
+**Admission is the diff, not the label**: a branch is collected only when its diff against
+`main` is the pin shape for the *owed* service — image lines in `app/<svc>*/compose.yaml`,
+nothing else, no added/renamed/deleted files. Anything off that shape stays stranded and
+pages; §1's nag keeps carrying the debt. Twelve shape cases are unit-tested, including a
+build input and a non-image line riding along inside an otherwise-valid compose diff.
+
+**§0c sits in FRONT of the estate gate**, with §0b's residue sweep and for §0b's stated
+reason: a forge-side create or rebase touches nothing on the estate, and a red estate is
+exactly when a fix lands on `main` and strands what is behind it. The measured case is why
+this is not a detail — on 2026-08-13 the 14:40 tick that should have repaired whisper's
+strand parked at §1 on `estate red: hosts_msa2` and dropped the drain flag with it, so the
+next tick was the 15:05 anchor 25 minutes later (execution `tMBZEgs2Ml…`). §1's own
+watchdog is downstream of that gate too, so a red estate silences the nag as well: the
+repair had to move in front of the gate, not merely get smarter behind it.
+
+### The signal this replaces
+
+A collected pin settles the debt, so §1's "no `pin/<svc>`" page — today the only visible
+symptom of a pin-bot MR-create failure — goes quiet on the very class it exists to catch.
+So **every collect announces the producer defect by name** in the Matrix receipt (🚂🔧 …
+"the pin-bot pushed the branch but never opened the MR"), and that note is the replacement
+signal until [[pin-bot-mr-race]] fixes the producer. It is deliberately a note and not an
+ntfy page: the drift is repaired inside the tick, so what remains is "the pin-bot is still
+broken" — a next-session concern, not a 3 a.m. one. A collect that *fails* keeps the page.
+
+### Consequences
+
+- §2e's hold stays. §0c repairs a strand; §2e prevents one, and prevention is still the
+  cheaper half. What §0c collects are the strands §2e never could — a failed MR-create by
+  the pin-bot, or a hand-merge while the debt is open.
+- A collector action sets `pending_work`, keeping the 5-minute cadence while a repair needs
+  another tick to finish. An estate-red park still overrides it — that trade is ADR-0066's
+  and is untouched here.
+- Ambiguity refuses: two branches matching one owed service is not guessed, it pages.
+- Rollback: revert the PR. The one new state key (`pin_stuck`, episode dedup) is additive
+  and ignored by the old script.
