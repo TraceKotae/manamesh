@@ -5,7 +5,7 @@
 # app/dnd-worker/.gitlab-ci.yml (ADR-0017).
 #
 # Same pinned base as app/whisper (base discipline + shared layer cache).
-FROM python:3.14-slim@sha256:a7fb1e634c4a578f9e0bd6327f11a3cde11b7a9395f48e24360c0988bcc5c2bc
+FROM python:3.14-slim@sha256:ce40764625a4ff50df3548277632e7f96c4e77fe75fa848aae9885476e7df5a4
 
 # Pipeline stages live in git: checkout fetches/commits/pushes (git), audio is
 # LFS (git-lfs). The runner helper clones /builds as root while jobs run as
