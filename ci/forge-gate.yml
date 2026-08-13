@@ -34,7 +34,11 @@
 # record): docker executor, this digest-pinned nixos/nix image, plain nix against a
 # PERSISTENT pin-keyed /nix volume (the child-7 decision, 2026-08-08 — delta-only
 # substitution; a wiped volume just means one cold run). Jobs must carry tags: [nix]
-# — the runner record is untagged-off.
+# — the runner record is untagged-off. Every job runs under a 3 GiB docker memory
+# cap, 5 slots wide (2026-08-13, nixci-runner-concurrency: warm flake-check measured
+# ~1.9 GiB peak). A NEW JOB CLASS HEAVIER THAN FLAKE-CHECK dies at that cap, red and
+# re-runnable, by design — before adding one, re-measure and raise the cap in
+# nixci's forge-runners.nix, not here.
 #
 # TOOL DISCIPLINE: every nix invocation resolves nixpkgs from THIS repo's flake.lock
 # via `--inputs-from .` — never the flake registry. On the Actions host store a bare
