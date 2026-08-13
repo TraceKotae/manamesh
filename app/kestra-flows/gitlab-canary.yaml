@@ -1,0 +1,180 @@
+# gitlab-canary ([[gitlab-pod-lane]]) — the SUMMONER for msa2 GitLab's function probe.
+#
+# Fires `ci/gitlab-canary.yml`'s one job on manamesh/manamesh and turns its verdict into the
+# Gatus signal `services_gitlab-canary`. What a green here means, end to end: the instance
+# accepted a trigger, a runner took the job, rootless BuildKit built, and the in-house
+# registry accepted a real blob push — the mirror -> pipeline -> registry job the
+# `services_gitlab` page-load probe cannot see (a sign-in page renders fine on an instance
+# whose CI and registry are dead).
+#
+# ⭐ ON DEMAND BY DESIGN (CLAUDE.md, 2026-08-13 — Daniel): a probe whose cost IS the capacity
+# it tests runs when something needs proving, not on a tight timer. Three summons:
+#   * Execute in the Kestra UI — the human "is the build engine alive?" answer, which used to
+#     be a hand-run pipeline.
+#   * Subflow from update-train — [[gitlab-pod-lane]]'s landing bar: after a gitlab-ee
+#     landing converges, ONE canary run must go green. That is why this flow is namespace-
+#     local and credential-free to call: the train needs no token to summon it.
+#   * The daily Schedule below — the DEAD-MAN half of the rule: without it a build engine
+#     that died between landings is invisible until someone lands a build input (today's
+#     only notice is ADR-0061's 30-min pin watchdog, which fires only when a rebuild was
+#     already owed).
+#
+# Why the landing bar is NOT update-train's §4 FUNC_PROBE rule (>=2 fresh probe greens after
+# the switch): that rule is written for PERIODIC probes, where two greens buy confidence
+# against staleness and flap. An on-demand canary triggered after the switch is strictly
+# stronger evidence than two periodic greens — and could never satisfy a two-greens rule
+# anyway without firing twice for nothing. The train gets a small bespoke block instead (the
+# netbird canary-ahead precedent), fail-closed: canary untriggerable or red = park and page.
+#
+# TWO credentials, deliberately split — the train-start shape, for the same reason:
+#   * CANARY_TRIGGER — a pipeline TRIGGER token on manamesh/manamesh. Starts this one
+#     pipeline and carries NO API rights, so a wrong flow cannot read, write or merge.
+#   * CANARY_READ — a read_api / Reporter project access token. Polls the job's status and
+#     nothing else. (Reporter is enough: ci-stats already reads this project's pipelines
+#     with exactly that grade.)
+# Neither can push code or merge. An EMPTY credential is a RED verdict, never a silent green:
+# a probe that cannot run has not proven anything, and the daily red says which half is
+# missing.
+id: gitlab-canary
+namespace: manamesh
+
+concurrency:
+  limit: 1
+  behavior: QUEUE   # a landing's summon must WAIT for the daily run, never be cancelled by it
+
+tasks:
+  - id: summon
+    type: io.kestra.plugin.scripts.python.Script
+    timeout: PT30M
+    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      host: unix:///run/kestra-exec/podman.sock
+      # bridge NATs out of msa2's HOST mesh identity and resolves mesh names (measured
+      # 2026-08-09/10, train-start's header) — this flow needs gitlab.manamesh.org, so it is
+      # a declared consumer in [[kestra-sandbox-mesh-fence]], not an accident.
+      networkMode: bridge
+      pullPolicy: IF_NOT_PRESENT
+    env:
+      # secret() returns DECODED plaintext (the update-train tick-#2 lesson).
+      CANARY_TRIGGER: "{{ secret('GITLAB_CANARY_TRIGGER') }}"
+      CANARY_READ: "{{ secret('GITLAB_CANARY_READ') }}"
+    script: |
+      import json, os, sys, time, urllib.parse, urllib.request, urllib.error
+      from datetime import datetime, timezone
+
+      API = "https://gitlab.manamesh.org/api/v4"
+      PROJECT = "manamesh%2Fmanamesh"
+      REF = "main"
+      JOB = "gitlab:canary"
+      TRIG = os.environ.get("CANARY_TRIGGER", "").strip()
+      READ = os.environ.get("CANARY_READ", "").strip()
+
+      missing = [n for n, v in (("GITLAB_CANARY_TRIGGER", TRIG),
+                                ("GITLAB_CANARY_READ", READ)) if not v]
+      if missing:
+          # Fail-closed and NAMED: an unarmed probe is red, and the red says which half.
+          print("gitlab-canary: UNARMED — %s empty" % ", ".join(missing), file=sys.stderr)
+          sys.exit(1)
+
+      t0 = datetime.now(timezone.utc)
+
+      # ---- summon ---------------------------------------------------------------------
+      # The variable is what selects the job (ci/gitlab-canary.yml's rule). A 400 here is
+      # therefore diagnostic, not ambient: GitLab refuses to create a pipeline with zero
+      # jobs, so "no stages / jobs" means the rule stopped matching — a repo regression,
+      # reported as itself rather than as a sick instance.
+      form = urllib.parse.urlencode({"token": TRIG, "ref": REF,
+                                     "variables[GITLAB_CANARY]": "1"}).encode()
+      try:
+          req = urllib.request.Request(API + "/projects/" + PROJECT + "/trigger/pipeline",
+                                       method="POST", data=form)
+          with urllib.request.urlopen(req, timeout=30) as r:
+              pipe = json.load(r)
+      except urllib.error.HTTPError as e:
+          body = (e.read() or b"")[:400].decode("utf-8", "replace")
+          if e.code == 400 and "job" in body.lower():
+              print("gitlab-canary: RULES REGRESSION — the trigger selected no jobs (%s)"
+                    % body, file=sys.stderr)
+          else:
+              print("gitlab-canary: trigger refused (HTTP %s) %s" % (e.code, body),
+                    file=sys.stderr)
+          sys.exit(1)
+
+      pid = pipe["id"]
+      print("gitlab-canary: pipeline %s — %s" % (pid, pipe.get("web_url", "")))
+
+      # ---- watch THE JOB, never the pipeline ------------------------------------------
+      # train-start's lesson, and it applies here for a different reason: a pipeline whose
+      # only job never got picked up can sit `pending` while the pipeline reads healthy, and
+      # a runner that is gone is exactly the failure this probe exists to catch.
+      def read(path):
+          req = urllib.request.Request(API + "/projects/" + PROJECT + path,
+                                       headers={"PRIVATE-TOKEN": READ})
+          with urllib.request.urlopen(req, timeout=30) as r:
+              return json.load(r)
+
+      verdict, waited, LIMIT = "not observed", 0, 20 * 60
+      while waited < LIMIT:
+          time.sleep(15); waited += 15
+          try:
+              jobs = [j for j in read("/pipelines/%d/jobs" % pid) if j["name"] == JOB]
+          except Exception as e:
+              # A read blip must not fail a healthy build — keep polling, the timeout below
+              # is the real stop.
+              print("gitlab-canary: poll error %s (retrying)" % e.__class__.__name__)
+              continue
+          if not jobs:
+              continue
+          st = jobs[0]["status"]
+          if st in ("success", "failed", "canceled", "skipped"):
+              verdict = st
+              break
+          verdict = st   # running / pending — the last thing we saw, for the timeout message
+
+      mins = round((datetime.now(timezone.utc) - t0).total_seconds() / 60)
+      note = "gitlab-canary: %s after %d min — %s" % (verdict, mins, pipe.get("web_url", ""))
+      print("::" + json.dumps({"outputs": {"note": note}}) + "::")
+      if verdict != "success":
+          # `pending` at the timeout is the runner-is-gone shape; `failed` is the build or
+          # the registry. Both are the instance failing at its job, which is the point.
+          print("gitlab-canary: FAILED — %s" % note, file=sys.stderr)
+          sys.exit(1)
+      print(note)
+
+  # A run that PROVED the function arms the dead-man (services_gitlab-canary, 26h — the
+  # calendar-agenda shape for a daily signal). Pushed over the mesh to the Pi, the outside
+  # observer, which is deliberately not the instance under test.
+  - id: heartbeat
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_gitlab-canary/external?success=true"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+# Failure pushes red immediately AND names it in the room — the Matrix path (worker ->
+# Synapse) does not ride the instance under test.
+errors:
+  - id: notify
+    type: io.kestra.plugin.core.flow.Subflow
+    namespace: manamesh
+    flowId: matrix-notify
+    inputs:
+      text: "❌ gitlab-canary FAILED — msa2's GitLab did not build+push on demand (CI, runner, BuildKit or registry) — https://kestra.manamesh.org/ui/executions/manamesh/gitlab-canary/{{ execution.id }}"
+  - id: heartbeat_false
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_gitlab-canary/external?success=false&error=gitlab-canary%20failed"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
+
+triggers:
+  # The dead-man, once a day: 05:30 UTC sits after the backup window (03:05-04:00) and before
+  # the morning briefing (~07:15), so a red is already on the board when the day is read.
+  - id: daily
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "30 5 * * *"
+    timezone: Etc/UTC
+    # LAST (the media-rescan rule for DAILY backstops under a >24h dead-man): after an
+    # engine restart, run once rather than replaying every missed day.
+    recoverMissedSchedules: LAST

@@ -231,6 +231,14 @@ services:
       # else. `:-` as above; train-start reports an unarmed pair lane in its receipt
       # rather than failing the estate session over it.
       SECRET_TRAIN_PAIR_TRIGGER: "${SECRET_TRAIN_PAIR_TRIGGER:-}"
+      # msa2 GitLab's function probe ([[gitlab-pod-lane]]; sops secrets-canary.yaml, both
+      # base64): the SPLIT pair gitlab-canary summons with — a pipeline TRIGGER token on
+      # manamesh/manamesh (starts ci/gitlab-canary.yml's one job, zero API rights) and a
+      # read_api/Reporter token that only polls that job's status. `:-` as above; an empty
+      # value makes the canary push RED naming the missing half — a probe that cannot run
+      # has proven nothing, so it must never read green.
+      SECRET_GITLAB_CANARY_TRIGGER: "${SECRET_GITLAB_CANARY_TRIGGER:-}"
+      SECRET_GITLAB_CANARY_READ: "${SECRET_GITLAB_CANARY_READ:-}"
       # The train's own merge credential ([[forge-train-brain]]; sops kestra_train_forge_merge,
       # base64): `api` at MAINTAINER on architecture/manamesh, held ONLY by update-train's
       # decide. Deliberately a second token rather than a promotion of TRAIN_FORGE_TOKEN above

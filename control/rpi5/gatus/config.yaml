@@ -1078,6 +1078,30 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
+  # gitlab-canary ([[gitlab-pod-lane]]) — msa2 GitLab's FUNCTION verdict, the half the
+  # `gitlab` page-load probe above cannot see: a sign-in page renders fine on an instance
+  # whose runner, BuildKit or registry are dead. Pushed by app/kestra-flows/gitlab-canary.yaml
+  # after a real trigger -> build -> registry push.
+  # ⭐ ON DEMAND, not on a timer (CLAUDE.md 2026-08-13): the flow is summoned by a human, by
+  # the train after a gitlab landing, and by its own DAILY schedule (05:30 UTC) — this
+  # heartbeat is the dead-man for that daily half. 26h = the calendar-agenda shape (one
+  # missed day), and it is deliberately NOT sized for the on-demand summons: an extra green
+  # from a landing only ever refreshes it early.
+  # threshold 1: the heartbeat rule (2026-08-13 drill) — on a heartbeat endpoint a threshold
+  # above 1 multiplies the interval and can race the freshness check into never firing.
+  - name: gitlab-canary
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 26h
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+
   # update-train (ADR-0049): every tick heartbeats (merging or not); errors: pushes red.
   # Anchors run :05/:35, hours 0-2,5-23 -> the 02:35->05:05 skip is the largest legit gap;
   # 3h15m = dead after that window plus one missed tick. A red here = the train itself is

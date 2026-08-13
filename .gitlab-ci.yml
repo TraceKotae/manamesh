@@ -14,17 +14,46 @@ stages:
   - build
   - pin
 
+# ⭐ EVERY service include below is gated to PUSH pipelines, and that guard is load-bearing
+# rather than tidy (2026-08-13, [[gitlab-pod-lane]]). `rules:changes` has nothing to diff
+# off the push path, so GitLab evaluates it as TRUE — documented for scheduled and tag
+# pipelines, and the same holds for `web`, `api` and `trigger`, which compute no changed-file
+# set either. Without this guard, ANY non-push pipeline on `main` selects every service's
+# test+build+pin job at once: a full-monorepo rebuild storm and a pin MR per service, from
+# one click. That was already live before the canary existed — `ci/diagnostics.yml`'s lane
+# probes are `web|api`-admitted, so *Run pipeline* on this project would have done it — which
+# is why the fix is the class (the include list) and not just the new job.
+#
+# Consequence to keep in mind when adding a service: a new `app/<svc>/.gitlab-ci.yml` needs
+# the same two-line guard, or its jobs come back on every canary summon.
 include:
   - local: app/whisper/.gitlab-ci.yml
+    rules: &push_only
+      - if: '$CI_PIPELINE_SOURCE == "push"'
   - local: app/dnd-worker/.gitlab-ci.yml
+    rules: *push_only
   - local: app/craig/.gitlab-ci.yml
+    rules: *push_only
   - local: app/claude/.gitlab-ci.yml
+    rules: *push_only
   - local: app/claude-usage/.gitlab-ci.yml
+    rules: *push_only
   - local: app/obsidianai/.gitlab-ci.yml
+    rules: *push_only
   - local: app/nextcloud/.gitlab-ci.yml
+    rules: *push_only
   - local: app/exit/.gitlab-ci.yml
+    rules: *push_only
   - local: app/tts/.gitlab-ci.yml
+    rules: *push_only
   - local: app/quartz-builder/.gitlab-ci.yml
+    rules: *push_only
   - local: sites/landing/.gitlab-ci.yml
+    rules: *push_only
+  # These two carry their own source gates in the file (diagnostics: `web|api` + manual;
+  # canary: `trigger` + GITLAB_CANARY), so they are included always and select nothing on a
+  # push. The pin-bot include defines ONLY the hidden `.open-pin-pr` template — it must stay
+  # unconditional, because the service jobs that extend it are resolved after include.
   - local: ci/diagnostics.yml
+  - local: ci/gitlab-canary.yml
   - local: ci/pin-bot/pin.gitlab-ci.yml

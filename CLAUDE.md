@@ -125,6 +125,15 @@ exactly when the estate is busiest. Ship the replacement signal in the same chan
 plainly that it's missing — a capability nobody can see fail is not finished (2026-08-09,
 five instances in one session). And prove it: make the new signal fire once, on purpose.
 
+**A probe you can summon beats one that always runs.** When the check costs real work — a
+pipeline, a build, a synthesis, anything that consumes the capacity it is testing — fire it
+when something needs proving (a landing, a press, a question) instead of on a tight timer
+that burns the estate to produce mostly-identical greens. Two conditions come with it: keep
+a slow dead-man beside it so the capability's death is still visible between summons, and
+make the summon path itself provable — an on-demand probe nobody can trigger is not a
+signal. Cheap read-side checks (an HTTP probe, an API read) stay periodic; this rule is
+about probes whose cost *is* the thing they exercise (2026-08-13, Daniel).
+
 **A removal only takes effect where the thing is actually read from.** Deleting a file, a
 variable or a workflow makes it gone in the repo, not gone in the world — a frozen mirror
 keeps running what you deleted, with credentials that still work (2026-08-10:

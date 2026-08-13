@@ -94,6 +94,20 @@ A mirror push can produce a **failed pipeline with zero jobs** — created and f
 
 **Corrected 2026-08-05.** This class was misread on 2026-07-20 as a GitLab 19.2.0 platform regression triggered by multi-service pushes, with single-service pushes "proven safe". All three instances ever recorded (pipelines 674, 871, 876) were one config bug of ours: `tts-app:test` gated on `app/tts/app/**/*` while `tts-app:build` also gated on the Dockerfile and hard-`needs` the test — so a Dockerfile-only push selected build without its needs target, which GitLab rejects at pipeline creation, killing **every** job in the push. That poisoned #522's three-service push whole (the "multi-service" reading), and the two single-service tts bumps of 2026-08-05 (#869/#876) disproved the "safe" half. The invariant that actually holds, now structural in the tts mold and enforced at merge time by the `needs-lint` gate job (`ci/needs-lint.py` on both gates, red on the archived pre-fix mold in `ci/needs-lint-fixture/` — [[gitlab-ci-needs-lint]], closed 2026-08-08): **a `needs` target must be selected by a superset of the needer's `rules:changes` paths, or be `needs:optional`.** Per-service Renovate grouping stays on its own merits (attribution, blast radius, the train's single-service gate), a claude-code major still gets hand-split per service (ADR-0059), and compose-only bumps still create no pipeline by design.
 
+## CI caveat: a non-push pipeline used to select EVERYTHING (fixed 2026-08-13)
+
+`rules:changes` has no diff to compute off the push path, so GitLab evaluates it as **true**
+— documented for scheduled and tag pipelines, and equally true for `web`, `api` and
+`trigger`, which compute no changed-file set either. On the mirror that meant any non-push
+pipeline on `main` selected every service's `:test`/`:build`/`:pin` job at once. Measured on
+the live instance with the CI Lint API before the fix: **33 jobs, including all 12 pin
+jobs** — one *Run pipeline* click would have rebuilt the whole monorepo and opened a pin MR
+per service, straight into the update queue. Nothing had fired it yet only because
+`ci/diagnostics.yml`'s `web|api` probes are rarely run. The fix is structural, in the root
+`.gitlab-ci.yml`: every service include is gated `if: $CI_PIPELINE_SOURCE == "push"`, which
+takes the same lint from 33 jobs to 2. **A new `app/<svc>/.gitlab-ci.yml` needs that guard
+too** — without it, its jobs come back on every gitlab-canary summon.
+
 ## Large images: the deploy pre-pulls them (since #582)
 
 `docker compose up` pulls a changed image **during** pod start, inside a 5-minute `TimeoutStartSec`. A digest bump to a large image (roughly >4 GB — kokoro is 5.4 GB) couldn't finish the pull in time: the pod-start timed out, activation failed with exit 4, and the deploy rolled back and quarantined a perfectly good image (kokoro `:latest` digest bump #527, 2026-07-20; TTS stayed up on the old image throughout). Since #582 the apply script **pre-pulls every image of the new closure before any activation** — best-effort, with each pod unit's own `DOCKER_CONFIG`, no unit timeout over the pull — so a large-image bump needs no manual step. (Killing this timeout class is also what earned kokoro's digest refreshes their train lane — ADR-0065.)

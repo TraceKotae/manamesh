@@ -60,17 +60,40 @@ def yaml_to_obj(path: str):
         die(f"{path}: not a single YAML document ({e})")
 
 
+def include_condition(root_rel: str, inc: dict):
+    """The single `if:` an include's rules reduce to; None = included always.
+
+    Include guards arrived 2026-08-13 ([[gitlab-pod-lane]]): the service includes are gated
+    to PUSH pipelines because `rules:changes` evaluates TRUE off the push path, so an
+    ungated trigger/web pipeline selects every service job at once (update-guide §CI
+    caveat — 33 jobs, measured). Only the single-rule, if-only guard is modeled; anything
+    richer dies rather than being silently ignored, because refusing to guess is this
+    file's whole value.
+    """
+    raw = inc.get("rules")
+    if raw is None:
+        return None
+    if (not isinstance(raw, list) or len(raw) != 1
+            or not isinstance(raw[0], dict) or set(raw[0]) != {"if"}):
+        die(f"{root_rel}: include {inc.get('local')!r} — only a single-rule, if-only "
+            f"include guard is modeled, got {raw!r}")
+    return normalize_if(raw[0]["if"])
+
+
 def load_docs(root_dir: str):
-    """Root .gitlab-ci.yml + its `include: local:` files, as (relpath, dict)."""
+    """Root .gitlab-ci.yml + its `include: local:` files, as (relpath, dict), plus each
+    file's include-time condition as {relpath: if-string or None}."""
     root_rel = ".gitlab-ci.yml"
     root_path = os.path.join(root_dir, root_rel)
     if not os.path.isfile(root_path):
         die(f"{root_path} not found")
     root = yaml_to_obj(root_path) or {}
     docs = [(root_rel, root)]
+    file_cond = {root_rel: None}
     for inc in root.get("include") or []:
-        if not (isinstance(inc, dict) and set(inc) == {"local"}):
-            die(f"{root_rel}: include entry {inc!r} — only plain 'local' is modeled")
+        if not (isinstance(inc, dict) and "local" in inc and set(inc) <= {"local", "rules"}):
+            die(f"{root_rel}: include entry {inc!r} — only 'local' (optionally with a "
+                f"single if-only 'rules' guard) is modeled")
         rel = inc["local"].lstrip("/")
         path = os.path.join(root_dir, rel)
         if not os.path.isfile(path):
@@ -79,7 +102,8 @@ def load_docs(root_dir: str):
         if "include" in doc:
             die(f"{rel}: nested include is not modeled")
         docs.append((rel, doc))
-    return docs
+        file_cond[rel] = include_condition(root_rel, inc)
+    return docs, file_cond
 
 
 def collect(docs):
@@ -197,7 +221,7 @@ def main() -> int:
                     help="directory holding the .gitlab-ci.yml to check")
     args = ap.parse_args()
 
-    docs = load_docs(args.root)
+    docs, file_cond = load_docs(args.root)
     jobs, templates, origin = collect(docs)
     effective = make_effective(jobs, templates)
 
@@ -219,6 +243,18 @@ def main() -> int:
                 violations.append(
                     f"{origin[name]}: {name} hard-needs {target!r}, which is not a job "
                     f"— an unknown needs target kills the pipeline at creation")
+                continue
+            # The include guards add a second way to be un-selectable: a target whose FILE
+            # is not included in every pipeline that includes the needer's file. GitLab
+            # refuses the whole pipeline at creation then — the same class as an unknown
+            # target, one level up.
+            t_cond, j_cond = file_cond[origin[target]], file_cond[origin[name]]
+            if t_cond is not None and t_cond != j_cond:
+                violations.append(
+                    f"{origin[name]}: {name} hard-needs {target}, but {origin[target]} is "
+                    f"included only when {t_cond!r} while {origin[name]} is included when "
+                    f"{j_cond!r} — a pipeline that has the needer and not the target is "
+                    f"refused at creation. Match the include guards, or needs:optional")
                 continue
             t_worlds = parse_rules(target, effective(target, tdef, "rules"), origin[target])
             if t_worlds is None:
