@@ -14,7 +14,7 @@ services:
   # NetBird sidecar — the pod's mesh identity (peer name `games`). Kernel-mode WireGuard is
   # MANDATORY to serve a netns-sharing sibling (ADR-0003). Block mirrors app/vaultwarden.
   sidecar:
-    image: netbirdio/netbird:0.76.1@sha256:c3d8ca93ee3b3564cc2c595148183b24dcdc78cd4942b4eb07750cbda31ac173
+    image: netbirdio/netbird:0.76.3@sha256:9f0ad6ae354359926adbd40735fc2cb0be75c786759492abb160a1170544970b
     container_name: games-sidecar
     hostname: games                      # mesh peer name -> the games.manamesh.org DNS record (cycle 1 PR C)
     environment:
