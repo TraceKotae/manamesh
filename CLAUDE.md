@@ -125,6 +125,18 @@ exactly when the estate is busiest. Ship the replacement signal in the same chan
 plainly that it's missing — a capability nobody can see fail is not finished (2026-08-09,
 five instances in one session). And prove it: make the new signal fire once, on purpose.
 
+**"Not yet" and "broken" are different verdicts — and a gate on a shared host must be able
+to say the first.** A check that can only proceed or refuse forces every transient cause
+(a dependency still draining, a pod mid-restart, a backup that failed once) to cost a human
+and, on a host that runs everything, to pause everything. Give it a third answer: **defer**
+— don't act, don't quarantine, retry next tick, and make the wait itself visible with the
+reason attached (a named red, never a green "stuck but recently"). Then bound it, or defer
+becomes the new silence: N attempts on the same input and it escalates to the hard verdict.
+Ported gates get this wrong by inheritance — a contract written for a single-purpose box
+reads as proven, and its blast radius is what actually changed (2026-08-13, the gitlab
+one-way door: forgepi's refuse-or-proceed would have paused every msa2 deploy on
+"migrations are still draining").
+
 **A probe you can summon beats one that always runs.** When the check costs real work — a
 pipeline, a build, a synthesis, anything that consumes the capacity it is testing — fire it
 when something needs proving (a landing, a press, a question) instead of on a timer that

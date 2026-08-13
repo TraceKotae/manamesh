@@ -12,7 +12,8 @@
 #      Verified live on msa2's 19.2.1 (2026-08-13): the query returns 0.
 #   2. a FRESH backup bought NOW — `systemctl start --wait kopia-backup-gitlab.service`
 #      (stop → snapshot msa2 /var/lib/gitlab → trigger nas /tank/gitlab → start; exit 0 IS
-#      the snapshot proof, ADR-0011). The pod bounces ~3 min for it and again at the
+#      the snapshot proof, ADR-0011). The pod bounces ~33 s for it (measured 2026-08-13 on
+#      an incremental pair; a cold first pair is minutes) and again at the
 #      switch: two windows, priced in, consistency over uptime.
 #
 # It runs at the SWITCH, not at the merge, for the reason forgepi's does: merge ≠ switch,
@@ -216,7 +217,7 @@ run_checks() {
   note "$reason"
   [ "$rc" = 0 ] || return 1
 
-  note "buying a fresh backup pair now (stop -> snapshot -> start, ~3 min)…"
+  note "buying a fresh backup pair now (stop -> snapshot -> start, ~33 s incremental)…"
   if [ -n "$GUP_TEST_BACKUP_RC" ]; then
     brc=$GUP_TEST_BACKUP_RC
     note "TEST SEAM: backup rc=$brc"

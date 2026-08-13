@@ -126,7 +126,8 @@ It re-applies the same SHA against cached layers and lands. Distinguish this fro
 Since 2026-08-13 msa2's deploy-apply runs a **one-way-door preflight** before any switch
 that moves the `gitlab-ee` image (ADR-0008 amendment, `hosts/msa2/gitlab-upgrade-preflight.sh`):
 batched migrations must read 0 and the preflight **buys a fresh `kopia-backup-gitlab` pair
-itself** (pod stopped ~3 min) before the pod is recreated on the new image. Nothing else on
+itself** (pod stopped ~33 s on an incremental pair, measured 2026-08-13) before the pod is
+recreated on the new image. Nothing else on
 the estate is affected — every other sha is waved through untouched.
 
 If it cannot prove those, it **defers**: the sha is *not* quarantined, deploy-pull retries
