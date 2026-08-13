@@ -94,7 +94,7 @@ services:
   # (sops -> EnvironmentFile). Local internal storage on NVMe. Script tasks default to the rootless-podman
   # exec sandbox via a prefix-matched plugin default (KESTRA_CONFIGURATION kestra.plugins.defaults, below).
   app:
-    image: kestra/kestra:v1.3.31@sha256:dc72aeda0c5216223b55f981b49359cab1a60c9de0d2bb0df5b35edfedd49d58
+    image: kestra/kestra:v1.3.33@sha256:293f7f7885099202b9f37142b313f7fd0ac991542bfcdb4321b9146daa481ebd
     container_name: kestra-app
     network_mode: "service:sidecar"
     depends_on:
