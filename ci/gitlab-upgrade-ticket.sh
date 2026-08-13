@@ -212,6 +212,7 @@ for s in "${stops[@]}"; do
   fi
 done
 note "ADMISSIBLE: $reason (next stop ahead: ${next_stop:-none known})."
-note "Reminder (attended until [[gitlab-pod-lane]] PR 3 lands the switch-side preflight):"
-note "  migrations drained + a fresh kopia-backup-gitlab PAIR (msa2 NVMe DB + nas /tank/gitlab)"
-note "  before this lands — the one-way door is the migration, and it opens at the pod recreate."
+note "The other half is automatic since [[gitlab-pod-lane]] PR 3: msa2's deploy-apply runs"
+note "  hosts/msa2/gitlab-upgrade-preflight.sh before the switch that recreates the pod —"
+note "  migrations drained + a fresh kopia-backup-gitlab PAIR bought at that moment, or it"
+note "  declines to switch. This gate is stop-safety; that one is the one-way door."

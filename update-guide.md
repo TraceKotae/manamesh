@@ -121,6 +121,32 @@ ssh root@msa2 docker pull ghcr.io/…@sha256:<newdigest>
 
 It re-applies the same SHA against cached layers and lands. Distinguish this from the `user@0` false-positive (see below) by the verdict in `journalctl -u manamesh-deploy-apply`: here it names the pod and `start operation timed out`.
 
+## When msa2 declines to switch: `preflight-deferred-…`
+
+Since 2026-08-13 msa2's deploy-apply runs a **one-way-door preflight** before any switch
+that moves the `gitlab-ee` image (ADR-0008 amendment, `hosts/msa2/gitlab-upgrade-preflight.sh`):
+batched migrations must read 0 and the preflight **buys a fresh `kopia-backup-gitlab` pair
+itself** (pod stopped ~3 min) before the pod is recreated on the new image. Nothing else on
+the estate is affected — every other sha is waved through untouched.
+
+If it cannot prove those, it **defers**: the sha is *not* quarantined, deploy-pull retries
+on the next poke/tick, and `deploy_msa2` goes RED with the reason in the error string —
+`preflight-deferred-migrations-not-drained`, `-backup-failed`, or `-image-unreadable`. That
+red pages and parks the train's merging, which is intended: the estate genuinely is not
+converged. What to do:
+
+- **migrations-not-drained** — nothing. They finish and the next tick switches by itself.
+- **backup-failed** — read `journalctl -u kopia-backup-gitlab`; the usual cause is the kopia
+  repo unreachable. Fix that and the next tick proceeds.
+- **image-unreadable** — the gitlab pod was down or mid-restart *and* the pin moves; bring
+  the pod up.
+
+**The third deferral of the same sha quarantines it** (three is not transient) — from there
+it is the ordinary quarantine recovery below. A hard refusal, quarantined on the first pass,
+means either an unparsable pin or a gitlab image move riding a **reboot-required** sha: that
+door would open at the reboot, hours after any backup this switch could buy, so split the
+change into two shas.
+
 ## When a *healthy* commit quarantines
 
 Two known false/transient quarantines, both leaving every service actually fine:

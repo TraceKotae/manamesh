@@ -236,6 +236,23 @@ gitlab-ticket:
   script:
     - nix shell --inputs-from . nixpkgs#bash nixpkgs#curl --command bash ci/gitlab-upgrade-ticket.sh
 
+# The SWITCH-side half's teeth ([[gitlab-pod-lane]] PR 3). The ticket job above asks "may
+# this merge happen"; hosts/msa2/gitlab-upgrade-preflight.sh asks "may this switch open a
+# one-way door", on the box, at deploy time — where no gate can watch it. So its verdict
+# functions are pure and its seeded matrix runs HERE, on every pipeline, against the exact
+# text msa2 executes (the script is a file for precisely this reason).
+#
+# `.gate-job`, not the ticket's `changes:` rules: this proves the CHECKER, not a diff, so a
+# refactor of the script — or of `app/gitlab/compose.yaml`'s shape, which the matrix also
+# parses live — must red wherever it lands. shellcheck is not duplicated here; the script
+# is a writeShellApplication, so flake-check already lints it while building msa2.
+gitlab-preflight:
+  extends: .gate-job
+  stage: gitlab-ticket
+  timeout: 10m
+  script:
+    - nix shell --inputs-from . nixpkgs#bash --command bash hosts/msa2/gitlab-upgrade-preflight.sh --self-test
+
 # ADR-0009's stated guard: every file at a sops-managed path must BE ciphertext —
 # a top-level `sops:` block AND ENC[ payloads — before it can reach `deploy`.
 # Plain for-loop, not process substitution: the estate has no spaces in tracked

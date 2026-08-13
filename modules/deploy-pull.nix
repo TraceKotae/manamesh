@@ -40,6 +40,12 @@
 #                       the pod's 5-min compose-up window and self-quarantine a good
 #                       deploy (kokoro 5.4 GB, #527). Best-effort: a failed pull falls
 #                       through to today's pull-at-start behavior.
+#   * pre-switch hook — the ONE-WAY-DOOR seat (see `preSwitchHook`). Rollback covers a
+#                       switch that goes wrong; it cannot cover a switch that MIGRATES,
+#                       because the old generation's pod would come back to a new schema.
+#                       So a door is proven BEFORE it opens: msa2 wires gitlab-ee's
+#                       preflight here (migrations drained + a fresh restore pair bought).
+#                       Three-valued on purpose — proceed / defer-and-retry / refuse.
 #   * activation rollback — a commit that BUILDS but fails to ACTIVATE (`nixos-rebuild
 #                       switch` nonzero: a unit refused to start — e.g. a pod's `compose
 #                       up`, twice on 2026-06-09 — or an ADR-0021 critical-component
@@ -136,6 +142,31 @@ let
     for c in kernel initrd kernel-modules; do
       [ "$(readlink -f /run/booted-system/$c 2>/dev/null)" != "$(readlink -f "$new/$c" 2>/dev/null)" ] && reboot_required=1
     done
+
+    # --- one-way-door preflight (per-host hook, [[gitlab-pod-lane]] PR 3) -------------
+    # Runs AFTER the build and the image pre-pull (so a sha that cannot build never stops
+    # a pod, and the new image is already local when the hook takes its backup window) and
+    # BEFORE any staging or activation — the last point where "not yet" is still free.
+    # It sees reboot_required because a door that opens at a REBOOT cannot be covered by a
+    # backup bought here. Contract in the option's description.
+    ${lib.optionalString (cfg.preSwitchHook != null) ''
+      rm -f "$STATE/deferred"
+      if ${cfg.preSwitchHook} "$REPO" "$STATE" "$TARGET" "$reboot_required"; then
+        :
+      else
+        hook_rc=$?
+        if [ "$hook_rc" = 75 ]; then
+          # DEFER: nothing is quarantined and the next tick re-asks. The hook left
+          # $STATE/deferred, which the reporter turns into a named red — a deferral that
+          # nobody can see would be the worst of both designs.
+          log "pre-switch hook DEFERRED $TARGET — not switching this tick (see its journal lines above)"
+          exit 1
+        fi
+        log "pre-switch hook REFUSED $TARGET (rc=$hook_rc) — staying on $old_gen; quarantining"
+        echo "$TARGET" > "$STATE/quarantined"; exit 1
+      fi
+    ''}
+
     if [ "$reboot_required" = 1 ]; then
       if ! ${pkgs.nixos-rebuild}/bin/nixos-rebuild boot --flake "$REPO#$HOST"; then
         log "nixos-rebuild boot failed for $TARGET — staying on $old_gen; quarantining"
@@ -207,6 +238,7 @@ let
     q=$(cat "$STATE/quarantined" 2>/dev/null || echo "")
     s=$(cat "$STATE/staged" 2>/dev/null || echo "")
     a=$(cat "$STATE/applied" 2>/dev/null || echo "")
+    d=$(cat "$STATE/deferred" 2>/dev/null || echo "")
     ok=true; err=""
     if [ -n "$q" ]; then
       ok=false; err="quarantined-''${q:0:8}-see-journalctl-u-manamesh-deploy-apply"
@@ -214,6 +246,11 @@ let
       ok=true   # ADR-0021: staged awaiting an orchestrated reboot — deliberate, not a failure
     elif [ "$a" = "$TARGET" ]; then
       ok=true
+    elif [ -n "$d" ] && [ "''${d%% *}" = "$TARGET" ]; then
+      # A pre-switch hook said "not yet" (deferred, retrying). NOT quarantined and not
+      # green: the host is genuinely not converged, and the reason travels in the error so
+      # the tile says which door is held and why (the hook writes "<sha> <epoch> <slug>").
+      ok=false; err="preflight-deferred-''${d##* }-''${TARGET:0:8}"
     else
       ok=false; err="state-mismatch-applied-''${a:0:8}-target-''${TARGET:0:8}"
     fi
@@ -333,6 +370,31 @@ in {
         import on nas/kopia, the NFS automount on msa2. Run under `set -e` with the
         base checks, so ANY non-zero line ⇒ unhealthy ⇒ auto-rollback. This is what
         makes a storage-breaking deploy (e.g. a kernel/ZFS bump) self-heal.
+      '';
+    };
+
+    preSwitchHook = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Executable run inside `manamesh-deploy-apply` after the new toplevel is built and
+        its pod images pre-pulled, and before any `nixos-rebuild boot`/`switch` — the seat
+        for a ONE-WAY DOOR check (a data migration whose revert path is a restore, not a
+        git revert). msa2 wires the gitlab-ee preflight here
+        (`hosts/msa2/gitlab-preflight.nix`); nas and kopia have no doors and leave it null.
+
+        Called as `<hook> <repo> <state-dir> <target-sha> <reboot-required 0|1>`. The
+        contract is three-valued deliberately — a host that runs the whole estate must be
+        able to say "not yet" without pausing itself until a human arrives:
+
+          * exit 0  — proceed (no door, or the door's preconditions are proven).
+          * exit 75 — DEFER: do not switch, do NOT quarantine, retry on the next tick. The
+            hook is expected to leave `<state>/deferred` as `<sha> <epoch> <slug>`; the
+            verdict push turns that into a red `deploy_<host>` naming the slug, so a
+            deferral is loud and self-healing rather than quiet and stuck. A hook that
+            defers forever is the hook's problem to bound (msa2's quarantines on the third).
+          * anything else — REFUSE: roll nothing back (nothing was activated), quarantine
+            the sha, page. For causes retrying cannot fix.
       '';
     };
 

@@ -8,6 +8,8 @@
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
     ./gitlab-mirror-watch.nix # the mirror is GitLab-native now; this only watches it (ADR-0070 §8)
     ./forge-version-watch.nix # the ADR-0071 pairing invariant's tooth: pair skew + upstream window
+    ./gitlab-preflight.nix # the gitlab-ee one-way door: migrations drained + a fresh restore pair, before the switch
+    ./gitlab-runner-verify.nix # the runner half of the on-demand canary's read-side dead-man
     ./nextcloud-users.nix # declarative NC accounts — the app half of the access matrix
     ./nextcloud-webhooks.nix # declarative NC webhooks: Media file events -> the media-rescan doorbell (ADR-0064)
     ./nextcloud-previews.nix # server-side preview providers (images+video, on-demand) for the laptop fleet (ADR-0036)
