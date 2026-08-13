@@ -153,6 +153,29 @@ at a Gatus restart, so the honest bound is ≤2× interval; alert thresholds are
 `journalctl -u manamesh-pod-kestra` on msa2, and the estate red parks all merging by
 itself once Gatus sees it.
 
+## When the train merges the netbird fleet
+
+Since [[netbird-lane]] (ADR-0065 second amendment 2026-08-13) the train merges the fleet
+MR — 26 sidecars in one landing. Expected shape:
+
+- **Before the merge** you may see `🚂⏸️ fleet !N parked: hello@X soaking Yh of 24h` —
+  normal queue state, once per reason change: the canary-ahead precondition holds the
+  fleet until hello has carried the exact target `version@digest` for 24 h.
+  `🚂⚠️ fleet !N parked` (with an ntfy page) is the image-ident hard stop — a digest-only
+  refresh whose identity could not be resolved; resolve it, the next tick re-evaluates.
+  `🚂🖐️ !N looks like the netbird fleet but is not machine-safe` = impure diff, yours.
+- **The landing bounces every pod's sidecar, kestra's own included** — the kestra
+  self-merge semantics apply whole: the chasing tick dies (KILLED/CANCELLED execution),
+  KV state survives, the next anchor/drain tick resumes. During the restarts the mesh
+  re-brokers every pod connection, which is exactly what the landing bar then proves:
+  ≥2 fresh `mesh_handshake-canary` greens after convergence (~+10–15 min at the
+  reporter's 5-min cadence).
+- **If brokering is broken by the bump**, the canary reds (threshold 1, page within
+  ~5–7 min of a failed tick's 120 s retry window) and §1 parks all merging — do NOT
+  restart mesh-facing pods while it is red (ADR-0072: a restart trades a working tunnel
+  for an unbrokerable one). Rollback is a revert MR; the estate's established tunnels
+  keep it reachable.
+
 ## Credentials
 
 `kestra_train_forge_merge` (Maintainer on project 1 — merges) and

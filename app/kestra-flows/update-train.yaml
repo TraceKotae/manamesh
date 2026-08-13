@@ -172,6 +172,18 @@
 # restarted engine re-prove script tasks. The landing kills its own chaser by design;
 # KV state resumes it, and a kestra that never returns pages through the dead-man pair
 # (exec-heartbeat ≤50 min, update-train ≤6h30m — thresholds 1), never through this flow.
+# 2026-08-13 [[netbird-lane]] (ADR-0065 amendment — the mesh fleet rides): the netbird
+# FLEET MR (26 sidecars, one grouped MR) is train-class. Detection is by DIFF CONTENT
+# (any netbirdio/netbird image line outside app/hello/), because the pure fleet diff is
+# deploy-spec-only and would otherwise ride the GENERIC t1 lane canary-unchecked. Two
+# machine preconditions gate the merge (the carve-out block above step 4): CANARY-AHEAD
+# (main's hello compose at the MR's exact target version@digest for >= CANARY_SOAK_H)
+# and IMAGE-IDENT (a digest-only refresh needs a non-❓ sticky verdict; unknown pages
+# and parks, never proceeds). FUNC_PROBE gains netbird-fleet -> mesh_handshake-canary:
+# the landing must prove the mesh still BROKERS new connections (ADR-0072 — the one
+# property the 2026-08-11/12 outage showed every ordinary probe misses). The fleet
+# landing recreates every sidecar including kestra's own, so the kestra self-bounce
+# semantics above apply whole.
 id: update-train
 namespace: manamesh
 
@@ -304,7 +316,7 @@ tasks:
       # table edit never moves a live goalpost.
       SOAK_TABLE: '{"t0": 5, "t1": 5, "pin": 5, "build": 5, "extra": 25}'
     script: |
-      import json, os, re, sys, urllib.parse, urllib.request, urllib.error
+      import base64, json, os, re, sys, urllib.parse, urllib.request, urllib.error
       from datetime import datetime, timezone
 
       # Project-scoped base: every path below is relative to THIS project, so a call site can
@@ -502,7 +514,19 @@ tasks:
                     # update-train in 3h15m-6h30m (heartbeat evaluation is once per interval;
                     # thresholds pinned to 1 since the 2026-08-13 drill found the defaults
                     # paged hours late or never — ADR-0065 amendment, now load-bearing).
-                    "kestra": "services_exec-heartbeat"}
+                    "kestra": "services_exec-heartbeat",
+                    # netbird-fleet ([[netbird-lane]], ADR-0065 amendment 2026-08-13): a
+                    # SYNTHETIC svc key set by the fleet carve-out at merge time, never
+                    # derived from an app dir (the fleet diff spans ~26 of them). The
+                    # landing bar is the mesh's ability to broker NEW connections — the
+                    # exact capability a netbird bump can break while every established-
+                    # tunnel probe stays green (ADR-0072). The canary reporter pushes ~5
+                    # min, so >=2 fresh greens ≈ +10-15 min after convergence. The fleet
+                    # landing recreates every sidecar INCLUDING kestra's own: the kestra
+                    # self-bounce note above applies whole (chaser dies, KV resumes). The
+                    # canary's own dead-man pages at threshold 1, proven live 2026-08-13
+                    # ([[heartbeat-threshold-audit]]: page 18m28s into silence).
+                    "netbird-fleet": "mesh_handshake-canary"}
       # The kestra three-pin lockstep set ([[kestra-lane]]): server compose + flow-sync CLI +
       # the gate's kestra-validate image move as ONE renovate group MR, and hosts/ makes it
       # fail deploy_spec_only — this is the ONLY hosts/-touching diff the train may merge.
@@ -552,6 +576,85 @@ tasks:
               return False
           m = re.fullmatch(r"renovate/(.+)-build-inputs", b)
           return not m or m.group(1) in FUNC_PROBE
+
+      # ---- ADR-0065 amendment 2026-08-13 ([[netbird-lane]]): the netbird FLEET lane --------
+      # The fleet MR is deploy-spec-only by shape, so without this block it would ride the
+      # GENERIC t1 lane the moment its t2 label dropped — canary unchecked. Detection is by
+      # DIFF CONTENT, and purity is part of it: any changed line that is not a
+      # netbirdio/netbird image line, any file outside app/*/compose.yaml, app/hello itself
+      # in the diff, or disagreeing target versions makes the MR "bad" = the human's, never
+      # the generic lane's. Two preconditions gate the merge (checked in step 4):
+      #   1. CANARY-AHEAD — main's app/hello/compose.yaml already carries the MR's exact
+      #      target version@digest, and has for >= CANARY_SOAK_H (age of the last commit
+      #      touching the file; an unrelated hello edit resets the clock — that direction
+      #      only ever parks, never proceeds). "Green through the soak" rides §1's
+      #      every-tick estate gate + Gatus paging (estate/hello and mesh/handshake-canary
+      #      are both endpoints there); this check is version identity + age, from the forge.
+      #   2. IMAGE-IDENT — a same-tag digest refresh must carry a non-❓ sticky verdict
+      #      (ci/image-ident.py): pre-retag, digest clothing hid an 8-release jump
+      #      (0.73.2->0.74.7). ❓, or NO note on a digest-only diff, is unknown — and
+      #      unknown pages and parks, never proceeds (in the manual lane a ❓ handed
+      #      resolution back to Daniel; in a lane a handoff is not a verdict). An explicit
+      #      tag move produces no note by design (image-ident compares same-ref digest
+      #      pairs; the version is visible in the diff) — but a present note saying ❓
+      #      still stops it.
+      NETBIRD_IMG = re.compile(r"netbirdio/netbird:(\d+\.\d+\.\d+)@(sha256:[0-9a-f]{64})")
+      CANARY_SOAK_H = 24
+      def netbird_fleet_shape(files):
+          # None = no fleet content; ("bad", why) = fleet-ish but not machine-safe;
+          # ("ok", old_ver|None, new_ver, new_digest) = the pure fleet bump.
+          touched, old_ids, new_ids = False, set(), set()
+          for f in files:
+              path = f.get("new_path") or ""
+              changed = [ln for ln in (f.get("diff") or "").splitlines()
+                         if ln[:1] in ("+", "-")   # NOT `in "+-"`: '' is in any string
+                         and not ln.startswith(("+++", "---"))]
+              if not any("netbirdio/netbird" in ln for ln in changed):
+                  continue
+              touched = True
+              if path == "app/hello/compose.yaml":
+                  return ("bad", "touches the hello canary itself")
+              if not re.fullmatch(r"app/[^/]+/compose\.yaml", path):
+                  return ("bad", "netbird change outside app/*/compose.yaml: " + path)
+              for ln in changed:
+                  m = NETBIRD_IMG.search(ln)
+                  if not m:
+                      return ("bad", "non-netbird change rides the fleet diff: %s"
+                                     % ln.strip()[:80])
+                  (old_ids if ln[0] == "-" else new_ids).add(m.groups())
+          if not touched:
+              return None
+          if len(new_ids) != 1 or len(old_ids) > 1:
+              return ("bad", "mixed netbird versions across the fleet diff")
+          ver, dig = next(iter(new_ids))
+          return ("ok", next(iter(old_ids))[0] if old_ids else None, ver, dig)
+      def canary_ahead(ver, dig):
+          # (True, receipt) or (False, why-parked). Every failure mode parks — unreadable
+          # forge answers included ("unknown never means proceed", [[one-press-estate-update]]).
+          try:
+              blob = forge("/repository/files/app%2Fhello%2Fcompose.yaml?ref=main")
+              m = NETBIRD_IMG.search(base64.b64decode(blob["content"]).decode())
+              if not m:
+                  return (False, "no netbird image line found in hello's compose")
+              if m.groups() != (ver, dig):
+                  return (False, "hello is at %s@%s, MR targets %s@%s"
+                                 % (m.group(1), m.group(2)[7:19], ver, dig[7:19]))
+              last = forge("/repository/commits?path=app/hello/compose.yaml&per_page=1")
+              at = datetime.fromisoformat(last[0]["committed_date"])
+              age_h = (NOW - at).total_seconds() / 3600
+              if age_h < CANARY_SOAK_H:
+                  return (False, "hello@%s soaking %.1fh of %dh" % (ver, age_h, CANARY_SOAK_H))
+              return (True, "hello@%s for %.0fh" % (ver, age_h))
+          except Exception as err:
+              return (False, "canary evidence unreadable (%s)" % str(err)[:80])
+      def image_ident_note(iid):
+          # The sticky note's body, or None (absent/unreadable — both read as no verdict).
+          try:
+              return next((nt.get("body") or "" for nt in
+                           forge("/merge_requests/%d/notes?per_page=100" % iid)
+                           if "<!-- image-ident -->" in (nt.get("body") or "")), None)
+          except Exception:
+              return None
 
       # ---- ADR-0061 §2: version-INVARIANT base refreshes ride ------------------------------
       # A Dockerfile FROM-digest bump is a rebuild trigger, but when old+new digests carry the
@@ -1308,6 +1411,39 @@ tasks:
               continue
           files = mr_paths(n)
           fnames = [f["new_path"] for f in files]
+          # [[netbird-lane]]: the fleet class is judged BEFORE the generic ridable test —
+          # a pure fleet diff IS deploy-spec-only, so skipping this block would hand it
+          # the generic t1 lane, canary unchecked. Park notes are episode-keyed on
+          # (iid, reason): a soaking canary is normal queue state, one Matrix line per
+          # change of reason, quiet after that. The image-ident unknown additionally
+          # PAGES — that class was a handoff to Daniel in the manual lane, and a lane
+          # cannot hand off, only stop.
+          nb = netbird_fleet_shape(files)
+          if nb and nb[0] == "bad":
+              if state.get("nb_noted") != "%d:%s" % (n, nb[1]):
+                  state["nb_noted"] = "%d:%s" % (n, nb[1])
+                  notes.append("🚂🖐️ !%d looks like the netbird fleet but is not "
+                               "machine-safe (%s) — yours" % (n, nb[1]))
+              continue
+          if nb:
+              _, nb_old, nb_ver, nb_dig = nb
+              ok, why = canary_ahead(nb_ver, nb_dig)
+              if not ok:
+                  if state.get("nb_noted") != "%d:%s" % (n, why):
+                      state["nb_noted"] = "%d:%s" % (n, why)
+                      notes.append("🚂⏸️ fleet !%d parked: %s" % (n, why))
+                  continue
+              note = image_ident_note(n)
+              if "❓" in (note or "") or (nb_old == nb_ver and note is None):
+                  why = ("image-ident says ❓ unresolvable" if note else
+                         "digest-only fleet refresh with no image-ident verdict")
+                  if state.get("nb_noted") != "%d:ident" % n:
+                      state["nb_noted"] = "%d:ident" % n
+                      notes.append("🚂⚠️ fleet !%d parked: %s — resolve, then it rides"
+                                   % (n, why))
+                      alarms.append("update-train: fleet !%d parked — %s" % (n, why))
+                  continue
+              state.pop("nb_noted", None)
           # Everything the train merges must be train-ridable: deploy-spec-only, an
           # allowlisted build-input diff (ADR-0059 trio + ADR-0061 §3 tts/whisper — one
           # FUNC_PROBE service, single-service enforced by train_ridable), or a
@@ -1373,6 +1509,9 @@ tasks:
                       if f.startswith("app/") and f.count("/") >= 2}
               if len(dirs) == 1:
                   svc = dirs.pop()
+          if nb:
+              svc = "netbird-fleet"   # [[netbird-lane]]: synthetic key — §4 demands >=2
+                                      # fresh mesh_handshake-canary greens post-convergence
           # ADR-0066: the soak class is decided HERE, from what this item actually is, and
           # travels on the inflight record — a later table edit never moves a live goalpost.
           names = labels_of(p)

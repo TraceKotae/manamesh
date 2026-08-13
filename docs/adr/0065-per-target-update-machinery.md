@@ -159,3 +159,50 @@ What ships:
   consecutive-failure counting a race). Fixed in the same change: dead-man endpoints pin
   `failure-threshold: 1` — on a heartbeat, tolerance lives in the interval, never the
   threshold. The estate-wide sweep of the class is [[heartbeat-threshold-audit]].
+
+## Amendment (2026-08-13, second): the netbird fleet promotes — the canary ritual becomes machinery
+
+Decider: Daniel — the [[one-press-estate-update]] arc continues; [[netbird-lane]] is the
+executing child. This reverses the fleet rule's own "v1 keeps the fleet human;
+promoting it to train-after-canary is a later, separate decision" — that later decision
+is this one.
+
+The promotion criterion, in the arc's terms (a machine can answer "did this land
+correctly?" without a human): `mesh_handshake-canary` (ADR-0072) proves the mesh can
+still **broker new connections** — the exact capability a netbird bump breaks while
+every established-tunnel probe stays green (the 2026-08-11/12 outage's lesson) — and
+its dead-man was threshold-proven live on 2026-08-13 ([[heartbeat-threshold-audit]]:
+page 18m28s into deliberate silence, resolve on first green push).
+
+What ships:
+
+- **Tier**: the fleet MR (26 sidecars, one grouped branch, hello excluded) labels
+  `update/t1`. Majors match no label rule and stay human, as everywhere.
+- **Admission**: by **diff content**, not file-set (the fleet's set varies as pods come
+  and go): every changed line must be a `netbirdio/netbird` image line in an
+  `app/*/compose.yaml`, all agreeing on one target `version@digest`; `app/hello` in the
+  diff, any foreign line, or mixed targets = not machine-safe, the human's — never the
+  generic t1 lane's (a pure fleet diff is deploy-spec-only, so without the carve-out it
+  would ride canary-unchecked; the carve-out is judged *before* the generic test).
+- **Canary-ahead, machine-checked**: main's `app/hello/compose.yaml` must already carry
+  the MR's exact target `version@digest`, aged ≥ 24 h (last commit touching the file —
+  an unrelated hello edit resets the clock, which only ever parks). The #542
+  canary-then-fleet ritual stops being merge order a human remembers. "Green through
+  the soak" rides §1's every-tick estate gate plus Gatus paging on `estate/hello` and
+  `mesh/handshake-canary`.
+- **Image-ident as a hard stop**: a same-tag digest refresh needs a non-❓ sticky
+  verdict; ❓ or a missing note on a digest-only diff **pages and parks** — the manual
+  lane's "resolution is back on you" is not a verdict a lane can accept. An explicit
+  tag move produces no note by design (image-ident compares same-ref digest pairs); a
+  present ❓ still stops it.
+- **Landing bar**: `netbird-fleet` joins FUNC_PROBE keyed to `mesh_handshake-canary` —
+  §4 demands ≥2 fresh canary greens after per-host convergence (~+10–15 min at the
+  reporter's 5-min cadence). The landing recreates **every** sidecar including
+  kestra's own, so the kestra self-bounce semantics of the first amendment apply whole:
+  the chasing execution dies, KV state resumes it, and a kestra that never returns
+  pages through the dead-man pair.
+- **Proof status**: the brokering-red page fired on purpose at ADR-0072's build
+  (network-disconnect drill) and the dead-man on 2026-08-13. The canary-not-ahead park
+  is exercised **in-flow on every future netbird release by construction** (the fleet
+  MR opens beside the canary's and parks until hello lands + 24 h); at promotion time it
+  was proven at function level against the live forge with a synthetic target version.
