@@ -35,6 +35,22 @@ alerting:
   # Email via Mailgun — the LOAD-BEARING channel: sent by the Pi, off-estate, so it works even
   # when msa2 itself is down. Dedicated alerts@mg credential (the per-purpose pattern). Pages
   # only on a SUSTAINED failure (4 misses ~8 min at the 2m interval) to ride out transient blips.
+  #
+  # ⭐ THE DEFAULT THRESHOLDS BELOW ARE FOR PULL PROBES ONLY (the 2m/5m active checks, where
+  # N misses = N real probes ≈ N×interval of sustained failure). They are UNSOUND on any
+  # `heartbeat:` endpoint: silence inserts ONE failed result per interval tick (worst-case
+  # first red = 2× interval; the ticker's phase resets at a Gatus restart), so a threshold
+  # MULTIPLIES the interval — and the inserted failure can itself satisfy the next tick's
+  # freshness check, making any count >1 a sub-second race that may never resolve. Measured
+  # 2026-08-13 (the kestra-lane drill): a "25m dead-man" had paged NOTHING 37 min into pure
+  # silence. THE RULE (heartbeat-threshold-audit): on a heartbeat endpoint, tolerance lives
+  # in the INTERVAL, never in the threshold — every heartbeat endpoint's alerts carry
+  # explicit thresholds, 1 unless a written reason sits beside the row (a threshold of 1
+  # needs no comment; anything else does). Enforced: the forge gate's gatus-config job reds
+  # any heartbeat endpoint whose alerts omit explicit thresholds. Note threshold 1 also
+  # pages on the FIRST success=false PUSH — wanted on every row below: a false push is a
+  # computed failure report from the host, not a probe blip, and the reporters carry their
+  # own retries/damping where flakiness is real.
   email:
     from: "alerts@mg.manamesh.org"
     username: "alerts@mg.manamesh.org"
@@ -525,6 +541,10 @@ endpoints:
 #     token = ${GATUS_PUSH_TOKEN} (sops, shared with the publishers). Pushed to keys hosts_msa2 /
 #     hosts_nas. The backups_nightly endpoint (the Kopia seam) receives msa2's post-window push.
 external-endpoints:
+  # ⭐ threshold 1/1 on every 11m host row (2026-08-13 audit — the alerting header holds the
+  # mechanism): the dead-man is the point of these rows, and the inherited defaults paged a
+  # dead host somewhere between ~45 min late and never. A success=false push is a computed
+  # host fact (zpool / failed units / disk / tank), not a probe blip — first red pages.
   - name: msa2
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
@@ -532,7 +552,11 @@ external-endpoints:
       interval: 11m          # publisher pushes every ~5m; a >11m gap = host down / publisher wedged
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
   - name: nas
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
@@ -540,7 +564,11 @@ external-endpoints:
       interval: 11m
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
   # githubpi — the Pi's SELF-watch (2026-07-25, closes the Phase-9 "wire OnFailure" TODO): its own
   # manamesh-health-publisher (control/rpi5) POSTs failed-units + root-disk to 127.0.0.1 every ~5m.
   # The #595 reconcile wedge looped red 42h with NO alert because nothing watched the Pi's UNITS —
@@ -553,7 +581,11 @@ external-endpoints:
       interval: 11m
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # nixci (2026-08-04) — the estate's ONLY CI runner (ADR-0057; msa2's gate runner is drained)
   # and, until now, the one host nothing watched. A dead nixci does not announce itself: it looks
@@ -603,8 +635,14 @@ external-endpoints:
   # and nobody would be told for another two to four. The page must not lag the park.
   # So the defaults are scaled by cadence, keeping this file's existing intent — ntfy is the fast
   # nudge and fires at half email's count, email stays the durable record that rides out one blip:
-  #   ntfy  1 miss  -> pages on the first red (~1 h after the runner dies)
-  #   email 2 misses-> ~2 h, one hourly blip absorbed
+  #   ntfy  1 miss  -> pages on the first red: a false PUSH immediately; pure silence at the
+  #                    ticker's first stale tick, ≤2×2h15m ≈ 4.5 h after the last push (the
+  #                    heartbeat mechanism, alerting header — the "~1 h" this line claimed
+  #                    before the 2026-08-13 audit was pre-mechanism arithmetic)
+  #   email 2 misses-> absorbs one hourly blip on PUSHED reds (~2 h of real false pushes; the
+  #                    flappable remote-API predicate is this row's written reason for >1).
+  #                    Under pure silence a count >1 is race-bound and may never fire — ntfy@1
+  #                    is this tile's dead-man channel, email the durable record of push-reds.
   # Transient API noise is already absorbed one layer down: the publisher retries the GitHub call
   # (`--retry 2 --retry-delay 5`) before it ever reports a failure.
   # success-threshold 1 for the same reason — at this cadence, the default 2 would delay the
@@ -642,7 +680,7 @@ external-endpoints:
   # forgepi means nothing can be merged, mirrored or deployed anyway, so parking is correct
   # behaviour rather than collateral damage. That is the nixci test, met for the same reason.
   #
-  # 5-minute cadence / 11m heartbeat / inherited thresholds — the msa2+nas+githubpi shape, NOT
+  # 5-minute cadence / 11m heartbeat / threshold 1/1 — the msa2+nas+githubpi shape, NOT
   # nixci's hourly special case. nixci pushes hourly because its predicate is a remote API call
   # that can flap; everything forgepi's publisher asserts (failed units, root disk, MemAvailable)
   # is a cheap local read that cannot, so there is no reason to accept nixci's deliberate ~1 h
@@ -661,7 +699,11 @@ external-endpoints:
       interval: 11m          # publisher pushes every ~5m; a >11m gap = host down / publisher wedged
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # wallpi — RETIRED 2026-08-02 (was: a receive-only tile, no heartbeat, no alerts). Two reasons,
   # and the second is the load-bearing one:
@@ -685,6 +727,8 @@ external-endpoints:
   # POSTs success|failure here once per night at 07:10 UTC (just OUTSIDE the maintenance mute, so a
   # failure pages). A FAILED snapshot -> success=false; backups not running at all (no push) ->
   # the 26h heartbeat trips. Push key = <group>_<name> = backups_nightly.
+  # threshold 1/1 (2026-08-13 audit): inherited, a silently-dead backup path paged between
+  # ~2 days late and never; a FAILED-snapshot push is a real nightly verdict and pages at once.
   - name: nightly
     group: backups
     token: "${GATUS_PUSH_TOKEN}"
@@ -692,7 +736,11 @@ external-endpoints:
       interval: 26h          # one push/night (~07:10 UTC); >24h so the normal daily cadence stays green
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # mesh BROKERING canary (ADR-0072): msa2's `meshcanary-reporter` restarts a scratch sidecar
   # every ~5m and asserts a FRESH connection to this box brokers within 120s; the verdict rides
@@ -701,9 +749,15 @@ external-endpoints:
   # every ordinary probe stayed green (the netbird-* API checks above included: connected==true
   # reads ESTABLISHED state). Operational rule while red: do NOT restart mesh-facing pods — a
   # restart trades a working tunnel for an unbrokerable one. One flaky broker attempt never
-  # pages: 120s of in-run retries, then ntfy at 2 consecutive failed ticks (~12 min), email at
-  # the default 4. A missed heartbeat = msa2 down / reporter wedged (hosts_msa2 also covers).
-  # Push key = mesh_handshake-canary.
+  # pages: 120s of in-run retries absorb it. ⭐ threshold 1/1 (2026-08-13 audit, AMENDING
+  # ADR-0072 §Paging — it shipped ntfy@2/email@4 a day before the drill that found any
+  # count >1 breaks a heartbeat tile's dead-man half, see the alerting header): this tile is
+  # [[netbird-lane]]'s admission probe, so a silent reporter must PAGE, not just park the
+  # train on a red nobody is told about. A tick whose every brokering attempt failed for a
+  # full 120s is page-worthy on its own; the retries, not the threshold, are the damping.
+  # A missed heartbeat = msa2 down (hosts_msa2 also covers) / reporter wedged (only this
+  # tile's dead-man sees that — a hung-but-not-failed unit never reaches the failed-units
+  # count hosts_msa2 asserts). Push key = mesh_handshake-canary.
   - name: handshake-canary
     group: mesh
     token: "${GATUS_PUSH_TOKEN}"
@@ -711,8 +765,12 @@ external-endpoints:
       interval: 16m
     alerts:
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
         description: "mesh cannot form NEW connections (established tunnels can still look green; do NOT restart mesh-facing pods)"
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
         description: "Mesh brokering canary red: a freshly restarted peer could not reach Gatus within 120s, so NetBird signal likely cannot broker new connections. Established tunnels stay up — services look green while any restarted or waking peer is cut off. Do NOT restart mesh-facing pods during this condition (a restart trades a working tunnel for an unbrokerable one). ADR-0072."
 
   # tts portal lane health (ADR-0043 wedged-lane compensator): msa2's `tts-lane-reporter` reads the
@@ -728,7 +786,11 @@ external-endpoints:
       interval: 16m          # reporter pushes every ~5m; >16m gap (3 misses) = msa2 down / reporter wedged
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # ytqueue lane health (ADR-0042 wedged-lane compensator, the tts-lane twin): msa2's
   # `ytqueue-lane-reporter` reads YTPTube's SQLite every ~5m and POSTs success=false when the
@@ -745,7 +807,11 @@ external-endpoints:
       interval: 16m          # reporter pushes every ~5m; >16m gap (3 misses) = msa2 down / reporter wedged
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # taskmesh sync health (ADR-0044): the hourly Kestra flow's FINAL task POSTs success|failure here
   # after each sync cycle (over the #404 scar_kestra grant, token = the sops base64 copy
@@ -761,7 +827,11 @@ external-endpoints:
                              # so a 3h DMS would race it nightly; 4h = dead after ~3 missed cycles
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # Deploy-loop verdict (2026-07-21, the landing signal): each host's pull tick / apply verdict
   # POSTs success (converged on the deploy tip, or ADR-0021-staged awaiting a reboot) or failure
@@ -778,7 +848,11 @@ external-endpoints:
       interval: 7h
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
   - name: nas
     group: deploy
     token: "${GATUS_PUSH_TOKEN}"
@@ -786,7 +860,11 @@ external-endpoints:
       interval: 7h
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
   - name: kopia
     group: deploy
     token: "${GATUS_PUSH_TOKEN}"
@@ -794,7 +872,11 @@ external-endpoints:
       interval: 7h
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # Reboot-debt watchdogs (ADR-0021 Increment A, 2026-07-22): an ADR-0021-staged host reports
   # SUCCESS to deploy_<host> above (staged IS healthy — deliberate), so a pending reboot could
@@ -858,7 +940,11 @@ external-endpoints:
       interval: 28h
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # nextcloud-webhook-patch (ADR-0064) — the estate's ONLY alarm for a drifted Nextcloud patch.
   #
@@ -932,7 +1018,11 @@ external-endpoints:
       interval: 28h
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # games-reaper ticks */10 around the clock; 25m = ~2 missed ticks. Fail-open stays the design
   # (kestra down = servers idle until hand-stopped) — now it pages instead of hiding.
@@ -943,7 +1033,11 @@ external-endpoints:
       interval: 25m
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # exec-heartbeat probes kestra's SCRIPT-TASK sandbox every 10 min (ADR-0065: the 1.3.28
   # uid-saga class — /ping green, HTTP tasks green, script tasks dead). 25m = ~2 missed ticks,
@@ -978,7 +1072,11 @@ external-endpoints:
       interval: 26h
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
 
   # update-train (ADR-0049): every tick heartbeats (merging or not); errors: pushes red.
   # Anchors run :05/:35, hours 0-2,5-23 -> the 02:35->05:05 skip is the largest legit gap;
@@ -1011,4 +1109,8 @@ external-endpoints:
       interval: 26h
     alerts:
       - type: email
+        failure-threshold: 1
+        success-threshold: 1
       - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1

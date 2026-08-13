@@ -216,6 +216,15 @@ sops-guard:
 # The #714 lesson: gatus config deploys by file copy (no nix eval validates it), and
 # a probe appended under external-endpoints crash-loops the alerting plane on a green
 # merge. Shape check, secret-less — env placeholders are opaque strings to yq.
+#
+# Also the heartbeat-threshold invariant ([[heartbeat-threshold-audit]], 2026-08-13):
+# on a `heartbeat:` endpoint, silence inserts ONE failed result per interval tick, so
+# an alert threshold MULTIPLIES the interval — and counting past 1 under pure silence
+# is a freshness race that may never resolve. Tolerance lives in the interval, so
+# every heartbeat endpoint's alerts must carry EXPLICIT failure-/success-thresholds
+# (the config's alerting header holds the rule; >1 needs a written reason beside the
+# row — explicitness is what this gate can check, the reason is the review's job).
+# Red-on-seeded every run, the needs-lint mold: a thresholdless heartbeat row must fail.
 gatus-config:
   extends: .gate-job
   stage: gatus-config
@@ -224,6 +233,7 @@ gatus-config:
     - |
       f=control/rpi5/gatus/config.yaml
       yq() { nix run --inputs-from . nixpkgs#yq-go -- "$@"; }
+      hb_expr='(.external-endpoints // [])[] | select(has("heartbeat")) | select( (((.alerts // []) | length) == 0) or (((.alerts // []) | map(select((has("failure-threshold") and has("success-threshold")) | not)) | length) > 0) ) | .group + "_" + .name'
       fail=0
       [ "$(yq eval '.endpoints | length' "$f")" -gt 0 ] \
         || { echo "ERROR: $f — no endpoints[]: parse failure or gutted file"; fail=1; }
@@ -236,7 +246,15 @@ gatus-config:
       bad=$(yq eval '(.external-endpoints // [])[] | select(has("url") or has("conditions") or has("interval")) | .name // "<unnamed>"' "$f")
       [ -z "$bad" ] \
         || { echo "ERROR: $f — external-endpoints entries carrying pull-probe keys (url/conditions/interval), the #714 crash shape: $(echo "$bad" | tr '\n' ' ')"; fail=1; }
-      [ "$fail" = 0 ] && echo "gatus config shape OK"
+      bad=$(yq eval "$hb_expr" "$f")
+      [ -z "$bad" ] \
+        || { echo "ERROR: $f — heartbeat endpoints whose alerts omit explicit failure-threshold/success-threshold (thresholds multiply a heartbeat's interval and race past 1 — tolerance lives in the interval; see the file's alerting header): $(echo "$bad" | tr '\n' ' ')"; fail=1; }
+      seed=$(mktemp)
+      printf '%s\n' 'external-endpoints:' '  - name: hb' '    group: seed' '    token: "t"' '    heartbeat:' '      interval: 5m' '    alerts:' '      - type: ntfy' > "$seed"
+      seedbad=$(yq eval "$hb_expr" "$seed")
+      [ -n "$seedbad" ] \
+        || { echo "ERROR: seeded thresholdless heartbeat row PASSED the check — the gate lost its teeth"; fail=1; }
+      [ "$fail" = 0 ] && echo "gatus config shape OK (heartbeat thresholds explicit; seeded row correctly rejected)"
       exit "$fail"
 
 # The update-guide §CI-caveat invariant as a gate ([[gitlab-ci-needs-lint]] → done/):

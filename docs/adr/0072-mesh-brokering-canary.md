@@ -42,11 +42,20 @@ the verdict out-of-band:
   `mesh_handshake-canary` external endpoint **from the host**, whose own established
   tunnel survives a brokering outage. A red therefore arrives as `success=false` with an
   error string; msa2 itself going dark is the tile's 16 m dead-man heartbeat.
-- **Paging**: ntfy after 2 consecutive failed ticks (~12 min), email at the default 4.
-  One flaky broker attempt never pages — 120 s of in-run retries absorb it, and the
-  2026-08-11 evidence (one successful brokering at 23:39 amid hundreds of failures) is
-  why a single good attempt inside a tick rightly reads as "still degraded" only if the
-  *next* ticks also fail.
+- **Paging**: threshold 1/1 on both channels — a single fully-failed tick pages, and the
+  120 s of in-run retries (not the threshold) are the flake damping. *Amended 2026-08-13
+  ([[heartbeat-threshold-audit]]): as accepted this bullet read "ntfy after 2 consecutive
+  failed ticks (~12 min), email at the default 4", written one day before the kestra-lane
+  dead-man drill proved that on a `heartbeat:` tile any threshold >1 breaks the silence
+  half — a missed heartbeat inserts ONE failed result per interval tick, so thresholds
+  multiply the interval, and the inserted failure can satisfy the next tick's freshness
+  check, making counts >1 a race that may never fire. The original damping assumed "msa2
+  itself going dark is the tile's 16 m dead-man heartbeat" still held underneath; it did
+  not. A silent reporter must page — this tile is [[netbird-lane]]'s admission probe —
+  and a tick whose every brokering attempt failed for a full 120 s is page-worthy alone.*
+  The 2026-08-11 evidence (one successful brokering at 23:39 amid hundreds of failures)
+  still reads the same way: a tick is judged by its whole 120 s retry window, never by a
+  single attempt.
 - The tile joins the update train's estate-red veto like every endpoint — **by design**:
   merging anything during a brokering outage restarts pods, and a restart trades a
   working tunnel for an unbrokerable one. That operational rule lives in the alert text.
