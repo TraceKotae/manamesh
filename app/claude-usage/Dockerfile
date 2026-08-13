@@ -4,7 +4,7 @@
 # CLI as app/claude: the official CLI owns OAuth refresh/rotation (verified Phase 0), so
 # the meter never hand-rolls the token endpoint. Built rootless by the manamesh-ci runner
 # per app/claude-usage/.gitlab-ci.yml (ADR-0017).
-FROM python:3.14-alpine@sha256:a1321512d6a287428c50dcdf2ab3857761127e03a23b1f648e9c1c0de59288f8
+FROM python:3.14-alpine@sha256:05b2b8b732ecd268fee8727a369f936f022d1321b59befd13c30ede22769dcdc
 
 # nodejs+npm: the claude CLI runtime (used only for the OAuth token refresh); curl: healthcheck.
 RUN apk add --no-cache nodejs npm curl
