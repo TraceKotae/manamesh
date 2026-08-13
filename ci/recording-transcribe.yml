@@ -42,7 +42,7 @@ variables:
 
 .recording-job:
   # The tool image (app/dnd-worker), digest-pinned; bumped by the CI pin-bot (ADR-0031).
-  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:e126a053@sha256:1b315359905005dd74ffa4533965f7740497be8a35683d2576d92ca90df97ba1
+  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:9b2ecc98@sha256:3a2c9053258ee5270cdd722b6872bc50a4ea3a4fd496918c4f2e42f001bf6859
   tags: [pipeline]
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^session\//'
