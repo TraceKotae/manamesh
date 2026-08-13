@@ -89,6 +89,17 @@ hand — and it is never the thing to economize.
   the subcommand (after it, sops treats it as a positional and ignores it). Always verify
   the recipient set after writing: `nix flake check` cannot see this, and the box only
   fails at activation (2026-08-10, caught by a post-encrypt check, not by the gate).
+  **The two global flags take opposite positions**, measured the same day: `--config`
+  before the subcommand, `--filename-override` **after** it — each silently does nothing in
+  the other's place. They also answer different questions: CWD picks *which* `.sops.yaml`
+  loads, the encrypted file's path picks *which* `creation_rule` inside it applies, so
+  scratchpad plaintext (where it must live) matches no rule at all without the override.
+  Three more from that hour: `sops … > "$TARGET"` truncates the target before sops runs, so
+  a failing encrypt leaves a 0-byte secrets file and `set -e` skips the rollback — write to
+  a temp and `mv`; decrypt **once** and read every key out of that plaintext, because a
+  verify loop calling `--extract` per key costs one YubiKey touch per key; and do the secret
+  write **last**, after the code is committed — a `git reset --hard` discards it and wastes
+  every touch it cost.
 - Estate hosts have no mesh DNS — from a host, reach mesh services via `curl --resolve` to
   the pod's mesh IP (pattern: `hosts/msa2/kestra-stats.nix`).
 - Architecture changes ship their ADR in the same PR (`docs/adr/`, index in its README).
