@@ -8,7 +8,7 @@
 # credential arrives via the pod environment — NOT baked here, NOT an
 # initContainer. Built rootless by the manamesh-ci runner (ADR-0017), digest
 # pinned in compose.yaml (two-PR cadence, ADR-0025).
-FROM python:3.14-alpine@sha256:a1321512d6a287428c50dcdf2ab3857761127e03a23b1f648e9c1c0de59288f8
+FROM python:3.14-alpine@sha256:05b2b8b732ecd268fee8727a369f936f022d1321b59befd13c30ede22769dcdc
 
 # Runtime system deps:
 #   git/git-lfs              — continuous vault clone/pull/push (campaign repos)
