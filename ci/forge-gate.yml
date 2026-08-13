@@ -93,8 +93,8 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "trigger"
 
 stages: [sops-guard, needs-lint, tasks-lint, gatus-config, image-ident,
-         tofu-validate, kestra-validate, renovate-validate, check, deploy,
-         renovate]
+         gitlab-ticket, tofu-validate, kestra-validate, renovate-validate,
+         check, deploy, renovate]
 
 default:
   image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01
@@ -196,6 +196,45 @@ image-ident:
     - |
       git diff "${CI_MERGE_REQUEST_DIFF_BASE_SHA}...HEAD" -- 'app/**/compose.yaml' 'app/**/Dockerfile' \
         | nix shell --inputs-from . nixpkgs#python3 --command python3 ci/image-ident.py --mr "$CI_MERGE_REQUEST_IID"
+
+# The gitlab-ee/gitlab-runner ADMISSION TICKET ([[gitlab-pod-lane]] PR 2) — the port of
+# forgepi's proven ci/upgrade-ticket.sh to msa2's instance. All the reasoning lives in the
+# script's header; what belongs HERE is why the wiring looks like this:
+#
+# A REAL GATE, not allow_failure — the opposite of image-ident's choice next door, and
+# deliberately so. image-ident answers "what is this digest?", where an unresolvable hex
+# string is an honest verdict and a red would be out of proportion. This job answers "may
+# this merge happen at all?", and its whole value is that a wrong answer is unmergeable:
+# the forge merges `ff` with pipeline-must-succeed, so a red here parks the MR without the
+# train needing to know this check exists (it reads detailed_merge_status).
+#
+# NO CREDENTIALS — the file's "project 1 holds almost no CI variables" property is intact.
+# The pairing check is a two-file parse of this very checkout and the stop list is a public
+# fetch, so CI_JOB_TOKEN is all it gets and all it needs. That is a deliberate divergence
+# from forgepi's version, which read $CI_RUNNER_VERSION.
+#
+# Its own rules, so it does NOT extend .gate-job: MR-event only. On a main push there is
+# nothing left to admit — the decision was made at the merge — and the `changes:` filter is
+# sound here precisely where the mirror's was not (update-guide's 2026-08-13 caveat): an MR
+# pipeline HAS a base to diff against, so `changes` computes a real file set instead of
+# silently evaluating true.
+#
+# GIT_DEPTH: 0 for the same reason image-ident carries it — the default shallow clone need
+# not contain CI_MERGE_REQUEST_DIFF_BASE_SHA, and the script reads the current pins from
+# there. bash + curl come from nixpkgs rather than being assumed: the script is pure-bash
+# by design, but bash itself is not a thing to assume about a pinned image.
+gitlab-ticket:
+  stage: gitlab-ticket
+  timeout: 10m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "app/gitlab/compose.yaml"
+        - "app/gitlab-runner/compose.yaml"
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - nix shell --inputs-from . nixpkgs#bash nixpkgs#curl --command bash ci/gitlab-upgrade-ticket.sh
 
 # ADR-0009's stated guard: every file at a sops-managed path must BE ciphertext —
 # a top-level `sops:` block AND ENC[ payloads — before it can reach `deploy`.
