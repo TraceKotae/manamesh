@@ -65,6 +65,12 @@ hand — and it is never the thing to economize.
   people's devices or accounts.
 - SSH to hosts is for verification, not mutation. Let the reconcile loops converge — and
   disconnect root sessions after checking; a held session can wedge a host's deploy.
+  **Access pattern (verified 2026-08-13):** flake hosts (msa2/nas/kopia) take
+  `root@<host>` (`modules/base.nix`, prohibit-password); standalone boxes refuse root —
+  `daniel@<host>` with the nixmain key (nixci, forgepi, githubpi; each box's own repo is
+  the truth). Bare peer names resolve from an admin workstation via NetBird peer DNS
+  (`getent hosts <peer>` → `<peer>.netbird.cloud`) — note the always-on Pi's peer name is
+  `githubpi` (its repo dir is `control/rpi5`).
 
 ## Estate invariants
 
