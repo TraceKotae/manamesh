@@ -186,6 +186,19 @@
 # property the 2026-08-11/12 outage showed every ordinary probe misses). The fleet
 # landing recreates every sidecar including kestra's own, so the kestra self-bounce
 # semantics above apply whole.
+# 2026-08-15 [[gitlab-pod-lane]] (ADR-0065 amendment — msa2's gitlab pair rides): the
+# gitlab-ee + gitlab-runner pair MR is train-class. Detection is by DIFF CONTENT like the
+# fleet's (a VERSION move on either gitlab image), because the pair diff is deploy-spec-only
+# and would otherwise ride the generic t1 lane; admission is the WHOLE PAIR or nothing
+# (GITLAB_LOCKSTEP — a partial version move stays human, fail-closed), while same-tag
+# digest refreshes keep riding the t0 batch untouched. Safety is layered elsewhere and not
+# re-derived here: the gitlab-ticket gate job (stop walk, downgrade, runner pairing) makes
+# an inadmissible MR unmergeable under ff + pipeline-must-succeed, and msa2's switch-side
+# preflight holds the one-way door at the box (migrations drained + fresh backup pair,
+# defer on transients). The landing bar is BESPOKE, not FUNC_PROBE: after convergence the
+# train summons ONE gitlab-canary subflow run (trigger → build → real registry push) and
+# lands only on its fresh green; a red canary reds the estate gate itself, which parks the
+# train and pages — fail-closed with no extra machinery.
 id: update-train
 namespace: manamesh
 
@@ -355,7 +368,7 @@ tasks:
               state = json.loads(raw)
           except ValueError:
               state = {}
-      out = {"state_json": "", "notify": "", "alarm": ""}
+      out = {"state_json": "", "notify": "", "alarm": "", "summon_canary": "false"}
       notes = []   # receipts/summaries collected on the way — a verified receipt FALLS THROUGH
                    # to the merge step (am. #3), so one Matrix message can carry receipt + merge
       alarms = []  # non-terminal ntfy lines (ADR-0061 §5: the pin watchdog pages mid-tick
@@ -528,6 +541,10 @@ tasks:
                     # self-bounce note above applies whole (chaser dies, KV resumes). The
                     # canary's own dead-man pages at threshold 1, proven live 2026-08-13
                     # ([[heartbeat-threshold-audit]]: page 18m28s into silence).
+                    # gitlab-pod ([[gitlab-pod-lane]]) is DELIBERATELY absent: this dict
+                    # expresses the PERIODIC bar (>=2 fresh greens), and the pair's bar is
+                    # on-demand — one summoned canary green post-convergence. See the
+                    # bespoke block in §4.
                     "netbird-fleet": "mesh_handshake-canary"}
       # The kestra three-pin lockstep set ([[kestra-lane]]): server compose + flow-sync CLI +
       # the gate's kestra-validate image move as ONE renovate group MR, and hosts/ makes it
@@ -657,6 +674,49 @@ tasks:
                            if "<!-- image-ident -->" in (nt.get("body") or "")), None)
           except Exception:
               return None
+
+      # ---- ADR-0065 amendment 2026-08-15 ([[gitlab-pod-lane]]): the gitlab pair lane -------
+      # The pair MR (server + runner, one grouped branch — renovate.json's "gitlab server +
+      # runner" group) is deploy-spec-only by shape, so like the fleet it is judged BEFORE
+      # the generic ridable test. Detection is a VERSION move on either gitlab image — a
+      # same-tag digest refresh (old and new lines carry the same version; the tag encodes
+      # it) is the t0 security stream and rides its batch untouched. Admission is the WHOLE
+      # PAIR: exactly the two compose files, each moving its image's version. A partial move
+      # (server alone, runner alone, or a gitlab version move hiding in a wider diff) is the
+      # human's, never the generic lane's. Version AGREEMENT, stop-safety and the pairing
+      # window are deliberately NOT re-derived here — ci/gitlab-upgrade-ticket.sh refuses a
+      # downgrade, an unvisited required stop and a pairing breach on every pair MR, and
+      # ff + pipeline-must-succeed makes its red verdict an unmergeable MR the merge call
+      # below simply bounces off. (This is why kestra needed a train_ridable carve-out and
+      # gitlab does not: KESTRA_LOCKSTEP contains a hosts/ path that fails deploy_spec_only;
+      # the gitlab pair passes it, so the load-bearing direction is exclusion, not admission.)
+      GITLAB_LOCKSTEP = {"app/gitlab/compose.yaml", "app/gitlab-runner/compose.yaml"}
+      # `v?`: the runner tags v19.2.1 while the server tags 19.2.1-ee.0 — measured on the
+      # live compose files 2026-08-15; without it a runner move is INVISIBLE and a real
+      # pair MR reads as a server-only partial (caught by the build-time case matrix).
+      GITLAB_IMG = re.compile(r"gitlab/gitlab-(?:ee|runner):v?(\d+\.\d+\.\d+)")
+      def gitlab_pair_shape(files):
+          # None = no gitlab version move; ("bad", why) = a version move that is not the
+          # whole pair; "ok" = exactly the pair, both images moving.
+          moved, paths = set(), set()
+          for f in files:
+              path = f.get("new_path") or ""
+              paths.add(path)
+              changed = [ln for ln in (f.get("diff") or "").splitlines()
+                         if ln[:1] in ("+", "-")   # NOT `in "+-"`: '' is in any string
+                         and not ln.startswith(("+++", "---"))]
+              old = {m.group(1) for ln in changed if ln[0] == "-"
+                     for m in GITLAB_IMG.finditer(ln)}
+              new = {m.group(1) for ln in changed if ln[0] == "+"
+                     for m in GITLAB_IMG.finditer(ln)}
+              if (old or new) and old != new:
+                  moved.add(path)
+          if not moved:
+              return None
+          if paths == GITLAB_LOCKSTEP and moved == GITLAB_LOCKSTEP:
+              return "ok"
+          return ("bad", "gitlab version move without the whole pair (moved: %s; files: %s)"
+                         % (", ".join(sorted(moved)), ", ".join(sorted(paths)[:4])))
 
       # ---- ADR-0061 §2: version-INVARIANT base refreshes ride ------------------------------
       # A Dockerfile FROM-digest bump is a rebuild trigger, but when old+new digests carry the
@@ -1250,6 +1310,39 @@ tasks:
                            and datetime.fromisoformat(r["timestamp"]) > conv_at]
                   if len(fresh) < 2:
                       landed_ok = False   # hold the slot; the probe cadence catches up
+          # [[gitlab-pod-lane]] (ADR-0065 amendment 2026-08-15): the pair's BESPOKE bar —
+          # ONE on-demand canary green AFTER convergence, not >=2 periodic greens (an
+          # on-demand probe has no cadence; firing twice buys nothing). The summon fires
+          # once per landing (canary_at on the inflight record; the wait:false subflow
+          # after decide) and the verdict rides services_gitlab-canary, read next tick.
+          # Fail-closed with no extra code: a RED canary result reds the ESTATE gate
+          # itself (step 1 skips and pages before this block can run), and a canary that
+          # never reports holds the slot into the landing-timeout stop. An absent
+          # endpoint pages and holds — unlike FUNC_PROBE's fail-open, which tolerates a
+          # renamed key because the periodic bar is an EXTRA on top of the standard one;
+          # here the canary IS the landing evidence.
+          if landed_ok and infl.get("svc") == "gitlab-pod":
+              ep = next((e for e in gatus if e.get("key") == "services_gitlab-canary"), None)
+              if ep is None:
+                  landed_ok = False
+                  if state.get("gl_bar_noted") != infl["pr"]:
+                      state["gl_bar_noted"] = infl["pr"]
+                      notes.append("🚂⚠️ services_gitlab-canary absent from gatus — "
+                                   "landing !%s held, bespoke bar unprovable" % infl["pr"])
+                      alarms.append("update-train: gitlab landing !%s held — "
+                                    "services_gitlab-canary missing from gatus" % infl["pr"])
+              else:
+                  fresh = [r for r in (ep.get("results") or [])
+                           if datetime.fromisoformat(r["timestamp"]) > conv_at]
+                  if not any(r.get("success") for r in fresh):
+                      landed_ok = False   # "not yet": pre-summon, or summoned and unreported
+                      if not infl.get("canary_at"):
+                          infl["canary_at"] = NOW.isoformat()
+                          out["summon_canary"] = "true"
+                          notes.append("🚂🐤 !%s converged — summoning gitlab-canary as "
+                                       "its landing bar" % infl["pr"])
+                  else:
+                      state.pop("gl_bar_noted", None)
           if landed_ok:
               state["last_deploy"] = deploy_sha   # so 2b never re-receipts a train merge
               state["inflight"] = None
@@ -1654,6 +1747,19 @@ tasks:
                       alarms.append("update-train: fleet !%d parked — %s" % (n, why))
                   continue
               state.pop("nb_noted", None)
+          # [[gitlab-pod-lane]]: same reasoning as the fleet — a pure pair diff IS
+          # deploy-spec-only, so the shape is judged before the generic test. No
+          # precondition block: the gitlab-ticket gate is a pipeline job, so an
+          # inadmissible pair is already unmergeable and the merge below bounces off it.
+          gl = gitlab_pair_shape(files)
+          if gl and gl != "ok":
+              if state.get("gl_noted") != "%d:%s" % (n, gl[1]):
+                  state["gl_noted"] = "%d:%s" % (n, gl[1])
+                  notes.append("🚂🖐️ !%d moves a gitlab image but is not machine-safe "
+                               "(%s) — yours" % (n, gl[1]))
+              continue
+          if gl:
+              state.pop("gl_noted", None)
           # Everything the train merges must be train-ridable: deploy-spec-only, an
           # allowlisted build-input diff (ADR-0059 trio + ADR-0061 §3 tts/whisper — one
           # FUNC_PROBE service, single-service enforced by train_ridable), or a
@@ -1722,6 +1828,10 @@ tasks:
           if nb:
               svc = "netbird-fleet"   # [[netbird-lane]]: synthetic key — §4 demands >=2
                                       # fresh mesh_handshake-canary greens post-convergence
+          if gl == "ok":
+              svc = "gitlab-pod"      # [[gitlab-pod-lane]]: synthetic key — §4's BESPOKE
+                                      # bar (one summoned canary green post-convergence),
+                                      # deliberately not a FUNC_PROBE entry
           # ADR-0066: the soak class is decided HERE, from what this item actually is, and
           # travels on the inflight record — a later table edit never moves a live goalpost.
           names = labels_of(p)
@@ -1746,7 +1856,7 @@ tasks:
               state["inflight"]["svc"] = svc          # §4 probe coupling keys off this
           elif svc and any(image_input(f) for f in fnames):
               state["inflight"]["expect_pin"] = svc   # §1 arms when this landing verifies
-          elif svc in FUNC_PROBE:
+          elif svc in FUNC_PROBE or svc == "gitlab-pod":
               state["inflight"]["svc"] = svc          # ADR-0065 probe-coupled compose landing
           notes.append("🚂 merged !%d %s — chasing the landing (%s soak, %d min)"
                        % (n, p["title"], cls, SOAKS.get(cls, 13)))
@@ -1776,6 +1886,22 @@ tasks:
           X-Title: "update train"
           X-Tags: "railway_car,rotating_light"
         body: "{{ outputs.decide.vars.alarm }}"
+
+  # [[gitlab-pod-lane]]: a gitlab pair landing converged — fire its landing bar, ONCE per
+  # landing (decide stamps canary_at on the inflight record before setting this var).
+  # wait:false — the canary's verdict rides services_gitlab-canary, which the next tick
+  # reads; its failure path pushes Gatus red + Matrix on its own (the canary flow's
+  # errors:), so the train never needs to observe the execution itself, and a red parks
+  # the train at the estate gate rather than crashing this flow.
+  - id: canary
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ (outputs.decide.vars.summon_canary ?? 'false') == 'true' }}"
+    then:
+      - id: summon_gitlab_canary
+        type: io.kestra.plugin.core.flow.Subflow
+        namespace: manamesh
+        flowId: gitlab-canary
+        wait: false
 
   # Persist state LAST (after the merge/verdict acted), then arm the dead-man's-switch.
   - id: save

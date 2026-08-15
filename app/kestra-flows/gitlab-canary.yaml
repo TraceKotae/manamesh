@@ -34,6 +34,15 @@
 id: gitlab-canary
 namespace: manamesh
 
+# Red-edge drill knob (the forgepi --drill precedent): Execute with drill=true and the CI
+# job fails on purpose BEFORE doing any work, proving the whole failure chain — job-fail →
+# flow-fail → Gatus red → Matrix page — end to end. The train's subflow summon never passes
+# it, so a landing bar can never accidentally drill.
+inputs:
+  - id: drill
+    type: BOOLEAN
+    defaults: false
+
 concurrency:
   limit: 1
   behavior: QUEUE   # a landing's summon must WAIT for the daily run, never be cancelled by it
@@ -55,6 +64,7 @@ tasks:
       # secret() returns DECODED plaintext (the update-train tick-#2 lesson).
       CANARY_TRIGGER: "{{ secret('GITLAB_CANARY_TRIGGER') }}"
       CANARY_READ: "{{ secret('GITLAB_CANARY_READ') }}"
+      CANARY_DRILL: "{{ inputs.drill }}"
     script: |
       import json, os, sys, time, urllib.parse, urllib.request, urllib.error
       from datetime import datetime, timezone
@@ -80,8 +90,13 @@ tasks:
       # therefore diagnostic, not ambient: GitLab refuses to create a pipeline with zero
       # jobs, so "no stages / jobs" means the rule stopped matching — a repo regression,
       # reported as itself rather than as a sick instance.
-      form = urllib.parse.urlencode({"token": TRIG, "ref": REF,
-                                     "variables[GITLAB_CANARY]": "1"}).encode()
+      fields = {"token": TRIG, "ref": REF, "variables[GITLAB_CANARY]": "1"}
+      if os.environ.get("CANARY_DRILL", "").strip().lower() == "true":
+          # The red-edge drill: the job fails on purpose before any work. The failure that
+          # follows is the PROOF, not a problem — expect flow-fail, Gatus red, Matrix page.
+          fields["variables[GITLAB_CANARY_DRILL]"] = "1"
+          print("gitlab-canary: DRILL — the job will fail on purpose")
+      form = urllib.parse.urlencode(fields).encode()
       try:
           req = urllib.request.Request(API + "/projects/" + PROJECT + "/trigger/pipeline",
                                        method="POST", data=form)

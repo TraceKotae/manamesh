@@ -1,6 +1,7 @@
 # 65. Per-target update machinery: every manual lane earns automation or detection
 
-- Status: Accepted (amended 2026-08-13: kestra promotes — see the amendment at the end)
+- Status: Accepted (amended 2026-08-13: kestra promotes; 2026-08-13 second: the netbird
+  fleet; 2026-08-15 third: msa2's gitlab pair — see the amendments at the end)
 - Date: 2026-08-02
 - Deciders: Daniel ("in an effort to reduce manual update efforts — I would prefer to
   build machinery for each of our manual targets"; amended: "for the games — lets make it
@@ -206,3 +207,60 @@ What ships:
   is exercised **in-flow on every future netbird release by construction** (the fleet
   MR opens beside the canary's and parks until hello lands + 24 h); at promotion time it
   was proven at function level against the live forge with a synthetic target version.
+
+## Amendment (2026-08-15, third): msa2's gitlab pair promotes — §3's other half, executed
+
+Decider: Daniel — the [[one-press-estate-update]] arc continues; [[gitlab-pod-lane]] is
+the executing child, and this closes §3's keep-manual for gitlab entirely (the forge
+pair left the manual lane 2026-08-13 on its own venue, ADR-0071's lane; this is the
+msa2 instance — `app/gitlab` + `app/gitlab-runner`, the registry/mirror/rebuild engine).
+
+The promotion criterion, in the arc's terms (a machine can answer "did this land
+correctly?" without a human): both edges of every signal were proven on purpose rather
+than soaked on a calendar — the ticket gate red (named an unvisited required stop on a
+live MR) and green; the switch-side preflight refused, deferred and passed in its real
+seat, including two real no-door deploys; the on-demand canary green end to end
+(trigger → runner → BuildKit → registry blob push), with its red edge owed as a
+deliberate drill immediately after this change lands (the `drill` knob ships in it —
+the forgepi `--drill` precedent; the recreated pair MR's unattended ride then
+discharges the across-a-real-pod-restart edge); and the read-side dead-men live
+(`services_gitlab-registry`'s credential-free 401, runner-verify's three lanes with
+two-tick persistence).
+
+What ships:
+
+- **Tier**: gitlab-ee + gitlab-runner minors/patches label `update/t1` (carve-outs
+  removed from the t1/t2 rules) and open as **one grouped branch per minor**
+  (`gitlab server + runner` + the pre-existing `separateMultipleMinor` sibling).
+  Unlike kestra's group, digest refreshes are deliberately NOT folded in — they stay
+  in the t0 batch (a same-tag rebuild is the security stream, not a version decision).
+  Majors match no label rule and stay human, as everywhere.
+- **Admission**: by **diff content**, the fleet's precedent with the opposite venue
+  logic from kestra's: KESTRA_LOCKSTEP is an *admission* carve-out because its set
+  fails `deploy_spec_only` on the hosts/ path, while the gitlab pair *passes* the
+  generic test — so the load-bearing direction is **exclusion**. A VERSION move on
+  either gitlab image (the tag encodes it; digest-only same-tag lines don't trip
+  this) demands exactly the two compose files, each moving — `GITLAB_LOCKSTEP`,
+  whole pair or nothing; any partial or wider version move is the human's, never the
+  generic t1 lane's.
+- **Safety stays layered where it was built**: the `gitlab-ticket` gate job (PR 2 —
+  stop walk against live `upgrade_path.yml`, downgrade refusal, runner pairing on the
+  resulting pair, 9-case seeded matrix every run) makes an inadmissible MR unmergeable
+  under ff + pipeline-must-succeed, so the train needs no precondition block; msa2's
+  switch-side preflight (PR 3, ADR-0008 amendment — migrations drained, fresh
+  `kopia-backup-gitlab` restore pair bought at the recreate, ~33 s, defer on
+  transients with the third deferral quarantining) holds the one-way door at the box.
+- **Landing bar, bespoke — NOT a FUNC_PROBE entry**: that dict expresses the periodic
+  bar (≥2 fresh greens), and an on-demand probe has no cadence — one summoned green is
+  strictly stronger evidence. After per-host convergence the train summons **one**
+  `gitlab-canary` subflow run (`wait: false`, once per landing) and lands only on a
+  fresh `services_gitlab-canary` success after `converged_at`. Fail-closed by
+  construction: a red canary result reds the train's own estate gate (step 1 parks and
+  pages), a canary that never reports holds the slot into the landing-timeout stop,
+  and an absent Gatus key holds and pages — unlike FUNC_PROBE's fail-open, because
+  here the canary IS the landing evidence, not an extra above the standard bar.
+- **The blast-radius asymmetry, recorded**: a down msa2-GitLab strands rebuilds, pins,
+  the mirror and the pair repos — but **not deploys**; the forge on forgepi is the
+  gate. That is why this lane could promote behind the forge pair rather than before
+  it, and why its preflight defers instead of refusing (the compute-host contract,
+  ADR-0008 amendment).

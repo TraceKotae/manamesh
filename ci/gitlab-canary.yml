@@ -10,8 +10,9 @@
 # ⭐ ON DEMAND, NOT ON A TIMER (CLAUDE.md, 2026-08-13). A probe whose cost IS the capacity it
 # tests earns its keep when something needs proving — a gitlab landing, a press, a human
 # asking — never every 15 minutes producing identical greens. The summoner is
-# app/kestra-flows/gitlab-canary.yaml: on demand (Execute / subflow from the train) plus ONE
-# daily run as the dead-man, so a build engine that died between landings is still visible.
+# app/kestra-flows/gitlab-canary.yaml: on demand only (Execute / subflow from the train);
+# the dead-man beside it is read-side (services_gitlab-registry's credential-free 401 +
+# runner-verify), so a build engine that died between landings is still visible for free.
 #
 # The layer is unique per run (pipeline id + job start), so every run is a REAL blob upload
 # rather than a manifest re-point — a registry that accepts metadata but no bytes still fails
@@ -48,6 +49,11 @@ gitlab:canary:
     - printf '{"auths":{"%s":{"username":"%s","password":"%s"}}}'
       "$CI_REGISTRY" "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" > ~/.docker/config.json
   script:
+    # DRILL ([[gitlab-pod-lane]] red-edge proof): fail on purpose, BEFORE any real work, so
+    # the whole failure chain — job-fail → flow-fail → Gatus red → Matrix page — can be
+    # fired deliberately (a signal never seen failing is not yet a signal). Reachable only
+    # through the summoner flow's `drill` input; the train's subflow summon never sets it.
+    - if [ "$GITLAB_CANARY_DRILL" = "1" ]; then echo "DRILL — failing on purpose"; exit 1; fi
     # FROM scratch: no base image to pull, so a slow or unreachable Docker Hub cannot turn a
     # healthy instance red. The build context is written here rather than committed — nothing
     # in the repo should tempt a rebuild-on-change rule for a probe.
