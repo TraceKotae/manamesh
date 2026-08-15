@@ -46,7 +46,7 @@ services:
   # PostgreSQL — Nextcloud's DB. On msa2 NVMe (ADR-0014: never a DB on NFS). uid 70 in alpine, so the
   # PGDATA bind is owned 70:70 0700 by tmpfiles (services.nix). Reached by the app at 127.0.0.1:5432.
   db:
-    image: postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    image: postgres:18-alpine@sha256:a1d02e4bd40c94d3bf2bdd3678c137388e76d9efcd23c285e9429d336a834b44
     container_name: nextcloud-db
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
