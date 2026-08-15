@@ -70,7 +70,10 @@ hand — and it is never the thing to economize.
   `daniel@<host>` with the nixmain key (nixci, forgepi, githubpi; each box's own repo is
   the truth). Bare peer names resolve from an admin workstation via NetBird peer DNS
   (`getent hosts <peer>` → `<peer>.netbird.cloud`) — note the always-on Pi's peer name is
-  `githubpi` (its repo dir is `control/rpi5`).
+  `githubpi` (its repo dir is `control/rpi5`). **Gatus from a workstation is
+  `https://status.manamesh.org/api/v1/…`** — the Pi's mesh `IP:8080` (what pods push to)
+  is policy-blocked from workstations and just times out (2026-08-15: an hour lost inside
+  a watcher that read "no answer" as "keep waiting").
 
 ## Estate invariants
 
