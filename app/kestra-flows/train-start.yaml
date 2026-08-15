@@ -91,10 +91,22 @@ tasks:
       # The trigger token starts the pipeline and can do nothing else. GitLab RETURNS the
       # pipeline it created, so unlike repository_dispatch (204, no id — which is why the
       # old code had to hunt for its own run) there is nothing to discover. The door is
-      # `ci/forge-gate.yml`'s `trigger` rule, admitting the `renovate` job alone.
+      # `ci/forge-gate.yml`'s `trigger` rule.
+      #
+      # ⭐ PRESS=1 (2026-08-15, [[flake-lock-press-job]]) — this is what separates a PRESS
+      # from the PUMP. Both are the same trigger token on the same ref, so
+      # CI_PIPELINE_SOURCE alone cannot tell them apart: update-train §2b's in-flow pump
+      # (update-train.yaml, `/trigger/pipeline`) fires after every merge and deliberately
+      # does NOT send this variable. Jobs that must run once per session rather than once
+      # per merge key on `$PRESS == "1"`; `renovate` itself takes the whole `trigger` door
+      # as before, because re-basing the queue IS the pump's job.
+      # Without this, `flake-lock` would have been reachable only by a Run-pipeline click
+      # in the forge UI — a second press ritual beside this one, and ADR-0071's premise is
+      # that one press opens every lane.
       req = urllib.request.Request(
           API + "/projects/" + PROJECT + "/trigger/pipeline", method="POST",
-          data=urllib.parse.urlencode({"token": TRIG, "ref": REF}).encode())
+          data=urllib.parse.urlencode({"token": TRIG, "ref": REF,
+                                       "variables[PRESS]": "1"}).encode())
       with urllib.request.urlopen(req, timeout=30) as r:
           pipe = json.load(r)
       pid = pipe["id"]
@@ -150,7 +162,11 @@ tasks:
       # Keyed on BRANCH SHAPE, not author: the pin-bot's forge username embeds its token id
       # (`project_1_bot_<hex>`), so an author match would stop matching on a re-mint with
       # nothing red. The updates-briefing port established this and proved it live.
-      BOT_BRANCHES = ("renovate/", "pin/")
+      # `flake-lock/` since 2026-08-15 ([[flake-lock-press-job]]) — the press now opens the
+      # lockfile MR itself (ci/forge-gate.yml's web-only `flake-lock` job), so the receipt
+      # this task writes should count it in `yours`. Same reason as the briefing's copy:
+      # NOT a `pin/` name, because the bucket test below reads `pin/` before `update/t2`.
+      BOT_BRANCHES = ("renovate/", "pin/", "flake-lock/")
       train_q, yours = 0, 0
       for p in forge("/merge_requests?state=opened&per_page=100"):
           src = p.get("source_branch") or ""

@@ -4,7 +4,8 @@
 # in-flight item (deploy tip carries the merge sha -> EVERY deploy_<host> reporter pushed
 # AFTER it -> all Gatus endpoints green through a soak -> Matrix receipt) -> and once a
 # landing is VERIFIED COMPLETE the same tick FALLS THROUGH to MERGE the next eligible MR
-# (renovate/* or pin/* branch — the bot key is the BRANCH, not an author login; update/t0,
+# (renovate/*, pin/* or flake-lock/* branch — the bot key is the BRANCH, not an author
+# login; the last of those is the press's lockfile MR, swept but never merged here; update/t0,
 # update/t1 WITHOUT the t1-manual veto — ADR-0056 — or t1-manual itself while every game
 # server is STOPPED, ADR-0065; gate pipeline green, not behind main, diff deploy-spec-only
 # with ZERO image-input paths — or, ADR-0059, a build-input diff confined to ONE AI-trio
@@ -351,9 +352,15 @@ tasks:
       PIN_WAIT_MIN = 30   # §1's page threshold — and, since ADR-0069, the drain-hold bound
       # The bot key is the BRANCH SHAPE, not an author login (settled by the briefing port,
       # 2026-08-10). On the forge the pin-bot authors as `project_1_bot_<hex>` with its token
-      # id baked into the name, so the login changes on every rotation; `renovate/` and `pin/`
-      # are declared in renovate.json and ci/pin-bot respectively, stable, and greppable.
-      BOT_BRANCHES = ("renovate/", "pin/")
+      # id baked into the name, so the login changes on every rotation; `renovate/`, `pin/`
+      # and `flake-lock/` are declared in renovate.json, ci/pin-bot and ci/flake-lock
+      # respectively, stable, and greppable.
+      # `flake-lock/` joined 2026-08-15 ([[flake-lock-press-job]]): the lockfile MR is no
+      # longer renovate's, and without its prefix here §0b's residue sweep would never
+      # rebase it — a t2 MR that rots between presses, invisibly. It is deliberately NOT
+      # named `pin/…`: every pin-specific path below (§0c's stranded-pin collector, §1's
+      # pin_shape, the debt watchdog) keys on that prefix and would adopt it as a service.
+      BOT_BRANCHES = ("renovate/", "pin/", "flake-lock/")
       # ADR-0066: per-class soak table; defaults keep the flow alive through a bad env edit.
       _soak_defaults = {"t0": 10, "t1": 13, "pin": 13, "build": 20, "extra": 25}
       try:

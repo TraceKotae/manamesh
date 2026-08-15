@@ -52,6 +52,10 @@
 # credential. The exceptions, each justified at its job:
 #   * `renovate` — RENOVATE_TOKEN (+ RENOVATE_GITHUB_COM_TOKEN), masked and PROTECTED, on
 #     a MANUAL door only. This was the sole exception until 2026-08-10.
+#   * `flake-lock` — the SAME RENOVATE_TOKEN, on the narrower `web`-only door (2026-08-15,
+#     [[flake-lock-press-job]]). Not a third credential by choice: one propose-only
+#     identity, two programs. ⚠ It does make the variable SHARED — a rotation must be
+#     applied for both jobs at once, or the quieter one breaks alone.
 #   * `image-ident` — IMAGE_IDENT_TOKEN, masked and UNPROTECTED, on the automatic
 #     merge_request_event door. Added 2026-08-10 ([[forge-image-ident]]) after measuring
 #     that CI_JOB_TOKEN cannot post an MR note (401) or read a diff (404). This one is
@@ -523,6 +527,11 @@ advance-deploy:
 # propose-only property the pin-bot got at step 3, and it is platform-enforced here
 # (main is `push: No one` / `merge: Maintainers`), not merely intended.
 #
+# ⚠ SHARED SINCE 2026-08-15: the `flake-lock` job at the bottom of this file authenticates
+# with this same RENOVATE_TOKEN. Rotate it and you must update BOTH jobs' expectations —
+# the lockfile lane is the quieter of the two and would fail alone, at a press, inside an
+# allow_failure job.
+#
 # ⭐ A github.com credential IS wired, and the note that used to sit here saying
 # otherwise was wrong. `RENOVATE_GITHUB_COM_TOKEN` is a second masked+PROTECTED project
 # variable; this job runs on `main`, which is protected, so it injects automatically and
@@ -583,3 +592,66 @@ renovate:
         exit 1
       fi
     - renovate
+
+# FLAKE.LOCK — the press-only lockfile proposer ([[flake-lock-press-job]], ADR-0071
+# amendment 2026-08-15). Sibling of `renovate` above, and its deliberate opposite on the
+# one axis that matters: `renovate` takes BOTH doors (`web` = Daniel, `trigger` = the
+# train's in-flow pump); this takes `web` ALONE. That one missing rule IS the feature.
+# renovate.json cannot see CI_PIPELINE_SOURCE, so `lockFileMaintenance` reopened the
+# lockfile MR at every pump and the Friday window existed only to hide the treadmill; a
+# CI job can see it, so reopen cadence now EQUALS press cadence, structurally. Full
+# reasoning in the script's header.
+#
+# ⚠ The `rules:` here are load-bearing, not decoration. `workflow:` admits the PIPELINE;
+# a job with no rules of its own inherits that and rides EVERY door — which is how web
+# pipeline 37 materialised seven jobs (see the `.gate-job` header above). This job does
+# not extend `.gate-job` for the same reason `renovate` does not: theirs is narrower.
+# ⚠ FIRST PRESS AFTER THIS LANDS: the web pipeline must show exactly TWO jobs, `renovate`
+# and this. Three or more means an unruled job leaked through the door again.
+#
+# ⚠ CREDENTIAL, SHARED: RENOVATE_TOKEN now has TWO consumers — the job above and this
+# one. Rotating it breaks BOTH; update them together. Deliberate (Daniel, 2026-08-15):
+# the renovate account is the estate's declarative update proposer at Developer, which is
+# precisely this job's power, so the estate buys a second proposer without a fourth bot
+# token. The commit identity stays this job's own (`flake-lock@manamesh.org`).
+#
+# ⚠ `allow_failure: true` for the SAME reason the `renovate` job carries it, and the
+# reason is measured, not inherited: Gatus's `forge-gate-manamesh` probe reads
+# `/pipelines?ref=main&scope=finished&per_page=1` (control/rpi5/gatus/config.yaml:165) —
+# it filters by REF and nothing else. A web pipeline lands on ref `main`, so a job that
+# hard-failed here would become the latest finished main pipeline and page "deploys are
+# PAUSED" when deploys are fine. The handover for this task asserted the probe ignores
+# web pipelines; it does not. So the failure signal is the RED JOB in the press pipeline,
+# seen by the human who pressed — sound only because `web` is a human-only door (the
+# train presses via `trigger`, which this job refuses). Narrowing the probe to
+# `source=push` so a hard red becomes available is [[forge-gate-probe-source-filter]].
+flake-lock:
+  stage: renovate
+  timeout: 20m
+  interruptible: false
+  allow_failure: true
+  # Same reasoning as `renovate`'s resource_group: `interruptible: false` correctly stops
+  # auto-cancel from tidying up, so two presses would otherwise run two `nix flake update`
+  # + force-push pairs against one branch at once.
+  resource_group: flake-lock
+  # ⭐ THE PRESS, BOTH OF ITS DOORS — and neither of the pump's. The source alone cannot
+  # decide this: train-start's press and update-train §2b's in-flow pump make the SAME
+  # trigger call with the SAME token on the SAME ref, so `trigger` means "press OR pump".
+  # train-start therefore sends `variables[PRESS]=1` and the pump does not (2026-08-15) —
+  # that variable, not the source, is what says "once per session" instead of "once per
+  # merge". Web-only was the original spec here and would have shipped a lane that the
+  # hub button never fires, reachable only by a Run-pipeline click.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web"                            # Daniel, forge UI
+    - if: $CI_PIPELINE_SOURCE == "trigger" && $PRESS == "1"       # train-start / the hub
+  script:
+    - |
+      if [ -z "${RENOVATE_TOKEN:-}" ]; then
+        echo "ERROR: RENOVATE_TOKEN is unset — this job shares the renovate account's"
+        echo "       Developer (propose-only) token. Nothing was attempted."
+        exit 1
+      fi
+    # python3 via `nix shell --inputs-from .` for the tasks-lint reason: neither the
+    # runner PATH nor the nix image guarantees an interpreter. Resolved BEFORE the script
+    # rewrites flake.lock, so the shell is unaffected by its own update.
+    - nix shell --inputs-from . nixpkgs#python3 --command python3 ci/flake-lock/open-lock-mr.py

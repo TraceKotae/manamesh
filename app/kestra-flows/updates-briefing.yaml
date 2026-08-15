@@ -196,7 +196,12 @@ tasks:
       #     (`project_1_bot_<hex>`) EMBEDS ITS TOKEN ID — re-mint the token and an
       #     author-based match stops matching with nothing red. The branch is the bots' own
       #     contract and cannot rot that way; ci-stats' retired parse_pulls keyed on it too.
-      BOT_BRANCHES = ("renovate/", "pin/")
+      # `flake-lock/` since 2026-08-15 ([[flake-lock-press-job]]) — the lockfile MR left
+      # renovate for a press-only gate job. Without the prefix it is filtered out below and
+      # the briefing simply never mentions it. Note it must NOT be a `pin/` name: the bucket
+      # test further down reads `pin/` BEFORE `update/t2`, so a `pin/flake-lock` MR would be
+      # announced as the train's every morning while it waited on a human forever.
+      BOT_BRANCHES = ("renovate/", "pin/", "flake-lock/")
       yours, train_q = [], []
       for p in forge("/merge_requests?state=opened&per_page=100"):
           src = p.get("source_branch") or ""
