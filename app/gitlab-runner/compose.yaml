@@ -36,7 +36,7 @@ services:
     restart: unless-stopped
 
   runner:
-    image: gitlab/gitlab-runner:v19.2.1@sha256:ef3fe28f71a5f3aae1a9dcd6e2494e6e42ada004f1e12ca04202d82a2afa9877
+    image: gitlab/gitlab-runner:v19.2.2@sha256:558e321ec1868d039f675aef8ed170a8bda450f5a4031752e19592e21dadb5bc
     container_name: gitlab-runner
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns -> reach gitlab.manamesh.org over the mesh
     depends_on:
