@@ -58,6 +58,7 @@ checkout flake.lock` afterwards):
     python3 ci/flake-lock/open-lock-mr.py --dry-run
 """
 
+import io
 import json
 import os
 import re
@@ -93,6 +94,12 @@ def _api(path: str, token: str, data: dict | None = None, method: str | None = N
                          % (method or "GET", path, e.code, e.read().decode()[:800]))
         raise
     return json.loads(body) if body else {}
+
+
+def title_for(summary: str) -> str:
+    inputs = re.findall(r"Updated input '([^']+)'", summary)
+    named = ", ".join(inputs[:4]) + (", +%d more" % (len(inputs) - 4) if len(inputs) > 4 else "")
+    return "chore(flake): flake.lock — %s" % (named or "refresh")
 
 
 def flake_update() -> str:
@@ -145,7 +152,115 @@ def open_or_refresh_mr(token: str, title: str, body: str):
             time.sleep(2 * (attempt + 1))
 
 
+def _self_test():
+    """Prove this job's teeth on seeded input, on EVERY run.
+
+    The `renovate-validate` shape, and for the same reason: this job is
+    `allow_failure: true`, so a red is seen only by whoever pressed — which makes a
+    SILENT SUCCESS THAT DID NOTHING the dangerous state, not a loud failure. A one-off
+    drill proves nothing about the next press. These four assertions guard the paths
+    where "did nothing" and "did the wrong thing" would otherwise look identical to
+    "there was no lockfile change".
+    """
+    fails = []
+
+    def check(name, got, want):
+        if got != want:
+            fails.append("%s\n      got:  %r\n      want: %r" % (name, got, want))
+
+    # 1+2. The title regex is the only thing standing between a reviewer and an MR
+    # called "refresh" that hides a nixpkgs jump. Seeded with nix's real output shape.
+    seeded = ("warning: updating lock file:\n"
+              "• Updated input 'nixpkgs':\n    'github:NixOS/nixpkgs/aaa' (2026-08-07)\n"
+              "  → 'github:NixOS/nixpkgs/bbb' (2026-08-14)\n"
+              "• Updated input 'sops-nix':\n    'github:Mic92/sops-nix/ccc' (2026-07-04)\n")
+    check("title_for(two inputs)", title_for(seeded),
+          "chore(flake): flake.lock — nixpkgs, sops-nix")
+    check("title_for(no inputs)", title_for("nothing moved"),
+          "chore(flake): flake.lock — refresh")
+
+    # 3. [[pin-bot-mr-race]]'s actual lesson: the pin-bot swallows the error BODY, so its
+    # one real failure reads as a bare status code. Assert we print it AND re-raise.
+    class _FakeErr(urllib.error.HTTPError):
+        def __init__(self):
+            super().__init__("u", 400, "Bad Request", {}, None)
+        def read(self):
+            return b"Branch not found - refs/heads/flake-lock/nixpkgs"
+
+    real_urlopen, buf = urllib.request.urlopen, io.StringIO()
+    urllib.request.urlopen = lambda *a, **k: (_ for _ in ()).throw(_FakeErr())
+    raised = False
+    try:
+        err = sys.stderr
+        sys.stderr = buf
+        try:
+            _api("/merge_requests", "tok", data={}, method="POST")
+        finally:
+            sys.stderr = err
+    except urllib.error.HTTPError:
+        raised = True
+    finally:
+        urllib.request.urlopen = real_urlopen
+    check("_api re-raises HTTPError", raised, True)
+    check("_api surfaces the response body",
+          "Branch not found" in buf.getvalue(), True)
+
+    # 4. The retry exists for ONE thing: the 400 race against branch visibility
+    # ([[pin-bot-mr-race]]). It must not paper over a dead credential — a 401 has to fail
+    # on the first attempt, loudly, not after four sleeps that read like a slow race.
+    #
+    # ⚠ The stub must let the "is one already open?" GET SUCCEED and fail only the POST.
+    # A stub that throws on every call never reaches the retry loop, so the assertion
+    # passes whether the retry is right or wrong. That is not hypothetical: the first
+    # version of this test did exactly that and stayed green against a seeded regression.
+    posts = {"n": 0}
+
+    class _Auth(urllib.error.HTTPError):
+        def __init__(self):
+            super().__init__("u", 401, "Unauthorized", {}, None)
+        def read(self):
+            return b"401 Unauthorized"
+
+    class _Empty:                      # the GET: a well-formed "no MR open yet"
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return b"[]"
+
+    def _stub(req, *a, **k):
+        if req.get_method() == "POST":
+            posts["n"] += 1
+            raise _Auth()
+        return _Empty()
+
+    urllib.request.urlopen = _stub
+    try:
+        err = sys.stderr
+        sys.stderr = io.StringIO()
+        try:
+            open_or_refresh_mr("tok", "t", "b")
+        except urllib.error.HTTPError:
+            pass
+        finally:
+            sys.stderr = err
+    finally:
+        urllib.request.urlopen = real_urlopen
+    check("401 is not retried (exactly one POST)", posts["n"], 1)
+
+    if fails:
+        print("flake-lock self-test: FAILED %d of 4" % len(fails), file=sys.stderr)
+        for f in fails:
+            print("  - " + f, file=sys.stderr)
+        sys.exit(1)
+    print("flake-lock self-test: 4/4 — title parsing, error-body surfacing, "
+          "no-retry-on-401")
+
+
 def main():
+    if "--self-test" in sys.argv:
+        return _self_test()
     dry = "--dry-run" in sys.argv
     token = os.environ.get("RENOVATE_TOKEN")
     if not token and not dry:
@@ -159,9 +274,7 @@ def main():
               "(The no-op press: nixpkgs has not moved since the last one.)")
         return
 
-    inputs = re.findall(r"Updated input '([^']+)'", summary)
-    named = ", ".join(inputs[:4]) + (", +%d more" % (len(inputs) - 4) if len(inputs) > 4 else "")
-    title = "chore(flake): flake.lock — %s" % (named or "refresh")
+    title = title_for(summary)
 
     if dry:
         print("flake-lock (dry-run): would open/refresh %s as %r" % (BRANCH, title))

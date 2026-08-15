@@ -654,4 +654,13 @@ flake-lock:
     # python3 via `nix shell --inputs-from .` for the tasks-lint reason: neither the
     # runner PATH nor the nix image guarantees an interpreter. Resolved BEFORE the script
     # rewrites flake.lock, so the shell is unaffected by its own update.
+    #
+    # The self-test runs FIRST and on EVERY press — the `renovate-validate` shape, not a
+    # one-off drill. It matters more here than there: this job is `allow_failure: true`,
+    # so the dangerous state is not a loud red, it is a SILENT SUCCESS THAT OPENED
+    # NOTHING, which looks exactly like "nixpkgs has not moved". The four seeded cases
+    # cover the paths where those two are indistinguishable — title parsing, the
+    # error-body surfacing that [[pin-bot-mr-race]] lost, and the retry declining to
+    # paper over a dead credential as a branch-visibility race.
+    - nix shell --inputs-from . nixpkgs#python3 --command python3 ci/flake-lock/open-lock-mr.py --self-test
     - nix shell --inputs-from . nixpkgs#python3 --command python3 ci/flake-lock/open-lock-mr.py
