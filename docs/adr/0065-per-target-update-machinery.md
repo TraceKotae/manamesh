@@ -289,24 +289,52 @@ What ships:
   `train_class()`, as it has since 2026-08-02, and every promoted class before this one
   left t2 the same way. The label is set by the creator
   (`ci/flake-lock/open-lock-mr.py`), which is the only thing that opens this MR.
-- **Admission, part two — WHICH INPUTS MOVED** (added the same day, before the lane ever
-  rode). A one-file diff says nothing about blast radius, and this estate has one input
-  where that matters: `nixpkgs-unstable`'s only consumer is the netbird overlay
-  (`flake.nix`), so a lockfile moving it is a **mesh-agent bump on all three hosts** — and
-  it would bypass the canary-ahead precondition the netbird lane built for exactly that
-  component, because that check reads `app/*/compose.yaml` image lines and a lockfile has
-  none. Found by measuring what the day's press would actually produce rather than by
-  waiting for it: only `nixpkgs-unstable` had moved, taking netbird 0.76.3 → 0.77.0 on
-  every host, kernel unchanged, while the hello canary was *still open at that same
-  version* in `!208`. The deploy loop's health check (`systemctl is-active
-  netbird-mesh.service`) catches a dead agent and rolls back per host, but not a
-  live-but-degraded mesh — ADR-0072's whole point — and the 0/90/180 s splay gives no real
-  "one host first" window. So the train admits a lockfile only when every moved input is in
-  `LOCK_INPUTS_OK` = {nixpkgs, sops-nix, disko}; anything else is human-lane under the
-  fleet's canary discipline. The verdict is read from **both `flake.lock` blobs**, never
-  from the MR title (the creator's own printed summary is not the artifact), and is
-  fail-closed: unreadable, or "nothing moved", both park. The constraint is recorded at
-  `flake.nix`'s input too, since a second consumer of that input would change the reasoning.
+- **Cadence — a 24h COOLDOWN, and the mesh worry moved to the landing** (settled the same
+  day, before the lane ever rode, after one wrong answer worth recording).
+
+  The worry is real: `nixpkgs-unstable`'s only consumer is the netbird overlay
+  (`flake.nix`), so a lockfile moving it is a **mesh-agent bump on all three hosts**, and
+  the fleet's canary-ahead precondition cannot see it — that check reads
+  `app/*/compose.yaml` image lines and a lockfile has none. Found by measuring what the
+  day's press would actually produce rather than by waiting for it: only
+  `nixpkgs-unstable` had moved, taking netbird 0.76.3 → 0.77.0 on every host, kernel
+  unchanged, while the hello canary was *still open at that same version* in `!208`. The
+  deploy loop's health check (`systemctl is-active netbird-mesh.service`) catches a dead
+  agent and rolls back per host, but not a live-but-degraded mesh — ADR-0072's whole point
+  — and the 0/90/180 s splay gives no real "one host first" window.
+
+  **The first answer was wrong and is kept here as the lesson.** An input allowlist
+  (`LOCK_INPUTS_OK` = {nixpkgs, sops-nix, disko}) shipped and was replaced within the hour,
+  on Daniel's objection and a measurement that should have preceded it: `nixpkgs-unstable`
+  moved in **10 of the last 11** lockfile commits, so the allowlist would have parked ~91%
+  of lockfiles and the lane would have automated nothing. It also keyed on *which inputs
+  happened to move at press time*, which is a fact about **when you pressed**, not about
+  risk — and it broke what a press means ("get everything up to date"). Generalisable:
+  when a gate's input is incidental rather than causal, check its base rate before shipping
+  it; one measured instance is not a distribution.
+
+  What ships instead: the train merges a lockfile MR once it has been **open ≥24h**
+  (`LOCK_COOLDOWN_H`) **and there has been a press today**. Both halves are load-bearing, and
+  the second was a second correction from Daniel: **anchors fire every 30 min and merge
+  whatever is open**, so an age test alone is not "rides at the next press" — it is "rides at
+  the first anchor past 24h", unattended, on a day nobody pressed. The press evidence is
+  `update-train-last-session`, the UTC date stamped by train-start and by nothing else (the
+  pump never writes it), read into the tick as `LAST_PRESS`; a missing or blank stamp parks,
+  because no evidence of a press is not a press. Net effect: it opens at one press and rides
+  at the next, and a same-day double press cannot land it because 24h has not passed. The age
+  half is sound only because the creator *refreshes* the open MR rather than reopening it —
+  `created_at` is a stable clock while the head keeps moving, so what lands is always the
+  **newest** lock, and the branch's deletion on merge restarts the clock (cadence ≈ one lock
+  landing per day, which is about how fast nixpkgs moves). The verdict has **three** answers,
+  per the defer doctrine: `ride`, `cooldown` (do not act, do not quarantine, announce the wait once with
+  its reason, retry next tick — self-bounding, since a clock only runs one way), and
+  `stuck` for an unreadable `created_at`, which is a human's. A cooling-down lockfile is
+  never listed as waiting on Daniel; only `stuck` is. And the mesh worry is answered at the
+  **landing**: a lockfile that moved `nixpkgs-unstable` sets the `netbird-fleet` probe key,
+  so it lands only on fresh `mesh_handshake-canary` greens — the fleet's own bar, reused.
+  Deliberately coarse: a moved input *rev* does not prove the netbird package version moved,
+  so this sometimes buys ~10–15 min of canary wait for a no-op, which is the cheap direction
+  of that error.
 - **Admission**: by **exact file set** — `FLAKE_LOCK = {"flake.lock"}`, kestra's precedent
   rather than gitlab's, because `flake.lock` sits outside `ALLOWED` and so fails
   `deploy_spec_only`; without a carve-out the class could never ride. Fail-closed on

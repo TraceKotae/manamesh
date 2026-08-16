@@ -256,6 +256,17 @@ tasks:
     key: update-train-state
     errorOnMissing: false
 
+  # The DATE (UTC, yyyy-MM-dd) of the last press. Written by train-start's `stamp` task and
+  # by nothing else — the pump does not touch it — so it is the train's only way to ask
+  # "was there a press today?" from inside a tick. [[nixpkgs-lane]] PR 2.6 needs that: the
+  # lockfile must land in a session a human started, and anchors fire every 30 min whether
+  # or not anyone pressed. Missing key = never pressed = the lockfile never rides, which is
+  # the fail-closed direction.
+  - id: lastpress
+    type: io.kestra.plugin.core.kv.Get
+    key: update-train-last-session
+    errorOnMissing: false
+
   # Estate health, read from the OUTSIDE observer (worker JVM -> the Pi over the taskmesh-push
   # mesh path). The train refuses to act unless everything it can see is green.
   - id: gatus
@@ -322,6 +333,7 @@ tasks:
       hoststate.json: "{{ outputs.hoststate.uri ?? '' }}"
     env:
       TRAIN_STATE: "{{ outputs.state.value ?? '' }}"
+      LAST_PRESS: "{{ outputs.lastpress.value ?? '' }}"
       # secret() returns the DECODED plaintext — the base64 in sops/env is transport encoding
       # only (the taskmesh `Bearer {{ secret(...) }}` precedent; proven by tick #2's
       # "Incorrect padding" when this script double-decoded).
@@ -399,6 +411,9 @@ tasks:
       alarms = []  # non-terminal ntfy lines (ADR-0061 §5: the pin watchdog pages mid-tick
                    # without ending it — only the stop class still alarms via emit(alarm=))
       DRY = bool(os.environ.get("DRY_RUN"))   # ADR-0061: local harness only, never set in prod
+      # yyyy-MM-dd (UTC) of the last press, stamped by train-start and by nothing else.
+      # Blank = no press on record, which parks the lockfile lane ([[nixpkgs-lane]] PR 2.6).
+      LAST_PRESS = os.environ.get("LAST_PRESS", "").strip()
       pending_work = False   # ADR-0066: true when the queue holds train-consumable-SOON work
                              # (pump/CI transients) — NOT human-class items, which must never
                              # hold the drain flag up (a build-input PR can sit for days)
@@ -587,24 +602,37 @@ tasks:
       # input ref moving beside the lock, a hand-added file — is a diff nobody designed this
       # lane around and bounces back to the human class.
       FLAKE_LOCK = {"flake.lock"}
-      # ⚠ WHICH INPUTS MOVED IS PART OF ADMISSION ([[nixpkgs-lane]] PR 2.5, 2026-08-16).
-      # A one-file flake.lock diff says nothing about blast radius, and this estate has one
-      # input where that matters enormously: `nixpkgs-unstable` feeds exactly ONE thing
-      # (flake.nix:18) — the netbird overlay, i.e. the MESH AGENT on every host. So a lockfile
-      # bump can be a fleet-wide netbird move wearing a one-file diff, and it would sail past
-      # the canary-ahead precondition [[netbird-lane]] built for precisely that component,
-      # because that check reads `app/*/compose.yaml` image lines and a lockfile has none.
-      # Not hypothetical: measured 2026-08-16, the day's lock bump moved unstable ALONE and
-      # would have taken netbird 0.76.3 -> 0.77.0 on all three hosts (kernel unchanged) — the
-      # same version the hello canary was still proposing in !208. The deploy loop's health
-      # check is `systemctl is-active netbird-mesh.service`, which catches a DEAD agent and
-      # rolls back per host, but not a live-but-degraded mesh — ADR-0072's whole point, and
-      # the reason the fleet has a canary at all. Splay is 0/90/180s, so "one host first" is
-      # not a real observation window either.
-      # The allowlist is therefore the set of inputs whose blast radius THIS lane reasoned
-      # about. Anything else stays the human's, canary discipline included. Adding an input
-      # here is a decision about what may move all three hosts unattended — not a formality.
-      LOCK_INPUTS_OK = {"nixpkgs", "sops-nix", "disko"}
+      # THE LOCKFILE RIDES ON A CLOCK ([[nixpkgs-lane]] PR 2.6, 2026-08-16, Daniel).
+      #
+      # ⚠ This REPLACES PR 2.5's input allowlist, which was measured wrong the same day and
+      # is worth keeping the corpse of, because the mistake is an easy one to repeat. That
+      # gate admitted a lockfile only if the inputs it moved were all in {nixpkgs, sops-nix,
+      # disko}, to keep `nixpkgs-unstable` (which feeds ONLY the netbird overlay, flake.nix)
+      # from bumping the mesh agent on three hosts unattended. The concern was real. The gate
+      # was not: `nixpkgs-unstable` moved in **10 of the last 11** lockfile commits, so it
+      # would have parked ~91% of them and the lane would have automated nothing. The gate
+      # keyed on WHICH INPUTS HAPPENED TO MOVE, which is a fact about when you pressed, not
+      # about risk — and it broke the press's meaning ("get everything up to date").
+      #
+      # So: a cooldown instead — plus a press check, because the cooldown ALONE does not mean
+      # what it sounds like. ⚠ Anchors fire every 30 min and merge whatever is open, so an age
+      # test on its own would just land the lockfile at the first anchor past 24h, unattended,
+      # on a day nobody pressed (Daniel, catching the first version of this). The lane needs a
+      # deliberate PARK, so both must hold: the MR is >= LOCK_COOLDOWN_H old AND there has
+      # been a press today (`update-train-last-session`, stamped by train-start and by nothing
+      # else — the pump never writes it). Net effect: opens at one press, rides at the next,
+      # and a same-day double press cannot land it because 24h has not passed.
+      # The age half works because the creator REFRESHES the open MR rather than reopening it
+      # (ci/flake-lock/open-lock-mr.py force-pushes the branch and PUTs onto the same MR), so
+      # `created_at` is a stable clock while the head keeps moving: what lands is always the
+      # NEWEST lock, never a stale one that has been sitting for a day. And since the branch
+      # is deleted on merge, the next press starts a fresh clock.
+      # The mesh worry is answered at the LANDING instead of at admission — see the
+      # netbird-fleet svc coupling at merge time below.
+      LOCK_COOLDOWN_H = 24
+      # nixpkgs-unstable's only consumer is the netbird overlay (flake.nix), so a lockfile
+      # that moves this input may be moving the host agent on every host.
+      LOCK_MESH_INPUT = "nixpkgs-unstable"
 
       def lock_inputs_moved(head_sha):
           """Which flake inputs actually moved — read from BOTH flake.lock BLOBS.
@@ -632,17 +660,38 @@ tasks:
               return ((ns.get(k) or {}).get("locked") or {}).get("rev")
           return {k for k in (set(old) | set(new)) - {"root"} if rev(old, k) != rev(new, k)}
 
-      def lock_verdict(head_sha):
-          """(ok, reason) for a flake-lock MR. Fail-closed on anything unreadable."""
-          moved = lock_inputs_moved(head_sha)
-          if moved is None:
-              return False, "flake.lock unreadable on one side — refusing to guess"
-          if not moved:
-              return False, "no input actually moved"
-          extra = sorted(moved - LOCK_INPUTS_OK)
-          if extra:
-              return False, "moves %s, outside the lane's allowlist" % ", ".join(extra)
-          return True, "moves %s" % ", ".join(sorted(moved))
+      def lock_verdict(p):
+          """(kind, reason) for a flake-lock MR, where kind is ride | cooldown | stuck.
+
+          TWO conditions, and the second is the one that makes this a PARK rather than a
+          delay. An age check alone does NOT mean "rides at the next press": anchors fire
+          every 30 min and merge whatever is open, so a pure cooldown would simply land the
+          lockfile at the first anchor past 24h, unattended, on a day nobody pressed. So the
+          lockfile also requires a press TODAY — `update-train-last-session`, which
+          train-start stamps and the pump never does. Together: it opens at one press and
+          rides at the next, and a same-day double press cannot land it because 24h has not
+          passed.
+
+          THREE answers, not two, deliberately (CLAUDE.md's defer doctrine): "not yet" and
+          "broken" are different states. `cooldown` means do not act, do not quarantine,
+          retry next tick — self-bounding, since both conditions can only be satisfied by
+          time passing and a human pressing. `stuck` is the hard verdict and goes to a
+          human: a timestamp we cannot read is not a young MR.
+          """
+          created = p.get("created_at")
+          try:
+              opened = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+          except (TypeError, ValueError):
+              return "stuck", "created_at unreadable (%r) — cannot age it" % (created,)
+          age_h = (NOW - opened).total_seconds() / 3600.0
+          if age_h < LOCK_COOLDOWN_H:
+              return "cooldown", ("open %.0fh of %dh — earliest ride is the first press "
+                                  "after that" % (age_h, LOCK_COOLDOWN_H))
+          # Fail-closed on a missing/blank stamp: no evidence of a press is not a press.
+          if LAST_PRESS != NOW.date().isoformat():
+              return "cooldown", ("open %.0fh, cooled — waiting for a press (last: %s)"
+                                  % (age_h, LAST_PRESS or "never"))
+          return "ride", "open %.0fh, pressed today" % age_h
 
       def image_input(pth):
           parts = pth.split("/")
@@ -1589,11 +1638,13 @@ tasks:
               if "update/t1" not in names:
                   return False
               if (p.get("source_branch") or "").startswith("flake-lock/"):
-                  # [[nixpkgs-lane]] PR 2.5: shape alone says "the train's", so without this
-                  # an input-blocked lockfile would be held by the merge gate and announced
-                  # by nobody — the silent-hold shape this arc keeps finding. Ask the same
-                  # question the merge gate asks.
-                  return not lock_verdict(p.get("sha") or "")[0]
+                  # [[nixpkgs-lane]] PR 2.6: ask the merge gate's own question, so a lockfile
+                  # the train will not merge is never held by the gate and announced by
+                  # nobody — the silent-hold shape this arc keeps finding. A lockfile in
+                  # COOLDOWN is the train's business and not yours: it rides on its own, and
+                  # listing it daily as "waiting on you" would be a lie you learn to ignore.
+                  # Only the hard verdict is yours.
+                  return lock_verdict(p)[0] == "stuck"
               return not train_ridable([d["new_path"] for d in mr_paths(p["iid"])])
           waiting = [p for p in open_mrs() if waits_on_daniel(p)]
           if waiting:
@@ -1902,20 +1953,35 @@ tasks:
               continue
           if gl:
               state.pop("gl_noted", None)
-          # [[nixpkgs-lane]] PR 2.5: the lockfile's shape says it may ride; its CONTENTS say
-          # whether it should. Judged here rather than in train_ridable because it needs the
-          # blobs, and train_ridable is path-shaped and shared with the 2c nag (which asks
-          # the same question through waits_on_daniel).
+          # [[nixpkgs-lane]] PR 2.6: the lockfile's shape says it MAY ride; the clock says
+          # WHEN. Judged here rather than in train_ridable because it reads the MR, and
+          # train_ridable is path-shaped and shared with the 2c nag.
+          lock_moved = None
           if is_lock:
-              lock_ok, lock_why = lock_verdict(head)
-              if not lock_ok:
-                  if state.get("lock_noted") != "%d:%s" % (n, lock_why):
-                      state["lock_noted"] = "%d:%s" % (n, lock_why)
-                      notes.append("🚂🖐️ lockfile !%d parked: %s — yours, with "
-                                   "update-guide.md's loop" % (n, lock_why))
+              kind, lock_why = lock_verdict(p)
+              if kind == "stuck":
+                  if state.get("lock_noted") != "%d:stuck" % n:
+                      state["lock_noted"] = "%d:stuck" % n
+                      notes.append("🚂🖐️ lockfile !%d: %s — yours, with update-guide.md's "
+                                   "loop" % (n, lock_why))
+                  continue
+              if kind == "cooldown":
+                  # A DEFER, not a refusal: keyed on the iid alone so the wait is announced
+                  # ONCE with its reason rather than every tick for a day (a note per tick is
+                  # how a legitimate wait teaches everyone to ignore the channel).
+                  if state.get("lock_noted") != "%d:cool" % n:
+                      state["lock_noted"] = "%d:cool" % n
+                      notes.append("🚂🕒 lockfile !%d cooling down — %s" % (n, lock_why))
+                  pending_work = True   # it WILL ride; keep the drain alive for it
                   continue
               state.pop("lock_noted", None)
-              notes.append("🚂🔒 lockfile !%d rides: %s" % (n, lock_why))
+              # Read once, before the merge: the branch is deleted on merge
+              # (remove_source_branch), so the landing coupling below cannot re-read it.
+              lock_moved = lock_inputs_moved(head)
+              notes.append("🚂🔒 lockfile !%d rides: %s%s"
+                           % (n, lock_why,
+                              "" if lock_moved is None
+                              else " (moved: %s)" % (", ".join(sorted(lock_moved)) or "nothing")))
           # Everything the train merges must be train-ridable: deploy-spec-only, an
           # allowlisted build-input diff (ADR-0059 trio + ADR-0061 §3 tts/whisper — one
           # FUNC_PROBE service, single-service enforced by train_ridable), or a
@@ -1988,6 +2054,18 @@ tasks:
               svc = "gitlab-pod"      # [[gitlab-pod-lane]]: synthetic key — §4's BESPOKE
                                       # bar (one summoned canary green post-convergence),
                                       # deliberately not a FUNC_PROBE entry
+          if is_lock and lock_moved and LOCK_MESH_INPUT in lock_moved:
+              # [[nixpkgs-lane]] PR 2.6: this lockfile moved the input that feeds the netbird
+              # overlay, so it may have moved the MESH AGENT on every host. The cooldown gave
+              # a human the window; this gives the landing a machine check — the fleet's own
+              # bar, reused rather than reinvented: >=2 fresh mesh_handshake-canary greens
+              # after convergence, i.e. the mesh must still BROKER NEW connections (ADR-0072),
+              # which is exactly what `systemctl is-active netbird-mesh` cannot tell you.
+              # Deliberately coarse: the input's REV moving does not prove the netbird package
+              # version moved, so this sometimes buys ~10-15 min of canary wait for a no-op.
+              # That is the cheap direction of the error, and proving otherwise would mean
+              # evaluating nixpkgs from inside this flow.
+              svc = "netbird-fleet"
           # ADR-0066: the soak class is decided HERE, from what this item actually is, and
           # travels on the inflight record — a later table edit never moves a live goalpost.
           names = labels_of(p)

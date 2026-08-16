@@ -8,12 +8,16 @@
     #
     # ⚠ THIS INPUT IS WHY A LOCKFILE BUMP CAN BE A MESH BUMP ([[nixpkgs-lane]], 2026-08-16).
     # Its ONLY consumer is netbirdFromUnstable below, so moving it moves the netbird HOST
-    # AGENT on every host — with no canary-ahead check, because that precondition reads
-    # `app/*/compose.yaml` image lines and a lockfile has none. The update train therefore
-    # refuses to auto-merge a flake.lock MR that moves this input (`LOCK_INPUTS_OK` in
-    # app/kestra-flows/update-train.yaml); such a lockfile is human-lane, under the same
-    # canary discipline as the fleet. If you ever give this input a SECOND consumer, or move
-    # netbird back to stable, that allowlist is the thing to revisit.
+    # AGENT on every host — and the fleet's canary-ahead precondition cannot see that,
+    # because it reads `app/*/compose.yaml` image lines and a lockfile has none.
+    # The update train handles this at the LANDING, not at admission: when a lockfile moves
+    # this input it sets the `netbird-fleet` probe key, so the landing demands fresh
+    # `mesh_handshake-canary` greens — the mesh must still broker NEW connections (ADR-0072),
+    # which `systemctl is-active netbird-mesh` cannot tell you. (An earlier version refused
+    # such lockfiles outright; that was reverted the same day — this input moves in ~10 of
+    # every 11 lockfile commits, so refusing on it automated nothing.)
+    # If you ever give this input a SECOND consumer, or move netbird back to stable, the
+    # coupling in app/kestra-flows/update-train.yaml (`LOCK_MESH_INPUT`) is what to revisit.
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };
