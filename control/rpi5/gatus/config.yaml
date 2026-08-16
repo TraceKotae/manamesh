@@ -152,9 +152,26 @@ endpoints:
   # ntfy + email"), realized as a PULL check (this file's native shape) rather than the forge
   # webhook / on_failure job the gate task sketched: a pipeline webhook cannot filter to
   # failures (every green run would push) and needs new mesh wiring from the forge pod, and an
-  # on_failure job cannot fire when the runner itself is the casualty. Latest FINISHED pipeline
-  # on main must be green: a running/pending one keeps the previous verdict (no flap), a red one
-  # stays red until a later green run — persistent, not edge-triggered. Boundary: this watches
+  # on_failure job cannot fire when the runner itself is the casualty. Latest finished
+  # **push** pipeline on main must be green: a running/pending one keeps the previous verdict
+  # (no flap), a red one stays red until a later green run — persistent, not edge-triggered.
+  #
+  # ⭐ `source=push` since 2026-08-16 ([[forge-gate-probe-source-filter]]). It used to filter on
+  # REF alone, and `web`/`trigger` pipelines land on ref `main` too — so a press or a train pump
+  # could become "the latest finished main pipeline" and page *"deploys are PAUSED"* when
+  # deploys were perfectly fine. Push-on-main is the honest definition of THE GATE: it is
+  # exactly the door `advance-deploy` runs behind, so it is exactly what gates `deploy`.
+  # Nothing was silently lost by narrowing: both press-door jobs (`renovate`, `flake-lock`) are
+  # `allow_failure: true`, so a web/trigger pipeline cannot report red today anyway — the
+  # narrowing removes a FALSE page, not a real one. ⚠ The consequence, stated rather than
+  # discovered later: the press door now has NO Gatus row of its own. A press failure is seen
+  # by the human who pressed and by nothing else. If a press-door job ever drops
+  # `allow_failure`, give it its OWN endpoint here rather than widening this one back.
+  # Verified before landing (the trap the task named — a silently-ignored query param would
+  # read identically while looking fixed): the unfiltered query returned 961/955/948 `trigger`
+  # interleaved with pushes; with `source=push` it returned 957/951/944/936/930, all push.
+  #
+  # Boundary: this watches
   # VERDICTS — a pipeline stuck un-finished is invisible here; a dead nixci (the gate box) pages
   # via its own heartbeat push (external-endpoints below). Auth: group access token
   # `gatus-pipelines-ro` on `architecture` (read_api, Reporter, expires 2027-08-01) — the
@@ -162,7 +179,7 @@ endpoints:
   # stop reds the API inside the maintenance window = suppressed, by design.
   - name: forge-gate-manamesh
     group: deploy
-    url: "https://forge.manamesh.org/api/v4/projects/1/pipelines?ref=main&scope=finished&per_page=1"  # id 1 = architecture/manamesh
+    url: "https://forge.manamesh.org/api/v4/projects/1/pipelines?ref=main&scope=finished&source=push&per_page=1"  # id 1 = architecture/manamesh
     interval: 5m
     headers:
       PRIVATE-TOKEN: "${FORGE_PIPELINES_TOKEN}"
@@ -183,7 +200,7 @@ endpoints:
           forge-manamesh-gate. ADR-0070 §7.
   - name: forge-gate-wallpi
     group: deploy
-    url: "https://forge.manamesh.org/api/v4/projects/3/pipelines?ref=main&scope=finished&per_page=1"  # id 3 = architecture/wallpi
+    url: "https://forge.manamesh.org/api/v4/projects/3/pipelines?ref=main&scope=finished&source=push&per_page=1"  # id 3 = architecture/wallpi — push-only today, so the false-page risk is latent here rather than live; same shape, same fix
     interval: 5m
     headers:
       PRIVATE-TOKEN: "${FORGE_PIPELINES_TOKEN}"
