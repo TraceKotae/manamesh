@@ -413,7 +413,12 @@ tasks:
       DRY = bool(os.environ.get("DRY_RUN"))   # ADR-0061: local harness only, never set in prod
       # yyyy-MM-dd (UTC) of the last press, stamped by train-start and by nothing else.
       # Blank = no press on record, which parks the lockfile lane ([[nixpkgs-lane]] PR 2.6).
-      LAST_PRESS = os.environ.get("LAST_PRESS", "").strip()
+      # `.strip('"')` is not paranoia: this value crosses KV -> a pebble expression -> env,
+      # and if any hop hands it through JSON-quoted then `"2026-08-16"` never equals
+      # `2026-08-16` and the lane parks FOREVER — silently, because parking is what it is
+      # supposed to do sometimes. Verified live 2026-08-16 that the key holds a bare
+      # `2026-08-15`; this makes the quoted form harmless rather than trusting that forever.
+      LAST_PRESS = os.environ.get("LAST_PRESS", "").strip().strip('"').strip()
       pending_work = False   # ADR-0066: true when the queue holds train-consumable-SOON work
                              # (pump/CI transients) — NOT human-class items, which must never
                              # hold the drain flag up (a build-input PR can sit for days)
