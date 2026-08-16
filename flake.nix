@@ -5,6 +5,15 @@
     # Independent (no `follows`) — pulls `netbird` from unstable to keep it current:
     # any frozen release lags fast-moving netbird within weeks (26.05 ships 0.71.4 but
     # then freezes it). The permanent pattern behind ADR-0019. See netbirdFromUnstable.
+    #
+    # ⚠ THIS INPUT IS WHY A LOCKFILE BUMP CAN BE A MESH BUMP ([[nixpkgs-lane]], 2026-08-16).
+    # Its ONLY consumer is netbirdFromUnstable below, so moving it moves the netbird HOST
+    # AGENT on every host — with no canary-ahead check, because that precondition reads
+    # `app/*/compose.yaml` image lines and a lockfile has none. The update train therefore
+    # refuses to auto-merge a flake.lock MR that moves this input (`LOCK_INPUTS_OK` in
+    # app/kestra-flows/update-train.yaml); such a lockfile is human-lane, under the same
+    # canary discipline as the fleet. If you ever give this input a SECOND consumer, or move
+    # netbird back to stable, that allowlist is the thing to revisit.
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };

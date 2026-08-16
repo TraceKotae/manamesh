@@ -289,6 +289,24 @@ What ships:
   `train_class()`, as it has since 2026-08-02, and every promoted class before this one
   left t2 the same way. The label is set by the creator
   (`ci/flake-lock/open-lock-mr.py`), which is the only thing that opens this MR.
+- **Admission, part two — WHICH INPUTS MOVED** (added the same day, before the lane ever
+  rode). A one-file diff says nothing about blast radius, and this estate has one input
+  where that matters: `nixpkgs-unstable`'s only consumer is the netbird overlay
+  (`flake.nix`), so a lockfile moving it is a **mesh-agent bump on all three hosts** — and
+  it would bypass the canary-ahead precondition the netbird lane built for exactly that
+  component, because that check reads `app/*/compose.yaml` image lines and a lockfile has
+  none. Found by measuring what the day's press would actually produce rather than by
+  waiting for it: only `nixpkgs-unstable` had moved, taking netbird 0.76.3 → 0.77.0 on
+  every host, kernel unchanged, while the hello canary was *still open at that same
+  version* in `!208`. The deploy loop's health check (`systemctl is-active
+  netbird-mesh.service`) catches a dead agent and rolls back per host, but not a
+  live-but-degraded mesh — ADR-0072's whole point — and the 0/90/180 s splay gives no real
+  "one host first" window. So the train admits a lockfile only when every moved input is in
+  `LOCK_INPUTS_OK` = {nixpkgs, sops-nix, disko}; anything else is human-lane under the
+  fleet's canary discipline. The verdict is read from **both `flake.lock` blobs**, never
+  from the MR title (the creator's own printed summary is not the artifact), and is
+  fail-closed: unreadable, or "nothing moved", both park. The constraint is recorded at
+  `flake.nix`'s input too, since a second consumer of that input would change the reasoning.
 - **Admission**: by **exact file set** — `FLAKE_LOCK = {"flake.lock"}`, kestra's precedent
   rather than gitlab's, because `flake.lock` sits outside `ALLOWED` and so fails
   `deploy_spec_only`; without a carve-out the class could never ride. Fail-closed on

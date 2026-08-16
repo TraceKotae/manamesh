@@ -587,6 +587,63 @@ tasks:
       # input ref moving beside the lock, a hand-added file — is a diff nobody designed this
       # lane around and bounces back to the human class.
       FLAKE_LOCK = {"flake.lock"}
+      # ⚠ WHICH INPUTS MOVED IS PART OF ADMISSION ([[nixpkgs-lane]] PR 2.5, 2026-08-16).
+      # A one-file flake.lock diff says nothing about blast radius, and this estate has one
+      # input where that matters enormously: `nixpkgs-unstable` feeds exactly ONE thing
+      # (flake.nix:18) — the netbird overlay, i.e. the MESH AGENT on every host. So a lockfile
+      # bump can be a fleet-wide netbird move wearing a one-file diff, and it would sail past
+      # the canary-ahead precondition [[netbird-lane]] built for precisely that component,
+      # because that check reads `app/*/compose.yaml` image lines and a lockfile has none.
+      # Not hypothetical: measured 2026-08-16, the day's lock bump moved unstable ALONE and
+      # would have taken netbird 0.76.3 -> 0.77.0 on all three hosts (kernel unchanged) — the
+      # same version the hello canary was still proposing in !208. The deploy loop's health
+      # check is `systemctl is-active netbird-mesh.service`, which catches a DEAD agent and
+      # rolls back per host, but not a live-but-degraded mesh — ADR-0072's whole point, and
+      # the reason the fleet has a canary at all. Splay is 0/90/180s, so "one host first" is
+      # not a real observation window either.
+      # The allowlist is therefore the set of inputs whose blast radius THIS lane reasoned
+      # about. Anything else stays the human's, canary discipline included. Adding an input
+      # here is a decision about what may move all three hosts unattended — not a formality.
+      LOCK_INPUTS_OK = {"nixpkgs", "sops-nix", "disko"}
+
+      def lock_inputs_moved(head_sha):
+          """Which flake inputs actually moved — read from BOTH flake.lock BLOBS.
+
+          NOT from the MR title (that is the creator's own printed summary — the
+          "verify the property you care about, not the one that is easy to print" rule),
+          and NOT from the diff hunk (a JSON diff does not carry the node name on the
+          changed line). flake.lock IS json, so forge() parses the raw file for free.
+
+          Returns None when either side cannot be read or parsed. The caller must treat
+          None as "do not merge" — never as "nothing moved", which is the same set.
+          """
+          def nodes(ref):
+              d = forge("/repository/files/flake.lock/raw?ref=%s"
+                        % urllib.parse.quote(ref, safe=""))
+              return (d or {}).get("nodes") or {}
+          try:
+              new = nodes(head_sha)
+              old = nodes(branch_sha("main"))
+          except (RuntimeError, ValueError):
+              return None
+          if not old or not new:
+              return None
+          def rev(ns, k):
+              return ((ns.get(k) or {}).get("locked") or {}).get("rev")
+          return {k for k in (set(old) | set(new)) - {"root"} if rev(old, k) != rev(new, k)}
+
+      def lock_verdict(head_sha):
+          """(ok, reason) for a flake-lock MR. Fail-closed on anything unreadable."""
+          moved = lock_inputs_moved(head_sha)
+          if moved is None:
+              return False, "flake.lock unreadable on one side — refusing to guess"
+          if not moved:
+              return False, "no input actually moved"
+          extra = sorted(moved - LOCK_INPUTS_OK)
+          if extra:
+              return False, "moves %s, outside the lane's allowlist" % ", ".join(extra)
+          return True, "moves %s" % ", ".join(sorted(moved))
+
       def image_input(pth):
           parts = pth.split("/")
           return (len(parts) >= 3 and parts[0] == "app"
@@ -1531,6 +1588,12 @@ tasks:
                   return not games_all_stopped
               if "update/t1" not in names:
                   return False
+              if (p.get("source_branch") or "").startswith("flake-lock/"):
+                  # [[nixpkgs-lane]] PR 2.5: shape alone says "the train's", so without this
+                  # an input-blocked lockfile would be held by the merge gate and announced
+                  # by nobody — the silent-hold shape this arc keeps finding. Ask the same
+                  # question the merge gate asks.
+                  return not lock_verdict(p.get("sha") or "")[0]
               return not train_ridable([d["new_path"] for d in mr_paths(p["iid"])])
           waiting = [p for p in open_mrs() if waits_on_daniel(p)]
           if waiting:
@@ -1839,6 +1902,20 @@ tasks:
               continue
           if gl:
               state.pop("gl_noted", None)
+          # [[nixpkgs-lane]] PR 2.5: the lockfile's shape says it may ride; its CONTENTS say
+          # whether it should. Judged here rather than in train_ridable because it needs the
+          # blobs, and train_ridable is path-shaped and shared with the 2c nag (which asks
+          # the same question through waits_on_daniel).
+          if is_lock:
+              lock_ok, lock_why = lock_verdict(head)
+              if not lock_ok:
+                  if state.get("lock_noted") != "%d:%s" % (n, lock_why):
+                      state["lock_noted"] = "%d:%s" % (n, lock_why)
+                      notes.append("🚂🖐️ lockfile !%d parked: %s — yours, with "
+                                   "update-guide.md's loop" % (n, lock_why))
+                  continue
+              state.pop("lock_noted", None)
+              notes.append("🚂🔒 lockfile !%d rides: %s" % (n, lock_why))
           # Everything the train merges must be train-ridable: deploy-spec-only, an
           # allowlisted build-input diff (ADR-0059 trio + ADR-0061 §3 tts/whisper — one
           # FUNC_PROBE service, single-service enforced by train_ridable), or a
