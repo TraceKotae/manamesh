@@ -1,7 +1,8 @@
 # 65. Per-target update machinery: every manual lane earns automation or detection
 
 - Status: Accepted (amended 2026-08-13: kestra promotes; 2026-08-13 second: the netbird
-  fleet; 2026-08-15 third: msa2's gitlab pair — see the amendments at the end)
+  fleet; 2026-08-15 third: msa2's gitlab pair; 2026-08-16 fourth: flake.lock — see the
+  amendments at the end)
 - Date: 2026-08-02
 - Deciders: Daniel ("in an effort to reduce manual update efforts — I would prefer to
   build machinery for each of our manual targets"; amended: "for the games — lets make it
@@ -264,3 +265,77 @@ What ships:
   gate. That is why this lane could promote behind the forge pair rather than before
   it, and why its preflight defers instead of refusing (the compute-host contract,
   ADR-0008 amendment).
+
+## Amendment (2026-08-16, fourth): flake.lock promotes — the creator moved first, the merger follows
+
+Decider: Daniel — the [[one-press-estate-update]] arc continues; [[nixpkgs-lane]] is the
+executing child. This is the fifth class to leave the manual lane and the first whose
+*creator* had already moved: [[flake-lock-press-job]] replaced Renovate's
+`lockFileMaintenance` with a press-only gate job on 2026-08-15, and this amendment moves
+the *merger*.
+
+The promotion criterion, in the arc's terms (a machine can answer "did this land
+correctly?" without a human): unlike the four before it, this lane built no new landing
+evidence — it inherited it. [[train-landing-evidence]] already computes a per-host bar
+where an **ADR-0021-staged** host counts as accounted, which is exactly what a lockfile
+landing needs, and the 2026-08-15 lock bump measured the whole path end to end (merge →
+all three hosts staged in 4.5 min → reboot round → converged, ~17 min including the
+round). What this lane owed was therefore an **admission** rule, not a landing one.
+
+What ships:
+
+- **Tier**: the lockfile MR labels `update/t1` instead of `update/t2`. The promotion moves
+  the **label**, not the veto — `update/t2` stays absolute in both `eligible()` and
+  `train_class()`, as it has since 2026-08-02, and every promoted class before this one
+  left t2 the same way. The label is set by the creator
+  (`ci/flake-lock/open-lock-mr.py`), which is the only thing that opens this MR.
+- **Admission**: by **exact file set** — `FLAKE_LOCK = {"flake.lock"}`, kestra's precedent
+  rather than gitlab's, because `flake.lock` sits outside `ALLOWED` and so fails
+  `deploy_spec_only`; without a carve-out the class could never ride. Fail-closed on
+  anything wider: a `flake.nix` input ref moving beside the lock, or a hand-added file on
+  the branch, is a diff nobody designed this lane around and stays the human's.
+- **Ordering — the lockfile ranks LAST**, behind even t1-manual (`4-lock`). It is the
+  broadest change the estate makes, every host rebuilds on it, and a red after it is
+  attributable to it only when nothing else is still soaking behind it. Ranked by branch
+  rather than label deliberately: it rides as plain t1, and the press job opens it *before*
+  Renovate opens anything, so a `created_at` tiebreak inside t1 would have landed it first —
+  the exact inversion of the intent.
+- **The train rebases `flake-lock/` itself**, on the pin lane. This is the amendment's one
+  genuinely new mechanism and it exists because of a trap found while building it: the
+  train's merge path declines to rebase a stranded non-pin branch on the written assumption
+  that a Renovate pump will, and for this branch that is false — `lockFileMaintenance` is
+  disabled and Renovate manages nothing named `flake-lock/`. Until the promotion the t2
+  label made the MR human-lane, so the **residue sweep** rebased it (observed on `!213`,
+  2026-08-15 20:10:06); promotion moves it out of that sweep. Without the new clause the
+  class would have stalled *silently* — `pending_work` every tick, drain up, nothing merged,
+  and no red anywhere, because holding the lane is indistinguishable from the train working.
+  The force-push justification transfers verbatim from pins (one writer, no readers,
+  identical content after the rewrite), and no `gitIgnoredAuthors` entry is owed: that list
+  exists so Renovate keeps managing a branch it owns, and it owns neither this branch nor a
+  pin.
+- **Landing bar: §4's own, with NO probe coupling and no synthetic svc.** The diff names no
+  app directory, so the svc derivation yields `None` by construction and the item lands on
+  per-host convergence plus the standard estate-green soak. That is not a weaker bar than
+  the other lanes' — it is the *whole fleet's* bar rather than one service's, which is what
+  a lockfile change actually is.
+- **A lock bump stages a reboot; this lane ends at staged-and-accounted.** A kernel move
+  produces `nixos-rebuild boot` plus staged debt on every host, which §4 already counts.
+  Activating that reboot from the press remains [[reboot-lane]], whose prerequisite is
+  confirmed to be a bootloader-builder patch rather than a flag: the pinned nixpkgs
+  (26.05, rev `02e0898`) has no `bootCounting` option and its `systemd-boot-builder.py`
+  emits no `+tries` entries. All three flake hosts are systemd-boot (`modules/base.nix`),
+  so whatever ships there ships once for the whole round.
+- **No `$PRESS` guard in the train, deliberately.** The open question was whether the train
+  should merge the lockfile once per press or on any tick; the creator's cadence answers it.
+  Only a press can create the MR, so merging on any tick already *is* once per press. The
+  reopen treadmill that motivated [[flake-lock-press-job]] cannot return through the merge
+  half.
+
+Named debt, not smuggled: the train's inline python still has **no unit harness** in the
+repo — `kestra-validate` validates flow schema, not logic. This amendment's three changed
+functions were exercised against the real source text in a scratchpad harness (17 checks,
+proven able to fail by three seeded mutants), and the creator's own `--self-test` grew from
+four cases to seven to cover the label. That is a build-time proof, not a standing one; a
+future regression in `train_ridable`, `train_class` or the rank expression would still ship
+green. Making it standing is a candidate for the conveyor's own machinery, not for this
+lane.

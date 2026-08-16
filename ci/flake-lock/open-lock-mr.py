@@ -22,12 +22,27 @@ At a press it:
   1. runs `nix flake update` in the checkout (ref `main`),
   2. exits 0 having opened nothing if flake.lock did not move,
   3. otherwise force-pushes ONE branch `flake-lock/nixpkgs` and opens-or-refreshes ONE
-     MR labelled `update/t2` — human-merged, exactly as the renovate-era MR was.
+     MR labelled `update/t1` — the TRAIN's since 2026-08-16.
 
 The MR body carries `nix flake update`'s own per-input old→new summary, which the
-lockFileMaintenance MR never did. This is a t2 human decision over an all-host rebuild;
-the reviewer needs the nixpkgs delta in front of them, not the words "Lock file
-maintenance".
+lockFileMaintenance MR never did. That mattered when a human read it before merging and
+it still matters now that one mostly reads it afterwards: the receipt names an all-host
+rebuild, and "which inputs moved" is the first question a red raises.
+
+⚠ THE LABEL IS MACHINERY TOO ([[nixpkgs-lane]], ADR-0065 amendment 2026-08-16). It was
+`update/t2` until the class was promoted, and the promotion moved the LABEL rather than
+carving a hole in the veto — `update/t2` is an ABSOLUTE veto in the train (both
+`eligible()` and `train_class()`), and all four classes promoted before this one left t2
+the same way. Two consequences worth stating where the label is set:
+
+  * `update/t1` is what makes the MR train-class, and train-class is what takes it OUT of
+    the train's residue sweep — which was its only rebaser. The train rebases
+    `flake-lock/` itself now (the pin lane in §4); Renovate cannot, because it does not
+    manage this branch. Drop the label and the MR does not merely stay human — it stops
+    being rebased by anything that knows how.
+  * The train ranks it LAST regardless of tier (`4-lock`, behind t1-manual), because this
+    job runs at the top of the press and a created_at tiebreak inside t1 would otherwise
+    land the estate's broadest change first.
 
 ⚠ THE BRANCH PREFIX IS MACHINERY, NOT TASTE. `flake-lock/` is declared in `BOT_BRANCHES`
 in all three kestra flows (train-start, update-train, updates-briefing) by the same change
@@ -72,7 +87,8 @@ import urllib.request
 FORGE_URL = os.environ.get("CI_SERVER_URL", "https://forge.manamesh.org").rstrip("/")
 PROJECT = os.environ.get("CI_PROJECT_PATH", "architecture/manamesh")
 BRANCH = "flake-lock/nixpkgs"
-LABEL = "update/t2"
+LABEL = "update/t1"       # see the docstring: t1 is what makes it train-class, and
+                          # train-class is what makes the train rebase it
 
 
 def _api(path: str, token: str, data: dict | None = None, method: str | None = None):
@@ -132,8 +148,13 @@ def open_or_refresh_mr(token: str, title: str, body: str):
     if existing:
         iid = existing[0]["iid"]
         # `add_labels`, never `labels`: a plain `labels` PUT REPLACES the set, which would
-        # silently strip a hand-added `update/extra-soak` — and, worse, could strip the
-        # very `update/t2` veto that keeps the train's hands off this MR.
+        # silently strip a hand-added `update/extra-soak` — Daniel's one knob for putting a
+        # lock bump on the long soak, and the only thing that survives a refresh press.
+        # (Until 2026-08-16 the sentence here named the `update/t2` veto instead; the
+        # promotion moved the label to `update/t1`, so what a replacement would now strip is
+        # the ADMISSION rather than the veto — same rule, opposite failure. A stripped t1 is
+        # the quieter one: the MR just sits, unmergeable by the train and unrebased by the
+        # sweep it no longer belongs to.)
         _api("/merge_requests/%d" % iid, token,
              data={"title": title, "description": body, "add_labels": LABEL},
              method="PUT")
@@ -158,7 +179,7 @@ def _self_test():
     The `renovate-validate` shape, and for the same reason: this job is
     `allow_failure: true`, so a red is seen only by whoever pressed — which makes a
     SILENT SUCCESS THAT DID NOTHING the dangerous state, not a loud failure. A one-off
-    drill proves nothing about the next press. These four assertions guard the paths
+    drill proves nothing about the next press. These seven assertions guard the paths
     where "did nothing" and "did the wrong thing" would otherwise look identical to
     "there was no lockfile change".
     """
@@ -249,13 +270,57 @@ def _self_test():
         urllib.request.urlopen = real_urlopen
     check("401 is not retried (exactly one POST)", posts["n"], 1)
 
+    # 5. THE LABEL IS ADMISSION ([[nixpkgs-lane]] 2026-08-16). Since the promotion, this
+    # one string is what makes the train merge the MR at all — and, through train-class,
+    # what makes the train rebase the branch. Both failure directions are silent: a create
+    # that omits it leaves an MR nothing merges and nothing rebases, and a refresh that
+    # sends `labels` instead of `add_labels` REPLACES the set, stripping a hand-added
+    # `update/extra-soak` (and, if the label ever moves again, the admission with it).
+    # Neither shows up in the job log, which is why they are asserted rather than reviewed.
+    sent = {}
+
+    class _Body:
+        def __init__(self, payload):
+            self.payload = payload
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return json.dumps(self.payload).encode()
+
+    def _capture(open_mrs):
+        def _s(req, *a, **k):
+            m = req.get_method()
+            if m in ("POST", "PUT"):
+                sent[m] = json.loads(req.data.decode())
+                return _Body({"web_url": "u"})
+            return _Body(open_mrs)
+        return _s
+
+    urllib.request.urlopen = _capture([])           # nothing open -> the CREATE path
+    try:
+        open_or_refresh_mr("tok", "t", "b")
+    finally:
+        urllib.request.urlopen = real_urlopen
+    check("create carries the admission label", (sent.get("POST") or {}).get("labels"), LABEL)
+
+    sent.clear()
+    urllib.request.urlopen = _capture([{"iid": 7, "web_url": "u"}])   # the REFRESH path
+    try:
+        open_or_refresh_mr("tok", "t", "b")
+    finally:
+        urllib.request.urlopen = real_urlopen
+    check("refresh ADDS the label", (sent.get("PUT") or {}).get("add_labels"), LABEL)
+    check("refresh never REPLACES the label set", "labels" in (sent.get("PUT") or {}), False)
+
     if fails:
-        print("flake-lock self-test: FAILED %d of 4" % len(fails), file=sys.stderr)
+        print("flake-lock self-test: FAILED %d of 7" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("flake-lock self-test: 4/4 — title parsing, error-body surfacing, "
-          "no-retry-on-401")
+    print("flake-lock self-test: 7/7 — title parsing, error-body surfacing, "
+          "no-retry-on-401, label admission (create adds, refresh never replaces)")
 
 
 def main():
@@ -290,10 +355,15 @@ def main():
         summary,
         "```",
         "",
-        "**t2 — yours to merge.** `update/t2` is an absolute veto in the train, so it "
-        "will not touch this. Every host rebuilds on it: land it alone and watch "
-        "per-host convergence (`update-guide.md`'s loop). A press while this is open "
-        "refreshes this same MR rather than opening a second one.",
+        "**t1 — the train's** since 2026-08-16 ([[nixpkgs-lane]], ADR-0065 amendment). "
+        "It rides LAST in this press, behind every other item, because every host "
+        "rebuilds on it and a red after it should be attributable to it. The landing bar "
+        "is per-host: every rostered host carrying this sha as `applied` or "
+        "ADR-0021-staged. A kernel move stages a reboot rather than switching — the "
+        "landing counts that as accounted, and the round itself is still attended "
+        "(`docs/runbook-reboot-round.md`). Add `update/extra-soak` if you want it on the "
+        "long soak. A press while this is open refreshes this same MR rather than "
+        "opening a second one.",
     ])
 
     _git("config", "user.name", "manamesh flake-lock bot")

@@ -200,6 +200,24 @@
 # train summons ONE gitlab-canary subflow run (trigger → build → real registry push) and
 # lands only on its fresh green; a red canary reds the estate gate itself, which parks the
 # train and pages — fail-closed with no extra machinery.
+# 2026-08-16 [[nixpkgs-lane]] (ADR-0065 amendment — the lockfile rides): the press-created
+# flake.lock MR (branch `flake-lock/nixpkgs`, ci/flake-lock/open-lock-mr.py) is train-class
+# and labels `update/t1` instead of `update/t2` — the promotion moves the LABEL, as all four
+# before it did; the t2 veto stays absolute in both eligible() and train_class(). Four
+# mechanics, three of them consequences of one fact — Renovate does not manage this branch:
+# (a) FLAKE_LOCK admits it by EXACT file-set match, an admission carve-out for kestra's
+# reason (flake.lock is outside ALLOWED, so it fails deploy_spec_only); (b) the merge path
+# REBASES it itself, on the pin lane — 0b's residue sweep was its only rebaser and the
+# promotion moves it out of that sweep, while the pump it would otherwise wait for cannot
+# rebase a branch Renovate has no manager for (the silent stall this lane's build found);
+# (c) it ranks LAST in eligible(), behind t1-manual, so a red after the broadest change the
+# estate makes is attributable to it; (d) NO svc and NO FUNC_PROBE entry — the diff names no
+# app dir, so the svc derivation below yields None by construction and the landing bar is
+# exactly §4's own: every rostered host carrying the sha as applied OR ADR-0021-staged, plus
+# the standard estate green through the soak. A lock bump stages a reboot on a kernel move;
+# this lane ends at staged-and-accounted, which §4 already counts ([[reboot-lane]] activates
+# it). Reopen cadence needs no $PRESS guard here: only a press can CREATE the MR, so merging
+# it on any tick already means once per press.
 id: update-train
 namespace: manamesh
 
@@ -561,6 +579,14 @@ tasks:
       # image, and Renovate's grouping covers the rest ONLY when all three files move together.
       KESTRA_LOCKSTEP = {"app/kestra/compose.yaml", "hosts/msa2/services.nix",
                          "ci/forge-gate.yml"}
+      # The lockfile MR's whole diff ([[nixpkgs-lane]], ADR-0065 amendment 2026-08-16).
+      # An ADMISSION carve-out for kestra's reason, not gitlab's: `flake.lock` is outside
+      # ALLOWED, so it fails deploy_spec_only and the class could never ride without this.
+      # EXACT set equality, fail-closed: the creator (ci/flake-lock/open-lock-mr.py) commits
+      # `-- flake.lock` and nothing else, so anything wider on that branch — a flake.nix
+      # input ref moving beside the lock, a hand-added file — is a diff nobody designed this
+      # lane around and bounces back to the human class.
+      FLAKE_LOCK = {"flake.lock"}
       def image_input(pth):
           parts = pth.split("/")
           return (len(parts) >= 3 and parts[0] == "app"
@@ -572,6 +598,8 @@ tasks:
           if deploy_spec_only(paths):
               return True
           if set(paths) == KESTRA_LOCKSTEP:   # the three-pin move, whole or not at all
+              return True
+          if set(paths) == FLAKE_LOCK:        # the lockfile refresh, that file or nothing
               return True
           owners = {next((s for s in AUTO_BUILD if p.startswith(s)), None) for p in paths}
           return bool(paths) and None not in owners and len(owners) == 1
@@ -593,6 +621,17 @@ tasks:
           names = labels_of(p)
           if "update/t2" in names:        # the absolute veto, exactly as in eligible()
               return False
+          if b.startswith("flake-lock/"):
+              # [[nixpkgs-lane]] 2026-08-16. This verdict is load-bearing TWICE and the two
+              # halves only agree when the label is really there. True keeps 0b's residue
+              # sweep OFF the branch — correct, because the sweep stopped being what rebases
+              # it: Renovate does not manage `flake-lock/` (lockFileMaintenance is disabled)
+              # and cannot rebase it, so 4's merge path does, on the pin lane. False sends it
+              # back to the sweep, which is the RIGHT answer for an unlabelled flake-lock
+              # branch: that one can never satisfy eligible(), so calling it train-class
+              # would strand it with no rebaser at all — the silent-stall shape this lane was
+              # built to avoid. Read the label rather than the prefix alone, therefore.
+              return "update/t1" in names
           if "update/t0" in names:
               return True
           if "update/t1" not in names or "update/t1-manual" in names:
@@ -1624,8 +1663,16 @@ tasks:
           is_t1 = "update/t1" in names and not is_t1m
           if not (is_pin or is_t0 or is_t1 or (is_t1m and games_all_stopped)):
               return None
-          rank = ("0-pin" if is_pin else
-                  "1-t0" if is_t0 else "2-t1" if is_t1 else "3-t1m")
+          # [[nixpkgs-lane]] 2026-08-16: the lockfile ranks LAST, behind even t1-manual.
+          # It is the broadest change the estate makes — every host rebuilds — and the whole
+          # reason it goes last is attribution: a red after it is the lock's only if nothing
+          # else is still soaking behind it. Ranked by BRANCH, not label: it rides as plain
+          # t1 (see the amendment in 4's header) and would otherwise sort by created_at among
+          # the t1s, which at a press means FIRST — the gate job opens it before Renovate has
+          # opened anything else.
+          is_lock = (p.get("source_branch") or "").startswith("flake-lock/")
+          rank = ("0-pin" if is_pin else "1-t0" if is_t0 else
+                  "4-lock" if is_lock else "2-t1" if is_t1 else "3-t1m")
           return rank + p["created_at"], p
 
       ranked = sorted(filter(None, (eligible(p) for p in mrs)))
@@ -1647,6 +1694,7 @@ tasks:
       for _, p in ranked:
           n = p["iid"]
           is_pin = (p.get("source_branch") or "").startswith("pin/")
+          is_lock = (p.get("source_branch") or "").startswith("flake-lock/")
           # Ask the forge whether this can merge rather than re-deriving it: it is the
           # authority, and with merge_method=ff its verdict IS the refusal we would hit.
           # diverged_commits_count is null on the LIST endpoint — it needs this per-MR read.
@@ -1662,7 +1710,7 @@ tasks:
           if dms == "conflict" or mr.get("has_conflicts"):
               continue   # a real conflict is the human's; never the train's to resolve
           if (mr.get("diverged_commits_count") or 0) > 0 or dms == "need_rebase":
-              if not is_pin:
+              if not is_pin and not is_lock:
                   # stale renovate MR — the PUMP re-bases it within minutes of the last
                   # merge (rebaseWhen: behind-base-branch); that is exactly the transient the
                   # drain trigger exists for. Train-class renovate branches still aren't
@@ -1672,6 +1720,21 @@ tasks:
                   # gitIgnoredAuthors; the residue sweep in 0b leans on exactly that.)
                   pending_work = True
                   continue
+              # ⚠ [[nixpkgs-lane]] 2026-08-16: `flake-lock/` joins the pin lane here, and it
+              # MUST — the paragraph above assumes a Renovate pump will rebase any stranded
+              # non-pin branch, and for this one that is simply false: lockFileMaintenance is
+              # disabled and Renovate does not manage `flake-lock/nixpkgs`. Until this lane it
+              # did not matter, because the t2 label made the MR human-lane and 0b's residue
+              # sweep rebased it (proven live on !213, 2026-08-15 20:10:06). The promotion
+              # moves it OUT of that sweep, so without this line the class would land in a
+              # wait for a pump that can never come: pending_work every tick, drain up,
+              # nothing merged — and no red anywhere, because holding the lane is what the
+              # train does while it is working normally. The force-push justification
+              # transfers verbatim from pins: one writer (the press job force-pushes this
+              # branch itself on every press), no readers, identical content after the
+              # rewrite. No identity check is owed either — gitIgnoredAuthors exists so
+              # Renovate keeps managing a branch it OWNS, and it owns neither this one nor a
+              # pin.
               if n in pin_rebased:
                   # 0c queued this rebase earlier in the SAME tick and the forge still answers
                   # need_rebase until it finishes. Hold the lane — merging anything else now
@@ -1680,7 +1743,9 @@ tasks:
                   emit()
               # Stranded PIN — 0c ([[stranded-pin-collector]]) is the primary owner since
               # 2026-08-13 and repairs this unconditionally, in front of the estate gate;
-              # reaching here means the strand appeared after 0c ran this tick.
+              # reaching here means the strand appeared after 0c ran this tick. A stranded
+              # LOCKFILE reaches here on its FIRST tick behind main instead: 0c collects pins
+              # only, and nothing upstream of this line repairs `flake-lock/` at all.
               # The forge offers exactly one branch-update verb: rebase, which FORCE-PUSHES.
               # GitHub's additive update-branch has no equivalent, and the obvious workaround
               # (an MR from main INTO pin/<svc>) is refused by ff mode itself. Recorded
@@ -1691,13 +1756,20 @@ tasks:
               # parameter — but it does not vanish: the merge below passes `sha`, so a
               # concurrent pin-bot re-push is caught there instead, one tick later.
               # Then HOLD this tick: merging anything else now would re-strand the repair.
+              # The noun is not cosmetic: the refusal note tells whoever reads Matrix how to
+              # recover, and the two branches recover differently — a pin comes back from a
+              # rebuild, the lockfile from another press (the job force-pushes it fresh).
+              what = "pin" if is_pin else "lockfile"
+              fix = "re-run the build" if is_pin else "press again"
               try:
                   forge("/merge_requests/%d/rebase" % n, method="PUT")
-                  pending_work = True   # the repaired pin merges next tick — drain stays up
-                  notes.append("🚂🔧 pin !%d was stranded behind main — rebase queued, merging next tick" % n)
+                  pending_work = True   # the repaired item merges next tick — drain stays up
+                  notes.append("🚂🔧 %s !%d was stranded behind main — rebase queued, merging next tick"
+                               % (what, n))
                   emit()
               except RuntimeError as err:
-                  notes.append("🚂⚠️ pin !%d stranded and rebase refused (%s) — hand-merge or re-run the build" % (n, str(err)[:120]))
+                  notes.append("🚂⚠️ %s !%d stranded and rebase refused (%s) — hand-merge or %s"
+                               % (what, n, str(err)[:120], fix))
                   continue
           # The MR's OWN head pipeline — NOT `pipelines?sha=`. That list also returns Renovate's
           # `source: external` pipeline, which is its stability-days commit status materialised
