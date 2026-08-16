@@ -1,0 +1,262 @@
+# 73. Service shapes: the estate goes nix-native, and one press updates it
+
+- Status: Accepted — the **shape** is decided here. *Which* service lands in *which* shape
+  is decided per service, by the procedure this ADR defines, and is deliberately not
+  enumerated (see Migration).
+- Date: 2026-08-16
+- Deciders: Daniel, across the 2026-08-16 design session
+- Amends: [0003](0003-per-service-pod.md) (the pod mold gains two more shapes),
+  [0007](0007-container-runtime-compose-systemd.md) (compose stops being the only runtime),
+  [0010](0010-image-pinning-renovate.md) (Renovate retires as the proposer),
+  [0011](0011-backups-kopia.md) (the nightly backup gains a second caller: every update),
+  [0017](0017-custom-image-build-and-gitlab-storage.md) (we stop building images into a
+  registry), [0021](0021-reboot-required-updates-orchestration.md) (staging gives way to an
+  unconditional reboot), [0031](0031-custom-image-pin-bot.md) (the pin-bot retires),
+  [0049](0049-tiered-update-automation.md) and its amendment chain 0056/0059/0061/0065/
+  0066/0069/0071 (the tier system loses its subject)
+- Anchors: [0013](0013-access-control-model.md) — per-service mesh identity is the
+  constraint that shapes all three forms and is preserved by every one of them;
+  [0020](0020-gitops-engine-decoupled-deploy-path.md) (the pull loop, and *"no part of the
+  loop depends on a box it deploys"*); [0057](0057-dedicated-ci-host-nixci.md) and
+  [0060](0060-estate-nix-build-cache.md) (why nixci gates and msa2 builds)
+
+## Context
+
+The update machinery works and is exhausting. Measured this session, not recalled:
+
+- **The two-phase rebuild/pin cycle is 80% of landings and 69% of wall-clock.** The train's
+  own KV: the last 20 landings took 380 minutes, and 16 of them were phase-1 build-input
+  bumps or their phase-2 `pin/<svc>` MRs — representing about **ten** actual upstream
+  changes. Its cause is structural: every `:build`/`:pin` job is gated
+  `$CI_COMMIT_BRANCH == "main"`, so the digest cannot exist until after merge.
+- **42 pinned image sites are read by no Renovate manager at all**, and 36 of the 40 real
+  ones are behind their tag's current digest. The cause is `enabledManagers`, a day-one
+  allowlist that four later edits extended reactively — the GitLab-CI file class was
+  created in the very commit that last extended it (2026-06-10, ADR-0025) and never added.
+- **That failure is silent by construction.** Renovate is discovery-first: a manager that
+  is not enabled emits no error, so "found nothing" and "never looked" are the same
+  observation. Every other gap in the train announces itself as an open MR.
+- **docker holds 314 GB to run 33 images** (84% reclaimable, six copies of kestra) because
+  nothing garbage-collects it.
+
+Against that, the estate **already runs the target model for two classes, and they are the
+cheapest things it does**: a flake.lock bump moves hundreds of packages plus the kernel in
+~17 minutes including a reboot round, and the t0 digest batch lands in 15.
+
+The reason those two are cheap is the same reason `nix flake update` works on a laptop:
+**nixpkgs carries the version and hash of every package, so updating is a pointer move.**
+The estate's services are not in nixpkgs, so for each one we do a nixpkgs maintainer's job
+by hand. The size of that burden is not a fact — it is the count of things living outside
+nixpkgs, and that count is a choice.
+
+## Decision
+
+### Every service has one of three shapes
+
+The discriminator is a single question, asked in this order:
+
+| | shape | test | what it is |
+|---|---|---|---|
+| **0** | host service | *does it need its own mesh identity?* **No** | a plain NixOS service on the host. No container. |
+| **2** | nix-native container | **Yes**, and nixpkgs has it or we build it | `containers.<name>` (systemd-nspawn) whose config is NixOS modules, with `services.netbird.clients.<n>` inside for identity |
+| **1** | pinned container | **Yes**, and it is a third-party image with no nix path | today's shape: `compose.yaml`, a digest pin, a netbird sidecar |
+
+**Shape 2 is the target; Shape 1 is the residue; Shape 0 is for what never needed a pod.**
+Shape 1 is not deprecated — some software will never have a nix path, and running the
+vendor's supported artifact is sometimes the correct engineering answer even when a nix
+path exists.
+
+Shape 2 keeps per-service mesh identity, which is why ADR-0013 survives intact:
+`privateNetwork = true` gives the container its own netns, `allowedDevices` grants
+`/dev/net/tun`, `additionalCapabilities` grants `CAP_NET_ADMIN`. The netbird client module
+this needs is already in estate use on the hosts (`modules/netbird-host.nix`), so the
+mechanism is moved, not invented. The sidecar stops being a second container and becomes a
+second systemd unit inside the first.
+
+### One update mechanism, one unit, two triggers
+
+```
+manamesh-update.service      ← the entire routine
+manamesh-update.timer        ← fires it
+hub button → systemctl start manamesh-update.service
+```
+
+Literally the same unit, not one script behind two doors. `$PRESS` retires with the pump it
+existed to distinguish. The routine:
+
+```
+precondition  kopia reachable                        → else park + page
+precondition  estate green                           → else park + page
+resolve       ONE nixpkgs rev → every repo, + prefetch the Shape-1 pins
+gate          nixci builds each repo's toplevels     → verdict
+merge         commits land, deploy refs move
+build         msa2 builds + pushes to harmonia       → artifacts
+────────── INVARIANT: nothing has been touched up to this line ──────────
+snapshot      ntfy first, while everything is still up
+stop          all pods except ntfy
+backup        msa2 local + nas (SSH) + forgepi (SSH) — start all, WAIT for all
+────────── the point of no easy return ──────────
+wave 1        wallpi          → verdict
+wave 2        forgepi         → verdict
+wave 3        nixci           → verdict
+wave 4        kopia, nas, msa2 — storage-first on the way back up
+soak          pods return
+verdict       green → receipt │ red → restore + revert
+```
+
+**The invariant above the line is the design's strongest property**: everything expensive
+and risky happens only after a successful build of *everything*. A failed resolve, gate or
+build costs no downtime, no backup and no restore — the run stops and pings.
+
+There is **no phase two**, because Shape 0 and Shape 2 have no artifact to pin and Shape 1
+is not built here. Version *policy* (a held major, a channel constraint) is a pinned package
+attribute in Shape 0/2 (`services.foo.package = pkgs.foo_31`) and a pinned tag in Shape 1 —
+never a bot's config.
+
+### One nixpkgs revision across every repo
+
+The cycle spans four flakes — `manamesh` (msa2/nas/kopia), `forgepi`, `nixci`, `wallpi`.
+nixpkgs is resolved **once** and that same revision is written into every lock. Without
+this, wallpi is not a canary: it would prove a different revision from the one the triangle
+later takes.
+
+### Waves, and two canaries
+
+`wallpi` → `forgepi` → `nixci` → the triangle. wallpi is aarch64 and its failure costs a
+living-room screen; nixci is x86_64 and its failure costs a CI box. So **each architecture
+is proven on a host whose failure costs nothing** before the estate takes it.
+
+forgepi is the highest-risk host — it serves the origin the estate deploys from, and
+ADR-0070 §7's recovery is manual. It sits at wave 2 **only because a bad boot self-reverts
+locally without a network**; that is boot-counting doing its job, not optimism.
+
+`rpi5` is never in the cycle (rule 9). `wallpi`'s placement is deliberate and first.
+
+### All pods down, deliberately
+
+An update is deliberate even on a timer, so pod downtime is not a cost worth designing
+around. One all-down window is simpler than per-service staging, and it makes every backup
+trivially consistent — in this path the per-service stop/start trap in
+`hosts/msa2/backups.nix` is unnecessary, because the caller already owns the stop.
+
+`ntfy` is the one exception: it stays up so the run can still reach a phone. It is **not**
+stateless (`/var/lib/ntfy` holds `cache.db` + `user.db`), so it is snapshotted first, before
+anything stops; neither database changes during an update window.
+
+### The reboot is unconditional: always `boot`, never `switch`
+
+Every update ends in a reboot, so nothing needs to decide whether a change *requires* one.
+ADR-0021's kernel/initrd/kernel-modules triad detection retires with `staged`,
+`staged_since`, the 24-hour debt aging and the attended round. A boot path exercised every
+run is a boot path that cannot rot, and a bad boot is attributable to that run.
+
+Escape hatch: a manual `nixos-rebuild switch` for a hotfix that cannot wait for a cycle.
+
+⚠ **Boot-counting gates the TIMER, not the button.** A press is attended — a human is there,
+which is exactly ADR-0021's stated reason Increment 1 is tolerable. A timer is not, and an
+unattended bad kernel on nas takes estate storage down. Verified 2026-08-16 against the
+pinned nixpkgs: `boot-complete.target` and `systemd-bless-boot.service` ship in NixOS's unit
+set, but there is no `bootCounting` option and `systemd-boot-builder.py` emits no `+tries`
+entries — so this is a bootloader-builder change.
+
+### Rollback is a three-layer state vector
+
+| layer | atom | restore |
+|---|---|---|
+| system | NixOS generation | `nixos-rebuild --rollback` / boot entry |
+| config | `deploy` sha | revert commit → fast-forward (`deploy` is FF-only) |
+| data | **kopia's restore pair** | restore the same run's msa2 + nas + forgepi sources together |
+
+**kopia is the only backup mechanism.** A local copy does not survive the drive failing, and
+`hosts/msa2/backups.nix` already provides exactly the property a rollback needs: *"a
+multi-source service captures BOTH its sources in the one pod-stopped window (restore
+pair)"* — the database on msa2's NVMe and the blobs on nas's ZFS, consistent with each
+other. Measured cost: nextcloud's incremental ~9–15 min (tree-walk, not upload), every other
+service seconds.
+
+⚠ **A restore is a mesh re-enrollment event.** `nb-state` is deliberately not backed up —
+every sidecar re-enrolls from its sops setup key — so a restore changes peer mesh IPs, which
+are written literally into Gatus endpoints and implicitly into `netbird/` policy.
+
+### The verdict
+
+**Per wave: host-level health** — booted, converged, no failed units. Service probes cannot
+be the test, because services are deliberately down. **Final: Gatus fully green** once pods
+return.
+
+Gatus's existing `maintenance: start 03:00, duration 4h` already covers a timer-driven run,
+so stopping every pod pages nobody. A **button press outside that window must mute Gatus for
+the run or accept the flood** — this is a decision, not a discovery.
+
+### Twelve rules that bind every shape
+
+1. **Peer identity is persistent** across restarts and shape changes, or an IP change is a
+   planned, enumerated part of the migration.
+2. **Secrets: the host decrypts, the container mounts.** sops-nix cannot run inside a
+   container; rendered files are bind-mounted read-only, at a path that is not the host's.
+3. **TLS: the cert is issued on the host and bind-mounted in**, and renewal needs a reload
+   path into the container.
+4. **Shapes coexist indefinitely.** Anything that enumerates pods — the reboot waves, the
+   reaper, `deploy-pull`, every runbook — speaks both `manamesh-pod-*` and `container@*`.
+5. **docker retention ≥ 90 days, and ≥ the nix generation retention.** Shape 1 rollback
+   works because docker still holds the previous image; a prune on "reclaimable" logic
+   deletes exactly what you would roll back to.
+6. **`app/<svc>/` stays the unit of a service** in all three shapes.
+7. **Version-holding is a pinned attribute, not a bot rule.**
+8. **The Gatus key and URL survive a migration** — or the probe change ships in the same PR.
+9. **Which hosts are in the cycle**: msa2, nas, kopia, forgepi, nixci, wallpi. `rpi5` runs
+   Raspberry Pi OS and keeps its own shape, permanently outside.
+10. **nixci gates, msa2 builds — different boxes on purpose.** Same computation, opposite
+    products (a verdict on a candidate vs artifacts for the fleet). Merging them would make
+    the cache a gate (ADR-0060 invariant 2) and let a box gate its own config (ADR-0020).
+11. **Nothing is touched before a successful build of everything.**
+12. **No kopia, no update.** The backup is a precondition, not a step that may fail.
+
+## Consequences
+
+**Retires:** BuildKit and every `Dockerfile` for a migrated service · the registry's
+self-built half (ADR-0017) · the pin-bot (ADR-0031) · Renovate and `renovate.json`
+(ADR-0010's proposer half) · the tier system and its absolute-veto machinery (ADR-0049's
+chain) · the two-phase cycle, structurally rather than by policy · ADR-0021's staging, triad
+detection and debt aging · `$PRESS` · most of `update-train.yaml`.
+
+**Survives untouched:** per-service mesh identity and default-deny (ADR-0013) · the pull
+loop, health gate and auto-rollback (ADR-0008/0020) · FF-only `deploy` · Gatus and the probe
+bars · the GitLab upgrade-ticket gate · the netbird canary (ADR-0072) · kopia (ADR-0011),
+which gains a second caller.
+
+**Costs, accepted knowingly:**
+
+- **Shape 2 replaces the vendor's packaging with nixpkgs'.** For gitlab and nextcloud that
+  means different bugs, different upgrade semantics and no vendor support story. Staying on
+  Shape 1 for those is a legitimate outcome, not a failure to migrate.
+- **`minimumReleaseAge` has no successor.** Renovate's 3-day soak against yanked releases
+  goes away; cheap whole-estate rollback is what replaces it.
+- **Blast radius per press goes up, deliberately.** One run moves the OS, the kernel, every
+  service and every remaining pin. Maximum atomicity buys exactly one undo.
+- **Every service is down for the whole run** — deliberate, and the reason the backup is
+  consistent for free.
+- **The estate is alerting-degraded during the run** beyond ntfy and Gatus's email path.
+- **`nix flake check` becomes the real test.** Under Shape 2 it builds the services too,
+  which is the closest thing the estate gets to Hydra's `tested` job. Pulled Shape-1 images
+  stay out of `checks.*`: there is nothing to prove about a download.
+- **Two prerequisites gate the unattended timer, not the button**: [[boot-counting]], which
+  spans every host's own repo, and [[forgepi-self-update-round-retry]] — at a daily cadence
+  its 1-in-5 false red becomes ~73 false pages a year.
+
+## Migration
+
+**Per service, never a big bang, and the assignment is deliberately not written here.** Each
+migration follows one fixed procedure — classify, inventory state, plan identity, plan
+secrets, plan TLS, establish reversibility, confirm probe continuity, cut over, and delete
+the old machinery in the *same* change. That procedure is
+[[service-shape-migration-procedure]]; the arc and its ordering are [[estate-nix-native]].
+
+The arc's order is itself a decision: the builder first, then one last update on the old
+machinery, then **retire Renovate and the train before building their replacement** — a
+quiet workbench, with no foreign landings competing while the update path is rebuilt. The
+accepted cost is a deliberate window with no update mechanism at all; being days behind is
+not a risk this estate carries.
+
+Deleting the old machinery in the same change is the rule most likely to be skipped and the
+one that matters most: a service running in two shapes at once is worse than either.

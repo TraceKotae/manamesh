@@ -6,25 +6,25 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 |-----|-------|--------|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-netbird-hosted-business-as-code.md) | NetBird (hosted, Business) as the mesh, managed as code | Accepted |
-| [0003](0003-per-service-pod.md) | Per-service pod: app + db + nginx (TLS) + NetBird sidecar | Accepted |
+| [0003](0003-per-service-pod.md) | Per-service pod: app + db + nginx (TLS) + NetBird sidecar | Accepted (amended by 0073) |
 | [0004](0004-all-mesh-connectivity.md) | All-mesh connectivity; host vs. sidecar planes; per-box subnets; pinned UDP 51820; microseg | Accepted |
 | [0005](0005-pure-mesh-exposure-split-horizon-dns.md) | Pure-mesh exposure + split-horizon private DNS | Accepted |
 | [0006](0006-in-house-tls-acme-dns01-wildcard.md) | In-house TLS via NixOS `security.acme` Cloudflare DNS-01 wildcard | Accepted |
-| [0007](0007-container-runtime-compose-systemd.md) | Container runtime: plain compose run by a NixOS systemd module | Accepted |
+| [0007](0007-container-runtime-compose-systemd.md) | Container runtime: plain compose run by a NixOS systemd module | Accepted (amended by 0073) |
 | [0008](0008-gitops-deploy-pull-runner.md) | GitOps / deploy: self-hosted runner pull + `autoUpgrade` heartbeat | Accepted (amended by 0020) |
 | [0009](0009-secrets-sops-nix.md) | Secrets via sops-nix + Yubikey-backed admin & recovery keys | Accepted |
-| [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted |
+| [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted (amended by 0049, 0073) |
 | [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted (amended by 0021, 0045) |
 | [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
 | [0014](0014-storage-layout.md) | Storage layout: ZFS mirrors, NFS over the mesh, data placement | Accepted |
 | [0015](0015-observability-alerting.md) | Observability and alerting (planned) | Superseded by 0033 |
 | [0016](0016-repository-and-nix-layout.md) | Repository & multi-host Nix layout | Accepted (amended by 0028, 0045, 0052) |
-| [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted (amended by 0020) |
+| [0017](0017-custom-image-build-and-gitlab-storage.md) | Custom-image build & publish + GitLab storage | Accepted (amended by 0020, 0073) |
 | [0018](0018-gitops-reconciliation-model.md) | GitOps reconciliation model | Accepted (amended by 0020/0021/0022/0070) |
 | [0019](0019-netbird-from-unstable-overlay.md) | NetBird from nixpkgs-unstable via overlay, CLI-only | Accepted |
 | [0020](0020-gitops-engine-decoupled-deploy-path.md) | GitOps engine: deploy path decoupled from the estate (Actions gate + pull loop + Pi terraform) | Accepted (amended by 0022/0070) |
-| [0021](0021-reboot-required-updates-orchestration.md) | Reboot-required updates: staged boot + storage-aware orchestration | Proposed |
+| [0021](0021-reboot-required-updates-orchestration.md) | Reboot-required updates: staged boot + storage-aware orchestration | Proposed (amended by 0073) |
 | [0022](0022-mesh-auto-reconcile.md) | Mesh control plane auto-reconciles from git | Accepted |
 | [0023](0023-public-dns-transactional-email.md) | Public DNS for transactional email (the one public footprint) | Accepted |
 | [0024](0024-self-hosted-github-runner-build-gate.md) | Self-hosted GitHub runner on msa2 for a fast build gate (with cloud fallback) | Superseded by 0057 (amended by 0070) |
@@ -34,7 +34,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted (amended by 0052) |
 | [0029](0029-matrix-friends-only-comms.md) | Matrix: friends-only Synapse + Element X, calls on the estate SFU | Accepted (amended by 0030, 0048) |
 | [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038, 0055) |
-| [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Accepted |
+| [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Accepted (amended by 0049, 0073) |
 | [0032](0032-gitlab-ce-to-ee-migration.md) | GitLab CE → EE migration (same version, EE-Free) | Accepted |
 | [0033](0033-observability-gatus-ntfy.md) | Observability & alerting: Gatus on the Pi + ntfy + Mailgun | Accepted (supersedes 0015) |
 | [0034](0034-obsidianai-infra-readonly.md) | obsidianai read-only "infra" profile (chat about this config over Matrix) | Accepted (amends 0030) |
@@ -52,7 +52,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0046](0046-mailmesh-gmail-automation.md) | mailmesh: Gmail sorting on Kestra + agentic daily digest on the portal | Proposed |
 | [0047](0047-edgewalk-ci-artifact-archive.md) | edgewalk CI artifact archive: Kestra → host folder → Nextcloud external storage | Accepted |
 | [0048](0048-whatsapp-bridge.md) | WhatsApp bridging: mautrix-whatsapp appservice inside the matrix pod | Accepted (amends 0029) |
-| [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Accepted (amends 0010, 0031; amended by 0056, 0071) |
+| [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Accepted (amends 0010, 0031; amended by 0056, 0071, 0073) |
 | [0050](0050-fable-first-portal-model-policy.md) | Fable-first portal model selection with scoped-usage fallback | Accepted (amends 0030, 0038; amended by 0051) |
 | [0051](0051-per-room-model-selection.md) | Per-room model selection commands + the 95% Fable guard | Accepted (amends 0050) |
 | [0052](0052-foundry-on-demand.md) | Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion | Accepted (amends 0016, 0028, 0045; amended by 0058) |
@@ -76,5 +76,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062; amended by 0071) |
 | [0071](0071-touch-driven-update-ownership.md) | Touch-driven updates: one press opens every lane; the forge pair gets an owner | Accepted (amends 0049, 0070; anchors 0069) |
 | [0072](0072-mesh-brokering-canary.md) | Mesh brokering canary: a restarted scratch peer is the probe | Accepted (extends 0013, 0033) |
+| [0073](0073-service-shapes-nix-native.md) | Service shapes: the estate goes nix-native, and one press updates it | Accepted (amends 0003, 0007, 0010, 0017, 0021, 0031, 0049; anchors 0013, 0020, 0060) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
