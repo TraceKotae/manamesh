@@ -422,6 +422,18 @@ tasks:
       pending_work = False   # ADR-0066: true when the queue holds train-consumable-SOON work
                              # (pump/CI transients) — NOT human-class items, which must never
                              # hold the drain flag up (a build-input PR can sit for days)
+      # WHERE DID THIS TICK STOP? (2026-08-16, Daniel — after it cost a live debugging hour.)
+      # `emit()` is `sys.exit(0)` and a dozen places call it, so from the OUTSIDE a tick that
+      # exited at 2b's foreign-landing chase and a tick that walked the whole merge loop are
+      # indistinguishable: both SUCCESS, both able to carry an empty `notify`, both leaving
+      # `draining` true. That ambiguity is not theoretical — on 2026-08-16 five consecutive
+      # quiet ticks were read as "the lockfile rebaser is broken" when the train was in fact
+      # correctly holding its merge step behind a foreign landing (one-change-in-flight,
+      # working). The evidence to tell those apart did not exist, so it was inferred, wrongly.
+      # STEP is set at each section boundary and emit() stamps it into state as `last_exit`.
+      # It is a breadcrumb, not a signal: nothing alerts on it, and it costs one assignment
+      # per section. Read it FIRST when a tick looks like it did nothing.
+      STEP = "0-boot"
 
       def emit(**kw):
           # ADR-0066: every exit also answers "does the 5-min drain trigger stay alive?".
@@ -449,6 +461,9 @@ tasks:
               out["notify"] = "\n".join(notes + ([out["notify"]] if out["notify"] else []))
           if alarms:
               out["alarm"] = "\n".join(alarms + ([out["alarm"]] if out["alarm"] else []))
+          # The breadcrumb (see STEP above): which section ended the tick. Written on EVERY
+          # exit, including the quiet ones — those are the exits worth being able to read.
+          state["last_exit"] = STEP
           out["state_json"] = json.dumps(state)
           print("::" + json.dumps({"outputs": out}) + "::")
           sys.exit(0)
@@ -969,6 +984,7 @@ tasks:
               cache.pop(k)
           return verdict or None
 
+      STEP = "0-hard-stops"
       # ---- 0) hard stops -------------------------------------------------------------------
       if state.get("stop"):
           emit()   # stopped: heartbeat still beats (the flow ran), but the train does nothing
@@ -982,6 +998,7 @@ tasks:
       if state.get("pump_owed"):
           pump(state["pump_owed"])   # ADR-0069: settle an owed dispatch first (idempotent)
 
+      STEP = "0b-residue-sweep"
       # ---- 0b) residue keep-fresh ([[update-manual-residue]], 2026-08-12) -----------------
       # Rebase and discovery are the same Renovate run, and the pump (2b) deliberately fires
       # only for train-class strands — so human-lane bot MRs (update/t2, build-input t1
@@ -1058,6 +1075,7 @@ tasks:
       else:
           state.pop("residue_stuck", None)
 
+      STEP = "0c-pin-collector"
       # ---- 0c) stranded-pin collector ([[stranded-pin-collector]], 2026-08-13) -------------
       # A pin that cannot merge holds the WHOLE queue (2e), so its repair belongs HERE, in
       # front of the estate gate, for exactly the reason 0b states about human-lane MRs: a
@@ -1254,6 +1272,7 @@ tasks:
           # it. (An estate-red park still overrides this — that trade is ADR-0066's and stays.)
           pending_work = True
 
+      STEP = "1-estate-gate"
       # ---- 1) estate health (ALL visible endpoints green; a missing deploy_nas etc. is
       #         tolerated as absent — ADR-0021-staged hosts can't push yet) -------------------
       # From inputFiles (see above). Deliberately NO fallback: an unreadable/corrupt payload must
@@ -1285,6 +1304,7 @@ tasks:
           notes.append("🚂🟩 estate green again (red since %s) — resuming"
                        % state.pop("red_since")[:16])
 
+      STEP = "1b-games-truth"
       # ---- ADR-0065: game-server truth (the never-update-an-online-server gate) ------------
       # /v1/servers rows carry status running|starting|stopping|stopped. The t1-manual lane
       # opens ONLY on a full sweep of "stopped" — a stopped server is uninterruptible by
@@ -1426,6 +1446,7 @@ tasks:
               alarms.append("update-train: %s blocked %d min — fleet evidence unknown (%s)"
                             % (what, gap_min, why))
 
+      STEP = "2-landing-chase"
       # ---- 2) chase the in-flight item -----------------------------------------------------
       infl = state.get("inflight")
       if infl:
@@ -1535,6 +1556,7 @@ tasks:
               evidence_gap(infl, verdict, det, "landing !%s" % infl["pr"])
               emit()
 
+      STEP = "2b-foreign-chase"
       # ---- 2b) chase FOREIGN merges (Daniel's t1/t2 hand-merges): notice `deploy` advancing
       #          without a train merge, hold the exact same bar (estate green through the soak
       #          — we are past the red-check), receipt the landing. This is the t1 "signal from
@@ -1625,6 +1647,7 @@ tasks:
               evidence_gap(f, verdict, det, "foreign landing %s" % deploy_sha[:8])
               emit()
 
+      STEP = "2c-daily-list"
       # ---- 2c) once a day, at the first in-window tick (weekends included): list what waits
       #          on Daniel. Since ADR-0056 that is NOT all of t1 — safe (deploy-spec-only) t1
       #          is the train's own queue — but build-input t1 outside the AI trio (ADR-0059:
@@ -1657,6 +1680,7 @@ tasks:
                            + "; ".join("!%d %s" % (p["iid"], p["title"]) for p in waiting[:8]))
               # fall through (am. #3): the daily list no longer costs the first tick its merge
 
+      STEP = "2d-pin-watchdog"
       # ---- 2d) pin-arrival watchdog (ADR-0061 §1) ------------------------------------------
       # Every build-input landing (2's expect_pin, 2b's owed set) leaves a debt here: the
       # GitLab rebuild must produce a pin/<svc> PR. None within PIN_WAIT_MIN is the
@@ -1694,6 +1718,7 @@ tasks:
               keep.append(w)
           state["await_pins"] = keep
 
+      STEP = "2e-pin-hold"
       # ---- 2e) HOLD THE LANE while a pin is owed (2026-08-10, Daniel) ----------------------
       # A build-input landing owes a pin/<svc>, and that pin is cut from the sha deployed at
       # BUILD time. Every merge the train performs while the debt is open moves main out from
@@ -1743,10 +1768,12 @@ tasks:
                             "not merging; check its gate, nothing else merges until it does"
                             % (held_min, ", ".join(sorted(held_by_pins))))
 
+      STEP = "3-merge-window"
       # ---- 3) merge window gate (chasing above runs on every tick; merging does not) -------
       if not in_merge_window(NOW.hour):
           emit()
 
+      STEP = "4-merge-loop"
       # ---- 4) pick the next eligible MR: pins first (they complete an in-flight two-phase
       #         update), then t0 (the security stream), then safe t1; oldest first within a
       #         class (ADR-0056) ------------------------------------------------------------
@@ -1812,6 +1839,10 @@ tasks:
           ranked = settling
       for _, p in ranked:
           n = p["iid"]
+          # Per-ITEM breadcrumb: "the merge loop ran" is not enough when the question is
+          # which MR ended the tick (a pending pin emits; a rebase emits). This is the
+          # granularity the 2026-08-16 debugging actually needed.
+          STEP = "4-merge-loop:!%d" % n
           is_pin = (p.get("source_branch") or "").startswith("pin/")
           is_lock = (p.get("source_branch") or "").startswith("flake-lock/")
           # Ask the forge whether this can merge rather than re-deriving it: it is the
@@ -1880,11 +1911,19 @@ tasks:
               # rebuild, the lockfile from another press (the job force-pushes it fresh).
               what = "pin" if is_pin else "lockfile"
               fix = "re-run the build" if is_pin else "press again"
+              # ⚠ Do not promise a merge this lane may withhold. A rebased PIN genuinely does
+              # merge on the next tick; a rebased LOCKFILE goes straight back to waiting on
+              # its 24h cooldown and a press. Observed 2026-08-16: this note said "merging
+              # next tick" about !227 and the very next tick parked it, correctly. A signal
+              # that overstates is the class this estate spends its life hunting — say only
+              # what is true, even when the honest clause is longer.
+              then = ("merging next tick" if is_pin
+                      else "it rides when its cooldown and a press allow")
               try:
                   forge("/merge_requests/%d/rebase" % n, method="PUT")
-                  pending_work = True   # the repaired item merges next tick — drain stays up
-                  notes.append("🚂🔧 %s !%d was stranded behind main — rebase queued, merging next tick"
-                               % (what, n))
+                  pending_work = True   # a repaired item is train-consumable soon — drain up
+                  notes.append("🚂🔧 %s !%d was stranded behind main — rebase queued, %s"
+                               % (what, n, then))
                   emit()
               except RuntimeError as err:
                   notes.append("🚂⚠️ %s !%d stranded and rebase refused (%s) — hand-merge or %s"

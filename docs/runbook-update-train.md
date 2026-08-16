@@ -103,6 +103,29 @@ syncs into Kestra — **check the revision**, and check for a string only your c
 K /flows/manamesh/update-train   # -> .revision, and grep the decide task's script
 ```
 
+## ⭐ When a tick looks like it did NOTHING — read `last_exit` first
+
+`emit()` is `sys.exit(0)` and a dozen sections call it, so a tick that stopped at the
+foreign-landing chase and a tick that walked the entire merge loop look **identical from
+outside**: both `SUCCESS`, both able to carry an empty `notify`, both leaving `draining`
+true. Do not infer which one you got — since 2026-08-16 the tick records it:
+
+```sh
+K /namespaces/manamesh/kv/update-train-state    # -> the `last_exit` field inside the JSON
+```
+
+Values are section ids — `0-hard-stops`, `0b-residue-sweep`, `1-estate-gate`,
+`2-landing-chase`, `2b-foreign-chase`, `2d-pin-watchdog`, `3-merge-window`,
+`4-merge-loop:!227`, … The merge loop names **the MR it stopped on**, because "did the loop
+run" is not the question; "which item ended it" is.
+
+**The surprise this exists for**: merging *anything* by hand — a docs MR, a task-file
+receipt — is a **foreign landing**, and the train holds its merge step until that landing
+converges and is receipted. So during a babysitting session your own merges are what stop
+the queue, ~20–40 min each, entirely correctly. On 2026-08-16 five such quiet ticks were
+read as "the lockfile rebaser is broken"; the rebaser was fine and fired the moment the
+landing cleared. `last_exit` would have said `2b-foreign-chase` and ended it in seconds.
+
 ## Reading the signals
 
 Receipts go to Matrix (`notify`), pages to ntfy (`alarm`), plus a Gatus heartbeat every
@@ -117,6 +140,8 @@ tick. What you will see:
 | `🚂⚠️ no pin/<svc> N min after …` | the rebuild did not produce a pin — silent-drift risk |
 | `🚂🔧 collected stranded pin pin/<svc> → !N` | §0c opened the MR the pin-bot failed to open. The queue heals itself; **the pin-bot is still broken** ([[pin-bot-mr-race]]) and this note is the only thing saying so |
 | `🚂🔧 pin !N was behind main — rebased` | §0c un-stranded a pin that `main` moved past; it merges once the forge re-checks it |
+| `🚂🔧 lockfile !N was stranded behind main — rebase queued, it rides when its cooldown and a press allow` | §4 rebased `flake-lock/` **itself** — Renovate does not manage that branch, and the residue sweep skips it once it is train-class, so this is its only rebaser ([[nixpkgs-lane]]). Deliberately promises no merge: the 24h cooldown + press gate still apply |
+| `🚂🕒 lockfile !N cooling down — open Xh of 24h …` | parked on its clock, not refused. Said **once per MR**, not per tick. It also needs a press on the day it rides |
 | `🚂⚠️ … off-shape … stranded pin not collected` | the branch's diff is not image-lines-in-compose for the owed service — fail-closed, left for your hands |
 | `🚂🛑 STOPPED: !N not landed after N min` | stop flag raised, triage in the message |
 | `🚂🔁 !N rebased onto current main (human lane…)` | the residue sweep kept a t2/human MR fresh — no discovery ran |

@@ -140,6 +140,20 @@ reads as proven, and its blast radius is what actually changed (2026-08-13, the 
 one-way door: forgepi's refuse-or-proceed would have paused every msa2 deploy on
 "migrations are still draining").
 
+**When a run can exit from many places, it must record WHICH — silence is otherwise
+unattributable.** A loop whose sections each hold their own early exit produces one
+observable state for a dozen different decisions: succeeded, quiet, still healthy. Nothing
+in that says whether it did the work, skipped it deliberately, or never reached it — so the
+next reader infers, and inference under time pressure picks the alarming reading. It costs
+one assignment per section and one line where the exit is taken; the payoff is that "it did
+nothing" becomes a sentence instead of an hour. Name the ITEM too where a loop is involved:
+*which* item ended the pass is the real question, never *whether the loop ran*. Measured
+2026-08-16 — five consecutive quiet update-train ticks were read as a broken rebaser while
+the train was correctly holding its merge step behind a foreign landing, working exactly as
+designed. Corollary worth knowing before babysitting anything: **your own hand-merges are
+foreign landings**, so merging receipts while watching a queue is what stops the queue you
+are watching.
+
 **A probe you can summon beats one that always runs.** When the check costs real work — a
 pipeline, a build, a synthesis, anything that consumes the capacity it is testing — fire it
 when something needs proving (a landing, a press, a question) instead of on a timer that
