@@ -105,7 +105,7 @@ services:
   # REFUSES non-C collation, hence the explicit initdb args (first boot only; the
   # cluster keeps them). pg18 mounts the PARENT dir (the nextcloud #1259 lesson).
   db:
-    image: postgres:18-alpine@sha256:a1d02e4bd40c94d3bf2bdd3678c137388e76d9efcd23c285e9429d336a834b44
+    image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
     container_name: matrix-db
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
@@ -132,7 +132,7 @@ services:
   # bridge gates on it COMPLETING (a failure fails `up` loudly -> rollback).
   # Same image as db so the client always version-matches the server.
   whatsapp-db-init:
-    image: postgres:18-alpine@sha256:a1d02e4bd40c94d3bf2bdd3678c137388e76d9efcd23c285e9429d336a834b44
+    image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
     container_name: matrix-whatsapp-db-init
     network_mode: "service:sidecar"
     restart: "no"                        # one-shot
