@@ -425,7 +425,8 @@ endpoints:
   # friend devices, the dual-boot WinMain, the nixsurfer laptop, stopped game-world peers (Foundry
 # included since ADR-0052) and the
   # (off) reaper are legitimately disconnected, so a blanket check would page constantly. This is
-  # also kopia's ONLY mesh-level monitor (no service probe, no host-health publisher). Connection-
+  # also kopia's only MESH-level monitor (it has no service probe; it gained a host-health
+  # publisher on 2026-08-16 — `hosts_kopia` above, which is what now covers a sick box). Connection-
   # only (the API exposes no per-peer relay flag). Token = ${NETBIRD_API_TOKEN} (reused from
   # secrets/netbird-token.yaml; the Pi already holds it for tofu).
   - name: netbird-msa2
@@ -600,6 +601,29 @@ external-endpoints:
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
       interval: 11m
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+  # kopia — the LAST box to get the inside view (2026-08-16, [[nixpkgs-lane]] PR 2). Until this
+  # endpoint, a failed unit on the box that holds the backups was invisible off-host: its only
+  # monitors were netbird-kopia (peer connected) and deploy_kopia (a 7h dead-man). The class that
+  # forced it: modules/deploy-pull.nix exits BEFORE its verdict push when it cannot reach the forge
+  # (ls-remote/fetch/checkout), so the loop can wedge while deploy_kopia holds its last green for
+  # up to seven hours — where msa2 and nas surface the same wedge in ~5 min via failed-units.
+  # ⚠ COUPLED TO ADR-0011 PHASE 10: this 11m dead-man is correct only while the box is up 24/7,
+  # which it is today (idle-shutdown WATCHER still deferred — hosts/kopia/power.nix; measured
+  # 2026-08-16: 11h51m up, and 6d15h before that). If that watcher ever ships, a sleeping box
+  # goes silent on purpose and this endpoint reds every night — the note in power.nix says so at
+  # the point where someone would build it.
+  - name: kopia
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 11m          # publisher pushes every ~5m; a >11m gap = host down / publisher wedged
     alerts:
       - type: email
         failure-threshold: 1

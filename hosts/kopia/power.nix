@@ -2,6 +2,16 @@
 # hosts/kopia/power.nix — declarative RTC wake for the kopia box (ADR-0011 amendment, the
 # "RTC-wake" half of Phase 10; the idle-shutdown WATCHER stays deferred).
 #
+# ⚠ IF YOU SHIP THE IDLE-SHUTDOWN WATCHER, READ THIS FIRST (2026-08-16, [[nixpkgs-lane]] PR 2).
+# This box now publishes host health to Gatus `hosts_kopia` against an **11-minute dead-man**
+# (hosts/kopia/health-publisher.nix). That endpoint is correct only because the box is up 24/7
+# today — measured the same day: 11h51m up, 6d15h before that, no routine power-down. A watcher
+# that powers the box off makes it go silent ON PURPOSE, and the dead-man cannot tell that from
+# a wedged box: it will red and page every single sleep. Closing that is part of the watcher's
+# work, not a follow-up — either the watcher pushes a final verdict and Gatus gets a maintenance
+# window for the sleep, or `hosts_kopia`'s heartbeat goes and the endpoint keeps only its
+# push-side verdicts. Do not ship the watcher and leave this endpoint as it stands.
+#
 # Arms the hardware RTC alarm from LINUX so the box reliably powers on for the nightly
 # backup window WITHOUT touching the BIOS (the box has no GPU → BIOS access is impractical).
 # A pre-existing BIOS 6am-UTC alarm stays as a backstop; the RTC has a single alarm

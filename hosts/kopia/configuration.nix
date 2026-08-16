@@ -8,6 +8,7 @@
     ./kopia.nix                   # Kopia repository server on tank/kopia (ADR-0011)
     ./power.nix                   # declarative RTC wake for the backup window (ADR-0011, no BIOS)
     ./hubstats.nix                # tank usage on wt0:8731 for msa2's hoststats (hub storage card)
+    ./health-publisher.nix        # failed-units + tank + root -> hosts_kopia (ADR-0033 Increment 3)
   ];
 
   networking.hostName = "kopia";
@@ -29,9 +30,13 @@
 
   # ntfy.manamesh.org -> the `ntfy` pod's mesh IP, for the same reason and by the same
   # rule as the forge pin above: no mesh DNS on this host, and the caller is the `ntfy`
-  # CLI holding the deploy-poke subscription (modules/deploy-poke.nix). ⭐ This box also
-  # SLEEPS, so it misses pokes by design and converges on the fallback tick when it wakes
-  # — the pin matters for the awake case only, and nothing here depends on it.
+  # CLI holding the deploy-poke subscription (modules/deploy-poke.nix). ⭐ This box is
+  # DESIGNED to sleep (ADR-0011 Phase 10), so it would miss pokes and converge on the
+  # fallback tick when it wakes — the pin matters for the awake case only, and nothing here
+  # depends on it. ⚠ It does not actually sleep yet: the idle-shutdown watcher is still
+  # deferred (hosts/kopia/power.nix), and measurement on 2026-08-16 found the box up 11h51m
+  # with 6d15h before that. Read in the present tense this comment was wrong, which matters
+  # now that `hosts_kopia` carries an 11m dead-man that assumes the awake box.
   networking.hosts."100.94.40.26" = [ "ntfy.manamesh.org" ];
 
   # Forge deploy credential (ADR-0070). `repoUrl` needs no override any more — the forge
