@@ -26,7 +26,7 @@ services:
     # design working, not drift; do NOT "fix" the mismatch by reverting it. Real version tags
     # since ADR-0065 (was :latest) — a bump is a visible version move, soaked 3 days, with the
     # image-ident bot naming it on the PR; same-tag digest refreshes remain the security stream.
-    image: netbirdio/netbird:0.76.3@sha256:9f0ad6ae354359926adbd40735fc2cb0be75c786759492abb160a1170544970b
+    image: netbirdio/netbird:0.77.0@sha256:fcf1d37d1a9b8c65e2968193d8762896750cfb4e81b04862b1b464f4eede3b9e
     container_name: hello-sidecar
     hostname: hello                      # peer name shown in the mesh
     environment:
