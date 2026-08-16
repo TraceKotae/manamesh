@@ -189,6 +189,14 @@ old one. Create-then-delete-then-hope is how a reversible move becomes an unreco
   file's Log (state, verified facts, exact next step), finish the smallest shippable unit,
   and prefer a fresh session over pushing on. Before a compaction, put the same handover
   in a scratchpad note and re-read it after.
+- **A handover says HOW each fact was established — read, measured, or inferred.** Sessions
+  verify what is cheap (a `file:line` anchor) and assert what is expensive (how a thing
+  behaves at runtime), then write both in the same confident voice — and the next session
+  re-checks the cheap ones and trusts the expensive ones, which is exactly backwards.
+  Measured 2026-08-15 on the flake-lock handover: its four line-number anchors all held,
+  while four behavioural claims were wrong or incomplete, including one that would have
+  shipped a lane the primary press could never fire. Mark the inferred ones as questions and
+  the next session spends its budget where the risk actually is.
 - Exploration fans out to subagents (broad searches, audits, multi-file sweeps) so the
   main context receives conclusions, not file dumps. Known target → read it directly.
 - Durable lessons land in the repo in the same PR that learned them: rule-shaped → this
