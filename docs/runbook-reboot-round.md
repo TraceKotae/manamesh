@@ -44,6 +44,29 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    `deploy` group 3× green; `reboot_*` shows the resolving green; spot-check services
    from a client peer (never a hairpin curl from msa2 itself).
 
+## Expected collateral, and one measurement trap (2026-08-15)
+
+Both found running a real round (flake.lock → kernel 6.18.43→6.18.44 on all three hosts;
+reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
+
+- ⚠ **`hosts_forgepi` reds if the round overlaps a forgepi self-update tick — expected, and
+  it self-heals.** `forgepi-self-update.service` polls **`gitlab.manamesh.org`, which is
+  msa2's** GitLab, every 15 minutes. It already retries for transient unreachability
+  (5 × 30 s, its own comment says "mesh/DNS may still be settling"), but a round takes msa2
+  away for longer than that budget once GitLab's post-boot start is counted — measured
+  ~4 min, against ~2 min of retry. So roughly **one round in five** lands a tick inside the
+  gap, the unit fails, and the host reporter says `1-failed-units`. The next tick clears it
+  with no intervention (2026-08-15: failed 21:58:05, recovered 22:11:10). **Do not nudge
+  it**, and do not read it as a forge outage: the forge is on forgepi and never goes down in
+  a round — check `deploy_forge-gate-manamesh`, which stays green, before believing deploys
+  are paused. Widening that retry budget so the round stops producing a false host fault is
+  [[forgepi-self-update-round-retry]] — it ships in forgepi's own repo, not this one.
+- ⚠ **`systemctl list-units "manamesh-pod-*" --state=running` reports ZERO on a perfectly
+  healthy msa2.** The pod units are oneshot + `RemainAfterExit`, so their healthy state is
+  `active (exited)` and the `running` filter matches none of them. Verify pods with
+  `docker ps -q | wc -l` (72 containers on 2026-08-15) or by checking for `--state=failed`,
+  never by counting `running`. This misreads a fully-up estate as a dead one.
+
 **Alternative vehicle — the reaper (drill-proven 2026-07-21):** powering on the reaper Pi
 halts the whole estate in dependency order (msa2 → nas → kopia, ~3 min) and powers itself
 off; then power the hosts back on **storage-first (kopia/nas, then msa2)** and the staged
