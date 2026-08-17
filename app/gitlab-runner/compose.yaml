@@ -16,7 +16,7 @@ services:
   # NetBird sidecar — the pod's mesh identity (peer `gitlab-runner`). Kernel-mode WireGuard is
   # MANDATORY to share a netns (ADR-0003). Block mirrors app/gitlab + app/hello.
   sidecar:
-    image: netbirdio/netbird:0.76.3@sha256:9f0ad6ae354359926adbd40735fc2cb0be75c786759492abb160a1170544970b
+    image: netbirdio/netbird:0.77.0@sha256:fcf1d37d1a9b8c65e2968193d8762896750cfb4e81b04862b1b464f4eede3b9e
     container_name: gitlab-runner-sidecar
     hostname: gitlab-runner              # mesh peer name -> the netbird_setup_key auto_groups scar_gitlab_runner
     environment:

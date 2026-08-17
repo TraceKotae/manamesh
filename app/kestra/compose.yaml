@@ -28,7 +28,7 @@ services:
   # NetBird sidecar — the pod's mesh identity (peer `kestra`). Kernel-mode WireGuard is MANDATORY to
   # serve a netns-sharing sibling (ADR-0003). Block mirrors app/n8n + app/vaultwarden.
   sidecar:
-    image: netbirdio/netbird:0.76.3@sha256:9f0ad6ae354359926adbd40735fc2cb0be75c786759492abb160a1170544970b
+    image: netbirdio/netbird:0.77.0@sha256:fcf1d37d1a9b8c65e2968193d8762896750cfb4e81b04862b1b464f4eede3b9e
     container_name: kestra-sidecar
     hostname: kestra                     # mesh peer name -> the netbird_peer "kestra" data source resolves this (DNS record, cycle 3)
     environment:
