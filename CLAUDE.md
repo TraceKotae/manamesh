@@ -154,6 +154,19 @@ designed. Corollary worth knowing before babysitting anything: **your own hand-m
 foreign landings**, so merging receipts while watching a queue is what stops the queue you
 are watching.
 
+**A unit script runs under the options systemd gives it, not the ones the file appears to
+set.** NixOS prepends `set -e` to every `systemd.services.<n>.script`, so a block opening
+`set -uo pipefail` is running `-e` too — and a bare `x=$(cmd | …)` then aborts the whole run
+*on the assignment*, one line before the `[ -n "$x" ] || { log …; exit 1; }` written to
+handle it. The guard never fires, the diagnostic is lost, and everything after it is
+skipped. Both estate pull loops carried this: measured 2026-08-17, one forge outage killed
+`deploy-pull` with git's bare fatal and no `ls-remote failed` line, and `nixcache-build` with
+no `.failed` marker and three build targets silently skipped — while its header claimed "the
+unit always exits 0". Guard the ASSIGNMENT (`|| true`), or `set +e` where the script handles
+its own errors throughout and say why. And when reproducing a unit script, copy the wrapper's
+options too: a repro that faithfully copies `set -uo pipefail` and not the `set -e` passes
+happily and proves nothing.
+
 **A probe you can summon beats one that always runs.** When the check costs real work — a
 pipeline, a build, a synthesis, anything that consumes the capacity it is testing — fire it
 when something needs proving (a landing, a press, a question) instead of on a timer that

@@ -490,7 +490,14 @@ in {
         git -C "$REPO" remote set-url origin ${cfg.repoUrl}
 
         # --- cheap ls-remote gate: nothing else runs while deploy is unchanged ---
-        remote_sha=$(git -C "$REPO" ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+        # `|| true` is load-bearing, not decoration: NixOS prepends `set -e` to every
+        # `script` block (the `set -uo pipefail` above never governed alone), so without it
+        # a failed ls-remote aborts on the ASSIGNMENT and the guard below never runs — the
+        # unit dies 128 with git's bare fatal and NO `[deploy-pull] ls-remote failed` line.
+        # Measured on msa2 2026-08-17T23:30 during a forge outage: the diagnostic was lost
+        # exactly when someone would have been reading for it. Same defect, same night, in
+        # hosts/msa2/nixcache.nix — where it also skipped every remaining build target.
+        remote_sha=$(git -C "$REPO" ls-remote origin "refs/heads/$BRANCH" | cut -f1) || true
         [ -n "$remote_sha" ] || { log "ls-remote failed"; exit 1; }
         applied=$(cat "$STATE/applied" 2>/dev/null || echo "")
         quarantined=$(cat "$STATE/quarantined" 2>/dev/null || echo "")

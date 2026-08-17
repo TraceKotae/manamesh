@@ -127,6 +127,9 @@ let
   # subshell: one failing target never blocks the rest, and the unit always exits 0
   # (transient-failure lesson, gitlab-mirror #47) — a persistent build failure shows in
   # this journal and surfaces on the consumer as plain local-build fallback.
+  # ⚠ Both halves of that sentence were FALSE until 2026-08-17 for any network failure,
+  # because the wrapper's `set -e` killed the run on the bare `remote_sha=$(…)` assignment
+  # before its guard. See the `set +e` note in the script below; do not remove it.
   buildTarget = name: t: ''
     (
       name=${lib.escapeShellArg name}
@@ -287,6 +290,23 @@ in
         MemoryMax = "48G";
       };
       script = ''
+        # ⚠ `set +e` FIRST, and it is load-bearing. NixOS prepends `set -e` to every
+        # `script` block, so the `set -uo pipefail` below never governed alone — and this
+        # script is written the other way round on purpose: every failure path is handled
+        # explicitly with `|| { fail …; exit 0; }` so ONE broken target can never abort the
+        # tick for the other three.
+        #
+        # With `set -e` still on, `remote_sha=$(git … | cut -f1)` aborted the whole run on
+        # the ASSIGNMENT — one line before its own guard could fire. Measured 2026-08-17,
+        # three consecutive ticks: a single unreachable repo (msa2 rebooting, then the forge
+        # down) exited the unit 128, skipped every later target, wrote no `.failed` marker
+        # and never reached `last-tick`. The header's "the unit always exits 0" was
+        # therefore never true for a network failure, and the marker had its hole exactly
+        # where it was needed most — an unreachable repo is the persistent failure it exists
+        # to catch. A local repro that copied `set -uo pipefail` faithfully and the wrapper's
+        # `set -e` not at all passed happily, which is the whole lesson: test a unit script
+        # under the options systemd actually gives it, not the ones the file appears to set.
+        set +e
         set -uo pipefail
         ROOT=${root}
         mkdir -p "$ROOT/src" "$ROOT/roots" "$ROOT/state"
