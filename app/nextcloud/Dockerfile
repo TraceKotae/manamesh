@@ -15,7 +15,7 @@
 # FROM digest below: Renovate bumps it (one major at a time — the in-place upgrade
 # still steps majors, app/nextcloud/README.md §Image pinning), which re-triggers the
 # build and a pin/nextcloud PR. app + cron share this one image (same digest).
-FROM nextcloud:34-fpm@sha256:f10fb7467a9ad56de6d4c43afedca15b79d83ee6f728a5510faa53b3c55c2232
+FROM nextcloud:34-fpm@sha256:decd2851a30d8b94df6ee70e605a296080312674dde2337512cd02779a9e9902
 
 # ffmpeg: video-preview frame extraction (OC\Preview\Movie). --no-install-recommends
 # keeps the layer lean; drop the apt lists so the image carries no package cache.
