@@ -3,6 +3,15 @@
 - Status: Accepted
 - Date: 2026-08-01
 - Deciders: Daniel
+- Amended by: [ADR-0074](0074-aarch64-builder-and-cache.md) (2026-08-17) — two lines below
+  are superseded. The *"deliberately not `follows`-overridden"* rule on the vendor's nixpkgs
+  is permitted for a **branch-local** rev change and returns in full at a release-branch
+  change (0074 §"Amendment to ADR-0062"); it is ordered behind the estate builder, because
+  the estate's stdenv against the vendor's kernel is a combination no cache holds
+  (0074 §"What decoupling actually costs"). And *"wallpi consumes no estate cache (msa2's
+  harmonia serves x86_64 paths only — ADR-0060 explicitly not extended)"* is retired: ADR-0060
+  makes no statement about architecture at all, and 0074 gives both Pis the estate cache for
+  exactly what nobody else serves.
 
 ## Context
 

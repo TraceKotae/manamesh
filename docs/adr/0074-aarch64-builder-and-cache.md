@@ -4,6 +4,10 @@
   measurements taken in that session rather than recalled.
 - Date: 2026-08-17
 - Deciders: Daniel
+- Revised: 2026-08-17, later the same day — **decision 4 gains a prerequisite and moves
+  behind decisions 1–2.** Its *"measured cost: zero"* came from a frontier walk that
+  under-counted; the real `nix build --dry-run` — the command the Pis' own gate runs —
+  found what the walk missed. See §"What decoupling actually costs".
 - Amends: [0060](0060-estate-nix-build-cache.md) (the cache gains aarch64 consumers, and
   its purpose is narrowed: it serves what nobody else has),
   [0062](0062-wallpi-wall-display-host.md) (the *"NEVER `follows`-override its nixpkgs"*
@@ -102,10 +106,11 @@ kernel or the Rust chain, which keep coming from the vendor cache.
 3. **`trustCaches` stays `true` on both Pis.** Self-sufficiency would mean building
    jemalloc-16k, the Rust toolchain and the kernel under qemu; the nvmd exit retires the
    question for free, so pre-paying it buys an interval, not an outcome.
-4. **Both Pis take the estate's nixpkgs** (`nixosSystem { nixpkgs = <estate's>; }`). Measured
-   cost: zero — the vendor cache still serves the perturbed subgraph at identical hashes, and
-   local glue *drops* (forgepi 182 → 163, wallpi 145 → 126). What it buys is a userland that
-   is no longer frozen at whenever the vendor last bumped their lock.
+4. **Both Pis take the estate's nixpkgs** (`nixosSystem { nixpkgs = <estate's>; }`) — **after
+   1–2 have landed**, see §"What decoupling actually costs". The vendor cache still serves the
+   perturbed subgraph at identical hashes, but not quite all of it: one derivation class is
+   left that nobody has built, and it is the estate's builder that must supply it. What this
+   buys is a userland that is no longer frozen at whenever the vendor last bumped their lock.
 5. **When alignment breaks, hold — do not wedge.** The vendor cache matching an
    estate-chosen rev is a measured property, not a guarantee. Before a rev reaches a Pi, its
    availability is checked; a miss holds the host at its last good rev with a named reason,
@@ -123,6 +128,50 @@ not move. Decision 4 is therefore permitted and decision 5 is its guard. The rul
 full force at a **release-branch change** (26.05 → 26.11), where the stdenv does move, every
 vendor path rehashes, and the estate must wait for nvmd to publish the new branch. That wait
 exists today too — coupling merely hides it.
+
+### What decoupling actually costs — and why it waits for the builder
+
+Measured 2026-08-17 with `nix build --dry-run` against both live Pi configs, on one
+fresh-store basis, carrying both of the Pis' substituters:
+
+| | derivations built | download | unpacked |
+|---|---|---|---|
+| wallpi today | 367 | 2.6 GiB | 7.1 GiB |
+| wallpi decoupled | 364 | **3.5 GiB** | **11.2 GiB** |
+| forgepi today | 393 | 2.3 GiB | 6.0 GiB |
+| forgepi decoupled | 390 | **3.1 GiB** | **10.1 GiB** |
+
+Decision 4's *"measured cost: zero"* came from a frontier walk, which stops descending at the
+first cache hit and therefore never sees what a locally-built parent would have pulled in. It
+under-counted glue on both sides, and it missed this entirely.
+
+nixpkgs' `nixos/modules/config/sysctl.nix` builds `55-nixos-aslr-entropy.conf`
+unconditionally — no option guards it — by grepping the kernel's `.config` for
+`CONFIG_ARCH_MMAP_RND_BITS_MAX`. Today that file is served **only** by
+`nixos-raspberrypi.cachix.org`; `cache.nixos.org` 404s it. The vendor's CI built it, because
+it is *their* stdenv against *their* kernel. Decoupled it becomes the **estate's** stdenv
+against the **vendor's** kernel — a combination nobody has ever built. The Pi must make it,
+which drags in `linux-config` and `kernel-intermediate-config` (cached nowhere at all, on
+either cache) and with them a gcc/rustc/bindgen/pahole toolchain: **+0.9 GiB download and
++4.1 GiB of store, on every stdenv move**, to produce one line of text.
+
+The Pis' substitute-only gate refuses it, correctly — `linux-config` matches the kernel
+tripwire and none of its exemptions.
+
+**This is §"What survives" arriving as a bill rather than an argument.** The ceiling was
+argued from a browser flag; here it is the first derivation the estate actually needs and
+nobody else has. Decision 4 is therefore ordered behind 1–2: msa2 builds the combination,
+harmonia serves it, and only then do the Pi flakes move. The other order was available and
+was rejected (Daniel, 2026-08-17) — it would have meant exempting a kernel-class name from a
+gate whose whole job is catching kernel-class names, and paying a recurring toolchain
+download to route around a builder the estate had already decided to build.
+
+⚠ **The landing carries a race, expected rather than discovered.** Both clocks are 15 min:
+the Pis' self-update and msa2's `nixcache-build` (`:07/15`). A decoupling commit reaching a
+Pi repo's `main` can be picked up before msa2 has produced and published the new paths; the
+gate then refuses, safely, keeping the current generation, and passes on a later tick. On
+forgepi a refusal reds `hosts_forgepi`. Land it just after a confirmed publish, or expect a
+page and know what it means.
 
 ## Consequences
 

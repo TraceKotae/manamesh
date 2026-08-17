@@ -5,6 +5,12 @@
 - Deciders: Daniel ("ideally we make it scalable somehow — so we can point all nix
   machines at it and msa2 does the building"; v1 consumer = nixsurfer only, with a guide
   for onboarding the rest)
+- Amended by: [ADR-0074](0074-aarch64-builder-and-cache.md) (2026-08-17) — the cache gains
+  **aarch64** consumers (msa2 builds for them under binfmt), and its purpose is narrowed: it
+  serves what nobody else has, never a mirror of paths `cache.nixos.org` already carries,
+  because the mesh peers that matter are relayed. ⚠ Nothing in this ADR ever said the cache
+  was x86_64-only — it makes no statement about architecture at all. Two later documents
+  cited it for that claim anyway; both are corrected by 0074.
 
 ## Context
 

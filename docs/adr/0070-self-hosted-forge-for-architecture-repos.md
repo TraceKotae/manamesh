@@ -3,6 +3,13 @@
 - Status: Accepted (2026-08-08)
 - Date: 2026-08-06
 - Deciders: Daniel
+- Amended by: [ADR-0074](0074-aarch64-builder-and-cache.md) (2026-08-17) — §6's premise
+  *"msa2 is x86_64 and cannot build an aarch64 toplevel"* is retired: binfmt makes it one
+  option, and msa2 becomes the estate's aarch64 build bench. §6's **conclusion** stands
+  unchanged — the gates stay eval-only, because a build gate is not what the builder is for.
+  §6's corollary *"harmonia serves x86_64 only (ADR-0060, deliberately not extended)"* was
+  never in ADR-0060, which says nothing about architecture; 0074 extends the cache to both
+  Pis for exactly what no other cache serves.
 - Revised: 2026-08-08 — cutover planning session: §7's page named as a hook to build, §8
   becomes native push-mirroring instead of plain deletion, the endgame becomes
   archive-then-delete. Decisions recorded in [[github-exit]]'s log. Later the same day:
