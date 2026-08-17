@@ -77,5 +77,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0071](0071-touch-driven-update-ownership.md) | Touch-driven updates: one press opens every lane; the forge pair gets an owner | Accepted (amends 0049, 0070; anchors 0069) |
 | [0072](0072-mesh-brokering-canary.md) | Mesh brokering canary: a restarted scratch peer is the probe | Accepted (extends 0013, 0033) |
 | [0073](0073-service-shapes-nix-native.md) | Service shapes: the estate goes nix-native, and one press updates it | Accepted (amends 0003, 0007, 0010, 0017, 0021, 0031, 0049; anchors 0013, 0020, 0060) |
+| [0074](0074-aarch64-builder-and-cache.md) | aarch64 hosts: what a builder and a cache actually buy | Accepted (amends 0060, 0062, 0070; anchors 0013, 0020, 0073) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
