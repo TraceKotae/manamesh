@@ -24,6 +24,7 @@
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them (ADR-0060)
+    ./nixcache-reporter.nix # push the BUILDER's per-target verdict to Gatus — serving was probed, building was not (ADR-0074)
     ./hub-demand.nix # the gate: hub collectors run only while someone is looking at their feed
     ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card
     ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
@@ -59,8 +60,11 @@
   manamesh.omadaStats.enable = true;
 
   # msa2 vitals + job board for the hub's dashboard card: /var/lib/hoststats/latest.json
-  # every 30 s (cpu/load/ram/temp, the /tank NFS canary, deploy/kopia/nixcache unit
-  # states, container top-list). File-contract sibling of omadaStats above.
+  # every 30 s (cpu/load/ram/temp, the /tank NFS canary, deploy + kopia unit states,
+  # container top-list). File-contract sibling of omadaStats above.
+  # (Corrected 2026-08-17: this line claimed nixcache too. hoststats.nix has never
+  # mentioned it — and a nixcache UNIT state would have said nothing anyway, since
+  # nixcache-build exits 0 by design. The builder's real verdict is nixcache-reporter.nix.)
   manamesh.hostStats.enable = true;
 
   # Daily 06:12 UTC WAN capacity measurement (~25 s deliberate saturation); the
@@ -137,6 +141,25 @@
   # lanes: nixsurfer = consented, nixci = unattended) + serve the store signed on :5000
   # (wt0-only; srv_acc_nixcache policy).
   manamesh.nixcache.enable = true;
+
+  # aarch64 build bench (ADR-0074): the estate's two Pis could only ever use derivations
+  # SOMEONE ELSE had already built — no override, no wrapper, no patch, however cheap.
+  # This is the one option that removes that ceiling; the module sets
+  # `nix.settings.extra-platforms` itself (`addEmulatedSystemsToNixSandbox` defaults true),
+  # so nothing else here has to know.
+  #
+  # What it costs is bounded by what the Pis DON'T ask for: the vendor kernel, its modules
+  # and the whole Rust/jemalloc-16k chain keep coming from nixos-raspberrypi.cachix.org
+  # (a per-target substituter in nixcache.nix), so qemu only ever runs the estate's own
+  # glue and whatever the estate chooses to customise. Nothing toolchain-class is emulated.
+  #
+  # ⚠ `preferStaticEmulators` stays at its default `false`, so `/run/binfmt/<sys>` resolves
+  # only in the caller's mount namespace — this reaches HOST units (nixcache-build is one)
+  # and NOT docker containers. msa2's gitlab-runner is a docker executor
+  # (`app/gitlab-runner/config.toml:27`), so an aarch64 CI JOB on that lane would need the
+  # static emulators; the build bench does not, and buying them here would be paying for a
+  # capability nothing asks for.
+  boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
 
   networking.hostName = "msa2";
   disko.devices.disk.main.device = "/dev/nvme0n1";

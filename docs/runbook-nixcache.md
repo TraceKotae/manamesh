@@ -49,10 +49,20 @@ ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/sta
 ```
 
 - `state/<name>.rev` = last successfully built rev; `roots/<name>` = its GC root.
-- A `state/<name>.attempt` file = that rev failed; retried 6-hourly. Persistent build
-  failure is **not** an incident (consumers just build locally) — fix at leisure.
-- Gatus `nixcache` watches serving only (`/nix-cache-info`); builder staleness is
-  deliberately unwatched v1 (task: `docs/tasks/nixcache-staleness-alerting.md`).
+- `state/<name>.failed` = **the verdict**: `<rev> <first-failure-epoch> <reason>`, kept from
+  the FIRST failure so its age is the outage's age. Cleared by a successful build, or by the
+  target turning out to be up to date again (a reverted bad rev).
+- `state/<name>.attempt` = the 6-hourly retry backoff, **not** a verdict: it also exists for
+  the whole duration of a running build, which on the emulated aarch64 targets can be hours.
+  Read `.failed` to answer "is it broken", `.attempt` to answer "when will it retry".
+- `state/last-tick` = epoch of the last **completed** tick, written only at the very end. A
+  wedged build, a dead timer and a deleted unit all show up as this not advancing.
+- Persistent build failure is **not** an incident today (consumers just build locally) — fix
+  at leisure. That changes when a consumer needs a path only msa2 makes (ADR-0074).
+- Gatus watches both halves since 2026-08-17: `services_nixcache` = **serving**
+  (`/nix-cache-info` pull probe), `services_nixcache-build` = **building** (msa2's
+  `nixcache-reporter` pushes every 30 min; red names the target after 45 min of failing, or
+  says `no-tick-for-Nh` past 8 h).
 - Manual nudge (attended work only): `ssh root@msa2.manamesh.org systemctl start nixcache-build`.
 
 ## Onboard a consumer (point another NixOS machine at the cache)
@@ -133,9 +143,24 @@ nixci). A machine can be a consumer without being a target.
    (Nextcloud-synced) repo dir. Register the `.pub` on the GitHub repo (Settings →
    Deploy keys, read-only), e.g.
    `gh api repos/TraceKotae/<repo>/keys -f title="msa2 nixcache builder (read-only, ADR-0060)" -f key="$(cat …pub)" -F read_only=true`.
-   Repo on **msa2's own GitLab** (nixci since 2026-08-08 — ADR-0070 §4): mint a
-   project **deploy token** instead (`read_repository`, no expiry — the
-   app/gitlab/README.md DB-side class); the credential is a username+token pair.
+   Repo on **msa2's own GitLab** (nixci, forgepi) or on **the forge**
+   (`forge.manamesh.org`, wallpi): mint a project **deploy token** instead
+   (`read_repository`, no expiry — the app/gitlab/README.md DB-side class); the credential
+   is a username+token pair. `glab` reaches both instances, but only the forge is its
+   default host, so name the other explicitly — and the array field needs a JSON body:
+   ```sh
+   printf '%s' '{"name":"msa2-nixcache-pull","scopes":["read_repository"]}' \
+     | glab api [--hostname gitlab.manamesh.org] --method POST \
+       -H "Content-Type: application/json" "projects/<ns>%2F<repo>/deploy_tokens" --input -
+   ```
+   ⚠ **Prove the token before it goes into sops, with the helper list CLEARED.**
+   `git -c credential.helper=<X>` *appends*, so your own keyring credentials answer first and
+   a broken (or over-privileged) token reads as fine — measured 2026-08-17, where a
+   `read_repository` token appeared to accept a push. The honest probe is
+   `git -c credential.helper= -c credential.helper='<X>' ls-remote <url>` (expect the tip)
+   plus the same with `push --dry-run` (expect a 403), and once more with
+   `-c credential.helper=` alone (expect an auth failure — that control is what proves the
+   first two used the token and not the keyring).
 2. **Add the credential to sops**: GitHub key → `nix develop --command sops
    secrets/hosts/msa2-nixcache.yaml`, new key `nixcache_key_<name>` (the file already
    carries the signing key + `nixcache_key_nixsurfer`). GitLab pair →
@@ -146,10 +171,13 @@ nixci). A machine can be a consumer without being a target.
    the `deploy` branch (the `github_deploy_key` lane died at forge-cut-github).
 3. **Register the target** in `hosts/msa2/nixcache.nix`: one `targets.<name>` entry —
    GitHub: repo **ssh over :443** (`ssh://git@ssh.github.com:443/…` — port-22 git is
-   router-blocked, ADR-0004) + `keyFile`; msa2's GitLab: plain
-   `https://gitlab.manamesh.org/…` over the mesh + `tokenUserFile`/`tokenFile`
-   (branch; `attr` if not `nixosConfigurations.<name>.…toplevel`) — plus the matching
-   `sops.secrets.…` line next to the existing ones.
+   router-blocked, ADR-0004) + `keyFile`; either GitLab: plain https over the mesh +
+   `tokenUserFile`/`tokenFile` (branch; `attr` if not
+   `nixosConfigurations.<name>.…toplevel`) — plus the matching `sops.secrets.…` line next
+   to the existing ones. An **aarch64** target also takes
+   `inherit (vendorCache) substituters trustedPublicKeys;`: without the Pi vendor cache msa2
+   builds the vendor kernel and the whole 16K-page Rust chain under qemu, which is the one
+   thing ADR-0074 says not to do. Emulation is only cheap because of what it never runs.
 4. **Verify after deploy**: next tick (or an attended `systemctl start nixcache-build`)
    → journal shows `built + rooted`, `roots/<name>` exists, and from a member peer:
    `nix path-info --store http://nixcache.manamesh.org:5000 $(ssh root@msa2.manamesh.org readlink -f /var/lib/nixcache/roots/<name>)`.

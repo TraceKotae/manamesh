@@ -1,6 +1,8 @@
-# hosts/msa2/nixcache.nix — the estate nix build + binary cache (ADR-0060).
+# hosts/msa2/nixcache.nix — the estate nix build + binary cache (ADR-0060), and since
+# 2026-08-17 the estate's aarch64 build bench too (ADR-0074).
 #
-# Two halves:
+# Two halves (a third file, nixcache-reporter.nix, is what makes their FAILURE visible —
+# this unit exits 0 whatever happens, on purpose, so it can never be its own alarm):
 #   1. `nixcache-build` — a timer that pre-builds each fleet machine's flake closure on
 #      msa2 (16C/32T vs the fleet's weak/thermally-limited silicon; the Surface kernel is
 #      ~3 h on nixsurfer and ~20 min here). The `targets` attrset below is the whole
@@ -18,6 +20,11 @@
 #     unreachable ⇒ it builds locally exactly as before (5 s connect-timeout fall-through).
 #   * NEVER a gate: Renovate automerge, the deploy train and the laptops' login consent
 #     neither wait for nor know about this builder. Best-effort accelerator, full stop.
+#     ⚠ The aarch64 targets are on a path to breaking this one, with eyes open: once the
+#     Pis take the estate's nixpkgs ([[pi-nixpkgs-decouple]]) their closures need a
+#     derivation NO public cache has, and this becomes the only producer of it. ADR-0074
+#     §Consequences: "the builder is an accelerator until it is used". Nothing relies on it
+#     yet — when something does, that stops being an invariant and starts being a lie.
 #   * Fleet-machines-only ACL (srv_acc_nixcache): flake eval copies SOURCE TREES into the
 #     store, so harmonia can serve the private repos' contents to anyone who reaches
 #     :5000 — never grant friend devices.
@@ -69,6 +76,48 @@ let
       tokenUserFile = config.sops.secrets.nixcache_token_nixci_user.path;
       tokenFile = config.sops.secrets.nixcache_token_nixci.path;
     };
+    # The two aarch64 targets (ADR-0074). msa2 builds these under binfmt
+    # (`boot.binfmt.emulatedSystems` in configuration.nix) — not for speed and not for
+    # trust, both of which the design round killed, but for the one thing missing: an
+    # aarch64 host could previously use ONLY derivations someone else had already built.
+    #
+    # `substituters` is what keeps emulation cheap, and it is not optional. The Pis run
+    # `trustCaches = true`, so their closures are largely nixos-raspberrypi.cachix.org's
+    # work — the vendor kernel, its modules, and the jemalloc-16k/Rust chain that the
+    # 16K-page overlay re-derives. Without this cache msa2 would build all of that under
+    # qemu, which is precisely what ADR-0074 decision 2 does not want. Per-target rather
+    # than in `nix.settings`: builds run as root (trusted, so `--option` binds), and this
+    # repo declares no substituters anywhere at all.
+    #
+    # ⚠ The two repos live on DIFFERENT GitLabs and each needs its own credential:
+    # forgepi on msa2's own instance, wallpi on the forge. Easy to conflate.
+    forgepi = {
+      repo = "https://gitlab.manamesh.org/manamesh/forgepi.git";
+      branch = "main";
+      attr = "nixosConfigurations.forgepi.config.system.build.toplevel";
+      tokenUserFile = config.sops.secrets.nixcache_token_forgepi_user.path;
+      tokenFile = config.sops.secrets.nixcache_token_forgepi.path;
+      inherit (vendorCache) substituters trustedPublicKeys;
+    };
+    wallpi = {
+      repo = "https://forge.manamesh.org/architecture/wallpi.git";
+      branch = "main";
+      attr = "nixosConfigurations.wallpi.config.system.build.toplevel";
+      tokenUserFile = config.sops.secrets.nixcache_token_wallpi_user.path;
+      tokenFile = config.sops.secrets.nixcache_token_wallpi.path;
+      inherit (vendorCache) substituters trustedPublicKeys;
+    };
+  };
+
+  # The Pi vendor cache, declared once and shared by both aarch64 targets. Same URL and
+  # key the Pi flakes carry in their own `nixConfig` — msa2 passes them explicitly rather
+  # than relying on `--accept-flake-config`, so what this builder trusts is stated here
+  # and not inherited from whatever a checked-out flake happens to ask for.
+  vendorCache = {
+    substituters = [ "https://nixos-raspberrypi.cachix.org" ];
+    trustedPublicKeys = [
+      "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI="
+    ];
   };
 
   # Per-target build block: cheap ls-remote gate -> 6h same-rev retry backoff (a
@@ -103,16 +152,22 @@ let
         log "$name: first run — cloning $url"
         rm -rf "$src"
         git "''${auth[@]}" clone --branch "$branch" --single-branch "$url" "$src" \
-          || { log "$name: clone failed (credential present? repo reachable?)"; exit 0; }
+          || { fail "$name" - "clone failed (credential present? repo reachable?)"; exit 0; }
       fi
       git config --global --add safe.directory "$src" 2>/dev/null || true
       git -C "$src" remote set-url origin "$url"
 
       remote_sha=$(git "''${auth[@]}" -C "$src" ls-remote origin "refs/heads/$branch" | cut -f1)
-      [ -n "$remote_sha" ] || { log "$name: ls-remote failed (offline?)"; exit 0; }
+      [ -n "$remote_sha" ] || { fail "$name" - "ls-remote failed (offline? credential revoked?)"; exit 0; }
 
       built=$(cat "$ROOT/state/$name.rev" 2>/dev/null || echo "")
-      [ "$remote_sha" = "$built" ] && exit 0   # up to date — the common quiet tick
+      if [ "$remote_sha" = "$built" ]; then
+        # Up to date — the common quiet tick. Clear any marker: a rev that failed and was
+        # then REVERTED lands here rather than on the success path, and would otherwise
+        # leave this target red forever with nothing left to fix.
+        rm -f "$ROOT/state/$name.failed"
+        exit 0
+      fi
 
       # Same-rev retry backoff: don't re-attempt a failing rev more than every 6 h.
       attempt=$(cat "$ROOT/state/$name.attempt" 2>/dev/null || echo "")
@@ -122,20 +177,28 @@ let
         exit 0
       fi
 
-      git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { log "$name: fetch failed"; exit 0; }
-      git -C "$src" checkout --force --detach "$remote_sha" || { log "$name: checkout failed"; exit 0; }
+      git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { fail "$name" "$remote_sha" "fetch failed"; exit 0; }
+      git -C "$src" checkout --force --detach "$remote_sha" || { fail "$name" "$remote_sha" "checkout failed"; exit 0; }
 
       log "$name: building $remote_sha ($attr)"
       echo "$remote_sha $(date +%s)" > "$ROOT/state/$name.attempt"
-      if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name"; then
+      if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name" ${subArgs t}; then
         echo "$remote_sha" > "$ROOT/state/$name.rev"
-        rm -f "$ROOT/state/$name.attempt"
+        rm -f "$ROOT/state/$name.attempt" "$ROOT/state/$name.failed"
         log "$name: built + rooted $(readlink -f "$ROOT/roots/$name")"
       else
-        log "$name: BUILD FAILED for $remote_sha — consumers fall back to local builds; retry in 6h"
+        fail "$name" "$remote_sha" "BUILD FAILED — consumers fall back to local builds; retry in 6h"
       fi
     )
   '';
+
+  # Per-target substituters, passed explicitly to the build. Empty for the x86 targets, so
+  # their invocation is byte-identical to before this change.
+  subArgs = t:
+    lib.optionalString (t ? substituters) (
+      " --option extra-substituters ${lib.escapeShellArg (lib.concatStringsSep " " t.substituters)}"
+      + " --option extra-trusted-public-keys ${lib.escapeShellArg (lib.concatStringsSep " " t.trustedPublicKeys)}"
+    );
 in
 {
   options.manamesh.nixcache.enable = lib.mkEnableOption ''
@@ -180,6 +243,14 @@ in
     sops.secrets.nixcache_key_nixsurfer.sopsFile = ../../secrets/hosts/msa2-nixcache.yaml;
     sops.secrets.nixcache_token_nixci_user.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
     sops.secrets.nixcache_token_nixci.sopsFile = ../../secrets/hosts/msa2-nixcache-nixci.yaml;
+    # The aarch64 pair (ADR-0074), one file each and for the same reason as -nixci: a NEW
+    # sops file is a pure encrypt (public keys suffice), so adding a target never needs an
+    # attended YubiKey session to re-key an existing one. Two different GitLabs — forgepi
+    # on msa2's instance, wallpi on the forge.
+    sops.secrets.nixcache_token_forgepi_user.sopsFile = ../../secrets/hosts/msa2-nixcache-forgepi.yaml;
+    sops.secrets.nixcache_token_forgepi.sopsFile = ../../secrets/hosts/msa2-nixcache-forgepi.yaml;
+    sops.secrets.nixcache_token_wallpi_user.sopsFile = ../../secrets/hosts/msa2-nixcache-wallpi.yaml;
+    sops.secrets.nixcache_token_wallpi.sopsFile = ../../secrets/hosts/msa2-nixcache-wallpi.yaml;
 
     # The cache server. Binds [::]:5000 (module default) on ALL interfaces — deliberately
     # NOT the wt0 IP, so the unit never races netbird-mesh at boot; the interface-scoped
@@ -220,7 +291,25 @@ in
         ROOT=${root}
         mkdir -p "$ROOT/src" "$ROOT/roots" "$ROOT/state"
         log() { echo "[nixcache-build] $*"; }
+
+        # Persistent-failure marker: <rev> <first-failure-epoch> <reason>. The FIRST
+        # failure stamps the time and later ticks keep that stamp, so the marker's age is
+        # how long this target has actually been broken — which is what lets
+        # nixcache-reporter.nix defer on a blip and page on a fault instead of having to
+        # choose one of the two. Cleared only by a successful build, or by the target
+        # turning out to be up to date again.
+        fail() { # <name> <rev> <reason>
+          [ -e "$ROOT/state/$1.failed" ] || echo "$2 $(date +%s) $3" > "$ROOT/state/$1.failed"
+          log "$1: $3"
+        }
+
         ${lib.concatStrings (lib.mapAttrsToList buildTarget targets)}
+
+        # The tick's own liveness stamp, written LAST and only here. A wedged build never
+        # reaches it (nothing else refreshes it, so the detector is not reset by the thing
+        # it watches for), and neither does a timer that stopped firing or a unit that
+        # stopped existing — one file covers all three. nixcache-reporter.nix reads it.
+        date +%s > "$ROOT/state/last-tick"
         log "tick done"
       '';
     };

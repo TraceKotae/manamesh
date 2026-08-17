@@ -148,8 +148,12 @@ creation_rules:
   # The -nixci sibling holds that target's GitLab deploy-token pair (ADR-0070 §4: nixci's
   # repo moved to msa2's GitLab, forge-nixci-repo 2026-08-08) — its own file so the flip
   # was a pure encrypt (the app/hub/secrets-train.yaml precedent); fold into
-  # msa2-nixcache.yaml at any attended sops session if preferred.
-  - path_regex: secrets/hosts/msa2-nixcache(-nixci)?\.yaml$
+  # msa2-nixcache.yaml at any attended sops session if preferred. The -forgepi/-wallpi pair
+  # (ADR-0074) are the aarch64 targets' deploy tokens, on two DIFFERENT GitLabs, added the
+  # same way and for the same reason. ⚠ These names MUST stay matched here: the catch-all
+  # `secrets/.*\.yaml$` rule at the bottom would otherwise claim them and hand rpi5 a
+  # credential it has no business with.
+  - path_regex: secrets/hosts/msa2-nixcache(-(nixci|forgepi|wallpi))?\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Shared infra (e.g. the NetBird API token) -> the Pi terraform runner + msa2 + admin set.
