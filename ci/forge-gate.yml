@@ -41,7 +41,9 @@
 # nixci's forge-runners.nix, not here.
 #
 # TOOL DISCIPLINE: every nix invocation resolves nixpkgs from THIS repo's flake.lock
-# via `--inputs-from .` — never the flake registry. On the Actions host store a bare
+# via `--inputs-from .` — never the flake registry. ENFORCED since 2026-08-17 by
+# `flake-registry = ` in `variables:` below; until then this paragraph was an intention
+# that nix quietly disregarded, and an upstream CDN outage reds the gate. See that block. On the Actions host store a bare
 # `nixpkgs#` was a cached convenience; in a container it would fetch UNSTABLE nixpkgs
 # per cold run. The tofu job's pin rationale, made uniform.
 #
@@ -116,10 +118,24 @@ default:
     max: 1
     when: runner_system_failure
 
+# ⚠ `flake-registry = ` (EMPTY) IS LOAD-BEARING, and the header's TOOL DISCIPLINE claim was
+# false without it. `--inputs-from .` decides what `nixpkgs#…` RESOLVES to, but nix still
+# fetches the GLOBAL registry (https://channels.nixos.org/flake-registry.json) to resolve the
+# indirect flakeref in the first place — so every job carried a live dependency on a CDN the
+# estate does not own. Measured 2026-08-17: channels.nixos.org served 503s (Varnish "first
+# byte timeout") for over ten minutes; `needs-lint` burned its five retries and hit the 10m
+# job timeout, twice, on a docs-only MR. A main-branch push during that window would have
+# failed `advance-deploy` and paged "deploys are PAUSED" — for an outage with no estate cause.
+# Empty disables the global registry entirely; verified the same day that every `nixpkgs#…`
+# still resolves, because `--inputs-from .` was always doing the real work. Safe for every job
+# here: all sixteen nix invocations in this file carry `--inputs-from .`, and `flake-check`
+# reads the local flake. A NEW JOB using a bare `nixpkgs#…` without `--inputs-from .` will now
+# fail closed rather than silently fetching unstable — which is the property the header wanted.
 variables:
   NIX_CONFIG: |
     experimental-features = nix-command flakes
     accept-flake-config = true
+    flake-registry =
 
 # The two REAL gate doors, named once. Every job that has no rules of its own inherits
 # `workflow:` — which now also admits the `web` source for the `renovate` job, so
