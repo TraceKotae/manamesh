@@ -1,0 +1,88 @@
+# ci/declared-pins-waiver.txt — the declared-pin lint's waiver list ([[update-one-press]]).
+#
+# Every file here carries raw `tag@sha256:` references that NO machinery refreshes
+# (the one-press resolve pass writes only pullImage argument sets — ADR-0075). Being
+# listed is not approval; it is the honest record of today's unmigrated residue.
+# THIS LIST ONLY SHRINKS: the [[service-shape-migrate-rest]] MR that migrates a
+# service deletes its lines here, and a waived file that loses its digests reds the
+# lint until its line is removed (stale-waiver rule).
+#
+# pod compose files: main images and/or netbird sidecar pins (the sidecar becomes ONE
+# shared pullImage drv — Daniel 2026-08-18, recorded in service-shape-migrate-rest).
+app/claude/compose.yaml
+app/claude-usage/compose.yaml
+app/craig/compose.yaml
+app/dndlog/compose.yaml
+app/dnd-worker/compose.yaml
+app/exit/compose.yaml
+app/factorio/compose.yaml
+app/foundryvtt/compose.yaml
+app/games/compose.yaml
+app/gitlab/compose.yaml
+app/gitlab-runner/compose.yaml
+app/hello/compose.yaml
+app/hub/compose.yaml
+app/jellyfin/compose.yaml
+app/kestra/compose.yaml
+app/livekit/compose.yaml
+app/matrix/compose.yaml
+app/meshcanary/compose.yaml
+app/minecraft/compose.yaml
+app/nextcloud/compose.yaml
+app/ntfy/compose.yaml
+app/obsidianai/compose.yaml
+app/status/compose.yaml
+app/tts/compose.yaml
+app/vault/compose.yaml
+app/vaultwarden/compose.yaml
+app/whisper/compose.yaml
+app/ytqueue/compose.yaml
+# gitlab-runner's runner config carries its helper-image pin beside the compose one.
+app/gitlab-runner/config.toml
+# Dockerfile FROM pins — each dies with its service's migration (ADR-0075).
+app/claude/Dockerfile
+app/claude-usage/Dockerfile
+app/craig/Dockerfile
+app/craig/exporter/Dockerfile
+app/dnd-worker/Dockerfile
+app/exit/Dockerfile
+app/nextcloud/Dockerfile
+app/obsidianai/Dockerfile
+app/quartz-builder/Dockerfile
+app/tts/Dockerfile
+# per-service CI build lanes (registry-built images; retire with their migrations).
+app/claude/.gitlab-ci.yml
+app/claude-usage/.gitlab-ci.yml
+app/craig/.gitlab-ci.yml
+app/dnd-worker/.gitlab-ci.yml
+app/exit/.gitlab-ci.yml
+app/nextcloud/.gitlab-ci.yml
+app/obsidianai/.gitlab-ci.yml
+app/quartz-builder/.gitlab-ci.yml
+app/tts/.gitlab-ci.yml
+sites/landing/.gitlab-ci.yml
+# kestra flow task images (containerImage: pins — neither compose nor nix; the class
+# that is easy to miss, which is why they are named here rather than pattern-matched).
+app/kestra-flows/calendar-agenda.yaml
+app/kestra-flows/edgewalk-archive-one.yaml
+app/kestra-flows/edgewalk-artifacts.yaml
+app/kestra-flows/exec-heartbeat.yaml
+app/kestra-flows/gitlab-canary.yaml
+app/kestra-flows/gmail-sort.yaml
+app/kestra-flows/taskmesh-sync.yaml
+# CI job images (the gate's own runners and lanes).
+ci/diagnostics.yml
+ci/forge-gate.yml
+ci/gitlab-canary.yml
+ci/needs-lint-fixture/app/tts/.gitlab-ci.yml
+ci/quartz-publish-v5.yml
+ci/recording-meetings.yml
+ci/recording-pipeline.yml
+ci/recording-publish.yml
+ci/recording-transcribe.yml
+# rpi5 control plane (Podman-run Gatus, hand-installed wrapper — ADR-0033).
+control/rpi5/manamesh-gatus
+control/rpi5/setup.sh
+# the kestra CLI pin (lockstep pair with app/kestra/compose.yaml — the lint compares
+# the two literally; this waiver covers the digest's presence, not its drift).
+hosts/msa2/services.nix

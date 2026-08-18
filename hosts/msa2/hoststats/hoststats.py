@@ -103,6 +103,7 @@ NETLAT = "/var/lib/netlat/latest.json"
 # APPLIED, what is staged behind a reboot, what was quarantined. Plain local files on
 # NVMe — none of the frozen-NFS discipline the /tank reads need.
 DEPLOY_STATE = "/var/lib/manamesh/state"
+UPDATE_PRESS_STATE = "/var/lib/manamesh-update/state.json"
 # Per-job last-success stamps, touched by the kopia-backup-<svc> units on a clean
 # window (hosts/msa2/backups.nix; mtime IS the record, and survives reboots the way
 # ExecMainExitTimestamp does not). The job list arrives baked into the wrapper from
@@ -117,6 +118,7 @@ WATCHED_UNITS = {
     "deploy_apply": "manamesh-deploy-apply.service",
     "nixcache_build": "nixcache-build.service",
     "omada_stats": "omada-stats.service",
+    "update_press": "manamesh-update.service",
 }
 
 
@@ -621,6 +623,22 @@ def deploy_state() -> dict:
             "quarantined": _state_file("quarantined")}
 
 
+def update_press_state() -> dict | None:
+    """The one-press update run's own narration ([[update-one-press]] — visibility is
+    part of the delivery): which point the run is at / died at, its verdict, the MR.
+    The unit writes /var/lib/manamesh-update/state.json atomically; None = no run has
+    ever happened on this generation, which the wall shows as exactly that. The unit's
+    LIVENESS is the `update_press` row in WATCHED_UNITS; this is the sequence position.
+    """
+    try:
+        with open(UPDATE_PRESS_STATE) as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return {k: data.get(k) for k in
+            ("started", "updated", "point", "points", "verdict", "detail", "mr")}
+
+
 def backup_stamps(degraded: list[str]) -> dict | None:
     """Last-success epoch per backup job from the stamp files; null = no stamp yet.
 
@@ -825,6 +843,7 @@ def snapshot(output: str | None = None) -> dict:
         "obsidianai": obsidianai_jobs(degraded),
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
+        "update_press": update_press_state(),
         "units": units,
         "kopia_active": kopia_active(),
         "timers": list_timers(degraded),

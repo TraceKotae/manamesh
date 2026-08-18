@@ -1,0 +1,6 @@
+# Seeded fixture for ci/declared-pin-lint.py — an UNWAIVED raw digest pin. The gate
+# runs the lint over this root and requires RED: green here means the lint lost its
+# teeth (the needs-lint fixture idiom).
+services:
+  seeded:
+    image: registry.example/seeded/service:1.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

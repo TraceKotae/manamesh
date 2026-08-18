@@ -52,6 +52,15 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-omada\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The one-press update job's forge credential ([[update-one-press]]): ONE project
+  # access token on architecture/manamesh — `update-press`, Maintainer, `api` scope —
+  # because manamesh-update.service is the merger by design (the pipeline-must-succeed
+  # FF gate stays the safety boundary). msa2 decrypts unattended at activation; the
+  # admin set recovers. Shipped as a placeholder until the token is minted — the unit
+  # cancels at point 0 (named) until then.
+  - path_regex: secrets/hosts/msa2-forge-update\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # CI stats (hub delivery card): the `hub-cistats` project access tokens on BOTH
   # GitLab instances — msa2's manamesh/manamesh mirror (`cistats_gitlab_token`) and the
   # forge's architecture/manamesh (`cistats_forge_token`, ADR-0070) — each read_api,

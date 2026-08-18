@@ -76,7 +76,7 @@ workflow:
     # every job that has no rules of its own (web pipeline 37 materialised seven jobs,
     # 2026-08-09). Reopen a door only together with that isolation.
 
-stages: [sops-guard, needs-lint, tasks-lint, gatus-config, image-ident,
+stages: [sops-guard, needs-lint, tasks-lint, declared-pin, gatus-config, image-ident,
          gitlab-ticket, tofu-validate, kestra-validate,
          check, deploy]
 
@@ -140,6 +140,26 @@ tasks-lint:
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#gawk --command tools/tasks.sh lint
+
+# The declared-pin lint ([[update-one-press]], ADR-0075): a raw `tag@sha256:` reference
+# outside the waiver list is an update surface NO machinery refreshes — the one-press
+# resolve pass writes only pullImage argument sets. The waiver list is today's
+# unmigrated residue and only shrinks (stale waivers red). Also holds the kestra
+# server<->CLI lockstep, the one live coupling checked by nothing else (missed once:
+# v1.3.29/v1.3.28, 2026-08-02). The fixture inversion is the needs-lint idiom: teeth
+# proven on every run, red-on-seeded.
+declared-pin:
+  extends: .gate-job
+  stage: declared-pin
+  timeout: 10m
+  script:
+    - nix shell --inputs-from . nixpkgs#python3 --command python3 ci/declared-pin-lint.py
+    - |
+      if nix shell --inputs-from . nixpkgs#python3 --command python3 ci/declared-pin-lint.py --root ci/declared-pin-fixture; then
+        echo "ERROR: the seeded unwaived pin PASSED the lint — the gate lost its teeth"
+        exit 1
+      fi
+      echo "fixture correctly rejected"
 
 # image-ident (ADR-0065 roadmap 1, ported from .github/workflows/image-ident.yml on
 # 2026-08-10) — say what a digest bump REALLY is, on the MR itself. The scars: netbird
