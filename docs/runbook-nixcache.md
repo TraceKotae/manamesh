@@ -30,8 +30,11 @@ Four ways a build starts, and no others:
 - **The poke**: publish anything to the mesh-only topic —
   `curl -d go https://ntfy.manamesh.org/manamesh-builders` — from any peer that can reach
   ntfy (nixmain, the phone). msa2's `nixcache-poke` subscription starts a summon per
-  message. This is the path for hand-landed commits; a Pi repo's CI can carry the same
-  curl on push to main.
+  message. This is the path for hand-landed commits — and since 2026-08-18
+  ([[pi-deploy-poke]]) both Pi repos publish it automatically: push-to-main webhooks on
+  `architecture/wallpi` (forge) and `manamesh/forgepi` (msa2's GitLab) summon the builder
+  on every landing, so harmonia's Pi-class roots track the tips without a hand. (The same
+  landings also poke each Pi's own self-update via `<pi>-deploy` topics.)
 - **A hand on msa2**: `systemctl start nixcache-summon` (queues behind any in-flight
   build, runs fresh, prints per-target verdicts, exits nonzero on failure).
 - **One aimed clock** (`nixcache-renovate-summon`, Fri **08:37 UTC**): a summon 20 min
