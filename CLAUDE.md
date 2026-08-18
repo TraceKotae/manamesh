@@ -247,6 +247,13 @@ old one. Create-then-delete-then-hope is how a reversible move becomes an unreco
   it costs a rebase and a confusing diff.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
+- **Babysit scripts run under zsh, and zsh does not word-split unquoted `$var`** — a poll
+  loop doing `set -- $status_line; case $1 in success)…` never matches (the whole line is
+  one word) and spins silently past a green gate; use `parts=(${=var})` or bash. Measured
+  2026-08-18: one merge waited 7 minutes on a gate that had passed. Same session:
+  `glab mr merge` fails with "SHA must be provided" — merge with
+  `glab api -X PUT "projects/…/merge_requests/N/merge" -f squash=true -f sha=<head sha>`
+  (the sha also makes the merge race-safe against a moved branch).
 - Updates: Renovate, the train and the pin-bot retired 2026-08-18 (ADR-0073). Until the
   one-press job lands there is NO update mechanism — digest and lock bumps are deliberate
   manual MRs, and "days behind" is the accepted state, not a defect. Details:
