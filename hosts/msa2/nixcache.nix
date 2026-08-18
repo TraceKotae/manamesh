@@ -3,7 +3,7 @@
 #
 # Two halves (a third file, nixcache-reporter.nix, is what makes their FAILURE visible —
 # this unit exits 0 whatever happens, on purpose, so it can never be its own alarm):
-#   1. `nixcache-build` — SUMMONED, never scheduled (ADR-0060 §Revision 2026-08-18): it
+#   1. `nixcache-build` — SUMMONED, never polled (ADR-0060 §Revision 2026-08-18): it
 #      pre-builds each fleet machine's flake closure on msa2 (16C/32T vs the fleet's
 #      weak/thermally-limited silicon; the Surface kernel is ~3 h on nixsurfer and ~20 min
 #      here). The `targets` attrset below is the whole registry: ls-remote cheap-gate (the
@@ -11,12 +11,13 @@
 #      hashes ⇒ the consumer's own build becomes pure substitution — then `nix build
 #      --out-link` under roots/, which doubles as the GC root (`nix.gc` in
 #      configuration.nix prunes superseded paths on its Mon 02:30 cadence).
-#      There is NO timer, NO backoff and NO catch-up: after ADR-0073 every new rev is
+#      There is NO discovery poll, NO backoff and NO catch-up: after ADR-0073 every rev is
 #      produced by the update press or by an attended hand-landing, so there is nothing to
 #      discover — `nixcache-summon` (below) is the only entry point, called by the press,
-#      by the `manamesh-builders` poke (nixcache-poke.nix), or by hand. Failure is honest:
-#      a failed summoned run stops the flow that summoned it, and the sticky `.failed`
-#      marker keeps the tile red until a later summon succeeds.
+#      by the `manamesh-builders` poke (nixcache-poke.nix), by hand, or by the one aimed
+#      weekly clock (nixcache-renovate-summon, below). Failure is honest: a failed
+#      summoned run stops the flow that summoned it, and the sticky `.failed` marker
+#      keeps the tile red until a later summon succeeds.
 #   2. `harmonia` — serves msa2's /nix/store over the mesh with on-the-fly narinfo
 #      signing (socket-activated upstream unit, hardened + DynamicUser; the sign key
 #      arrives via LoadCredential so the root-owned sops path just works). Whatever msa2
@@ -401,6 +402,31 @@ in
         done
         exit $rc
       '';
+    };
+
+    # The one SCHEDULED summon (Daniel, 2026-08-18) — an aimed clock, not a return of the
+    # poll. nixsurfer's Renovate lockFileMaintenance is the last unattended rev producer
+    # (verified from its renovate.json: "after 7am and before 1pm on friday",
+    # Europe/Berlin, automerge on) and its GitHub-hosted repo cannot reach mesh ntfy to
+    # poke.
+    # ⚠ TWO CLOCKS, deliberately not confused (Daniel's catch, 2026-08-18): the schedule
+    # WINDOW filter is Berlin (renovate.json), but WHEN the hosted app actually runs is
+    # its own UTC cron — the runbook measured "crons are UTC; −1h shifts in winter", with
+    # the merge observed at ~08:17 UTC (10:17 Berlin summer, 09:17 winter). So this
+    # anchors UTC to keep the 20-min offset year-round; a Berlin anchor would silently
+    # become 1h20m-after every winter. A merge landing later in Renovate's window simply
+    # misses and falls back like any other unsummoned commit (poke by hand, or a local
+    # build at login). This timer dies with the nixsurfer lane.
+    systemd.timers.nixcache-renovate-summon = {
+      description = "Weekly summon, 20 min after nixsurfer's usual Renovate automerge (ADR-0060)";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnCalendar = "Fri 08:37 UTC";
+        Unit = "nixcache-summon.service";
+        # Persistent deliberately left false: a missed Friday (msa2 down) must not fire a
+        # stale catch-up at boot — catch-up is exactly the machinery the 2026-08-18
+        # revision deleted, and a missed summon has the same fallback as any other.
+      };
     };
   };
 }

@@ -2,10 +2,11 @@
 
 - Status: Accepted
 - Date: 2026-07-31
-- Revised: 2026-08-18 — **the builder is summoned, never scheduled.** The 15-min timer,
-  the 6 h same-rev backoff and the staleness alarm retire together; `nixcache-summon`
-  (the update press, the `manamesh-builders` poke, or a hand) is the only trigger and
-  carries the verdict. See §"Revision 2026-08-18" below.
+- Revised: 2026-08-18 — **the builder is summoned, never polled.** The 15-min discovery
+  timer, the 6 h same-rev backoff and the staleness alarm retire together;
+  `nixcache-summon` (the update press, the `manamesh-builders` poke, a hand, or the one
+  aimed weekly clock for nixsurfer's Renovate) is the only trigger and carries the
+  verdict. See §"Revision 2026-08-18" below.
 - Deciders: Daniel ("ideally we make it scalable somehow — so we can point all nix
   machines at it and msa2 does the building"; v1 consumer = nixsurfer only, with a guide
   for onboarding the rest)
@@ -142,7 +143,7 @@ repos plus rebuildable roots/state; a loss self-rebuilds on the next tick.
 - **Do nothing / pin harder on the laptop.** Rejected: the weekly kernel churn rides
   security-relevant nixpkgs/nixos-hardware bumps; freezing them trades heat for staleness.
 
-## Revision 2026-08-18 — summoned, never scheduled
+## Revision 2026-08-18 — summoned, never polled
 
 Decided by Daniel in the session that confirmed the emulated builder as the estate's shape
 (done/investigate-native-aarch64-builder). The polling model above was designed for a world
@@ -176,6 +177,13 @@ ticks) — its problem is what it drags along:
   One deliberate departure from the mold: **no quiet-hours check**, because no fallback
   timer converges after a dropped poke — a drop would be a silent never-built. Night
   politeness is the build unit's cgroup caps, which bind at any hour.
+- **One aimed clock is the deliberate exception** (`nixcache-renovate-summon`, added the
+  same day): a weekly summon Fri 08:37 UTC, 20 min after nixsurfer's usual Renovate
+  automerge — the one rev producer that is unattended *and* cannot poke (GitHub-hosted,
+  no mesh ntfy reach). It is a clock aimed at a known external event, not a discovery
+  poll: anchored UTC because the hosted app's run cadence is UTC even though its window
+  filter is Berlin, non-`Persistent` so a missed Friday falls back like any other
+  unsummoned commit, and it dies with the nixsurfer lane.
 - The "trigger by webhook" rejection above **stands** — that was inbound reachability,
   and the poke is an outbound subscription carrying zero capability.
 
@@ -184,4 +192,4 @@ Consequences: a consumer landing a commit without a summon is no longer picked u
 named refusal until someone summons (on forgepi that refusal reds `hosts_forgepi`), so the
 Pi repos' CI should publish the poke on push to main. This also supersedes ADR-0074's
 two-15-min-clocks landing-race note (§"What decoupling actually costs"): the builder has
-no clock now — the landing rule becomes *summon, read the verdict, then merge*.
+no discovery clock now — the landing rule becomes *summon, read the verdict, then merge*.

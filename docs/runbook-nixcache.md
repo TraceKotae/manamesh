@@ -21,9 +21,9 @@ Signing key (public half — safe, commit it anywhere):
 nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=
 ```
 
-## The build trigger (since 2026-08-18 — ADR-0060 §Revision: summoned, never scheduled)
+## The build trigger (since 2026-08-18 — ADR-0060 §Revision: summoned, never polled)
 
-Three ways a build starts, and no others:
+Four ways a build starts, and no others:
 
 - **The update press** (once it exists — [[update-one-press]]) summons directly:
   `systemctl start nixcache-summon` and reads the exit code as its verdict.
@@ -34,15 +34,20 @@ Three ways a build starts, and no others:
   curl on push to main.
 - **A hand on msa2**: `systemctl start nixcache-summon` (queues behind any in-flight
   build, runs fresh, prints per-target verdicts, exits nonzero on failure).
+- **One aimed clock** (`nixcache-renovate-summon`, Fri **08:37 UTC**): a summon 20 min
+  after nixsurfer's usual Renovate automerge — the last unattended rev producer, whose
+  GitHub-hosted repo cannot poke mesh ntfy. ⚠ Two clocks, not to be confused: Renovate's
+  window filter is Berlin ("after 7am and before 1pm on friday") but the hosted app's
+  run cadence is UTC (merge observed ~08:17 UTC; 10:17 Berlin summer, 09:17 winter), so
+  the timer anchors UTC to keep the offset year-round. Not `Persistent`: a missed Friday
+  falls back like any other unsummoned commit. Dies with the nixsurfer lane.
 
-There is no timer, no backoff and no catch-up: a commit nobody summons for is built at
-the next press, and until then the consumer does what it always could — build locally
-(never worse than pre-ADR-0060). **The one recurring case that lost its automation,
-named**: nixsurfer's own Friday-morning Renovate merge is unattended and its repo cannot
-reach mesh ntfy, so a cold cache at the next login consent means the Surface kernel
-builds locally (~3 h) — poke after Renovate's Friday merge (phone/nixmain) to keep the
-old behavior, or accept the slow login. The old :07/15-vs-:14/15 phase choreography is
-gone with the tick; consumers no longer race anything.
+There is no discovery poll, no backoff and no catch-up: a commit nobody summons for is
+built at the next press, and until then the consumer does what it always could — build
+locally (never worse than pre-ADR-0060). A Renovate merge landing outside its usual slot
+misses the aimed clock and falls back the same way (poke from phone/nixmain, or a ~3 h
+local Surface-kernel build at login consent). The old :07/15-vs-:14/15 phase choreography
+is gone with the tick; consumers no longer race anything.
 
 ## Status / triage
 
