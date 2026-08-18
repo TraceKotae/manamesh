@@ -4,6 +4,20 @@
   measurements taken in that session rather than recalled.
 - Date: 2026-08-17
 - Deciders: Daniel
+- Revised: 2026-08-18, at the decision-4 landing — **decision 5 fired on its first live
+  test, and alignment is narrower than written.** The vendor overlay re-derives its
+  perturbed subtree (the Rust chain and dependents) at EVERY nixpkgs rev, and the vendor
+  cachix holds it only at the vendor's own lock rev — so "the vendor cache still serves
+  the perturbed subgraph at identical hashes" (decision 4) is true only at vendor-aligned
+  revs. wallpi's gate refused the misaligned branch tip exactly as decision 5 asks
+  (offender: perturbed rustc-1.95.0; the clean one was Hydra-cached — measured); the hold
+  is at the newest aligned rev (0dd31db). Consequences carried into the repos: the update
+  press's four-repo resolve must alignment-check Pi revs before opening their MRs
+  ([[update-one-press]]), and the Pi gates' count backstop moved 200 → 500, because a
+  decoupled rev move legitimately rehashes the entire glue set (364/390 measured, zero
+  heavy names). One more measured gift: the decoupled kernel configfile is BIT-IDENTICAL
+  across branch revs (stdenv invariance extends to the drv), so harmonia's one artifact
+  serves every aligned rev.
 - Revised: 2026-08-18 — **decision 2 narrows: the builder builds derivations, never toplevels.**
   Emulation runs every package's test suite and qemu-user is not a faithful CPU. See
   §"Revision 2026-08-18".

@@ -247,6 +247,16 @@ old one. Create-then-delete-then-hope is how a reversible move becomes an unreco
   it costs a rebase and a confusing diff.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
+- **A babysit watcher watches for FAILURE with the same priority as success** (Daniel,
+  2026-08-18). A poll loop that only matches the success condition turns every refusal,
+  eval error and failed unit into silence that looks like "still running" — measured
+  twice in one hour: a gate refusal sat invisible for 7 minutes inside an 80-minute
+  timeout, and Daniel had to ask "should something have happened?" both times. Every
+  watcher enumerates its failure states (unit `failed`, a REFUSING/error line naming the
+  awaited rev, a dead pipeline) and exits IMMEDIATELY on any of them with the journal
+  attached — the timeout is the backstop for hangs, never the failure detector. Corollary
+  from the same hour: key sha-matching on the right commit — msa2's GitLab tips main with
+  a MERGE COMMIT wrapping the squash, so the squash sha never appears as the tip.
 - **Babysit scripts run under zsh, and zsh does not word-split unquoted `$var`** — a poll
   loop doing `set -- $status_line; case $1 in success)…` never matches (the whole line is
   one word) and spins silently past a green gate; use `parts=(${=var})` or bash. Measured
