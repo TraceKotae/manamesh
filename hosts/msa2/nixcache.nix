@@ -81,6 +81,31 @@ let
     # trust, both of which the design round killed, but for the one thing missing: an
     # aarch64 host could previously use ONLY derivations someone else had already built.
     #
+    # ⚠ THE ATTR IS THE KERNEL CONFIGFILE, NOT THE TOPLEVEL, AND THAT IS THE WHOLE DESIGN.
+    # A toplevel was tried first and failed the same night (2026-08-18): binfmt builds
+    # aarch64 derivations NATIVELY, so `doCheck` stays on and every package's test suite
+    # runs under qemu — where `zram-generator`'s Rust tests die with "panic in a function
+    # that cannot unwind". Both Pis failed on it identically. Disabling those tests per
+    # package was tried and withdrawn: the class is unbounded, and each fix makes the Pi's
+    # binaries LESS tested than they are today, since the Pi builds and tests them fine
+    # natively (Daniel, 2026-08-18).
+    #
+    # So the Pis keep building their own toplevels — which is what they already do, at a
+    # measured 13-16 glue derivations per converge over 30 days of forgepi's journal — and
+    # msa2 supplies ONLY what no cache on earth has. Today that is exactly one derivation
+    # per Pi: the vendor kernel's `configfile`, which is the estate's stdenv against the
+    # vendor's kernel, a combination the vendor's CI never builds (wrong nixpkgs) and Hydra
+    # never builds (does not know the vendor kernel exists). Verified 2026-08-18: built
+    # emulated on msa2 in one pass, served by harmonia signed, 404 on BOTH public caches.
+    #
+    # Why this one path is worth a builder at all: [[pi-nixpkgs-decouple]] needs it, and a
+    # Pi building it itself must first fetch a whole gcc/rustc/bindgen toolchain (+0.9 GiB,
+    # every stdenv move) purely to generate a text file. Fetching the OUTPUT costs a few KB,
+    # and the two other uncached paths in that closure — the ASLR sysctl conf (a grep over
+    # this file) and raspberrypi-utils (a small C build) — are then cheap for the Pi itself.
+    # Nothing here has a test suite, which is why emulation is adequate for it and was not
+    # adequate for a toplevel.
+    #
     # `substituters` is what keeps emulation cheap, and it is not optional. The Pis run
     # `trustCaches = true`, so their closures are largely nixos-raspberrypi.cachix.org's
     # work — the vendor kernel, its modules, and the jemalloc-16k/Rust chain that the
@@ -94,7 +119,7 @@ let
     forgepi = {
       repo = "https://gitlab.manamesh.org/manamesh/forgepi.git";
       branch = "main";
-      attr = "nixosConfigurations.forgepi.config.system.build.toplevel";
+      attr = "nixosConfigurations.forgepi.config.boot.kernelPackages.kernel.configfile";
       tokenUserFile = config.sops.secrets.nixcache_token_forgepi_user.path;
       tokenFile = config.sops.secrets.nixcache_token_forgepi.path;
       inherit (vendorCache) substituters trustedPublicKeys;
@@ -102,7 +127,7 @@ let
     wallpi = {
       repo = "https://forge.manamesh.org/architecture/wallpi.git";
       branch = "main";
-      attr = "nixosConfigurations.wallpi.config.system.build.toplevel";
+      attr = "nixosConfigurations.wallpi.config.boot.kernelPackages.kernel.configfile";
       tokenUserFile = config.sops.secrets.nixcache_token_wallpi_user.path;
       tokenFile = config.sops.secrets.nixcache_token_wallpi.path;
       inherit (vendorCache) substituters trustedPublicKeys;

@@ -4,6 +4,9 @@
   measurements taken in that session rather than recalled.
 - Date: 2026-08-17
 - Deciders: Daniel
+- Revised: 2026-08-18 — **decision 2 narrows: the builder builds derivations, never toplevels.**
+  Emulation runs every package's test suite and qemu-user is not a faithful CPU. See
+  §"Revision 2026-08-18".
 - Revised: 2026-08-17, later the same day — **decision 4 gains a prerequisite and moves
   behind decisions 1–2.** Its *"measured cost: zero"* came from a frontier walk that
   under-counted; the real `nix build --dry-run` — the command the Pis' own gate runs —
@@ -99,10 +102,10 @@ kernel or the Rust chain, which keep coming from the vendor cache.
 1. **A cache serves what nobody else has.** The estate never mirrors a path `cache.nixos.org`
    already serves. Under relayed transport that is pure cost.
 2. **msa2 becomes the aarch64 builder, by binfmt emulation**, extending `nixcache-build`'s
-   target registry. Its product is the ceiling above — not speed, not trust. Because the
-   kernel and Rust chain stay on the vendor cache, emulation is adequate for what is left.
-   msa2 therefore carries `nixos-raspberrypi.cachix.org` as a **per-target substituter**;
-   without it msa2 would build the kernel emulated, which this ADR explicitly does not want.
+   target registry. Its product is the ceiling above — not speed, not trust. It builds
+   **specific derivations, never a toplevel** (see the revision below). msa2 carries
+   `nixos-raspberrypi.cachix.org` as a **per-target substituter**; without it msa2 would
+   build the kernel emulated, which this ADR explicitly does not want.
 3. **`trustCaches` stays `true` on both Pis.** Self-sufficiency would mean building
    jemalloc-16k, the Rust toolchain and the kernel under qemu; the nvmd exit retires the
    question for free, so pre-paying it buys an interval, not an outcome.
@@ -172,6 +175,38 @@ Pi repo's `main` can be picked up before msa2 has produced and published the new
 gate then refuses, safely, keeping the current generation, and passes on a later tick. On
 forgepi a refusal reds `hosts_forgepi`. Land it just after a confirmed publish, or expect a
 page and know what it means.
+
+### Revision 2026-08-18: the builder builds derivations, not toplevels
+
+The first live run failed, and the failure was structural rather than incidental. binfmt
+makes msa2 build aarch64 derivations **natively**, so `doCheck` stays on and every package's
+test suite executes under qemu-user — which is not a faithful CPU. `zram-generator`'s Rust
+tests die with `panic in a function that cannot unwind` (unwinding across an FFI boundary),
+and both Pi toplevels failed on it identically. A real cross-build would skip those tests but
+yields different store paths, useless for a cache the Pis fetch from; "native under emulation"
+is the only shape that helps, and inheriting every test suite is its price.
+
+Disabling tests per offending package was tried and **withdrawn the same night**: the class is
+unbounded, and each fix makes the Pi's binaries *less* tested than they are today, since the
+Pi builds and tests them fine natively (Daniel, 2026-08-18).
+
+So decision 2 narrows to what §"What survives" actually argued for. **The Pis build their own
+toplevels** — which is simply what they already do: 13–16 glue derivations per converge,
+measured across 30 days of forgepi's journal. msa2 supplies only derivations no cache on earth
+has, and today that is **one per Pi**: the vendor kernel's `configfile`. It is the estate's
+stdenv against the vendor's kernel, a combination the vendor's CI never builds (wrong nixpkgs)
+and Hydra never builds (does not know the vendor kernel exists).
+
+Verified end to end 2026-08-18: built emulated on msa2 in a single pass, served by harmonia
+with an estate signature, **404 on both public caches**. That is the ceiling removed, on a real
+path, which is what this ADR claimed and had not yet shown.
+
+The economics of that one path are the point. A Pi building it must first fetch a whole
+gcc/rustc/bindgen toolchain — **+0.9 GiB on every stdenv move** — purely to generate a text
+file. Fetching the *output* costs a few KB, and the other two uncached paths in that closure
+(the ASLR sysctl conf, a grep over this file; and `raspberrypi-utils`, a small C build) are
+then cheap for the Pi itself. None of the three has a test suite, which is exactly why
+emulation is adequate here and was not adequate for a toplevel.
 
 ## Consequences
 
