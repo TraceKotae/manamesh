@@ -6,7 +6,7 @@
     ../../modules/storage-zfs.nix # ZFS module + hostId (ADR-0014)
     ./tank.nix                    # the 2×8TB `tank` mirror + tank/kopia (disko)
     ./kopia.nix                   # Kopia repository server on tank/kopia (ADR-0011)
-    ./power.nix                   # declarative RTC wake for the backup window (ADR-0011, no BIOS)
+    ../../modules/reboot-trigger.nix # press reboot/status lane, wave 5.7 ([[update-one-press]] MR 2)
     ./hubstats.nix                # tank usage on wt0:8731 for msa2's hoststats (hub storage card)
     ./health-publisher.nix        # failed-units + tank + root -> hosts_kopia (ADR-0033 Increment 3)
   ];
@@ -33,10 +33,10 @@
   # CLI holding the deploy-poke subscription (modules/deploy-poke.nix). ⭐ This box is
   # DESIGNED to sleep (ADR-0011 Phase 10), so it would miss pokes and converge on the
   # fallback tick when it wakes — the pin matters for the awake case only, and nothing here
-  # depends on it. ⚠ It does not actually sleep yet: the idle-shutdown watcher is still
-  # deferred (hosts/kopia/power.nix), and measurement on 2026-08-16 found the box up 11h51m
-  # with 6d15h before that. Read in the present tense this comment was wrong, which matters
-  # now that `hosts_kopia` carries an 11m dead-man that assumes the awake box.
+  # depends on it. ⚠ It does not actually sleep: the idle-shutdown watcher never shipped,
+  # and the RTC-wake machinery that pre-armed for it (./power.nix) was removed 2026-08-18
+  # ([[update-one-press]] MR 2 — "it does nothing", verified: it armed a wake alarm for a
+  # box measured up 24/7). `hosts_kopia`'s 11m dead-man assumes the awake box, correctly.
   networking.hosts."100.94.40.26" = [ "ntfy.manamesh.org" ];
 
   # Forge deploy credential (ADR-0070). `repoUrl` needs no override any more — the forge
@@ -60,4 +60,11 @@
 
   # Storage health gate (ADR-0014): tank + the kopia repo dataset must import/mount.
   manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank/kopia";
+
+  # The press's reboot lane (wave 5.7, [[update-one-press]] MR 2): msa2's update job may
+  # ask `status` / `reboot` through a forced command, nothing else. The mesh grant is
+  # netbird/policies.tf `srv_acc_kopia_ssh_tcp` (msa2 -> kopia:22, new in the same MR).
+  manamesh.rebootTrigger.enable = true;
+  manamesh.rebootTrigger.authorizedKey =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJY7U5Vs2siJxk9xqon7EAV4BRpN/rs5jyrkrNnif0T msa2-reboot-trigger";
 }

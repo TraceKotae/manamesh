@@ -28,9 +28,13 @@ Pixel 6. Push works only while NetBird is up (the server is mesh-only); **email 
 
 ## Data & backup
 State on msa2 NVMe at `/var/lib/ntfy` (`cache.db` + an empty `user.db`). The cache is a
-**rolling 12h buffer** of recently-published messages (delivery retry / brief history), and
-there are no user accounts to preserve — so this pod is **backup-EXEMPT** (onboarding §10; the
-whisper/livekit precedent). Already-delivered alerts are not worth a Kopia source.
+**rolling 12h buffer** of recently-published messages (delivery retry / brief history).
+This pod was backup-EXEMPT until 2026-08-18: the one-press design round
+([[update-one-press]] point 5.3, Daniel's call) gave it a Kopia job
+(`modules/backup-jobs.nix`, 03:24 UTC) — not because the buffer is precious, but because
+the press's backup window stops every pod and needs a unit that captures ntfy then
+**restarts it first**, so pages flow for the rest of the run. The nightly slot rides along
+(seconds, tiny tree).
 
 ## Image
 `binwiederhier/ntfy` (upstream, digest-pinned — manual bumps until the one-press update job

@@ -7,7 +7,8 @@
 # NO app-level auth — acc_ntfy (the mesh policy) is the SOLE gate (the whisper / static-site
 # precedent: the mesh IS the boundary, ADR-0004/0013). acc_ntfy is Daniel's devices only
 # (+ the Pi publisher, Increment 2) — all trusted; revisit if ntfy ever gains a friend
-# audience. State is a rolling message cache on NVMe — backup-EXEMPT (README §Backup).
+# audience. State is a rolling message cache on NVMe — kopia-jobbed since 2026-08-18
+# (the press's 5.3 stop -> backup -> start-first window; README §Data & backup).
 #
 # Upstream image (digest-pinned; manual bumps until the one-press update job lands —
 # ADR-0073), NOT pipeline-built, so no DOCKER_CONFIG.

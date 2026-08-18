@@ -119,6 +119,7 @@ WATCHED_UNITS = {
     "nixcache_build": "nixcache-build.service",
     "omada_stats": "omada-stats.service",
     "update_press": "manamesh-update.service",
+    "update_press_resume": "manamesh-update-resume.service",
 }
 
 

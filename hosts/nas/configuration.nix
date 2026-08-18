@@ -7,6 +7,7 @@
     ./tank.nix                    # the 2×8TB `tank` mirror (disko) → mounts /tank
     ./nfs.nix                     # NFSv4.2 export of /tank to msa2 (ADR-0014)
     ./backups.nix                 # nas-resident Kopia snapshot units + msa2 forced-command trigger (ADR-0011)
+    ../../modules/reboot-trigger.nix # press reboot/status lane, wave 5.6 ([[update-one-press]] MR 2)
     ./health-publisher.nix        # push host health (ZFS) to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
     ./hubstats.nix                # tank pool truth → /tank/.hubstats/nas.json (hub storage card)
     ./pi-watchdog.nix             # reverse dead-man: ntfy-alert if the Pi's Gatus goes dark (ADR-0033 follow-up)
@@ -45,6 +46,13 @@
   # Storage health gate (ADR-0014): if a deploy fails to import/mount the tank mirror,
   # roll back rather than leave the NFS server brain-dead.
   manamesh.deployPull.extraHealthChecks = "zpool list -H tank >/dev/null; mountpoint -q /tank";
+
+  # The press's reboot lane (wave 5.6, [[update-one-press]] MR 2): msa2's update job may
+  # ask `status` / `reboot` through a forced command, nothing else. Rides the existing
+  # msa2 -> nas:22 grant (netbird/policies.tf `srv_acc_nas_ssh_tcp`).
+  manamesh.rebootTrigger.enable = true;
+  manamesh.rebootTrigger.authorizedKey =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJY7U5Vs2siJxk9xqon7EAV4BRpN/rs5jyrkrNnif0T msa2-reboot-trigger";
 
   # Push the deploy loop's verdict (converged / staged / QUARANTINED) to Gatus `deploy_nas` —
   # quarantine visibility + the landing signal for update verification (ADR-0033 push pattern).

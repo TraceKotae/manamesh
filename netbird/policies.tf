@@ -91,6 +91,25 @@ resource "netbird_policy" "srv_acc_kopia_stats_tcp" {
   }
 }
 
+# msa2 -> kopia:22 — the one-press update job's reboot lane, wave 5.7
+# ([[update-one-press]] MR 2, ADR-0073). The nas backup-trigger's shape verbatim:
+# host_msa2 as the only source, real privilege bounded ON kopia by a forced command
+# that answers exactly `status` / `reboot` (modules/reboot-trigger.nix). The nas twin
+# needs no new grant — srv_acc_nas_ssh_tcp above already opens msa2 -> nas:22.
+resource "netbird_policy" "srv_acc_kopia_ssh_tcp" {
+  name    = "srv_acc_kopia_ssh_tcp"
+  enabled = true
+  rule {
+    name          = "kopia-reboot-trigger-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_kopia.id]
+  }
+}
+
 # msa2 -> kestra:443 — the kestra-stats collector polls running executions and
 # the schedule for the hub's jobs card (hosts/msa2/kestra-stats.nix): read-only
 # API queries under the same basicAuth the UI uses; auth above L4 as always,

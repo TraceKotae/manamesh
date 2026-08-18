@@ -144,6 +144,27 @@ let
       [ "$(readlink -f /run/booted-system/$c 2>/dev/null)" != "$(readlink -f "$new/$c" 2>/dev/null)" ] && reboot_required=1
     done
 
+    # --- press stage-only marker ([[update-one-press]] MR 2, ADR-0073 amendment) ------
+    # A press landing must not ACTIVATE before the run's backups are taken (point 4 of
+    # the sequence: hosts STAGE the new system, the ladder's reboots activate it). The
+    # press's squash commit carries cfg.pressStageMarker as a message line, and a landing
+    # that carries it stages via `boot` exactly like a kernel bump. Scan the whole
+    # applied..target RANGE, not just the tip: a foreign commit landing on top of a
+    # not-yet-activated press commit must not live-switch the update mid-backup. Skip
+    # once BOOTED into the new toplevel — the post-reboot finalize would restage forever.
+    if [ "$(readlink -f /run/booted-system)" != "$new" ]; then
+      applied_now=$(cat "$STATE/applied" 2>/dev/null || echo "")
+      if [ -n "$applied_now" ] && ${pkgs.git}/bin/git -C "$REPO" merge-base --is-ancestor "$applied_now" "$TARGET" 2>/dev/null; then
+        press_msgs=$(${pkgs.git}/bin/git -C "$REPO" log --format=%B "$applied_now..$TARGET" 2>/dev/null) || true
+      else
+        press_msgs=$(${pkgs.git}/bin/git -C "$REPO" log --format=%B -1 "$TARGET" 2>/dev/null) || true
+      fi
+      if printf '%s' "$press_msgs" | grep -qFx '${cfg.pressStageMarker}'; then
+        log "press stage-only marker in $TARGET's landing range — staging via boot (ADR-0073: nothing activates before the run's backups)"
+        reboot_required=1
+      fi
+    fi
+
     # --- one-way-door preflight (per-host hook, [[gitlab-pod-lane]] PR 3) -------------
     # Runs AFTER the build and the image pre-pull (so a sha that cannot build never stops
     # a pod, and the new image is already local when the hook takes its backup window) and
@@ -371,6 +392,20 @@ in {
         import on nas/kopia, the NFS automount on msa2. Run under `set -e` with the
         base checks, so ANY non-zero line ⇒ unhealthy ⇒ auto-rollback. This is what
         makes a storage-breaking deploy (e.g. a kernel/ZFS bump) self-heal.
+      '';
+    };
+
+    pressStageMarker = lib.mkOption {
+      type = lib.types.str;
+      default = "Manamesh-Press: stage-only";
+      description = ''
+        Message line the one-press update job puts in its squash commit
+        ([[update-one-press]] MR 2). A landing whose applied..target range carries
+        this exact line is STAGED (`nixos-rebuild boot`) on every host instead of
+        live-switched, so nothing activates before the run's backups — the press's
+        reboot ladder (points 5.6–5.8) activates it. Single source of truth: the
+        press job (hosts/msa2/update-press.nix) reads this same option, so the
+        writer and the reader cannot drift apart.
       '';
     };
 

@@ -61,6 +61,14 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-forge-update\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The press's reboot-lane ssh key ([[update-one-press]] MR 2, points 5.6-5.7): the
+  # private half of msa2's `reboottrigger` keypair. Real privilege is bounded ON
+  # nas/kopia by a forced command answering exactly `status`/`reboot`
+  # (modules/reboot-trigger.nix — the kopiatrigger mold). msa2 decrypts unattended;
+  # the admin set recovers. Generated 2026-08-18, no other copy exists.
+  - path_regex: secrets/hosts/msa2-reboot\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # CI stats (hub delivery card): the `hub-cistats` project access tokens on BOTH
   # GitLab instances — msa2's manamesh/manamesh mirror (`cistats_gitlab_token`) and the
   # forge's architecture/manamesh (`cistats_forge_token`, ADR-0070) — each read_api,

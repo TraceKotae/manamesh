@@ -1,0 +1,79 @@
+{ config, lib, pkgs, ... }:
+# modules/reboot-trigger.nix — the press's reboot lane onto a wave host
+# ([[update-one-press]] MR 2, points 5.6–5.7 of the sequence; ADR-0073).
+#
+# msa2's update job reboots nas and kopia in order and watches each come back. The
+# lane is the kopiatrigger mold (hosts/nas/backups.nix) verbatim in spirit: a
+# dedicated user whose SSH key forces a single dispatch script — ANY auth can do
+# nothing but ask `status` or `reboot` (validated allowlist + scoped sudo). No
+# shell, no other reach.
+#
+#   status  -> key=value lines the press parses: booted toplevel, the deploy loop's
+#              staged/staged_top/applied state files, and the tank pool's health.
+#              The press captures staged_top BEFORE rebooting and waits until
+#              booted equals it — "back" is a measured claim, never a ping.
+#   reboot  -> systemctl reboot, activating whatever `boot` staged (ADR-0021 /
+#              the press's stage-only marker in modules/deploy-pull.nix).
+#
+# NOT enabled on msa2: it reboots itself last (point 5.8), locally.
+let
+  cfg = config.manamesh.rebootTrigger;
+  stateDir = "${config.manamesh.deployPull.workDir}/state";
+  systemctl = "/run/current-system/sw/bin/systemctl";
+
+  # State files + zpool need root; the forced command sudo-runs exactly this script.
+  # Absolute paths throughout — a sudo-run script gets no PATH promises (the
+  # kopiatrigger mold's own discipline: it calls systemctl absolute too).
+  statusScript = pkgs.writeShellScript "reboot-trigger-status" ''
+    set -u
+    echo "booted=$(${pkgs.coreutils}/bin/readlink -f /run/booted-system)"
+    echo "staged=$(${pkgs.coreutils}/bin/cat ${stateDir}/staged 2>/dev/null || true)"
+    echo "staged_top=$(${pkgs.coreutils}/bin/cat ${stateDir}/staged_top 2>/dev/null || true)"
+    echo "applied=$(${pkgs.coreutils}/bin/cat ${stateDir}/applied 2>/dev/null || true)"
+    echo "pool=$(/run/current-system/sw/bin/zpool list -H -o health tank 2>/dev/null || echo none)"
+  '';
+
+  dispatch = pkgs.writeShellScript "reboot-trigger-dispatch" ''
+    set -u
+    cmd="''${SSH_ORIGINAL_COMMAND:-}"
+    case "$cmd" in
+      status) exec sudo ${statusScript} ;;
+      reboot) exec sudo ${systemctl} reboot ;;
+      *) echo "reboot-trigger: rejected request '$cmd'" >&2; exit 2 ;;
+    esac
+  '';
+in
+{
+  options.manamesh.rebootTrigger = {
+    enable = lib.mkEnableOption "the press's status/reboot SSH lane (points 5.6–5.7, [[update-one-press]])";
+
+    authorizedKey = lib.mkOption {
+      type = lib.types.str;
+      description = ''
+        msa2's reboot-trigger PUBLIC key (private half: sops,
+        secrets/hosts/msa2-reboot.yaml, read by hosts/msa2/update-press.nix).
+      '';
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    users.users.reboottrigger = {
+      isNormalUser = true;
+      description = "msa2-driven press reboot/status trigger ([[update-one-press]] MR 2)";
+      shell = pkgs.bash; # sshd runs the forced command via the login shell
+      openssh.authorizedKeys.keys = [
+        # restrict = no pty/X11/agent/port-forwarding; command= overrides the client's request.
+        ''restrict,command="${dispatch}" ${cfg.authorizedKey}''
+      ];
+    };
+
+    # Scoped sudo: exactly the status read and the reboot, nothing else.
+    security.sudo.extraRules = [{
+      users = [ "reboottrigger" ];
+      commands = [
+        { command = "${statusScript}"; options = [ "NOPASSWD" ]; }
+        { command = "${systemctl} reboot"; options = [ "NOPASSWD" ]; }
+      ];
+    }];
+  };
+}

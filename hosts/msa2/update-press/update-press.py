@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
-"""manamesh-update.service — the one-press update job, points 0-4 ([[update-one-press]]).
+"""manamesh-update.service — the one-press update job ([[update-one-press]]).
 
-MR 1 of the arc: press -> one commit -> gated -> merged -> deploy advanced. The
-orchestration ladder (points 5-6: stop/backup/reboot waves) is MR 2; this version's
-landing rides the normal deploy machinery, so it costs no downtime and needs no reboot.
+MR 1 built points 0-4 (press -> one commit -> gated -> merged -> deploy advanced);
+MR 2 adds the orchestration ladder (stage-only landings, points 5-6) and the
+post-reboot resume tail (`--resume`, run by manamesh-update-resume.service at boot).
 
 The sequence this implements, in the task file's easy words:
 
-    0  preflight   kopia reachable? forge reachable?     -> else cancel + ntfy the reason
-    1  press       systemctl start (the hub button is MR 3; until then, by hand)
-    2  resolve     nix flake update -> one MR   (prefetch pass: 0 pullImage sets today)
-    3  gate        poll the MR pipeline                   -> red: cancel, MR left open
-    4  merge       sha-pinned squash merge -> wait for `deploy` to advance -> receipt
+    0    preflight   kopia reachable? forge reachable?   -> else cancel + ntfy the reason
+    1    press       systemctl start (the hub button is MR 3; until then, by hand)
+    2    resolve     nix flake update -> one MR  (prefetch pass: 0 pullImage sets today)
+    3    gate        poll the MR pipeline                 -> red: cancel, MR left open
+    4    merge       sha-pinned squash merge (the squash message carries the stage-only
+                     marker) -> deploy advances -> every wave host STAGES via `boot`,
+                     nothing activates (modules/deploy-pull.nix reads the marker)
+    5.1  wallpi      SKIPPED in v1 — harmonia holds no Pi artifacts yet
+    5.2  stop pods   everything but the hub and ntfy (the wall + the pager stay up)
+    5.3  ntfy        kopia-backup-ntfy: stop -> snapshot -> its own trap restarts it
+    5.4  backup all  every other kopia job, 1-min stagger, WAIT for all
+    5.5  forgepi     SKIPPED in v1 — same reason as 5.1
+    5.6  nas         reboot -> back on the staged generation, pool ONLINE
+    5.7  kopia       reboot -> back on the staged generation, pool ONLINE
+    5.8  msa2        reboots itself; the resume tail picks up at boot
+    6    resume      finalize -> pods autostart -> Gatus drains green -> receipt
 
 Every exit path writes WHICH point it exited at and why into the state file (the
 CLAUDE.md which-exit rule) — hoststats relays that file to the hub, and the unit's own
@@ -57,11 +68,35 @@ NTFY_TOPIC = os.environ.get("NTFY_TOPIC", "https://ntfy.manamesh.org/manamesh-up
 KOPIA_SERVER = os.environ.get("KOPIA_SERVER", "https://100.94.4.51:51515")
 BRANCH = "press/update"
 
+# --- the orchestration ladder's contract (MR 2; set by hosts/msa2/update-press.nix) ---
+# The marker is read from the SAME deployPull option the apply script greps — writer
+# and reader cannot drift (modules/deploy-pull.nix `pressStageMarker`).
+PRESS_MARKER = os.environ.get("PRESS_MARKER", "Manamesh-Press: stage-only")
+# Pod units to stop at 5.2 — baked at EVAL from config.manamesh.pods (hub + ntfy
+# excluded there), never a runtime glob: oneshot+RemainAfterExit units report zero
+# `running` on a healthy msa2 (docs/runbook-reboot-round.md's measurement trap).
+POD_STOP_UNITS = os.environ.get("POD_STOP_UNITS", "").split()
+# Backup job names for 5.4 (everything except ntfy, which is point 5.3's own step).
+BACKUP_JOBS = sorted(os.environ.get("BACKUP_JOBS", "").split())
+REBOOT_KEY_FILE = os.environ.get("REBOOT_KEY_FILE", "/run/secrets/reboot_trigger_key")
+NAS_ADDR = os.environ.get("NAS_ADDR", "100.94.1.94")
+# kopia's box = the kopia repo server's box; one pin, parsed from KOPIA_SERVER.
+KOPIA_ADDR = urllib.parse.urlparse(KOPIA_SERVER).hostname or "100.94.4.51"
+DEPLOY_STATE_DIR = os.environ.get("DEPLOY_STATE_DIR", "/var/lib/manamesh/state")
+GATUS_API = os.environ.get("GATUS_API", "http://100.94.131.135:8080/api/v1")
+
 GATE_POLL_S, GATE_MAX_S = 20, 45 * 60
 DEPLOY_POLL_S, DEPLOY_MAX_S = 15, 20 * 60
+STAGE_POLL_S, STAGE_MAX_S = 30, 60 * 60
+BACKUP_POLL_S, BACKUP_MAX_S = 30, 90 * 60
+WAVE_POLL_S, WAVE_MAX_S = 15, 20 * 60
+RESUME_FINALIZE_MAX_S = 25 * 60
+RESUME_PODS_MAX_S = 20 * 60
+RESUME_GATUS_MAX_S = 30 * 60
 
 _state = {"schema": "update-press/v1", "started": None, "updated": None,
-          "point": None, "points": {}, "verdict": None, "detail": "", "mr": None}
+          "point": None, "points": {}, "verdict": None, "detail": "", "mr": None,
+          "landed": None}
 
 
 def _now() -> str:
@@ -226,10 +261,18 @@ def watch_gate(token: str, iid: int) -> str:
     red("3-gate", "gate did not conclude within %d min" % (GATE_MAX_S // 60))
 
 
-def merge(token: str, iid: int, head_sha: str) -> str:
+def squash_message(title: str) -> str:
+    """The squash commit's message carries the stage-only marker as its own line —
+    modules/deploy-pull.nix greps for it (grep -qFx) and stages the landing via
+    `boot` on every host, so nothing activates before the run's backups."""
+    return "%s\n\n%s\n" % (title, PRESS_MARKER)
+
+
+def merge(token: str, iid: int, head_sha: str, title: str) -> str:
     """sha-pinned squash merge (race-safe against a moved branch — the CLAUDE.md
     lesson). Retries ONLY GitLab's not-yet-mergeable 405/406 window."""
-    payload = {"sha": head_sha, "squash": True, "should_remove_source_branch": True}
+    payload = {"sha": head_sha, "squash": True, "should_remove_source_branch": True,
+               "squash_commit_message": squash_message(title)}
     for attempt in range(5):
         try:
             _api("/merge_requests/%d/merge" % iid, token, data=payload, method="PUT")
@@ -256,6 +299,297 @@ def watch_deploy(token: str, landed_sha: str):
     red("4-merge", "merged %s but `deploy` did not advance within %d min — the main "
         "gate may be red (deploys PAUSED, ADR-0070 §7)"
         % (landed_sha[:8], DEPLOY_MAX_S // 60))
+
+
+# --- the orchestration ladder: points 5.1-5.8 (MR 2) -----------------------------
+
+def _sctl(*args) -> subprocess.CompletedProcess:
+    return subprocess.run(["systemctl", *args], capture_output=True, text=True)
+
+
+def run_ssh(addr: str, cmd: str, timeout: int = 30):
+    """One reboot-lane call (forced command on nas/kopia: `status` or `reboot`).
+    Host keys are pinned in /etc/ssh/ssh_known_hosts (programs.ssh.knownHosts)."""
+    try:
+        p = subprocess.run(
+            ["ssh", "-i", REBOOT_KEY_FILE, "-o", "IdentitiesOnly=yes",
+             "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",
+             "-o", "ConnectTimeout=10", "reboottrigger@%s" % addr, cmd],
+            capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired:
+        return 255, "", "ssh timed out after %ds" % timeout
+
+
+def parse_status(out: str) -> dict:
+    """key=value lines from modules/reboot-trigger.nix's status script."""
+    d = {}
+    for line in out.splitlines():
+        if "=" in line:
+            k, _, v = line.partition("=")
+            d[k.strip()] = v.strip()
+    return d
+
+
+def local_deploy_state() -> dict:
+    d = {}
+    for k in ("staged", "staged_top", "applied"):
+        try:
+            with open(os.path.join(DEPLOY_STATE_DIR, k)) as f:
+                d[k] = f.read().strip()
+        except OSError:
+            d[k] = ""
+    return d
+
+
+def wait_staged(landed: str) -> dict:
+    """Point 4's tail: every wave host has STAGED the landing — never activated it.
+    Returns each host's staged toplevel path (captured BEFORE any reboot, so `back`
+    at 5.6-5.8 is `booted == this value`, a measured claim). A host showing the
+    landing as APPLIED means the stage-only marker did not hold: red loudly and
+    stop before any pod stop or reboot — that failure mode must never be silent
+    (the replacement-signal rule: this run replaces live-switching)."""
+    hosts = {"msa2": None, "nas": NAS_ADDR, "kopia": KOPIA_ADDR}
+    staged_top: dict = {}
+    pending = dict(hosts)
+    deadline = time.monotonic() + STAGE_MAX_S
+    while pending and time.monotonic() < deadline:
+        for h, addr in sorted(pending.items()):
+            if addr is None:
+                st = local_deploy_state()
+            else:
+                rc, out, _err = run_ssh(addr, "status")
+                if rc != 0:
+                    continue  # host mid-splay/mid-build; the deadline bounds this
+                st = parse_status(out)
+            if st.get("applied") == landed:
+                red("4-staged", "%s LIVE-SWITCHED %s — the stage-only marker did not "
+                    "hold; stopping before any pod stop or reboot" % (h, landed[:8]))
+            if st.get("staged") == landed and st.get("staged_top"):
+                staged_top[h] = st["staged_top"]
+                del pending[h]
+        if pending:
+            write_state("4-staged", "waiting for %s to stage %s"
+                        % (",".join(sorted(pending)), landed[:8]))
+            time.sleep(STAGE_POLL_S)
+    if pending:
+        red("4-staged", "%s did not stage %s within %d min"
+            % (",".join(sorted(pending)), landed[:8], STAGE_MAX_S // 60))
+    return staged_top
+
+
+def stop_pods():
+    """5.2: stop every pod but the hub (the wall) and ntfy (the pager — its stop
+    belongs to 5.3's backup unit, whose trap restarts it). An absent unit is
+    off-mode/disabled — a cold tree, fine (ADR-0045)."""
+    write_state("5.2-stop-pods", "stopping %d pod units (hub + ntfy stay up)"
+                % len(POD_STOP_UNITS))
+    fails = []
+    for u in POD_STOP_UNITS:
+        if _sctl("cat", u).returncode != 0:
+            continue
+        if _sctl("stop", u).returncode != 0:
+            fails.append(u)
+    if fails:
+        red("5.2-stop-pods", "failed to stop: %s" % " ".join(fails))
+    if _sctl("is-active", "--quiet", "manamesh-pod-hub.service").returncode != 0:
+        red("5.2-stop-pods", "hub pod not active after the stop pass — the wall "
+            "would go dark for the whole run")
+
+
+def ntfy_backup():
+    """5.3: kopia-backup-ntfy owns the stop -> snapshot -> restart-via-trap window;
+    ntfy was deliberately NOT stopped at 5.2, so the trap sees it active and
+    restarts it — pages flow for the rest of the run."""
+    write_state("5.3-ntfy-backup", "kopia-backup-ntfy: stop -> snapshot -> start")
+    p = _sctl("start", "--wait", "kopia-backup-ntfy.service")
+    if p.returncode != 0:
+        red("5.3-ntfy-backup", "kopia-backup-ntfy FAILED (rc=%d) — "
+            "journalctl -u kopia-backup-ntfy" % p.returncode)
+    if _sctl("is-active", "--quiet", "manamesh-pod-ntfy.service").returncode != 0:
+        red("5.3-ntfy-backup", "ntfy pod not active after its backup window")
+
+
+def backup_all():
+    """5.4: every other kopia job — one start per minute (Daniel: overlap fine),
+    then WAIT for all; any failure reds the run with the job named."""
+    units = ["kopia-backup-%s.service" % j for j in BACKUP_JOBS]
+    for i, u in enumerate(units):
+        write_state("5.4-backup-all", "starting %s (%d/%d, 1-min stagger)"
+                    % (u, i + 1, len(units)))
+        if _sctl("start", "--no-block", u).returncode != 0:
+            red("5.4-backup-all", "could not enqueue %s" % u)
+        if i < len(units) - 1:
+            time.sleep(60)
+    deadline = time.monotonic() + BACKUP_MAX_S
+    while time.monotonic() < deadline:
+        running = [u for u in units
+                   if _sctl("is-active", u).stdout.strip() in ("active", "activating")]
+        if not running:
+            break
+        write_state("5.4-backup-all", "waiting on %d: %s" % (len(running), " ".join(
+            u.removeprefix("kopia-backup-").removesuffix(".service") for u in running)))
+        time.sleep(BACKUP_POLL_S)
+    else:
+        red("5.4-backup-all", "backups still running after %d min" % (BACKUP_MAX_S // 60))
+    failed = [u for u in units if _sctl("is-failed", "--quiet", u).returncode == 0]
+    if failed:
+        red("5.4-backup-all", "backup FAILED: %s — journalctl -u <unit>; run stopped "
+            "before any reboot" % " ".join(failed))
+    write_state("5.4-backup-all", "all %d backups green" % len(units))
+
+
+def wave(point: str, host: str, addr: str, want_top: str):
+    """5.6/5.7: reboot one wave host and watch it RETURN — back means booted into
+    the toplevel it had staged (captured at 4-staged) with its tank pool ONLINE."""
+    write_state(point, "%s: reboot -> watch it return" % host)
+    rc, _out, err = run_ssh(addr, "reboot")
+    if rc == 2:
+        red(point, "%s rejected the reboot request: %s" % (host, err.strip()))
+    # any other nonzero is the connection dropping as the box goes down — expected
+    time.sleep(15)
+    deadline = time.monotonic() + WAVE_MAX_S
+    while time.monotonic() < deadline:
+        rc, out, _err = run_ssh(addr, "status")
+        if rc == 0:
+            st = parse_status(out)
+            booted = st.get("booted", "")
+            if booted == want_top and st.get("pool") == "ONLINE":
+                write_state(point, "%s back: staged generation booted, pool ONLINE" % host)
+                return
+            if booted and booted != want_top:
+                red(point, "%s booted %s but the staged generation was %s — bad boot "
+                    "or rollback; STOPPED in place (attended recovery, see the task "
+                    "file's red table)" % (host, booted, want_top))
+        time.sleep(WAVE_POLL_S)
+    red(point, "%s did not return within %d min — STOPPED in place; console may be "
+        "needed" % (host, WAVE_MAX_S // 60))
+
+
+def orchestrate(landed: str):
+    """Points 5.1-5.8. Serial, every step named in state (hoststats relays it),
+    ntfy at the moments the wall cannot show."""
+    for u in ("manamesh-pod-hub.service", "manamesh-pod-ntfy.service"):
+        if u in POD_STOP_UNITS:
+            red("5-config", "%s is in POD_STOP_UNITS — the eval-side exclusion "
+                "broke; refusing to run the ladder" % u)
+    staged_top = wait_staged(landed)
+    ntfy("update run: %s staged on msa2+nas+kopia, nothing activated. Starting the "
+         "ladder: pods stop, backups, reboot waves. Gatus red storm expected and "
+         "accepted (no mute — Daniel 2026-08-18)." % landed[:8])
+    write_state("5.1-wallpi", "SKIPPED — harmonia holds no wallpi artifacts yet, a "
+                "poke would mean a Pi compiling ([[pi-nixcache-consumers]]); v1 waves "
+                "are nas/kopia/msa2")
+    stop_pods()
+    ntfy_backup()
+    backup_all()
+    write_state("5.5-forgepi", "SKIPPED — same reason as 5.1 (forgepi is aarch64; "
+                "its artifacts are not in harmonia)")
+    wave("5.6-nas", "nas", NAS_ADDR, staged_top["nas"])
+    wave("5.7-kopia", "kopia", KOPIA_ADDR, staged_top["kopia"])
+    st = local_deploy_state()
+    if st.get("staged") != landed:
+        red("5.8-msa2-reboot", "msa2 no longer staged on %s (deploy state: %r) — "
+            "refusing to reboot" % (landed[:8], st))
+    write_state("5.8-reboot", "msa2 rebooting into the staged generation — "
+                "manamesh-update-resume finishes point 6 after boot")
+    ntfy("update run: msa2 rebooting now (the dashboard gaps here) — the resume "
+         "tail reports point 6 when it's back.")
+    subprocess.run(["systemctl", "reboot"], check=False)
+    time.sleep(600)  # the shutdown takes this unit with it; never reached
+
+
+# --- the resume tail: point 6 (manamesh-update-resume.service, at boot) -----------
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def resume_action(st) -> str:
+    """Pure routing (self-tested): 'noop' | 'resume' | 'died'. Every boot runs the
+    resume unit; only a run parked at 5.8-reboot is continued, and a run caught
+    mid-flight by an UNPLANNED reboot dies LOUDLY — the press unit itself is taken
+    silently by the reboot, so this is that death's only voice."""
+    if not st or st.get("verdict") is not None:
+        return "noop"
+    if st.get("point") == "5.8-reboot":
+        return "resume"
+    if st.get("point"):
+        return "died"
+    return "noop"
+
+
+def gatus_red_endpoints() -> list:
+    with urllib.request.urlopen(urllib.request.Request(
+            GATUS_API + "/endpoints/statuses?page=1&pageSize=100"), timeout=20) as r:
+        eps = json.loads(r.read().decode())
+    reds = []
+    for ep in eps:
+        results = ep.get("results") or []
+        if results and not results[-1].get("success"):  # results are oldest-first
+            reds.append(ep.get("key") or ep.get("name", "?"))
+    return reds
+
+
+def resume():
+    st = load_state()
+    act = resume_action(st)
+    if act == "noop":
+        print("[update-press] resume: no press run parked at reboot — nothing to do")
+        return
+    _state.update(st)  # continue the SAME run's state file, points history intact
+    if act == "died":
+        red(st["point"], "msa2 rebooted while the run was at %s — the run is dead; "
+            "investigate before pressing again" % st["point"])
+    landed = st.get("landed") or ""
+    write_state("6-finalize", "msa2 back — poking deploy-pull to finalize %s" % landed[:8])
+    deadline = time.monotonic() + RESUME_FINALIZE_MAX_S
+    while time.monotonic() < deadline:
+        _sctl("start", "manamesh-deploy-pull.service")  # blocks through the apply
+        if local_deploy_state().get("applied") == landed:
+            break
+        time.sleep(60)
+    else:
+        red("6-finalize", "msa2 did not finalize %s within %d min (deploy state: %r)"
+            % (landed[:8], RESUME_FINALIZE_MAX_S // 60, local_deploy_state()))
+    write_state("6-pods", "waiting for pods to autostart (deliberately-off stays off)")
+    deadline = time.monotonic() + RESUME_PODS_MAX_S
+    while time.monotonic() < deadline:
+        failed = _sctl("list-units", "--state=failed", "--plain", "--no-legend",
+                       "manamesh-pod-*").stdout.strip()
+        if failed:
+            red("6-pods", "pod unit(s) FAILED after the reboot: %s" % failed)
+        starting = _sctl("list-units", "--state=activating", "--plain", "--no-legend",
+                         "manamesh-pod-*").stdout.strip()
+        hub_up = _sctl("is-active", "--quiet", "manamesh-pod-hub.service").returncode == 0
+        ntfy_up = _sctl("is-active", "--quiet", "manamesh-pod-ntfy.service").returncode == 0
+        if not starting and hub_up and ntfy_up:
+            break
+        time.sleep(20)
+    else:
+        red("6-pods", "pods still starting after %d min" % (RESUME_PODS_MAX_S // 60))
+    write_state("6-gatus", "pods up — waiting for Gatus to drain green")
+    deadline = time.monotonic() + RESUME_GATUS_MAX_S
+    reds = ["not-yet-queried"]
+    while time.monotonic() < deadline:
+        try:
+            reds = gatus_red_endpoints()
+        except Exception as e:  # noqa: BLE001 — the read is retried to the deadline
+            reds = ["gatus-unreachable: %s" % e]
+        if not reds:
+            break
+        write_state("6-gatus", "still red: %s" % ", ".join(sorted(map(str, reds))[:12]))
+        time.sleep(30)
+    if reds:
+        red("6-gatus", "estate not green within %d min — still red: %s"
+            % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
+    write_state("6-done", "estate green — run complete", verdict="green")
+    ntfy("update COMPLETE: %s activated estate-wide — backups taken, nas/kopia/msa2 "
+         "rebooted, pods up, Gatus green. %s" % (landed[:8], st.get("mr") or ""))
 
 
 # --- self-test -------------------------------------------------------------------
@@ -356,19 +690,41 @@ def _self_test():
 
     urllib.request.urlopen = _capture
     try:
-        merge("tok", 7, "h" * 40)
+        merge("tok", 7, "h" * 40, "press: flake.lock — nixpkgs")
     finally:
         urllib.request.urlopen = real_urlopen
     check("merge is sha-pinned", sent.get("sha"), "h" * 40)
     check("merge squashes", sent.get("squash"), True)
+    # The marker must be its OWN LINE — deploy-pull matches with grep -qFx, so a
+    # marker glued to other text would silently live-switch the landing mid-backup.
+    check("squash message carries the marker as its own line",
+          PRESS_MARKER in sent.get("squash_commit_message", "").splitlines(), True)
+
+    # The reboot lane's status contract (modules/reboot-trigger.nix).
+    check("parse_status", parse_status(
+        "booted=/nix/store/aaa\nstaged=abc123\nstaged_top=/nix/store/bbb\n"
+        "applied=\npool=ONLINE\n"),
+        {"booted": "/nix/store/aaa", "staged": "abc123",
+         "staged_top": "/nix/store/bbb", "applied": "", "pool": "ONLINE"})
+
+    # The resume tail's routing — every boot runs it, so 'noop' must be the default
+    # and a mid-flight death must be 'died', never quiet.
+    check("resume: concluded run is a no-op",
+          resume_action({"point": "6-done", "verdict": "green"}), "noop")
+    check("resume: no state file is a no-op", resume_action(None), "noop")
+    check("resume: parked at 5.8 resumes",
+          resume_action({"point": "5.8-reboot", "verdict": None}), "resume")
+    check("resume: mid-flight death is loud",
+          resume_action({"point": "5.4-backup-all", "verdict": None}), "died")
 
     if fails:
-        print("update-press self-test: FAILED %d of 7" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 13" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 7/7 — title parsing, error-body surfacing, "
-          "no-retry-on-401, sha-pinned squash merge")
+    print("update-press self-test: 13/13 — title parsing, error-body surfacing, "
+          "no-retry-on-401, sha-pinned squash merge + stage-only marker, status "
+          "parsing, resume routing")
 
 
 # --- main ------------------------------------------------------------------------
@@ -377,6 +733,8 @@ def main():
     if "--self-test" in sys.argv:
         return _self_test()
     _self_test()  # always-on: prove the teeth before trusting them
+    if "--resume" in sys.argv:
+        return resume()  # point 6, run by manamesh-update-resume.service at boot
 
     global WORK_DIR, STATE_FILE
     dry = "--dry-run" in sys.argv
@@ -421,8 +779,9 @@ def main():
         "in the arc claims its points). Opened by `manamesh-update.service` on msa2.",
         "", "```", summary, "```", "",
         "v1 scope: flake inputs only — 0 `pullImage` sets are declared yet, and the "
-        "press never writes compose lines (ADR-0075). The landing rides the normal "
-        "deploy machinery; the orchestration ladder (points 5–6) is MR 2.",
+        "press never writes compose lines (ADR-0075). The squash commit carries the "
+        "stage-only marker: hosts STAGE this landing (`boot`, nothing activates) and "
+        "the press's ladder (backups, then reboot waves nas→kopia→msa2) activates it.",
     ])
     _git("config", "user.name", "manamesh update-press")
     _git("config", "user.email", "update-press@manamesh.org")
@@ -435,12 +794,14 @@ def main():
 
     head_sha = watch_gate(token, iid)
     write_state("4-merge", "gate green — merging %s" % head_sha[:8])
-    landed = merge(token, iid, head_sha)
+    landed = merge(token, iid, head_sha, title)
+    _state["landed"] = landed
     watch_deploy(token, landed)
 
-    write_state("4-merge", "landed %s, deploy advanced" % landed[:8], verdict="green")
-    ntfy("update landed: %s (%s) — deploy advanced, hosts converge on the poke. "
-         "v1: no orchestration; points 5-6 arrive with MR 2." % (title, landed[:8]))
+    write_state("4-merge", "landed %s, deploy advanced — hosts STAGE it (stage-only "
+                "marker; nothing activates before the backups)" % landed[:8])
+    orchestrate(landed)  # points 5.1-5.8; ends in msa2's own reboot — the resume
+    #                      tail (--resume, at boot) finishes point 6 and the receipt
 
 
 if __name__ == "__main__":

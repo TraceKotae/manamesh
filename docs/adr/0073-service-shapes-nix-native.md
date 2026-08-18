@@ -260,3 +260,32 @@ not a risk this estate carries.
 
 Deleting the old machinery in the same change is the rule most likely to be skipped and the
 one that matters most: a service running in two shapes at once is worse than either.
+
+## Amendment (2026-08-18): the run's routine, redesigned with Daniel
+
+The design round of 2026-08-18 replaced this ADR's run description with the **easy-words
+sequence 0–6 in [[update-one-press]]** — that task file is now the sequence's canonical
+home (every MR in the arc claims points by number), and this amendment records only the
+deltas from what is written above:
+
+- **wallpi goes first**, before the stop/backup window — the aarch64 canary, and the wall
+  then keeps showing the dashboard for the rest of the run.
+- **ntfy is stopped, snapshotted and restarted first** (its own kopia job, new in
+  `modules/backup-jobs.nix`) rather than snapshotted while up — then pages flow for the
+  rest of the run. Its backup-exempt status is revoked.
+- **Merge happens before the backups, safely**: press landings carry a stage-only marker
+  in the squash commit message, and `modules/deploy-pull.nix` stages them via
+  `nixos-rebuild boot` on every host — nothing activates until the ladder's reboots. This
+  is the interim form of "always `boot`, never `switch`" above: non-press landings keep
+  live-switch + ADR-0021 kernel staging until the full cutover.
+- **No Gatus mute** — the red storm during the run is accepted (the "decision, not a
+  discovery" above is decided). **No dedicated dead-man row**: a dead run is a failed
+  unit → the health publisher reds `hosts_msa2`; a dead msa2 is the existing heartbeat.
+  The condition that makes this sound: every phase, including the post-reboot resume
+  tail, is a real unit whose failure is fatal.
+- **kopia does not sleep** — the idle-shutdown watcher never shipped; the RTC-wake
+  machinery that pre-armed for it (`hosts/kopia/power.nix`) is removed. Rule 12's v1
+  form is "the kopia repo answers TCP", checked at point 0.
+- **v1 waves are nas → kopia → msa2 only.** The Pis join the ladder when harmonia holds
+  their artifacts ([[pi-nixcache-consumers]] / [[pi-nixpkgs-decouple]]); until then the
+  wallpi/forgepi points are visible SKIPs in the run's state, never silent omissions.

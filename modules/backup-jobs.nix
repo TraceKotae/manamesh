@@ -67,6 +67,14 @@
         forge = { forgepiPaths = [ "/var/lib/gitlab" ]; at = "03:08"; };
         # msa2-only:
         craig = { msa2Paths = [ "/var/lib/craig" ]; at = "03:50"; };
+        # ntfy (the pager): cache.db + user.db under /var/lib/ntfy. Was backup-EXEMPT
+        # ("rolling 12h buffer") until the one-press design round (Daniel, 2026-08-18,
+        # [[update-one-press]] point 5.3): the press stops every pod for its backup
+        # window, and ntfy must be captured then RESTARTED FIRST so pages flow for the
+        # rest of the run — which needs this unit to exist. The nightly slot rides along:
+        # tiny tree, stop -> snapshot -> start in seconds. 03:24 UTC — a free early-window
+        # gap, clear of the ~03:30/04:00 WAN-drop windows (the vaultwarden rationale).
+        ntfy = { msa2Paths = [ "/var/lib/ntfy" ]; at = "03:24"; };
         # foundry: two worlds = two distinct sources (per-instance restore); only the
         # ENABLED instance's pod is stopped (computed in hosts/msa2/backups.nix), the
         # disabled world's tree is cold and snapshots trivially.
