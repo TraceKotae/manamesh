@@ -957,6 +957,22 @@ resource "netbird_policy" "srv_acc_agendactl_tcp" {
   }
 }
 
+# The update button ([[update-one-press]] MR 3): hub nginx (bearer injected
+# server-side) + the Pi's tokenless /healthz pull -> update-control on msa2's wt0.
+resource "netbird_policy" "srv_acc_updatectl_tcp" {
+  name    = "srv_acc_updatectl_tcp"
+  enabled = true
+  rule {
+    name          = "update-control-api"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8722"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_updatectl.id]
+    destinations  = [netbird_group.host_msa2.id]
+  }
+}
+
 # srv_acc_ntfy -> scar_ntfy:443 — machine-published ntfy pushes (first: kestra's games-reaper
 # announcing autonomous stops, ADR-0045 cycle 3). Machine-to-machine, no posture (ADR-0013);
 # the human subscription path stays acc_ntfy above.

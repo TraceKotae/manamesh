@@ -1,0 +1,13 @@
+# Rendered once at container start by the stock nginx image entrypoint (envsubst over
+# /etc/nginx/templates/*.template into /etc/nginx/conf.d/) — the agenda-token twin;
+# that file carries the full rationale (only these one-liners go through envsubst,
+# never the main nginx.conf).
+#
+# Included by the single /api/update/press location. The BROWSER never holds a
+# credential: the bearer opens exactly one verb on update-control ([[update-one-press]]
+# MR 3) — `systemctl start manamesh-update`, the same press a hand-run is.
+#
+# NOTE: the token must not contain a literal dollar sign — nginx would try to expand it
+# in the rendered string. Ours is url-safe random (sops app/hub/secrets-update.yaml
+# update_control_token), same shape as the agenda/games tokens.
+proxy_set_header Authorization "Bearer ${UPDATE_CTL_TOKEN}";

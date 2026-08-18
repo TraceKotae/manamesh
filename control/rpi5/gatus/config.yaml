@@ -497,6 +497,21 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # update-control — the hub's update button on msa2's wt0 ([[update-one-press]] MR 3).
+  # The agenda-control rationale verbatim: without this probe a dead daemon is INVISIBLE —
+  # the wall's press button simply stops working and nothing says so. /healthz is
+  # tokenless (a probe must not carry the action credential); the Pi reaches :8722 via
+  # srv_acc_updatectl (peers-managed).
+  - name: update-control
+    group: services
+    url: "http://100.94.12.253:8722/healthz"
+    interval: 2m
+    conditions:
+      - "[STATUS] == 200"
+    alerts:
+      - type: email
+      - type: ntfy
+
   # nixcache — the estate nix binary cache, harmonia on msa2's host :5000 (ADR-0060). S2S
   # host service, no vhost -> IP probe (the games-control precedent); grant
   # srv_acc_monitor_nixcache_tcp. /nix-cache-info is harmonia's unauthenticated identity

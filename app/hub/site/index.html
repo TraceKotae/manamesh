@@ -136,10 +136,16 @@
       <section class="card" id="card-ledger">
         <h2 class="legend">the ledger</h2>
         <div class="delivery" id="ledger-rows"></div>
-        <!-- Static stub where the train row and its start button lived
-             (retire-renovate-and-train, 2026-08-18): the one-press update job
-             replaces them (ADR-0073, docs/tasks/update-one-press.md). -->
-        <p class="facts">updates: machinery retired 2026-08-18 — one-press job coming (ADR-0073)</p>
+        <!-- The update press ([[update-one-press]] MR 3), where the train row lived.
+             Idle: the last run's verdict + the two-tap press (this is not a
+             tap-by-accident action — it stops every pod and reboots the estate).
+             Running: the live ladder straight from /api/host's update_press relay
+             (the run's own state file, 5 s poll). The POST goes through nginx's
+             second write route; the bearer never reaches the browser. -->
+        <h3 class="sublegend">update</h3>
+        <div class="delivery" id="update-rows"></div>
+        <p class="facts" id="update-note">&nbsp;</p>
+        <button class="press" type="button" id="update-press">press update</button>
         <p class="facts hidden" id="disk-notes">&nbsp;</p>
         <p class="facts" id="backup-note">&nbsp;</p>
       </section>

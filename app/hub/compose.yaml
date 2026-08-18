@@ -50,9 +50,13 @@ services:
       # config/agenda-token.part.template with it at container start. Needs BOTH halves:
       # the services.nix template AND this passthrough (the obsidianai lesson).
       AGENDA_CTL_TOKEN: ${AGENDA_CTL_TOKEN:?set AGENDA_CTL_TOKEN (sops -> EnvironmentFile in services.nix)}
+      # The update press's bearer ([[update-one-press]] MR 3) — opens exactly one verb
+      # on msa2's update-control (:8722). Same both-halves rule as above.
+      UPDATE_CTL_TOKEN: ${UPDATE_CTL_TOKEN:?set UPDATE_CTL_TOKEN (sops -> EnvironmentFile in services.nix)}
     volumes:
       - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./config/agenda-token.part.template:/etc/nginx/templates/agenda-token.part.template:ro
+      - ./config/update-token.part.template:/etc/nginx/templates/update-token.part.template:ro
       - ./site:/srv/site:ro              # the home screen + framed pages, no build step
       - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
       # The data cards' file-contracts — host timers write them, this pod only reads.

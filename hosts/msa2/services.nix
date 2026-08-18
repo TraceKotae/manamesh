@@ -1507,6 +1507,7 @@
   # `environment:` passthrough — or the envsubst finds nothing.
   sops.templates."hub-app.env".content = ''
     AGENDA_CTL_TOKEN=${config.sops.placeholder."agenda_control_token"}
+    UPDATE_CTL_TOKEN=${config.sops.placeholder."update_control_token"}
   '';
 
   manamesh.pods.hub = {

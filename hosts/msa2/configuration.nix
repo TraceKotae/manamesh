@@ -37,7 +37,8 @@
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
     ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
-    ./update-press.nix # manamesh-update.service: the one-press update job, points 0-4 ([[update-one-press]])
+    ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
+    ./update-control.nix # the hub's update button -> systemctl start manamesh-update (MR 3)
   ];
 
   # A pod's paths are the internet and the mesh ports NetBird grants it; the LAN in
@@ -146,6 +147,7 @@
   # -> one commit -> gated -> merged -> deploy advanced. Button-started only; the timer
   # waits on boot-counting.
   manamesh.updatePress.enable = true;
+  manamesh.updateControl.enable = true;
 
   # aarch64 build bench (ADR-0074): the estate's two Pis could only ever use derivations
   # SOMEONE ELSE had already built — no override, no wrapper, no patch, however cheap.

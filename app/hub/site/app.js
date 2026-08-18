@@ -1089,6 +1089,84 @@ function renderLedger(d, m) {
     cls: mrs ? "" : "warn" });
 }
 
+// ---------------------------------------------------------------- the update press
+//
+// [[update-one-press]] MR 3 — the wall half of the button. State is /api/host's
+// update_press relay (the run's OWN state file, so the wall shows exactly what the
+// run says about itself); liveness is the units relay (a run parked at 5.8-reboot has
+// a null verdict but no active unit — still "running" to a human, msa2 is mid-reboot).
+// The POST carries no credential: nginx injects the bearer server-side and the daemon
+// answers 409 while a run is in flight, so a double-tap cannot stack runs.
+function renderUpdate(d) {
+  const box = $("update-rows");
+  const note = $("update-note");
+  const btn = $("update-press");
+  const up = d.update_press;
+  const units = d.units ?? {};
+  const busy = ["active", "activating"].includes(units.update_press)
+    || ["active", "activating"].includes(units.update_press_resume)
+    || (up != null && up.verdict == null && up.point != null);
+  box.textContent = "";
+  if (up == null) {
+    note.textContent = "no run recorded on this generation";
+  } else if (busy) {
+    // The live ladder: the state file's points in write order, the current one last.
+    const pts = Object.entries(up.points ?? {});
+    for (const [pt, detail] of pts) {
+      const cur = pt === up.point;
+      delivRow(box, { label: pt,
+        value: cur ? String(detail).slice(0, 80) : "✓",
+        cls: cur && up.verdict === "red" ? "bad" : "", pulse: cur && up.verdict == null });
+    }
+    note.textContent = `run started ${agoStr(up.started)} — expect a red storm (accepted)`;
+  } else {
+    const cls = up.verdict === "green" ? "" : up.verdict === "cancelled" ? "warn" : "bad";
+    delivRow(box, { label: "last run",
+      value: `${up.verdict} · ${up.point ?? "?"}`,
+      note: agoStr(up.updated), cls });
+    note.textContent = String(up.detail ?? "").slice(0, 90) || " ";
+  }
+  btn.classList.toggle("hidden", busy);
+}
+
+// Two-tap confirm, self-disarming: the first tap arms for 5 s and says so; only a
+// second tap inside the window fires. The verdict (202 pressed / 409 refused, with
+// the daemon's reason) shows on the button itself, then the label resets — the
+// ladder above takes over as the run's real narration within one 5 s poll.
+let pressArmedUntil = 0;
+
+function wireUpdatePress() {
+  const btn = $("update-press");
+  btn.addEventListener("click", async () => {
+    if (Date.now() > pressArmedUntil) {
+      pressArmedUntil = Date.now() + 5000;
+      btn.textContent = "really? tap again";
+      btn.classList.add("armed");
+      setTimeout(() => {
+        if (Date.now() > pressArmedUntil) {
+          btn.textContent = "press update";
+          btn.classList.remove("armed");
+        }
+      }, 5200);
+      return;
+    }
+    pressArmedUntil = 0;
+    btn.classList.remove("armed");
+    btn.disabled = true;
+    btn.textContent = "pressing…";
+    let label;
+    try {
+      const r = await fetch("/api/update/press", { method: "POST", cache: "no-store" });
+      const body = await r.json().catch(() => ({}));
+      label = r.status === 202 ? "pressed ✓" : String(body.error ?? `refused (${r.status})`).slice(0, 60);
+    } catch {
+      label = "unreachable";
+    }
+    btn.textContent = label;
+    setTimeout(() => { btn.textContent = "press update"; btn.disabled = false; }, 4000);
+  });
+}
+
 // Attention lives in the activity column: the delivery's standing debts, capped,
 // counted, self-erasing.
 function renderAttention(exceptions) {
@@ -1243,6 +1321,7 @@ async function pollHost() {
     setAge(["card-forge", "card-activity"], "work-age", d.collected_at, 30);
     renderForge(model);
     renderLedger(d, model);
+    renderUpdate(d);
     renderAttention(model.exceptions);
     const work = jobRows(d);
     renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
@@ -1471,6 +1550,7 @@ buildDials();
 tickClock();
 setInterval(tickClock, 1000);
 
+wireUpdatePress();
 drive(pollHost, 5_000);
 drive(pollOmada, 30_000);
 drive(pollEstate, 60_000);

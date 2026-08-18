@@ -527,6 +527,19 @@ html.nocursor, html.nocursor * { cursor: none; }
 .task.failed { box-shadow: inset 0 0 0 1px var(--alarm); border-radius: 6px; }
 .task.failed .taskwhen { color: var(--alarm); }
 
+/* ── the update press ([[update-one-press]] MR 3) ─────────────────────────────
+   The tick's material (well + engraved rule), sized for a deliberate wall tap.
+   Arming is a STATE the button wears (alarm-colored rule + label swap in app.js):
+   two taps inside 5 s fire; one stray tap self-disarms and never costs anything. */
+.press { align-self: flex-start; margin-top: 6px; padding: 9px 16px; border: 0;
+         border-radius: 9px; background: var(--well); color: var(--dim);
+         font: 400 13px/1 var(--display); box-shadow: inset 0 0 0 1px var(--rule);
+         cursor: pointer; }
+.press:active { color: var(--ink); }
+.press:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.press.armed { box-shadow: inset 0 0 0 1px var(--alarm); color: var(--ink); }
+.press:disabled { opacity: .5; cursor: default; }
+
 /* ── offline ──────────────────────────────────────────────────────────────── */
 .offline { position: fixed; inset: 0 0 auto 0; z-index: 9; padding: 10px; text-align: center;
            background: var(--alarm); color: #1a0d0b; font-family: var(--legend);
