@@ -59,11 +59,14 @@ Platform choices, verified at pin time:
   NVMe, wallpi's pre-generated ssh host key staged into the root fs before first
   boot (sops decrypts from boot 1 — the nixci `--extra-files` trick, image
   edition). No nixos-anywhere: kexec is broken on Pi kernels.
-- **Self-update free-phase** (`*:09/15 UTC`): wallpi consumes **no** estate cache
-  (msa2's harmonia serves x86_64 paths only — ADR-0060 explicitly not extended),
-  so nixci's :14/15 builder phase-lock doesn't apply; :09 stays clear of the
-  deploy-pull :00/5 herd and nixci's slot. A no-change tick is a bare `git
-  fetch` — no nix eval, negligible CPU.
+- **Self-update free-phase** (`*:09/15 UTC`): opened as *"wallpi consumes no estate
+  cache"* — **retired 2026-08-18** ([[pi-nixcache-consumers]], per the 0074 amendment
+  above): wallpi is now in `srv_acc_nixcache` and carries msa2's harmonia as an extra
+  substituter, for exactly the derivation class no public cache serves. The phase
+  reasoning is moot anyway — the builder is summoned, never polled, since ADR-0060
+  §Revision 2026-08-18, so there is no phase to lock against. :09 still stays clear
+  of the deploy-pull :00/5 herd. A no-change tick is a bare `git fetch` — no nix
+  eval, negligible CPU.
 - **Substitute-only unattended updates**: before switching, the self-update lane
   dry-runs the new toplevel and **refuses** any switch that would locally build
   kernel/toolchain/monster-lib-class derivations or more than trivial config

@@ -894,7 +894,7 @@ resource "netbird_group" "srv_acc_ntfy" {
 # fleet machines whose root nix-daemon substitutes pre-built closures from msa2's harmonia.
 # Machine-to-machine (the fetch is a background root operation with no human at the wheel —
 # a posture-blocked fetch would just silently force a local build), so the srv_acc_ shape,
-# NO posture check. peers-MANAGED (the srv_acc_jellyfin pattern; both members enrolled long
+# NO posture check. peers-MANAGED (the srv_acc_jellyfin pattern; every member enrolled long
 # ago). ⚠ FLEET-OWNED MACHINES ONLY, never friend devices: flake eval copies private repo
 # SOURCE TREES into the store, and harmonia serves the whole store — this grant is read
 # access to the estate's private repos (ADR-0060). New consumers join via
@@ -910,6 +910,8 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.me_nixsurfer.id, # the original motivation: Surface-kernel weeks become downloads (nixsurfer ADR-0020)
     data.netbird_peer.nixmain.id,      # admin verification path (never hairpin-probe from msa2 itself)
     data.netbird_peer.nixci.id,        # 2nd proving lane (2026-07-31): the UNATTENDED machinery — self-update substitutes its own closure, CI flake-checks hit msa2's warm store (closes the ADR-0057 lament)
+    data.netbird_peer.forgepi.id,      # aarch64 consumer (2026-08-18, ADR-0074 / [[pi-nixcache-consumers]]): fetches the estate-stdenv kernel-config class only harmonia serves
+    data.netbird_peer.wallpi.id,       # aarch64 consumer, same — ⚠ this membership CREATES msa2↔wallpi reachability: no other policy pairs them (measured 2026-08-17, wallpi absent from msa2's peer list)
   ])
   lifecycle { create_before_destroy = true }
 }
