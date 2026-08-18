@@ -12,26 +12,22 @@
 stages:
   - test
   - build
-  - pin
 
 # ⭐ EVERY service include below is gated to PUSH pipelines, and that guard is load-bearing
 # rather than tidy (2026-08-13, [[gitlab-pod-lane]]). `rules:changes` has nothing to diff
 # off the push path, so GitLab evaluates it as TRUE — documented for scheduled and tag
 # pipelines, and the same holds for `web`, `api` and `trigger`, which compute no changed-file
 # set either. Without this guard, ANY non-push pipeline on `main` selects every service's
-# test+build+pin job at once: a full-monorepo rebuild storm and a pin MR per service, from
-# one click. That was already live before the canary existed — `ci/diagnostics.yml`'s lane
+# test+build job at once: a full-monorepo rebuild storm from one click. That was already live before the canary existed — `ci/diagnostics.yml`'s lane
 # probes are `web|api`-admitted, so *Run pipeline* on this project would have done it — which
 # is why the fix is the class (the include list) and not just the new job.
 #
 # Consequence to keep in mind when adding a service: a new `app/<svc>/.gitlab-ci.yml` needs
 # the same two-line guard, or its jobs come back on every canary summon.
 include:
-  - local: app/whisper/.gitlab-ci.yml
+  - local: app/dnd-worker/.gitlab-ci.yml
     rules: &push_only
       - if: '$CI_PIPELINE_SOURCE == "push"'
-  - local: app/dnd-worker/.gitlab-ci.yml
-    rules: *push_only
   - local: app/craig/.gitlab-ci.yml
     rules: *push_only
   - local: app/claude/.gitlab-ci.yml

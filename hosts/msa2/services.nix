@@ -301,8 +301,9 @@
   # registry.manamesh.org with a PROJECT DEPLOY TOKEN (read_registry on manamesh/manamesh
   # only — minted + documented in app/gitlab/README.md; registry-only identity, no GitLab
   # login). Rendered as a docker config DIR so that exactly the units which pull custom
-  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (first user:
-  # the whisper pod). Root's ~/.docker stays untouched.
+  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (tts,
+  # claude, claude-usage, craig, nextcloud; whisper left the roster when its image
+  # became store-built — ADR-0075). Root's ~/.docker stays untouched.
   sops.secrets."gitlab_registry_pull_user".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.secrets."gitlab_registry_pull_token".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.templates."docker-registry-config.json" = {
@@ -408,11 +409,12 @@
     '';
   };
 
-  # whisper — Phase 7: the FIRST pipeline-built custom service (ADR-0017/0025) and the
-  # first S2S pod (sidecar + app, NO nginx/DNS/TLS — srv_acc_whisper -> scar_whisper:8000
-  # is the access boundary, WireGuard the encryption). Quality over speed by directive:
-  # float32 large-v3 on 8 pinned physical cores, one job at a time, FIFO queue
-  # (app/whisper/ — compose pins the pipeline-built image by digest).
+  # whisper — Phase 7: the first S2S pod (sidecar + app, NO nginx/DNS/TLS —
+  # srv_acc_whisper -> scar_whisper:8000 is the access boundary, WireGuard the
+  # encryption). Quality over speed by directive: float32 large-v3 on 8 pinned physical
+  # cores, one job at a time, FIFO queue. Since 2026-08-18 the FIRST STORE-BUILT image
+  # (ADR-0075): app/whisper/image.nix is the derivation, `images` below loads it — no
+  # registry, no digest pin, no DOCKER_CONFIG.
   sops.secrets."whisper_nb_setup_key".sopsFile = ../../app/whisper/secrets.yaml;
   sops.templates."whisper-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."whisper_nb_setup_key"}";
@@ -421,15 +423,12 @@
     enable = true;
     dir = ../../app/whisper;
     netbird.keyFile = config.sops.templates."whisper-nb.env".path;
+    images = [ (import ../../app/whisper/image.nix { inherit pkgs; }) ];
   };
 
-  # The pod's compose pulls registry.manamesh.org/… — point docker's CLIENT config at the
-  # deploy-token auth rendered above (docker-registry-config.json). The env scopes the
-  # credential to exactly this unit's docker/compose invocations; root's ~/.docker and
-  # every other pod stay untouched (ADR-0025). Since P1 the sidecar also joins the
-  # host-owned CI network (alias `whisper` for pipeline jobs) — order after the oneshot.
+  # Since P1 the sidecar also joins the host-owned CI network (alias `whisper` for
+  # pipeline jobs) — order after the oneshot.
   systemd.services.manamesh-pod-whisper = {
-    environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
     after = [ "docker-network-manamesh-ci.service" ];
     wants = [ "docker-network-manamesh-ci.service" ];
   };

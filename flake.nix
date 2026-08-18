@@ -147,6 +147,25 @@
             touch $out
           '';
 
+        # whisper unit tests (ADR-0075): the suite that gated the retired whisper:build
+        # CI job, now run against the SAME nixpkgs python env the store-built image
+        # ships — the old pip-versioned gate tested versions the image didn't run.
+        # Byte-compatibility oracle for the two workers' API contract + the Phase-7
+        # queue semantics. Model never loads (faked); httpx is the test-only dep.
+        whisper-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "whisper-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              nativeBuildInputs = [
+                (pkgs.python3.withPackages (ps: [ ps.fastapi ps.python-multipart ps.httpx ]))
+              ];
+            } ''
+            cd ${./app/whisper}
+            python3 -m unittest discover -v .
+            touch $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule
