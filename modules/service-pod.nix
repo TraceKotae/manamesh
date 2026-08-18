@@ -10,8 +10,6 @@
 #   * `instances` (ADR-0016, Phase 8): one folder, N env-parametrised copies —
 #     one unit per ENABLED instance, each its own compose project + mesh peer;
 #     `maxEnabledInstances` asserts the license bound (ADR-0028).
-#   * `images` (ADR-0075): store-built images — dockerTools derivations loaded
-#     into docker at start and handed to compose as <NAME>_IMAGE env vars.
 #
 # Pod composition lives in the compose file, not here (ADR-0007), so this module
 # is identical whether the pod is app+db+nginx+sidecar or just app+sidecar.
@@ -42,24 +40,6 @@ let
       };
       composeFile = "${src}/compose.yaml";
 
-      # Store-built images (ADR-0075): each entry is a dockerTools stream script whose
-      # name:tag is content-derived — the tag IS the pin, the previous generation carries
-      # the previous drv, and `docker load` of an already-present image is a fast no-op.
-      # Rendered as <NAME>_IMAGE=name:tag for compose to ''${VAR}-interpolate; a failed
-      # load fails the unit loudly, which is the deploy health gate's signal.
-      imageEnv = lib.listToAttrs (map
-        (drv: lib.nameValuePair
-          "${lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] drv.imageName)}_IMAGE"
-          "${drv.imageName}:${drv.imageTag}")
-        pod.images);
-      loadImages = pkgs.writeShellScript "manamesh-${name}-load-images" ''
-        set -euo pipefail
-        ${lib.concatMapStrings (drv: ''
-          echo "loading ${drv.imageName}:${drv.imageTag}"
-          ${drv} | ${pkgs.docker}/bin/docker load
-        '') pod.images}
-      '';
-
       # One systemd unit running the stack. suffix = "" is the classic
       # single-unit pod (expression-identical to the pre-instances output, so
       # landing this refactor restarts NOTHING); "-<inst>" is one unit per
@@ -83,9 +63,7 @@ let
 
           # ANY change under the pod folder rehashes `src`, so this single trigger
           # covers compose.yaml + everything in config/ → switch does down && up.
-          # Store-built images join it belt-and-braces (the unit file already changes
-          # with them via ExecStartPre/Environment).
-          restartTriggers = [ src ] ++ pod.images;
+          restartTriggers = [ src ];
 
           serviceConfig = {
             Type = "oneshot";
@@ -99,11 +77,9 @@ let
             ExecStart = "${compose} -p ${project}${suffix} -f ${composeFile} up -d --remove-orphans";
             ExecStop = "${compose} -p ${project}${suffix} -f ${composeFile} down";
             TimeoutStartSec = "300";
-          } // lib.optionalAttrs (pod.images != [ ]) {
-            ExecStartPre = "${loadImages}";
           };
         }
-        // lib.optionalAttrs (imageEnv // env != { }) { environment = imageEnv // env; };
+        // lib.optionalAttrs (env != { }) { environment = env; };
     in
     if pod.instances == { } then {
       "manamesh-pod-${name}" =
@@ -175,19 +151,6 @@ in {
           description = ''
             Folder holding compose.yaml (+ optional config/). Copied into the
             Nix store (minus any .env). Relative compose paths resolve here.
-          '';
-        };
-
-        images = lib.mkOption {
-          type = lib.types.listOf lib.types.package;
-          default = [ ];
-          description = ''
-            Store-built images for this pod (ADR-0075): dockerTools
-            streamLayeredImage/pullImage derivations. Each is docker-load'ed in
-            ExecStartPre and exposed to compose as <NAME>_IMAGE=name:tag
-            (imageName uppercased, dashes to underscores) for ''${VAR}
-            interpolation. The content-derived tag is the pin; rollback rides
-            the NixOS generation, which carries the previous derivation.
           '';
         };
 

@@ -12,7 +12,7 @@ therefore /health — stays responsive for the whole (potentially hours-long)
 job. The original consumed the generator on the event loop, which froze /health
 and made the docker healthcheck flap; it also *accidentally* serialized
 concurrent requests — the lock keeps that OOM protection, deliberately.
-Requires --workers 1 (see image.nix Cmd): the queue lives in-process.
+Requires --workers 1 (see Dockerfile CMD): the queue lives in-process.
 """
 
 import asyncio

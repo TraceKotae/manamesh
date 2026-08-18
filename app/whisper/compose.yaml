@@ -2,11 +2,12 @@
 # No nginx, no DNS, no TLS: workers hit the sidecar's mesh IP on :8000; WireGuard is the
 # encryption, srv_acc_whisper -> scar_whisper:8000 is the access boundary (onboarding §0).
 #
-# The whisper image is the estate's FIRST STORE-BUILT image (ADR-0075): image.nix is a
-# dockerTools.streamLayeredImage derivation, the pod unit docker-loads it in ExecStartPre
-# and renders WHISPER_IMAGE=name:tag for the interpolation below
-# (modules/service-pod.nix `images`). The content-derived tag is the pin — a flake.lock
-# bump moves it; no registry, no digest, no deploy token.
+# The whisper image is the estate's FIRST pipeline-built artifact (ADR-0017/0025):
+# GitLab CI builds it rootless from app/whisper/ on the monorepo mirror and pushes
+# registry.manamesh.org/manamesh/manamesh/whisper:<short-sha>; the digest below stays
+# pinned — bumps are manual until the one-press update job lands (ADR-0073; pin-bot
+# retired 2026-08-18). msa2's dockerd
+# authenticates via DOCKER_CONFIG on the pod unit (deploy token, hosts/msa2/services.nix).
 
 services:
   sidecar:
@@ -36,7 +37,7 @@ services:
                                          #   Mesh consumers (srv_acc_whisper) are unaffected.
 
   whisper:
-    image: ${WHISPER_IMAGE:?store-built image — set by the pod unit (modules/service-pod.nix images, ADR-0075)}
+    image: registry.manamesh.org/manamesh/manamesh/whisper:82ee743f@sha256:722824834c76322bafc7452579652f4dc394a57771f78f7b8dfa7b022f0f56b3
     container_name: whisper-api
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:

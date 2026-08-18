@@ -1,0 +1,5 @@
+# Exact pins (ADR-0010); Renovate's pip_requirements manager bumps these.
+fastapi==0.141.1
+uvicorn[standard]==0.52.3
+python-multipart==0.0.32
+faster-whisper==1.2.1

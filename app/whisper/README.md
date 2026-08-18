@@ -7,12 +7,10 @@ server exists instead of an off-the-shelf one; the speaches predecessor lost it)
 
 **Class: S2S** (onboarding §0): sidecar + app, **no nginx, no DNS record, no TLS** — workers
 call the sidecar's mesh IP on `:8000` over the WireGuard-encrypted mesh; access is the
-`srv_acc_whisper → scar_whisper:8000` policy. The first **store-built** image (ADR-0075,
-since 2026-08-18; previously the first pipeline-built one, ADR-0017/0025): `image.nix` is a
-`dockerTools.streamLayeredImage` derivation, the pod unit docker-loads it at start and
-compose interpolates `${WHISPER_IMAGE}` — no registry, no digest pin, no deploy token. The
-test suite gates in `nix flake check` (`whisper-tests`), against the same python env the
-image ships.
+`srv_acc_whisper → scar_whisper:8000` policy. The first **pipeline-built** image (ADR-0017/
+0025): GitLab CI (pytest gate → rootless BuildKit) pushes
+`registry.manamesh.org/manamesh/manamesh/whisper:<short-sha>`, digest-pinned in
+`compose.yaml`; msa2 pulls with the deploy token (`DOCKER_CONFIG` on the pod unit).
 
 ## Tuning (quality over speed — deliberate)
 
@@ -34,8 +32,8 @@ First-ever start with an empty cache downloads ~3 GB from Hugging Face (healthch
 
 ## Backup (ADR-0011 / onboarding §10) — EXEMPT, deliberately
 
-**No Kopia source.** The service is stateless: the image is a nix derivation rebuilt from
-git, and the model cache is reconstructible from Hugging Face (or any backup of it).
+**No Kopia source.** The service is stateless: the image is rebuilt from git by the
+pipeline, and the model cache is reconstructible from Hugging Face (or any backup of it).
 Nothing under `app/whisper/` holds user data; recordings/transcripts live with the WORKERS
 that own them (their sessions declare their own sources). This note is the explicit
 exclusion the onboarding requires — whisper is the estate's canonical stateless example.
