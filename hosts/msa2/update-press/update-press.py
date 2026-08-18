@@ -339,43 +339,85 @@ def local_deploy_state() -> dict:
                 d[k] = f.read().strip()
         except OSError:
             d[k] = ""
+    d["booted"] = os.path.realpath("/run/booted-system")
+    d["profile"] = os.path.realpath("/nix/var/nix/profiles/system")
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            d["boot_id"] = f.read().strip()
+    except OSError:
+        d["boot_id"] = ""
     return d
 
 
-def wait_staged(landed: str) -> dict:
-    """Point 4's tail: every wave host has STAGED the landing — never activated it.
-    Returns each host's staged toplevel path (captured BEFORE any reboot, so `back`
-    at 5.6-5.8 is `booted == this value`, a measured claim). A host showing the
-    landing as APPLIED means the stage-only marker did not hold: red loudly and
-    stop before any pod stop or reboot — that failure mode must never be silent
-    (the replacement-signal rule: this run replaces live-switching)."""
+def staged_verdict(st: dict, landed: str) -> tuple:
+    """Pure (self-tested): one host's point-4 shape for a fresh press landing.
+      ('staged', top)         staged via `boot`; the wave's reboot activates top
+      ('noop', top)           the landing changed NOTHING here — the built toplevel IS
+                              the booted one (profile == booted after the no-op
+                              switch), so there was nothing to stage. Measured
+                              2026-08-18 on nas: a nixpkgs-unstable bump builds a
+                              bit-identical nas system. The reboot still runs
+                              (ADR-0073: the boot path is exercised every run).
+      ('live-switched', None) applied with profile != booted: NEW bits activated
+                              before the backups — the real marker failure, red.
+      ('pending', None)       not there yet."""
+    if st.get("staged") == landed and st.get("staged_top"):
+        return ("staged", st["staged_top"])
+    if st.get("applied") == landed:
+        if st.get("profile") and st.get("profile") == st.get("booted"):
+            return ("noop", st["profile"])
+        return ("live-switched", None)
+    return ("pending", None)
+
+
+def host_state(addr) -> dict | None:
+    if addr is None:
+        return local_deploy_state()
+    rc, out, _err = run_ssh(addr, "status")
+    return parse_status(out) if rc == 0 else None
+
+
+def wait_staged(landed: str, expect_stage: bool = True) -> dict:
+    """Point 4's tail: every wave host holds the landing WITHOUT having activated
+    anything new — staged (reboot activates it) or a no-op (its toplevel is
+    unchanged). Returns each host's reboot target (staged_top / current profile),
+    captured BEFORE any reboot so `back` is a measured claim. A host that ACTIVATED
+    new bits live means the stage-only marker did not hold: red loudly, stop before
+    any pod stop or reboot (the replacement-signal rule). expect_stage=False is the
+    standing-debt ladder (nothing new landed): hosts that already applied the tip
+    through normal live-switches are fine — only `pending` blocks."""
     hosts = {"msa2": None, "nas": NAS_ADDR, "kopia": KOPIA_ADDR}
-    staged_top: dict = {}
+    targets: dict = {}
+    modes: dict = {}
     pending = dict(hosts)
     deadline = time.monotonic() + STAGE_MAX_S
     while pending and time.monotonic() < deadline:
         for h, addr in sorted(pending.items()):
-            if addr is None:
-                st = local_deploy_state()
-            else:
-                rc, out, _err = run_ssh(addr, "status")
-                if rc != 0:
-                    continue  # host mid-splay/mid-build; the deadline bounds this
-                st = parse_status(out)
-            if st.get("applied") == landed:
+            st = host_state(addr)
+            if st is None:
+                continue  # host mid-splay/mid-build; the deadline bounds this
+            mode, top = staged_verdict(st, landed)
+            if mode == "live-switched" and not expect_stage:
+                # nothing new landed this run, so the tip reached this host through
+                # ordinary (marker-less) live switches — its reboot target is the
+                # current profile, which the reboot makes the booted system.
+                mode, top = "applied", st.get("profile", "")
+            if mode == "live-switched":
                 red("4-staged", "%s LIVE-SWITCHED %s — the stage-only marker did not "
                     "hold; stopping before any pod stop or reboot" % (h, landed[:8]))
-            if st.get("staged") == landed and st.get("staged_top"):
-                staged_top[h] = st["staged_top"]
+            if mode in ("staged", "noop", "applied") and top:
+                targets[h] = top
+                modes[h] = mode
                 del pending[h]
         if pending:
-            write_state("4-staged", "waiting for %s to stage %s"
+            write_state("4-staged", "waiting for %s on %s"
                         % (",".join(sorted(pending)), landed[:8]))
             time.sleep(STAGE_POLL_S)
     if pending:
-        red("4-staged", "%s did not stage %s within %d min"
+        red("4-staged", "%s did not reach %s within %d min"
             % (",".join(sorted(pending)), landed[:8], STAGE_MAX_S // 60))
-    return staged_top
+    write_state("4-staged", " · ".join("%s %s" % (h, modes[h]) for h in sorted(modes)))
+    return targets
 
 
 def stop_pods():
@@ -440,8 +482,12 @@ def backup_all():
 
 
 def wave(point: str, host: str, addr: str, want_top: str):
-    """5.6/5.7: reboot one wave host and watch it RETURN — back means booted into
-    the toplevel it had staged (captured at 4-staged) with its tank pool ONLINE."""
+    """5.6/5.7: reboot one wave host and watch it RETURN — back means a NEW boot
+    (boot_id changed — for a no-op host `booted == want_top` is true BEFORE the
+    reboot too, so booted alone would pass without one) into want_top (the target
+    captured at 4-staged) with its tank pool ONLINE."""
+    st0 = host_state(addr)
+    pre_boot_id = (st0 or {}).get("boot_id", "")
     write_state(point, "%s: reboot -> watch it return" % host)
     rc, _out, err = run_ssh(addr, "reboot")
     if rc == 2:
@@ -450,15 +496,15 @@ def wave(point: str, host: str, addr: str, want_top: str):
     time.sleep(15)
     deadline = time.monotonic() + WAVE_MAX_S
     while time.monotonic() < deadline:
-        rc, out, _err = run_ssh(addr, "status")
-        if rc == 0:
-            st = parse_status(out)
+        st = host_state(addr)
+        if st is not None and st.get("boot_id") and st["boot_id"] != pre_boot_id:
             booted = st.get("booted", "")
             if booted == want_top and st.get("pool") == "ONLINE":
-                write_state(point, "%s back: staged generation booted, pool ONLINE" % host)
+                write_state(point, "%s back: rebooted into the expected generation, "
+                            "pool ONLINE" % host)
                 return
             if booted and booted != want_top:
-                red(point, "%s booted %s but the staged generation was %s — bad boot "
+                red(point, "%s booted %s but the expected generation was %s — bad boot "
                     "or rollback; STOPPED in place (attended recovery, see the task "
                     "file's red table)" % (host, booted, want_top))
         time.sleep(WAVE_POLL_S)
@@ -466,14 +512,14 @@ def wave(point: str, host: str, addr: str, want_top: str):
         "needed" % (host, WAVE_MAX_S // 60))
 
 
-def orchestrate(landed: str):
+def orchestrate(landed: str, expect_stage: bool = True):
     """Points 5.1-5.8. Serial, every step named in state (hoststats relays it),
     ntfy at the moments the wall cannot show."""
     for u in ("manamesh-pod-hub.service", "manamesh-pod-ntfy.service"):
         if u in POD_STOP_UNITS:
             red("5-config", "%s is in POD_STOP_UNITS — the eval-side exclusion "
                 "broke; refusing to run the ladder" % u)
-    staged_top = wait_staged(landed)
+    staged_top = wait_staged(landed, expect_stage)
     ntfy("update run: %s staged on msa2+nas+kopia, nothing activated. Starting the "
          "ladder: pods stop, backups, reboot waves. Gatus red storm expected and "
          "accepted (no mute — Daniel 2026-08-18)." % landed[:8])
@@ -487,10 +533,10 @@ def orchestrate(landed: str):
                 "its artifacts are not in harmonia)")
     wave("5.6-nas", "nas", NAS_ADDR, staged_top["nas"])
     wave("5.7-kopia", "kopia", KOPIA_ADDR, staged_top["kopia"])
-    st = local_deploy_state()
-    if st.get("staged") != landed:
-        red("5.8-msa2-reboot", "msa2 no longer staged on %s (deploy state: %r) — "
-            "refusing to reboot" % (landed[:8], st))
+    mode, _ = staged_verdict(local_deploy_state(), landed)
+    if mode == "pending" or (mode == "live-switched" and expect_stage):
+        red("5.8-msa2-reboot", "msa2 no longer holds %s as staged/applied (%s) — "
+            "refusing to reboot" % (landed[:8], mode))
     write_state("5.8-reboot", "msa2 rebooting into the staged generation — "
                 "manamesh-update-resume finishes point 6 after boot")
     ntfy("update run: msa2 rebooting now (the dashboard gaps here) — the resume "
@@ -707,6 +753,20 @@ def _self_test():
         {"booted": "/nix/store/aaa", "staged": "abc123",
          "staged_top": "/nix/store/bbb", "applied": "", "pool": "ONLINE"})
 
+    # One host's point-4 shape — the no-op case is MEASURED, not hypothetical
+    # (2026-08-18, nas: a nixpkgs-unstable bump builds a bit-identical nas system,
+    # and the first version of this check red a perfectly good run over it).
+    check("verdict: staged",
+          staged_verdict({"staged": "L", "staged_top": "/t"}, "L"), ("staged", "/t"))
+    check("verdict: no-op (applied, profile == booted)",
+          staged_verdict({"staged": "", "applied": "L", "profile": "/p",
+                          "booted": "/p"}, "L"), ("noop", "/p"))
+    check("verdict: live-switched (applied, profile != booted) is the red",
+          staged_verdict({"staged": "", "applied": "L", "profile": "/new",
+                          "booted": "/old"}, "L"), ("live-switched", None))
+    check("verdict: pending",
+          staged_verdict({"staged": "", "applied": "other"}, "L"), ("pending", None))
+
     # The resume tail's routing — every boot runs it, so 'noop' must be the default
     # and a mid-flight death must be 'died', never quiet.
     check("resume: concluded run is a no-op",
@@ -718,13 +778,13 @@ def _self_test():
           resume_action({"point": "5.4-backup-all", "verdict": None}), "died")
 
     if fails:
-        print("update-press self-test: FAILED %d of 13" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 17" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 13/13 — title parsing, error-body surfacing, "
+    print("update-press self-test: 17/17 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, status "
-          "parsing, resume routing")
+          "parsing, staged verdicts, resume routing")
 
 
 # --- main ------------------------------------------------------------------------
@@ -763,6 +823,22 @@ def main():
           "(grows as services migrate — ADR-0075)" % len(pins))
 
     if not lock_moved() and not pins:
+        # Standing debt: an earlier run landed a press commit and stopped before its
+        # ladder (or a marker landing is otherwise staged un-activated). A press's job
+        # is "the estate has TAKEN the update", so finish it: run the ladder against
+        # the current tip instead of declaring a hollow green (2026-08-18, the
+        # second press's false red left exactly this state behind).
+        tip = ""
+        if not dry:
+            tip = subprocess.run(["git", "rev-parse", "origin/main"],
+                                 capture_output=True, text=True,
+                                 cwd=WORK_DIR).stdout.strip()
+        if tip and local_deploy_state().get("staged") == tip:
+            _state["landed"] = tip
+            write_state("2-resolve", "nothing new to update — but %s is staged "
+                        "un-activated; running the ladder to finish it" % tip[:8])
+            orchestrate(tip, expect_stage=False)
+            return
         write_state("2-resolve", "nothing to update — no-op press", verdict="green")
         ntfy("update press: nothing to update (flake inputs current, 0 pins declared)")
         return

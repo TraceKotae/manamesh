@@ -27,6 +27,14 @@ let
   statusScript = pkgs.writeShellScript "reboot-trigger-status" ''
     set -u
     echo "booted=$(${pkgs.coreutils}/bin/readlink -f /run/booted-system)"
+    # The current generation: with `booted`, this is what tells a NO-OP landing (a
+    # press whose lock bump changes nothing on this host builds the very toplevel the
+    # host is running — profile == booted, nothing staged, nothing to red about;
+    # measured 2026-08-18, nas, the second press) from a REAL live activation.
+    echo "profile=$(${pkgs.coreutils}/bin/readlink -f /nix/var/nix/profiles/system)"
+    # For a no-op host "booted == expected" is true BEFORE its reboot too — "it came
+    # back" must mean the boot id CHANGED, or the wave would pass without a reboot.
+    echo "boot_id=$(${pkgs.coreutils}/bin/cat /proc/sys/kernel/random/boot_id)"
     echo "staged=$(${pkgs.coreutils}/bin/cat ${stateDir}/staged 2>/dev/null || true)"
     echo "staged_top=$(${pkgs.coreutils}/bin/cat ${stateDir}/staged_top 2>/dev/null || true)"
     echo "applied=$(${pkgs.coreutils}/bin/cat ${stateDir}/applied 2>/dev/null || true)"
