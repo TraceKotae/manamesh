@@ -1,7 +1,8 @@
 # Runbook — estate nix build + binary cache (ADR-0060)
 
-msa2 pre-builds fleet machines' flake closures on a timer (`nixcache-build`, hosts/msa2/
-nixcache.nix) and serves its whole `/nix/store` as a **signed binary cache** (harmonia,
+msa2 pre-builds fleet machines' flake closures **on summon** (`nixcache-build` via
+`nixcache-summon`, hosts/msa2/nixcache.nix — no timer since 2026-08-18, ADR-0060
+§Revision) and serves its whole `/nix/store` as a **signed binary cache** (harmonia,
 `http://nixcache.manamesh.org:5000`, mesh-only via `srv_acc_nixcache` → `host_msa2:5000`).
 A consumer whose repo tip msa2 has already built substitutes everything — nixsurfer's
 ~3 h Surface-kernel week becomes a ~minutes download.
@@ -20,25 +21,28 @@ Signing key (public half — safe, commit it anywhere):
 nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=
 ```
 
-## The weekly rhythm (since 2026-07-31 — the ONE predictable build slot)
+## The build trigger (since 2026-08-18 — ADR-0060 §Revision: summoned, never scheduled)
 
-Both consumer repos run the same Friday-**morning** Renovate cadence (moved from
-evenings so msa2's heavy lifting has a fixed, announced slot, clear of evening
-game/recording loads). All times Berlin (crons are UTC; −1h shifts in winter):
+Three ways a build starts, and no others:
 
-| ~Time (Fri) | What happens |
-|---|---|
-| 08:17 | Renovate opens the `flake.lock` PRs (nixsurfer; nixci's own lane retired 2026-08-08 with the forge move — Renovate for it returns via [[forge-train-and-bots]], the accepted dark window) |
-| 10:17 | Renovate merges them on green |
-| **10:22–~11:05** | **msa2 build hour** — `nixcache-build` (:07/15 tick) compiles the week's closures (Surface-kernel weeks ≈ 25 min; capped at CPUWeight 20 either way) |
-| 10:29 | nixci self-updates, substituting (its timer is phase-locked at :14/15 — always 7 min behind the builder tick) |
-| any later login | nixsurfer's engine offers the update; kernel arrives as a download |
+- **The update press** (once it exists — [[update-one-press]]) summons directly:
+  `systemctl start nixcache-summon` and reads the exit code as its verdict.
+- **The poke**: publish anything to the mesh-only topic —
+  `curl -d go https://ntfy.manamesh.org/manamesh-builders` — from any peer that can reach
+  ntfy (nixmain, the phone). msa2's `nixcache-poke` subscription starts a summon per
+  message. This is the path for hand-landed commits; a Pi repo's CI can carry the same
+  curl on push to main.
+- **A hand on msa2**: `systemctl start nixcache-summon` (queues behind any in-flight
+  build, runs fresh, prints per-target verdicts, exits nonzero on failure).
 
-Planning heavy attended loads Friday late morning is the only thing worth avoiding —
-and even that is soft: the builder yields to everything (weight 20), it just finishes
-later. **Phase rule for future unattended consumers** (nas/kopia deploy-pull, etc.):
-poll at `:14/15` — after the builder's `:07/15` — never free-phase; that timing IS the
-"wait for msa2" guarantee, with zero coupling.
+There is no timer, no backoff and no catch-up: a commit nobody summons for is built at
+the next press, and until then the consumer does what it always could — build locally
+(never worse than pre-ADR-0060). **The one recurring case that lost its automation,
+named**: nixsurfer's own Friday-morning Renovate merge is unattended and its repo cannot
+reach mesh ntfy, so a cold cache at the next login consent means the Surface kernel
+builds locally (~3 h) — poke after Renovate's Friday merge (phone/nixmain) to keep the
+old behavior, or accept the slow login. The old :07/15-vs-:14/15 phase choreography is
+gone with the tick; consumers no longer race anything.
 
 ## Status / triage
 
@@ -51,12 +55,12 @@ ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/sta
 - `state/<name>.rev` = last successfully built rev; `roots/<name>` = its GC root.
 - `state/<name>.failed` = **the verdict**: `<rev> <first-failure-epoch> <reason>`, kept from
   the FIRST failure so its age is the outage's age. Cleared by a successful build, or by the
-  target turning out to be up to date again (a reverted bad rev).
-- `state/<name>.attempt` = the 6-hourly retry backoff, **not** a verdict: it also exists for
-  the whole duration of a running build, which on the emulated aarch64 targets can be hours.
-  Read `.failed` to answer "is it broken", `.attempt` to answer "when will it retry".
-- `state/last-tick` = epoch of the last **completed** tick, written only at the very end. A
-  wedged build, a dead timer and a deleted unit all show up as this not advancing.
+  target turning out to be up to date again (a reverted bad rev). Sticky: with no timer,
+  nothing retries it — fix the cause, then re-summon.
+- `state/last-tick` = epoch of the last **completed** run, written only at the very end.
+  Informational since 2026-08-18: nothing alarms on its age (an on-demand builder has no
+  cadence to be late against) — it answers "when did it last complete" in triage.
+  (`state/<name>.attempt` retired with the backoff the same day.)
 - Persistent build failure is **not** an incident today (consumers just build locally) — fix
   at leisure. That changes when a consumer needs a path only msa2 makes (ADR-0074).
 - **A target that outgrows emulation has a pre-decided answer** (2026-08-18,
@@ -66,9 +70,12 @@ ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/sta
   rented capacity (ADR-0060 invariants 3+4). Don't re-derive; the close carries the reasoning.
 - Gatus watches both halves since 2026-08-17: `services_nixcache` = **serving**
   (`/nix-cache-info` pull probe), `services_nixcache-build` = **building** (msa2's
-  `nixcache-reporter` pushes every 30 min; red names the target after 45 min of failing, or
-  says `no-tick-for-Nh` past 8 h).
-- Manual nudge (attended work only): `ssh root@msa2.manamesh.org systemctl start nixcache-build`.
+  `nixcache-reporter` pushes every 30 min, round the clock; red = the last summoned run
+  left a target failed, named in the error, until a later summon clears it).
+- Summon (any attended context): `ssh root@msa2.manamesh.org systemctl start nixcache-summon`
+  — waits out any in-flight build, runs fresh, prints per-target verdicts, exits nonzero on
+  failure. (Plain `systemctl start nixcache-build` is a silent no-op if a build is active —
+  use the summon.)
 
 ## Onboard a consumer (point another NixOS machine at the cache)
 
@@ -183,8 +190,9 @@ nixci). A machine can be a consumer without being a target.
    `inherit (vendorCache) substituters trustedPublicKeys;`: without the Pi vendor cache msa2
    builds the vendor kernel and the whole 16K-page Rust chain under qemu, which is the one
    thing ADR-0074 says not to do. Emulation is only cheap because of what it never runs.
-4. **Verify after deploy**: next tick (or an attended `systemctl start nixcache-build`)
-   → journal shows `built + rooted`, `roots/<name>` exists, and from a member peer:
+4. **Verify after deploy**: summon (`systemctl start nixcache-summon`, or the
+   manamesh-builders poke) → journal shows `built + rooted`, `roots/<name>` exists, and
+   from a member peer:
    `nix path-info --store http://nixcache.manamesh.org:5000 $(ssh root@msa2.manamesh.org readlink -f /var/lib/nixcache/roots/<name>)`.
 
 ## Key rotation (signing)

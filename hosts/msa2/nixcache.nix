@@ -3,13 +3,20 @@
 #
 # Two halves (a third file, nixcache-reporter.nix, is what makes their FAILURE visible —
 # this unit exits 0 whatever happens, on purpose, so it can never be its own alarm):
-#   1. `nixcache-build` — a timer that pre-builds each fleet machine's flake closure on
-#      msa2 (16C/32T vs the fleet's weak/thermally-limited silicon; the Surface kernel is
-#      ~3 h on nixsurfer and ~20 min here). The `targets` attrset below is the whole
-#      registry: ls-remote cheap-gate (the deploy-pull idiom), clean checkout at the exact
-#      branch tip — same rev ⇒ same drv hashes ⇒ the consumer's own build becomes pure
-#      substitution — then `nix build --out-link` under roots/, which doubles as the GC
-#      root (`nix.gc` in configuration.nix prunes superseded paths on its Mon 02:30 cadence).
+#   1. `nixcache-build` — SUMMONED, never scheduled (ADR-0060 §Revision 2026-08-18): it
+#      pre-builds each fleet machine's flake closure on msa2 (16C/32T vs the fleet's
+#      weak/thermally-limited silicon; the Surface kernel is ~3 h on nixsurfer and ~20 min
+#      here). The `targets` attrset below is the whole registry: ls-remote cheap-gate (the
+#      deploy-pull idiom), clean checkout at the exact branch tip — same rev ⇒ same drv
+#      hashes ⇒ the consumer's own build becomes pure substitution — then `nix build
+#      --out-link` under roots/, which doubles as the GC root (`nix.gc` in
+#      configuration.nix prunes superseded paths on its Mon 02:30 cadence).
+#      There is NO timer, NO backoff and NO catch-up: after ADR-0073 every new rev is
+#      produced by the update press or by an attended hand-landing, so there is nothing to
+#      discover — `nixcache-summon` (below) is the only entry point, called by the press,
+#      by the `manamesh-builders` poke (nixcache-poke.nix), or by hand. Failure is honest:
+#      a failed summoned run stops the flow that summoned it, and the sticky `.failed`
+#      marker keeps the tile red until a later summon succeeds.
 #   2. `harmonia` — serves msa2's /nix/store over the mesh with on-the-fly narinfo
 #      signing (socket-activated upstream unit, hardened + DynamicUser; the sign key
 #      arrives via LoadCredential so the root-owned sops path just works). Whatever msa2
@@ -32,7 +39,7 @@
 #
 # Backup: EXEMPT, deliberately (onboarding §10) — /var/lib/nixcache holds only git
 # clones of GitHub repos + rebuildable roots/state; a loss rebuilds itself on the next
-# timer tick. Nothing here is a Kopia source.
+# summoned run. Nothing here is a Kopia source.
 #
 # Resource containment: root `nix build` operates on the local store directly (no
 # nix-daemon detour — the deploy-pull precedent), so the compilers land in THIS unit's
@@ -145,13 +152,17 @@ let
     ];
   };
 
-  # Per-target build block: cheap ls-remote gate -> 6h same-rev retry backoff (a
-  # genuinely broken upstream must not recompile every tick) -> clean detach checkout at
-  # the exact tip (clean tree ⇒ self.rev is set ⇒ configurationRevision and every drv
-  # hash match the consumer's own clean clone) -> build + record. Each target runs in a
-  # subshell: one failing target never blocks the rest, and the unit always exits 0
-  # (transient-failure lesson, gitlab-mirror #47) — a persistent build failure shows in
-  # this journal and surfaces on the consumer as plain local-build fallback.
+  # Per-target build block: cheap ls-remote gate -> clean detach checkout at the exact
+  # tip (clean tree ⇒ self.rev is set ⇒ configurationRevision and every drv hash match
+  # the consumer's own clean clone) -> build + record. Each target runs in a subshell:
+  # one failing target never blocks the rest, and the unit always exits 0
+  # (transient-failure lesson, gitlab-mirror #47) — the VERDICT lives in the state files,
+  # read by nixcache-summon (exit code) and nixcache-reporter (the tile).
+  # The 6 h same-rev backoff was DELETED 2026-08-18 with the timer (ADR-0060 §Revision):
+  # with no repeating schedule there is no repetition to dampen, every run is summoned by
+  # someone who reads the verdict, and an attended retry after a fix must be immediate —
+  # the backoff's parking of interrupted builds for 6 h was the sharp end of
+  # [[nixcache-on-demand]], and it dissolves rather than needing an exemption.
   # ⚠ Both halves of that sentence were FALSE until 2026-08-17 for any network failure,
   # because the wrapper's `set -e` killed the run on the bare `remote_sha=$(…)` assignment
   # before its guard. See the `set +e` note in the script below; do not remove it.
@@ -197,25 +208,16 @@ let
         exit 0
       fi
 
-      # Same-rev retry backoff: don't re-attempt a failing rev more than every 6 h.
-      attempt=$(cat "$ROOT/state/$name.attempt" 2>/dev/null || echo "")
-      att_rev=''${attempt%% *}; att_ts=''${attempt##* }
-      if [ "$remote_sha" = "$att_rev" ] && [ $(( $(date +%s) - ''${att_ts:-0} )) -lt 21600 ]; then
-        log "$name: $remote_sha failed recently — backing off (retry after 6h)"
-        exit 0
-      fi
-
       git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { fail "$name" "$remote_sha" "fetch failed"; exit 0; }
       git -C "$src" checkout --force --detach "$remote_sha" || { fail "$name" "$remote_sha" "checkout failed"; exit 0; }
 
       log "$name: building $remote_sha ($attr)"
-      echo "$remote_sha $(date +%s)" > "$ROOT/state/$name.attempt"
       if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name" ${subArgs t}; then
         echo "$remote_sha" > "$ROOT/state/$name.rev"
-        rm -f "$ROOT/state/$name.attempt" "$ROOT/state/$name.failed"
+        rm -f "$ROOT/state/$name.failed"
         log "$name: built + rooted $(readlink -f "$ROOT/roots/$name")"
       else
-        fail "$name" "$remote_sha" "BUILD FAILED — consumers fall back to local builds; retry in 6h"
+        fail "$name" "$remote_sha" "BUILD FAILED — consumers fall back to local builds; fix and re-summon"
       fi
     )
   '';
@@ -350,29 +352,55 @@ in
 
         ${lib.concatStrings (lib.mapAttrsToList buildTarget targets)}
 
-        # The tick's own liveness stamp, written LAST and only here. A wedged build never
-        # reaches it (nothing else refreshes it, so the detector is not reset by the thing
-        # it watches for), and neither does a timer that stopped firing or a unit that
-        # stopped existing — one file covers all three. nixcache-reporter.nix reads it.
+        # The run's completion stamp, written LAST and only here. INFORMATIONAL since the
+        # 2026-08-18 revision: nothing alarms on its age, because an on-demand unit has no
+        # cadence to be late against (CLAUDE.md's summonable-probe rule — Daniel rejected
+        # sizing a heartbeat for it twice). The builder's death is discovered at the next
+        # attended summon, which is exactly where a human is watching; this stamp just
+        # answers "when did it last complete" in triage.
         date +%s > "$ROOT/state/last-tick"
-        log "tick done"
+        log "run done"
       '';
     };
 
-    systemd.timers.nixcache-build = {
-      description = "nixcache build cadence (ADR-0060)";
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        # :07/:22/:37/:52 inside the estate's 06–23 UTC active window — off the deploy
-        # :00/5 grid and the train's :15/:45 merge ticks; clear of backups (03:05–03:55)
-        # and nix.gc (Mon 02:30). Renovate's Friday-evening merges are built within ≤15
-        # min, hours before any login. Persistent catch-up (and any early boot-time fire,
-        # the #47 risk class) is SAFE here: every failure path exits 0 and nothing
-        # activates — worst case is a wasted tick that the next one repeats.
-        OnCalendar = "06..23:07/15:00 UTC";
-        Persistent = true;
-        AccuracySec = "1s";
+    # The summon path (ADR-0060 §Revision 2026-08-18): the only thing that starts a build.
+    # `systemctl start nixcache-summon` — from the update press, the manamesh-builders
+    # poke (nixcache-poke.nix), or a hand — runs the builder once and exits with the
+    # verdict: 0 = every target ok/current, 1 = a target failed (named, with reason).
+    # Why a wrapper instead of starting nixcache-build directly: `start` on an already-
+    # active oneshot is a silent no-op (the deploy-nudge trap, measured 2026-08-18), and a
+    # summon that races a running build must queue behind it and then run FRESH — the
+    # in-flight run read the revs of ITS start, not ours. nixcache-build keeps exiting 0
+    # whatever happens (one broken target never blocks the rest); the verdict lives here,
+    # read from the state files the build maintains.
+    systemd.services.nixcache-summon = {
+      description = "Run the nixcache builder now and report a per-target verdict (ADR-0060)";
+      path = [ pkgs.systemd pkgs.coreutils ];
+      serviceConfig = {
+        Type = "oneshot";
+        TimeoutStartSec = "infinity"; # a summoned Surface-kernel build is minutes-to-hours
       };
+      script = ''
+        # NixOS's default `set -e` is KEPT here, unlike nixcache-build: every command in
+        # this script should abort the summon on failure — a verdict that could not be
+        # computed must never read as green.
+        set -u
+        if systemctl is-active --quiet nixcache-build; then
+          echo "[nixcache-summon] a build is already in flight — queueing behind it"
+          while systemctl is-active --quiet nixcache-build; do sleep 10; done
+        fi
+        systemctl start --wait nixcache-build
+        rc=0
+        for name in ${lib.concatStringsSep " " (lib.attrNames targets)}; do
+          if [ -e "${root}/state/$name.failed" ]; then
+            echo "[nixcache-summon] $name: FAILED — $(cat "${root}/state/$name.failed")"
+            rc=1
+          else
+            echo "[nixcache-summon] $name: ok at $(cat "${root}/state/$name.rev" 2>/dev/null || echo '<never built>')"
+          fi
+        done
+        exit $rc
+      '';
     };
   };
 }

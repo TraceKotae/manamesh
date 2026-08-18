@@ -878,37 +878,41 @@ external-endpoints:
         success-threshold: 1
 
   # nixcache BUILDER health (ADR-0074; the `nixcache` PULL probe above watches only SERVING).
-  # msa2's `nixcache-reporter` reads the builder's state files every 30m and POSTs
-  # success=false when either half is wrong: a target has been failing for >45m (the error
-  # string NAMES it), or `last-tick` has not advanced in 8h (a wedged build, a dead timer, a
-  # missing unit — all three land on that one file, which only a COMPLETED tick writes).
-  # Why this exists at all: `nixcache-build` exits 0 whatever happens, on purpose (each target
-  # is a subshell, the gitlab-mirror #47 lesson), so a target broken for a week was
-  # indistinguishable from a quiet healthy tick. Survivable while every target was native and
-  # fast; not survivable with two EMULATED aarch64 targets, where "still going" and "silently
-  # broken" look the same from outside.
+  # Since the 2026-08-18 revision (ADR-0060) the builder is SUMMONED — by the update press,
+  # the manamesh-builders poke, or a hand — and has no timer, so this tile asserts exactly
+  # one thing: the STICKY LAST OUTCOME. msa2's `nixcache-reporter` reads the builder's state
+  # files every 30m and POSTs success=false while any target's `.failed` marker exists (the
+  # error string NAMES it) — i.e. "the last summoned run left this broken and nobody has
+  # fixed it". A press that fails at 03:00 pings once; this tile is what is still red at
+  # 09:00. Why it exists at all: `nixcache-build` exits 0 whatever happens, on purpose (each
+  # target is a subshell, the gitlab-mirror #47 lesson), so the markers are the only durable
+  # verdict.
+  # Deliberately NOT asserted: staleness. The old no-tick-for-8h clause measured lateness
+  # against the retired 15-min timer; an on-demand builder has no cadence to be late
+  # against, and its death is discovered at the next attended summon (which parks and pings
+  # the flow that summoned it). The 45m grace went too — a summoned run has no automatic
+  # retry to wait for, and the reporter's 30m cadence is the only debounce.
   # NOT urgent by construction — ADR-0060 invariant 1: a consumer with a cold cache builds
   # locally exactly as it did before, so red = slower, never broken. That changes the day
   # [[pi-nixpkgs-decouple]] lands: a Pi will then need a path only this builder produces, and
-  # a red here becomes that Pi's refused converge. 45m grace = two builder ticks, so a blip is
-  # "not yet" rather than "broken". Thresholds 1/1 (the heartbeat tiles' rule: any count >1
-  # breaks the dead-man half). Push key = services_nixcache-build.
+  # a red here becomes that Pi's refused converge. Thresholds 1/1 (the heartbeat tiles' rule:
+  # any count >1 breaks the dead-man half). Push key = services_nixcache-build.
   - name: nixcache-build
     group: services
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
       interval: 2h           # reporter pushes every 30m round the clock; >2h (3 misses) = msa2
-                             # down / reporter wedged. NOT the builder's own 8h window — that is
-                             # the reporter's job to assert, and it says WHY when it does.
+                             # down / reporter wedged. This watches the REPORTER, never the
+                             # builder — the builder has no cadence to be late against.
     alerts:
       - type: email
         failure-threshold: 1
         success-threshold: 1
-        description: "The estate nix builder has stopped producing (the error names the target, or says how long since the last completed tick). NOTHING is broken today: every consumer falls back to building locally, the pre-ADR-0060 status quo — nixsurfer's next kernel week is just slow again. Fix at leisure: docs/runbook-nixcache.md. This stops being leisurely once the Pis take the estate's nixpkgs (ADR-0074), because a Pi will need a path only this builder makes."
+        description: "The nix builder's last summoned run left a target failed (the error names it) and no later summon has cleared it. NOTHING is broken today: every consumer falls back to building locally, the pre-ADR-0060 status quo — nixsurfer's next kernel week is just slow again. Fix, then re-summon (systemctl start nixcache-summon on msa2): docs/runbook-nixcache.md. This stops being leisurely once the Pis take the estate's nixpkgs (ADR-0074), because a Pi will need a path only this builder makes."
       - type: ntfy
         failure-threshold: 1
         success-threshold: 1
-        description: "nixcache builder stalled — consumers build locally (degraded, not broken). Not urgent: docs/runbook-nixcache.md."
+        description: "nixcache builder: last summoned run failed (error names the target) — consumers build locally (degraded, not broken). Fix + re-summon: docs/runbook-nixcache.md."
 
   # taskmesh sync health (ADR-0044): the hourly Kestra flow's FINAL task POSTs success|failure here
   # after each sync cycle (over the #404 scar_kestra grant, token = the sops base64 copy

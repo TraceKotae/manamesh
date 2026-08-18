@@ -2,6 +2,10 @@
 
 - Status: Accepted
 - Date: 2026-07-31
+- Revised: 2026-08-18 — **the builder is summoned, never scheduled.** The 15-min timer,
+  the 6 h same-rev backoff and the staleness alarm retire together; `nixcache-summon`
+  (the update press, the `manamesh-builders` poke, or a hand) is the only trigger and
+  carries the verdict. See §"Revision 2026-08-18" below.
 - Deciders: Daniel ("ideally we make it scalable somehow — so we can point all nix
   machines at it and msa2 does the building"; v1 consumer = nixsurfer only, with a guide
   for onboarding the rest)
@@ -137,3 +141,47 @@ repos plus rebuildable roots/state; a loss self-rebuilds on the next tick.
   pull-and-reconcile philosophy and costs one git round-trip.
 - **Do nothing / pin harder on the laptop.** Rejected: the weekly kernel churn rides
   security-relevant nixpkgs/nixos-hardware bumps; freezing them trades heat for staleness.
+
+## Revision 2026-08-18 — summoned, never scheduled
+
+Decided by Daniel in the session that confirmed the emulated builder as the estate's shape
+(done/investigate-native-aarch64-builder). The polling model above was designed for a world
+of unannounced revs — Renovate merges, train landings, weekly lock maintenance. ADR-0073
+deletes that world: after the train retires, every new rev is produced by the **update
+press** or by an **attended hand-landing**. A discovery poll scans for events that no
+longer occur unannounced, and its measured cost was never the issue (~20 s CPU/day over 67
+ticks) — its problem is what it drags along:
+
+- **The timer goes.** `nixcache-build` keeps its name and its whole per-target block; only
+  the trigger changes. `nixcache-summon` is the single entry point: it queues behind any
+  in-flight build, runs a fresh pass, and exits with the verdict (0 = every target
+  ok/current, 1 = a target failed, named) — the answer the press's next step consumes.
+- **The 6 h same-rev backoff goes.** Its subject was unattended repetition. Every run is
+  now summoned by someone who reads the verdict, and an attended retry after a fix must be
+  immediate — the backoff outliving the human was the failure mode that opened
+  [[nixcache-on-demand]], and it also silently parked interrupted builds (a stop or reboot
+  mid-build) for 6 h.
+- **The staleness alarm goes, per the estate's own rule.** `no-tick-for-8h` measured
+  lateness against a cadence that no longer exists; an on-demand signal has no cadence to
+  be late against (the summonable-probe rule — a heartbeat for this was rejected twice on
+  2026-08-13). Death is discovered at the next attended summon, which parks and pings the
+  flow that summoned it. What remains on the tile is the **sticky last outcome**: a
+  `.failed` marker names its target and stays red until a later summon clears it. The
+  serving half keeps its untouched pull probe (`services_nixcache`), and the tile's 2 h
+  Gatus heartbeat keeps watching the reporter's round-the-clock 30-min pushes — that pair
+  alarms on msa2/reporter death, never on builder cadence.
+- **The poke** (`hosts/msa2/nixcache-poke.nix`): msa2 subscribes to the mesh-only ntfy
+  topic `manamesh-builders` on the deploy-poke mold and starts a summon per message —
+  the path for hand-landed commits (a Pi repo's CI, or Daniel from anywhere on the mesh).
+  One deliberate departure from the mold: **no quiet-hours check**, because no fallback
+  timer converges after a dropped poke — a drop would be a silent never-built. Night
+  politeness is the build unit's cgroup caps, which bind at any hour.
+- The "trigger by webhook" rejection above **stands** — that was inbound reachability,
+  and the poke is an outbound subscription carrying zero capability.
+
+Consequences: a consumer landing a commit without a summon is no longer picked up within
+15 min — post-[[pi-nixpkgs-decouple]] that means a Pi holds at its last good rev with a
+named refusal until someone summons (on forgepi that refusal reds `hosts_forgepi`), so the
+Pi repos' CI should publish the poke on push to main. This also supersedes ADR-0074's
+two-15-min-clocks landing-race note (§"What decoupling actually costs"): the builder has
+no clock now — the landing rule becomes *summon, read the verdict, then merge*.
