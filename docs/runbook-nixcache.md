@@ -59,6 +59,11 @@ ssh root@msa2.manamesh.org 'ls -l /var/lib/nixcache/roots/ /var/lib/nixcache/sta
   wedged build, a dead timer and a deleted unit all show up as this not advancing.
 - Persistent build failure is **not** an incident today (consumers just build locally) — fix
   at leisure. That changes when a consumer needs a path only msa2 makes (ADR-0074).
+- **A target that outgrows emulation has a pre-decided answer** (2026-08-18,
+  `docs/tasks/done/investigate-native-aarch64-builder.md`): a test suite dying under
+  qemu-user (the zram-generator class) or a build msa2's caps can't politely absorb means
+  buying a **Pi 5 16 GB + NVMe** as a native builder — never forgepi as the builder, never
+  rented capacity (ADR-0060 invariants 3+4). Don't re-derive; the close carries the reasoning.
 - Gatus watches both halves since 2026-08-17: `services_nixcache` = **serving**
   (`/nix-cache-info` pull probe), `services_nixcache-build` = **building** (msa2's
   `nixcache-reporter` pushes every 30 min; red names the target after 45 min of failing, or
