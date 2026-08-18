@@ -17,7 +17,8 @@
 # server loss, NOT against forgetting it). Mobile PUSH is OFF (no push.bitwarden.com relay / no
 # bitwarden.com installation id — on-ethos); the app syncs on open/interval. The /admin panel is
 # DISABLED (ADMIN_TOKEN unset) — not needed for a solo declarative vault, and one less surface.
-# Upstream image (Renovate-bumped, docker:pinDigests), not pipeline-built — so no DOCKER_CONFIG.
+# Upstream image (digest-pinned; manual bumps until the one-press update job lands —
+# ADR-0073), not pipeline-built — so no DOCKER_CONFIG.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `vaultwarden`). Kernel-mode WireGuard is

@@ -4,8 +4,9 @@
 # monorepo mirror (ADR-0025); both jobs gate on app/whisper/** changes so an
 # unrelated mirror push creates no whisper jobs.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The digest is
-# bumped by the CI pin-bot (ADR-0031, whisper:pin below) — a GitHub pin-PR you merge.
+# Tag = short commit SHA (deterministic + traceable, never :latest). The compose digest
+# stays pinned; bumps are manual until the one-press update job lands (ADR-0073;
+# pin-bot/Renovate/train retired 2026-08-18 — docs/tasks/estate-nix-native.md).
 
 # ---- Stage 1: blocking quality gate -----------------------------------------
 # A red test stops the image from ever reaching the registry. The suite is also
@@ -36,7 +37,7 @@ whisper:build:
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
   rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    # Image inputs only (not compose.yaml) so a digest bump doesn't churn-rebuild — ADR-0031 §Churn.
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
@@ -55,17 +56,3 @@ whisper:build:
       --local context=app/whisper
       --local dockerfile=app/whisper
       --output type=image,name=$CI_REGISTRY_IMAGE/whisper:$CI_COMMIT_SHORT_SHA,push=true
-
-# ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) -------------
-whisper:pin:
-  extends: .open-pin-pr
-  needs: ["whisper:build"]
-  variables:
-    SVC: whisper
-  rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/whisper/Dockerfile
-          - app/whisper/app/**/*

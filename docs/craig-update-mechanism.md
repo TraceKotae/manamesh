@@ -1,5 +1,13 @@
 # craig — build & update mechanism (deepdive)
 
+> ⚠ **2026-08-18:** the update machinery this doc leans on — Renovate, the pin-bot
+> and its `pin/<svc>` PRs, the `:pin` CI jobs — was **retired** (ADR-0073). The
+> *pinning discipline* below (every layer tag+digest, majors held deliberately)
+> stands unchanged; what refreshes the digests is now the one-press update job
+> being built (docs/tasks/estate-nix-native.md — until it lands, bumps are
+> manual). Renovate/pin-bot mentions below are the historical record of how each
+> layer got pinned and are left as written.
+>
 > **Status:** base-image digest pinning **ACTIONED 2026-06-19** (the deferred
 > 2026-06-18 recommendation is now done — `docker:pinDigests` + the three `FROM`
 > digests). This doc is the standing reference for *how craig is built, how it
@@ -177,8 +185,10 @@ see Discord-side health. That argues for *building the smoke test*, not for
 1. **craig smoke/test gate** — `shellcheck`/`bash -n` first, boot-smoke later.
    The highest-value craig improvement; makes the routine base-refresh rebuilds
    self-verifying.
-2. **Upstream-Craig SHA drift nudge** — Renovate custom-regex manager →
-   dependency dashboard (visibility only).
+2. **Upstream-Craig SHA drift nudge** — visibility-only check that upstream
+   `CraigChat/craig` moved past our built SHA. Was sketched as a Renovate
+   custom-regex manager; post-retire (2026-08-18) it belongs to the one-press
+   job's optional version-discovery question (docs/tasks/update-one-press.md).
 3. ~~**postgres-major migration runbook**~~ — **DONE 2026-06-19** (§8): the
    15→18 migration is recorded as the reusable runbook (pause deploy + kopia
    timers, hot dump, out-of-band restore into a fresh pgN volume, verify).

@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
-"""kestra-stats — Kestra's running executions, upcoming schedule, and the update train.
+"""kestra-stats — Kestra's running executions and upcoming schedule.
 
 The wall's jobs card shows "now running" and "what fires next"; Kestra owns the
-estate's cron-like flows (mailmesh, taskmesh, edgewalk archive, the update
-train), so its state belongs there next to the systemd timers (Daniel,
-2026-08-01). Read-only API queries per minute, written as the usual
+estate's cron-like flows (mailmesh, taskmesh, edgewalk archive), so its state
+belongs there next to the systemd timers (Daniel, 2026-08-01). Read-only API
+queries per minute, written as the usual
 file contract: /var/lib/kestra-stats/latest.json — hoststats relays it into
 its own snapshot (`kestra_jobs`), so the hub pod needs no new route.
 
-Since 2026-08-02 it also reads the **update train's KV state**, which is the estate's
-longest-running job and had no window onto it short of opening Kestra: what is in
-flight, how far through its soak, whether the train is stopped, and which pin debts
-are outstanding (ADR-0049/0061/0065/0066). It lives here rather than in ci-stats
-because this collector already holds the one credential it needs — and because the
-train IS a Kestra flow. ⭐ The KV read is two cheap keys, NOT the executions API:
-`/executions?...` returns an unsorted page and 8 MB of task outputs at size=20.
+(From 2026-08-02 to 2026-08-18 this collector also read the update train's KV
+state for the wall's train card; both retired with the update machinery —
+ADR-0073, docs/tasks/retire-renovate-and-train.md.)
 
 Shells to curl rather than urllib (the omada snmpget precedent, documented):
 estate hosts have NO mesh DNS, so the request pins kestra.manamesh.org to the
@@ -89,65 +85,6 @@ def parse_next(payload: dict) -> list[dict]:
     return out
 
 
-def parse_train(state_raw, draining_raw) -> dict | None:
-    """The two update-train KV keys -> what a wall card can say about the train.
-
-    `update-train-state` holds a JSON *string* inside a KV envelope; the flow writes it
-    on every tick, so an absent key is a fresh train (404 upstream), not an error.
-    `update-train-draining` is a separate STRING key ("true"/"false") because the 5-min
-    drain trigger's kv() condition cannot cheaply parse json — and its envelope carries
-    `updated`, which is the train's own last-tick receipt: the cheapest possible liveness
-    signal for a flow whose whole job is to be patient.
-
-    Only what a card can use: the queue depth and eligibility live in ci-stats' GitHub
-    read, and the 20-entry `landed` history is trimmed to the last few.
-    """
-    if state_raw is None and draining_raw is None:
-        return None
-    state = {}
-    if isinstance(state_raw, dict):
-        try:
-            state = json.loads(state_raw.get("value") or "{}")
-        except (ValueError, TypeError):
-            state = {}
-    if not isinstance(state, dict):
-        state = {}
-
-    train: dict = {"stop": bool(state.get("stop"))}
-    if isinstance(draining_raw, dict):
-        train["draining"] = str(draining_raw.get("value")).lower() == "true"
-        train["last_tick"] = iso_to_epoch(draining_raw.get("updated"))
-
-    # converged_at ([[train-landing-evidence]]) is the flow's OWN soak anchor — the
-    # confirmed-switch stamp. The wall keys its soak/verify clocks on it rather than
-    # inventing a parallel estimate; absent (still converging) maps to None.
-    infl = state.get("inflight")
-    if isinstance(infl, dict):
-        train["inflight"] = {"pr": infl.get("pr"), "title": infl.get("title"),
-                             "at": iso_to_epoch(infl.get("at")),
-                             "soak_min": infl.get("soak"),
-                             "converged_at": iso_to_epoch(infl.get("converged_at"))}
-    # A hand-merge the train is babysitting: same bar, no PR number to show.
-    foreign = state.get("foreign")
-    if isinstance(foreign, dict):
-        train["foreign"] = {"at": iso_to_epoch(foreign.get("at")),
-                            "converged_at": iso_to_epoch(foreign.get("converged_at"))}
-    # ADR-0061 §1 — a build-input landing owes a pin/<svc>; nothing else in the estate
-    # makes "repo updated, pod still on the old image" visible before the 30-min page.
-    pins = [{"svc": w.get("svc"), "since": iso_to_epoch(w.get("since"))}
-            for w in state.get("await_pins") or [] if isinstance(w, dict)]
-    if pins:
-        train["await_pins"] = pins
-    if state.get("red_since"):
-        train["red_since"] = iso_to_epoch(state["red_since"])
-    landed = [l for l in state.get("landed") or [] if isinstance(l, dict)][-3:]
-    if landed:
-        train["landed"] = [{"pr": l.get("pr"), "title": l.get("title"),
-                            "at": iso_to_epoch(l.get("at")), "min": l.get("min")}
-                           for l in landed]
-    return train
-
-
 def _curl_quote(s: str) -> str:
     """Escape for a double-quoted curl-config string (\\ and \")."""
     return s.replace("\\", "\\\\").replace('"', '\\"')
@@ -156,9 +93,7 @@ def _curl_quote(s: str) -> str:
 def _curl(base: str, resolve: str, user: str, password: str, path: str) -> tuple[int, str]:
     """GET {base}{path} with basicAuth via `curl -K -` (config on stdin) -> (code, body).
 
-    No `-f`: the caller decides what a non-200 means. A KV key that has never been
-    written answers 404, and for the update train that is the ordinary fresh-train
-    case — not a failure worth greying a card over.
+    No `-f`: the caller decides what a non-200 means.
     """
     cfg = f'user = "{_curl_quote(user)}:{_curl_quote(password)}"\n'
     try:
@@ -186,23 +121,6 @@ def fetch(base: str, resolve: str, user: str, password: str, path: str) -> dict:
         return json.loads(body)
     except ValueError as exc:
         raise KestraError(f"non-JSON response ({exc})") from exc
-
-
-def fetch_kv(base: str, resolve: str, user: str, password: str, key: str) -> dict | None:
-    """One KV key -> its envelope, or None when it has never been written (404).
-
-    Namespace is fixed to `manamesh` (the estate's only one) by the caller's path.
-    """
-    code, body = _curl(base, resolve, user, password,
-                       f"/api/v1/namespaces/manamesh/kv/{key}")
-    if code == 404:
-        return None
-    if code != 200:
-        raise KestraError(f"HTTP {code} on kv/{key}")
-    try:
-        return json.loads(body)
-    except ValueError as exc:
-        raise KestraError(f"non-JSON kv/{key} ({exc})") from exc
 
 
 def load_env_file(path: str) -> None:
@@ -238,7 +156,7 @@ def snapshot() -> dict:
     password = os.environ["KESTRA_PASSWORD"]
 
     snap: dict = {"schema": SCHEMA, "collected_at": _now(),
-                  "running": [], "next": [], "train": None, "degraded": []}
+                  "running": [], "next": [], "degraded": []}
     try:
         snap["running"] = parse_running(
             fetch(base, resolve, user, password,
@@ -249,14 +167,6 @@ def snapshot() -> dict:
         snap["next"] = nxt
     except KestraError as exc:
         snap["degraded"].append(str(exc))
-    # The train reads independently: a triggers/search hiccup must not blank the one
-    # card that says whether updates are flowing, and vice versa.
-    try:
-        snap["train"] = parse_train(
-            fetch_kv(base, resolve, user, password, "update-train-state"),
-            fetch_kv(base, resolve, user, password, "update-train-draining"))
-    except KestraError as exc:
-        snap["degraded"].append(f"train: {exc}")
     return snap
 
 

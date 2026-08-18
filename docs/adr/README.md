@@ -13,7 +13,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0007](0007-container-runtime-compose-systemd.md) | Container runtime: plain compose run by a NixOS systemd module | Accepted (amended by 0073) |
 | [0008](0008-gitops-deploy-pull-runner.md) | GitOps / deploy: self-hosted runner pull + `autoUpgrade` heartbeat | Accepted (amended by 0020) |
 | [0009](0009-secrets-sops-nix.md) | Secrets via sops-nix + Yubikey-backed admin & recovery keys | Accepted |
-| [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted (amended by 0049, 0073) |
+| [0010](0010-image-pinning-renovate.md) | Image version pinning + Renovate | Accepted, pinning half only — Renovate half superseded by 0073 (2026-08-18; amended by 0049) |
 | [0011](0011-backups-kopia.md) | Backups with Kopia: graceful stop/start, msa2-orchestrated | Accepted (amended by 0021, 0045) |
 | [0012](0012-nginx-standard-proxy.md) | nginx is the standard reverse proxy / TLS terminator | Accepted |
 | [0013](0013-access-control-model.md) | Access-control model: group taxonomy, policy structure, setup-key membership | Accepted |
@@ -34,7 +34,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0028](0028-livekit-foundry-av-stack.md) | The A/V stack: LiveKit SFU + Foundry world instances | Accepted (amended by 0052) |
 | [0029](0029-matrix-friends-only-comms.md) | Matrix: friends-only Synapse + Element X, calls on the estate SFU | Accepted (amended by 0030, 0048) |
 | [0030](0030-obsidianai-assistant.md) | obsidianai: agentic Matrix→Claude-Code vault assistant | Accepted (amended by 0034, 0038, 0055) |
-| [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Accepted (amended by 0049, 0073) |
+| [0031](0031-custom-image-pin-bot.md) | Automated custom-image digest pins (pin-bot) | Superseded by 0073 (2026-08-18; was amended by 0049) |
 | [0032](0032-gitlab-ce-to-ee-migration.md) | GitLab CE → EE migration (same version, EE-Free) | Accepted |
 | [0033](0033-observability-gatus-ntfy.md) | Observability & alerting: Gatus on the Pi + ntfy + Mailgun | Accepted (supersedes 0015) |
 | [0034](0034-obsidianai-infra-readonly.md) | obsidianai read-only "infra" profile (chat about this config over Matrix) | Accepted (amends 0030) |
@@ -52,29 +52,29 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0046](0046-mailmesh-gmail-automation.md) | mailmesh: Gmail sorting on Kestra + agentic daily digest on the portal | Proposed |
 | [0047](0047-edgewalk-ci-artifact-archive.md) | edgewalk CI artifact archive: Kestra → host folder → Nextcloud external storage | Accepted |
 | [0048](0048-whatsapp-bridge.md) | WhatsApp bridging: mautrix-whatsapp appservice inside the matrix pod | Accepted (amends 0029) |
-| [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Accepted (amends 0010, 0031; amended by 0056, 0071, 0073) |
+| [0049](0049-tiered-update-automation.md) | Tiered update automation: t0/t1/t2 queue + the update train | Superseded by 0073 (2026-08-18; amends 0010, 0031; was amended by 0056, 0071) |
 | [0050](0050-fable-first-portal-model-policy.md) | Fable-first portal model selection with scoped-usage fallback | Accepted (amends 0030, 0038; amended by 0051) |
 | [0051](0051-per-room-model-selection.md) | Per-room model selection commands + the 95% Fable guard | Accepted (amends 0050) |
 | [0052](0052-foundry-on-demand.md) | Foundry joins the on-demand game platform: dashboard worlds, runtime license exclusion | Accepted (amends 0016, 0028, 0045; amended by 0058) |
 | [0053](0053-matrix-media-retention.md) | Matrix media retention: expire local media unaccessed for a year | Accepted |
 | [0054](0054-nextcloud-trash-retention.md) | Nextcloud trash-bin retention: purge trashed files after 180 days | Accepted |
 | [0055](0055-obsidianai-transcription-lane.md) | obsidianai: the transcription lane no longer waits for the claude lane | Accepted (amends 0030) |
-| [0056](0056-daily-update-cadence-safe-t1.md) | Daily update cadence + safe-t1 handover (the train's second dial) | Accepted (amends 0049; amended by 0059) |
+| [0056](0056-daily-update-cadence-safe-t1.md) | Daily update cadence + safe-t1 handover (the train's second dial) | Superseded by 0073 (2026-08-18; amends 0049; was amended by 0059) |
 | [0057](0057-dedicated-ci-host-nixci.md) | Dedicated CI host: every manamesh workflow runs on nixci | Accepted (supersedes 0024; amended by 0070) |
 | [0058](0058-hand-rolled-games-dashboard.md) | Hand-rolled games dashboard: OliveTin retired | Accepted (amends 0045, 0052) |
-| [0059](0059-ai-trio-build-input-automerge.md) | claude-code CLI discovery + AI-trio build-input automerge (the train's third dial) | Accepted (amends 0049, 0056) |
+| [0059](0059-ai-trio-build-input-automerge.md) | claude-code CLI discovery + AI-trio build-input automerge (the train's third dial) | Superseded by 0073 (2026-08-18; amends 0049, 0056) |
 | [0060](0060-estate-nix-build-cache.md) | Estate nix build + binary cache: msa2 pre-builds fleet closures, harmonia serves them | Accepted (amended by 0074) |
-| [0061](0061-structure-first-automerge-widening.md) | Structure-first automerge widening: verification depth buys train freedom | Accepted |
+| [0061](0061-structure-first-automerge-widening.md) | Structure-first automerge widening: verification depth buys train freedom | Superseded by 0073 (2026-08-18; its verification structures stand) |
 | [0062](0062-wallpi-wall-display-host.md) | wallpi: Raspberry Pi 5 wall-display host (aarch64, standalone repo) | Accepted (amended by 0074) |
 | [0063](0063-docker-pool-renumbering.md) | Docker address pools renumbered off the LAN (172.16/12) | Accepted |
 | [0064](0064-media-rescan-doorbell.md) | media rescan: a doorbell and a backstop replace the 5-minute NFS poll | Accepted (amends 0040, 0042) |
-| [0065](0065-per-target-update-machinery.md) | Per-target update machinery: every manual lane earns automation or detection | Accepted |
-| [0066](0066-fast-follow-train.md) | Fast-follow train: drain sessions, serial merges, per-class soak | Accepted |
+| [0065](0065-per-target-update-machinery.md) | Per-target update machinery: every manual lane earns automation or detection | Accepted — Renovate/train mechanisms retired 2026-08-18 (0073); standing policies carry into the press |
+| [0066](0066-fast-follow-train.md) | Fast-follow train: drain sessions, serial merges, per-class soak | Superseded by 0073 (2026-08-18) |
 | [0067](0067-hub-control-plane.md) | The hub gains a control plane (and it writes to a spoke, not the hub repo) | Accepted |
 | [0068](0068-container-lan-default-deny.md) | Containers are denied private address space — no LAN path, no exception | Accepted |
-| [0069](0069-attended-update-sessions.md) | Attended update sessions — discovery at the button | Accepted (amends 0056, 0066) |
+| [0069](0069-attended-update-sessions.md) | Attended update sessions — discovery at the button | Superseded by 0073 (2026-08-18; the attended-press principle carries forward; amends 0056, 0066) |
 | [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062; amended by 0071, 0074) |
-| [0071](0071-touch-driven-update-ownership.md) | Touch-driven updates: one press opens every lane; the forge pair gets an owner | Accepted (amends 0049, 0070; anchors 0069) |
+| [0071](0071-touch-driven-update-ownership.md) | Touch-driven updates: one press opens every lane; the forge pair gets an owner | Superseded by 0073 (2026-08-18 — the pair lane retired with the train; amends 0049, 0070; anchors 0069) |
 | [0072](0072-mesh-brokering-canary.md) | Mesh brokering canary: a restarted scratch peer is the probe | Accepted (extends 0013, 0033) |
 | [0073](0073-service-shapes-nix-native.md) | Service shapes: the estate goes nix-native, and one press updates it | Accepted (amends 0003, 0007, 0010, 0017, 0021, 0031, 0049; anchors 0013, 0020, 0060) |
 | [0074](0074-aarch64-builder-and-cache.md) | aarch64 hosts: what a builder and a cache actually buy | Accepted (amends 0060, 0062, 0070; anchors 0013, 0020, 0073) |

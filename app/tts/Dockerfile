@@ -1,6 +1,7 @@
 # tts portal app — the job queue + source-agnostic API (ADR-0043). Engine-agnostic: it just
 # POSTs to the co-located engine's OpenAI /v1/audio/speech. Built rootless by the manamesh-ci
-# runner per app/tts/.gitlab-ci.yml (ADR-0017); the pin-bot bumps the compose digest (ADR-0031).
+# runner per app/tts/.gitlab-ci.yml (ADR-0017); the compose digest is bumped manually until
+# the one-press update job lands (ADR-0073).
 # Same pinned base as whisper (no model, no ffmpeg — opus is the engine's native output).
 # 2026-08-05: touched to trigger the make-up rebuild owed by #869/#876 — both base bumps
 # merged but their pipelines died at creation (needs/rules mismatch, fixed alongside in

@@ -8,21 +8,20 @@
 # whose CI and registry are dead).
 #
 # ⭐ ON DEMAND BY DESIGN (CLAUDE.md, 2026-08-13 — Daniel): a probe whose cost IS the capacity
-# it tests runs when something needs proving, not on a timer. Two summons, both deliberate:
+# it tests runs when something needs proving, not on a timer. One summon today:
 #   * Execute in the Kestra UI — the human "is the build engine alive?" answer, which used to
-#     be a hand-run pipeline.
-#   * Subflow from update-train — [[gitlab-pod-lane]]'s landing bar: after a gitlab-ee
-#     landing converges, ONE canary run must go green. That is why this flow is namespace-
-#     local and credential-free to call: the train needs no token to summon it.
+#     be a hand-run pipeline. Run it after any gitlab-ee landing converges: ONE green is the
+#     landing bar ([[gitlab-pod-lane]]).
+#   (The update train used to summon it as a subflow after gitlab landings — retired
+#   2026-08-18, ADR-0073. The flow stays namespace-local and credential-free to call, so the
+#   one-press job can summon it the same way.)
 #
-# Why the landing bar is NOT update-train's §4 FUNC_PROBE rule (>=2 fresh probe greens after
-# the switch): that rule is written for PERIODIC probes, where two greens buy confidence
-# against staleness and flap. An on-demand canary triggered after the switch is strictly
-# stronger evidence than two periodic greens — and could never satisfy a two-greens rule
-# anyway without firing twice for nothing. The train gets a small bespoke block instead (the
-# netbird canary-ahead precedent), fail-closed: canary untriggerable or red = park and page.
+# Why the landing bar is one on-demand green, not two periodic ones: a two-greens rule is
+# written for PERIODIC probes, where two greens buy confidence against staleness and flap.
+# An on-demand canary triggered after the switch is strictly stronger evidence — and could
+# never satisfy a two-greens rule anyway without firing twice for nothing.
 #
-# TWO credentials, deliberately split — the train-start shape, for the same reason:
+# TWO credentials, deliberately split, for the same reason twice:
 #   * CANARY_TRIGGER — a pipeline TRIGGER token on manamesh/manamesh. Starts this one
 #     pipeline and carries NO API rights, so a wrong flow cannot read, write or merge.
 #   * CANARY_READ — a read_api / Reporter project access token. Polls the job's status and
@@ -56,12 +55,13 @@ tasks:
       type: io.kestra.plugin.scripts.runner.docker.Docker
       host: unix:///run/kestra-exec/podman.sock
       # bridge NATs out of msa2's HOST mesh identity and resolves mesh names (measured
-      # 2026-08-09/10, train-start's header) — this flow needs gitlab.manamesh.org, so it is
+      # 2026-08-09/10, recorded in the retired train-start's header — git history) — this
+      # flow needs gitlab.manamesh.org, so it is
       # a declared consumer in [[kestra-sandbox-mesh-fence]], not an accident.
       networkMode: bridge
       pullPolicy: IF_NOT_PRESENT
     env:
-      # secret() returns DECODED plaintext (the update-train tick-#2 lesson).
+      # secret() returns DECODED plaintext (a retired-train lesson, 2026-08).
       CANARY_TRIGGER: "{{ secret('GITLAB_CANARY_TRIGGER') }}"
       CANARY_READ: "{{ secret('GITLAB_CANARY_READ') }}"
       CANARY_DRILL: "{{ inputs.drill }}"
@@ -116,7 +116,7 @@ tasks:
       print("gitlab-canary: pipeline %s — %s" % (pid, pipe.get("web_url", "")))
 
       # ---- watch THE JOB, never the pipeline ------------------------------------------
-      # train-start's lesson, and it applies here for a different reason: a pipeline whose
+      # A retired-train lesson that applies here for its own reason: a pipeline whose
       # only job never got picked up can sit `pending` while the pipeline reads healthy, and
       # a runner that is gone is exactly the failure this probe exists to catch.
       def read(path):

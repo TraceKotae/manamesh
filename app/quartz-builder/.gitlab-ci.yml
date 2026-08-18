@@ -2,8 +2,9 @@
 # test (it bakes upstream Quartz v5 + plugins). The build itself is the gate —
 # `npm ci` + `quartz plugin install` fail the build if the pin/lockfile drifted.
 # Rootless BuildKit per ADR-0017 (the craig/dnd-worker pattern, onboarding §7);
-# tag = short SHA, digest bumped by the CI pin-bot (ADR-0031, quartz-builder:pin
-# below) — a GitHub pin-PR you merge. Consumed by ci/quartz-publish-v5.yml.
+# tag = short SHA. The pinned ref in ci/quartz-publish-v5.yml stays pinned; bumps are
+# manual until the one-press update job lands (ADR-0073; pin-bot/Renovate/train retired
+# 2026-08-18 — docs/tasks/estate-nix-native.md). Consumed by ci/quartz-publish-v5.yml.
 
 quartz-builder:build:
   stage: build
@@ -13,7 +14,7 @@ quartz-builder:build:
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
   rules:
-    # Image inputs only so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    # Image inputs only so a digest bump doesn't churn-rebuild — ADR-0031 §Churn.
     # Just the Dockerfile: Quartz is cloned inside it, nothing is COPYed in.
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
@@ -31,16 +32,3 @@ quartz-builder:build:
       --local context=app/quartz-builder
       --local dockerfile=app/quartz-builder
       --output type=image,name=$CI_REGISTRY_IMAGE/quartz-builder:$CI_COMMIT_SHORT_SHA,push=true
-
-# ---- pin-bot — open/update the digest pin-PR (ADR-0031) ----------------------
-# Bumps the quartz-builder image ref in ci/quartz-publish-v5.yml.
-quartz-builder:pin:
-  extends: .open-pin-pr
-  needs: ["quartz-builder:build"]
-  variables:
-    SVC: quartz-builder
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/quartz-builder/Dockerfile

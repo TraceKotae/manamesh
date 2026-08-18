@@ -49,8 +49,8 @@ triggers:
     # ⭐ The axis is RECONCILER vs TIME-SENSITIVE DELIVERY, not cadence — do not "fix" the other flows
     # to match. This one re-reads the live tree and refreshes whatever is stale, so a run at 09:50
     # after a 07:20 outage is worth exactly what the 07:20 run would have been. calendar-agenda /
-    # updates-briefing / gmail-sort's digest are MORNING REPORTS whose moment passes, so they keep
-    # NONE, correctly; games-reaper / taskmesh-sync / update-train keep it because their next slot is
+    # gmail-sort's digest are MORNING REPORTS whose moment passes, so they keep
+    # NONE, correctly; games-reaper / taskmesh-sync keep it because their next slot is
     # minutes away. LAST is NOT a return to ALL: a week of downtime still yields exactly one run.
     recoverMissedSchedules: LAST
 

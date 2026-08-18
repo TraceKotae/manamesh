@@ -14,8 +14,9 @@
 # pod's queue and never see the credential.
 #
 # The image is pipeline-built (ADR-0017/0025): GitLab CI pushes
-# registry.manamesh.org/manamesh/manamesh/claude:<short-sha>; the digest below
-# is bumped by the CI pin-bot (claude:pin opens a GitHub pin-PR you merge; ADR-0031).
+# registry.manamesh.org/manamesh/manamesh/claude:<short-sha>; the digest below stays
+# pinned — bumps are manual until the one-press update job lands (ADR-0073; pin-bot
+# retired 2026-08-18).
 
 services:
   sidecar:

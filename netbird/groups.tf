@@ -527,7 +527,6 @@ resource "netbird_group" "srv_acc_kestra" {
     data.netbird_peer.gitlab.id,    # edgewalk pipeline events -> the archive flow's webhook (ADR-0047)
     data.netbird_peer.nextcloud.id, # webhook_listeners file events -> the media-rescan doorbell (ADR-0064)
     data.netbird_peer.ytqueue.id,   # YTPTube download-completed events -> the media-rescan doorbell (ADR-0064)
-    data.netbird_peer.hub.id,       # the wall's "start the train" button -> the train-start doorbell (ADR-0069)
   ])
   lifecycle { create_before_destroy = true }
 }

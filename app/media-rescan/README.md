@@ -137,4 +137,4 @@ leave a rotation half-finished.
   bump could break the patch. It stays silent when the image simply predates the hook, so an
   ordinary rollout never cries wolf.
 - ⭐ **The reconciler skips (exit 0) while the running image lacks the patch.** That is expected right
-  after this ADR's first merge, until the `pin/nextcloud` digest PR lands and the pod restarts.
+  after a hook change merges, until the rebuilt image's digest bump lands and the pod restarts.

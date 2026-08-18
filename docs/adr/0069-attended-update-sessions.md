@@ -1,6 +1,8 @@
 # 69. Attended update sessions — discovery at the button
 
-- Status: Accepted
+- Status: Superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — the update machinery retired; see [[retire-renovate-and-train]])
+
+> **Superseded 2026-08-18.** The train this ADR drove is retired (ADR-0073). Its core principle — discovery happens at an attended button, nothing proposes unattended — carries forward unchanged: the one-press update job is exactly a press, and its unattended-timer mode waits on boot-counting.
 - Date: 2026-08-06
 - Deciders: Daniel — target: "Without manual interaction no new PRs are created by
   Renovate. On a button press the train starts working more or less unchanged from today

@@ -8,7 +8,8 @@
 # ntfy alert is doing its job (you do not need a dashboard to learn msa2 is down).
 #
 # Stateless (a pure proxy) — backup-EXEMPT (README; the whisper/livekit precedent). Upstream
-# images (Renovate-bumped), not pipeline-built.
+# images (digest-pinned; manual bumps until the one-press update job lands — ADR-0073),
+# not pipeline-built.
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `status`). Kernel-mode WireGuard is
   # MANDATORY to serve a netns-sharing sibling (ADR-0003). It also carries the route to the Pi

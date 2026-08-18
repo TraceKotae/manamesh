@@ -16,7 +16,8 @@
 # Enabled in the admin UI (Dashboard -> Playback), not here. Runs NON-root (ADR-0040 amended 2026-07-23):
 # dedicated uid 1200 + render-group membership (group_add 303) — the ADR-0039 per-pod opt-in contract.
 #
-# Upstream image (Renovate-bumped, docker:pinDigests), not pipeline-built — so no DOCKER_CONFIG.
+# Upstream image (digest-pinned; manual bumps until the one-press update job lands —
+# ADR-0073), not pipeline-built — so no DOCKER_CONFIG.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `jellyfin`). Kernel-mode WireGuard is MANDATORY

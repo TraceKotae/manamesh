@@ -33,5 +33,6 @@ there are no user accounts to preserve — so this pod is **backup-EXEMPT** (onb
 whisper/livekit precedent). Already-delivered alerts are not worth a Kopia source.
 
 ## Image
-`binwiederhier/ntfy` (upstream, Renovate-bumped — not pipeline-built, so no `DOCKER_CONFIG`),
+`binwiederhier/ntfy` (upstream, digest-pinned — manual bumps until the one-press update job
+lands, ADR-0073; not pipeline-built, so no `DOCKER_CONFIG`),
 pinned by digest in `compose.yaml`.

@@ -4,9 +4,8 @@
 The wall already shows what systemd and Kestra are doing. The two things that were
 still invisible are the ones that actually gate a change reaching the estate: the
 forge pipelines that must go green before the gate fast-forwards `deploy` (ADR-0070),
-and the in-house GitLab pipelines that rebuild the custom images (ADR-0017) — the half
-of a two-phase update whose silent failure the train's pin watchdog can only page about
-30 minutes later. This is the file contract behind both.
+and the in-house GitLab pipelines that rebuild the custom images (ADR-0017), whose
+failure is otherwise silent. This is the file contract behind both.
 
 ⭐ Both are GitLab now (2026-08-09, [[forge-train-and-bots]] step 4). This file spoke
 two APIs until the exit: `api.github.com` for the Actions half, GitLab for the image
@@ -47,7 +46,7 @@ entirely — /proc/<pid>/cmdline is world-readable.
 
 ⭐⭐ EVERY READ IS CONDITIONAL. The card wants a 60 s beat — "is something in flight"
 is the question it exists to answer — and a 60 s beat used to mean ~5,700 GitHub calls
-a day out of the 5,000/hour budget the UPDATE TRAIN shared. Measured against the real
+a day out of a 5,000/hour shared budget. Measured against the real
 APIs on 2026-08-02: an `If-None-Match` request that returns **304 does not decrement
 `x-ratelimit-remaining`** (4754 -> 4754 across three endpoints), and GitLab honours the
 same header on all of its. The rate-limit argument died with the GitHub half — these are
@@ -87,12 +86,11 @@ from datetime import datetime, timezone
 # pipelines-with-stages, so a running pipeline row now carries `stages` (one summary per
 # stage: status, done/total, the speaking job with its duration norm) instead of the old
 # flat per-project `jobs` list; pipeline rows gain `sha` (walk identity) and `source`
-# (a `trigger` pipeline is a Renovate session, not a merge). The delivery row finally
+# (a non-push pipeline is not a merge). The delivery row finally
 # EMITS its `delivery: true` flag — the wall was told to find the row by flag while the
-# flag existed only in this collector's config — and carries `mrs`: the open MR count
-# plus the train's hopper (lane by BRANCH SHAPE, the step-6 shape: the forge's bot
-# author is an opaque project_1_bot_… string, branch prefixes are declared in
-# renovate.json/pin-bot and stable).
+# flag existed only in this collector's config — and carries `mrs`: the open MR count.
+# (The hopper/residue lane parsing that shipped with v3 retired 2026-08-18 with the
+# update train, ADR-0073.)
 #
 # v4 (2026-08-12, [[hub-ci-done-strips]]): every project row carries `recent` —
 # finished pipelines from the last RECENT_WINDOW_S out of the pipelines page already
@@ -119,7 +117,7 @@ PIPELINES_PER_PAGE = 10
 DELIVERY_PIPELINES_PER_PAGE = 30
 # A finished pipeline is news for this long (v4 `recent`); the wall's lap is shorter
 # (~3 min) and page-side — this window only bounds what rides the wire, and the cap
-# bounds a pathological page (a mass-cancel spree) the same way QUEUE_MRS_CAP does.
+# bounds a pathological page (a mass-cancel spree).
 RECENT_WINDOW_S = 600
 RECENT_CAP = 6
 # Under this many green samples the median is a guess from one lucky run, so the wall
@@ -138,16 +136,12 @@ NORMS_PER_PAGE = 100
 # pipeline flood (auto-cancel racing a push burst) must not turn one tick into a dozen
 # job reads — the newest few live pipelines get cells, the rest stay a count. Raised
 # 3 -> 6 when the wall started drawing EVERY live pipeline as a strip (2026-08-11):
-# a train session runs a Renovate session plus a handful of MR pipelines at once.
+# a busy evening runs a handful of MR pipelines at once.
 STAGE_JOBS_PER_PAGE = 100
 MAX_STAGE_PIPELINES = 6
 
-# The delivery row's MR read (v3): one page covers this forge's realistic open set —
-# renovate.json's own prConcurrentLimit is far below it — and the hopper cap is the
-# wall's, not the API's.
+# The delivery row's MR read (v3): one page covers this forge's realistic open set.
 MRS_PER_PAGE = 50
-QUEUE_MRS_CAP = 3
-RESIDUE_MRS_CAP = 4   # the human lane, oldest first; `residue` counts what the cap hides
 
 
 class SourceError(Exception):
@@ -286,8 +280,9 @@ def parse_pipelines(payload: list, now: int | None = None,
 
     v3: every row carries `id` (the instance-global id — the per-pipeline jobs route
     needs it, and `iid` cannot reconstruct it), `sha` (the wall keys a walk on the
-    commit, not the pipeline) and `source` (a `trigger`/`web` pipeline on `main` is a
-    Renovate session, not a merge being verified — the wall must not read it as one).
+    commit, not the pipeline) and `source` (a `trigger`/`web` pipeline on `main` is
+    not a merge being verified — the wall must not read it as one; those doors are
+    gone since the 2026-08-18 update-machinery retire, but the guard stays correct).
 
     v4: `recent` — finished pipelines from the last RECENT_WINDOW_S, the wall's
     done/failed laps ([[hub-ci-done-strips]]). Emitted only when `now` is given (the
@@ -371,12 +366,12 @@ def parse_gate(payload: list, ref: str, now: int) -> dict:
     human waits through — and fetching the honest-but-wrong number would cost one extra
     call per pipeline.
 
-    ⭐ Only `push` pipelines are the gate (v3). Renovate sessions arrive by the `web`
-    and `trigger` doors and land on ref `main` too (ci/forge-gate.yml) — a 20-minute
-    green session would have skewed the median the wagon fills against, and a canceled
-    one is a human changing their mind about DISCOVERY, not a gate verdict. A row
-    without `source` (an old fixture, a carried v2 snapshot) still counts: the field is
-    a filter for the known-other doors, never a requirement.
+    ⭐ Only `push` pipelines are the gate (v3). `web`/`trigger` pipelines landed on ref
+    `main` too while those doors existed (the Renovate sessions, retired 2026-08-18) —
+    a 20-minute green session would have skewed the median the wagon fills against.
+    The filter stays: it keeps old rows honest and guards any future non-push door. A
+    row without `source` (an old fixture, a carried v2 snapshot) still counts: the
+    field is a filter for the known-other doors, never a requirement.
     """
     failing, durs, verdict_seen = [], [], False
     for p in payload:
@@ -384,7 +379,7 @@ def parse_gate(payload: list, ref: str, now: int) -> dict:
         if p.get("ref") != ref or status in LIVE_PIPELINE:
             continue
         if p.get("source") in ("web", "trigger"):
-            continue        # a Renovate session on main is not the gate
+            continue        # a non-push pipeline on main is not the gate
         started, ended = _epoch(p.get("created_at")), _epoch(p.get("updated_at"))
         if status == "success" and started is not None and ended is not None \
                 and ended > started:
@@ -455,90 +450,15 @@ def parse_stages(payload: list) -> list[dict]:
     return out
 
 
-# KEEP IN LOCKSTEP with update-train.yaml's FUNC_PROBE/AUTO_BUILD: the services whose
-# build-input MRs the train merges end-to-end (ADR-0059 trio + ADR-0061 §3). Everything
-# else's `renovate/<svc>-build-inputs` branch is the human two-phase class.
-FUNC_PROBE_SVCS = ("claude", "claude-usage", "obsidianai", "tts", "whisper")
-
-
-def lane_for(mr: dict) -> str | None:
-    """train_class (update-train.yaml), the hopper's lane — or None.
-
-    Keyed on BRANCH SHAPE plus labels, never on the author: the forge's bot is an
-    opaque `project_1_bot_…` string, while `pin/*` and the update/t* labels are
-    declared in this repo (ci/pin-bot, renovate.json) and stable. The two stated
-    edges carry over from the GitHub hopper verbatim: `update/t2` is an absolute
-    veto even beside a t1 label, and t1-manual rides only on live games-state this
-    collector cannot see — both count as NOT feedable. Since 2026-08-12 the branch
-    shape splits t1 the same way the train's own train_class does: a build-input
-    branch outside FUNC_PROBE_SVCS is the human two-phase class step 4 always hands
-    back — counting it as cargo was the hopper's copy of the pump's over-fire
-    (done/train-pump-class-gate.md).
-    """
-    labels = set(mr.get("labels") or [])
-    if "update/t2" in labels:
-        return None
-    if str(mr.get("source_branch") or "").startswith("pin/"):
-        return "pin"
-    if "update/t0" in labels:
-        return "t0"
-    if "update/t1" in labels and "update/t1-manual" not in labels:
-        m = re.fullmatch(r"renovate/(.+)-build-inputs",
-                         str(mr.get("source_branch") or ""))
-        if m and m.group(1) not in FUNC_PROBE_SVCS:
-            return None
-        return "t1"
-    return None
-
-
 def parse_mrs(payload: list) -> dict:
-    """Opened MRs -> {open, queue, queue_mrs} — the MR count and the train's hopper (v3).
+    """Opened MRs -> {open}.
 
     `open` is EVERY opened MR, drafts and human branches included: "how many MRs are
-    open" is a fact about the forge, not about the train. `queue` is the label half of
-    eligible() — what the train could feed itself — deliberately ignoring the live
-    gates (merge status, head pipeline, games): the hopper answers "what is the train
-    fed", never "what merges this tick". A red-checked MR still counts, exactly as the
-    GitHub hopper stated; a draft does not (the train's own list skips WIP).
-
-    `queue_mrs` is the shelf's named cargo: eligible()'s own rank order — pins first,
-    then t0, then plain t1, oldest first within a lane — capped at QUEUE_MRS_CAP.
-
-    `residue`/`residue_mrs` ([[update-manual-residue]] item 1) are the complement:
-    open BOT MRs the train will never touch — update/t2, build-input t1 outside the
-    allowlist, t1-manual, unlabelled (renovate's own image) — each with its age in
-    days, OLDEST first, because silent aging is this lane's one failure mode and the
-    wall is where Daniel already looks. Human feature branches are neither cargo nor
-    residue: the bot-branch prefixes are the boundary, exactly the train's own test.
+    open" is a fact about the forge. The queue/residue lane parsing that used to live
+    here (the train's hopper, v3) retired 2026-08-18 with the update train and its
+    tier labels (ADR-0073, docs/tasks/retire-renovate-and-train.md).
     """
-    now = datetime.now(timezone.utc).timestamp()
-    rows, residue = [], []
-    for mr in payload:
-        if mr.get("draft"):
-            continue
-        lane = lane_for(mr)
-        branch = str(mr.get("source_branch") or "")
-        if lane:
-            rows.append({"n": mr.get("iid"), "lane": lane, "title": mr.get("title"),
-                         "rank": {"pin": 0, "t0": 1, "t1": 2}[lane],
-                         "at": _epoch(mr.get("created_at")) or 0})
-        elif branch.startswith(("renovate/", "pin/")):
-            labels = set(mr.get("labels") or [])
-            kind = ("t2" if "update/t2" in labels
-                    else "manual" if "update/t1-manual" in labels
-                    else "build" if "update/t1" in labels else "")
-            opened = _epoch(mr.get("created_at"))
-            residue.append({"n": mr.get("iid"), "title": mr.get("title"),
-                            "kind": kind,
-                            "days": int(max(0.0, now - opened) // 86400)
-                                    if opened else None})
-    rows.sort(key=lambda r: (r["rank"], r["at"]))
-    residue.sort(key=lambda r: -(r["days"] or 0))
-    return {"open": len(payload), "queue": len(rows),
-            "queue_mrs": [{"n": r["n"], "lane": r["lane"], "title": r["title"]}
-                          for r in rows[:QUEUE_MRS_CAP]],
-            "residue": len(residue),
-            "residue_mrs": residue[:RESIDUE_MRS_CAP]}
+    return {"open": len(payload)}
 
 
 def median(values: list[float]) -> int:
@@ -746,8 +666,8 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
                 entry.update(collect_delivery(pbase, pid, head,
                                               (gate_ref, proj.get("deploy_ref", "deploy")),
                                               degraded, label, cond, was))
-                # The MR count and the train's hopper (v3) ride the delivery row: one
-                # conditional page of opened MRs, parsed into open/queue/queue_mrs.
+                # The MR count rides the delivery row: one conditional page of opened
+                # MRs, parsed into {open}.
                 # A failure leaves the key ABSENT (the delivery-keys style), with the
                 # why in degraded — never a plausible 0 on the wall.
                 mrs_url = (f"{pbase}/api/v4/projects/{pid}"

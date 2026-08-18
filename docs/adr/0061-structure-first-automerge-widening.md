@@ -1,6 +1,8 @@
 # 61. Structure-first automerge widening: verification depth buys train freedom
 
-- Status: Accepted
+- Status: Superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — the update machinery retired; see [[retire-renovate-and-train]])
+
+> **Superseded 2026-08-18.** The automerge freedom this ADR bought retired with the train (ADR-0073, one commit under one soak — no per-MR merging left to widen). The verification *structures* it ordered stand on their own and keep their value under the new mechanism.
 - Date: 2026-07-31
 - Deciders: Daniel ("just literally doing that is not good, we need to build structure
   that makes it safe first"; then "lets build all of them 1-5 … if we build it today we

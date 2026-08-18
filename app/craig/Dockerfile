@@ -8,12 +8,13 @@
 #
 # Pinned 2026-05-18 = CraigChat/craig HEAD at first onboarding; re-verified
 # 2026-06-11: still upstream HEAD (zero drift). Bumping the pin is a deliberate
-# follow-up, never implicit (ADR-0010 spirit; Renovate cannot manage a git pin).
+# follow-up, never implicit (ADR-0010 spirit; a git pin is bumped by hand).
 
 # ---- builder: clone, patch, install, build everything config-independent ----
 # Base = ubuntu 24.04 LTS (noble). Deliberate major migration 2026-06-26 (22.04→24.04 — a major is
 # reviewed, never implicit, ADR-0010 spirit); CI-proven the Node 18.18.2 toolchain + apt deps still
-# build (fdkaac is multiverse, on by default in the ubuntu image). Next major (26.04) stays held in renovate.json.
+# build (fdkaac is multiverse, on by default in the ubuntu image). The next major (26.04) stays
+# held: a base major is reviewed and bumped deliberately, never implicitly (ADR-0073).
 FROM ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea AS builder
 ENV DEBIAN_FRONTEND=noninteractive TZ=UTC
 RUN apt-get update && apt-get install -y --no-install-recommends \

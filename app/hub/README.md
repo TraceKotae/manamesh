@@ -6,13 +6,13 @@ estate rollup, the **in-flight zone** (full width under the health rollup, and t
 2026-08-11 forge rebuild's centrepiece — present only while something MOVES: one
 full-width STRIP of stage cells per live pipeline, running or queued — the gate's
 cells are its actual serialized jobs — plus the LANDING strip (gate ✓ · estate ·
-soak) and the train's engraved status line; a verified landing folds it to one
+soak); a landed change folds it to one
 engraved line for its 10-minute lap, and an idle estate has NO strip at all), the
 **activity column** (running now ·
 queued CI · attention debts · the next hour; an unlisted timer self-surfaces amber
 rather than hide), the **ledger card** (the delivery system at rest: applied sha +
-the pull fallback, open MRs + the gate median, train state — its row carrying the
-start control inline — the backups line, the disk FAULT channel), msa2 vitals,
+the pull fallback, open MRs + the gate median,
+the backups line, the disk FAULT channel), msa2 vitals,
 estate storage truth (msa2 root · nas tank pool · kopia backup pool, the latter
 cached across the box's sleep), and the **internet card** — the controller
 inventory: clients · top talkers · hardware. The WAN trace that headed it left the
@@ -43,7 +43,7 @@ advance.
   `hosts/msa2/hoststats.nix`, schema `hoststats/v4` — two lanes: vitals every tick,
   the heavy disk/pool/backup probes on a 60 s in-script TTL stamped `heavy_at`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
-  `kopia_box` polled from wt0:8731 with a cached fallback, plus the two CI/train
+  `kopia_box` polled from wt0:8731 with a cached fallback, plus the kestra and CI
   feeds behind the delivery card below) and
   `/var/lib/omada-stats/latest.json` (2 min timer, `hosts/msa2/omada-stats.nix`,
   `docs/runbook-omada-stats.md` — ⭐ that file carries **two clocks**: the WAN rate is
@@ -59,13 +59,11 @@ advance.
   statuses (`/api/estate`, the app/status precedent).
   Two feeds ride INSIDE hoststats rather than earning routes of their own, because
   they belong beside the running jobs at the same 5 s cadence: `kestra-stats`
-  (running flows, the schedule, and the update train's KV state) and `ci-stats`
+  (running flows and the schedule) and `ci-stats`
   (`hosts/msa2/ci-stats.nix`, schema `ci-stats/v3` — the forge gate and the in-house
   GitLab pipelines, two instances: per-stage detail on every LIVE pipeline, the
   delivery row's main/deploy gap + red gate rows + gate median, and since v3 its
-  `mrs` block — the open-MR count and the train's hopper, lane by branch shape +
-  labels, this collector being the hopper's one producer since the GitHub half
-  retired). One `read_api` project token per project; none ever reaches the pod.
+  `mrs` block — the open-MR count). One `read_api` project token per project; none ever reaches the pod.
   The `/api/*` surface is an explicit four-route allowlist; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
@@ -228,8 +226,8 @@ states, and the third is absence:
 
 | state | what shows |
 | --- | --- |
-| **live** | one full-width STRIP of stage cells per live pipeline — running or queued, every one of them — plus the LANDING strip and, during sessions, the train's engraved status line. |
-| **landed** | one engraved line — `landed HH:MM · !N <title> · verified` — for the 10-minute lap after the soak verifies. |
+| **live** | one full-width STRIP of stage cells per live pipeline — running or queued, every one of them — plus the LANDING strip. |
+| **landed** | one engraved line — `landed HH:MM · <sha>` — for the 10-minute lap after a landing settles. |
 | **hidden** | `display:none`. An idle, fresh estate has no strip at all. |
 
 The rules, each one bought by a live sighting:
@@ -237,7 +235,7 @@ The rules, each one bought by a live sighting:
 - **Every live pipeline is a strip.** The gate (serialized one job per stage —
   ci/forge-gate.yml, cheapest first by measured medians — so the cells ARE the
   gates: `sops-guard · needs-lint · tasks-lint · gatus-config · tofu-validate ·
-  check · deploy`), Renovate sessions, MR checks, image builds. A pipeline
+  check · deploy`), MR checks, image builds. A pipeline
   QUEUED behind nixci's serial slots draws quiet in place — dim, motionless,
   `queued Nm` — because "I don't see all running pipelines" was the finding:
   nothing live is ever hidden, and waiting is a fact, not motion.
@@ -249,41 +247,15 @@ The rules, each one bought by a live sighting:
   detached nodes, the browser skipped the width transition on insert, and every
   bar spawned at its glide TARGET ("renovate at almost complete while reading
   1/6 min"). Never re-insert a node whose transition is running.
-- **The LANDING is its own strip** — `gate ✓ · estate · soak · verify` — the
+- **The LANDING is its own strip** — `gate ✓ · estate · soak` — the
   delivery tail of the sha the estate is swallowing. Pull and apply are
   sub-poll events on the poke lane (modules/deploy-poke.nix), so `estate` is a
   BINARY cell: lit when this box runs the sha, pulsing in the short gap, red on
   quarantine (`journalctl deploy-apply` in the note) — and a pull genuinely
   overdue (> 2 min behind the FF: a dead poke) warns in words with the 30-min
-  fallback tick, never a crawl toward an invented denominator. The soak fills:
-  an inflight MR against its own `soak_min`, a hand-merge against the flow's
-  flat 5 (ADR-0069), starting at the LATER of the KV stamp and the session's
-  settle clock (the 15/13 sighting).
-- **The VERIFY station is the honest tail** ([[hub-ci-done-strips]]): a soaked
-  bar used to sit at a silent 100% for up to ~30 min while the drain flag
-  waited for the tick. The fourth cell waits through the soak, then GLIDES
-  from soak-complete toward the next merge-capable tick (`nextTrainRun`, dark
-  hours included), note `soaked · verifying ~HH:MM`. ⭐ `last_tick` is the
-  verdict on a passed tick (Daniel's sighting, 2026-08-12): a hand-merged
-  landing is verified SILENTLY — the tick drops the drain flag and writes no
-  `landed` event — so `last_tick ≥` the target means verified, **the drain
-  flag dropping is a verdict in its own right** (round three: the flag's
-  drop IS the verification event, and the glide must end the moment the
-  train closes, however early), and only `last_tick` still BEFORE a passed
-  target with the drain still up earns full + pulsing with the missed tick
-  named. The target anchors to the FLOW's own clock (its KV stamp + its
-  soak floor), never the display soak's settle-maxed eta — the wall's clock
-  starts later on purpose, and projecting from it named a tick one grid
-  step after the one Kestra verified at. Train stopped, or Kestra dark →
-  NO cell, words instead.
-  One active station at a time: a completed soak parks on the static done
-  face while verify glides — two pulsing cells on one strip was the same
-  sighting. ⭐ Verified is a VERDICT, not a station (round two, same day):
-  the whole strip takes the done-lap face — all four cells whispered green,
-  `✓ verified · HH:MM` — holds one ~3-min lap on the session's own clock
-  (`mem.verifiedAt`; last_tick keeps advancing and can never age), then
-  LEAVES. A lone green cell read as an oddity, and a strip with no end sat
-  on the zone until the next hand-merge overwrote the foreign KV stamp.
+  fallback tick, never a crawl toward an invented denominator. The soak fills
+  a flat 5 min (ADR-0069) from the session's settle clock — the first poll
+  that saw the sha applied — then the zone folds to the landed line.
 - **A finished pipeline holds a ~3-min DONE LAP** (ci-stats v4 `recent`,
   [[hub-ci-done-strips]] — "jobs sometimes land on the dash already 100%
   done"): same strip key as the live walk, so the watched cells complete IN
@@ -292,30 +264,18 @@ The rules, each one bought by a live sighting:
   HH:MM`; a wall that never saw the walk draws one full green cell. A failed
   pipeline draws its red lap the same way. The producer already judged the
   page: canceled never ships, a red buried by a newer pipeline on its ref
-  never ships (the Renovate-rebase respawn guard), and the delivery gate ref
+  never ships (the rebase respawn guard), and the delivery gate ref
   never ships — the gate/red-gate strips own it.
 - **Double occupancy is two strips.** The newer merge's gate strip above the
   older sha's landing strip — no wagon choreography, no monotone pass, and the
   identity question answers itself.
 - **A red gate stays.** No live re-run → a red `gate` strip with the failing
-  pipeline and the train's own `red_since` clock; a re-run's live cells replace
+  pipeline; a re-run's live cells replace
   it until they go green or join it.
-- **The train's own state is ONE engraved line** above the strips: red
-  `train stopped · clear the KV flag`; `train draining · N in hopper · next
-  merge HH:MM` (the merge-capable tick — UTC hours 2–6 skipped, floored past an
-  active soak); `train draining · verifying prior landing ~HH:MM` when the
-  hopper is empty but a soaked landing awaits its tick (the drain flag is
-  bookkeeping then, not pending cargo); `train draining · discovering` while
-  Renovate runs with nothing eligible yet. A feeder must never animate toward
-  a merge with an empty hopper — the "0 hopper moving towards merge" sighting.
 
 The walk stays **sha-keyed** and the model PURE (`(payload, mem) → model`, one
 sessionStorage record: the sha→first-seen settle clocks with their baseline
-flag, plus the overdue-pull stamp). The hopper count lives in the train line
-and on the ledger's train row; the cargo is NAMED on the activity column's
-scheduled shelf (`mrs.queue_mrs`, eligible()'s own rank order, `train: !N` at
-the next merge-capable tick, `+N more` past the cap) — a stopped train
-schedules nothing, and the zone's red line says why.
+flag, plus the overdue-pull stamp).
 The **activity column** is *what the box is doing*: kestra flows, major timers,
 backups naming their services — running pipelines render on the zone's pipes
 instead (one fact, one instrument), and deploy APPLY is the landing strip's
@@ -348,19 +308,17 @@ trusted.
 The **ledger card** (middle column) is the delivery system at rest — the standing
 facts the zone must not keep a strip open for: `estate` (applied sha · in
 step/behind · the pull fallback tick), `forge` (open MRs · the gate's measured
-median), `train` (ready/draining/stopped · queue count) — whose row CARRIES the
-start control (ADR-0069) as a slim inline verb: parked at a card's foot it read as
-a stray button (Daniel, the day it shipped), and a control integrated into the
-fact it acts on is the "permanent home" its old note promised. The press feedback
-line under the row speaks only during/after a press. Then the backups line and the
+median). Where the train row and its start button lived there is a static stub
+line until the one-press update job replaces them (ADR-0073,
+docs/tasks/update-one-press.md). Then the backups line and the
 disk FAULT channel from the old msa2 card. The card greys on host-feed staleness, so the zone
 being hidden never hides a dead feed — and hoststats' own `degraded` notes ("ci
 stats stale (collector dead?)") surface as `feeds` rows under attention, which the
 old wall never rendered at all.
 
 The **attention section** holds a row per exception, each of which erases itself
-when it clears: an outstanding `pin/<svc>` debt (ADR-0061 §1), a failed image
-build (canceled runs and Renovate sessions excluded — a cancel is a human or
+when it clears: a failed image
+build (canceled runs and hand-started sessions excluded — a cancel is a human or
 auto-cancel changing their mind, parse_gate's own judgment), ADR-0021 reboot debt
 with its own clock, and the `feeds` rows above. Capped at three plus a count,
 because a panel that prints eight problems has stopped being readable at three
@@ -414,7 +372,7 @@ where the group changes, a failure grows its tooth and names itself), **plain ro
 **the bar** (elapsed against a deadline: the minute sweep — the shape whose full state
 is *good*, which is exactly why it may never be drawn as a ring), and **the pipe**
 (the bar's discrete sibling: a walk through fixed engraved stations, one cell per
-stage, full = complete — a count like the hopper stays a numeral because a count is
+stage, full = complete — a count stays a numeral because a count is
 not a phase). The wagon-and-locomotive rendering of the pipe retired 2026-08-11
 (Daniel's call — it now draws as plain strips of cells), and a seventh device —
 **the trace**, rate over time — left with the WAN graph the same day; the laws of
@@ -445,21 +403,21 @@ and it lifts the CSP **out of `config/nginx.conf`** instead of copying it:
 ```sh
 for r in host omada estate agenda; do
   curl -fsS https://hub.manamesh.org/api/$r -o /tmp/fx/$r.json; done
-python3 app/hub/tools/preview.py --fixtures /tmp/fx --scenario train
+python3 app/hub/tools/preview.py --fixtures /tmp/fx --scenario gate
 nix build nixpkgs#chromium   # brave's background services stall headless screenshots
 result/bin/chromium --headless --disable-gpu --no-sandbox --hide-scrollbars \
   --window-size=1920,1080 --virtual-time-budget=5000 --enable-logging=stderr \
   --log-level=0 --screenshot=shot.png http://127.0.0.1:8099/
 ```
 
-`--scenario list` shows the rest (`idle` — no zone at all; `train` — double
-occupancy, gate cells mid-check; `ci` — an image build's stage pipe with no walk;
-`landed` — mid-soak; `lap` — the folded landed line; `waiting` — cargo queued on a
-hidden zone, the shelf and ledger carrying it; `handmerge`, `stress`, `dark`;
-`carryover` — flips the applied sha mid-session via the `_host2` fixture, because
-session-clock behaviours only exist across polls): they mutate the fixtures in
-memory so states that are rare on a healthy estate — a stopped train with a
-hand-merge walking past it, a fresh verified landing, a quarantined sha, every
+`--scenario list` shows the rest (`idle` — no zone at all; `gate` — gate cells
+mid-check with a queued MR pipeline; `ci` — an image build's stage pipe with no
+walk; `landed` — flips the applied sha mid-session via the `_host2` fixture so
+the settle-clock soak appears, because session-clock behaviours only exist
+across polls; `waiting` — the scheduled shelf's cadence classes; `stress`,
+`dark`): they mutate the fixtures in
+memory so states that are rare on a healthy estate — a red gate,
+a quarantined sha, every
 feed dead — can be looked at on demand. **The rule is verify the way production
 runs it**: real API shapes, real CSP, real secret path. Grep the chromium log for
 `Refused to` — a clean run prints nothing. The row budget above was measured this way

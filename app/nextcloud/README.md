@@ -36,15 +36,14 @@ Watch with `docker logs -f nextcloud-app`.
 `registry.manamesh.org/manamesh/manamesh/nextcloud:<sha>@sha256:…` built from `app/nextcloud/Dockerfile`
 (a thin `FROM nextcloud:34-fpm` + **ffmpeg**, for video previews — ADR-0036). Consequences for upgrades:
 
-- **The Nextcloud VERSION now lives in the Dockerfile `FROM` digest**, not in `compose.yaml`. Renovate
-  bumps that `FROM` (its `dockerfile` manager); `separateMultipleMajor` still splits a multi-major
-  catch-up into per-major PRs — **merge the lowest major first** (the entrypoint hard-refuses a >1-major
+- **The Nextcloud VERSION now lives in the Dockerfile `FROM` digest**, not in `compose.yaml`. Bump
+  that `FROM` one major at a time — **the lowest major first** (the entrypoint hard-refuses a >1-major
   jump on a data-ful upgrade, e.g. 33 → 34 → 35). *(A fresh install with no data can target any major
-  directly — the step rule is only for data-preserving upgrades.)*
-- **The compose digests are pin-bot-maintained** (ADR-0031, `PIN_MAP["nextcloud"]`): a `FROM` bump
-  rebuilds the image and the bot opens `pin/nextcloud` rewriting **both** the `app` and `cron` image
-  lines in one pass — so they always share the **same** digest (a version skew between them re-triggers
-  the upgrade path). Don't hand-edit one line.
+  directly — the step rule is only for data-preserving upgrades.)* Bumps are manual until the
+  one-press update job lands (ADR-0073; pin-bot/Renovate retired 2026-08-18).
+- **The compose digests move in lockstep with a rebuild**: a `FROM` bump rebuilds the image; write
+  the new digest into **both** the `app` and `cron` image lines in one pass — they must always share
+  the **same** digest (a version skew between them re-triggers the upgrade path). Never edit one line.
 - ffmpeg is the ONLY package addition — deliberately **no** ghostscript (no PDF previews) and **no**
   libreoffice (no office previews). Preview *config* (providers incl. video, on-demand) lives in
   `hosts/msa2/nextcloud-previews.nix`. See ADR-0036.

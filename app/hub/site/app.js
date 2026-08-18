@@ -371,8 +371,7 @@ const TIMERS = {
 // running-now unannounced under the old sub-DAILY rule). An hour is an event;
 // minutes are plumbing: only the MINUTE field decides — a wildcard/step/list
 // there means more than once an hour, out; a fixed minute is in, hour ranges
-// and all ("0 0-2,5-23" is the hourly sync shape). The train's own crons stay
-// out by the same test (5,35 and */5 — and the strip is their instrument).
+// and all ("0 0-2,5-23" is the hourly sync shape).
 // Unknown/missing cron stays visible (self-surfacing). Running executions are
 // NOT filtered — real work shows regardless of its schedule.
 function subHourly(cron) {
@@ -393,7 +392,7 @@ const SCHED_WINDOW_S = 3600;
 // classification happened above. Pipelines render NOWHERE here since the strip
 // redesign — running AND queued, they are the in-flight zone's whole subject
 // (one fact, one instrument), and deploy APPLY is its landing strip.
-function jobRows(d, m) {
+function jobRows(d) {
   const now = Date.now() / 1000;
   const timers = (d.timers ?? []).filter((t) => t.unit);
   const running = [];
@@ -444,32 +443,6 @@ function jobRows(d, m) {
     if (subHourly(j.cron)) continue; // minute-cadence plumbing out, hourly+ in
     if (j.at && j.at < now + SCHED_WINDOW_S) {
       queue.push({ at: j.at, label: `kestra: ${j.flow ?? "?"}`, impact: j.impact ?? "" });
-    }
-  }
-
-  // The train's cargo, named (Daniel 2026-08-04): the hopper counts them, these
-  // rows say WHAT waits — read from the delivery row's `mrs` (ci-stats v3, the
-  // hopper's one producer since the GitHub half retired). Only the first
-  // carries a time — the next tick that can merge takes exactly one MR — the
-  // rest ride behind as "then", because their times are the train's to decide,
-  // never this card's to invent. A STOPPED train schedules nothing — the
-  // zone's red feeder says why.
-  const mrs = m.forge?.mrs;
-  const qmrs = mrs?.queue_mrs ?? [];
-  if (qmrs.length && !d.kestra_jobs?.train?.stop) {
-    // A tick during a soak is a tick the train skips: the first row's time is
-    // floored past the active soak's end — the tick that verifies the landing
-    // is the first that can merge the next MR (same-tick chase → merge).
-    const from = m.soakEta ? Math.max(now, m.soakEta) : now;
-    const nextRun = nextTrainRun(!!d.kestra_jobs?.train?.draining, from);
-    if (nextRun && nextRun < now + SCHED_WINDOW_S) {
-      qmrs.forEach((p, i) => queue.push({
-        at: nextRun, when: i ? "then" : undefined,
-        label: `train: !${p.n} ${trainTitle(p.title)}`, impact: p.lane ?? "" }));
-      const rest = (mrs.queue ?? qmrs.length) - qmrs.length;
-      if (rest > 0) {
-        queue.push({ at: nextRun, when: "then", label: `train: +${rest} more`, impact: "" });
-      }
     }
   }
 
@@ -537,7 +510,7 @@ function renderJobs(all, attRows) {
 //     idle. The ledger carries the resting facts and the staleness home.
 //   * EVERY live pipeline is one full-width strip of stage cells — the gate
 //     (serialized one job per stage, ci/forge-gate.yml, so the cells ARE the
-//     gates), Renovate sessions, MR checks, image builds. Queued pipelines
+//     gates), MR checks, image builds. Queued pipelines
 //     draw quiet in place (waiting for nixci's serial slots is a fact worth
 //     seeing, not motion) — nothing live is ever hidden.
 //   * The LANDING is its own strip — gate ✓ · estate · soak — because after
@@ -548,10 +521,6 @@ function renderJobs(all, attRows) {
 //     genuinely overdue (poke dead) warns in words instead.
 //   * Double occupancy is just two strips: the newer merge's gate strip above
 //     the older sha's landing strip. No monotone pass, no wagon choreography.
-//   * The train's own state is ONE engraved line (stopped red · draining with
-//     hopper count and the next merge-capable tick · discovering while
-//     Renovate runs with nothing eligible yet). A feeder must never animate
-//     toward a merge with an empty hopper.
 //
 // ⭐ Built with createElement + CSSOM, never innerHTML carrying `style="…"`: the pod's
 // CSP is `style-src 'self'` with no 'unsafe-inline', which DROPS parsed inline style
@@ -560,18 +529,6 @@ function renderJobs(all, attRows) {
 // transition on insert and every bar spawned at its glide TARGET ("renovate at
 // almost complete while reading 1/6 min"). Update in place; never re-insert a node
 // whose transition is running.
-
-// Renovate/pin-bot titles are written for a changelog, not a wall: strip the
-// conventional-commit prefix and compress the boilerplate so the part that identifies
-// the update survives the column ("chore(deps): update ghcr.io/x/ytptube docker tag to
-// v2.6.4" -> "ghcr.io/x/ytptube → v2.6.4"). CSS ellipsis handles whatever is still long.
-function trainTitle(t) {
-  return String(t ?? "")
-    .replace(/^\w+\([^)]*\):\s*/, "")
-    .replace(/^update\s+/, "")
-    .replace(/\s+docker (tag|digest) to\s+/, " → ")
-    .replace(/\s+(?:to|→)\s+(?=v?\d|sha256|[0-9a-f]{7,})/, " → ");
-}
 
 const shortSha = (s) => (typeof s === "string" && s.length >= 7 ? s.slice(0, 7) : null);
 const mins = (fromEpoch) => Math.max(0, Math.round(Date.now() / 1000 - fromEpoch) / 60);
@@ -602,7 +559,7 @@ const EXCEPTION_CAP = 3;
 // (Daniel, the day the zone shipped: "soak should be over by now and the train
 // should disappear"). The applied sha keeps its permanent home on the ledger.
 const LANDED_WARM_S = 10 * 60;
-const DEFAULT_SOAK_S = 5 * 60;   // the flat t1 class (ADR-0069; update-train.yaml SOAK_TABLE)
+const DEFAULT_SOAK_S = 5 * 60;   // the flat landing soak (ADR-0069)
 // A finished pipeline holds its ✓/red lap this long ([[hub-ci-done-strips]]) —
 // long enough to be seen from the sofa, short enough that the zone stays "now".
 const DONE_LAP_S = 3 * 60;
@@ -625,40 +582,19 @@ function loadMem() {
     const m = JSON.parse(sessionStorage.getItem("forgeMem") || "{}");
     return { seen: m.seen || {}, baseline: m.baseline ?? null,
              behindAt: m.behindAt ?? null,
-             pipes: m.pipes || {}, done: m.done || {},
-             verifiedEta: m.verifiedEta ?? null, verifiedAt: m.verifiedAt ?? null };
+             pipes: m.pipes || {}, done: m.done || {} };
   } catch {
-    return { seen: {}, baseline: null, behindAt: null, pipes: {}, done: {},
-             verifiedEta: null, verifiedAt: null };
+    return { seen: {}, baseline: null, behindAt: null, pipes: {}, done: {} };
   }
 }
 function saveMem(mem) {
   try { sessionStorage.setItem("forgeMem", JSON.stringify(mem)); } catch { /* private mode */ }
 }
 
-// The train's clock, mirrored DISPLAY-ONLY from update-train.yaml (the flow is
-// the truth; this only names the next tick that can MERGE — the ci-stats BOTS
-// mirror precedent): anchors :05/:35, a 5-min grid while the draining flag is
-// up. ⭐ The skip is hours 2-6, not 3-6: triggers are dark 03-04 (cron
-// `0-2,5-23`) AND MERGE_WINDOW_UTC=07-02 excludes hour 2 — its ticks run,
-// chase, verify, but cannot merge. The old mirror returned 02:05 as a merge
-// tick and lied by up to five hours.
-function nextTrainRun(draining, fromS) {
-  const t = new Date(fromS * 1000);
-  t.setUTCSeconds(0, 0);
-  for (let i = 0; i < 26 * 60; i++) {
-    t.setUTCMinutes(t.getUTCMinutes() + 1);
-    if (t.getUTCHours() >= 2 && t.getUTCHours() < 7) continue;
-    const m = t.getUTCMinutes();
-    if (draining ? m % 5 === 0 : m === 5 || m === 35) return t.getTime() / 1000;
-  }
-  return null;
-}
-
-// refs/merge-requests/12/head -> "!12"; a web/trigger pipeline is a Renovate
-// session whatever ref it reports (ci/forge-gate.yml's manual doors).
+// refs/merge-requests/12/head -> "!12"; a web/trigger pipeline was started by
+// hand from one of ci/forge-gate.yml's manual doors.
 function refPretty(p) {
-  if (p.source === "web" || p.source === "trigger") return "renovate";
+  if (p.source === "web" || p.source === "trigger") return "manual";
   const mr = /^refs\/merge-requests\/(\d+)\//.exec(p.ref ?? "");
   return mr ? `!${mr[1]}` : (p.ref ?? "?");
 }
@@ -680,8 +616,7 @@ function gateNote(gate, now) {
   return [`usage-gated${left}`];
 }
 
-// -> { mode, strips, trainLine, landedLine, queue, soakEta, exceptions, forge,
-//      inStepMain, nextPull }
+// -> { mode, strips, landedLine, exceptions, forge, inStepMain, nextPull }
 // One PURE model for every state the zone can be in: (payload, mem) -> model,
 // with mem the sessionStorage record loadMem/saveMem carry across polls and
 // reloads. Full-sha comparison only — never hand-expand or match on a short
@@ -693,7 +628,6 @@ function forgeModel(d, mem) {
   // fallback covers the minutes a deploy race leaves an old snapshot behind.
   const forge = rows.find((p) => p.delivery)
     ?? rows.find((p) => p.main_sha != null) ?? null;
-  const train = d.kestra_jobs?.train;
   const dep = d.deploy ?? {};
   const applying = d.units?.deploy_apply === "active";
   const nextPull = (d.timers ?? []).find((t) => t.unit === "manamesh-deploy-pull.timer")?.next;
@@ -720,27 +654,8 @@ function forgeModel(d, mem) {
   const hostCurrent = !!(deploySha && applied && deploySha === applied);
   if (behindPull && mem.behindAt == null) mem.behindAt = now;
   else if (!behindPull) mem.behindAt = null;
-  // [[train-landing-evidence]] — the fleet's position against the deploy tip: the
-  // landing strip's estate station is the WHOLE fleet, not this box (a receipt means
-  // every host swallowed the sha). Accounted-not-blocking mirrors the flow's bar:
-  // staged-at-target (ADR-0021) and a sleeping producer count as converged; a host
-  // with no applied evidence shows nothing (the exceptionRows rule) — the flow holds
-  // the authoritative unknown.
-  const fleetHosts = [["msa2", { applied, staged: dep.staged ?? null, live: true }],
-    ...Object.entries(d.fleet ?? {})];
-  const fleetKnown = fleetHosts.filter(([, f]) => f?.live !== false && f?.applied);
-  const fleetLag = deploySha
-    ? fleetKnown.filter(([, f]) => f.applied !== deploySha && f.staged !== deploySha)
-        .map(([h]) => h)
-    : [];
-  const inflight = train?.inflight ?? null;
-  const foreign = !inflight ? train?.foreign ?? null : null;
-  const landed = (train?.landed ?? []).at(-1) ?? null;
-  const landedAge = landed?.at != null ? now - landed.at : null;
-  const mrs = forge?.mrs ?? null;
-  const queue = mrs?.queue ?? null;
   // The gate's own pipeline: push-source on main, matching the walk's sha when
-  // both sides know it. web/trigger pipelines on main are Renovate sessions.
+  // both sides know it. web/trigger pipelines on main are hand-started sessions.
   const gatePipe = (forge?.running ?? []).find((r) =>
     r.ref === "main" && (r.source == null || r.source === "push")
     && (!main || !r.sha || r.sha === main)) ?? null;
@@ -801,8 +716,7 @@ function forgeModel(d, mem) {
     strips.push({ key: "gate-red", cls: "bad",
       label: `gate · ${shortSha(f.sha ?? main) ?? "main"}`,
       cells: [{ name: "gate", st: "bad" }],
-      note: `failed #${f.iid}` + (train?.red_since
-        ? ` · red since ${fmtT(train.red_since)}` : "") });
+      note: `failed #${f.iid}` });
   } else if (unverified > 0) {
     strips.push({ key: "gate-wait", label: `gate · ${shortSha(main) ?? "main"}`,
       cells: [{ name: "gate", st: "wait" }],
@@ -936,241 +850,60 @@ function forgeModel(d, mem) {
   // BINARY: lit when this box runs the sha, pulsing in the short gap, red on
   // quarantine — and a genuinely overdue pull warns in words, never a crawl
   // toward an invented denominator.
-  const landedFresh = !!landed && landedAge != null
-    && landedAge < (landed.min ?? 5) * 60;
+  // The settle clock is the wall's own: soak runs DEFAULT_SOAK_S from the first
+  // poll that saw the sha applied (mem.seen), never from the merge.
   let soak = null;
   let landingLabel = null;
-  let converging = null;
-  if (hostCurrent && !dep.quarantined && !applying) {
-    if (inflight) {
-      const soakMin = inflight.soak_min || 5;
-      // ⭐ The soak anchors at the FLOW's confirmed-switch stamp (converged_at,
-      // [[train-landing-evidence]]) — never at the merge, and never at a display
-      // guess: until the train's tick proves every host on the sha, the strip
-      // stays on the estate station (converging below), which is what the
-      // verifying tick actually gates on.
-      const convAt = inflight.converged_at ?? null;
-      if (convAt) {
-        const m = mins(convAt);
-        soak = { fill: Math.min(100, (m / soakMin) * 100),
-          eta: convAt + soakMin * 60,
-          kEta: convAt + soakMin * 60,
-          soaked: m >= soakMin, verifiable: true,
-          note: m < soakMin ? `soak ${Math.floor(m)} / ${soakMin} min`
-            : "soaked · verifying at the next train tick" };
-      } else {
-        converging = fleetLag.length
-          ? { note: `converging · ${fleetLag.join(" ")}` }
-          : { note: "converged · confirming at the next train tick" };
-      }
-      landingLabel = `!${inflight.pr} ${trainTitle(inflight.title)}`;
-    } else if (foreign && foreign.at) {
-      // Hand-merge: the flow's own foreign class (flat 5, ADR-0069) — the same
-      // confirmed-switch anchor as the train's items. The old settle-maxed
-      // display clock (the 15/13 sighting) died with sighting anchoring itself.
-      const convAt = foreign.converged_at ?? null;
-      if (convAt) {
-        const m = mins(convAt);
-        soak = { fill: Math.min(100, (m / (DEFAULT_SOAK_S / 60)) * 100),
-          eta: convAt + DEFAULT_SOAK_S,
-          kEta: convAt + DEFAULT_SOAK_S,
-          soaked: m >= DEFAULT_SOAK_S / 60, verifiable: true,
-          note: m < DEFAULT_SOAK_S / 60
-            ? `soak ${Math.floor(m)} / ${DEFAULT_SOAK_S / 60} min`
-            : "soaked · verifying at the next train tick" };
-      } else {
-        converging = fleetLag.length
-          ? { note: `converging · ${fleetLag.join(" ")}` }
-          : { note: "converged · confirming at the next train tick" };
-      }
-      landingLabel = `${shortSha(applied) ?? "?"} · hand-merged`;
-    } else if (landedFresh) {
-      soak = { fill: Math.min(100, (100 * landedAge) / ((landed.min ?? 5) * 60)),
-        eta: landed.at + (landed.min ?? 5) * 60,
-        note: `soak ${Math.floor(landedAge / 60)} / ${landed.min ?? 5} min` };
-      landingLabel = `!${landed.pr} ${trainTitle(landed.title)}`;
-    } else if (settleAge != null && settleAge < DEFAULT_SOAK_S) {
-      soak = { fill: Math.min(100, (100 * settleAge) / DEFAULT_SOAK_S),
-        eta: mem.seen[applied] + DEFAULT_SOAK_S,
-        note: `soak ${Math.floor(settleAge / 60)} / ${DEFAULT_SOAK_S / 60} min` };
-      landingLabel = `${shortSha(applied) ?? "?"} · landed`;
-    }
-  }
-  // -- the verify station ([[hub-ci-done-strips]]): the honest tail of the walk.
-  // A soaked bar used to sit at a silent 100% for up to ~30 min — the drain flag
-  // legitimately stays up until the train's tick verifies the landing, but the
-  // wall read it as pending cargo. The fourth cell waits through the soak, then
-  // GLIDES from soak-complete toward the next merge-capable tick (nextTrainRun —
-  // dark hours and anchors included); tick passed without the landed event =
-  // full + pulsing. Train stopped, or kestra dark → NO cell, words instead: a
-  // bar gliding toward a tick that cannot come is the empty-hopper lie in new
-  // clothes. Completion is the landed line (the existing fold), never this cell.
-  let verifyTick = null, verifyPassed = false, verifyDone = false, verifyCell = null;
-  if (soak?.verifiable && train && !train.stop) {
-    // ⭐ The target anchors to the FLOW's clock (kEta — its stamp + its soak
-    // floor), not our display soak's settle-maxed eta: the wall's clock starts
-    // later on purpose, and projecting the tick from it named a tick one
-    // 5-min step AFTER the one Kestra actually verified at (Daniel's
-    // sighting: the train closed while verify was still mid-glide).
-    verifyTick = nextTrainRun(!!train.draining, soak.kEta ?? soak.eta ?? now);
-    const lastTick = train.last_tick ?? null;
-    // The drain flag dropping IS the verification event for a hand-merge —
-    // it is what the flag was waiting for. Read it as a verdict in its own
-    // right, so the glide ends the moment the train closes, however early.
-    const drainDropped = soak.soaked && train.draining === false
-      && lastTick != null;
-    if (!soak.soaked) {
-      verifyCell = { name: "verify", st: "wait" };
-    } else if (drainDropped
-        || (verifyTick != null && lastTick != null && lastTick >= verifyTick)) {
-      // ⭐ The tick CAME — and for a hand-merged (foreign) landing it verifies
-      // SILENTLY: the drain flag drops, no `landed` event is ever written, so
-      // "tick time passed and no landed" is not evidence of anything wrong.
-      // last_tick / the dropped flag are the discriminators (Daniel's
-      // sightings, 2026-08-12). Quiet green: verified is a fact at rest.
-      verifyDone = true;
-      verifyCell = { name: "verify", st: "ok" };
-    } else if (verifyTick != null && now >= verifyTick) {
-      // Tick time passed and last_tick still predates it: the tick genuinely
-      // has not run — the one state that earns the alarm-adjacent face.
-      // fill 100, NOT the indet sweep: "should have completed, hasn't" is the
-      // recording pipeline's full-and-pulsing face, never "progress unknown".
-      verifyPassed = true;
-      verifyCell = { name: "verify", st: "on", fill: 100 };
-    } else if (verifyTick != null) {
-      const from = soak.eta ?? now;
-      verifyCell = { name: "verify", st: "on",
-        fill: Math.min(100, Math.max(0,
-          (100 * (now - from)) / Math.max(1, verifyTick - from))),
-        eta: verifyTick, cap: 100 };
-    }
-  }
-  // ⭐ Verified is a VERDICT, not a station (Daniel, 2026-08-12, round two): a
-  // lone green cell beside three grey ones read as an oddity, and the strip
-  // never ENDED — the foreign KV stamp lingers until the next hand-merge
-  // overwrites it, so a verified landing sat on the zone indefinitely,
-  // re-animating on every re-stamp. On verification the whole strip takes the
-  // done-lap face (every cell the whispered green, cls `done`, the note the
-  // verdict), holds one DONE_LAP_S, then leaves — the zone folds back to
-  // whatever the train line still honestly says. The lap clock is OURS
-  // (mem.verifiedAt): last_tick keeps advancing every tick and could never
-  // age past a lap.
-  let landingDone = false;
-  if (verifyDone) {
-    if (mem.verifiedEta !== (soak.eta ?? null)) {
-      mem.verifiedEta = soak.eta ?? null;
-      mem.verifiedAt = now;
-    }
-    if (now - mem.verifiedAt > DONE_LAP_S) {
-      soak = null;
-      verifyCell = null;
-    } else {
-      landingDone = true;
-    }
-  }
-  if (soak?.soaked) {
-    if (landingDone) soak.note = `✓ verified · ${fmtT(mem.verifiedAt)}`;
-    else if (train?.stop) soak.note = "soaked · train stopped";
-    else if (verifyPassed) soak.note = `soaked · tick ${fmtT(verifyTick)} passed`;
-    else if (verifyCell && verifyTick != null) {
-      soak.note = `soaked · verifying ~${fmtT(verifyTick)}`;
-    }
+  if (hostCurrent && !dep.quarantined && !applying
+      && settleAge != null && settleAge < DEFAULT_SOAK_S) {
+    soak = { fill: Math.min(100, (100 * settleAge) / DEFAULT_SOAK_S),
+      eta: mem.seen[applied] + DEFAULT_SOAK_S,
+      note: `soak ${Math.floor(settleAge / 60)} / ${DEFAULT_SOAK_S / 60} min` };
+    landingLabel = `${shortSha(applied) ?? "?"} · landed`;
   }
   const behindLong = behindPull && mem.behindAt != null
     && now - mem.behindAt > PULL_OVERDUE_S;
-  if (dep.quarantined || applying || behindPull || soak || converging) {
-    // The estate station is the fleet ([[train-landing-evidence]]): fill counts
-    // hosts already on the sha (counted work, the recording k/n precedent), done
-    // only when everything the wall can see converged — the flow's stamp then
-    // hands the walk to soak.
+  if (dep.quarantined || applying || behindPull || soak) {
     const estate = dep.quarantined ? { name: "estate", st: "bad" }
       : soak ? { name: "estate", st: "done" }
-      : converging ? (fleetLag.length
-        ? { name: "estate", st: "on", cap: 100,
-          fill: (100 * (fleetKnown.length - fleetLag.length))
-            / Math.max(1, fleetKnown.length) }
-        : { name: "estate", st: "done" })
       : { name: "estate", st: "on" };
-    // One active station at a time (Daniel's sighting: soak and verify pulsing
-    // together): a completed soak is a FACT, so its cell parks on the static
-    // done face and hands "active" to the verify glide.
     const soakCell = !soak ? { name: "soak", st: "wait" }
-      : soak.soaked ? { name: "soak", st: "done" }
       : { name: "soak", st: "on", fill: soak.fill, eta: soak.eta, cap: 100 };
     strips.push({ key: "landing",
-      cls: dep.quarantined ? "bad" : behindLong ? "warn" : landingDone ? "done" : "",
+      cls: dep.quarantined ? "bad" : behindLong ? "warn" : "",
       label: dep.quarantined
         ? `${shortSha(dep.quarantined) ?? "?"} · quarantined`
         : landingLabel ?? `${shortSha(deploySha ?? applied) ?? "?"} · landing`,
-      cells: landingDone
-        ? ["gate", "estate", "soak", "verify"].map((n) => ({ name: n, st: "ok" }))
-        : [{ name: "gate", st: "done" }, estate, soakCell,
-          ...(verifyCell ? [verifyCell] : [])],
+      cells: [{ name: "gate", st: "done" }, estate, soakCell],
       note: dep.quarantined ? "journalctl deploy-apply"
         : soak ? soak.note
-        : converging ? converging.note
         : applying ? "applying"
         : behindLong ? `pull overdue · fallback ${nextPull ? fmtT(nextPull) : "?"}`
         : "pull due (poke)" });
   }
 
-  // -- the train's own line: stopped / draining. A feeder must never animate
-  // toward a merge with an empty hopper — with nothing eligible the line says
-  // what is actually happening instead.
-  const renovating = strips.some((s) => !s.cls && s.label.endsWith("renovate"));
-  let trainLine = null;
-  if (train?.stop) {
-    trainLine = { cls: "bad", text: "train stopped · clear the KV flag" };
-  } else if (train?.draining) {
-    if ((queue ?? 0) > 0) {
-      const next = nextTrainRun(true, soak?.eta ? Math.max(now, soak.eta) : now);
-      trainLine = { cls: "", text: `train draining · ${queue} in hopper`
-        + (next ? ` · next merge ${fmtT(next)}` : "") };
-    } else if (soak?.soaked && verifyTick != null && !verifyDone) {
-      // The drain flag up with an empty hopper during a soaked landing is not
-      // pending cargo — it is the tick's verification the flag is waiting for.
-      // Once last_tick shows the tick ran (verifyDone), this line must NOT
-      // keep saying "verifying" — fall through to the drain states.
-      trainLine = { cls: "", text: "train draining · verifying prior landing"
-        + (verifyPassed ? ` · tick ${fmtT(verifyTick)} passed` : ` ~${fmtT(verifyTick)}`) };
-    } else {
-      trainLine = { cls: "", text: renovating
-        ? "train draining · discovering" : "train draining · awaiting cargo" };
-    }
-  }
-
-  const warm = !strips.length && !trainLine
-    && ((landedAge != null && landedAge < LANDED_WARM_S)
-      || (settleAge != null && settleAge < LANDED_WARM_S));
-  const mode = strips.length || trainLine ? "live" : warm ? "landed" : "hidden";
+  const warm = !strips.length
+    && settleAge != null && settleAge < LANDED_WARM_S;
+  const mode = strips.length ? "live" : warm ? "landed" : "hidden";
   const landedLine = mode === "landed"
-    ? (landed && landedAge != null && landedAge < LANDED_WARM_S
-      ? `landed ${fmtT(landed.at)} · !${landed.pr} ${trainTitle(landed.title)} · verified`
-      : `landed ${fmtT(mem.seen[applied] ?? now)} · ${shortSha(applied) ?? "?"} · verified`)
+    ? `landed ${fmtT(mem.seen[applied] ?? now)} · ${shortSha(applied) ?? "?"}`
     : "";
 
-  const exceptions = exceptionRows(d, train, rows, forge);
+  const exceptions = exceptionRows(d, rows, forge);
 
-  return { mode, strips, trainLine, landedLine, queue, soakEta: soak?.eta ?? null,
-    exceptions, forge, inStepMain, nextPull };
+  return { mode, strips, landedLine, exceptions, forge, inStepMain, nextPull };
 }
 
 // Everything that is only true when something is wrong, worst first — the cap below
 // keeps the head of this list, so the order IS the priority. A quarantined sha is
-// NOT here (the apply station gone red), and neither is a red gate (the gate wagon).
-function exceptionRows(d, train, rows, forgeRow) {
+// NOT here (the apply station gone red), and neither is a red gate (the gate strip).
+function exceptionRows(d, rows, forgeRow) {
   const out = [];
   const dep = d.deploy ?? {};
-  // ADR-0061 §1 — a build-input landing owes a pin/<svc>. Until it arrives the repo
-  // says one image and the pod runs another, and nothing else on this panel says so.
-  for (const w of train?.await_pins ?? []) {
-    out.push({ label: "pins", value: `awaiting pin/${w.svc}`, cls: "warn",
-      note: w.since ? `${Math.floor(mins(w.since))} min` : "" });
-  }
   // Only failed builds: a green one is the resting state and shows nothing, a
   // running one is already on the zone's pipes, and a CANCELED one is a human
   // (or auto-cancel) changing their mind — parse_gate's own judgment. Sessions
-  // (web/trigger) are not builds. The delivery row's red gate is the wagon.
+  // (web/trigger) are not builds. The delivery row's red gate is the gate strip.
   for (const p of rows ?? []) {
     if (p.degraded) {
       out.push({ label: p === forgeRow ? "forge" : "builds",
@@ -1188,7 +921,7 @@ function exceptionRows(d, train, rows, forgeRow) {
     }
   }
   // [[hub-fleet-convergence]] — one row per out-of-step fleet host, gone on
-  // converge. nas/kopia only: msa2's own walk is the train strip (one fact, one
+  // converge. nas/kopia only: msa2's own walk is the landing strip (one fact, one
   // instrument). Staged-at-target counts as converged (ADR-0021 — the reboot row
   // carries the debt), a sleeping kopia is not out of step, and an unknown side
   // (no deploy target, no applied sha) shows nothing rather than a false row.
@@ -1218,22 +951,6 @@ function exceptionRows(d, train, rows, forgeRow) {
     const h = dep.staged_since ? Math.floor(mins(dep.staged_since) / 60) : null;
     out.push({ label: "reboot", value: "staged for reboot",
       cls: h != null && h >= 24 ? "bad" : "warn", note: h != null ? `${h} h` : "" });
-  }
-  // [[update-manual-residue]] item 1 — the human update lane, aged. These bot MRs
-  // are the train's complement (t2, non-allowlist build inputs, t1-manual,
-  // unlabelled): nothing merges them for Daniel, so the one failure mode is silent
-  // aging. Oldest first from ci-stats; fresh rows stay neutral and only age turns
-  // them warn (3 d = the release-soak rhythm — escalation semantics beyond a hue
-  // are [[train-pin-debt-semantics]]'s, not this row's).
-  const res = forgeRow?.mrs;
-  for (const r of res?.residue_mrs ?? []) {
-    out.push({ label: "updates", value: `!${r.n} ${trainTitle(r.title)}`,
-      cls: (r.days ?? 0) >= 3 ? "warn" : "",
-      note: `${r.kind ? r.kind + " · " : ""}${r.days ?? "?"} d` });
-  }
-  const resHidden = (res?.residue ?? 0) - (res?.residue_mrs?.length ?? 0);
-  if (resHidden > 0) {
-    out.push({ label: "updates", value: `+${resHidden} more waiting on you`, cls: "" });
   }
   // hoststats' own degraded notes, last: the replacement signal for the drawer
   // that used to grey — a dead ci-stats collector ("ci stats stale") now NAMES
@@ -1345,14 +1062,6 @@ function renderForge(m) {
   card.classList.toggle("hidden", m.mode === "hidden");
   card.classList.toggle("landed", m.mode === "landed");
   $("forge-line").textContent = m.landedLine;
-  const line = $("train-line");
-  if (m.mode === "live" && m.trainLine) {
-    line.className = `trainline${m.trainLine.cls ? ` ${m.trainLine.cls}` : ""}`;
-    line.textContent = m.trainLine.text;
-  } else {
-    line.className = "trainline hidden";
-    line.textContent = "";
-  }
   renderStrips(m.mode === "live" ? m.strips : []);
 }
 
@@ -1378,17 +1087,6 @@ function renderLedger(d, m) {
     note: m.forge?.gate_typical_s
       ? `gate ~${Math.max(1, Math.round(m.forge.gate_typical_s / 60))}m` : "",
     cls: mrs ? "" : "warn" });
-  // The train row is the PERSISTENT .trainrow below the rebuilt rows — the
-  // start button rides it (a control integrated into the fact it acts on;
-  // Daniel 2026-08-11: parked at a card's foot it "screams 'and here is a
-  // button'"), and rebuilding it each poll would drop the button's listener
-  // and its lockout state. Only the value and severity are patched.
-  const t = d.kestra_jobs?.train;
-  $("train-row-ledger").className =
-    `trainrow${!t ? " warn" : t.stop ? " bad" : ""}`;
-  $("train-state").textContent =
-    (!t ? "no data" : t.stop ? "stopped" : t.draining ? "draining" : "ready")
-    + (mrs?.queue ? ` · ${mrs.queue} queued` : "");
 }
 
 // Attention lives in the activity column: the delivery's standing debts, capped,
@@ -1546,7 +1244,7 @@ async function pollHost() {
     renderForge(model);
     renderLedger(d, model);
     renderAttention(model.exceptions);
-    const work = jobRows(d, model);
+    const work = jobRows(d);
     renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
   } catch (err) {
     renderFault(err, [["set-msa2", "card-ledger"], "host-age"],
@@ -1759,41 +1457,6 @@ function drive(fn, everyMs) {
   tick();
   return setInterval(tick, Math.min(everyMs, 5_000));
 }
-
-// ---------------------------------------------------------------- the train button
-//
-// The panel's second control (ADR-0069, the agenda-close mold). POST /api/train/start ->
-// hub nginx appends the webhook key server-side -> kestra runs train-start: Renovate
-// discovers at the button, the drain flag rises, the train lands the batch serially.
-// The real feedback loop is the activity card itself — train-start appears under
-// "running now" via kestra_jobs within a poll or two, and the pipe walks every landing —
-// so the note only bridges the first seconds. Locked for 60 s after a press: a double
-// press is harmless end to end (dispatches queue, the flag raise is idempotent), the
-// lockout just keeps the wall from inviting one.
-let trainLock = null;
-
-async function startTrain() {
-  const btn = $("train-start-btn"), note = $("train-note");
-  if (btn.disabled) return;
-  btn.disabled = true;
-  note.classList.remove("bad");
-  note.textContent = "starting session…";
-  try {
-    const r = await fetch("/api/train/start", { method: "POST", cache: "no-store" });
-    if (!r.ok) throw new Error(`train-start -> ${r.status}`);
-    note.textContent = "session started — watch running now";
-    clearTimeout(trainLock);
-    trainLock = setTimeout(() => { btn.disabled = false; note.textContent = ""; }, 60_000);
-  } catch {
-    // Loud, like a failed close: a silently dead button is worse than none.
-    note.classList.add("bad");
-    note.textContent = "failed — press again, or start it from kestra";
-    clearTimeout(trainLock);
-    trainLock = setTimeout(() => { btn.disabled = false; }, 5_000);
-  }
-}
-
-$("train-start-btn").addEventListener("click", startTrain);
 
 // ---------------------------------------------------------------- cadences
 

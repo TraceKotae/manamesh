@@ -231,8 +231,9 @@ old one. Create-then-delete-then-hope is how a reversible move becomes an unreco
 
 ## Canon
 
-- `docs/adr/` — decisions of record. `update-guide.md` — the update machinery (Renovate,
-  pin-bot, gates); read it before touching updates, don't re-derive it.
+- `docs/adr/` — decisions of record. `update-guide.md` — the current update posture
+  (machinery retired 2026-08-18, one-press job being built — ADR-0073); read it before
+  touching updates, don't re-derive it.
 - `README.md` — the estate map: architecture, services, hosts, repo layout, ADR pointers.
   Session orientation starts here; the ADRs it cites are the truth.
 - `implementation-checklist.md`, `new-service-onboarding.md`, `service-offboarding.md`,
@@ -246,5 +247,7 @@ old one. Create-then-delete-then-hope is how a reversible move becomes an unreco
   it costs a rebase and a confusing diff.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
-- Renovate: closing a bot PR buries that update permanently. Custom-image digests belong
-  to the pin-bot (`pin/<svc>` branches), not hand edits. Details: `update-guide.md`.
+- Updates: Renovate, the train and the pin-bot retired 2026-08-18 (ADR-0073). Until the
+  one-press job lands there is NO update mechanism — digest and lock bumps are deliberate
+  manual MRs, and "days behind" is the accepted state, not a defect. Details:
+  `update-guide.md`.

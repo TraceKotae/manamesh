@@ -16,16 +16,16 @@ services:
   sidecar:
     # spike pins by digest (ADR-0010) — these are what `docker pull` fetched.
     #
-    # ⭐ THE ESTATE'S SIDECAR CANARY, MECHANIZED (ADR-0065; the 2026-07-25 hand-run ritual is
-    # now Renovate structure): hello exists to prove the netns-sharing assumption every pod
-    # rides on, and nothing depends on it — so a netbird bump lands HERE first. renovate.json
-    # splits this file into its own t1 canary lane (the train merges it post-soak, hello's own
-    # Gatus probe + the estate soak verify it peers, resolves and serves), while the other 26
-    # sidecars arrive as one "netbird fleet sidecars" PR that stays dashboard-gated — tick it
-    # only after the canary has landed green. If this line is AHEAD of the fleet, that is the
-    # design working, not drift; do NOT "fix" the mismatch by reverting it. Real version tags
-    # since ADR-0065 (was :latest) — a bump is a visible version move, soaked 3 days, with the
-    # image-ident bot naming it on the PR; same-tag digest refreshes remain the security stream.
+    # ⭐ THE ESTATE'S SIDECAR CANARY (ADR-0065): hello exists to prove the netns-sharing
+    # assumption every pod rides on, and nothing depends on it — so a netbird bump lands HERE
+    # first, soaks (hello's own Gatus probe verifies it peers, resolves and serves), and only
+    # then rolls to the other 26 sidecars as one fleet change. The lane machinery that
+    # automated this (Renovate + the update train) was retired 2026-08-18 (ADR-0073); the
+    # canary-first order is manual discipline until the one-press update job lands. If this
+    # line is AHEAD of the fleet, that is the design working, not drift; do NOT "fix" the
+    # mismatch by reverting it. Real version tags since ADR-0065 (was :latest) — a bump is a
+    # visible version move, soaked, with the image-ident bot naming it on the MR; same-tag
+    # digest refreshes remain the security stream.
     image: netbirdio/netbird:0.77.0@sha256:fcf1d37d1a9b8c65e2968193d8762896750cfb4e81b04862b1b464f4eede3b9e
     container_name: hello-sidecar
     hostname: hello                      # peer name shown in the mesh

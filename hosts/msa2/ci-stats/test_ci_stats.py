@@ -407,52 +407,21 @@ class TestStages(unittest.TestCase):
 
 
 class TestMrs(unittest.TestCase):
-    """parse_mrs / lane_for — the MR count and the train's hopper, produced HERE now:
-    step 6 of [[forge-train-and-bots]] closed without rebuilding the queue anywhere,
-    so this collector is the hopper's one producer."""
+    """parse_mrs — the MR count. The lane/hopper parsing retired 2026-08-18 with the
+    update train (ADR-0073); `open` counts everything, drafts and humans included."""
 
     @staticmethod
-    def mr(iid, branch="renovate/x", labels=(), draft=False,
+    def mr(iid, branch="task/x", labels=(), draft=False,
            created="2026-08-02T17:00:00Z", title=None):
         return {"iid": iid, "source_branch": branch, "labels": list(labels),
                 "draft": draft, "created_at": created,
                 "title": title or f"mr {iid}"}
 
-    def test_the_t2_veto_is_absolute(self):
-        """update-train.yaml eligible(): `update/t2` vetoes even beside a t1 label."""
-        self.assertIsNone(cs.lane_for(self.mr(1, labels=["update/t1", "update/t2"])))
-
-    def test_lanes_follow_branch_shape_and_labels(self):
-        self.assertEqual(cs.lane_for(self.mr(1, branch="pin/whisper")), "pin")
-        self.assertEqual(cs.lane_for(self.mr(2, labels=["update/t0"])), "t0")
-        self.assertEqual(cs.lane_for(self.mr(3, labels=["update/t1"])), "t1")
-
-    def test_t1_manual_is_not_feedable(self):
-        """Its gate is live games-state this collector cannot see — the old hopper's
-        stated edge, kept: it counts as NOT mergeable."""
-        self.assertIsNone(cs.lane_for(
-            self.mr(4, labels=["update/t1", "update/t1-manual"])))
-
-    def test_a_human_branch_is_open_but_never_queue(self):
+    def test_open_counts_every_mr_including_drafts(self):
         got = cs.parse_mrs([self.mr(5, branch="task/forge-wall-stats"),
-                            self.mr(6, branch="pin/tts")])
-        self.assertEqual(got["open"], 2)
-        self.assertEqual(got["queue"], 1)
-        self.assertEqual(got["queue_mrs"][0]["n"], 6)
-
-    def test_a_draft_counts_as_open_but_not_as_cargo(self):
-        got = cs.parse_mrs([self.mr(7, branch="pin/tts", draft=True)])
-        self.assertEqual(got["open"], 1)
-        self.assertEqual(got["queue"], 0)
-
-    def test_rank_is_eligibles_own_pins_first_then_age(self):
-        got = cs.parse_mrs([
-            self.mr(10, labels=["update/t1"], created="2026-08-02T10:00:00Z"),
-            self.mr(11, branch="pin/whisper", created="2026-08-02T12:00:00Z"),
-            self.mr(12, labels=["update/t0"], created="2026-08-02T11:00:00Z"),
-            self.mr(13, labels=["update/t1"], created="2026-08-02T09:00:00Z")])
-        self.assertEqual([q["n"] for q in got["queue_mrs"]], [11, 12, 13])
-        self.assertEqual(got["queue"], 4)   # the cap trims the shelf, never the count
+                            self.mr(6, branch="fix/tts"),
+                            self.mr(7, draft=True)])
+        self.assertEqual(got, {"open": 3})
 
 
 class TestBase64Contract(unittest.TestCase):
@@ -586,7 +555,7 @@ class TestSnapshotShape(unittest.TestCase):
         def fake(url, headers, c=None):
             seen.append(url)
             if "merge_requests" in url:
-                return [TestMrs.mr(1, branch="pin/tts")]
+                return [TestMrs.mr(1, branch="fix/tts")]
             return []
 
         with mock.patch.dict(os.environ, {"GL": "t", "GLF": "t"}, clear=True), \
@@ -598,14 +567,12 @@ class TestSnapshotShape(unittest.TestCase):
         mr_urls = [u for u in seen if "merge_requests" in u]
         self.assertEqual(len(mr_urls), 1)
         self.assertIn("https://f/", mr_urls[0])
-        self.assertEqual(got[1]["mrs"], {"open": 1, "queue": 1, "queue_mrs": [
-            {"n": 1, "lane": "pin", "title": "mr 1"}],
-            "residue": 0, "residue_mrs": []})
+        self.assertEqual(got[1]["mrs"], {"open": 1})
         self.assertNotIn("mrs", got[0])
 
     def test_unchanged_mrs_are_carried_forward(self):
         """The MR page 304s most of the day; the count must ride through, not blank."""
-        prev = {"project": "forge", "mrs": {"open": 4, "queue": 2, "queue_mrs": []}}
+        prev = {"project": "forge", "mrs": {"open": 4}}
         with mock.patch.dict(os.environ, {"GLF": "t"}, clear=True), \
                 mock.patch.object(cs, "_get_json", side_effect=cs.NotModified("u")):
             got = cs.collect_gitlab("https://f", [
@@ -821,63 +788,6 @@ class TestJobNorms(unittest.TestCase):
                                     None, None, norms, 1_000_000)
         self.assertEqual(out[0]["running"][0]["stages"][0]["job"]["typical_s"], 660)
         self.assertIn("m", norms)   # …and it is remembered for the next run
-
-
-def mr(n, branch, labels=(), title="t", created="2026-08-01T00:00:00Z", draft=False):
-    """An opened-MR row as /merge_requests?state=opened returns it (the fields
-    parse_mrs reads)."""
-    return {"iid": n, "source_branch": branch, "labels": list(labels),
-            "title": title, "created_at": created, "draft": draft}
-
-
-class TestHopperAndResidue(unittest.TestCase):
-    """lane_for must match the train's own train_class (update-train.yaml), and the
-    residue is its complement — a wall that counts a human-class MR as train cargo
-    hides exactly the MR that is quietly aging ([[update-manual-residue]] item 1)."""
-
-    def test_t2_is_an_absolute_veto_even_beside_t1(self):
-        self.assertIsNone(cs.lane_for(mr(1, "renovate/netbird-fleet-sidecars",
-                                         ["update/t1", "update/t2"])))
-
-    def test_build_input_outside_the_allowlist_is_not_cargo(self):
-        """The hopper's copy of the pump's over-fire (done/train-pump-class-gate.md):
-        step 4 hands these back to the human, so the wall must not call them cargo."""
-        self.assertIsNone(cs.lane_for(mr(2, "renovate/nextcloud-build-inputs",
-                                         ["update/t1"])))
-
-    def test_allowlisted_build_input_is_cargo(self):
-        self.assertEqual("t1", cs.lane_for(mr(3, "renovate/claude-usage-build-inputs",
-                                              ["update/t1"])))
-
-    def test_plain_compose_t1_is_still_cargo(self):
-        self.assertEqual("t1", cs.lane_for(mr(4, "renovate/nginx-1.x", ["update/t1"])))
-
-    def test_residue_is_bot_only_oldest_first_with_kind_and_age(self):
-        out = cs.parse_mrs([
-            mr(79, "renovate/netbird-fleet-sidecars", ["update/t2"],
-               created="2026-01-01T00:00:00Z"),
-            mr(81, "renovate/renovate-renovate-44.x", [],
-               created="2026-08-01T00:00:00Z"),
-            mr(7, "my-feature", []),                   # human branch: never residue
-            mr(8, "renovate/digests", ["update/t0"]),  # cargo, not residue
-        ])
-        self.assertEqual(1, out["queue"])
-        self.assertEqual(2, out["residue"])
-        self.assertEqual([79, 81], [r["n"] for r in out["residue_mrs"]])
-        self.assertEqual(["t2", ""], [r["kind"] for r in out["residue_mrs"]])
-        self.assertGreater(out["residue_mrs"][0]["days"],
-                           out["residue_mrs"][1]["days"])
-
-    def test_the_cap_hides_rows_but_the_count_still_says(self):
-        out = cs.parse_mrs([mr(i, f"renovate/x{i}", ["update/t2"])
-                            for i in range(10, 16)])
-        self.assertEqual(6, out["residue"])
-        self.assertEqual(cs.RESIDUE_MRS_CAP, len(out["residue_mrs"]))
-
-    def test_a_draft_is_neither_cargo_nor_residue(self):
-        out = cs.parse_mrs([mr(9, "renovate/z", ["update/t2"], draft=True)])
-        self.assertEqual(0, out["residue"])
-        self.assertEqual(0, out["queue"])
 
 
 if __name__ == "__main__":

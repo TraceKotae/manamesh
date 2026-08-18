@@ -887,7 +887,7 @@
   # ntfy — self-hosted push notification server (ADR-0033, Phase 9 observability). H2S pod:
   # sidecar + ntfy + nginx. Gatus (on the Pi) publishes alerts here; Daniel's devices subscribe
   # via the ntfy app. NO app-level auth — the acc_ntfy mesh policy is the SOLE gate (the whisper
-  # / static-site precedent). Upstream image (Renovate-bumped), not pipeline-built, so no
+  # / static-site precedent). Upstream image (digest-pinned, manual bumps — ADR-0073), not pipeline-built, so no
   # DOCKER_CONFIG. Backup-EXEMPT: state is a rolling message cache only (app/ntfy/README.md).
   sops.secrets."ntfy_nb_setup_key".sopsFile = ../../app/ntfy/secrets.yaml;
   sops.templates."ntfy-nb.env".content =
@@ -918,7 +918,7 @@
   # NVMe at /var/lib/vaultwarden (tmpfiles above), backed up nightly (modules/backup-jobs.nix).
   # Daniel-only inbound (acc_vaultwarden -> :443); /admin disabled + push OFF. SMTP via Mailgun (a
   # dedicated vaultwarden@mg credential) for new-device alerts + Emergency Access — app/vaultwarden/README.md.
-  # Upstream image (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  # Upstream image (digest-pinned, manual bumps — ADR-0073), not pipeline-built, so no DOCKER_CONFIG.
   sops.secrets."vaultwarden_nb_setup_key".sopsFile = ../../app/vaultwarden/secrets.yaml;
   sops.secrets."vaultwarden_smtp_password".sopsFile = ../../app/vaultwarden/secrets.yaml;
   sops.templates."vaultwarden-nb.env".content =
@@ -952,7 +952,7 @@
   # is the NAS tank/media dataset, bind-mounted READ-ONLY (app/jellyfin/compose.yaml). Daniel-only inbound
   # (acc_jellyfin -> :443). Hardware transcode rides the host iGPU (ADR-0039) — the app container gets
   # /dev/dri passthrough + render-group membership in compose, NON-root as uid 1200 (ADR-0040 amended
-  # 2026-07-23). Config backed up nightly (modules/backup-jobs.nix). Upstream image (Renovate-bumped),
+  # 2026-07-23). Config backed up nightly (modules/backup-jobs.nix). Upstream image (digest-pinned, manual bumps — ADR-0073),
   # not pipeline-built, so no DOCKER_CONFIG.
   sops.secrets."jellyfin_nb_setup_key".sopsFile = ../../app/jellyfin/secrets.yaml;
   sops.templates."jellyfin-nb.env".content =
@@ -983,7 +983,7 @@
   # /var/lib/ytqueue/config (tmpfiles above, 33:33 — the app runs as 33:33); the download tree is the NAS
   # tank/media subtree, bind-mounted rw (app/ytqueue/compose.yaml), gid-33 group-uniform with the rest of the
   # library. Daniel-only inbound (acc_ytqueue -> :443). yt-dlp refreshes itself at runtime (YTP_YTDLP_AUTO_UPDATE); the images are pinned. Backup-EXEMPT (tank/media mirror-protected, /config re-creatable
-  # — app/ytqueue/README.md). Upstream images (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  # — app/ytqueue/README.md). Upstream images (digest-pinned, manual bumps — ADR-0073), not pipeline-built, so no DOCKER_CONFIG.
   sops.secrets."ytqueue_nb_setup_key".sopsFile = ../../app/ytqueue/secrets.yaml;
   sops.templates."ytqueue-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."ytqueue_nb_setup_key"}";
@@ -1091,7 +1091,7 @@
   # (a SEPARATE store path) and are pushed into the running server by manamesh-kestra-flows below. Script
   # tasks run in the rootless-podman EXEC SANDBOX as the dedicated unprivileged uid 1100 (kestra-exec
   # below), NOT the worker JVM (cycle 2b, ADR-0041). State is DISPOSABLE (ADR-0041) — NO backup. Upstream
-  # images (Renovate-bumped), not pipeline-built, so no DOCKER_CONFIG.
+  # images (digest-pinned, manual bumps — ADR-0073), not pipeline-built, so no DOCKER_CONFIG.
   sops.secrets."kestra_nb_setup_key".sopsFile = ../../app/kestra/secrets.yaml;
   sops.secrets."kestra_postgres_password".sopsFile = ../../app/kestra/secrets.yaml;
   sops.secrets."kestra_basic_auth_password".sopsFile = ../../app/kestra/secrets.yaml;
@@ -1153,59 +1153,26 @@
   # ends cannot drift. It is a URL-PATH secret: never let it reach a flow log or a git-tracked file.
   sops.secrets."media_jellyfin_api_key".sopsFile = ../../app/media-rescan/secrets.yaml;
   sops.secrets."media_webhook_key".sopsFile = ../../app/media-rescan/secrets.yaml;
-  # The forge half of the train lane (ADR-0070 step 6): project access token `kestra-briefing`
-  # (id 23 on architecture/manamesh — `read_api`, access_level 20/Reporter, expires
-  # 2027-08-01), base64. Rendered below as SECRET_TRAIN_FORGE_TOKEN; consumed by
-  # updates-briefing today and by train-start / update-train as they port. Reporter is the
-  # ceiling ON PURPOSE and it is measured, not assumed: 200 on `merge_requests` and
-  # `issues/1`, **403 on `/projects/1/variables`** — a Maintainer token there returns
-  # RENOVATE_TOKEN and RENOVATE_GITHUB_COM_TOKEN in plaintext, so a read-only flow must
-  # never hold one.
-  sops.secrets."kestra_train_forge_token".sopsFile = ../../app/kestra/secrets.yaml;
-  # ADR-0069's ignition, post-port: a forge PIPELINE TRIGGER token (id 1 on project 1),
-  # base64. Deliberately NOT a PAT — it can start the pipeline `ci/forge-gate.yml` admits
-  # under `source == "trigger"` and carries no API rights whatsoever, so the button cannot
-  # read, write or merge anything even if the flow is wrong. Rendered below as
-  # SECRET_TRAIN_FORGE_TRIGGER; consumed by train-start (and by update-train's `train-pump`
-  # dispatch when it ports).
-  sops.secrets."kestra_train_forge_trigger".sopsFile = ../../app/kestra/secrets.yaml;
-  # The PAIR lane's igniter (manamesh ADR-0071) — a pipeline TRIGGER token on msa2's own
-  # GitLab, project manamesh/forgepi (id 21), whose `renovate` job tends the forge pair
-  # (forgepi + nixci). Starts that one pipeline, carries no API rights. Rendered below as
-  # SECRET_TRAIN_PAIR_TRIGGER; consumed by train-start's second igniter call. Its own sops
-  # file (recipients = the msa2 host set) so it could be sealed without a YubiKey session.
-  sops.secrets."kestra_train_pair_trigger".sopsFile = ../../app/kestra/secrets-pair.yaml;
+  # The update train's kestra credentials (forge Reporter token, forge pipeline
+  # trigger, pair-lane trigger, train-merge Maintainer PAT, doorbell key pair)
+  # were unwired here 2026-08-18 when the train retired (ADR-0073,
+  # docs/tasks/retire-renovate-and-train.md). The sops VALUES still sit unused in
+  # app/kestra/secrets.yaml (editing a sops file needs a YubiKey session); the
+  # forge-side tokens stay live until the one-press job inherits or deletes them
+  # (docs/tasks/update-one-press.md). One measured fact worth keeping: a Maintainer
+  # project token reads that project's CI/CD variables in PLAINTEXT (2026-08-09),
+  # which is why architecture/manamesh holds zero CI variables — keep it that way.
   # msa2 GitLab's function probe ([[gitlab-pod-lane]]) — the SPLIT pair that summons
   # ci/gitlab-canary.yml and reads its verdict, both on manamesh/manamesh, both base64:
   #   * canary_trigger — a pipeline TRIGGER token: starts that one pipeline, zero API rights.
   #   * canary_read — a `canary-probe` project access token, read_api / Reporter: polls the
   #     job's status and nothing else (the grade ci-stats already reads this project with).
   # Neither can push or merge, which is what keeps a probe a probe. Own sops file, recipients
-  # = the msa2 host set + admins, so it seals without a YubiKey session (the secrets-pair
-  # precedent). An empty value is a RED canary that names the missing half, never a
-  # silent green.
+  # = the msa2 host set + admins, so it seals without a YubiKey session (the separate-file
+  # precedent, .sops.yaml). An empty value is a RED canary that names the missing half, never
+  # a silent green.
   sops.secrets."kestra_gitlab_canary_trigger".sopsFile = ../../app/kestra/secrets-canary.yaml;
   sops.secrets."kestra_gitlab_canary_read".sopsFile = ../../app/kestra/secrets-canary.yaml;
-  # The train's OWN forge credential ([[forge-train-brain]]) — project access token
-  # `train-merge` on architecture/manamesh, `api` scope at access_level 40/MAINTAINER, base64.
-  # Rendered below as SECRET_TRAIN_FORGE_MERGE; consumed by update-train's `decide` and
-  # nothing else. Maintainer is not a convenience here, it is the platform's requirement:
-  # forge `main` is protected `merge: Maintainers`, and merging is what this flow does.
-  # ⭐ A Maintainer token reads that project's CI/CD variables in PLAINTEXT (measured
-  # 2026-08-09, masking notwithstanding), which is why the same change moved the project's two
-  # Renovate credentials up to the `architecture` GROUP — architecture/manamesh now holds zero
-  # CI variables, so this token's extra reach reads nothing. Keep it that way: a new project
-  # variable here is readable by the train.
-  sops.secrets."kestra_train_forge_merge".sopsFile = ../../app/kestra/secrets.yaml;
-  # train-start doorbell key pair (ADR-0069) — ONE random value in TWO sops encodings,
-  # because the two consumers can't share a form: Kestra's SECRET_* transport must be
-  # base64, while the hub's stock-nginx envsubst has no decoder and needs the plaintext
-  # for the proxy_pass URL. Generated together, rotated together (the file says so too).
-  # Own file (not app/hub/secrets.yaml): sops can CREATE a file with recipients' public
-  # keys alone, but EDITING the existing one needs a YubiKey touch — fold together at
-  # the next attended sops session if the split bothers you.
-  sops.secrets."train_start_webhook_key".sopsFile = ../../app/hub/secrets-train.yaml;
-  sops.secrets."train_start_webhook_key_b64".sopsFile = ../../app/hub/secrets-train.yaml;
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1219,12 +1186,8 @@
     SECRET_TASKMESH_GITLAB_TOKEN=${config.sops.placeholder."taskmesh_gitlab_token"}
     SECRET_TASKMESH_GATUS_PUSH_TOKEN=${config.sops.placeholder."taskmesh_gatus_push_token"}
     SECRET_GAMES_CONTROL_TOKEN=${config.sops.placeholder."games_control_token_b64"}
-    SECRET_TRAIN_FORGE_TOKEN=${config.sops.placeholder."kestra_train_forge_token"}
-    SECRET_TRAIN_FORGE_TRIGGER=${config.sops.placeholder."kestra_train_forge_trigger"}
-    SECRET_TRAIN_PAIR_TRIGGER=${config.sops.placeholder."kestra_train_pair_trigger"}
     SECRET_GITLAB_CANARY_TRIGGER=${config.sops.placeholder."kestra_gitlab_canary_trigger"}
     SECRET_GITLAB_CANARY_READ=${config.sops.placeholder."kestra_gitlab_canary_read"}
-    SECRET_TRAIN_FORGE_MERGE=${config.sops.placeholder."kestra_train_forge_merge"}
     SECRET_MAILMESH_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
     SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
     SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}
@@ -1234,7 +1197,6 @@
     SECRET_EDGEWALK_WEBHOOK_KEY=${config.sops.placeholder."edgewalk_webhook_key"}
     SECRET_MEDIA_JELLYFIN_API_KEY=${config.sops.placeholder."media_jellyfin_api_key"}
     SECRET_MEDIA_WEBHOOK_KEY=${config.sops.placeholder."media_webhook_key"}
-    SECRET_TRAIN_START_WEBHOOK_KEY=${config.sops.placeholder."train_start_webhook_key_b64"}
   '';
 
   # The SAME webhook key, for the OTHER end: the gitlab-users reconciler (gitlab-users.nix) asserts the
@@ -1303,13 +1265,13 @@
   systemd.services.manamesh-kestra-flows =
     let
       kestraFlows = ../../app/kestra-flows;
-      # KEEP IN LOCKSTEP with app/kestra/compose.yaml's `app` image — enforced by Renovate since
-      # ADR-0065 roadmap 2: a custom.regex manager reads THIS literal (renovate.json) and the
-      # kestra groupName rule folds it into the same PR as the compose dep, so server + CLI move
-      # together. The coupling was comment-only before and was missed exactly once — the v1.3.29
-      # server bump left this CLI at v1.3.28 (found + fixed 2026-08-02, the PR that added the
-      # manager). The regex matches this line's exact shape; rename the binding and the manager
-      # goes blind — keep `kestraImage = "kestra/kestra:vX@sha256:…"` intact.
+      # ⚠ KEEP IN LOCKSTEP with app/kestra/compose.yaml's `app` image — UNENFORCED since
+      # the 2026-08-18 update-machinery retire (a renovate.json custom manager used to fold
+      # both into one PR; ADR-0065 roadmap 2). The coupling was comment-only once before
+      # and was missed exactly once — the v1.3.29 server bump left this CLI at v1.3.28
+      # (found + fixed 2026-08-02). Until the one-press job re-enforces it, a manual kestra
+      # bump MUST move both lines together — nothing machine-checks THIS pairing anymore
+      # (kestra-validate's assert covers the CI-job-copy ↔ compose pair, not this one).
       kestraImage = "kestra/kestra:v1.3.33@sha256:293f7f7885099202b9f37142b313f7fd0ac991542bfcdb4321b9146daa481ebd";
     in
     {
@@ -1442,7 +1404,7 @@
   # (autoStart=false): boot/deploy never start it; friends start it from games.manamesh.org and
   # the cycle-3 reaper stops it when empty. The RCON password mounts into the pod as the image's
   # config/rconpw (group-read gid 845 — games-control.nix) AND is read host-side by games-control
-  # for player counts; RCON is in no mesh policy. Upstream image (Renovate-bumped): the pin is
+  # for player counts; RCON is in no mesh policy. Upstream image (digest-pinned, manual bumps — ADR-0073): the pin is
   # EXACT-stable — server must equal friends' auto-updating Steam clients, so MERGE BUMPS PROMPTLY.
   sops.secrets."factorio_nb_setup_key".sopsFile = ../../app/factorio/secrets.yaml;
   sops.templates."factorio-nb.env".content =
@@ -1540,15 +1502,12 @@
   sops.templates."hub-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."hub_nb_setup_key"}";
   # ADR-0067 — a bearer that opens a single verb on agenda-control (close a task); the
-  # Todoist token and the Kestra password stay on the host. ADR-0069 adds the second
-  # capability, same shape: the train-start webhook key (plaintext twin of the
-  # train_start_webhook_key_b64 Kestra holds), embedded server-side into the
-  # /api/train/start proxy_pass — it can start exactly one flow and nothing else. The
-  # games-token precedent needs BOTH halves — this render AND the compose
+  # Todoist token and the Kestra password stay on the host. (ADR-0069's second
+  # capability — the train-start webhook key — retired 2026-08-18 with the update
+  # train.) The games-token precedent needs BOTH halves — this render AND the compose
   # `environment:` passthrough — or the envsubst finds nothing.
   sops.templates."hub-app.env".content = ''
     AGENDA_CTL_TOKEN=${config.sops.placeholder."agenda_control_token"}
-    TRAIN_HOOK_KEY=${config.sops.placeholder."train_start_webhook_key"}
   '';
 
   manamesh.pods.hub = {

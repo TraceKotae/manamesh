@@ -26,7 +26,7 @@
 # Invariants (ADR-0060 — keep these true):
 #   * NEVER a dependency: every consumer keeps a complete standalone build path; cache
 #     unreachable ⇒ it builds locally exactly as before (5 s connect-timeout fall-through).
-#   * NEVER a gate: Renovate automerge, the deploy train and the laptops' login consent
+#   * NEVER a gate: nixsurfer's Renovate automerge, estate deploys and the laptops' login consent
 #     neither wait for nor know about this builder. Best-effort accelerator, full stop.
 #     ⚠ The aarch64 targets are on a path to breaking this one, with eyes open: once the
 #     Pis take the estate's nixpkgs ([[pi-nixpkgs-decouple]]) their closures need a

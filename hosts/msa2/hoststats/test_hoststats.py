@@ -286,15 +286,6 @@ class TestKestraJobs(unittest.TestCase):
             self.assertEqual(got["running"][0]["flow"], "edgewalk-artifacts")
             self.assertEqual(degraded, [])
 
-    def test_train_state_rides_the_same_relay(self):
-        """The delivery card's train row has no other route into /api/host."""
-        with tempfile.TemporaryDirectory() as d:
-            path = self._write(d, {"running": [], "next": [],
-                                   "train": {"stop": False, "inflight": {"pr": 768}}})
-            with mock.patch.object(hs, "KESTRA_STATS", path):
-                got = hs.kestra_jobs([])
-            self.assertEqual(got["train"]["inflight"]["pr"], 768)
-
     def test_stale_file_degrades_and_drops_ghost_jobs(self):
         with tempfile.TemporaryDirectory() as d:
             path = self._write(d, {"running": [{"flow": "ghost"}], "next": []}, age_s=700)
@@ -311,7 +302,7 @@ class TestKestraJobs(unittest.TestCase):
             with mock.patch.object(hs, "KESTRA_STATS", path):
                 degraded = []
                 got = hs.kestra_jobs(degraded)
-            self.assertEqual(got, {"running": [], "next": [], "train": None})
+            self.assertEqual(got, {"running": [], "next": []})
             self.assertTrue(any("kestra: curl exit 7" in x for x in degraded))
 
     def test_absent_is_silent(self):

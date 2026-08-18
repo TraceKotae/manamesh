@@ -8,7 +8,8 @@ FROM python:3.14-alpine@sha256:05b2b8b732ecd268fee8727a369f936f022d1321b59befd13
 # nodejs+npm: the claude CLI runtime; curl: healthcheck.
 RUN apk add --no-cache nodejs npm curl
 
-# The claude CLI, version-pinned (ADR-0010; Renovate's npm manager bumps this).
+# The claude CLI, version-pinned (ADR-0010; bumped manually until the one-press update
+# job lands — ADR-0073).
 RUN npm install -g @anthropic-ai/claude-code@2.1.232
 
 # Unprivileged runtime user. ~/.claude is pre-created WITH ownership so the

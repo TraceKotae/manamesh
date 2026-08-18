@@ -30,9 +30,10 @@ Two verbs:
       it exists to produce. Machines are allowed to want things too.
 
       A machine that CANNOT poke gets `due … --stale-floor S` instead: run regardless
-      of demand once the payload is older than S. The update train reads `host` from
-      its exec sandbox (no path to this directory by design), and its landing bar
-      starves without it ([[train-landing-evidence]], caught live 2026-08-12).
+      of demand once the payload is older than S. The reader that forced this was the
+      update train's landing bar ([[train-landing-evidence]], caught live 2026-08-12;
+      train retired 2026-08-18, ADR-0073) — the floor stays for the one-press update
+      job, the same class of unpolled machine reader.
 
   hub-demand status
       What the gate currently believes, for triage.
@@ -96,12 +97,12 @@ def is_due(directory: str, feed: str, ttl: float,
            stale_floor: float = 0.0) -> tuple[bool, str]:
     """(should the collector run, why). The `why` is what lands in the journal."""
     # ⭐ The staleness FLOOR outranks demand ([[train-landing-evidence]], 2026-08-12):
-    # a feed with a MACHINE consumer that cannot poke (the update train reads `host`
-    # from its exec sandbox — no path to this directory by design) must never starve.
-    # Found live: the train's landing bar read evidence frozen at "last wanted 2253 s
-    # ago" the moment Daniel stopped watching the wall — every unattended landing
-    # would have parked unknown. The floor bounds idle staleness at ~stale_floor
-    # while viewers still buy the fast demand-gated cadence.
+    # a feed with a MACHINE consumer that cannot poke must never starve. Found live
+    # with the retired update train: its landing bar read evidence frozen at "last
+    # wanted 2253 s ago" the moment Daniel stopped watching the wall — every
+    # unattended landing would have parked unknown. The floor bounds idle staleness
+    # at ~stale_floor while viewers still buy the fast demand-gated cadence; the
+    # one-press update job is the class's next member.
     if output and stale_floor > 0:
         data_age = age_of(output)
         if data_age is None or data_age > stale_floor:
@@ -179,8 +180,7 @@ def main(argv: list[str] | None = None) -> int:
                      help="skip while the payload is younger than this (seconds)")
     due.add_argument("--stale-floor", type=float, default=0.0,
                      help="run REGARDLESS of demand once the payload is older than this"
-                          " — for feeds with a machine consumer that cannot poke"
-                          " (the update train's landing evidence)")
+                          " — for feeds with a machine consumer that cannot poke")
     due.add_argument("--max-log", type=int, default=MAX_LOG_BYTES,
                      help=argparse.SUPPRESS)
     due.set_defaults(func=cmd_due)

@@ -6,8 +6,9 @@
 #
 # tts-app is the ONE first-party image (pipeline-built, ADR-0017/0025): GitLab CI builds it rootless
 # from app/tts/ on the monorepo mirror and pushes registry.manamesh.org/manamesh/manamesh/tts-app;
-# its :tag@sha256 digest below is bumped by the pin-bot (ADR-0031). The engine is UPSTREAM Kokoro
-# (ghcr.io/remsky/kokoro-fastapi-cpu, Apache-2.0) — Renovate-pinned tag+digest (ADR-0010), no build.
+# its :tag@sha256 digest below stays pinned — bumps are manual until the one-press update job
+# lands (ADR-0073; pin-bot retired 2026-08-18). The engine is UPSTREAM Kokoro
+# (ghcr.io/remsky/kokoro-fastapi-cpu, Apache-2.0) — pinned tag+digest (ADR-0010), no build.
 # msa2's dockerd authenticates via DOCKER_CONFIG on the pod unit (deploy token, hosts/msa2/services.nix).
 
 services:
@@ -59,8 +60,9 @@ services:
 
   kokoro:
     # The engine: upstream Kokoro-FastAPI (Apache-2.0), CPU build — OpenAI /v1/audio/speech on :8880
-    # in the SAME netns, so tts-app reaches it on 127.0.0.1:8880. Renovate-pinned tag+digest
-    # (ADR-0010). Model weights are BUNDLED in the image — no HF download, no cache mount needed.
+    # in the SAME netns, so tts-app reaches it on 127.0.0.1:8880. Pinned tag+digest
+    # (ADR-0010; manual bumps). Model weights are BUNDLED in the image — no HF download,
+    # no cache mount needed.
     image: ghcr.io/remsky/kokoro-fastapi-cpu:latest@sha256:d32322c61254a871e0bc9c38d4e60cd18539cf9b1a2fc8f3ae04409061d0793b
     container_name: kokoro
     network_mode: "service:sidecar"

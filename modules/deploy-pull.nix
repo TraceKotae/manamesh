@@ -108,8 +108,9 @@ let
     # deploy that doesn't need that image. Auth: each pod unit's own DOCKER_CONFIG
     # (the mesh-registry deploy token on pipeline-built images — hosts/msa2/
     # services.nix), read from the rendered unit so this stays host-agnostic.
-    # Image refs are always literal `tag@sha256:` (pin-bot/Renovate edit them by
-    # regex), so grepping compose.yaml is sound. No-op on podless hosts (nas/kopia:
+    # Image refs are always literal `tag@sha256:` (a repo invariant — hand bumps and
+    # the coming one-press prefetch both write literals), so grepping compose.yaml is
+    # sound. No-op on podless hosts (nas/kopia:
     # glob matches nothing; kopia has no docker at all).
     if command -v docker >/dev/null 2>&1; then
       for unit in "$new"/etc/systemd/system/manamesh-pod-*.service; do
@@ -340,10 +341,10 @@ in {
         subscriber is down, ntfy is restarting, the hook got disabled, or the host was
         asleep. Relaxed 5 → 30 min on Daniel's call once the poke was proven end to end.
 
-        The 03:00–06:00 gap is UNCHANGED (ADR-0056 am. #8: the train's night window needs
-        landings until ~02:30; the gap stays clear of kopia's 03:05–03:55 backup and the
-        nightly WAN blips) — and the poke honours the same window, so an event cannot
-        smuggle a deploy into it.
+        The 03:00–06:00 gap is UNCHANGED (ADR-0056 am. #8; originally sized so the
+        retired train could land until ~02:30 — the surviving reasons are that the gap
+        stays clear of kopia's 03:05–03:55 backup and the nightly WAN blips) — and the
+        poke honours the same window, so an event cannot smuggle a deploy into it.
       '';
     };
 

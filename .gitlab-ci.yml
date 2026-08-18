@@ -52,8 +52,6 @@ include:
     rules: *push_only
   # These two carry their own source gates in the file (diagnostics: `web|api` + manual;
   # canary: `trigger` + GITLAB_CANARY), so they are included always and select nothing on a
-  # push. The pin-bot include defines ONLY the hidden `.open-pin-pr` template — it must stay
-  # unconditional, because the service jobs that extend it are resolved after include.
+  # push.
   - local: ci/diagnostics.yml
   - local: ci/gitlab-canary.yml
-  - local: ci/pin-bot/pin.gitlab-ci.yml

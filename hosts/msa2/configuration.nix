@@ -30,7 +30,7 @@
     ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card
     ./hoststats.nix # msa2 vitals + job-board export (file-contract sibling of omada-stats) for the hub dashboard
     ./speedtest.nix # daily WAN capacity baseline (cfspeedtest) feeding the hub's saturation colors
-    ./kestra-stats.nix # Kestra running executions + schedule + the update train, for the hub's jobs/delivery cards
+    ./kestra-stats.nix # Kestra running executions + schedule, for the hub's jobs card
     ./ci-stats.nix # Forge gate + in-house GitLab pipelines for the hub's jobs/delivery cards
     ./recording-stats.nix # the recording pipeline's story (cook→ingest→transcribe→notes→publish) for the hub's in-flight zone
     ./netlat.nix # WAN latency + jitter (ICMP, demand-gated) for the hub's third internet dial
@@ -73,10 +73,8 @@
   # wan.ref_* embed. Approved 2026-08-01 (upload chokes first on this line).
   manamesh.speedtest.enable = true;
 
-  # Kestra running executions + upcoming schedule for the hub's jobs card, plus the
-  # update train's KV state for its delivery card — what is in flight, how far through
-  # its soak, and any outstanding pin debt (1-min timer; hoststats relays
-  # /var/lib/kestra-stats/latest.json).
+  # Kestra running executions + upcoming schedule for the hub's jobs card
+  # (1-min timer; hoststats relays /var/lib/kestra-stats/latest.json).
   manamesh.kestraStats.enable = true;
 
   # The two pipelines that gate a change reaching the estate: the forge's gate (whose

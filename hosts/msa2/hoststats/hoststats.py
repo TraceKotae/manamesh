@@ -29,7 +29,7 @@ What the hub's "msa2 job board" card renders from this:
     tank it exports) and kopia_box (polled over the mesh, cached across its sleep)
   * fleet: nas's and kopia's own GitOps positions (applied/staged/quarantined),
     named out of those same two blobs for the wall's convergence rows
-    ([[hub-fleet-convergence]]); msa2 stays off it — its walk is the train strip
+    ([[hub-fleet-convergence]]); msa2 stays off it — its walk is the delivery strip
   * backups: per-job last-success stamps (the home screen's "oldest backup" line)
 
 The `containers` section (docker ps + a ~1.5 s docker-stats sample) is NOT collected
@@ -411,8 +411,7 @@ def kestra_jobs(degraded: list[str]) -> dict | None:
         return None
     for note in data.get("degraded", []):
         degraded.append(f"kestra: {note}")
-    return {"running": data.get("running", []), "next": data.get("next", []),
-            "train": data.get("train")}
+    return {"running": data.get("running", []), "next": data.get("next", [])}
 
 
 def ci_stats(degraded: list[str]) -> dict | None:

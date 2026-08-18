@@ -11,10 +11,11 @@
 # the DLC cannot join); VANILLA mods to start (mods later by PR into /factorio/mods); Daniel is
 # the solo admin (config/server-adminlist.json). Version pin: the `stable-X.Y.Z` CHANNEL tag —
 # multiplayer needs server == client and friends' Steam clients follow Steam's stable branch, so a
-# Renovate bump here is a merge-promptly PR (ADR-0045). factoriotools prefixes `stable-` onto
-# exactly the releases factorio.com has declared stable, while `latest` and bare `2.1.x` are the
-# EXPERIMENTAL channel; renovate.json pins the versioning regex to that prefix, so an experimental
-# build can no longer be proposed (2.1.11 had to be declined by hand). Retagged 2026-07-20 from
+# stable-channel bump is a merge-promptly PR (ADR-0045; bumps are manual until the one-press
+# update job lands — ADR-0073). factoriotools prefixes `stable-` onto exactly the releases
+# factorio.com has declared stable, while `latest` and bare `2.1.x` are the EXPERIMENTAL
+# channel — pin only `stable-*` tags (an experimental build, e.g. 2.1.11, must never ship;
+# one had to be declined by hand under the old bot). Retagged 2026-07-20 from
 # the equivalent `2.0.77` tag — same digest, byte-identical, no re-pull.
 #
 # RCON (tcp 27015) is bound in the pod netns but appears in NO mesh policy — only games-control

@@ -12,7 +12,8 @@
 # config on msa2 NVMe. The target registry + the age-prune are documented in README.md (the prune lands in a
 # follow-up). NOT backed up — tank/media is mirror-protected + re-acquirable, /config is re-creatable (README).
 #
-# Upstream images (Renovate-bumped, docker:pinDigests) — no pipeline build, no DOCKER_CONFIG.
+# Upstream images (digest-pinned; manual bumps until the one-press update job lands —
+# ADR-0073) — no pipeline build, no DOCKER_CONFIG.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `ytqueue`). Kernel-mode WireGuard is MANDATORY to
@@ -68,7 +69,7 @@ services:
   # provider pinned to 1.3.1 — NOT the jim60105 Rust port (v0.8.x, a separate version lineage that major-
   # mismatches the 1.x plugin; downloads still succeed via the tv-default that needs no token, but the BACKSTOP
   # silently fails when one IS required). When bumping YTPTube or this image, keep BOTH on the same bgutil
-  # version (Renovate may drift them — re-check the live log for the mismatch warning). The reliability
+  # version (independent bumps can drift them — re-check the live log for the mismatch warning). The reliability
   # BACKSTOP: tv-default usually needs no PO token, but a YTPTube preset points the
   # plugin here (--extractor-args "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"; README). Listens
   # :4416 in the shared netns; egress (the BotGuard attestation to google) is plain through the sidecar netns.

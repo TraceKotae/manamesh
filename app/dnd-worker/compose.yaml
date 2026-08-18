@@ -5,8 +5,8 @@
 #
 # The worker image is pipeline-built (ADR-0017/0025): GitLab CI (pytest oracle gate ->
 # rootless BuildKit) pushes registry.manamesh.org/manamesh/manamesh/dnd-worker:<short-sha>;
-# the digest below is bumped by the CI pin-bot (dnd-worker:pin opens a GitHub pin-PR you
-# merge; ADR-0031 — GitHub-hosted Renovate can't reach the mesh registry). msa2's dockerd
+# the digest below stays pinned — bumps are manual until the one-press update job lands
+# (ADR-0073; pin-bot retired 2026-08-18). msa2's dockerd
 # authenticates via DOCKER_CONFIG on the pod unit (deploy
 # token, hosts/msa2/services.nix).
 
@@ -32,8 +32,8 @@ services:
     restart: unless-stopped
 
   worker:
-    # Lockstep with the live consumer ci/recording-pipeline.yml (the pin-bot bumps
-    # both; this pod is retired — P3.4, hosts/msa2/services.nix — but kept in sync).
+    # Lockstep with the live consumer ci/recording-pipeline.yml (bump both together;
+    # this pod is retired — P3.4, hosts/msa2/services.nix — but kept in sync).
     image: registry.manamesh.org/manamesh/manamesh/dnd-worker:9b2ecc98@sha256:3a2c9053258ee5270cdd722b6872bc50a4ea3a4fd496918c4f2e42f001bf6859
     container_name: dnd-worker
     network_mode: "service:sidecar"      # one mesh identity for the pod

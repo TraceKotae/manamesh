@@ -1,6 +1,6 @@
 # 66. Fast-follow train: drain sessions, serial merges, per-class soak
 
-- Status: Accepted (design reviewed with Daniel before implementation)
+- Status: Superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — the update machinery retired; see [[retire-renovate-and-train]]). Was: Accepted (design reviewed with Daniel before implementation)
 - Date: 2026-08-02
 - Deciders: Daniel — target: "Updates one by one not everything at once, but without
   waiting for ages. Important updates can get an extra soak"; adaptation: "once all PRs for

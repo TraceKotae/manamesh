@@ -9,10 +9,11 @@ of ~42 per-build github fetches, and a `@sha256:` digest instead of a mutable
 
 - **Built** rootless by the manamesh-ci runner (`app/quartz-builder/.gitlab-ci.yml`, ADR-0017);
   tag = short SHA, pushed to `registry.manamesh.org/manamesh/manamesh/quartz-builder`.
-- **Pinned** by the CI pin-bot (ADR-0031): `quartz-builder:pin` opens a `pin/quartz-builder`
-  GitHub PR that rewrites the `@sha256:` in `ci/quartz-publish-v5.yml`. A human merges it.
-- **Bump Quartz**: change `ARG QUARTZ_REF` in the Dockerfile (Renovate bumps the node base
-  digest separately). The pin-bot re-pins the consumer on the next build.
+- **Pinned** in `ci/quartz-publish-v5.yml` (the `@sha256:` line); after a rebuild, write the
+  new digest there by hand — manual until the one-press update job lands (ADR-0073;
+  pin-bot retired 2026-08-18).
+- **Bump Quartz**: change `ARG QUARTZ_REF` in the Dockerfile (the node base digest is a
+  separate, also-manual bump), then re-pin the consumer from the new build.
 
 Consumed by `ci/quartz-publish-v5.yml` on the `pipeline` runner lane (the only lane with
 `/var/lib/sites` mounted rw). Part of the estate-wide Quartz v4.5.2 → v5 migration.

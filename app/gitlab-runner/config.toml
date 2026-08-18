@@ -28,7 +28,8 @@ check_interval = 3
   limit = 1                # the build lane stays serial among itself
 
   [runners.docker]
-    # Default image for jobs that omit `image:`. Pinned by digest (ADR-0010); Renovate bumps it.
+    # Default image for jobs that omit `image:`. Pinned by digest (ADR-0010); manual bumps
+    # until the one-press update job lands (ADR-0073).
     image = "moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9"
 
     # NEVER privileged, and NO docker.sock in jobs — image builds run ROOTLESS via moby/buildkit

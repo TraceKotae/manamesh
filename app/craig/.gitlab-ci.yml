@@ -2,8 +2,9 @@
 # (craig is pinned upstream + substrate patches; the exporter is one bash
 # script). The build itself is the gate — the Dockerfile's grep guards fail it
 # if upstream's flock idiom drifted under the pin. Rootless BuildKit per
-# ADR-0017 (the whisper/dnd-worker pattern, onboarding §7); tag = short SHA,
-# digests bumped by the CI pin-bot (ADR-0031, craig:pin below) — a GitHub pin-PR you merge.
+# ADR-0017 (the whisper/dnd-worker pattern, onboarding §7); tag = short SHA. The compose
+# digests stay pinned; bumps are manual until the one-press update job lands (ADR-0073;
+# pin-bot/Renovate/train retired 2026-08-18 — docs/tasks/estate-nix-native.md).
 
 craig:build:
   stage: build
@@ -13,7 +14,7 @@ craig:build:
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
   rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    # Image inputs only (not compose.yaml) so a digest bump doesn't churn-rebuild — ADR-0031 §Churn.
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
@@ -42,7 +43,7 @@ craig-export:build:
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
   rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    # Image inputs only (not compose.yaml) so a digest bump doesn't churn-rebuild — ADR-0031 §Churn.
     # `exporter/**` (NOT `exporter/**/*`) so it matches files directly in exporter/ — GitLab's
     # `dir/**/*` skips them, which silently disabled this rebuild (#344 Bug 2; ADR-0031 §Scope).
     - if: '$CI_COMMIT_BRANCH == "main"'
@@ -60,33 +61,3 @@ craig-export:build:
       --local context=app/craig/exporter
       --local dockerfile=app/craig/exporter
       --output type=image,name=$CI_REGISTRY_IMAGE/craig-export:$CI_COMMIT_SHORT_SHA,push=true
-
-# ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) -------------
-# craig and craig-export pin INDEPENDENTLY (#344 Bug 2): each :pin needs only its own build
-# and bumps only its own line in app/craig/compose.yaml, so a craig-only or exporter-only
-# change opens a single-image pin PR — no cross-image coupling that strands the pin.
-craig:pin:
-  extends: .open-pin-pr
-  needs: ["craig:build"]
-  variables:
-    SVC: craig
-  rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/craig/Dockerfile
-          - app/craig/entrypoint.sh
-          - app/craig/ecosystem.docker.config.js
-
-craig-export:pin:
-  extends: .open-pin-pr
-  needs: ["craig-export:build"]
-  variables:
-    SVC: craig-export
-  rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/craig/exporter/**

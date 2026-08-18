@@ -9,7 +9,8 @@ H2S pod (the ntfy/n8n class): **sidecar + app + nginx**, one shared netns (ADR-0
 mesh-reachable on `wt0:443` (`acc_vaultwarden -> :443`). **SQLite** backend — no DB container, no DB
 secret; all state under `/data` -> `/var/lib/vaultwarden` on msa2 NVMe (ADR-0014). Nothing on the NAS.
 
-- `compose.yaml` — the three containers (upstream `vaultwarden/server`, Renovate-pinned).
+- `compose.yaml` — the three containers (upstream `vaultwarden/server`, digest-pinned;
+  manual bumps until the one-press update job lands — ADR-0073).
 - `config/nginx.conf` — TLS terminator + WebSocket upgrade for the `/notifications/hub` live-sync.
 - `secrets.yaml` (sops) — `vaultwarden_nb_setup_key` only.
 

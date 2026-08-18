@@ -10,8 +10,8 @@ FROM python:3.14-alpine@sha256:05b2b8b732ecd268fee8727a369f936f022d1321b59befd13
 RUN apk add --no-cache nodejs npm curl
 
 # The claude CLI, version-pinned — KEEP IN LOCKSTEP with app/claude + app/obsidianai (the
-# OAuth refresh path rides on the CLI; Renovate's npm manager bumps this). The User-Agent in
-# app/usage.py mirrors this version.
+# OAuth refresh path rides on the CLI; bumped manually until the one-press update job
+# lands — ADR-0073). The User-Agent in app/usage.py mirrors this version.
 RUN npm install -g @anthropic-ai/claude-code@2.1.232
 
 # Unprivileged runtime user — uid 1000 matches the /data bind-mount owner on msa2.

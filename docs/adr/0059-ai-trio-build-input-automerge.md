@@ -1,6 +1,6 @@
 # 59. claude-code CLI discovery + AI-trio build-input automerge (the train's third dial)
 
-- Status: Accepted
+- Status: Superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — the update machinery retired; see [[retire-renovate-and-train]])
 - Date: 2026-07-30
 - Deciders: Daniel ("have claude updates picked up by renovate and PR-merged by the
   train; no new machinery; no longer soak")

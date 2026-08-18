@@ -117,8 +117,8 @@ chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wis
   level data — if the mod is ever REMOVED, run `/neoforge day speed set default` once.
 - **Version bumps**: the MC/NeoForge/pack trio and the image tag move by deliberate PR only —
   server and every friend's client must move together (itzg's `java21` variant matters: MC
-  1.21.1 needs Java 21, and the image's `latest` is already Java 25). **Renovate is disabled for
-  `itzg/minecraft-server`** (renovate.json packageRule, 2026-07-05) — no tag PRs, no digest
-  refreshes; the mod pins were never visible to it (no packwiz manager). The sidecar image stays
-  on the normal estate-wide flow, and factorio deliberately keeps its Renovate reminder (Steam
-  moves its clients externally; ours are pack-pinned).
+  1.21.1 needs Java 21, and the image's `latest` is already Java 25). **`itzg/minecraft-server`
+  gets no automated bumps of any kind** (decided 2026-07-05; the bot machinery itself was
+  retired 2026-08-18 — ADR-0073) — no tag moves, no digest refreshes except by deliberate PR.
+  The sidecar image moves with the estate-wide netbird fleet; factorio, unlike minecraft,
+  wants prompt stable-channel bumps (Steam moves its clients externally; ours are pack-pinned).

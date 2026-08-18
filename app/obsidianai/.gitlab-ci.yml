@@ -4,8 +4,9 @@
 # (ADR-0025) — add `- local: app/obsidianai/.gitlab-ci.yml` there (P4); both
 # jobs gate on app/obsidianai/** changes.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The digest is
-# bumped by the CI pin-bot (ADR-0031, obsidianai:pin below) — a GitHub pin-PR you merge.
+# Tag = short commit SHA (deterministic + traceable, never :latest). The compose digest
+# stays pinned; bumps are manual until the one-press update job lands (ADR-0073;
+# pin-bot/Renovate/train retired 2026-08-18 — docs/tasks/estate-nix-native.md).
 
 # ---- Stage 1: blocking quality gate -----------------------------------------
 # Hermetic pure-function tests (NO network, NO subprocess, NO Claude): the
@@ -42,7 +43,7 @@ obsidianai:build:
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
   rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    # Image inputs only (not compose.yaml) so a digest bump doesn't churn-rebuild — ADR-0031 §Churn.
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
@@ -61,17 +62,3 @@ obsidianai:build:
       --local context=app/obsidianai
       --local dockerfile=app/obsidianai
       --output type=image,name=$CI_REGISTRY_IMAGE/obsidianai:$CI_COMMIT_SHORT_SHA,push=true
-
-# ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) -------------
-obsidianai:pin:
-  extends: .open-pin-pr
-  needs: ["obsidianai:build"]
-  variables:
-    SVC: obsidianai
-  rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/obsidianai/Dockerfile
-          - app/obsidianai/src/**/*

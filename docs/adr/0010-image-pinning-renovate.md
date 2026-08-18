@@ -1,6 +1,6 @@
 # 10. Image version pinning + Renovate
 
-- Status: Accepted
+- Status: Accepted (pinning half); the Renovate half is superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — Renovate retired; digests move via the one-press update job, manual until it lands)
 - Date: 2026-06-06
 - Deciders: Daniel
 

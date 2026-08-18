@@ -1,8 +1,9 @@
 # app/claude-usage — S2S pod: NetBird sidecar + the usage meter sharing one netns
 # (ADR-0003/0016). No nginx, no DNS, no TLS: consumers hit the sidecar's mesh IP on
 # :8080; WireGuard is the encryption, srv_acc_claude_usage -> scar_claude_usage:8080 is
-# the access boundary. Pipeline-built image (ADR-0017/0025); the digest below is bumped
-# by the CI pin-bot (claude-usage:pin opens a GitHub pin-PR you merge; ADR-0031).
+# the access boundary. Pipeline-built image (ADR-0017/0025); the digest below stays
+# pinned — bumps are manual until the one-press update job lands (ADR-0073; pin-bot
+# retired 2026-08-18).
 #
 # The user:profile OAuth login is NOT a sops secret — it lives on the /data bind-mount
 # (/var/lib/claude-usage on msa2, uid 1000), seeded once via `claude auth login` and
@@ -34,9 +35,8 @@ services:
       default: {}                        # mgmt egress to api.netbird.io + Anthropic API egress
 
   claude-usage:
-    # Pipeline-built; pinned by the CI pin-bot. The bootstrap placeholder below is rewritten
-    # by the first claude-usage:pin run (ADR-0031) — the pod is enabled only after that pin
-    # lands, so it never tries to pull this fake digest.
+    # Pipeline-built; digest-pinned (bumps are manual until the one-press update job
+    # lands — ADR-0073).
     image: registry.manamesh.org/manamesh/manamesh/claude-usage:23c445a0@sha256:61c2c4f5aa46660b5e5dff278c8800b152eb7376ecf18fecea1dafd3b0764c66
     container_name: claude-usage-api
     network_mode: "service:sidecar"      # one mesh identity for the pod

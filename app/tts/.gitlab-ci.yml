@@ -1,17 +1,19 @@
 # tts CI — blocking pytest gate on the portal app, then rootless-BuildKit build+push of the ONE
-# custom image to registry.manamesh.org (ADR-0017/0025): tts-app (the portal). The engine is now
-# UPSTREAM Kokoro (ghcr.io/remsky/kokoro-fastapi-cpu) — Renovate-pinned, no build here. Included by
-# the ROOT .gitlab-ci.yml of the monorepo mirror; jobs gate on app/tts/** so an unrelated push makes none.
+# custom image to registry.manamesh.org (ADR-0017/0025): tts-app (the portal). The engine is
+# UPSTREAM Kokoro (ghcr.io/remsky/kokoro-fastapi-cpu) — a pinned upstream image, no build here.
+# Included by the ROOT .gitlab-ci.yml of the monorepo mirror; jobs gate on app/tts/** so an
+# unrelated push makes none.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The digest is bumped by the
-# CI pin-bot (ADR-0031, the tts-app:pin job below) — a GitHub pin-PR you merge.
+# Tag = short commit SHA (deterministic + traceable, never :latest). The compose digests
+# stay pinned; bumps are manual until the one-press update job lands (ADR-0073;
+# pin-bot/Renovate/train retired 2026-08-18 — docs/tasks/estate-nix-native.md).
 
 # ---- Stage 1: blocking quality gate -----------------------------------------
 # A red portal test stops the portal image from ever reaching the registry. (The engine is an
 # upstream image — nothing to build or gate here.)
 # ⭐ Paths are the WHOLE service dir — a strict superset of build's — because build `needs`
 # this job: a job selected without its needs target kills the pipeline AT CREATION (zero
-# jobs, no rebuild, no pin; REST records no reason, only GraphQL errorMessages does). The
+# jobs, no rebuild; REST records no reason, only GraphQL errorMessages does). The
 # old app/**/* scope let every Dockerfile-only base bump die exactly that way — pipelines
 # 674/871/876 (2026-07-20, 2026-08-05 twice).
 tts-app:test:
@@ -51,7 +53,7 @@ tts-app:build:
     - job: "tts-app:test"
       optional: true
   rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    # Image inputs only (not compose.yaml) so a digest bump doesn't churn-rebuild — ADR-0031 §Churn.
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
@@ -64,16 +66,3 @@ tts-app:build:
       --local context=app/tts
       --local dockerfile=app/tts
       --output type=image,name=$CI_REGISTRY_IMAGE/tts-app:$CI_COMMIT_SHORT_SHA,push=true
-
-# ---- Stage 3: pin-bot — open/update the digest pin-PR per image (ADR-0031) --
-tts-app:pin:
-  extends: .open-pin-pr
-  needs: ["tts-app:build"]
-  variables:
-    SVC: tts-app
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/tts/Dockerfile
-          - app/tts/app/**/*

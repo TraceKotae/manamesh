@@ -4,12 +4,13 @@
 # quartz / npm ci / plugin-install from github on EVERY build — turning ~42
 # per-build github fetches into one pinned image layer, and a mutable
 # `git clone -b v5.0.0` tag into a digest. Built rootless by the manamesh-ci
-# runner per app/quartz-builder/.gitlab-ci.yml (ADR-0017); digest pinned by the
-# CI pin-bot (ADR-0031). To move the estate's Quartz version, bump QUARTZ_REF
-# (the pin-bot then re-pins ci/quartz-publish-v5.yml).
+# runner per app/quartz-builder/.gitlab-ci.yml (ADR-0017); digest pinned in
+# ci/quartz-publish-v5.yml. To move the estate's Quartz version, bump QUARTZ_REF,
+# then write the rebuilt image's digest into ci/quartz-publish-v5.yml (manual until
+# the one-press update job lands — ADR-0073).
 #
 # Node 24 (Quartz v5 requires >=22; upstream's own CI uses 24). Base is
-# tag+digest pinned; Renovate bumps the digest (renovate.json docker manager).
+# tag+digest pinned; bumps are manual until the one-press update job lands (ADR-0073).
 FROM node:24-bookworm@sha256:934240a162082fd8b8a2f90cd5114446443f1eba1c5378f6687167ca405e6584
 
 # git + git-lfs + rsync: `quartz plugin install` git-clones plugin repos; the

@@ -70,12 +70,6 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-recstats\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # The pair lane's trigger token (ADR-0071) — its own file beside app/kestra/secrets.yaml
-  # so it could be CREATED without a YubiKey decrypt of the main file (encrypt-only needs
-  # public keys; the app/hub/secrets-train.yaml separate-file precedent).
-  - path_regex: app/kestra/secrets-pair\.yaml$
-    key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # msa2 GitLab's function-probe pair ([[gitlab-pod-lane]]) — the canary's TRIGGER token and
   # its read_api/Reporter poller, on manamesh/manamesh. Same separate-file reasoning as the
   # pair lane above: a new file is a pure ENCRYPT, so arming the probe needs no YubiKey
@@ -119,13 +113,12 @@ creation_rules:
   - path_regex: app/.*/secrets\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # The train button's webhook key pair (ADR-0069) — same recipients as the rule above.
-  # Its own file because a session without the YubiKey can CREATE a sops file (public
-  # keys suffice to encrypt) but cannot EDIT app/hub/secrets.yaml (that needs a data-key
-  # decrypt). Fold into app/hub/secrets.yaml at any attended sops session if preferred.
-  - path_regex: app/hub/secrets-train\.yaml$
-    key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # (The separate-file precedent, kept for reference: a session without the YubiKey can
+  # CREATE a sops file — public keys suffice to encrypt — but cannot EDIT an existing one,
+  # which needs a data-key decrypt. Give a new secret its own file + rule here when no
+  # attended session is at hand; fold at the next attended sops session. The rules that
+  # established it, app/hub/secrets-train.yaml and app/kestra/secrets-pair.yaml, left
+  # 2026-08-18 with the update train.)
   # Pi-side observability secrets (ADR-0033): the Mailgun alerts@ password + the forge
   # gate-verdict read token (ADR-0070 §7: group access token `gatus-pipelines-ro` on
   # `architecture`, read_api/Reporter, expires 2027-08-01) for Gatus on the rpi5 control
@@ -147,7 +140,7 @@ creation_rules:
   # fleet's binary trust and the Pi has no business holding it (the cloudflare precedent).
   # The -nixci sibling holds that target's GitLab deploy-token pair (ADR-0070 §4: nixci's
   # repo moved to msa2's GitLab, forge-nixci-repo 2026-08-08) — its own file so the flip
-  # was a pure encrypt (the app/hub/secrets-train.yaml precedent); fold into
+  # was a pure encrypt (the separate-file precedent above); fold into
   # msa2-nixcache.yaml at any attended sops session if preferred. The -forgepi/-wallpi pair
   # (ADR-0074) are the aarch64 targets' deploy tokens, on two DIFFERENT GitLabs, added the
   # same way and for the same reason. ⚠ These names MUST stay matched here: the catch-all

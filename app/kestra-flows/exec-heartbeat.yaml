@@ -4,16 +4,15 @@
 # The class this watches is the 1.3.28 uid saga: /ping green, HTTP tasks green, and every script
 # task dead on storage perms — invisible to every liveness signal the estate had at the time. The
 # engine's other lanes already have coverage at coarser grain (games-reaper = HTTP tasks */10 with
-# a 25m dead-man; update-train's decide runs in THIS sandbox, but only at :15/:45 and entangled
-# with the train's own state machine). This flow isolates the sandbox signal: kestra-app -> podman
+# a 25m dead-man). This flow isolates the sandbox signal: kestra-app -> podman
 # socket -> a pinned, cached, auto-removed task container -> stdout.
 #
 # The task runner comes from the plugin DEFAULTS (app/kestra/compose.yaml kestra.plugins.defaults:
 # exec socket, --network none, IF_NOT_PRESENT) on purpose — the default path is what real script
-# flows ride, so the default path is what gets probed. Do not pin a taskRunner here. The image is
-# the SAME python pin update-train's decide uses: one already-cached image on the exec host, zero
-# pulls in steady state — bump the two pins together when one moves (no Renovate manager reads
-# kestra-flow YAML; the decide pin's known class).
+# flows ride, so the default path is what gets probed. Do not pin a taskRunner here. The python
+# pin below is this flow's own (its former lockstep twin, update-train's decide, retired
+# 2026-08-18 with the train): one already-cached image on the exec host, zero pulls in steady
+# state — bumps are manual (nothing automated reads kestra-flow YAML).
 #
 # Kestra updates stay a HUMAN lane by decision (ADR-0065). During one, this is the fast function
 # verdict: /ping green + services_exec-heartbeat green within ~10 min = engine AND sandbox proven

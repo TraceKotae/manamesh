@@ -2,8 +2,9 @@
 # registry.manamesh.org (ADR-0017). Included by the ROOT .gitlab-ci.yml (ADR-0025); both build
 # stages gate on app/exit/** so an unrelated mirror push creates no exit jobs.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The digest is bumped by the
-# CI pin-bot (ADR-0031, exit:pin below) — a GitHub pin-PR you merge.
+# Tag = short commit SHA (deterministic + traceable, never :latest). The compose digest
+# stays pinned; bumps are manual until the one-press update job lands (ADR-0073;
+# pin-bot/Renovate/train retired 2026-08-18 — docs/tasks/estate-nix-native.md).
 
 # ---- Stage 1: blocking lint -------------------------------------------------
 exit:test:
@@ -28,7 +29,7 @@ exit:build:
   variables:
     BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
   rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
+    # Image inputs only (not compose.yaml) so a digest bump doesn't churn-rebuild — ADR-0031 §Churn.
     - if: '$CI_COMMIT_BRANCH == "main"'
       changes:
         paths:
@@ -47,18 +48,3 @@ exit:build:
       --local context=app/exit
       --local dockerfile=app/exit
       --output type=image,name=$CI_REGISTRY_IMAGE/exit:$CI_COMMIT_SHORT_SHA,push=true
-
-# ---- Stage 3: pin-bot — open/update the digest pin-PR (ADR-0031) ------------
-exit:pin:
-  extends: .open-pin-pr
-  needs: ["exit:build"]
-  variables:
-    SVC: exit
-  rules:
-    # Image inputs only (not compose.yaml) so a pin merge doesn't churn-rebuild — ADR-0031 §Churn.
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/exit/Dockerfile
-          - app/exit/entrypoint.sh
-          - app/exit/healthcheck.sh

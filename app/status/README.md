@@ -22,4 +22,5 @@ Stateless (a pure reverse-proxy) — **backup-EXEMPT** (onboarding §10; the whi
 precedent). Gatus's own history lives in its `gatus-data` Podman volume on the Pi.
 
 ## Images
-`nginx:alpine` + the netbird sidecar (upstream, Renovate-bumped), pinned by digest.
+`nginx:alpine` + the netbird sidecar (upstream), pinned by digest — manual bumps until the
+one-press update job lands (ADR-0073).

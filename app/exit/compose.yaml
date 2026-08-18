@@ -2,9 +2,8 @@
 # Mullvad WireGuard egress, sharing one netns (ADR-0003). NO nginx, no DNS, no inbound surface:
 # the sidecar advertises 0.0.0.0/0 + ::/0 (netbird/routes.tf, cycle C) and the `egress` container
 # chains opted-in devices' forwarded traffic out through Mullvad. Pipeline-built egress image
-# (ADR-0017/0025); the digest below is a BOOTSTRAP placeholder rewritten by the CI pin-bot
-# (exit:pin opens a GitHub pin-PR you merge; ADR-0031) — the pod is enabled (services.nix) only
-# AFTER that pin lands, so it never tries to pull this fake digest.
+# (ADR-0017/0025); the digest below stays pinned — bumps are manual until the one-press
+# update job lands (ADR-0073; pin-bot retired 2026-08-18).
 #
 # Mullvad is a RAW WireGuard peer (no app/daemon): the non-secret server selection lives here
 # (git-visible), the private key is the lone sops secret (MULLVAD_PRIVATE_KEY, app/exit/secrets.yaml).
@@ -38,8 +37,8 @@ services:
       default: {}                        # mgmt egress to api.netbird.io (netns default -> msa2 WAN)
 
   egress:
-    # Pipeline-built (app/exit/Dockerfile); pinned by the CI pin-bot. BOOTSTRAP placeholder — the
-    # first exit:pin run rewrites it (ADR-0031); the pod is enabled only after that pin lands.
+    # Pipeline-built (app/exit/Dockerfile); digest-pinned (bumps are manual until the
+    # one-press update job lands — ADR-0073).
     image: registry.manamesh.org/manamesh/manamesh/exit:6f12476c@sha256:77dfebea6b8376b1391704183a4092381ea4be3cb323232af242246400e17ee8
     container_name: exit-egress
     network_mode: "service:sidecar"      # share the sidecar's netns (wt0 + the routing)

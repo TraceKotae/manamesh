@@ -9,9 +9,10 @@
 # (it changes what ships). There is intentionally NO :test stage (nothing to unit-test); if
 # another COPYed asset is ever added, add its path to BOTH `changes:` blocks below.
 #
-# Tag = short commit SHA (deterministic, never :latest). The digest is bumped by the CI
-# pin-bot (ADR-0031, nextcloud:pin below) — a GitHub pin-PR you merge. The NC version is
-# bumped by Renovate on the Dockerfile FROM (one major at a time).
+# Tag = short commit SHA (deterministic, never :latest). The compose digest and the
+# Dockerfile FROM (one NC major at a time — never skip majors) stay pinned; bumps are
+# manual until the one-press update job lands (ADR-0073; pin-bot/Renovate/train retired
+# 2026-08-18 — docs/tasks/estate-nix-native.md).
 
 # ---- Stage: rootless BuildKit build + push -----------------------------------
 nextcloud:build:
@@ -39,16 +40,3 @@ nextcloud:build:
       --local context=app/nextcloud
       --local dockerfile=app/nextcloud
       --output type=image,name=$CI_REGISTRY_IMAGE/nextcloud:$CI_COMMIT_SHORT_SHA,push=true
-
-# ---- Stage: pin-bot — open/update the digest pin-PR (ADR-0031) ---------------
-nextcloud:pin:
-  extends: .open-pin-pr
-  needs: ["nextcloud:build"]
-  variables:
-    SVC: nextcloud
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        paths:
-          - app/nextcloud/Dockerfile
-          - app/nextcloud/hooks/**/*

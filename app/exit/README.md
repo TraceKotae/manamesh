@@ -35,9 +35,10 @@ Current server: **Gothenburg `se-got-wg-001`** (`185.213.154.66:51819`). Swap by
 
 ## Deploy order (custom image → pin → enable)
 
-1. **B-code** (this folder + root CI include + PIN_MAP): merge → the mirror builds the `exit` image
-   → the pin-bot opens `pin/exit`.
-2. **Merge `pin/exit`** → the real digest lands in `compose.yaml`.
+1. **B-code** (this folder + root CI include): merge → the mirror builds the `exit` image.
+2. **Pin the digest**: write the built image's `:tag@sha256` into `compose.yaml` by hand
+   (from the registry / build-job log) — manual until the one-press update job lands
+   (ADR-0073; pin-bot retired 2026-08-18).
 3. **B-enable**: `hosts/msa2/services.nix` wires the sops secrets + `manamesh.pods.exit.enable =
    true` + `DOCKER_CONFIG`; create `app/exit/secrets.yaml`. Merge → the pod deploys, the sidecar
    enrolls as peer `exit`.

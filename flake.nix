@@ -16,8 +16,9 @@
     # which `systemctl is-active netbird-mesh` cannot tell you. (An earlier version refused
     # such lockfiles outright; that was reverted the same day — this input moves in ~10 of
     # every 11 lockfile commits, so refusing on it automated nothing.)
-    # If you ever give this input a SECOND consumer, or move netbird back to stable, the
-    # coupling in app/kestra-flows/update-train.yaml (`LOCK_MESH_INPUT`) is what to revisit.
+    # If you ever give this input a SECOND consumer, or move netbird back to stable,
+    # revisit whether the update tooling needs the `LOCK_MESH_INPUT`-style coupling the
+    # retired train carried (git history: app/kestra-flows/update-train.yaml).
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };

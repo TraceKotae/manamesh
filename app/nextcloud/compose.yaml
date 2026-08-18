@@ -97,8 +97,9 @@ services:
   # README). On later boots version.php exists and the entrypoint skips straight to serving.
   app:
     # Custom image: upstream nextcloud:34-fpm + ffmpeg (video previews — app/nextcloud/Dockerfile,
-    # ADR-0036). Pipeline-built; this digest and cron's are pin-bot-maintained in lockstep
-    # (ADR-0031, PIN_MAP["nextcloud"]) — don't hand-edit one line. The NC VERSION lives in the FROM.
+    # ADR-0036). Pipeline-built; this digest and cron's move in lockstep — always bump BOTH
+    # lines to the same digest, never one (manual until the one-press update job lands;
+    # ADR-0073). The NC VERSION lives in the FROM.
     image: registry.manamesh.org/manamesh/manamesh/nextcloud:87a9f0bf@sha256:f90990bcfa878c61e4e96e529a381bbec8e1433613b7668ceb82272b75e95b1f
     container_name: nextcloud-app
     network_mode: "service:sidecar"
@@ -191,7 +192,7 @@ services:
 
   # Background jobs — the recommended "cron" mode (vs AJAX, which the admin UI nags about). Runs
   # /cron.sh (busybox crond -> php cron.php every 5 min). Needs the DB + the data dir; shares the
-  # same html + /data as the app. Same custom image + DIGEST as app — the pin-bot keeps both lines
+  # same html + /data as the app. Same custom image + DIGEST as app — keep both lines
   # equal (a version skew between them re-triggers the upgrade path).
   cron:
     image: registry.manamesh.org/manamesh/manamesh/nextcloud:87a9f0bf@sha256:f90990bcfa878c61e4e96e529a381bbec8e1433613b7668ceb82272b75e95b1f

@@ -1,6 +1,6 @@
 # 65. Per-target update machinery: every manual lane earns automation or detection
 
-- Status: Accepted (amended 2026-08-13: kestra promotes; 2026-08-13 second: the netbird
+- Status: Accepted — but its Renovate/train mechanisms retired 2026-08-18 with [ADR-0073](0073-service-shapes-nix-native.md); the standing per-target policies (games never update a live server; kestra/gitlab attended) carry into the one-press design (amended 2026-08-13: kestra promotes; 2026-08-13 second: the netbird
   fleet; 2026-08-15 third: msa2's gitlab pair; 2026-08-16 fourth: flake.lock — see the
   amendments at the end)
 - Date: 2026-08-02

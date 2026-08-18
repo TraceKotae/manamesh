@@ -5,9 +5,9 @@
 # never "try anyway", and anything unreadable (the upstream stop list, a version string)
 # is UNKNOWN, and unknown parks ([[one-press-estate-update]]'s rule).
 #
-# It blocks the train for free: the forge merges `ff` with pipeline-must-succeed, and the
-# train asks the forge for `detailed_merge_status` rather than re-deriving mergeability
-# (update-train.yaml). A red here is simply an unmergeable MR.
+# It blocks any merger for free: the forge merges `ff` with pipeline-must-succeed, so a
+# red here is simply an unmergeable MR — true for a hand bump today and for the one-press
+# update job when it lands (ADR-0073; the train it originally served retired 2026-08-18).
 #
 # The checks:
 #
@@ -29,9 +29,9 @@
 # with the GitLab major and minor version"; minor updates are backward compatible —
 # docs.gitlab.com/runner, quoted by forgepi's script 2026-08-13). So: same major hard,
 # runner at most 2 minors BEHIND the target (GitLab's current+2 backport window), runner
-# ahead-in-minor allowed. Ahead is a real state HERE too, and not an exotic one: Renovate
-# opens gitlab-ee and gitlab-runner as SEPARATE MRs (they share no groupName in
-# renovate.json), so whichever lands first leaves the pair briefly skewed by design.
+# ahead-in-minor allowed. Ahead is a real state HERE too, and not an exotic one: the two
+# pins live in separate files and nothing forces one MR to move both, so whichever bump
+# lands first leaves the pair briefly skewed by design.
 #
 # NOT here — the switch-side preflight ([[gitlab-pod-lane]] PR 3): background migrations
 # drained and a fresh kopia-backup-gitlab. Those anchor at the deploy-apply that actually
@@ -39,7 +39,7 @@
 # receipt below says so out loud rather than letting the green imply otherwise.
 #
 # TEETH, PROVEN EVERY RUN. forgepi proved its red once, by hand, with scratch MRs. This
-# gate follows THIS repo's house mold instead (needs-lint, gatus-config, renovate-validate):
+# gate follows THIS repo's house mold instead (needs-lint, gatus-config):
 # a seeded case matrix runs on every pipeline and the job fails if any case returns the
 # wrong verdict — so a refactor that quietly guts the checker cannot pass. The one-time
 # real-MR drill still happens, because a seeded matrix proves the logic, not the wiring.

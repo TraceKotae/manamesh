@@ -68,7 +68,7 @@ variables:
   CLAUDE_URL: "http://claude:8200/v1/generate"
 
 .recording-stage:
-  # The tool image (app/dnd-worker), digest-pinned; bumped by the CI pin-bot (ADR-0031).
+  # The tool image (app/dnd-worker), digest-pinned; manual bumps until the one-press job (ADR-0073).
   image: registry.manamesh.org/manamesh/manamesh/dnd-worker:9b2ecc98@sha256:3a2c9053258ee5270cdd722b6872bc50a4ea3a4fd496918c4f2e42f001bf6859
   tags: [pipeline]
   rules:

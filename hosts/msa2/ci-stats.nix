@@ -11,10 +11,9 @@
 # carried did not die with it: the delivery gap, the gate's red rows and its median green
 # duration all moved onto the FORGE's project row, which already had a read_api token and
 # was already being read every tick. v3 (2026-08-11, [[forge-wall-stats]]) rebuilt the
-# PR-queue half HERE as `mrs` on the delivery row — [[forge-train-and-bots]] step 6
-# closed without it, so this collector is the hopper's one producer, keyed on branch
-# shape + labels rather than a bot author (the forge's bot is an opaque
-# project_1_bot_… string) — and added per-stage detail on every live pipeline.
+# PR-queue half HERE as `mrs` on the delivery row and added per-stage detail on every
+# live pipeline. (The hopper/queue lane parsing inside `mrs` retired 2026-08-18 with
+# the update train, ADR-0073 — `mrs` is the open-MR count now.)
 #
 # Three project tokens, none shared across instances:
 #   * GitLab — a `hub-cistats` project access token on manamesh/manamesh (read_api,

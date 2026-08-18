@@ -1,6 +1,6 @@
 # 56. Daily update cadence + safe-t1 handover (the train's second dial)
 
-- Status: Accepted
+- Status: Superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — the update machinery retired; see [[retire-renovate-and-train]])
 - Date: 2026-07-28
 - Deciders: Daniel
 - Amends: ADR-0049 (the weekend shape — Friday t0 batches; exercises its "a later phase

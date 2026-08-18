@@ -1,6 +1,6 @@
 # 31. Automated custom-image digest pins (pin-bot)
 
-- Status: Accepted
+- Status: Superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — the update machinery retired; see [[retire-renovate-and-train]])
 - Date: 2026-06-13
 - Deciders: Daniel
 - Amends: ADR-0025 (the "Digest bumps stay manual (two-PR cadence)" decision)

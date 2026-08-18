@@ -112,8 +112,9 @@ Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw setup_k
   from the *In-app setup* section above (the kestra precedent — disposable state, DR = redeploy + reconfigure).
 
 ## Image
-Four **upstream** images (Renovate-bumped digest pins, ADR-0010), not pipeline-built — **no DOCKER_CONFIG**,
-no pin-bot: `ghcr.io/arabcoders/ytptube`, `brainicism/bgutil-ytdlp-pot-provider`, `netbirdio/netbird`, `nginx:alpine`.
+Four **upstream** images (digest-pinned, ADR-0010; manual bumps until the one-press update job
+lands — ADR-0073), not pipeline-built — **no DOCKER_CONFIG**:
+`ghcr.io/arabcoders/ytptube`, `brainicism/bgutil-ytdlp-pot-provider`, `netbirdio/netbird`, `nginx:alpine`.
 yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the image pin.
 
 ## Follow-ons (separate PRs)

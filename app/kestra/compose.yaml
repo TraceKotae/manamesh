@@ -192,13 +192,6 @@ services:
                 values:
                   allowed-paths:
                     - /artifacts
-              # [[train-landing-evidence]]: update-train's worker-JVM read of msa2's
-              # hoststats snapshot (the RO mount below) — the train's fleet-convergence
-              # evidence. Download only, and only that directory.
-              - type: io.kestra.plugin.fs.local.Download
-                values:
-                  allowed-paths:
-                    - /hoststats
       # Kestra OSS secret backend: a SECRET_<NAME> env (base64) is exposed to flows as {{ secret('NAME') }}.
       # SECRET_MATRIX_TOKEN = the @kestra bot's access token (sops kestra_matrix_access_token, base64),
       # interpolated here by docker-compose from the sops EnvironmentFile (services.nix). It is a DISCRETE
@@ -215,22 +208,9 @@ services:
       SECRET_TASKMESH_CLICKUP_TOKEN: "${SECRET_TASKMESH_CLICKUP_TOKEN:?set SECRET_TASKMESH_CLICKUP_TOKEN (sops taskmesh_clickup_token; base64)}"
       SECRET_TASKMESH_GITLAB_TOKEN: "${SECRET_TASKMESH_GITLAB_TOKEN:?set SECRET_TASKMESH_GITLAB_TOKEN (sops taskmesh_gitlab_token; base64)}"
       SECRET_TASKMESH_GATUS_PUSH_TOKEN: "${SECRET_TASKMESH_GATUS_PUSH_TOKEN:?set SECRET_TASKMESH_GATUS_PUSH_TOKEN (sops taskmesh_gatus_push_token; base64)}"
-      # The forge train credential (ADR-0070 step 6; sops kestra_train_forge_token,
-      # base64): the `kestra-briefing` read_api/Reporter project token on
-      # architecture/manamesh. Deliberately `:-` not `:?`: an absent value must not block
-      # the pod start. It cannot fail silently either: updates-briefing REFUSES to run on
-      # an empty token rather than speak an empty queue, so the errors handler pages.
-      SECRET_TRAIN_FORGE_TOKEN: "${SECRET_TRAIN_FORGE_TOKEN:-}"
-      # ADR-0069 ignition (sops kestra_train_forge_trigger, base64): a forge pipeline
-      # TRIGGER token — starts the gate's `renovate` job and carries no API rights at all.
-      # `:-` as above; train-start refuses to run on an empty one rather than half-arming.
-      SECRET_TRAIN_FORGE_TRIGGER: "${SECRET_TRAIN_FORGE_TRIGGER:-}"
-      # ADR-0071 pair-lane ignition (sops kestra_train_pair_trigger in secrets-pair.yaml,
-      # base64): a pipeline TRIGGER token on msa2's OWN GitLab, project manamesh/forgepi —
-      # starts that repo's `renovate` job (which tends forgepi + nixci) and can do nothing
-      # else. `:-` as above; train-start reports an unarmed pair lane in its receipt
-      # rather than failing the estate session over it.
-      SECRET_TRAIN_PAIR_TRIGGER: "${SECRET_TRAIN_PAIR_TRIGGER:-}"
+      # (The update train's five SECRET_TRAIN_* credentials were unwired here
+      # 2026-08-18 when the train retired — ADR-0073,
+      # docs/tasks/retire-renovate-and-train.md.)
       # msa2 GitLab's function probe ([[gitlab-pod-lane]]; sops secrets-canary.yaml, both
       # base64): the SPLIT pair gitlab-canary summons with — a pipeline TRIGGER token on
       # manamesh/manamesh (starts ci/gitlab-canary.yml's one job, zero API rights) and a
@@ -239,12 +219,6 @@ services:
       # has proven nothing, so it must never read green.
       SECRET_GITLAB_CANARY_TRIGGER: "${SECRET_GITLAB_CANARY_TRIGGER:-}"
       SECRET_GITLAB_CANARY_READ: "${SECRET_GITLAB_CANARY_READ:-}"
-      # The train's own merge credential ([[forge-train-brain]]; sops kestra_train_forge_merge,
-      # base64): `api` at MAINTAINER on architecture/manamesh, held ONLY by update-train's
-      # decide. Deliberately a second token rather than a promotion of TRAIN_FORGE_TOKEN above
-      # — the briefing and train-start must stay read-only. `:-` as above; decide refuses to
-      # run on an empty one and names which credential is missing, so it cannot half-arm.
-      SECRET_TRAIN_FORGE_MERGE: "${SECRET_TRAIN_FORGE_MERGE:-}"
       # games reaper (ADR-0045 cycle 3; sops app/games/secrets.yaml games_control_token_b64):
       # {{ secret('GAMES_CONTROL_TOKEN') }} authorizes the WORKER-side /v1/reap tick against
       # games-control on msa2's wt0 (srv_acc_gamesctl). Same SECRET_* base64 mechanism as above.
@@ -284,17 +258,12 @@ services:
       # neither (worker-JVM tasks and a server-side trigger).
       SECRET_MEDIA_JELLYFIN_API_KEY: "${SECRET_MEDIA_JELLYFIN_API_KEY:?set SECRET_MEDIA_JELLYFIN_API_KEY (sops media_jellyfin_api_key; base64)}"
       SECRET_MEDIA_WEBHOOK_KEY: "${SECRET_MEDIA_WEBHOOK_KEY:?set SECRET_MEDIA_WEBHOOK_KEY (sops media_webhook_key; base64)}"
-      # train-start doorbell (ADR-0069): the key the flow's webhook trigger declares. Its
-      # plaintext twin rides the hub's proxy_pass URL (app/hub/secrets-train.yaml holds
-      # both encodings — generated together, rotated together).
-      SECRET_TRAIN_START_WEBHOOK_KEY: "${SECRET_TRAIN_START_WEBHOOK_KEY:?set SECRET_TRAIN_START_WEBHOOK_KEY (sops train_start_webhook_key_b64)}"
       # schedule/cron evaluation TZ
       TZ: Europe/Berlin
     volumes:
       - /var/lib/kestra/storage:/app/storage   # NVMe — Kestra internal storage (task outputs/artifacts)
       - /var/lib/kestra/run:/run/kestra-exec   # the exec sandbox's API socket (DOCKER_HOST); group-gated (group_add 1100)
       - /var/lib/edgewalk-ci:/artifacts        # ADR-0047 — the edgewalk CI build archive; worker-JVM fs.local.Upload writes here (allowed-paths above), Nextcloud views it via files_external
-      - /var/lib/hoststats:/hoststats:ro       # [[train-landing-evidence]] — msa2's hoststats snapshot (own deploy state + nas/kopia fleet block, hosts/msa2/hoststats.nix): the train's landing bar reads per-host convergence from it (fs.local.Download, allowed-paths above)
     healthcheck:                               # readiness on the management port (8081); nothing gates on app *healthy*
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/health >/dev/null || exit 1"]
       interval: 15s

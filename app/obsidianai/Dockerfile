@@ -21,8 +21,9 @@ RUN apk add --no-cache \
     git git-lfs ffmpeg curl nodejs npm bash \
     ca-certificates musl-locales musl-locales-lang
 
-# The claude CLI, version-pinned (matches app/claude; Renovate's npm manager
-# bumps this). The print-mode flags are the API contract — bump deliberately.
+# The claude CLI, version-pinned (matches app/claude; bumped manually until the
+# one-press update job lands — ADR-0073). The print-mode flags are the API
+# contract — bump deliberately.
 RUN npm install -g @anthropic-ai/claude-code@2.1.232
 
 # Unprivileged runtime user. ~/.claude is pre-created WITH ownership so the

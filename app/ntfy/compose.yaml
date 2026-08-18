@@ -9,7 +9,8 @@
 # (+ the Pi publisher, Increment 2) — all trusted; revisit if ntfy ever gains a friend
 # audience. State is a rolling message cache on NVMe — backup-EXEMPT (README §Backup).
 #
-# Upstream image (Renovate-bumped), NOT pipeline-built, so no DOCKER_CONFIG.
+# Upstream image (digest-pinned; manual bumps until the one-press update job lands —
+# ADR-0073), NOT pipeline-built, so no DOCKER_CONFIG.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `ntfy`). Kernel-mode WireGuard is

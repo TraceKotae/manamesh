@@ -158,15 +158,13 @@ endpoints:
   #
   # ⭐ `source=push` since 2026-08-16 ([[forge-gate-probe-source-filter]]). It used to filter on
   # REF alone, and `web`/`trigger` pipelines land on ref `main` too — so a press or a train pump
-  # could become "the latest finished main pipeline" and page *"deploys are PAUSED"* when
-  # deploys were perfectly fine. Push-on-main is the honest definition of THE GATE: it is
-  # exactly the door `advance-deploy` runs behind, so it is exactly what gates `deploy`.
-  # Nothing was silently lost by narrowing: both press-door jobs (`renovate`, `flake-lock`) are
-  # `allow_failure: true`, so a web/trigger pipeline cannot report red today anyway — the
-  # narrowing removes a FALSE page, not a real one. ⚠ The consequence, stated rather than
-  # discovered later: the press door now has NO Gatus row of its own. A press failure is seen
-  # by the human who pressed and by nothing else. If a press-door job ever drops
-  # `allow_failure`, give it its OWN endpoint here rather than widening this one back.
+  # (both doors retired 2026-08-18 with the update machinery, ADR-0073) could become "the
+  # latest finished main pipeline" and page *"deploys are PAUSED"* when deploys were perfectly
+  # fine. Push-on-main is the honest definition of THE GATE: it is exactly the door
+  # `advance-deploy` runs behind, so it is exactly what gates `deploy`. The filter stays
+  # correct with the doors gone — it admits only what actually gates. ⚠ If a future job class
+  # runs outside the push door and must be watched, give it its OWN endpoint here rather than
+  # widening this one back.
   # Verified before landing (the trap the task named — a silently-ignored query param would
   # read identically while looking fixed): the unfiltered query returned 961/955/948 `trigger`
   # interleaved with pushes; with `source=push` it returned 957/951/944/936/930, all push.
@@ -671,16 +669,19 @@ external-endpoints:
   #     asserted rather than left to the failed-units count.
   #   - `POST /api/v4/runners/verify` against the FORGE with the runner's own auth token — 200
   #     means reachable, token valid, record alive. No new credential, and no count: a count would
-  #     flap, which at this cadence would park the train.
+  #     flap, which at this cadence would hold a false estate-green veto.
   # Deliberately NOT asserted, so a green tile is not over-read: forgepi-gate (msa2's instance is
-  # not in the estate's deploy path, and a veto over updates must fire only for what blocks them),
-  # token expiry in advance, and a runner that is alive and authenticated but wedged mid-poll.
+  # not in the estate's deploy path, and an estate-green veto must fire only for what blocks the
+  # estate), token expiry in advance, and a runner that is alive and authenticated but wedged
+  # mid-poll.
   #
   # ⭐ HOURLY, NOT 5-MINUTELY, AND THE INTERVAL BELOW IS WHY. Read the wallpi retirement note
-  # directly below this: every endpoint in this file gates the update train (§1 walks `results`,
-  # never `alerts`), so this tile holds a veto over estate updates. Unlike wallpi's, that veto is
-  # LEGITIMATE — if the runner is down the train cannot validate anything, so parking is the
-  # correct behaviour, not collateral damage. And unlike wallpi's it can LIFT: wallpi was powered
+  # directly below this: a red anywhere in this file is an estate-green veto — the retired
+  # update train's §1 walked every endpoint's `results` (never `alerts`) and parked on the
+  # first red, and the one-press update job's "estate green" precondition re-instates exactly
+  # that read (ADR-0073, docs/tasks/update-one-press.md). Unlike wallpi's, this tile's veto is
+  # LEGITIMATE — if the runner is down nothing can be validated, so parking is the correct
+  # behaviour, not collateral damage. And unlike wallpi's it can LIFT: wallpi was powered
   # off nightly, so its tile froze at its last state and a dark box could never push the green
   # that would clear it. nixci is always-on and pushes hourly, so it self-clears on recovery.
   # The deliberate cost, stated rather than discovered later: detection takes up to ~1h, and a
@@ -694,9 +695,10 @@ external-endpoints:
   # mean ~10 min and ~20 min. This publisher pushes HOURLY, so inheriting them would mean ntfy
   # paging after ~2 h and email after ~4 h. Measured 2026-08-04: a single red push fired NOTHING,
   # on either channel.
-  # That is the worst possible combination, because the update train does NOT read alerts — §1
-  # walks `results` and parks on the FIRST red. Inherited, estate updates would stop an hour in
-  # and nobody would be told for another two to four. The page must not lag the park.
+  # That is the worst possible combination, because an estate-green gate reads `results`, not
+  # alerts (the retired train's §1 did; the one-press job's precondition will). Inherited,
+  # estate updates would stop an hour in and nobody would be told for another two to four.
+  # The page must not lag the park.
   # So the defaults are scaled by cadence, keeping this file's existing intent — ntfy is the fast
   # nudge and fires at half email's count, email stays the durable record that rides out one blip:
   #   ntfy  1 miss  -> pages on the first red: a false PUSH immediately; pure silence at the
@@ -739,8 +741,9 @@ external-endpoints:
   # both self-cleared, and nothing anywhere knew either had happened.
   #
   # ⭐ THIS TILE VETOES ESTATE UPDATES, and here that is legitimate in the strongest form
-  # available. The update train's §1 health gate walks every endpoint in this file and parks the
-  # tick on any red (it reads `results`, never `alerts`). forgepi HOSTS THE ORIGIN — a sick
+  # available. An estate-green gate walks every endpoint in this file and parks on any red
+  # (the retired train's §1 did; the one-press job's precondition will — it reads `results`,
+  # never `alerts`). forgepi HOSTS THE ORIGIN — a sick
   # forgepi means nothing can be merged, mirrored or deployed anyway, so parking is correct
   # behaviour rather than collateral damage. That is the nixci test, met for the same reason.
   #
@@ -774,8 +777,9 @@ external-endpoints:
   #   1) It answered a question the wall answers better. The panel is three metres away; whether
   #      it is up, dark or showing a stale page is a GLANCE, not a dashboard row.
   #   2) "Never pages" was implemented here; "never gates" was not. The update train's estate-health
-  #      gate (app/kestra-flows/update-train.yaml §1) walks EVERY endpoint in this file and skips the
-  #      whole tick on any red — it reads `results`, never `alerts`, so an alert-free tile still held
+  #      gate (retired 2026-08-18; the one-press job's "estate green" precondition inherits the
+  #      read) walked EVERY endpoint in this file and skipped the whole tick on any red — it read
+  #      `results`, never `alerts`, so an alert-free tile still held
   #      a full veto over estate updates. And the veto had no way to lift: the box is powered off
   #      overnight by design, a tile with no heartbeat FREEZES at its last pushed state, and a
   #      powered-off box cannot push the green that would clear it. A red arriving before the nightly
@@ -816,8 +820,8 @@ external-endpoints:
   # pages: 120s of in-run retries absorb it. ⭐ threshold 1/1 (2026-08-13 audit, AMENDING
   # ADR-0072 §Paging — it shipped ntfy@2/email@4 a day before the drill that found any
   # count >1 breaks a heartbeat tile's dead-man half, see the alerting header): this tile is
-  # [[netbird-lane]]'s admission probe, so a silent reporter must PAGE, not just park the
-  # train on a red nobody is told about. A tick whose every brokering attempt failed for a
+  # [[netbird-lane]]'s admission probe, so a silent reporter must PAGE, not just hold an
+  # estate-green veto on a red nobody is told about. A tick whose every brokering attempt failed for a
   # full 120s is page-worthy on its own; the retries, not the threshold, are the damping.
   # A missed heartbeat = msa2 down (hosts_msa2 also covers) / reporter wedged (only this
   # tile's dead-man sees that — a hung-but-not-failed unit never reaches the failed-units
@@ -1063,10 +1067,11 @@ external-endpoints:
   #
   # ⭐ NO heartbeat: the reconciler speaks only on a switch (and on an image bump, via its
   # restartTriggers), so a dead-man's-switch here would page every day forever. The tile holds the
-  # last verdict instead. Note what that means for the update train, which skips a tick on ANY red
-  # here: a red on this tile persists until the next switch, so it parks updates until someone acts.
+  # last verdict instead. Note what that means for an estate-green gate over this file (the
+  # retired train's §1; the one-press job's precondition): a red on this tile persists until the
+  # next switch, so it parks updates until someone acts.
   # That is CORRECT for this endpoint and was not for the retired wallpi tile above — an unpatched
-  # Nextcloud is an estate defect that should stop the train, and it pages, so someone is on it.
+  # Nextcloud is an estate defect that should park updates, and it pages, so someone is on it.
   # ⭐ failure-threshold 1: one push is all this ever gets, so the estate default of 4 would mean
   # the alarm never fires at all.
   # ⭐ The `description` carries the meaning. An external endpoint has no conditions, so without it
@@ -1142,8 +1147,8 @@ external-endpoints:
 
   # exec-heartbeat probes kestra's SCRIPT-TASK sandbox every 10 min (ADR-0065: the 1.3.28
   # uid-saga class — /ping green, HTTP tasks green, script tasks dead). 25m = ~2 missed ticks,
-  # the games-reaper shape. Since the kestra-lane promotion this is a TRAIN landing bar
-  # (FUNC_PROBE) *and* the page when a kestra landing never returns.
+  # the games-reaper shape. Also the page when a kestra landing never returns (it was the
+  # retired train's FUNC_PROBE landing bar for kestra; the function it proves is unchanged).
   # ⭐ threshold 1 is load-bearing on a HEARTBEAT endpoint (found by the 2026-08-13 drill —
   # the dead-man had never fired): silence inserts ONE failed result per interval tick, so
   # alert thresholds MULTIPLY the interval (ntfy@2 ≈ 50-75 min, email@4 ≈ 2h) — and worse,
@@ -1184,14 +1189,15 @@ external-endpoints:
   # whose runner, BuildKit or registry are dead. Pushed by app/kestra-flows/gitlab-canary.yaml
   # after a real trigger -> build -> registry push.
   # ⭐ ON DEMAND, NOTHING SCHEDULED (Daniel, 2026-08-13: "no scheduled CI"). The flow is
-  # summoned by a human or by the train after a gitlab landing — there is no clock behind it,
+  # summoned by a human after a gitlab landing (the retired train used to summon it too) —
+  # there is no clock behind it,
   # so this heartbeat CANNOT be a liveness dead-man: with no guaranteed push cadence, a 26h
   # window (the shape shipped hours earlier, with a daily run behind it) would red on a quiet
   # weekend and mean nothing. Liveness moved to signals that spend nothing —
   # `services_gitlab-registry` below, the `gitlab` page-load probe above, and (still to build)
   # the runner-verify check named in [[gitlab-pod-lane]].
-  # 30d is therefore a ROT detector, not a dead-man: it fires only if NOBODY — no human, no
-  # train landing — has proven this instance's build path in a month, which is a real thing to
+  # 30d is therefore a ROT detector, not a dead-man: it fires only if NOBODY has proven this
+  # instance's build path in a month, which is a real thing to
   # hear about and impossible to hit while the lane is in use.
   # Dropping the block entirely was equally available and is NOT what was chosen: `heartbeat`
   # is optional here (verified 2026-08-13 — msa2, nas, kopia and nextcloud-webhook-patch below
@@ -1212,39 +1218,8 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
-  # update-train (ADR-0049): every tick heartbeats (merging or not); errors: pushes red.
-  # Anchors run :05/:35, hours 0-2,5-23 -> the 02:35->05:05 skip is the largest legit gap;
-  # 3h15m = dead after that window plus one missed tick. A red here = the train itself is
-  # broken/stopped — distinct from a STOPPED-flag state, which still heartbeats (deliberate:
-  # stopped != dead). Since the kestra-lane promotion this is half the net for a kestra
-  # landing that kills the train and never returns.
-  # threshold 1: same dead-man rule as exec-heartbeat above (2026-08-13 drill) — the default
-  # thresholds would have paged ~6.5-13 HOURS late here, or never (the freshness race).
-  - name: update-train
-    group: services
-    token: "${GATUS_PUSH_TOKEN}"
-    heartbeat:
-      interval: 3h15m
-    alerts:
-      - type: email
-        failure-threshold: 1
-        success-threshold: 1
-      - type: ntfy
-        failure-threshold: 1
-        success-threshold: 1
-
-  # updates-briefing runs once daily 06:37 Berlin (briefing source #3 — the spoken update
-  # queue, ADR-0049); 26h = the calendar-agenda shape. A missing section otherwise just
-  # silently drops out of the morning briefing.
-  - name: updates-briefing
-    group: services
-    token: "${GATUS_PUSH_TOKEN}"
-    heartbeat:
-      interval: 26h
-    alerts:
-      - type: email
-        failure-threshold: 1
-        success-threshold: 1
-      - type: ntfy
-        failure-threshold: 1
-        success-threshold: 1
+  # The update-train and updates-briefing heartbeat endpoints that sat here retired
+  # 2026-08-18 with their flows (ADR-0073, docs/tasks/retire-renovate-and-train.md) —
+  # a heartbeat whose pusher is deleted is a guaranteed page, so endpoint and flow
+  # leave in the same change. The one-press update job ships its own dead-man
+  # (docs/tasks/update-one-press.md).

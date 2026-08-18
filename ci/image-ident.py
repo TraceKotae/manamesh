@@ -9,16 +9,16 @@ run is what caught it). update-guide.md step 2 says "resolve it against the regi
 this is that step, mechanized (ADR-0065 roadmap item 1).
 
 Two resolution strategies, in order:
-  1. Config identity (the update-train §2 parity path): every *_VERSION env var + the
+  1. Config identity (the version-parity path): every *_VERSION env var + the
      org.opencontainers.image.version label of the linux/amd64 config blob. Works for
      images that ship version metadata (kokoro does).
   2. docker.io tag reverse-lookup (hub.docker.com API): which version tags point at
      this digest right now. This is the ONLY signal netbird offers — its config blob
-     carries zero VERSION envs and zero OCI labels, which is exactly why the train's
-     §2 invariant gate refuses netbird digests and why the jump was invisible to a
+     carries zero VERSION envs and zero OCI labels, which is exactly why a netbird
+     digest can never be proven version-invariant and why the jump was invisible to a
      human reading the diff.
 Anything still unresolved is reported as unresolvable — the honest verdict IS the
-signal (treat the PR as human, per §2's "the gate widens only on proof").
+signal (treat the MR as needing human review; invariance widens only on proof).
 
 Registries: docker.io + ghcr.io (anonymous pull tokens). Others report unresolvable.
 
@@ -166,7 +166,7 @@ def verdict(host, repo, old, new):
             return "✅ version-invariant: stays **%s** (%s)" % (va, how)
         return "⚠️ **%s → %s** (%s) — a version move in digest clothing; read the release notes" % (va, vb, how)
     missing = " / ".join(w for w, v in (("old", va), ("new", vb)) if not v)
-    return "❓ unresolvable (%s side has no version signal) — treat as human, per the train's §2 rule" % missing
+    return "❓ unresolvable (%s side has no version signal) — needs human review; invariance is proven, never assumed" % missing
 
 
 def scan(diff):
@@ -204,7 +204,7 @@ def report(diff):
 
 def forge(api, token, path, method="GET", body=None):
     """One project-scoped forge call. `api` already ends at /projects/:id, so a call site
-    cannot accidentally address another project (the update-train convention)."""
+    cannot accidentally address another project (house convention)."""
     req = urllib.request.Request(
         api + path, method=method,
         headers={"PRIVATE-TOKEN": token, "Content-Type": "application/json"},

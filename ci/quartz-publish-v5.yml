@@ -17,7 +17,8 @@
 # ~42 default plugins at /opt/quartz. We overlay the repo's config (or the stock
 # default + pageTitle), force baseUrl by sed, build IN-PLACE against the checkout
 # (git history -> accurate dates), and rsync into the RO-served webroot. The
-# image ref is digest-pinned by the CI pin-bot (ADR-0031; PIN_MAP quartz-builder).
+# image ref is digest-pinned; bumps are manual until the one-press update job lands
+# (ADR-0073; pin-bot retired 2026-08-18).
 #
 # NB (migration TODO before wide cutover): the baked stock config still links
 # fonts.googleapis.com — self-host fonts (bake into the image + fontOrigin:local)

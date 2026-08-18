@@ -26,7 +26,7 @@ at start-up, so editing one mid-session changes nothing until you restart the se
       curl -fsS https://hub.manamesh.org/api/$r -o fixtures/$r.json; done
 
 Scenarios mutate those fixtures in memory so states that are rare on a healthy estate
-can be looked at on demand — a stopped train, a red CI run, a quarantined sha, a
+can be looked at on demand — a red CI run, a quarantined sha, a
 saturated line. `--scenario list` prints them.
 """
 
@@ -131,7 +131,7 @@ def forge_row(**over):
                                    "at": _now() - 7200},
            "failing": [], "gate_typical_s": 79,
            "main_sha": "a" * 40, "deploy_sha": "a" * 40, "unverified": 0,
-           "mrs": {"open": 1, "queue": 0, "queue_mrs": []}}
+           "mrs": {"open": 1}}
     row.update(over)
     return row
 
@@ -156,20 +156,11 @@ def _pull_timer(host, mins_ahead=7):
                    "running": False})
 
 
-def scenario_train(fx):
-    """A live session, everything at once: the previous landing (!91) soaking on
-    its landing strip, a NEW merge mid-gate (serial cells), the Renovate session
-    still running, an MR pipeline queued behind nixci's slots, cargo in the
-    hopper — the state that found the spawns-at-target and only-one-pipeline
-    bugs on 2026-08-11."""
+def scenario_gate(fx):
+    """A busy forge: a merge mid-gate (serial cells), a hand-started session
+    running, an MR pipeline queued behind nixci's slots — the state that found
+    the spawns-at-target and only-one-pipeline bugs on 2026-08-11."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": False, "draining": True, "last_tick": _now() - 40,
-        "inflight": {"pr": 91, "soak_min": 5, "at": _now() - 3 * 60,
-                     "title": "chore(deps): update ghcr.io/arabcoders/ytptube "
-                              "docker tag to v2.6.7"},
-        "landed": [{"pr": 89, "title": "chore(pin): obsidianai images → 267f5d96",
-                    "at": _now() - 13 * 60, "min": 10}]}
     host["ci"] = {"gitlab": [
         idle_row("manamesh"), idle_row("edgewalk"),
         forge_row(
@@ -178,22 +169,12 @@ def scenario_train(fx):
                 {"iid": 352, "id": 365, "ref": "main", "sha": "b" * 40,
                  "source": "push", "status": "running", "url": "https://forge/x",
                  "since": _now() - 30, "stages": gate_stages(done=4, elapsed_s=6)},
-                {"iid": 351, "id": 364, "ref": "main", "sha": "z" * 40,
-                 "source": "trigger", "status": "running", "url": "https://forge/x",
-                 "since": _now() - 65, "stages": [
-                     _stage("renovate", "on", 0, 1,
-                            {"name": "renovate", "since": _now() - 65,
-                             "typical_s": 416})]},
                 {"iid": 353, "id": 366, "ref": "refs/merge-requests/93/head",
                  "sha": "c" * 40, "source": "merge_request_event",
                  "status": "pending", "url": "https://forge/x",
                  "since": _now() - 3 * 60, "stages": []},
             ],
-            mrs={"open": 5, "queue": 2, "queue_mrs": [
-                {"n": 92, "lane": "t1", "title": "chore(deps): update "
-                 "jellyfin/jellyfin docker tag to v10.10.8"},
-                {"n": 93, "lane": "t1", "title": "chore(deps): update "
-                 "ghcr.io/gethomepage/homepage docker tag to v1.5.0"}]})]}
+            mrs={"open": 5})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     _pull_timer(host)
@@ -201,11 +182,9 @@ def scenario_train(fx):
 
 
 def scenario_ci(fx):
-    """CI without a walk: an image rebuild mid-build — the zone is all pipe, the
-    train row absent, and the wall still answers 'how far did we proceed'."""
+    """CI without a walk: an image rebuild mid-build — the zone is all pipe,
+    and the wall still answers 'how far did we proceed'."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": False, "draining": False, "last_tick": _now() - 120}
     host["ci"] = {"gitlab": [
         {"project": "manamesh", "id": "manamesh/manamesh",
          "running": [{"iid": 199, "id": 1050, "ref": "main", "sha": "d" * 40,
@@ -220,7 +199,7 @@ def scenario_ci(fx):
                   "source": "push", "status": "success", "url": "https://g/x",
                   "at": _now() - 7200}},
         idle_row("edgewalk"),
-        forge_row(mrs={"open": 2, "queue": 0, "queue_mrs": []})]}
+        forge_row(mrs={"open": 2})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     _pull_timer(host)
@@ -233,8 +212,6 @@ def scenario_recording(fx):
     gate, one parked waiting for obsidianai (quiet strip: waiting is a fact,
     not motion) — plus a failed notes leg to prove the alarm channel."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": False, "draining": False, "last_tick": _now() - 120}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     host["recordings"] = {"sessions": [
@@ -282,8 +259,6 @@ def scenario_bots(fx):
     written (transcribe done), a plain text reply, and a queued job parked on
     the usage-gated lane, drawn quiet."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": False, "draining": False, "last_tick": _now() - 120}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     host["obsidianai"] = {"queue": {"claude": 1, "transcribe": 0},
@@ -309,12 +284,9 @@ def scenario_bots(fx):
 
 def scenario_stress(fx):
     """Everything wrong at once — the one view that proves colour still reads:
-    stopped feeder, red gate (re-run mid-lint), quarantined apply, reboot debt,
+    red gate (re-run mid-lint), quarantined apply, reboot debt,
     a failed image build, an unreadable project, a dead feed note."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": True, "draining": False, "red_since": _now() - 25 * 60,
-        "await_pins": [{"svc": "tts", "since": _now() - 47 * 60}]}
     host["ci"] = {"gitlab": [
         {"project": "manamesh", "id": "manamesh/manamesh", "running": [],
          "last": {"iid": 198, "id": 1049, "ref": "main", "sha": "b" * 40,
@@ -331,12 +303,7 @@ def scenario_stress(fx):
                       "source": "push", "status": "running",
                       "url": "https://forge/x", "since": _now() - 40,
                       "stages": gate_stages(done=1, elapsed_s=3)}],
-            mrs={"open": 9, "queue": 3, "queue_mrs": [
-                {"n": 71, "lane": "pin", "title": "chore(pin): whisper-app"},
-                {"n": 72, "lane": "t0", "title": "chore(deps): update alpine "
-                 "docker tag to v3.22.2"},
-                {"n": 73, "lane": "t1", "title": "chore(deps): update "
-                 "jellyfin/jellyfin docker tag to v10.10.8"}]})]}
+            mrs={"open": 9})]}
     host["deploy"] = {"applied": "d" * 40, "staged": "e" * 40,
                       "staged_since": _now() - 31 * 3600, "quarantined": "f" * 40}
     host["degraded"] = ["ci: gitlab edgewalk: HTTP 401"]
@@ -355,10 +322,9 @@ def scenario_idle(fx):
     """The resting state this panel is designed around: nothing wrong, nothing
     on — and since the rebuild, NO ZONE AT ALL. The ledger holds the facts."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {}).update({"running": [], "train": {
-        "stop": False, "draining": False, "last_tick": _now() - 120}})
+    host.setdefault("kestra_jobs", {}).update({"running": []})
     host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
-                             forge_row(mrs={"open": 2, "queue": 0, "queue_mrs": []})]}
+                             forge_row(mrs={"open": 2})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     host["kopia_active"] = []
@@ -370,63 +336,27 @@ def scenario_dark(fx):
     """Every feed dead — the collectors gone, the page still legible."""
     host = fx["host"]
     host["ci"] = None
-    host.setdefault("kestra_jobs", {})["train"] = None
     host["deploy"] = {"applied": None, "staged": None, "staged_since": None,
                       "quarantined": None}
     return fx
 
 
-def scenario_handmerge(fx):
-    """Train STOPPED while a hand-merge soaks anyway — the state the old card
-    rendered as a bare 'STOPPED', hiding that the walk was still happening."""
-    host = fx["host"]
-    kj = host.setdefault("kestra_jobs", {})
-    kj["train"] = {"stop": True, "draining": False, "last_tick": _now() - 50,
-                   "foreign": {"at": _now() - 4 * 60},
-                   "landed": (kj.get("train") or {}).get("landed") or []}
-    host["ci"] = {"gitlab": [
-        idle_row("manamesh"), idle_row("edgewalk"),
-        forge_row(main_sha="e" * 40, deploy_sha="e" * 40,
-                  mrs={"open": 6, "queue": 3, "queue_mrs": [
-                      {"n": 81, "lane": "t0", "title": "chore(deps): update "
-                       "alpine docker tag to v3.22.2"},
-                      {"n": 82, "lane": "t1", "title": "chore(deps): update "
-                       "jellyfin/jellyfin docker tag to v10.10.8"},
-                      {"n": 83, "lane": "t1", "title": "chore(deps): update "
-                       "ghcr.io/gethomepage/homepage docker tag to v1.5.0"}]})]}
-    host["deploy"] = {"applied": "e" * 40, "staged": None, "staged_since": None,
-                      "quarantined": None}
-    _pull_timer(host)
-    return fx
-
-
 def scenario_waiting(fx):
-    """Cargo waiting on an idle estate: since the rebuild the zone stays HIDDEN
-    — the hopper's old holding-the-drawer-open job moved to the activity
-    column's named train rows and the ledger's queue count. This scenario is
-    the proof the facts survived the strip."""
+    """Scheduled flows on an idle estate — the activity column's shelf classes
+    (Daniel 2026-08-04: "everything thats 60min+ gets a row"): hourly rides,
+    minute-cadence plumbing stays out, a daily briefing waits for its window."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {}).update({"running": [], "train": {
-        "stop": False, "draining": False, "last_tick": _now() - 9 * 60,
-        "landed": [{"pr": 86, "at": _now() - 50 * 60, "min": 5,
-                    "title": "chore(deps): update node.js to da42216"}]},
-        # The three shelf classes (Daniel 2026-08-04: "everything thats 60min+
-        # gets a row"): hourly rides, minute-cadence plumbing stays out, and a
-        # daily briefing waits for its window.
+    host.setdefault("kestra_jobs", {}).update({"running": [],
         "next": [
             {"flow": "taskmesh-sync", "cron": "0 0-2,5-23 * * *",
              "at": _now() + 25 * 60},
             {"flow": "gmail-sort", "cron": "*/5 0-2,5-23 * * *",
              "at": _now() + 3 * 60},
-            {"flow": "updates-briefing", "cron": "37 6 * * *",
+            {"flow": "morning-briefing", "cron": "37 6 * * *",
              "at": _now() + 14 * 3600}]})
     host["ci"] = {"gitlab": [
         idle_row("manamesh"), idle_row("edgewalk"),
-        forge_row(mrs={"open": 3, "queue": 2, "queue_mrs": [
-            {"n": 101, "lane": "t1", "title": "chore(deps): update "
-             "livekit/livekit-server docker tag to v1.13.6"},
-            {"n": 102, "lane": "t1", "title": "chore(deps): update "
-             "ghcr.io/arabcoders/ytptube docker tag to v2.6.6"}]})]}
+        forge_row(mrs={"open": 3})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     host["kopia_active"] = []
@@ -435,53 +365,15 @@ def scenario_waiting(fx):
 
 
 def scenario_landed(fx):
-    """A landing three minutes into its ten-minute soak — the walk complete,
-    the soak wagon filling against the record's own class."""
+    """A landing mid-soak on the wall's own settle clock: two clean polls on
+    one applied sha, then the `_host2` flip lands a NEW sha — the landing
+    strip appears and its soak fills DEFAULT_SOAK_S from first sighting.
+    Session clocks only exist ACROSS polls, so a static fixture can never
+    catch this class."""
     host = fx["host"]
-    kj = host.setdefault("kestra_jobs", {})
-    kj["train"] = {"stop": False, "draining": False, "last_tick": _now() - 40,
-                   "landed": ((kj.get("train") or {}).get("landed") or []) + [
-                       {"pr": 98, "at": _now() - 3 * 60, "min": 10,
-                        "title": "chore(deps): update netbirdio/netbird "
-                                 "docker tag to v0.76.3"}]}
-    host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
-                             forge_row(mrs={"open": 3, "queue": 2, "queue_mrs": [
-                                 {"n": 101, "lane": "t1", "title": "chore(deps): "
-                                  "update livekit/livekit-server docker tag to "
-                                  "v1.13.6"},
-                                 {"n": 102, "lane": "t1", "title": "chore(deps): "
-                                  "update ghcr.io/arabcoders/ytptube docker tag "
-                                  "to v2.6.6"}]})]}
-    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
-                      "quarantined": None}
-    _pull_timer(host)
-    return fx
-
-
-def scenario_lap(fx):
-    """Soaked and VERIFIED, seven minutes ago: the zone folds to its one
-    engraved landed line for the rest of the 10-minute lap, then vanishes."""
-    fx = scenario_landed(fx)
-    fx["host"]["kestra_jobs"]["train"]["landed"][-1].update(
-        {"at": _now() - 7 * 60, "min": 5})
-    return fx
-
-
-def scenario_carryover(fx):
-    """The wallpi minute nobody could fixture before: an old landing's KV stamp
-    (14 min stale) meets a NEW applied sha two polls in. The soak must RESTART
-    from the settle clock, not arrive reading 14/5 (the 15/13 sighting,
-    2026-08-04). Uses the `_host2` flip — session clocks only exist ACROSS
-    polls, so a static fixture can never catch this class."""
-    host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": False, "draining": True, "last_tick": _now() - 100,
-        "foreign": {"at": _now() - 14 * 60}}
     host["ci"] = {"gitlab": [
         idle_row("manamesh"), idle_row("edgewalk"),
-        forge_row(mrs={"open": 2, "queue": 1, "queue_mrs": [
-            {"n": 106, "lane": "t1",
-             "title": "chore(deps): update node.js to da42216"}]})]}
+        forge_row(mrs={"open": 2})]}
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
     _pull_timer(host)
@@ -504,8 +396,6 @@ def scenario_done(fx):
     edgewalk carries a fresh red lap throughout (no walk seen: one failed
     cell). The gate ref never appears in `recent` — producer-suppressed."""
     host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": False, "draining": False, "last_tick": _now() - 120}
     walk = {"iid": 199, "id": 1050, "ref": "main", "sha": "d" * 40,
             "source": "push", "status": "running", "url": "https://g/x",
             "since": _now() - 4 * 60, "stages": [
@@ -514,7 +404,7 @@ def scenario_done(fx):
                        {"name": "build-whisper", "since": _now() - 200,
                         "typical_s": 240}),
                 _stage("push", "wait", 0, 2)]}
-    fail_lap = {"iid": 84, "id": 2201, "ref": "renovate/zigbee2mqtt",
+    fail_lap = {"iid": 84, "id": 2201, "ref": "fix/zigbee2mqtt",
                 "sha": "e" * 40, "source": "push", "status": "failed",
                 "url": "https://g/x", "at": _now() - 45}
     host["ci"] = {"gitlab": [
@@ -535,67 +425,14 @@ def scenario_done(fx):
     return fx
 
 
-def scenario_verify(fx):
-    """The verify station mid-glide: !91's soak completed SECONDS ago (at is
-    pinned 5m10s back so the next merge-capable tick is almost surely still
-    ahead), the drain flag still up — the fourth cell glides from
-    soak-complete toward the tick (the REAL clock: nextTrainRun mirrors
-    update-train.yaml, so during UTC 02-07 the tick sits hours out), and the
-    train line says verifying, never awaiting-cargo (the despawn sighting)."""
-    host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": False, "draining": True, "last_tick": _now() - 40,
-        "inflight": {"pr": 91, "soak_min": 5, "at": _now() - 5 * 60 - 10,
-                     "title": "chore(deps): update ghcr.io/arabcoders/ytptube "
-                              "docker tag to v2.6.7"}}
-    host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
-                             forge_row()]}
-    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
-                      "quarantined": None}
-    _pull_timer(host)
-    return fx
-
-
-def scenario_tickpassed(fx):
-    """The verify cell's alarm face: soaked twenty minutes ago AND last_tick
-    still predates the verify target — the tick genuinely never ran, so the
-    cell is full + pulsing and the note names the missed tick. (Inside UTC
-    02-07 the walk returns a future tick and this legitimately renders as a
-    very long glide instead.)"""
-    fx = scenario_verify(fx)
-    train = fx["host"]["kestra_jobs"]["train"]
-    train["inflight"]["at"] = _now() - 25 * 60
-    train["last_tick"] = _now() - 26 * 60   # frozen BEFORE the verify target
-    return fx
-
-
-def scenario_verified(fx):
-    """The verified-silently face (Daniel's sightings, 2026-08-12): a
-    hand-merged landing whose tick RAN (fresh last_tick ≥ the verify target)
-    but wrote no `landed` event — the WHOLE strip takes the done-lap face
-    (round two: a lone green verify beside grey cells read as an oddity),
-    all four cells whispered green, note `✓ verified · HH:MM`, nothing
-    pulses, and after one ~3-min lap the strip leaves so the zone can fold."""
-    host = fx["host"]
-    host.setdefault("kestra_jobs", {})["train"] = {
-        "stop": False, "draining": False, "last_tick": _now() - 60,
-        "foreign": {"at": _now() - 40 * 60}}
-    host["ci"] = {"gitlab": [idle_row("manamesh"), idle_row("edgewalk"),
-                             forge_row()]}
-    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
-                      "quarantined": None}
-    _pull_timer(host)
-    return fx
-
-
 def scenario_renderfault(fx):
     """The freeze class, fired on purpose ([[hub-wall-render-freeze]]): two
-    clean polls draw scenario_train's live walk, then /api/host flips to a
+    clean polls draw scenario_gate's live walk, then /api/host flips to a
     payload whose `timers` is an OBJECT — `(d.timers ?? []).find` throws a
     genuine TypeError inside forgeModel. The zone's cards must grey with the
     age chip reading `render error` (stack in the console) instead of
     freezing silently on the last good frame."""
-    fx = scenario_train(fx)
+    fx = scenario_gate(fx)
     bad = copy.deepcopy(fx["host"])
     bad["timers"] = {}
     fx["_host2"] = bad
@@ -603,15 +440,12 @@ def scenario_renderfault(fx):
     return fx
 
 
-SCENARIOS = {"live": scenario_live, "train": scenario_train, "ci": scenario_ci,
+SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
-             "handmerge": scenario_handmerge, "landed": scenario_landed,
-             "lap": scenario_lap, "waiting": scenario_waiting,
-             "carryover": scenario_carryover, "recording": scenario_recording,
-             "bots": scenario_bots, "done": scenario_done,
-             "verify": scenario_verify, "tickpassed": scenario_tickpassed,
-             "verified": scenario_verified}
+             "landed": scenario_landed, "waiting": scenario_waiting,
+             "recording": scenario_recording,
+             "bots": scenario_bots, "done": scenario_done}
 
 
 # ---------------------------------------------------------------- server

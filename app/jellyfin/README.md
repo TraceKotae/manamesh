@@ -53,4 +53,5 @@ set). Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw s
 Pi → `nix develop --command sops app/jellyfin/secrets.yaml`.
 
 ## Image
-Upstream `jellyfin/jellyfin` (Renovate-pinned digest), not pipeline-built — no DOCKER_CONFIG.
+Upstream `jellyfin/jellyfin` (digest-pinned; manual bumps until the one-press update job
+lands — ADR-0073), not pipeline-built — no DOCKER_CONFIG.

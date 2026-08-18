@@ -13,7 +13,7 @@ the `srv_acc_tts → scar_tts:8000` policy. A human WebUI is the named later **H
 (ADR-0017/0025): GitLab CI (pytest gate → rootless BuildKit) pushes
 `registry.manamesh.org/manamesh/manamesh/tts-app:<short-sha>`, digest-pinned in `compose.yaml`; msa2
 pulls with the deploy token (`DOCKER_CONFIG` on the pod unit). The `kokoro` engine is an upstream
-Renovate-pinned image (no build).
+digest-pinned image (no build).
 
 ## How it works (a generic core + a thin TTS edge)
 
@@ -116,7 +116,7 @@ first thing to copy.
 
 The engine is **Kokoro** — `ghcr.io/remsky/kokoro-fastapi-cpu` (Kokoro-82M, Apache-2.0), an
 OpenAI-`/v1/audio/speech` server on `:8880` in the pod netns. It ships as an **upstream image**
-(Renovate-pinned tag+digest, ADR-0010 — no CI build, no pin-bot), with the model **bundled** (no HF
+(pinned tag+digest, ADR-0010 — no CI build; manual bumps), with the model **bundled** (no HF
 download, no cache mount). CPU-only (msa2's iGPU is video-only, ADR-0039) and fast (~10× real-time).
 Default voice **`af_heart`** (set via `TTS_DEFAULT_VOICE`); ~60 voices ship in the image
 (`GET /v1/audio/voices`).

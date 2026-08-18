@@ -105,10 +105,10 @@ triggers:
     #   * THIS flow re-reads live GitLab state and archives whatever is missing, so a run at 09:50
     #     after a 07:00 outage is worth exactly as much as the 07:00 run would have been. Replaying
     #     is free and the work is owed.
-    #   * calendar-agenda (35 6), updates-briefing (37 6) and gmail-sort's (33 6) digest are MORNING
+    #   * calendar-agenda (35 6) and gmail-sort's (33 6) digest are MORNING
     #     REPORTS. Replaying one at 10:00 delivers a briefing whose moment has passed — worse than
     #     skipping. They keep NONE, correctly.
-    # games-reaper / taskmesh-sync / update-train keep NONE for the original reason: they tick often
+    # games-reaper / taskmesh-sync keep NONE for the original reason: they tick often
     # enough that the next slot is minutes away.
     recoverMissedSchedules: LAST
 

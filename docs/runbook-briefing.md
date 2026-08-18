@@ -9,7 +9,6 @@ the *add-a-source recipe*.
 ```
 06:33  gmail-sort daily tier ── commits ids-only recording-jobs/pending/<date>__email.json
 06:35  calendar-agenda ── commits briefing/sections/<date>/calendar.md      [source #2]
-06:37  updates-briefing ── commits briefing/sections/<date>/updates.md      [source #3, ADR-0049]
 07:00  scanner (full-hour grid) ── enqueues email_digest        [briefing profile, serial FIFO]
 ~07:05 email_digest ── refetch ids READ-ONLY → _email/ staging → NO-NETWORK agent writes
         briefing/sections/<date>/email.md ── chains <date>__briefing.json (same commit
@@ -49,9 +48,9 @@ briefing/sections/<date>/<source>.md        # <date> = YYYY-MM-DD, <source> = [a
 
 One Kestra flow, no obsidianai change — **`app/kestra-flows/calendar-agenda.yaml` is the live
 example** (source #2, 2026-07-05: today's Google Calendar agenda with gap narration, all prose
-computed as pure code so times can never be hallucinated; source #3, 2026-07-21:
-`updates-briefing.yaml` — the ADR-0049 update queue spoken the same way, every version number
-regex-extracted from Renovate's own text):
+computed as pure code so times can never be hallucinated; a second example, the 06:37
+`updates-briefing.yaml` Updates section, was retired 2026-08-18 with the update machinery it
+spoke for — ADR-0073; the assembler treats sections as optional, so nothing else changed):
 
 1. Fetch/format the text in a script task (exec sandbox, `networkMode: bridge`).
 2. Commit it via the GitLab commits API from the WORKER netns

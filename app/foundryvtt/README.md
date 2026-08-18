@@ -41,12 +41,13 @@ boots re-use the cache and never re-fetch. `CONTAINER_CACHE_SIZE=3` bounds the
 cache (keeps the 3 newest zips).
 
 The image tag IS the Foundry version pin (tag+digest, ADR-0010 — *not* a floating
-`:14`); Renovate is capped to the **14.x stream** (renovate.json) because a core
-major is a one-way world migration (backup + module-compat audit, e.g.
-avclient-livekit), never a bot bump.
+`:14`); stay on the **14.x stream** because a core major is a one-way world
+migration (backup + module-compat audit, e.g. avclient-livekit) — always a
+deliberate move, never casual.
 
 **Version bump within v14:** just bump the image tag+digest in `compose.yaml`
-(a normal Renovate PR) and merge — felddy auto-downloads the new zip on the next
+(a normal PR — manual until the one-press update job lands, ADR-0073) and merge
+— felddy auto-downloads the new zip on the next
 boot; no manual cache step. Prerequisite: the creds are populated in sops (empty
 ⇒ the pod refuses to start, by compose's `${FOUNDRY_USERNAME:?}` guard — the
 fail-safe). Then **verify after deploy** (the loop can't see post-start breakage):

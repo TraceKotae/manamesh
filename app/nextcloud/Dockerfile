@@ -11,10 +11,11 @@
 # the full reasoning — including why the global allow_local_remote_servers flag is not it.
 #
 # Built rootless by the manamesh-ci runner per app/nextcloud/.gitlab-ci.yml (ADR-0017)
-# and digest-pinned by the CI pin-bot (ADR-0031). The Nextcloud VERSION lives in the
-# FROM digest below: Renovate bumps it (one major at a time — the in-place upgrade
-# still steps majors, app/nextcloud/README.md §Image pinning), which re-triggers the
-# build and a pin/nextcloud PR. app + cron share this one image (same digest).
+# and digest-pinned in compose.yaml. The Nextcloud VERSION lives in the FROM digest
+# below: bump it one major at a time (the in-place upgrade still steps majors,
+# app/nextcloud/README.md §Image pinning) — manual until the one-press update job lands
+# (ADR-0073). A FROM bump re-triggers the build; write the rebuilt image's digest into
+# compose.yaml. app + cron share this one image (same digest).
 FROM nextcloud:34-fpm@sha256:decd2851a30d8b94df6ee70e605a296080312674dde2337512cd02779a9e9902
 
 # ffmpeg: video-preview frame extraction (OC\Preview\Movie). --no-install-recommends

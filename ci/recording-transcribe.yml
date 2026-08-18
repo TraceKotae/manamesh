@@ -26,8 +26,9 @@
 #   - GIT_LFS_SKIP_SMUDGE=1: the tool image has git-lfs; an unguarded checkout would
 #     smudge EVERY historical recording. transcribe pulls only the audio it needs.
 #   - GIT_DEPTH=50: stage-done detection reads recent commit subjects (app/gitrepo.py).
-#   - the image is digest-pinned by the CI pin-bot (ADR-0031) — THIS file is in the
-#     pin-bot PIN_MAP for dnd-worker so re-pins keep it current.
+#   - the image is digest-pinned; bumps are manual until the one-press update job
+#     lands (ADR-0073; pin-bot retired 2026-08-18) — keep THIS file's pin moving with
+#     app/dnd-worker's.
 
 workflow:
   rules:
@@ -41,7 +42,7 @@ variables:
   WHISPER_URL: "http://whisper:8000/v1/audio/transcriptions"
 
 .recording-job:
-  # The tool image (app/dnd-worker), digest-pinned; bumped by the CI pin-bot (ADR-0031).
+  # The tool image (app/dnd-worker), digest-pinned; manual bumps until the one-press job (ADR-0073).
   image: registry.manamesh.org/manamesh/manamesh/dnd-worker:9b2ecc98@sha256:3a2c9053258ee5270cdd722b6872bc50a4ea3a4fd496918c4f2e42f001bf6859
   tags: [pipeline]
   rules:

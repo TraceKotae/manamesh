@@ -1,6 +1,6 @@
 # 71. Touch-driven updates: one press opens every lane, and the forge pair gets an owner
 
-- Status: Accepted
+- Status: Superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — the update machinery retired; see [[retire-renovate-and-train]])
 - Date: 2026-08-10
 - Deciders: Daniel — target: "I want one manual update mechanic — that's the train. […]
   Train touch → all PRs open, including for other repositories (requires ticked dash

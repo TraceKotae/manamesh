@@ -9,7 +9,8 @@ announced; `acc_games` is the door — no game password, no factorio.com verific
   once it has been empty ≥ 20 min — you get an ntfy push when it does.
   The master switch `manamesh.games.enable = false` reclaims everything (ADR-0045 off-mode).
 - **Version pin is exact** (`2.0.77`): multiplayer requires server == client and friends' Steam
-  clients auto-update → **merge the Renovate bump promptly** when stable moves.
+  clients auto-update → **bump the pinned `stable-*` tag promptly** when stable moves (manual
+  until the one-press update job lands — ADR-0073).
 - **Admins**: `config/server-adminlist.json` — declarative. Currently empty pending Daniel's
   factorio username (admin can also be granted live via games-control-less console, but the
   file is the truth; put the name in and redeploy).

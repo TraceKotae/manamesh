@@ -1,6 +1,6 @@
 # 49. Tiered update automation (the update train)
 
-- Status: Accepted
+- Status: Superseded by [ADR-0073](0073-service-shapes-nix-native.md) (2026-08-18 — the update machinery retired; see [[retire-renovate-and-train]])
 - Date: 2026-07-21
 - Deciders: Daniel
 - Amends: ADR-0010 (image pinning + Renovate — the "applied deliberately" clause), ADR-0031 (pin-bot — the "nothing auto-merges" consequence)

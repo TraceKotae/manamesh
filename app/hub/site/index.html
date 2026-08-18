@@ -99,16 +99,11 @@
          draw quiet in place — waiting on nixci's serial slots is a fact worth
          seeing, not motion. The LANDING is its own strip (gate ✓ · estate · soak):
          pull and apply are sub-poll events on the poke lane, so estate is a binary
-         cell and only the soak fills. The train's own state is the one engraved
-         line above the strips: stopped red, draining with hopper count and the
-         next merge-capable tick, discovering while Renovate runs with nothing
-         eligible — a feeder must never animate toward a merge with an empty
-         hopper. -->
+         cell and only the soak fills. -->
     <section class="card forge hidden" id="card-forge">
       <h2 class="legend">in flight
         <span class="ledger" id="forge-line"></span>
         <span class="age" id="work-age"></span></h2>
-      <p class="trainline hidden" id="train-line"></p>
       <div class="strips" id="strips"></div>
     </section>
 
@@ -131,29 +126,20 @@
       <!-- ─── column 2: the ledger — the delivery system at rest ───
            The standing facts the in-flight zone must NOT keep a strip open for
            (Daniel 2026-08-11: idle means not there): applied sha + the pull
-           fallback, open MRs + the gate's median, the train's state — plus the
+           fallback, open MRs + the gate's median — plus the
            backups line and the disk FAULT channel that lived on the old msa2 card
            (the containers ranking is gone the same day: "doesn't tell me much of
            value"; its unhealthy-count signal is Gatus's per-service probes, which
            page — this card never did). This is also where staleness greys while
            the zone is hidden, and where a fleet-convergence row would land
-           (docs/tasks/hub-fleet-convergence.md). The train's row carries the
-           start control inline (ADR-0069; it was "parked until it finds a
-           permanent home" — the row about the train is the home). -->
+           (docs/tasks/hub-fleet-convergence.md). -->
       <section class="card" id="card-ledger">
         <h2 class="legend">the ledger</h2>
         <div class="delivery" id="ledger-rows"></div>
-        <!-- The train row is static markup, not a rebuilt delivrow: the start
-             button (ADR-0069) rides the row it acts on, and rebuilding it each
-             poll would drop its listener and lockout state. app.js patches only
-             the value + severity. The note line beneath speaks only during and
-             after a press. -->
-        <div class="trainrow" id="train-row-ledger">
-          <span class="dlabel">train</span>
-          <span class="dval" id="train-state">–</span>
-          <button class="verb" type="button" id="train-start-btn">start</button>
-        </div>
-        <p class="verbnote" id="train-note"></p>
+        <!-- Static stub where the train row and its start button lived
+             (retire-renovate-and-train, 2026-08-18): the one-press update job
+             replaces them (ADR-0073, docs/tasks/update-one-press.md). -->
+        <p class="facts">updates: machinery retired 2026-08-18 — one-press job coming (ADR-0073)</p>
         <p class="facts hidden" id="disk-notes">&nbsp;</p>
         <p class="facts" id="backup-note">&nbsp;</p>
       </section>
