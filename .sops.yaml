@@ -61,6 +61,19 @@ creation_rules:
   - path_regex: secrets/hosts/msa2-forge-update\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The four-repo resolve's sibling credentials ([[update-one-press]] MR 4): the
+  # `update-press` project token on architecture/wallpi (forge), and the
+  # `update-press` project tokens on manamesh/forgepi + manamesh/nixci (msa2's
+  # GitLab, both keys in the one -gitlab-update file; a single GROUP token needs
+  # group Owner — 403 measured 2026-08-19). Same rationale and recipient set as
+  # msa2-forge-update above; their OWN files so minting is a pure encrypt (the
+  # separate-file precedent).
+  - path_regex: secrets/hosts/msa2-forge-wallpi-update\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  - path_regex: secrets/hosts/msa2-gitlab-update\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # The press's reboot-lane ssh key ([[update-one-press]] MR 2, points 5.6-5.7): the
   # private half of msa2's `reboottrigger` keypair. Real privilege is bounded ON
   # nas/kopia by a forced command answering exactly `status`/`reboot`

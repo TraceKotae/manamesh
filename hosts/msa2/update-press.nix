@@ -21,6 +21,20 @@
 # (secrets/hosts/msa2-forge-update.yaml, key `forge_update_token`). The reboot lane's
 # ssh key is secrets/hosts/msa2-reboot.yaml (public halves on nas/kopia,
 # modules/reboot-trigger.nix).
+#
+# MR 4 (the four-repo resolve): the press also moves nixci/wallpi/forgepi — each
+# sibling gets its own MR on its own GitLab, gated by that repo's pipeline, merged
+# sha-pinned WITHOUT the stage-only marker (each box converges through its own lane:
+# webhook poke -> substitute-only gate -> switch; nixci's :14/15 timer). Three more
+# credentials, each the manamesh token's shape (`update-press`, Maintainer, `api`,
+# expires 2999-12-31 — minted 2026-08-19, proven with a live authenticated call each):
+#   - project token on architecture/wallpi (forge) —
+#     secrets/hosts/msa2-forge-wallpi-update.yaml, key `forge_wallpi_update_token`
+#   - project tokens on manamesh/forgepi + manamesh/nixci (msa2's GitLab) —
+#     both keys in secrets/hosts/msa2-gitlab-update.yaml. A single GROUP token on
+#     manamesh/ was the intended shape and is NOT possible with the current account:
+#     group-token creation needs group OWNER, and the admin identity there is
+#     project-level Maintainer (measured 403, 2026-08-19).
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.updatePress;
@@ -86,10 +100,65 @@ let
     # Lazy credential helper (the deploy-pull idiom): git reads the helper's
     # stdout, so the token never enters argv or the environment — only the path
     # does. Any non-blank username works for a project access token over HTTPS.
-    GIT_CONFIG_COUNT = "1";
-    GIT_CONFIG_KEY_0 = "credential.helper";
-    GIT_CONFIG_VALUE_0 =
+    # PATH-scoped since MR 4: helpers are tried in order and the FIRST credential
+    # wins, so an unscoped (or host-scoped) helper here would answer for
+    # architecture/wallpi on the same forge with the manamesh token and 403 the
+    # fetch. useHttpPath makes the forge host's credential context carry the repo
+    # path; the helper key then matches ONLY the manamesh repo, and every sibling
+    # authenticates per-invocation with its own `git -c` helper (the Pi
+    # self-update idiom, built in the script from that repo's token_file).
+    GIT_CONFIG_COUNT = "2";
+    GIT_CONFIG_KEY_0 = "credential.https://forge.manamesh.org.useHttpPath";
+    GIT_CONFIG_VALUE_0 = "true";
+    GIT_CONFIG_KEY_1 =
+      "credential.https://forge.manamesh.org/architecture/manamesh.git.helper";
+    GIT_CONFIG_VALUE_1 =
       "!f() { echo \"username=update-press\"; echo \"password=$(cat ${config.sops.secrets.forge_update_token.path})\"; }; f";
+
+    # The four-repo resolve's sibling contract (MR 4). Pi repos move ONLY the estate
+    # nixpkgs input (vendor + sops-nix bumps stay deliberate manual MRs — a vendor
+    # move changes the kernel, and the 5.1/5.5 reboot half is not built) and pass the
+    # alignment probe first (ADR-0074 decision 5); nixci is x86_64/Hydra-cached and
+    # takes a full lock refresh, no probe. update_inputs = [] means all inputs.
+    SIBLINGS = builtins.toJSON [
+      {
+        name = "nixci";
+        api = "https://gitlab.manamesh.org";
+        project = "manamesh/nixci";
+        repo_url = "https://gitlab.manamesh.org/manamesh/nixci.git";
+        token_file = config.sops.secrets.gitlab_nixci_update_token.path;
+        workdir = "/var/lib/manamesh-update/repos/nixci";
+        update_inputs = [ ];
+        probe_attr = null;
+      }
+      {
+        name = "wallpi";
+        api = "https://forge.manamesh.org";
+        project = "architecture/wallpi";
+        repo_url = "https://forge.manamesh.org/architecture/wallpi.git";
+        token_file = config.sops.secrets.forge_wallpi_update_token.path;
+        workdir = "/var/lib/manamesh-update/repos/wallpi";
+        update_inputs = [ "nixpkgs" ];
+        probe_attr = "wallpi";
+      }
+      {
+        name = "forgepi";
+        api = "https://gitlab.manamesh.org";
+        project = "manamesh/forgepi";
+        repo_url = "https://gitlab.manamesh.org/manamesh/forgepi.git";
+        token_file = config.sops.secrets.gitlab_forgepi_update_token.path;
+        workdir = "/var/lib/manamesh-update/repos/forgepi";
+        update_inputs = [ "nixpkgs" ];
+        probe_attr = "forgepi";
+      }
+    ];
+    # The probe's substituter set = what the Pi itself resolves against: the vendor
+    # cachix (each Pi flake's nixConfig, key verbatim) + harmonia (ADR-0060; msa2's
+    # store served whole, so a probe run here upper-bounds what the Pi would build).
+    PI_SUBSTITUTERS = "https://nixos-raspberrypi.cachix.org http://nixcache.manamesh.org:5000";
+    PI_TRUSTED_KEYS = "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI= nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=";
+    # Point 6's estate-wide deploy-pull poke (zero capability; ADR-0049 lane).
+    DEPLOY_POKE_TOPIC = "https://ntfy.manamesh.org/manamesh-deploy";
   };
 in
 {
@@ -99,6 +168,13 @@ in
 
   config = lib.mkIf cfg.enable {
     sops.secrets.forge_update_token.sopsFile = ../../secrets/hosts/msa2-forge-update.yaml;
+    # MR 4's sibling credentials (see the header).
+    sops.secrets.forge_wallpi_update_token.sopsFile =
+      ../../secrets/hosts/msa2-forge-wallpi-update.yaml;
+    sops.secrets.gitlab_forgepi_update_token.sopsFile =
+      ../../secrets/hosts/msa2-gitlab-update.yaml;
+    sops.secrets.gitlab_nixci_update_token.sopsFile =
+      ../../secrets/hosts/msa2-gitlab-update.yaml;
     sops.secrets.reboot_trigger_key = {
       sopsFile = ../../secrets/hosts/msa2-reboot.yaml;
       key = "ssh_key";

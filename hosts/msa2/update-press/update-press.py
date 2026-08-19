@@ -7,22 +7,34 @@ post-reboot resume tail (`--resume`, run by manamesh-update-resume.service at bo
 
 The sequence this implements, in the task file's easy words:
 
-    0    preflight   kopia reachable? forge reachable?   -> else cancel + ntfy the reason
+    0    preflight   kopia reachable? every GitLab+token good? -> else cancel + reason
     1    press       systemctl start (the hub button is MR 3; until then, by hand)
-    2    resolve     nix flake update -> one MR  (prefetch pass: 0 pullImage sets today)
-    3    gate        poll the MR pipeline                 -> red: cancel, MR left open
-    4    merge       sha-pinned squash merge (the squash message carries the stage-only
-                     marker) -> deploy advances -> every wave host STAGES via `boot`,
-                     nothing activates (modules/deploy-pull.nix reads the marker)
-    5.1  wallpi      SKIPPED in v1 — harmonia holds no Pi artifacts yet
+    2    resolve     nix flake update in ALL FOUR repos (manamesh + nixci/wallpi/forgepi
+                     — MR 4) -> one MR per repo that moved. Pi repos move ONLY the
+                     estate nixpkgs input and pass the ALIGNMENT PROBE first
+                     (ADR-0074 decision 5) — a miss HOLDS that Pi, named, no MR.
+    3    gate        poll every MR's pipeline             -> any red: cancel, MRs left open
+    4    merge       manamesh first: sha-pinned squash merge (the squash message carries
+                     the stage-only marker) -> deploy advances -> every wave host STAGES
+                     via `boot`, nothing activates (modules/deploy-pull.nix reads the
+                     marker). SIBLINGS merge only after the hosts hold the manamesh
+                     landing — forgepi's convergence restarts the forge (~15 min), which
+                     must never race the hosts' own pull of this landing (measured
+                     2026-08-18 23:01Z: forge restart x pull tick = 3 red heartbeats).
+                     Sibling landings need no marker: each box converges through its own
+                     lane (webhook poke -> substitute-only gate -> switch; nixci :14/15).
+    5.1  wallpi      no wave — merged + webhook-poked at 4; converges through its own
+                     gate. The REBOOT half is deliberately not built ([[boot-counting]]).
     5.2  stop pods   everything but the hub and ntfy (the wall + the pager stay up)
     5.3  ntfy        kopia-backup-ntfy: stop -> snapshot -> its own trap restarts it
     5.4  backup all  every other kopia job, 1-min stagger, WAIT for all
-    5.5  forgepi     SKIPPED in v1 — same reason as 5.1
+    5.5  forgepi     no wave — same lane as 5.1; its switch restarts the forge mid-ladder,
+                     priced in (hosts need the forge again only at the resume tail)
     5.6  nas         reboot -> back on the staged generation, pool ONLINE
     5.7  kopia       reboot -> back on the staged generation, pool ONLINE
     5.8  msa2        reboots itself; the resume tail picks up at boot
-    6    resume      finalize -> pods autostart -> Gatus drains green -> receipt
+    6    resume      poke deploy-pull estate-wide -> finalize -> pods autostart ->
+                     Gatus drains green -> receipt (incl. every sibling's outcome)
 
 Every exit path writes WHICH point it exited at and why into the state file (the
 CLAUDE.md which-exit rule) — hoststats relays that file to the hub, and the unit's own
@@ -85,6 +97,35 @@ KOPIA_ADDR = urllib.parse.urlparse(KOPIA_SERVER).hostname or "100.94.4.51"
 DEPLOY_STATE_DIR = os.environ.get("DEPLOY_STATE_DIR", "/var/lib/manamesh/state")
 GATUS_API = os.environ.get("GATUS_API", "http://100.94.131.135:8080/api/v1")
 
+# --- the four-repo resolve (MR 4): the standalone boxes' repos ride the same press ---
+# Each sibling entry (baked by hosts/msa2/update-press.nix): name, api (WHICH GitLab —
+# two exist, and the host is set per repo, never trusted from a default), project,
+# repo_url, token_file, workdir, update_inputs ([] = all; Pi repos name ["nixpkgs"]
+# only — vendor + sops-nix moves stay deliberate manual MRs: a vendor bump changes the
+# kernel, and 5.1/5.5's reboot half does not exist yet), probe_attr (non-null = run the
+# alignment probe before opening an MR — the Pi substitute-only gate run msa2-side).
+SIBLINGS = json.loads(os.environ["SIBLINGS"]) if os.environ.get("SIBLINGS") else []
+# The probe's substituter set mirrors what the Pi itself resolves against: the vendor
+# cachix (each Pi flake's nixConfig) + harmonia (msa2's store served whole — anything
+# already in msa2's store is by definition fetchable by the Pi, so a probe run here is
+# a faithful upper bound on what the Pi would have to build).
+PI_SUBSTITUTERS = os.environ.get(
+    "PI_SUBSTITUTERS",
+    "https://nixos-raspberrypi.cachix.org http://nixcache.manamesh.org:5000")
+PI_TRUSTED_KEYS = os.environ.get(
+    "PI_TRUSTED_KEYS",
+    "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI= "
+    "nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=")
+# The gate's count backstop, kept numerically in lockstep with both Pi repos'
+# modules/self-update.nix (500 since 2026-08-18: every rev move rehashes all glue).
+PI_BACKSTOP = 500
+# Point 6's estate-wide deploy-pull poke (zero capability: subscribers only ever
+# `systemctl start` their own pull): clears any deploy-pull unit that 502-failed
+# against forgepi's mid-ladder forge restart, and accelerates nas/kopia's
+# staged->applied bookkeeping (measured 2026-08-18 23:01Z).
+DEPLOY_POKE_TOPIC = os.environ.get("DEPLOY_POKE_TOPIC",
+                                   "https://ntfy.manamesh.org/manamesh-deploy")
+
 GATE_POLL_S, GATE_MAX_S = 20, 45 * 60
 DEPLOY_POLL_S, DEPLOY_MAX_S = 15, 20 * 60
 STAGE_POLL_S, STAGE_MAX_S = 30, 60 * 60
@@ -96,7 +137,7 @@ RESUME_GATUS_MAX_S = 30 * 60
 
 _state = {"schema": "update-press/v1", "started": None, "updated": None,
           "point": None, "points": {}, "verdict": None, "detail": "", "mr": None,
-          "landed": None}
+          "landed": None, "siblings": {}}
 
 
 def _now() -> str:
@@ -130,9 +171,13 @@ def ntfy(msg: str):
         _state["points"]["ntfy-miss"] = "%s: %s" % (type(e).__name__, e)
 
 
-def _api(path: str, token: str, data: dict | None = None, method: str | None = None):
+def _api(path: str, token: str, data: dict | None = None, method: str | None = None,
+         base: str | None = None, project: str | None = None):
+    """One GitLab API call. base/project default to the forge + manamesh; sibling
+    repos pass their own (TWO GitLabs exist — the host is explicit per call, never
+    a trusted default: the glab-host lesson, CLAUDE.md)."""
     url = "%s/api/v4/projects/%s%s" % (
-        FORGE_URL, urllib.parse.quote(PROJECT, safe=""), path)
+        base or FORGE_URL, urllib.parse.quote(project or PROJECT, safe=""), path)
     req = urllib.request.Request(
         url,
         data=json.dumps(data).encode() if data is not None else None,
@@ -143,8 +188,9 @@ def _api(path: str, token: str, data: dict | None = None, method: str | None = N
             body = r.read().decode()
     except urllib.error.HTTPError as e:
         # [[pin-bot-mr-race]]'s lesson, kept: say what the server actually said.
-        sys.stderr.write("forge %s %s -> %d: %s\n"
-                         % (method or "GET", path, e.code, e.read().decode()[:800]))
+        sys.stderr.write("%s %s %s -> %d: %s\n"
+                         % (base or FORGE_URL, method or "GET", path, e.code,
+                            e.read().decode()[:800]))
         raise
     return json.loads(body) if body else {}
 
@@ -183,6 +229,16 @@ def preflight(token: str):
         _api("", token)  # project GET: proves forge reachability AND the credential
     except Exception as e:  # noqa: BLE001 — any failure here is the same verdict
         red("0-preflight", "forge unreachable or token rejected (%s)" % e, cancelled=True)
+    # The sibling credentials get the same proof BEFORE anything is touched — a press
+    # that would resolve manamesh and then die on a sibling's token at point 2 leaves
+    # half a resolve behind; all-or-nothing at point 0 keeps the cancel free.
+    for repo in SIBLINGS:
+        t = read_token(repo["token_file"], repo["name"])
+        try:
+            _api("", t, base=repo["api"], project=repo["project"])
+        except Exception as e:  # noqa: BLE001 — same verdict
+            red("0-preflight", "%s unreachable or token rejected on %s (%s)"
+                % (repo["name"], repo["api"], e), cancelled=True)
 
 
 # --- point 2 ---------------------------------------------------------------------
@@ -214,19 +270,21 @@ def prefetch_pins() -> list[str]:
     return []
 
 
-def lock_moved() -> bool:
+def lock_moved(cwd: str | None = None) -> bool:
     return subprocess.run(["git", "diff", "--quiet", "--", "flake.lock"],
-                          cwd=WORK_DIR).returncode != 0
+                          cwd=cwd or WORK_DIR).returncode != 0
 
 
-def open_or_refresh_mr(token: str, title: str, body: str):
+def open_or_refresh_mr(token: str, title: str, body: str,
+                       base: str | None = None, project: str | None = None):
     q = urllib.parse.urlencode({"source_branch": BRANCH, "target_branch": "main",
                                 "state": "opened"})
-    existing = _api("/merge_requests?%s" % q, token)
+    existing = _api("/merge_requests?%s" % q, token, base=base, project=project)
     if existing:
         iid = existing[0]["iid"]
         _api("/merge_requests/%d" % iid, token,
-             data={"title": title, "description": body}, method="PUT")
+             data={"title": title, "description": body}, method="PUT",
+             base=base, project=project)
         return iid, existing[0]["web_url"], "refreshed"
     payload = {"source_branch": BRANCH, "target_branch": "main", "title": title,
                "description": body, "remove_source_branch": True}
@@ -234,7 +292,8 @@ def open_or_refresh_mr(token: str, title: str, body: str):
     # the push. Retry the RACE only — a 401 must fail on the first attempt, loudly.
     for attempt in range(4):
         try:
-            mr = _api("/merge_requests", token, data=payload, method="POST")
+            mr = _api("/merge_requests", token, data=payload, method="POST",
+                      base=base, project=project)
             return mr["iid"], mr["web_url"], "opened"
         except urllib.error.HTTPError as e:
             if e.code != 400 or attempt == 3:
@@ -242,23 +301,227 @@ def open_or_refresh_mr(token: str, title: str, body: str):
             time.sleep(2 * (attempt + 1))
 
 
+# --- point 2, the sibling half (MR 4): resolve nixci/wallpi/forgepi ---------------
+
+def _cred_helper(token_file: str) -> str:
+    """Lazy credential helper (the deploy-pull / Pi self-update idiom, per-invocation
+    -c form): git expands $(cat …) itself, so only the PATH appears in argv."""
+    return ("!f() { echo \"username=update-press\"; "
+            "echo \"password=$(cat %s)\"; }; f" % token_file)
+
+
+def _sib_git(repo: dict, *args, cred: bool = False, cwd=None):
+    cmd = ["git"]
+    if cred:
+        cmd += ["-c", "credential.helper=%s" % _cred_helper(repo["token_file"])]
+    subprocess.run(cmd + list(args), check=True, cwd=cwd or repo["workdir"])
+
+
+def ensure_sibling_workspace(repo: dict):
+    wd = repo["workdir"]
+    if not os.path.isdir(os.path.join(wd, ".git")):
+        os.makedirs(os.path.dirname(wd), exist_ok=True)
+        _sib_git(repo, "clone", "--branch", "main", repo["repo_url"], wd,
+                 cred=True, cwd="/")
+    _sib_git(repo, "remote", "set-url", "origin", repo["repo_url"])
+    _sib_git(repo, "fetch", "origin", "main", cred=True)
+    _sib_git(repo, "checkout", "-B", BRANCH, "origin/main")
+
+
+def classify_plan(plan: str) -> tuple:
+    """Pure (self-tested) mirror of the Pi substitute-only gate — regexes verbatim
+    from both Pi repos' modules/self-update.nix, PLUS the 500 backstop. Returns
+    ('aligned', detail) or ('hold', reason). Anything only the 'will be built'
+    section shows counts; fetched paths are the cache doing its job."""
+    if re.search(r"^error:", plan, re.M):
+        tail = [ln for ln in plan.strip().splitlines() if ln.strip()][-1]
+        return ("hold", "dry-run/eval failed: %s" % tail[:300])
+    lines, in_build = [], False
+    for ln in plan.splitlines():
+        if "will be built" in ln:
+            in_build = True
+            continue
+        if "will be fetched" in ln:
+            break
+        if in_build:
+            lines.append(ln)
+    tobuild = sum(1 for ln in lines if ".drv" in ln)
+    heavy_re = re.compile(
+        r"gcc-[0-9]|binutils|llvm|clang-|rustc|glibc-[0-9]|mesa-[0-9]|chromium|webkit"
+        r"|electron|nodejs|qemu|ffmpeg|openssl-[0-9]|systemd-[0-9]|linux-firmware"
+        r"|raspberrypi-firmware|raspberrypifw")
+    kernel_glue_re = re.compile(r"initrd|-modules|linux-headers|util-linux|linux-pam")
+    heavy = [ln.strip() for ln in lines
+             if heavy_re.search(ln)
+             or ("linux" in ln and not kernel_glue_re.search(ln))]
+    if heavy:
+        return ("hold", "HEAVY would build on the Pi (vendor-cachix miss, ADR-0074 "
+                "decision 5 — hold, do not open the MR): %s"
+                % "; ".join(sorted(heavy)[:5]))
+    if tobuild > PI_BACKSTOP:
+        return ("hold", "%d drvs would build locally (backstop %d) — not a rev-bump "
+                "shape, hold" % (tobuild, PI_BACKSTOP))
+    return ("aligned", "%d glue drvs build on the Pi" % tobuild)
+
+
+def probe_pi(repo: dict) -> tuple:
+    """The alignment probe: the Pi's own gate dry-run, run msa2-side BEFORE the MR
+    exists. The kernel-narinfo proxy was measured TOO NARROW 2026-08-18 (the offender
+    was rustc, not linux-*) — so this runs the full gate contract instead."""
+    try:
+        p = subprocess.run(
+            ["nix", "build", "--dry-run",
+             "--extra-substituters", PI_SUBSTITUTERS,
+             "--extra-trusted-public-keys", PI_TRUSTED_KEYS,
+             "--option", "connect-timeout", "5",
+             "%s#nixosConfigurations.%s.config.system.build.toplevel"
+             % (repo["workdir"], repo["probe_attr"])],
+            capture_output=True, text=True, timeout=20 * 60)
+    except subprocess.TimeoutExpired:
+        return ("hold", "alignment probe timed out after 20 min")
+    return classify_plan((p.stdout or "") + (p.stderr or ""))
+
+
+def resolve_siblings() -> list:
+    """Point 2 for the standalone boxes: update each sibling's lock in its own
+    workspace, probe Pi alignment, and record one outcome per repo — every exit
+    named (the which-exit rule): 'ready' | 'noop' | 'held'."""
+    for repo in SIBLINGS:
+        name = repo["name"]
+        write_state("2-resolve", "%s: nix flake update %s"
+                    % (name, " ".join(repo["update_inputs"]) or "(all inputs)"))
+        ensure_sibling_workspace(repo)
+        p = subprocess.run(["nix", "flake", "update"] + repo["update_inputs"],
+                           capture_output=True, text=True, cwd=repo["workdir"])
+        if p.returncode != 0:
+            red("2-resolve", "%s: `nix flake update` failed (rc=%d): %s"
+                % (name, p.returncode, (p.stderr or p.stdout)[-400:]))
+        repo["summary"] = (p.stderr.strip() or p.stdout.strip())
+        if not lock_moved(repo["workdir"]):
+            repo["outcome"], repo["detail"] = "noop", "lock already current"
+        elif repo.get("probe_attr"):
+            verdict, detail = probe_pi(repo)
+            if verdict == "aligned":
+                repo["outcome"], repo["detail"] = "ready", detail
+            else:
+                repo["outcome"], repo["detail"] = "held", detail
+        else:
+            repo["outcome"], repo["detail"] = "ready", "no probe (x86_64, Hydra-cached)"
+        _state["siblings"][name] = {"outcome": repo["outcome"],
+                                    "detail": repo["detail"]}
+        write_state("2-resolve", "%s: %s — %s" % (name, repo["outcome"], repo["detail"]))
+    return SIBLINGS
+
+
+def open_sibling_mrs(ready: list) -> list:
+    """Push each ready sibling's branch and open/refresh its MR. Returns gate
+    entries for watch_gates."""
+    gates = []
+    for repo in ready:
+        token = read_token(repo["token_file"], repo["name"])
+        title = title_for(repo["summary"])
+        body = "\n".join([
+            "One-press update — the four-repo resolve ([[update-one-press]] MR 4, "
+            "point 2). Opened by `manamesh-update.service` on msa2.",
+            "", "```", repo["summary"], "```", "",
+            ("Alignment probe: %s. Vendor (nixos-raspberrypi) + sops-nix moves stay "
+             "deliberate manual MRs (a vendor bump changes the kernel; the reboot "
+             "half of 5.1/5.5 is not built)." % repo["detail"])
+            if repo.get("probe_attr") else
+            "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the "
+            "toplevel; its ungated q15 self-update is the recorded accepted risk).",
+        ])
+        _sib_git(repo, "config", "user.name", "manamesh update-press")
+        _sib_git(repo, "config", "user.email", "update-press@manamesh.org")
+        _sib_git(repo, "commit", "-m", title, "--", "flake.lock")
+        _sib_git(repo, "push", "-f", "origin", BRANCH, cred=True)
+        iid, url, verb = open_or_refresh_mr(token, title, body,
+                                            base=repo["api"], project=repo["project"])
+        _state["siblings"][repo["name"]]["mr"] = url
+        write_state("2-resolve", "%s: %s %s" % (repo["name"], verb, url))
+        gates.append({"name": repo["name"], "token": token, "iid": iid,
+                      "base": repo["api"], "project": repo["project"],
+                      "title": title, "repo": repo})
+    return gates
+
+
+def merge_siblings(gates: list, shas: dict):
+    """Point 4's sibling half — runs only after the wave hosts hold the manamesh
+    landing (see the sequence note: forgepi's convergence restarts the forge).
+    No stage-only marker: each box converges through its own lane, and the merge
+    itself fires that repo's webhooks (poke + builder summon) — nothing to start."""
+    for g in gates:
+        if g["name"] == "manamesh":
+            continue
+        landed = merge(g["token"], g["iid"], shas[g["name"]], g["title"],
+                       base=g["base"], project=g["project"], marker=False)
+        _state["siblings"][g["name"]]["landed"] = landed
+        _state["siblings"][g["name"]]["outcome"] = "merged"
+        write_state("4-siblings", "%s merged %s — converging via its own lane"
+                    % (g["name"], landed[:8]))
+
+
+def sib_note(name: str) -> str:
+    s = (_state.get("siblings") or {}).get(name) or {}
+    if s.get("outcome") == "merged":
+        return ("its MR is merged + webhook-poked; it converges through its own "
+                "substitute-only gate")
+    return "no %s landing this run (%s)" % (name, s.get("outcome", "none"))
+
+
+def sibling_summary() -> str:
+    sib = _state.get("siblings") or {}
+    if not sib:
+        return "siblings: none configured"
+    return "siblings: " + "; ".join(
+        "%s %s%s" % (n, s.get("outcome", "?"),
+                     " (%s)" % s["detail"] if s.get("outcome") in ("held", "noop")
+                     and s.get("detail") else
+                     " %s" % s["landed"][:8] if s.get("landed") else "")
+        for n, s in sorted(sib.items()))
+
+
+def read_token(path: str, name: str) -> str:
+    try:
+        return open(path).read().strip()
+    except OSError:
+        red("0-preflight", "%s token file %s unreadable — mint it first (see "
+            "hosts/msa2/update-press.nix)" % (name, path), cancelled=True)
+
+
 # --- points 3 + 4 ----------------------------------------------------------------
 
-def watch_gate(token: str, iid: int) -> str:
-    """Poll the MR's head pipeline to a verdict. Returns the MR head sha on green."""
+def watch_gates(gates: list) -> dict:
+    """Poll every open MR's head pipeline to a verdict in ONE loop (pipelines run
+    concurrently on the runners — serial watching would stack their runtimes).
+    Returns {name: head_sha} once ALL are green. ANY red cancels the run with the
+    repo named, every MR left open for inspection (the failure states are
+    enumerated — the timeout is only the hang backstop)."""
     deadline = time.monotonic() + GATE_MAX_S
+    shas: dict = {}
     while time.monotonic() < deadline:
-        mr = _api("/merge_requests/%d" % iid, token)
-        pipe = mr.get("head_pipeline") or {}
-        status = pipe.get("status", "created")
-        write_state("3-gate", "pipeline %s (%s)" % (status, pipe.get("web_url", "queued")))
-        if status == "success":
-            return mr["sha"]
-        if status in ("failed", "canceled", "skipped"):
-            red("3-gate", "gate %s — MR left open for inspection: %s"
-                % (status, mr["web_url"]))
+        waiting = []
+        for g in gates:
+            if g["name"] in shas:
+                continue
+            mr = _api("/merge_requests/%d" % g["iid"], g["token"],
+                      base=g.get("base"), project=g.get("project"))
+            pipe = mr.get("head_pipeline") or {}
+            status = pipe.get("status", "created")
+            if status == "success":
+                shas[g["name"]] = mr["sha"]
+            elif status in ("failed", "canceled", "skipped"):
+                red("3-gate", "%s gate %s — every MR left open for inspection: %s"
+                    % (g["name"], status, mr["web_url"]))
+            else:
+                waiting.append("%s %s" % (g["name"], status))
+        if not waiting:
+            return shas
+        write_state("3-gate", "; ".join(waiting))
         time.sleep(GATE_POLL_S)
-    red("3-gate", "gate did not conclude within %d min" % (GATE_MAX_S // 60))
+    red("3-gate", "gate(s) did not conclude within %d min: %s"
+        % (GATE_MAX_S // 60, "; ".join(sorted(set(g["name"] for g in gates)
+                                              - set(shas)))))
 
 
 def squash_message(title: str) -> str:
@@ -268,20 +531,29 @@ def squash_message(title: str) -> str:
     return "%s\n\n%s\n" % (title, PRESS_MARKER)
 
 
-def merge(token: str, iid: int, head_sha: str, title: str) -> str:
+def merge(token: str, iid: int, head_sha: str, title: str,
+          base: str | None = None, project: str | None = None,
+          marker: bool = True) -> str:
     """sha-pinned squash merge (race-safe against a moved branch — the CLAUDE.md
-    lesson). Retries ONLY GitLab's not-yet-mergeable 405/406 window."""
+    lesson). Retries ONLY GitLab's not-yet-mergeable 405/406 window. marker=False
+    for sibling repos: their landings live-switch through their own lanes, so a
+    stage-only marker there would be a lie nothing reads. Note msa2's GitLab tips
+    main with a MERGE COMMIT wrapping the squash (merge_method=merge on forgepi;
+    nixci is ff) — the returned sha is squash-first, and nothing downstream keys
+    a sibling tip on it."""
     payload = {"sha": head_sha, "squash": True, "should_remove_source_branch": True,
-               "squash_commit_message": squash_message(title)}
+               "squash_commit_message": squash_message(title) if marker
+               else title + "\n"}
     for attempt in range(5):
         try:
-            _api("/merge_requests/%d/merge" % iid, token, data=payload, method="PUT")
+            _api("/merge_requests/%d/merge" % iid, token, data=payload, method="PUT",
+                 base=base, project=project)
             break
         except urllib.error.HTTPError as e:
             if e.code not in (405, 406) or attempt == 4:
                 raise
             time.sleep(10)
-    mr = _api("/merge_requests/%d" % iid, token)
+    mr = _api("/merge_requests/%d" % iid, token, base=base, project=project)
     return mr.get("squash_commit_sha") or mr.get("merge_commit_sha") or ""
 
 
@@ -512,25 +784,30 @@ def wave(point: str, host: str, addr: str, want_top: str):
         "needed" % (host, WAVE_MAX_S // 60))
 
 
-def orchestrate(landed: str, expect_stage: bool = True):
+def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     """Points 5.1-5.8. Serial, every step named in state (hoststats relays it),
-    ntfy at the moments the wall cannot show."""
+    ntfy at the moments the wall cannot show. after_staged: the sibling merges
+    (point 4's second half) — deliberately AFTER the wave hosts hold the manamesh
+    landing, so forgepi's forge-restarting convergence cannot race their pull."""
     for u in ("manamesh-pod-hub.service", "manamesh-pod-ntfy.service"):
         if u in POD_STOP_UNITS:
             red("5-config", "%s is in POD_STOP_UNITS — the eval-side exclusion "
                 "broke; refusing to run the ladder" % u)
     staged_top = wait_staged(landed, expect_stage)
+    if after_staged:
+        after_staged()
     ntfy("update run: %s staged on msa2+nas+kopia, nothing activated. Starting the "
          "ladder: pods stop, backups, reboot waves. Gatus red storm expected and "
-         "accepted (no mute — Daniel 2026-08-18)." % landed[:8])
-    write_state("5.1-wallpi", "SKIPPED — harmonia holds no wallpi artifacts yet, a "
-                "poke would mean a Pi compiling ([[pi-nixcache-consumers]]); v1 waves "
-                "are nas/kopia/msa2")
+         "accepted (no mute — Daniel 2026-08-18). %s"
+         % (landed[:8], sibling_summary()))
+    write_state("5.1-wallpi", "no wave — %s; the reboot half is deliberately not "
+                "built ([[boot-counting]])" % sib_note("wallpi"))
     stop_pods()
     ntfy_backup()
     backup_all()
-    write_state("5.5-forgepi", "SKIPPED — same reason as 5.1 (forgepi is aarch64; "
-                "its artifacts are not in harmonia)")
+    write_state("5.5-forgepi", "no wave — %s; its switch restarts the forge (~15 "
+                "min), priced in: hosts touch the forge again only at the resume "
+                "tail" % sib_note("forgepi"))
     wave("5.6-nas", "nas", NAS_ADDR, staged_top["nas"])
     wave("5.7-kopia", "kopia", KOPIA_ADDR, staged_top["kopia"])
     mode, _ = staged_verdict(local_deploy_state(), landed)
@@ -593,6 +870,15 @@ def resume():
             "investigate before pressing again" % st["point"])
     landed = st.get("landed") or ""
     write_state("6-finalize", "msa2 back — poking deploy-pull to finalize %s" % landed[:8])
+    # Estate-wide deploy-pull poke (best-effort, zero capability — subscribers only
+    # ever `systemctl start` their own pull): clears any pull unit that 502-failed
+    # against forgepi's mid-ladder forge restart, and accelerates nas/kopia's
+    # staged->applied bookkeeping flip (measured 2026-08-18 23:01Z).
+    try:
+        urllib.request.urlopen(urllib.request.Request(
+            DEPLOY_POKE_TOPIC, data=b"go", method="POST"), timeout=15).read()
+    except Exception as e:  # noqa: BLE001 — best-effort; the miss is recorded
+        _state["points"]["deploy-poke-miss"] = "%s: %s" % (type(e).__name__, e)
     deadline = time.monotonic() + RESUME_FINALIZE_MAX_S
     while time.monotonic() < deadline:
         _sctl("start", "manamesh-deploy-pull.service")  # blocks through the apply
@@ -633,9 +919,11 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
-    write_state("6-done", "estate green — run complete", verdict="green")
+    write_state("6-done", "estate green — run complete. %s" % sibling_summary(),
+                verdict="green")
     ntfy("update COMPLETE: %s activated estate-wide — backups taken, nas/kopia/msa2 "
-         "rebooted, pods up, Gatus green. %s" % (landed[:8], st.get("mr") or ""))
+         "rebooted, pods up, Gatus green. %s. %s"
+         % (landed[:8], sibling_summary(), st.get("mr") or ""))
 
 
 # --- self-test -------------------------------------------------------------------
@@ -746,6 +1034,66 @@ def _self_test():
     check("squash message carries the marker as its own line",
           PRESS_MARKER in sent.get("squash_commit_message", "").splitlines(), True)
 
+    # The sibling merge must NOT carry the stage-only marker (nothing reads it in a
+    # sibling repo — a marker there would claim a staging that never happens), and it
+    # must hit the SIBLING's GitLab, not the forge (two GitLabs exist).
+    sent.clear()
+    urls = []
+
+    def _capture2(req, *a, **k):
+        urls.append(req.full_url)
+        if req.get_method() == "PUT":
+            sent.update(json.loads(req.data.decode()))
+        return _Body({"iid": 3, "squash_commit_sha": "q" * 40})
+
+    urllib.request.urlopen = _capture2
+    try:
+        merge("tok", 3, "h" * 40, "press: flake.lock — nixpkgs",
+              base="https://gitlab.manamesh.org", project="manamesh/nixci",
+              marker=False)
+    finally:
+        urllib.request.urlopen = real_urlopen
+    check("sibling merge carries NO marker",
+          PRESS_MARKER in sent.get("squash_commit_message", ""), False)
+    check("sibling merge still sha-pinned + squashed",
+          (sent.get("sha"), sent.get("squash")), ("h" * 40, True))
+    check("sibling calls hit the sibling's OWN GitLab",
+          all(u.startswith("https://gitlab.manamesh.org/api/v4/projects/"
+                           "manamesh%2Fnixci/") for u in urls) and len(urls) == 2,
+          True)
+
+    # The alignment probe's classifier — the Pi substitute-only gate's contract,
+    # mirrored (both Pi repos' modules/self-update.nix). The heavy case is the
+    # MEASURED one: rustc-1.95.0 at the misaligned rev c69ae8fb, 2026-08-18 — the
+    # kernel-narinfo proxy would have missed it. Assembly glue (initrd/modules)
+    # must NOT trip the kernel-class check (wallpi's maiden-run lesson), and
+    # fetched paths never count — only 'will be built'.
+    aligned_plan = ("these 3 derivations will be built:\n"
+                    "  /nix/store/aa-initrd-linux-rpi-6.12.drv\n"
+                    "  /nix/store/bb-wallpi-modules-shrunk.drv\n"
+                    "  /nix/store/cc-etc.drv\n"
+                    "these 2 paths will be fetched (0.1 MiB download):\n"
+                    "  /nix/store/dd-rustc-1.95.0\n")
+    check("probe: glue-only plan is aligned (fetched rustc ignored)",
+          classify_plan(aligned_plan), ("aligned", "3 glue drvs build on the Pi"))
+    heavy_plan = ("these 2 derivations will be built:\n"
+                  "  /nix/store/ee-rustc-1.95.0.drv\n"
+                  "  /nix/store/cc-etc.drv\n")
+    check("probe: built rustc is a hold",
+          classify_plan(heavy_plan)[0] == "hold"
+          and "rustc" in classify_plan(heavy_plan)[1], True)
+    kernel_plan = ("these 1 derivations will be built:\n"
+                   "  /nix/store/ff-linux-config-6.18.34.drv\n")
+    check("probe: kernel-class build is a hold",
+          classify_plan(kernel_plan)[0], "hold")
+    big_plan = ("these 501 derivations will be built:\n"
+                + "".join("  /nix/store/x%d-etc.drv\n" % i for i in range(501)))
+    check("probe: %d drvs trips the backstop" % 501,
+          classify_plan(big_plan)[0] == "hold"
+          and "backstop" in classify_plan(big_plan)[1], True)
+    check("probe: eval error is a hold",
+          classify_plan("error: attribute 'foo' missing\n")[0], "hold")
+
     # The reboot lane's status contract (modules/reboot-trigger.nix).
     check("parse_status", parse_status(
         "booted=/nix/store/aaa\nstaged=abc123\nstaged_top=/nix/store/bbb\n"
@@ -778,12 +1126,13 @@ def _self_test():
           resume_action({"point": "5.4-backup-all", "verdict": None}), "died")
 
     if fails:
-        print("update-press self-test: FAILED %d of 17" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 25" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 17/17 — title parsing, error-body surfacing, "
-          "no-retry-on-401, sha-pinned squash merge + stage-only marker, status "
+    print("update-press self-test: 25/25 — title parsing, error-body surfacing, "
+          "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
+          "merge (marker-less, own GitLab), alignment-probe classifier, status "
           "parsing, staged verdicts, resume routing")
 
 
@@ -821,63 +1170,106 @@ def main():
     pins = prefetch_pins()
     print("[update-press] prefetch: %d pullImage argument sets declared "
           "(grows as services migrate — ADR-0075)" % len(pins))
+    manamesh_moved = lock_moved() or bool(pins)
 
-    if not lock_moved() and not pins:
+    if dry:
+        # Dry run stays manamesh-only: sibling workspaces + credentials live on msa2.
+        if manamesh_moved:
+            print("update-press (dry-run): would open/refresh %s as %r"
+                  % (BRANCH, title_for(summary)))
+            subprocess.run(["git", "--no-pager", "diff", "--stat", "--",
+                            "flake.lock"], cwd=WORK_DIR)
+        else:
+            print("update-press (dry-run): manamesh lock current, 0 pins")
+        print("update-press (dry-run): %d sibling repo(s) configured — resolved "
+              "only in a real run" % len(SIBLINGS))
+        return
+
+    siblings = resolve_siblings()
+    ready = [r for r in siblings if r["outcome"] == "ready"]
+
+    if not manamesh_moved and not ready:
         # Standing debt: an earlier run landed a press commit and stopped before its
         # ladder (or a marker landing is otherwise staged un-activated). A press's job
         # is "the estate has TAKEN the update", so finish it: run the ladder against
         # the current tip instead of declaring a hollow green (2026-08-18, the
         # second press's false red left exactly this state behind).
-        tip = ""
-        if not dry:
-            tip = subprocess.run(["git", "rev-parse", "origin/main"],
-                                 capture_output=True, text=True,
-                                 cwd=WORK_DIR).stdout.strip()
+        tip = subprocess.run(["git", "rev-parse", "origin/main"],
+                             capture_output=True, text=True,
+                             cwd=WORK_DIR).stdout.strip()
         if tip and local_deploy_state().get("staged") == tip:
             _state["landed"] = tip
             write_state("2-resolve", "nothing new to update — but %s is staged "
                         "un-activated; running the ladder to finish it" % tip[:8])
             orchestrate(tip, expect_stage=False)
             return
-        write_state("2-resolve", "nothing to update — no-op press", verdict="green")
-        ntfy("update press: nothing to update (flake inputs current, 0 pins declared)")
+        write_state("2-resolve", "nothing to update — no-op press. %s"
+                    % sibling_summary(), verdict="green")
+        ntfy("update press: nothing to update (flake inputs current, 0 pins "
+             "declared). %s" % sibling_summary())
         return
 
-    title = title_for(summary)
-    if dry:
-        print("update-press (dry-run): would open/refresh %s as %r" % (BRANCH, title))
-        subprocess.run(["git", "--no-pager", "diff", "--stat", "--", "flake.lock"],
-                       cwd=WORK_DIR)
+    gates = []
+    title = ""
+    if manamesh_moved:
+        title = title_for(summary)
+        body = "\n".join([
+            "One-press update, points 2–4 of the sequence ([[update-one-press]] — "
+            "every MR in the arc claims its points). Opened by "
+            "`manamesh-update.service` on msa2.",
+            "", "```", summary, "```", "",
+            "Scope: flake inputs + declared `pullImage` sets (0 today; the press "
+            "never writes compose lines, ADR-0075). The squash commit carries the "
+            "stage-only marker: hosts STAGE this landing (`boot`, nothing activates) "
+            "and the press's ladder (backups, then reboot waves nas→kopia→msa2) "
+            "activates it. " + sibling_summary() + ".",
+        ])
+        _git("config", "user.name", "manamesh update-press")
+        _git("config", "user.email", "update-press@manamesh.org")
+        _git("commit", "-m", title, "--", "flake.lock")
+        _git("push", "-f", "origin", BRANCH)
+        iid, url, verb = open_or_refresh_mr(token, title, body)
+        _state["mr"] = url
+        write_state("2-resolve", "%s %s" % (verb, url))
+        gates.append({"name": "manamesh", "token": token, "iid": iid,
+                      "base": None, "project": None, "title": title})
+    gates += open_sibling_mrs(ready)
+
+    shas = watch_gates(gates)
+
+    if not manamesh_moved:
+        # Sibling-only press: nothing lands on the wave hosts, so no marker, no
+        # backups, no reboots — merge the siblings and let their own lanes converge.
+        # A parked staged landing from an earlier run still gets its ladder.
+        merge_siblings(gates, shas)
+        tip = subprocess.run(["git", "rev-parse", "origin/main"],
+                             capture_output=True, text=True,
+                             cwd=WORK_DIR).stdout.strip()
+        if tip and local_deploy_state().get("staged") == tip:
+            _state["landed"] = tip
+            write_state("4-siblings", "sibling MRs merged; %s is also staged "
+                        "un-activated — running the ladder to finish it" % tip[:8])
+            orchestrate(tip, expect_stage=False)
+            return
+        write_state("4-siblings", "sibling landings merged — each converges via its "
+                    "own lane; nothing to stage on the wave hosts. %s"
+                    % sibling_summary(), verdict="green")
+        ntfy("update press: sibling-only run complete — %s. Boxes converge via "
+             "poke/timer (nixci ≤15 min; Pis gate-then-switch)." % sibling_summary())
         return
 
-    body = "\n".join([
-        "One-press update, points 2–4 of the sequence ([[update-one-press]] — every MR "
-        "in the arc claims its points). Opened by `manamesh-update.service` on msa2.",
-        "", "```", summary, "```", "",
-        "v1 scope: flake inputs only — 0 `pullImage` sets are declared yet, and the "
-        "press never writes compose lines (ADR-0075). The squash commit carries the "
-        "stage-only marker: hosts STAGE this landing (`boot`, nothing activates) and "
-        "the press's ladder (backups, then reboot waves nas→kopia→msa2) activates it.",
-    ])
-    _git("config", "user.name", "manamesh update-press")
-    _git("config", "user.email", "update-press@manamesh.org")
-    _git("commit", "-m", title, "--", "flake.lock")
-    _git("push", "-f", "origin", BRANCH)
-
-    iid, url, verb = open_or_refresh_mr(token, title, body)
-    _state["mr"] = url
-    write_state("2-resolve", "%s %s" % (verb, url))
-
-    head_sha = watch_gate(token, iid)
-    write_state("4-merge", "gate green — merging %s" % head_sha[:8])
-    landed = merge(token, iid, head_sha, title)
+    write_state("4-merge", "gate green — merging %s" % shas["manamesh"][:8])
+    landed = merge(token, next(g["iid"] for g in gates if g["name"] == "manamesh"),
+                   shas["manamesh"], title)
     _state["landed"] = landed
     watch_deploy(token, landed)
 
     write_state("4-merge", "landed %s, deploy advanced — hosts STAGE it (stage-only "
                 "marker; nothing activates before the backups)" % landed[:8])
-    orchestrate(landed)  # points 5.1-5.8; ends in msa2's own reboot — the resume
-    #                      tail (--resume, at boot) finishes point 6 and the receipt
+    # Points 5.1-5.8; the sibling merges ride after_staged (point 4's second half —
+    # see merge_siblings). Ends in msa2's own reboot; the resume tail (--resume, at
+    # boot) finishes point 6 and the receipt.
+    orchestrate(landed, after_staged=lambda: merge_siblings(gates, shas))
 
 
 if __name__ == "__main__":
