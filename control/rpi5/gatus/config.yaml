@@ -690,55 +690,40 @@ external-endpoints:
   # estate), token expiry in advance, and a runner that is alive and authenticated but wedged
   # mid-poll.
   #
-  # ⭐ HOURLY, NOT 5-MINUTELY, AND THE INTERVAL BELOW IS WHY. Read the wallpi retirement note
-  # directly below this: a red anywhere in this file is an estate-green veto — the retired
-  # update train's §1 walked every endpoint's `results` (never `alerts`) and parked on the
-  # first red, and the one-press update job's "estate green" precondition re-instates exactly
-  # that read (ADR-0073, docs/tasks/update-one-press.md). Unlike wallpi's, this tile's veto is
-  # LEGITIMATE — if the runner is down nothing can be validated, so parking is the correct
-  # behaviour, not collateral damage. And unlike wallpi's it can LIFT: wallpi was powered
-  # off nightly, so its tile froze at its last state and a dark box could never push the green
-  # that would clear it. nixci is always-on and pushes hourly, so it self-clears on recovery.
-  # The deliberate cost, stated rather than discovered later: detection takes up to ~1h, and a
-  # transient red takes up to ~1h to clear. A 5-minute probe would park the estate on noise.
-  # ⭐ A slow probe also needs scaled ALERT thresholds, or the page lands hours after the park —
-  # see the block immediately below, which is where that nearly went wrong.
-  #
-  # 2h15m = one missed push is tolerated, two trip it — the same ratio as the 5m/11m rows above.
-  # ⭐ THE THRESHOLDS BELOW ARE OVERRIDDEN, AND NOT OPTIONALLY. The provider defaults at the top
-  # of this file (ntfy 2 misses, email 4) are tuned for the 5-MINUTE publishers above, where they
-  # mean ~10 min and ~20 min. This publisher pushes HOURLY, so inheriting them would mean ntfy
-  # paging after ~2 h and email after ~4 h. Measured 2026-08-04: a single red push fired NOTHING,
-  # on either channel.
-  # That is the worst possible combination, because an estate-green gate reads `results`, not
-  # alerts (the retired train's §1 did; the one-press job's precondition will). Inherited,
-  # estate updates would stop an hour in and nobody would be told for another two to four.
-  # The page must not lag the park.
-  # So the defaults are scaled by cadence, keeping this file's existing intent — ntfy is the fast
-  # nudge and fires at half email's count, email stays the durable record that rides out one blip:
-  #   ntfy  1 miss  -> pages on the first red: a false PUSH immediately; pure silence at the
-  #                    ticker's first stale tick, ≤2×2h15m ≈ 4.5 h after the last push (the
-  #                    heartbeat mechanism, alerting header — the "~1 h" this line claimed
-  #                    before the 2026-08-13 audit was pre-mechanism arithmetic)
-  #   email 2 misses-> absorbs one hourly blip on PUSHED reds (~2 h of real false pushes; the
-  #                    flappable remote-API predicate is this row's written reason for >1).
-  #                    Under pure silence a count >1 is race-bound and may never fire — ntfy@1
-  #                    is this tile's dead-man channel, email the durable record of push-reds.
-  # Transient API noise is already absorbed one layer down: the publisher retries the GitHub call
-  # (`--retry 2 --retry-delay 5`) before it ever reports a failure.
-  # success-threshold 1 for the same reason — at this cadence, the default 2 would delay the
-  # resolved notice by an hour after the box is demonstrably fine again.
+  # ⭐ 5-MINUTELY SINCE 2026-08-19 (was hourly; re-sized by a measured incident). Read the
+  # wallpi retirement note directly below this: a red anywhere in this file is an estate-green
+  # veto — the retired update train's §1 walked every endpoint's `results` (never `alerts`)
+  # and parked on the first red, and the one-press update job's "estate green" read is exactly
+  # that (ADR-0073, docs/tasks/update-one-press.md). Unlike wallpi's, this tile's veto is
+  # LEGITIMATE — if the runner is down nothing can be validated — and it can LIFT: nixci is
+  # always-on, so it self-clears on recovery.
+  # The hourly cadence's deliberate cost ("detection takes up to ~1h") was priced when this
+  # box was merely a runner host. It is the FORGE GATE runner now — while it is dead, estate
+  # deploys are paused — and the incident that re-sized this row (2026-08-19: a wedged switch
+  # took the box off the mesh ~55 min; this tile stayed green THROUGHOUT; the real leash was
+  # 2h15m + thresholds ≈ 4.5 h to a page) showed that lag no longer matches the blast radius.
+  # The publisher now pushes every 5 min (nixci modules/health-publisher.nix, changed in
+  # lockstep), so this row returns to the 5-minute rows' shape: heartbeat 11m — one missed
+  # push tolerated, two trip it.
+  # Thresholds stay explicit and >1 (NOT msa2's first-red-pages) because this row's predicate
+  # includes a remote-API call — runners/verify against the FORGE — and a forgepi self-update
+  # round takes the forge away for ~4 min ([[forgepi-self-update-round-retry]]): at 5-min
+  # cadence that is one red push per round, which threshold 2 (~10 min) absorbs on both
+  # channels. Pure silence reds the heartbeat at ~11 min and pages at the second miss
+  # (~22 min) — down from 4.5 h. The publisher's own retries (`--retry 2 --retry-delay 5`)
+  # still absorb sub-blip API noise one layer down.
+  # success-threshold 1: the resolved notice must not lag a recovered box.
   - name: nixci
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
-      interval: 2h15m
+      interval: 11m
     alerts:
       - type: email
         failure-threshold: 2
         success-threshold: 1
       - type: ntfy
-        failure-threshold: 1
+        failure-threshold: 2
         success-threshold: 1
 
   # forgepi (2026-08-10) — since the GitHub cutover EVERY estate change ships through this box,
