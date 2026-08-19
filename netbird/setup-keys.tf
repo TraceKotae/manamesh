@@ -134,6 +134,22 @@ resource "netbird_setup_key" "admin_nixmain" {
   ]
 }
 
+# watchpi — the watch-tower's Pi 3 (ADR-0076): mainline NixOS, takes Gatus + the tofu
+# reconciles off githubpi ([[gatus-tofu-to-pi3]]). Same control identity as the rpi5 —
+# frd_me_rpi5 is REUSED so the doubling phase needs zero policy edits; the group is
+# renamed frd_me_watchpi in place at the retire step (policies bind the id, not the
+# name). NOT admin, never hosts:22.
+resource "netbird_setup_key" "watchpi" {
+  name           = "control-watchpi"
+  type           = "one-off"
+  ephemeral      = false
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1
+  auto_groups = [
+    netbird_group.frd_me_rpi5.id,
+  ]
+}
+
 # Pi control node (terraform-apply runner). Control identity only — NOT admin, so it
 # never gets hosts:22. It reaches only the public NetBird API + GitHub for its job;
 # mesh membership is for management reach (admin -> rpi5:22) and future observability.

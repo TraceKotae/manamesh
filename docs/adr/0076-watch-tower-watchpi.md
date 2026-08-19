@@ -1,0 +1,137 @@
+# 76. The watch-tower moves to watchpi — a mainline-NixOS Pi 3
+
+- Status: Accepted — decided by Daniel 2026-08-19, against measurements taken the same
+  session rather than recalled.
+- Date: 2026-08-19
+- Deciders: Daniel
+- Amends: [0022](0022-mesh-auto-reconcile.md) and
+  [0033](0033-observability-gatus-ntfy.md) (the applier and the observer change
+  residence: the roles are unchanged, the box running them becomes `watchpi`),
+  [0019](0019-netbird-from-unstable-overlay.md) (scoped deviation: watchpi takes
+  `netbird` from *stable* nixpkgs — see decision 4; the flake hosts keep the overlay),
+  [0008](0008-gitops-deploy-pull-runner.md) (the "always-on Pi" is watchpi hereafter)
+- Anchors: [0074](0074-aarch64-builder-and-cache.md) (the builder this deliberately does
+  NOT depend on, and the "measure eval before adding a 1 GB host" instruction this
+  followed), [0070](0070-self-hosted-forge-for-architecture-repos.md) (repo home),
+  [0026](0026-break-glass-fleet-shutdown-reaper.md) (the dies-last reaper slot),
+  [0062](0062-wallpi-wall-display-host.md) (the standalone-NixOS-Pi mold this ports)
+
+## Context
+
+The estate's watch-tower — Gatus (every probe and every push row), the `netbird/` and
+`dns/` tofu reconciles, the daily drift plan — runs on `githubpi`, a Raspberry Pi 5
+(8 GB, measured) on Raspberry Pi OS: the estate's one deliberately imperative box
+(`control/rpi5/`, "rpi5 NixOS is still rough", 2026-06). Two things changed since that
+call: the Pi 5 is now wanted as the estate's native aarch64 builder
+([[githubpi-aarch64-builder]] — hours of rustc must not share a box with the estate's
+whole failure channel), and the replacement hardware is a Pi 3, which is
+**mainline-NixOS territory**: aarch64, Hydra-cached, ordinary U-Boot boot chain, no
+vendor kernel and therefore none of ADR-0074's alignment machinery.
+
+The open question was never "is a builder needed" — ADR-0074 already scopes the builder
+to vendor-kernel-perturbed derivations, which a mainline Pi 3 has zero of. It was the
+question ADR-0074's consequences flag verbatim: *"It fixes builds, not eval. A weaker
+future aarch64 host (a Pi 3) still evaluates its own config locally, and on 1 GB that
+is the tighter constraint. Measure before adding one."*
+
+### Measured 2026-08-19 (this session, at the estate's pinned nixpkgs b18a4b9)
+
+- **Full toplevel eval of a watchpi-shaped config peaks at 604 MB** and completes
+  inside an 850 MB, swap-denied cgroup (rc=0) — the Pi 3 worst case, simulated on
+  nixmain. (Eval RAM being arch-independent is inferred, not measured on ARM;
+  commissioning proves it on the box.)
+- **The ADR-0019 unstable-netbird overlay is the one piece that does not fit well**:
+  the second nixpkgs instantiation pushes the same eval to 883 MB — it survives the
+  850 MB cap only through GC pressure (wall 4 s → 35 s).
+- **The overlay is not needed here**: live githubpi runs netbird 0.72.2 (apt) against
+  the hosted control plane today; stable 26.05 ships 0.71.4 — the same client class.
+  Unstable's 0.77.0 is what the overlay would buy, and the watch-tower demonstrably
+  does not need it.
+- **nixpkgs carries a native `services.gatus` module at the pin (Gatus 5.36.0)** — the
+  whole podman layer on the current box (digest-pinned container, hand-installed
+  wrapper, the `--dns` resolv.conf pin race, the `gatus-reload.path` bind-mount
+  workaround) exists only because "official Gatus is Docker-only" was true for a
+  Debian box. On NixOS it is a package.
+- Watch-tower runtime footprint, measured on githubpi: Gatus 40 MB RSS, netbird agent
+  70 MB, a full `tofu plan` (netbird root, provider + sops included) peaks at 178 MB.
+  All of it fits 1 GB beside an eval, with zram as the backstop.
+
+## Decision
+
+1. **A new host `watchpi` — Raspberry Pi 3 (1 GB), mainline NixOS on the estate's
+   stable branch — takes the watch-tower**: Gatus, the `netbird/` + `dns/` tofu
+   reconciles, the drift plan, the Pi self-watch, and the reaper's dies-last slot.
+2. **Own repo on the forge — `architecture/watchpi`** (Daniel, 2026-08-19): the
+   standalone-box mold (ADR-0062's wallpi shape — self-update timer + on-box gate),
+   minus everything vendor: no nixos-raspberrypi input, no vendor cachix, no alignment
+   probe. forgepi/nixci live on msa2's GitLab only because of bootstrap cycles with the
+   forge; watchpi has none, so it follows the architecture-repos-on-the-forge rule
+   (ADR-0070).
+3. **No builder anywhere in the path.** Hydra serves a mainline aarch64 closure;
+   on-box building is the same glue class the other Pis already do. Bootstrap is the
+   stock Hydra SD image + an on-box rebuild to the real config. This move *precedes*
+   the builder and must not wait for it (it is what frees the builder's hardware).
+4. **`netbird` comes from stable nixpkgs on watchpi** — the measured 883-vs-604 MB
+   eval cost of the overlay buys a version the watch-tower doesn't need (see
+   measurements). ADR-0019 stands for the flake hosts. If stable's client ever falls
+   behind the control plane's floor, the overlay is the known, measured, marginal
+   fallback — revisit then, not before.
+5. **Gatus goes native** (the nixpkgs package as a plain systemd unit). Its config
+   **stays in this repo** — `control/watchpi/gatus/config.yaml`, read from the deploy
+   checkout the box already pulls for tofu — because the endpoint list churns with
+   estate MRs (services onboard, leashes retune) and must not cost a second repo's MR
+   each time; the box's repo owns the OS, the estate's repo keeps describing the
+   estate. Secrets stay the `sops exec-env` runtime pattern against the same checkout
+   (the watchpi age key joins `.sops.yaml` where rpi5's is today). Retired with the
+   podman layer: the hand-installed wrapper, the DNS pin race, the digest bump chore —
+   and the `gatus-reload.path` hack, since fsnotify reload works on bare metal (no
+   bind-mount to cross; proven at commissioning, not assumed).
+6. **Mesh identity**: peer `watchpi`, enrolled via its own setup key into the existing
+   `frd_me_rpi5` group — every policy binds the group, so the double-running phase
+   needs zero policy edits. At the retire step the group is renamed
+   `frd_me_watchpi` in place (policies reference the group id, not the name).
+   `githubpi` keeps its peer and leaves only the watch-tower memberships — the builder
+   task decides its future identity.
+7. **The move itself follows [[gatus-tofu-to-pi3]]'s choreography**: double, prove on
+   the new box (a real tofu apply, push rows fresh by timestamp, one deliberate
+   dead-man fire), and only then retire the old box's roles, credentials and sops
+   recipients. The single-applier invariant holds throughout: the old box's reconcile
+   timers stop before the tfstate handoff, and canonical state moves exactly once.
+
+## Consequences
+
+- The estate's "one non-NixOS box" exception stops being load-bearing: the watch-tower
+  becomes declarative like everything else. githubpi itself stays Raspberry Pi OS for
+  now — its OS is [[githubpi-aarch64-builder]]'s decision, not this one.
+- A fourth standalone NixOS box means a fifth repo in the update press's sibling
+  resolve ([[update-one-press]] point 2). Until that lands, watchpi's lock moves by
+  deliberate manual MR like every sibling did before MR 4 — accepted, not a defect.
+- The ~25 files pinning the watch-tower's mesh IP (`100.94.131.135`) all move in one
+  lockstep MR at cutover — stale push rows look green until their leash expires, so
+  cutover verification is by row timestamp, never by color.
+- watchpi has no vendor kernel, so ADR-0074's alignment hold never applies to it; its
+  self-update gate keeps the substitute-only posture with the *mainline* expectation
+  (glue only, Hydra serves the rest).
+- The reaper's SD-baked mission list still names githubpi dead-last; the list moves to
+  watchpi at the next armed-run patch window ([[wallpi-reaper-target]] precedent). Until
+  then a reaper fire powers down the OLD watch-tower last while the new one holds the
+  watch — acceptable during the doubling, wrong after; the retire step records it.
+
+## Rejected, with reasons
+
+- **Cloning the Raspberry Pi OS setup onto the Pi 3** ("double the setup" literally) —
+  doubles the imperative exception instead of retiring it, keeps the podman/wrapper
+  layer that exists only as a Debian workaround, and was superseded the moment eval
+  was measured to fit.
+- **watchpi as a fourth host in the manamesh flake** — `nix flake check` would have to
+  build an aarch64 toplevel on the x86 gate (emulation on the gate's critical path),
+  and it couples the watch-tower to the deploy loop it observes — the founding reason
+  the rpi5 sat outside the flake (ADR-0008/0020).
+- **A flake under `control/watchpi` in this repo** — leanest option (the box already
+  pulls `deploy` for tofu) and seriously considered, but it makes one repo serve two
+  update cadences and two gates, and breaks the standalone-box symmetry the press's
+  sibling machinery just standardized on (Daniel picked the own-repo mold,
+  2026-08-19).
+- **Waiting for the aarch64 builder** — inverts the dependency: the builder is blocked
+  on this move for its hardware, and a mainline Pi 3 has nothing for a builder to
+  build.
