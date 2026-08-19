@@ -15,6 +15,9 @@ keys:
   - &host_kopia age1rtnee4tq7yefqutv4jcxgwkgfwxpmtjelhqhjwkpluhzvua9u5tqrl557r
   # Pi control node (terraform runner) — host-key-derived age identity (ADR-0009).
   - &rpi5       age1l46kdvjpywazjptsg55w2hmf6aga5j4maentajy6wrm97qs295vqzjt560
+  # watchpi — the watch-tower's successor (ADR-0076, [[gatus-tofu-to-pi3]]): dual-
+  # recipient beside rpi5 during the doubling; rpi5 leaves these rules at retire.
+  - &watchpi    age1kgmwtv5l52gqjv6w96zv6v377rwmpmtu72g6rl5aju67gnp87ems88ajyn
 
 creation_rules:
   # Host-specific secrets -> that host + the full admin set.
@@ -136,7 +139,7 @@ creation_rules:
   # The Pi (IaC runner) + admin set — NOT msa2 (its acme uses cloudflare.yaml above).
   - path_regex: secrets/cloudflare-tofu\.yaml$
     key_groups:
-      - age: [*rpi5, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*rpi5, *watchpi, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /
   # onboarding §4). Every service pod runs on msa2, so msa2 is the unattended decryptor;
   # the admin set recovers. NOT rpi5 — the Pi has no business with app secrets.
@@ -163,14 +166,14 @@ creation_rules:
   # cloudflare-tofu precedent above).
   - path_regex: secrets/monitoring\.yaml$
     key_groups:
-      - age: [*rpi5, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*rpi5, *watchpi, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Gatus external-endpoint push token (ADR-0033, Increment 3): the SHARED secret between the Pi
   # (Gatus config token field) and the host-health publishers on msa2 + nas. Pi + every pushing
   # host + admin set. kopia added 2026-07-22 for its deploy-loop verdict (deploy_kopia) — it
   # still pushes no host-health (backups_nightly covers its actual job).
   - path_regex: secrets/gatus-push\.yaml$
     key_groups:
-      - age: [*rpi5, *host_msa2, *host_nas, *host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*rpi5, *watchpi, *host_msa2, *host_nas, *host_kopia, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Estate nix build + binary cache (ADR-0060): the harmonia narinfo SIGNING key + the
   # per-repo read-only GitHub deploy keys the builder pulls fleet repos with. msa2 decrypts
   # unattended at activation; the admin set recovers. NOT rpi5 — the signing key mints the
@@ -189,4 +192,4 @@ creation_rules:
   # Shared infra (e.g. the NetBird API token) -> the Pi terraform runner + msa2 + admin set.
   - path_regex: secrets/.*\.yaml$
     key_groups:
-      - age: [*rpi5, *host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+      - age: [*rpi5, *watchpi, *host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
