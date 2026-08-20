@@ -19,7 +19,7 @@
 # (three fresh misses re-trip it).
 { pkgs, ... }:
 let
-  gatusHealth = "http://100.94.131.135:8080/health";
+  gatusHealth = "http://100.94.182.150:8080/health";
   # nas has NO host-level mesh DNS (hosts pin IPs — the kopia-mesh precedent; found live
   # 2026-07-22: `getent hosts ntfy.manamesh.org` rc=2 for every mesh name), so the ntfy
   # vhost is dialed via --resolve: TLS still validates against the real hostname, and
@@ -54,7 +54,7 @@ in {
       if [ "$n" -ge 3 ] && [ ! -e "$alerted_f" ]; then
         curl -fsS -m 10 ${ntfyPin} -X POST \
           -H "X-Title: Pi monitoring DOWN" -H "X-Priority: 5" -H "X-Tags: rotating_light" \
-          -d "Gatus on the Pi has missed $n probes (~15 min): the estate is UNMONITORED — no service alerts, no dead-man's-switches will fire. Check the Pi (power/SD/mesh): ssh daniel@100.94.131.135" \
+          -d "Gatus on the Pi has missed $n probes (~15 min): the estate is UNMONITORED — no service alerts, no dead-man's-switches will fire. Check the Pi (power/SD/mesh): ssh daniel@100.94.182.150" \
           ${ntfy} >/dev/null 2>&1 && touch "$alerted_f" \
           || echo "ntfy publish failed (alert retries next tick)"
       fi

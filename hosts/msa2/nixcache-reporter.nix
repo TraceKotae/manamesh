@@ -28,7 +28,7 @@
 # matters. Its own 30-min push cadence round the clock is what the tile's 2h Gatus
 # heartbeat watches: that pair alarms on msa2/reporter death, never on builder cadence.
 let
-  pi = "100.94.131.135"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP
+  pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP
   root = "/var/lib/nixcache";
 in
 {

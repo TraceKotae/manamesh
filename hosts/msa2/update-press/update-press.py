@@ -95,7 +95,7 @@ NAS_ADDR = os.environ.get("NAS_ADDR", "100.94.1.94")
 # kopia's box = the kopia repo server's box; one pin, parsed from KOPIA_SERVER.
 KOPIA_ADDR = urllib.parse.urlparse(KOPIA_SERVER).hostname or "100.94.4.51"
 DEPLOY_STATE_DIR = os.environ.get("DEPLOY_STATE_DIR", "/var/lib/manamesh/state")
-GATUS_API = os.environ.get("GATUS_API", "http://100.94.131.135:8080/api/v1")
+GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 
 # --- the four-repo resolve (MR 4): the standalone boxes' repos ride the same press ---
 # Each sibling entry (baked by hosts/msa2/update-press.nix): name, api (WHICH GitLab —

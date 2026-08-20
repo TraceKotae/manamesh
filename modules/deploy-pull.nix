@@ -277,7 +277,7 @@ let
       ok=false; err="state-mismatch-applied-''${a:0:8}-target-''${TARGET:0:8}"
     fi
     ${pkgs.curl}/bin/curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
-      "http://100.94.131.135:8080/api/v1/endpoints/deploy_${config.networking.hostName}/external?success=''${ok}&error=''${err}" \
+      "http://100.94.182.150:8080/api/v1/endpoints/deploy_${config.networking.hostName}/external?success=''${ok}&error=''${err}" \
       >/dev/null 2>&1 || true
 
     # Reboot-debt signal (ADR-0021 Increment A): deploy_<host> stays green while staged
@@ -298,12 +298,12 @@ let
         rok=false; rerr="staged-$((age/3600))h-reboot-overdue-see-runbook-reboot-round"
       fi
       ${pkgs.curl}/bin/curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
-        "http://100.94.131.135:8080/api/v1/endpoints/reboot_${config.networking.hostName}/external?success=''${rok}&error=''${rerr}" \
+        "http://100.94.182.150:8080/api/v1/endpoints/reboot_${config.networking.hostName}/external?success=''${rok}&error=''${rerr}" \
         >/dev/null 2>&1 || true
     elif [ -z "$s" ] && [ -n "$since" ]; then
       rm -f "$STATE/staged_since"
       ${pkgs.curl}/bin/curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \
-        "http://100.94.131.135:8080/api/v1/endpoints/reboot_${config.networking.hostName}/external?success=true&error=" \
+        "http://100.94.182.150:8080/api/v1/endpoints/reboot_${config.networking.hostName}/external?success=true&error=" \
         >/dev/null 2>&1 || true
     fi
   '');

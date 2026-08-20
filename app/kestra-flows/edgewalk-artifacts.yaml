@@ -420,7 +420,7 @@ tasks:
   #    Token = the shared Gatus push token (the sops copy kept its historical taskmesh_ name).
   - id: heartbeat
     type: io.kestra.plugin.core.http.Request
-    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_edgewalk-archive/external?success=true"
+    uri: "http://100.94.182.150:8080/api/v1/endpoints/services_edgewalk-archive/external?success=true"
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
@@ -437,7 +437,7 @@ errors:
       text: "❌ edgewalk-artifacts FAILED — https://kestra.manamesh.org/ui/executions/manamesh/edgewalk-artifacts/{{ execution.id }}"
   - id: heartbeat_false
     type: io.kestra.plugin.core.http.Request
-    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_edgewalk-archive/external?success=false&error=edgewalk-artifacts%20failed"
+    uri: "http://100.94.182.150:8080/api/v1/endpoints/services_edgewalk-archive/external?success=false&error=edgewalk-artifacts%20failed"
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"

@@ -29,7 +29,7 @@ LOG="$BOOTFS/reaper-log.txt"
 # host ever re-enrolls. A new host: add it here in dependency order (the hosts
 # aggregate already grants the policy path; githubpi rides its own frd_me_rpi5
 # destination grant instead).
-TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 githubpi:100.94.131.135:300"
+TARGETS="msa2:100.94.12.253:720 nas:100.94.1.94:480 kopia:100.94.4.51:300 nixci:100.94.167.39:300 githubpi:100.94.182.150:300"
 
 log() {
   local line

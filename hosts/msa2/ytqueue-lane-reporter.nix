@@ -13,7 +13,7 @@
 # here; sopsFile is single-value).
 { config, pkgs, ... }:
 let
-  pi = "100.94.131.135"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent).
+  pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent).
   # THRESHOLD 21600s = 6h — deliberately LAX (vs tts's 45m): a playlist enqueues every item at
   # once (each row's created_at = enqueue time) and the serial lane legitimately drains them for
   # hours. But nothing should still sit in 'queue' 6h after enqueue on a home line without the

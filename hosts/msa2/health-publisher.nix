@@ -22,7 +22,7 @@
 # READING THE VERDICT BACK (2026-08-09, learned while drilling gitlab-mirror-watch's failure
 # path — the same "stop it, watch red" test as above). You do not have to wait for an alert to
 # find out whether a push landed red: msa2 can GET Gatus's own status API,
-#   ssh root@msa2 'curl -s http://100.94.131.135:8080/api/v1/endpoints/statuses' > /tmp/g.json
+#   ssh root@msa2 'curl -s http://100.94.182.150:8080/api/v1/endpoints/statuses' > /tmp/g.json
 # and the `hosts_msa2` entry's last `results[]` element carries `success` and `errors` (e.g.
 # `['1-failed-units,']`) with a timestamp. Two things that will otherwise cost time: **msa2 has
 # no `python3`**, so parse that JSON on the workstation and not over ssh; and pushes are ~5 min
@@ -32,7 +32,7 @@
 let
   # The rpi5 control node's stable mesh IP — it has no DNS record (control node), so target the IP
   # directly (the whisper-IP precedent). Gatus listens here on :8080 (--network=host).
-  pi = "100.94.131.135";
+  pi = "100.94.182.150";
 in
 {
   sops.secrets."GATUS_PUSH_TOKEN".sopsFile = ../../secrets/gatus-push.yaml;

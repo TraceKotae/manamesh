@@ -23,7 +23,7 @@
 # swallowed because a push that never arrives is what the 11m heartbeat is for.
 { config, pkgs, ... }:
 let
-  pi = "100.94.131.135"; # rpi5 control node's stable mesh IP (no DNS record — the whisper-IP precedent); Gatus :8080
+  pi = "100.94.182.150"; # rpi5 control node's stable mesh IP (no DNS record — the whisper-IP precedent); Gatus :8080
 in
 {
   sops.secrets."GATUS_PUSH_TOKEN".sopsFile = ../../secrets/gatus-push.yaml;

@@ -35,7 +35,7 @@ tasks:
   # the games-reaper shape). Push over the mesh to the Pi, the outside observer.
   - id: heartbeat
     type: io.kestra.plugin.core.http.Request
-    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_exec-heartbeat/external?success=true"
+    uri: "http://100.94.182.150:8080/api/v1/endpoints/services_exec-heartbeat/external?success=true"
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
@@ -52,7 +52,7 @@ errors:
       text: "❌ exec-heartbeat FAILED — script-task sandbox suspect (the 1.3.28 class) — https://kestra.manamesh.org/ui/executions/manamesh/exec-heartbeat/{{ execution.id }}"
   - id: heartbeat_false
     type: io.kestra.plugin.core.http.Request
-    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_exec-heartbeat/external?success=false&error=exec-heartbeat%20failed"
+    uri: "http://100.94.182.150:8080/api/v1/endpoints/services_exec-heartbeat/external?success=false&error=exec-heartbeat%20failed"
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"

@@ -92,7 +92,7 @@ card and delete the flag from any machine. Re-arm with `touch` when done.
 
 - **Re-pin mesh IPs** in `reaper-mission.sh` if a host ever re-enrolls (currently
   msa2 100.94.12.253, nas 100.94.1.94, kopia 100.94.4.51, nixci 100.94.167.39,
-  githubpi 100.94.131.135).
+  githubpi 100.94.182.150).
 - **Wiped/lost Pi:** `tofu taint netbird_setup_key.reaper && sudo manamesh-tofu apply`
   on the rpi5 (standard DR re-mint), generate a fresh keypair, update
   `manamesh.reaperTarget.publicKey`, re-run `flash.sh`.

@@ -15,7 +15,7 @@
 # consecutive failed ticks (failure-threshold in control/rpi5/gatus/config.yaml).
 { config, pkgs, ... }:
 let
-  pi = "100.94.131.135"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent)
+  pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent)
 in
 {
   systemd.services.meshcanary-reporter = {

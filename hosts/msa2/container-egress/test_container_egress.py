@@ -174,7 +174,7 @@ class TestWhatMustNotBeTouched(unittest.TestCase):
 
     def test_the_mesh(self):
         # 100.94.0.0/16, where NetBird policy is the boundary and remains so.
-        self.assertEqual(verdict("100.94.131.135", "tcp", 8080)[0], "FALLTHROUGH")
+        self.assertEqual(verdict("100.94.182.150", "tcp", 8080)[0], "FALLTHROUGH")
 
     def test_container_to_container(self):
         # ⭐ `net.bridge.bridge-nf-call-iptables = 1` means same-bridge traffic traverses

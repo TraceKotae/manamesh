@@ -19,7 +19,7 @@ Per device:
 Merge → gate → the Pi reconciles ≤5 min → the keys exist.
 
 ## 2. Read the keys + deliver out-of-band
-On the applier (the canonical state): `ssh daniel@100.94.131.135 'sudo manamesh-tofu output -raw setup_key_<owner>_<machine>'`. Hand each key to the friend over an existing trusted channel (in person / Signal — never email). A key is spent at first use and expires unused after 1 y; delivery is the trust boundary the one-off type bounds.
+On the applier (the canonical state): `ssh daniel@100.94.182.150 'sudo manamesh-tofu output -raw setup_key_<owner>_<machine>'`. Hand each key to the friend over an existing trusted channel (in person / Signal — never email). A key is spent at first use and expires unused after 1 y; delivery is the trust boundary the one-off type bounds.
 
 ## 3. Friend installs + enrolls (per OS)
 Only the client's **setup key** path is used — no login, ever (ADR-0013).

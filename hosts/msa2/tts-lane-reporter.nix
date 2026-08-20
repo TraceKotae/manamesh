@@ -15,7 +15,7 @@
 # (declared in health-publisher.nix, co-imported on msa2 — NOT redeclared here; sopsFile is single-value).
 { config, pkgs, ... }:
 let
-  pi = "100.94.131.135"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent).
+  pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent).
   # The wedged-lane check: read the portal's queue and print a comma-list of problems (empty = healthy).
   # THRESHOLD 2700s = 45 min: Kokoro is ~10x realtime, so even a multi-hour audiobook synthesises in
   # minutes; a job running longer than this is treated as wedged (tune the one constant to taste).

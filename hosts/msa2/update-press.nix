@@ -96,7 +96,7 @@ let
     DEPLOY_STATE_DIR = "${config.manamesh.deployPull.workDir}/state";
     # Point 6's estate-green read: the same Pi IP:port the push side uses
     # (modules/deploy-pull.nix reportScript). GET measured from msa2 2026-08-18.
-    GATUS_API = "http://100.94.131.135:8080/api/v1";
+    GATUS_API = "http://100.94.182.150:8080/api/v1";
     # Lazy credential helper (the deploy-pull idiom): git reads the helper's
     # stdout, so the token never enters argv or the environment — only the path
     # does. Any non-blank username works for a project access token over HTTPS.

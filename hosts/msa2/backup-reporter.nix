@@ -17,7 +17,7 @@
 # service's timer silently doesn't fire while msa2 is up and every other backup runs (the whole
 # skipped night is already the heartbeat's job). Add it here if that case is ever observed.
 let
-  pi = "100.94.131.135"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP.
+  pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP.
   # The backup job table is the single source of truth (modules/backup-jobs.nix); bake the unit
   # list at eval so this reporter can never drift from what backups.nix actually generates.
   svcList = lib.concatStringsSep " " (lib.attrNames config.manamesh.backups.jobs);

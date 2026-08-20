@@ -158,7 +158,7 @@ tasks:
   # observer, which is deliberately not the instance under test.
   - id: heartbeat
     type: io.kestra.plugin.core.http.Request
-    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_gitlab-canary/external?success=true"
+    uri: "http://100.94.182.150:8080/api/v1/endpoints/services_gitlab-canary/external?success=true"
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
@@ -174,7 +174,7 @@ errors:
       text: "❌ gitlab-canary FAILED — msa2's GitLab did not build+push on demand (CI, runner, BuildKit or registry) — https://kestra.manamesh.org/ui/executions/manamesh/gitlab-canary/{{ execution.id }}"
   - id: heartbeat_false
     type: io.kestra.plugin.core.http.Request
-    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_gitlab-canary/external?success=false&error=gitlab-canary%20failed"
+    uri: "http://100.94.182.150:8080/api/v1/endpoints/services_gitlab-canary/external?success=false&error=gitlab-canary%20failed"
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"

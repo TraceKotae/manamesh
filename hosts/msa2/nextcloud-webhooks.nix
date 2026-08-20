@@ -37,7 +37,7 @@ let
   # Present iff the RUNNING image ships the hook — the discriminator that separates "the patched
   # image hasn't been deployed yet" (expected, quiet) from "the hook ran and gave up" (alarm).
   hookScript = "/docker-entrypoint-hooks.d/before-starting/10-webhook-local-address.sh";
-  gatusPi = "100.94.131.135"; # the observability node (raw IP: estate hosts get no mesh DNS for it)
+  gatusPi = "100.94.182.150"; # the observability node (raw IP: estate hosts get no mesh DNS for it)
 
   # WHICH EVENTS, and why these four:
   #   * NodeWritten  — the upload path (new file AND overwrite). NodeCreated is deliberately NOT

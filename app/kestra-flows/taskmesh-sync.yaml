@@ -111,7 +111,7 @@ tasks:
   # a green cycle arms the dead-man's-switch (control/rpi5/gatus services_taskmesh, 4h)
   - id: heartbeat
     type: io.kestra.plugin.core.http.Request
-    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_taskmesh/external?success=true"
+    uri: "http://100.94.182.150:8080/api/v1/endpoints/services_taskmesh/external?success=true"
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
@@ -126,7 +126,7 @@ errors:
       text: "❌ taskmesh-sync FAILED — https://kestra.manamesh.org/ui/executions/manamesh/taskmesh-sync/{{ execution.id }}"
   - id: heartbeat_false
     type: io.kestra.plugin.core.http.Request
-    uri: "http://100.94.131.135:8080/api/v1/endpoints/services_taskmesh/external?success=false&error=taskmesh-sync%20failed"
+    uri: "http://100.94.182.150:8080/api/v1/endpoints/services_taskmesh/external?success=false&error=taskmesh-sync%20failed"
     method: POST
     headers:
       Authorization: "Bearer {{ secret('TASKMESH_GATUS_PUSH_TOKEN') }}"
