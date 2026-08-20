@@ -3,6 +3,14 @@
 - Status: Accepted
 - Date: 2026-06-09
 - Deciders: Daniel
+- Amended: 2026-08-20 (ADR-0076: the applier is now `watchpi`) — **the reconcile
+  cadence is 30 minutes, not 5** (Daniel). A tick costs a measured 20 s wall /
+  40 s CPU / ~100 MB on the 1 GB box plus a NetBird API state refresh; the 5-min
+  cadence bought properties that no longer hold at full strength (see the
+  ADR-0018 amendment of the same date). Consequence: the dashboard-revert
+  window below reads "within ~30 min"; the instant kick for a mesh change that
+  must not wait is `sudo systemctl start manamesh-reconcile` on watchpi, and the
+  break-glass procedure is unchanged in kind.
 
 ## Context
 

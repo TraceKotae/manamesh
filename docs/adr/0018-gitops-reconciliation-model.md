@@ -3,6 +3,12 @@
 - Status: Accepted
 - Date: 2026-06-06
 - Deciders: Daniel
+- Amended: 2026-08-20 — **the mesh apply cadence is 30 min (watchpi), and the
+  "terraform apply normally lands before a host's next pull" ordering claim is
+  retired**: it silently stopped holding when hosts gained the deploy-FF poke
+  (seconds) while the tofu applier stayed timer-only. The working mitigation is
+  the pre-stage pattern (mesh grants land in their own MR before the consumer
+  flips — the srv_acc_forge precedent), plus the manual reconcile kick.
 - Amended: 2026-07-22 — the host pull loop **pre-pulls the new closure's pod images before any activation** (#582), closing the >~4 GB digest-bump trap where a cold pull ate the pod's 5-min compose-up window and self-quarantined a good deploy (kokoro 5.4 GB, #527). Best-effort (a failed pull falls through to pull-at-start), per-pod registry auth from the rendered unit's `DOCKER_CONFIG`, no-op on podless hosts.
 - Amended: 2026-08-08 (ADR-0070 accepted) — the "in-house GitLab must never be in the host pull path" category ban is **replaced by ADR-0070 §1's relationship invariant**: *no component hosts or gates the architecture that controls it.* A forge the deploy loop does not deploy is a legitimate origin: `wallpi` already pulls from forgepi (2026-08-08), msa2/nas/kopia follow at the manamesh cutover, and forgepi's own config is hosted + gated on msa2's GitLab — no instance self-hosts.
 
