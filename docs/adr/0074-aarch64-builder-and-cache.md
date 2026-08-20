@@ -4,6 +4,12 @@
   measurements taken in that session rather than recalled.
 - Date: 2026-08-17
 - Deciders: Daniel
+- Amended by: [0077](0077-buildpi-native-aarch64-builder.md) (2026-08-21) — **decision 2's
+  emulated builder is demoted to backstop**: the freed Pi 5 returns as `buildpi`, a native
+  aarch64 builder that may build toplevels and test suites (what emulation forbade), with
+  msa2 still the sole cache signer. **Decision 5's alignment hold releases on buildpi's
+  proof** (a vendor-unaligned rev built natively, served by harmonia, substituted by a Pi
+  gate) — until that run exists the hold stands.
 - Revised: 2026-08-18, at the decision-4 landing — **decision 5 fired on its first live
   test, and alignment is narrower than written.** The vendor overlay re-derives its
   perturbed subtree (the Rust chain and dependents) at EVERY nixpkgs rev, and the vendor

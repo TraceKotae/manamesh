@@ -48,6 +48,10 @@ resource "netbird_group" "host_forgepi" { # Pi-5 architecture-forge host (standa
   name = "host_forgepi"
   lifecycle { create_before_destroy = true }
 }
+resource "netbird_group" "host_buildpi" { # Pi-5 native aarch64 builder, ex-githubpi hardware (standalone repo architecture/buildpi on the forge; ADR-0077)
+  name = "host_buildpi"
+  lifecycle { create_before_destroy = true }
+}
 resource "netbird_group" "hosts" { # aggregate; every host_* also joins it
   name = "hosts"
   lifecycle { create_before_destroy = true }

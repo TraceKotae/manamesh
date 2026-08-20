@@ -775,6 +775,26 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
+  # buildpi — the native aarch64 builder Pi 5 (ADR-0077; the ex-githubpi hardware). Same
+  # publisher/leash shape as forgepi. The row 404s until the box's first push at
+  # commissioning — expected, not red. Its publisher deliberately asserts failed-units +
+  # root-disk ONLY (no memory floor): a builder legitimately pins memory for hours, and
+  # a red tile here parks the update press. Heartbeat detection is leash + gatus's
+  # heartbeat-eval cadence ≈ 2× the leash (measured 2026-08-20 on the watchpi drill:
+  # 21 min from last push, not 11).
+  - name: buildpi
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 11m          # publisher pushes every ~5m; a >11m gap = host down / publisher wedged
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+
   # wallpi — RETIRED 2026-08-02 (was: a receive-only tile, no heartbeat, no alerts). Two reasons,
   # and the second is the load-bearing one:
   #   1) It answered a question the wall answers better. The panel is three metres away; whether

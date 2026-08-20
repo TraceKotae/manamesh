@@ -34,6 +34,15 @@ output "setup_key_forgepi" {
   value     = netbird_setup_key.forgepi.key
   sensitive = true
 }
+# buildpi — the native aarch64 builder Pi (ADR-0077). Read on the applier
+# (`ssh daniel@watchpi sudo manamesh-tofu output -raw setup_key_buildpi`) after the key
+# applies, then into the buildpi repo's secrets/buildpi.yaml (sops) — consumed once at
+# the ex-githubpi hardware's fresh enrollment as peer `buildpi`.
+output "setup_key_buildpi" {
+  value     = netbird_setup_key.buildpi.key
+  sensitive = true
+}
+
 output "setup_key_admin_nixmain" {
   value     = netbird_setup_key.admin_nixmain.key
   sensitive = true

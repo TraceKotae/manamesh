@@ -122,6 +122,27 @@ resource "netbird_setup_key" "forgepi" {
   ]
 }
 
+# buildpi — the Pi-5 native aarch64 builder on the ex-githubpi hardware (standalone repo
+# architecture/buildpi on the forge; ADR-0077). Host-class peer: host_buildpi + hosts —
+# inherits admin -> hosts:22, the mesh DNS zone and the hosts -> watchpi:8080 Gatus-push
+# route with zero policy changes. srv_acc_nixcache and srv_acc_forge are BOTH
+# peers-MANAGED (the srv_acc_whisper lesson: auto_groups can't retag enrolled peers, and
+# those two accrete members post-enrollment by data-source lookup) — the memberships land
+# in the follow-up MR once the peer exists. Source-of-truth for the key value -> the
+# BUILDPI repo's secrets/buildpi.yaml (sops key `netbird-setup-key`), not a manamesh
+# sops file.
+resource "netbird_setup_key" "buildpi" {
+  name           = "host-buildpi"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (must not auto-remove when offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.host_buildpi.id,
+    netbird_group.hosts.id,
+  ]
+}
+
 resource "netbird_setup_key" "admin_nixmain" {
   name           = "admin-nixmain"
   type           = "one-off"

@@ -58,6 +58,27 @@ resource "netbird_policy" "srv_acc_forgepi_ssh_tcp" {
   }
 }
 
+# msa2 -> buildpi:22 — msa2's nix-daemon dispatches aarch64 builds to the native builder
+# over ssh-ng (ADR-0077; releases ADR-0074's decision-5 alignment hold). Unlike the two
+# backup triggers above this is a real nix remote-build login, not a forced command —
+# privilege is bounded ON buildpi by a dedicated non-wheel `nixbuild` user whose
+# authorized key (held only by msa2's root, sops) can do nothing but feed the local nix
+# daemon. Machine-to-machine, no posture check. admin -> hosts:22 does NOT cover this:
+# msa2 is not in `admin`.
+resource "netbird_policy" "srv_acc_buildpi_ssh_tcp" {
+  name    = "srv_acc_buildpi_ssh_tcp"
+  enabled = true
+  rule {
+    name          = "buildpi-remote-build-ssh"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["22"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations  = [netbird_group.host_buildpi.id]
+  }
+}
+
 resource "netbird_policy" "srv_acc_kopia_tcp" {
   name    = "srv_acc_kopia_tcp"
   enabled = true
