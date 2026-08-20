@@ -582,9 +582,13 @@ resource "netbird_group" "acc_status" {
 # Pi enrolled long ago; auto_groups can't retag it — the acc_gitlab pattern), so the data source
 # is declared here and the Pi is the lone member.
 data "netbird_peer" "rpi5" { name = "GitHubPi" } # the rpi5 control node — peer name is the hostname (CASE-SENSITIVE: GitHubPi, not the lowercased githubpi.netbird.cloud FQDN)
+# watchpi — the watch-tower's successor (ADR-0076, [[gatus-tofu-to-pi3]]): enrolled
+# 2026-08-20, mesh IP 100.94.182.150. DOUBLING PHASE: it joins every peers-managed
+# group BESIDE the rpi5 peer; githubpi's ids leave at the retire step.
+data "netbird_peer" "watchpi" { name = "watchpi" }
 resource "netbird_group" "srv_acc_monitor" {
   name  = "srv_acc_monitor"
-  peers = sort([data.netbird_peer.rpi5.id])
+  peers = sort([data.netbird_peer.rpi5.id, data.netbird_peer.watchpi.id])
   lifecycle { create_before_destroy = true }
 }
 
@@ -816,8 +820,9 @@ resource "netbird_group" "srv_acc_gamesctl" {
   name = "srv_acc_gamesctl"
   peers = sort([
     data.netbird_peer.rpi5.id,
-    data.netbird_peer.games.id,  # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
-    data.netbird_peer.kestra.id, # the reaper (ADR-0045 cycle 3): games-reaper.yaml POSTs /v1/reap
+    data.netbird_peer.watchpi.id, # the successor watch-tower (ADR-0076; doubling)
+    data.netbird_peer.games.id,   # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
+    data.netbird_peer.kestra.id,  # the reaper (ADR-0045 cycle 3): games-reaper.yaml POSTs /v1/reap
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -832,7 +837,8 @@ resource "netbird_group" "srv_acc_agendactl" {
   name = "srv_acc_agendactl"
   peers = sort([
     data.netbird_peer.rpi5.id,
-    data.netbird_peer.hub.id, # the hub pod's sidecar (data source in groups.tf/dns.tf)
+    data.netbird_peer.watchpi.id, # the successor watch-tower (ADR-0076; doubling)
+    data.netbird_peer.hub.id,     # the hub pod's sidecar (data source in groups.tf/dns.tf)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -846,6 +852,7 @@ resource "netbird_group" "srv_acc_updatectl" {
   name = "srv_acc_updatectl"
   peers = sort([
     data.netbird_peer.rpi5.id,
+    data.netbird_peer.watchpi.id, # the successor watch-tower (ADR-0076; doubling)
     data.netbird_peer.hub.id,
   ])
   lifecycle { create_before_destroy = true }
@@ -993,12 +1000,13 @@ resource "netbird_group" "acc_forge" {
 resource "netbird_group" "srv_acc_forge" {
   name = "srv_acc_forge"
   peers = sort([
-    data.netbird_peer.msa2.id,   # pre-staged: deploy-pull joins the forge at cutover
-    data.netbird_peer.nas.id,    # pre-staged: deploy-pull (forge-manamesh-cutover)
-    data.netbird_peer.kopia.id,  # pre-staged: deploy-pull, the first host to flip
-    data.netbird_peer.rpi5.id,   # pre-staged: control/ tofu reconcile clones from the forge
-    data.netbird_peer.nixci.id,  # the architecture gate runner (ADR-0070 §5 revised)
-    data.netbird_peer.wallpi.id, # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
+    data.netbird_peer.msa2.id,    # pre-staged: deploy-pull joins the forge at cutover
+    data.netbird_peer.nas.id,     # pre-staged: deploy-pull (forge-manamesh-cutover)
+    data.netbird_peer.kopia.id,   # pre-staged: deploy-pull, the first host to flip
+    data.netbird_peer.rpi5.id,    # pre-staged: control/ tofu reconcile clones from the forge
+    data.netbird_peer.watchpi.id, # the successor watch-tower: self-update + manamesh deploy pull (ADR-0076)
+    data.netbird_peer.nixci.id,   # the architecture gate runner (ADR-0070 §5 revised)
+    data.netbird_peer.wallpi.id,  # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
   ])
   lifecycle { create_before_destroy = true }
 }
