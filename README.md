@@ -60,7 +60,7 @@ app/<svc>/             one self-contained pod per service — runnable compose.y
 netbird/               Terraform for the mesh: groups, setup keys, policies, split-horizon DNS, posture     (ADR-0002, 0013)
 dns/                   Terraform for the one public footprint: transactional-email DNS                      (ADR-0023)
 ci/                    GitLab CI: the forge gate + the recording pipeline                                   (ADR-0027, 0070)
-control/<device>/      off-estate Pis: rpi5 (mesh tofu applier + Gatus observer), rpi3-reaper (kill switch) (ADR-0022, 0033, 0026)
+control/<device>/      off-estate Pis: watchpi (Gatus config; box's OS = architecture/watchpi), rpi3-reaper (kill switch) (ADR-0022, 0033, 0026, 0076)
 secrets/               sops-encrypted shared/infra secrets (per-service secrets live in app/<svc>/)         (ADR-0009)
 sites/                 static site sources published by the recording pipeline
 docs/adr/              the decisions — start here
@@ -76,7 +76,7 @@ Three NixOS hosts, plus two off-estate control Pis (not part of the flake):
 | **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab |
 | **nas** | ZFS mirror + NFS server; serves `/tank` over the mesh |
 | **kopia** | ZFS mirror holding the ECC-protected Kopia backup repo; wakes on a schedule |
-| **rpi5** (`control/`) | always-on — applies the mesh Terraform and runs Gatus, the outside observer |
+| **watchpi** (`control/`, own repo) | always-on Pi 3 — applies the mesh Terraform and runs Gatus, the outside observer (ADR-0076) |
 | **rpi3** (`control/`) | the reaper — normally off; power-on = graceful fleet shutdown |
 
 All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:

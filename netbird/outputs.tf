@@ -38,12 +38,7 @@ output "setup_key_admin_nixmain" {
   value     = netbird_setup_key.admin_nixmain.key
   sensitive = true
 }
-output "setup_key_rpi5" {
-  value     = netbird_setup_key.rpi5.key
-  sensitive = true
-}
-
-# watchpi (ADR-0076) — read on the current applier (`sudo manamesh-tofu output -raw
+# watchpi (ADR-0076) — read on the applier (`sudo manamesh-tofu output -raw
 # setup_key_watchpi`) after the key applies; consumed once at the Pi 3's enrollment.
 output "setup_key_watchpi" {
   value     = netbird_setup_key.watchpi.key

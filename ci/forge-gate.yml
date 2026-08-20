@@ -302,7 +302,7 @@ gatus-config:
   timeout: 10m
   script:
     - |
-      f=control/rpi5/gatus/config.yaml
+      f=control/watchpi/gatus/config.yaml
       yq() { nix run --inputs-from . nixpkgs#yq-go -- "$@"; }
       hb_expr='(.external-endpoints // [])[] | select(has("heartbeat")) | select( (((.alerts // []) | length) == 0) or (((.alerts // []) | map(select((has("failure-threshold") and has("success-threshold")) | not)) | length) > 0) ) | .group + "_" + .name'
       fail=0

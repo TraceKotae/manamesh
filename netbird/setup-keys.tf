@@ -61,7 +61,7 @@ resource "netbird_setup_key" "kopia" {
 # it ran ALL manamesh GitHub Actions until the exit (ADR-0057, superseding the msa2
 # ADR-0024 fast-lane — those runners retired 2026-08-10, nixci-github-runner-retire).
 # Host-class peer: host_nixci + hosts — inherits admin -> hosts:22 and the
-# hosts -> rpi5:8080 Gatus-push route with zero policy changes. srv_acc_* grew with the
+# hosts -> watchpi:8080 Gatus-push route with zero policy changes. srv_acc_* grew with the
 # estate lanes: nixcache (2026-07-31), gitlab + forge (forge-runners, 2026-08-08) — the
 # GitLab gate runners and the box's own self-update ride the mesh to gitlab/forge on :443.
 # NB: the reaper's hosts:22 grant now reaches nixci too — inert (no
@@ -82,7 +82,7 @@ resource "netbird_setup_key" "nixci" {
 
 # wallpi — the Pi-5 wall-display host (standalone repo TraceKotae/wallpi; the nixci
 # pattern on aarch64, ADR-0062). Host-class peer: host_wallpi + hosts — inherits
-# admin -> hosts:22, the mesh DNS zone and the hosts -> rpi5:8080 Gatus-push route
+# admin -> hosts:22, the mesh DNS zone and the hosts -> watchpi:8080 Gatus-push route
 # with zero policy changes; deliberately NO srv_acc_* (the dashboard reads vhosts
 # over their own acc_* policies, granted in the kiosk phase). Source-of-truth for
 # the key value -> the WALLPI repo's secrets/wallpi.yaml (sops key
@@ -101,7 +101,7 @@ resource "netbird_setup_key" "wallpi" {
 
 # forgepi — the Pi-5 architecture-forge host (standalone repo manamesh/forgepi on msa2's
 # GitLab, never on the box itself; ADR-0070 §4). Host-class peer: host_forgepi + hosts —
-# inherits admin -> hosts:22, the mesh DNS zone and the hosts -> rpi5:8080 Gatus-push
+# inherits admin -> hosts:22, the mesh DNS zone and the hosts -> watchpi:8080 Gatus-push
 # route with zero policy changes. PLUS srv_acc_kopia (the nas shape): the box joins the
 # orchestrated backup window (ADR-0070 §10), and auto_groups are not retroactive — the
 # tier must ride the key at mint time. Deliberately NOT srv_acc_gitlab: that group is
@@ -134,11 +134,10 @@ resource "netbird_setup_key" "admin_nixmain" {
   ]
 }
 
-# watchpi — the watch-tower's Pi 3 (ADR-0076): mainline NixOS, takes Gatus + the tofu
-# reconciles off githubpi ([[gatus-tofu-to-pi3]]). Same control identity as the rpi5 —
-# frd_me_rpi5 is REUSED so the doubling phase needs zero policy edits; the group is
-# renamed frd_me_watchpi in place at the retire step (policies bind the id, not the
-# name). NOT admin, never hosts:22.
+# watchpi — the watch-tower Pi 3 (ADR-0076): mainline NixOS, took Gatus + the tofu
+# reconciles off githubpi ([[gatus-tofu-to-pi3]]). Enrolled 2026-08-20 into the control
+# group (then frd_me_rpi5, renamed frd_me_watchpi in place at the retire step — policies
+# bind the id, not the name). NOT admin, never hosts:22.
 resource "netbird_setup_key" "watchpi" {
   name           = "control-watchpi"
   type           = "one-off"
@@ -146,21 +145,7 @@ resource "netbird_setup_key" "watchpi" {
   expiry_seconds = local.key_expiry
   usage_limit    = 1
   auto_groups = [
-    netbird_group.frd_me_rpi5.id,
-  ]
-}
-
-# Pi control node (terraform-apply runner). Control identity only — NOT admin, so it
-# never gets hosts:22. It reaches only the public NetBird API + GitHub for its job;
-# mesh membership is for management reach (admin -> rpi5:22) and future observability.
-resource "netbird_setup_key" "rpi5" {
-  name           = "control-rpi5"
-  type           = "one-off"
-  ephemeral      = false
-  expiry_seconds = local.key_expiry
-  usage_limit    = 1
-  auto_groups = [
-    netbird_group.frd_me_rpi5.id,
+    netbird_group.frd_me_watchpi.id,
   ]
 }
 
@@ -532,9 +517,9 @@ resource "netbird_setup_key" "foundryvtt" {
 }
 
 # reaper — ADR-0026 break-glass kill-switch Pi (control/rpi3-reaper/). Control-class
-# like rpi5: one-off, PERSISTENT (the Pi is off for months at a time — must not
+# like watchpi: one-off, PERSISTENT (the Pi is off for months at a time — must not
 # auto-remove), enrolled once at commissioning. auto_groups carry its identity + its
-# single capability. The key value is pulled on the rpi5 applier
+# single capability. The key value is pulled on the applier
 # (`sudo manamesh-tofu output -raw setup_key_reaper`) and staged on the SD's boot
 # partition for first-boot self-enrollment (spent there; the Pi deletes the file).
 resource "netbird_setup_key" "reaper" {

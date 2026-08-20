@@ -130,7 +130,7 @@ resource "netbird_policy" "srv_acc_kestra_stats_tcp" {
 }
 
 # admin -> :22 SSH. Source is the admin group (nixmain). Destinations: the infra hosts
-# (msa2/nas/kopia) and the two control Pis (rpi5/reaper) for commissioning/maintenance,
+# (msa2/nas/kopia) and the two control Pis (watchpi/reaper) for commissioning/maintenance,
 # frd_me_nixsurfer so nixmain can SSH Daniel's other personal NixOS workstation (the laptop),
 # plus frd_mum_laptop so nixmain can SSH mum's NixOS laptop (meglaptop) for remote
 # troubleshooting (2026-07-11; friend device, but the same nixmain-SSH-a-NixOS-box capability).
@@ -149,7 +149,7 @@ resource "netbird_policy" "admin_tcp" {
     sources       = [netbird_group.admin.id]
     destinations = [
       netbird_group.hosts.id,            # msa2/nas/kopia infra
-      netbird_group.frd_me_rpi5.id,      # control Pi: commissioning/maintenance
+      netbird_group.frd_me_watchpi.id,   # watch-tower Pi: commissioning/maintenance
       netbird_group.frd_me_reaper.id,    # reaper Pi: commissioning/maintenance
       netbird_group.frd_me_nixsurfer.id, # Daniel's NixOS laptop (personal workstation)
       netbird_group.frd_mum_laptop.id,   # mum's NixOS laptop (meglaptop) — remote troubleshooting
@@ -604,16 +604,18 @@ resource "netbird_policy" "acc_foundryvtt_tcp" {
   }
 }
 
-# srv_acc_hosts_ssh -> hosts:22 + frd_me_rpi5:22 — the reaper's kill path (ADR-0026).
+# srv_acc_hosts_ssh -> hosts:22 + frd_me_watchpi:22 — the reaper's kill path (ADR-0026).
 # Machine-to-machine, so NO posture check; one-way like every grant. L4 opens the same
 # port as admin_tcp, but the real capability is far narrower: on the targets, the
 # reaper user's forced command + scoped sudo make ANY authentication exactly
-# `systemctl poweroff` (modules/reaper-target.nix; the rpi5's imperative twin lives in
-# control/rpi5/setup.sh). Destination is the `hosts` aggregate so a future host is
-# reaper-reachable by default — add it to the mission script's ordered TARGETS too
-# (control/rpi3-reaper/reaper-mission.sh). frd_me_rpi5 was added 2026-07-28: the
-# observability Pi is killed DEAD LAST (total blindness accepted — Daniel: the mesh
-# is off intentionally, no alarm storm wanted).
+# `systemctl poweroff` (modules/reaper-target.nix; watchpi's copy lives in its own
+# repo). Destination is the `hosts` aggregate so a future host is reaper-reachable by
+# default — add it to the mission script's ordered TARGETS too
+# (control/rpi3-reaper/reaper-mission.sh). frd_me_rpi5 (now frd_me_watchpi) was added
+# 2026-07-28: the observability Pi is killed DEAD LAST (total blindness accepted —
+# Daniel: the mesh is off intentionally, no alarm storm wanted). ⚠ The SD-baked mission
+# list still names githubpi until the next armed-run patch window
+# ([[wallpi-reaper-target]]).
 resource "netbird_policy" "srv_acc_hosts_ssh_tcp" {
   name    = "srv_acc_hosts_ssh_tcp"
   enabled = true
@@ -624,7 +626,7 @@ resource "netbird_policy" "srv_acc_hosts_ssh_tcp" {
     ports         = ["22"]
     bidirectional = false
     sources       = [netbird_group.srv_acc_hosts_ssh.id]
-    destinations  = [netbird_group.hosts.id, netbird_group.frd_me_rpi5.id]
+    destinations  = [netbird_group.hosts.id, netbird_group.frd_me_watchpi.id]
   }
 }
 
@@ -648,8 +650,8 @@ resource "netbird_policy" "acc_ntfy_tcp" {
   }
 }
 
-# srv_acc_monitor -> [every H2S scar_]:443 (Phase 9, ADR-0033) — Gatus on the Pi (peer
-# `githubpi`) black-box-probes each service's HTTPS surface and publishes alerts to ntfy.
+# srv_acc_monitor -> [every H2S scar_]:443 (Phase 9, ADR-0033) — Gatus on the watch-tower
+# (peer `watchpi`) black-box-probes each service's HTTPS surface and publishes alerts to ntfy.
 # Machine-to-machine, so NO posture check; one-way. ONE policy, many destinations (the
 # acc_foundryvtt multi-destination precedent). Both foundry worlds are reachable here, but only
 # the ENABLED world is in the Gatus config — so a flipped-off world never reads as "down".
@@ -805,12 +807,12 @@ resource "netbird_policy" "srv_acc_jellyfin_tcp" {
   }
 }
 
-# hosts -> frd_me_rpi5:8080 (Phase 9, ADR-0033, Increment 3) — the host-health publishers on msa2
-# + nas POST their zpool/disk/failed-unit status to Gatus's push API on the Pi (the dead-man's-
-# switch receiver). Source is the `hosts` aggregate (msa2 + nas; kopia too — harmless, and
-# forward-covers a future backups_nightly push). Machine-to-machine, NO posture; one-way. Auth
-# above L4 is the GATUS_PUSH_TOKEN bearer (sops). This is the only inbound grant the Pi has
-# besides admin -> rpi5:22.
+# hosts -> frd_me_watchpi:8080 (Phase 9, ADR-0033, Increment 3) — the host-health publishers on
+# msa2 + nas POST their zpool/disk/failed-unit status to Gatus's push API on the watch-tower (the
+# dead-man's-switch receiver). Source is the `hosts` aggregate (msa2 + nas; kopia too — harmless,
+# and forward-covers a future backups_nightly push). Machine-to-machine, NO posture; one-way. Auth
+# above L4 is the GATUS_PUSH_TOKEN bearer (sops). This is the only inbound grant the watch-tower
+# has besides admin -> watchpi:22.
 # 2026-07-02 (ADR-0044): + scar_kestra — the taskmesh flow's final task POSTs success/failure to
 # the same push API (the services_taskmesh heartbeat DMS), from the kestra worker/sidecar netns.
 # 2026-08-12 (ADR-0072): + scar_meshcanary — the brokering canary's probe TARGET is Gatus's
@@ -832,7 +834,7 @@ resource "netbird_policy" "srv_acc_gatus_tcp" {
       netbird_group.scar_hub.id,        # the hub dashboard's estate-rollup card proxies /api/estate -> Gatus (ADR-0062)
       netbird_group.scar_meshcanary.id, # the brokering canary probes /health over a fresh tunnel (ADR-0072)
     ]
-    destinations = [netbird_group.frd_me_rpi5.id]
+    destinations = [netbird_group.frd_me_watchpi.id]
   }
 }
 

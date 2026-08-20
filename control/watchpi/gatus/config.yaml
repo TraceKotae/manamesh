@@ -1,7 +1,9 @@
-# control/rpi5/gatus/config.yaml — the estate's healthcheck engine (ADR-0033).
+# control/watchpi/gatus/config.yaml — the estate's healthcheck engine (ADR-0033).
 #
-# Read by Gatus running as a Podman container on the rpi5 control node (peer `githubpi`, in
-# srv_acc_monitor). The Pi is the OUTSIDE observer: always-on, NO hosts:22 — it can only READ
+# Read by native Gatus (services.gatus) on the watchpi watch-tower (peer `watchpi`, in
+# srv_acc_monitor; ADR-0076 — the config stays in THIS repo because the endpoint list churns
+# with estate MRs, while watchpi's own repo owns the OS). The Pi is the OUTSIDE observer:
+# always-on, NO hosts:22 — it can only READ
 # the estate over the mesh (ADR-0013/0020), so it survives msa2/nas being down and still emails.
 # This file rides `deploy` (the Pi pulls it), so a change is a normal GitOps PR. Secrets arrive
 # as ${VARS} via `sops exec-env` in gatus.service (never written to disk).
@@ -646,12 +648,13 @@ external-endpoints:
       - type: ntfy
         failure-threshold: 1
         success-threshold: 1
-  # githubpi — the Pi's SELF-watch (2026-07-25, closes the Phase-9 "wire OnFailure" TODO): its own
-  # manamesh-health-publisher (control/rpi5) POSTs failed-units + root-disk to 127.0.0.1 every ~5m.
+  # watchpi — the watch-tower's SELF-watch (2026-07-25 on githubpi; row renamed at the rpi5
+  # retire): its health-publisher (watchpi repo, modules/health-publisher.nix) POSTs
+  # failed-units + root-disk to 127.0.0.1 every ~5m.
   # The #595 reconcile wedge looped red 42h with NO alert because nothing watched the Pi's UNITS —
   # the nas reverse dead-man covers a DARK Gatus, not a sick host. Heartbeat = publisher wedged;
   # a fully-dark Pi still pages via the nas watchdog.
-  - name: githubpi
+  - name: watchpi
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
     heartbeat:
@@ -747,7 +750,7 @@ external-endpoints:
   # forgepi means nothing can be merged, mirrored or deployed anyway, so parking is correct
   # behaviour rather than collateral damage. That is the nixci test, met for the same reason.
   #
-  # 5-minute cadence / 11m heartbeat / threshold 1/1 — the msa2+nas+githubpi shape, NOT
+  # 5-minute cadence / 11m heartbeat / threshold 1/1 — the msa2+nas+watchpi shape, NOT
   # nixci's hourly special case. nixci pushes hourly because its predicate is a remote API call
   # that can flap; everything forgepi's publisher asserts (failed units, root disk, MemAvailable)
   # is a cheap local read that cannot, so there is no reason to accept nixci's deliberate ~1 h

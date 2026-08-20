@@ -80,9 +80,6 @@ ci/recording-meetings.yml
 ci/recording-pipeline.yml
 ci/recording-publish.yml
 ci/recording-transcribe.yml
-# rpi5 control plane (Podman-run Gatus, hand-installed wrapper — ADR-0033).
-control/rpi5/manamesh-gatus
-control/rpi5/setup.sh
 # the kestra CLI pin (lockstep pair with app/kestra/compose.yaml — the lint compares
 # the two literally; this waiver covers the digest's presence, not its drift).
 hosts/msa2/services.nix

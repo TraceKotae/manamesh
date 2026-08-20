@@ -67,10 +67,11 @@ hand — and it is never the thing to economize.
   disconnect root sessions after checking; a held session can wedge a host's deploy.
   **Access pattern (verified 2026-08-13):** flake hosts (msa2/nas/kopia) take
   `root@<host>` (`modules/base.nix`, prohibit-password); standalone boxes refuse root —
-  `daniel@<host>` with the nixmain key (nixci, forgepi, githubpi; each box's own repo is
+  `daniel@<host>` with the nixmain key (nixci, forgepi, watchpi; each box's own repo is
   the truth). Bare peer names resolve from an admin workstation via NetBird peer DNS
-  (`getent hosts <peer>` → `<peer>.netbird.cloud`) — note the always-on Pi's peer name is
-  `githubpi` (its repo dir is `control/rpi5`). **Gatus from a workstation is
+  (`getent hosts <peer>` → `<peer>.netbird.cloud`) — the always-on watch-tower is peer
+  `watchpi` (own repo `architecture/watchpi`; its Gatus config lives HERE in
+  `control/watchpi/gatus/`). **Gatus from a workstation is
   `https://status.manamesh.org/api/v1/…`** — the Pi's mesh `IP:8080` (what pods push to)
   is policy-blocked from workstations and just times out (2026-08-15: an hour lost inside
   a watcher that read "no answer" as "keep waiting").

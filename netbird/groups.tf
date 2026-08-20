@@ -57,11 +57,15 @@ resource "netbird_group" "frd_me_nixmain" { # admin workstation identity
   name = "frd_me_nixmain"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "frd_me_rpi5" { # Pi control node (terraform runner; NOT admin — off the deploy/host-SSH path)
-  name = "frd_me_rpi5"
+resource "netbird_group" "frd_me_watchpi" { # watch-tower Pi (terraform runner + Gatus; NOT admin — off the deploy/host-SSH path). Renamed in place from frd_me_rpi5 at the retire step (ADR-0076 decision 6; provider updates name without replace, verified v0.0.9 source)
+  name = "frd_me_watchpi"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "frd_me_reaper" { # reaper Pi — break-glass kill switch (ADR-0026); control-class like rpi5, NOT admin
+moved {
+  from = netbird_group.frd_me_rpi5
+  to   = netbird_group.frd_me_watchpi
+}
+resource "netbird_group" "frd_me_reaper" { # reaper Pi — break-glass kill switch (ADR-0026); control-class like watchpi, NOT admin
   name = "frd_me_reaper"
   lifecycle { create_before_destroy = true }
 }
@@ -576,19 +580,15 @@ resource "netbird_group" "acc_status" {
   lifecycle { create_before_destroy = true }
 }
 
-# srv_acc_monitor -> [every H2S scar_]:443 (Phase 9, ADR-0033) — the Pi's PROBER reach. Gatus on
-# the rpi5 control node (peer `githubpi`) black-box-checks each service's HTTPS surface (200 +
-# cert-expiry) and PUBLISHES alerts to ntfy. Machine-to-machine (no posture). peers-MANAGED (the
-# Pi enrolled long ago; auto_groups can't retag it — the acc_gitlab pattern), so the data source
-# is declared here and the Pi is the lone member.
-data "netbird_peer" "rpi5" { name = "GitHubPi" } # the rpi5 control node — peer name is the hostname (CASE-SENSITIVE: GitHubPi, not the lowercased githubpi.netbird.cloud FQDN)
-# watchpi — the watch-tower's successor (ADR-0076, [[gatus-tofu-to-pi3]]): enrolled
-# 2026-08-20, mesh IP 100.94.182.150. DOUBLING PHASE: it joins every peers-managed
-# group BESIDE the rpi5 peer; githubpi's ids leave at the retire step.
+# srv_acc_monitor -> [every H2S scar_]:443 (Phase 9, ADR-0033) — the watch-tower's PROBER reach.
+# Gatus on watchpi (ADR-0076; enrolled 2026-08-20, mesh IP 100.94.182.150) black-box-checks each
+# service's HTTPS surface (200 + cert-expiry) and PUBLISHES alerts to ntfy. Machine-to-machine
+# (no posture). peers-MANAGED (auto_groups can't retag an enrolled peer — the acc_gitlab
+# pattern), so the data source is declared here and the watch-tower is the lone member.
 data "netbird_peer" "watchpi" { name = "watchpi" }
 resource "netbird_group" "srv_acc_monitor" {
   name  = "srv_acc_monitor"
-  peers = sort([data.netbird_peer.rpi5.id, data.netbird_peer.watchpi.id])
+  peers = sort([data.netbird_peer.watchpi.id])
   lifecycle { create_before_destroy = true }
 }
 
@@ -684,7 +684,7 @@ resource "netbird_group" "scar_ntfy" { # ntfy push-notification pod (Phase 9, AD
   name = "scar_ntfy"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "scar_status" { # status dashboard pod (Phase 9, ADR-0033, Increment 4) — nginx terminates the wildcard on :443 (H2S) + reverse-proxies Gatus on the Pi (scar_status -> frd_me_rpi5:8080)
+resource "netbird_group" "scar_status" { # status dashboard pod (Phase 9, ADR-0033, Increment 4) — nginx terminates the wildcard on :443 (H2S) + reverse-proxies Gatus on the watch-tower (scar_status -> frd_me_watchpi:8080)
   name = "scar_status"
   lifecycle { create_before_destroy = true }
 }
@@ -819,8 +819,7 @@ resource "netbird_group" "acc_games" {
 resource "netbird_group" "srv_acc_gamesctl" {
   name = "srv_acc_gamesctl"
   peers = sort([
-    data.netbird_peer.rpi5.id,
-    data.netbird_peer.watchpi.id, # the successor watch-tower (ADR-0076; doubling)
+    data.netbird_peer.watchpi.id, # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
     data.netbird_peer.games.id,   # the dashboard sidecar (enrolled at the cycle-1 pod deploy; data source in dns.tf)
     data.netbird_peer.kestra.id,  # the reaper (ADR-0045 cycle 3): games-reaper.yaml POSTs /v1/reap
   ])
@@ -836,8 +835,7 @@ resource "netbird_group" "srv_acc_gamesctl" {
 resource "netbird_group" "srv_acc_agendactl" {
   name = "srv_acc_agendactl"
   peers = sort([
-    data.netbird_peer.rpi5.id,
-    data.netbird_peer.watchpi.id, # the successor watch-tower (ADR-0076; doubling)
+    data.netbird_peer.watchpi.id, # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
     data.netbird_peer.hub.id,     # the hub pod's sidecar (data source in groups.tf/dns.tf)
   ])
   lifecycle { create_before_destroy = true }
@@ -851,8 +849,7 @@ resource "netbird_group" "srv_acc_agendactl" {
 resource "netbird_group" "srv_acc_updatectl" {
   name = "srv_acc_updatectl"
   peers = sort([
-    data.netbird_peer.rpi5.id,
-    data.netbird_peer.watchpi.id, # the successor watch-tower (ADR-0076; doubling)
+    data.netbird_peer.watchpi.id, # the watch-tower (ADR-0076): Gatus pulls the tokenless /healthz
     data.netbird_peer.hub.id,
   ])
   lifecycle { create_before_destroy = true }
@@ -1003,8 +1000,7 @@ resource "netbird_group" "srv_acc_forge" {
     data.netbird_peer.msa2.id,    # pre-staged: deploy-pull joins the forge at cutover
     data.netbird_peer.nas.id,     # pre-staged: deploy-pull (forge-manamesh-cutover)
     data.netbird_peer.kopia.id,   # pre-staged: deploy-pull, the first host to flip
-    data.netbird_peer.rpi5.id,    # pre-staged: control/ tofu reconcile clones from the forge
-    data.netbird_peer.watchpi.id, # the successor watch-tower: self-update + manamesh deploy pull (ADR-0076)
+    data.netbird_peer.watchpi.id, # the watch-tower: self-update + manamesh deploy pull (ADR-0076)
     data.netbird_peer.nixci.id,   # the architecture gate runner (ADR-0070 §5 revised)
     data.netbird_peer.wallpi.id,  # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
   ])
