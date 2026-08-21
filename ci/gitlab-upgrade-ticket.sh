@@ -20,9 +20,10 @@
 #   3. RUNNER PAIRING for the RESULTING pair. ⭐ THE ONE PLACE THIS PORT DIVERGES: forgepi
 #      read $CI_RUNNER_VERSION because nixci runs one gitlab-runner daemon serving both
 #      instances, so the executing runner WAS the paired one. Here both images are declared
-#      in THIS repo (app/gitlab/compose.yaml + app/gitlab-runner/compose.yaml), so pairing
-#      is a pure two-file parse — no API, no credential, no runtime lookup. It is evaluated
-#      on the pair this MR RESULTS IN, so a runner-only MR is gated too.
+#      in THIS repo — the compose pin pre-migration, the pullImage recipe (image.nix)
+#      after it ([[gitlab-update-path]]); either way pairing is a pure file parse — no
+#      API, no credential, no runtime lookup. It is evaluated on the pair this MR
+#      RESULTS IN, so a runner-only MR is gated too.
 #
 # The skew floor is INHERITED from the pair venue, not independently re-derived: upstream
 # publishes no exact window ("the GitLab Runner major.minor version should stay in sync
@@ -53,6 +54,8 @@ set -uo pipefail
 UPGRADE_PATH_URL="https://gitlab.com/gitlab-org/gitlab/-/raw/master/config/upgrade_path.yml"
 SERVER_COMPOSE="app/gitlab/compose.yaml"
 RUNNER_COMPOSE="app/gitlab-runner/compose.yaml"
+SERVER_NIX="app/gitlab/image.nix"
+RUNNER_NIX="app/gitlab-runner/image.nix"
 SERVER_IMAGE="gitlab/gitlab-ee"
 RUNNER_IMAGE="gitlab/gitlab-runner"
 RUNNER_MINOR_LAG_MAX=2
@@ -73,6 +76,66 @@ extract_version() {
   v=${v%%-*}                                  # 19.2.1-ee.0 → 19.2.1
   v=${v#v}                                    # v19.2.1 → 19.2.1 (runner tags carry it)
   if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '%s\n' "$v"; else echo "UNPARSABLE"; fi
+}
+
+# stdin: an image.nix; $1: field name → its double-quoted value, or "UNPARSABLE" (≠1
+# matching line / no quoted value). The recipe files keep one attr per line, literal
+# strings only, exactly so this stays a pure-bash grep ([[gitlab-update-path]] MR 2a).
+extract_nix_field() {
+  local lines n v
+  lines=$(grep -E "^[[:space:]]*$1[[:space:]]*=" || true)
+  n=$(printf '%s\n' "$lines" | grep -c '^..*$')
+  if [ "$n" -ne 1 ]; then echo "UNPARSABLE"; return 0; fi
+  case "$lines" in *\"*\"*) ;; *) echo "UNPARSABLE"; return 0;; esac
+  v=${lines#*\"}
+  v=${v%%\"*}
+  if [ -n "$v" ]; then printf '%s\n' "$v"; else echo "UNPARSABLE"; fi
+}
+
+# stdin: an image.nix → "X.Y.Z" from finalImageTag, or "UNPARSABLE". Tag shapes:
+# `19.2.2-ee.0-<digest12>` (server) and `v19.2.1-<digest12>` (runner) — the digest
+# suffix is the pin half of "the tag IS the pin" (ADR-0075); the version parse is the
+# same strip chain the compose shape uses.
+extract_nix_version() {
+  local v
+  v=$(extract_nix_field finalImageTag)
+  if [ "$v" = "UNPARSABLE" ]; then echo "UNPARSABLE"; return 0; fi
+  v=${v%%-*}
+  v=${v#v}
+  if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '%s\n' "$v"; else echo "UNPARSABLE"; fi
+}
+
+# $1 compose text, $2 image.nix text, $3 image name → the version, or "UNPARSABLE".
+# The pin has two legal homes during and after the migration ([[gitlab-update-path]]):
+# the compose pin (pre-migration revs) or the pullImage recipe (post-migration revs).
+# First parse wins, so the migration MR itself (base = compose shape, head = nix shape)
+# is gated like any other version question.
+pick_version() {
+  local compose=$1 nixf=$2 img=$3 v
+  v=$(printf '%s\n' "$compose" | extract_version "$img")
+  if [ "$v" = "UNPARSABLE" ]; then
+    v=$(printf '%s\n' "$nixf" | extract_nix_version)
+  fi
+  printf '%s\n' "$v"
+}
+
+# $1 an image.nix path in this checkout. finalImageTag must end with imageDigest's
+# first 12 hex — a stale suffix would let the one-way door miss a digest-only refresh
+# (the door compares name:tag, hosts/msa2/gitlab-upgrade-preflight.sh), so mismatch is
+# RED here, where the recipe is being merged.
+check_tag_digest() {
+  local f=$1 tag dig
+  [ -r "$f" ] || return 0
+  tag=$(extract_nix_field finalImageTag < "$f")
+  dig=$(extract_nix_field imageDigest < "$f")
+  if [ "$tag" = "UNPARSABLE" ] || [ "$dig" = "UNPARSABLE" ]; then
+    die "$f: finalImageTag or imageDigest is UNPARSABLE — one attr per line, literal quoted strings (this parser is the shape contract)"
+  fi
+  dig=${dig#sha256:}
+  case "$tag" in
+    *"${dig:0:12}") ;;
+    *) die "$f: finalImageTag '$tag' does not end with imageDigest's first 12 hex ('${dig:0:12}') — the tag IS the pin (ADR-0075); refresh them together" ;;
+  esac
 }
 
 # "X.Y" or "X.Y.Z" → sortable int (minor <100, patch <1000 — true for GitLab).
@@ -169,30 +232,51 @@ _case red   19.2.1 19.6.0 19.6.0  "crosses unvisited stop 19.5"
 _case red   19.1.0 19.3.0 19.3.0  "crosses 19.2 with neither endpoint a stop"
 _case red   19.2.1 19.4.0 19.1.0  "runner 3 minors behind the target"
 _case red   19.2.1 19.2.2 18.9.0  "runner major mismatch"
+
+# The recipe-shape parsers, over the shapes the pin actually takes ([[gitlab-update-path]]).
+_parse() {  # $1 expected, $2 input, $3 label
+  local got
+  got=$(printf '%s\n' "$2" | extract_nix_version)
+  if [ "$got" != "$1" ]; then
+    echo "SELFTEST FAIL [$3]: expected '$1', got '$got'" >&2; SELFTEST_FAILS=1
+  fi
+}
+_parse 19.2.2 '  finalImageTag = "19.2.2-ee.0-b3c42ad987fe";' "nix server tag"
+_parse 19.2.1 '  finalImageTag = "v19.2.1-558e321ec186";'     "nix runner tag (v prefix)"
+_parse UNPARSABLE 'imageName = "gitlab/gitlab-ee";'           "nix file without finalImageTag"
+_parse UNPARSABLE '  finalImageTag = tag;'                    "nix tag not a literal string"
+_pick=$(pick_version '    image: gitlab/gitlab-ee:19.2.1-ee.0@sha256:aaa' '  finalImageTag = "19.9.9-ee.0-abc";' "$SERVER_IMAGE")
+[ "$_pick" = 19.2.1 ] || { echo "SELFTEST FAIL [pick prefers compose]: got '$_pick'" >&2; SELFTEST_FAILS=1; }
+# shellcheck disable=SC2016  # the un-expanded ${VAR} IS the post-migration compose shape
+_pick=$(pick_version '    image: ${GITLAB_EE_IMAGE:?}' '  finalImageTag = "19.2.2-ee.0-b3c";' "$SERVER_IMAGE")
+[ "$_pick" = 19.2.2 ] || { echo "SELFTEST FAIL [pick falls to recipe]: got '$_pick'" >&2; SELFTEST_FAILS=1; }
+
 [ "$SELFTEST_FAILS" = 0 ] || die "seeded ticket cases returned the wrong verdict — the gate lost its teeth"
-note "seeded case matrix: 9/9 correct (4 admissible, 5 refused)"
+note "seeded case matrix: verdict 9/9 + parser 6/6 correct"
 
 # --- the real versions: MR base vs this MR ---------------------------------------
 base_sha=${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}
 [ -n "$base_sha" ] || die "CI_MERGE_REQUEST_DIFF_BASE_SHA unset — not an MR pipeline?"
 
-read_base() {  # $1 path, $2 image
-  local content
-  if ! content=$(git show "$base_sha:$1" 2>&1); then
-    die "cannot read $1 at MR base $base_sha (GIT_DEPTH must be 0): $content"
-  fi
-  printf '%s\n' "$content" | extract_version "$2"
-}
+# A missing file at a rev is an empty blob here (pre-migration revs have no image.nix,
+# post-migration compose has no pin) — pick_version needs ONE of the pair to parse, and
+# the UNPARSABLE die below names both homes when neither does (incl. the GIT_DEPTH case,
+# where every git show comes back empty).
+show_or_empty() { git show "$base_sha:$1" 2>/dev/null || true; }
 
-old_srv=$(read_base "$SERVER_COMPOSE" "$SERVER_IMAGE")
-old_run=$(read_base "$RUNNER_COMPOSE" "$RUNNER_IMAGE")
-new_srv=$(extract_version "$SERVER_IMAGE" < "$SERVER_COMPOSE")
-new_run=$(extract_version "$RUNNER_IMAGE" < "$RUNNER_COMPOSE")
+old_srv=$(pick_version "$(show_or_empty "$SERVER_COMPOSE")" "$(show_or_empty "$SERVER_NIX")" "$SERVER_IMAGE")
+old_run=$(pick_version "$(show_or_empty "$RUNNER_COMPOSE")" "$(show_or_empty "$RUNNER_NIX")" "$RUNNER_IMAGE")
+new_srv=$(pick_version "$(cat "$SERVER_COMPOSE" 2>/dev/null || true)" "$(cat "$SERVER_NIX" 2>/dev/null || true)" "$SERVER_IMAGE")
+new_run=$(pick_version "$(cat "$RUNNER_COMPOSE" 2>/dev/null || true)" "$(cat "$RUNNER_NIX" 2>/dev/null || true)" "$RUNNER_IMAGE")
 
-for pair in "MR base $SERVER_COMPOSE:$old_srv" "MR base $RUNNER_COMPOSE:$old_run" \
-            "this MR $SERVER_COMPOSE:$new_srv" "this MR $RUNNER_COMPOSE:$new_run"; do
-  [ "${pair##*:}" != "UNPARSABLE" ] || die "${pair%:*} — the image pin is UNPARSABLE; the shape changed, so the ticket is UNKNOWN. Fix the pin or this parser."
+for pair in "MR base server:$old_srv" "MR base runner:$old_run" \
+            "this MR server:$new_srv" "this MR runner:$new_run"; do
+  [ "${pair##*:}" != "UNPARSABLE" ] || die "${pair%:*} — no parsable pin in the compose file or the image.nix recipe (GIT_DEPTH must be 0 for MR base reads). Fix the pin or this parser."
 done
+
+# Recipe-shape pins additionally prove tag↔digest consistency in this checkout.
+check_tag_digest "$SERVER_NIX"
+check_tag_digest "$RUNNER_NIX"
 
 if [ "$old_srv" = "$new_srv" ] && [ "$old_run" = "$new_run" ]; then
   note "no version move (server $old_srv, runner $old_run both unchanged — a digest refresh or another key in these files). ADMISSIBLE."

@@ -56,7 +56,14 @@ let
         set -euo pipefail
         ${lib.concatMapStrings (drv: ''
           echo "loading ${drv.imageName}:${drv.imageTag}"
-          ${drv} | ${pkgs.docker}/bin/docker load
+          # Two drv bodies share this seat (ADR-0075): streamLayeredImage outputs an
+          # executable stream script, pullImage a plain docker-archive tar — the store
+          # mode bit is the discriminator.
+          if [ -x ${drv} ]; then
+            ${drv} | ${pkgs.docker}/bin/docker load
+          else
+            ${pkgs.docker}/bin/docker load -i ${drv}
+          fi
         '') pod.images}
       '';
 

@@ -242,6 +242,10 @@ gitlab-ticket:
       changes:
         - "app/gitlab/compose.yaml"
         - "app/gitlab-runner/compose.yaml"
+        # The pin's post-migration homes ([[gitlab-update-path]]): the ticket gates a
+        # recipe move exactly as it gated a compose move.
+        - "app/gitlab/image.nix"
+        - "app/gitlab-runner/image.nix"
   variables:
     GIT_DEPTH: 0
   script:

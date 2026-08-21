@@ -66,6 +66,7 @@
 set -o errexit -o nounset -o pipefail
 
 COMPOSE_REL="app/gitlab/compose.yaml"
+IMAGE_NIX_REL="app/gitlab/image.nix"
 SERVER_IMAGE="gitlab/gitlab-ee"
 POD_UNIT="manamesh-pod-gitlab.service"
 CONTAINER="gitlab"
@@ -96,6 +97,36 @@ image_ref() {
   v=${v//[[:space:]]/}
   if [ -n "$v" ]; then printf '%s\n' "$v"; else echo UNPARSABLE; fi
 }
+
+# stdin: a pullImage recipe (image.nix) → "finalImageName:finalImageTag", or UNPARSABLE.
+# That name:tag is exactly what `docker inspect .Config.Image` reports once the pod runs
+# a store-loaded image (modules/service-pod.nix renders it into the compose env), and
+# the tag embeds the digest's first 12 hex (enforced at merge by the ticket's
+# check_tag_digest) — so a digest-only refresh still MOVES this ref and the door still
+# sees it. One attr per line, literal quoted strings: the recipe's shape contract.
+nix_field() {  # $1 field name; stdin → quoted value or UNPARSABLE
+  local lines n v
+  lines=$(grep -E "^[[:space:]]*$1[[:space:]]*=" || true)
+  n=$(printf '%s\n' "$lines" | grep -c '^..*$' || true)
+  if [ "$n" -ne 1 ]; then echo UNPARSABLE; return 0; fi
+  case "$lines" in *\"*\"*) ;; *) echo UNPARSABLE; return 0;; esac
+  v=${lines#*\"}
+  v=${v%%\"*}
+  if [ -n "$v" ]; then printf '%s\n' "$v"; else echo UNPARSABLE; fi
+}
+nix_image_ref() {
+  local content name tag
+  content=$(cat)
+  name=$(printf '%s\n' "$content" | nix_field finalImageName)
+  tag=$(printf '%s\n' "$content" | nix_field finalImageTag)
+  if [ "$name" = UNPARSABLE ] || [ "$tag" = UNPARSABLE ]; then echo UNPARSABLE; return 0; fi
+  printf '%s:%s\n' "$name" "$tag"
+}
+
+# The pin has two legal homes during and after [[gitlab-update-path]]'s migration:
+# both ref call sites below try the compose shape first, then the recipe shape. The
+# migration landing itself (running = compose ref, target = recipe ref) deliberately
+# reads as a door and buys the checks — same bytes, but proven, not assumed.
 
 # $1 running ref (or UNKNOWN), $2 target ref (or UNPARSABLE), $3 reboot-required (0|1).
 # Prints the reason; 0 = no door, 1 = door (run the checks), 2 = defer, 3 = refuse.
@@ -185,16 +216,29 @@ self_test() {
   p=$(printf '    image: %s\n    image: %s\n' "$A" "$B" | image_ref); cases=$((cases + 1))
   [ "$p" = UNPARSABLE ] || { echo "SELFTEST FAIL [two gitlab lines]: got '$p'" >&2; fails=1; }
 
+  # The recipe shape ([[gitlab-update-path]]).
+  local N='  finalImageName = "gitlab-ee";
+  finalImageTag = "19.2.2-ee.0-b3c42ad987fe";'
+  p=$(printf '%s\n' "$N" | nix_image_ref); cases=$((cases + 1))
+  [ "$p" = "gitlab-ee:19.2.2-ee.0-b3c42ad987fe" ] || { echo "SELFTEST FAIL [parse recipe ref]: got '$p'" >&2; fails=1; }
+  p=$(printf '  finalImageName = "gitlab-ee";\n' | nix_image_ref); cases=$((cases + 1))
+  [ "$p" = UNPARSABLE ] || { echo "SELFTEST FAIL [recipe missing tag]: got '$p'" >&2; fails=1; }
+  p=$(printf '  finalImageTag = someVar;\n  finalImageName = "x";\n' | nix_image_ref); cases=$((cases + 1))
+  [ "$p" = UNPARSABLE ] || { echo "SELFTEST FAIL [recipe tag not literal]: got '$p'" >&2; fails=1; }
+
   if [ "$fails" != 0 ]; then
     echo "PREFLIGHT SELFTEST FAILED — the one-way door lost a check" >&2
     exit 1
   fi
   note "seeded case matrix: $cases/$cases correct"
-  # The real repo's pin must parse, or the gate is proving a check the estate no longer
-  # feeds: this is the same file deploy-apply reads on the box.
-  if [ -r "$COMPOSE_REL" ]; then
-    p=$(image_ref < "$COMPOSE_REL")
-    [ "$p" != UNPARSABLE ] || { echo "PREFLIGHT SELFTEST FAILED: $COMPOSE_REL does not parse" >&2; exit 1; }
+  # The real repo's pin must parse — in WHICHEVER home it currently lives — or the gate
+  # is proving a check the estate no longer feeds: these are the same files deploy-apply
+  # reads on the box.
+  if [ -r "$COMPOSE_REL" ] || [ -r "$IMAGE_NIX_REL" ]; then
+    p=UNPARSABLE
+    if [ -r "$COMPOSE_REL" ]; then p=$(image_ref < "$COMPOSE_REL"); fi
+    if [ "$p" = UNPARSABLE ] && [ -r "$IMAGE_NIX_REL" ]; then p=$(nix_image_ref < "$IMAGE_NIX_REL"); fi
+    [ "$p" != UNPARSABLE ] || { echo "PREFLIGHT SELFTEST FAILED: neither $COMPOSE_REL nor $IMAGE_NIX_REL parses" >&2; exit 1; }
     note "live pin parses: $p"
   fi
 }
@@ -297,6 +341,9 @@ fi
 
 target_ref=UNPARSABLE
 if [ -r "$REPO/$COMPOSE_REL" ]; then target_ref=$(image_ref < "$REPO/$COMPOSE_REL"); fi
+if [ "$target_ref" = UNPARSABLE ] && [ -r "$REPO/$IMAGE_NIX_REL" ]; then
+  target_ref=$(nix_image_ref < "$REPO/$IMAGE_NIX_REL")
+fi
 
 # The running image is the honest answer to "does this switch move it" — the repo can
 # only say what was declared, the daemon says what is actually serving. Fall back to the
@@ -312,6 +359,10 @@ elif ! running_ref=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER" 2>/dev/n
   deployed_ref=UNPARSABLE
   if [ -n "$applied" ] && git -C "$REPO" cat-file -e "$applied:$COMPOSE_REL" 2>/dev/null; then
     deployed_ref=$(git -C "$REPO" show "$applied:$COMPOSE_REL" | image_ref)
+  fi
+  if [ "$deployed_ref" = UNPARSABLE ] && [ -n "$applied" ] \
+     && git -C "$REPO" cat-file -e "$applied:$IMAGE_NIX_REL" 2>/dev/null; then
+    deployed_ref=$(git -C "$REPO" show "$applied:$IMAGE_NIX_REL" | nix_image_ref)
   fi
   if [ "$deployed_ref" != UNPARSABLE ] && [ "$deployed_ref" = "$target_ref" ]; then
     note "gitlab container unreadable (restarting?), but the deployed pin does not move — no door"
