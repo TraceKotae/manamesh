@@ -1,3 +1,7 @@
+---
+consumes: [kestra]
+---
+
 # app/ytqueue — YTPTube: a sequential YouTube download-job portal (mesh-only)
 
 A **portal you submit download jobs to.** Submit `{url, folder:<target>, preset}` to the REST API; YTPTube
@@ -122,3 +126,9 @@ yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), indepe
 - **Browser extension** (`app/ytqueue/extension/`) — bookmarklet first, then an MV3 extension with a target picker.
 
 Shipped: cycles 1–3 (#378/#379/#380), bgutil version-match (#381), instant Jellyfin rescan (#382), age-prune.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [jellyfin](../jellyfin/README.md) (files)
+<!-- graph:end -->

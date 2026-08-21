@@ -1,3 +1,8 @@
+---
+see-also: [jellyfin]
+adr: [0064]
+---
+
 # app/media-rescan — keeping Jellyfin's library current (ADR-0064)
 
 Jellyfin only shows what it has scanned, and its real-time monitor uses **inotify, which does not fire

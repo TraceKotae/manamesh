@@ -1,3 +1,7 @@
+---
+consumes: [gitlab]
+---
+
 # app/gitlab-runner/ — GitLab CI runner (three lanes: image builds + the recording pipeline + edgewalk)
 
 The GitLab Runner pod carrying THREE registered runners (`concurrent = 3`, `limit = 1` each — one

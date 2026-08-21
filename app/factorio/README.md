@@ -1,3 +1,7 @@
+---
+part-of: [games]
+---
+
 # app/factorio — Factorio dedicated server (ADR-0045)
 
 The games platform's PoC game: **Space Age from day one** (joining players need the DLC),

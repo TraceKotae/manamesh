@@ -1,3 +1,7 @@
+---
+part-of: [games]
+---
+
 # app/minecraft — modded Minecraft server (ADR-0045 cycle 2)
 
 The games platform's second game: **Create Aeronautics** on MC 1.21.1 / NeoForge, **mesh-only**

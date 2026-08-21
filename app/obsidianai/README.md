@@ -1,3 +1,7 @@
+---
+consumes: [matrix, whisper, gitlab, claude-usage, tts]
+---
+
 # app/obsidianai — the agentic Matrix→Claude-Code vault assistant
 
 Phase 8's last service line (ADR-0030, `docs/plan-phase8-obsidianai.md`): the

@@ -1,3 +1,7 @@
+---
+consumes: [livekit]
+---
+
 # matrix — the friends-only homeserver (Phase 8, ADR-0029)
 
 Synapse + lk-jwt-service + the mautrix-whatsapp bridge (ADR-0048) behind one
@@ -168,3 +172,9 @@ First boot runs the full schema migration (~1 min); nginx may 5xx briefly —
 self-heals (the nextcloud first-boot shape). Verify the peer enrolled:
 `matrix` must appear in the NetBird peer list with the scar_matrix +
 srv_acc_livekit groups.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [kestra](../kestra/README.md), [obsidianai](../obsidianai/README.md)
+<!-- graph:end -->

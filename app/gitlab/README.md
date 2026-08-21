@@ -1,3 +1,7 @@
+---
+consumes: [kestra, ntfy]
+---
+
 # app/gitlab — GitLab EE (omnibus, unlicensed = GitLab Free) pod
 
 Image-build + container-registry + git-repo engine for the custom services in Phase 7
@@ -109,3 +113,9 @@ sources**: its blobs are on the NAS (`/tank/gitlab/registry`, ~16 G) but the reg
 captured by the whole-cluster snapshot). So the two halves of the registry land on different
 sources — restoring mismatched halves = orphaned blobs / dangling tags. This is *the* reason
 the gitlab window is coordinated; always restore the **same night's** pair.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [gitlab-runner](../gitlab-runner/README.md), [kestra](../kestra/README.md), [obsidianai](../obsidianai/README.md)
+<!-- graph:end -->

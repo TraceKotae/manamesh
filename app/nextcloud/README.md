@@ -1,3 +1,7 @@
+---
+consumes: [kestra]
+---
+
 # app/nextcloud — Nextcloud (Phase 6)
 
 The **first service deployed entirely through the GitOps loop** (merge → `flake-check` → FF

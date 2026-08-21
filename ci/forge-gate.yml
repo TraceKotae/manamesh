@@ -76,7 +76,7 @@ workflow:
     # every job that has no rules of its own (web pipeline 37 materialised seven jobs,
     # 2026-08-09). Reopen a door only together with that isolation.
 
-stages: [sops-guard, needs-lint, tasks-lint, ref-lint, declared-pin, gatus-config,
+stages: [sops-guard, needs-lint, tasks-lint, ref-lint, estate-graph, declared-pin, gatus-config,
          image-ident, gitlab-ticket, tofu-validate, kestra-validate,
          check, deploy]
 
@@ -156,6 +156,26 @@ ref-lint:
     - |
       if nix shell --inputs-from . nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils --command tools/reflint.sh --root ci/reflint-fixture; then
         echo "ERROR: the seeded dead references PASSED the lint — the gate lost its teeth"
+        exit 1
+      fi
+      echo "fixture correctly rejected"
+
+# The estate graph ([[docs-estate-graph]]): docs declare typed edges in frontmatter
+# (law: docs/README.md "The estate graph"); the deriver materializes the reverse
+# sections and cross-checks bare `consumes:` edges against netbird/ BOTH directions —
+# a mesh grant nobody documents and a documented mesh edge no policy backs are the
+# same drift, caught here. Check mode only (regeneration is `--write`, run locally);
+# a stale block, dangling slug or missing app front door is red. The fixture
+# inversion is the needs-lint idiom: teeth proven on every run.
+estate-graph:
+  extends: .gate-job
+  stage: estate-graph
+  timeout: 10m
+  script:
+    - nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py
+    - |
+      if nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py --root ci/estate-graph-fixture; then
+        echo "ERROR: the seeded graph drift PASSED the lint — the gate lost its teeth"
         exit 1
       fi
       echo "fixture correctly rejected"

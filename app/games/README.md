@@ -99,3 +99,9 @@ shipped two broken pages), then headless `brave --headless=new --screenshot` at 
 (the wall's framed viewport) and at phone width. Scenarios worth keeping: *quiet* (the
 normal state), *live*, and *stress* — a pod over its quota, one near its memory limit, a
 server whose RCON has not answered yet, and the Foundry license pre-block.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Components: [factorio](../factorio/README.md), [minecraft](../minecraft/README.md)
+<!-- graph:end -->

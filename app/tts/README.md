@@ -165,3 +165,9 @@ re-submittable/re-synthesisable jobs (the obsidianai/ytqueue precedent), and the
    `GET /jobs/{id}/audio` yields a playable wav file (voice `af_heart`).
 4. A wedged long job blocks the single lane → a **queue-depth / oldest-running-age ntfy alarm** is
    the follow-up (the ytqueue wedged-lane compensator); "alert me, I cancel" in v1.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [kestra](../kestra/README.md), [obsidianai](../obsidianai/README.md)
+<!-- graph:end -->

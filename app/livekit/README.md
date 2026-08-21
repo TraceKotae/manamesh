@@ -40,3 +40,9 @@ Mint a join token (nixmain; livekit-cli ships the `lk` binary):
 Join from a mesh browser: `https://meet.livekit.io/custom?liveKitUrl=wss://livekit.manamesh.org&token=<token>`
 (the meet page is just a client; signal+media stay on the mesh). Media-path proof:
 `tcpdump -i wt0 udp port 7882` on msa2 during a two-party call.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [matrix](../matrix/README.md)
+<!-- graph:end -->

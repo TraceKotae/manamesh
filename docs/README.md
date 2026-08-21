@@ -46,8 +46,48 @@ implements the migration is `tasks/done/docs-colocate-drain.md`.)
   in editors, and under grep. Never `[[wikilinks]]` outside `docs/tasks/` board
   notation (GitLab does not render them in repo files). Gate-enforced: the `ref-lint`
   job (`tools/reflint.sh`) reds on dead relative links, a broken ADR index, dead task
-  `adr:` anchors, and dead path mentions in CLAUDE.md. A declared-reference graph
-  with materialized backlinks is queued: `tasks/docs-estate-graph.md`.
+  `adr:` anchors, and dead path mentions in CLAUDE.md. Declared references are a
+  separate layer with its own law: "The estate graph" below.
+
+## The estate graph
+
+Cross-service knowledge — who uses what — is declared once and derived everywhere
+else. A doc declares its outbound references in YAML frontmatter, and
+[`tools/estate-graph.py`](../tools/estate-graph.py) writes the reverse lists into
+each referenced service's front door as a generated block between
+`<!-- graph:begin -->` / `<!-- graph:end -->` markers — regenerated from scratch on
+every run, so removals propagate and hand-edits inside the markers heal themselves
+(the tasks-board pattern). Prose links are never edges; declared edges only.
+
+    ---
+    consumes: [whisper, craig (files)]
+    part-of: [kestra]
+    see-also: [media-rescan]
+    adr: [0064]
+    ---
+
+- **Slug identity:** `whisper` means `app/whisper/`, and its front door
+  `app/whisper/README.md` is where backlinks land. Every `app/<svc>/` must have that
+  front door (gate-checked).
+- **Vocabulary** (resist growth): `consumes` materializes as "Consumed by",
+  `part-of` as "Components", `see-also` as "Related". `adr` entries are validated
+  against `adr/NNNN-*.md` and stay one-way — nothing is ever written into an ADR.
+- **A bare `consumes:` entry claims a mesh dependency** and is cross-checked against
+  `netbird/` in both directions: a bare edge no policy backs is red, and a
+  service-to-service grant no front door declares is red (the error names the policy
+  as evidence). Non-mesh consumption names its channel — `craig (files)` — and is a
+  graph edge only. Bare entries are allowed only in app front doors, the one
+  mesh-checkable place; every other doc names the channel.
+- **Regenerate with `tools/estate-graph.py --write`.** The `estate-graph` gate job
+  runs check mode — a stale block, dangling slug, missing front door or policy
+  mismatch is red — and proves its own teeth against `ci/estate-graph-fixture/` on
+  every run.
+
+Deliberately out of v1, recorded here so the gaps stay visible: host-resident
+services (omada-stats, games-control and friends) have no folder front door, so
+their grants go unchecked; and composite systems get home folders whose READMEs
+declare channel-annotated edges — the D&D recording pipeline is the motivating case,
+queued as `tasks/dnd-pipeline-home.md`.
 
 ## The shelf
 
@@ -65,11 +105,11 @@ drained to their component folders 2026-08-21, `docs-colocate-drain`):
   producers + assembler + tts + Matrix).
 - [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache lane.
 - [`runbook-omada-stats.md`](runbook-omada-stats.md) — router/network stats export
-  (msa2 host service; host services have no folder front door yet — an open question
-  for `docs-estate-graph`).
+  (msa2 host service; host services have no folder front door yet — a recorded gap
+  in "The estate graph" above).
 - [`runbook-phase8-campaigns.md`](runbook-phase8-campaigns.md) — campaign-repo
-  bootstrap state for the recording pipeline (composite; a pipeline home folder is
-  the estate-graph task's question).
+  bootstrap state for the recording pipeline (composite; its home folder is queued
+  as `dnd-pipeline-home`).
 - [`runbook-recording-repo-split.md`](runbook-recording-repo-split.md) — one-shot
   migration record (ADR-0038 Stage 0).
 

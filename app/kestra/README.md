@@ -1,3 +1,7 @@
+---
+consumes: [matrix, tts, gitlab, jellyfin, ntfy]
+---
+
 # app/kestra — Kestra workflow orchestration
 
 Kestra on the manamesh estate — declarative workflow orchestration that **replaces the unused,
@@ -154,3 +158,10 @@ the DB holds only execution history + trigger watermarks. Disaster recovery is *
 restore (losing watermarks costs at worst a few duplicate/missed scheduled runs). Kestra is deliberately
 absent from `modules/backup-jobs.nix` — which also avoids a nightly source that could trip the WAN-blip
 dead-man's-switch.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [gitlab](../gitlab/README.md), [nextcloud](../nextcloud/README.md), [ytqueue](../ytqueue/README.md)
+- Components: [kestra-flows](../kestra-flows/README.md), [taskmesh](../taskmesh/README.md)
+<!-- graph:end -->

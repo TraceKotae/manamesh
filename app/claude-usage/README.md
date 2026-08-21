@@ -156,3 +156,9 @@ gating on real numbers).
 - Image, CI, and the digest pin follow the standard pipeline (`app/claude-usage/
   .gitlab-ci.yml` + the pin-bot); the pinned `claude` CLI version must stay in
   lockstep with `app/claude` (the OAuth refresh rides on it).
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [obsidianai](../obsidianai/README.md)
+<!-- graph:end -->

@@ -39,3 +39,9 @@ git, and the model cache is reconstructible from Hugging Face (or any backup of 
 Nothing under `app/whisper/` holds user data; recordings/transcripts live with the WORKERS
 that own them (their sessions declare their own sources). This note is the explicit
 exclusion the onboarding requires — whisper is the estate's canonical stateless example.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [obsidianai](../obsidianai/README.md)
+<!-- graph:end -->

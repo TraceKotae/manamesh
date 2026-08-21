@@ -40,3 +40,9 @@ the press's backup window stops every pod and needs a unit that captures ntfy th
 `binwiederhier/ntfy` (upstream, digest-pinned — manual bumps until the one-press update job
 lands, ADR-0073; not pipeline-built, so no `DOCKER_CONFIG`),
 pinned by digest in `compose.yaml`.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [gitlab](../gitlab/README.md), [kestra](../kestra/README.md)
+<!-- graph:end -->

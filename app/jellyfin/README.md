@@ -1,3 +1,7 @@
+---
+consumes: [ytqueue (files)]
+---
+
 # app/jellyfin — Jellyfin media server (mesh-only, iGPU transcode)
 
 Jellyfin (movies/TV) served mesh-only over the in-house wildcard TLS. H2S pod (sidecar + app + nginx,
@@ -55,3 +59,10 @@ Pi → `nix develop --command sops app/jellyfin/secrets.yaml`.
 ## Image
 Upstream `jellyfin/jellyfin` (digest-pinned; manual bumps until the one-press update job
 lands — ADR-0073), not pipeline-built — no DOCKER_CONFIG.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [kestra](../kestra/README.md)
+- Related: [media-rescan](../media-rescan/README.md)
+<!-- graph:end -->
