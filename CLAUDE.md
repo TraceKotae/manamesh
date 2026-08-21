@@ -67,8 +67,8 @@ hand — and it is never the thing to economize.
   disconnect root sessions after checking; a held session can wedge a host's deploy.
   **Access pattern (verified 2026-08-13):** flake hosts (msa2/nas/kopia) take
   `root@<host>` (`modules/base.nix`, prohibit-password); standalone boxes refuse root —
-  `daniel@<host>` with the nixmain key (nixci, forgepi, watchpi; each box's own repo is
-  the truth). Bare peer names resolve from an admin workstation via NetBird peer DNS
+  `daniel@<host>` with the nixmain key (nixci, forgepi, watchpi, buildpi; each box's own
+  repo is the truth). Bare peer names resolve from an admin workstation via NetBird peer DNS
   (`getent hosts <peer>` → `<peer>.netbird.cloud`) — the always-on watch-tower is peer
   `watchpi` (own repo `architecture/watchpi`; its Gatus config lives HERE in
   `control/watchpi/gatus/`). **Gatus from a workstation is

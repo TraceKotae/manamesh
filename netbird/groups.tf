@@ -913,6 +913,11 @@ resource "netbird_group" "srv_acc_ntfy" {
 # nixci has no DNS A-record of its own (nothing serves from it), this is purely the
 # srv_acc_nixcache membership below.
 data "netbird_peer" "nixci" { name = "nixci" }
+# buildpi — the native aarch64 builder (ADR-0077; enrolled at commissioning 2026-08-21).
+# Lives here like nixci's: the lookup exists for the two peers-managed memberships below
+# (srv_acc_nixcache) and in srv_acc_forge — buildpi's host-class identity is auto_groups
+# on its setup key (setup-keys.tf).
+data "netbird_peer" "buildpi" { name = "buildpi" }
 
 resource "netbird_group" "srv_acc_nixcache" {
   name = "srv_acc_nixcache"
@@ -922,6 +927,7 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.nixci.id,        # 2nd proving lane (2026-07-31): the UNATTENDED machinery — self-update substitutes its own closure, CI flake-checks hit msa2's warm store (closes the ADR-0057 lament)
     data.netbird_peer.forgepi.id,      # aarch64 consumer (2026-08-18, ADR-0074 / [[pi-nixcache-consumers]]): fetches the estate-stdenv kernel-config class only harmonia serves
     data.netbird_peer.wallpi.id,       # aarch64 consumer, same — ⚠ this membership CREATES msa2↔wallpi reachability: no other policy pairs them (measured 2026-08-17, wallpi absent from msa2's peer list)
+    data.netbird_peer.buildpi.id,      # the native builder (ADR-0077): substitutes its own converge glue from harmonia; its build PRODUCTS flow the other way, over the msa2->buildpi:22 dispatch lane, never through this grant
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -1007,6 +1013,7 @@ resource "netbird_group" "srv_acc_forge" {
     data.netbird_peer.watchpi.id, # the watch-tower: self-update + manamesh deploy pull (ADR-0076)
     data.netbird_peer.nixci.id,   # the architecture gate runner (ADR-0070 §5 revised)
     data.netbird_peer.wallpi.id,  # self-update pulls architecture/wallpi (forge-fleet-repos, 2026-08-08)
+    data.netbird_peer.buildpi.id, # self-update pulls architecture/buildpi (ADR-0077; per-project deploy token buildpi-pull)
   ])
   lifecycle { create_before_destroy = true }
 }
