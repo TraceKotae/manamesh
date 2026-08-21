@@ -55,8 +55,15 @@ let
         continue
       fi
       log "$name: copying $top from buildpi (ssh-ng dispatch lane)"
+      # --no-check-sigs is the point, not a shortcut: buildpi SIGNS NOTHING
+      # (ADR-0060/0077), so its locally-built glue carries no signature and a
+      # checking copy hard-fails on exactly the paths the lane exists to move
+      # (measured 2026-08-21 ~22:00Z, first real fetch). The trust anchor is
+      # the channel — pinned-key ssh-ng to estate hardware — same as the
+      # dispatch lane's remote-build outputs; signing happens downstream when
+      # harmonia serves from THIS store.
       if NIX_SSHOPTS="-i ${config.sops.secrets.builder_dispatch_key.path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
-         nix copy --from ${builderStore} "$top"; then
+         nix copy --no-check-sigs --from ${builderStore} "$top"; then
         nix-store --realise "$top" --add-root "${root}/roots/$name" >/dev/null \
           || { fails="$fails $name(root)"; continue; }
         log "$name: in store + rooted — harmonia serves it signed from this moment"
