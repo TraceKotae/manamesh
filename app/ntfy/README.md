@@ -1,6 +1,6 @@
 # app/ntfy — self-hosted push notifications (ADR-0033, Phase 9 observability)
 
-The estate's **push channel** for alerts. [Gatus](../../control/rpi5/) on the Pi POSTs alerts
+The estate's **push channel** for alerts. [Gatus](../../control/watchpi/) on the Pi POSTs alerts
 to a topic here; Daniel's devices subscribe with the ntfy app. Email (Mailgun, sent by the Pi)
 is the independent companion channel that survives msa2 being down — ntfy is the nicer push for
 the common case (see ADR-0033).

@@ -24,7 +24,7 @@ image ships.
 - One job at a time, FIFO, **never declined** — extra requests hold their POST open and
   wait. `/health` reports `busy` + `queue_depth` (and stays live during jobs).
 - A deploy (`compose down`) **aborts an in-flight job** — workers must treat a dropped
-  connection as retryable (see `docs/handover-phase7-dnd-worker.md`).
+  connection as retryable.
 
 ## Model cache
 

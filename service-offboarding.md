@@ -4,7 +4,7 @@
 
 ## 0. Before you start
 - **Confirm there is nothing to keep.** Offboarding discards the service's `secrets.yaml` (including any pinned `*_ENCRYPTION_KEY` must-keep companion) *and* its backups. If any state must survive, export it first — this is the one irreversible decision.
-- **Map the footprint:** `rg -i '<svc>' --glob '!.git/**'`. A service is the inverse of onboarding's checklist — up to nine places: `app/<svc>/`, `hosts/msa2/services.nix`, `hosts/msa2/<svc>-users.nix` (account), `netbird/*.tf` (identity), `control/rpi5/gatus/config.yaml` (probe), `modules/backup-jobs.nix` (backup), `README.md` + `docs/runbook-backups.md`, **plus live state** (the enrolled peer, `/var/lib/<svc>`, named volumes, Kopia snapshots).
+- **Map the footprint:** `rg -i '<svc>' --glob '!.git/**'`. A service is the inverse of onboarding's checklist — up to nine places: `app/<svc>/`, `hosts/msa2/services.nix`, `hosts/msa2/<svc>-users.nix` (account), `netbird/*.tf` (identity), `control/watchpi/gatus/config.yaml` (probe), `modules/backup-jobs.nix` (backup), `README.md` + `docs/runbook-backups.md`, **plus live state** (the enrolled peer, `/var/lib/<svc>`, named volumes, Kopia snapshots).
 - **Check nothing consumes it.** No other pod/policy depends on its DNS, `scar_<svc>`, or `srv_acc_<svc>`. If a replacement is landing in parallel, read §6 first.
 
 ## The order — reverse of the 3-cycle rollout
@@ -14,7 +14,7 @@ Onboarding runs identity → pod → DNS. Offboarding runs **pod/host → mesh i
 - **Delete `app/<svc>/`** (compose, `config/`, README, `secrets.yaml`).
 - `hosts/msa2/services.nix`: remove the tmpfiles rules, the `sops.secrets.*` + `sops.templates.*`, `manamesh.pods.<svc>`, and the `<svc>-cert-reload` path/service. **Remove secrets + templates + pod together** — a template references `sops.placeholder."<svc>_*"`; dropping the secret while keeping the template breaks `nix` eval.
 - `hosts/msa2/<svc>-users.nix` (if any): **remove the account entry** — but the account is deactivated *after* this deploys (§2).
-- `control/rpi5/gatus/config.yaml`: remove the probe. Drop it **before** the `scar_<svc>` monitor-policy destination (Cycle 2) — otherwise the probe fails closed and pages during the gap.
+- `control/watchpi/gatus/config.yaml`: remove the probe. Drop it **before** the `scar_<svc>` monitor-policy destination (Cycle 2) — otherwise the probe fails closed and pages during the gap.
 - `modules/backup-jobs.nix`: remove the job (the `backups.nix` / `backup-reporter.nix` consumers are generic and auto-drop).
 - Docs: drop the service from `README.md`'s app list + `docs/runbook-backups.md`'s source table; re-point any worked example that used it. Leave historical measurement lines as a frozen record.
 - **Verify:** `nix flake check` (CI gate); after the switch, `systemctl status manamesh-pod-<svc>` → not-found, no containers/network, estate green.

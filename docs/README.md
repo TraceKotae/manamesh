@@ -1,0 +1,96 @@
+# docs/ — the documentation map
+
+This page says where documentation lives in this repository and how it is written.
+There is one idea behind both: a doc lives next to the thing it describes, written so
+a person can understand it before the technical detail starts. Anything that doesn't
+belong to one specific thing lives on the shelf below, and this page is that shelf's
+index.
+
+## Where a doc lives — decided by scope
+
+Ask what the doc is about; the answer places it. (Agreed 2026-08-21; the queue that
+implements the migration is `tasks/docs-colocate-drain.md`.)
+
+1. **One thing we run** — a service pod, a control device, a module → **that thing's
+   folder.** Its `README.md` is the front door (`app/<svc>/README.md`,
+   `control/<device>/README.md`); extra depth stays in the same folder.
+2. **Why a line of machinery is shaped the way it is** → **a comment in the code, at
+   the line** — the second layer of the same doc system. Comments carry constraint and
+   rationale (`ADR-NNNN` anchors); they never narrate what the next line does.
+3. **A decision** — alternatives weighed, consequences accepted → **[`adr/`](adr/)**,
+   which stays central: ADRs span components, and their amendment graph and index are
+   load-bearing. Code and READMEs reach a decision by its number.
+4. **A procedure that spans the estate** — onboarding, offboarding, updates, backups,
+   the reboot round → **this shelf** (or the repo root for the onboarding/offboarding
+   guides), indexed below. It has no single folder to live in; forcing it into one
+   would lie about its scope.
+5. **History** — what happened, when → **`tasks/`** (live queue +
+   `done/` chronicle). Tasks are not docs: a task holds intent, state and provenance
+   in transit, and durable knowledge lands in a home from rules 1–4 before the task
+   closes. Nobody answers "how does this work" from a task file.
+
+## How docs are written here
+
+- **Plain language first.** Every doc opens with 2–4 sentences a non-operator could
+  read — what this thing is and why it exists. Technical detail (paths, commands, ADR
+  anchors) follows below. Jargon appears only after its plain-language introduction.
+  A doc that can't be summarized plainly usually isn't understood yet.
+- **Each fact gets one home; everyone else links.** The moment two files explain the
+  same mechanism, one of them is already going stale. READMEs say *what it is and how
+  to operate it*, code comments say *why this shape*, ADRs say *why this decision* —
+  each points at the others.
+- **Docs ship with the change.** An MR that alters behavior updates the front door of
+  what it touched, in the same MR — the way ADRs and task files already ride the
+  branch. Merged without docs is unfinished the same way merged without verification is.
+- **Standard relative markdown links only** — they work in the forge's rendered view,
+  in editors, and under grep. Never `[[wikilinks]]` outside `docs/tasks/` board
+  notation (GitLab does not render them in repo files). A declared-reference graph
+  with materialized backlinks is queued: `tasks/docs-estate-graph.md`.
+
+## The shelf
+
+- **[`adr/`](adr/)** — the decisions of record; start at the
+  [index](adr/README.md).
+- **`tasks/`** — the live queue and the work chronicle.
+
+Operating runbooks (estate-spanning ones stay here permanently; per-service ones move
+to their component folders under `docs-colocate-drain`):
+
+- [`runbook-backups.md`](runbook-backups.md) — operating the Kopia backup system.
+- [`runbook-reboot-round.md`](runbook-reboot-round.md) — the orchestrated
+  reboot-required maintenance window.
+- [`runbook-briefing.md`](runbook-briefing.md) — the daily briefing capability.
+- [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache.
+- [`runbook-claude-usage.md`](runbook-claude-usage.md) — the claude-usage service.
+- [`runbook-foundry-livekit.md`](runbook-foundry-livekit.md) — Foundry VTT + LiveKit
+  A/V operations *(moves to its pods)*.
+- [`runbook-obsidianai.md`](runbook-obsidianai.md) — the vault assistant *(moves to
+  `app/obsidianai/`)*.
+- [`runbook-mailmesh.md`](runbook-mailmesh.md) — mailmesh *(moves to `app/mailmesh/`)*.
+- [`runbook-omada-stats.md`](runbook-omada-stats.md) — LAN stats collection.
+- [`runbook-phase8-campaigns.md`](runbook-phase8-campaigns.md) — the D&D campaign
+  pipeline operations.
+- [`runbook-recording-repo-split.md`](runbook-recording-repo-split.md) — the recording
+  repo split.
+
+Frozen plans (pre-build design docs, kept as record; the ADRs they led to are the
+truth): [`plan-phase8-obsidianai.md`](plan-phase8-obsidianai.md),
+[`plan-phase8-recording-pipeline.md`](plan-phase8-recording-pipeline.md),
+[`plan-agentic-recording-notes.md`](plan-agentic-recording-notes.md),
+[`plan-tts-portal.md`](plan-tts-portal.md).
+
+Reference and postmortems:
+
+- [`declarative-services.md`](declarative-services.md) — the accounts/access model,
+  conceptual half of `new-user-onboarding.md`.
+- [`craig-update-mechanism.md`](craig-update-mechanism.md) — how craig updates
+  *(moves to `app/craig/`)*.
+- [`pipeline-entity-overwrite-bug.md`](pipeline-entity-overwrite-bug.md) — postmortem.
+- [`minecraft-onboarding.md`](minecraft-onboarding.md),
+  [`minecraft-modlist.md`](minecraft-modlist.md),
+  [`minecraft-mod-wishlist.md`](minecraft-mod-wishlist.md) — *(move to
+  `app/minecraft/`)*.
+
+Root-level guides (rule 4's other shelf): `new-service-onboarding.md`,
+`service-offboarding.md`, `new-user-onboarding.md`, `update-guide.md`;
+`implementation-checklist.md` is the historical build ledger.

@@ -64,7 +64,7 @@ control/<device>/      off-estate Pis: watchpi (Gatus config; box's OS = archite
 secrets/               sops-encrypted shared/infra secrets (per-service secrets live in app/<svc>/)         (ADR-0009)
 sites/                 static site sources published by the recording pipeline
 docs/adr/              the decisions — start here
-docs/                  runbooks, plans, handovers
+docs/                  the central docs shelf — placement law + index in docs/README.md
 ```
 
 ## Hosts & deploying
@@ -103,5 +103,5 @@ The devShell also brings `age` / `ssh-to-age` / `jq`; system-level `pcscd` must 
 - **[`docs/adr/`](docs/adr/)** — the decisions and their rationale ([index](docs/adr/README.md)).
 - **[`implementation-checklist.md`](implementation-checklist.md)** — the phased build plan and gates.
 - **[`new-service-onboarding.md`](new-service-onboarding.md)** — adding a service pod; **[`service-offboarding.md`](service-offboarding.md)** — fully retiring one; **[`new-user-onboarding.md`](new-user-onboarding.md)** — enrolling a friend's devices.
-- **`docs/runbook-*.md`** — operating the live services (backups, Foundry/LiveKit, obsidianai, claude-usage, campaigns).
-- **`update-guide.md`** — the update mechanism. The old machinery (Renovate, the update train, the pin-bot) was retired 2026-08-18 per ADR-0073; the one-press replacement is being built (docs/tasks/estate-nix-native.md).
+- **[`docs/README.md`](docs/README.md)** — the documentation map: where any doc lives, how docs are written, and the index of the central shelf (runbooks, plans, reference).
+- **`update-guide.md`** — the update mechanism: **the press**, live since 2026-08-18 (ADR-0073 retired the old machinery the same day). Services not yet on recipes still take manual pin MRs (docs/tasks/estate-nix-native.md tracks the migration).

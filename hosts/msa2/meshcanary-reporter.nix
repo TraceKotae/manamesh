@@ -12,7 +12,7 @@
 #     success=false with an error string, not merely a missed heartbeat; msa2 itself losing
 #     the mesh is caught by the tile's 16m dead-man (and by hosts_msa2).
 # One flaky broker attempt never pages: 120 s of in-run retries, and the tile alerts only on
-# consecutive failed ticks (failure-threshold in control/rpi5/gatus/config.yaml).
+# consecutive failed ticks (failure-threshold in control/watchpi/gatus/config.yaml).
 { config, pkgs, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent)

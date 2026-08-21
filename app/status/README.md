@@ -1,7 +1,7 @@
 # app/status — status.manamesh.org (ADR-0033, Increment 4)
 
 The estate health **dashboard**. A thin H2S pod (sidecar + nginx, no app) on msa2 that
-reverse-proxies to [Gatus](../../control/rpi5/) on the Pi, so the page is browser-trusted and
+reverse-proxies to [Gatus](../../control/watchpi/) on the Pi, so the page is browser-trusted and
 mesh-gated like every other service — even though the engine lives off-msa2 (the Pi is the
 outside observer, ADR-0033).
 

@@ -71,7 +71,7 @@ tasks:
         body: |
           {"branch":"main","commit_message":"taskmesh-smoke: gate-3 run {{ execution.id }}","actions":[{"action":"create","file_path":"smoke/{{ execution.id }}.txt","content":"{{ outputs.sandbox.vars.note }}\n"}]}
 
-  # a green run arms the dead-man's-switch (control/rpi5/gatus: services_taskmesh, 3h heartbeat)
+  # a green run arms the dead-man's-switch (control/watchpi/gatus: services_taskmesh, 3h heartbeat)
   - id: heartbeat
     type: io.kestra.plugin.core.http.Request
     uri: "http://100.94.182.150:8080/api/v1/endpoints/services_taskmesh/external?success=true"

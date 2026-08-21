@@ -28,7 +28,7 @@ triggers:
   # so it keeps its meaning across DST; after the 03-04 UTC kopia/WAN-blip window, clear of
   # edgewalk-artifacts' 07:00 so the two daily reconciles don't contend for the worker.
   #
-  # ⭐⭐ COUPLED TO THE GATUS DEAD-MAN: control/rpi5/gatus/config.yaml sizes services_media-rescan to
+  # ⭐⭐ COUPLED TO THE GATUS DEAD-MAN: control/watchpi/gatus/config.yaml sizes services_media-rescan to
   # 28h (24h cron period + DST stretch). Changing this cron WITHOUT that interval pages every morning.
   - id: backstop
     type: io.kestra.plugin.core.trigger.Schedule

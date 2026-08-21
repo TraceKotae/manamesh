@@ -37,7 +37,7 @@ on a re-enrollment — see "Mesh IP changed" below).
 
 ## How you'll know (the alert)
 
-- **Gatus** probes `/healthz` every 2 min (`control/rpi5/gatus/config.yaml`).
+- **Gatus** probes `/healthz` every 2 min (`control/watchpi/gatus/config.yaml`).
   Healthy = `200`; a dead credential = **`503`** → the standard **email
   (`alerts@`) + ntfy (`manamesh-alerts`)** alert for endpoint
   **`claude-usage-credential`** (renamed from `claude-usage` 2026-07-19 — the
@@ -106,7 +106,7 @@ gating on real numbers).
   needs `age-plugin-yubikey` on `$PATH`.)
 - **Mesh IP changed** (only on a re-enrollment): update the pinned IP in **two**
   places — `CLAUDE_USAGE_URL` in `app/obsidianai/compose.yaml` and the probe URL
-  in `control/rpi5/gatus/config.yaml` — then redeploy both. Read the new IP with
+  in `control/watchpi/gatus/config.yaml` — then redeploy both. Read the new IP with
   `ssh root@msa2 'docker exec claude-usage-sidecar netbird status | grep "NetBird IP"'`.
 - **Quick health check any time:**
   `ssh root@msa2 'docker exec claude-usage-api curl -fsS localhost:8080/usage'`.

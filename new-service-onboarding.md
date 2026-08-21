@@ -61,7 +61,7 @@
 4. A peer **in** the capability group reaches it; a peer **not** in it is **denied** (test both — ADR-0013).
 5. (custom) the running image is the pinned digest the pipeline built.
 6. (stateful) a **distinct, isolated** Kopia source is declared per §10 (or a justified exclusion is recorded).
-7. (H2S) **monitored** — add the service to `control/rpi5/gatus/config.yaml` (a probe endpoint with its real status code — Gatus follows redirects, so usually `[STATUS] == 200`) and to the `srv_acc_monitor_tcp` destinations in `netbird/policies.tf`, so Gatus watches it and it appears on `status.manamesh.org` (ADR-0033).
+7. (H2S) **monitored** — add the service to `control/watchpi/gatus/config.yaml` (a probe endpoint with its real status code — Gatus follows redirects, so usually `[STATUS] == 200`) and to the `srv_acc_monitor_tcp` destinations in `netbird/policies.tf`, so Gatus watches it and it appears on `status.manamesh.org` (ADR-0033).
 
 ## 10. Backup (ADR-0011) — backup-by-default
 Decide this **before** the service ships:

@@ -56,6 +56,9 @@ hand — and it is never the thing to economize.
   is consumption, not file type: CI workflows, `tools/`, `control/` files and anything
   nix-built keep full verification.
 - **One change in flight** — merge, watch it land, verify, only then the next.
+- **Docs ship with the change.** An MR that alters behavior updates the front-door README
+  of what it touched in the same MR (placement law: `docs/README.md`) — merged without
+  docs is unfinished the same way merged without verification is.
 - **Best practice is the default; departing from it is Daniel's call.** When a change
   strays from how it's usually done, say so before building — name the convention and why
   it exists — then wait for the call on that point. Conventional work needs no pause, and
@@ -247,16 +250,23 @@ old one. Create-then-delete-then-hope is how a reversible move becomes an unreco
   main context receives conclusions, not file dumps. Known target → read it directly.
 - Durable lessons land in the repo in the same PR that learned them: rule-shaped → this
   file; procedure-shaped → the relevant runbook/README/ADR.
+- **Tasks are not docs.** A task file holds intent, state and provenance in transit;
+  durable knowledge it learns lands in its `docs/README.md` home before the task closes,
+  with the Log pointing at it. Nobody answers "how does this work" from `docs/tasks/`.
 
 ## Canon
 
 - `docs/adr/` — decisions of record. `update-guide.md` — the current update posture
-  (machinery retired 2026-08-18, one-press job being built — ADR-0073); read it before
-  touching updates, don't re-derive it.
+  (the old machinery retired and **the press** live, both 2026-08-18 — ADR-0073); read it
+  before touching updates, don't re-derive it.
 - `README.md` — the estate map: architecture, services, hosts, repo layout, ADR pointers.
   Session orientation starts here; the ADRs it cites are the truth.
-- `implementation-checklist.md`, `new-service-onboarding.md`, `service-offboarding.md`,
-  `new-user-onboarding.md` — the build/onboard/offboard guides.
+- `docs/README.md` — the documentation map: where a doc lives (scope decides — service
+  folder, code comment, ADR, central shelf, or chronicle) and how docs are written
+  (plain language first, one fact one home). Placing or moving any doc starts there.
+- `new-service-onboarding.md`, `service-offboarding.md`, `new-user-onboarding.md` — the
+  onboard/offboard guides (`implementation-checklist.md` is the historical build ledger,
+  not live process).
 
 ## Repo cautions
 
@@ -283,7 +293,7 @@ old one. Create-then-delete-then-hope is how a reversible move becomes an unreco
   `glab mr merge` fails with "SHA must be provided" — merge with
   `glab api -X PUT "projects/…/merge_requests/N/merge" -f squash=true -f sha=<head sha>`
   (the sha also makes the merge race-safe against a moved branch).
-- Updates: Renovate, the train and the pin-bot retired 2026-08-18 (ADR-0073). Until the
-  one-press job lands there is NO update mechanism — digest and lock bumps are deliberate
-  manual MRs, and "days behind" is the accepted state, not a defect. Details:
-  `update-guide.md`.
+- Updates: Renovate, the train and the pin-bot retired 2026-08-18 (ADR-0073); **the
+  press** is the mechanism, live since that evening. Services not yet on recipes still
+  take deliberate manual pin MRs, and "days behind" is the accepted state, not a defect.
+  Details: `update-guide.md`.

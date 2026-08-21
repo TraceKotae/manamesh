@@ -17,7 +17,7 @@ trigger runs the same flow and a ring carries no payload worth reading.
 | Ringer 1's prerequisite — the mesh-delivery patch | `app/nextcloud/hooks/before-starting/` |
 | Ringer 2 — YTPTube notification target (**in-app, not declarative**) | this file, below |
 | Secrets (webhook key + a dedicated Jellyfin API key) | `secrets.yaml` → `hosts/msa2/services.nix` |
-| Dead-man's switch (`services_media-rescan`, 28h) | `control/rpi5/gatus/config.yaml` |
+| Dead-man's switch (`services_media-rescan`, 28h) | `control/watchpi/gatus/config.yaml` |
 
 **Who rings, and who cannot:** Nextcloud (uploads to the "Media" external storage) and YTPTube
 (downloads) both ring. **Direct host writes do not** — tts audiobooks, hand-dropped files, anything

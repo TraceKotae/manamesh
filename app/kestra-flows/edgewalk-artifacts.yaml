@@ -68,7 +68,7 @@ triggers:
   # delivery lost to a deploy bounce, a WAN blip, or an auto-disabled hook. A poller that re-reads live
   # state self-heals; a fire-once webhook does not, which is why this stays even at 1/day.
   #
-  # ⭐⭐ COUPLED TO THE GATUS DEAD-MAN. control/rpi5/gatus/config.yaml sizes services_edgewalk-archive
+  # ⭐⭐ COUPLED TO THE GATUS DEAD-MAN. control/watchpi/gatus/config.yaml sizes services_edgewalk-archive
   # to the LARGEST LEGITIMATE GAP between heartbeats. At */15 that was ≈6h15m -> 7h. At 1/day the legit
   # gap is 24h, and a DST spring-forward/fall-back can stretch a Berlin-local daily cron to ~25h — so
   # that endpoint moves to 28h in the same change. Changing this cron WITHOUT changing that interval
@@ -412,7 +412,7 @@ tasks:
   - id: purge
     type: io.kestra.plugin.core.storage.PurgeCurrentExecutionFiles
 
-  # 6) a green polling cycle arms the dead-man's-switch (control/rpi5/gatus services_edgewalk-archive,
+  # 6) a green polling cycle arms the dead-man's-switch (control/watchpi/gatus services_edgewalk-archive,
   #    7h — the 01:00–07:00 Berlin trigger quiet window must fit inside). One signal covers everything
   #    silent (the taskmesh precedent): kestra down, this flow broken or unscheduled, gitlab
   #    unreachable, the coverage assertion tripped — any of them stops the pushes and the heartbeat
