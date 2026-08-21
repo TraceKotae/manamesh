@@ -262,12 +262,331 @@ def flake_update() -> str:
     return (p.stderr.strip() or p.stdout.strip())
 
 
-def prefetch_pins() -> list[str]:
-    """The ADR-0075 half of the resolve pass: refresh every declared `pullImage`
-    argument set via nix-prefetch-docker. ZERO sets are declared today — the seam is
-    here so each [[service-shape-migrate-rest]] landing enlarges what a press covers
-    without touching the sequence. Never writes compose lines (ADR-0075)."""
-    return []
+# --- point 2, the path-ruled picker ([[gitlab-update-path]] MR 4) -----------------
+# The press's ONE version-discovery exception (ADR-0075 amendment, 2026-08-21):
+# services whose upgrades carry PATH RULES get their versions chosen here, one legal
+# hop per press. gitlab is the first entry; the next path-ruled service (nextcloud's
+# no-major-skip) adds a rule function and recipes, not a redesign. Everything else
+# keeps riding flake.lock, and version discovery for ordinary services stays
+# deliberately unbuilt ([[update-one-press]]'s ⭐).
+#
+# Fail-closed the SOFT way: any unreadable input (stop list, tag list, the nixci
+# runner version, a prefetch) HOLDS gitlab by name and the rest of the press
+# proceeds — a gitlab problem must never cancel the kernel's update. The admission
+# tickets stay the merge backstop; the one-way doors stay the switch backstop.
+#
+# The picker moves VERSIONS only. A same-tag digest refresh is deliberately not
+# watched (gitlab's -ee.0 tags are immutable in practice), so a no-hop press
+# downloads nothing; a vendor re-tag, if it ever happens, rides a hand MR.
+
+UPGRADE_PATH_URL = os.environ.get(
+    "UPGRADE_PATH_URL",
+    "https://gitlab.com/gitlab-org/gitlab/-/raw/master/config/upgrade_path.yml")
+HUB_TAGS_URL = "https://hub.docker.com/v2/repositories/%s/tags?page_size=100&name=%s"
+RUNNER_MINOR_LAG_MAX = 2  # lockstep with ci/gitlab-upgrade-ticket.sh + forgepi's ticket
+
+# The gitlab pair's recipes. manamesh paths are relative to WORK_DIR and written by
+# resolve_gitlab; the forgepi one is written by resolve_siblings into that sibling's
+# checkout (its workspace does not exist yet when the decision is computed).
+GITLAB_SERVER_RECIPES = [
+    {"repo": "manamesh", "path": "app/gitlab/image.nix", "arch": "amd64"},
+    {"repo": "forgepi", "path": "app/forge/image.nix", "arch": "arm64"},
+]
+GITLAB_RUNNER_RECIPE = {"repo": "manamesh", "path": "app/gitlab-runner/image.nix",
+                        "arch": "amd64"}
+
+
+def parse_recipe(text: str) -> dict:
+    """The recipe contract (one attr per line, literal double-quoted strings — the
+    same contract both tickets and both doors parse): each field exactly once."""
+    out = {}
+    for field in ("imageName", "imageDigest", "finalImageTag"):
+        m = re.findall(r'^\s*%s\s*=\s*"([^"]+)"\s*;' % field, text, re.M)
+        if len(m) != 1:
+            raise ValueError("recipe %s: %d matches (want exactly 1)" % (field, len(m)))
+        out[field] = m[0]
+    return out
+
+
+def recipe_version(tag: str) -> str:
+    """`19.2.2-ee.0-<digest12>` / `v19.2.1-<digest12>` / `19.3.0-ee.0` → X.Y.Z —
+    the tickets' strip chain."""
+    v = tag.split("-")[0].lstrip("v")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", v):
+        raise ValueError("unparsable version in tag %r" % tag)
+    return v
+
+
+def _mm(v: str) -> tuple:
+    p = v.split(".")
+    return (int(p[0]), int(p[1]))
+
+
+def _vt(v: str) -> tuple:
+    return tuple(int(x) for x in v.split("."))
+
+
+def parse_stops(yml: str) -> list:
+    """upgrade_path.yml → ['17.5', …]: the ticket's fail-closed parse, ported — a
+    minor binds only to the immediately-preceding unbound major, and the 17.5 canary
+    guards schema drift (absence = the stop list is UNKNOWN, never an empty green)."""
+    stops, pending = [], None
+    for ln in yml.splitlines():
+        m = re.match(r"^-\s+major:\s*(\d+)\s*$", ln)
+        if m:
+            pending = m.group(1)
+            continue
+        m = re.match(r"^\s+minor:\s*(\d+)\s*$", ln)
+        if m and pending is not None:
+            stops.append("%s.%s" % (pending, m.group(1)))
+            pending = None
+    if "17.5" not in stops:
+        raise ValueError("parsed %d stops without the 17.5 canary — schema drift; "
+                         "the stop list is UNKNOWN" % len(stops))
+    return stops
+
+
+def pick_target(current: str, stops: list, available: list) -> tuple:
+    """The gitlab path rule, pure: the highest available version reachable in ONE
+    legal jump — never below current, never across an unvisited required stop
+    (landing ON a stop is legal). Returns (target, reason); target == current means
+    nothing to do (the reason says why)."""
+    cur_v, cur_mm = _vt(current), _mm(current)
+    legal = [v for v in available
+             if _vt(v) > cur_v
+             and not any(cur_mm < _mm(s) < _mm(v) for s in stops)]
+    if not legal:
+        newest = max(available, key=_vt) if available else current
+        if _vt(newest) > cur_v:
+            return (current, "newer %s exists but no published version lands on or "
+                             "before the next required stop — held" % newest)
+        return (current, "%s is the newest published version" % current)
+    target = max(legal, key=_vt)
+    at_stop = _mm(target) in [_mm(s) for s in stops]
+    behind = [v for v in available if _vt(v) > _vt(target)]
+    note = ("the next required stop (%d newer version(s) wait behind it)"
+            % len(behind) if at_stop and behind else "the newest in one legal hop")
+    return (target, "%s → %s — %s" % (current, target, note))
+
+
+def runner_floor(target: str, runner_v: str) -> tuple:
+    """The pairing floor for the ONE gitlab-runner daemon (nixci) that gates BOTH
+    instances' repos: same major hard, at most 2 minors behind the target, ahead
+    allowed — the tickets' rule, checked BEFORE any MR opens so a floor failure is
+    a named hold, never a press-cancelling gate red."""
+    t, r = _mm(target), _mm(runner_v)
+    if r[0] != t[0]:
+        return (False, "nixci runner %s vs target %s: MAJOR mismatch — move nixci's "
+                       "nixpkgs first" % (runner_v, target))
+    lag = t[1] - r[1]
+    if lag > RUNNER_MINOR_LAG_MAX:
+        return (False, "nixci runner %s is %d minors behind target %s (floor %d) — "
+                       "move nixci's nixpkgs first" % (runner_v, lag, target,
+                                                      RUNNER_MINOR_LAG_MAX))
+    return (True, "nixci runner %s paired (lag %d ≤ %d)"
+            % (runner_v, max(lag, 0), RUNNER_MINOR_LAG_MAX))
+
+
+def pick_runner(target: str, runner_versions: list):
+    """Newest runner patch inside the target's major.minor (runner patch numbers do
+    not mirror the server's), or None — no tag published yet = hold."""
+    cands = [v for v in runner_versions if _mm(v) == _mm(target)]
+    return max(cands, key=_vt) if cands else None
+
+
+def rewrite_recipe(text: str, tag: str, digest: str, hash_: str) -> str:
+    """Line-targeted rewrite of exactly the three pin fields; anything but exactly
+    one replacement per field means the recipe left the contract — refuse."""
+    for field, val in (("finalImageTag", tag), ("imageDigest", digest),
+                       ("hash", hash_)):
+        pat = re.compile(r'^(\s*%s\s*=\s*")[^"]*(";)' % field, re.M)
+        text, n = pat.subn(lambda m, v=val: m.group(1) + v + m.group(2), text)
+        if n != 1:
+            raise ValueError("recipe %s: %d replacements (want exactly 1)" % (field, n))
+    return text
+
+
+def _pin_tag(vendor_tag: str, digest: str) -> str:
+    """finalImageTag = vendor tag + the digest's first 12 hex — the tag IS the pin
+    (ADR-0075); the tickets RED a stale suffix, so writer and checker agree here."""
+    return "%s-%s" % (vendor_tag, digest.removeprefix("sha256:")[:12])
+
+
+def gitlab_title_suffix() -> str:
+    g = _state.get("gitlab") or {}
+    if g.get("outcome") == "hop":
+        return "; gitlab %s → %s" % (g["current"], g["target"])
+    return ""
+
+
+def gitlab_summary() -> str:
+    g = _state.get("gitlab") or {}
+    o = g.get("outcome")
+    if o == "hop":
+        return ("gitlab: %s → %s on both instances (runner %s)"
+                % (g["current"], g["target"], g["runner"]))
+    if o == "held":
+        return "gitlab: HELD — %s" % g.get("reason", "")
+    if o in ("current", "dry"):
+        return "gitlab: %s" % g.get("reason", o)
+    return "gitlab: not resolved this run"
+
+
+def _http_get(url: str) -> str:
+    with urllib.request.urlopen(urllib.request.Request(url), timeout=30) as r:
+        return r.read().decode()
+
+
+def _api_raw(path: str, token: str, base: str = None):
+    """Instance-level GET (no /projects prefix) — the runner managers endpoint."""
+    req = urllib.request.Request("%s/api/v4%s" % (base or FORGE_URL, path),
+                                 headers={"PRIVATE-TOKEN": token})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode())
+
+
+def hub_versions(image: str, name_filter: str, tag_re: str) -> dict:
+    """Docker Hub tag sweep → {version: vendor tag}. Two pages of 100 newest — a hop
+    target is always near the present."""
+    url = HUB_TAGS_URL % (image, name_filter)
+    out = {}
+    for _ in range(2):
+        page = json.loads(_http_get(url))
+        for t in page.get("results", []):
+            name = t.get("name", "")
+            if re.fullmatch(tag_re, name):
+                out.setdefault(recipe_version(name), name)
+        url = page.get("next")
+        if not url:
+            break
+    if not out:
+        raise ValueError("no %s tags matched %s on Docker Hub — tag scheme drift?"
+                         % (image, tag_re))
+    return out
+
+
+def nixci_runner_version(token: str):
+    """The daemon's REAL version, via the forge's runner MANAGERS endpoint (measured
+    2026-08-21: the runner record itself carries version=null; the live manager row
+    carries it). Newest-contacted non-null manager wins; None = unreadable = hold."""
+    best = (None, "")
+    for r in _api("/runners", token):
+        for m in _api_raw("/runners/%d/managers" % r["id"], token):
+            if m.get("version") and (m.get("contacted_at") or "") > best[1]:
+                best = (m["version"], m["contacted_at"])
+    return best[0]
+
+
+def prefetch_image(image: str, tag: str, arch: str) -> dict:
+    """nix-prefetch-docker → {digest, hash}: its output is literally `pullImage`'s
+    argument set (measured 2026-08-18/21)."""
+    p = subprocess.run(
+        ["nix-prefetch-docker", "--image-name", image, "--image-tag", tag,
+         "--os", "linux", "--arch", arch, "--quiet"],
+        capture_output=True, text=True, timeout=30 * 60)
+    if p.returncode != 0:
+        raise ValueError("nix-prefetch-docker %s:%s (%s) rc=%d: %s"
+                         % (image, tag, arch, p.returncode, (p.stderr or "")[-300:]))
+
+    def field(name):
+        m = re.search(r'%s\s*=\s*"([^"]+)"' % name, p.stdout)
+        if not m:
+            raise ValueError("prefetch output missing %s: %s" % (name, p.stdout[-300:]))
+        return m.group(1)
+    return {"digest": field("imageDigest"), "hash": field("hash")}
+
+
+def _write_recipe(full_path: str, tag: str, digest: str, hash_: str):
+    """Rewrite via temp + rename — a failed write must never leave a truncated
+    recipe (the sops `>`-truncation class)."""
+    text = rewrite_recipe(open(full_path).read(), tag, digest, hash_)
+    tmp = full_path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, full_path)
+
+
+def resolve_gitlab(token: str, dry: bool = False):
+    """The run's ONE gitlab decision: read current from the manamesh recipes, pick
+    the target, prove the runner floor, prefetch everything — and only then write
+    (all-or-nothing: a failed prefetch leaves every recipe untouched). Every exit
+    names its outcome in state (the which-exit rule): hop | current | held | dry."""
+    def held(reason, **extra):
+        _state["gitlab"] = {"outcome": "held", "reason": str(reason)[:300], **extra}
+        write_state("2-resolve", "gitlab: HELD — %s" % reason)
+
+    try:
+        srv = parse_recipe(open(os.path.join(WORK_DIR, "app/gitlab/image.nix")).read())
+        current = recipe_version(srv["finalImageTag"])
+        stops = parse_stops(_http_get(UPGRADE_PATH_URL))
+        server_avail = hub_versions("gitlab/gitlab-ee", "-ee.0",
+                                    r"\d+\.\d+\.\d+-ee\.0")
+        target, reason = pick_target(current, stops, sorted(server_avail))
+    except Exception as e:  # noqa: BLE001 — every unreadable input is the same hold
+        held("inputs unreadable: %s" % e)
+        return
+    if target == current:
+        _state["gitlab"] = {"outcome": "current", "reason": reason, "current": current}
+        write_state("2-resolve", "gitlab: current — %s" % reason)
+        return
+    if dry:
+        _state["gitlab"] = {"outcome": "dry", "current": current, "target": target,
+                            "reason": "would move %s → %s (floor + prefetch skipped "
+                                      "in dry mode)" % (current, target)}
+        write_state("2-resolve", "gitlab (dry): would move %s → %s" % (current, target))
+        return
+    try:
+        daemon = nixci_runner_version(token)
+        if not daemon:
+            raise ValueError("no live runner manager reported a version")
+        ok, floor_reason = runner_floor(target, daemon)
+        if not ok:
+            held(floor_reason, current=current, target=target)
+            return
+        runner_avail = hub_versions("gitlab/gitlab-runner", "v", r"v\d+\.\d+\.\d+")
+        runner_target = pick_runner(target, sorted(runner_avail))
+        if not runner_target:
+            raise ValueError("no gitlab-runner tag published in %d.%d yet"
+                             % _mm(target))
+        server_tag = server_avail[target]
+        fetched = {}
+        for rec in GITLAB_SERVER_RECIPES:
+            write_state("2-resolve", "gitlab: prefetching %s (%s)…"
+                        % (server_tag, rec["arch"]))
+            fetched[rec["path"]] = (server_tag,
+                                    prefetch_image("gitlab/gitlab-ee", server_tag,
+                                                   rec["arch"]))
+        rtag = runner_avail[runner_target]
+        write_state("2-resolve", "gitlab: prefetching runner %s…" % rtag)
+        fetched[GITLAB_RUNNER_RECIPE["path"]] = (
+            rtag, prefetch_image("gitlab/gitlab-runner", rtag,
+                                 GITLAB_RUNNER_RECIPE["arch"]))
+    except Exception as e:  # noqa: BLE001 — hold, never cancel the press
+        held(e, current=current, target=target)
+        return
+    written = []
+    for path in ("app/gitlab/image.nix", GITLAB_RUNNER_RECIPE["path"]):
+        vendor_tag, pf = fetched[path]
+        _write_recipe(os.path.join(WORK_DIR, path),
+                      _pin_tag(vendor_tag, pf["digest"]), pf["digest"], pf["hash"])
+        written.append(path)
+    vendor_tag, pf = fetched["app/forge/image.nix"]
+    _state["gitlab"] = {
+        "outcome": "hop", "current": current, "target": target,
+        "runner": runner_target, "floor": floor_reason, "paths": written,
+        "forge_recipe": {"path": "app/forge/image.nix",
+                         "tag": _pin_tag(vendor_tag, pf["digest"]),
+                         "digest": pf["digest"], "hash": pf["hash"]}}
+    write_state("2-resolve", "gitlab: %s → %s on both instances (runner %s; %s)"
+                % (current, target, runner_target, floor_reason))
+
+
+def prefetch_pins(token: str, dry: bool = False) -> list:
+    """The ADR-0075 resolve half. Today the only declared `pullImage` recipes are
+    the gitlab pair's, and gitlab is path-ruled — so this IS the picker. Ordinary
+    store-built images ride flake.lock; never writes compose lines (ADR-0075)."""
+    resolve_gitlab(token, dry=dry)
+    return list((_state.get("gitlab") or {}).get("paths") or [])
 
 
 def lock_moved(cwd: str | None = None) -> bool:
@@ -382,6 +701,24 @@ def probe_pi(repo: dict) -> tuple:
     return classify_plan((p.stdout or "") + (p.stderr or ""))
 
 
+def sibling_recipe_writes(repo: dict) -> list:
+    """Apply the press's path-ruled decision to this sibling's checkout — today:
+    forgepi's half of a gitlab hop ([[gitlab-update-path]]; same version + digest as
+    msa2's instance, the same-version rule). Returns the written paths; they commit
+    beside flake.lock and ride the sibling's normal MR + alignment probe (the image
+    drv counts 1 toward the probe backstop — measured 2026-08-21, no tripwire hit)."""
+    if repo["name"] != "forgepi":
+        return []
+    g = _state.get("gitlab") or {}
+    if g.get("outcome") != "hop":
+        return []
+    fr = g["forge_recipe"]
+    _write_recipe(os.path.join(repo["workdir"], fr["path"]),
+                  fr["tag"], fr["digest"], fr["hash"])
+    write_state("2-resolve", "forgepi: gitlab recipe → %s" % fr["tag"])
+    return [fr["path"]]
+
+
 def resolve_siblings() -> list:
     """Point 2 for the standalone boxes: update each sibling's lock in its own
     workspace, probe Pi alignment, and record one outcome per repo — every exit
@@ -397,7 +734,8 @@ def resolve_siblings() -> list:
             red("2-resolve", "%s: `nix flake update` failed (rc=%d): %s"
                 % (name, p.returncode, (p.stderr or p.stdout)[-400:]))
         repo["summary"] = (p.stderr.strip() or p.stdout.strip())
-        if not lock_moved(repo["workdir"]):
+        repo["extra_paths"] = sibling_recipe_writes(repo)
+        if not lock_moved(repo["workdir"]) and not repo["extra_paths"]:
             repo["outcome"], repo["detail"] = "noop", "lock already current"
         elif repo.get("probe_attr"):
             verdict, detail = probe_pi(repo)
@@ -419,7 +757,8 @@ def open_sibling_mrs(ready: list) -> list:
     gates = []
     for repo in ready:
         token = read_token(repo["token_file"], repo["name"])
-        title = title_for(repo["summary"])
+        extra = repo.get("extra_paths") or []
+        title = title_for(repo["summary"]) + (gitlab_title_suffix() if extra else "")
         body = "\n".join([
             "One-press update — the four-repo resolve ([[update-one-press]] MR 4, "
             "point 2). Opened by `manamesh-update.service` on msa2.",
@@ -430,10 +769,12 @@ def open_sibling_mrs(ready: list) -> list:
             if repo.get("probe_attr") else
             "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the "
             "toplevel; its ungated q15 self-update is the recorded accepted risk).",
-        ])
+        ] + (["", "%s — this repo's half: %s ([[gitlab-update-path]]; the ticket "
+              "and the self-update door gate it as any hand bump)."
+              % (gitlab_summary(), ", ".join(extra))] if extra else []))
         _sib_git(repo, "config", "user.name", "manamesh update-press")
         _sib_git(repo, "config", "user.email", "update-press@manamesh.org")
-        _sib_git(repo, "commit", "-m", title, "--", "flake.lock")
+        _sib_git(repo, "commit", "-m", title, "--", "flake.lock", *extra)
         _sib_git(repo, "push", "-f", "origin", BRANCH, cred=True)
         iid, url, verb = open_or_refresh_mr(token, title, body,
                                             base=repo["api"], project=repo["project"])
@@ -919,11 +1260,11 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
-    write_state("6-done", "estate green — run complete. %s" % sibling_summary(),
-                verdict="green")
+    write_state("6-done", "estate green — run complete. %s. %s"
+                % (gitlab_summary(), sibling_summary()), verdict="green")
     ntfy("update COMPLETE: %s activated estate-wide — backups taken, nas/kopia/msa2 "
-         "rebooted, pods up, Gatus green. %s. %s"
-         % (landed[:8], sibling_summary(), st.get("mr") or ""))
+         "rebooted, pods up, Gatus green. %s. %s. %s"
+         % (landed[:8], gitlab_summary(), sibling_summary(), st.get("mr") or ""))
 
 
 # --- self-test -------------------------------------------------------------------
@@ -1125,15 +1466,94 @@ def _self_test():
     check("resume: mid-flight death is loud",
           resume_action({"point": "5.4-backup-all", "verdict": None}), "died")
 
+    # The path-ruled picker ([[gitlab-update-path]] MR 4) — every function that
+    # decides a version move is pure and proven here; the fetches are the only
+    # untested seam and every one of them holds on failure.
+    seeded_recipe = ('{ pkgs }:\npkgs.dockerTools.pullImage {\n'
+                     '  imageName = "gitlab/gitlab-ee";\n'
+                     '  imageDigest = "sha256:aaaa11112222333344445555";\n'
+                     '  hash = "sha256-oldhash=";\n'
+                     '  finalImageName = "gitlab-ee";\n'
+                     '  finalImageTag = "19.2.2-ee.0-aaaa11112222";\n'
+                     '  os = "linux";\n  arch = "amd64";\n}\n')
+    check("recipe: parse", parse_recipe(seeded_recipe),
+          {"imageName": "gitlab/gitlab-ee",
+           "imageDigest": "sha256:aaaa11112222333344445555",
+           "finalImageTag": "19.2.2-ee.0-aaaa11112222"})
+    dup = seeded_recipe + '  finalImageTag = "x";\n'
+    try:
+        parse_recipe(dup)
+        check("recipe: duplicate field refuses", "no error", "ValueError")
+    except ValueError:
+        pass
+    check("recipe: server version", recipe_version("19.2.2-ee.0-aaaa11112222"), "19.2.2")
+    check("recipe: runner version", recipe_version("v19.2.1-bbbb"), "19.2.1")
+    rewritten = rewrite_recipe(seeded_recipe, "19.3.0-ee.0-cccc55556666",
+                               "sha256:cccc5555666677778888", "sha256-newhash=")
+    check("recipe: rewrite roundtrip", parse_recipe(rewritten),
+          {"imageName": "gitlab/gitlab-ee",
+           "imageDigest": "sha256:cccc5555666677778888",
+           "finalImageTag": "19.3.0-ee.0-cccc55556666"})
+    try:
+        rewrite_recipe("nothing here", "t", "d", "h")
+        check("recipe: rewrite refuses off-contract text", "no error", "ValueError")
+    except ValueError:
+        pass
+
+    seeded_yml = ("- major: 17\n  minor: 5\n  comments: |\n    minor: 99 in prose\n"
+                  "- major: 19\n  minor: 2\n- major: 19\n  minor: 5\n")
+    check("stops: parse (comment cannot mint a stop)", parse_stops(seeded_yml),
+          ["17.5", "19.2", "19.5"])
+    try:
+        parse_stops("- major: 19\n  minor: 2\n")
+        check("stops: missing canary refuses", "no error", "ValueError")
+    except ValueError:
+        pass
+
+    stops = ["17.5", "19.2", "19.5"]
+    avail = ["19.2.2", "19.2.4", "19.3.0", "19.5.1", "19.6.0"]
+    check("pick: patch+minor inside the window",
+          pick_target("19.2.2", stops, ["19.2.4", "19.3.0"])[0], "19.3.0")
+    check("pick: refuses the illegal jump — lands ON the stop, not past it",
+          pick_target("19.3.0", stops, avail)[0], "19.5.1")
+    check("pick: from the stop the road is open",
+          pick_target("19.5.1", stops, avail)[0], "19.6.0")
+    check("pick: nothing newer → current",
+          pick_target("19.6.0", stops, avail)[0], "19.6.0")
+    held_t, held_r = pick_target("19.3.0", stops, ["19.6.0"])
+    check("pick: newer exists but no tag lands on the stop → held at current",
+          (held_t, "held" in held_r), ("19.3.0", True))
+
+    check("floor: lag 2 passes", runner_floor("19.3.0", "19.1.1")[0], True)
+    check("floor: lag 3 holds", runner_floor("19.4.0", "19.1.1")[0], False)
+    check("floor: major mismatch holds", runner_floor("20.0.1", "19.9.0")[0], False)
+    check("floor: runner ahead passes", runner_floor("19.2.9", "19.4.0")[0], True)
+    check("runner pick: newest patch in the target minor",
+          pick_runner("19.3.0", ["19.2.2", "19.3.0", "19.3.2", "19.4.0"]), "19.3.2")
+    check("runner pick: none published yet", pick_runner("19.7.0", ["19.6.1"]), None)
+    check("pin tag embeds digest12",
+          _pin_tag("19.3.0-ee.0", "sha256:cccc5555666677778888"),
+          "19.3.0-ee.0-cccc55556666")
+
+    saved_g = _state.get("gitlab")
+    _state["gitlab"] = {"outcome": "hop", "current": "19.2.2", "target": "19.3.0",
+                        "runner": "19.3.2"}
+    check("gitlab summary lines",
+          (gitlab_title_suffix(), gitlab_summary()),
+          ("; gitlab 19.2.2 → 19.3.0",
+           "gitlab: 19.2.2 → 19.3.0 on both instances (runner 19.3.2)"))
+    _state["gitlab"] = saved_g
+
     if fails:
-        print("update-press self-test: FAILED %d of 25" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 46" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 25/25 — title parsing, error-body surfacing, "
+    print("update-press self-test: 46/46 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), alignment-probe classifier, status "
-          "parsing, staged verdicts, resume routing")
+          "parsing, staged verdicts, resume routing, path-ruled picker (recipes, "
+          "stops, one-legal-hop rule incl. the illegal-jump refusal, runner floor)")
 
 
 # --- main ------------------------------------------------------------------------
@@ -1167,9 +1587,8 @@ def main():
     if not dry:
         ensure_workspace()
     summary = flake_update()
-    pins = prefetch_pins()
-    print("[update-press] prefetch: %d pullImage argument sets declared "
-          "(grows as services migrate — ADR-0075)" % len(pins))
+    pins = prefetch_pins(token, dry=dry)
+    print("[update-press] resolve: %s" % gitlab_summary())
     manamesh_moved = lock_moved() or bool(pins)
 
     if dry:
@@ -1203,30 +1622,32 @@ def main():
                         "un-activated; running the ladder to finish it" % tip[:8])
             orchestrate(tip, expect_stage=False)
             return
-        write_state("2-resolve", "nothing to update — no-op press. %s"
-                    % sibling_summary(), verdict="green")
-        ntfy("update press: nothing to update (flake inputs current, 0 pins "
-             "declared). %s" % sibling_summary())
+        write_state("2-resolve", "nothing to update — no-op press. %s. %s"
+                    % (gitlab_summary(), sibling_summary()), verdict="green")
+        ntfy("update press: nothing to update (flake inputs current; %s). %s"
+             % (gitlab_summary(), sibling_summary()))
         return
 
     gates = []
     title = ""
     if manamesh_moved:
-        title = title_for(summary)
+        title = title_for(summary) + gitlab_title_suffix()
         body = "\n".join([
             "One-press update, points 2–4 of the sequence ([[update-one-press]] — "
             "every MR in the arc claims its points). Opened by "
             "`manamesh-update.service` on msa2.",
             "", "```", summary, "```", "",
-            "Scope: flake inputs + declared `pullImage` sets (0 today; the press "
-            "never writes compose lines, ADR-0075). The squash commit carries the "
-            "stage-only marker: hosts STAGE this landing (`boot`, nothing activates) "
-            "and the press's ladder (backups, then reboot waves nas→kopia→msa2) "
-            "activates it. " + sibling_summary() + ".",
+            "Scope: flake inputs + declared `pullImage` recipes (the press never "
+            "writes compose lines, ADR-0075). " + gitlab_summary() + " — a moved "
+            "gitlab recipe is still gated by the admission ticket and doored by the "
+            "switch preflight ([[gitlab-update-path]]). The squash commit carries "
+            "the stage-only marker: hosts STAGE this landing (`boot`, nothing "
+            "activates) and the press's ladder (backups, then reboot waves "
+            "nas→kopia→msa2) activates it. " + sibling_summary() + ".",
         ])
         _git("config", "user.name", "manamesh update-press")
         _git("config", "user.email", "update-press@manamesh.org")
-        _git("commit", "-m", title, "--", "flake.lock")
+        _git("commit", "-m", title, "--", "flake.lock", *pins)
         _git("push", "-f", "origin", BRANCH)
         iid, url, verb = open_or_refresh_mr(token, title, body)
         _state["mr"] = url

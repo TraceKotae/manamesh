@@ -140,6 +140,7 @@ let
     # false-fail) and stop — the change activates on the next orchestrated reboot, and
     # the loop finalizes once booted into it. No auto-reboot here (Increment 1).
     reboot_required=0
+    press_stage=0
     for c in kernel initrd kernel-modules; do
       [ "$(readlink -f /run/booted-system/$c 2>/dev/null)" != "$(readlink -f "$new/$c" 2>/dev/null)" ] && reboot_required=1
     done
@@ -162,6 +163,11 @@ let
       if printf '%s' "$press_msgs" | grep -qFx '${cfg.pressStageMarker}'; then
         log "press stage-only marker in $TARGET's landing range — staging via boot (ADR-0073: nothing activates before the run's backups)"
         reboot_required=1
+        # The hook must know this reboot is the press's ORCHESTRATED one (backups run
+        # between stage and reboot, points 5.3–5.4) — a one-way door inside it is
+        # covered, where the same door inside an ordinary reboot-required sha is not
+        # ([[gitlab-update-path]] MR 4; the estate-nix-native 📌 step-6 note).
+        press_stage=1
       fi
     fi
 
@@ -173,7 +179,7 @@ let
     # backup bought here. Contract in the option's description.
     ${lib.optionalString (cfg.preSwitchHook != null) ''
       rm -f "$STATE/deferred"
-      if ${cfg.preSwitchHook} "$REPO" "$STATE" "$TARGET" "$reboot_required"; then
+      if ${cfg.preSwitchHook} "$REPO" "$STATE" "$TARGET" "$reboot_required" "$press_stage"; then
         :
       else
         hook_rc=$?
@@ -419,7 +425,11 @@ in {
         git revert). msa2 wires the gitlab-ee preflight here
         (`hosts/msa2/gitlab-preflight.nix`); nas and kopia have no doors and leave it null.
 
-        Called as `<hook> <repo> <state-dir> <target-sha> <reboot-required 0|1>`. The
+        Called as `<hook> <repo> <state-dir> <target-sha> <reboot-required 0|1>
+        <press-stage 0|1>`. press-stage=1 marks the press's stage-only landing: the
+        reboot ahead is orchestrated with backups bought in between (points 5.3–5.4),
+        so a door inside it is covered — the hook lifts its reboot-required refusal
+        there and keeps every other check. The
         contract is three-valued deliberately — a host that runs the whole estate must be
         able to say "not yet" without pausing itself until a human arrives:
 

@@ -47,6 +47,8 @@ let
       wrapProgram $out/bin/update-press \
         --prefix PATH : ${lib.makeBinPath
           [ pkgs.python3 pkgs.git pkgs.nix pkgs.coreutils pkgs.openssh
+            # the path-ruled picker's prefetch ([[gitlab-update-path]] MR 4)
+            pkgs.nix-prefetch-docker
             config.systemd.package ]}
     '';
 

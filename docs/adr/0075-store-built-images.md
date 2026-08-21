@@ -89,6 +89,27 @@ it like any other store path; the NixOS generation carries the drv + tag, so rol
 the generation switch it already was for host config. Registry pull credentials
 (`DOCKER_CONFIG`) leave the unit with the registry reference.
 
+## Amendment (2026-08-21): path-ruled version discovery — the picker
+
+[[update-one-press]] deliberately deferred version discovery: prefetch answers "what
+digest is this tag now", never "does a newer version exist". That stays the rule for
+ordinary services — with ONE scoped exception, decided in the [[gitlab-update-path]]
+design round (Daniel, 2026-08-21): **services whose upgrades carry path rules get
+their versions chosen by the press**, because without discovery the press can never
+move them at all (their versions live in the tag), and their hops must be *chosen*
+lawfully, not merely taken.
+
+The mechanism (the **picker**, in `update-press.py`'s resolve): read the current
+version from the service's `pullImage` recipes, read what upstream published and what
+the path rules allow, take **the highest version reachable in one legal jump** per
+press, and write the recipes — several stops behind simply means several presses.
+Fail-closed the soft way: any unreadable input *holds that service by name* while the
+rest of the press proceeds. The admission tickets remain the merge backstop and the
+one-way doors the switch backstop — the picker is a third layer above them, never a
+replacement. gitlab is the first path-ruled service (required stops + runner pairing,
+both instances moved to the same version); nextcloud's no-major-skip rule is the
+known second customer and joins as a rule function + recipes, not a redesign.
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

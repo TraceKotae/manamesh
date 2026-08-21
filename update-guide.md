@@ -24,6 +24,9 @@ anything update-shaped.
 - **Keep declared pairs in lockstep by hand** — the known ones: `app/kestra/compose.yaml`'s
   server image ↔ `hosts/msa2/services.nix` `kestraImage` (CLI), and gitlab-ee ↔
   gitlab-runner (the `gitlab-ticket` gate still enforces admissibility of those MRs).
+  Since 2026-08-21 the press's picker moves the gitlab pair together, one legal hop
+  per press ([[gitlab-update-path]], ADR-0075 amendment) — hand gitlab MRs remain
+  first-class and keep the lockstep themselves.
 - **`flake.lock` moves by `nix flake update`** in an MR; kernel/OS moves ride the normal
   deploy + ADR-0021 staging until always-`boot` lands with the press.
 - The forge CI variables `RENOVATE_TOKEN` / `RENOVATE_GITHUB_COM_TOKEN` and the retired

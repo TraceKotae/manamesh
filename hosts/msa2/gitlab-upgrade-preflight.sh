@@ -56,7 +56,7 @@
 # proven rather than assumed.
 #
 # Usage:
-#   gitlab-upgrade-preflight <repo> <state> <target-sha> <reboot-required>   (deploy-pull)
+#   gitlab-upgrade-preflight <repo> <state> <target-sha> <reboot-required> [press-stage]   (deploy-pull)
 #   gitlab-upgrade-preflight --drill [<repo>]     force the checks against the live pod
 #   gitlab-upgrade-preflight --self-test          the seeded matrix, no side effects
 #
@@ -128,12 +128,13 @@ nix_image_ref() {
 # migration landing itself (running = compose ref, target = recipe ref) deliberately
 # reads as a door and buys the checks — same bytes, but proven, not assumed.
 
-# $1 running ref (or UNKNOWN), $2 target ref (or UNPARSABLE), $3 reboot-required (0|1).
+# $1 running ref (or UNKNOWN), $2 target ref (or UNPARSABLE), $3 reboot-required (0|1),
+# $4 press-stage (0|1 — deploy-pull sets 1 on the press's stage-only landing).
 # Prints the reason; 0 = no door, 1 = door (run the checks), 2 = defer, 3 = refuse.
 door() {
-  local run=$1 tgt=$2 reb=$3
+  local run=$1 tgt=$2 reb=$3 press=${4:-0}
   if [ "$tgt" = UNPARSABLE ]; then
-    echo "no parsable ${SERVER_IMAGE} image line in the target checkout — the pin's shape changed; fix the pin or this parser"
+    echo "no parsable ${SERVER_IMAGE} pin in the target checkout — the pin's shape changed; fix the pin or this parser"
     return 3
   fi
   if [ "$run" = UNKNOWN ]; then
@@ -144,9 +145,17 @@ door() {
     echo "gitlab image unchanged ($tgt) — no one-way door in this sha"
     return 0
   fi
-  if [ "$reb" = 1 ]; then
+  if [ "$reb" = 1 ] && [ "$press" != 1 ]; then
     echo "gitlab image MOVES ($run -> $tgt) inside a REBOOT-REQUIRED sha — the migration would run at the reboot, hours after any backup this switch could buy. Split it: land the kernel and the gitlab bump as separate shas"
     return 3
+  fi
+  if [ "$press" = 1 ]; then
+    # The press's orchestrated reboot ([[gitlab-update-path]] MR 4, the estate-nix-
+    # native 📌 reconciliation): backups run between this stage and the reboot that
+    # activates it, so the reboot-required refusal is lifted — the drained check and
+    # this stage's own backup pair still run (cheap, and no reliance on ladder order).
+    echo "gitlab image MOVES ($run -> $tgt) inside a PRESS stage-only landing — door covered by the run's ladder; running the checks now anyway"
+    return 1
   fi
   echo "gitlab image MOVES: $run -> $tgt"
   return 1
@@ -174,11 +183,11 @@ backup_gate() {
 # --- the seeded matrix ------------------------------------------------------------
 self_test() {
   local fails=0 cases=0 out rc
-  _door() {  # $1 expected rc, $2..$4 inputs, $5 label
+  _door() {  # $1 expected rc, $2..$5 inputs (run tgt reb press), $6 label
     cases=$((cases + 1))
-    out=$(door "$2" "$3" "$4") && rc=0 || rc=$?
+    out=$(door "$2" "$3" "$4" "${5:-0}") && rc=0 || rc=$?
     if [ "$rc" != "$1" ]; then
-      echo "SELFTEST FAIL [$5]: expected rc $1, got $rc: $out" >&2; fails=1
+      echo "SELFTEST FAIL [$6]: expected rc $1, got $rc: $out" >&2; fails=1
     fi
   }
   _gate() {  # $1 fn, $2 expected rc, $3 input, $4 label
@@ -191,13 +200,19 @@ self_test() {
   local A="gitlab/gitlab-ee:19.2.1-ee.0@sha256:aaa"
   local B="gitlab/gitlab-ee:19.2.2-ee.0@sha256:bbb"
   local A2="gitlab/gitlab-ee:19.2.1-ee.0@sha256:ccc"   # same tag, new digest — still a door
-  _door 0 "$A"     "$A"  0 "image unchanged"
-  _door 1 "$A"     "$B"  0 "version move"
-  _door 1 "$A"     "$A2" 0 "digest-only refresh of the same tag is still a migration"
-  _door 3 "$A"     "$B"  1 "move inside a reboot-required sha"
-  _door 0 "$A"     "$A"  1 "reboot-required but the image does not move"
-  _door 2 UNKNOWN  "$B"  0 "running image unreadable"
-  _door 3 "$A"     UNPARSABLE 0 "target pin unparsable"
+  _door 0 "$A"     "$A"  0 0 "image unchanged"
+  _door 1 "$A"     "$B"  0 0 "version move"
+  _door 1 "$A"     "$A2" 0 0 "digest-only refresh of the same tag is still a migration"
+  _door 3 "$A"     "$B"  1 0 "move inside a reboot-required sha"
+  _door 0 "$A"     "$A"  1 0 "reboot-required but the image does not move"
+  _door 2 UNKNOWN  "$B"  0 0 "running image unreadable"
+  _door 3 "$A"     UNPARSABLE 0 0 "target pin unparsable"
+  # The press reconciliation ([[gitlab-update-path]] MR 4): the marker's orchestrated
+  # reboot lifts ONLY the reboot-required refusal — checks still run, and nothing
+  # else changes under press=1.
+  _door 1 "$A"     "$B"  1 1 "move inside a PRESS stage-only landing runs the checks"
+  _door 0 "$A"     "$A"  1 1 "press landing without an image move is still no door"
+  _door 3 "$A"     UNPARSABLE 1 1 "unparsable target refuses even under press"
   _gate mig_gate    0 0     "migrations drained"
   _gate mig_gate    1 7     "migrations still running"
   _gate mig_gate    1 ""    "migrations unreadable (empty)"
@@ -293,10 +308,11 @@ case "${1:-}" in
     ;;
 esac
 
-REPO=${1:?usage: <repo> <state> <target-sha> <reboot-required>}
-STATE=${2:?usage: <repo> <state> <target-sha> <reboot-required>}
-TARGET=${3:?usage: <repo> <state> <target-sha> <reboot-required>}
-REBOOT=${4:?usage: <repo> <state> <target-sha> <reboot-required>}
+REPO=${1:?usage: <repo> <state> <target-sha> <reboot-required> [press-stage]}
+STATE=${2:?usage: <repo> <state> <target-sha> <reboot-required> [press-stage]}
+TARGET=${3:?usage: <repo> <state> <target-sha> <reboot-required> [press-stage]}
+REBOOT=${4:?usage: <repo> <state> <target-sha> <reboot-required> [press-stage]}
+PRESS=${5:-0}   # 1 = the press's stage-only landing (deploy-pull's marker branch)
 
 attempts_file="$STATE/preflight-attempts"
 
@@ -372,7 +388,7 @@ elif ! running_ref=$(docker inspect -f '{{.Config.Image}}' "$CONTAINER" 2>/dev/n
   running_ref=UNKNOWN
 fi
 
-reason=$(door "$running_ref" "$target_ref" "$REBOOT") && verdict=0 || verdict=$?
+reason=$(door "$running_ref" "$target_ref" "$REBOOT" "$PRESS") && verdict=0 || verdict=$?
 note "$reason"
 case "$verdict" in
   0) clear_state; exit 0 ;;
