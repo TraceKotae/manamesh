@@ -61,6 +61,10 @@
     enable = true;
     dir = ../../app/gitlab;
     netbird.keyFile = config.sops.templates."gitlab-pod.env".path;
+    # Store-loaded omnibus image (ADR-0075, [[gitlab-update-path]] MR 2b): the recipe is
+    # the pin; a version move through it is gated by the ticket and doored by the
+    # preflight, exactly as the compose pin was.
+    images = [ (import ../../app/gitlab/image.nix { inherit pkgs; }) ];
   };
 
   # The manamesh-ci docker network — HOST-owned (Phase 8 item 2 / P0.2). The gitlab pod's
@@ -354,6 +358,9 @@
     enable = true;
     dir = ../../app/gitlab-runner;
     netbird.keyFile = config.sops.templates."gitlab-runner-nb.env".path;
+    # Store-loaded, paired with the gitlab pod's image (same major, ≤2 minors behind —
+    # ci/gitlab-upgrade-ticket.sh enforces the pair on every MR).
+    images = [ (import ../../app/gitlab-runner/image.nix { inherit pkgs; }) ];
   };
 
   # nextcloud — Phase 6: the FIRST service deployed entirely through the loop, and the first

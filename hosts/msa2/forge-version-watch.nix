@@ -69,7 +69,12 @@
 
       pin_v="''${FVW_TEST_PIN:-}"
       if [ -z "$pin_v" ]; then
-        if ! pin_v=$(grep -om1 'gitlab/gitlab-ee:[0-9][0-9.]*' /var/lib/manamesh/repo/app/gitlab/compose.yaml 2>/dev/null | cut -d: -f2) || [ -z "$pin_v" ]; then
+        pin_v=$(grep -om1 'gitlab/gitlab-ee:[0-9][0-9.]*' /var/lib/manamesh/repo/app/gitlab/compose.yaml 2>/dev/null | cut -d: -f2) || pin_v=""
+        if [ -z "$pin_v" ]; then
+          # The pin's home migrated to the pullImage recipe ([[gitlab-update-path]] MR 2b).
+          pin_v=$(grep -om1 'finalImageTag = "[0-9][0-9.]*' /var/lib/manamesh/repo/app/gitlab/image.nix 2>/dev/null | grep -o '[0-9][0-9.]*$') || pin_v=""
+        fi
+        if [ -z "$pin_v" ]; then
           echo "msa2 pin unreadable (checkout mid-clone?) — skipping this tick"
           exit 0
         fi

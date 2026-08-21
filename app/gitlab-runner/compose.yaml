@@ -36,7 +36,9 @@ services:
     restart: unless-stopped
 
   runner:
-    image: gitlab/gitlab-runner:v19.2.2@sha256:558e321ec1868d039f675aef8ed170a8bda450f5a4031752e19592e21dadb5bc
+    # Store-loaded (ADR-0075, [[gitlab-update-path]]): the pin lives in ./image.nix;
+    # services.nix `images` loads it and renders this env var.
+    image: ${GITLAB_RUNNER_IMAGE:?store-loaded image (app/gitlab-runner/image.nix -> services.nix images)}
     container_name: gitlab-runner
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns -> reach gitlab.manamesh.org over the mesh
     depends_on:
