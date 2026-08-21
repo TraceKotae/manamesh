@@ -29,3 +29,17 @@ anything update-shaped.
 - The forge CI variables `RENOVATE_TOKEN` / `RENOVATE_GITHUB_COM_TOKEN` and the retired
   bot identities stay live but unconsumed until [[update-one-press]] inherits or deletes
   them — do not read their presence as a live lane, and do not delete them ahead of it.
+
+## During a press — reading the board (measured 2026-08-20/21, Daniel's option-4 call)
+
+Converge-window reds are **load, not outage**: a box switching its own generation
+starves its publisher (watchpi's measured worst case: 7m38s converge on 1 GB, Gatus
+starved, multi-row red storm, self-cleared), and heartbeat rows lapse during the
+deploy-poke churn, then clear on the next 5-min push. Rule: reds that appear while a
+box is converging/rebooting and clear within ~2 heartbeat leashes are noise — verify
+by timestamps after the run, never by colors during it. A red that OUTLIVES its box's
+converge is real (2026-08-21's example: nas's boot-time `kopia-connect` losing the
+5.6/5.7 wave race and staying `failed` — see [[update-one-press]] Log). watchpi-specific:
+its own converge is the estate's blind window — when its repo joins the press resolve,
+order it so that window overlaps no other box's apply. The structural fix (no on-box
+assemble at all) is [[buildpi-prebuilt-systems]].
