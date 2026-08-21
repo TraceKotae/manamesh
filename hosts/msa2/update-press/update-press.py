@@ -414,17 +414,32 @@ def _pin_tag(vendor_tag: str, digest: str) -> str:
 
 def gitlab_title_suffix() -> str:
     g = _state.get("gitlab") or {}
-    if g.get("outcome") == "hop":
+    if g.get("outcome") != "hop":
+        return ""
+    if (g.get("moves") or {}).get("msa2"):
         return "; gitlab %s → %s" % (g["current"], g["target"])
-    return ""
+    return "; gitlab (forge) %s → %s" % (g.get("forge_current", "?"), g["target"])
 
 
 def gitlab_summary() -> str:
+    """Instance-honest: says which instance actually moves THIS run — including a
+    forge hop parked behind a held sibling MR (the recipe was staged into the
+    workspace but no MR carries it; the two-instance read heals it next press)."""
     g = _state.get("gitlab") or {}
     o = g.get("outcome")
     if o == "hop":
-        return ("gitlab: %s → %s on both instances (runner %s)"
-                % (g["current"], g["target"], g["runner"]))
+        mv, parts = g.get("moves") or {}, []
+        if mv.get("msa2"):
+            parts.append("msa2 %s → %s (runner %s)"
+                         % (g["current"], g["target"], g["runner"]))
+        if mv.get("forge"):
+            sib = (_state.get("siblings") or {}).get("forgepi", {}).get("outcome")
+            if sib in ("ready", "merged"):
+                parts.append("forge %s → %s" % (g["forge_current"], g["target"]))
+            else:
+                parts.append("forge hop PARKED (sibling %s) — heals on the next "
+                             "unheld press" % (sib or "unresolved"))
+        return "gitlab: " + "; ".join(parts)
     if o == "held":
         return "gitlab: HELD — %s" % g.get("reason", "")
     if o in ("current", "dry"):
@@ -445,17 +460,30 @@ def _api_raw(path: str, token: str, base: str = None):
         return json.loads(r.read().decode())
 
 
+def parse_hub_page(page: dict, tag_re: str) -> dict:
+    """One Docker Hub tags page → {version: {tag, digest}}. Entries without a digest
+    are skipped (a digestless target is unbuildable fail-closed downstream). The
+    digest is load-bearing twice: it prefixes the pin tag, and the tag must be KNOWN
+    BEFORE the prefetch because pullImage embeds finalImageName:finalImageTag in the
+    archive it hashes — prefetching without them is the hash-mismatch bug the first
+    picker press red'd on (2026-08-21, caught at the gate, nothing touched)."""
+    out = {}
+    for t in page.get("results", []):
+        name, digest = t.get("name", ""), t.get("digest", "")
+        if digest and re.fullmatch(tag_re, name):
+            out.setdefault(recipe_version(name), {"tag": name, "digest": digest})
+    return out
+
+
 def hub_versions(image: str, name_filter: str, tag_re: str) -> dict:
-    """Docker Hub tag sweep → {version: vendor tag}. Two pages of 100 newest — a hop
-    target is always near the present."""
+    """Docker Hub tag sweep → {version: {tag, digest}}. Two pages of 100 newest — a
+    hop target is always near the present."""
     url = HUB_TAGS_URL % (image, name_filter)
     out = {}
     for _ in range(2):
         page = json.loads(_http_get(url))
-        for t in page.get("results", []):
-            name = t.get("name", "")
-            if re.fullmatch(tag_re, name):
-                out.setdefault(recipe_version(name), name)
+        for v, info in parse_hub_page(page, tag_re).items():
+            out.setdefault(v, info)
         url = page.get("next")
         if not url:
             break
@@ -477,23 +505,58 @@ def nixci_runner_version(token: str):
     return best[0]
 
 
-def prefetch_image(image: str, tag: str, arch: str) -> dict:
-    """nix-prefetch-docker → {digest, hash}: its output is literally `pullImage`'s
-    argument set (measured 2026-08-18/21)."""
+def prefetch_image(image: str, digest: str, arch: str,
+                   final_name: str, final_tag: str) -> str:
+    """nix-prefetch-docker → the fixed-output hash. Fetches by DIGEST and passes the
+    FINAL name:tag — both load-bearing: pullImage embeds finalImageName:finalImageTag
+    in the archive it hashes, so a prefetch without them hashes different bytes (the
+    2026-08-21 first-press red, caught at the gate). The echoed digest is asserted
+    back against the requested one."""
     p = subprocess.run(
-        ["nix-prefetch-docker", "--image-name", image, "--image-tag", tag,
-         "--os", "linux", "--arch", arch, "--quiet"],
+        ["nix-prefetch-docker", "--image-name", image, "--image-digest", digest,
+         "--os", "linux", "--arch", arch,
+         "--final-image-name", final_name, "--final-image-tag", final_tag,
+         "--quiet"],
         capture_output=True, text=True, timeout=30 * 60)
     if p.returncode != 0:
-        raise ValueError("nix-prefetch-docker %s:%s (%s) rc=%d: %s"
-                         % (image, tag, arch, p.returncode, (p.stderr or "")[-300:]))
+        raise ValueError("nix-prefetch-docker %s@%s (%s) rc=%d: %s"
+                         % (image, digest[:19], arch, p.returncode,
+                            (p.stderr or "")[-300:]))
 
     def field(name):
         m = re.search(r'%s\s*=\s*"([^"]+)"' % name, p.stdout)
         if not m:
             raise ValueError("prefetch output missing %s: %s" % (name, p.stdout[-300:]))
         return m.group(1)
-    return {"digest": field("imageDigest"), "hash": field("hash")}
+    if field("imageDigest") != digest:
+        raise ValueError("prefetch echoed digest %s for requested %s — refusing"
+                         % (field("imageDigest"), digest))
+    return field("hash")
+
+
+def forge_current_version() -> str:
+    """The forge instance's CURRENT pin, read from `manamesh/forgepi`'s main via its
+    GitLab's file API — the press's own workspace view is not enough: once msa2's
+    recipe reaches the target, a checkout-only read would report 'current' forever
+    and a held forge hop would never heal (found designing the first press's skew,
+    2026-08-21). Any failure raises → the picker holds, named."""
+    repo = next((r for r in SIBLINGS if r["name"] == "forgepi"), None)
+    if not repo:
+        raise ValueError("no forgepi sibling configured — cannot read the forge pin")
+    tok = open(repo["token_file"]).read().strip()
+    url = "%s/api/v4/projects/%s/repository/files/%s/raw?ref=main" % (
+        repo["api"], urllib.parse.quote(repo["project"], safe=""),
+        urllib.parse.quote("app/forge/image.nix", safe=""))
+    req = urllib.request.Request(url, headers={"PRIVATE-TOKEN": tok})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return recipe_version(parse_recipe(r.read().decode())["finalImageTag"])
+
+
+def instance_moves(msa2_cur: str, forge_cur: str, target: str) -> dict:
+    """Pure: which instances are behind the target (the same-version rule's healing
+    half — a previously held forge hop moves alone on the next unheld press)."""
+    return {"msa2": _vt(msa2_cur) < _vt(target),
+            "forge": _vt(forge_cur) < _vt(target)}
 
 
 def _write_recipe(full_path: str, tag: str, digest: str, hash_: str):
@@ -507,33 +570,45 @@ def _write_recipe(full_path: str, tag: str, digest: str, hash_: str):
 
 
 def resolve_gitlab(token: str, dry: bool = False):
-    """The run's ONE gitlab decision: read current from the manamesh recipes, pick
-    the target, prove the runner floor, prefetch everything — and only then write
-    (all-or-nothing: a failed prefetch leaves every recipe untouched). Every exit
-    names its outcome in state (the which-exit rule): hop | current | held | dry."""
+    """The run's ONE gitlab decision: read BOTH instances' current versions (msa2
+    from the workspace recipe, the forge from its repo's main — the skew-healing
+    read), pick the target from the lower one, prove the runner floor, prefetch
+    everything — and only then write (all-or-nothing: a failed prefetch leaves every
+    recipe untouched). Each instance behind the target moves independently, so a
+    hop held on one side heals on the next unheld press. Every exit names its
+    outcome in state (the which-exit rule): hop | current | held | dry."""
     def held(reason, **extra):
         _state["gitlab"] = {"outcome": "held", "reason": str(reason)[:300], **extra}
         write_state("2-resolve", "gitlab: HELD — %s" % reason)
 
     try:
         srv = parse_recipe(open(os.path.join(WORK_DIR, "app/gitlab/image.nix")).read())
-        current = recipe_version(srv["finalImageTag"])
+        msa2_cur = recipe_version(srv["finalImageTag"])
         stops = parse_stops(_http_get(UPGRADE_PATH_URL))
         server_avail = hub_versions("gitlab/gitlab-ee", "-ee.0",
                                     r"\d+\.\d+\.\d+-ee\.0")
-        target, reason = pick_target(current, stops, sorted(server_avail))
+        if dry:
+            target, reason = pick_target(msa2_cur, stops, sorted(server_avail))
+            _state["gitlab"] = {"outcome": "dry", "current": msa2_cur,
+                                "target": target,
+                                "reason": ("would target %s (msa2-only view; the "
+                                           "forge read, floor and prefetch run only "
+                                           "in a real press)" % target)}
+            write_state("2-resolve", "gitlab (dry): msa2 %s, target %s"
+                        % (msa2_cur, target))
+            return
+        forge_cur = forge_current_version()
+        base = min((msa2_cur, forge_cur), key=_vt)
+        target, reason = pick_target(base, stops, sorted(server_avail))
     except Exception as e:  # noqa: BLE001 — every unreadable input is the same hold
         held("inputs unreadable: %s" % e)
         return
-    if target == current:
-        _state["gitlab"] = {"outcome": "current", "reason": reason, "current": current}
-        write_state("2-resolve", "gitlab: current — %s" % reason)
-        return
-    if dry:
-        _state["gitlab"] = {"outcome": "dry", "current": current, "target": target,
-                            "reason": "would move %s → %s (floor + prefetch skipped "
-                                      "in dry mode)" % (current, target)}
-        write_state("2-resolve", "gitlab (dry): would move %s → %s" % (current, target))
+    moves = instance_moves(msa2_cur, forge_cur, target)
+    if not moves["msa2"] and not moves["forge"]:
+        _state["gitlab"] = {"outcome": "current", "reason": reason,
+                            "current": msa2_cur, "forge_current": forge_cur}
+        write_state("2-resolve", "gitlab: current — %s (msa2 %s, forge %s)"
+                    % (reason, msa2_cur, forge_cur))
         return
     try:
         daemon = nixci_runner_version(token)
@@ -541,44 +616,53 @@ def resolve_gitlab(token: str, dry: bool = False):
             raise ValueError("no live runner manager reported a version")
         ok, floor_reason = runner_floor(target, daemon)
         if not ok:
-            held(floor_reason, current=current, target=target)
+            held(floor_reason, current=msa2_cur, forge_current=forge_cur,
+                 target=target)
             return
-        runner_avail = hub_versions("gitlab/gitlab-runner", "v", r"v\d+\.\d+\.\d+")
-        runner_target = pick_runner(target, sorted(runner_avail))
-        if not runner_target:
-            raise ValueError("no gitlab-runner tag published in %d.%d yet"
-                             % _mm(target))
-        server_tag = server_avail[target]
-        fetched = {}
-        for rec in GITLAB_SERVER_RECIPES:
-            write_state("2-resolve", "gitlab: prefetching %s (%s)…"
-                        % (server_tag, rec["arch"]))
-            fetched[rec["path"]] = (server_tag,
-                                    prefetch_image("gitlab/gitlab-ee", server_tag,
-                                                   rec["arch"]))
-        rtag = runner_avail[runner_target]
-        write_state("2-resolve", "gitlab: prefetching runner %s…" % rtag)
-        fetched[GITLAB_RUNNER_RECIPE["path"]] = (
-            rtag, prefetch_image("gitlab/gitlab-runner", rtag,
-                                 GITLAB_RUNNER_RECIPE["arch"]))
+        srv_info = server_avail[target]
+        pin = _pin_tag(srv_info["tag"], srv_info["digest"])
+        writes, runner_target = {}, None
+        if moves["msa2"]:
+            runner_avail = hub_versions("gitlab/gitlab-runner", "v",
+                                        r"v\d+\.\d+\.\d+")
+            runner_target = pick_runner(target, sorted(runner_avail))
+            if not runner_target:
+                raise ValueError("no gitlab-runner tag published in %d.%d yet"
+                                 % _mm(target))
+            run_info = runner_avail[runner_target]
+            run_pin = _pin_tag(run_info["tag"], run_info["digest"])
+            write_state("2-resolve", "gitlab: prefetching %s (amd64)…" % pin)
+            writes["app/gitlab/image.nix"] = (
+                pin, srv_info["digest"],
+                prefetch_image("gitlab/gitlab-ee", srv_info["digest"], "amd64",
+                               "gitlab-ee", pin))
+            write_state("2-resolve", "gitlab: prefetching runner %s…" % run_pin)
+            writes[GITLAB_RUNNER_RECIPE["path"]] = (
+                run_pin, run_info["digest"],
+                prefetch_image("gitlab/gitlab-runner", run_info["digest"], "amd64",
+                               "gitlab-runner", run_pin))
+        forge_recipe = None
+        if moves["forge"]:
+            write_state("2-resolve", "gitlab: prefetching %s (arm64)…" % pin)
+            forge_recipe = {
+                "path": "app/forge/image.nix", "tag": pin,
+                "digest": srv_info["digest"],
+                "hash": prefetch_image("gitlab/gitlab-ee", srv_info["digest"],
+                                       "arm64", "gitlab-ee", pin)}
     except Exception as e:  # noqa: BLE001 — hold, never cancel the press
-        held(e, current=current, target=target)
+        held(e, current=msa2_cur, forge_current=forge_cur, target=target)
         return
-    written = []
-    for path in ("app/gitlab/image.nix", GITLAB_RUNNER_RECIPE["path"]):
-        vendor_tag, pf = fetched[path]
-        _write_recipe(os.path.join(WORK_DIR, path),
-                      _pin_tag(vendor_tag, pf["digest"]), pf["digest"], pf["hash"])
-        written.append(path)
-    vendor_tag, pf = fetched["app/forge/image.nix"]
+    for path, (t, d, h) in writes.items():
+        _write_recipe(os.path.join(WORK_DIR, path), t, d, h)
     _state["gitlab"] = {
-        "outcome": "hop", "current": current, "target": target,
-        "runner": runner_target, "floor": floor_reason, "paths": written,
-        "forge_recipe": {"path": "app/forge/image.nix",
-                         "tag": _pin_tag(vendor_tag, pf["digest"]),
-                         "digest": pf["digest"], "hash": pf["hash"]}}
-    write_state("2-resolve", "gitlab: %s → %s on both instances (runner %s; %s)"
-                % (current, target, runner_target, floor_reason))
+        "outcome": "hop", "current": msa2_cur, "forge_current": forge_cur,
+        "target": target, "moves": moves, "runner": runner_target,
+        "floor": floor_reason, "paths": sorted(writes),
+        "forge_recipe": forge_recipe}
+    write_state("2-resolve", "gitlab: target %s — moves: %s (runner %s; %s)"
+                % (target,
+                   ", ".join(n for n, m in sorted(moves.items()) if m) or "none",
+                   runner_target or "unchanged", floor_reason))
 
 
 def prefetch_pins(token: str, dry: bool = False) -> list:
@@ -710,7 +794,7 @@ def sibling_recipe_writes(repo: dict) -> list:
     if repo["name"] != "forgepi":
         return []
     g = _state.get("gitlab") or {}
-    if g.get("outcome") != "hop":
+    if g.get("outcome") != "hop" or not g.get("forge_recipe"):
         return []
     fr = g["forge_recipe"]
     _write_recipe(os.path.join(repo["workdir"], fr["path"]),
@@ -1535,21 +1619,45 @@ def _self_test():
           _pin_tag("19.3.0-ee.0", "sha256:cccc5555666677778888"),
           "19.3.0-ee.0-cccc55556666")
 
-    saved_g = _state.get("gitlab")
-    _state["gitlab"] = {"outcome": "hop", "current": "19.2.2", "target": "19.3.0",
-                        "runner": "19.3.2"}
-    check("gitlab summary lines",
+    check("hub page: digestless entries are skipped",
+          parse_hub_page({"results": [
+              {"name": "19.3.0-ee.0", "digest": "sha256:abc"},
+              {"name": "19.2.9-ee.0", "digest": ""},
+              {"name": "nightly", "digest": "sha256:zzz"}]},
+              r"\d+\.\d+\.\d+-ee\.0"),
+          {"19.3.0": {"tag": "19.3.0-ee.0", "digest": "sha256:abc"}})
+    check("skew heal: only the behind instance moves",
+          instance_moves("19.3.0", "19.2.2", "19.3.0"),
+          {"msa2": False, "forge": True})
+    check("both current: nothing moves",
+          instance_moves("19.3.0", "19.3.0", "19.3.0"),
+          {"msa2": False, "forge": False})
+
+    saved_g, saved_s = _state.get("gitlab"), _state.get("siblings")
+    _state["gitlab"] = {"outcome": "hop", "current": "19.2.2",
+                        "forge_current": "19.2.2", "target": "19.3.0",
+                        "runner": "19.3.2",
+                        "moves": {"msa2": True, "forge": True}}
+    _state["siblings"] = {"forgepi": {"outcome": "held"}}
+    check("gitlab summary is instance-honest under a held sibling",
           (gitlab_title_suffix(), gitlab_summary()),
           ("; gitlab 19.2.2 → 19.3.0",
-           "gitlab: 19.2.2 → 19.3.0 on both instances (runner 19.3.2)"))
-    _state["gitlab"] = saved_g
+           "gitlab: msa2 19.2.2 → 19.3.0 (runner 19.3.2); forge hop PARKED "
+           "(sibling held) — heals on the next unheld press"))
+    _state["siblings"] = {"forgepi": {"outcome": "ready"}}
+    _state["gitlab"]["moves"] = {"msa2": False, "forge": True}
+    check("forge-only catch-up hop",
+          (gitlab_title_suffix(), gitlab_summary()),
+          ("; gitlab (forge) 19.2.2 → 19.3.0",
+           "gitlab: forge 19.2.2 → 19.3.0"))
+    _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
     if fails:
-        print("update-press self-test: FAILED %d of 46" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 50" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 46/46 — title parsing, error-body surfacing, "
+    print("update-press self-test: 50/50 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), alignment-probe classifier, status "
           "parsing, staged verdicts, resume routing, path-ruled picker (recipes, "
