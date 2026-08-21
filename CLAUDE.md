@@ -183,6 +183,24 @@ because it has no guaranteed cadence to be late against; size that heartbeat as 
 detector or drop it, or it reds on a quiet weekend and teaches everyone to ignore it
 (2026-08-13, Daniel — who rejected both the 15-minute version and the daily one).
 
+**When a parser learns a new input, whatever decides WHEN the parser runs must learn
+it in the same change.** A gate that can read a new file shape but is only triggered
+by the old file's path skips silently on exactly the MRs the new shape produces —
+measured 2026-08-21: forgepi's upgrade ticket learned to parse the recipe home in one
+MR while its CI `changes:` rule still fired only on compose, so a recipe-only MR (the
+press picker's precise shape) would have bypassed the gate; the manamesh twin got both
+halves together and the asymmetry sat invisible until a sweep. Parser and trigger are
+one capability — grep for the dispatch site before calling the parser change done.
+
+**A dependency used only on the sad path is invisible until the sad path is real.**
+Units with a restricted `path = [ … ]` run their failure branches on tools the happy
+path never loads: forge-version-watch's skew-age logic used awk, gawk was never in the
+unit's path, and the FIRST genuine pair skew (2026-08-21) turned a 30-minute-old skew
+into a false ">7d STALE" red — every prior run took the in-sync branch and proved
+nothing. This is the fire-it-once rule's corollary: a failure branch that has never
+executed is unshipped code, so force each named sad path once (test seams exist for
+exactly this) before trusting the unit's reds.
+
 **A removal only takes effect where the thing is actually read from.** Deleting a file, a
 variable or a workflow makes it gone in the repo, not gone in the world — a frozen mirror
 keeps running what you deleted, with credentials that still work (2026-08-10:

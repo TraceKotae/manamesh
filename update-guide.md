@@ -1,37 +1,61 @@
 # Applying Updates
 
-**Interim posture (since 2026-08-18):** the estate has **no automated update
-mechanism** — Renovate, the update train, the pin-bot, the tier labels and both press
-lanes were retired on purpose, *before* their replacement exists
-([[retire-renovate-and-train]], ADR-0073). Being days behind is the accepted state
-while the one-press update job is built, not a defect to fix (Daniel's call,
-2026-08-16). The old machinery's operating manual left with it; the historical record
-is in git and in `docs/tasks/done/`.
+**Posture (since 2026-08-18, live since the first full press that evening):** the
+estate updates by **the press** — `manamesh-update.service` on msa2, fired by the hub
+wall button (a timer waits on [[boot-counting]]). One press resolves `nix flake
+update` across all four repos (manamesh + nixci/wallpi/forgepi, the Pi repos moving
+only the estate nixpkgs input), plus the **path-ruled picker** (below) over the
+declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-merges
+manamesh under the **stage-only marker** (hosts `boot`, nothing activates), backs up
+everything, then activates by reboot waves nas → kopia → msa2 and drains Gatus green.
+The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
+is [[estate-nix-native]]; the machinery it replaced (Renovate, the train, the
+pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is the
+accepted state.
 
-## What replaces it
+## GitLab — both instances update by press ([[gitlab-update-path]], ADR-0075 amendment)
 
-ADR-0073 and the [[estate-nix-native]] arc: a single `manamesh-update.service` on msa2
-— timer and hub button both `systemctl start` it — that resolves ONE nixpkgs rev plus
-a prefetch pass over every declared image pin into **one commit**, gates it, builds
-it, snapshots + backs up everything, then reboots the estate in waves. The mechanism
-task is [[update-one-press]]; read it (and its parent) before building or touching
-anything update-shaped.
+Two GitLab EE omnibus pods: `gitlab.manamesh.org` on msa2 and the forge
+(`forge.manamesh.org`) on forgepi. Since 2026-08-21 their pins live as **pullImage
+recipes** — `app/gitlab/image.nix` + `app/gitlab-runner/image.nix` here,
+`app/forge/image.nix` in `manamesh/forgepi` — not in compose; the pod loads the
+image from the nix store (`modules/service-pod.nix` `images`). The recipe's
+`finalImageTag` is *vendor tag + digest's first 12 hex* — the tag IS the pin.
 
-## Until the press lands — the manual rules
+- **Versions move by the press's picker** (`update-press.py` `resolve_gitlab`): it
+  reads BOTH instances' current pins (the forge's from its repo's `main`), takes the
+  highest version reachable in **one legal hop** (never past an unvisited required
+  stop; landing on one is legal), pairs msa2's runner to the same major.minor, and
+  pre-checks the nixci gate-daemon floor (same major, ≤2 minors behind, ahead OK).
+  Anything unreadable, or a failed floor, **holds gitlab by name** — the rest of the
+  press proceeds. Instances behind the target move independently, so a held side
+  heals on the next unheld press.
+- **Enforcement stays three-layered**: the picker proposes only legal hops; the
+  admission tickets (`ci/gitlab-upgrade-ticket.sh` here, forgepi's
+  `ci/upgrade-ticket.sh`) gate every MR — press-made or hand-made — and parse BOTH
+  pin homes; the one-way doors (msa2's deploy preflight, forgepi's self-update
+  preflight) prove migrations-drained + a fresh backup pair at the switch. Inside a
+  press stage-only landing the msa2 door runs its checks but lifts only the
+  reboot-required refusal (`press_stage`, deploy-pull's 5th hook arg) — the ladder's
+  backups cover the reboot.
+- **Hand MRs stay first-class**: write any legal version into the recipes (keep the
+  tag's digest suffix in step — the ticket REDs a stale one); the picker continues
+  from wherever your hand put it.
+- **A skewed pair has a leash**: `forge-version-watch` on msa2 tolerates
+  forge-vs-pin skew for 7 days, then reds — the watchdog for a parked forge hop.
 
-- **A bump is a deliberate MR** like any other change: literal `tag@sha256:` digests in
-  compose/nix, one concern per MR, outcome-verified after the deploy.
-- **Keep declared pairs in lockstep by hand** — the known ones: `app/kestra/compose.yaml`'s
-  server image ↔ `hosts/msa2/services.nix` `kestraImage` (CLI), and gitlab-ee ↔
-  gitlab-runner (the `gitlab-ticket` gate still enforces admissibility of those MRs).
-  Since 2026-08-21 the press's picker moves the gitlab pair together, one legal hop
-  per press ([[gitlab-update-path]], ADR-0075 amendment) — hand gitlab MRs remain
-  first-class and keep the lockstep themselves.
-- **`flake.lock` moves by `nix flake update`** in an MR; kernel/OS moves ride the normal
-  deploy + ADR-0021 staging until always-`boot` lands with the press.
-- The forge CI variables `RENOVATE_TOKEN` / `RENOVATE_GITHUB_COM_TOKEN` and the retired
-  bot identities stay live but unconsumed until [[update-one-press]] inherits or deletes
-  them — do not read their presence as a live lane, and do not delete them ahead of it.
+## Still manual until their own migrations land
+
+- **Unmigrated services' pins** (`tag@sha256:` in compose) move by deliberate MRs —
+  [[service-shape-migrate-rest]] shrinks this set; the declared-pin lint keeps the
+  waiver list honest.
+- **Kestra server ↔ CLI lockstep by hand** (`app/kestra/compose.yaml` ↔
+  `hosts/msa2/services.nix` `kestraImage`) — unenforced until its migration.
+- **Pi vendor (nixos-raspberrypi) + sops-nix bumps** are deliberate manual MRs — a
+  vendor move changes the kernel and the Pi reboot half is not built.
+- The forge CI variables `RENOVATE_TOKEN` / `RENOVATE_GITHUB_COM_TOKEN` and the
+  retired bot identities stay live but unconsumed until [[update-one-press]]'s
+  remnant sweep deletes them — do not read their presence as a live lane.
 
 ## During a press — reading the board (measured 2026-08-20/21, Daniel's option-4 call)
 
