@@ -76,8 +76,8 @@ workflow:
     # every job that has no rules of its own (web pipeline 37 materialised seven jobs,
     # 2026-08-09). Reopen a door only together with that isolation.
 
-stages: [sops-guard, needs-lint, tasks-lint, declared-pin, gatus-config, image-ident,
-         gitlab-ticket, tofu-validate, kestra-validate,
+stages: [sops-guard, needs-lint, tasks-lint, ref-lint, declared-pin, gatus-config,
+         image-ident, gitlab-ticket, tofu-validate, kestra-validate,
          check, deploy]
 
 default:
@@ -140,6 +140,25 @@ tasks-lint:
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#gawk --command tools/tasks.sh lint
+
+# Reference integrity ([[ref-integrity-lint]] → done/): in a repo whose premise is
+# "the repo is the only memory", a renamed file is silent memory corruption — the
+# 2026-08-21 audit found dead `control/rpi5/` paths sitting in LIVE procedure steps.
+# Relative md links resolve; ADR index ↔ directory both ways; task adr: anchors real;
+# CLAUDE.md path mentions exist (waivers: ci/reflint-waivers.txt, stale waivers red).
+# The fixture inversion is the needs-lint idiom: teeth proven on every run.
+ref-lint:
+  extends: .gate-job
+  stage: ref-lint
+  timeout: 10m
+  script:
+    - nix shell --inputs-from . nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils --command tools/reflint.sh
+    - |
+      if nix shell --inputs-from . nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils --command tools/reflint.sh --root ci/reflint-fixture; then
+        echo "ERROR: the seeded dead references PASSED the lint — the gate lost its teeth"
+        exit 1
+      fi
+      echo "fixture correctly rejected"
 
 # The declared-pin lint ([[update-one-press]], ADR-0075): a raw `tag@sha256:` reference
 # outside the waiver list is an update surface NO machinery refreshes — the one-press

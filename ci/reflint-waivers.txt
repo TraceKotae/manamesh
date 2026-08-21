@@ -1,0 +1,8 @@
+# reflint waivers ([[ref-integrity-lint]], tools/reflint.sh check 4):
+# backtick spans in CLAUDE.md that look path-shaped but deliberately are not
+# repo paths. A waiver whose token leaves CLAUDE.md goes red until removed —
+# the list tracks the file, it never accumulates residue.
+.github/workflows/renovate.yml
+architecture/manamesh
+architecture/watchpi
+origin/main

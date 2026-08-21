@@ -44,7 +44,9 @@ implements the migration is `tasks/docs-colocate-drain.md`.)
   branch. Merged without docs is unfinished the same way merged without verification is.
 - **Standard relative markdown links only** — they work in the forge's rendered view,
   in editors, and under grep. Never `[[wikilinks]]` outside `docs/tasks/` board
-  notation (GitLab does not render them in repo files). A declared-reference graph
+  notation (GitLab does not render them in repo files). Gate-enforced: the `ref-lint`
+  job (`tools/reflint.sh`) reds on dead relative links, a broken ADR index, dead task
+  `adr:` anchors, and dead path mentions in CLAUDE.md. A declared-reference graph
   with materialized backlinks is queued: `tasks/docs-estate-graph.md`.
 
 ## The shelf
