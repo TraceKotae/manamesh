@@ -181,6 +181,21 @@ ERRS=0
 err() { echo "lint: $1" >&2; ERRS=$((ERRS + 1)); return 0; }
 date_ok() { [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; }
 
+# first body content is `## What` and the section has at least one non-blank
+# line before the next heading
+what_ok() {
+    awk '
+        BEGIN { fm = 0; started = 0; inwhat = 0; ok = 0 }
+        fm < 2      { if ($0 == "---") fm++; next }
+        !started    { if ($0 ~ /^[[:space:]]*$/) next
+                      if ($0 == "## What") inwhat = 1
+                      started = 1; next }
+        inwhat && !ok { if ($0 ~ /^#/) inwhat = 0
+                        else if ($0 !~ /^[[:space:]]*$/) ok = 1 }
+        END { exit !ok }
+    ' "$1"
+}
+
 cmd_lint() {
     local s v p n deps bt
     for s in "${DONE_SLUGS[@]}"; do
@@ -199,6 +214,14 @@ cmd_lint() {
         if [[ -n ${F_PRIO[$s]} ]] && ! in_list "${F_PRIO[$s]}" $PRIORITIES; then err "$s: bad priority '${F_PRIO[$s]}'"; fi
         if [[ -n ${F_OPENED[$s]} ]] && ! date_ok "${F_OPENED[$s]}"; then err "$s: bad opened date '${F_OPENED[$s]}'"; fi
         if [[ -n ${F_CLOSED[$s]} ]] && ! date_ok "${F_CLOSED[$s]}"; then err "$s: bad closed date '${F_CLOSED[$s]}'"; fi
+
+        # plain-words opener ([[tasks-plain-summary]], Daniel 2026-08-21): a live
+        # task's body starts with `## What` — 2–3 sentences anyone can read, the
+        # body twin of the board's one-line description. done/ is history and
+        # keeps its original text.
+        if [[ ${F_LIVE[$s]} == yes ]] && ! what_ok "$DIR/$s.md"; then
+            err "$s: body must open with a non-empty '## What' plain-language section"
+        fi
 
         # status ↔ location agreement
         if [[ ${F_LIVE[$s]} == yes ]]; then
@@ -275,6 +298,8 @@ status: queued
 priority: later
 opened: $today
 ---
+
+## What
 
 ## Goal
 
