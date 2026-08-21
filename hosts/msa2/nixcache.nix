@@ -124,12 +124,20 @@ let
     #
     # ⚠ The two repos live on DIFFERENT GitLabs and each needs its own credential:
     # forgepi on msa2's own instance, wallpi on the forge. Easy to conflate.
+    # `dispatch = true` (2026-08-21, ADR-0077): the target builds ON buildpi, natively,
+    # over the ssh-ng lane below — the binfmt bench above is DEMOTED to backstop for
+    # these two, not retired. The flag is the lane record: with it the build runs
+    # `--max-jobs 0`, which makes local building impossible — a dead builder FAILS the
+    # target loudly (fail marker -> summon verdict), never silently falls back to
+    # emulation. Extended builder downtime = delete the flag (one-line MR) and the
+    # invocation is byte-identical to the binfmt era.
     forgepi = {
       repo = "https://gitlab.manamesh.org/manamesh/forgepi.git";
       branch = "main";
       attr = "nixosConfigurations.forgepi.config.boot.kernelPackages.kernel.configfile";
       tokenUserFile = config.sops.secrets.nixcache_token_forgepi_user.path;
       tokenFile = config.sops.secrets.nixcache_token_forgepi.path;
+      dispatch = true;
       inherit (vendorCache) substituters trustedPublicKeys;
     };
     wallpi = {
@@ -138,9 +146,27 @@ let
       attr = "nixosConfigurations.wallpi.config.boot.kernelPackages.kernel.configfile";
       tokenUserFile = config.sops.secrets.nixcache_token_wallpi_user.path;
       tokenFile = config.sops.secrets.nixcache_token_wallpi.path;
+      dispatch = true;
       inherit (vendorCache) substituters trustedPublicKeys;
     };
   };
+
+  # The native aarch64 dispatch lane (ADR-0077): builds run on buildpi as `nixremote`
+  # (a non-wheel user whose whole capability is feeding buildpi's nix daemon; the
+  # matching pubkey is committed in architecture/buildpi keys/). ssh-ng because the
+  # daemon-to-daemon protocol needs no shell on the far side. The trailing fields:
+  # 2 parallel jobs (buildpi modules/builder.nix max-jobs), speed factor 1,
+  # big-parallel so rustc-class drvs schedule there. By IP — estate hosts have no mesh
+  # DNS (the whisper-IP precedent); the host key is pinned in knownHosts below, so a
+  # swapped box fails closed. `builders-use-substitutes` rides each dispatch
+  # invocation: buildpi pulls dependencies from ITS OWN substituters (vendor cachix +
+  # harmonia + Hydra) instead of msa2 streaming NARs over the relay.
+  builderSpec = "ssh-ng://nixremote@100.94.82.208 aarch64-linux ${config.sops.secrets.builder_dispatch_key.path} 2 1 big-parallel,benchmark";
+  dispatchArgs = t:
+    lib.optionalString (t.dispatch or false) (
+      " --max-jobs 0 --builders ${lib.escapeShellArg builderSpec}"
+      + " --option builders-use-substitutes true"
+    );
 
   # The Pi vendor cache, declared once and shared by both aarch64 targets. Same URL and
   # key the Pi flakes carry in their own `nixConfig` — msa2 passes them explicitly rather
@@ -212,11 +238,11 @@ let
       git "''${auth[@]}" -C "$src" fetch --force origin "$branch" || { fail "$name" "$remote_sha" "fetch failed"; exit 0; }
       git -C "$src" checkout --force --detach "$remote_sha" || { fail "$name" "$remote_sha" "checkout failed"; exit 0; }
 
-      log "$name: building $remote_sha ($attr)"
-      if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name" ${subArgs t}; then
+      log "$name: building $remote_sha ($attr) [lane: ${if t.dispatch or false then "buildpi-native" else "local"}]"
+      if ${pkgs.nix}/bin/nix build "$src#$attr" --out-link "$ROOT/roots/$name" ${subArgs t}${dispatchArgs t}; then
         echo "$remote_sha" > "$ROOT/state/$name.rev"
         rm -f "$ROOT/state/$name.failed"
-        log "$name: built + rooted $(readlink -f "$ROOT/roots/$name")"
+        log "$name: built + rooted $(readlink -f "$ROOT/roots/$name") [lane: ${if t.dispatch or false then "buildpi-native" else "local"}]"
       else
         fail "$name" "$remote_sha" "BUILD FAILED — consumers fall back to local builds; fix and re-summon"
       fi
@@ -253,6 +279,15 @@ in
     # GitHub-SSH consumer on the estate — when `nixsurfer` stops being pre-built, this
     # block goes with it and nothing else has to be checked.
     programs.ssh.knownHosts = {
+      # buildpi — the native aarch64 builder this unit dispatches to (ADR-0077).
+      # The PLANTED host key (generated on nixmain 2026-08-20, staged into the NVMe
+      # root pre-first-boot), pinned here because THIS module dials the box — the
+      # github lesson below. A reprovisioned buildpi gets a new pin in the same MR
+      # that reprovisions it, or dispatch fails closed.
+      buildpi-ed25519 = {
+        hostNames = [ "100.94.82.208" ];
+        publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtgbMkkNwZpNbsFTD0fztuswJEO17vtKCyB+VMMRY43";
+      };
       github-ed25519 = {
         hostNames = [ "github.com" "ssh.github.com" "[ssh.github.com]:443" ];
         publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
@@ -282,6 +317,10 @@ in
     sops.secrets.nixcache_token_forgepi.sopsFile = ../../secrets/hosts/msa2-nixcache-forgepi.yaml;
     sops.secrets.nixcache_token_wallpi_user.sopsFile = ../../secrets/hosts/msa2-nixcache-wallpi.yaml;
     sops.secrets.nixcache_token_wallpi.sopsFile = ../../secrets/hosts/msa2-nixcache-wallpi.yaml;
+    # The buildpi dispatch key (ADR-0077): root's ssh-ng identity for the builder lane
+    # above. Own file so the builder's credential rotates without touching the cache
+    # tokens.
+    sops.secrets.builder_dispatch_key.sopsFile = ../../secrets/hosts/msa2-builder.yaml;
 
     # The cache server. Binds [::]:5000 (module default) on ALL interfaces — deliberately
     # NOT the wt0 IP, so the unit never races netbird-mesh at boot; the interface-scoped
