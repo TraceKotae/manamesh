@@ -39,7 +39,12 @@
     description = "Watch the forge pair's version skew and the upstream security window (ADR-0071)";
     after = [ "network-online.target" "netbird-mesh.service" ];
     wants = [ "network-online.target" ];
-    path = [ pkgs.curl pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.coreutils ];
+    # gawk was MISSING here until 2026-08-21 — aged()'s `awk '{print $NF}'` only
+    # runs when a skew/lag actually exists, and the first genuine skew (the parked
+    # forge gitlab hop) hit `awk: command not found`, read the age as infinite and
+    # red a 30-minute-old skew as ">7d STALE". The untriggered-branch class: a
+    # dependency used only on the sad path is invisible until the sad path is real.
+    path = [ pkgs.curl pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.coreutils ];
     serviceConfig = {
       Type = "oneshot";
       StateDirectory = "forge-version-watch";
