@@ -129,3 +129,9 @@ is load-bearing; the hermetic test suite gates it.
 - **Diagnostics / recovery / token renewals / co-write coordination / the kill
   switch**: see `runbook.md` (written at close-out, P5) and
   ADR-0030.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (git)
+<!-- graph:end -->

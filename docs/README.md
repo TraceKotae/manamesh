@@ -83,11 +83,11 @@ every run, so removals propagate and hand-edits inside the markers heal themselv
   mismatch is red — and proves its own teeth against `ci/estate-graph-fixture/` on
   every run.
 
-Deliberately out of v1, recorded here so the gaps stay visible: host-resident
+Deliberately out of v1, recorded here so the gap stays visible: host-resident
 services (omada-stats, games-control and friends) have no folder front door, so
-their grants go unchecked; and composite systems get home folders whose READMEs
-declare channel-annotated edges — the D&D recording pipeline is the motivating case,
-queued as `tasks/dnd-pipeline-home.md`.
+their grants go unchecked. Composite systems get home folders whose READMEs
+declare channel-annotated edges — the first is the D&D recording pipeline,
+[`dnd-pipeline/`](dnd-pipeline/README.md).
 
 ## The shelf
 
@@ -107,9 +107,11 @@ drained to their component folders 2026-08-21, `docs-colocate-drain`):
 - [`runbook-omada-stats.md`](runbook-omada-stats.md) — router/network stats export
   (msa2 host service; host services have no folder front door yet — a recorded gap
   in "The estate graph" above).
+- [`dnd-pipeline/`](dnd-pipeline/README.md) — the D&D recording pipeline's home:
+  the Craig→published-site chain, each hop's transport, declared graph edges.
 - [`runbook-phase8-campaigns.md`](runbook-phase8-campaigns.md) — campaign-repo
-  bootstrap state for the recording pipeline (composite; its home folder is queued
-  as `dnd-pipeline-home`).
+  bootstrap state for the recording pipeline (one-shot GitLab-side state; the
+  chain itself lives in [`dnd-pipeline/`](dnd-pipeline/README.md)).
 - [`runbook-recording-repo-split.md`](runbook-recording-repo-split.md) — one-shot
   migration record (ADR-0038 Stage 0).
 

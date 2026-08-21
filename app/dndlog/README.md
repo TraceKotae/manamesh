@@ -24,3 +24,9 @@ Ops: serves the in-house wildcard (RO bind from `/var/lib/acme/manamesh.org`);
 a root path-unit reloads nginx on renewal (hosts/msa2/services.nix). Sites are
 **backup-exempt** — pure derivations of the campaign repos (rebuild = re-run
 the publish jobs).
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (files)
+<!-- graph:end -->

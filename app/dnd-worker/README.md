@@ -80,3 +80,9 @@ in campaign repos as `session/*` branches, audio as LFS.
 the pod retires at P3.4. The durable artifacts (audio, transcripts, notes)
 live in the campaign repos on /tank/gitlab under the existing GitLab Kopia
 coverage; /tank/recordings is a staging window (app/craig README).
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (ci)
+<!-- graph:end -->

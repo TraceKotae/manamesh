@@ -150,3 +150,9 @@ Smoke test (from msa2, after a deploy that touches this): set the admin's addres
 the welcome mail —
 `docker exec -u 33 nextcloud-app php occ user:setting admin settings email <addr>`, then
 `docker exec -u 33 nextcloud-app php occ user:welcome admin`.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (files)
+<!-- graph:end -->

@@ -17,3 +17,9 @@ connect-fails). Player-facing content lives on app/dndlog.
 Same ops notes as app/dndlog: content updates never touch the pod, wildcard RO
 bind + root path-unit reload on renewal, sites backup-exempt (derivations of
 the repos).
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (files)
+<!-- graph:end -->

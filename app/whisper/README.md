@@ -43,5 +43,5 @@ exclusion the onboarding requires — whisper is the estate's canonical stateles
 <!-- graph:begin -->
 ## Estate graph
 
-- Consumed by: [obsidianai](../obsidianai/README.md)
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (local), [obsidianai](../obsidianai/README.md)
 <!-- graph:end -->

@@ -104,3 +104,9 @@ guild; portal *Reset Token* if ever lost), `discord_app_id` + `client_id`
   .downloadExpiryHours` via an entrypoint-rendered override in
   `apps/bot/config/local.js` — but the archive makes long rec retention
   mostly pointless.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (files)
+<!-- graph:end -->

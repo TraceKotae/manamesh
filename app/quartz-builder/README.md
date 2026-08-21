@@ -21,3 +21,9 @@ Consumed by `ci/quartz-publish-v5.yml` on the `pipeline` runner lane (the only l
 ## Backup — EXEMPT
 No durable state: the image is a pure derivation (this Dockerfile + upstream Quartz),
 rebuildable from git. No Kopia source — a conscious skip, recorded here.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Related: [dnd-pipeline](../../docs/dnd-pipeline/README.md)
+<!-- graph:end -->

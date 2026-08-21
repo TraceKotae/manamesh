@@ -55,3 +55,9 @@ The runner holds **no durable state worth backing up**:
   cache.nixos.org. Cache, not state.
 
 So there is **no Kopia source** for this service — a conscious skip, recorded here.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [dnd-pipeline](../../docs/dnd-pipeline/README.md) (ci)
+<!-- graph:end -->
