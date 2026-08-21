@@ -860,11 +860,13 @@ def open_sibling_mrs(ready: list) -> list:
         _sib_git(repo, "config", "user.email", "update-press@manamesh.org")
         _sib_git(repo, "commit", "-m", title, "--", "flake.lock", *extra)
         _sib_git(repo, "push", "-f", "origin", BRANCH, cred=True)
+        head = subprocess.run(["git", "rev-parse", BRANCH], capture_output=True,
+                              text=True, cwd=repo["workdir"]).stdout.strip()
         iid, url, verb = open_or_refresh_mr(token, title, body,
                                             base=repo["api"], project=repo["project"])
         _state["siblings"][repo["name"]]["mr"] = url
         write_state("2-resolve", "%s: %s %s" % (repo["name"], verb, url))
-        gates.append({"name": repo["name"], "token": token, "iid": iid,
+        gates.append({"name": repo["name"], "token": token, "iid": iid, "head": head,
                       "base": repo["api"], "project": repo["project"],
                       "title": title, "repo": repo})
     return gates
@@ -916,6 +918,23 @@ def read_token(path: str, name: str) -> str:
 
 # --- points 3 + 4 ----------------------------------------------------------------
 
+def gate_verdict(mr: dict, expected: str) -> tuple:
+    """Pure: one MR poll → ('green', sha) | ('red', status) | ('wait', why).
+    Verdicts count ONLY for the sha this run pushed: right after a force-push +
+    refresh, GitLab's head_pipeline can still be the OLD head's — a stale FAILED
+    there red an entire run off the PREVIOUS press's pipeline (measured 2026-08-21,
+    second press). A fresh-branch MR never hit this (no old pipeline to be stale)."""
+    pipe = mr.get("head_pipeline") or {}
+    if expected and (mr.get("sha") != expected or pipe.get("sha") != expected):
+        return ("wait", "pipeline-pending (head/pipeline not at the pushed sha yet)")
+    status = pipe.get("status", "created")
+    if status == "success":
+        return ("green", mr["sha"])
+    if status in ("failed", "canceled", "skipped"):
+        return ("red", status)
+    return ("wait", status)
+
+
 def watch_gates(gates: list) -> dict:
     """Poll every open MR's head pipeline to a verdict in ONE loop (pipelines run
     concurrently on the runners — serial watching would stack their runtimes).
@@ -931,15 +950,14 @@ def watch_gates(gates: list) -> dict:
                 continue
             mr = _api("/merge_requests/%d" % g["iid"], g["token"],
                       base=g.get("base"), project=g.get("project"))
-            pipe = mr.get("head_pipeline") or {}
-            status = pipe.get("status", "created")
-            if status == "success":
-                shas[g["name"]] = mr["sha"]
-            elif status in ("failed", "canceled", "skipped"):
+            verdict, info = gate_verdict(mr, g.get("head", ""))
+            if verdict == "green":
+                shas[g["name"]] = info
+            elif verdict == "red":
                 red("3-gate", "%s gate %s — every MR left open for inspection: %s"
-                    % (g["name"], status, mr["web_url"]))
+                    % (g["name"], info, mr["web_url"]))
             else:
-                waiting.append("%s %s" % (g["name"], status))
+                waiting.append("%s %s" % (g["name"], info))
         if not waiting:
             return shas
         write_state("3-gate", "; ".join(waiting))
@@ -1619,6 +1637,22 @@ def _self_test():
           _pin_tag("19.3.0-ee.0", "sha256:cccc5555666677778888"),
           "19.3.0-ee.0-cccc55556666")
 
+    # The gate-race lesson (second press, 2026-08-21): a verdict only counts for the
+    # pushed sha — a stale FAILED head_pipeline from the previous press must WAIT.
+    check("gate: stale failed pipeline is a wait, not a red",
+          gate_verdict({"sha": "NEW", "head_pipeline":
+                        {"sha": "OLD", "status": "failed"}}, "NEW")[0], "wait")
+    check("gate: matching success is green",
+          gate_verdict({"sha": "NEW", "head_pipeline":
+                        {"sha": "NEW", "status": "success"}}, "NEW"),
+          ("green", "NEW"))
+    check("gate: matching failed is the real red",
+          gate_verdict({"sha": "NEW", "head_pipeline":
+                        {"sha": "NEW", "status": "failed"}}, "NEW"),
+          ("red", "failed"))
+    check("gate: no pipeline yet is a wait",
+          gate_verdict({"sha": "NEW"}, "NEW")[0], "wait")
+
     check("hub page: digestless entries are skipped",
           parse_hub_page({"results": [
               {"name": "19.3.0-ee.0", "digest": "sha256:abc"},
@@ -1653,11 +1687,11 @@ def _self_test():
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
     if fails:
-        print("update-press self-test: FAILED %d of 50" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 54" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 50/50 — title parsing, error-body surfacing, "
+    print("update-press self-test: 54/54 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), alignment-probe classifier, status "
           "parsing, staged verdicts, resume routing, path-ruled picker (recipes, "
@@ -1757,10 +1791,12 @@ def main():
         _git("config", "user.email", "update-press@manamesh.org")
         _git("commit", "-m", title, "--", "flake.lock", *pins)
         _git("push", "-f", "origin", BRANCH)
+        head = subprocess.run(["git", "rev-parse", BRANCH], capture_output=True,
+                              text=True, cwd=WORK_DIR).stdout.strip()
         iid, url, verb = open_or_refresh_mr(token, title, body)
         _state["mr"] = url
         write_state("2-resolve", "%s %s" % (verb, url))
-        gates.append({"name": "manamesh", "token": token, "iid": iid,
+        gates.append({"name": "manamesh", "token": token, "iid": iid, "head": head,
                       "base": None, "project": None, "title": title})
     gates += open_sibling_mrs(ready)
 
