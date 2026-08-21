@@ -28,9 +28,10 @@ declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
 - **Patch window:** after the shutdowns + self-update, an armed run stays **online for
   1 hour** (mesh-reachable via `admin → reaper:22`) before powering off — time to fix
   the reaper itself, read logs, or disarm while the estate is down.
-- **Armed-run timeline (measured, 2026-06-12 gate drill):** first kill ~30 s after
-  power-on; msa2 → nas → kopia each confirm dark in ~60–70 s; whole fleet mesh-dark in
-  **~3 min**. Chassis-off lags mesh-dark by a few minutes — that's local halt work and
+- **Armed-run timeline (measured, 2026-06-12 gate drill; re-measured 2026-08-21 at
+  8 targets):** first kill ~30 s after power-on (2026-08-21: 10:03:57Z, ~5 min after
+  power-on — a months-stale clock spends the NTP gate first); each host confirms
+  dark in 55–70 s; whole 8-host fleet mesh-dark in **7m22s**. Chassis-off lags mesh-dark by a few minutes — that's local halt work and
   dependency-safe ("confirmed dark" = mesh death = storage provably released, which is
   what the ordering needs). Then the self-update and the 1 h window: total ≈ 75 min
   plus whatever apt has pending.
