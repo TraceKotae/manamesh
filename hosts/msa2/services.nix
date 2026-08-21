@@ -728,7 +728,7 @@
   # dashboard tiles, gated on `manamesh.games.enable`. ONE license enforced at RUNTIME:
   # games-control 409s a start while the sibling runs + the ExecCondition backstop.
   # THE WORLD FLIP = two clicks on games.manamesh.org — same URL either way
-  # (docs/runbook-foundry-livekit.md; a PR disabling an instance stays the break-glass
+  # (app/foundryvtt/runbook-foundry-livekit.md; a PR disabling an instance stays the break-glass
   # path). The sops foundry.com creds are rendered into the pod env so felddy
   # AUTO-DOWNLOADS the pinned version on a bump (no manual cache seeding — ADR-0028
   # amended 2026-06-19); downloads still cache to /var/lib/foundry/<inst>/container_cache

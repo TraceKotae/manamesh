@@ -15,7 +15,7 @@ requirement ("nothing escapes a game pod onto msa2").
 
 `./pack/` is a **packwiz manifest**: `pack.toml` (MC 1.21.1 + NeoForge 21.1.235) plus one small
 TOML per mod pinning its source project, **exact version, and sha512**. No jars in git. The
-chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wishlist.md`
+chosen mods, tiers, pins, and supply-chain rules live in `mod-wishlist.md`
 (v1 final + the 2026-07-03 verification sweep + the 2026-07-05 post-launch sweep).
 
 - **Server**: itzg runs packwiz-installer against the bind-mounted manifest at every start —
@@ -24,7 +24,7 @@ chosen mods, tiers, pins, and supply-chain rules live in `docs/minecraft-mod-wis
 - **Clients**: friends' launchers run the same installer as a Prism pre-launch hook against
   `https://games.manamesh.org/pack/` (the games pod's nginx serving this same directory) — every
   launch self-syncs, so server/client version skew is structurally impossible. The full ritual
-  (mesh grant → Prism → whitelist → join): **`docs/minecraft-onboarding.md`**.
+  (mesh grant → Prism → whitelist → join): **`onboarding.md`**.
 - **Star pins are exact and coupled** (from the jars' own dependency ranges): Create **6.0.10**,
   Sable **2.0.3**, Aeronautics **1.3.0** — don't bump one alone. All three are `pin = true` so a
   stray `packwiz update all` can't move them. **Worldgen mods (Terralith/Tectonic) are pinned for

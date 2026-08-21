@@ -1,5 +1,7 @@
 # app/craig — Craig, the Discord voice recorder (+ universal exporter)
 
+How the image is built and updated lives in [`update-mechanism.md`](update-mechanism.md).
+
 Self-hosted [CraigChat/craig](https://github.com/CraigChat/craig) (pinned
 `b03e1f51`, see Dockerfile) serving any Discord guild the bot is invited to,
 plus the estate's **universal recording archiver**. H2S class: the pod's nginx

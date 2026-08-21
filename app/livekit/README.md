@@ -19,7 +19,7 @@ two concurrently running worlds could not collide on one server + one API keypai
 - **API keys**: `LIVEKIT_KEYS` env (`<key>: <secret>` — the space is part of the
   format; secret >32 chars), rendered from sops (`livekit_api_key` /
   `livekit_api_secret`, hosts/msa2/services.nix). The same pair goes into each
-  world's avclient-livekit module settings (docs/runbook-foundry-livekit.md).
+  world's avclient-livekit module settings (app/foundryvtt/runbook-foundry-livekit.md).
   A future Synapse consumer gets its OWN line appended to LIVEKIT_KEYS (newline-
   separated pairs) — revocable per consumer.
 

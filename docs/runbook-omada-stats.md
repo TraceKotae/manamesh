@@ -262,5 +262,5 @@ negative rate, and secrets leaking into error text.
 
 ## Related
 
-- `docs/runbook-obsidianai.md`, `docs/runbook-nixcache.md` — host-daemon siblings
+- `app/obsidianai/runbook.md`, `docs/runbook-nixcache.md` — host-daemon siblings
 - `hosts/msa2/games-control.nix` — the stdlib-python host-daemon mould this follows

@@ -9,7 +9,7 @@ index.
 ## Where a doc lives — decided by scope
 
 Ask what the doc is about; the answer places it. (Agreed 2026-08-21; the queue that
-implements the migration is `tasks/docs-colocate-drain.md`.)
+implements the migration is `tasks/done/docs-colocate-drain.md`.)
 
 1. **One thing we run** — a service pod, a control device, a module → **that thing's
    folder.** Its `README.md` is the front door (`app/<svc>/README.md`,
@@ -55,25 +55,23 @@ implements the migration is `tasks/docs-colocate-drain.md`.)
   [index](adr/README.md).
 - **`tasks/`** — the live queue and the work chronicle.
 
-Operating runbooks (estate-spanning ones stay here permanently; per-service ones move
-to their component folders under `docs-colocate-drain`):
+Operating runbooks — estate-spanning, so they live here (per-service runbooks were
+drained to their component folders 2026-08-21, `docs-colocate-drain`):
 
 - [`runbook-backups.md`](runbook-backups.md) — operating the Kopia backup system.
 - [`runbook-reboot-round.md`](runbook-reboot-round.md) — the orchestrated
   reboot-required maintenance window.
-- [`runbook-briefing.md`](runbook-briefing.md) — the daily briefing capability.
-- [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache.
-- [`runbook-claude-usage.md`](runbook-claude-usage.md) — the claude-usage service.
-- [`runbook-foundry-livekit.md`](runbook-foundry-livekit.md) — Foundry VTT + LiveKit
-  A/V operations *(moves to its pods)*.
-- [`runbook-obsidianai.md`](runbook-obsidianai.md) — the vault assistant *(moves to
-  `app/obsidianai/`)*.
-- [`runbook-mailmesh.md`](runbook-mailmesh.md) — mailmesh *(moves to `app/mailmesh/`)*.
-- [`runbook-omada-stats.md`](runbook-omada-stats.md) — LAN stats collection.
-- [`runbook-phase8-campaigns.md`](runbook-phase8-campaigns.md) — the D&D campaign
-  pipeline operations.
-- [`runbook-recording-repo-split.md`](runbook-recording-repo-split.md) — the recording
-  repo split.
+- [`runbook-briefing.md`](runbook-briefing.md) — the daily briefing (composite:
+  producers + assembler + tts + Matrix).
+- [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache lane.
+- [`runbook-omada-stats.md`](runbook-omada-stats.md) — router/network stats export
+  (msa2 host service; host services have no folder front door yet — an open question
+  for `docs-estate-graph`).
+- [`runbook-phase8-campaigns.md`](runbook-phase8-campaigns.md) — campaign-repo
+  bootstrap state for the recording pipeline (composite; a pipeline home folder is
+  the estate-graph task's question).
+- [`runbook-recording-repo-split.md`](runbook-recording-repo-split.md) — one-shot
+  migration record (ADR-0038 Stage 0).
 
 Frozen plans (pre-build design docs, kept as record; the ADRs they led to are the
 truth): [`plan-phase8-obsidianai.md`](plan-phase8-obsidianai.md),
@@ -85,13 +83,16 @@ Reference and postmortems:
 
 - [`declarative-services.md`](declarative-services.md) — the accounts/access model,
   conceptual half of `new-user-onboarding.md`.
-- [`craig-update-mechanism.md`](craig-update-mechanism.md) — how craig updates
-  *(moves to `app/craig/`)*.
 - [`pipeline-entity-overwrite-bug.md`](pipeline-entity-overwrite-bug.md) — postmortem.
-- [`minecraft-onboarding.md`](minecraft-onboarding.md),
-  [`minecraft-modlist.md`](minecraft-modlist.md),
-  [`minecraft-mod-wishlist.md`](minecraft-mod-wishlist.md) — *(move to
-  `app/minecraft/`)*.
+
+Drained to component folders (2026-08-21): obsidianai's runbook →
+[`app/obsidianai/runbook.md`](../app/obsidianai/runbook.md); mailmesh's and
+claude-usage's runbooks became their front doors
+([`app/mailmesh/README.md`](../app/mailmesh/README.md),
+[`app/claude-usage/README.md`](../app/claude-usage/README.md)); Foundry+LiveKit ops →
+[`app/foundryvtt/runbook-foundry-livekit.md`](../app/foundryvtt/runbook-foundry-livekit.md);
+craig's build/update deepdive → [`app/craig/update-mechanism.md`](../app/craig/update-mechanism.md);
+the Minecraft set → [`app/minecraft/`](../app/minecraft/).
 
 Root-level guides (rule 4's other shelf): `new-service-onboarding.md`,
 `service-offboarding.md`, `new-user-onboarding.md`, `update-guide.md`;

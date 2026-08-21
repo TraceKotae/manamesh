@@ -237,7 +237,7 @@ async def handle_usage(claude_usage_url: str) -> str:
     if not data.get("ok"):
         return (
             "Usage unavailable — the claude-usage credential needs re-auth "
-            f"({data.get('error')}); see docs/runbook-obsidianai.md."
+            f"({data.get('error')}); see app/obsidianai/runbook.md."
         )
 
     parts = ["**Claude Code usage**\n"]

@@ -334,6 +334,6 @@ class UsageCache:
             "detail": (
                 f"{what}. The usage METER is blind — Claude itself (the claude-api "
                 f"pod) is unaffected and obsidianai's gate fails open, so this is a "
-                f"credential chore, not an outage. Re-seed: docs/runbook-claude-usage.md"
+                f"credential chore, not an outage. Re-seed: app/claude-usage/README.md"
             ),
         }

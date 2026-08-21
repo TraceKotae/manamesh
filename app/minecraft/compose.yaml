@@ -14,7 +14,7 @@
 # merged pack PR updates the server on its next start, and friends' launchers consume the SAME
 # manifest via https://games.manamesh.org/pack/ (served by app/games nginx). Every mod is
 # sha512-pinned in git; assembly order + supply-chain rules live in
-# docs/minecraft-mod-wishlist.md.
+# mod-wishlist.md.
 #   NOTE: a container-LOCAL PACKWIZ_URL is code-supported but undocumented in itzg (probed at
 #   first start). Documented fallback if an itzg bump ever breaks it: `packwiz modrinth export`
 #   -> MODRINTH_MODPACK=/pack-dist/manamesh.mrpack, with Twilight Forest (not on Modrinth)

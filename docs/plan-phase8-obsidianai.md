@@ -1,6 +1,6 @@
 # Plan — obsidianai (Phase 8, ADR-0030)
 
-The execution plan for the agentic Matrix→Claude-Code vault assistant. Decision record: **ADR-0030**. Recipe: `new-service-onboarding.md`. Ops (written at close-out): `docs/runbook-obsidianai.md`.
+The execution plan for the agentic Matrix→Claude-Code vault assistant. Decision record: **ADR-0030**. Recipe: `new-service-onboarding.md`. Ops (written at close-out): `app/obsidianai/runbook.md`.
 
 **Shape:** a pure mesh-CLIENT pod (the `app/dnd-worker` twin) — sidecar + worker, no nginx/DNS/TLS, no inbound policy. **Faithful** to the bee1-era original (`…/ManahelmEnd/gitlab-backup/Daniel/obsidianai.git`, app under `bee1/`); re-platformed onto NetBird + NixOS pods + the upgraded whisper + the Quartz publish path.
 
@@ -83,7 +83,7 @@ I author every in-repo artifact; the operator does the GitOps-boundary actions a
 - **Gate (E2E):** voice → **daily** room → ephemeral room spawns → whisper transcript → agentic Claude writes a note into `obsidianbuddy` → worker pushes → live at `vault.manamesh.org/buddy/` → bot replies with the link; **dnd** room writes `avernus-dm-vault` while reading `_player/`; an out-group peer is denied; estate green after every switch.
 
 ### P5 — Close-out
-- [ ] `docs/runbook-obsidianai.md` (rooms, cleanup, token renewals, co-write coordination, recovery, kill switch).
+- [ ] `app/obsidianai/runbook.md` (rooms, cleanup, token renewals, co-write coordination, recovery, kill switch).
 - [ ] Tick `implementation-checklist.md` line 107; update memory with the gate result.
 
 ## Verification

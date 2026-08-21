@@ -45,7 +45,7 @@ platform, so the pre-launch command above is copy-paste verbatim on Windows too.
 zip to download and no re-import ritual: the URL *is* the pack, and your client self-syncs to
 whatever the server runs on every launch.
 
-Client notes (from `docs/minecraft-mod-wishlist.md`): **shaders are built into the pack as an
+Client notes (from `mod-wishlist.md`): **shaders are built into the pack as an
 opt-in** (pack 0.13.0) — when the installer shows its *"Select optional mods"* dialog, tick
 **both Sodium and Iris** (or neither; they only work as a pair) and click **OK — Cancel aborts
 the launch**. Shaders start OFF even with both ticked: in-game, *Options → Video Settings →

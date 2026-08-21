@@ -54,7 +54,7 @@ services:
       - /var/lib/acme/manamesh.org:/etc/tls:ro   # wildcard (acme:acme 0640; nginx master=root reads it)
       # The Minecraft pack manifest (ADR-0045 cycle 2) — the SAME packwiz directory the server
       # installs from, served read-only at /pack/ to friends' launchers (one git-pinned truth
-      # for server AND clients; docs/minecraft-onboarding.md). ⭐ NOT a relative path: pods run
+      # for server AND clients; app/minecraft/onboarding.md). ⭐ NOT a relative path: pods run
       # from a nix-store copy of THEIR OWN app dir only, so `../minecraft/...` resolves into
       # /nix/store itself (the #431 quarantine — docker tried to mkdir on the read-only store).
       # services.nix passes the pack's own store path via env (the RCONPW_FILE idiom); the env

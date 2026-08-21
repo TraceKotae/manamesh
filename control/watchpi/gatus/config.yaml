@@ -372,12 +372,12 @@ endpoints:
       - type: email
         description: >-
           The Claude usage METER's OAuth login has expired — re-auth needed
-          (docs/runbook-claude-usage.md). Claude itself (the claude-api pod) is UNAFFECTED and
+          (app/claude-usage/README.md). Claude itself (the claude-api pod) is UNAFFECTED and
           still serving; obsidianai's usage gate fails open, so background jobs keep running.
           This is a credential chore, NOT an outage.
       - type: ntfy
         description: >-
-          Usage METER credential expired — re-auth (docs/runbook-claude-usage.md).
+          Usage METER credential expired — re-auth (app/claude-usage/README.md).
           Claude itself is FINE. Not an outage.
 
   # claude-api — the estate's ACTUAL LLM door (app/claude/), and until 2026-07-19 the single

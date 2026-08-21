@@ -123,5 +123,5 @@ is load-bearing; the hermetic test suite gates it.
   *content* is backed up as the `campaigns/*` repos already are
   (whisper/livekit precedent, onboarding §10).
 - **Diagnostics / recovery / token renewals / co-write coordination / the kill
-  switch**: see `docs/runbook-obsidianai.md` (written at close-out, P5) and
+  switch**: see `runbook.md` (written at close-out, P5) and
   ADR-0030.
