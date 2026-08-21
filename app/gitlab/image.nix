@@ -17,10 +17,10 @@
 { pkgs }:
 pkgs.dockerTools.pullImage {
   imageName = "gitlab/gitlab-ee";
-  imageDigest = "sha256:b3c42ad987fe73bfdd1f300bd36af019d0f3a5303709b55628bcd1d982278854";
-  hash = "sha256-+qegTONVxI76FOLuqvgqgENa+mgNTFptbC3Dd8Z+pok=";
+  imageDigest = "sha256:e7b822c3ffafd668450358eecd3278bee1815305a484a4be58873f02de372920";
+  hash = "sha256-XGIiCI+ZAzotYxwRZE7D3JF1rYrDAooXYDCBh0IDhW0=";
   finalImageName = "gitlab-ee";
-  finalImageTag = "19.2.2-ee.0-b3c42ad987fe";
+  finalImageTag = "19.3.0-ee.0-e7b822c3ffaf";
   os = "linux";
   arch = "amd64";
 }
