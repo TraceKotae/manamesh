@@ -104,6 +104,8 @@ drained to their component folders 2026-08-21, `docs-colocate-drain`):
 - [`runbook-briefing.md`](runbook-briefing.md) — the daily briefing (composite:
   producers + assembler + tts + Matrix).
 - [`runbook-nixcache.md`](runbook-nixcache.md) — the in-estate nix cache lane.
+- [`runbook-sops.md`](runbook-sops.md) — editing sops secrets: the traps and the
+  procedure (moved out of CLAUDE.md; the wrapper that enforces it is queued).
 - [`runbook-omada-stats.md`](runbook-omada-stats.md) — router/network stats export
   (msa2 host service; host services have no folder front door yet — a recorded gap
   in "The estate graph" above).
