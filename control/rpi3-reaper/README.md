@@ -2,11 +2,12 @@
 
 A Raspberry Pi 3 ("**reaper**") that is normally **powered off** on a controlled power
 source. **Power-on is the trigger**: an armed boot gracefully powers off
-**msa2 → nas → kopia → nixci → githubpi** (dependency order, each verified dark before
-the next — ADR-0021; nixci is the independent CI host, ADR-0057; githubpi — the
-observability/tofu Pi — goes dead last: it watches the estate die, then goes dark
-itself, total blindness accepted), self-updates, and powers itself off. A disarmed boot provisions/updates and
-stays up. Like `control/rpi5/`, this is a sanctioned imperative island (ADR-0020/0022):
+**msa2 → nas → kopia → nixci → wallpi → buildpi → forgepi → watchpi** (dependency
+order, each verified dark before the next — ADR-0021; nixci/wallpi/buildpi/forgepi
+are the independents; watchpi — the watch-tower, ADR-0076 — goes dead last: it
+watches the estate die, then goes dark itself, total blindness accepted),
+self-updates, and powers itself off. A disarmed boot provisions/updates and
+stays up. This is a sanctioned imperative island (ADR-0020/0022):
 Raspberry Pi OS, everything here repo-tracked, the SD fully reproducible via
 `flash.sh`. Everything off the Pi (mesh identity, the hosts' poweroff-only user) is
 declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
@@ -48,10 +49,11 @@ deliberate drill.
 
 ## Commissioning (one-time)
 
-1. Land the PR (mesh identity + host user). The rpi5 reconcile loop applies the mesh
+1. Land the PR (mesh identity + host user). The watch-tower's reconcile loop (watchpi
+   since the 2026-08-20 retire) applies the mesh
    ≤5 min after `deploy` advances; the hosts pull the `reaper` user on their next tick.
-2. Mint nothing — the key already exists. Pull it **on the rpi5** (the only state
-   holder): `sudo manamesh-tofu output -raw setup_key_reaper`.
+2. Mint nothing — the key already exists. Pull it **on the applier** (watchpi, the
+   only state holder): `sudo manamesh-tofu output -raw setup_key_reaper`.
 3. Flash: `sudo WIFI_SSID=… WIFI_PSK=… ./flash.sh /dev/sdX <raspios-lite-arm64.img.xz> <reaper_ed25519> [key-file]`
    (the setup key can also be staged later: drop it on the boot partition as
    `reaper-setup-key`). Wi-Fi credentials land only on the card (NM keyfile, WPA2-PSK,
@@ -92,9 +94,10 @@ card and delete the flag from any machine. Re-arm with `touch` when done.
 
 - **Re-pin mesh IPs** in `reaper-mission.sh` if a host ever re-enrolls (currently
   msa2 100.94.12.253, nas 100.94.1.94, kopia 100.94.4.51, nixci 100.94.167.39,
-  githubpi 100.94.182.150).
+  wallpi 100.94.250.63, buildpi 100.94.82.208, forgepi 100.94.239.217,
+  watchpi 100.94.182.150 — all verified against the live NetBird API 2026-08-21).
 - **Wiped/lost Pi:** `tofu taint netbird_setup_key.reaper && sudo manamesh-tofu apply`
-  on the rpi5 (standard DR re-mint), generate a fresh keypair, update
+  on watchpi (standard DR re-mint), generate a fresh keypair, update
   `manamesh.reaperTarget.publicKey`, re-run `flash.sh`.
 - **Re-bake without re-flashing:** `sudo ./flash.sh --bake-only /dev/sdX - -` skips the
   wipe/dd and refreshes configs/units/Wi-Fi on an already-flashed card, keeping its

@@ -182,7 +182,7 @@ if [ -n "$SETUPKEY" ] && [ -s "$SETUPKEY" ]; then
   install -m 600 "$SETUPKEY" "$B/reaper-setup-key"
   echo "setup key staged"
 else
-  echo 'NO setup key staged — stage the output of `sudo manamesh-tofu output -raw setup_key_reaper` (run on the rpi5) on the boot partition as reaper-setup-key before first boot'
+  echo 'NO setup key staged — stage the output of `sudo manamesh-tofu output -raw setup_key_reaper` (run on watchpi) on the boot partition as reaper-setup-key before first boot'
 fi
 
 # DISARMED by default. Arming is a deliberate act: touch reaper-armed on the boot
