@@ -532,14 +532,45 @@ endpoints:
     alerts:
       - type: email
         description: >-
-          The nix binary cache (harmonia on msa2:5000) is unreachable. NOTHING is broken:
-          every fleet machine falls back to building locally (the pre-ADR-0060 status
-          quo) — nixsurfer's next kernel week is just slow again. Fix at leisure:
-          docs/runbook-nixcache.md.
+          The nix binary cache (harmonia on msa2:5000) is unreachable. The x86 fleet
+          falls back to building locally (degraded, not broken) — but since ADR-0078
+          the prebuilt-lane Pis DOWNLOAD their updates from here, so their updates
+          PAUSE (visible defer on each box; running systems unaffected) until this
+          is back. Fix soon rather than at leisure: docs/runbook-nixcache.md.
       - type: ntfy
         description: >-
-          nixcache down — fleet builds locally (degraded, not broken). Not urgent:
-          docs/runbook-nixcache.md.
+          nixcache down — x86 fleet builds locally; prebuilt-lane Pi UPDATES pause
+          until it returns (ADR-0078). docs/runbook-nixcache.md.
+
+  # pibuilder — the Pi lane's build manifest on buildpi:8732 (ADR-0078). The lane's
+  # bounded-defer escalation lives HERE: the manifest's own rollups are the verdict —
+  # `all_ok` false = a target's build FAILED (named in its last_error, shown on the
+  # hub's builder card); `stale` true = a target has wanted a rev it cannot offer
+  # served for >6 h (build stuck, poke lane dead, or msa2 not fetching). A Pi
+  # deferring on an unserved rev is by design and never pages — THIS row pages when
+  # the defer stops being temporary. Reachability red = buildpi dark (hosts_buildpi
+  # pages that too) or the srv_acc_pibuilder grant broken. Grant: watchpi rides the
+  # srv_acc_pibuilder group (peers-managed, netbird/groups.tf).
+  - name: pibuilder
+    group: services
+    url: "http://100.94.82.208:8732/latest.json"
+    interval: 5m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].all_ok == true"
+      - "[BODY].stale == false"
+    alerts:
+      - type: email
+        description: >-
+          The Pi lane is stuck or failed: a build red (all_ok=false, reason in the
+          manifest's last_error / the hub's builder card) or a target stale >6h
+          (stale=true). Pi updates wait on this lane (ADR-0078); running systems are
+          unaffected. Journal: buildpi `journalctl -u pibuilder`; msa2
+          `journalctl -u pibuilder-fetch`.
+      - type: ntfy
+        description: >-
+          pibuilder red — a Pi system build failed or went stale; Pi updates are
+          waiting (ADR-0078). See the hub's builder card for which target and why.
 
   # whisper transcription (2026-07-21 "make failure visible" sweep — it had NO probe). S2S on
   # :8000, no DNS/vhost -> IP probe (the games-control precedent); grant srv_acc_monitor_whisper_tcp.

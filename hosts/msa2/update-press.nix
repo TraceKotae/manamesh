@@ -142,6 +142,10 @@ let
         workdir = "/var/lib/manamesh-update/repos/wallpi";
         update_inputs = [ "nixpkgs" ];
         probe_attr = "wallpi";
+        # Cut over 2026-08-21 (ADR-0078, the lane's first consumer): buildpi
+        # builds this rev, the box downloads — the press neither probes nor
+        # holds. probe_attr stays for documentation; the lane wins.
+        lane = "prebuilt";
       }
       {
         name = "forgepi";

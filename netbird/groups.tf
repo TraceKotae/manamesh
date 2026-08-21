@@ -929,6 +929,7 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.forgepi.id,      # aarch64 consumer (2026-08-18, ADR-0074 / [[pi-nixcache-consumers]]): fetches the estate-stdenv kernel-config class only harmonia serves
     data.netbird_peer.wallpi.id,       # aarch64 consumer, same — ⚠ this membership CREATES msa2↔wallpi reachability: no other policy pairs them (measured 2026-08-17, wallpi absent from msa2's peer list)
     data.netbird_peer.buildpi.id,      # the native builder (ADR-0077): substitutes its own converge glue from harmonia; its build PRODUCTS flow the other way, over the msa2->buildpi:22 dispatch lane, never through this grant
+    data.netbird_peer.watchpi.id,      # prebuilt-lane consumer (ADR-0078, joining at its cutover): downloads its complete system from harmonia — the box its runbook says must never eval finally doesn't have to. Fleet-owned, so the ACL warning above holds.
   ])
   lifecycle { create_before_destroy = true }
 }
