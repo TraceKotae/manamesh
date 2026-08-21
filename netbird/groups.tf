@@ -279,6 +279,12 @@ resource "netbird_group" "srv_acc_gitlab" {
     # gate jobs (ADR-0070 §4/§5 as revised 2026-08-08: architecture gates on nixci,
     # including the one architecture repo hosted HERE). Peers-managed append.
     data.netbird_peer.nixci.id,
+    # buildpi's pibuilder clones manamesh/forgepi (the one aarch64 repo hosted on
+    # msa2's GitLab) to build its system ahead of the consumer (ADR-0078). Found
+    # by the lane's own named error on its first pass — "forgepi: ls-remote
+    # failed", 2026-08-21 21:47Z: srv_acc_forge covers only the forge, and
+    # nothing granted buildpi -> scar_gitlab. Peers-managed append, same lesson.
+    data.netbird_peer.buildpi.id,
   ])
   lifecycle { create_before_destroy = true }
 }
