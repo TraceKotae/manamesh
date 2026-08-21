@@ -1,0 +1,141 @@
+# 78. The Pi lane — buildpi evals and builds, every aarch64 box downloads
+
+- Status: Accepted — decided by Daniel in the 2026-08-21 evening design session
+  (this session's discussion IS the design round [[buildpi-prebuilt-systems]] called
+  for; the calls quoted below were made live in it).
+- Date: 2026-08-21
+- Deciders: Daniel
+- Amends: [0060](0060-estate-nix-build-cache.md) (invariant 1 — *"the cache is NEVER
+  a dependency"* — is deliberately narrowed: the cache becomes a dependency for
+  **aarch64 host updates**, never for running systems; msa2 stays the sole signer and
+  the only writer), [0074](0074-aarch64-builder-and-cache.md) (decision 5's alignment
+  hold RETIRES per host as each cuts over — the press's probe was the hold's
+  enforcement and leaves with it; decision 2's emulation lane stays exactly what 0077
+  demoted it to: a backstop, never a first pass), [0077](0077-buildpi-native-aarch64-builder.md)
+  (extended: buildpi **evals** too, and becomes the Pi lane's orchestrator rather than
+  a passive remote CPU)
+- Anchors: [0062](0062-wallpi-wall-display-host.md) (the self-update shape this
+  replaces on the Pis), [0076](0076-watch-tower-watchpi.md) (watchpi's 1 GB eval
+  hazard, resolved here), [0020](0020-gitops-engine-decoupled-deploy-path.md) (the
+  deploy path may not depend on a box it deploys — buildpi deploys no one and no one
+  deploys through it; the exception analysis is §Consequences), ADR-0073 (one press,
+  one rev everywhere — the goal this lane serves)
+
+## Context
+
+The press's alignment probe held BOTH Pis this morning (2026-08-21 08:42Z receipt,
+[[update-one-press]] Log), naming `rustc-1.95.0.drv` — and that hold is the steady
+state, not bad luck: the vendor overlay re-derives the jemalloc-16k/Rust chain at
+every nixpkgs rev, and the vendor cachix only holds it at the vendor's own lock rev
+(ADR-0074, measured). Without an estate-side builder in the loop, the Pis fall behind
+indefinitely.
+
+The builder exists since this morning (ADR-0077): buildpi builds aarch64 natively,
+proven end-to-end over msa2's ssh-ng dispatch lane. What did not exist was any
+connection between a press and that capability — and the missing piece cannot be
+synchronous, because a perturbed-chain build is hours-class on a Pi 5 while a press
+is an attended ~40-minute affair that ends with msa2 (the dispatch client) rebooting
+itself.
+
+Daniel's calls, made in this session's design round:
+
+- **"Everything Pi-related handled by buildpi — its only job."** Not just the named
+  offenders of a held press: each aarch64 host's complete system, built ahead of the
+  consumer.
+- **Native only.** A two-stage pass (msa2 binfmt emulation first, buildpi mopping up)
+  was proposed and discarded in the same discussion: emulation runs every test suite
+  under qemu-user, which is not a faithful CPU (the measured `zram-generator` failure
+  that killed emulated toplevels on 2026-08-18), qemu's ~5–10× per-core cost cancels
+  msa2's core-count advantage, and the expensive part is one dependency chain, which
+  two lanes cannot parallelize anyway.
+- **Decoupled.** The press never waits on a build; the Pi half of a landing arrives
+  when it is built and served, loudly and visibly.
+- **The new dependency gets eyes.** A cache that updates now depend on is probed like
+  any service, and the build lane's progress is visible on the wall so "is anything
+  stuck" is answerable at a glance.
+
+## Decision
+
+1. **buildpi orchestrates the Pi lane: it clones, evals and builds.** One registry on
+   buildpi (its own repo, `architecture/buildpi`), one target per aarch64 host repo —
+   wallpi, forgepi, watchpi, and buildpi's own. Eval is native and cheap there
+   (measured peak ~604 MB per Pi config, ADR-0076 — trivial on 8 GB); building is
+   what ADR-0077 already decided. msa2's x86 estate lane is untouched.
+2. **The trigger is the existing summon lane, plus a fallback tick.** buildpi
+   subscribes to the `manamesh-builders` ntfy topic — the same topic the Pi repos'
+   merges already poke (ADR-0060 §Revision) — and keeps a coarse fallback timer so a
+   lost poke is a delay, never a silent never-built. No per-repo webhook changes.
+3. **msa2 publishes what buildpi builds — and stays the only signer.** After a build,
+   msa2 pulls the closure over the existing ssh-ng lane (`nix copy --from`), GC-roots
+   it, and harmonia serves it signed (ADR-0060's one-writer rule unchanged; buildpi
+   still holds no signing key). buildpi asserts "served" only after reading the
+   toplevel's narinfo back from harmonia — the status never advertises what a
+   consumer could not actually fetch.
+4. **The rev → system manifest is buildpi's status file**, served read-only on a mesh
+   port (the kopia hubstats mold: state JSON + stdlib server + a named policy per
+   consumer). Three consumers: the Pis (their update gate looks up their own
+   `(host, rev)` entry), msa2's hoststats (the wall's builder card: per-target rev,
+   phase, elapsed, last result), and Gatus (asserts on the body: a target failed or
+   stale beyond its bound reds the row — the bounded-defer escalation). Trust,
+   stated: as the builder, buildpi already chooses the *content* of every Pi system;
+   the manifest adds no authority beyond that, and the bytes a Pi fetches remain
+   msa2-signed.
+5. **Each Pi's self-update becomes fetch-only.** Per tick: `ls-remote` its repo's
+   main tip → look the rev up in the manifest → if served, realise the toplevel from
+   harmonia with **`--max-jobs 0`** (the ADR-0077 fail-loud rule: substitution or
+   nothing — on-box compilation cannot silently return) → set the system profile →
+   switch. An unserved rev is a **visible defer** (state names the awaited rev), not
+   a red — the red lives at the builder (its unit fails loud; Gatus asserts the
+   staleness bound). Cutover order: **wallpi first** (this session's proof), then
+   watchpi (the 1 GB motivation), then forgepi. **buildpi itself keeps the on-box
+   lane** — the builder must not need the builder.
+6. **The break-glass path is the old lane, kept and documented.** Every Pi retains
+   the ability to run repo → eval → build on-box *by hand* (the pre-cutover module
+   stays in git history, and the runbook records the manual sequence). msa2's binfmt
+   emulation lane stays the builder-down backstop for derivations (ADR-0077
+   decision 4, unchanged). The narrowed 0060 invariant is exactly this: updates
+   depend on msa2 + buildpi; running systems and break-glass recovery depend on
+   neither.
+7. **The press's Pi machinery shrinks as cutovers land.** A cutover Pi's sibling
+   entry flips to the prebuilt lane: no alignment probe, no hold — resolve, gate,
+   merge, done; the lane takes it from there. The probe (and its classifier) is
+   deleted with the last on-box Pi. The press's receipt names the lane so a reader
+   knows the Pi half is in flight, and the builder card carries it live.
+
+## Consequences
+
+- **One press moves every repo again** — the Pis land the same nixpkgs rev the estate
+  took, hours later at worst, announced on the wall and ntfy. ADR-0074 decision 5's
+  release proof (a vendor-unaligned rev built in-estate, served, substituted by a Pi)
+  happens at the first cutover Pi's first rev move — the exact rev held this morning.
+- **watchpi's converge stops being the estate's blind window**: no eval, no build on
+  1 GB — fetch and switch. The 2026-08-20 baseline (7m38s converge, 509 MB peak,
+  Gatus starved into a red storm) is the number the cutover must beat, measured.
+- **New failure surface, named:** a dead buildpi or dead harmonia pauses Pi *updates*
+  (only). Eyes: `hosts_buildpi` (exists), the harmonia Gatus row (exists — its alert
+  text updates: "nothing is broken" is no longer the whole truth), the new builder
+  status row, and the wall card. Recovery: fix the builder, or break-glass per
+  decision 6.
+- **ADR-0020 audit**: the deploy loop (forge gate → deploy branch → host pulls) does
+  not run through buildpi; buildpi red never pauses estate deploys. The Pi lane's
+  dependency on msa2 predates this ADR (harmonia, poke topics). No box deploys
+  through a box it deploys.
+- **Multi-repo change**: the consumer module lands per Pi repo, one cutover per
+  landing, one-change-in-flight. watchpi and buildpi joining the press's *resolve*
+  (so their nixpkgs moves by press too) stays a separate small task — it needs two
+  more press credentials, nothing architectural.
+
+## Rejected, with reasons — do not re-derive
+
+- **Two-stage build (msa2 emulation first pass, buildpi second)** — Daniel's own
+  proposal, discarded by its author against the measurements above: unfaithful-CPU
+  test suites (the withdrawn 2026-08-18 class), no net speed, no chain parallelism.
+- **Synchronous build inside the press** — hours-class build vs an attended run that
+  reboots the dispatch client at 5.8.
+- **Building only the probe's named offenders** — leaves the probe as a veto and
+  re-holds on the next missing derivation; the whole toplevel is the unit of "this
+  rev is takeable", and nix's incrementality makes the steady-state delta small.
+- **buildpi signs its own output / Pis fetch from buildpi directly** — a second
+  signer/writer is the moment ADR-0060 said to reconsider the design; not needed.
+- **Pi-side eval to verify the manifest** — re-imports the eval cost the lane exists
+  to remove; buildpi's content authority is inherent to being the builder.

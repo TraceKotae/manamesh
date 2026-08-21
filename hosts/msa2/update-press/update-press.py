@@ -103,7 +103,11 @@ GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 # repo_url, token_file, workdir, update_inputs ([] = all; Pi repos name ["nixpkgs"]
 # only — vendor + sops-nix moves stay deliberate manual MRs: a vendor bump changes the
 # kernel, and 5.1/5.5's reboot half does not exist yet), probe_attr (non-null = run the
-# alignment probe before opening an MR — the Pi substitute-only gate run msa2-side).
+# alignment probe before opening an MR — the Pi substitute-only gate run msa2-side),
+# lane ("prebuilt" = ADR-0078: buildpi evals + builds this box's complete system and
+# harmonia serves it, so the press neither probes nor holds — resolve, gate, merge,
+# and the box downloads when served; absent = on-box, the ADR-0074 probe stands
+# until that box's cutover flips its entry).
 SIBLINGS = json.loads(os.environ["SIBLINGS"]) if os.environ.get("SIBLINGS") else []
 # The probe's substituter set mirrors what the Pi itself resolves against: the vendor
 # cachix (each Pi flake's nixConfig) + harmonia (msa2's store served whole — anything
@@ -803,9 +807,20 @@ def sibling_recipe_writes(repo: dict) -> list:
     return [fr["path"]]
 
 
+def sibling_lane(repo: dict) -> str:
+    """Pure (self-tested): which point-2 treatment a sibling gets. 'prebuilt' —
+    ADR-0078, no probe and no hold, the Pi lane lands it after the merge; 'probe' —
+    an on-box Pi still under the ADR-0074 decision-5 alignment probe; 'plain' —
+    x86, Hydra-cached, nothing to check."""
+    if repo.get("lane") == "prebuilt":
+        return "prebuilt"
+    return "probe" if repo.get("probe_attr") else "plain"
+
+
 def resolve_siblings() -> list:
     """Point 2 for the standalone boxes: update each sibling's lock in its own
-    workspace, probe Pi alignment, and record one outcome per repo — every exit
+    workspace, probe Pi alignment (on-box lanes only — prebuilt lanes neither
+    probe nor hold, ADR-0078), and record one outcome per repo — every exit
     named (the which-exit rule): 'ready' | 'noop' | 'held'."""
     for repo in SIBLINGS:
         name = repo["name"]
@@ -821,7 +836,11 @@ def resolve_siblings() -> list:
         repo["extra_paths"] = sibling_recipe_writes(repo)
         if not lock_moved(repo["workdir"]) and not repo["extra_paths"]:
             repo["outcome"], repo["detail"] = "noop", "lock already current"
-        elif repo.get("probe_attr"):
+        elif sibling_lane(repo) == "prebuilt":
+            repo["outcome"], repo["detail"] = "ready", (
+                "prebuilt lane (ADR-0078): buildpi builds this rev, the box "
+                "downloads when harmonia serves it — no probe, no hold")
+        elif sibling_lane(repo) == "probe":
             verdict, detail = probe_pi(repo)
             if verdict == "aligned":
                 repo["outcome"], repo["detail"] = "ready", detail
@@ -847,6 +866,11 @@ def open_sibling_mrs(ready: list) -> list:
             "One-press update — the four-repo resolve ([[update-one-press]] MR 4, "
             "point 2). Opened by `manamesh-update.service` on msa2.",
             "", "```", repo["summary"], "```", "",
+            ("Prebuilt lane (ADR-0078): buildpi evals + builds this rev's complete "
+             "system natively; harmonia serves it msa2-signed; the box's self-update "
+             "downloads and switches when it is served — no on-box eval or build. "
+             "Vendor + sops-nix moves stay deliberate manual MRs.")
+            if sibling_lane(repo) == "prebuilt" else
             ("Alignment probe: %s. Vendor (nixos-raspberrypi) + sops-nix moves stay "
              "deliberate manual MRs (a vendor bump changes the kernel; the reboot "
              "half of 5.1/5.5 is not built)." % repo["detail"])
@@ -1537,6 +1561,15 @@ def _self_test():
     check("probe: eval error is a hold",
           classify_plan("error: attribute 'foo' missing\n")[0], "hold")
 
+    # The sibling lane router (ADR-0078): a prebuilt box must NEVER reach the
+    # probe — probing it would re-create the hold the lane exists to retire.
+    check("lane: prebuilt wins even with a probe_attr",
+          sibling_lane({"probe_attr": "wallpi", "lane": "prebuilt"}), "prebuilt")
+    check("lane: on-box Pi keeps the probe",
+          sibling_lane({"probe_attr": "forgepi"}), "probe")
+    check("lane: x86 sibling is plain",
+          sibling_lane({"probe_attr": None}), "plain")
+
     # The reboot lane's status contract (modules/reboot-trigger.nix).
     check("parse_status", parse_status(
         "booted=/nix/store/aaa\nstaged=abc123\nstaged_top=/nix/store/bbb\n"
@@ -1687,15 +1720,16 @@ def _self_test():
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
     if fails:
-        print("update-press self-test: FAILED %d of 54" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 57" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 54/54 — title parsing, error-body surfacing, "
+    print("update-press self-test: 57/57 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
-          "merge (marker-less, own GitLab), alignment-probe classifier, status "
-          "parsing, staged verdicts, resume routing, path-ruled picker (recipes, "
-          "stops, one-legal-hop rule incl. the illegal-jump refusal, runner floor)")
+          "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
+          "alignment-probe classifier, status parsing, staged verdicts, resume "
+          "routing, path-ruled picker (recipes, stops, one-legal-hop rule incl. "
+          "the illegal-jump refusal, runner floor)")
 
 
 # --- main ------------------------------------------------------------------------

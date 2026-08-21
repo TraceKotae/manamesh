@@ -146,6 +146,15 @@
         <div class="delivery" id="update-rows"></div>
         <p class="facts" id="update-note">&nbsp;</p>
         <button class="press" type="button" id="update-press">press update</button>
+        <!-- The Pi builder (ADR-0078): buildpi evals + builds every aarch64 box's
+             system, the boxes download. One row per target so "is anything stuck"
+             is answerable at a glance — building pulses, failed/stale reds with
+             the reason, served is the quiet good state. Data: /api/host's
+             `pibuilder` relay of buildpi's own manifest (msa2-cached with age
+             while the builder is dark). -->
+        <h3 class="sublegend">pi builder</h3>
+        <div class="delivery" id="builder-rows"></div>
+        <p class="facts" id="builder-note">&nbsp;</p>
         <p class="facts hidden" id="disk-notes">&nbsp;</p>
         <p class="facts" id="backup-note">&nbsp;</p>
       </section>

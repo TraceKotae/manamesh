@@ -1129,6 +1129,40 @@ function renderUpdate(d) {
   btn.classList.toggle("hidden", busy);
 }
 
+// ---------------------------------------------------------------- the Pi builder
+//
+// ADR-0078 — the Pi lane's wall half: buildpi evals + builds every aarch64 box's
+// system and the boxes download, so this section answers "is anything stuck" at a
+// glance. Data is /api/host's `pibuilder` relay of buildpi's OWN manifest — live,
+// or msa2's cache with its age while the builder is dark (reboot, heavy build).
+// The card renders what the manifest says and never re-judges it: red here is the
+// manifest's own failed/stale verdict, and the paging copy of that verdict is the
+// Gatus `pibuilder` row's.
+function renderBuilder(d) {
+  const box = $("builder-rows");
+  const note = $("builder-note");
+  const pb = d.pibuilder;
+  const rev = (r) => (r ? String(r).slice(0, 8) : "?");
+  box.textContent = "";
+  if (pb == null) {
+    note.textContent = "no builder state (unreachable, no cache)";
+    return;
+  }
+  for (const [name, t] of Object.entries(pb.targets ?? {})) {
+    let value; let cls = ""; let pulse = false;
+    if (t.building) { value = `building ${rev(t.wanted_rev)}…`; pulse = true; }
+    else if (t.last_error) { value = String(t.last_error).slice(0, 70); cls = "bad"; }
+    else if (t.stale) { value = `stale — wants ${rev(t.wanted_rev)}, has ${rev(t.built_rev)}`; cls = "bad"; }
+    else if (t.built_rev && !t.served) { value = `built ${rev(t.built_rev)} — awaiting serve`; }
+    else if (t.built_rev) { value = `served ${rev(t.built_rev)}`; }
+    else { value = "no build yet"; }
+    delivRow(box, { label: name, value, cls, pulse });
+  }
+  note.textContent = pb.live
+    ? `builder state ${agoStr(pb.collected_at ?? pb.fetched_at)}`
+    : `builder dark — cached ${agoStr(pb.fetched_at)}`;
+}
+
 // Two-tap confirm, self-disarming: the first tap arms for 5 s and says so; only a
 // second tap inside the window fires. The verdict (202 pressed / 409 refused, with
 // the daemon's reason) shows on the button itself, then the label resets — the
@@ -1322,6 +1356,7 @@ async function pollHost() {
     renderForge(model);
     renderLedger(d, model);
     renderUpdate(d);
+    renderBuilder(d);
     renderAttention(model.exceptions);
     const work = jobRows(d);
     renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));

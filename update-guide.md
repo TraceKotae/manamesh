@@ -44,6 +44,33 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 - **A skewed pair has a leash**: `forge-version-watch` on msa2 tolerates
   forge-vs-pin skew for 7 days, then reds — the watchdog for a parked forge hop.
 
+## The Pi lane — buildpi builds, the boxes download (ADR-0078, landing per-host)
+
+Since 2026-08-21 (evening session) the aarch64 hosts are moving to the **prebuilt
+lane**: `buildpi` clones, **evals and builds** each Pi repo's complete system natively
+(its `pibuilder` module; triggered by the existing `manamesh-builders` poke each Pi
+merge already fires, plus a fallback tick), msa2 pulls the closure over the ssh-ng
+dispatch lane and GC-roots it (`hosts/msa2/pibuilder-fetch.nix` — in msa2's store =
+served by harmonia, msa2-signed; ADR-0060's one-signer rule unchanged), and the box's
+self-update just **looks its rev up in buildpi's manifest (`:8732`), downloads with
+`--max-jobs 0` and switches** — no on-box eval, no on-box build, no vendor-cachix
+wait, no alignment hold.
+
+- **The press neither probes nor holds a cutover Pi** (its `SIBLINGS` entry carries
+  `lane = "prebuilt"`): resolve → gate → merge, and the lane lands it afterwards,
+  hours later at worst. On-box Pis keep the ADR-0074 probe until their cutover.
+- **Watch it on the wall**: the ledger card's *pi builder* section — one row per
+  target (building pulses, failed/stale red with the reason, served is the quiet
+  state). Paging: `hosts_buildpi`, the `nixcache` row, and the `pibuilder` Gatus row
+  asserting the manifest's `all_ok`/`stale` rollups.
+- **An unserved rev is a visible defer, never a red on the Pi** — the box logs the
+  awaited rev and retries on its tick; the red belongs to the builder.
+- **Break-glass (the narrowed ADR-0060 invariant)**: a dead msa2/buildpi pauses Pi
+  *updates* only. Any Pi can still take an update by hand the old way — clone its
+  repo on the box, `nixos-rebuild switch --flake` — or via the watchpi runbook's
+  msa2-side `nix copy` lane. Cutover state: wallpi first, then watchpi, then forgepi
+  (tracked in [[buildpi-prebuilt-systems]]).
+
 ## Still manual until their own migrations land
 
 - **Unmigrated services' pins** (`tag@sha256:` in compose) move by deliberate MRs —
@@ -69,4 +96,5 @@ converge is real (2026-08-21's example: nas's boot-time `kopia-connect` losing t
 5.6/5.7 wave race and staying `failed` — see [[update-one-press]] Log). watchpi-specific:
 its own converge is the estate's blind window — when its repo joins the press resolve,
 order it so that window overlaps no other box's apply. The structural fix (no on-box
-assemble at all) is [[buildpi-prebuilt-systems]].
+assemble at all) is the Pi lane above (ADR-0078, [[buildpi-prebuilt-systems]]) — this
+blind-window caution dissolves at watchpi's cutover.

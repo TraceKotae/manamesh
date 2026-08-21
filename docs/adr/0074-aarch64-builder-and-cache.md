@@ -10,6 +10,12 @@
   msa2 still the sole cache signer. **Decision 5's alignment hold releases on buildpi's
   proof** (a vendor-unaligned rev built natively, served by harmonia, substituted by a Pi
   gate) — until that run exists the hold stands.
+- Amended by: [0078](0078-pi-lane-prebuilt-systems.md) (2026-08-21, the same evening) —
+  **decision 5's hold retires per host as each Pi cuts over to the prebuilt lane**:
+  buildpi evals + builds every aarch64 host's complete system ahead of the consumer, so
+  the press stops probing alignment for cutover hosts and the vendor cachix stops being
+  the thing a Pi rev waits on. The emulation backstop (decision 2 as narrowed) is
+  unchanged.
 - Revised: 2026-08-18, at the decision-4 landing — **decision 5 fired on its first live
   test, and alignment is narrower than written.** The vendor overlay re-derives its
   perturbed subtree (the Rust chain and dependents) at EVERY nixpkgs rev, and the vendor

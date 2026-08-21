@@ -16,6 +16,12 @@
   because the mesh peers that matter are relayed. ⚠ Nothing in this ADR ever said the cache
   was x86_64-only — it makes no statement about architecture at all. Two later documents
   cited it for that claim anyway; both are corrected by 0074.
+- Amended by: [ADR-0078](0078-pi-lane-prebuilt-systems.md) (2026-08-21) — **invariant 1
+  is deliberately narrowed.** For the aarch64 hosts the cache becomes a real dependency
+  of their *updates* (buildpi builds each Pi's complete system, harmonia serves it, the
+  box only downloads): a dead msa2 or buildpi pauses Pi updates, never running systems —
+  break-glass is the retained on-box lane, by hand. The x86 fleet keeps invariant 1
+  verbatim; msa2 stays the sole signer and writer.
 
 ## Context
 

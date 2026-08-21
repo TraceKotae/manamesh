@@ -1052,6 +1052,26 @@ resource "netbird_policy" "srv_acc_monitor_nixcache_tcp" {
   }
 }
 
+# srv_acc_pibuilder -> host_buildpi:8732 — the Pi lane's build manifest (ADR-0078):
+# read-only JSON on buildpi's wt0 (the kopia hubstats mold — stdlib server, wt0-only
+# firewall on the box, this policy as the reachability boundary). Carries rev ->
+# system-path per aarch64 host, phases, and the all_ok/stale rollups Gatus asserts on.
+# Machine-to-machine, no posture; one-way. Membership rationale lives on the group
+# (groups.tf).
+resource "netbird_policy" "srv_acc_pibuilder_tcp" {
+  name    = "srv_acc_pibuilder_tcp"
+  enabled = true
+  rule {
+    name          = "pibuilder-manifest"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8732"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_pibuilder.id]
+    destinations  = [netbird_group.host_buildpi.id]
+  }
+}
+
 # acc_hub -> scar_hub:443 — hub.manamesh.org, the wall/desk dashboard (ADR-0062 context).
 # Human-facing => the acc_baseline hygiene floor applies. This rule is the pod's entire
 # inbound surface: its data cards are host FILE-contracts (RO bind-mounts, no mesh hops);

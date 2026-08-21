@@ -24,6 +24,7 @@
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)
     ./nixcache.nix # estate nix build + binary cache: msa2 builds fleet closures on summon, harmonia serves them (ADR-0060)
+    ./pibuilder-fetch.nix # Pi lane, publish half: pull buildpi's finished Pi systems, root, serve via harmonia (ADR-0078)
     ./nixcache-reporter.nix # push the BUILDER's per-target verdict to Gatus — serving was probed, building was not (ADR-0074)
     ./nixcache-poke.nix # mesh-triggered builder summon: ntfy manamesh-builders topic → nixcache-summon (ADR-0060 rev 2026-08-18)
     ./hub-demand.nix # the gate: hub collectors run only while someone is looking at their feed

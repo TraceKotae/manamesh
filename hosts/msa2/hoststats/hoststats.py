@@ -76,6 +76,11 @@ NAS_STATS = "/tank/.hubstats/nas.json"
 # both if kopia ever re-enrolls.
 KOPIA_STATS_URL = "http://100.94.4.51:8731/latest.json"
 KOPIA_CACHE = "/var/lib/hoststats/kopia-cache.json"
+# The Pi lane's build manifest on buildpi (ADR-0078; srv_acc_pibuilder_tcp) — the
+# wall's builder card. Same live-or-cached shape as the kopia stats: a rebooting
+# builder shows its last-known state with age, not a hole.
+PIBUILDER_URL = "http://100.94.82.208:8732/latest.json"
+PIBUILDER_CACHE = "/var/lib/hoststats/pibuilder-cache.json"
 # Kestra jobs, written by the kestra-stats collector (1-min timer) — relayed
 # so the jobs card has ONE source and the hub pod keeps its route allowlist.
 KESTRA_STATS = "/var/lib/kestra-stats/latest.json"
@@ -120,6 +125,7 @@ WATCHED_UNITS = {
     "omada_stats": "omada-stats.service",
     "update_press": "manamesh-update.service",
     "update_press_resume": "manamesh-update-resume.service",
+    "pibuilder_fetch": "pibuilder-fetch.service",
 }
 
 
@@ -691,6 +697,34 @@ def kopia_box(degraded: list[str]) -> dict | None:
         return None
 
 
+def pibuilder(degraded: list[str]) -> dict | None:
+    """The Pi lane's build manifest (ADR-0078), relayed for the builder card.
+
+    Live when buildpi answers, cached with its age while the builder reboots or
+    builds under load — the kopia_box shape. Only unreachable-with-no-cache lands
+    in `degraded`; a red LANE (failed build, stale target) is the manifest's own
+    all_ok/stale content, alarmed by Gatus, and rendered red by the card — this
+    relay never re-judges it."""
+    now = _now()
+    try:
+        with urllib.request.urlopen(PIBUILDER_URL, timeout=2) as r:
+            data = json.loads(r.read().decode())
+        try:
+            emit({"fetched_at": now, "data": data}, PIBUILDER_CACHE)
+        except OSError:
+            pass
+        return {"live": True, "fetched_at": now, **data}
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(PIBUILDER_CACHE) as fh:
+            env = json.load(fh)
+        return {"live": False, "fetched_at": env.get("fetched_at"), **env.get("data", {})}
+    except (OSError, ValueError):
+        degraded.append("pibuilder manifest unreachable, no cached state")
+        return None
+
+
 def fleet_host(src: dict | None, live: bool = True) -> dict | None:
     """One fleet host's GitOps position, named out of its hubstats blob.
 
@@ -845,6 +879,7 @@ def snapshot(output: str | None = None) -> dict:
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
         "update_press": update_press_state(),
+        "pibuilder": pibuilder(degraded),
         "units": units,
         "kopia_active": kopia_active(),
         "timers": list_timers(degraded),

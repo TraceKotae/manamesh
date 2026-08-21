@@ -2,6 +2,11 @@
 
 - Status: Accepted — decided by Daniel 2026-08-20 ([[githubpi-aarch64-builder]] Log:
   "Shape 2 in one go", full NixOS, own repo, rejected Raspberry-Pi-OS-permanent).
+- Amended by: [0078](0078-pi-lane-prebuilt-systems.md) (2026-08-21) — buildpi's role
+  widens from passive ssh-ng build target to the **Pi lane's orchestrator**: it clones,
+  evals and builds every aarch64 host's system itself; msa2 pulls, roots and serves the
+  result (signing unchanged). The dispatch lane this ADR built stays as the transport
+  msa2 pulls over, and as the backstop path for derivation-level builds.
 - Date: 2026-08-21
 - Deciders: Daniel
 - Amends: [0074](0074-aarch64-builder-and-cache.md) (decision 2's *"msa2 becomes the

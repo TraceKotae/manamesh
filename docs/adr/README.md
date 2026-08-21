@@ -81,5 +81,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0075](0075-store-built-images.md) | Store-built images: the image is a nix derivation, docker stays the runtime | Accepted (amends 0007, 0017, 0073; anchors 0013, 0060) |
 | [0076](0076-watch-tower-watchpi.md) | The watch-tower moves to watchpi — a mainline-NixOS Pi 3 | Accepted (amends 0008, 0019, 0022, 0033; anchors 0026, 0062, 0070, 0074) |
 | [0077](0077-buildpi-native-aarch64-builder.md) | buildpi — the native aarch64 builder on the freed Pi 5 | Accepted (amends 0060, 0074; anchors 0013, 0062, 0070, 0076) |
+| [0078](0078-pi-lane-prebuilt-systems.md) | The Pi lane — buildpi evals and builds, every aarch64 box downloads | Accepted (amends 0060, 0074, 0077; anchors 0020, 0062, 0076) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

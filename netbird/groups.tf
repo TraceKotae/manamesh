@@ -896,6 +896,7 @@ resource "netbird_group" "srv_acc_ntfy" {
     data.netbird_peer.gitlab.id,  # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgepi-deploy pushes ([[pi-deploy-poke]])
     data.netbird_peer.wallpi.id,  # poke subscriber (2026-08-18, [[pi-deploy-poke]]): its update-poke unit listens on wallpi-deploy
     data.netbird_peer.forgepi.id, # poke subscriber, same — listens on forgepi-deploy
+    data.netbird_peer.buildpi.id, # Pi-lane orchestrator (2026-08-21, ADR-0078): SUBSCRIBES manamesh-builders (build trigger) and PUBLISHES manamesh-pibuilder (msa2's fetch poke) — reverses the 2026-08-21-morning "no ntfy membership" call, deliberately: the orchestrator is the summoned-not-polled shape that call preserved
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -928,6 +929,26 @@ resource "netbird_group" "srv_acc_nixcache" {
     data.netbird_peer.forgepi.id,      # aarch64 consumer (2026-08-18, ADR-0074 / [[pi-nixcache-consumers]]): fetches the estate-stdenv kernel-config class only harmonia serves
     data.netbird_peer.wallpi.id,       # aarch64 consumer, same — ⚠ this membership CREATES msa2↔wallpi reachability: no other policy pairs them (measured 2026-08-17, wallpi absent from msa2's peer list)
     data.netbird_peer.buildpi.id,      # the native builder (ADR-0077): substitutes its own converge glue from harmonia; its build PRODUCTS flow the other way, over the msa2->buildpi:22 dispatch lane, never through this grant
+  ])
+  lifecycle { create_before_destroy = true }
+}
+
+# srv_acc_pibuilder -> host_buildpi:8732 — readers of the Pi lane's build manifest
+# (ADR-0078): buildpi's pibuilder serves rev -> system-path state as read-only JSON
+# (the kopia hubstats mold). Consumers: msa2 (pibuilder-fetch pulls what "built" names,
+# hoststats relays the file to the wall's builder card), the prebuilt-lane Pis (their
+# self-update looks up its own host+rev entry before fetching from harmonia), and
+# watchpi (Gatus asserts all_ok/stale on the body — the lane's bounded-defer
+# escalation). Machine-to-machine, no posture; peers-managed (the srv_acc_nixcache
+# pattern — every member enrolled long ago). The manifest carries store paths and revs,
+# nothing secret — but keep it fleet-only anyway: it names the estate's private repos.
+resource "netbird_group" "srv_acc_pibuilder" {
+  name = "srv_acc_pibuilder"
+  peers = sort([
+    data.netbird_peer.msa2.id,    # pibuilder-fetch + hoststats relay (hosts/msa2/pibuilder-fetch.nix)
+    data.netbird_peer.wallpi.id,  # prebuilt-lane consumer (first cutover, ADR-0078)
+    data.netbird_peer.forgepi.id, # prebuilt-lane consumer (cutover follows wallpi + watchpi)
+    data.netbird_peer.watchpi.id, # Gatus body assertions now; prebuilt-lane consumer at its cutover
   ])
   lifecycle { create_before_destroy = true }
 }
