@@ -982,6 +982,29 @@ def watch_deploy(token: str, landed_sha: str):
 
 # --- the orchestration ladder: points 5.1-5.8 (MR 2) -----------------------------
 
+# The drill seam (the done-means red proofs — a failure branch that has never
+# executed is unshipped code). Armed per-drill via a RUNTIME drop-in:
+#   systemctl edit --runtime manamesh-update   ->  [Service] Environment=PRESS_DRILL=wave-reject
+# A runtime drop-in survives until removed or reboot — tearing it down is part of
+# the drill. An armed drill is announced in state + ntfy before the ladder starts,
+# and an UNKNOWN value refuses the ladder (fail-closed: a typo must never run a
+# normal ladder while claiming to drill). The backup-red drill needs no seam here:
+# a runtime drop-in failing one kopia-backup unit executes 5.4's real path.
+PRESS_DRILL = os.environ.get("PRESS_DRILL", "")
+KNOWN_DRILLS = ("wave-reject",)
+
+
+def wave_command(drill: str, host: str) -> str:
+    """Pure (self-tested): the reboot-lane request for a wave host. The one drill,
+    'wave-reject', sends a deliberately-unknown command to NAS ONLY — the
+    dispatch's real allowlist rejection (modules/reboot-trigger.nix, exit 2) fires
+    over the real lane, wave() reds naming 5.6-nas, and nothing reboots — the
+    cheapest honest wave red (the dispatch has no other reachable rejection)."""
+    if drill == "wave-reject" and host == "nas":
+        return "reboot-drill-reject"
+    return "reboot"
+
+
 def _sctl(*args) -> subprocess.CompletedProcess:
     return subprocess.run(["systemctl", *args], capture_output=True, text=True)
 
@@ -1169,7 +1192,7 @@ def wave(point: str, host: str, addr: str, want_top: str):
     st0 = host_state(addr)
     pre_boot_id = (st0 or {}).get("boot_id", "")
     write_state(point, "%s: reboot -> watch it return" % host)
-    rc, _out, err = run_ssh(addr, "reboot")
+    rc, _out, err = run_ssh(addr, wave_command(PRESS_DRILL, host))
     if rc == 2:
         red(point, "%s rejected the reboot request: %s" % (host, err.strip()))
     # any other nonzero is the connection dropping as the box goes down — expected
@@ -1201,6 +1224,14 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
         if u in POD_STOP_UNITS:
             red("5-config", "%s is in POD_STOP_UNITS — the eval-side exclusion "
                 "broke; refusing to run the ladder" % u)
+    if PRESS_DRILL and PRESS_DRILL not in KNOWN_DRILLS:
+        red("5-config", "unknown PRESS_DRILL %r (known: %s) — refusing the ladder; "
+            "remove the runtime drop-in" % (PRESS_DRILL, ", ".join(KNOWN_DRILLS)))
+    if PRESS_DRILL:
+        write_state("5-config", "DRILL ARMED: %s — this run is a deliberate red "
+                    "proof and will stop, by name, at the drilled point" % PRESS_DRILL)
+        ntfy("update run: DRILL ARMED (%s) — the coming red is on purpose "
+             "(the done-means proof)." % PRESS_DRILL)
     staged_top = wait_staged(landed, expect_stage)
     if after_staged:
         after_staged()
@@ -1487,6 +1518,15 @@ def _self_test():
     check("lane: a stale probe-era field changes nothing",
           sibling_lane({"probe_attr": "forgepi"}), "plain")
 
+    # The drill seam (the done-means wave-red proof): the drill reaches NAS only,
+    # and no drill means the real command — a drill that could leak into a normal
+    # run, or touch kopia, would turn a proof into an outage.
+    check("drill: wave-reject sends the unknown command to nas",
+          wave_command("wave-reject", "nas"), "reboot-drill-reject")
+    check("drill: wave-reject leaves kopia untouched",
+          wave_command("wave-reject", "kopia"), "reboot")
+    check("drill: no drill = the real command", wave_command("", "nas"), "reboot")
+
     # The reboot lane's status contract (modules/reboot-trigger.nix).
     check("parse_status", parse_status(
         "booted=/nix/store/aaa\nstaged=abc123\nstaged_top=/nix/store/bbb\n"
@@ -1637,14 +1677,15 @@ def _self_test():
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
     if fails:
-        print("update-press self-test: FAILED %d of 55" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 58" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 55/55 — title parsing, error-body surfacing, "
+    print("update-press self-test: 58/58 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
-          "status parsing, staged verdicts, resume routing, path-ruled picker "
+          "status parsing, staged verdicts, resume routing, drill seam (wave-reject "
+          "reaches nas only), path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
           "runner floor)")
 
