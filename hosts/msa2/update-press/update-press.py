@@ -1334,6 +1334,13 @@ def resume():
                        "manamesh-pod-*").stdout.strip()
         if failed:
             red("6-pods", "pod unit(s) FAILED after the reboot: %s" % failed)
+        # Lane-1 containers (ADR-0080) speak container@*, not manamesh-pod-* — same
+        # verdict, second dialect (the rule-4 coexistence cost, paid at the read site).
+        failed_c = _sctl("list-units", "--state=failed", "--plain", "--no-legend",
+                         "container@*").stdout.strip()
+        if failed_c:
+            red("6-pods", "lane-1 container unit(s) FAILED after the reboot: %s"
+                % failed_c)
         starting = _sctl("list-units", "--state=activating", "--plain", "--no-legend",
                          "manamesh-pod-*").stdout.strip()
         hub_up = _sctl("is-active", "--quiet", "manamesh-pod-hub.service").returncode == 0

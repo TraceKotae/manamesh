@@ -623,21 +623,14 @@
     '';
   };
 
-  # dndlog + vault — Phase 8 item 2, P4: the two static-site pods (app/dndlog,
-  # app/vault — hello-class H2S, upstream nginx:alpine, NOT pipeline-built so no
-  # DOCKER_CONFIG and no 2-PR cadence). They serve /var/lib/sites/<site> RO; the
-  # pipeline lane writes the content, so deploys here are pod-definition-only —
-  # publishing never restarts anything. Disjoint audiences by design: acc_dndlog
-  # (players, as onboarded) vs acc_vault (Daniel ONLY — analyses live there).
-  sops.secrets."dndlog_nb_setup_key".sopsFile = ../../app/dndlog/secrets.yaml;
-  sops.templates."dndlog-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."dndlog_nb_setup_key"}";
-
-  manamesh.pods.dndlog = {
-    enable = true;
-    dir = ../../app/dndlog;
-    netbird.keyFile = config.sops.templates."dndlog-nb.env".path;
-  };
+  # dndlog + vault — Phase 8 item 2, P4: the two static sites. They serve
+  # /var/lib/sites/<site> RO; the pipeline lane writes the content, so deploys here
+  # are definition-only — publishing never restarts anything. Disjoint audiences by
+  # design: acc_dndlog (players, as onboarded) vs acc_vault (Daniel ONLY).
+  # dndlog is the estate's FIRST lane-1 service (ADR-0080): an nspawn container, not
+  # a pod — app/dndlog/container.nix, imported from configuration.nix. Its spent
+  # one-off setup key + sops template died with the pod (identity carried over).
+  # vault stays a pod until the spike's proofs hold ([[nspawn-first-container]]).
 
   sops.secrets."vault_nb_setup_key".sopsFile = ../../app/vault/secrets.yaml;
   sops.templates."vault-nb.env".content =
@@ -649,17 +642,9 @@
     netbird.keyFile = config.sops.templates."vault-nb.env".path;
   };
 
-  systemd.paths.dndlog-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.dndlog-cert-reload = {
-    description = "Reload dndlog's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec dndlog-nginx nginx -s reload || true
-    '';
-  };
+  # dndlog's cert-reload moved with the service to app/dndlog/container.nix (lane 1,
+  # ADR-0080): same path-watcher pattern, but the reload is `systemctl -M`, not a
+  # docker exec.
 
   systemd.paths.vault-cert-reload = {
     wantedBy = [ "multi-user.target" ];
