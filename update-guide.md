@@ -61,6 +61,10 @@ wait, no alignment hold.
   it afterwards, hours later at worst. The ADR-0074 alignment probe is DELETED —
   release-proven 2026-08-22 03:04Z when wallpi landed 5880666, the rev the probe
   had held on, without compiling anything on-box.
+- **A prebuilt converge costs the box ~25 s and ~67 MB** (watchpi's maiden run,
+  2026-08-22: 24.6 s wall / 67.1 MB peak / no swap, vs 7m38s / 509 MB / 219 MB
+  swap on-box — the 1 GB motivation, measured closed). The blind window is the
+  ~6 s activation, nothing more.
 - **Transfer speed is relay-speed and that is normal**: buildpi's mesh legs run via
   NetBird relay by posture (only nas/kopia/msa2 are P2P-direct today), so a
   full-closure msa2 fetch takes ~25 min (~3.4 MB/s single-stream, ~30 ms per-path
