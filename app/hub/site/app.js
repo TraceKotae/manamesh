@@ -67,6 +67,35 @@ function markStale(ids, ageId, why) {
   $(ageId).classList.add("bad");
 }
 
+// ---------------------------------------------------------------- keyed lists
+//
+// ⭐ Create once, update in place, remove what is gone. The strip renderer has always
+// done this by hand (see renderStrips) because it HAD to: re-inserting a node kills its
+// running width transition, and the first cell renderer rebuilt everything per poll on
+// detached nodes, so every bar spawned at its glide target. Everything else on this
+// page used innerHTML, which is the same bug in a quieter form — a node that is
+// REPLACED can only appear, never move, so no row could ever transition and every
+// change read as a snap. One helper now, used by every list on the page.
+//
+// `key` must be stable across polls and unique within its box: it IS the identity that
+// survives, and two rows sharing one key silently collapse into one.
+function syncList(box, items, { key, create, update }) {
+  const want = new Set(items.map(key));
+  for (const el of [...box.children]) {
+    if (!want.has(el.dataset.key)) el.remove();
+  }
+  items.forEach((item, i) => {
+    const k = key(item);
+    let el = [...box.children].find((c) => c.dataset.key === k);
+    const fresh = !el;
+    if (fresh) { el = create(item); el.dataset.key = k; }
+    // Reorder only when the order actually changed — an unconditional insertBefore
+    // moves the node, and a moved node restarts its transitions.
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] ?? null);
+    update(el, item, fresh);
+  });
+}
+
 // A throw in model/render code is NOT "unreachable" — the payload arrived and
 // the fault is the page's own. Grey the same instruments with the state NAMED
 // and keep the stack in the console: a transient throw used to die in the same
@@ -143,7 +172,11 @@ function setDial(id, { pct, val, suf = "", abs = "", warn = 70, crit = 90,
   fig.classList.toggle("crit", known && sev >= crit && sev < 100);
   fig.classList.toggle("over", known && sev >= 100);
   arc.style.strokeDashoffset = 100 - Math.max(0, Math.min(100, known ? pct : 0));
-  fig.querySelector(".val").textContent = val;
+  // The reading travels with its own ring instead of arriving 0.9 s ahead of it. Both
+  // endpoints are numbers the collector supplied and the middle is the needle in
+  // transit — but the severity classes above already switched on the TRUE value, so a
+  // threshold crossing is never late.
+  tweenReading(fig.querySelector(".val"), val);
   fig.querySelector(".suf").textContent = suf;
   fig.querySelector(".dabs").textContent = abs;
 
@@ -156,6 +189,31 @@ function setDial(id, { pct, val, suf = "", abs = "", warn = 70, crit = 90,
     el.style.opacity = show ? "" : "0";
     if (show) el.style.strokeDashoffset = 100 - Math.max(0, Math.min(100, mark));
   }
+}
+
+// A reading walks to its new value over the same 0.9 s the arc takes. Non-numeric
+// readings (the em-dash of a blank dial) swap instantly: there is nothing to travel.
+const tweens = new Map();
+function tweenReading(el, val) {
+  const to = Number(val);
+  const from = parseFloat(el.textContent);
+  if (!Number.isFinite(to) || !Number.isFinite(from) || from === to
+      || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    cancelAnimationFrame(tweens.get(el) ?? 0);
+    el.textContent = val;
+    return;
+  }
+  cancelAnimationFrame(tweens.get(el) ?? 0);
+  const dp = (String(val).split(".")[1] ?? "").length;
+  const t0 = performance.now();
+  const ease = (x) => 1 - Math.pow(1 - x, 3);
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 900);
+    el.textContent = (from + (to - from) * ease(k)).toFixed(dp);
+    if (k < 1) tweens.set(el, requestAnimationFrame(step));
+    else el.textContent = val;          // land on the collector's own string
+  };
+  tweens.set(el, requestAnimationFrame(step));
 }
 
 // ---------------------------------------------------------------- the line's feel
@@ -273,12 +331,21 @@ async function pollEstate() {
     }));
 
     let group = null;
-    $("teeth").innerHTML = rows.map((r) => {
-      const fresh = group !== null && r.group !== group;
+    for (const r of rows) {
+      r.newgroup = group !== null && r.group !== group;
       group = r.group;
-      const cls = r.ok === null ? "unknown" : r.ok ? "" : "down";
-      return `<span class="tooth ${cls}${fresh ? " newgroup" : ""}" title="${esc(r.key)}"></span>`;
-    }).join("");
+    }
+    // A tooth that flips green->red now GROWS (height transitions, app.css) instead of
+    // being replaced by a different node that was always red.
+    syncList($("teeth"), rows, {
+      key: (r) => r.key,
+      create: () => document.createElement("span"),
+      update: (el, r) => {
+        const cls = r.ok === null ? "unknown" : r.ok ? "" : "down";
+        el.className = `tooth ${cls}${r.newgroup ? " newgroup" : ""}`;
+        el.title = r.key;
+      },
+    });
 
     const known = rows.filter((r) => r.ok !== null);
     const down = known.filter((r) => !r.ok);
@@ -474,29 +541,60 @@ function renderJobs(all, attRows) {
 
   // A section only exists while it has rows — no empty labelled shelves.
   $("running-legend").classList.toggle("hidden", all.running.length === 0);
-  $("jobs-running").innerHTML = shownRun.map((r) => `
-    <div class="jobrow running">
-      <span class="when"><span class="pulse"></span></span>
-      <span class="what">${esc(r.label)}</span>
-      <span class="impact">${esc(r.impact ?? "")}</span>
-    </div>`).join("") + (runHidden > 0 ? moreRow(`+${runHidden} more running`) : "");
+  const runRows = shownRun.map((r) => ({ key: r.label, ...r }));
+  if (runHidden > 0) runRows.push({ key: "\u0000more", more: `+${runHidden} more running` });
+  syncList($("jobs-running"), runRows, {
+    key: (r) => r.key,
+    create: () => {
+      const el = document.createElement("div");
+      el.innerHTML = '<span class="when"><span class="pulse"></span></span>'
+        + '<span class="what"></span><span class="impact"></span>';
+      return el;
+    },
+    update: (el, r) => {
+      el.className = r.more ? "jobrow more" : "jobrow running";
+      el.querySelector(".what").textContent = r.more ?? r.label;
+      el.querySelector(".impact").textContent = r.more ? "" : (r.impact ?? "");
+      el.querySelector(".pulse").classList.toggle("hidden", !!r.more);
+    },
+  });
 
   // Even a one-hour window can cross midnight (23:30 backups at 00:05), and
   // "00:05" under "23:30" reads as rows out of order. Mark the turn.
   const today = dayOf(Date.now() / 1000);
   let day = today;
   $("sched-legend").classList.toggle("hidden", all.queue.length === 0);
-  $("jobs-sched").innerHTML = sched.map((r) => {
+  // The daybreak is a row in its own right here rather than markup glued in front of
+  // the next one — a reconciler needs every child to be keyed, and a separator that
+  // rides inside a sibling cannot be.
+  const schedRows = [];
+  for (const r of sched) {
     const d2 = dayOf(r.at);
-    const brk = d2 !== day ? `<div class="daybreak">tomorrow</div>` : "";
+    if (d2 !== day) schedRows.push({ key: `brk|${d2}`, daybreak: "tomorrow" });
     day = d2;
-    return `${brk}
-    <div class="jobrow${r.raw ? " raw" : ""}">
-      <span class="when">${r.when ? esc(r.when) : fmtT(r.at)}</span>
-      <span class="what">${esc(r.label)}</span>
-      <span class="impact">${esc(r.impact)}</span>
-    </div>`;
-  }).join("") + (schedHidden > 0 ? moreRow(`+${schedHidden} more this hour`) : "");
+    schedRows.push({ key: `${r.at}|${r.label}`, ...r });
+  }
+  if (schedHidden > 0) {
+    schedRows.push({ key: "\u0000more", more: `+${schedHidden} more this hour` });
+  }
+  syncList($("jobs-sched"), schedRows, {
+    key: (r) => r.key,
+    create: (r) => {
+      const el = document.createElement("div");
+      if (!r.daybreak) {
+        el.innerHTML = '<span class="when"></span><span class="what"></span>'
+          + '<span class="impact"></span>';
+      }
+      return el;
+    },
+    update: (el, r) => {
+      if (r.daybreak) { el.className = "daybreak"; el.textContent = r.daybreak; return; }
+      el.className = `jobrow${r.more ? " more" : r.raw ? " raw" : ""}`;
+      el.querySelector(".when").textContent = r.more ? "" : (r.when ?? fmtT(r.at));
+      el.querySelector(".what").textContent = r.more ?? r.label;
+      el.querySelector(".impact").textContent = r.more ? "" : (r.impact ?? "");
+    },
+  });
 }
 
 // --- the in-flight zone: one segmented STRIP per live pipeline, plus the landing.
@@ -533,22 +631,41 @@ function renderJobs(all, attRows) {
 const shortSha = (s) => (typeof s === "string" && s.length >= 7 ? s.slice(0, 7) : null);
 const mins = (fromEpoch) => Math.max(0, Math.round(Date.now() / 1000 - fromEpoch) / 60);
 
-function delivRow(box, { label, value, note = "", cls = "", pulse = false }) {
+// The delivery row, split into a build half and an update half so syncList can keep
+// the node across polls. The label is the key: it is the row's identity on every card
+// that uses this shape (estate/forge, the press ladder, the builder targets, the gc
+// hosts), and those labels are already unique within their box.
+function buildDelivRow() {
   const row = document.createElement("div");
-  row.className = "delivrow" + (cls ? ` ${cls}` : "");
   const l = document.createElement("span");
   l.className = "dlabel";
-  l.textContent = label;
   const v = document.createElement("span");
   v.className = "dval";
-  if (pulse) v.appendChild(document.createElement("i")).className = "pulse inline";
-  v.appendChild(document.createTextNode(value));
   const n = document.createElement("span");
   n.className = "dnote";
-  n.textContent = note;
   row.append(l, v, n);
-  box.appendChild(row);
   return row;
+}
+
+function fillDelivRow(row, { label, value, note = "", cls = "", pulse = false }) {
+  row.className = "delivrow" + (cls ? ` ${cls}` : "");
+  row.querySelector(".dlabel").textContent = label;
+  const v = row.querySelector(".dval");
+  v.textContent = "";
+  if (pulse) v.appendChild(document.createElement("i")).className = "pulse inline";
+  v.appendChild(document.createTextNode(value));
+  row.querySelector(".dnote").textContent = note;
+  return row;
+}
+
+// -> the rows a card wants, reconciled into it. Callers collect an array instead of
+// clearing the box and appending, so a value that changes now transitions in place.
+function syncDelivRows(box, rows) {
+  syncList(box, rows, {
+    key: (r) => String(r.key ?? r.label),
+    create: buildDelivRow,
+    update: (el, r) => fillDelivRow(el, r),
+  });
 }
 
 // Exceptions are capped, because a wall panel that prints eight problems has
@@ -968,6 +1085,17 @@ function exceptionRows(d, rows, forgeRow) {
 // bar's own set → reflow → transition trick, re-anchored every poll so a
 // reshaped denominator just snaps and glides again. Inline transitions bypass
 // the house motion media query, so the viewer's choice is honoured in JS.
+// How far a bar may be from the payload's truth and still be treated as DRIFT rather
+// than a reshape. Above this the denominator changed or the job restarted, and a snap
+// is the honest answer.
+const CATCHUP_MAX = 9;
+
+function renderedPct(el) {
+  const w = parseFloat(getComputedStyle(el).width) || 0;
+  const p = parseFloat(getComputedStyle(el.parentElement).width) || 1;
+  return (100 * w) / p;
+}
+
 function setLoad(f, seg, glide, nowS) {
   const st = seg.st;
   // Active with no honest numerator ("active, progress unknown"): the CSS sweep
@@ -979,13 +1107,29 @@ function setLoad(f, seg, glide, nowS) {
     return;
   }
   const live = st === "on" || st === "wait";
-  const width = st === "done" || st === "bad" || st === "ok" ? 100
+  const truth = st === "done" || st === "bad" || st === "ok" ? 100
     : live ? Math.max(0, Math.min(100, seg.fill ?? 0)) : 0;
+
+  // ⭐ Re-anchor from where the EYE last saw it, not from the payload. Hard-setting the
+  // bar to truth on every render is a snap-then-glide — twelve times a minute at the
+  // 5 s poll, and once a second now that the view clock re-renders — and that snap is
+  // most of what reads as "jumpy" from the sofa. Within CATCHUP_MAX the bar stays where
+  // it is drawn and the transition is merely re-aimed, so it WALKS to the new value.
+  // Backwards drift is held rather than followed: progress that reverses a percent
+  // because two polls disagree is stutter, not information. A gap too large to be drift
+  // still snaps — that is a real reshape and pretending otherwise would be the lie.
+  const shown = live ? renderedPct(f) : truth;
+  const start = (live && f.dataset.live === "1" && Math.abs(shown - truth) <= CATCHUP_MAX)
+    ? Math.max(shown, truth) : truth;
+
   f.style.transition = "none";
-  f.style.width = `${width}%`;
-  if (glide && live && seg.eta > nowS && (seg.cap ?? 100) > width) {
+  f.style.width = `${start}%`;
+  f.dataset.live = live ? "1" : "";
+  if (glide && live && seg.eta > nowS && (seg.cap ?? 100) > start) {
     void f.offsetWidth;
-    f.style.transition = `width ${Math.round(seg.eta - nowS)}s linear`;
+    // The duration shrinks as the deadline nears, so the bar keeps arriving at the same
+    // ABSOLUTE moment however often this is re-aimed.
+    f.style.transition = `width ${Math.max(1, Math.round(seg.eta - nowS))}s linear`;
     f.style.width = `${seg.cap ?? 100}%`;
   }
 }
@@ -1011,21 +1155,10 @@ function buildStrip(key) {
 // ("renovate at almost complete while reading 1/6 min"). Rebuild a strip's
 // cells only when its stage NAMES change; reorder only when order changed.
 function renderStrips(strips) {
-  const box = $("strips");
-  const want = new Set(strips.map((s) => s.key));
-  for (const el of [...box.children]) {
-    if (!want.has(el.dataset.key)) el.remove();
-  }
   const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const nowS = Date.now() / 1000;
-  strips.forEach((s, i) => {
-    let el = [...box.children].find((c) => c.dataset.key === s.key);
-    if (!el) {
-      el = buildStrip(s.key);
-      box.insertBefore(el, box.children[i] ?? null);
-    } else if (box.children[i] !== el) {
-      box.insertBefore(el, box.children[i] ?? null);
-    }
+  syncList($("strips"), strips, { key: (s) => s.key, create: (s) => buildStrip(s.key),
+    update: (el, s) => {
     el.className = `strip${s.cls ? ` ${s.cls}` : ""}`;
     el.querySelector(".plabel").textContent = s.label;
     el.querySelector(".cinote").textContent = s.note;
@@ -1054,7 +1187,7 @@ function renderStrips(strips) {
       cell.querySelector(".ciname").textContent = c.name;
       setLoad(cell.querySelector("i"), c, glide, nowS);
     });
-  });
+  } });
 }
 
 function renderForge(m) {
@@ -1068,10 +1201,9 @@ function renderForge(m) {
 // The ledger: the delivery system at rest — the standing facts the zone must
 // not keep a strip open for. Always rendered, so staleness always has a home.
 function renderLedger(d, m) {
-  const box = $("ledger-rows");
-  box.textContent = "";
   const dep = d.deploy ?? {};
-  delivRow(box, { label: "estate",
+  const rows = [];
+  rows.push({ label: "estate",
     value: `${shortSha(dep.applied) ?? "?"} applied`,
     note: [
       m.inStepMain == null ? null : m.inStepMain ? "in step" : "behind",
@@ -1082,11 +1214,12 @@ function renderLedger(d, m) {
     ].filter(Boolean).join(" · "),
     cls: dep.quarantined ? "bad" : "" });
   const mrs = m.forge?.mrs;
-  delivRow(box, { label: "forge",
+  rows.push({ label: "forge",
     value: mrs ? `${mrs.open} MR${mrs.open === 1 ? "" : "s"} open` : "no MR data",
     note: m.forge?.gate_typical_s
       ? `gate ~${Math.max(1, Math.round(m.forge.gate_typical_s / 60))}m` : "",
     cls: mrs ? "" : "warn" });
+  syncDelivRows($("ledger-rows"), rows);
 }
 
 // ---------------------------------------------------------------- the update press
@@ -1106,7 +1239,7 @@ function renderUpdate(d) {
   const busy = ["active", "activating"].includes(units.update_press)
     || ["active", "activating"].includes(units.update_press_resume)
     || (up != null && up.verdict == null && up.point != null);
-  box.textContent = "";
+  const rows = [];
   if (up == null) {
     note.textContent = "no run recorded on this generation";
   } else if (busy) {
@@ -1114,18 +1247,19 @@ function renderUpdate(d) {
     const pts = Object.entries(up.points ?? {});
     for (const [pt, detail] of pts) {
       const cur = pt === up.point;
-      delivRow(box, { label: pt,
+      rows.push({ label: pt,
         value: cur ? String(detail).slice(0, 80) : "✓",
         cls: cur && up.verdict === "red" ? "bad" : "", pulse: cur && up.verdict == null });
     }
     note.textContent = `run started ${agoStr(up.started)} — expect a red storm (accepted)`;
   } else {
     const cls = up.verdict === "green" ? "" : up.verdict === "cancelled" ? "warn" : "bad";
-    delivRow(box, { label: "last run",
+    rows.push({ label: "last run",
       value: `${up.verdict} · ${up.point ?? "?"}`,
       note: agoStr(up.updated), cls });
     note.textContent = String(up.detail ?? "").slice(0, 90) || " ";
   }
+  syncDelivRows(box, rows);
   btn.classList.toggle("hidden", busy);
 }
 
@@ -1143,8 +1277,9 @@ function renderBuilder(d) {
   const note = $("builder-note");
   const pb = d.pibuilder;
   const rev = (r) => (r ? String(r).slice(0, 8) : "?");
-  box.textContent = "";
+  const rows = [];
   if (pb == null) {
+    syncDelivRows(box, rows);
     note.textContent = "no builder state (unreachable, no cache)";
     return;
   }
@@ -1163,8 +1298,9 @@ function renderBuilder(d) {
     else if (t.built_rev && !t.served) { value = `built ${rev(t.built_rev)} — awaiting serve`; }
     else if (t.built_rev) { value = `served ${rev(t.built_rev)}`; }
     else { value = "no build yet"; }
-    delivRow(box, { label: name, value, cls, pulse });
+    rows.push({ label: name, value, cls, pulse });
   }
+  syncDelivRows(box, rows);
   note.textContent = pb.live
     ? `builder state ${agoStr(pb.collected_at ?? pb.fetched_at)}`
     : `builder dark — cached ${agoStr(pb.fetched_at)}`;
@@ -1185,7 +1321,7 @@ function renderBuilder(d) {
 const GC_OVERDUE_S = 8 * 86400;
 function renderGc(d) {
   const box = $("gc-rows");
-  box.textContent = "";
+  const rows = [];
   const gc = d.gc ?? {};
   const when = (iso) => {
     const s = ageSeconds(iso);
@@ -1193,7 +1329,7 @@ function renderGc(d) {
   };
   for (const host of ["msa2", "nas", "kopia"]) {
     const g = gc[host];
-    if (!g) { delivRow(box, { label: host, value: "no run yet" }); continue; }
+    if (!g) { rows.push({ label: host, value: "no run yet" }); continue; }
     const ageS = ageSeconds(g.at);
     let value; let cls = ""; let note = when(g.at);
     if (g.status !== "ok") {
@@ -1207,8 +1343,9 @@ function renderGc(d) {
       value = `${g.dry_run ? "dry-run — would free" : "freed"} ${gib(g.freed_b ?? 0)} GB`;
       note = [when(g.at), parts.join(" + ")].filter(Boolean).join(" · ");
     }
-    delivRow(box, { label: host, value, cls, note });
+    rows.push({ label: host, value, cls, note });
   }
+  syncDelivRows(box, rows);
 }
 
 // Two-tap confirm, self-disarming: the first tap arms for 5 s and says so; only a
@@ -1253,13 +1390,15 @@ function wireUpdatePress() {
 // counted, self-erasing.
 function renderAttention(exceptions) {
   $("att-legend").classList.toggle("hidden", exceptions.length === 0);
-  const box = $("pipe-exceptions");
-  box.textContent = "";
-  for (const r of exceptions.slice(0, EXCEPTION_CAP)) delivRow(box, r);
+  // Keyed by label+value: an exception's label alone is not unique (two hosts can
+  // both be `reboot`), and a row whose value changed IS a different fact.
+  const rows = exceptions.slice(0, EXCEPTION_CAP)
+    .map((r) => ({ ...r, key: `${r.label}|${r.value}` }));
   if (exceptions.length > EXCEPTION_CAP) {
-    delivRow(box, { label: "", value: `+${exceptions.length - EXCEPTION_CAP} more`,
-      cls: "warn" });
+    rows.push({ key: "more", label: "",
+      value: `+${exceptions.length - EXCEPTION_CAP} more`, cls: "warn" });
   }
+  syncDelivRows($("pipe-exceptions"), rows);
 }
 
 // --- the storage ring. One ring in the band: the WORST fill of the three pools —
@@ -1371,48 +1510,68 @@ async function pollHost() {
     markDown("host");
     return;
   }
+  lastHost = d;
   try {
-    // ~3x the fast lane's ~5s beat, plus the demand gate's wake-up cycle.
-    setAge(["set-msa2", "card-ledger"], "host-age", d.collected_at, 30);
-
-    // Thermal load reads on its own scale: 30 °C is cold, 85 °C is the ceiling.
-    const t = d.temp_c;
-    setDial("cpu", { pct: d.cpu_pct ?? null, val: d.cpu_pct != null ? d.cpu_pct.toFixed(0) : "–", suf: "%" });
-    setDial("ram", { pct: d.mem?.used_pct ?? null, val: d.mem ? d.mem.used_pct.toFixed(0) : "–", suf: "%",
-      abs: d.mem ? `${gib((d.mem.total_kb - d.mem.available_kb) * 1024)} / ${gib(d.mem.total_kb * 1024)} GB` : "" });
-    setDial("temp", { pct: t != null ? ((t - 30) / 55) * 100 : null,
-      val: t != null ? t.toFixed(0) : "–", suf: "°", abs: t != null ? "of 85 °C" : "" });
-
-    renderPing(d.netlat);
-
-    renderStorage(d);
-    renderBackups(d);
-    // The heavy lane's own clock (hoststats v4): collected_at stamps every fast
-    // tick now, so it can no longer vouch for disk/pool/backup truth — without
-    // this check a dead heavy refresh would hide behind a fresh timestamp
-    // (the replacement-signal rule; the omada inventory_at precedent).
-    const heavyAge = ageSeconds(d.heavy_at);
-    const heavyStale = heavyAge == null || heavyAge > 180;
-    $("dial-storage").classList.toggle("stale", heavyStale);
-    $("backup-note").classList.toggle("stale", heavyStale);
-    // The model is pure; its clocks ride the mem record, saved back each poll
-    // so they survive the ETag self-reload.
-    const mem = loadMem();
-    const model = forgeModel(d, mem);
-    saveMem(mem);
-    setAge(["card-forge", "card-activity"], "work-age", d.collected_at, 30);
-    renderForge(model);
-    renderLedger(d, model);
-    renderUpdate(d);
-    renderBuilder(d);
-    renderGc(d);
-    renderAttention(model.exceptions);
-    const work = jobRows(d);
-    renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
+    renderHost(d);
   } catch (err) {
     renderFault(err, [["set-msa2", "card-ledger"], "host-age"],
       [["card-forge", "card-activity"], "work-age"]);
   }
+}
+
+// ⭐ TWO CLOCKS. The data clock is the poll above — 5/30/60 s, demand-gated, and the
+// only thing that costs the estate anything. This is the VIEW half: the same payload
+// re-rendered every second, so everything derived from time (age chips, `13s of ~11s`,
+// a queued strip's elapsed) advances continuously instead of sitting frozen for a poll
+// and then jumping. It fetches nothing, so it creates no demand.
+//
+// Re-rendering at 1 Hz is only safe because setLoad re-anchors from the drawn position:
+// before that, every one of these would have been a snap.
+let lastHost = null;
+
+function renderHost(d, tick = false) {
+  // ~3x the fast lane's ~5s beat, plus the demand gate's wake-up cycle.
+  setAge(["set-msa2", "card-ledger"], "host-age", d.collected_at, 30);
+
+  // Thermal load reads on its own scale: 30 °C is cold, 85 °C is the ceiling.
+  const t = d.temp_c;
+  setDial("cpu", { pct: d.cpu_pct ?? null, val: d.cpu_pct != null ? d.cpu_pct.toFixed(0) : "–", suf: "%" });
+  setDial("ram", { pct: d.mem?.used_pct ?? null, val: d.mem ? d.mem.used_pct.toFixed(0) : "–", suf: "%",
+    abs: d.mem ? `${gib((d.mem.total_kb - d.mem.available_kb) * 1024)} / ${gib(d.mem.total_kb * 1024)} GB` : "" });
+  setDial("temp", { pct: t != null ? ((t - 30) / 55) * 100 : null,
+    val: t != null ? t.toFixed(0) : "–", suf: "°", abs: t != null ? "of 85 °C" : "" });
+
+  renderPing(d.netlat);
+
+  renderStorage(d);
+  renderBackups(d);
+  // The heavy lane's own clock (hoststats v4): collected_at stamps every fast
+  // tick now, so it can no longer vouch for disk/pool/backup truth — without
+  // this check a dead heavy refresh would hide behind a fresh timestamp
+  // (the replacement-signal rule; the omada inventory_at precedent).
+  const heavyAge = ageSeconds(d.heavy_at);
+  const heavyStale = heavyAge == null || heavyAge > 180;
+  $("dial-storage").classList.toggle("stale", heavyStale);
+  $("backup-note").classList.toggle("stale", heavyStale);
+  // The model is pure; its clocks ride the mem record, saved back each poll
+  // so they survive the ETag self-reload.
+  // The settle clocks are anchored at POLL time. A tick render re-reads them and
+  // must not write: forgeModel's stamps are all first-write-wins, so saving on a tick
+  // would be a no-op today — but it would also make every one of them a lie the day
+  // someone adds an unguarded write, and it writes sessionStorage 60x a minute for
+  // nothing.
+  const mem = loadMem();
+  const model = forgeModel(d, mem);
+  if (!tick) saveMem(mem);
+  setAge(["card-forge", "card-activity"], "work-age", d.collected_at, 30);
+  renderForge(model);
+  renderLedger(d, model);
+  renderUpdate(d);
+  renderBuilder(d);
+  renderGc(d);
+  renderAttention(model.exceptions);
+  const work = jobRows(d);
+  renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
 }
 
 // ---------------------------------------------------------------- network (omada)
@@ -1473,26 +1632,51 @@ async function pollOmada() {
       `${(o.ports_total ?? 0) - (o.ports_available ?? 0)}/${o.ports_total ?? "–"} ports`,
     ].join(" · ");
 
-    $("net-talkers").querySelector("tbody").innerHTML =
-      (d.clients?.top_talkers ?? []).slice(0, 4).map((t) => `
-        <tr><td class="name">${esc(t.name ?? t.ip)}</td>
-        <td class="num lead">${mbps((t.activity_bps ?? 0) * 8)} Mbps</td></tr>`).join("")
-      || `<tr><td class="name">quiet</td><td class="num"></td></tr>`;
+    const talkers = (d.clients?.top_talkers ?? []).slice(0, 4)
+      .map((t) => ({ key: String(t.ip ?? t.name), name: t.name ?? t.ip,
+                     rate: `${mbps((t.activity_bps ?? 0) * 8)} Mbps` }));
+    // Presence is signal: a quiet line keeps ONE row saying so rather than an empty
+    // table that reads as a dead feed.
+    if (!talkers.length) talkers.push({ key: "\u0000quiet", name: "quiet", rate: "" });
+    syncList($("net-talkers").querySelector("tbody"), talkers, {
+      key: (t) => t.key,
+      create: () => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = '<td class="name"></td><td class="num lead"></td>';
+        return tr;
+      },
+      update: (tr, t) => {
+        tr.querySelector(".name").textContent = t.name;
+        const n = tr.querySelector(".num");
+        n.className = t.rate ? "num lead" : "num";
+        n.textContent = t.rate;
+      },
+    });
 
-    // Unnamed Omada devices carry their MAC as `name` — the model is the useful
-    // label, so fall back to it rather than print a MAC on the wall.
-    $("net-devices").querySelector("tbody").innerHTML = (d.devices ?? []).map((dev) => {
-      const label = (!dev.name || MACISH.test(dev.name) || dev.name === dev.mac)
-        ? String(dev.model ?? "?").replace(/\s+v[\d.]+$/i, "") : dev.name;
-      // Two columns, not three: the middle cell only ever held the gateway's
-      // temperature, and that reading is gone — it was the sole return on elevating the
-      // Open API app above Viewer, and the token is the only remote door into the
-      // network gear (guards at the top of hosts/msa2/omada-stats/omada_stats.py).
-      return `<tr>
-        <td class="name"><span class="tag">${esc(dev.type ?? "")}</span>${esc(label)}</td>
-        <td class="num ${dev.connected ? "lead" : "bad"}">${dev.connected ? `${dev.cpu_pct ?? 0}%` : "down"}</td>
-      </tr>`;
-    }).join("");
+    // Two columns, not three: the middle cell only ever held the gateway's temperature,
+    // and that reading is gone — it was the sole return on elevating the Open API app
+    // above Viewer, and the token is the only remote door into the network gear
+    // (guards at the top of hosts/msa2/omada-stats/omada_stats.py).
+    syncList($("net-devices").querySelector("tbody"), d.devices ?? [], {
+      key: (dev) => String(dev.mac ?? dev.ip ?? dev.name),
+      create: () => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = '<td class="name"><span class="tag"></span><span class="dev"></span></td>'
+          + '<td class="num"></td>';
+        return tr;
+      },
+      update: (tr, dev) => {
+        // Unnamed Omada devices carry their MAC as `name` — the model is the useful
+        // label, so fall back to it rather than print a MAC on the wall.
+        const label = (!dev.name || MACISH.test(dev.name) || dev.name === dev.mac)
+          ? String(dev.model ?? "?").replace(/\s+v[\d.]+$/i, "") : dev.name;
+        tr.querySelector(".tag").textContent = dev.type ?? "";
+        tr.querySelector(".dev").textContent = label;
+        const n = tr.querySelector(".num");
+        n.className = `num ${dev.connected ? "lead" : "bad"}`;
+        n.textContent = dev.connected ? `${dev.cpu_pct ?? 0}%` : "down";
+      },
+    });
   } catch (err) {
     renderFault(err, [["set-internet", "card-net"], "net-age"],
       [["net-facts", "net-talkers", "net-devices"], "inv-age"]);
@@ -1633,6 +1817,16 @@ try {
 buildDials();
 tickClock();
 setInterval(tickClock, 1000);
+// The view clock. Gated on the same demand question as the pollers — when nobody is
+// looking there is nothing to keep smooth — and it re-renders only what is already in
+// hand, so a failure here is the page's own and says so.
+setInterval(() => {
+  if (!lastHost || !shouldPoll()) return;
+  try { renderHost(lastHost, true); } catch (err) {
+    renderFault(err, [["set-msa2", "card-ledger"], "host-age"],
+      [["card-forge", "card-activity"], "work-age"]);
+  }
+}, 1000);
 
 wireUpdatePress();
 drive(pollHost, 5_000);

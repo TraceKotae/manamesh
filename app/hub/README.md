@@ -158,6 +158,40 @@ a generic dashboard:
 | **motion = activity** | running jobs pulse; the minute bar sweeps. Nothing else moves, and `prefers-reduced-motion` stops it. |
 | **the minute bar is quiet** | it is the one moving part and the page's proof it has not frozen, but it is background reassurance rather than a reading — it was Braun yellow for about an hour and read as an eyecatcher from the sofa, so `--live` now sits in the legend register. There is deliberately **no** decorative accent hue on this page; if a card wants emphasis it takes a severity colour or none. |
 
+### how a reading MOVES — two clocks, and the line smoothing must not cross
+
+The panel used to show *what changed*, never *that it changed*: a value was frozen for a
+whole poll and then teleported. Two mechanisms fix that, and both are load-bearing.
+
+**Two clocks.** The **data clock** is the pollers — 5 s host, 30 s omada, 60 s estate,
+demand-gated (§demand), and the only thing that costs the estate anything. The **view
+clock** is local, free and continuous: once a second `renderHost` re-runs against the
+payload it already has, so everything derived from time (age chips, `13s of ~11s`, a
+queued strip's elapsed) advances instead of sitting still and jumping. It fetches
+nothing, so it creates no demand, and it is gated on the same `shouldPoll()` question —
+when nobody is looking there is nothing to keep smooth. Settle clocks stay anchored at
+POLL time: a tick render reads `forgeMem` and never saves it.
+
+**Every list is keyed** (`syncList`). Create once, update in place, remove what is gone.
+The strips always did this by hand because they had to — re-inserting a node kills its
+running width transition. Everything else used `innerHTML`, which is the same bug in a
+quieter form: a node that is REPLACED can only appear, never move, so no row could ever
+transition. A key must be stable across polls and unique within its box; two rows sharing
+one key silently collapse into one.
+
+⭐ **Smoothing may not become lying.** Three rules:
+
+| rule | why |
+| --- | --- |
+| **glide toward a REAL endpoint** | the ETA is a fact the payload supplies, so travelling toward it between polls is a prediction the data supports. Cap there and stop — extrapolating past the last supported value is the lie, which is why a norm-based CI cell stops at 95: past its median a job is *slower*, not nearly done. |
+| **never walk backwards on noise** | progress that reverses a percent because two polls disagree is stutter, not information. Hold, and let truth catch up; only a real reset snaps. |
+| **re-anchor from where the EYE last saw it** | hard-setting a bar to the payload's truth on every render is a snap-then-glide. Within `CATCHUP_MAX` (9 points) the bar stays where it is drawn and the transition is merely re-aimed, so it walks to the new value. A gap too large to be drift is a reshape — a changed denominator, a restarted job — and that one snaps honestly. This is also what makes re-rendering at 1 Hz safe at all. |
+
+The **dial numeral travels with its own ring** over the same 0.9 s rather than arriving
+first. Both endpoints are numbers the collector supplied and the middle is the needle in
+transit — but severity classes still switch on the TRUE value immediately, so a threshold
+crossing is never late.
+
 **The internet set carries two latency rings, and they answer different questions.**
 Throughput says how much of the line is in use; it cannot say whether using it is
 pleasant, because a saturated line and a responsive one show identical Mbit/s. Latency
