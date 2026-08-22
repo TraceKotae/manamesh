@@ -2123,6 +2123,11 @@ async function pollVersion() {
 // the others return to — but it is where the kiosk starts, so this is where the marker
 // gets stashed. sessionStorage, so it survives navigation to /agenda.html within that
 // tab and dies with the session; a desktop viewer never sets it and is never affected.
+//
+// ⭐ NOTHING IN THIS FILE READS IT, and that is not dead code: the one consumer is
+// agenda.js's 60-minute return-home, on a page the wall navigates to from here. It
+// looked write-only for the first time on 2026-08-22, when the quiet window that had
+// been its second reader was removed (see "asking, and not" below).
 if (new URLSearchParams(location.search).get("wall") === "1") {
   try { sessionStorage.setItem("wall", "1"); } catch { /* private mode: just skip */ }
 }
@@ -2148,45 +2153,25 @@ addEventListener("pointermove", (e) => {
 // that stops asking is a host that stops collecting: no OC200 poll, no SNMP sample, no
 // GitHub read, nothing. Pausing here is the whole saving.
 //
-// Two reasons to stop asking, and they are deliberately different:
+// ONE reason to stop asking: `document.hidden` — a phone in a pocket, a backgrounded
+// desktop tab. Instant, exact, and it needs no clock.
 //
-//   * `document.hidden` — a phone in a pocket, a backgrounded desktop tab. Instant,
-//     exact, and by far the common case away from the wall.
-//   * the QUIET WINDOW — the wall itself. wlopm blanking the panel does NOT set
-//     `document.hidden` (the compositor powers the output down; the page has no idea),
-//     so without this the always-on kiosk would keep every collector awake all night
-//     showing a black screen to an empty room. Scoped to the `?wall=1` marker, because
-//     a phone checked at 02:00 must still update.
+// ⭐ THERE WAS A SECOND ONE UNTIL 2026-08-22: a QUIET WINDOW that paused the wall
+// 00:30–06:25 Berlin, because wlopm blanking the panel does NOT set `document.hidden`
+// (the compositor powers the output down; the page has no idea), so the always-on kiosk
+// would otherwise have kept every collector awake all night in front of a black screen.
+// It went with wallpi's night blanking (architecture/wallpi, modules/kiosk.nix, same
+// day): the wall is a 24/7 live panel whose off switch is its power supply, and a box
+// that is off makes no requests — so demand reads the panel's REAL state now instead of
+// a clock duplicated across two repos, and a wall walked up to at 03:00 shows live
+// numbers rather than the frozen 00:29 frame the window used to leave behind. A wall
+// left powered on overnight collects all night: a bill, not a fault.
 //
-// The clock keeps ticking either way — it is the panel's proof of life, and it costs
-// the estate nothing. `pollVersion` keeps running too: it hits `/`, which is NOT a
-// demand route, and it is how a merged PR reaches the wall unattended.
-// 00:30–06:25 Berlin. The panel blanks 00:30 and wakes 06:30, and the window ends
-// FIVE MINUTES EARLY on purpose: the collectors need a cycle to produce anything, so
-// asking from 06:25 means the wall lights up on fresh readings instead of on a grey
-// panel that fills in over the next minute and a half.
-const QUIET = { fromMin: 0 * 60 + 30, toMin: 6 * 60 + 25 };
-
-// Mirrors wallpi's DPMS window (TraceKotae/wallpi, modules/kiosk.nix). A mismatch
-// costs a little collection at the edges and nothing else, which is why the number is
-// duplicated rather than plumbed across two repos.
-function inQuietWindow(now = new Date()) {
-  const hhmm = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ,
-  }).format(now);
-  const mins = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
-  return QUIET.fromMin < QUIET.toMin
-    ? mins >= QUIET.fromMin && mins < QUIET.toMin
-    : mins >= QUIET.fromMin || mins < QUIET.toMin;      // window crossing midnight
-}
-
-function isWall() {
-  try { return sessionStorage.getItem("wall") === "1"; } catch { return false; }
-}
+// `pollVersion` sits outside all of this: it fetches the page's own files, none of them
+// /api/* routes, and it is how a merged PR reaches the wall unattended.
 
 function shouldPoll() {
-  if (document.hidden) return false;
-  return !(isWall() && inQuietWindow());
+  return !document.hidden;
 }
 
 // One driver per feed. Each checks demand itself rather than being started and stopped,
@@ -2237,6 +2222,6 @@ setInterval(pollVersion, 300_000);
 // Coming back to the page (unlocking a phone, waking the wall) must not show a minute
 // of stale panel while an interval runs down.
 addEventListener("visibilitychange", () => {
-  if (!document.hidden && shouldPoll()) { pollHost(); pollOmada(); pollEstate(); }
+  if (shouldPoll()) { pollHost(); pollOmada(); pollEstate(); }
 });
 

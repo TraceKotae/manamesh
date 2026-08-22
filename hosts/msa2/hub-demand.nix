@@ -16,10 +16,12 @@
 # so a gated-off collector never lands in `systemctl --failed` and never pages the
 # health publisher.
 #
-# ⚠ WHAT THIS DOES NOT COVER: the wall's browser keeps polling while the screen is
-# blanked (wlopm does not set `document.hidden`), so the night saving comes from the
-# page pausing itself — see app.js's quiet window, scoped to the `?wall=1` marker so a
-# phone at 02:00 still updates.
+# ⚠ WHAT MAKES THE WALL STOP ASKING: nothing on the page — the plug. A blanked kiosk
+# goes on polling (wlopm does not set `document.hidden`), so app.js carried a quiet
+# window until 2026-08-22; it went with wallpi's night blanking, because the wall is a
+# 24/7 live panel that Daniel powers off when he wants it dark. An unpowered box makes
+# no requests, so these mtimes age out on their own and every collector idles. A wall
+# left on overnight collects all night: a bill, not a fault.
 #
 # ⚠ AND: demand can come from a MACHINE. The speedtest quiet gate reads the Omada
 # snapshot at 06:12 UTC with nobody awake; `hub-demand poke omada` is how it says so.

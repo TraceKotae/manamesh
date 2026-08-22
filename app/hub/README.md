@@ -117,7 +117,7 @@ leaves the host through a bind mount; demand arrives through one.
 | the byte | `config/nginx.conf` — `log_format demand ''` + a per-location `access_log` |
 | the mount | `compose.yaml` — `/var/lib/hub-demand:/srv/demand` (the only RW mount) |
 | the gate | `hosts/msa2/hub-demand.nix` + each collector's `ExecCondition` |
-| the page half | `site/app.js` — pauses on `document.hidden`, plus a quiet window for the wall |
+| the page half | `site/app.js` — pauses on `document.hidden`, and nothing else |
 
 Notes that are easy to get wrong, all of them silent when wrong:
 
@@ -131,10 +131,14 @@ Notes that are easy to get wrong, all of them silent when wrong:
   waits for `IN_CLOSE_WRITE` and nginx never closes its log, so the unit would simply
   never fire and the agenda page would look permanently stale with nothing reporting a
   fault.
-- **The wall does not go `hidden` when it blanks.** wlopm powers the output down; the page
-  has no idea. Hence the quiet window (00:30–06:25 Berlin), scoped to the `?wall=1`
-  marker so a phone at 02:00 still updates — and ending five minutes early, so the panel
-  lights up on fresh readings rather than filling in a grey one.
+- **The wall has no idle state: it is on, or it is unplugged.** It used to have one, and
+  the reason is worth keeping: wlopm powers the output down without setting
+  `document.hidden`, so a blanked kiosk goes on asking, and `app.js` carried a quiet
+  window (00:30–06:25 Berlin) to stop it. That window and wallpi's night blanking were
+  both removed 2026-08-22 — the panel is a 24/7 live instrument and Daniel powers the box
+  off when he wants it dark. An unpowered box asks for nothing, so the gate now reads the
+  panel's real state instead of a clock duplicated across two repos. **If the box is left
+  on overnight the estate collects all night** — a bill, not a fault, and nothing pages.
 - **Machines are allowed to want things.** The speedtest quiet gate runs at 06:12 UTC
   with nobody awake; it `poke`s the Omada feed and starts the collector rather than
   reading a stale snapshot and silently concluding the line was quiet.
