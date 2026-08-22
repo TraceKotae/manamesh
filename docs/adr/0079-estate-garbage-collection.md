@@ -105,3 +105,13 @@ needs, and the failure appears mid-recovery.
 - GitLab's container registry (~16 GB on the NAS) keeps its own careful GC story
   (ADR-0017) and keeps shrinking as migrations retire self-built images — the
   tail of [[service-shape-migrate-rest]], not this mechanism.
+- **The collector script exists as verbatim copies in six repos** (manamesh +
+  the five standalone boxes) — drift is the price of standalone-by-design. The
+  fan-out duty: a change to `estate_gc.py` starts in manamesh (where the suite
+  lives), then propagates to each repo's copy by hand in the same working
+  session, and every copy's module header carries its sync date. A copy whose
+  behaviour matters differently per box (horizon, docker, push, wait) differs
+  in its *module arguments*, never in the script body.
+- Until the estate's history crosses the retention line (~Sep 2026), every run
+  legitimately deletes nothing — the live proof of the DELETE branch itself is
+  deferred and tracked ([[estate-gc-first-reclaim]]).
