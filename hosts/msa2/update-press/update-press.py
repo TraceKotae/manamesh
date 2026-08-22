@@ -64,6 +64,7 @@ import socket
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -714,6 +715,13 @@ def _sib_git(repo: dict, *args, cred: bool = False, cwd=None):
 
 
 def ensure_sibling_workspace(repo: dict):
+    """A press workspace is PRISTINE BY CONSTRUCTION. Everything uncommitted in it
+    is residue of a previous run (a held press leaves its lock move behind; a
+    parked recipe stays written) and the next press re-derives all of it — while
+    a bare `checkout -B` refuses to cross a dirty file that also moved on main.
+    Measured 2026-08-22 09:49Z: the held 08-21 press left wallpi's flake.lock
+    dirty, the proof MR moved the same file on main, and the first six-repo
+    press crashed at this exact line."""
     wd = repo["workdir"]
     if not os.path.isdir(os.path.join(wd, ".git")):
         os.makedirs(os.path.dirname(wd), exist_ok=True)
@@ -721,7 +729,9 @@ def ensure_sibling_workspace(repo: dict):
                  cred=True, cwd="/")
     _sib_git(repo, "remote", "set-url", "origin", repo["repo_url"])
     _sib_git(repo, "fetch", "origin", "main", cred=True)
-    _sib_git(repo, "checkout", "-B", BRANCH, "origin/main")
+    _sib_git(repo, "checkout", "--force", "-B", BRANCH, "origin/main")
+    _sib_git(repo, "reset", "--hard", "origin/main")
+    _sib_git(repo, "clean", "-fd")
 
 
 def sibling_recipe_writes(repo: dict) -> list:
@@ -1455,6 +1465,14 @@ def _self_test():
     # with the last Pi cutover 2026-08-22 — nothing builds on-box anymore).
     check("lane: prebuilt", sibling_lane({"lane": "prebuilt"}), "prebuilt")
     check("lane: default is plain", sibling_lane({}), "plain")
+
+    # The crash floor (which-exit rule): an unhandled exception must still name
+    # its exit in the state file — never a frozen in-progress line.
+    check("crash: last traceback line survives",
+          crash_detail("Traceback (most recent call last):\n  File x\n"
+                       "ValueError: boom\n"), "unhandled: ValueError: boom")
+    check("crash: empty traceback still names the exit",
+          crash_detail(""), "unhandled: unknown")
     check("lane: a stale probe-era field changes nothing",
           sibling_lane({"probe_attr": "forgepi"}), "plain")
 
@@ -1608,11 +1626,11 @@ def _self_test():
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
     if fails:
-        print("update-press self-test: FAILED %d of 52" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 54" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 52/52 — title parsing, error-body surfacing, "
+    print("update-press self-test: 54/54 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
           "status parsing, staged verdicts, resume routing, path-ruled picker "
@@ -1622,7 +1640,31 @@ def _self_test():
 
 # --- main ------------------------------------------------------------------------
 
+def crash_detail(tb: str) -> str:
+    """Pure (self-tested): the one-line CRASH state for an unhandled exception —
+    the which-exit rule's floor. Without it a crash freezes the state file at the
+    last in-progress line and the wall shows 'still resolving' forever (measured
+    2026-08-22: 40 minutes of 'wallpi: nix flake update' over a dead press)."""
+    lines = [ln for ln in tb.strip().splitlines() if ln.strip()]
+    return "unhandled: %s" % (lines[-1].strip() if lines else "unknown")
+
+
 def main():
+    try:
+        return _press()
+    except SystemExit:
+        raise
+    except Exception:
+        tb = traceback.format_exc()
+        try:
+            write_state("CRASH", crash_detail(tb))
+        except Exception:
+            pass
+        print(tb, file=sys.stderr)
+        sys.exit(1)
+
+
+def _press():
     if "--self-test" in sys.argv:
         return _self_test()
     _self_test()  # always-on: prove the teeth before trusting them
