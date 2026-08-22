@@ -188,12 +188,18 @@ def image_verdict(meta: dict, keep_refs: set[str], keep_ids: set[str],
     return "delete"
 
 
-_GC_FREED_RE = re.compile(r"(\d+) store paths deleted, ([\d.]+) MiB freed")
+_GC_FREED_RE = re.compile(r"(\d+) store paths deleted, ([\d.]+) ([KMGT])iB freed")
+_MIB_FACTOR = {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0 * 1024}
 
 
 def parse_gc_freed(text: str) -> tuple[int | None, float | None]:
+    """nix's summary line, normalized to MiB. The unit VARIES with the amount
+    (`0.0 KiB` on a clean store, GiB on a real reclaim) — the first live run
+    proved a MiB-only match reads every real reclaim as None."""
     m = _GC_FREED_RE.search(text)
-    return (int(m.group(1)), float(m.group(2))) if m else (None, None)
+    if not m:
+        return None, None
+    return int(m.group(1)), round(float(m.group(2)) * _MIB_FACTOR[m.group(3)], 2)
 
 
 _HUMAN_SIZE_RE = re.compile(r"([\d.]+)\s*([kKMGT]?)B")

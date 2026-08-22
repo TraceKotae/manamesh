@@ -162,10 +162,18 @@ class ImageVerdict(unittest.TestCase):
 
 
 class SmallParsers(unittest.TestCase):
-    def test_gc_freed(self):
+    def test_gc_freed_all_units(self):
+        # nix varies the unit with the amount (measured on msa2, first live
+        # run): KiB on a clean store, GiB on a real reclaim — MiB-only missed.
         self.assertEqual(
             estate_gc.parse_gc_freed("x\n1234 store paths deleted, 567.89 MiB freed\n"),
             (1234, 567.89))
+        self.assertEqual(
+            estate_gc.parse_gc_freed("0 store paths deleted, 0.0 KiB freed"),
+            (0, 0.0))
+        self.assertEqual(
+            estate_gc.parse_gc_freed("777 store paths deleted, 2.5 GiB freed"),
+            (777, 2560.0))
         self.assertEqual(estate_gc.parse_gc_freed("garbage"), (None, None))
 
     def test_human_to_bytes(self):
