@@ -282,7 +282,10 @@ def nix_phase(dry_run: bool, now: float) -> dict:
         out["status"] = "held"
         out["reasons"].append(f"nix-store --gc failed: {res.stderr.strip()[-200:]}")
     else:
-        out["store_paths_deleted"], out["freed_mib"] = parse_gc_freed(res.stderr)
+        # The summary line lands on STDOUT (progress on stderr) — measured on
+        # msa2 after two live runs recorded null; parse both to stay version-proof.
+        out["store_paths_deleted"], out["freed_mib"] = parse_gc_freed(
+            res.stdout + res.stderr)
     return out
 
 
