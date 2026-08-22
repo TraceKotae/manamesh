@@ -46,6 +46,7 @@
           ./modules/reaper-target.nix
           ./modules/kopia-client.nix
           ./modules/backup-jobs.nix
+          ./modules/estate-gc.nix
           ./hosts/${name}/configuration.nix
         ];
       };
@@ -144,6 +145,20 @@
             install -m444 ${./hosts/msa2/omada-stats}/*.py "$omada/"
             install -m444 ${./hosts/msa2/omada-stats.nix} "$omada/omada-stats.nix"
             ( cd "$omada" && ${pkgs.python3}/bin/python3 -m unittest discover -v . )
+            touch $out
+          '';
+
+        # estate-gc (ADR-0079): the collector that DELETES things. Every pinned
+        # behaviour is a way it could eat a rollback artifact (the keep-2 floor,
+        # the digest-pin spelling) or hold silently (empty keep-set, docker
+        # absent) — the sad paths are forced here because on the estate they
+        # only fire mid-recovery.
+        estate-gc-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "estate-gc-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./modules/estate-gc}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
             touch $out
           '';
 

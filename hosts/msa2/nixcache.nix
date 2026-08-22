@@ -9,8 +9,8 @@
 #      here). The `targets` attrset below is the whole registry: ls-remote cheap-gate (the
 #      deploy-pull idiom), clean checkout at the exact branch tip — same rev ⇒ same drv
 #      hashes ⇒ the consumer's own build becomes pure substitution — then `nix build
-#      --out-link` under roots/, which doubles as the GC root (`nix.gc` in
-#      configuration.nix prunes superseded paths on its Mon 02:30 cadence).
+#      --out-link` under roots/, which doubles as the GC root (estate-gc's weekly
+#      Mon 02:30 run collects superseded paths; ADR-0079).
 #      There is NO discovery poll, NO backoff and NO catch-up: after ADR-0073 every rev is
 #      produced by the update press or by an attended hand-landing, so there is nothing to
 #      discover — `nixcache-summon` (below) is the only entry point, called by the press,

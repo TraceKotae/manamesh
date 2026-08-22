@@ -440,11 +440,31 @@ def scenario_renderfault(fx):
     return fx
 
 
+def scenario_gc(fx):
+    """The cleanup rows (ADR-0079), every state at once: msa2 fresh-ok with a
+    first-run-sized reclaim, kopia OVERDUE (12 d old receipt — dead timer red),
+    and nas left keyless so its slot renders the day-one "no run yet". A held
+    receipt is the msa2 variant one edit away (status: "held"); the point of
+    the scenario is that held/overdue must read at three metres and a number
+    never renders without its age."""
+    iso = lambda ago_s: time.strftime(  # noqa: E731
+        "%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago_s))
+    fx["host"]["gc"] = {
+        "msa2": {"at": iso(2 * 86400), "status": "ok", "dry_run": False,
+                 "freed_b": 265_000_000_000, "gens_deleted": 37,
+                 "images_deleted": 118, "reason": None},
+        "kopia": {"at": iso(12 * 86400), "status": "ok", "dry_run": False,
+                  "freed_b": 2_000_000_000, "gens_deleted": 5,
+                  "images_deleted": None, "reason": None},
+    }
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "landed": scenario_landed, "waiting": scenario_waiting,
-             "recording": scenario_recording,
+             "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done}
 
 

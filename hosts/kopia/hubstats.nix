@@ -63,9 +63,14 @@ in
       sha() { s=$(cat "$state/$1" 2>/dev/null) && [ -n "$s" ] && printf '"%s"' "$s" || printf 'null'; }
       since=$(cat "$state/staged_since" 2>/dev/null || true)
       case $since in (""|*[!0-9]*) since=null ;; esac
+      # estate-gc's receipt rides the same file (ADR-0079): one line of JSON by
+      # contract so it embeds verbatim; absent (never ran) = null. msa2's cache
+      # carries it across this box's sleep like everything else here.
+      gc=$(cat /var/lib/estate-gc/receipt.json 2>/dev/null) || gc=null
+      [ -n "$gc" ] || gc=null
       {
         printf '{\n'
-        printf '  "schema": "kopia-hubstats/v1",\n'
+        printf '  "schema": "kopia-hubstats/v2",\n'
         printf '  "collected_at": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         printf '  "host": "kopia",\n'
         printf '  "uptime_s": %s,\n' "$(cut -d. -f1 /proc/uptime)"
@@ -73,6 +78,7 @@ in
         printf '  "root": {"used_b": %s, "avail_b": %s},\n' "$used" "$avail"
         printf '  "deploy": {"applied": %s, "staged": %s, "staged_since": %s, "quarantined": %s},\n' \
           "$(sha applied)" "$(sha staged)" "$since" "$(sha quarantined)"
+        printf '  "gc": %s,\n' "$gc"
         printf '  "repo_used_b": %s\n' "$repo_used"
         printf '}\n'
       } >/run/hubstats/.latest.json.tmp

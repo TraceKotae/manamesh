@@ -654,3 +654,68 @@ class TestObsidianaiJobs(unittest.TestCase):
                  mock.patch.object(hs, "OBSIDIANAI_GATE", gate_path):
                 out = hs.obsidianai_jobs([])
             self.assertNotIn("gate", out)
+
+
+RECEIPT = {
+    "schema": "estate-gc/v1", "host": "msa2",
+    "finished_at": "2026-08-24T02:41:00Z", "dry_run": False,
+    "nix": {"status": "ok", "reasons": [], "generations_deleted": 37,
+            "freed_mib": 2048.0},
+    "docker": {"status": "ok", "reasons": [], "deleted": 118,
+               "freed_b": 265_000_000_000},
+}
+
+
+class TestGcRelay(unittest.TestCase):
+    """ADR-0079: the cleanup rows' relay. The ways it could lie: a held phase
+    folded into 'ok', freed bytes double-counted or dropped, an absent receipt
+    turning into a fault instead of the honest 'no run yet' hole."""
+
+    def test_names_keys_and_folds_freed(self):
+        row = hs.gc_host(RECEIPT)
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["freed_b"], 2048 * 1048576 + 265_000_000_000)
+        self.assertEqual(row["gens_deleted"], 37)
+        self.assertEqual(row["images_deleted"], 118)
+        self.assertIsNone(row["reason"])
+        self.assertEqual(row["at"], "2026-08-24T02:41:00Z")
+
+    def test_any_held_phase_reports_held_with_reason(self):
+        src = json.loads(json.dumps(RECEIPT))
+        src["docker"]["status"] = "held"
+        src["docker"]["reasons"] = ["keep-set empty (0 pod units...)"]
+        row = hs.gc_host(src)
+        self.assertEqual(row["status"], "held")
+        self.assertIn("keep-set empty", row["reason"])
+
+    def test_nix_only_host_has_no_image_count(self):
+        src = {"finished_at": "x", "nix": {"status": "ok", "reasons": [],
+                                           "generations_deleted": 3,
+                                           "freed_mib": 100.0},
+               "docker": None}
+        row = hs.gc_host(src)
+        self.assertEqual(row["status"], "ok")
+        self.assertIsNone(row["images_deleted"])
+        self.assertEqual(row["freed_b"], 100 * 1048576)
+
+    def test_garbage_is_none_not_crash(self):
+        self.assertIsNone(hs.gc_host(None))
+        self.assertIsNone(hs.gc_host({"nix": "what"}))
+
+    def test_block_absent_receipt_is_silent_hole(self):
+        degraded = []
+        with mock.patch.object(hs, "GC_RECEIPT", "/nonexistent/receipt.json"):
+            out = hs.gc_block(degraded, {"gc": RECEIPT}, None)
+        self.assertEqual(degraded, [])
+        self.assertNotIn("msa2", out)
+        self.assertIn("nas", out)
+
+    def test_block_unparseable_receipt_degrades(self):
+        degraded = []
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as fh:
+            fh.write("{half a rece")
+            fh.flush()
+            with mock.patch.object(hs, "GC_RECEIPT", fh.name):
+                out = hs.gc_block(degraded, None, None)
+        self.assertIsNone(out)
+        self.assertEqual(degraded, ["estate-gc receipt unparseable"])

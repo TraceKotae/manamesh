@@ -200,7 +200,10 @@ the run or accept the flood** — this is a decision, not a discovery.
    reaper, `deploy-pull`, every runbook — speaks both `manamesh-pod-*` and `container@*`.
 5. **docker retention ≥ 90 days, and ≥ the nix generation retention.** Shape 1 rollback
    works because docker still holds the previous image; a prune on "reclaimable" logic
-   deletes exactly what you would roll back to.
+   deletes exactly what you would roll back to. *Amended by
+   [0079](0079-estate-garbage-collection.md) (2026-08-22): the mechanism exists —
+   estate-gc derives the docker keep-set from the retained generations themselves,
+   so the two retentions cannot drift apart.*
 6. **`app/<svc>/` stays the unit of a service** in all three shapes.
 7. **Version-holding is a pinned attribute, not a bot rule.**
 8. **The Gatus key and URL survive a migration** — or the probe change ships in the same PR.

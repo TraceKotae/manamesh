@@ -126,18 +126,15 @@
     { base = "172.16.0.0/12"; size = 24; }
   ];
 
-  # Weekly store GC (ADR-0024's runner brought it; outlives the runner — moved here at
-  # the module's deletion, forge-cut-github). Deploy-pull churn writes into the store on
-  # every converge and nothing else on the estate GCs; bound it. 30d keeps a month of
-  # rollback generations, and the warm-store majority survives GC via the system-profile
-  # root (msa2's own closure covers most of nas/kopia's too). Mon 02:30 Berlin =
-  # 00:30/01:30 UTC — inside the deploy quiet window (00:00–06:00, ADR-0018) and clear
-  # of the 03:00 backup window (ADR-0011).
-  nix.gc = {
-    automatic = true;
-    dates = "Mon 02:30";
-    options = "--delete-older-than 30d";
-  };
+  # Weekly GC is fleet-wide now (modules/estate-gc.nix, ADR-0079 — same Mon 02:30
+  # slot the old `nix.gc` held, widened 30d -> 90d with a keep-2 floor). This host
+  # adds the docker phase: the estate's only docker host, measured 2026-08-16 at
+  # 314 GB / 84% reclaimable with no GC ever ([[docker-retention-90d]]). Images are
+  # pruned against a keep-set derived from the retained generations (pod-unit
+  # <NAME>_IMAGE envs + literal compose pins + existing containers + a 90d
+  # tag-time belt), so the prune can never remove an image a rollback needs;
+  # volumes are never pruned (nb-state = mesh peer identity).
+  manamesh.estateGc.docker = true;
 
   # Estate nix build + binary cache (ADR-0060): pre-build the fleet closures (proving
   # lanes: nixsurfer = consented, nixci = unattended) + serve the store signed on :5000

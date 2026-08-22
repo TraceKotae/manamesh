@@ -155,6 +155,13 @@
         <h3 class="sublegend">pi builder</h3>
         <div class="delivery" id="builder-rows"></div>
         <p class="facts" id="builder-note">&nbsp;</p>
+        <!-- Estate GC (ADR-0079): one row per flake host from estate-gc's
+             receipts (/api/host `gc` relay). The quiet good state is
+             "freed X GB · Nd ago"; held/overdue red with the reason, because
+             a GC that stops running is invisible for exactly 90 days and
+             then eats a disk. -->
+        <h3 class="sublegend">cleanup</h3>
+        <div class="delivery" id="gc-rows"></div>
         <p class="facts hidden" id="disk-notes">&nbsp;</p>
         <p class="facts" id="backup-note">&nbsp;</p>
       </section>

@@ -39,9 +39,13 @@
       sha() { s=$(cat "$state/$1" 2>/dev/null) && [ -n "$s" ] && printf '"%s"' "$s" || printf 'null'; }
       since=$(cat "$state/staged_since" 2>/dev/null || true)
       case $since in (""|*[!0-9]*) since=null ;; esac
+      # estate-gc's receipt rides the same file (ADR-0079): written as ONE line of
+      # JSON exactly so it can embed here verbatim; absent (never ran) = null.
+      gc=$(cat /var/lib/estate-gc/receipt.json 2>/dev/null) || gc=null
+      [ -n "$gc" ] || gc=null
       {
         printf '{\n'
-        printf '  "schema": "tank-hubstats/v1",\n'
+        printf '  "schema": "tank-hubstats/v2",\n'
         printf '  "collected_at": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         printf '  "host": "nas",\n'
         printf '  "uptime_s": %s,\n' "$(cut -d. -f1 /proc/uptime)"
@@ -49,6 +53,7 @@
         printf '  "root": {"used_b": %s, "avail_b": %s},\n' "$used" "$avail"
         printf '  "deploy": {"applied": %s, "staged": %s, "staged_since": %s, "quarantined": %s},\n' \
           "$(sha applied)" "$(sha staged)" "$since" "$(sha quarantined)"
+        printf '  "gc": %s,\n' "$gc"
         printf '  "datasets": ['
         first=1
         while IFS=$'\t' read -r name dused; do

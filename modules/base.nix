@@ -5,6 +5,12 @@
 # on in Phase 2.)
 {
   boot.loader.systemd-boot.enable = true;
+  # Bound the ESP, not the rollback: estate-gc (below) governs which GENERATIONS
+  # survive; this only caps how many get boot-menu entries (kernels+initrds are
+  # copied onto the ESP per unique kernel — unbounded since June, nas/kopia
+  # carry every generation ever). 20 menu entries is far deeper than any real
+  # boot-time rollback; older retained generations stay switchable via nix-env.
+  boot.loader.systemd-boot.configurationLimit = 20;
   boot.loader.efi.canTouchEfiVariables = true;
   # Broad enough to boot standard UEFI mini-PCs off NVMe/SATA/USB.
   boot.initrd.availableKernelModules = [
@@ -42,6 +48,12 @@
   # Fleet-wide like the pull it starts — a host that missed the poke is not a special
   # case, it just converges on the fallback tick.
   manamesh.deployPoke.enable = true;
+
+  # Weekly GC, one clock fleet-wide (ADR-0079): 90d + always current-plus-one for
+  # nix generations, then the store; msa2 adds the docker image prune in its own
+  # config. Before this, only msa2 GC'd at all — nas/kopia had accumulated every
+  # generation since June.
+  manamesh.estateGc.enable = true;
 
   # sops-nix: each host decrypts its own secrets unattended using its SSH host key
   # (converted to an age identity); recipients live in the root .sops.yaml (ADR-0009).

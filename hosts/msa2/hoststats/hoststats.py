@@ -90,6 +90,9 @@ CI_STATS = "/var/lib/ci-stats/latest.json"
 # The recording pipeline's story (hosts/msa2/recording-stats.nix, 1-min timer).
 # Relayed for the same reason and on the same terms as kestra-stats above.
 RECORDING_STATS = "/var/lib/recording-stats/latest.json"
+# estate-gc's receipt (modules/estate-gc.nix, ADR-0079) — this host's own copy;
+# nas's and kopia's ride their hubstats blobs, already in the heavy lane.
+GC_RECEIPT = "/var/lib/estate-gc/receipt.json"
 # obsidianai's job queue, read DIRECTLY (no collector module): a local read-only
 # SQLite peek is exactly the class of fact hoststats already collects every tick —
 # ladder rung 3, decided at [[obsidianai-wall-card]]. The pod bind-mounts this path.
@@ -764,6 +767,64 @@ def fleet_block(nas_pool: dict | None, kopia_box: dict | None) -> dict | None:
     return out or None
 
 
+def gc_host(src: dict | None) -> dict | None:
+    """One host's estate-gc receipt, NAMED down to what the wall says.
+
+    (ADR-0079.) The relay names its keys (the ci_stats github lesson): the wall
+    reads status/at/freed_b/counts, never the raw receipt — a phase the
+    collector stops emitting drops out here. `freed_b` folds the nix MiB and
+    docker bytes into one number because the row says one thing: space back.
+    A receipt whose any phase held reports "held" with the first reason —
+    overdue-ness is the page's call, made on `at`.
+    """
+    if not isinstance(src, dict) or not isinstance(src.get("nix"), dict):
+        return None
+    nix = src["nix"]
+    docker = src.get("docker") if isinstance(src.get("docker"), dict) else None
+    statuses = [nix.get("status")] + ([docker.get("status")] if docker else [])
+    reasons = list(nix.get("reasons") or []) + (docker.get("reasons") or [] if docker else [])
+    freed = 0
+    if isinstance(nix.get("freed_mib"), (int, float)):
+        freed += int(nix["freed_mib"] * 1048576)
+    if docker and isinstance(docker.get("freed_b"), (int, float)):
+        freed += int(docker["freed_b"])
+    return {"at": src.get("finished_at"),
+            "status": "ok" if all(s == "ok" for s in statuses) else "held",
+            "dry_run": bool(src.get("dry_run")),
+            "freed_b": freed,
+            "gens_deleted": nix.get("generations_deleted"),
+            "images_deleted": docker.get("deleted") if docker else None,
+            "reason": reasons[0] if reasons else None}
+
+
+def gc_block(degraded: list[str], nas_pool: dict | None,
+             kopia_box: dict | None) -> dict | None:
+    """The fleet's GC receipts for /api/host (ADR-0079's visibility half).
+
+    msa2's from its own state dir; nas's and kopia's out of the hubstats blobs
+    the heavy lane already carries (kopia's survives the box's sleep in the
+    cache, like everything else in that blob). Absent receipt = the host never
+    ran — that host simply has no key, and the page's fixed three slots render
+    "no run yet"; only an unparseable local receipt is a degraded note.
+    """
+    try:
+        with open(GC_RECEIPT) as fh:
+            own = json.load(fh)
+    except OSError:
+        own = None
+    except ValueError:
+        own = None
+        degraded.append("estate-gc receipt unparseable")
+    out = {}
+    for host, src in (("msa2", own),
+                      ("nas", nas_pool.get("gc") if isinstance(nas_pool, dict) else None),
+                      ("kopia", kopia_box.get("gc") if isinstance(kopia_box, dict) else None)):
+        row = gc_host(src)
+        if row:
+            out[host] = row
+    return out or None
+
+
 # ---------------------------------------------------------------- the heavy lane
 
 
@@ -872,6 +933,7 @@ def snapshot(output: str | None = None) -> dict:
         "temp_c": read_temp_c(),
         **heavy,
         "fleet": fleet_block(heavy.get("nas_pool"), heavy.get("kopia_box")),
+        "gc": gc_block(degraded, heavy.get("nas_pool"), heavy.get("kopia_box")),
         "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
         "recordings": recording_stats(degraded),

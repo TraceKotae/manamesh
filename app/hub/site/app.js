@@ -321,7 +321,7 @@ async function pollEstate() {
 // instead — queued as docs/tasks/hub-lane-probes.md.
 const TIMERS = {
   // major — can slow the box / pauses services; these render.
-  "nix-gc.timer": { label: "nix store cleanup", impact: "frees old generations", major: true },
+  "estate-gc.timer": { label: "estate cleanup", impact: "frees old generations + images", major: true },
   "fstrim.timer": { label: "SSD trim", impact: "brief I/O load", major: true },
   "speedtest.timer": { label: "WAN speed baseline", impact: "line saturated ~1 min", major: true },
   "nixcache-build.timer": { label: "nixcache builder", major: true, runningOnly: true },
@@ -1170,6 +1170,44 @@ function renderBuilder(d) {
     : `builder dark — cached ${agoStr(pb.fetched_at)}`;
 }
 
+// The cleanup rows (ADR-0079): estate-gc's per-host receipts, relayed through
+// /api/host's `gc`. Three FIXED slots (the storage ring's precedent): a host
+// with no receipt says "no run yet" instead of vanishing — on day one that is
+// all three, and the first Monday is what fills the column. States in the
+// order a three-metre reader needs them: held (red, the receipt's own reason —
+// the collector refused and said why), overdue (red — a weekly clock more than
+// a day late means the timer or the unit died; the receipt's age is the rot
+// detector), ok (space back + when + what went). A dry-run receipt says so
+// rather than pretending space moved.
+const GC_OVERDUE_S = 8 * 86400; // weekly cadence + a day of slack
+function renderGc(d) {
+  const box = $("gc-rows");
+  box.textContent = "";
+  const gc = d.gc ?? {};
+  const when = (iso) => {
+    const s = ageSeconds(iso);
+    return s == null ? "?" : s >= 2 * 86400 ? `${Math.round(s / 86400)}d ago` : agoStr(iso);
+  };
+  for (const host of ["msa2", "nas", "kopia"]) {
+    const g = gc[host];
+    if (!g) { delivRow(box, { label: host, value: "no run yet" }); continue; }
+    const ageS = ageSeconds(g.at);
+    let value; let cls = ""; let note = when(g.at);
+    if (g.status !== "ok") {
+      value = `held — ${String(g.reason ?? "see receipt").slice(0, 60)}`; cls = "bad";
+    } else if (ageS == null || ageS > GC_OVERDUE_S) {
+      value = `overdue — last run ${when(g.at)}`; cls = "bad"; note = "timer dead?";
+    } else {
+      const parts = [];
+      if (g.gens_deleted) parts.push(`${g.gens_deleted} gens`);
+      if (g.images_deleted) parts.push(`${g.images_deleted} images`);
+      value = `${g.dry_run ? "dry-run — would free" : "freed"} ${gib(g.freed_b ?? 0)} GB`;
+      note = [when(g.at), parts.join(" + ")].filter(Boolean).join(" · ");
+    }
+    delivRow(box, { label: host, value, cls, note });
+  }
+}
+
 // Two-tap confirm, self-disarming: the first tap arms for 5 s and says so; only a
 // second tap inside the window fires. The verdict (202 pressed / 409 refused, with
 // the daemon's reason) shows on the button itself, then the label resets — the
@@ -1364,6 +1402,7 @@ async function pollHost() {
     renderLedger(d, model);
     renderUpdate(d);
     renderBuilder(d);
+    renderGc(d);
     renderAttention(model.exceptions);
     const work = jobRows(d);
     renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));

@@ -64,6 +64,10 @@ advance.
   GitLab pipelines, two instances: per-stage detail on every LIVE pipeline, the
   delivery row's main/deploy gap + red gate rows + gate median, and since v3 its
   `mrs` block — the open-MR count). One `read_api` project token per project; none ever reaches the pod.
+  A third rider is `gc` (ADR-0079): estate-gc's per-host receipts — msa2's own
+  state file, nas's and kopia's embedded in the hubstats blobs above — rendered
+  as the ledger card's fixed cleanup rows (freed + age; held/overdue red; a host
+  without a receipt reads "no run yet").
   The `/api/*` surface is an explicit four-route allowlist; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
