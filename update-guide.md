@@ -56,9 +56,16 @@ self-update just **looks its rev up in buildpi's manifest (`:8732`), downloads w
 `--max-jobs 0` and switches** — no on-box eval, no on-box build, no vendor-cachix
 wait, no alignment hold.
 
-- **The press neither probes nor holds a cutover Pi** (its `SIBLINGS` entry carries
-  `lane = "prebuilt"`): resolve → gate → merge, and the lane lands it afterwards,
-  hours later at worst. On-box Pis keep the ADR-0074 probe until their cutover.
+- **The press neither probes nor holds any Pi** (every Pi `SIBLINGS` entry carries
+  `lane = "prebuilt"` since 2026-08-22): resolve → gate → merge, and the lane lands
+  it afterwards, hours later at worst. The ADR-0074 alignment probe is DELETED —
+  release-proven 2026-08-22 03:04Z when wallpi landed 5880666, the rev the probe
+  had held on, without compiling anything on-box.
+- **Transfer speed is relay-speed and that is normal**: buildpi's mesh legs run via
+  NetBird relay by posture (only nas/kopia/msa2 are P2P-direct today), so a
+  full-closure msa2 fetch takes ~25 min (~3.4 MB/s single-stream, ~30 ms per-path
+  round-trips). Do not diagnose it as a bottleneck; the lane is asynchronous by
+  design and nothing user-facing waits on it.
 - **Watch it on the wall**: the ledger card's *pi builder* section — one row per
   target (building pulses, failed/stale red with the reason, served is the quiet
   state). Paging: `hosts_buildpi`, the `nixcache` row, and the `pibuilder` Gatus row

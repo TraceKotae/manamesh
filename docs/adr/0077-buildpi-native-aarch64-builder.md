@@ -66,6 +66,10 @@ box, `dd` to NVMe).
    enrollment: the press may move Pi revs freely once a vendor-unaligned rev has been
    built by buildpi, published by harmonia, and substituted by a Pi gate. Until that
    run exists, the hold stands.
+   *RELEASED 2026-08-22 03:04Z: wallpi landed nixpkgs 5880666 — the rev the probe
+   held on — via the ADR-0078 lane (buildpi built, harmonia served, wallpi
+   substituted and switched). The probe machinery was deleted the same night with
+   the last Pi cutover.*
 6. **buildpi consumes `srv_acc_nixcache` and `srv_acc_forge`** (both peers-managed,
    post-enrollment MR): harmonia substitution for its own converge glue, forge pull for
    self-update. Its own vendor bootstrap substitutes `nixos-raspberrypi.cachix.org` at

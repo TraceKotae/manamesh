@@ -2,7 +2,10 @@
 
 - Status: Accepted — decided by Daniel in the 2026-08-21 evening design session
   (this session's discussion IS the design round [[buildpi-prebuilt-systems]] called
-  for; the calls quoted below were made live in it).
+  for; the calls quoted below were made live in it). **Landed the same night:** all
+  four aarch64 hosts cut over by 2026-08-22 morning; the ADR-0074 decision-5 release
+  proof ran 03:04Z (wallpi landed the held rev 5880666 substitute-only), and the
+  press's probe machinery was deleted with the last flip (decision 7).
 - Date: 2026-08-21
 - Deciders: Daniel
 - Amends: [0060](0060-estate-nix-build-cache.md) (invariant 1 — *"the cache is NEVER

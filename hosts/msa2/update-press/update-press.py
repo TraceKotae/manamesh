@@ -102,27 +102,14 @@ GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 # two exist, and the host is set per repo, never trusted from a default), project,
 # repo_url, token_file, workdir, update_inputs ([] = all; Pi repos name ["nixpkgs"]
 # only — vendor + sops-nix moves stay deliberate manual MRs: a vendor bump changes the
-# kernel, and 5.1/5.5's reboot half does not exist yet), probe_attr (non-null = run the
-# alignment probe before opening an MR — the Pi substitute-only gate run msa2-side),
-# lane ("prebuilt" = ADR-0078: buildpi evals + builds this box's complete system and
-# harmonia serves it, so the press neither probes nor holds — resolve, gate, merge,
-# and the box downloads when served; absent = on-box, the ADR-0074 probe stands
-# until that box's cutover flips its entry).
+# kernel, and 5.1/5.5's reboot half does not exist yet), lane ("prebuilt" = ADR-0078:
+# buildpi evals + builds this box's complete system and harmonia serves it, so the
+# press just resolves, gates and merges — the box downloads when served; absent =
+# x86, Hydra-cached, nothing to check). The ADR-0074 decision-5 alignment probe
+# retired 2026-08-22 with the last Pi cutover: no siblings build on-box anymore,
+# so there is nothing left to probe (release-proven: wallpi landed 5880666 — the
+# rev the probe HELD on 2026-08-21 — via the lane, without compiling a thing).
 SIBLINGS = json.loads(os.environ["SIBLINGS"]) if os.environ.get("SIBLINGS") else []
-# The probe's substituter set mirrors what the Pi itself resolves against: the vendor
-# cachix (each Pi flake's nixConfig) + harmonia (msa2's store served whole — anything
-# already in msa2's store is by definition fetchable by the Pi, so a probe run here is
-# a faithful upper bound on what the Pi would have to build).
-PI_SUBSTITUTERS = os.environ.get(
-    "PI_SUBSTITUTERS",
-    "https://nixos-raspberrypi.cachix.org http://nixcache.manamesh.org:5000")
-PI_TRUSTED_KEYS = os.environ.get(
-    "PI_TRUSTED_KEYS",
-    "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI= "
-    "nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=")
-# The gate's count backstop, kept numerically in lockstep with both Pi repos'
-# modules/self-update.nix (500 since 2026-08-18: every rev move rehashes all glue).
-PI_BACKSTOP = 500
 # Point 6's estate-wide deploy-pull poke (zero capability: subscribers only ever
 # `systemctl start` their own pull): clears any deploy-pull unit that 502-failed
 # against forgepi's mid-ladder forge restart, and accelerates nas/kopia's
@@ -735,66 +722,11 @@ def ensure_sibling_workspace(repo: dict):
     _sib_git(repo, "checkout", "-B", BRANCH, "origin/main")
 
 
-def classify_plan(plan: str) -> tuple:
-    """Pure (self-tested) mirror of the Pi substitute-only gate — regexes verbatim
-    from both Pi repos' modules/self-update.nix, PLUS the 500 backstop. Returns
-    ('aligned', detail) or ('hold', reason). Anything only the 'will be built'
-    section shows counts; fetched paths are the cache doing its job."""
-    if re.search(r"^error:", plan, re.M):
-        tail = [ln for ln in plan.strip().splitlines() if ln.strip()][-1]
-        return ("hold", "dry-run/eval failed: %s" % tail[:300])
-    lines, in_build = [], False
-    for ln in plan.splitlines():
-        if "will be built" in ln:
-            in_build = True
-            continue
-        if "will be fetched" in ln:
-            break
-        if in_build:
-            lines.append(ln)
-    tobuild = sum(1 for ln in lines if ".drv" in ln)
-    heavy_re = re.compile(
-        r"gcc-[0-9]|binutils|llvm|clang-|rustc|glibc-[0-9]|mesa-[0-9]|chromium|webkit"
-        r"|electron|nodejs|qemu|ffmpeg|openssl-[0-9]|systemd-[0-9]|linux-firmware"
-        r"|raspberrypi-firmware|raspberrypifw")
-    kernel_glue_re = re.compile(r"initrd|-modules|linux-headers|util-linux|linux-pam")
-    heavy = [ln.strip() for ln in lines
-             if heavy_re.search(ln)
-             or ("linux" in ln and not kernel_glue_re.search(ln))]
-    if heavy:
-        return ("hold", "HEAVY would build on the Pi (vendor-cachix miss, ADR-0074 "
-                "decision 5 — hold, do not open the MR): %s"
-                % "; ".join(sorted(heavy)[:5]))
-    if tobuild > PI_BACKSTOP:
-        return ("hold", "%d drvs would build locally (backstop %d) — not a rev-bump "
-                "shape, hold" % (tobuild, PI_BACKSTOP))
-    return ("aligned", "%d glue drvs build on the Pi" % tobuild)
-
-
-def probe_pi(repo: dict) -> tuple:
-    """The alignment probe: the Pi's own gate dry-run, run msa2-side BEFORE the MR
-    exists. The kernel-narinfo proxy was measured TOO NARROW 2026-08-18 (the offender
-    was rustc, not linux-*) — so this runs the full gate contract instead."""
-    try:
-        p = subprocess.run(
-            ["nix", "build", "--dry-run",
-             "--extra-substituters", PI_SUBSTITUTERS,
-             "--extra-trusted-public-keys", PI_TRUSTED_KEYS,
-             "--option", "connect-timeout", "5",
-             "%s#nixosConfigurations.%s.config.system.build.toplevel"
-             % (repo["workdir"], repo["probe_attr"])],
-            capture_output=True, text=True, timeout=20 * 60)
-    except subprocess.TimeoutExpired:
-        return ("hold", "alignment probe timed out after 20 min")
-    return classify_plan((p.stdout or "") + (p.stderr or ""))
-
-
 def sibling_recipe_writes(repo: dict) -> list:
     """Apply the press's path-ruled decision to this sibling's checkout — today:
     forgepi's half of a gitlab hop ([[gitlab-update-path]]; same version + digest as
     msa2's instance, the same-version rule). Returns the written paths; they commit
-    beside flake.lock and ride the sibling's normal MR + alignment probe (the image
-    drv counts 1 toward the probe backstop — measured 2026-08-21, no tripwire hit)."""
+    beside flake.lock and ride the sibling's normal MR."""
     if repo["name"] != "forgepi":
         return []
     g = _state.get("gitlab") or {}
@@ -809,19 +741,16 @@ def sibling_recipe_writes(repo: dict) -> list:
 
 def sibling_lane(repo: dict) -> str:
     """Pure (self-tested): which point-2 treatment a sibling gets. 'prebuilt' —
-    ADR-0078, no probe and no hold, the Pi lane lands it after the merge; 'probe' —
-    an on-box Pi still under the ADR-0074 decision-5 alignment probe; 'plain' —
-    x86, Hydra-cached, nothing to check."""
-    if repo.get("lane") == "prebuilt":
-        return "prebuilt"
-    return "probe" if repo.get("probe_attr") else "plain"
+    ADR-0078, the Pi lane lands it after the merge; 'plain' — x86, Hydra-cached,
+    nothing to check. (The 'probe' lane died with the last Pi cutover, 2026-08-22.)"""
+    return "prebuilt" if repo.get("lane") == "prebuilt" else "plain"
 
 
 def resolve_siblings() -> list:
     """Point 2 for the standalone boxes: update each sibling's lock in its own
-    workspace, probe Pi alignment (on-box lanes only — prebuilt lanes neither
-    probe nor hold, ADR-0078), and record one outcome per repo — every exit
-    named (the which-exit rule): 'ready' | 'noop' | 'held'."""
+    workspace and record one outcome per repo — every exit named (the which-exit
+    rule): 'ready' | 'noop'. ('held' died with the alignment probe, 2026-08-22 —
+    the lane builds what the probe used to hold on.)"""
     for repo in SIBLINGS:
         name = repo["name"]
         write_state("2-resolve", "%s: nix flake update %s"
@@ -840,14 +769,8 @@ def resolve_siblings() -> list:
             repo["outcome"], repo["detail"] = "ready", (
                 "prebuilt lane (ADR-0078): buildpi builds this rev, the box "
                 "downloads when harmonia serves it — no probe, no hold")
-        elif sibling_lane(repo) == "probe":
-            verdict, detail = probe_pi(repo)
-            if verdict == "aligned":
-                repo["outcome"], repo["detail"] = "ready", detail
-            else:
-                repo["outcome"], repo["detail"] = "held", detail
         else:
-            repo["outcome"], repo["detail"] = "ready", "no probe (x86_64, Hydra-cached)"
+            repo["outcome"], repo["detail"] = "ready", "plain lane (x86_64, Hydra-cached)"
         _state["siblings"][name] = {"outcome": repo["outcome"],
                                     "detail": repo["detail"]}
         write_state("2-resolve", "%s: %s — %s" % (name, repo["outcome"], repo["detail"]))
@@ -871,10 +794,6 @@ def open_sibling_mrs(ready: list) -> list:
              "downloads and switches when it is served — no on-box eval or build. "
              "Vendor + sops-nix moves stay deliberate manual MRs.")
             if sibling_lane(repo) == "prebuilt" else
-            ("Alignment probe: %s. Vendor (nixos-raspberrypi) + sops-nix moves stay "
-             "deliberate manual MRs (a vendor bump changes the kernel; the reboot "
-             "half of 5.1/5.5 is not built)." % repo["detail"])
-            if repo.get("probe_attr") else
             "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the "
             "toplevel; its ungated q15 self-update is the recorded accepted risk).",
         ] + (["", "%s — this repo's half: %s ([[gitlab-update-path]]; the ticket "
@@ -1529,46 +1448,12 @@ def _self_test():
                            "manamesh%2Fnixci/") for u in urls) and len(urls) == 2,
           True)
 
-    # The alignment probe's classifier — the Pi substitute-only gate's contract,
-    # mirrored (both Pi repos' modules/self-update.nix). The heavy case is the
-    # MEASURED one: rustc-1.95.0 at the misaligned rev c69ae8fb, 2026-08-18 — the
-    # kernel-narinfo proxy would have missed it. Assembly glue (initrd/modules)
-    # must NOT trip the kernel-class check (wallpi's maiden-run lesson), and
-    # fetched paths never count — only 'will be built'.
-    aligned_plan = ("these 3 derivations will be built:\n"
-                    "  /nix/store/aa-initrd-linux-rpi-6.12.drv\n"
-                    "  /nix/store/bb-wallpi-modules-shrunk.drv\n"
-                    "  /nix/store/cc-etc.drv\n"
-                    "these 2 paths will be fetched (0.1 MiB download):\n"
-                    "  /nix/store/dd-rustc-1.95.0\n")
-    check("probe: glue-only plan is aligned (fetched rustc ignored)",
-          classify_plan(aligned_plan), ("aligned", "3 glue drvs build on the Pi"))
-    heavy_plan = ("these 2 derivations will be built:\n"
-                  "  /nix/store/ee-rustc-1.95.0.drv\n"
-                  "  /nix/store/cc-etc.drv\n")
-    check("probe: built rustc is a hold",
-          classify_plan(heavy_plan)[0] == "hold"
-          and "rustc" in classify_plan(heavy_plan)[1], True)
-    kernel_plan = ("these 1 derivations will be built:\n"
-                   "  /nix/store/ff-linux-config-6.18.34.drv\n")
-    check("probe: kernel-class build is a hold",
-          classify_plan(kernel_plan)[0], "hold")
-    big_plan = ("these 501 derivations will be built:\n"
-                + "".join("  /nix/store/x%d-etc.drv\n" % i for i in range(501)))
-    check("probe: %d drvs trips the backstop" % 501,
-          classify_plan(big_plan)[0] == "hold"
-          and "backstop" in classify_plan(big_plan)[1], True)
-    check("probe: eval error is a hold",
-          classify_plan("error: attribute 'foo' missing\n")[0], "hold")
-
-    # The sibling lane router (ADR-0078): a prebuilt box must NEVER reach the
-    # probe — probing it would re-create the hold the lane exists to retire.
-    check("lane: prebuilt wins even with a probe_attr",
-          sibling_lane({"probe_attr": "wallpi", "lane": "prebuilt"}), "prebuilt")
-    check("lane: on-box Pi keeps the probe",
-          sibling_lane({"probe_attr": "forgepi"}), "probe")
-    check("lane: x86 sibling is plain",
-          sibling_lane({"probe_attr": None}), "plain")
+    # The sibling lane router (ADR-0078; the probe lane and its classifier died
+    # with the last Pi cutover 2026-08-22 — nothing builds on-box anymore).
+    check("lane: prebuilt", sibling_lane({"lane": "prebuilt"}), "prebuilt")
+    check("lane: default is plain", sibling_lane({}), "plain")
+    check("lane: a stale probe-era field changes nothing",
+          sibling_lane({"probe_attr": "forgepi"}), "plain")
 
     # The reboot lane's status contract (modules/reboot-trigger.nix).
     check("parse_status", parse_status(
@@ -1720,16 +1605,16 @@ def _self_test():
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
     if fails:
-        print("update-press self-test: FAILED %d of 57" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 52" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 57/57 — title parsing, error-body surfacing, "
+    print("update-press self-test: 52/52 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
-          "alignment-probe classifier, status parsing, staged verdicts, resume "
-          "routing, path-ruled picker (recipes, stops, one-legal-hop rule incl. "
-          "the illegal-jump refusal, runner floor)")
+          "status parsing, staged verdicts, resume routing, path-ruled picker "
+          "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
+          "runner floor)")
 
 
 # --- main ------------------------------------------------------------------------

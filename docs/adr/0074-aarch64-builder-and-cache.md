@@ -16,6 +16,14 @@
   the press stops probing alignment for cutover hosts and the vendor cachix stops being
   the thing a Pi rev waits on. The emulation backstop (decision 2 as narrowed) is
   unchanged.
+- **RELEASED: 2026-08-22 03:04Z — the decision-5 release proof ran.** wallpi landed
+  nixpkgs 5880666 (the exact rev the probe HELD both Pis on, 2026-08-21 08:42Z
+  receipt) entirely through the lane: buildpi built the rev's system (the perturbed
+  Rust chain already native in its store from the ADR-0077 commissioning run — store
+  dedup made the feared hours-class build a ~50-min glue pass), msa2 fetched and
+  served, wallpi substituted and switched. forgepi cut over the same night; the
+  alignment probe and its press machinery were deleted with that flip (ADR-0078
+  decision 7).
 - Revised: 2026-08-18, at the decision-4 landing — **decision 5 fired on its first live
   test, and alignment is narrower than written.** The vendor overlay re-derives its
   perturbed subtree (the Rust chain and dependents) at EVERY nixpkgs rev, and the vendor

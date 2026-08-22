@@ -1150,7 +1150,14 @@ function renderBuilder(d) {
   }
   for (const [name, t] of Object.entries(pb.targets ?? {})) {
     let value; let cls = ""; let pulse = false;
-    if (t.building) { value = `building ${rev(t.wanted_rev)}…`; pulse = true; }
+    if (t.building) {
+      // progress (ADR-0078, buildpi's 60s sidecar) is what separates a slow
+      // build from a stuck one — show it verbatim when present.
+      value = t.progress
+        ? `building ${rev(t.wanted_rev)}: ${String(t.progress).slice(0, 60)}`
+        : `building ${rev(t.wanted_rev)}…`;
+      pulse = true;
+    }
     else if (t.last_error) { value = String(t.last_error).slice(0, 70); cls = "bad"; }
     else if (t.stale) { value = `stale — wants ${rev(t.wanted_rev)}, has ${rev(t.built_rev)}`; cls = "bad"; }
     else if (t.built_rev && !t.served) { value = `built ${rev(t.built_rev)} — awaiting serve`; }

@@ -119,9 +119,10 @@ let
 
     # The four-repo resolve's sibling contract (MR 4). Pi repos move ONLY the estate
     # nixpkgs input (vendor + sops-nix bumps stay deliberate manual MRs — a vendor
-    # move changes the kernel, and the 5.1/5.5 reboot half is not built) and pass the
-    # alignment probe first (ADR-0074 decision 5); nixci is x86_64/Hydra-cached and
-    # takes a full lock refresh, no probe. update_inputs = [] means all inputs.
+    # move changes the kernel, and the 5.1/5.5 reboot half is not built) and ride
+    # lane = "prebuilt" (ADR-0078: buildpi builds, the box downloads — the ADR-0074
+    # alignment probe retired 2026-08-22 with the last Pi cutover); nixci is
+    # x86_64/Hydra-cached and takes a full lock refresh. [] means all inputs.
     SIBLINGS = builtins.toJSON [
       {
         name = "nixci";
@@ -131,7 +132,6 @@ let
         token_file = config.sops.secrets.gitlab_nixci_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/nixci";
         update_inputs = [ ];
-        probe_attr = null;
       }
       {
         name = "wallpi";
@@ -141,10 +141,9 @@ let
         token_file = config.sops.secrets.forge_wallpi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/wallpi";
         update_inputs = [ "nixpkgs" ];
-        probe_attr = "wallpi";
-        # Cut over 2026-08-21 (ADR-0078, the lane's first consumer): buildpi
-        # builds this rev, the box downloads — the press neither probes nor
-        # holds. probe_attr stays for documentation; the lane wins.
+        # Cut over 2026-08-21 (ADR-0078, the lane's first consumer). Release-proven
+        # 2026-08-22 03:04Z: landed nixpkgs 5880666 — the rev the probe HELD on —
+        # without compiling a thing.
         lane = "prebuilt";
       }
       {
@@ -155,14 +154,11 @@ let
         token_file = config.sops.secrets.gitlab_forgepi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/forgepi";
         update_inputs = [ "nixpkgs" ];
-        probe_attr = "forgepi";
+        # Cut over 2026-08-22 (ADR-0078, the last on-box Pi — the alignment probe
+        # and its PI_SUBSTITUTERS/PI_TRUSTED_KEYS machinery retired with this flip).
+        lane = "prebuilt";
       }
     ];
-    # The probe's substituter set = what the Pi itself resolves against: the vendor
-    # cachix (each Pi flake's nixConfig, key verbatim) + harmonia (ADR-0060; msa2's
-    # store served whole, so a probe run here upper-bounds what the Pi would build).
-    PI_SUBSTITUTERS = "https://nixos-raspberrypi.cachix.org http://nixcache.manamesh.org:5000";
-    PI_TRUSTED_KEYS = "nixos-raspberrypi.cachix.org-1:4iMO9LXa8BqhU+Rpg6LQKiGa2lsNh/j2oiYLNOQ5sPI= nixcache.manamesh.org-1:vLemMlmb/7Bq7oP6Tzwih/gS1xc2yPQwPWNheh8Qfp4=";
     # Point 6's estate-wide deploy-pull poke (zero capability; ADR-0049 lane).
     DEPLOY_POKE_TOPIC = "https://ntfy.manamesh.org/manamesh-deploy";
   };
