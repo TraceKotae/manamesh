@@ -27,7 +27,7 @@ The sequence this implements, in the task file's easy words:
                      gate. The REBOOT half is deliberately not built ([[boot-counting]]).
     5.2  stop pods   everything but the hub and ntfy (the wall + the pager stay up)
     5.3  ntfy        kopia-backup-ntfy: stop -> snapshot -> its own trap restarts it
-    5.4  backup all  every other kopia job, 1-min stagger, WAIT for all
+    5.4  backup all  every other kopia job, 20-s stagger, WAIT for all
     5.5  forgepi     no wave — same lane as 5.1; its switch restarts the forge mid-ladder,
                      priced in (hosts need the forge again only at the resume tail)
     5.6  nas         reboot -> back on the staged generation, pool ONLINE
@@ -127,7 +127,10 @@ BACKUP_POLL_S, BACKUP_MAX_S = 30, 90 * 60
 WAVE_POLL_S, WAVE_MAX_S = 15, 20 * 60
 RESUME_FINALIZE_MAX_S = 25 * 60
 RESUME_PODS_MAX_S = 20 * 60
-RESUME_GATUS_MAX_S = 30 * 60
+# 60 min, not 30: the first six-repo round (2026-08-22) proved a Pi's lane
+# landing can keep watchpi's API in IncompleteRead territory for the length of
+# a closure download — the estate was green, the press just could not read it.
+RESUME_GATUS_MAX_S = 60 * 60
 
 _state = {"schema": "update-press/v1", "started": None, "updated": None,
           "point": None, "points": {}, "verdict": None, "detail": "", "mr": None,
@@ -782,7 +785,12 @@ def resolve_siblings() -> list:
                 "prebuilt lane (ADR-0078): buildpi builds this rev, the box "
                 "downloads when harmonia serves it — no probe, no hold")
         else:
-            repo["outcome"], repo["detail"] = "ready", "plain lane (x86_64, Hydra-cached)"
+            # Generic on purpose: plain siblings differ (nixci x86/Hydra, buildpi
+            # aarch64/on-box) — the per-repo truth lives in mr_note (the MR body);
+            # a hardcoded arch claim here was measured wrong on buildpi's first
+            # press (2026-08-22 receipt).
+            repo["outcome"], repo["detail"] = "ready", (
+                "plain lane — this repo's own gate and self-update land it")
         _state["siblings"][name] = {"outcome": repo["outcome"],
                                     "detail": repo["detail"]}
         write_state("2-resolve", "%s: %s — %s" % (name, repo["outcome"], repo["detail"]))
@@ -1124,16 +1132,17 @@ def ntfy_backup():
 
 
 def backup_all():
-    """5.4: every other kopia job — one start per minute (Daniel: overlap fine),
-    then WAIT for all; any failure reds the run with the job named."""
+    """5.4: every other kopia job — one start per 20 s (Daniel: overlap fine;
+    1 min -> 20 s 2026-08-22), then WAIT for all; any failure reds the run with
+    the job named."""
     units = ["kopia-backup-%s.service" % j for j in BACKUP_JOBS]
     for i, u in enumerate(units):
-        write_state("5.4-backup-all", "starting %s (%d/%d, 1-min stagger)"
+        write_state("5.4-backup-all", "starting %s (%d/%d, 20-s stagger)"
                     % (u, i + 1, len(units)))
         if _sctl("start", "--no-block", u).returncode != 0:
             red("5.4-backup-all", "could not enqueue %s" % u)
         if i < len(units) - 1:
-            time.sleep(60)
+            time.sleep(20)
     deadline = time.monotonic() + BACKUP_MAX_S
     while time.monotonic() < deadline:
         running = [u for u in units

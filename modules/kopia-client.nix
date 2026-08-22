@@ -93,6 +93,17 @@ in {
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        # The press's reboot wave restarts nas (5.6) and kopia (5.7) back to
+        # back, so a freshly-booted client retries against a server that is
+        # itself going down — the in-script 6×10 s window loses that race every
+        # round (measured 2026-08-22, first six-repo round). Unit-level patience
+        # turns it into a bounded delay: retry every 2 min for up to 30 min.
+        Restart = "on-failure";
+        RestartSec = "2min";
+      };
+      unitConfig = {
+        StartLimitIntervalSec = 1800;
+        StartLimitBurst = 15;
       };
       script = ''
         set -uo pipefail
