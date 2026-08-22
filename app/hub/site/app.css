@@ -956,9 +956,11 @@ body { overscroll-behavior-y: contain; }
    Quiet by design: it is read once, when someone asks "is this thing current?".
    Its VALUE is that the two halves can disagree — that comparison is the detector,
    and `stale` is what a viewer three metres away is meant to catch. */
-.build { margin: 2px 18px 4px; text-align: right; font-family: var(--legend);
-         font-weight: 600; font-size: 10px; letter-spacing: .14em;
-         text-transform: uppercase; color: var(--dim); }
+/* flex: 0 0 auto so it is a LINE at the foot of the column and never a stretched
+   plate — every other direct child of `.panel` carries the same. */
+.build { flex: 0 0 auto; margin: 2px 4px 0; text-align: right;
+         font-family: var(--legend); font-weight: 600; font-size: 10px;
+         letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
 .build.stale { color: var(--warn); }
 
 /* ── motion, for the sections added above ─────────────────────────────────────

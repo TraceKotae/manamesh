@@ -422,6 +422,11 @@ const TIMERS = {
   "acme-renew-manamesh.org.timer": {},
 };
 
+// The suffix rule behind the `acme-renew shape` fix in jobRows(). Deliberately does
+// NOT include `-fetch`: pibuilder-fetch pulls whole closures onto msa2 and is real
+// load, which is exactly the kind of unit that must keep surfacing.
+const PLUMBING_SUFFIX = /-(stats|reporter|verify|watch|probe)\.timer$/;
+
 // A kestra trigger joins the queue at hourly-or-rarer cadence (Daniel
 // 2026-08-04: "everything thats 60min+ gets a row" — taskmesh-sync entered
 // running-now unannounced under the old sub-DAILY rule). An hour is an event;
@@ -480,6 +485,16 @@ function jobRows(d) {
     if (t.unit.startsWith("kopia-backup-")) continue;
     const k = TIMERS[t.unit];
     if (k && !k.major) continue; // known-routine plumbing: renders nowhere
+    // ⭐ The "acme-renew shape", fixed as a CLASS instead of a fourth map entry. Three
+    // separate comments in the table above record the same incident: a collector lands,
+    // nobody adds it to TIMERS, and it self-surfaces amber on the wall. A unit whose
+    // name ENDS in one of these is a collector, a reporter or a checker by
+    // construction — plumbing, and in several cases plumbing that feeds this very
+    // panel. An explicit TIMERS entry still wins either way, so a suffix-matching unit
+    // that turns out to be heavy can be promoted by name.
+    // Caught on the wall the day the relayout landed: meshcanary-reporter and
+    // gitlab-runner-verify were both sitting amber in `expected load`.
+    if (!k && PLUMBING_SUFFIX.test(t.unit)) continue;
     const row = { label: k ? k.label : t.unit.replace(/\.timer$/, ""),
       impact: k?.impact ?? "", raw: !k };
     if (t.running) running.push(row);
@@ -507,6 +522,16 @@ function jobRows(d) {
 }
 
 const dayOf = (s) => new Date(s * 1000).toLocaleDateString("en-GB", { timeZone: TZ });
+
+// What a daybreak separator says. "tomorrow" only when it IS tomorrow; otherwise the
+// weekday, so a second turn or a stale epoch names itself instead of lying.
+function dayLabel(epoch) {
+  const now = Date.now() / 1000;
+  if (dayOf(epoch) === dayOf(now + 86400)) return "tomorrow";
+  if (dayOf(epoch) === dayOf(now)) return "today";
+  return new Date(epoch * 1000)
+    .toLocaleDateString("en-GB", { weekday: "long", timeZone: TZ });
+}
 
 
 // --- the in-flight zone: one segmented STRIP per live pipeline, plus the landing.
@@ -1568,7 +1593,13 @@ function renderNextPane(queue) {
     // Even a one-hour window crosses midnight (23:30 backups at 00:05), and "00:05"
     // under "23:30" reads as rows out of order. The daybreak is a keyed row of its
     // own: a separator that rides inside a sibling cannot be reconciled.
-    if (d2 !== day) rows.push({ key: `brk|${d2}`, daybreak: "tomorrow" });
+    //
+    // The label NAMES the day rather than saying "tomorrow" unconditionally. The old
+    // hardcode was right in the only case the live wall produces — one turn, forward —
+    // and wrong in every other: a queue spanning two turns printed "tomorrow" twice,
+    // and a row whose epoch had fallen into the past printed "tomorrow" for yesterday.
+    // Caught in the `idle` fixture, whose timer epochs are stale by construction.
+    if (d2 !== day) rows.push({ key: `brk|${d2}`, daybreak: dayLabel(r.at) });
     day = d2;
     rows.push({ key: `${r.at}|${r.label}`, ...r });
   }

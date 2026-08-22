@@ -232,15 +232,19 @@
       <div class="joblist" id="nextlist"></div>
     </section>
 
-  </div>
+    <!-- The build marker, and it belongs INSIDE the panel — `.shell` is a flex row, so
+         a <p> left as a sibling of `.panel` became a full-height COLUMN down the right
+         of the wall, ~230 px wide, squeezing everything else (2026-08-23; it was in
+         every screenshot as a dark strip and read as padding until Daniel saw the real
+         thing). The foot of the column is where it belongs anyway.
 
-  <!-- The build marker. Quiet, read once, and it is a DETECTOR rather than a caption:
-       the estate half is /api/host's `deploy.applied`, the page half is the flake rev
-       substituted at build time, and the two disagreeing past a few minutes means the
-       wall is running something the estate has moved on from. Measured cost of not
-       having it (2026-08-22): answering "did the wall pick up the deploy?" took an SSH
-       into the pod's access log. -->
-  <p class="build" id="build"></p>
+         Quiet, read once, and a DETECTOR rather than a caption: `estate` is the rev
+         msa2 has applied, `page` is a hash of the three files this page is made of.
+         Measured cost of not having it: answering "did the wall pick up the deploy?"
+         took an SSH into the pod's access log. -->
+    <p class="build" id="build"></p>
+
+  </div>
 
   <script src="app.js"></script>
 </body>
