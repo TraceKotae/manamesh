@@ -153,6 +153,14 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   `masked` says nothing about a value a length-comparison would have caught without
   leaking. When a credential or capability MOVES, the proof belongs BETWEEN the create
   and the delete: create, prove with a real run, only then remove the old one.
+- **A declared watcher row and its pusher run on three clocks: the merge, the
+  watcher's config reload, and the first push.** A verdict pushed into the gap
+  between merge and reload vanishes *successfully* — fail-open pushers swallow the
+  404 by design, so exit 0 proves delivery to nobody. "Land the row with the pusher"
+  therefore also means: fire the pusher only after the row is LIVE on the watcher,
+  and prove the pair by reading the row back, never by the push's exit code (the
+  gc-rows landing: three first pushes fell into that gap; only the box that fired
+  last proved the config had loaded).
 
 ## Sessions & the task queue
 
