@@ -1473,6 +1473,8 @@ def _self_test():
                        "ValueError: boom\n"), "unhandled: ValueError: boom")
     check("crash: empty traceback still names the exit",
           crash_detail(""), "unhandled: unknown")
+    check("crash: a crashed run does not re-scream through resume",
+          resume_action({"point": "CRASH", "verdict": "red"}), "noop")
     check("lane: a stale probe-era field changes nothing",
           sibling_lane({"probe_attr": "forgepi"}), "plain")
 
@@ -1626,11 +1628,11 @@ def _self_test():
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
     if fails:
-        print("update-press self-test: FAILED %d of 54" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 55" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 54/54 — title parsing, error-body surfacing, "
+    print("update-press self-test: 55/55 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
           "status parsing, staged verdicts, resume routing, path-ruled picker "
@@ -1657,7 +1659,12 @@ def main():
     except Exception:
         tb = traceback.format_exc()
         try:
-            write_state("CRASH", crash_detail(tb))
+            # verdict="red" is load-bearing, not decoration: the press unit's own
+            # failure is this crash's voice. A verdict-less CRASH state would make
+            # the resume unit scream "died" a SECOND time — into whatever converge
+            # restarts it next, failing that activation and quarantining an
+            # unrelated rev (measured 2026-08-22 10:20Z, rev 718cf3e8).
+            write_state("CRASH", crash_detail(tb), verdict="red")
         except Exception:
             pass
         print(tb, file=sys.stderr)
