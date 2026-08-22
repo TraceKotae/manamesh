@@ -51,16 +51,6 @@ in
       [ "''${pct:-0}" -ge 90 ] && err="''${err}root-disk-''${pct}pct,"
       nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l)
       [ "''${nf:-0}" -gt 0 ] && err="''${err}''${nf}-failed-units,"
-      # Lane-1 containers (ADR-0080): a container@ unit stays ACTIVE while units INSIDE
-      # it fail — the host's failed-count above cannot see them, so ask each running
-      # machine. Best-effort per the ⭐⭐ rule: an empty machine list, a mid-restart
-      # container, or a machinectl error must not kill the push (every substitution
-      # guarded; machinectl's first column is the machine name).
-      machines=$(machinectl list --no-legend --plain 2>/dev/null | cut -d' ' -f1) || machines=""
-      for m in $machines; do
-        cf=$(systemctl -M "$m" list-units --state=failed --no-legend --plain --no-pager 2>/dev/null | wc -l) || cf=0
-        [ "''${cf:-0}" -gt 0 ] && err="''${err}''${m}-inner-''${cf}-failed,"
-      done
       mountpoint -q /tank || err="''${err}tank-not-mounted,"
       if [ -z "$err" ]; then ok=true; else ok=false; fi
       # Best-effort: a FAILED push (curl error / Pi unreachable) is itself caught by Gatus's

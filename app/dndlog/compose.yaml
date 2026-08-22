@@ -1,0 +1,50 @@
+# app/dndlog — the PLAYER-facing campaign-sites pod (Phase 8 item 2, P4).
+# hello-class H2S: NetBird sidecar + a separate nginx terminating the in-house
+# *.manamesh.org wildcard on :443 (ADR-0016/0006). Serves /var/lib/sites/dndlog
+# READ-ONLY — the recording pipeline's publish job (manamesh-pipeline runner,
+# rw mount) writes Quartz builds + the landing page there, so CONTENT UPDATES
+# NEVER TOUCH THIS POD: no deploy, no restart, nginx just serves new files.
+#
+# Upstream nginx:alpine by digest (hello's pin) — not pipeline-built, no 2-PR
+# cadence (ADR-0025 covers custom images only). Inbound is acc_dndlog ->
+# scar_dndlog:443 (netbird/policies.tf); the pod consumes nothing over the mesh.
+
+services:
+  sidecar:
+    # Same digest as the hello/nextcloud/whisper sidecars (ADR-0010).
+    image: netbirdio/netbird:0.77.0@sha256:fcf1d37d1a9b8c65e2968193d8762896750cfb4e81b04862b1b464f4eede3b9e
+    container_name: dndlog-sidecar
+    hostname: dndlog                     # peer name in the mesh
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:?set via sops template dndlog-nb.env}
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io}
+      NB_HOSTNAME: dndlog
+      NB_LOG_LEVEL: ${NB_LOG_LEVEL:-info}
+    cap_add:
+      - NET_ADMIN                        # kernel-mode WG: netstack can't serve a netns sibling (ADR-0003)
+    devices:
+      - /dev/net/tun
+    sysctls:
+      net.ipv4.conf.all.src_valid_mark: "1"
+    volumes:
+      - nb-state:/var/lib/netbird        # persist peer identity across down/up
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752
+    container_name: dndlog-nginx
+    network_mode: "service:sidecar"      # one mesh identity for the pod
+    depends_on:
+      - sidecar
+    volumes:
+      - ./config/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # The published sites: landing at /, Quartz under /<slug>/. RO is the
+      # boundary — only the pipeline lane writes here.
+      - /var/lib/sites/dndlog:/usr/share/nginx/html:ro
+      # The in-house *.manamesh.org wildcard from msa2's host ACME store (ADR-0006).
+      - /var/lib/acme/manamesh.org:/etc/tls:ro
+    restart: unless-stopped
+    # No ports: — mesh-only inbound (ADR-0016).
+
+volumes:
+  nb-state:

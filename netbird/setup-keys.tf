@@ -432,11 +432,10 @@ resource "netbird_setup_key" "exit" {
   ]
 }
 
-# dndlog + vault — Phase 8 item 2, P4: the two static sites. Persistent peers so the
-# dndlog./vault.manamesh.org A-records (cycle B) stay stable. Both keys are one-off and
-# SPENT — they exist only as the record of the enrollment. dndlog's peer carried its
-# identity into the lane-1 nspawn container (ADR-0080; sops copy deleted with the pod);
-# vault is still a pod, its key in sops app/vault/secrets.yaml.
+# dndlog + vault — Phase 8 item 2, P4: the two static-site pods (hello-class H2S — nginx +
+# wildcard + RO bind of /var/lib/sites/<site>; upstream nginx:alpine, NOT pipeline-built).
+# Persistent peers so the dndlog./vault.manamesh.org A-records (cycle B) stay stable.
+# Source-of-truth for NB_SETUP_KEY -> sops app/dndlog/secrets.yaml, app/vault/secrets.yaml.
 resource "netbird_setup_key" "dndlog" {
   name           = "scar-dndlog"
   type           = "one-off"

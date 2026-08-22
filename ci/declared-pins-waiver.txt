@@ -12,6 +12,7 @@
 app/claude/compose.yaml
 app/claude-usage/compose.yaml
 app/craig/compose.yaml
+app/dndlog/compose.yaml
 app/dnd-worker/compose.yaml
 app/exit/compose.yaml
 app/factorio/compose.yaml
