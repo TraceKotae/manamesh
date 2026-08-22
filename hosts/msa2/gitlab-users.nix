@@ -105,22 +105,18 @@ let
         { project = "campaigns/descent-into-avernus"; access = "developer"; }
       ];
     };
-    # renovate — the forge pair's bot (manamesh ADR-0071): opens the press-fired lane's
-    # MRs on manamesh/forgepi + manamesh/nixci and MERGES the automerge classes (lock
-    # maintenance, gate-image bumps) via merge-when-pipeline-succeeds. MAINTAINER on
-    # exactly the two pair projects, PROJECT-level — the deliberate contrast to the
-    # forge's renovate bot (Developer, cannot merge): there the train is the merge
-    # authority, here green-gate automerge IS the design, and merging protected `main`
-    # is a Maintainer act. Non-admin, locked down (no `unrestricted`). Its PAT is
-    # root-minted (app/gitlab/README.md's short-lived-PAT recipe, run FOR this user)
-    # and lives as masked CI/CD variables on manamesh/forgepi — never in git, never in
-    # sops (the CI job that consumes it cannot decrypt sops). The welcome mail goes to
-    # a dead mailbox by design: the account is never logged into, only impersonated.
+    # renovate — the forge pair's RETIRED bot (ADR-0071 lane; retired 2026-08-18 with
+    # the train, ADR-0073). enabled=false => state:blocked, this module's designed
+    # kill switch: the account and its authored MRs stay for history, its PAT
+    # (`renovate-pair-lane`, id 40) is revoked and the CI-variable copies on
+    # manamesh/forgepi are deleted — [[update-one-press]]'s remnant sweep, 2026-08-22
+    # (app/gitlab/README.md's DB-side table holds the receipts). Deletion stays a
+    # deliberate human act; the dormant memberships are harmless on a blocked account.
     renovate = {
       name = "Renovate (forge pair)";
       email = "renovate-bot@manamesh.org";
       admin = false;
-      enabled = true;
+      enabled = false; # blocked — retired identity, kept for MR-history attribution
       memberships = [
         { project = "manamesh/forgepi"; access = "maintainer"; }
         { project = "manamesh/nixci"; access = "maintainer"; }

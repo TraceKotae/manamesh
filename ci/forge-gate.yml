@@ -59,12 +59,10 @@
 #     a protected ref. It is a project-1 Developer token whose whole power is writing a
 #     note, and the job that uses it is allow_failure.
 #
-# ⚠ Two CI/CD variables REMAIN SET on this project with NO consumer in this file:
-# RENOVATE_TOKEN and RENOVATE_GITHUB_COM_TOKEN (masked+protected). Their jobs — the
-# `renovate` and `flake-lock` press lanes — were retired 2026-08-18 with the update
-# train (ADR-0073; docs/tasks/retire-renovate-and-train.md). Kept deliberately: the
-# one-press update job inherits or deletes the propose-only identity
-# (docs/tasks/update-one-press.md). Do not read their presence as a live lane.
+# (The retired press lanes' RENOVATE_TOKEN / RENOVATE_GITHUB_COM_TOKEN variables —
+# they actually lived at GROUP level on `architecture` — were deleted 2026-08-22,
+# [[update-one-press]]'s remnant sweep. IMAGE_IDENT_TOKEN is the project's only
+# variable again.)
 
 workflow:
   rules:

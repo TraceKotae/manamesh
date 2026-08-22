@@ -114,9 +114,6 @@ wait, no alignment hold.
 - **Pi vendor (nixos-raspberrypi) + sops-nix bumps** wait on the reboot-symmetry
   tree (the Kernels section above): nobody bumps kernels by hand, so the vendor
   input holds until [[pi-reboot-round]] lets the press move it unattended.
-- The forge CI variables `RENOVATE_TOKEN` / `RENOVATE_GITHUB_COM_TOKEN` and the
-  retired bot identities stay live but unconsumed until [[update-one-press]]'s
-  remnant sweep deletes them — do not read their presence as a live lane.
 
 ## During a press — reading the board (measured 2026-08-20/21, Daniel's option-4 call)
 
