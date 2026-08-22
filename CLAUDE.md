@@ -153,6 +153,14 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   `masked` says nothing about a value a length-comparison would have caught without
   leaking. When a credential or capability MOVES, the proof belongs BETWEEN the create
   and the delete: create, prove with a real run, only then remove the old one.
+- **A config knob's unit-restart footprint is part of its blast radius.** A
+  harmless-looking option can restart the interface manager (`networking.nat` →
+  dhcpcd), and dhcpcd's stop deletes the default route — on a remote box that is
+  self-inflicted lockout of host AND every sidecar riding its WAN (measured:
+  msa2, 2026-08-22, ~75 min dark). Before a live switch lands host-networking
+  config remotely, read `switch-to-configuration dry-activate`'s would-restart
+  list; dhcpcd or udevd there means redesign (one subnet's NAT is an iptables
+  rule, not a networking.nat flip) or reboot-lane the change.
 - **A declared watcher row and its pusher run on three clocks: the merge, the
   watcher's config reload, and the first push.** A verdict pushed into the gap
   between merge and reload vanishes *successfully* — fail-open pushers swallow the
