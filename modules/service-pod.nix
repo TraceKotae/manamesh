@@ -38,7 +38,14 @@ let
           && (! lib.hasPrefix ".env" (baseNameOf path))
           # docs (README.md, …) are human-facing, never read by compose — exclude them so a
           # doc edit can't rehash the pod src and trigger a needless stack down/up.
-          && (! lib.hasSuffix ".md" (baseNameOf path));
+          && (! lib.hasSuffix ".md" (baseNameOf path))
+          # `tools/` is the same rule generalised (2026-08-23): a dev tool is BY
+          # DEFINITION never read by the running stack — app/hub/tools holds preview.py
+          # and glide-probe.py, both run from a checkout — so editing one should not
+          # bounce a live pod. Until now every preview.py tweak took the WALL down for
+          # a restart. Verified before generalising: app/hub is the only `app/*/tools`
+          # and no compose.yaml mounts or references such a path.
+          && !(type == "directory" && baseNameOf path == "tools");
       };
       composeFile = "${src}/compose.yaml";
 
