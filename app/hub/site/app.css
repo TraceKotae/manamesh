@@ -187,11 +187,7 @@ body {
 .tooth.newgroup { margin-left: 16px; }
 .tooth.down     { height: 15px; background: var(--alarm); }
 .tooth.unknown  { background: var(--rule); }
-.spineline { display: flex; align-items: center; gap: 10px; margin-top: 10px;
-             font-family: var(--legend); font-weight: 600; font-size: 11px;
-             letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
-.spineline::after { content: ""; flex: 1; height: 1px; background: var(--rule); order: 2; }
-.spineline .age { order: 3; }
+/* .spineline retired 2026-08-22: the grouped spine (.spinerow) replaced it. */
 /* A service being down is the loudest thing this panel ever has to say. */
 #spine-verdict.down { color: var(--alarm); font-size: 14px; letter-spacing: .14em; }
 
@@ -607,3 +603,383 @@ html.nocursor, html.nocursor * { cursor: none; }
   .cinote { display: none; }
   .ciname { font-size: 9px; letter-spacing: .08em; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   THE HOME PAGE'S ORDER (2026-08-22, [[hub-wall-layout]])
+
+   The laws above are unchanged. One is ADDED here:
+
+     order = importance. The wall is a TOUCHSCREEN, so the panel is not a fixed
+             1080 frame to fit things into — it is a column read top-down, and
+             anything past the fold is one swipe away. Nothing folds, nothing
+             sheds, nothing is counted-and-dropped. (An earlier pass had a height
+             budget that measured `panel.scrollHeight > panel.clientHeight`, which
+             can never drop below equality once the shelf is pinned — so one
+             sub-pixel read as "over" forever and it shed four of five work lanes.
+             Ordering replaces the whole mechanism.)
+
+   AND ONE THING THAT NEVER MOVES: the band and the spine are a FIXED instrument,
+   one size, always the first two things on the page. An earlier pass had the band
+   contract when work appeared, which made the panel's most-read element
+   positionally dynamic — worse than the swipe it saved.
+
+   ⭐ SCOPING: agenda.html, games.html and status.html share `.band`, `.panel`,
+   `.now`, `.minute`, `.clock`, `.dial*` and `.spine` with this page. Every rule
+   below that touches one of those is prefixed `.home` (index.html's body carries
+   it) so the three framed pages cannot regress. New class names unique to the
+   home column — `.pane`, `.zone`, `.work`, `.shelf`, `.pressband` — need no
+   prefix and do not carry one.
+   ══════════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Plates read as milled parts sitting ON the backplate. app.css states that
+     metaphor and spends a 1px inset highlight on it, so at three metres the cards
+     and the ground are one flat field. A cast shadow finishes it, and costs no hue. */
+  --lift: 0 14px 30px -18px rgba(0, 0, 0, .95);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, .045), inset 0 -1px 0 rgba(0, 0, 0, .45);
+
+  /* One size. There is no busy variant, on purpose — see the head law above.
+     Sized so the clock and all NINE rings share ONE row at 1920: measured, not
+     guessed — "22:13" at 168px is ~450px wide, which wrapped the clock onto a row
+     of its own and made the fixed head half the screen. */
+  --dialsize: 122px;
+  --clock: 140px;
+  --bandpad: 24px;
+  --rowpad: 12px;
+
+  /* The motion vocabulary, named once instead of hand-rolled at four sites. */
+  --glide:  .9s cubic-bezier(.22, .68, .24, 1);   /* a reading moving to a new value */
+  --settle: .22s ease-out;                        /* a row entering, a value changing */
+  --fold:   .5s cubic-bezier(.22, .68, .24, 1);   /* the panel changing shape         */
+}
+
+/* The kiosk has no pointer and should have no scrollbar gutter — the next section
+   peeking above the fold is the affordance that says there is more. Deliberately
+   global: every hub page runs on the same pointerless screen. */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar { display: none; }
+body { overscroll-behavior-y: contain; }
+
+/* min-height, not height: the first screen is 1080 and the rest is a swipe. Nothing
+   stretches either — every plate is exactly as tall as its content, so an idle estate
+   shows BACKPLATE between them (the material) rather than boxes with nothing in them.
+   Stretching was the original sin: it turned "nothing to report" into empty rectangles. */
+.home .panel { gap: 12px; padding: 14px 18px 20px; min-height: 100vh; }
+.home .band, .home .spine, .zone, .pane, .shelf { flex: 0 0 auto; }
+.zone, .pane { background: var(--panel); border-radius: 14px;
+               box-shadow: var(--edge), var(--lift); }
+.home .band, .home .spine { box-shadow: var(--edge), var(--lift); }
+
+/* ── the band ─────────────────────────────────────────────────────────────── */
+.home .band { padding: var(--bandpad) 24px calc(var(--bandpad) - 8px);
+              gap: 26px; align-items: flex-start; flex-wrap: wrap; }
+.home .clock { font-size: var(--clock); }
+/* The dial is exactly its ring wide. Without this the figcaption sizes to its own
+   content and `max-width: 100%` on the caption is circular — the column stays wide,
+   the set stays wide, and the clock keeps wrapping to a row of its own. */
+.home .dial { --size: var(--dialsize); width: var(--size); flex: 0 0 auto; }
+.home .dialsets { flex: 1 0 auto; flex-wrap: nowrap; gap: 34px; justify-content: flex-start; }
+.home .dials { gap: 18px; }
+/* The caption, not the ring, was setting the dial column's width: "msa2 root · 594 /
+   1832 GB" at nowrap is ~180px against a 130px ring, so the set widened until the
+   clock wrapped to a row of its own and the FIXED head grew by 200px. Let the caption
+   wrap to two lines instead — 26px is a far cheaper bill than a wrapped clock. */
+.home .dabs { max-width: 100%; text-align: center; line-height: 1.3; }
+.home .dial figcaption { min-height: 34px; width: 100%; }
+.home .now { flex: 0 0 auto; }
+
+/* The minute sweep leaves the clock's corner and becomes the band's foot rule:
+   full width, filling once a minute. Same 2px, same quiet colour, same law — it
+   just finally has the presence a proof-of-life deserves on a wall. The three
+   framed pages keep it in the clock's corner, which is why this is scoped. */
+.bandfoot { flex: 1 0 100%; margin-top: 4px; }
+.bandfoot .minute { margin: 0; }
+
+/* ── the spine ────────────────────────────────────────────────────────────────
+   61 unlabelled dashes are a texture. Eight engraved words make the same row a
+   map: which GROUP went red is legible before anyone reads the verdict. Group
+   widths are proportional to tooth counts, so every tooth stays the same size. */
+.home .spine { padding: 13px 24px 11px; }
+.spinerow { display: flex; align-items: flex-end; gap: 16px; }
+.spinegroups { flex: 1; display: flex; align-items: flex-end; gap: 14px; min-width: 0; }
+.sgroup { display: flex; flex-direction: column; gap: 7px; min-width: 56px; }
+.sgroup .teeth { gap: 4px; }
+.sglabel { font-family: var(--legend); font-weight: 600; font-size: 9px;
+           letter-spacing: .16em; text-transform: uppercase; color: var(--dim);
+           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sgroup.bad .sglabel { color: var(--alarm); }
+.spineverdict { flex: 0 0 auto; font-family: var(--legend); font-weight: 600;
+                font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+                color: var(--dim); white-space: nowrap; }
+.spineverdict.bad { color: var(--alarm); }
+.home .spine > .age { display: block; margin-top: 8px; }
+
+/* ── in flight: one lane per running thing ────────────────────────────────────
+   The pipe/bar device, applied to EVERY long-running job rather than to CI alone.
+   Label names the host first, because "which box" is half the question. The track
+   is either a segmented walk (stations: CI stages, a session's acts) or a single
+   bar (counted work: derivations, tracks, bytes) or a sweep (honest ignorance).
+   Bar family, never a ring: a full bar is a walk COMPLETE, which is good. */
+.zone { padding: 14px 22px 16px; display: flex; flex-direction: column; min-height: 0; }
+.zone .legend { margin-bottom: 14px; }
+.work { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+
+.wrow { display: grid; grid-template-columns: 250px 1fr; gap: 3px 18px;
+        grid-template-areas: "who track" "note track"; align-items: start; }
+.wwho { grid-area: who; display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+.whost { font-family: var(--legend); font-weight: 600; font-size: 13px;
+         letter-spacing: .14em; text-transform: uppercase; color: var(--dim);
+         flex: 0 0 auto; }
+.wjob { font-size: 15px; color: var(--ink-2); overflow: hidden;
+        text-overflow: ellipsis; white-space: nowrap; }
+.wnote { grid-area: note; font-family: var(--mono); font-size: 12px; color: var(--dim);
+         overflow-wrap: break-word; min-width: 0; }
+.wtrack { grid-area: track; min-width: 0; display: flex; gap: 10px; }
+
+/* the single bar: counted work with one number, no stations */
+.wbar { flex: 1 1 0; height: 30px; background: var(--well);
+        border: 1.2px solid var(--rule); border-radius: 5px; overflow: hidden; }
+.wbar > i { display: block; height: 100%; width: 0; background: var(--ink-2); }
+
+/* the segmented walk reuses .cistage / .cibody / .ciname above, verbatim */
+.wtrack .cistage { flex: 1 1 0; }
+.wrow.done .whost, .wrow.done .wjob { color: var(--dim); }
+.wrow.done .wnote { color: var(--ok-rest); }
+.wrow.done .wbar > i { background: var(--ok-rest); }
+.wrow.bad .whost, .wrow.bad .wjob, .wrow.bad .wnote { color: var(--alarm); }
+.wrow.bad .wbar { border-color: var(--alarm); }
+.wrow.bad .wbar > i { background: var(--alarm); width: 100% !important; }
+/* Queued is a FACT, not motion: the lane thins and nothing pulses. It used to draw
+   a full-height empty box, which made "nothing is happening here" the largest
+   element on the panel. */
+.wrow.queued .whost, .wrow.queued .wjob, .wrow.queued .wnote { color: var(--dim); }
+.wrow.queued .wbar { height: 10px; opacity: .6; }
+.wrow.queued .cibody { height: 10px; }
+.wrow.queued .ciname { display: none; }
+
+/* ── the deck: attention, waiting on you, expected load ───────────────────── */
+.pane { display: flex; flex-direction: column; padding: 14px 22px 16px; min-width: 0; }
+.pane .jobrow { padding: var(--rowpad) 0; }
+
+/* Work where the estate is not the bottleneck — you are. Open MRs are unfinished
+   items; a red press is a decision waiting. Same absence law. */
+.minelist { display: flex; flex-direction: column; }
+.minerow { display: grid; grid-template-columns: 62px 1fr auto; gap: 12px;
+           align-items: baseline; padding: var(--rowpad) 0; font-size: 14px;
+           border-bottom: 1px solid var(--rule); }
+.minerow:last-child { border-bottom: 0; }
+.mineref { font-family: var(--mono); font-size: 13px; color: var(--dim); }
+.minewhat { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap; }
+.minenote { font-family: var(--mono); font-size: 11px; color: var(--dim);
+            text-align: right; white-space: nowrap; }
+.minerow.bad .minewhat, .minerow.bad .minenote, .minerow.bad .mineref { color: var(--alarm); }
+.minerow.warn .minewhat, .minerow.warn .minenote { color: var(--warn); }
+
+/* The press button lives with the things that wait on a decision, not in the band. */
+.controls { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+.controls .facts { margin: 0; }
+
+/* ── the shelf: standing facts, one line each ─────────────────────────────────
+   A healthy subsystem is ONE LINE — name, reading, age, always present. That is
+   MORE visible than the old columns, where the cleanup rows fell below the 1080
+   fold the moment CI ran. What collapses is the DETAIL of a thing that is fine; a
+   subsystem in trouble grows in place and brings its detail with it.
+   Directly under the in-flight zone (Daniel, 2026-08-22), not at the foot of the
+   page: these are the standing readings you glance at right after seeing what is
+   running, so the two read together. */
+.shelf { display: flex; gap: 12px; }
+.chip { flex: 1 1 0; min-width: 0; background: var(--well); border-radius: 12px;
+        box-shadow: inset 0 0 0 1px var(--rule); padding: 11px 15px 12px;
+        display: flex; flex-direction: column; gap: 4px;
+        transition: flex-grow var(--fold), background var(--fold); }
+.chipname { font-family: var(--legend); font-weight: 600; font-size: 9px;
+            letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
+            display: flex; justify-content: space-between; gap: 8px; }
+.chipage { font-family: var(--mono); font-size: 10px; letter-spacing: 0;
+           text-transform: none; }
+/* The middle reading distance the panel lacked: the band reads at 3 m, the rows at
+   arm's length, and everything between used to be 14px. */
+.chipval { font-weight: 300; font-size: 24px; line-height: 1.05; letter-spacing: -.015em;
+           color: var(--ink); white-space: nowrap; overflow: hidden;
+           text-overflow: ellipsis; }
+.chipnote { font-family: var(--mono); font-size: 11px; color: var(--dim);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.warn { box-shadow: inset 0 0 0 1px var(--warn); }
+.chip.warn .chipname, .chip.warn .chipval { color: var(--warn); }
+.chip.bad { flex-grow: 3.2; background: var(--panel);
+            box-shadow: inset 0 0 0 1px var(--alarm); }
+.chip.bad .chipname, .chip.bad .chipval { color: var(--alarm); }
+/* An expanded chip may wrap, but not without bound: two lines is the room the shelf
+   has, and a third pushed the whole footer past the wall's 1080 fold. */
+.chip.bad .chipnote { color: var(--ink-2); white-space: normal; display: -webkit-box;
+                      -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.chip.stale .chipval { color: var(--dim); }
+
+/* ── the hot-and-empty reading ────────────────────────────────────────────────
+   If the human joins "cpu 96%" to "these jobs are running", then a hot dial over
+   an EMPTY board is the wall lying by omission. Say it instead: something is
+   eating the box that the wall does not know about. Also how a producer that
+   quietly stopped reporting becomes visible. */
+.blind { display: flex; align-items: center; gap: 12px; padding: 16px 4px;
+         font-family: var(--legend); font-weight: 600; font-size: 13px;
+         letter-spacing: .14em; text-transform: uppercase; color: var(--warn); }
+.blind::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+
+.empty { padding: var(--rowpad) 0; font-family: var(--legend); font-weight: 600;
+         font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+         color: var(--dim); }
+
+/* ── the press band ───────────────────────────────────────────────────────────
+   A recessed well inside the zone: the press is not a lane, it is an instrument
+   that takes the zone's head while it runs. Everything below spends SHAPE, never
+   hue — hue is still the alarm channel and a red run is the only thing here that
+   may take one. */
+.pressband { background: rgba(0, 0, 0, .18); border-radius: 10px; padding: 14px 16px 12px;
+             box-shadow: inset 0 0 0 1px var(--rule); margin-bottom: 14px; }
+
+.phead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 20px; }
+.pwhat { font-family: var(--legend); font-weight: 600; font-size: 11px;
+         letter-spacing: .22em; text-transform: uppercase; color: var(--dim); }
+/* The STATION is the headline, not the word "update" — at three metres the one
+   thing worth reading is where the run has got to. */
+.pstation { font-family: var(--legend); font-weight: 600; font-size: 30px;
+            letter-spacing: .01em; color: var(--ink); }
+.pelapsed { font-size: 20px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pmr { margin-left: auto; font-family: var(--legend); font-size: 12px;
+       letter-spacing: .1em; color: var(--dim); }
+
+/* ⭐ THE PROFILE. Cells share a baseline and differ in HEIGHT, so the ladder has a
+   silhouette: flat run-up, raised plateau where the estate is down, flat run-out.
+   stretch + justify-content:flex-end, NOT align-items:flex-end. Both bottom-align
+   the cells, but only this one gives every station the same box — which is what
+   puts the phase labels on ONE line. With flex-end each label rode its own cell's
+   top edge, so a label over a short cell sat lower than one over a tall cell. */
+.pladder { display: flex; align-items: stretch; gap: 4px; }
+.pstage { position: relative; flex: 1 1 0; min-width: 0; display: flex;
+          flex-direction: column; justify-content: flex-end; gap: 5px;
+          padding-top: 16px; }   /* reserved room for the phase label */
+.pbody { height: 24px; background: var(--well); border: 1.2px solid var(--rule);
+         border-radius: 3px; overflow: hidden; }
+.pstage.down .pbody { height: 46px; }
+.pbody i { display: block; height: 100%; width: 0; background: var(--live); }
+.pname { text-align: center; font-family: var(--legend); font-weight: 600;
+         font-size: 9px; letter-spacing: .06em; text-transform: uppercase;
+         color: var(--dim); white-space: nowrap; overflow: hidden;
+         text-overflow: ellipsis; }
+
+/* A phase break is a gap and a name — the spine's idiom, so two grouped rows of
+   cells on one page read the same way. attr() keeps it out of JS and out of an
+   inline style attribute, which the pod CSP would drop anyway. */
+.pstage.newphase { margin-left: 20px; }
+.pstage.newphase::before { content: attr(data-ph); position: absolute; top: 0;
+  left: 0; font-family: var(--legend); font-weight: 600; font-size: 9px;
+  letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
+  white-space: nowrap; }
+
+.pstage.done .pbody i { width: 100%; background: var(--ok-rest); }
+.pstage.on .pbody i { background: var(--ink-2); }
+.pstage.on .pname { color: var(--ink); }
+.pstage.bad .pbody { border-color: var(--alarm); }
+.pstage.bad .pbody i { width: 100%; background: var(--alarm); }
+.pstage.bad .pname { color: var(--alarm); }
+/* SKIPPED is a third state and it is not "done". A station that legitimately
+   no-opped (5.1-wallpi and 5.5-forgepi both did on 2026-08-22) is hatched, so
+   "nothing happened here" stops being something you can only learn from prose. */
+.pstage.skip .pbody { background: repeating-linear-gradient(115deg,
+  var(--well) 0 4px, var(--ink-2) 4px 6px); opacity: .5; }
+.pstage.skip .pname { font-style: italic; }
+/* An INTERLOPER — `deploy-poke-miss`, `ntfy-miss`: written into the run's points
+   without ever being a station. A mark on the neighbouring cell, never a cell. */
+.pstage.note::after { content: ""; position: absolute; top: -5px; left: 50%;
+  width: 4px; height: 4px; margin-left: -2px; border-radius: 50%;
+  background: var(--warn); }
+
+.pkey { margin: 10px 0 0; font-family: var(--legend); font-weight: 600; font-size: 9px;
+        letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+
+/* now / next. The engraved cells carry what is next STRUCTURALLY; eighteen station
+   names are not legible from the sofa, so the words are the same fact at reading
+   distance. Both, not either. */
+.psay { display: grid; grid-template-columns: 54px 1fr; gap: 4px 14px; margin: 14px 0 0; }
+.psay dt { font-family: var(--legend); font-weight: 600; font-size: 10px;
+           letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
+           line-height: 1.7; }
+.psay dd { margin: 0; font-size: 15px; color: var(--ink-2); }
+.psay dd:last-of-type { color: var(--dim); }
+
+/* ── the tail: the Pi lane, which outlives the ladder ─────────────────────────
+   Sibling MRs merge at 4-siblings and then converge on their own clocks. These
+   boxes are still working long after 6-done, which is why 6-done alone is a lie
+   about the estate. Parallel, not sequential — so five small bars, NOT a pipe:
+   a pipe would claim an order these do not have. */
+.ptail { margin-top: 16px; border-top: 1px solid var(--rule); padding-top: 12px; }
+.ptailname { font-family: var(--legend); font-weight: 600; font-size: 10px;
+             letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
+.ptailnote { margin-left: 10px; letter-spacing: .1em; }
+.ptailrow { display: flex; gap: 10px; margin-top: 9px; }
+.pbox { flex: 1 1 0; min-width: 0; }
+/* Name and state sit TOGETHER at the box's left edge. space-between pushed them to
+   opposite ends of a 280px box, which put one box's state hard against the next
+   box's name and made five labelled bars read as one run-on line. */
+.pboxname { display: flex; align-items: baseline; gap: 8px; font-size: 12px;
+            color: var(--ink-2); margin-bottom: 4px; }
+.pboxstate { color: var(--dim); min-width: 0; overflow: hidden;
+             text-overflow: ellipsis; white-space: nowrap; }
+.pboxbar { height: 8px; background: var(--well); border: 1.2px solid var(--rule);
+           border-radius: 3px; overflow: hidden; }
+.pboxbar i { display: block; height: 100%; width: 0; background: var(--ink-2); }
+.pbox.done .pboxbar i { width: 100%; background: var(--ok-rest); }
+.pbox.done .pboxname { color: var(--dim); }
+.pbox.bad .pboxbar { border-color: var(--alarm); }
+.pbox.bad .pboxbar i { width: 100%; background: var(--alarm); }
+.pbox.bad .pboxname, .pbox.bad .pboxstate { color: var(--alarm); }
+
+/* ── the blind window ─────────────────────────────────────────────────────────
+   At 5.8-reboot msa2 goes down, and the hub pod runs ON msa2 — so the wall loses
+   everything, not just one feed, at the biggest moment of the biggest job. The
+   calm face is TIME-BOXED: the elapsed counter is always on screen, and past the
+   bound this whole band escalates to the real dead-pod face with the number
+   attached. An expected absence that could swallow a genuine msa2 death would be
+   strictly worse than today, so the box is short and it is visible.
+   `away`, not `blind`: renderWork OWNS `.blind` inside this same zone and removes
+   any it finds when the hot-and-empty read clears. */
+.pressband.away .pladder { opacity: .4; }
+.pblind { display: flex; align-items: center; gap: 12px; margin: 14px 0 0;
+          font-family: var(--legend); font-weight: 600; font-size: 13px;
+          letter-spacing: .12em; text-transform: uppercase; color: var(--warn); }
+.pblind::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.pressband.overdue .pblind { color: var(--alarm); }
+.pressband.overdue .pbody, .pressband.overdue .pboxbar { border-color: var(--alarm); }
+
+/* ── the build marker ─────────────────────────────────────────────────────────
+   Quiet by design: it is read once, when someone asks "is this thing current?".
+   Its VALUE is that the two halves can disagree — that comparison is the detector,
+   and `stale` is what a viewer three metres away is meant to catch. */
+.build { margin: 2px 18px 4px; text-align: right; font-family: var(--legend);
+         font-weight: 600; font-size: 10px; letter-spacing: .14em;
+         text-transform: uppercase; color: var(--dim); }
+.build.stale { color: var(--warn); }
+
+/* ── motion, for the sections added above ─────────────────────────────────────
+   Only activity moves, and only when the viewer allows it. Rows ENTER with a
+   settle rather than appearing, because a row that teleports is what made the old
+   page read as jumpy: it showed what changed, never that it changed. */
+@media (prefers-reduced-motion: no-preference) {
+  .wrow, .minerow, .jobrow, .chip { animation: settle var(--settle) both; }
+  .wrow.on .cibody i, .wrow.on .wbar > i { animation: segpulse 1.8s ease-in-out infinite; }
+  .wrow.indet .wbar > i { width: 26%; animation: sweep 2.4s ease-in-out infinite; }
+  .wtrack .cistage.on.indet .cibody i { width: 26%; animation: sweep 2.4s ease-in-out infinite; }
+  /* A station with no honest numerator sweeps rather than fills. Most of them have
+     none — which is the case FOR keeping a bar honest, and the case AGAINST the bar
+     being this panel's default progress shape. */
+  .pstage.on.indet .pbody i { width: 26%; animation: sweep 2.4s ease-in-out infinite; }
+  .pstage.on .pbody i, .pbox.on .pboxbar i { animation: segpulse 1.8s ease-in-out infinite; }
+  .pbox.on.indet .pboxbar i { width: 26%; animation: sweep 2.4s ease-in-out infinite; }
+  .pbody i, .pboxbar i { transition: width var(--glide); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wrow.indet .wbar > i, .wtrack .cistage.on.indet .cibody i { width: 100%; opacity: .5; }
+  .pstage.on.indet .pbody i, .pbox.on.indet .pboxbar i { width: 100%; opacity: .5; }
+}
+@keyframes settle { from { opacity: 0; transform: translateY(5px); } }

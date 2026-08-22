@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- app/hub/site — the estate home screen (ADR-0058 mold: vanilla, no build step).
      Static skeleton only; app.js builds the dials once and then patches values in
-     place on its poll cadences (host 10s / omada 30s / estate 60s), greying a card
+     place on its poll cadences (host 5s / omada 30s / estate 60s), greying a reading
      when its source staleness exceeds ~3x its cadence.
 
      Design language — "house instrument panel" (see README §design):
@@ -9,12 +9,29 @@
        hue    = severity only (ink -> warn >=70% -> alarm >=90% -> full+red >=100%)
        motion = activity (running jobs pulse, the minute bar sweeps); never hue
        spine  = one tooth per Gatus check; health is discrete, so it is not a ring
-     Built landscape-first for the wallpi 1080p panel, stacks on narrow screens.
+       order  = importance. ADDED 2026-08-22 with the wall redesign.
+
+     ⭐ TWO THINGS NEVER MOVE, and everything else is ordered under them.
+     The BAND and the SPINE are a fixed instrument — one size, always the first two
+     things on the page, never contracting when work appears (Daniel: "should be
+     static and always at the top"). A panel whose most-read element changes position
+     costs more than the space it saves.
+
+     Below them the page is a COLUMN read top-down, ordered by what the first look
+     wants: what is wrong and unattended -> what is running -> what merely stands ->
+     what waits on YOU -> what is coming. The wall is a touchscreen, so anything past
+     the 1080 fold is one swipe away: nothing folds, nothing sheds, nothing is
+     counted-and-dropped. An earlier pass had a height budget that quietly shed four
+     of five work lanes to fit, which is the failure this ordering replaces.
 
      ⭐ The always-on wall reloads itself when any file it is made of changes — app.js
      polls the ETags of `/`, `/app.js` and `/app.css`. It watched only `/` until
      2026-08-03, so a PR touching the script and not the markup silently never reached
-     the panel. (Editing this comment is also what breaks that deadlock once.) -->
+     the panel. (Editing this comment is also what breaks that deadlock once.)
+     MEASURED 2026-08-22: nginx serves these files with nix-store mtimes
+     (last-modified 1970-01-01T00:00:01), so the ETag reduces to "1-<hex size>" and
+     that reload trigger is really the file's BYTE COUNT. The build marker at the foot
+     of this page is the detector for the case that slips through. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -26,13 +43,15 @@
   <link rel="preload" href="fonts/plex-cond-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
 </head>
-<body class="shell">
+<body class="shell home">
   <div id="offline" class="offline hidden">hub unreachable — showing last known data</div>
 
   <!-- ═══ the rail: chrome, not an instrument ═══
        Duplicated verbatim into every page on purpose — ADR-0058 mold means no build
        step and no templating, and a static rail still draws if app.js dies, which an
-       injected one would not. Three files today (index/games/status); keep in step. -->
+       injected one would not. FOUR files (index/agenda/games/status); keep in step.
+       This comment and app/hub/README.md both said "three" until 2026-08-22; agenda
+       has been in the rail since it was built. -->
   <nav class="rail">
     <a class="railitem current" href="/" aria-current="page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
@@ -54,18 +73,27 @@
 
   <div class="panel">
 
-    <!-- ═══ the load band: what the estate is doing RIGHT NOW (the 3-metre read) ═══ -->
+    <!-- ═══ the band — saturation, at three metres. NEVER MOVES. ═══════════════
+         Nine rings on one row: the line (down · up · lan · ping · jitter) and msa2
+         (cpu · memory · temp · storage). Sized by measurement, not by eye — "22:13"
+         at 168px is ~450px wide, which wrapped the clock onto a row of its own and
+         doubled the head's height, so the clock is 140 and the rings 122.
+
+         ⭐ LAN is a ring because a 1 Gbit/s wire is a STATIC, REAL ceiling — unlike
+         the WAN pair, whose ceiling is a speedtest that can go stale under it.
+
+         The minute bar leaves the clock's corner and becomes the band's foot rule:
+         it is the panel's only always-moving part and therefore its proof of life,
+         which is worth the full width. -->
     <header class="band">
       <div class="now">
         <div class="clock" id="clock">--:--</div>
-        <!-- the one moving part, and the page's own proof of life: fills once a minute -->
-        <div class="minute" aria-hidden="true"><i id="minute-fill"></i></div>
         <div class="date" id="date">&nbsp;</div>
       </div>
 
       <div class="dialsets">
         <section class="dialset" id="set-internet">
-          <h2 class="setname">internet <span class="age" id="net-age"></span></h2>
+          <h2 class="setname">the line <span class="age" id="net-age"></span></h2>
           <div class="dials" id="dials-internet"></div>
         </section>
         <section class="dialset" id="set-msa2">
@@ -73,121 +101,146 @@
           <div class="dials" id="dials-msa2"></div>
         </section>
       </div>
+
+      <!-- The FLEET BAR belongs here — one bar per other box, its worst vital, so
+           "nixci is pinned while msa2 is idle" becomes readable. It is NOT built
+           yet and deliberately not stubbed: /api/host's `fleet` carries convergence
+           (applied/staged/quarantined), not saturation, and nothing on the estate
+           publishes cpu/mem/net for nas, kopia, nixci, buildpi or the Pis. That
+           producer is [[hub-host-vitals]], and the bar lands in the same change as
+           the numbers it draws — a strip showing the wrong quantity would be worse
+           than an absent one. -->
+      <div class="bandfoot">
+        <div class="minute" aria-hidden="true"><i id="minute-fill"></i></div>
+      </div>
     </header>
 
-    <!-- ═══ the spine: one tooth per Gatus check, gapped by group ═══ -->
+    <!-- ═══ the spine — one tooth per Gatus check, gapped and named by group ═══
+         NEVER MOVES. Health is discrete, so it is teeth and not a ring. A failure
+         grows its tooth and its group names itself, which is what makes 61 checks
+         readable as eight things from the sofa. -->
     <section class="spine" id="spine">
-      <div class="teeth" id="teeth"></div>
-      <p class="spineline">
-        <span id="spine-verdict">waiting for gatus</span>
-        <span class="age" id="estate-age"></span>
-      </p>
+      <div class="spinerow">
+        <div class="spinegroups" id="spinegroups"></div>
+        <span class="spineverdict" id="spine-verdict">waiting for gatus</span>
+      </div>
+      <span class="age" id="estate-age"></span>
     </section>
 
-    <!-- ═══ in flight: one strip per live pipeline, plus the landing ═══
-         Second reimagination of 2026-08-11 (Daniel: "Im happy for a full redesign
-         or a departure from the 'train' aesthetic"). The zone is MOTION: present
-         while anything runs or a fault demands it, one engraved line for a landed
-         change's 10-minute lap, display:none when idle — the ledger card holds the
-         resting facts and the staleness home.
+    <!-- ═══ attention — wrong, and nobody is on it ═════════════════════════════
+         FIRST under the head, because it is the only section that means something
+         is broken. Restored after the first redesign pass dropped it.
 
-         EVERY live pipeline draws as a full-width strip of stage cells, built by
-         app.js as persistent keyed DOM (rebuilding per poll on detached nodes made
-         the browser skip width transitions and every bar spawned at its glide
-         target). The gate runs one job per stage (ci/forge-gate.yml, serialized
-         cheapest-first 2026-08-11), so its cells ARE the gates. Queued pipelines
-         draw quiet in place — waiting on nixci's serial slots is a fact worth
-         seeing, not motion. The LANDING is its own strip (gate ✓ · estate · soak):
-         pull and apply are sub-poll events on the poke lane, so estate is a binary
-         cell and only the soak fills. -->
-    <section class="card forge hidden" id="card-forge">
-      <h2 class="legend">in flight
-        <span class="ledger" id="forge-line"></span>
+         ⭐ The row that earns this section is `feeds` — hoststats' own `degraded`
+         notes ("ci stats stale (collector dead?)"). Without it a dead collector
+         empties the in-flight zone, and under the absence law an empty zone reads
+         as "nothing running" — the board going blind, dressed as good news.
+         Also here: failed image builds, a quarantined sha, a host out of step, and
+         ADR-0021 reboot debt on its own clock. Every row erases itself when it
+         clears. Distinct from "waiting on you": that is a decision you owe, this is
+         a fault nobody has picked up. -->
+    <section class="pane hidden" id="pane-att">
+      <h2 class="legend">attention <span class="count" id="att-count"></span></h2>
+      <div class="minelist" id="attlist"></div>
+    </section>
+
+    <!-- ═══ in flight — what is running, on which box, and how far ═════════════
+         Absent when nothing runs: absence is the green signal. Each lane names its
+         HOST, because "which box is busy" is half the question. A lane gets a BAR
+         where a bar can be honest (counted work: derivations, tracks, bytes, stage
+         cells with known medians) and a SWEEP where it cannot. -->
+    <section class="zone hidden" id="zone">
+      <h2 class="legend">in flight <span class="count" id="zone-count"></span>
         <span class="age" id="work-age"></span></h2>
-      <div class="strips" id="strips"></div>
+
+      <!-- ── the press ──────────────────────────────────────────────────────────
+           The estate's largest workload, so it takes the top of the zone rather
+           than sharing a lane. TWO TRACKS, because the press is not one walk:
+
+           1. THE LADDER — 18 fixed, ordered stations. Because they are fixed,
+              "what's next" is free: it is the engraved cells ahead of the lit one.
+              Nine of them are the OUTAGE (5.2-stop-pods stops 26 pod units and
+              nothing returns until 6-pods), and those cells are drawn TALLER. The
+              ladder is a profile — flat, plateau, flat — so where you stand on it
+              answers "can I use anything right now" before a single station name is
+              legible. Height carries it; hue stays the alarm channel.
+
+           2. THE TAIL — nixci and the four Pi targets. Their MRs merge at
+              4-siblings and then each converges on its OWN clock: nixci <=15 min,
+              the Pis gate-then-switch behind an aarch64 build that takes ages. So
+              6-done is a lie about the estate: the ladder finishes while the Pis
+              are still chewing. Parallel, not sequential — five small bars, never
+              a pipe, because a pipe would claim an order they do not have.
+
+           The ladder is PUBLISHED BY THE RUN, never hardcoded here — the pibuilder
+           precedent. See docs/tasks/hub-press-optics.md. -->
+      <div class="pressband hidden" id="pressband">
+        <div class="phead">
+          <span class="pwhat">press</span>
+          <span class="pstation" id="p-station"></span>
+          <span class="pelapsed" id="p-elapsed"></span>
+          <span class="pmr" id="p-mr"></span>
+        </div>
+        <div class="pladder" id="p-ladder"></div>
+        <p class="pkey">taller cells: everything but the wall and the pager is down</p>
+        <dl class="psay">
+          <dt>now</dt><dd id="p-now"></dd>
+          <dt>next</dt><dd id="p-next"></dd>
+        </dl>
+        <div class="ptail hidden" id="p-tail">
+          <div class="ptailname">converging on <span id="p-tailrev"></span>
+            <span class="ptailnote" id="p-tailnote"></span></div>
+          <div class="ptailrow" id="p-tailrow"></div>
+        </div>
+      </div>
+
+      <div class="work" id="work"></div>
     </section>
 
-    <main class="grid">
+    <!-- ═══ what stands — last of the estate's own sections, because it always holds
+         One line per subsystem, and a subsystem in trouble grows in place. Placed
+         directly under `in flight` at Daniel's ask (2026-08-22), not at the foot of
+         the page: it is the resting-state twin of the zone above it, and the two
+         read together. Detail behind these belongs on the status page, not here. -->
+    <footer class="shelf" id="shelf"></footer>
 
-      <!-- ─── column 1: activity — queued CI, running, attention, the hour ───
-           Row-shaped data back in a column, where rows fit. Sections exist only
-           while they have rows; the shared budget yields schedule first, then
-           the queue, everything counted. -->
-      <section class="card" id="card-activity">
-        <h2 class="legend">activity</h2>
-        <h3 class="sublegend hidden" id="running-legend">running now</h3>
-        <div id="jobs-running" class="joblist"></div>
-        <h3 class="sublegend hidden" id="att-legend">attention</h3>
-        <div id="pipe-exceptions" class="delivery"></div>
-        <h3 class="sublegend hidden" id="sched-legend">scheduled <span class="count">next 60 min</span></h3>
-        <div id="jobs-sched" class="joblist"></div>
-      </section>
-
-      <!-- ─── column 2: the ledger — the delivery system at rest ───
-           The standing facts the in-flight zone must NOT keep a strip open for
-           (Daniel 2026-08-11: idle means not there): applied sha + the pull
-           fallback, open MRs + the gate's median — plus the
-           backups line and the disk FAULT channel that lived on the old msa2 card
-           (the containers ranking is gone the same day: "doesn't tell me much of
-           value"; its unhealthy-count signal is Gatus's per-service probes, which
-           page — this card never did). This is also where staleness greys while
-           the zone is hidden, and where a fleet-convergence row would land
-           (docs/tasks/hub-fleet-convergence.md). -->
-      <section class="card" id="card-ledger">
-        <h2 class="legend">the ledger</h2>
-        <div class="delivery" id="ledger-rows"></div>
-        <!-- The update press ([[update-one-press]] MR 3), where the train row lived.
-             Idle: the last run's verdict + the two-tap press (this is not a
-             tap-by-accident action — it stops every pod and reboots the estate).
-             Running: the live ladder straight from /api/host's update_press relay
-             (the run's own state file, 5 s poll). The POST goes through nginx's
-             second write route; the bearer never reaches the browser. -->
-        <h3 class="sublegend">update</h3>
-        <div class="delivery" id="update-rows"></div>
-        <p class="facts" id="update-note">&nbsp;</p>
+    <!-- ═══ waiting on you ════════════════════════════════════════════════════
+         In-flight where the ESTATE is not the bottleneck — you are. Open MRs are
+         work that is not finished; a red press is a decision waiting. Above the
+         schedule, because a thing already started outranks a thing merely due. -->
+    <section class="pane hidden" id="pane-mine">
+      <h2 class="legend">waiting on you <span class="count" id="mine-count"></span></h2>
+      <div class="minelist" id="minelist"></div>
+      <!-- The update press ([[update-one-press]] MR 3). An ACTION, not an instrument,
+           so it sits with the other things that wait on a decision rather than in the
+           band. Two-tap on purpose: it stops every pod and reboots the estate. The
+           POST goes through nginx's second write route and the bearer never reaches
+           the browser. Hidden while a run is in flight — the press band above IS the
+           running state. -->
+      <div class="controls">
         <button class="press" type="button" id="update-press">press update</button>
-        <!-- The Pi builder (ADR-0078): buildpi evals + builds every aarch64 box's
-             system, the boxes download. One row per target so "is anything stuck"
-             is answerable at a glance — building pulses, failed/stale reds with
-             the reason, served is the quiet good state. Data: /api/host's
-             `pibuilder` relay of buildpi's own manifest (msa2-cached with age
-             while the builder is dark). -->
-        <h3 class="sublegend">pi builder</h3>
-        <div class="delivery" id="builder-rows"></div>
-        <p class="facts" id="builder-note">&nbsp;</p>
-        <!-- Estate GC (ADR-0079): one row per flake host from estate-gc's
-             receipts (/api/host `gc` relay). The quiet good state is
-             "freed X GB · Nd ago"; held/overdue red with the reason, because
-             a GC that stops running is invisible for exactly 90 days and
-             then eats a disk. -->
-        <h3 class="sublegend">cleanup</h3>
-        <div class="delivery" id="gc-rows"></div>
-        <p class="facts hidden" id="disk-notes">&nbsp;</p>
-        <p class="facts" id="backup-note">&nbsp;</p>
-      </section>
+        <p class="facts" id="update-note">&nbsp;</p>
+      </div>
+    </section>
 
-      <!-- ─── column 3: internet — who is on the network and what the gear is
-           doing. The WAN trace lived at the top of this card until 2026-08-11
-           (Daniel: "Remove the WAN Graph. Keep all of the rest") — the band's
-           four internet dials carry the line's now-numbers, and overnight
-           history is Gatus's job. Everything below the legend comes from the
-           CONTROLLER, which is asked far less often than the WAN rate (the
-           OC200 is a small box) — so it carries its own age chip and greys on
-           its own clock. -->
-      <section class="card" id="card-net">
-        <h2 class="legend">internet</h2>
-        <h3 class="sublegend">clients <span class="age" id="inv-age"></span></h3>
-        <p class="facts" id="net-facts">&nbsp;</p>
+    <!-- ═══ expected load ═════════════════════════════════════════════════════
+         Not "upcoming timers" — upcoming COST. What will land on a box in the next
+         hour and take something from it, so a heavy job about to start is visible
+         before it is the reason everything feels slow. -->
+    <section class="pane hidden" id="pane-next">
+      <h2 class="legend">expected load <span class="count" id="next-window"></span></h2>
+      <div class="joblist" id="nextlist"></div>
+    </section>
 
-        <h3 class="sublegend">top talkers</h3>
-        <table class="rows" id="net-talkers"><tbody></tbody></table>
-
-        <h3 class="sublegend">hardware</h3>
-        <table class="rows" id="net-devices"><tbody></tbody></table>
-      </section>
-
-    </main>
   </div>
+
+  <!-- The build marker. Quiet, read once, and it is a DETECTOR rather than a caption:
+       the estate half is /api/host's `deploy.applied`, the page half is the flake rev
+       substituted at build time, and the two disagreeing past a few minutes means the
+       wall is running something the estate has moved on from. Measured cost of not
+       having it (2026-08-22): answering "did the wall pick up the deploy?" took an SSH
+       into the pod's access log. -->
+  <p class="build" id="build"></p>
 
   <script src="app.js"></script>
 </body>

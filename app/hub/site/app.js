@@ -37,7 +37,6 @@ const mbps = (bps) => (bps / 1e6).toFixed(bps >= 99.5e6 ? 0 : 1);
 const gib = (b) => (b / 2 ** 30).toFixed(b >= 99.5 * 2 ** 30 ? 0 : 1);
 const tib = (b) => (b / 2 ** 40).toFixed(2);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const MACISH = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i;
 
 // Clamped at zero: msa2 stamps collected_at from its own clock, so a second or two of
 // NTP skew against the browser would otherwise render an age of "-2s".
@@ -126,6 +125,14 @@ const DIALS = [
   // now" (with packet loss colouring it), `jitter` is "how STEADY has it been" — and
   // steadiness is what calls and games actually need. A line can sit at a respectable
   // median and still be unusable if it wobbles.
+  // ⭐ LAN is a ring because a 1 Gbit/s wire is a STATIC, REAL ceiling — unlike the
+  // WAN pair, whose denominator is a speedtest baseline that can go stale under it.
+  // Source is the controller's own clients.activity_bps_sum. KNOWN GAP, written down
+  // rather than papered over: that sum may not count traffic which never leaves the
+  // switch, and msa2<->nas over NFS is the heaviest LAN flow on this estate. If it
+  // misses, the honest source is per-port octet counters over SNMP — the technique
+  // omada_stats.py already uses for the gateway ([[hub-wall-layout]]).
+  { id: "lan", host: "dials-internet", name: "lan" },
   { id: "ping", host: "dials-internet", name: "ping" },
   { id: "jitter", host: "dials-internet", name: "jitter", mark: true },
   { id: "cpu", host: "dials-msa2", name: "cpu" },
@@ -330,30 +337,12 @@ async function pollEstate() {
       ok: (e.results && e.results.length) ? e.results[e.results.length - 1].success : null,
     }));
 
-    let group = null;
-    for (const r of rows) {
-      r.newgroup = group !== null && r.group !== group;
-      group = r.group;
-    }
-    // A tooth that flips green->red now GROWS (height transitions, app.css) instead of
-    // being replaced by a different node that was always red.
-    syncList($("teeth"), rows, {
-      key: (r) => r.key,
-      create: () => document.createElement("span"),
-      update: (el, r) => {
-        const cls = r.ok === null ? "unknown" : r.ok ? "" : "down";
-        el.className = `tooth ${cls}${r.newgroup ? " newgroup" : ""}`;
-        el.title = r.key;
-      },
-    });
+    lastEstate = rows;
+    renderSpineGroups(rows);
 
     const known = rows.filter((r) => r.ok !== null);
     const down = known.filter((r) => !r.ok);
-    const verdict = $("spine-verdict");
-    verdict.classList.toggle("down", down.length > 0);
-    verdict.textContent = down.length
-      ? `${down.length} down · ${down.map((r) => r.name).join(", ")}`
-      : `${known.length} checks · all green`;
+    paintSpineVerdict(known.length, down);
 
     $("spine").classList.remove("stale");
     $("estate-age").textContent = "";
@@ -517,85 +506,8 @@ function jobRows(d) {
   return { running, queue };
 }
 
-// The column is one budget again, measured on a 1080p wall with the harness:
-// running is capped, attention is capped, and under pressure the schedule
-// yields first, then the queue — whatever is cut is COUNTED, never dropped.
-const COLUMN_ROWS = 16;
-const RUNNING_CAP = 6;
-const SCHED_FLOOR = 3;
-
 const dayOf = (s) => new Date(s * 1000).toLocaleDateString("en-GB", { timeZone: TZ });
 
-const moreRow = (label) => `
-    <div class="jobrow more"><span class="when"></span>
-      <span class="what">${esc(label)}</span>
-      <span class="impact"></span></div>`;
-
-function renderJobs(all, attRows) {
-  const shownRun = all.running.slice(0, RUNNING_CAP);
-  const runHidden = all.running.length - shownRun.length;
-  const pool = Math.max(0, COLUMN_ROWS - attRows
-    - shownRun.length - (runHidden > 0 ? 1 : 0));
-  const sched = all.queue.slice(0, Math.max(SCHED_FLOOR, pool));
-  const schedHidden = all.queue.length - sched.length;
-
-  // A section only exists while it has rows — no empty labelled shelves.
-  $("running-legend").classList.toggle("hidden", all.running.length === 0);
-  const runRows = shownRun.map((r) => ({ key: r.label, ...r }));
-  if (runHidden > 0) runRows.push({ key: "\u0000more", more: `+${runHidden} more running` });
-  syncList($("jobs-running"), runRows, {
-    key: (r) => r.key,
-    create: () => {
-      const el = document.createElement("div");
-      el.innerHTML = '<span class="when"><span class="pulse"></span></span>'
-        + '<span class="what"></span><span class="impact"></span>';
-      return el;
-    },
-    update: (el, r) => {
-      el.className = r.more ? "jobrow more" : "jobrow running";
-      el.querySelector(".what").textContent = r.more ?? r.label;
-      el.querySelector(".impact").textContent = r.more ? "" : (r.impact ?? "");
-      el.querySelector(".pulse").classList.toggle("hidden", !!r.more);
-    },
-  });
-
-  // Even a one-hour window can cross midnight (23:30 backups at 00:05), and
-  // "00:05" under "23:30" reads as rows out of order. Mark the turn.
-  const today = dayOf(Date.now() / 1000);
-  let day = today;
-  $("sched-legend").classList.toggle("hidden", all.queue.length === 0);
-  // The daybreak is a row in its own right here rather than markup glued in front of
-  // the next one — a reconciler needs every child to be keyed, and a separator that
-  // rides inside a sibling cannot be.
-  const schedRows = [];
-  for (const r of sched) {
-    const d2 = dayOf(r.at);
-    if (d2 !== day) schedRows.push({ key: `brk|${d2}`, daybreak: "tomorrow" });
-    day = d2;
-    schedRows.push({ key: `${r.at}|${r.label}`, ...r });
-  }
-  if (schedHidden > 0) {
-    schedRows.push({ key: "\u0000more", more: `+${schedHidden} more this hour` });
-  }
-  syncList($("jobs-sched"), schedRows, {
-    key: (r) => r.key,
-    create: (r) => {
-      const el = document.createElement("div");
-      if (!r.daybreak) {
-        el.innerHTML = '<span class="when"></span><span class="what"></span>'
-          + '<span class="impact"></span>';
-      }
-      return el;
-    },
-    update: (el, r) => {
-      if (r.daybreak) { el.className = "daybreak"; el.textContent = r.daybreak; return; }
-      el.className = `jobrow${r.more ? " more" : r.raw ? " raw" : ""}`;
-      el.querySelector(".when").textContent = r.more ? "" : (r.when ?? fmtT(r.at));
-      el.querySelector(".what").textContent = r.more ?? r.label;
-      el.querySelector(".impact").textContent = r.more ? "" : (r.impact ?? "");
-    },
-  });
-}
 
 // --- the in-flight zone: one segmented STRIP per live pipeline, plus the landing.
 //
@@ -630,47 +542,6 @@ function renderJobs(all, attRows) {
 
 const shortSha = (s) => (typeof s === "string" && s.length >= 7 ? s.slice(0, 7) : null);
 const mins = (fromEpoch) => Math.max(0, Math.round(Date.now() / 1000 - fromEpoch) / 60);
-
-// The delivery row, split into a build half and an update half so syncList can keep
-// the node across polls. The label is the key: it is the row's identity on every card
-// that uses this shape (estate/forge, the press ladder, the builder targets, the gc
-// hosts), and those labels are already unique within their box.
-function buildDelivRow() {
-  const row = document.createElement("div");
-  const l = document.createElement("span");
-  l.className = "dlabel";
-  const v = document.createElement("span");
-  v.className = "dval";
-  const n = document.createElement("span");
-  n.className = "dnote";
-  row.append(l, v, n);
-  return row;
-}
-
-function fillDelivRow(row, { label, value, note = "", cls = "", pulse = false }) {
-  row.className = "delivrow" + (cls ? ` ${cls}` : "");
-  row.querySelector(".dlabel").textContent = label;
-  const v = row.querySelector(".dval");
-  v.textContent = "";
-  if (pulse) v.appendChild(document.createElement("i")).className = "pulse inline";
-  v.appendChild(document.createTextNode(value));
-  row.querySelector(".dnote").textContent = note;
-  return row;
-}
-
-// -> the rows a card wants, reconciled into it. Callers collect an array instead of
-// clearing the box and appending, so a value that changes now transitions in place.
-function syncDelivRows(box, rows) {
-  syncList(box, rows, {
-    key: (r) => String(r.key ?? r.label),
-    create: buildDelivRow,
-    update: (el, r) => fillDelivRow(el, r),
-  });
-}
-
-// Exceptions are capped, because a wall panel that prints eight problems has
-// stopped being readable at three metres.
-const EXCEPTION_CAP = 3;
 
 // The landed line's lap after a verified landing — cut from 30 min on 2026-08-11
 // (Daniel, the day the zone shipped: "soak should be over by now and the train
@@ -827,15 +698,15 @@ function forgeModel(d, mem) {
   // The gate leads: its live pipeline, or the red verdict, or the wait for a
   // runner — a red gate stays on the wall until a re-run goes green.
   if (gatePipe) {
-    strips.push(pipeStrip(gatePipe, `gate · ${shortSha(gatePipe.sha ?? main) ?? "main"}`));
+    strips.push({ ...pipeStrip(gatePipe, `gate · ${shortSha(gatePipe.sha ?? main) ?? "main"}`), host: "nixci" });
   } else if (gateRed) {
     const f = forge.failing[0];
-    strips.push({ key: "gate-red", cls: "bad",
+    strips.push({ key: "gate-red", cls: "bad", host: "nixci",
       label: `gate · ${shortSha(f.sha ?? main) ?? "main"}`,
       cells: [{ name: "gate", st: "bad" }],
       note: `failed #${f.iid}` });
   } else if (unverified > 0) {
-    strips.push({ key: "gate-wait", label: `gate · ${shortSha(main) ?? "main"}`,
+    strips.push({ key: "gate-wait", host: "nixci", label: `gate · ${shortSha(main) ?? "main"}`,
       cells: [{ name: "gate", st: "wait" }],
       note: `${unverified} at gate · waiting for a runner` });
   }
@@ -866,7 +737,7 @@ function forgeModel(d, mem) {
       if (now - mem.done[r.id] > DONE_LAP_S) continue;
       const ok = r.status === "success";
       const names = mem.pipes[r.id] ?? [];
-      strips.push({ key: `p${r.id}`, label: `${p.project} · ${refPretty(r)}`,
+      strips.push({ key: `p${r.id}`, host: "nixci", label: `${p.project} · ${refPretty(r)}`,
         cls: ok ? "done" : "bad",
         cells: ok
           ? (names.length ? names : ["done"]).map((n) => ({ name: n, st: "ok" }))
@@ -928,7 +799,7 @@ function forgeModel(d, mem) {
       // so a budget hold never reads as a stuck scanner.
       if (cur.name === "notes") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
-    strips.push({ key: `rec-${s.session}`,
+    strips.push({ key: `rec-${s.session}`, host: "msa2",
       cls: cur?.st === "bad" ? "bad" : cur?.st === "wait" ? "queued" : "",
       label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells,
       note: bits.join(" · ") });
@@ -954,7 +825,7 @@ function forgeModel(d, mem) {
     // (Daniel 2026-08-12): the Matrix room's title when the conversation has
     // one, the vault when it is a named one, the service name otherwise.
     const who = j.room ?? (j.vault && j.vault !== "daily" ? j.vault : "obsidianai");
-    strips.push({ key: `oai-${j.id}`,
+    strips.push({ key: `oai-${j.id}`, host: "msa2",
       cls: cur?.st === "wait" ? "queued" : "",
       label: `oai · ${who.slice(0, 26)}`,
       cells: (j.acts ?? []).map((a) => ({ name: a.name, st: a.st })),
@@ -986,7 +857,7 @@ function forgeModel(d, mem) {
       : { name: "estate", st: "on" };
     const soakCell = !soak ? { name: "soak", st: "wait" }
       : { name: "soak", st: "on", fill: soak.fill, eta: soak.eta, cap: 100 };
-    strips.push({ key: "landing",
+    strips.push({ key: "landing", host: "estate",
       cls: dep.quarantined ? "bad" : behindLong ? "warn" : "",
       label: dep.quarantined
         ? `${shortSha(dep.quarantined) ?? "?"} · quarantined`
@@ -1134,177 +1005,11 @@ function setLoad(f, seg, glide, nowS) {
   }
 }
 
-function buildStrip(key) {
-  const el = document.createElement("div");
-  el.className = "strip";
-  el.dataset.key = key;
-  const label = document.createElement("span");
-  label.className = "plabel";
-  const cellsBox = document.createElement("div");
-  cellsBox.className = "cistrip";
-  const note = document.createElement("span");
-  note.className = "cinote";
-  el.append(label, cellsBox, note);
-  return el;
-}
 
-// ⭐ Persistent, KEYED DOM. A strip and its cells are created once and updated
-// in place: re-inserting a node kills its running width transition — the first
-// cell renderer rebuilt everything per poll on detached nodes, and the browser
-// skipped the transition on insert, so every bar spawned at its glide TARGET
-// ("renovate at almost complete while reading 1/6 min"). Rebuild a strip's
-// cells only when its stage NAMES change; reorder only when order changed.
-function renderStrips(strips) {
-  const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const nowS = Date.now() / 1000;
-  syncList($("strips"), strips, { key: (s) => s.key, create: (s) => buildStrip(s.key),
-    update: (el, s) => {
-    el.className = `strip${s.cls ? ` ${s.cls}` : ""}`;
-    el.querySelector(".plabel").textContent = s.label;
-    el.querySelector(".cinote").textContent = s.note;
-    const cellsBox = el.querySelector(".cistrip");
-    const sig = s.cells.map((c) => c.name).join("|");
-    if (el.dataset.sig !== sig) {
-      el.dataset.sig = sig;
-      cellsBox.textContent = "";
-      for (const c of s.cells) {
-        const cell = document.createElement("span");
-        cell.className = "cistage";
-        const body = document.createElement("span");
-        body.className = "cibody";
-        body.appendChild(document.createElement("i"));
-        const name = document.createElement("b");
-        name.className = "ciname";
-        cell.append(body, name);
-        cellsBox.appendChild(cell);
-      }
-    }
-    s.cells.forEach((c, j) => {
-      const cell = cellsBox.children[j];
-      const st = c.st === "rest" ? "wait" : c.st;
-      // `indet` = active with no fill to claim: the sweep, not a full bar.
-      cell.className = `cistage ${st}${st === "on" && c.fill == null ? " indet" : ""}`;
-      cell.querySelector(".ciname").textContent = c.name;
-      setLoad(cell.querySelector("i"), c, glide, nowS);
-    });
-  } });
-}
 
-function renderForge(m) {
-  const card = $("card-forge");
-  card.classList.toggle("hidden", m.mode === "hidden");
-  card.classList.toggle("landed", m.mode === "landed");
-  $("forge-line").textContent = m.landedLine;
-  renderStrips(m.mode === "live" ? m.strips : []);
-}
 
-// The ledger: the delivery system at rest — the standing facts the zone must
-// not keep a strip open for. Always rendered, so staleness always has a home.
-function renderLedger(d, m) {
-  const dep = d.deploy ?? {};
-  const rows = [];
-  rows.push({ label: "estate",
-    value: `${shortSha(dep.applied) ?? "?"} applied`,
-    note: [
-      m.inStepMain == null ? null : m.inStepMain ? "in step" : "behind",
-      // "fallback": the poke converges hosts in seconds after a deploy FF (ADR-0008
-      // amendment 2026-08-09) — this timer is only the net under it. The bare word
-      // "pull" here read as "next convergence" and cost a false alarm (2026-08-13).
-      m.nextPull ? `fallback pull ${fmtT(m.nextPull)}` : null,
-    ].filter(Boolean).join(" · "),
-    cls: dep.quarantined ? "bad" : "" });
-  const mrs = m.forge?.mrs;
-  rows.push({ label: "forge",
-    value: mrs ? `${mrs.open} MR${mrs.open === 1 ? "" : "s"} open` : "no MR data",
-    note: m.forge?.gate_typical_s
-      ? `gate ~${Math.max(1, Math.round(m.forge.gate_typical_s / 60))}m` : "",
-    cls: mrs ? "" : "warn" });
-  syncDelivRows($("ledger-rows"), rows);
-}
 
-// ---------------------------------------------------------------- the update press
-//
-// [[update-one-press]] MR 3 — the wall half of the button. State is /api/host's
-// update_press relay (the run's OWN state file, so the wall shows exactly what the
-// run says about itself); liveness is the units relay (a run parked at 5.8-reboot has
-// a null verdict but no active unit — still "running" to a human, msa2 is mid-reboot).
-// The POST carries no credential: nginx injects the bearer server-side and the daemon
-// answers 409 while a run is in flight, so a double-tap cannot stack runs.
-function renderUpdate(d) {
-  const box = $("update-rows");
-  const note = $("update-note");
-  const btn = $("update-press");
-  const up = d.update_press;
-  const units = d.units ?? {};
-  const busy = ["active", "activating"].includes(units.update_press)
-    || ["active", "activating"].includes(units.update_press_resume)
-    || (up != null && up.verdict == null && up.point != null);
-  const rows = [];
-  if (up == null) {
-    note.textContent = "no run recorded on this generation";
-  } else if (busy) {
-    // The live ladder: the state file's points in write order, the current one last.
-    const pts = Object.entries(up.points ?? {});
-    for (const [pt, detail] of pts) {
-      const cur = pt === up.point;
-      rows.push({ label: pt,
-        value: cur ? String(detail).slice(0, 80) : "✓",
-        cls: cur && up.verdict === "red" ? "bad" : "", pulse: cur && up.verdict == null });
-    }
-    note.textContent = `run started ${agoStr(up.started)} — expect a red storm (accepted)`;
-  } else {
-    const cls = up.verdict === "green" ? "" : up.verdict === "cancelled" ? "warn" : "bad";
-    rows.push({ label: "last run",
-      value: `${up.verdict} · ${up.point ?? "?"}`,
-      note: agoStr(up.updated), cls });
-    note.textContent = String(up.detail ?? "").slice(0, 90) || " ";
-  }
-  syncDelivRows(box, rows);
-  btn.classList.toggle("hidden", busy);
-}
 
-// ---------------------------------------------------------------- the Pi builder
-//
-// ADR-0078 — the Pi lane's wall half: buildpi evals + builds every aarch64 box's
-// system and the boxes download, so this section answers "is anything stuck" at a
-// glance. Data is /api/host's `pibuilder` relay of buildpi's OWN manifest — live,
-// or msa2's cache with its age while the builder is dark (reboot, heavy build).
-// The card renders what the manifest says and never re-judges it: red here is the
-// manifest's own failed/stale verdict, and the paging copy of that verdict is the
-// Gatus `pibuilder` row's.
-function renderBuilder(d) {
-  const box = $("builder-rows");
-  const note = $("builder-note");
-  const pb = d.pibuilder;
-  const rev = (r) => (r ? String(r).slice(0, 8) : "?");
-  const rows = [];
-  if (pb == null) {
-    syncDelivRows(box, rows);
-    note.textContent = "no builder state (unreachable, no cache)";
-    return;
-  }
-  for (const [name, t] of Object.entries(pb.targets ?? {})) {
-    let value; let cls = ""; let pulse = false;
-    if (t.building) {
-      // progress (ADR-0078, buildpi's 60s sidecar) is what separates a slow
-      // build from a stuck one — show it verbatim when present.
-      value = t.progress
-        ? `building ${rev(t.wanted_rev)}: ${String(t.progress).slice(0, 60)}`
-        : `building ${rev(t.wanted_rev)}…`;
-      pulse = true;
-    }
-    else if (t.last_error) { value = String(t.last_error).slice(0, 70); cls = "bad"; }
-    else if (t.stale) { value = `stale — wants ${rev(t.wanted_rev)}, has ${rev(t.built_rev)}`; cls = "bad"; }
-    else if (t.built_rev && !t.served) { value = `built ${rev(t.built_rev)} — awaiting serve`; }
-    else if (t.built_rev) { value = `served ${rev(t.built_rev)}`; }
-    else { value = "no build yet"; }
-    rows.push({ label: name, value, cls, pulse });
-  }
-  syncDelivRows(box, rows);
-  note.textContent = pb.live
-    ? `builder state ${agoStr(pb.collected_at ?? pb.fetched_at)}`
-    : `builder dark — cached ${agoStr(pb.fetched_at)}`;
-}
 
 // The cleanup rows (ADR-0079): estate-gc's per-host receipts, relayed through
 // /api/host's `gc`. Three FIXED slots (the storage ring's precedent): a host
@@ -1319,34 +1024,6 @@ function renderBuilder(d) {
 // control/watchpi/gatus/config.yaml is this number's twin: one decision,
 // two files, move them together.
 const GC_OVERDUE_S = 8 * 86400;
-function renderGc(d) {
-  const box = $("gc-rows");
-  const rows = [];
-  const gc = d.gc ?? {};
-  const when = (iso) => {
-    const s = ageSeconds(iso);
-    return s == null ? "?" : s >= 2 * 86400 ? `${Math.round(s / 86400)}d ago` : agoStr(iso);
-  };
-  for (const host of ["msa2", "nas", "kopia"]) {
-    const g = gc[host];
-    if (!g) { rows.push({ label: host, value: "no run yet" }); continue; }
-    const ageS = ageSeconds(g.at);
-    let value; let cls = ""; let note = when(g.at);
-    if (g.status !== "ok") {
-      value = `held — ${String(g.reason ?? "see receipt").slice(0, 60)}`; cls = "bad";
-    } else if (ageS == null || ageS > GC_OVERDUE_S) {
-      value = `overdue — last run ${when(g.at)}`; cls = "bad"; note = "timer dead?";
-    } else {
-      const parts = [];
-      if (g.gens_deleted) parts.push(`${g.gens_deleted} gens`);
-      if (g.images_deleted) parts.push(`${g.images_deleted} images`);
-      value = `${g.dry_run ? "dry-run — would free" : "freed"} ${gib(g.freed_b ?? 0)} GB`;
-      note = [when(g.at), parts.join(" + ")].filter(Boolean).join(" · ");
-    }
-    rows.push({ label: host, value, cls, note });
-  }
-  syncDelivRows(box, rows);
-}
 
 // Two-tap confirm, self-disarming: the first tap arms for 5 s and says so; only a
 // second tap inside the window fires. The verdict (202 pressed / 409 refused, with
@@ -1386,20 +1063,6 @@ function wireUpdatePress() {
   });
 }
 
-// Attention lives in the activity column: the delivery's standing debts, capped,
-// counted, self-erasing.
-function renderAttention(exceptions) {
-  $("att-legend").classList.toggle("hidden", exceptions.length === 0);
-  // Keyed by label+value: an exception's label alone is not unique (two hosts can
-  // both be `reboot`), and a row whose value changed IS a different fact.
-  const rows = exceptions.slice(0, EXCEPTION_CAP)
-    .map((r) => ({ ...r, key: `${r.label}|${r.value}` }));
-  if (exceptions.length > EXCEPTION_CAP) {
-    rows.push({ key: "more", label: "",
-      value: `+${exceptions.length - EXCEPTION_CAP} more`, cls: "warn" });
-  }
-  syncDelivRows($("pipe-exceptions"), rows);
-}
 
 // --- the storage ring. One ring in the band: the WORST fill of the three pools —
 // msa2 root / nas tank / kopia backups — with the caption naming the winner, host
@@ -1455,46 +1118,25 @@ function renderStorage(d) {
   // reclaim, same evening): a frozen mount is a red fault — and the sharper
   // diagnosis, so it REPLACES the tank read gap it inevitably causes rather than
   // doubling it. Only an explicit alive:false is a freeze; an absent probe is not.
+  // ⭐ These are FAULTS with nobody on them, so since 2026-08-22 they go to
+  // `attention` rather than to a notes line under a card that no longer exists.
+  // That is also where they belong by the section's own rule — a pool the collector
+  // cannot see means the worst-of ring above is only honest about the pools it CAN
+  // read, and nothing else on the panel would say so.
   const frozen = d.tank?.alive === false;
   const gaps = Object.entries(slots).filter(([, p]) => !p).map(([n]) => n)
     .filter((n) => !(frozen && n === "tank"));
-  const bits = [];
-  if (frozen) bits.push(`<span class="bad">${esc("tank frozen — nas down?")}</span>`);
-  if (gaps.length && pools.length) {
-    bits.push(`<span class="hot">${esc(`storage · ${gaps.map((n) => `${n} ?`).join(" · ")}`)}</span>`);
+  const faults = [];
+  if (frozen) {
+    faults.push({ label: "storage", value: "tank frozen — nas down?", cls: "bad" });
   }
-  const el = $("disk-notes");
-  el.classList.toggle("hidden", !bits.length);
-  el.innerHTML = bits.join("  —  ") || "&nbsp;";
+  if (gaps.length && pools.length) {
+    faults.push({ label: "storage", cls: "warn",
+      value: `unreadable: ${gaps.join(", ")}`, note: "the ring speaks only for the rest" });
+  }
+  return faults;
 }
 
-// --- the backups line. ONE fact, the oldest last-success across the nightly kopia
-// jobs (Daniel's 2026-08-04 shape: one date, never a table). Stamps are touched by
-// the job units themselves on a clean window (hosts/msa2/backups.nix) and ship as
-// per-job epochs; null = no stamp yet, which is a brand-new job or a fresh stamp
-// dir — visible either way, never silently absent. Hue follows the 26h dead-man
-// shape (the backups_nightly heartbeat): one silent night runs hot, two go bad.
-// Gatus stays the pager; this line is the wall's read of the same night.
-function renderBackups(d) {
-  const el = $("backup-note");
-  const jobs = d.backups?.jobs ?? {};
-  const stamped = Object.entries(jobs).filter(([, t]) => t != null);
-  const missing = Object.entries(jobs).filter(([, t]) => t == null).map(([n]) => n);
-  if (!Object.keys(jobs).length) { el.innerHTML = "&nbsp;"; return; }
-  if (!stamped.length) {
-    // Day one: stamps accrue from the next nightly window. No hue — severity would
-    // be a lie when there is nothing to age, and the heartbeat guards real misses.
-    el.innerHTML = esc("backups · no stamps yet · records accrue from the next nightly window");
-    return;
-  }
-  const [svc, t] = stamped.reduce((a, b) => (b[1] < a[1] ? b : a));
-  const iso = new Date(t * 1000).toISOString();
-  const h = ageSeconds(iso) / 3600;
-  const cls = h >= 50 ? "bad" : h >= 26 ? "hot" : "";
-  let html = `<span${cls ? ` class="${cls}"` : ""}>${esc(`backups · oldest ${svc} · ${agoStr(iso)}`)}</span>`;
-  if (missing.length) html += ` <span class="hot">${esc(`· no stamp yet: ${missing.join(", ")}`)}</span>`;
-  el.innerHTML = html;
-}
 
 // Fetch and render are SEPARATE catches in every poll (hub-wall-render-freeze):
 // only a failed fetch is "unreachable"; a throw past it is the page's own and
@@ -1505,8 +1147,8 @@ async function pollHost() {
     d = await getJSON("/api/host");
     markUp("host");
   } catch {
-    markStale(["set-msa2", "card-ledger"], "host-age", "unreachable");
-    markStale(["card-forge", "card-activity"], "work-age", "unreachable");
+    markStale(["set-msa2"], "host-age", "unreachable");
+    markStale(["zone"], "work-age", "unreachable");
     markDown("host");
     return;
   }
@@ -1514,8 +1156,7 @@ async function pollHost() {
   try {
     renderHost(d);
   } catch (err) {
-    renderFault(err, [["set-msa2", "card-ledger"], "host-age"],
-      [["card-forge", "card-activity"], "work-age"]);
+    renderFault(err, [["set-msa2"], "host-age"], [["zone"], "work-age"]);
   }
 }
 
@@ -1531,7 +1172,7 @@ let lastHost = null;
 
 function renderHost(d, tick = false) {
   // ~3x the fast lane's ~5s beat, plus the demand gate's wake-up cycle.
-  setAge(["set-msa2", "card-ledger"], "host-age", d.collected_at, 30);
+  setAge(["set-msa2"], "host-age", d.collected_at, 30);
 
   // Thermal load reads on its own scale: 30 °C is cold, 85 °C is the ceiling.
   const t = d.temp_c;
@@ -1543,8 +1184,7 @@ function renderHost(d, tick = false) {
 
   renderPing(d.netlat);
 
-  renderStorage(d);
-  renderBackups(d);
+  const storageFaults = renderStorage(d);
   // The heavy lane's own clock (hoststats v4): collected_at stamps every fast
   // tick now, so it can no longer vouch for disk/pool/backup truth — without
   // this check a dead heavy refresh would hide behind a fresh timestamp
@@ -1552,7 +1192,6 @@ function renderHost(d, tick = false) {
   const heavyAge = ageSeconds(d.heavy_at);
   const heavyStale = heavyAge == null || heavyAge > 180;
   $("dial-storage").classList.toggle("stale", heavyStale);
-  $("backup-note").classList.toggle("stale", heavyStale);
   // The model is pure; its clocks ride the mem record, saved back each poll
   // so they survive the ETag self-reload.
   // The settle clocks are anchored at POLL time. A tick render re-reads them and
@@ -1563,15 +1202,44 @@ function renderHost(d, tick = false) {
   const mem = loadMem();
   const model = forgeModel(d, mem);
   if (!tick) saveMem(mem);
-  setAge(["card-forge", "card-activity"], "work-age", d.collected_at, 30);
-  renderForge(model);
-  renderLedger(d, model);
-  renderUpdate(d);
-  renderBuilder(d);
-  renderGc(d);
-  renderAttention(model.exceptions);
-  const work = jobRows(d);
-  renderJobs(work, Math.min(model.exceptions.length, EXCEPTION_CAP + 1));
+  setAge(["zone"], "work-age", d.collected_at, 30);
+
+  // The press band first: it owns the top of the zone while a run is live, and the
+  // spine verdict below is a function of where that run stands.
+  lastPress = renderPressBand(d);
+  renderUpdateButton(d);
+
+  // Every long-running thing becomes ONE lane list, whatever produced it. Pipelines
+  // arrive as stations. A running timer or flow has no numerator at all, so it gets
+  // NO track rather than a bar pretending to measure something.
+  const jobs = jobRows(d);
+  const lanes = (model.mode === "live" ? model.strips : []).map(laneFromStrip);
+  // The landed LAP survives the relayout: for ~10 minutes after a change settles the
+  // zone keeps one quiet row saying so. It could have been dropped — the shelf's
+  // `estate` chip carries the applied sha continuously — but the lap answers a
+  // different question ("did the thing I just merged arrive?") and it is the reason
+  // the zone was allowed to have a third state at all.
+  if (model.mode === "landed" && model.landedLine) {
+    lanes.push({ key: "landed", host: "estate", job: model.landedLine,
+                 note: "", cls: "done", kind: "none" });
+  }
+  for (const r of jobs.running) {
+    lanes.push({ key: `job|${r.label}`, host: "msa2", job: r.label,
+                 note: r.impact ?? "", kind: "none" });
+  }
+  renderWorkLanes(lanes, hotAndEmpty(d, lanes.length));
+  renderNextPane(jobs.queue);
+  // Storage faults join the delivery exceptions in ONE list: attention is a
+  // section, not a per-subsystem noticeboard, and a reader scanning it should not
+  // have to know which collector produced which row.
+  renderAttentionPane([...storageFaults, ...model.exceptions]);
+  renderMinePane(d, model);
+  renderHostShelf(d, model);
+  renderBuild(d);
+  // A press transition changes the spine's caption, and the estate poll is 60 s —
+  // without this the wall would hold a stale verdict for a whole minute after the run
+  // entered or left the outage span.
+  repaintSpineVerdict();
 }
 
 // ---------------------------------------------------------------- network (omada)
@@ -1587,23 +1255,12 @@ async function pollOmada() {
     d = await getJSON("/api/omada");
     markUp("omada");
   } catch {
-    markStale(["set-internet", "card-net"], "net-age", "unreachable");
-    markStale(["net-facts", "net-talkers", "net-devices"], "inv-age", "unreachable");
+    markStale(["set-internet"], "net-age", "unreachable");
     markDown("omada");
     return;
   }
   try {
-    setAge(["set-internet", "card-net"], "net-age", d.collected_at, 360);
-
-    // TWO clocks in one payload. The WAN rate is SNMP against the gateway and keeps
-    // the 2-min beat; the controller half (client counts, talkers, hardware) is
-    // refetched only every `inventoryMaxAge` because the OC200 is a small ARM box
-    // that a handshake costs ~60 ms. Those rows therefore grey on their own age —
-    // one timestamp over both would have quietly claimed the device rows were as
-    // fresh as the dials. `?? collected_at` covers the minutes after a deploy, when
-    // the file on disk still predates the split.
-    setAge(["net-facts", "net-talkers", "net-devices"], "inv-age",
-      d.inventory_at ?? d.collected_at, 900);
+    setAge(["set-internet"], "net-age", d.collected_at, 360);
 
     const wan = d.wan ?? {};
     // A stale baseline (speedtest.timer dead >3 days) stops driving the rings
@@ -1625,63 +1282,759 @@ async function pollOmada() {
     wanDial("wan-down", wan.down_bps, refD);
     wanDial("wan-up", wan.up_bps, refU);
 
-    const o = d.overview ?? {};
-    $("net-facts").textContent = [
-      `${o.clients_total ?? "–"} total`, `${o.clients_wireless ?? "–"} wifi`,
-      `${o.clients_wired ?? "–"} wired`, `${o.poe_watts ?? "–"} W poe`,
-      `${(o.ports_total ?? 0) - (o.ports_available ?? 0)}/${o.ports_total ?? "–"} ports`,
-    ].join(" · ");
-
-    const talkers = (d.clients?.top_talkers ?? []).slice(0, 4)
-      .map((t) => ({ key: String(t.ip ?? t.name), name: t.name ?? t.ip,
-                     rate: `${mbps((t.activity_bps ?? 0) * 8)} Mbps` }));
-    // Presence is signal: a quiet line keeps ONE row saying so rather than an empty
-    // table that reads as a dead feed.
-    if (!talkers.length) talkers.push({ key: "\u0000quiet", name: "quiet", rate: "" });
-    syncList($("net-talkers").querySelector("tbody"), talkers, {
-      key: (t) => t.key,
-      create: () => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = '<td class="name"></td><td class="num lead"></td>';
-        return tr;
-      },
-      update: (tr, t) => {
-        tr.querySelector(".name").textContent = t.name;
-        const n = tr.querySelector(".num");
-        n.className = t.rate ? "num lead" : "num";
-        n.textContent = t.rate;
-      },
+    // The LAN ring. The controller's own sum of per-client activity, against the
+    // 1 Gbit/s wire — a real, static ceiling, which is what makes it a legal ring.
+    const lanBps = (d.clients?.activity_bps_sum ?? null);
+    setDial("lan", {
+      pct: lanBps == null ? null : (100 * lanBps) / LAN_CEILING_BPS,
+      val: lanBps == null ? "–" : mbps(lanBps), suf: lanBps == null ? "" : "M",
+      abs: "of 1 Gbit/s",
     });
 
-    // Two columns, not three: the middle cell only ever held the gateway's temperature,
-    // and that reading is gone — it was the sole return on elevating the Open API app
-    // above Viewer, and the token is the only remote door into the network gear
-    // (guards at the top of hosts/msa2/omada-stats/omada_stats.py).
-    syncList($("net-devices").querySelector("tbody"), d.devices ?? [], {
-      key: (dev) => String(dev.mac ?? dev.ip ?? dev.name),
-      create: () => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = '<td class="name"><span class="tag"></span><span class="dev"></span></td>'
-          + '<td class="num"></td>';
-        return tr;
-      },
-      update: (tr, dev) => {
-        // Unnamed Omada devices carry their MAC as `name` — the model is the useful
-        // label, so fall back to it rather than print a MAC on the wall.
-        const label = (!dev.name || MACISH.test(dev.name) || dev.name === dev.mac)
-          ? String(dev.model ?? "?").replace(/\s+v[\d.]+$/i, "") : dev.name;
-        tr.querySelector(".tag").textContent = dev.type ?? "";
-        tr.querySelector(".dev").textContent = label;
-        const n = tr.querySelector(".num");
-        n.className = `num ${dev.connected ? "lead" : "bad"}`;
-        n.textContent = dev.connected ? `${dev.cpu_pct ?? 0}%` : "down";
-      },
+    // The whole controller card collapses to ONE shelf line: clients, and the top
+    // talker as the culprit Daniel asked to keep ("the top network user is also nice
+    // to have as a culprit"). The hardware table and the four-way client breakdown
+    // are DELIBERATELY DROPPED from home — detail behind a healthy subsystem belongs
+    // on the status page ([[hub-status-page]]), which is where they land.
+    const o = d.overview ?? {};
+    const invAge = ageSeconds(d.inventory_at ?? d.collected_at);
+    const top = (d.clients?.top_talkers ?? [])[0];
+    const down = (d.devices ?? []).filter((dev) => !dev.connected);
+    shelfSet("network", {
+      name: "network",
+      age: agoStr(d.inventory_at ?? d.collected_at),
+      val: `${o.clients_total ?? "–"} clients`,
+      note: down.length
+        ? `${down.length} device${down.length === 1 ? "" : "s"} down: ${down.map((x) => x.name ?? x.model ?? "?").join(", ")}`
+        : top ? `top: ${top.name ?? top.ip} · ${mbps((top.activity_bps ?? 0) * 8)} Mbps`
+              : "quiet",
+      // The controller half has its OWN clock — it is refetched far less often than
+      // the WAN rate, because the OC200 is a small ARM box. One timestamp over both
+      // would have quietly claimed these rows were as fresh as the dials.
+      cls: down.length ? "bad" : (invAge == null || invAge > 900) ? "stale" : "",
     });
   } catch (err) {
-    renderFault(err, [["set-internet", "card-net"], "net-age"],
-      [["net-facts", "net-talkers", "net-devices"], "inv-age"]);
+    renderFault(err, [["set-internet"], "net-age"]);
   }
 }
+
+// ══════════════════════════════════════════════════════════════════════════════
+// THE COLUMN — the ordered page ([[hub-wall-layout]], 2026-08-22)
+//
+// The band and the spine never move. Everything below them is a column read
+// top-down and ordered by what the first look wants:
+//
+//   attention  — wrong, and nobody is on it
+//   in flight  — the press band, then one lane per running thing
+//   what stands — the shelf: one line per subsystem, and it grows when it hurts
+//   waiting on you — where the bottleneck is Daniel, not the estate
+//   expected load  — what is about to take something from a box
+//
+// The wall is a touchscreen, so anything past the 1080 fold is one SWIPE away.
+// Nothing folds, nothing sheds, nothing is counted-and-dropped: the height budget
+// this replaces measured `panel.scrollHeight > panel.clientHeight`, which can
+// never drop below equality once the shelf is pinned, so a sub-pixel read as
+// "over" forever and it silently shed four of five work lanes.
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── the shelf ─────────────────────────────────────────────────────────────────
+// TWO pollers write it (host owns five chips, omada owns `network`), so it is
+// accumulated rather than rebuilt: a poller must never blank another's chip just
+// by running. Fixed order, so a chip that loses its data greys in place instead
+// of the row reflowing around a hole.
+const SHELF_ORDER = ["estate", "forge", "press", "backups", "cleanup", "builder", "network"];
+const SHELF = new Map();
+
+function shelfSet(key, chip) {
+  if (chip == null) SHELF.delete(key); else SHELF.set(key, { key, ...chip });
+  paintShelf();
+}
+
+function paintShelf() {
+  const rows = SHELF_ORDER.map((k) => SHELF.get(k)).filter(Boolean);
+  syncList($("shelf"), rows, {
+    key: (r) => r.key,
+    create: () => {
+      const el = document.createElement("div");
+      el.className = "chip";
+      el.innerHTML = '<div class="chipname"><span class="chipwho"></span>'
+        + '<span class="chipage"></span></div><div class="chipval"></div>'
+        + '<div class="chipnote"></div>';
+      return el;
+    },
+    update: (el, r) => {
+      el.className = `chip ${r.cls ?? ""}`;
+      el.querySelector(".chipwho").textContent = r.name;
+      el.querySelector(".chipage").textContent = r.age ?? "";
+      el.querySelector(".chipval").textContent = r.val ?? "";
+      el.querySelector(".chipnote").textContent = r.note ?? "";
+    },
+  });
+}
+
+// ── the spine, grouped and named ──────────────────────────────────────────────
+// 61 unlabelled dashes are a texture. Eight engraved words make the same row a
+// map: WHICH group went red is legible before anyone reads the verdict. Group
+// widths are proportional to tooth counts, so every tooth stays the same size.
+function renderSpineGroups(rows) {
+  const byGroup = new Map();
+  for (const r of rows) {
+    const g = r.group || "—";
+    if (!byGroup.has(g)) byGroup.set(g, []);
+    byGroup.get(g).push(r);
+  }
+  const groups = [...byGroup].map(([name, checks]) => ({
+    name, checks, bad: checks.some((c) => c.ok === false),
+  }));
+  syncList($("spinegroups"), groups, {
+    key: (g) => g.name,
+    create: () => {
+      const el = document.createElement("div");
+      el.innerHTML = '<div class="teeth"></div><span class="sglabel"></span>';
+      return el;
+    },
+    update: (el, g) => {
+      el.className = `sgroup${g.bad ? " bad" : ""}`;
+      // Proportional flex, so a group of nine is three times a group of three and
+      // every tooth on the row keeps one width.
+      el.style.flex = `${g.checks.length} 1 0`;
+      el.querySelector(".sglabel").textContent = g.name;
+      const box = el.querySelector(".teeth");
+      while (box.children.length > g.checks.length) box.lastChild.remove();
+      while (box.children.length < g.checks.length) {
+        box.appendChild(document.createElement("span"));
+      }
+      g.checks.forEach((c, i) => {
+        box.children[i].className = `tooth ${c.ok === null ? "unknown" : c.ok ? "" : "down"}`;
+        box.children[i].title = c.key;
+      });
+    },
+  });
+}
+
+// ── in flight: one lane per running thing ─────────────────────────────────────
+// The pipe/bar device applied to EVERY long-running job rather than to CI alone.
+// The label names the HOST first, because "which box is busy" is half the
+// question Daniel asks the wall. A lane's track is a segmented walk (stations), a
+// single bar (counted work) or a sweep (honest ignorance) — never a ring: a full
+// bar is a walk COMPLETE, which is good, and a full ring is always bad.
+function renderWorkLanes(lanes, blindNote) {
+  const zone = $("zone");
+  const pressLive = !$("pressband").classList.contains("hidden");
+  zone.classList.toggle("hidden", !lanes.length && !blindNote && !pressLive);
+  $("zone-count").textContent = lanes.length ? `${lanes.length} running` : "";
+
+  const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const nowS = Date.now() / 1000;
+  syncList($("work"), lanes, {
+    key: (w) => w.key,
+    create: () => {
+      const el = document.createElement("div");
+      el.className = "wrow";
+      el.innerHTML = '<span class="wwho"><span class="whost"></span><span class="wjob"></span></span>'
+        + '<span class="wnote"></span><span class="wtrack"></span>';
+      return el;
+    },
+    update: (el, w) => {
+      el.className = `wrow ${w.cls ?? ""}`;
+      el.querySelector(".whost").textContent = w.host;
+      el.querySelector(".wjob").textContent = w.job;
+      el.querySelector(".wnote").textContent = w.note ?? "";
+      const track = el.querySelector(".wtrack");
+      const sig = w.kind === "cells" ? w.cells.map((c) => c.name).join("|") : w.kind;
+      if (track.dataset.sig !== sig) {
+        track.dataset.sig = sig;
+        track.textContent = "";
+        if (w.kind === "cells") {
+          for (const _ of w.cells) {
+            const cell = document.createElement("span");
+            cell.className = "cistage";
+            cell.innerHTML = '<span class="cibody"><i></i></span><b class="ciname"></b>';
+            track.appendChild(cell);
+          }
+        } else if (w.kind === "bar") {
+          const bar = document.createElement("span");
+          bar.className = "wbar";
+          bar.appendChild(document.createElement("i"));
+          track.appendChild(bar);
+        }
+      }
+      if (w.kind === "cells") {
+        w.cells.forEach((c, i) => {
+          const cell = track.children[i];
+          const st = c.st === "rest" ? "wait" : c.st;
+          cell.className = `cistage ${st}${st === "on" && c.fill == null ? " indet" : ""}`;
+          cell.querySelector(".ciname").textContent = c.name;
+          setLoad(cell.querySelector("i"), { ...c, st }, glide, nowS);
+        });
+      } else if (w.kind === "bar") {
+        setLoad(track.querySelector(".wbar i"), w.bar, glide, nowS);
+      }
+    },
+  });
+
+  // The hot-and-empty read: if a human joins "cpu 96%" to "these jobs are
+  // running", then a hot dial over an EMPTY board is the wall lying by omission.
+  let blind = $("work").parentElement.querySelector(".blind");
+  if (blindNote && !blind) {
+    blind = document.createElement("p");
+    blind.className = "blind";
+    $("work").before(blind);
+  } else if (!blindNote && blind) { blind.remove(); blind = null; }
+  if (blind) blind.textContent = blindNote;
+}
+
+// A running timer/flow has no numerator at all — it is honest ignorance, so it
+// gets no track and the row simply states itself. A pipeline strip already
+// carries stations, so it becomes a `cells` lane verbatim.
+function laneFromStrip(s) {
+  // The strip declares its own host — CI on nixci's nix-tagged runner, the recording
+  // and obsidianai walks on msa2's containers, the landing on the estate as a whole.
+  // A hardcoded "nixci" here put transcription on the build box, which is exactly the
+  // question the host label exists to answer.
+  return { key: `ci|${s.key}`, host: s.host ?? "nixci", job: s.label, note: s.note,
+           cls: s.cls ?? "", kind: "cells", cells: s.cells };
+}
+
+// ── attention ─────────────────────────────────────────────────────────────────
+// Not capped, unlike the column it came from: the page scrolls now, and a
+// silently-dropped fault is exactly the failure the height budget used to cause.
+function renderAttentionPane(exceptions) {
+  const rows = exceptions.map((r) => ({ key: `${r.label}|${r.value}`, ...r }));
+  $("pane-att").classList.toggle("hidden", rows.length === 0);
+  $("att-count").textContent = rows.length ? String(rows.length) : "";
+  syncList($("attlist"), rows, {
+    key: (r) => r.key,
+    create: () => {
+      const el = document.createElement("div");
+      el.innerHTML = '<span class="mineref"></span><span class="minewhat"></span>'
+        + '<span class="minenote"></span>';
+      return el;
+    },
+    update: (el, r) => {
+      el.className = `minerow ${r.cls ?? ""}`;
+      el.querySelector(".mineref").textContent = r.label ?? "";
+      el.querySelector(".minewhat").textContent = r.value ?? "";
+      el.querySelector(".minenote").textContent = r.note ?? "";
+    },
+  });
+}
+
+// ── waiting on you ────────────────────────────────────────────────────────────
+// In flight where the ESTATE is not the bottleneck — Daniel is. Open MRs are work
+// that is not finished (his framing, 2026-08-22: "these count as inflight items
+// for me, where not the estate is busy but I am"), and a red press is a decision
+// waiting rather than a fault nobody has picked up.
+function renderMinePane(d, m) {
+  const rows = [];
+  const mrs = m.forge?.mrs?.open ?? null;
+  if (mrs) {
+    rows.push({ key: "mrs", ref: "forge", what: `${mrs} MR${mrs === 1 ? "" : "s"} open`,
+      note: m.forge?.gate_typical_s ? `gate ~${fmtDur(m.forge.gate_typical_s)}` : "on the forge" });
+  }
+  const up = d.update_press;
+  if (up && up.verdict === "red" && !pressBusy(d)) {
+    rows.push({ key: "press", ref: "press", what: `update run stopped at ${up.point ?? "?"}`,
+      note: agoStr(up.updated), cls: "bad" });
+  }
+  $("pane-mine").classList.toggle("hidden", rows.length === 0);
+  $("mine-count").textContent = rows.length ? String(rows.length) : "";
+  syncList($("minelist"), rows, {
+    key: (r) => r.key,
+    create: () => {
+      const el = document.createElement("div");
+      el.innerHTML = '<span class="mineref"></span><span class="minewhat"></span>'
+        + '<span class="minenote"></span>';
+      return el;
+    },
+    update: (el, r) => {
+      el.className = `minerow ${r.cls ?? ""}`;
+      el.querySelector(".mineref").textContent = r.ref;
+      el.querySelector(".minewhat").textContent = r.what;
+      el.querySelector(".minenote").textContent = r.note ?? "";
+    },
+  });
+}
+
+// ── expected load ─────────────────────────────────────────────────────────────
+// Not "upcoming timers" — upcoming COST: what will land on a box in the next hour
+// and take something from it. Uncapped for the same reason attention is.
+function renderNextPane(queue) {
+  const today = dayOf(Date.now() / 1000);
+  let day = today;
+  const rows = [];
+  for (const r of queue) {
+    const d2 = dayOf(r.at);
+    // Even a one-hour window crosses midnight (23:30 backups at 00:05), and "00:05"
+    // under "23:30" reads as rows out of order. The daybreak is a keyed row of its
+    // own: a separator that rides inside a sibling cannot be reconciled.
+    if (d2 !== day) rows.push({ key: `brk|${d2}`, daybreak: "tomorrow" });
+    day = d2;
+    rows.push({ key: `${r.at}|${r.label}`, ...r });
+  }
+  $("pane-next").classList.toggle("hidden", rows.length === 0);
+  $("next-window").textContent = rows.length ? "next 60 min" : "";
+  syncList($("nextlist"), rows, {
+    key: (r) => r.key,
+    create: (r) => {
+      const el = document.createElement("div");
+      if (!r.daybreak) {
+        el.innerHTML = '<span class="when"></span><span class="what"></span>'
+          + '<span class="impact"></span>';
+      }
+      return el;
+    },
+    update: (el, r) => {
+      if (r.daybreak) { el.className = "daybreak"; el.textContent = r.daybreak; return; }
+      el.className = `jobrow${r.raw ? " raw" : ""}`;
+      el.querySelector(".when").textContent = r.when ?? fmtT(r.at);
+      el.querySelector(".what").textContent = r.label;
+      el.querySelector(".impact").textContent = r.impact ?? "";
+    },
+  });
+}
+
+// ── the build marker ──────────────────────────────────────────────────────────
+// The page's own identity, and a DETECTOR rather than a caption: `estate` is the
+// rev msa2 has applied, `page` is a hash of the three files this page is actually
+// made of. They are different KINDS of thing on purpose — a rev substituted at
+// build time would need flake plumbing that does not exist, and the hash answers
+// the sharper question anyway ("is the thing in front of me what the pod serves").
+// It is also the fix for a silent failure measured 2026-08-22: nginx serves these
+// files with nix-store mtimes, so the ETag reduces to "1-<hex size>" and an edit
+// that preserves byte count would never have triggered a reload at all.
+let pageHash = null;
+function renderBuild(d) {
+  const el = $("build");
+  const estate = shortSha(d.deploy?.applied) ?? "?";
+  el.textContent = `page ${pageHash ?? "…"} · estate ${estate}`;
+  // Deliberately NOT hue-coded against each other: they are not comparable values.
+  // What earns the warn colour is the page's own files having moved under it — see
+  // pollVersion, which reloads on exactly that.
+  el.classList.toggle("stale", pageHash === "?");
+}
+
+// A stable 32-bit hash of a string, printed base-36. Not a checksum with any
+// security meaning — it only has to change when the bytes do.
+function hash32(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36).padStart(6, "0").slice(-6);
+}
+
+// ── the press band ────────────────────────────────────────────────────────────
+//
+// ⭐ In the SHIPPED estate this ladder is meant to be published BY THE RUN, not
+// written here — the `pibuilder` precedent, where the producer emits its own
+// manifest and the hub renders it without re-judging. It is a copy for now, and
+// that copy is a known debt tracked in docs/tasks/hub-press-optics.md: the day a
+// station is added to update-press.py this list is silently wrong. Note the ids do
+// NOT sort — the run order is 4-merge -> 4-staged -> 4-siblings, which sorts as
+// merge/siblings/staged. Order has to be declared, never derived.
+//
+// `down`: the estate is unreachable at this station. 5.2-stop-pods stops 26 pod
+// units (hub and ntfy excepted — orchestrate() REFUSES the ladder if either is in
+// the stop list) and nothing returns until 6-pods. Nine of eighteen, and that span
+// is what the profile draws.
+const LADDER = [
+  { id: "0-preflight",     ph: "prepare",  short: "0",         say: "the preflight checks" },
+  { id: "2-resolve",       ph: "prepare",  short: "2-resolve", say: "resolving the four repos" },
+  { id: "3-gate",          ph: "land",     short: "gate",      say: "the gate" },
+  { id: "4-merge",         ph: "land",     short: "merge",     say: "the merge" },
+  { id: "4-staged",        ph: "land",     short: "staged",    say: "staging the hosts" },
+  { id: "4-siblings",      ph: "land",     short: "siblings",  say: "the sibling merges" },
+  { id: "5.1-wallpi",      ph: "the wave", short: "wallpi",    say: "wallpi" },
+  { id: "5.2-stop-pods",   ph: "the wave", short: "stop",      say: "stopping the pods", down: true },
+  { id: "5.3-ntfy-backup", ph: "the wave", short: "ntfy",      say: "the ntfy backup",   down: true },
+  { id: "5.4-backup-all",  ph: "the wave", short: "backup",    say: "backing up every service", down: true },
+  { id: "5.5-forgepi",     ph: "the wave", short: "forge",     say: "forgepi",           down: true },
+  { id: "5.6-nas",         ph: "the wave", short: "nas",       say: "the nas reboot",    down: true },
+  { id: "5.7-kopia",       ph: "the wave", short: "kopia",     say: "the kopia reboot",  down: true },
+  { id: "5.8-reboot",      ph: "the wave", short: "REBOOT",    say: "the msa2 reboot",   down: true },
+  { id: "6-finalize",      ph: "finish",   short: "finalize",  say: "finalizing",        down: true },
+  { id: "6-pods",          ph: "finish",   short: "pods",      say: "the pods coming back", down: true },
+  { id: "6-gatus",         ph: "finish",   short: "gatus",     say: "waiting for green" },
+  { id: "6-done",          ph: "finish",   short: "done",      say: "done" },
+];
+const LADDER_IDS = new Set(LADDER.map((l) => l.id));
+
+// How long the calm face may last once msa2 goes away at 5.8-reboot. A
+// PLACEHOLDER, deliberately generous: nobody has measured the real blind window,
+// and the first press run after the producer change replaces this with
+// median(5.8-reboot) x 2. Until then the elapsed counter is on screen the whole
+// time, so a viewer can see which side of the bound they are on without knowing it.
+const BLIND_BOUND_S = 600;
+const BLIND_KEY = "press-blind";
+
+// Liveness is the UNITS relay, not the verdict: a run parked at 5.8-reboot has a
+// null verdict and no active unit — still "running" to a human, msa2 is mid-reboot.
+function pressBusy(d) {
+  const u = d.units ?? {};
+  const up = d.update_press;
+  return ["active", "activating"].includes(u.update_press)
+    || ["active", "activating"].includes(u.update_press_resume)
+    || (up != null && up.verdict == null && up.point != null);
+}
+
+// ⭐ The latch. At 5.8-reboot msa2 goes down, and the hub pod runs ON msa2 — so the
+// wall loses everything, not just one feed, at the biggest moment of the biggest
+// job. This stamps the expectation into sessionStorage BEFORE the fetches start
+// failing, and only ever from an OBSERVED 5.8-reboot: an msa2 that dies at any
+// other moment still gets the ordinary dead-pod face, unchanged. The calm face is
+// time-boxed by BLIND_BOUND_S, because an expected absence that could swallow a
+// genuine msa2 death would be strictly worse than saying nothing.
+function armBlindLatch(point) {
+  try {
+    if (point === "5.8-reboot") {
+      if (!sessionStorage.getItem(BLIND_KEY)) {
+        sessionStorage.setItem(BLIND_KEY, String(Math.round(Date.now() / 1000)));
+      }
+    } else sessionStorage.removeItem(BLIND_KEY);
+  } catch { /* private mode: the latch is an optimisation, never a requirement */ }
+}
+function blindSince() {
+  try {
+    const v = Number(sessionStorage.getItem(BLIND_KEY));
+    return Number.isFinite(v) && v > 0 ? v : null;
+  } catch { return null; }
+}
+
+// The tail: nixci and the four Pi targets converge on their OWN clocks after
+// 4-siblings, so 6-done is a lie about the estate — the ladder finishes while the
+// Pis are still chewing. Built from `pibuilder`'s own manifest, rendered and never
+// re-judged. nixci is NOT here yet: it converges on its :14/:15 timer and publishes
+// no per-run state, so the row would have to be invented. Four boxes honestly beat
+// five with one guess.
+function pressTail(d) {
+  const pb = d.pibuilder;
+  const targets = pb?.targets ?? {};
+  const names = Object.keys(targets);
+  if (!names.length) return null;
+  const boxes = names.map((name) => {
+    const t = targets[name];
+    let st = "todo"; let note = "queued";
+    if (t.last_error) { st = "bad"; note = String(t.last_error).slice(0, 44); }
+    else if (t.building) { st = "on"; note = t.progress ? String(t.progress).slice(0, 44) : "building"; }
+    else if (t.stale) { st = "bad"; note = `stale — wants ${shortSha(t.wanted_rev) ?? "?"}`; }
+    else if (t.built_rev && !t.served) { st = "on"; note = "awaiting serve"; }
+    else if (t.built_rev) { st = "done"; note = "served"; }
+    else { note = "no build yet"; }
+    return { name, st, fill: null, note };
+  });
+  const rev = targets[names[0]]?.wanted_rev ?? null;
+  return { rev, boxes, live: pb.live !== false };
+}
+
+function pressModel(d, now) {
+  const p = d.update_press;
+  if (!p || !p.point || !pressBusy(d)) return null;
+  const idx = LADDER.findIndex((l) => l.id === p.point);
+  if (idx < 0) return null;             // a station this copy of the ladder lacks
+
+  // The producer does not publish `skipped` yet, so it is derived from the detail
+  // the run already writes ("no wave — …"). A heuristic, and marked as one: it is
+  // replaced by an explicit field in the same change that adds per-station stamps.
+  const skipped = new Set(Object.entries(p.points ?? {})
+    .filter(([k, v]) => LADDER_IDS.has(k) && /^no wave\b/.test(String(v)))
+    .map(([k]) => k));
+
+  // Interlopers: `points` mixes stations with incident notes written straight into
+  // the dict (`deploy-poke-miss`, `ntfy-miss`). Insertion order is preserved, so the
+  // station written just before one is where it happened — it becomes a MARK on that
+  // cell, never a cell of its own, which is what the old ladder rows got wrong.
+  const marks = new Set();
+  let prev = null;
+  for (const k of Object.keys(p.points ?? {})) {
+    if (LADDER_IDS.has(k)) prev = k;
+    else if (prev) marks.add(prev);
+  }
+
+  let lastPh = null;
+  const cells = LADDER.map((l, i) => {
+    const newphase = l.ph !== lastPh;
+    lastPh = l.ph;
+    let st = "todo";
+    if (skipped.has(l.id)) st = "skip";
+    else if (i < idx) st = "done";
+    else if (i === idx) st = p.verdict === "red" ? "bad" : "on";
+    // A cell fills ONLY where a genuine fraction exists — and the state file carries
+    // none today, so every lit station pulses. Deliberately NOT filled against the
+    // station's own timeout: a bar's full state is good, a deadline bar's full state
+    // is bad, and drawing both with one shape would be a lie.
+    return { key: l.id, name: l.short, ph: l.ph, newphase, down: !!l.down,
+             st, fill: null, mark: marks.has(l.id) };
+  });
+
+  const ahead = LADDER.slice(idx + 1).filter((l) => !skipped.has(l.id));
+  const say = ahead.slice(0, 3).map((l) => l.say);
+  let next = say.length > 1 ? `${say.slice(0, -1).join(", ")}, then ${say[say.length - 1]}`
+    : say[0] ?? "nothing — the ladder is done";
+  if (!LADDER[idx].down && ahead.slice(0, 3).some((l) => l.down)) next += " — services go down";
+  if (LADDER[idx].down && !ahead.some((l) => l.down)) next += " — services come back";
+
+  const since = (iso) => {
+    const t = Date.parse(iso) / 1000;
+    return Number.isFinite(t) ? Math.max(0, now - t) : null;
+  };
+  const runS = p.started ? since(p.started) : null;
+  // `stamps` is the producer field that does not exist yet; when it lands, "how long
+  // has THIS station been running" stops being underivable.
+  const stationS = p.stamps?.[p.point] ? since(p.stamps[p.point]) : null;
+
+  armBlindLatch(p.point);
+  const armed = blindSince();
+  const blindS = armed && ageSeconds(d.collected_at) > 20 ? Math.max(0, now - armed) : null;
+
+  return {
+    station: p.point,
+    downNow: !!LADDER[idx].down,
+    elapsed: runS == null ? "?" : fmtDur(runS),
+    stationFor: stationS == null ? null : fmtDur(stationS),
+    cells,
+    now: p.detail ?? p.points?.[p.point] ?? "",
+    next,
+    mr: p.mr ? `!${String(p.mr).split("/").pop()}` : "",
+    blindS, overdue: blindS != null && blindS > BLIND_BOUND_S,
+    tail: pressTail(d),
+  };
+}
+
+function renderPressBand(d) {
+  const band = $("pressband");
+  const p = pressModel(d, Date.now() / 1000);
+  band.classList.toggle("hidden", !p);
+  if (!p) return null;
+
+  // `away`, NOT `blind`: renderWorkLanes OWNS `.blind` inside this same zone and
+  // removes any it finds when the hot-and-empty read clears — which would delete
+  // this whole band from the DOM and throw on the next render.
+  band.classList.toggle("away", p.blindS != null);
+  band.classList.toggle("overdue", !!p.overdue);
+
+  $("p-station").textContent = p.station;
+  $("p-elapsed").textContent = p.stationFor
+    ? `${p.elapsed} · here ${p.stationFor}` : p.elapsed;
+  $("p-mr").textContent = p.mr;
+
+  syncList($("p-ladder"), p.cells, {
+    key: (c) => c.key,
+    create: () => {
+      const el = document.createElement("span");
+      el.className = "pstage";
+      // No inline style attribute anywhere: the pod CSP is `style-src 'self'`, which
+      // drops parsed style="" outright. Classes and CSSOM only.
+      el.innerHTML = '<span class="pbody"><i></i></span><b class="pname"></b>';
+      return el;
+    },
+    update: (el, c) => {
+      el.className = `pstage ${c.st}${c.down ? " down" : ""}`
+        + `${c.newphase ? " newphase" : ""}${c.mark ? " note" : ""}`
+        + `${c.st === "on" && c.fill == null ? " indet" : ""}`;
+      if (c.newphase) el.dataset.ph = c.ph; else el.removeAttribute("data-ph");
+      el.querySelector(".pname").textContent = c.name;
+      const fill = el.querySelector("i");
+      if (c.st === "on" && c.fill != null) {
+        // NOT setLoad. setLoad walks a reading toward a CAP by a DEADLINE, which is
+        // right for a CI stage with a known median and a lie for a station that has an
+        // honest fraction and no ETA at all — it would draw 60% as nearly-done. Set
+        // the truth and let the CSS glide carry it to the next truth.
+        fill.style.transition = "";
+        fill.style.width = `${Math.max(0, Math.min(100, c.fill))}%`;
+      } else {
+        // Every other state is CSS's job (done/bad = 100%, indet = the sweep, todo =
+        // 0). An inline width left behind would override the sweep AND the
+        // reduced-motion fallback.
+        fill.style.transition = "none";
+        fill.style.width = "";
+      }
+    },
+  });
+
+  $("p-now").textContent = p.now || "—";
+  $("p-next").textContent = p.next;
+
+  let bl = band.querySelector(".pblind");
+  if (p.blindS != null && !bl) {
+    bl = document.createElement("p");
+    bl.className = "pblind";
+    band.querySelector(".psay").after(bl);
+  } else if (p.blindS == null && bl) { bl.remove(); bl = null; }
+  if (bl) {
+    bl.textContent = p.overdue
+      ? `msa2 has not returned in ${fmtDur(p.blindS)} — expected ~${fmtDur(BLIND_BOUND_S / 2)}`
+      : `msa2 rebooting — the wall is blind until it returns · ${fmtDur(p.blindS)}`;
+  }
+
+  const tail = $("p-tail");
+  tail.classList.toggle("hidden", !p.tail);
+  if (p.tail) {
+    $("p-tailrev").textContent = shortSha(p.tail.rev) ?? "?";
+    const left = p.tail.boxes.filter((b) => b.st !== "done").length;
+    $("p-tailnote").textContent = left
+      ? `${left} still converging · own clocks` : "all boxes hold it";
+    syncList($("p-tailrow"), p.tail.boxes, {
+      key: (b) => b.name,
+      create: () => {
+        const el = document.createElement("div");
+        el.className = "pbox";
+        el.innerHTML = '<div class="pboxname"><span class="pboxwho"></span>'
+          + '<span class="pboxstate"></span></div><div class="pboxbar"><i></i></div>';
+        return el;
+      },
+      update: (el, b) => {
+        el.className = `pbox ${b.st}${b.st === "on" && b.fill == null ? " indet" : ""}`;
+        el.querySelector(".pboxwho").textContent = b.name;
+        el.querySelector(".pboxstate").textContent = b.note ?? "";
+        const fill = el.querySelector("i");
+        fill.style.transition = "none";
+        fill.style.width = "";
+      },
+    });
+  }
+  return p;
+}
+
+// ── the shelf's host half ─────────────────────────────────────────────────────
+// Six chips off one payload. Each is ONE LINE while it is healthy and grows in
+// place when it is not — which is strictly more visible than the old columns,
+// where the cleanup rows fell below the 1080 fold the moment CI ran.
+function renderHostShelf(d, m) {
+  const dep = d.deploy ?? {};
+  const up = d.update_press;
+  const gc = d.gc ?? {};
+  const gcAges = Object.values(gc).map((g) => ageSeconds(g?.at)).filter((x) => x != null);
+  const jobs = d.backups?.jobs ?? {};
+  const stamped = Object.entries(jobs).filter(([, t]) => t != null);
+  const hostAge = agoStr(d.collected_at);
+
+  shelfSet("estate", {
+    name: "estate", age: hostAge,
+    val: dep.quarantined ? "quarantined" : m.inStepMain === false ? "behind" : "in step",
+    // "fallback": the poke converges hosts in seconds after a deploy FF (ADR-0008
+    // amendment) — this timer is only the net under it. The bare word "pull" read as
+    // "next convergence" and cost a false alarm on 2026-08-13.
+    note: [shortSha(dep.applied) ?? "?",
+           m.nextPull ? `fallback pull ${fmtT(m.nextPull)}` : null].filter(Boolean).join(" · "),
+    cls: dep.quarantined ? "bad" : "",
+  });
+
+  const mrs = m.forge?.mrs;
+  shelfSet("forge", {
+    name: "forge", age: hostAge,
+    val: mrs ? `${mrs.open} MR${mrs.open === 1 ? "" : "s"}` : "no MR data",
+    note: m.forge?.gate_typical_s
+      ? `gate median ~${fmtDur(m.forge.gate_typical_s)}` : "open on the forge",
+    cls: mrs ? "" : "warn",
+  });
+
+  // At rest the press is ONE line. A red run does NOT live here — it is a decision
+  // Daniel owes rather than a standing fact, so it moves to `waiting on you`.
+  shelfSet("press", up == null
+    ? { name: "press", val: "no run", note: "on this generation" }
+    : { name: "press", age: agoStr(up.updated),
+        val: pressBusy(d) ? "running" : (up.verdict ?? "idle"),
+        note: String(up.detail ?? "").slice(0, 80),
+        cls: up.verdict === "red" && !pressBusy(d) ? "warn" : "" });
+
+  if (stamped.length) {
+    const [svc, t] = stamped.reduce((a, b) => (b[1] < a[1] ? b : a));
+    const iso = new Date(t * 1000).toISOString();
+    const h = ageSeconds(iso) / 3600;
+    const missing = Object.entries(jobs).filter(([, x]) => x == null).map(([n2]) => n2);
+    // The 26h dead-man shape (the backups_nightly heartbeat): one silent night runs
+    // hot, two go bad. Gatus stays the pager; this is the wall's read of the night.
+    shelfSet("backups", { name: "backups", age: agoStr(iso),
+      val: `all ${Object.keys(jobs).length}`,
+      note: missing.length ? `no stamp yet: ${missing.join(", ")}` : `oldest ${svc}`,
+      cls: h >= 50 ? "bad" : (h >= 26 || missing.length) ? "warn" : "" });
+  } else {
+    // Day one: stamps accrue from the next nightly window. No hue — severity would be
+    // a lie when there is nothing to age, and the heartbeat guards real misses.
+    shelfSet("backups", { name: "backups", val: `${Object.keys(jobs).length || "no"} jobs`,
+      note: "no stamps yet — they accrue from the next nightly window" });
+  }
+
+  const freed = Object.values(gc).reduce((a, g) => a + (g?.freed_b ?? 0), 0);
+  const held = Object.entries(gc).filter(([, g]) => g && g.status !== "ok").map(([h2]) => h2);
+  shelfSet("cleanup", { name: "cleanup",
+    age: gcAges.length ? agoStr(Math.min(...gcAges)) : "?",
+    val: held.length ? `held · ${held.join(", ")}` : `${gib(freed)} GB`,
+    note: `${Object.keys(gc).length} hosts reporting`,
+    cls: held.length ? "bad" : "" });
+
+  // The Pi lane at rest. While a press runs it is the band's second track instead —
+  // one fact, one home.
+  const pb = d.pibuilder;
+  const tgts = Object.values(pb?.targets ?? {});
+  const sick = tgts.filter((t) => t.last_error || t.stale).length;
+  shelfSet("builder", pb == null
+    ? { name: "pi builder", val: "no state", note: "unreachable, no cache", cls: "warn" }
+    : { name: "pi builder", age: agoStr(pb.collected_at ?? pb.fetched_at),
+        val: sick ? `${sick} stuck`
+          : tgts.some((t) => t.building) ? "building" : `all ${tgts.length}`,
+        note: pb.live ? "served" : `builder dark — cached ${agoStr(pb.fetched_at)}`,
+        cls: sick ? "bad" : pb.live ? "" : "warn" });
+}
+
+// The press BUTTON. Only ever `hidden`-toggled here: arm state and label live in
+// wireUpdatePress's own timers, so the 1 Hz view clock cannot clobber an armed
+// two-tap. Checked rather than assumed.
+function renderUpdateButton(d) {
+  const busy = pressBusy(d);
+  $("update-press").classList.toggle("hidden", busy);
+  const up = d.update_press;
+  $("update-note").textContent = busy ? "" : up == null
+    ? "no run recorded on this generation"
+    : `last run ${up.verdict ?? "?"} · ${agoStr(up.updated)}`;
+}
+
+// A hot box with an EMPTY board is the wall lying by omission: if a human joins
+// "cpu 96%" to "these jobs are running", then absence has to mean absence. Say it
+// instead — this is also how a producer that quietly stopped reporting surfaces.
+function hotAndEmpty(d, laneCount) {
+  if (laneCount) return "";
+  const hot = [];
+  if ((d.cpu_pct ?? 0) >= 85) hot.push("cpu");
+  if ((d.mem?.used_pct ?? 0) >= 90) hot.push("memory");
+  return hot.length
+    ? `msa2 ${hot.join(" + ")} busy — nothing on the board claims it` : "";
+}
+
+// ── the spine verdict, which two clocks share ────────────────────────────────
+// The estate poll is 60 s, but the verdict's WORDING depends on the press, which
+// moves on the 5 s host poll. Keep the last estate read so a press transition can
+// repaint the caption without refetching anything.
+let lastEstate = null;
+let lastPress = null;
+
+function paintSpineVerdict(knownCount, down) {
+  const verdict = $("spine-verdict");
+  // ⭐ The press stops 26 pods ON PURPOSE, so Gatus reddens on purpose — the run's own
+  // note calls it "a red storm (accepted)". A wall that screams through the expected
+  // half of its biggest job teaches you to ignore it, so while the run stands inside
+  // the down span the verdict EXPLAINS the reds instead of alarming at them. Nothing
+  // is hidden: every red tooth still shows, and outside that span reds alarm normally.
+  // Bounded exactly like the blind latch, and for the same reason.
+  const expected = !!lastPress?.downNow && down.length > 0;
+  verdict.classList.toggle("bad", down.length > 0 && !expected);
+  verdict.textContent = expected
+    ? `${down.length} down · expected — the press is at ${lastPress.station}`
+    : down.length
+      ? `${down.length} down · ${down.map((r) => r.name).join(", ")}`
+      : `${knownCount} checks · all green`;
+}
+
+function repaintSpineVerdict() {
+  if (!lastEstate) return;
+  const known = lastEstate.filter((r) => r.ok !== null);
+  paintSpineVerdict(known.length, known.filter((r) => !r.ok));
+}
+
+// The LAN wire's ceiling. Static and real, which is exactly what makes it ringable.
+const LAN_CEILING_BPS = 1e9;
 
 // ---------------------------------------------------------------- offline + self-reload
 
@@ -1692,8 +2045,8 @@ function refreshBanner() {
   $("offline").classList.toggle("hidden", Object.values(upState).some(Boolean));
 }
 
-// The always-on wall must pick up merged PRs by itself: poll index.html's ETag and
-// reload when it changes (nginx serves `expires -1`, so this is one tiny 304 usually).
+// The always-on wall must pick up merged PRs by itself.
+//
 // ⭐ Watch EVERY file the page is made of, not just its HTML. This polled only `/`
 // until 2026-08-03, which meant a PR touching app.js or app.css and NOT index.html
 // never reached the always-on wall at all — the panel just kept running last week's
@@ -1701,20 +2054,36 @@ function refreshBanner() {
 // the demand gate's page half landed, and the wall went on polling through the night
 // on the old code, with nothing anywhere saying so.
 //
-// None of these are /api/* routes, so this costs no demand and keeps no collector
-// awake — three cheap HEADs every five minutes, almost always 304.
+// ⭐⭐ And watch the CONTENT, not the ETag — changed 2026-08-22, from a measurement.
+// nginx serves this pod's files out of the nix store, where every mtime is zeroed, so
+// `last-modified` is permanently `Thu, 01 Jan 1970 00:00:01` and nginx's default ETag
+// (`"<hex mtime>-<hex length>"`) collapses to `"1-<hex length>"`. The reload trigger
+// was therefore the file's BYTE COUNT alone: any edit that happened to preserve length
+// would never have reached the wall, and — exactly like the 2026-08-03 miss — nothing
+// anywhere would have said so. Hashing what we fetched has no such blind spot.
+//
+// The cost is three GETs instead of three HEADs every five minutes (~137 KB) on a
+// 1 Gbit LAN, against a whole class of silent staleness. None of them are /api/*
+// routes, so this still costs no demand and keeps no collector awake.
 const WATCHED = ["/", "/app.js", "/app.css"];
-const pageTags = new Map();
+const pageParts = new Map();
 async function pollVersion() {
+  let changed = false;
   for (const url of WATCHED) {
     try {
-      const r = await fetch(url, { method: "HEAD", cache: "no-store" });
-      const tag = r.headers.get("etag");
-      if (!tag) continue;
-      if (pageTags.has(url) && pageTags.get(url) !== tag) { location.reload(); return; }
-      pageTags.set(url, tag);
+      const text = await (await fetch(url, { cache: "no-store" })).text();
+      const h = hash32(text);
+      if (pageParts.has(url) && pageParts.get(url) !== h) changed = true;
+      pageParts.set(url, h);
     } catch { /* offline banner already covers this */ }
   }
+  // One hash over all three parts IS the page's identity, and it is what the build
+  // marker prints — so "which version am I looking at" and "has it moved" are the
+  // same number, answered from the same bytes, rather than two claims that can drift.
+  pageHash = WATCHED.every((u) => pageParts.has(u))
+    ? hash32(WATCHED.map((u) => pageParts.get(u)).join("|")) : "?";
+  if (changed) location.reload();
+  else if (lastHost) renderBuild(lastHost);
 }
 
 // ---------------------------------------------------------------- the wall marker
@@ -1823,8 +2192,7 @@ setInterval(tickClock, 1000);
 setInterval(() => {
   if (!lastHost || !shouldPoll()) return;
   try { renderHost(lastHost, true); } catch (err) {
-    renderFault(err, [["set-msa2", "card-ledger"], "host-age"],
-      [["card-forge", "card-activity"], "work-age"]);
+    renderFault(err, [["set-msa2"], "host-age"], [["zone"], "work-age"]);
   }
 }, 1000);
 

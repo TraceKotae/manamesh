@@ -1,24 +1,36 @@
 # app/hub — hub.manamesh.org: the wall/desk dashboard (ADR-0062 context)
 
 The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and equally
-usable from any `acc_hub` browser: clock (Berlin — hosts run UTC, humans don't) + Gatus
-estate rollup, the **in-flight zone** (full width under the health rollup, and the
-2026-08-11 forge rebuild's centrepiece — present only while something MOVES: one
-full-width STRIP of stage cells per live pipeline, running or queued — the gate's
-cells are its actual serialized jobs — plus the LANDING strip (gate ✓ · estate ·
-soak); a landed change folds it to one
-engraved line for its 10-minute lap, and an idle estate has NO strip at all), the
-**activity column** (running now ·
-queued CI · attention debts · the next hour; an unlisted timer self-surfaces amber
-rather than hide), the **ledger card** (the delivery system at rest: applied sha +
-the pull fallback, open MRs + the gate median,
-the backups line, the disk FAULT channel), msa2 vitals,
-estate storage truth (msa2 root · nas tank pool · kopia backup pool, the latter
-cached across the box's sleep), and the **internet card** — the controller
-inventory: clients · top talkers · hardware. The WAN trace that headed it left the
-wall on 2026-08-11 (Daniel: "Remove the WAN Graph. Keep all of the rest") — the
-band's four internet dials carry the line's now-numbers, and overnight history is
-Gatus's job. Hand-rolled static page
+usable from any `acc_hub` browser.
+
+⭐ **Two things never move; everything else is ordered under them** ([[hub-wall-layout]],
+2026-08-22). The **band** (clock + nine rings: the line's down · up · lan · ping · jitter,
+and msa2's cpu · memory · temp · storage) and the **spine** (one tooth per Gatus check,
+gapped and named by group) are a FIXED instrument — one size, always the first two things
+on the page. An earlier pass had the band contract when work appeared, which made the
+panel's most-read element positionally dynamic: worse than the space it saved.
+
+Below them the page is a COLUMN read top-down, ordered by what the first look wants:
+
+| # | section | what earns it |
+| --- | --- | --- |
+| 1 | **attention** | wrong, and nobody is on it. The row that earns the section is `feeds` — hoststats' own `degraded` notes: without it a dead collector empties the zone below and the board goes blind while looking calm. Storage faults land here too. |
+| 2 | **in flight** | the press band (below), then one lane per running thing — pipelines as stations, everything else as a bar or a bare row. Absent when nothing runs. |
+| 3 | **what stands** | the shelf: one chip per subsystem — estate · forge · press · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. |
+| 4 | **waiting on you** | in-flight where the ESTATE is not the bottleneck — Daniel is. Open MRs; a red press. The press BUTTON lives here, because it is an action rather than an instrument. |
+| 5 | **expected load** | not "upcoming timers" — upcoming COST: what will land on a box in the next hour and take something from it. |
+
+The wall is a TOUCHSCREEN, so anything past the 1080 fold is one swipe away. **Nothing
+folds, nothing sheds, nothing is counted-and-dropped.** That replaces a height budget
+which measured `panel.scrollHeight > panel.clientHeight` — a comparison that can never
+drop below equality once the shelf is pinned with `margin-top: auto`, so one sub-pixel
+read as "over" forever and it silently shed four of five work lanes. Ordering is the
+mechanism; capping was the bug.
+
+The three framed pages share `.band`, `.panel`, `.now`, `.minute` and `.spine` with this
+one, so **every home-only override in `app.css` is scoped `.home`** (index.html's body
+carries it). New class names unique to the column carry no prefix. Hand-rolled static page
+in the ADR-0058 games moldHand-rolled static page
 in the ADR-0058 games mold — vanilla JS, no build step, no upstream, no update lane
 (`site/` is the whole UI). Job curation (labels + what counts as plumbing) lives in
 `site/app.js` on purpose: tweaks ride the ETag self-reload to the wall, never a host
@@ -236,7 +248,10 @@ character silently drops to DejaVu on the wall or draws tofu.
 
 The rail is duplicated verbatim into every page. That is the ADR-0058 mold's honest cost
 (no build step, no templating) and it buys one thing back: a static rail still draws when
-`app.js` fails, which an injected one would not. Keep the copies in step.
+`app.js` fails, which an injected one would not. Keep the copies in step — **FOUR files**
+(`index` · `agenda` · `games` · `status`). This paragraph and `index.html`'s own comment
+both said "three" until 2026-08-22, having never been updated when the agenda page was
+built; a miscount here means a rail edit that silently misses a page.
 
 Both non-home destinations render **framed under that rail**, because the kiosk has no
 back button and a cross-site link is a one-way door. `games.html` always did; `status.html`
@@ -267,6 +282,58 @@ states, and the third is absence:
 | **live** | one full-width STRIP of stage cells per live pipeline — running or queued, every one of them — plus the LANDING strip. |
 | **landed** | one engraved line — `landed HH:MM · <sha>` — for the 10-minute lap after a landing settles. |
 | **hidden** | `display:none`. An idle, fresh estate has no strip at all. |
+
+Since 2026-08-22 those strips are **lanes** in one list rather than a zone of their own:
+a pipeline arrives as a lane whose track is its stations, a running timer or flow as a
+lane with NO track (it has no numerator, and a bar pretending otherwise would be a lie),
+and the landed lap as a quiet `done` lane. Every lane names its HOST first, because
+"which box is busy" is half the question the wall is asked.
+
+### the press band — the estate's largest workload
+
+The update press takes the TOP of the in-flight zone while it runs, rather than sharing a
+lane: it stops every service, backs everything up and reboots the machines one at a time,
+and on the old panel it appeared as a short list of text lines in a corner. It has **two
+tracks**, because the press is not one walk:
+
+1. **The ladder** — 18 fixed, ordered stations (`0-preflight … 6-done`). Because they are
+   fixed, *"what's next" is free*: it is the engraved cells ahead of the lit one, which
+   is the whole argument for the pipe over a log — a log can only say where you have
+   been. Nine of the eighteen are the OUTAGE, and those cells are drawn TALLER (the
+   **profile**, above). Three states beyond done/next: **skipped** (hatched — a station
+   that legitimately no-opped), **red** at its own station, and **interloper marks** —
+   `deploy-poke-miss` and `ntfy-miss` are written straight into the run's `points` and
+   are annotations on the walk, so they draw as a dot on the neighbouring cell rather
+   than as a station of their own.
+2. **The tail** — the four Pi targets from `pibuilder`'s own manifest. Their MRs merge at
+   `4-siblings` and then each converges on its own clock behind an aarch64 build that
+   takes ages, so **`6-done` is a lie about the estate**: the ladder finishes while the
+   Pis are still chewing. Parallel, not sequential, so five small bars and never a pipe —
+   a pipe would claim an order they do not have. (nixci belongs here and is absent: it
+   converges on its own `:14/:15` timer and publishes no per-run state, so the row would
+   have to be invented.)
+
+Two behaviours that both exist to stop the wall lying, and both are BOUNDED:
+
+- **The red storm is explained, not hidden.** `5.2-stop-pods` stops 26 pod units on
+  purpose, so Gatus reddens on purpose — the run's own note calls it "a red storm
+  (accepted)". While the run stands inside the down span the spine's verdict reads
+  `N down · expected — the press is at <station>` and drops the alarm colour. Every red
+  tooth still shows; only the summary is re-captioned, and only inside that span.
+- **The blind window.** At `5.8-reboot` msa2 reboots — and the hub pod runs ON msa2, so
+  the wall loses everything, not just one feed, at the biggest moment of the biggest job.
+  The page latches `{station, since}` into `sessionStorage` *before* the fetches start
+  failing, and only ever from an observed `5.8-reboot`. A failing poll then draws the
+  ladder frozen with the elapsed running off the local clock. **Past `BLIND_BOUND_S` it
+  escalates to the real dead-pod face with the number attached** — an expected absence
+  that could swallow a genuine msa2 death would be strictly worse than saying nothing.
+  That bound is a placeholder until a real run measures the window.
+
+⭐ **Known debt:** the ladder is a COPY in `app.js`. It belongs to the run — the
+`pibuilder` precedent, where the producer publishes its own manifest and the hub renders
+it without re-judging — and the day a station is added to `update-press.py` this copy is
+silently wrong. Per-station timestamps are missing for the same reason, which is why no
+station can FILL and every lit one only pulses. Both are `docs/tasks/hub-press-optics.md`.
 
 The rules, each one bought by a live sighting:
 
@@ -411,7 +478,12 @@ where the group changes, a failure grows its tooth and names itself), **plain ro
 is *good*, which is exactly why it may never be drawn as a ring), and **the pipe**
 (the bar's discrete sibling: a walk through fixed engraved stations, one cell per
 stage, full = complete — a count stays a numeral because a count is
-not a phase). The wagon-and-locomotive rendering of the pipe retired 2026-08-11
+not a phase) — and its variant the **profile**, where the pipe's cells differ in HEIGHT
+to carry a second fact about the walk itself: the press ladder draws its nine
+service-down stations tall, so the run has a silhouette (flat, plateau, flat) and where
+you stand on it answers "can I use anything right now" before a station name is legible.
+Height, never hue: hue stays the alarm channel.
+The wagon-and-locomotive rendering of the pipe retired 2026-08-11
 (Daniel's call — it now draws as plain strips of cells), and a seventh device —
 **the trace**, rate over time — left with the WAN graph the same day; the laws of
 both stay in git.
