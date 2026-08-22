@@ -1,0 +1,172 @@
+# 80. Two service lanes: nspawn NixOS containers where a nix path exists; store-built images for the rest
+
+- Status: Accepted — decided by Daniel 2026-08-22 after a four-lane research round
+  (nspawn reality, podman/quadlet, alternative shapes, per-service nix-path audit;
+  findings of record below). **Spike-gated**: no service migrates before
+  [[nspawn-first-container]] delivers its five proofs; a failed spike flips this ADR
+  to Rejected-by-evidence and ADR-0075 stands unchanged. gitlab stays omnibus
+  `pullImage` (Daniel, same session — the omnibus package's upgrade machinery and
+  support story are worth more than lane-1 uniformity there).
+- Date: 2026-08-22
+- Deciders: Daniel
+- Amends: [0075](0075-store-built-images.md) (the runtime DOES move — for
+  module-covered services; docker remains as the vendor-image lane, still with
+  store-built images), [0073](0073-service-shapes-nix-native.md) (the nspawn form
+  un-retires in *module* form — NixOS modules inside `containers.<name>`, never
+  OCI images under nspawn; rule 4's two-dialect coexistence returns, deliberately)
+- Anchors: [0013](0013-access-control-model.md) (per-service mesh identity — preserved:
+  the netbird client becomes a systemd unit *inside* the container's netns),
+  [0003](0003-per-service-pod.md) (one netns per service survives; the sidecar
+  *container* does not, in lane 1), [0060](0060-estate-nix-build-cache.md) (lane-1
+  systems ride the ordinary build-and-cache path inside the host toplevel),
+  [0068](0068-container-lan-default-deny.md) (lane-1 veth egress must satisfy the
+  same no-LAN posture as docker pods)
+
+## Context
+
+ADR-0075 chose "docker stays the runtime" on the 2026-08-18 finding that every
+measured benefit came from *nix builds the software*, and on the assumption that
+uniformity was cheap because vendor-vs-self was merely a derivation-body choice.
+The 2026-08-22 research session re-opened the runtime half deliberately (Daniel:
+"the best shape, not the one most like today") and changed the decision's inputs.
+
+### Findings of record (research session 2026-08-22; sources in the session's four reports, the load-bearing facts restated here because the repo is the only memory)
+
+**Coverage — measured against the pinned nixpkgs, not recalled.** Of 30 pod-bearing
+services: **17 are MODULE-READY** (NixOS module + package exist — the entire matrix
+stack including mautrix-whatsapp and lk-jwt-service, jellyfin, vaultwarden, factorio
+at *exact version parity* with the running vendor tags; nextcloud, livekit, ntfy,
+gitlab+runner, six static nginx sites), **~11 are estate code or packageable**
+(whisper — already migrated, tts portal + `python3Packages.kokoro` in the pin,
+obsidianai, claude/claude-usage, dnd-worker, exit, craig-hard, foundry/minecraft via
+third-party flakes), and **only 2 are vendor-only: kestra and ytqueue**. A
+container-free shape is blocked by no irreplaceable service. Caveats found: the
+nixpkgs nextcloud tops out at 32 vs the running 34 (majors can't skip — lane 1 waits
+for a channel that ships 34); nixpkgs `gitlab-ee` exists with aarch64 platforms but
+GitLab's official ARM support is doubtful — moot, gitlab stays lane 2 by decision.
+
+**nspawn mechanics — verified in module source.** `containers.<name>` has first-class
+`enableTun`/`allowedDevices`/`additionalCapabilities`; tailscale-inside-nspawn
+(including unprivileged) is proven prior art; **netbird-inside-nspawn has zero
+published prior art** — the one genuinely unproven pair, hence the spike. sops
+bind-mounts work unchanged with default `privateUsers`. Guest journals merge into the
+host's (`journalctl -M`). Each container's system closure is built inside the host
+toplevel — **the forge gate builds every lane-1 service pre-merge, config included**.
+Sharp edges, all named: ~11-char container-name limit (veth IFNAMSIZ), host
+resolv.conf is garbage inside `privateNetwork` (run resolved inside — netbird wants
+it anyway), `timeoutStartSec` defaults to 1 min, per-container `system.stateVersion`
+is mandatory, and the eval tax requires the shared-`pkgs` workaround
+(`nixpkgs.pkgs = pkgs;`) from container one (measured elsewhere: 10 naive containers
+≈ 7 GB eval RAM).
+
+**The vendor-image door on nspawn is dead.** `--oci-bundle` rejects the bundle spec
+podman/containerd emit and has sat unmaintained since 2022; `pull-dkr` was removed
+from systemd; skopeo/umoci→rootfs is a hand-maintained chroot with no production
+users found. Software distributed only as an OCI image can never ride lane 1 —
+which is why lane 2 is permanent, not transitional.
+
+**Alternatives, rejected with named blockers.** *podman/quadlet*: one real win
+(healthcheck→unit red via `--health-on-failure=kill`), everything else lateral, and
+NixOS support means a single-maintainer community flake on every service's critical
+path plus a known rootful-pod reboot race — wrong trade for 30 rewrites.
+*microvm.nix*: best generation-integration of any shape, but reserved RAM per VM
+× 30 services and no story for an 8 GB Pi. *NetBird `client/embed`* (the tsnet
+equivalent — it exists, userspace netstack, no TUN/root/sidecar; caddy-netbird
+consumes it): a technique, not the architecture — bespoke proxy per non-Go service,
+mesh DNS unsupported and host-originated UDP broken in netstack mode (kills livekit
+media and the exit pod); kept on file for future lightweight cases. *k3s*: cluster
+state lives outside generations — violates repo-is-truth structurally. *Incus*:
+imperatively-updated guests. *Bare netns-per-service*: the single host nginx cannot
+carry 30 identities; multi-unit modules break — it rebuilds the pod mold by hand.
+
+**What changed since 0075**: that session weighed uniformity against a *named-residue
+category* it assumed was large. The audit shows the permanent residue is **two
+services** and the module-ready upside is **seventeen** — the coexistence tax buys
+far more than it was priced at on 08-18.
+
+## Decision
+
+### The ladder — one question per rung, asked in order
+
+| lane | test | what it is |
+|---|---|---|
+| **0** | needs no mesh identity of its own | plain NixOS host service (unchanged) |
+| **1** | a first-class nix path exists: NixOS module, or estate code | **nspawn NixOS container**: `containers.<name>` with `privateNetwork + enableTun`; inside, three ordinary systemd units — the service (typed module options), `services.netbird.clients` (the pod's mesh identity, kernel WireGuard on its own `wt0`), and resolved. **No image, no sidecar container, no docker.** |
+| **2** | everything else (vendor OCI image is the artifact) | ADR-0075 unchanged: docker + compose + netbird sidecar, image as a store-built derivation (`pullImage` / vendor-base+layer / `streamLayeredImage`) |
+
+Vendor-vs-self stays a body choice *within* lane 2. Lane assignment is direction,
+not per-service decision — each migration still records its reason in its own task
+(ADR-0073's Migration rule stands).
+
+**Named lane-2 residents, decided now**: gitlab + gitlab-runner (Daniel — omnibus
+buys upgrade machinery and support), kestra (its exec sandbox *is* a container
+runtime), ytqueue, foundryvtt + minecraft (third-party-flake bodies plus the
+instances/license/manual-start machinery, which is pod-mold-shaped — ADR-0016/0028/
+0045/0052). The shared netbird-sidecar `pullImage` drv serves lane 2 indefinitely.
+
+### The spike gate ([[nspawn-first-container]])
+
+The spike **is** the first lane-1 migration — the smallest real one: **dndlog**
+(static nginx, read-only content, no app state), deliberately *not* tts (a spike
+proves one unproven thing; tts would stack three novelties — the unproven netbird
+pair, new kokoro-shim code, and stateful media mounts). Five proofs, all required:
+
+1. **Identity**: the container's netbird peer comes up and its identity persists
+   across restarts — carried over from the docker pod's `nb-state` volume without
+   re-enrollment if possible (the WG key lives in `config.json`; inferred, must be
+   measured), else an enumerated IP change per ADR-0073 rule 1.
+2. **Reachability**: an ACL'd mesh peer reaches the service via `wt0`, TLS
+   terminated in-container by the bind-mounted wildcard cert (rules 2/3), Gatus row
+   continuity (rule 8).
+3. **Failure signal, fired once on purpose**: `container@dndlog` stays green while
+   an inner unit fails — so the same change teaches msa2's health publisher to read
+   inner units (`systemctl -M <name> --failed`), and the red is proven by breaking
+   an inner unit deliberately. A lane-1 container without this is unshipped
+   (the "replacement ships its failure signal" lesson, pre-paid).
+4. **Cost**: eval/build delta on msa2 measured with `nixpkgs.pkgs = pkgs;` set.
+5. **Rollback**: one generation switch restores the previous container config,
+   measured, and the docker pod is deleted in the same MR only after 1–4 hold.
+
+### Rules carried, revived, or added
+
+- **ADR-0073 rule 4 returns, deliberately**: everything that enumerates services —
+  the press's stop-all step, the deploy health gate, the reaper, estate-gc's
+  docker keep-set scope, runbooks — speaks both `manamesh-pod-*` and
+  `container@*` from the first migration on. Each enumeration is extended in the
+  same MR that creates its first lane-1 consumer, never later.
+- Rules 1–3, 6–8 of ADR-0073 apply to lane 1 verbatim (identity persistent or
+  enumerated; host decrypts, container mounts; TLS host-issued, bind-mounted,
+  reload path; `app/<svc>/` stays the unit of a service — lane-1 services keep
+  their folder as the module-config home; version-holding is a pinned attribute;
+  probe continuity).
+- **Lane-1 hygiene, from the findings**: container names ≤ 11 chars; per-container
+  `system.stateVersion`; resolved inside; `timeoutStartSec` sized per service;
+  `nixpkgs.pkgs = pkgs;` always; veth egress NAT restricted to the netbird control
+  plane's needs, honoring ADR-0068's no-LAN posture.
+- **Interim rule for [[service-shape-migrate-rest]]**: while the spike is open,
+  image-migrate only services that are lane 2 in *both* worlds (sidecar drv,
+  kestra, foundry, minecraft, ytqueue). Module-ready services hold — no image.nix
+  gets written only to be deleted.
+
+## Consequences
+
+- **The press simplifies for lane 1**: `nix flake update` moves those services
+  directly — no prefetch, no recipe, no picker (version policy = pinned package
+  attribute, rule 7; path-ruled services would get picker rule functions writing
+  nix attrs, but the known path-ruled ones — gitlab, nextcloud-major — sit in
+  lane 2 or wait on the nixpkgs channel anyway).
+- **The gate gets teeth**: lane-1 config errors fail `nix flake check` pre-merge
+  instead of misbehaving post-deploy.
+- **Vendor packaging is replaced by nixpkgs'** for lane-1 services (0073's recorded
+  cost, now accepted per-service at migration time): different bugs, nixpkgs' pace.
+- **Two dialects forever** — the named price. Bounded by: lane 2 shrinks toward
+  gitlab+runner, kestra, ytqueue, foundry, minecraft; every enumeration extension
+  ships with its first consumer.
+- **docker's footprint shrinks** toward the lane-2 residue; estate-gc's docker
+  keep-set covers less over time; msa2 host builds get heavier (lane-1 closures)
+  while its docker image store lightens.
+- **~17 real migrations instead of ~17 image swaps**: one per session, stateful
+  ones with kopia continuity at cutover, spread over months at one-in-flight pace.
+  tts is the designated second migration (first with real state + estate code:
+  portal as module, kokoro engine from the pin behind a thin OpenAI-compatible
+  shim — its vendor engine image dies with it).

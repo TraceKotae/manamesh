@@ -14,6 +14,9 @@
   sidecar mold is exactly why this amendment is cheap),
   [0060](0060-estate-nix-build-cache.md) (store-built images ride the ordinary
   build-and-cache path with no per-service wiring)
+- Amended by: [0080](0080-two-lane-service-shapes.md) (2026-08-22 — "the runtime does
+  not move" is revised: module-covered services get a second lane, nspawn NixOS
+  containers; docker + this ADR's image mechanism remain as the vendor-image lane)
 
 ## Context
 

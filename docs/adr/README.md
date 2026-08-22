@@ -76,12 +76,13 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0070](0070-self-hosted-forge-for-architecture-repos.md) | Self-hosted forge: architecture repos move to GitLab EE on a dedicated Pi | Accepted (amends 0018, 0020, 0024, 0025, 0057; extends 0062; amended by 0071, 0074) |
 | [0071](0071-touch-driven-update-ownership.md) | Touch-driven updates: one press opens every lane; the forge pair gets an owner | Superseded by 0073 (2026-08-18 — the pair lane retired with the train; amends 0049, 0070; anchors 0069) |
 | [0072](0072-mesh-brokering-canary.md) | Mesh brokering canary: a restarted scratch peer is the probe | Accepted (extends 0013, 0033) |
-| [0073](0073-service-shapes-nix-native.md) | Service shapes: the estate goes nix-native, and one press updates it | Accepted (amends 0003, 0007, 0010, 0017, 0021, 0031, 0049; anchors 0013, 0020, 0060; amended by 0075) |
+| [0073](0073-service-shapes-nix-native.md) | Service shapes: the estate goes nix-native, and one press updates it | Accepted (amends 0003, 0007, 0010, 0017, 0021, 0031, 0049; anchors 0013, 0020, 0060; amended by 0075, 0080) |
 | [0074](0074-aarch64-builder-and-cache.md) | aarch64 hosts: what a builder and a cache actually buy | Accepted (amends 0060, 0062, 0070; anchors 0013, 0020, 0073) |
-| [0075](0075-store-built-images.md) | Store-built images: the image is a nix derivation, docker stays the runtime | Accepted (amends 0007, 0017, 0073; anchors 0013, 0060) |
+| [0075](0075-store-built-images.md) | Store-built images: the image is a nix derivation, docker stays the runtime | Accepted (amends 0007, 0017, 0073; anchors 0013, 0060; amended by 0080 — docker is now the lane-2 runtime, not the only one) |
 | [0076](0076-watch-tower-watchpi.md) | The watch-tower moves to watchpi — a mainline-NixOS Pi 3 | Accepted (amends 0008, 0019, 0022, 0033; anchors 0026, 0062, 0070, 0074) |
 | [0077](0077-buildpi-native-aarch64-builder.md) | buildpi — the native aarch64 builder on the freed Pi 5 | Accepted (amends 0060, 0074; anchors 0013, 0062, 0070, 0076) |
 | [0078](0078-pi-lane-prebuilt-systems.md) | The Pi lane — buildpi evals and builds, every aarch64 box downloads | Accepted (amends 0060, 0074, 0077; anchors 0020, 0062, 0076) |
 | [0079](0079-estate-garbage-collection.md) | Estate garbage collection — 90 days, keep two, one clock, wall-visible | Accepted (amends 0073; anchors 0011, 0018, 0067, 0075) |
+| [0080](0080-two-lane-service-shapes.md) | Two service lanes: nspawn NixOS containers where a nix path exists; store-built images for the rest | Accepted, spike-gated on [[nspawn-first-container]] (amends 0073, 0075; anchors 0003, 0013, 0060, 0068) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

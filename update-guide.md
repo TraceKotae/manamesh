@@ -108,7 +108,10 @@ wait, no alignment hold.
 
 - **Unmigrated services' pins** (`tag@sha256:` in compose) move by deliberate MRs —
   [[service-shape-migrate-rest]] shrinks this set; the declared-pin lint keeps the
-  waiver list honest.
+  waiver list honest. Since 2026-08-22 the target shape is **two lanes (ADR-0080,
+  spike-gated on [[nspawn-first-container]])**: services with a nix path become
+  nspawn NixOS containers — no pin at all, `nix flake update` moves them; vendor-
+  image services keep the `pullImage` recipe lane described throughout this guide.
 - **Kestra server ↔ CLI lockstep by hand** (`app/kestra/compose.yaml` ↔
   `hosts/msa2/services.nix` `kestraImage`) — unenforced until its migration.
 - **Pi vendor (nixos-raspberrypi) + sops-nix bumps** wait on the reboot-symmetry
