@@ -97,7 +97,7 @@ KOPIA_ADDR = urllib.parse.urlparse(KOPIA_SERVER).hostname or "100.94.4.51"
 DEPLOY_STATE_DIR = os.environ.get("DEPLOY_STATE_DIR", "/var/lib/manamesh/state")
 GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 
-# --- the four-repo resolve (MR 4): the standalone boxes' repos ride the same press ---
+# --- the sibling resolve (MR 4; six repos since [[press-six-repo-resolve]]) ---
 # Each sibling entry (baked by hosts/msa2/update-press.nix): name, api (WHICH GitLab —
 # two exist, and the host is set per repo, never trusted from a default), project,
 # repo_url, token_file, workdir, update_inputs ([] = all; Pi repos name ["nixpkgs"]
@@ -105,7 +105,9 @@ GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 # kernel, and 5.1/5.5's reboot half does not exist yet), lane ("prebuilt" = ADR-0078:
 # buildpi evals + builds this box's complete system and harmonia serves it, so the
 # press just resolves, gates and merges — the box downloads when served; absent =
-# x86, Hydra-cached, nothing to check). The ADR-0074 decision-5 alignment probe
+# the plain lane: the repo's own gate + self-update land it, and the optional
+# mr_note field carries that repo's honest MR-body sentence). The ADR-0074
+# decision-5 alignment probe
 # retired 2026-08-22 with the last Pi cutover: no siblings build on-box anymore,
 # so there is nothing left to probe (release-proven: wallpi landed 5880666 — the
 # rev the probe HELD on 2026-08-21 — via the lane, without compiling a thing).
@@ -786,16 +788,17 @@ def open_sibling_mrs(ready: list) -> list:
         extra = repo.get("extra_paths") or []
         title = title_for(repo["summary"]) + (gitlab_title_suffix() if extra else "")
         body = "\n".join([
-            "One-press update — the four-repo resolve ([[update-one-press]] MR 4, "
-            "point 2). Opened by `manamesh-update.service` on msa2.",
+            "One-press update — the sibling resolve ([[update-one-press]] MR 4, "
+            "point 2; six repos since [[press-six-repo-resolve]]). Opened by "
+            "`manamesh-update.service` on msa2.",
             "", "```", repo["summary"], "```", "",
             ("Prebuilt lane (ADR-0078): buildpi evals + builds this rev's complete "
              "system natively; harmonia serves it msa2-signed; the box's self-update "
              "downloads and switches when it is served — no on-box eval or build. "
              "Vendor + sops-nix moves stay deliberate manual MRs.")
             if sibling_lane(repo) == "prebuilt" else
-            "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the "
-            "toplevel; its ungated q15 self-update is the recorded accepted risk).",
+            (repo.get("mr_note")
+             or "Lock refresh; this repo's own gate and self-update lane land it."),
         ] + (["", "%s — this repo's half: %s ([[gitlab-update-path]]; the ticket "
               "and the self-update door gate it as any hand bump)."
               % (gitlab_summary(), ", ".join(extra))] if extra else []))

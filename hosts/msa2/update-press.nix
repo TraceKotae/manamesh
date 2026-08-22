@@ -22,7 +22,8 @@
 # ssh key is secrets/hosts/msa2-reboot.yaml (public halves on nas/kopia,
 # modules/reboot-trigger.nix).
 #
-# MR 4 (the four-repo resolve): the press also moves nixci/wallpi/forgepi — each
+# MR 4 (the sibling resolve — four repos then, six since [[press-six-repo-resolve]]
+# 2026-08-22: watchpi + buildpi joined): the press also moves the standalone boxes — each
 # sibling gets its own MR on its own GitLab, gated by that repo's pipeline, merged
 # sha-pinned WITHOUT the stage-only marker (each box converges through its own lane:
 # webhook poke -> substitute-only gate -> switch; nixci's :14/15 timer). Three more
@@ -117,7 +118,7 @@ let
     GIT_CONFIG_VALUE_1 =
       "!f() { echo \"username=update-press\"; echo \"password=$(cat ${config.sops.secrets.forge_update_token.path})\"; }; f";
 
-    # The four-repo resolve's sibling contract (MR 4). Pi repos move ONLY the estate
+    # The sibling resolve's contract (six repos with manamesh). Pi repos move ONLY the estate
     # nixpkgs input (vendor + sops-nix bumps stay deliberate manual MRs — a vendor
     # move changes the kernel, and the 5.1/5.5 reboot half is not built) and ride
     # lane = "prebuilt" (ADR-0078: buildpi builds, the box downloads — the ADR-0074
@@ -132,6 +133,7 @@ let
         token_file = config.sops.secrets.gitlab_nixci_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/nixci";
         update_inputs = [ ];
+        mr_note = "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the toplevel; its ungated q15 self-update is the recorded accepted risk).";
       }
       {
         name = "wallpi";
@@ -158,6 +160,32 @@ let
         # and its PI_SUBSTITUTERS/PI_TRUSTED_KEYS machinery retired with this flip).
         lane = "prebuilt";
       }
+      # The fifth + sixth siblings ([[press-six-repo-resolve]], 2026-08-22 — the
+      # credentials were minted + live-proven 2026-08-21, sops'd in !333).
+      {
+        name = "watchpi";
+        api = "https://forge.manamesh.org";
+        project = "architecture/watchpi";
+        repo_url = "https://forge.manamesh.org/architecture/watchpi.git";
+        token_file = config.sops.secrets.forge_watchpi_update_token.path;
+        workdir = "/var/lib/manamesh-update/repos/watchpi";
+        update_inputs = [ "nixpkgs" ];
+        lane = "prebuilt";
+      }
+      {
+        name = "buildpi";
+        api = "https://forge.manamesh.org";
+        project = "architecture/buildpi";
+        repo_url = "https://forge.manamesh.org/architecture/buildpi.git";
+        token_file = config.sops.secrets.forge_buildpi_update_token.path;
+        workdir = "/var/lib/manamesh-update/repos/buildpi";
+        update_inputs = [ "nixpkgs" ];
+        # Deliberately NO lane="prebuilt": the builder must not need the builder
+        # (ADR-0078 decision 5) — buildpi keeps its on-box lane, and its
+        # self-update's manifest defer-gate keeps the wait visible and un-paged
+        # (its own pibuilder warms harmonia with exactly the chain its gate needs).
+        mr_note = "On-box lane (ADR-0078 decision 5 — the builder must not need the builder): buildpi's own substitute-only gate lands this after its pibuilder has built and msa2 serves the rev; until then its self-update DEFERS visibly. Vendor + sops-nix moves stay deliberate manual MRs.";
+      }
     ];
     # Point 6's estate-wide deploy-pull poke (zero capability; ADR-0049 lane).
     DEPLOY_POKE_TOPIC = "https://ntfy.manamesh.org/manamesh-deploy";
@@ -177,6 +205,12 @@ in
       ../../secrets/hosts/msa2-gitlab-update.yaml;
     sops.secrets.gitlab_nixci_update_token.sopsFile =
       ../../secrets/hosts/msa2-gitlab-update.yaml;
+    # The fifth + sixth siblings' tokens (minted + live-proven 2026-08-21,
+    # recipient sets verified == the msa2-forge-update rule; !333).
+    sops.secrets.forge_watchpi_update_token.sopsFile =
+      ../../secrets/hosts/msa2-forge-watchpi-update.yaml;
+    sops.secrets.forge_buildpi_update_token.sopsFile =
+      ../../secrets/hosts/msa2-forge-buildpi-update.yaml;
     sops.secrets.reboot_trigger_key = {
       sopsFile = ../../secrets/hosts/msa2-reboot.yaml;
       key = "ssh_key";
