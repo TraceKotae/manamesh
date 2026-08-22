@@ -87,11 +87,21 @@ needs, and the failure appears mid-recovery.
   suite (`estate-gc-tests`, in `nix flake check`) pins that contract; a module
   reshuffle that breaks the parse HOLDS the docker phase red rather than
   deleting on a wrong keep-set.
-- The five standalone boxes (forgepi, nixci, watchpi, buildpi, wallpi) are out of
-  this repo's reach and still have whatever GC their own repos declare — most
-  urgently forgepi (~3.8 GiB per GitLab hop) and buildpi (builds every Pi
-  system). [[pi-gc-rollout]] carries the same module + clock + receipt into those
-  repos; until it lands, their wall visibility is absent, not green.
+- The five standalone boxes (forgepi, nixci, watchpi, buildpi, wallpi) carry the
+  module in their own repos ([[pi-gc-rollout]], same 2026-08-22 session) — with a
+  deliberate boundary, decided by Daniel when investigation corrected the premise
+  that the Pis had no GC: **the Pi lane keeps its local, measured generation
+  horizons** (forgepi/nixci/watchpi 30 d; buildpi 14 d — its 238 GB disk fills,
+  and forgepi/buildpi write every generation onto a 1 GiB firmware boot
+  partition, so wider is not safer there). Uniform everywhere: the keep-2 floor
+  (a floor only ever adds protection), the Mon 02:30 clock, the receipt, and the
+  90 d docker belt where docker exists (forgepi gains the keep-set prune — its
+  loaded GitLab images had accumulated with no prune at all). Visibility for the
+  always-on four is a weekly Gatus push (`gc` group, 200 h leash — a rot detector
+  for a silently dead timer; the fast failure half was already covered by
+  `hosts_*` failed-units). **wallpi runs the module with no Gatus row**: powered
+  off nightly, it is the box that proved a low-cadence tile freezes red with no
+  way to lift itself (the retired `hosts_wallpi` lesson).
 - GitLab's container registry (~16 GB on the NAS) keeps its own careful GC story
   (ADR-0017) and keeps shrinking as migrations retire self-built images — the
   tail of [[service-shape-migrate-rest]], not this mechanism.

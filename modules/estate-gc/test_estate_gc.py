@@ -286,3 +286,69 @@ class Receipt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GatusPushParams(unittest.TestCase):
+    """[[pi-gc-rollout]]: the verdict push must be honest — a held run pushes
+    failure WITH the reason, and the reason survives URL encoding."""
+
+    def test_green_run(self):
+        self.assertEqual(estate_gc.gatus_push_params("gc_forgepi-gc", [], None),
+                         "/api/v1/endpoints/gc_forgepi-gc/external?success=true")
+
+    def test_held_run_carries_reason(self):
+        p = estate_gc.gatus_push_params("gc_buildpi-gc", ["nix"],
+                                        "pibuilder still active after 14400s wait")
+        self.assertIn("success=false", p)
+        self.assertIn("error=pibuilder%20still%20active", p)
+
+    def test_held_without_reason_still_fails_loud(self):
+        p = estate_gc.gatus_push_params("gc_x", ["docker"], None)
+        self.assertIn("success=false", p)
+        self.assertIn("error=gc%20held", p)
+
+
+class WaitInactive(unittest.TestCase):
+    """buildpi's bounded defer: wait while the builder runs, hold past the
+    bound — never a silent green stall, never a GC under a live build."""
+
+    def _fake(self, states):
+        it = iter(states)
+
+        def run(cmd, timeout=30):
+            class R:
+                stdout = next(it)
+            return R()
+        return run
+
+    def test_returns_none_when_idle(self):
+        with mock.patch.object(estate_gc, "_run", self._fake(["inactive\n"])):
+            self.assertIsNone(estate_gc.wait_inactive("pibuilder.service:100"))
+
+    def test_waits_then_proceeds(self):
+        clock = iter([0, 50, 90])
+        with mock.patch.object(estate_gc, "_run",
+                               self._fake(["active\n", "inactive\n"])):
+            out = estate_gc.wait_inactive("pibuilder.service:100",
+                                          now_fn=lambda: next(clock),
+                                          sleep_fn=lambda s: None)
+        self.assertIsNone(out)
+
+    def test_bound_exceeded_holds_by_name(self):
+        clock = iter([0, 200])
+        with mock.patch.object(estate_gc, "_run", self._fake(["active\n", "active\n"])):
+            out = estate_gc.wait_inactive("pibuilder.service:100",
+                                          now_fn=lambda: next(clock),
+                                          sleep_fn=lambda s: None)
+        self.assertIn("pibuilder.service still active", out)
+        self.assertIn("holding", out)
+
+
+class HorizonParameter(unittest.TestCase):
+    def test_pi_horizon_narrows_selection(self):
+        # buildpi's 14d: a 20d-old generation falls that 90d would keep.
+        gens = [(1, NOW - 20 * DAY), (2, NOW - 3 * DAY), (3, NOW - DAY)]
+        self.assertEqual(
+            estate_gc.select_generation_victims(gens, 3, NOW, max_age_days=14), [1])
+        self.assertEqual(
+            estate_gc.select_generation_victims(gens, 3, NOW, max_age_days=90), [])

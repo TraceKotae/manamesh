@@ -1179,7 +1179,10 @@ function renderBuilder(d) {
 // a day late means the timer or the unit died; the receipt's age is the rot
 // detector), ok (space back + when + what went). A dry-run receipt says so
 // rather than pretending space moved.
-const GC_OVERDUE_S = 8 * 86400; // weekly cadence + a day of slack
+// weekly cadence + a day of slack — the gc_* rows' 200h leash in
+// control/watchpi/gatus/config.yaml is this number's twin: one decision,
+// two files, move them together.
+const GC_OVERDUE_S = 8 * 86400;
 function renderGc(d) {
   const box = $("gc-rows");
   box.textContent = "";

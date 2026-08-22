@@ -46,8 +46,11 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
+import urllib.request
 
-MAX_AGE_DAYS = 90
+MAX_AGE_DAYS = 90        # generation horizon; the Pi lane overrides per box
+DOCKER_BELT_DAYS = 90    # docker's LastTagTime belt — estate-wide, NOT per-box
 KEEP_MIN = 2  # current + one back, always — the rollback floor
 DAY_S = 86400
 
@@ -175,7 +178,7 @@ def parse_docker_time(s: str | None) -> float | None:
 
 
 def image_verdict(meta: dict, keep_refs: set[str], keep_ids: set[str],
-                  now: float, max_age_days: int = MAX_AGE_DAYS) -> str:
+                  now: float, max_age_days: int = DOCKER_BELT_DAYS) -> str:
     """keep-referenced | keep-young | delete, for one `docker image inspect`."""
     if meta.get("Id") in keep_ids:
         return "keep-referenced"
@@ -246,7 +249,8 @@ def scan_profiles(profiles_dir: str) -> dict[str, dict]:
     return profiles
 
 
-def nix_phase(dry_run: bool, now: float) -> dict:
+def nix_phase(dry_run: bool, now: float,
+              max_age_days: int = MAX_AGE_DAYS) -> dict:
     out: dict = {"status": "ok", "reasons": [], "profiles": {},
                  "generations_deleted": 0, "generations_kept": 0,
                  "store_paths_deleted": None, "freed_mib": None}
@@ -257,7 +261,8 @@ def nix_phase(dry_run: bool, now: float) -> dict:
                               "wrong dir? holding, nothing deleted")
         return out
     for base, entry in sorted(profiles.items()):
-        victims = select_generation_victims(entry["gens"], entry["current"], now)
+        victims = select_generation_victims(entry["gens"], entry["current"], now,
+                                            max_age_days=max_age_days)
         kept = len(entry["gens"]) - len(victims)
         out["profiles"][base] = {"kept": kept, "deleted": len(victims)}
         out["generations_kept"] += kept
@@ -430,6 +435,62 @@ def docker_phase(dry_run: bool, now: float) -> dict:
     return out
 
 
+# ------------------------------------------------------- gatus verdict + waiting
+
+
+def gatus_push_params(key: str, held: list[str], reason: str | None) -> str:
+    """Path+query for Gatus's external-endpoint push, verdict-honest:
+    success=false carries the first hold reason (URL-encoded)."""
+    ok = not held
+    q = f"success={'true' if ok else 'false'}"
+    if not ok:
+        q += "&error=" + urllib.parse.quote((reason or "gc held")[:120])
+    return f"/api/v1/endpoints/{key}/external?{q}"
+
+
+def gatus_push(key: str, held: list[str], reason: str | None) -> None:
+    """POST the run's verdict to Gatus (the Pi lane's visibility half,
+    ADR-0079/[[pi-gc-rollout]]). Fail-open like every health publisher: a
+    push that cannot land is swallowed — the row's heartbeat leash is the
+    backstop, and this run's own status is already in the receipt."""
+    url = os.environ.get("GATUS_URL")
+    token_file = os.environ.get("GATUS_TOKEN_FILE")
+    if not url or not token_file:
+        print("gatus push skipped: GATUS_URL/GATUS_TOKEN_FILE unset", file=sys.stderr)
+        return
+    try:
+        token = open(token_file).read().strip()
+        req = urllib.request.Request(
+            url.rstrip("/") + gatus_push_params(key, held, reason),
+            method="POST", headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            print(f"gatus push {key}: HTTP {resp.status}", file=sys.stderr)
+    except OSError as e:
+        print(f"gatus push {key} failed (leash is the backstop): {e}",
+              file=sys.stderr)
+
+
+def wait_inactive(spec: str, now_fn=time.monotonic, sleep_fn=time.sleep) -> str | None:
+    """Bounded defer on a busy unit (buildpi: never GC under a live build).
+
+    spec = "unit.service:max_seconds". Returns None once the unit is not
+    active/activating, or a hold reason after the bound — the wait is visible
+    (logged per poll-minute) and bounded, never a silent green stall.
+    """
+    unit, _, secs = spec.partition(":")
+    deadline = now_fn() + float(secs or 0)
+    while True:
+        res = _run(["systemctl", "is-active", unit], timeout=30)
+        state = res.stdout.strip() or "unknown"
+        if state not in ("active", "activating", "reloading"):
+            return None
+        if now_fn() >= deadline:
+            return (f"{unit} still {state} after the {secs}s wait — "
+                    "holding, nothing deleted")
+        print(f"waiting: {unit} is {state}; GC defers", file=sys.stderr)
+        sleep_fn(60)
+
+
 # ---------------------------------------------------------------- receipt + main
 
 
@@ -449,18 +510,34 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dry-run", action="store_true",
                     help="decide + write receipt, delete nothing (the proving lever)")
     ap.add_argument("--output", default=os.path.join(STATE_DIR, "receipt.json"))
+    ap.add_argument("--max-age-days", type=int, default=MAX_AGE_DAYS,
+                    help="generation horizon — the Pi lane keeps its local, "
+                         "measured numbers (ADR-0079; docker's belt stays 90d)")
+    ap.add_argument("--gatus-push", metavar="KEY",
+                    help="push the run's verdict to $GATUS_URL as this "
+                         "external-endpoint key (token from $GATUS_TOKEN_FILE)")
+    ap.add_argument("--wait-inactive", metavar="UNIT:SECS",
+                    help="bounded defer while UNIT is active (buildpi: never "
+                         "GC under a live build); past the bound, hold")
     args = ap.parse_args(argv)
 
     started = _now()
-    nix = nix_phase(args.dry_run, started)
-    docker = docker_phase(args.dry_run, started) if args.docker else None
+    wait_hold = wait_inactive(args.wait_inactive) if args.wait_inactive else None
+    if wait_hold:
+        nix = {"status": "held", "reasons": [wait_hold], "profiles": {},
+               "generations_deleted": 0, "generations_kept": 0,
+               "store_paths_deleted": None, "freed_mib": None}
+        docker = None
+    else:
+        nix = nix_phase(args.dry_run, started, args.max_age_days)
+        docker = docker_phase(args.dry_run, started) if args.docker else None
 
     receipt = {
         "schema": "estate-gc/v1",
         "host": os.uname().nodename,
         "finished_at": _iso(_now()),
         "duration_s": round(_now() - started),
-        "max_age_days": MAX_AGE_DAYS,
+        "max_age_days": args.max_age_days,
         "keep_min": KEEP_MIN,
         "dry_run": args.dry_run,
         "nix": nix,
@@ -471,6 +548,9 @@ def main(argv: list[str] | None = None) -> int:
 
     held = [p for p in ("nix", "docker")
             if receipt[p] and receipt[p]["status"] != "ok"]
+    if args.gatus_push and not args.dry_run:
+        reasons = (nix.get("reasons") or []) + ((docker or {}).get("reasons") or [])
+        gatus_push(args.gatus_push, held, reasons[0] if reasons else None)
     if held:
         print(f"HELD: {', '.join(held)} — see reasons above; receipt written, "
               "unit red on purpose", file=sys.stderr)

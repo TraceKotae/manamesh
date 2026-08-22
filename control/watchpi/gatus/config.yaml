@@ -848,6 +848,59 @@ external-endpoints:
   # copy in that repo's sops file. wallpi stays in `hosts` for admin SSH + mesh DNS; it simply no
   # longer speaks to this file.
 
+  # Weekly estate-GC verdicts, the standalone boxes (ADR-0079 / [[pi-gc-rollout]]).
+  # Each box's estate-gc unit pushes success|failure right after its Mon 02:30 run
+  # (pusher: modules/estate-gc.nix in each box's OWN repo — forgepi, nixci, watchpi,
+  # buildpi; the row and its pusher move together, per the rule at the top of this
+  # section). The fast failure half needs no row here: a red estate-gc unit already
+  # reds hosts_<box> via failed-units within ~5 min. What THESE rows add is the
+  # silence case — a timer that stops firing frees nothing and reds nothing, and is
+  # otherwise invisible until a disk fills. 200h leash = the weekly cadence + ~a day
+  # of Persistent catch-up slack (the wall's GC_OVERDUE_S twin — one decision, two
+  # files; move them together). That makes this a ROT detector, not a dead-man (the
+  # gitlab-canary reasoning): detection lands within ~2 leashes of a dead timer.
+  # threshold 1/1 per the heartbeat rule. `name: <box>-gc` (not bare `<box>`) so a
+  # red names itself unambiguously beside a red hosts_<box> in the wall's verdict
+  # line. wallpi deliberately has NO row: powered off nightly, it is the box that
+  # proved a low-cadence tile can freeze red with no way to lift itself (the retired
+  # hosts_wallpi above) — it runs the same GC module, off-Gatus, receipt-only.
+  - name: forgepi-gc
+    group: gc
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 200h
+    alerts:
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+  - name: nixci-gc
+    group: gc
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 200h
+    alerts:
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+  - name: watchpi-gc
+    group: gc
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 200h
+    alerts:
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+  - name: buildpi-gc
+    group: gc
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 200h
+    alerts:
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+
   # The Kopia backup seam (ADR-0033 §"The backup seam" / ADR-0011): msa2's `backup-reporter` unit
   # POSTs success|failure here once per night at 07:10 UTC (just OUTSIDE the maintenance mute, so a
   # failure pages). A FAILED snapshot -> success=false; backups not running at all (no push) ->
