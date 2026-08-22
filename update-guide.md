@@ -3,8 +3,8 @@
 **Posture (since 2026-08-18, live since the first full press that evening):** the
 estate updates by **the press** — `manamesh-update.service` on msa2, fired by the hub
 wall button (a timer waits on [[boot-counting]]). One press resolves `nix flake
-update` across all four repos (manamesh + nixci/wallpi/forgepi, the Pi repos moving
-only the estate nixpkgs input), plus the **path-ruled picker** (below) over the
+update` across all six repos (manamesh + nixci/wallpi/forgepi/watchpi/buildpi, the
+Pi repos moving only the estate nixpkgs input — the six-repo section below), plus the **path-ruled picker** (below) over the
 declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-merges
 manamesh under the **stage-only marker** (hosts `boot`, nothing activates), backs up
 everything, then activates by reboot waves nas → kopia → msa2 and drains Gatus green.
@@ -44,9 +44,31 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 - **A skewed pair has a leash**: `forge-version-watch` on msa2 tolerates
   forge-vs-pin skew for 7 days, then reds — the watchdog for a parked forge hop.
 
-## The Pi lane — buildpi builds, the boxes download (ADR-0078, landing per-host)
+## The press moves six repos ([[press-six-repo-resolve]], closed 2026-08-22)
 
-Since 2026-08-21 (evening session) the aarch64 hosts are moving to the **prebuilt
+One press resolves manamesh + five siblings — nixci, wallpi, forgepi, watchpi
+(prebuilt lane), buildpi (on-box lane: the builder must not need the builder; its
+self-update DEFERS visibly until its own pibuilder-built system is served, then
+switches by pure substitution — proven on the first round: "0 glue derivations
+build locally"). Each sibling gets its own gated, sha-pinned MR on its own GitLab;
+the receipt names every repo's outcome. First full round ran 2026-08-22
+(07:49–09:27Z; receipts in the done/ chronicle).
+
+## Kernels — nobody bumps them by hand (Daniel, 2026-08-22)
+
+The standing posture: **manual kernel bumps do not happen.** watchpi (mainline)
+gets kernel moves with every nixpkgs press but runs the old kernel until a reboot;
+the vendor Pis' kernels sit at the pinned vendor input until the automation lands.
+Both lags are EXPECTED and must become visible, not silent — the queued tree:
+[[pi-kernel-lag-visibility]] (booted≠current on the hub, display-only) →
+[[pi-tryboot-fallback]] (firmware A/B; a failed boot self-reverts) →
+[[pi-reboot-round]] (kernel-delta-triggered reboots + the vendor input joins the
+press). Until it lands: kernel-behind is a known state, and an attended reboot
+after a kernel-moving press is the interim answer.
+
+## The Pi lane — buildpi builds, the boxes download (ADR-0078, live estate-wide since 2026-08-22)
+
+Since 2026-08-21/22 every aarch64 host rides the **prebuilt
 lane**: `buildpi` clones, **evals and builds** each Pi repo's complete system natively
 (its `pibuilder` module; triggered by the existing `manamesh-builders` poke each Pi
 merge already fires, plus a fallback tick), msa2 pulls the closure over the ssh-ng
@@ -79,8 +101,8 @@ wait, no alignment hold.
 - **Break-glass (the narrowed ADR-0060 invariant)**: a dead msa2/buildpi pauses Pi
   *updates* only. Any Pi can still take an update by hand the old way — clone its
   repo on the box, `nixos-rebuild switch --flake` — or via the watchpi runbook's
-  msa2-side `nix copy` lane. Cutover state: wallpi first, then watchpi, then forgepi
-  (tracked in [[buildpi-prebuilt-systems]]).
+  msa2-side `nix copy` lane (drilled post-cutover 2026-08-22). All four aarch64
+  hosts are consumers since 2026-08-22 ([[buildpi-prebuilt-systems]], closed).
 
 ## Still manual until their own migrations land
 
@@ -89,8 +111,9 @@ wait, no alignment hold.
   waiver list honest.
 - **Kestra server ↔ CLI lockstep by hand** (`app/kestra/compose.yaml` ↔
   `hosts/msa2/services.nix` `kestraImage`) — unenforced until its migration.
-- **Pi vendor (nixos-raspberrypi) + sops-nix bumps** are deliberate manual MRs — a
-  vendor move changes the kernel and the Pi reboot half is not built.
+- **Pi vendor (nixos-raspberrypi) + sops-nix bumps** wait on the reboot-symmetry
+  tree (the Kernels section above): nobody bumps kernels by hand, so the vendor
+  input holds until [[pi-reboot-round]] lets the press move it unattended.
 - The forge CI variables `RENOVATE_TOKEN` / `RENOVATE_GITHUB_COM_TOKEN` and the
   retired bot identities stay live but unconsumed until [[update-one-press]]'s
   remnant sweep deletes them — do not read their presence as a live lane.

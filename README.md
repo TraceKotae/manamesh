@@ -24,6 +24,8 @@ Every load-bearing choice — with its reasoning, alternatives, and consequences
 - Reconciliation is tiered: **hosts pull-only**, **mesh plan-then-apply**, **containers self-heal** via restart policy ([ADR-0018](docs/adr/0018-gitops-reconciliation-model.md)). Reboot-required changes (kernel, initrd, dbus) are **staged and orchestrated** in a maintenance window — never live-switched ([ADR-0021](docs/adr/0021-reboot-required-updates-orchestration.md)).
 - Every image is **pinned by tag + digest**. Custom images **build in-house** on GitLab CI with rootless BuildKit and publish to the GitLab registry, fed by a write-only monorepo mirror ([ADR-0017](docs/adr/0017-custom-image-build-and-gitlab-storage.md), [ADR-0025](docs/adr/0025-monorepo-mirror-and-registry-pull-path.md)). The old update machinery (Renovate, the tiered update train, the pin-bot) was retired 2026-08-18 per [ADR-0073](docs/adr/0073-service-shapes-nix-native.md); its replacement — **the press**, a wall button that emits one commit per repo moving flake inputs and every declared image recipe together, then activates the estate under one backup + reboot ladder — is live ([update-guide.md](update-guide.md), docs/tasks/estate-nix-native.md). GitLab itself updates by press along its official upgrade path, one legal hop at a time ([ADR-0075's amendment](docs/adr/0075-store-built-images.md)); services not yet migrated to recipes still take manual pin MRs.
 
+- **aarch64 boxes never build their own updates** ([ADR-0078](docs/adr/0078-pi-lane-prebuilt-systems.md), the Pi lane, live 2026-08-22): **buildpi** evals and builds each Pi repo's complete system natively, msa2 pulls it over ssh and harmonia serves it msa2-signed, and the box downloads with `--max-jobs 0` (compiling is impossible by construction) and switches — a converge costs the 1 GB class ~25 s and ~67 MB instead of 7½ min and a swap storm. The press just merges; the lane lands it, with live build progress on the wall and the `pibuilder` Gatus row paging on error/staleness. Break-glass = the old on-box path by hand, documented and drilled (each Pi repo's runbook).
+
   > `merge → CI builds every host & fast-forwards deploy → the forge pokes each host, which pulls + rebuilds (seconds; ≤30 min fallback; auto-rollback on failure); the Pi applies the mesh Terraform (≤5 min)`
 
 ### Secrets
@@ -69,14 +71,18 @@ docs/                  the central docs shelf — placement law + index in docs/
 
 ## Hosts & deploying
 
-Three NixOS hosts, plus two off-estate control Pis (not part of the flake):
+Three flake hosts, plus five standalone-repo Pis (each owns its box; this repo owns
+their mesh identity and, for watchpi, the Gatus config):
 
 | Host | Role |
 |------|------|
 | **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab |
 | **nas** | ZFS mirror + NFS server; serves `/tank` over the mesh |
 | **kopia** | ZFS mirror holding the ECC-protected Kopia backup repo; wakes on a schedule |
-| **watchpi** (`control/`, own repo) | always-on Pi 3 — applies the mesh Terraform and runs Gatus, the outside observer (ADR-0076) |
+| **wallpi** (own repo: `architecture/wallpi`) | Pi 5 kiosk driving the wall display (ADR-0062); Pi-lane consumer |
+| **forgepi** (own repo: `manamesh/forgepi` on msa2's GitLab) | Pi 5 hosting the forge — GitLab EE at `forge.manamesh.org` (ADR-0070); Pi-lane consumer |
+| **watchpi** (`control/`, own repo: `architecture/watchpi`) | always-on Pi 3 — applies the mesh Terraform and runs Gatus, the outside observer (ADR-0076); Pi-lane consumer |
+| **buildpi** (own repo: `architecture/buildpi`) | Pi 5, the native aarch64 builder and the Pi lane's orchestrator (ADR-0077/0078): builds every Pi's system ahead of the consumer, serves the build manifest |
 | **rpi3** (`control/`) | the reaper — normally off; power-on = graceful fleet shutdown |
 
 All NixOS hosts share the baseline in `modules/base.nix` (systemd-boot, key-only SSH) and track **stable nixpkgs** (currently `nixos-26.05`) with a **netbird-only unstable overlay** ([ADR-0019](docs/adr/0019-netbird-from-unstable-overlay.md)). Day to day you don't deploy by hand — you merge, and hosts converge (see the GitOps flow above). For bootstrap or break-glass:

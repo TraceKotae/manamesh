@@ -722,7 +722,7 @@ def ensure_sibling_workspace(repo: dict):
     is residue of a previous run (a held press leaves its lock move behind; a
     parked recipe stays written) and the next press re-derives all of it — while
     a bare `checkout -B` refuses to cross a dirty file that also moved on main.
-    Measured 2026-08-22 09:49Z: the held 08-21 press left wallpi's flake.lock
+    Measured 2026-08-22 07:49Z: the held 08-21 press left wallpi's flake.lock
     dirty, the proof MR moved the same file on main, and the first six-repo
     press crashed at this exact line."""
     wd = repo["workdir"]
@@ -1672,7 +1672,7 @@ def main():
             # failure is this crash's voice. A verdict-less CRASH state would make
             # the resume unit scream "died" a SECOND time — into whatever converge
             # restarts it next, failing that activation and quarantining an
-            # unrelated rev (measured 2026-08-22 10:20Z, rev 718cf3e8).
+            # unrelated rev (measured 2026-08-22 08:20Z, rev 718cf3e8).
             write_state("CRASH", crash_detail(tb), verdict="red")
         except Exception:
             pass
