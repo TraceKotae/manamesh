@@ -419,6 +419,30 @@ the slot it was given** — the only way a correct queue still ends up with two 
 moving at once. Watching it actually serialize needs a live page over time, which is what
 `geom-check.py`'s CDP path exists for.
 
+### what the Pi actually costs, measured
+
+Measured on wallpi 2026-08-23, after the motion language landed, reading `/proc/<pid>`
+deltas rather than `ps pcpu` (which is an average over process LIFETIME and made a quiet
+`systemd` look like it was burning two thirds of a core):
+
+| | cost |
+| --- | --- |
+| the kiosk at rest, whole motion language running | **59.5% of one core** — 14.9% of the 4-core box |
+| a full ~56 s boot build | **44.6% of one core** — 11.1% of the box |
+
+So the build is *cheaper* than the resting wall, and the box has three idle cores
+throughout. The Pi affords this comfortably; nothing here needs a frame budget.
+
+⭐ **How the build number was obtained, and what it over- and under-states.** The kiosk
+runs with no `--remote-debugging-port` and only reloads on an ETag change, so it cannot be
+asked directly — a second, transient chromium was run against the same hub on the same
+hardware. Headless has no GPU compositing, so main-thread work is faithful and compositor
+work is missing; transform and opacity animations are nearly all of this motion language
+and they live on the compositor, so **the real kiosk build costs less than this, not
+more.** An upper bound, which is the useful direction. (The first run of that probe
+reported 1.4% — `--virtual-time-budget` fast-forwards and then exits, so nothing had
+rendered. A number that looks like an answer and is not.)
+
 ### an AREA opens and closes — the press band
 
 The press band is not a list row: it is a persistent element that hides and re-shows

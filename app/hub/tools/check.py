@@ -407,6 +407,37 @@ function areas() {
   };
 }
 
+// ⭐ THE COLLAPSED LIFECYCLE, forced on purpose. Half the gate's stages are shorter
+// than the 5 s poll, so `wait -> done` inside one frame is the wall's MOST COMMON event —
+// the station never had a running beat and the choreography degrades to ignite+resolve as
+// one gesture. The rule it must not break: it may not INVENT a sustain phase that did not
+// happen. A spinner shown for work already finished is the panel lying to look busy.
+//
+// Named sad path, and the estate's rule is that one which has never executed is unshipped
+// code. So this drives it: a node is taken from `wait` straight to `ok` in a single step
+// and the resolve is read back off it.
+function collapsed() {
+  const proto = document.querySelector(".node");
+  if (!proto) return { no: "node" };
+  const el = proto.cloneNode(true);
+  el.removeAttribute("data-indet");
+  el.dataset.st = "wait";
+  proto.parentElement.appendChild(el);
+  const anim = (sel) => getComputedStyle(el.querySelector(sel)).animationName;
+  const waitOrbit = anim(".n-arc");
+  el.dataset.st = "ok";                       // the whole life in one frame
+  const out = {
+    waitOrbit,
+    arcAfter: anim(".n-arc"),
+    disc: anim(".n-disc"),
+    tick: anim(".n-tick"),
+    discOpacity: Number(getComputedStyle(el.querySelector(".n-disc")).opacity),
+    tickOpacity: Number(getComputedStyle(el.querySelector(".n-tick")).opacity),
+  };
+  el.remove();
+  return out;
+}
+
 function nodes() {
   const lanes = [...document.querySelectorAll(".wrow .wtrack")]
     .filter((t) => t.querySelector(".cistage")).map((t) => walk(t, ".cistage"));
@@ -439,6 +470,7 @@ const measure = () => ({
   folds: folds(),
   queue: queue(),
   areas: areas(),
+  collapsed: collapsed(),
   panes: {
     rowDisplay: getComputedStyle(document.querySelector(".panerow")).display,
     mineHidden: document.getElementById("pane-mine").classList.contains("hidden"),
@@ -626,6 +658,16 @@ def assert_common(m, r, scenario):
     sp = m.get("spawn") or {}
     r.check("spawn: reduced motion declares nothing",
             sp.get("frame") == 0 and sp.get("struct") == -1, str(sp))
+    # ⭐ The collapsed lifecycle's OFF branch, and it belongs here rather than on the
+    # motion pass: with the gesture stripped, a station that went wait -> done inside one
+    # poll must still show the verdict. Under motion the disc reads opacity 0 mid-run-up
+    # (nbloom fills `backwards`, so during its delay the first keyframe is what computes)
+    # — a real value, but not the one this question is about.
+    co = m.get("collapsed") or {}
+    # Scenarios with nothing running have no node to clone; that is not a failure.
+    if "no" not in co:
+        r.check("collapsed: the verdict is right without the gesture",
+                co.get("discOpacity") == 1 and co.get("tickOpacity") == 1, str(co))
 
 def assert_storm(m, r):
     t = m["verdictText"]
@@ -957,6 +999,17 @@ def assert_armed(m, r):
     r.check("areas: the budget does not squeeze a normal build",
             ar.get("budget", 0) >= len(ar.get("ids") or []) * ar.get("areaMs", 1e9),
             f"budget {ar.get('budget')} vs {len(ar.get('ids') or [])} x {ar.get('areaMs')}")
+
+    # ── the collapsed lifecycle, forced ──────────────────────────────────────
+    co = m.get("collapsed") or {}
+    # ⭐ It may not invent a sustain that never happened: a station that went wait -> done
+    # inside one poll never ran, so no orbit — before OR after.
+    r.check("collapsed: a station that never ran never orbits",
+            co.get("waitOrbit") == "none" and co.get("arcAfter") == "none", str(co))
+    # ...and it must still RESOLVE. Ignite and resolve collapse into one gesture; what
+    # they may not collapse into is nothing.
+    r.check("collapsed: it still blooms and strokes its tick",
+            co.get("disc") == "nbloom" and co.get("tick") == "ndraw", str(co))
 
 
 PLAN = {
