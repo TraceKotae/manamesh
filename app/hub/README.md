@@ -194,8 +194,132 @@ a generic dashboard:
 | --- | --- |
 | **ring = a fraction of capacity** | …and **a full ring is always bad**. WAN ↓/↑ against the speedtest ceiling, **ping against a 100 ms usable ceiling**, cpu, memory, thermal (30 → 85 °C), and the three disks. Nothing that is *good* at 100 % may be a ring — which is exactly why estate health is teeth. |
 | **hue = severity** | ink → `--warn` ≥ 70 % → `--alarm` ≥ 90 % → full + red ≥ 100 % (disks shift to 80/92). Never hue for identity or decoration. |
-| **motion = activity** | running jobs pulse; the minute bar sweeps. Nothing else moves, and `prefers-reduced-motion` stops it. |
+| **motion = activity** | running jobs pulse, a running station orbits, the minute bar sweeps. Nothing else moves CONTINUOUSLY, and `prefers-reduced-motion` stops it. This is register 1 of three — one-shot motion for *change* is the next section, and it is governed separately. |
 | **the minute bar is quiet** | it is the one moving part and the page's proof it has not frozen, but it is background reassurance rather than a reading — it was Braun yellow for about an hour and read as an eyecatcher from the sofa, so `--live` now sits in the legend register. There is deliberately **no** decorative accent hue on this page; if a card wants emphasis it takes a severity colour or none. |
+
+### how the panel CHANGES — three registers, and the ceiling
+
+`motion = activity` above governs the FIRST of three registers and nothing else. It is
+about things that are continuously happening. What the page had no vocabulary for until
+2026-08-23 was *change itself*, and its absence is what made a correct panel read as a
+slideshow: Daniel, watching it, *"the biggest ick I get from the wall is the popping of
+sections, or from one segment of a ci bar to the next."*
+
+| register | what moves | the rule that keeps it honest |
+| --- | --- | --- |
+| **1 · state** | continuous — "this is happening now". The pulse, the orbit, the minute bar. | The original law, unchanged, and the budget does not grow. ⭐ Every loop must die with its data: a loop still running after the renderer threw is the 2026-08-12 freeze, where the glides kept a dead frame looking alive. |
+| **2 · transition** | one-shot — "this just changed". A reading travelling, a severity crossfading, a station resolving. | **No animation without a cause.** It fires on a data delta and never on a timer, a hover, or the 1 Hz view clock — which re-renders everything sixty times a minute, so anything keyed on the render rather than on the change becomes a loop by accident. |
+| **3 · arrival** | one-shot, structural — "this came into, or went out of, existence". A section folding open, a row leaving, a list re-ranking. | Enter existed before this; exit did not (`el.remove()`) and neither did reorder. That asymmetry was most of the popping. |
+
+**The ceiling, and it is the line between this and decoration.**
+
+- **Motion may never DELAY information.** Severity classes switch on the true value
+  immediately and only the paint travels, so a red is never late.
+- **Nothing outlives the poll that feeds it.** Every transition is interruptible and
+  re-aimable, the way `setLoad`'s re-anchor already is. Lavish means *dense*, not *long*.
+- **If the data did not move, nothing on screen moves.**
+- **A still capture at a random moment must look exactly as calm as it did before any of
+  this.** A gesture may be loud; what it LEAVES BEHIND may not be. If it shows up in a
+  still, it has stopped being a transition.
+- ⭐ **A gesture may spend hue, but only where the event is what that hue already means.**
+  The palette does not grow — green, red, yellow, greys, and no new accent inside a
+  gesture any more than in a resting frame. Green on a completion is legitimate:
+  completion IS the green meaning. Red on a failure, yellow on a warning appearing, the
+  same. What is forbidden is hue as *decoration* — a green flash because a lane arrived,
+  a coloured sweep to make a fold feel expensive. Neutral events (arrivals, reorders,
+  folds, re-ranks) stay in the grey register, and that is what keeps hue an alarm channel
+  rather than a mood. Daniel, 2026-08-23: *"animations over the top, not the entire
+  design."*
+
+**Sections fold rather than `display:none`.** `display` is still the mechanism — no JS
+call site changed and `.panerow`'s `:has()` still reads it — because `transition-behavior:
+allow-discrete` holds the box for the duration of the movement and `@starting-style` gives
+it something to arrive from. `interpolate-size: allow-keywords` is what lets `height: auto`
+be an endpoint at all. This is **the one animation on the page that touches LAYOUT** and
+the expensive kind on a Pi 5; it is affordable only because it is rare. Nothing on the 5 s
+or 1 Hz path may join it.
+
+**Rows arrive, move and leave, and all three live in `syncList`** — the one choke point
+every list on the page goes through. A row that is gone collapses its own height instead
+of vanishing, so the gap closes in the same movement, and its key is freed on the way out
+so a returning row is not blocked by its own corpse. Survivors move by **FLIP**: measure
+before, mutate, hand each moved node its inverse transform and release it. Transform only,
+so a dozen rows re-ranking stays off the layout path.
+
+⭐ **A dropped CSS rule is invisible by construction** — it looks exactly like the thing it
+was replacing. Two of them shipped inside one afternoon: a malformed comment swallowed the
+FLIP rule, and `transition: transform var(--settle) var(--out)` emits two timing functions
+into one shorthand, which Chromium drops SILENTLY (measured on 151: it computes to
+`all / 0s`, where `var(--settle)` alone gives `transform / 0.22s`). Neither changed the
+page's appearance. **After any change to motion, read `transition-property` and
+`animation-name` back out of a RENDERED page** — looking at it cannot find this.
+
+### the status node and the rail
+
+Every station on the panel — a CI stage, a press station, a Pi converging — was a filled
+rectangle until 2026-08-23. Five side by side, all green, is a lot of saturated colour for
+"everything is fine", and a failure was a red bar of exactly the same weight. A **node** is
+a small circle that fills as work proceeds and then **stops being a ring**: the arc closes,
+a disc blooms under it, a tick or a cross strokes itself in.
+
+| state | draws |
+| --- | --- |
+| `todo` | engraved. The station exists and has not started. |
+| `wait` | queued — dashed, and still nothing moves. Waiting is a fact, not activity. |
+| `run` | with an honest fraction the arc walks to it; with none, a quarter arc **orbits**. |
+| `ok` | arc closes → disc blooms → tick. |
+| `bad` | the same shape in the alarm register, plus **one** shock ring, then dead quiet. |
+| `skip` | dashed and slashed. A THIRD state, and it is NOT done — 5.1-wallpi and 5.5-forgepi both legitimately no-opped on 2026-08-22. |
+
+⭐ **Why a circle is allowed here at all,** on a panel whose first law is *a full ring is
+always bad*: a completion node never RESTS full. Its closed ring exists for about a fifth
+of a second and is a glyph after that. Nor are the two confusable as objects — a band dial
+is 134 px with an engraved scale, a numeral and a caption; a node is 26–34 px with none of
+those, and the nine band dials were left untouched by this change on purpose.
+
+Two readings had to change to keep that law true against real data:
+
+- **A norm-derived fraction under a 30 s median ORBITS instead of filling.** These fills
+  are elapsed against a MEDIAN, capped at 95; on a 7-second gate stage that means the
+  reading sits at 95 for most of the station's life. As a bar that was survivable (full =
+  a walk complete, which is good). As a ring it says the opposite of what it means. Four
+  of the forge gate's seven stages are shorter than the 5 s host poll, so their fraction
+  was fiction however smoothly it was drawn. Counted work (`k/n`) and real deadlines are
+  unaffected — they have honest numerators.
+- **A running arc is clamped at 96 %.** Some numerators legitimately reach 100 before their
+  station ends (a recording act whose quiescence deadline has passed is done and waiting to
+  be collected). Drawn faithfully that is a closed grey ring on a station that has not
+  resolved. Four percent of arc is the whole cost, and it buys a closed ring meaning
+  exactly one thing.
+
+⭐ **Every lane starts and ends at the same x, whatever its station count.** Equal
+columns with centred nodes look right in isolation and ragged in a stack — a
+three-station lane began a hundred pixels right of a seven-station one (Daniel,
+2026-08-23). The ends are pinned to the track's edges and the stations divide the space
+between them. The mechanism is a grow ratio, not arithmetic in JS: N cells with the two
+ends growing 1 and the middles 2 is **N-1 equal spans**, so pinning an end node to its
+half-width cell's outer edge puts every centre on `i·T/(N-1)`. The end LABELS line up
+with their node's outer edge rather than centring on it — centred, a 90 px legend would
+hang 45 px past the track, onto the lane's own note line at the left and off the panel at
+the right. A ONE-station walk has no pair to align, so it left-aligns whole against the
+track's left edge.
+
+⭐ **The rail is a claim about order.** Connected = an ordered walk; no rail = parallel work
+with no order between the boxes. The press tail draws nodes and NO links, and that absence
+is the fact it exists to state. It is **one SVG per link**, not one polyline behind the row:
+a link spans `-50%`…`+50%` of a station whose siblings are all `flex: 1 1 0`, so it lands on
+its neighbour's centre with nothing measured — no layout read, no ResizeObserver on the
+page's hottest path — and each link runs on its own clock, which is what lets one station's
+arrival overlap the next one's. Two traps, both measured:
+
+- An `<svg>` is a **replaced element** and its viewBox gives it an intrinsic aspect ratio,
+  so `left` + `right` leaves `width: auto`, the ratio wins, and a 34 px-tall link comes out
+  1700 px wide. Set a width.
+- The traversed part is revealed by **`scaleX`, not by a dash**. `stroke-dasharray` with
+  `pathLength` is the obvious way and is silently wrong here: `non-scaling-stroke` moves
+  dash lengths into SCREEN space while `pathLength` normalises against USER space, so the
+  green covered ~55 % of every link and would have covered a different fraction at every
+  lane width.
 
 ### how a reading MOVES — two clocks, and the line smoothing must not cross
 
@@ -306,7 +430,7 @@ states, and the third is absence:
 
 | state | what shows |
 | --- | --- |
-| **live** | one full-width STRIP of stage cells per live pipeline — running or queued, every one of them — plus the LANDING strip. |
+| **live** | one full-width lane of connected STATIONS per live pipeline — running or queued, every one of them — plus the LANDING lane. |
 | **landed** | one engraved line — `landed HH:MM · <sha>` — for the 10-minute lap after a landing settles. |
 | **hidden** | `display:none`. An idle, fresh estate has no strip at all. |
 
@@ -324,19 +448,29 @@ and on the old panel it appeared as a short list of text lines in a corner. It h
 tracks**, because the press is not one walk:
 
 1. **The ladder** — 18 fixed, ordered stations (`0-preflight … 6-done`). Because they are
-   fixed, *"what's next" is free*: it is the engraved cells ahead of the lit one, which
-   is the whole argument for the pipe over a log — a log can only say where you have
-   been. Nine of the eighteen are the OUTAGE, and those cells are drawn TALLER (the
-   **profile**, above). Three states beyond done/next: **skipped** (hatched — a station
-   that legitimately no-opped), **red** at its own station, and **interloper marks** —
+   fixed, *"what's next" is free*: it is the engraved stations ahead of the lit one, which
+   is the whole argument for the walk over a log — a log can only say where you have been.
+
+   ⭐ **The ladder is a VALLEY** (Daniel chose valley over plateau, 2026-08-23). Nine of the
+   eighteen are the OUTAGE, and the rail DROPS for them, so the dangerous part of the run
+   has a silhouette and needs no caption. One correction is why the floor is flat: **the hub
+   deliberately stays up through the wave and keeps reporting**, so the dip means *services
+   are down*, not *the wall is blind*. `5.8-reboot` is the one station that takes the wall
+   with it — the hub pod runs ON msa2 — and it drops one step further, so the blind window
+   keeps its own mark instead of disappearing into a nine-station trough. A station moves as
+   one object, node and name together; only the phase labels are pinned to the top line.
+
+   Three states beyond done/next: **skipped** (dashed and slashed — a station that
+   legitimately no-opped), **red** at its own station, and **interloper marks** —
    `deploy-poke-miss` and `ntfy-miss` are written straight into the run's `points` and
-   are annotations on the walk, so they draw as a dot on the neighbouring cell rather
+   are annotations on the walk, so they draw as a dot above the neighbouring station rather
    than as a station of their own.
 2. **The tail** — the four Pi targets from `pibuilder`'s own manifest. Their MRs merge at
    `4-siblings` and then each converges on its own clock behind an aarch64 build that
    takes ages, so **`6-done` is a lie about the estate**: the ladder finishes while the
-   Pis are still chewing. Parallel, not sequential, so five small bars and never a pipe —
-   a pipe would claim an order they do not have. (nixci belongs here and is absent: it
+   Pis are still chewing. Parallel, not sequential, so they draw as nodes with **no rail
+   between them** — the same object as a ladder station, minus the claim of an order they
+   do not have. (nixci belongs here and is absent: it
    converges on its own `:14/:15` timer and publishes no per-run state, so the row would
    have to be invented.)
 
@@ -429,9 +563,8 @@ The **activity column** is *what the box is doing*: kestra flows, major timers,
 backups naming their services — running pipelines render on the zone's pipes
 instead (one fact, one instrument), and deploy APPLY is the landing strip's
 estate cell. A running job's "how far against its own recent norm" moved with
-them onto the stage cells; the norm is still that job name's median recent
-duration, and a job that has never yet succeeded pulses full rather than invent
-an estimate. Queued CI moved to the zone too (2026-08-11, the strips redesign):
+them onto the stations; the norm is still that job name's median recent
+duration, and a job with no usable norm ORBITS rather than invent an estimate. Queued CI moved to the zone too (2026-08-11, the strips redesign):
 a pipeline waiting on nixci's serial slots is a quiet strip in place, so queue
 depth reads where the pipelines are — the old hollow-dot shelf is gone.
 
@@ -564,6 +697,27 @@ share one row and fill it (dead air bounded — a changed gap that nobody re-sol
 up here, not on the wall), the pane row's three states hold, and the update tile's
 two-tap arms and fires **without dropping the tile's severity** — the regression that
 made it shrink under the finger. Exit 0 or 1, with the measured numbers printed.
+
+It also asserts the **status node and its rail**: every link runs centre to centre (the
+check that catches a link box the viewBox silently sized to 1700 px), a link's ends sit
+on the node centres it claims to join, a running arc never closes and an unstarted one
+draws nothing, a resolved station RESTS as its glyph with no animation needed to reveal
+it, and the press tail draws no rail at all. The `press` scenario pins the run mid-wave
+so the **valley** itself is assertable — eighteen stations, three levels, `5.8-reboot`
+alone at the deepest, both legitimate skips behind it. `reel` could not do that job: it
+walks the ladder on a wall clock, so a gate keyed on it would pass three runs in four.
+
+⭐ **One pass drops `--force-prefers-reduced-motion`, and it asks a different KIND of
+question.** Everything above measures a SETTLED page and must, because
+`--virtual-time-budget` does not drive the animation clock: the dump lands at a random
+point in every transition and the same assertion passes or fails on machine load. So the
+motion pass does not ask "did it move" — it asks **"is the rule there at all"**, reading
+`animation-name` and `transition-property` back out of the rendered page. That is exact,
+it is not flaky, and it is precisely the check that would have caught the two rules that
+vanished silently on 2026-08-23 (a malformed comment that swallowed the FLIP rule; a
+doubled timing function in one shorthand, which Chromium drops outright). Its mirror runs
+in every ordinary pass: under forced reduced motion every one of those animations must
+read `none`, so the quiet branch is measured too.
 
 ⭐ **Both halves of a guard need their own check.** The storm was fixed twice over — the
 verdict's wording stopped listing 61 names, AND `.spineverdict` was bounded so no wording

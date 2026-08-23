@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import os
 import re
 import sys
@@ -512,7 +513,225 @@ def scenario_gc(fx):
     return fx
 
 
+# ── the reel: the one fixture that MOVES ─────────────────────────────────────
+#
+# ⭐ Every other scenario is a still life, and a still life cannot show motion:
+# a static payload animates exactly ONCE, on load, and the page is frozen for as
+# long as anyone looks at it. So none of the transition work — a lane leaving, a
+# station completing, a pane folding, a number rolling — is judgeable against the
+# scenarios above, and neither is any assertion about it. The reel walks the
+# estate through a whole lap instead.
+#
+# The beat is the WALL CLOCK, not a poll counter: routes poll at 5 s / 30 s / 60 s,
+# so per-route counters desync immediately and the spine would be telling a
+# different part of the story than the press band.
+REEL_BEAT_S = 5              # the host poll's own cadence — one beat per poll
+_REEL_T0 = time.time()
+
+
+def _reel_beat() -> int:
+    return int((time.time() - _REEL_T0) / REEL_BEAT_S)
+
+
+# ⭐ THE THIRD COPY of the ladder, and it is a known debt: the truth is every
+# `write_state()` call site in hosts/msa2/update-press/update-press.py, app.js
+# holds a copy, and this is a copy of the copy. pressModel BAILS on a station its
+# ladder lacks, so a divergence here shows up as an empty band, not a wrong one.
+# All three die together when the run publishes its own ladder ([[hub-press-optics]]).
+REEL_LADDER = [
+    ("0-preflight", "checking kopia + forge"),
+    ("2-resolve", "resolving the four repos"),
+    ("3-gate", "manamesh running"),
+    ("4-merge", "landed 29c95495, deploy advanced"),
+    ("4-staged", "waiting for kopia on 29c95495"),
+    ("4-siblings", "nixci, wallpi, forgepi merged"),
+    ("5.1-wallpi", "no wave — wallpi already holds the rev"),
+    ("5.2-stop-pods", "stopping 26 service units"),
+    ("5.3-ntfy-backup", "ntfy backed up"),
+    ("5.4-backup-all", "starting kopia-backup-nextcloud (6/10, 20-s stagger)"),
+    ("5.5-forgepi", "no wave — forgepi already holds the rev"),
+    ("5.6-nas", "nas rebooting"),
+    ("5.7-kopia", "kopia rebooting"),
+    ("5.8-reboot", "msa2 rebooting"),
+    ("6-finalize", "finalizing"),
+    ("6-pods", "the pods coming back"),
+    ("6-gatus", "waiting for green"),
+    ("6-done", "done"),
+]
+REEL_IDLE = 6                # beats with NO press: the band folds away and back
+REEL_LAP = len(REEL_LADDER) + REEL_IDLE
+
+
+def _reel_host(host, beat):
+    """One beat of the estate's day, stamped onto a real /api/host capture."""
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    # ⭐ Re-stamped EVERY beat, not once at start-up like freshen(). Staleness is
+    # payload-driven, so a reel that keeps serving a fixed collected_at greys the
+    # whole panel within ~15 s and everything after that is a screenshot of the
+    # stale state, not of the motion.
+    host["collected_at"] = stamp
+    host["heavy_at"] = stamp
+
+    i = beat % REEL_LAP
+    units = host.setdefault("units", {})
+    if i >= len(REEL_LADDER):
+        # The quiet tail of the lap: a finished run is not a running one, so the
+        # whole band has to go away — which is the fold this exists to exercise.
+        units["update_press"] = "inactive"
+        host["update_press"] = {
+            "started": stamp, "updated": stamp, "point": REEL_LADDER[-1][0],
+            "points": {k: v for k, v in REEL_LADDER}, "verdict": "ok",
+            "detail": "done", "mr": None}
+    else:
+        point, detail = REEL_LADDER[i]
+        units["update_press"] = "active"
+        host["update_press"] = {
+            "started": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                     time.gmtime(time.time() - (i + 1) * 140)),
+            "updated": stamp, "point": point,
+            "points": {k: v for k, v in REEL_LADDER[:i + 1]},
+            "verdict": None, "detail": detail,
+            "mr": "https://forge.manamesh.org/architecture/manamesh/-/merge_requests/379"}
+
+    # ── the forge gate, walking its seven cells and then going quiet ──
+    #
+    # ⭐ THREE BEATS PER STAGE, AND A MONOTONIC ELAPSED. The first cut of this
+    # gave every stage exactly one beat and jittered its elapsed
+    # (`(beat % 4) * 3 + 1`), which is not slow test data — it is test data that
+    # cannot be smooth. The renderer derives a cell's fill from elapsed/median, so
+    # a stage that exists for a single poll at a random elapsed appears at a random
+    # fraction and is `done` before the next sample: 95%, then 14%, then 57%. That
+    # reads as exactly the popping this branch exists to remove, and chasing it in
+    # the RENDERER would mean tuning the page to hide a lying fixture.
+    #
+    # The real gate is `gate_typical_s` ~115 s over seven serial stages — about
+    # 16 s each, so three 5 s beats. Elapsed grows inside a stage instead of
+    # bouncing, and the pipeline's own `since` walks with the run.
+    GATE_BEATS = 3
+    span = len(GATE_ORDER) * GATE_BEATS
+    for row in (host.get("ci") or {}).get("gitlab") or []:
+        if row.get("project") != "forge":
+            continue
+        t = beat % (span + 3)                      # + a short quiet tail
+        if t >= span:
+            row["running"] = []
+        else:
+            k, within = divmod(t, GATE_BEATS)
+            row["running"] = [
+                {"iid": 1524, "id": 1608, "ref": "refs/merge-requests/380/head",
+                 "sha": "c" * 40, "source": "merge_request_event",
+                 "status": "running", "url": "https://forge/x",
+                 "since": _now() - t * REEL_BEAT_S - 20,
+                 "stages": gate_stages(done=k,
+                                       elapsed_s=within * REEL_BEAT_S + 1)}]
+        row["mrs"] = {"open": 1 + (beat % 3)}
+
+    # ── lanes arriving and leaving: one to three sessions, cycling ──
+    acts = lambda on: [                                       # noqa: E731
+        {"name": "cook", "st": "done"}, {"name": "ingest", "st": "done"},
+        {"name": "transcribe", "st": "on", "since": _now() - 60 * on,
+         "k": on, "n": 9, "url": "https://g/x"},
+        {"name": "notes", "st": "wait"}, {"name": "publish", "st": "wait"}]
+    host["recordings"] = {"sessions": [
+        {"session": f"2026-08-23_reel{n}", "channel": ["Avernus Voice", "Trace", "sound"][n],
+         "repo": "meetings", "acts": acts(2 + n + (beat % 5))}
+        for n in range(1 + (beat // 3) % 3)]}
+
+    # ── vitals that actually move, so the rings glide and the numerals roll ──
+    host["cpu_pct"] = round(4 + 38 * (0.5 + 0.5 * math.sin(beat / 3.1)), 1)
+    host["temp_c"] = round(48 + 22 * (0.5 + 0.5 * math.sin(beat / 5.7)), 1)
+    mem = host.get("mem")
+    if isinstance(mem, dict) and mem.get("total_kb"):
+        pct = 18 + 26 * (0.5 + 0.5 * math.sin(beat / 4.3))
+        mem["used_pct"] = round(pct, 1)
+        mem["available_kb"] = int(mem["total_kb"] * (1 - pct / 100))
+    _pull_timer(host)
+    return host
+
+
+def _reel_estate(estate, beat):
+    """The spine, on the estate's own 60 s clock: a check falls, then recovers.
+
+    Coarse on purpose — /api/estate is polled once a minute and the server cannot
+    change that, so this is the wave's cadence whether we like it or not. The
+    fine-grained spine behaviour is judged in the sketch, not here.
+    """
+    rows = estate if isinstance(estate, list) else (estate or {}).get("checks") or []
+    if not isinstance(rows, list) or not rows:
+        return estate
+    # A rotating pair, so the group label reddens and clears rather than one tooth
+    # blinking in the same place forever.
+    if (beat // 12) % 2 == 0:
+        for off in (0, 1):
+            row = rows[(beat // 12 * 7 + off) % len(rows)]
+            if isinstance(row, dict):
+                row["ok"] = False
+    return estate
+
+
+def _reel_omada(omada, beat):
+    """The line, breathing — and re-stamped, which is the load-bearing half.
+
+    freshen() stamps once at start-up, so a route the reel does not own reads as
+    minutes old within minutes and the band greys the whole internet set. Every
+    route the reel serves has to keep its own clock.
+    """
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    omada["collected_at"] = stamp
+    omada["inventory_at"] = stamp
+    clients = omada.get("clients")
+    if isinstance(clients, dict):
+        clients["activity_bps_sum"] = int(
+            60e6 + 380e6 * (0.5 + 0.5 * math.sin(beat / 6.7)))
+    wan = omada.get("wan")
+    if isinstance(wan, dict):
+        for k, base in (("rx_bps", 90e6), ("tx_bps", 12e6)):
+            if wan.get(k) is not None:
+                wan[k] = int(base * (0.15 + 0.85 * (0.5 + 0.5 * math.sin(beat / 4.9))))
+    return omada
+
+
+def scenario_press(fx):
+    """The press mid-wave — the VALLEY at its floor, with both skips behind it.
+
+    The ladder is the panel's headline shape and until this existed no static
+    scenario could show it: `reel` walks past it on a wall clock, which is exactly
+    the wrong thing to hang an assertion on (18 beats of 24 have a band, so a gate
+    keyed on `reel` would pass three runs in four). This pins the run at 5.6-nas —
+    services down, so the rail sits on the flat floor; 5.1-wallpi and 5.5-forgepi
+    legitimately skipped behind it; and 5.8-reboot still ahead at the valley's
+    deepest step. All three levels and every station state on one screen.
+    """
+    host = fx.get("host") or {}
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    walked = REEL_LADDER[:12]                     # 0-preflight … 5.6-nas
+    host.setdefault("units", {})["update_press"] = "active"
+    host["update_press"] = {
+        "started": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                 time.gmtime(time.time() - 26 * 60)),
+        "updated": stamp, "point": "5.6-nas",
+        "points": {k: v for k, v in walked},
+        "verdict": None, "detail": "nas rebooting",
+        "mr": "https://forge.manamesh.org/architecture/manamesh/-/merge_requests/379",
+    }
+    fx["host"] = host
+    return fx
+
+
+def scenario_reel(fx):
+    """A LAP of the estate, five seconds per beat — the only scenario that moves.
+
+    A whole press run walks the ladder (skips included), the forge gate fills and
+    empties, lanes arrive and leave, the vitals breathe, and once a lap the press
+    band folds away entirely. Everything a transition can be judged against.
+    """
+    fx["_reel"] = {"host": _reel_host, "omada": _reel_omada,
+                   "estate": _reel_estate}
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
+             "reel": scenario_reel, "press": scenario_press,
              "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "landed": scenario_landed, "waiting": scenario_waiting,
@@ -553,6 +772,12 @@ def build_handler(fixtures: dict, csp: str):
                     hits["host"] += 1
                     if hits["host"] > fixtures.get("_flip_after", 2):
                         payload = fixtures["_host2"]
+                # The reel (--scenario reel) rewrites the payload per poll, off a
+                # wall clock. Deep-copied first: the reel mutates, and mutating the
+                # loaded fixture would make every lap start from the last one.
+                reel = fixtures.get("_reel") or {}
+                if route in reel:
+                    payload = reel[route](copy.deepcopy(payload), _reel_beat())
                 body = json.dumps(payload).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")

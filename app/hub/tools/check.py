@@ -40,6 +40,14 @@ for CDP when the property needs a live page or time; reach for this when it need
 states and no dependencies. `geom-check.py` asserts the page's OUTER frame, this one
 asserts the head's INNER shape — run both.
 
+⭐ TWO KINDS OF PASS. Every scenario is rendered with `--force-prefers-reduced-motion`
+and asked about a SETTLED page — that is the only honest question to ask a DOM dump,
+because `--virtual-time-budget` does not drive the animation clock (see render()). One
+extra pass drops the flag and asks whether the motion is DECLARED, reading
+`animation-name` and `transition-property` back out of the page. A dropped CSS rule is
+invisible by construction — it looks exactly like the thing it replaced — and only that
+reading finds it.
+
 Exit status is the point: 0 = every assertion held, 1 = at least one did not, with
 the measured numbers printed. It needs a chromium (--chromium, $CHROMIUM, or PATH).
 """
@@ -84,6 +92,91 @@ const chipState = () => {
                note: c.querySelector(".chipnote")?.textContent ?? "" }
            : { exists: false };
 };
+
+// ── the status node and its rail ─────────────────────────────────────────────
+// ⭐ Two questions here, and only one of them is geometry. The SHAPE is measured
+// under forced reduced motion with everything else in this probe. Whether the
+// motion is ARMED is the second pass (`--motion`, see render()), because a dropped
+// CSS rule is invisible by construction — it looks exactly like the thing it
+// replaced. Two of them shipped inside one afternoon on 2026-08-23 and neither
+// changed the page's appearance; only reading animation-name and
+// transition-property back out of a rendered page found either.
+const vbH = (svg) => Number(svg.getAttribute("viewBox").split(/\s+/)[3]) || 1;
+
+function walk(box, cellSel) {
+  const b = box.getBoundingClientRect();
+  return [...box.querySelectorAll(cellSel)].map((c) => {
+    const n = c.querySelector(".node");
+    const nb = n.getBoundingClientRect();
+    const lk = c.querySelector(".rlink");
+    const lb = lk && getComputedStyle(lk).display !== "none"
+      ? lk.getBoundingClientRect() : null;
+    const cs = (sel) => getComputedStyle(n.querySelector(sel));
+    return {
+      name: (c.querySelector(".pname, .ciname")?.textContent ?? "").trim(),
+      st: n.dataset.st, indet: n.hasAttribute("data-indet"), d: Math.round(nb.width),
+      mid: Math.round(nb.left + nb.width / 2 - b.left),
+      y: Math.round(nb.top + nb.height / 2 - b.top),
+      // ⭐ y1/y2 are viewBox units and the viewBox is stretched — a flat link uses a
+      // 2-unit-tall box on purpose, so it fits any node size with no constant in the
+      // JS. Resolve them to pixels HERE; comparing raw units against a pixel node
+      // centre is comparing two different spaces and it looks like a real failure.
+      link: lb ? { l: Math.round(lb.left - b.left), r: Math.round(lb.right - b.left),
+                   y1: Math.round(lb.top - b.top + Number(lk.querySelector(".rl-base")
+                         .getAttribute("y1")) * lb.height / vbH(lk)),
+                   y2: Math.round(lb.top - b.top + Number(lk.querySelector(".rl-base")
+                         .getAttribute("y2")) * lb.height / vbH(lk)) }
+                : null,
+      arc: Math.round(parseFloat(cs(".n-arc").strokeDashoffset)),
+      disc: Number(cs(".n-disc").opacity),
+      tick: Number(cs(".n-tick").opacity),
+      cross: Number(cs(".n-x1").opacity),
+    };
+  });
+}
+
+function armed() {
+  const proto = document.querySelector(".node");
+  if (!proto) return null;
+  const el = proto.cloneNode(true);
+  proto.parentElement.appendChild(el);
+  const read = (sel) => {
+    const c = getComputedStyle(el.querySelector(sel));
+    return `${c.animationName}/${c.transitionProperty}`;
+  };
+  const out = {};
+  for (const st of ["run", "ok", "bad"]) {
+    el.dataset.st = st;
+    if (st === "run") el.setAttribute("data-indet", "");
+    else el.removeAttribute("data-indet");
+    out[st] = { arc: read(".n-arc"), disc: read(".n-disc"), tick: read(".n-tick"),
+                x1: read(".n-x1"), shock: read(".n-shock") };
+  }
+  el.remove();
+  const done = document.querySelector(".rlink .rl-done");
+  out.link = done ? getComputedStyle(done).transitionProperty : "MISSING";
+  const row = document.querySelector(".wrow") || document.querySelector(".pstage");
+  out.rows = row ? getComputedStyle(row).transitionProperty : "MISSING";
+  return out;
+}
+
+function nodes() {
+  const lanes = [...document.querySelectorAll(".wrow .wtrack")]
+    .filter((t) => t.querySelector(".cistage")).map((t) => walk(t, ".cistage"));
+  const band = document.getElementById("pressband");
+  const lad = document.getElementById("p-ladder");
+  const tail = document.getElementById("p-tailrow");
+  return {
+    lanes,
+    ladder: lad && !band.classList.contains("hidden") ? walk(lad, ".pstage") : null,
+    tail: tail && tail.querySelector(".pbox")
+      ? { boxes: tail.querySelectorAll(".pbox").length,
+          links: tail.querySelectorAll(".rlink").length }
+      : null,
+    armed: armed(),
+  };
+}
+
 const measure = () => ({
   viewport: { w: innerWidth, h: innerHeight },
   band: box(".band"), now: box(".now"), clock: box(".clock"), minute: box(".now .minute"),
@@ -93,6 +186,7 @@ const measure = () => ({
   verdict: box("#spine-verdict"), teeth: box("#spinegroups .teeth"),
   verdictText: document.getElementById("spine-verdict")?.textContent ?? "",
   chip: chipState(),
+  nodes: nodes(),
   panes: {
     rowDisplay: getComputedStyle(document.querySelector(".panerow")).display,
     mineHidden: document.getElementById("pane-mine").classList.contains("hidden"),
@@ -305,9 +399,163 @@ def assert_taps(m, r):
 
 
 # scenario -> (extra assertions, needs a tap run)
+def assert_nodes(m, r, scenario):
+    """The status node's RESTING shape, and the rail's continuity.
+
+    Every assertion here is about a settled page, which is why it belongs in the
+    reduced-motion pass. The one thing motion adds is checked separately by
+    `assert_armed`, run once without the flag.
+    """
+    n = m.get("nodes") or {}
+    walks = [("lane", w) for w in (n.get("lanes") or [])]
+    if n.get("ladder"):
+        walks.append(("ladder", n["ladder"]))
+    # Only the two synthetic scenarios can promise a walk exists — `idle` is the
+    # resting estate and draws none at all, which is the correct answer there.
+    if scenario in ("gate", "press"):
+        r.check("nodes: something draws through the node", bool(walks),
+                f"{len(walks)} walk(s)")
+
+    # ⭐ The rail's endpoints, and this is the assertion that pays for the file. An
+    # <svg> is a REPLACED element: its viewBox gives it an intrinsic aspect ratio, so
+    # `left` + `right` leaves width `auto`, the ratio wins, and a 34px-tall link comes
+    # out 1700px wide. On screen that reads as a styling opinion — a rail that
+    # overshoots — not as a broken box, and it is invisible in a diff.
+    for kind, w in walks:
+        gaps = [(i, c) for i, c in enumerate(w)
+                if (c["link"] is None) != (i == 0)]
+        r.check(f"{kind}: the first station has no link, every other one does",
+                not gaps, f"wrong at {[i for i, _ in gaps]}")
+        off = [(i, c["link"]["l"], w[i - 1]["mid"], c["link"]["r"], c["mid"])
+               for i, c in enumerate(w)
+               if i and c["link"]
+               and (abs(c["link"]["l"] - w[i - 1]["mid"]) > 1
+                    or abs(c["link"]["r"] - c["mid"]) > 1)]
+        r.check(f"{kind}: every link runs centre to centre", not off, str(off[:2]))
+        # The link's own y endpoints are viewBox units measured from its box top, so
+        # they have to land on the node centres they claim to join — this is what
+        # keeps a valley ramp attached to the two stations it ramps between.
+        bad_y = [i for i, c in enumerate(w)
+                 if i and c["link"]
+                 and (abs(c["link"]["y2"] - c["y"]) > 1
+                      or abs(c["link"]["y1"] - w[i - 1]["y"]) > 1)]
+        r.check(f"{kind}: link ends sit on the node centres", not bad_y, str(bad_y))
+
+    # ⭐ Every lane starts and ends at the same x whatever its station count. With
+    # equal columns and centred nodes a three-station lane began a hundred pixels
+    # right of a seven-station one (Daniel, 2026-08-23: the stack read as ragged),
+    # and nothing about that is visible in a diff — it is a flex ratio.
+    lanes = [w for kind, w in walks if kind == "lane"]
+    ends = {(w[0]["mid"], w[-1]["mid"]) for w in lanes if len(w) > 1}
+    r.check("lanes: every walk starts and ends at the same x", len(ends) <= 1,
+            str(sorted(ends)))
+    solo = [w[0]["mid"] - w[0]["d"] // 2 for w in lanes if len(w) == 1]
+    r.check("lanes: a one-station walk sits whole against the left edge",
+            all(abs(x) <= 1 for x in solo), str(solo))
+
+    cells = [c for _, w in walks for c in w]
+    # ⭐ The ring law, enforced on the object that bends it. A completion node earns
+    # its closed ring by immediately becoming a glyph; a RUNNING one must never close,
+    # or the panel is drawing "saturated" at a station that is merely busy.
+    # `indet` is exempt and must be: an orbiting node sits at offset 0 with a 25/75
+    # dasharray, which is a quarter arc, not a closed ring.
+    closed = [c["name"] for c in cells
+              if c["st"] == "run" and not c["indet"] and c["arc"] <= 0]
+    r.check("nodes: a running arc never closes", not closed, str(closed))
+    empty = [c["name"] for c in cells if c["st"] in ("todo", "wait") and c["arc"] < 100]
+    r.check("nodes: an unstarted station draws no arc", not empty, str(empty))
+    # ⭐ The resting state IS the finished one. Written the other way round — the glyph
+    # invisible until an animation reveals it — this is what a reduced-motion viewer
+    # and every screenshot would get: an empty circle where the verdict should be,
+    # which looks exactly like a station that never started.
+    blank = [c["name"] for c in cells
+             if c["st"] == "ok" and (c["disc"] < 1 or c["tick"] < 1)]
+    r.check("nodes: a done station rests as a tick, with no animation to reveal it",
+            not blank, str(blank))
+    blankx = [c["name"] for c in cells
+              if c["st"] == "bad" and (c["disc"] < 1 or c["cross"] < 1)]
+    r.check("nodes: a failed station rests as a cross", not blankx, str(blankx))
+
+    if n.get("tail"):
+        # ⭐ The tail's MISSING rail is the fact it exists to state: four Pis on their
+        # own clocks, and a link between them would claim an order they do not have.
+        r.check("tail: parallel work draws no rail", n["tail"]["links"] == 0,
+                f"{n['tail']['boxes']} boxes, {n['tail']['links']} links")
+
+    # Under this pass motion is FORCED OFF, so the reduced-motion branch has to be
+    # genuinely quiet — not merely un-looked-at.
+    a = n.get("armed") or {}
+    running = sorted({f"{st}.{part}: {v.split('/')[0]}"
+                      for st, parts in a.items() if isinstance(parts, dict)
+                      for part, v in parts.items() if v.split("/")[0] != "none"})
+    r.check("motion: reduced motion is actually still", not running, str(running))
+
+
+def assert_valley(m, r):
+    """The press ladder's three levels — the headline shape of this whole change."""
+    lad = (m.get("nodes") or {}).get("ladder")
+    if not lad:
+        r.check("valley: the press band renders", False, "no ladder")
+        return
+    r.check("valley: eighteen stations", len(lad) == 18, f"{len(lad)}")
+    levels = sorted({c["y"] for c in lad})
+    r.check("valley: three levels", len(levels) == 3, str(levels))
+    if len(levels) == 3:
+        deep = [c["name"] for c in lad if c["y"] == levels[-1]]
+        r.check("valley: the wall's own blind window is the deepest step alone",
+                deep == ["REBOOT"], str(deep))
+        floor = [c for c in lad if c["y"] == levels[1]]
+        r.check("valley: the floor is flat and nine wide", len(floor) == 8,
+                f"{len(floor)} on the floor + REBOOT = {len(floor) + 1}")
+    r.check("valley: a legitimately skipped station is neither done nor running",
+            sorted(c["name"] for c in lad if c["st"] == "skip") == ["forge", "wallpi"],
+            str([c["name"] for c in lad if c["st"] == "skip"]))
+
+
+def assert_armed(m, r):
+    """⭐ Is the motion DECLARED? — the one question a headless run can answer.
+
+    `--virtual-time-budget` does not drive the animation clock (see render()), so
+    asking "did it move" from a DOM dump is asking a question whose answer depends on
+    machine load. Asking "is the rule there" is not: it reads declarations, it is
+    exact, and it is precisely the check that would have caught the two rules that
+    vanished silently on 2026-08-23 — a malformed comment that swallowed the FLIP
+    rule, and a doubled timing function in one shorthand, which Chromium drops
+    outright (`transition: transform var(--settle) var(--out)` computes to `all / 0s`).
+    Neither changed how the page looked.
+    """
+    a = (m.get("nodes") or {}).get("armed")
+    if not a:
+        r.check("armed: a node exists to read", False, "none on the page")
+        return
+    want = [
+        ("the running arc orbits", a["run"]["arc"].split("/")[0], "orbit"),
+        ("a done disc blooms", a["ok"]["disc"].split("/")[0], "nbloom"),
+        ("a done tick strokes itself in", a["ok"]["tick"].split("/")[0], "ndraw"),
+        ("a failed cross strokes itself in", a["bad"]["x1"].split("/")[0], "ndraw"),
+        ("a failure fires one shock ring", a["bad"]["shock"].split("/")[0], "nshock"),
+        ("the rail advances on a transform", a["link"], "transform"),
+    ]
+    for name, got, exp in want:
+        r.check(f"armed: {name}", got == exp,
+                repr(got) if got == exp else f"{got!r}, wanted {exp!r}")
+    # The FLIP rule itself: a row that should MOVE needs a transform transition, and
+    # without one the inverse transform simply snaps home and the reorder is a no-op
+    # that costs two layout reads.
+    r.check("armed: rows move rather than teleport (FLIP)",
+            "transform" in a["rows"], repr(a["rows"]))
+    # A verdict must not close its arc on the same slow curve a reading travels: the
+    # resolve is a different beat, and 0.9s of ring-closing before the tick reads as
+    # the node hanging.
+    r.check("armed: a verdict closes faster than a reading travels",
+            a["ok"]["arc"] != a["run"]["arc"], repr(a["ok"]["arc"]))
+
+
 PLAN = {
     "live": (None, True),
     "idle": (None, False),
+    "gate": (None, False),
+    "press": (assert_valley, False),
     "storm": (assert_storm, False),
     "stormgroup": (assert_stormgroup, False),
     "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),
@@ -336,12 +584,35 @@ def find_chromium(explicit: str | None) -> str:
              "`nix shell nixpkgs#chromium`")
 
 
-def render(chromium: str, url: str) -> dict:
-    """Load the page and read the probe's answer back out of the serialized DOM."""
-    out = subprocess.run(
-        [chromium, "--headless", "--no-sandbox", "--disable-gpu",
-         "--window-size=1920,1080", "--virtual-time-budget=12000", "--dump-dom", url],
-        capture_output=True, text=True, timeout=180).stdout
+def render(chromium: str, url: str, motion: bool = False) -> dict:
+    """Load the page and read the probe's answer back out of the serialized DOM.
+
+    ⭐ REDUCED MOTION IS FORCED, and it is not a convenience — it is what makes a
+    geometry assertion mean anything now that sections fold instead of popping.
+    Two reasons, and the second is the one that bites:
+
+      1. Geometry and timing are different questions. "The surviving pane takes
+         the full width" is true of the SETTLED page; mid-fold it is half width
+         by design, and a suite that forbids intermediate states forbids
+         animation outright. This suite asserts shape, so it measures shape.
+      2. `--virtual-time-budget` does NOT drive the animation clock. It
+         fast-forwards timers while transitions advance on real frames, so the
+         dump lands at an arbitrary point in every animation and the same
+         assertion passes or fails depending on how loaded the machine is. That
+         is a flaky gate, which is worse than no gate.
+
+    It buys a third thing for free: the reduced-motion branch is now on the
+    measured path, and until this flag went in nothing tested it at all.
+
+    ⭐ `motion=True` is the ONE pass that drops the flag, and it deliberately asks a
+    different KIND of question: not "did anything move" — unanswerable from a DOM
+    dump for the reason above — but "is the rule there at all". See assert_armed.
+    """
+    argv = [chromium, "--headless", "--no-sandbox", "--disable-gpu"]
+    if not motion:
+        argv.append("--force-prefers-reduced-motion")
+    argv += ["--window-size=1920,1080", "--virtual-time-budget=12000", "--dump-dom", url]
+    out = subprocess.run(argv, capture_output=True, text=True, timeout=180).stdout
     m = re.search(r"CHECK (\{.*\})", out, re.S)
     if not m:
         sys.exit("the probe never reported — is the page throwing? "
@@ -349,33 +620,56 @@ def render(chromium: str, url: str) -> dict:
     return json.loads(m.group(1))
 
 
-def run_scenario(name, fixtures_dir, chromium, want_tap) -> int:
+def load_fixtures(name, fixtures_dir):
     fixtures = {}
     for route in preview.ROUTES:
         path = os.path.join(fixtures_dir, f"{route}.json")
         if os.path.exists(path):
             with open(path) as fh:
                 fixtures[route] = json.load(fh)
-    fixtures = preview.SCENARIOS[name](preview.freshen(copy.deepcopy(fixtures)))
+    return preview.SCENARIOS[name](preview.freshen(copy.deepcopy(fixtures)))
 
+
+def measure_scenario(name, fixtures_dir, chromium, want_tap=False, motion=False):
+    fixtures = load_fixtures(name, fixtures_dir)
     port = free_port()
     srv = ThreadingHTTPServer(("127.0.0.1", port),
                               build_handler(fixtures, preview.production_csp()))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         url = f"http://127.0.0.1:{port}/_check.html" + ("?tap=1" if want_tap else "")
-        m = render(chromium, url)
+        return render(chromium, url, motion=motion)
     finally:
         srv.shutdown()
 
+
+def run_scenario(name, fixtures_dir, chromium, want_tap) -> int:
+    m = measure_scenario(name, fixtures_dir, chromium, want_tap=want_tap)
     print(f"  scenario {name}" + ("  (+two-tap)" if want_tap else ""))
     r = Result()
     assert_common(m, r, name)
+    assert_nodes(m, r, name)
     extra, _ = PLAN[name]
     if extra:
         extra(m, r)
     if want_tap:
         assert_taps(m, r)
+    return r.failed
+
+
+# The motion pass, and it is ONE render for the whole suite. Motion is a property of
+# the stylesheet, not of a scenario's data — the same rules arm on every page — so
+# sweeping every scenario without the reduced-motion flag would buy nothing and
+# double the suite's wall clock. `press` is the scenario chosen because it puts the
+# most objects on screen at once: a ladder, a tail and the work lanes.
+MOTION_SCENARIO = "press"
+
+
+def run_motion(fixtures_dir, chromium) -> int:
+    m = measure_scenario(MOTION_SCENARIO, fixtures_dir, chromium, motion=True)
+    print(f"  motion   {MOTION_SCENARIO}  (prefers-reduced-motion NOT forced)")
+    r = Result()
+    assert_armed(m, r)
     return r.failed
 
 
@@ -397,6 +691,8 @@ def main(argv=None) -> int:
     failed = 0
     for n in names:
         failed += run_scenario(n, args.fixtures, chromium, PLAN[n][1])
+    if args.scenario == "all":
+        failed += run_motion(args.fixtures, chromium)
 
     print()
     if failed:

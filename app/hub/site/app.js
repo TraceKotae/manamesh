@@ -86,21 +86,77 @@ function markStale(ids, ageId, why) {
 //
 // `key` must be stable across polls and unique within its box: it IS the identity that
 // survives, and two rows sharing one key silently collapse into one.
+// How long a leaving row is kept in the DOM after it starts collapsing. Must
+// out-last --leave in app.css; the row is inert (`.leaving`, pointer-events none,
+// key freed) for the whole window, so over-waiting costs nothing and under-waiting
+// deletes the animation.
+const LEAVE_MS = 320;
+
+// A row going OUT of existence. It stops being addressable immediately — the key
+// is freed and `leaving` marks it out of every index calculation — and only then
+// collapses, so its siblings close the gap in the same movement instead of
+// snapping up once it is gone. ⭐ Freeing the key is the load-bearing half: a row
+// that comes back mid-exit (a lane that flaps across two polls) must become a NEW
+// node, or `find(c => c.dataset.key === k)` hands the next render a corpse that is
+// already animating to zero height.
+function leaveRow(el) {
+  const h = el.getBoundingClientRect().height;
+  el.dataset.leaving = "1";
+  el.dataset.key = "";
+  el.style.height = `${h}px`;
+  void el.offsetHeight;                 // commit the measured height first
+  el.classList.add("leaving");
+  el.style.height = "0px";
+  setTimeout(() => el.remove(), LEAVE_MS);
+}
+
 function syncList(box, items, { key, create, update }) {
+  const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const live = () => [...box.children].filter((c) => !c.dataset.leaving);
+
+  // FLIP, first half: where every surviving row is right now. One read of the
+  // whole list before any mutation — batched deliberately, because interleaving
+  // reads and writes is what turns a cheap transform animation into a layout
+  // thrash on a Pi.
+  const before = new Map();
+  if (motion) {
+    for (const el of live()) {
+      const r = el.getBoundingClientRect();
+      before.set(el.dataset.key, [r.left, r.top]);
+    }
+  }
+
   const want = new Set(items.map(key));
   for (const el of [...box.children]) {
-    if (!want.has(el.dataset.key)) el.remove();
+    if (el.dataset.leaving || want.has(el.dataset.key)) continue;
+    if (motion) leaveRow(el); else el.remove();
   }
   items.forEach((item, i) => {
     const k = key(item);
-    let el = [...box.children].find((c) => c.dataset.key === k);
+    const now = live();
+    let el = now.find((c) => c.dataset.key === k);
     const fresh = !el;
     if (fresh) { el = create(item); el.dataset.key = k; }
     // Reorder only when the order actually changed — an unconditional insertBefore
     // moves the node, and a moved node restarts its transitions.
-    if (box.children[i] !== el) box.insertBefore(el, box.children[i] ?? null);
+    if (now[i] !== el) box.insertBefore(el, now[i] ?? null);
     update(el, item, fresh);
   });
+
+  // FLIP, second half: hand each moved row its own inverse and release it. Fresh
+  // rows are skipped — they have no `before`, and they already arrive on the
+  // `settle` keyframe; giving them a transform too would fight it.
+  if (!motion) return;
+  for (const el of live()) {
+    const was = before.get(el.dataset.key);
+    if (!was) continue;
+    const r = el.getBoundingClientRect();
+    const dx = was[0] - r.left, dy = was[1] - r.top;
+    if (!dx && !dy) continue;
+    el.style.transition = "none";
+    el.style.transform = `translate(${dx}px, ${dy}px)`;
+    requestAnimationFrame(() => { el.style.transition = ""; el.style.transform = ""; });
+  }
 }
 
 // A throw in model/render code is NOT "unreachable" — the payload arrived and
@@ -223,7 +279,13 @@ function tweenReading(el, val) {
   const t0 = performance.now();
   const ease = (x) => 1 - Math.pow(1 - x, 3);
   const step = (t) => {
-    const k = Math.min(1, (t - t0) / 900);
+    // ⭐ Clamped at BOTH ends. The easing is a cubic, so a k below zero does not
+    // merely start early — it explodes: ease(-5) is -215, and the dial paints
+    // -1529% on a reading whose endpoints were 2 and 41. Found the moment the
+    // preview gained a fixture that actually moves (`--scenario reel`); every
+    // static scenario returns early on from === to and never enters this loop,
+    // which is exactly why it survived this long.
+    const k = Math.max(0, Math.min(1, (t - t0) / 900));
     el.textContent = (from + (to - from) * ease(k)).toFixed(dp);
     if (k < 1) tweens.set(el, requestAnimationFrame(step));
     else el.textContent = val;          // land on the collector's own string
@@ -620,6 +682,17 @@ function refPretty(p) {
   return mr ? `!${mr[1]}` : (p.ref ?? "?");
 }
 
+// ⭐ Below this median, a norm-derived fraction ORBITS instead of filling — and the
+// status node is what forced the decision ([[hub-status-node]]). These fills are a
+// job's elapsed against its MEDIAN, capped at 95: on a 7-second gate stage that means
+// the reading sits at 95 for most of the station's life, and 95% of a ring is the one
+// shape this panel reserves for "nearly out of capacity". It was survivable as a bar,
+// where full means a walk COMPLETE; as a ring it says the opposite of what it means.
+// A median of half a minute is six host polls, which is where elapsed/median stops
+// being a guess and starts being a reading. Counted work (k/n) and real deadlines are
+// unaffected — they have honest numerators and build their own cells.
+const NORM_FILL_MIN_S = 30;
+
 // Serial gate stages run 5-20 s each: the wall speaks seconds below 90 and
 // minutes above, rather than flooring an 8-second job to "0m".
 const fmtDur = (s) => (s < 90 ? `${Math.max(0, Math.round(s))}s`
@@ -684,13 +757,13 @@ function forgeModel(d, mem) {
   const QUEUED = ["created", "pending", "waiting_for_resource", "scheduled"];
   const strips = [];
 
-  // Collector stages -> a strip's cells. An active cell fills against its own
-  // job's norm and glides to the norm's endpoint; without one it pulses full
-  // ("active, progress unknown" — the house convention). Queued work waits.
+  // Collector stages -> a lane's stations. An active station fills against its own
+  // job's norm and glides to the norm's endpoint; without one it ORBITS ("active,
+  // progress unknown" — the house convention). Queued work waits.
   const cells = (stages) => (stages ?? []).map((s) => {
     const j = s.job;
     const c = { name: s.name, st: s.st };
-    if (s.st === "on" && j?.typical_s && j.since) {
+    if (s.st === "on" && j?.typical_s >= NORM_FILL_MIN_S && j.since) {
       c.fill = Math.min(95, ((now - j.since) / j.typical_s) * 100);
       c.eta = j.since + j.typical_s;
       c.cap = 95;
@@ -1014,6 +1087,39 @@ function setLoad(f, seg, glide, nowS) {
   const truth = st === "done" || st === "bad" || st === "ok" ? 100
     : live ? Math.max(0, Math.min(100, seg.fill ?? 0)) : 0;
 
+  // ⭐ A cell reaching its terminal state used to TELEPORT: `done` hard-set 100%
+  // with transition:none, so a stage sitting at 47% jumped the rest of the way in
+  // one frame and the next cell lit at the same instant. That pop from one segment
+  // to the next is the second half of Daniel's "ick" (2026-08-23). Let the last of
+  // the bar walk home instead — it is the same fact, arriving as a movement.
+  //
+  // Idempotent by construction: once the inline width IS the terminal width every
+  // later render returns here immediately, so the 1 Hz view clock can neither
+  // restart the finish nor cut it off half way. Only a bar that was genuinely
+  // MID-RUN gets the walk; a cell that was already full, or one whose stage never
+  // started, still lands instantly — there is nothing to travel.
+  // ⭐ The duration is PROPORTIONAL TO THE DISTANCE, and a fixed one is why the
+  // first attempt at this still read as "instant catch-up" (Daniel, 2026-08-23).
+  // 340 ms is right for a cell closing its last few percent and violent for one
+  // closing eighty — and eighty is the common case, not the rare one: these cells
+  // cap at 95 against a MEDIAN, and half the gate's stages have a median shorter
+  // than the 5 s poll, so a stage is routinely sampled once at 14% and is `done`
+  // by the next frame. Same rate either way; a long move simply takes longer.
+  if (!live) {
+    const target = `${truth}%`;
+    if (f.style.width === target) return;
+    const wasRunning = f.dataset.live === "1";
+    f.dataset.live = "";
+    if (glide && wasRunning && truth === 100) {
+      const dist = Math.max(0, 100 - renderedPct(f));
+      f.style.transition = `width ${Math.round(Math.min(520, 150 + dist * 4.4))}ms var(--out)`;
+    } else {
+      f.style.transition = "none";
+    }
+    f.style.width = target;
+    return;
+  }
+
   // ⭐ Re-anchor from where the EYE last saw it, not from the payload. Hard-setting the
   // bar to truth on every render is a snap-then-glide — twelve times a minute at the
   // 5 s poll, and once a second now that the view clock re-renders — and that snap is
@@ -1038,10 +1144,154 @@ function setLoad(f, seg, glide, nowS) {
   }
 }
 
+// ── the status node ───────────────────────────────────────────────────────────
+// The object that replaced every stage cell on 2026-08-23 ([[hub-status-node]]):
+// a ring that fills and then STOPS BEING A RING. Six states, one setter, and every
+// station on the page draws through it — CI stages, press stations, converging Pis.
+//
+//   todo  engraved: the station exists and has not started
+//   wait  queued: dashed, and nothing moves. Waiting is a fact, not activity
+//   run   working — with a fraction the arc walks to it, with none it orbits
+//   ok    done: the arc closes, a disc blooms, a tick strokes itself in
+//   bad   failed: the same shape in the alarm register, plus one shock ring
+//   skip  no-opped, and NOT done
+//
+// The look of each state lives in app.css §the status node; the 44-unit viewBox is
+// internal and the drawn SIZE is CSS's (`--d`), so one component serves an 18-wide
+// press ladder and a 5-wide CI lane without a second copy.
+const SVGNS = "http://www.w3.org/2000/svg";
 
+function makeNode() {
+  const el = document.createElement("span");
+  el.className = "node";
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", "0 0 44 44");
+  svg.setAttribute("aria-hidden", "true");
+  // innerHTML on an SVG element parses in the SVG namespace, so this needs no
+  // createElementNS per part. No style="" anywhere: the pod sends
+  // `style-src 'self'`, which drops parsed inline styles outright (#769).
+  svg.innerHTML =
+      '<circle class="n-well" cx="22" cy="22" r="15.5"/>'
+    + '<path class="n-slash" d="M15.5 28.5 L28.5 15.5"/>'
+    + '<circle class="n-arc" cx="22" cy="22" r="15.5" pathLength="100"/>'
+    + '<circle class="n-shock" cx="22" cy="22" r="15.5"/>'
+    + '<circle class="n-disc" cx="22" cy="22" r="16.8"/>'
+    + '<path class="n-glyph n-tick" d="M15 22.6 L19.8 27.4 L29.4 16.9"/>'
+    + '<path class="n-glyph n-x1" d="M16.6 16.6 L27.4 27.4"/>'
+    + '<path class="n-glyph n-x2" d="M27.4 16.6 L16.6 27.4"/>';
+  el.appendChild(svg);
+  el.dataset.st = "todo";
+  return el;
+}
 
+// The model's station words in the node's vocabulary. ⭐ `done` and `ok` resolve to
+// the SAME mark: a completed stage is a completed stage, and the distinction those
+// two words used to carry (a grey full cell inside a running pipeline, a green one
+// once the lap finished) was a property of BARS — a full grey bar had to mean
+// something other than a full green one. A tick does not, and the lane itself
+// already recedes when its walk is over (`.wrow.done`).
+const NODE_ST = { on: "run", done: "ok", ok: "ok", bad: "bad",
+                  skip: "skip", wait: "wait", rest: "wait", todo: "todo" };
+const nodeState = (st) => NODE_ST[st] ?? "todo";
+// Has the walk ARRIVED here? — which is what decides whether the link feeding this
+// station is drawn, and it is deliberately not "did it succeed": the link is
+// traversal, the node is the verdict.
+const reached = (ns) => ns !== "todo" && ns !== "wait";
 
+// ⭐ The ONE way a node changes state, and the early return is the point: the view
+// clock re-renders this page once a second, so a resolve gesture keyed on anything
+// but a real change would bloom sixty times a minute. "No animation without a
+// cause", in code rather than in a comment.
+function setNode(el, st) {
+  if (el.dataset.st !== st) el.dataset.st = st;
+}
 
+// ── the rail: one link per station ────────────────────────────────────────────
+// The segment from the PREVIOUS station's centre to this one's. app.css §the rail
+// carries the argument for one SVG per link rather than one polyline behind the
+// row; the short version is that this shape needs no measurement at all, because
+// `preserveAspectRatio="none"` lets the box be any width and a straight line stays
+// straight under an affine transform.
+//
+// A FLAT link is scale-free — h=2, y=1 works at every node size, so a CI lane needs
+// no geometry constant at all. Only the press ladder, which has a profile, passes
+// real numbers, and those come from PLADDER below.
+function makeLink(h, y1, y2) {
+  const s = document.createElementNS(SVGNS, "svg");
+  s.setAttribute("class", "rlink");
+  s.setAttribute("preserveAspectRatio", "none");
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = '<line class="rl-base" x1="0" x2="100" pathLength="1"/>'
+              + '<line class="rl-done" x1="0" x2="100" pathLength="1"/>';
+  aimLink(s, h, y1, y2);
+  return s;
+}
+function aimLink(s, h, y1, y2) {
+  const sig = `${h}|${y1}|${y2}`;
+  if (s.dataset.aim === sig) return;
+  s.dataset.aim = sig;
+  s.setAttribute("viewBox", `0 0 100 ${h}`);
+  for (const l of s.children) {
+    l.setAttribute("y1", String(y1));
+    l.setAttribute("y2", String(y2));
+  }
+}
+
+// ── the arc: setLoad's law, on a circumference ────────────────────────────────
+// `pathLength="100"` makes the dash offset a PERCENTAGE, so everything below works
+// in the same numbers setLoad works in and the two devices stay comparable.
+// Re-anchor from where the eye last saw the arc and then glide — never
+// snap-then-glide on every poll, which is most of what read as jumpy from the sofa.
+// ⭐ A RUNNING arc never closes, and this is the ring law surviving contact with a
+// real fraction. Some numerators legitimately reach 100 before their station ends —
+// a recording act whose quiescence deadline has passed is done and waiting to be
+// collected — and drawn faithfully that is a closed grey ring on a station that has
+// not resolved: the one shape this panel reserves for saturation, and the shape the
+// tick is supposed to earn. Four percent of arc is the whole cost, and what it buys
+// is that a closed ring means exactly one thing.
+const RUN_ARC_MAX = 96;
+
+function arcPct(a) {
+  const v = parseFloat(getComputedStyle(a).strokeDashoffset);
+  return Number.isFinite(v) ? 100 - v : 0;
+}
+
+function setArc(node, seg, glide, nowS) {
+  const a = node.querySelector(".n-arc");
+  if (node.dataset.st !== "run") {
+    // Resolved, skipped or not yet started: the stylesheet owns the arc. Clearing
+    // the inline offset rather than setting a terminal one is what lets the resolve
+    // transition start from wherever the arc had actually got to — the node's
+    // version of the bar finish Daniel asked for on 2026-08-23.
+    a.style.transition = "";
+    a.style.strokeDashoffset = "";
+    a.dataset.live = "";
+    return;
+  }
+  if (seg?.fill == null) {                 // working, no honest numerator: it orbits
+    node.setAttribute("data-indet", "");
+    a.style.transition = "";
+    a.style.strokeDashoffset = "";
+    a.dataset.live = "";
+    return;
+  }
+  node.removeAttribute("data-indet");
+  const truth = Math.max(0, Math.min(RUN_ARC_MAX, seg.fill));
+  const shown = arcPct(a);
+  const start = (a.dataset.live === "1" && Math.abs(shown - truth) <= CATCHUP_MAX)
+    ? Math.max(shown, truth) : truth;
+  a.style.transition = "none";
+  a.style.strokeDashoffset = String(100 - start);
+  a.dataset.live = "1";
+  const cap = Math.min(RUN_ARC_MAX, seg.cap ?? 100);
+  if (glide && seg.eta > nowS && cap > start) {
+    void node.offsetWidth;
+    // Shrinking duration, so the arc keeps arriving at the same ABSOLUTE moment
+    // however often this is re-aimed.
+    a.style.transition = `stroke-dashoffset ${Math.max(1, Math.round(seg.eta - nowS))}s linear`;
+    a.style.strokeDashoffset = String(100 - cap);
+  }
+}
 
 
 // The cleanup rows (ADR-0079): estate-gc's per-host receipts, relayed through
@@ -1545,12 +1795,18 @@ function renderWorkLanes(lanes, blindNote) {
         track.dataset.sig = sig;
         track.textContent = "";
         if (w.kind === "cells") {
-          for (const _ of w.cells) {
+          w.cells.forEach((_, i) => {
             const cell = document.createElement("span");
-            cell.className = "cistage";
-            cell.innerHTML = '<span class="cibody"><i></i></span><b class="ciname"></b>';
+            cell.className = `cistage${i ? "" : " nolink"}`;
+            // Flat rail: h=2, y=1 is scale-free, so the link fits whatever `--d`
+            // the lane is drawn at without a geometry constant in this file.
+            cell.appendChild(makeLink(2, 1, 1));
+            cell.appendChild(makeNode());
+            const name = document.createElement("b");
+            name.className = "ciname";
+            cell.appendChild(name);
             track.appendChild(cell);
-          }
+          });
         } else if (w.kind === "bar") {
           const bar = document.createElement("span");
           bar.className = "wbar";
@@ -1562,9 +1818,13 @@ function renderWorkLanes(lanes, blindNote) {
         w.cells.forEach((c, i) => {
           const cell = track.children[i];
           const st = c.st === "rest" ? "wait" : c.st;
-          cell.className = `cistage ${st}${st === "on" && c.fill == null ? " indet" : ""}`;
+          const ns = nodeState(st);
+          cell.className = `cistage ${st}${i ? "" : " nolink"}`
+            + `${i && reached(ns) ? " walked" : ""}`;
           cell.querySelector(".ciname").textContent = c.name;
-          setLoad(cell.querySelector("i"), { ...c, st }, glide, nowS);
+          const node = cell.querySelector(".node");
+          setNode(node, ns);
+          setArc(node, c, glide, nowS);
         });
       } else if (w.kind === "bar") {
         setLoad(track.querySelector(".wbar i"), w.bar, glide, nowS);
@@ -1753,13 +2013,24 @@ const LADDER = [
   { id: "5.5-forgepi",     ph: "the wave", short: "forge",     say: "forgepi",           down: true },
   { id: "5.6-nas",         ph: "the wave", short: "nas",       say: "the nas reboot",    down: true },
   { id: "5.7-kopia",       ph: "the wave", short: "kopia",     say: "the kopia reboot",  down: true },
-  { id: "5.8-reboot",      ph: "the wave", short: "REBOOT",    say: "the msa2 reboot",   down: true },
+  // `blind`, not just `down`: the hub pod runs ON msa2, so this is the only station
+  // where the wall itself stops reporting. It is the valley's deepest step.
+  { id: "5.8-reboot",      ph: "the wave", short: "REBOOT",    say: "the msa2 reboot",   down: true, blind: true },
   { id: "6-finalize",      ph: "finish",   short: "finalize",  say: "finalizing",        down: true },
   { id: "6-pods",          ph: "finish",   short: "pods",      say: "the pods coming back", down: true },
   { id: "6-gatus",         ph: "finish",   short: "gatus",     say: "waiting for green" },
   { id: "6-done",          ph: "finish",   short: "done",      say: "done" },
 ];
 const LADDER_IDS = new Set(LADDER.map((l) => l.id));
+
+// ⭐ The valley's geometry, in pixels, and this is its ONE home — renderPressBand
+// writes all three onto `.pladder` as custom properties and app.css reads them
+// back. A node's box, the space kept below it so the names never move, and the two
+// endpoints of every link SVG all have to agree to the pixel; a second copy in the
+// stylesheet would be correct for exactly as long as nobody touched either file.
+const PNODE_D = 30;     // node diameter in the ladder
+const PDROP = 22;       // one level of the valley
+const PLEVELS = 2;      // 0 = up · 1 = services down · 2 = the wall goes blind
 
 // How long the calm face may last once msa2 goes away at 5.8-reboot. A
 // PLACEHOLDER, deliberately generous: nobody has measured the real blind window,
@@ -1853,6 +2124,7 @@ function pressModel(d, now) {
   }
 
   let lastPh = null;
+  let prevLvl = 0;
   const cells = LADDER.map((l, i) => {
     const newphase = l.ph !== lastPh;
     lastPh = l.ph;
@@ -1860,12 +2132,21 @@ function pressModel(d, now) {
     if (skipped.has(l.id)) st = "skip";
     else if (i < idx) st = "done";
     else if (i === idx) st = p.verdict === "red" ? "bad" : "on";
-    // A cell fills ONLY where a genuine fraction exists — and the state file carries
-    // none today, so every lit station pulses. Deliberately NOT filled against the
-    // station's own timeout: a bar's full state is good, a deadline bar's full state
-    // is bad, and drawing both with one shape would be a lie.
-    return { key: l.id, name: l.short, ph: l.ph, newphase, down: !!l.down,
-             st, fill: null, mark: marks.has(l.id) };
+    // ⭐ The valley's three levels, and the middle one is flat on purpose: the hub
+    // stays UP through the wave and keeps reporting, so `down` means the SERVICES
+    // are off, not that the wall is blind. Only 5.8-reboot takes the wall with it,
+    // and it drops one step further so the blind window keeps its own mark rather
+    // than disappearing into a nine-station trough.
+    const lvl = l.blind ? 2 : l.down ? 1 : 0;
+    // A station fills ONLY where a genuine fraction exists — and the state file
+    // carries none today, so every lit station orbits. Deliberately NOT filled
+    // against the station's own timeout: a full arc is a walk complete, a full
+    // deadline is a walk overrun, and one shape cannot honestly mean both.
+    const cell = { key: l.id, name: l.short, ph: l.ph, newphase, lvl, prevLvl,
+                   first: i === 0, walked: i <= idx,
+                   st, fill: null, mark: marks.has(l.id) };
+    prevLvl = lvl;
+    return cell;
   });
 
   const ahead = LADDER.slice(idx + 1).filter((l) => !skipped.has(l.id));
@@ -1919,37 +2200,42 @@ function renderPressBand(d) {
     ? `${p.elapsed} · here ${p.stationFor}` : p.elapsed;
   $("p-mr").textContent = p.mr;
 
-  syncList($("p-ladder"), p.cells, {
+  // The valley's geometry, and JS is its ONE home: a link SVG's endpoints and the
+  // node's own box have to agree to the pixel, so app.css reads these back off the
+  // element rather than keeping a second copy that would drift the day one moved.
+  const ladder = $("p-ladder");
+  ladder.style.setProperty("--nd", `${PNODE_D}px`);
+  ladder.style.setProperty("--drop", `${PDROP}px`);
+  ladder.style.setProperty("--slot", `${PNODE_D + PDROP * PLEVELS}px`);
+
+  syncList(ladder, p.cells, {
     key: (c) => c.key,
     create: () => {
       const el = document.createElement("span");
       el.className = "pstage";
       // No inline style attribute anywhere: the pod CSP is `style-src 'self'`, which
       // drops parsed style="" outright. Classes and CSSOM only.
-      el.innerHTML = '<span class="pbody"><i></i></span><b class="pname"></b>';
+      el.appendChild(makeLink(PNODE_D + PDROP * PLEVELS, PNODE_D / 2, PNODE_D / 2));
+      el.appendChild(makeNode());
+      const name = document.createElement("b");
+      name.className = "pname";
+      el.appendChild(name);
       return el;
     },
     update: (el, c) => {
-      el.className = `pstage ${c.st}${c.down ? " down" : ""}`
-        + `${c.newphase ? " newphase" : ""}${c.mark ? " note" : ""}`
-        + `${c.st === "on" && c.fill == null ? " indet" : ""}`;
+      el.className = `pstage ${c.st}${c.newphase ? " newphase" : ""}`
+        + `${c.mark ? " note" : ""}${c.first ? " nolink" : ""}`
+        + `${c.walked && !c.first ? " walked" : ""}`;
       if (c.newphase) el.dataset.ph = c.ph; else el.removeAttribute("data-ph");
+      el.style.setProperty("--lvl", String(c.lvl));
+      // The link runs from the PREVIOUS station's centre to this one's, so a level
+      // change draws itself as a ramp with nothing measured.
+      aimLink(el.querySelector(".rlink"), PNODE_D + PDROP * PLEVELS,
+              PNODE_D / 2 + c.prevLvl * PDROP, PNODE_D / 2 + c.lvl * PDROP);
       el.querySelector(".pname").textContent = c.name;
-      const fill = el.querySelector("i");
-      if (c.st === "on" && c.fill != null) {
-        // NOT setLoad. setLoad walks a reading toward a CAP by a DEADLINE, which is
-        // right for a CI stage with a known median and a lie for a station that has an
-        // honest fraction and no ETA at all — it would draw 60% as nearly-done. Set
-        // the truth and let the CSS glide carry it to the next truth.
-        fill.style.transition = "";
-        fill.style.width = `${Math.max(0, Math.min(100, c.fill))}%`;
-      } else {
-        // Every other state is CSS's job (done/bad = 100%, indet = the sweep, todo =
-        // 0). An inline width left behind would override the sweep AND the
-        // reduced-motion fallback.
-        fill.style.transition = "none";
-        fill.style.width = "";
-      }
+      const node = el.querySelector(".node");
+      setNode(node, nodeState(c.st));
+      setArc(node, c, false, 0);
     },
   });
 
@@ -1980,17 +2266,22 @@ function renderPressBand(d) {
       create: () => {
         const el = document.createElement("div");
         el.className = "pbox";
-        el.innerHTML = '<div class="pboxname"><span class="pboxwho"></span>'
-          + '<span class="pboxstate"></span></div><div class="pboxbar"><i></i></div>';
+        // No link: these four converge on their OWN clocks and a rail between them
+        // would claim an order they do not have.
+        el.appendChild(makeNode());
+        const txt = document.createElement("div");
+        txt.className = "pboxtxt";
+        txt.innerHTML = '<span class="pboxname"></span><span class="pboxstate"></span>';
+        el.appendChild(txt);
         return el;
       },
       update: (el, b) => {
-        el.className = `pbox ${b.st}${b.st === "on" && b.fill == null ? " indet" : ""}`;
-        el.querySelector(".pboxwho").textContent = b.name;
+        el.className = `pbox ${b.st}`;
+        el.querySelector(".pboxname").textContent = b.name;
         el.querySelector(".pboxstate").textContent = b.note ?? "";
-        const fill = el.querySelector("i");
-        fill.style.transition = "none";
-        fill.style.width = "";
+        const node = el.querySelector(".node");
+        setNode(node, nodeState(b.st));
+        setArc(node, b, false, 0);
       },
     });
   }
