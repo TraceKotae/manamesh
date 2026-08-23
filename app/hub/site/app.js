@@ -1735,10 +1735,10 @@ function hash32(str) {
 // NOT sort — the run order is 4-merge -> 4-staged -> 4-siblings, which sorts as
 // merge/siblings/staged. Order has to be declared, never derived.
 //
-// `down`: the estate is unreachable at this station. 5.2-stop-pods stops 26 pod
-// units (hub and ntfy excepted — orchestrate() REFUSES the ladder if either is in
-// the stop list) and nothing returns until 6-pods. Nine of eighteen, and that span
-// is what the profile draws.
+// `down`: the estate is unreachable at this station. 5.2-stop-pods stops 26 service
+// units — pods AND lane-1 container@* (hub and ntfy excepted — orchestrate()
+// REFUSES the ladder if either is in the stop list) and nothing returns until
+// 6-pods. Nine of eighteen, and that span is what the profile draws.
 const LADDER = [
   { id: "0-preflight",     ph: "prepare",  short: "0",         say: "the preflight checks" },
   { id: "2-resolve",       ph: "prepare",  short: "2-resolve", say: "resolving the four repos" },

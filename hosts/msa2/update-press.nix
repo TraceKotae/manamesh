@@ -53,19 +53,34 @@ let
             config.systemd.package ]}
     '';
 
-  # 5.2's stop list, baked at EVAL from config.manamesh.pods (the backups.nix
-  # podUnitsFor idiom) — never a runtime glob: oneshot+RemainAfterExit units report
-  # zero `running` on a healthy msa2 (docs/runbook-reboot-round.md). The hub (the
-  # wall) and ntfy (the pager — 5.3's backup unit owns its stop/restart) stay up;
-  # the script re-asserts that exclusion at runtime before touching anything.
-  podStopUnits = lib.concatLists (lib.mapAttrsToList
+  # The two services 5.2 never stops, in whichever lane they live: the hub (the wall
+  # must survive the run) and ntfy (the pager — 5.3's backup unit owns its
+  # stop/restart, and its trap brings it back so pages flow for the rest of the run).
+  keepUp = [ "hub" "ntfy" ];
+
+  # 5.2's stop list, baked at EVAL in BOTH service dialects (ADR-0080 rule 4: every
+  # enumeration of services speaks `manamesh-pod-*` AND `container@*`) from
+  # config.manamesh.pods + config.containers (the backups.nix podUnitsFor idiom) —
+  # never a runtime glob: oneshot+RemainAfterExit units report zero `running` on a
+  # healthy msa2 (docs/runbook-reboot-round.md). NixOS writes lane-1 containers as
+  # CONCRETE units, `nameValuePair "container@${name}"` (read at the pin,
+  # nixos-containers.nix:1055), so the instance name is the unit name.
+  #
+  # The script re-asserts the keepUp exclusion at runtime before touching anything,
+  # and point 0 cross-checks this bake against the box's ACTIVE containers — a lane-1
+  # service declared without teaching this file refuses the press instead of running
+  # live through the backup window (5.2→5.4) with its state snapshotted mid-write.
+  stopUnits = lib.concatLists (lib.mapAttrsToList
     (name: pod:
       if pod.instances == { }
       then [ "manamesh-pod-${name}.service" ]
       else map (i: "manamesh-pod-${name}-${i}.service")
         (lib.attrNames (lib.filterAttrs (_: i: i.enable) pod.instances)))
-    (lib.filterAttrs (name: pod: pod.enable && !(lib.elem name [ "hub" "ntfy" ]))
-      config.manamesh.pods));
+    (lib.filterAttrs (name: pod: pod.enable && !(lib.elem name keepUp))
+      config.manamesh.pods))
+  ++ map (name: "container@${name}.service")
+    (lib.attrNames (lib.filterAttrs (name: _: !(lib.elem name keepUp))
+      config.containers));
 
   # 5.4's job list: every kopia job except ntfy (point 5.3's own step).
   backupJobs = lib.filter (n: n != "ntfy")
@@ -89,7 +104,7 @@ let
     # The stage-only marker — read from the SAME option deploy-pull greps, so the
     # writer (this job's squash message) and the reader cannot drift.
     PRESS_MARKER = config.manamesh.deployPull.pressStageMarker;
-    POD_STOP_UNITS = lib.concatStringsSep " " podStopUnits;
+    STOP_UNITS = lib.concatStringsSep " " stopUnits;
     BACKUP_JOBS = lib.concatStringsSep " " backupJobs;
     # The reboot lane (points 5.6-5.7): forced-command `status`/`reboot` on nas and
     # kopia (modules/reboot-trigger.nix). nas mesh IP = the backups.nix pin; re-pin

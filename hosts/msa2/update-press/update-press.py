@@ -85,10 +85,16 @@ BRANCH = "press/update"
 # The marker is read from the SAME deployPull option the apply script greps — writer
 # and reader cannot drift (modules/deploy-pull.nix `pressStageMarker`).
 PRESS_MARKER = os.environ.get("PRESS_MARKER", "Manamesh-Press: stage-only")
-# Pod units to stop at 5.2 — baked at EVAL from config.manamesh.pods (hub + ntfy
-# excluded there), never a runtime glob: oneshot+RemainAfterExit units report zero
+# Service units to stop at 5.2, in BOTH dialects (ADR-0080 rule 4) — pods
+# (`manamesh-pod-*`) and lane-1 containers (`container@*`) — baked at EVAL from
+# config.manamesh.pods + config.containers (hub + ntfy excluded there, in whichever
+# lane they live), never a runtime glob: oneshot+RemainAfterExit units report zero
 # `running` on a healthy msa2 (docs/runbook-reboot-round.md's measurement trap).
-POD_STOP_UNITS = os.environ.get("POD_STOP_UNITS", "").split()
+STOP_UNITS = os.environ.get("STOP_UNITS", "").split()
+# The two services 5.2 never stops. Restated HERE on purpose rather than shared with
+# the eval side: an independent read-side statement of the same rule catches a broken
+# bake, while a shared constant would only ever agree with itself.
+KEEP_UP = ("hub", "ntfy")
 # Backup job names for 5.4 (everything except ntfy, which is point 5.3's own step).
 BACKUP_JOBS = sorted(os.environ.get("BACKUP_JOBS", "").split())
 REBOOT_KEY_FILE = os.environ.get("REBOOT_KEY_FILE", "/run/secrets/reboot_trigger_key")
@@ -213,8 +219,36 @@ def red(point: str, reason: str, cancelled: bool = False) -> "NoReturn":
 
 # --- point 0 ---------------------------------------------------------------------
 
+def missed_containers(live, stop_units, keep=KEEP_UP):
+    """ADR-0080 rule 4's read side: lane-1 containers ACTIVE on this box that 5.2's
+    eval-baked list does not name. Pure so the self-test can prove it — the drift it
+    guards against (a container declared without teaching update-press.nix) is
+    invisible from either side alone, and its consequence is silent: the service
+    would run live from 5.2 through 5.4 and be snapshotted mid-write."""
+    return sorted(set(live) - set(stop_units)
+                  - {"container@%s.service" % n for n in keep})
+
+
+def active_container_units():
+    """Concrete lane-1 units on this box. NixOS writes them as `container@<name>`
+    (nameValuePair, nixos-containers.nix:1055), so the glob is exact — the same
+    dialect point 6 checks for failures."""
+    out = _sctl("list-units", "--state=active", "--plain", "--no-legend",
+                "container@*.service").stdout
+    return [ln.split()[0] for ln in out.splitlines() if ln.strip()]
+
+
 def preflight(token: str):
     write_state("0-preflight", "checking kopia + forge")
+    # Cheapest possible home for the rule-4 cross-check: point 0's red costs nothing
+    # (the red table's "0-3 | zero — nothing touched"), and a config error is a
+    # refuse, not a defer — there is nothing to wait for.
+    missed = missed_containers(active_container_units(), STOP_UNITS)
+    if missed:
+        red("0-preflight", "lane-1 container(s) active but missing from 5.2's stop "
+            "list: %s — they would run live through the backup window and be "
+            "snapshotted mid-write; teach hosts/msa2/update-press.nix (ADR-0080 "
+            "rule 4)" % " ".join(missed), cancelled=True)
     host_port = urllib.parse.urlparse(KOPIA_SERVER)
     try:
         socket.create_connection((host_port.hostname, host_port.port or 443),
@@ -1123,13 +1157,17 @@ def wait_staged(landed: str, expect_stage: bool = True) -> dict:
 
 
 def stop_pods():
-    """5.2: stop every pod but the hub (the wall) and ntfy (the pager — its stop
-    belongs to 5.3's backup unit, whose trap restarts it). An absent unit is
-    off-mode/disabled — a cold tree, fine (ADR-0045)."""
-    write_state("5.2-stop-pods", "stopping %d pod units (hub + ntfy stay up)"
-                % len(POD_STOP_UNITS))
+    """5.2: stop every service but the hub (the wall) and ntfy (the pager — its stop
+    belongs to 5.3's backup unit, whose trap restarts it). One eval-baked list, both
+    dialects (ADR-0080 rule 4): pod units and lane-1 container units. An absent unit
+    is off-mode/disabled — a cold tree, fine (ADR-0045). The state KEY stays
+    `5.2-stop-pods`: the wall's station table pins it (app/hub/site/app.js)."""
+    ctrs = [u for u in STOP_UNITS if u.startswith("container@")]
+    write_state("5.2-stop-pods", "stopping %d units — %d pods + %d lane-1 containers "
+                "(hub + ntfy stay up)"
+                % (len(STOP_UNITS), len(STOP_UNITS) - len(ctrs), len(ctrs)))
     fails = []
-    for u in POD_STOP_UNITS:
+    for u in STOP_UNITS:
         if _sctl("cat", u).returncode != 0:
             continue
         if _sctl("stop", u).returncode != 0:
@@ -1220,9 +1258,10 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     ntfy at the moments the wall cannot show. after_staged: the sibling merges
     (point 4's second half) — deliberately AFTER the wave hosts hold the manamesh
     landing, so forgepi's forge-restarting convergence cannot race their pull."""
-    for u in ("manamesh-pod-hub.service", "manamesh-pod-ntfy.service"):
-        if u in POD_STOP_UNITS:
-            red("5-config", "%s is in POD_STOP_UNITS — the eval-side exclusion "
+    for u in ([("manamesh-pod-%s.service" % n) for n in KEEP_UP]
+              + [("container@%s.service" % n) for n in KEEP_UP]):
+        if u in STOP_UNITS:
+            red("5-config", "%s is in STOP_UNITS — the eval-side exclusion "
                 "broke; refusing to run the ladder" % u)
     if PRESS_DRILL and PRESS_DRILL not in KNOWN_DRILLS:
         red("5-config", "unknown PRESS_DRILL %r (known: %s) — refusing the ladder; "
@@ -1341,8 +1380,13 @@ def resume():
         if failed_c:
             red("6-pods", "lane-1 container unit(s) FAILED after the reboot: %s"
                 % failed_c)
-        starting = _sctl("list-units", "--state=activating", "--plain", "--no-legend",
-                         "manamesh-pod-*").stdout.strip()
+        # Both dialects here too (ADR-0080 rule 4): a container still activating must
+        # hold this loop exactly as a pod does, or point 6 declares the estate up
+        # while a lane-1 service is still coming back.
+        starting = "".join(
+            _sctl("list-units", "--state=activating", "--plain", "--no-legend",
+                  g).stdout.strip()
+            for g in ("manamesh-pod-*", "container@*"))
         hub_up = _sctl("is-active", "--quiet", "manamesh-pod-hub.service").returncode == 0
         ntfy_up = _sctl("is-active", "--quiet", "manamesh-pod-ntfy.service").returncode == 0
         if not starting and hub_up and ntfy_up:
@@ -1683,18 +1727,33 @@ def _self_test():
            "gitlab: forge 19.2.2 → 19.3.0"))
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
+    # ADR-0080 rule 4's read side. The dangerous case is the middle one: a lane-1
+    # container the eval-side bake never learned about is invisible to both sides
+    # alone, and its cost is silent (live through 5.2→5.4, snapshotted mid-write).
+    check("rule-4 cross-check: baked container is fine",
+          missed_containers(["container@dndlog.service"],
+                            ["manamesh-pod-vault.service",
+                             "container@dndlog.service"]), [])
+    check("rule-4 cross-check: unbaked container refuses",
+          missed_containers(["container@dndlog.service", "container@tts.service"],
+                            ["container@dndlog.service"]),
+          ["container@tts.service"])
+    check("rule-4 cross-check: a lane-1 hub/ntfy is excluded, not missing",
+          missed_containers(["container@hub.service", "container@ntfy.service"], []),
+          [])
+
     if fails:
-        print("update-press self-test: FAILED %d of 58" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of 61" % len(fails), file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 58/58 — title parsing, error-body surfacing, "
+    print("update-press self-test: 61/61 — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
           "status parsing, staged verdicts, resume routing, drill seam (wave-reject "
           "reaches nas only), path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
-          "runner floor)")
+          "runner floor), 5.2's two-dialect stop list (ADR-0080 rule 4)")
 
 
 # --- main ------------------------------------------------------------------------

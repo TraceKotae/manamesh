@@ -12,7 +12,14 @@
   remotely — reboot-lane it; later containers are ordinary landings), and lane-1
   nginx reads the wildcard cert via the acme `group = "nginx"` pattern (static
   uid/gid 60 on both sides of the container boundary). The migration lane is OPEN;
-  tts is the designated second migration. gitlab stays omnibus
+  tts is the designated second migration — **amended 2026-08-23 (Daniel): vault
+  goes second, tts third.** vault is dndlog's exact twin (sidecar + `nginx:alpine`
+  over a read-only `/var/lib/sites/*` bind and the host wildcard), so it rides the
+  proven mold with no new mechanism, extracts a static-site mold from two members,
+  and MEASURES this ADR's "later containers are ordinary live-switch landings"
+  claim — which is inferred, not measured — before tts has to depend on it.
+  Ordering only: tts's designation as the first stateful + estate-code migration is
+  unchanged. gitlab stays omnibus
   `pullImage` (Daniel, same session — the omnibus package's upgrade machinery and
   support story are worth more than lane-1 uniformity there).
 - Date: 2026-08-22
@@ -175,6 +182,7 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   while its docker image store lightens.
 - **~17 real migrations instead of ~17 image swaps**: one per session, stateful
   ones with kopia continuity at cutover, spread over months at one-in-flight pace.
-  tts is the designated second migration (first with real state + estate code:
+  vault is the designated second migration (the mold extraction, no new mechanism —
+  amended 2026-08-23); tts is third (first with real state + estate code:
   portal as module, kokoro engine from the pin behind a thin OpenAI-compatible
   shim — its vendor engine image dies with it).

@@ -359,8 +359,8 @@ keep two thirds no matter what any future wording does.
 
 Two behaviours that both exist to stop the wall lying, and both are BOUNDED:
 
-- **The red storm is explained, not hidden.** `5.2-stop-pods` stops 26 pod units on
-  purpose, so Gatus reddens on purpose — the run's own note calls it "a red storm
+- **The red storm is explained, not hidden.** `5.2-stop-pods` stops 26 service units on
+  purpose (pods plus lane-1 containers, ADR-0080's two dialects), so Gatus reddens on purpose — the run's own note calls it "a red storm
   (accepted)". While the run stands inside the down span the spine's verdict reads
   `N down · expected — the press is at <station>` and drops the alarm colour. Every red
   tooth still shows; only the summary is re-captioned, and only inside that span.
