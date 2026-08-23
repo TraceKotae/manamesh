@@ -305,9 +305,10 @@
   # registry.manamesh.org with a PROJECT DEPLOY TOKEN (read_registry on manamesh/manamesh
   # only — minted + documented in app/gitlab/README.md; registry-only identity, no GitLab
   # login). Rendered as a docker config DIR so that exactly the units which pull custom
-  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (tts,
-  # claude, claude-usage, craig, nextcloud; whisper left the roster when its image
-  # became store-built — ADR-0075). Root's ~/.docker stays untouched.
+  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (claude,
+  # claude-usage, craig, nextcloud; whisper left the roster when its image became
+  # store-built — ADR-0075, and tts followed it out 2026-08-23 when BOTH its images
+  # became store-fed — [[service-shape-migrate-tts]]). Root's ~/.docker stays untouched.
   sops.secrets."gitlab_registry_pull_user".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.secrets."gitlab_registry_pull_token".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.templates."docker-registry-config.json" = {
@@ -442,8 +443,10 @@
 
   # tts — the text-to-speech job portal (ADR-0043): an S2S pod like whisper (sidecar + tts-app +
   # kokoro engine sharing one netns, NO nginx/DNS/TLS — srv_acc_tts -> scar_tts:8000 is the access
-  # boundary). tts-app is a first-party pipeline-built image (registry.manamesh.org), so the unit
-  # needs the deploy-token DOCKER_CONFIG (the whisper pattern); the kokoro engine is upstream ghcr.io.
+  # boundary). BOTH images are store-built as of 2026-08-23 (ADR-0075, lane 2 per ADR-0080 —
+  # [[service-shape-migrate-tts]]): the portal is a streamLayeredImage of estate code, the engine a
+  # pullImage of remsky's vendor server (which ships only as an image — that is what sets the pod's
+  # lane, since one netns cannot hold two runtimes). No registry, no CI lane, no DOCKER_CONFIG.
   # Queue SQLite + ephemeral audio on NVMe (/var/lib/tts, tmpfiles above); permanent audiobooks on the
   # NAS tank/media subtree, bind-mounted rw in compose. Only secret = the NB setup key. Backup-EXEMPT
   # (app/tts/README.md).
@@ -455,12 +458,12 @@
     enable = true;
     dir = ../../app/tts;
     netbird.keyFile = config.sops.templates."tts-nb.env".path;
+    # Store-loaded, both of them: TTS_APP_IMAGE + KOKORO_IMAGE for compose to interpolate.
+    images = [
+      (import ../../app/tts/image.nix { inherit pkgs; })
+      (import ../../app/tts/kokoro-image.nix { inherit pkgs; })
+    ];
   };
-
-  # tts-app is pipeline-built -> point docker's client config at the deploy-token auth (the whisper
-  # pattern; the kokoro engine is a public ghcr.io pull). Unlike whisper, NO CI-network join: the
-  # kestra worker reaches tts over the MESH, not the local manamesh-ci bridge — so no CI-network dep.
-  systemd.services.manamesh-pod-tts.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
 
   # dnd-worker — Phase 7's drop-folder watcher pod, retired at Phase 8 P3.4 and
   # fully tidied at P5 (ADR-0027): the recording pipeline supersedes it; the

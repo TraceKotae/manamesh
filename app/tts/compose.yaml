@@ -4,12 +4,13 @@
 # listens on 127.0.0.1:8880 in the SAME netns — pod-internal, never a mesh surface (the ACL opens
 # only :8000). A human WebUI is a named later H2S upgrade (+nginx +DNS +acc_tts).
 #
-# tts-app is the ONE first-party image (pipeline-built, ADR-0017/0025): GitLab CI builds it rootless
-# from app/tts/ on the monorepo mirror and pushes registry.manamesh.org/manamesh/manamesh/tts-app;
-# its :tag@sha256 digest below stays pinned — bumps are manual until the one-press update job
-# lands (ADR-0073; pin-bot retired 2026-08-18). The engine is UPSTREAM Kokoro
-# (ghcr.io/remsky/kokoro-fastapi-cpu, Apache-2.0) — pinned tag+digest (ADR-0010), no build.
-# msa2's dockerd authenticates via DOCKER_CONFIG on the pod unit (deploy token, hosts/msa2/services.nix).
+# BOTH images are STORE-BUILT (ADR-0075, lane 2 per ADR-0080 — [[service-shape-migrate-tts]],
+# 2026-08-23). The pod unit docker-loads each from the nix store in ExecStartPre and renders the
+# <NAME>_IMAGE vars interpolated below (modules/service-pod.nix `images`):
+#   * tts-app  <- app/tts/image.nix        — streamLayeredImage, content-derived tag = the pin
+#   * kokoro   <- app/tts/kokoro-image.nix — pullImage of the vendor engine, version-visible tag
+# No registry, no CI lane, no deploy token: the DOCKER_CONFIG line this pod used to need is gone
+# from hosts/msa2/services.nix, because neither image is pulled at deploy time any more.
 
 services:
   sidecar:
@@ -33,7 +34,7 @@ services:
     restart: unless-stopped
 
   tts-app:
-    image: registry.manamesh.org/manamesh/manamesh/tts-app:c5517d4a@sha256:a0d580547f5eddd3e0c1ea1d99ec8250aba820ccfcea2d29af76d24e58427751
+    image: ${TTS_APP_IMAGE:?store-built image — set by the pod unit (modules/service-pod.nix images, ADR-0075)}
     container_name: tts-app
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
@@ -60,10 +61,12 @@ services:
 
   kokoro:
     # The engine: upstream Kokoro-FastAPI (Apache-2.0), CPU build — OpenAI /v1/audio/speech on :8880
-    # in the SAME netns, so tts-app reaches it on 127.0.0.1:8880. Pinned tag+digest
-    # (ADR-0010; manual bumps). Model weights are BUNDLED in the image — no HF download,
-    # no cache mount needed.
-    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest@sha256:d32322c61254a871e0bc9c38d4e60cd18539cf9b1a2fc8f3ae04409061d0793b
+    # in the SAME netns, so tts-app reaches it on 127.0.0.1:8880. Now a store-loaded pullImage
+    # recipe (app/tts/kokoro-image.nix) whose tag NAMES ITS VERSION — the `:latest@sha256:` line
+    # this replaces hid it. Same digest as before the migration: the mechanism moved, the version
+    # did not. Bumps stay manual (the press resolves only the gitlab pair — see that file).
+    # Model weights are BUNDLED in the image — no HF download, no cache mount needed.
+    image: ${KOKORO_IMAGE:?store-built image — set by the pod unit (modules/service-pod.nix images, ADR-0075)}
     container_name: kokoro
     network_mode: "service:sidecar"
     depends_on:

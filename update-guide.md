@@ -241,10 +241,15 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       friend's client must move together, and the `java21` variant is load-bearing (MC
       1.21.1 needs Java 21; the image's `latest` is already Java 25). Renovate's
       disable-by-name rule was this decision, not an oversight.
-- [ ] **tts / kokoro engine** — `ghcr.io/remsky/kokoro-fastapi-cpu:`**`latest`**`@sha256:…`,
-      pinned 2026-08-16 → upstream **v0.8.0** (2026-08-15). ⭐ The second `:latest`-frozen
-      image. Dies at tts's lane-1 migration (kokoro from the pin behind a thin shim), so the
-      cheapest fix may be to migrate rather than bump.
+- [x] **tts / kokoro engine** — **SETTLED 2026-08-23** by the lane-2 migration
+      ([[service-shape-migrate-tts]]): now a declared `pullImage` recipe
+      (`app/tts/kokoro-image.nix`) tagged **`v0.8.0-d32322c61254`** — the version is IN the
+      reference, which is what the `:latest`-frozen complaint was actually about. ⚠ Two
+      honest riders: it was **never behind** (the pinned digest was verified against ghcr.io
+      to BE the current `:latest`, newest of 54 tags — a prior "severely outdated" claim was
+      checked and is false), and the press does **not** refresh it (`prefetch_pins()`
+      resolves the gitlab pair only), so bumps stay deliberate MRs — against a readable
+      number. The recipe carries the exact prefetch command.
 - [ ] **jellyfin** — `jellyfin/jellyfin:10.11.11` — current. *Check:* confirm and tick.
 - [ ] **ntfy** — `binwiederhier/ntfy:v2.27.0` — current. *Check:* confirm and tick.
 - [ ] **livekit** — `livekit/livekit-server:v1.13.5` — current. *Check:* confirm and tick.
@@ -261,7 +266,9 @@ What does **not** move is everything the code is built *on*.
       `@anthropic-ai/claude-code@2.1.232` → npm **2.1.241**. ⊘ A custom regex covered this
       pin precisely because no manager could see a `RUN npm install -g` line; it went with
       Renovate. Three Dockerfiles move together.
-- [ ] **tts-app / dnd-worker** — base `python:3.14-slim` (current). *Check:* confirm and tick.
+- [ ] **dnd-worker** — base `python:3.14-slim` (current). *Check:* confirm and tick.
+      (tts-app left this box 2026-08-23: its Dockerfile is gone, and its interpreter and deps
+      are now nixpkgs' at the flake pin, so it moves with `nix flake update` like whisper.)
 - [ ] **exit** — base `alpine:3.24` (current). *Check:* confirm and tick.
 - [ ] **craig** — base `ubuntu:24.04` ×2, **tag moved 2026-08-19**. Plus ⊘ never-covered
       build inputs: upstream Craig git SHA `b03e1f51` → HEAD **1bad4848** (2026-08-03), and
@@ -274,11 +281,12 @@ What does **not** move is everything the code is built *on*.
       even though the *version* is not. Majors are never skipped (one NC major at a time).
 - [ ] **quartz-builder** — base `node:24-bookworm` (current); ⊘ `ARG QUARTZ_REF=v5.0.0` —
       currently the newest tag, but read from a `git clone -b`, which no manager sees.
-- [ ] **the Python app pins** — six `requirements.txt` files (exact in claude/tts, ranges
-      elsewhere), nothing refreshes any of them. Two —
-      `app/claude/app/requirements.txt`, `app/tts/app/requirements.txt` — still open with
-      *"Renovate's pip_requirements manager bumps these"*, false since 2026-08-18. *Check:*
-      correct both comments at their service's migration.
+- [ ] **the Python app pins** — **five** `requirements.txt` files now (exact in claude,
+      ranges elsewhere), nothing refreshes any of them. `app/tts/app/requirements.txt` was
+      DELETED 2026-08-23 at tts's migration — the confirmation that a migration retires this
+      box's entries rather than fixing their comments. `app/claude/app/requirements.txt` still
+      carries the false *"Renovate's pip_requirements manager bumps these"* line (untrue since
+      2026-08-18). *Check:* correct that comment, or let claude's migration delete it too.
 
 ### 5 · The CI lanes that build everything — ⊘ never covered — 6 boxes
 
@@ -288,12 +296,13 @@ the estate. All of them die with the per-service CI lanes that
 [[service-shape-migrate-rest]] already plans to delete — which makes that deletion a
 coverage win, not only a tidy-up.
 
-- [ ] **`moby/buildkit:rootless`** — 15 lines: `app/gitlab-runner/config.toml` (all three
-      lanes), 9 service CI files, `ci/gitlab-canary.yml`, the lint fixture. Last touched
+- [ ] **`moby/buildkit:rootless`** — 14 lines: `app/gitlab-runner/config.toml` (all three
+      lanes), **8** service CI files (tts's lane deleted 2026-08-23), `ci/gitlab-canary.yml`,
+      the lint fixture. Last touched
       **2026-06-09**; tag moved 2026-08-04. ⭐ **Every custom image in the estate is built by
       a buildkit from 2026-06-09.**
-- [ ] **`python:3.11-slim`** — 5 CI files (dnd-worker, obsidianai, claude-usage, tts, the
-      fixture), 2026-06-13; tag moved 2026-08-16.
+- [ ] **`python:3.11-slim`** — **4** CI files (dnd-worker, obsidianai, claude-usage, the
+      fixture — tts's lane deleted 2026-08-23), 2026-06-13; tag moved 2026-08-16.
 - [ ] **`python:3.12-alpine`** — claude CI, `ci/diagnostics.yml`, `sites/landing` CI,
       2026-06-11; tag moved 2026-08-16.
 - [ ] **`node:22-bookworm`** — `ci/recording-{pipeline,publish,meetings}.yml`, 2026-06-12;
@@ -391,8 +400,10 @@ watchpi and moves with the press.
       ⊘ Nothing in the repo tracks them (the felddy image auto-downloads only the pinned
       **core** distribution). *Check:* decide whether that stays acceptable or gets a record.
 - [x] **whisper model** — **SETTLED**: `large-v3` in the HF cache, frozen by design.
-- [ ] **kokoro voices** — bundled in the engine image, so they move only when it does.
-      *Check:* ticks with the kokoro box in §3.
+- [x] **kokoro voices** — **SETTLED 2026-08-23**, with the engine box in §3: still bundled
+      in the image, so they still move only when it does — but "when it does" is now a
+      version you can read in `app/tts/kokoro-image.nix` rather than a digest behind
+      `:latest`.
 - [x] **Nextcloud apps** — **SETTLED, measured**: all bundled, `occ app:update --showonly`
       reported none, NC is 34.0.3 = current. No separate surface today; re-check if a
       third-party appstore app is ever installed.

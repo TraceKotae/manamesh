@@ -9,11 +9,12 @@ replies, audiobooks, D&D narration are later clients of the **same** API). Synth
 **Class: S2S** (onboarding §0): sidecar + `tts-app` + `kokoro`, **no nginx, no DNS record, no
 TLS** — clients call the sidecar's mesh IP on `:8000` over the WireGuard-encrypted mesh; access is
 the `srv_acc_tts → scar_tts:8000` policy. A human WebUI is the named later **H2S upgrade** (+nginx
-+DNS +`acc_tts` +a Gatus probe). `tts-app` is the ONE first-party image — **pipeline-built**
-(ADR-0017/0025): GitLab CI (pytest gate → rootless BuildKit) pushes
-`registry.manamesh.org/manamesh/manamesh/tts-app:<short-sha>`, digest-pinned in `compose.yaml`; msa2
-pulls with the deploy token (`DOCKER_CONFIG` on the pod unit). The `kokoro` engine is an upstream
-digest-pinned image (no build).
++DNS +`acc_tts` +a Gatus probe). **Both images are store-built** (ADR-0075, lane 2 per ADR-0080 —
+migrated 2026-08-23): `image.nix` builds the portal from this repo with
+`dockerTools.streamLayeredImage`, `kokoro-image.nix` declares the vendor engine as a `pullImage`
+recipe, and the pod unit `docker load`s each from the nix store. No registry, no CI lane, no deploy
+token — the GitLab pipeline, the Dockerfile and the `DOCKER_CONFIG` line all went away with the
+migration.
 
 ## How it works (a generic core + a thin TTS edge)
 
@@ -115,9 +116,20 @@ first thing to copy.
 ## Engine (swappable; upstream Kokoro)
 
 The engine is **Kokoro** — `ghcr.io/remsky/kokoro-fastapi-cpu` (Kokoro-82M, Apache-2.0), an
-OpenAI-`/v1/audio/speech` server on `:8880` in the pod netns. It ships as an **upstream image**
-(pinned tag+digest, ADR-0010 — no CI build; manual bumps), with the model **bundled** (no HF
-download, no cache mount). CPU-only (msa2's iGPU is video-only, ADR-0039) and fast (~10× real-time).
+OpenAI-`/v1/audio/speech` server on `:8880` in the pod netns. It is the vendor's image verbatim,
+declared as a **`pullImage` recipe** (`kokoro-image.nix`) whose tag names its version —
+`v0.8.0-d32322c61254` — where the old `:latest@sha256:…` line hid it entirely. The model is
+**bundled** in the image (no HF download, no cache mount).
+
+**Why this stays a vendor image, when `python3Packages.kokoro` is right there in the pin:** that
+package is the *library*; what runs here is remsky's FastAPI **server**, which upstream ships only
+as an image. Building it ourselves was measured and would have worked (2.6× realtime, 3.25 GiB
+closure, weights loadable straight from the store) — it was rejected because it meant authoring the
+upstream's missing server and moving onto a library dormant since 2025-08-06. That is also what puts
+the whole pod in lane 2: one netns is one runtime, so the least nix-native member decides
+(ADR-0080). **Bumps stay manual** — the press refreshes only the gitlab pair today — but they are
+now bumps against a version you can read. `kokoro-image.nix` carries the exact prefetch command,
+including the two flags whose absence produces a hash mismatch. CPU-only (msa2's iGPU is video-only, ADR-0039) and fast (~10× real-time).
 Default voice **`af_heart`** (set via `TTS_DEFAULT_VOICE`); ~60 voices ship in the image
 (`GET /v1/audio/voices`).
 
@@ -130,6 +142,12 @@ untouched; a multi-engine "fast + quality, routed on the job `model` field" is a
 
 - `/var/lib/tts/{db,audio}` — queue + ephemeral output (msa2 NVMe hot tier, ADR-0014). `tmpfiles`
   in `hosts/msa2/services.nix`. (Kokoro bundles its model in the image — no weight cache.)
+  **There is deliberately no `model-cache` here.** One existed until 2026-08-23, holding 9.8 GB of
+  ResembleAI Chatterbox weights left by the ADR-0043 engine A/B: nothing mounted it, nothing
+  declared it, and it survived the switch to Kokoro unnoticed for seven weeks precisely because the
+  engine that replaced Chatterbox needs no cache. It was deleted by hand at the lane-2 migration
+  (nothing declarative can remove an undeclared path). If a future engine needs a weight cache, give
+  it a `tmpfiles` line and a compose mount so it is visible to both.
 - `/tank/media/audiobooks` — permanent audio (NAS mirror, bind-mounted rw). **Pre-create it before
   the first run** (else the bind is an empty `root:root` dir the pod can't populate cleanly):
   `mkdir /tank/media/audiobooks && chown 33:33 /tank/media/audiobooks && chmod 2775 …` (or add a
@@ -155,7 +173,8 @@ templates `NB_SETUP_KEY` into the sidecar.)
 **No Kopia source.** Everything is reconstructible: the queue DB + `ephemeral` audio are
 re-submittable/re-synthesisable jobs (the obsidianai/ytqueue precedent), and the permanent
 `audiobook` audio on `tank/media` is mirror-protected + re-synthesisable (the jellyfin/ytqueue
-`tank/media` stance). `tts-app` rebuilds from git; the Kokoro engine pulls from upstream.
+`tank/media` stance). Both images rebuild from the repo — the portal from its source, the engine
+from its declared `pullImage` recipe — so neither is a thing to back up.
 
 ## First deploy / verify
 

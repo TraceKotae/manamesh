@@ -19,7 +19,9 @@
   and MEASURES this ADR's "later containers are ordinary live-switch landings"
   claim — which is inferred, not measured — before tts has to depend on it.
   Ordering only: tts's designation as the first stateful + estate-code migration is
-  unchanged. **vault landed 2026-08-23** ([[service-shape-migrate-vault]]), and the mold
+  unchanged. **Superseded 2026-08-23 (Daniel): tts landed in LANE 2, not lane 1** — its
+  engine ships only as an image, and one netns cannot hold two runtimes; the reasoning and
+  the measurements are in the Consequences note and in [[service-shape-migrate-tts]]. **vault landed 2026-08-23** ([[service-shape-migrate-vault]]), and the mold
   extraction it was picked for found one thing a single container could not show: the
   veth-egress rules dndlog shipped as a *per-service* unit used a chain name with no
   service in it, flushed on every start — so member two would have silently wiped member
@@ -169,6 +171,17 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   member names a real container, so the next lane-1 service cannot reintroduce the
   collision). Veth /24s are allocated DOWNWARD from the top of ADR-0063's 172.16/12,
   away from docker's upward-growing pool.
+- **In a shared-netns pod, the lane is set by its LEAST nix-native member** (added
+  2026-08-23 at tts's migration). One netns is one runtime: pod members cannot split
+  lanes, so a single vendor-only member puts the WHOLE pod in lane 2, however
+  module-ready its siblings are. Two corollaries, both paid for by tts:
+  - **A library in the pin is not a nix path to a server.** The rung-1 question is
+    whether nixpkgs packages *the thing the pod runs*. Where it packages a library the
+    upstream also wraps in a server we would otherwise have to write ourselves, the
+    honest answer is rung 5 — new code — and the member is vendor-only.
+  - **Lane 2 is a destination, not a holding pen.** A service that lands there is
+    finished, not waiting: its images are store artifacts, its build machinery is
+    deleted, and the ADR-0075 body choice inside lane 2 is the remaining question.
 - **Interim rule for [[service-shape-migrate-rest]]**: while the spike is open,
   image-migrate only services that are lane 2 in *both* worlds (sidecar drv,
   kestra, foundry, minecraft, ytqueue). Module-ready services hold — no image.nix
@@ -194,6 +207,14 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
 - **~17 real migrations instead of ~17 image swaps**: one per session, stateful
   ones with kopia continuity at cutover, spread over months at one-in-flight pace.
   vault was the second migration and is DONE (2026-08-23 — the mold extraction; it
-  needed no new mechanism and produced the shared egress unit above); tts is third (first with real state + estate code:
-  portal as module, kokoro engine from the pin behind a thin OpenAI-compatible
-  shim — its vendor engine image dies with it).
+  needed no new mechanism and produced the shared egress unit above). **tts was third and
+  landed in LANE 2** (2026-08-23, [[service-shape-migrate-tts]]) — reversing this ADR's own
+  designation, and the reversal is the point: the audit had read "`python3Packages.kokoro`
+  is in the pin" as "the engine has a nix path", but that package is the *library*, while
+  the pod runs remsky's Kokoro-FastAPI **server**, which ships only as an OCI image. Lane 1
+  was measured and would have WORKED (2.6× realtime, 3.25 GiB closure, weights loadable
+  straight from the store — all in the task); it was rejected because it meant authoring the
+  upstream's missing server and trading a server released nine days earlier for a library
+  dormant since 2025-08-06. The estate-code half still moved: the portal is a
+  `streamLayeredImage` of repo source, and the CI lane, Dockerfile, registry image and
+  deploy-token all died with it.

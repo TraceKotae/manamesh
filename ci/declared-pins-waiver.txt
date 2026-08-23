@@ -47,7 +47,6 @@ app/exit/Dockerfile
 app/nextcloud/Dockerfile
 app/obsidianai/Dockerfile
 app/quartz-builder/Dockerfile
-app/tts/Dockerfile
 # per-service CI build lanes (registry-built images; retire with their migrations).
 app/claude/.gitlab-ci.yml
 app/claude-usage/.gitlab-ci.yml
@@ -57,7 +56,6 @@ app/exit/.gitlab-ci.yml
 app/nextcloud/.gitlab-ci.yml
 app/obsidianai/.gitlab-ci.yml
 app/quartz-builder/.gitlab-ci.yml
-app/tts/.gitlab-ci.yml
 sites/landing/.gitlab-ci.yml
 # kestra flow task images (containerImage: pins — neither compose nor nix; the class
 # that is easy to miss, which is why they are named here rather than pattern-matched).

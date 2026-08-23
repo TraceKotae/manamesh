@@ -181,6 +181,30 @@
             touch $out
           '';
 
+        # tts portal unit tests (ADR-0075/0080): the suite that gated the retired
+        # tts-app:test CI job, now run against the SAME nixpkgs env the store-built
+        # image ships. This check is the POINT of the version trade, not a formality —
+        # nixpkgs sits a little behind the requirements.txt it replaced (app/tts/image.nix
+        # header carries the measured deltas), and the old pip-versioned gate tested
+        # versions the image never ran. Queue semantics, the guarded claim, reap/retry,
+        # the filename rule and the four endpoints, all engine-free: the handler's engine
+        # call is an httpx.MockTransport, so nothing here reaches for Kokoro.
+        tts-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "tts-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              nativeBuildInputs = [
+                (pkgs.python3.withPackages (ps: [
+                  ps.fastapi ps.aiosqlite ps.httpx ps.pydantic-settings
+                ]))
+              ];
+            } ''
+            cd ${./app/tts}
+            python3 -m unittest discover -v .
+            touch $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule
