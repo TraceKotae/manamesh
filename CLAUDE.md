@@ -269,6 +269,13 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
 - **`git fetch` before you branch.** `origin/main` is a local ref, only as fresh as your
   last fetch — cut from a stale one and the branch silently omits merges already on the
   forge, including your own from earlier in the session.
+- **On a NixOS box, verify a daemon's config where the UNIT reads it, not at its
+  conventional `/etc` path** — which often does not exist. Measured 2026-08-23: msa2 has
+  no `/etc/dhcpcd.conf` at all (dhcpcd runs `--config /nix/store/…-dhcpcd.conf`), so
+  grepping `/etc` reported "no deny line" for `ve-*`/`vb-*` when the deny line was in fact
+  present — a false negative that would have reboot-laned a landing needing no reboot.
+  `systemctl show <unit> -p ExecStart --value` names the file the daemon actually parses.
+  The trap is worst exactly when the answer decides a blast-radius question.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
 - **A babysit watcher watches for FAILURE with the same priority as success.** Every
