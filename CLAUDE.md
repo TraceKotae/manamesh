@@ -221,6 +221,29 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   gc-rows landing: three first pushes fell into that gap; only the box that fired
   last proved the config had loaded).
 
+- **"Nix-native" names the ARC, never the requirement — the target is the best shape per
+  service, and ADR-0080's lane 2 is a destination, not a waiting room.** The arc is called
+  [[estate-nix-native]] and its ladder reads top-down, so every reader arrives biased toward
+  lane 1 and reaches for it before asking whether it fits. Both lanes are wins; picking the
+  wrong one is not. Measured 2026-08-23 on tts, which ADR-0080 had DESIGNATED lane 1 and
+  which landed lane 2 on the merits:
+  - **Ask whether nixpkgs packages THE THING THE POD RUNS** — not whether a package of that
+    name exists. `python3Packages.kokoro` is in the pin, but it is the *library*; the pod
+    runs remsky's FastAPI **server**, which upstream ships only as an image. Lane 1 therefore
+    meant authoring the upstream's missing server and moving onto a library dormant a year,
+    to replace one released nine days earlier. A bare `pkgs.<name>` hit is a hypothesis; a
+    NixOS *module* is evidence.
+  - **A shared-netns pod takes the lane of its LEAST nix-native member** — one netns is one
+    runtime, so members cannot split lanes and a single vendor-only member decides for all.
+  - **Measure the lane you reject, before rejecting it**, so the record says "we chose" and
+    not "we couldn't" — and so a future revisit starts from evidence instead of re-deriving
+    it (tts's rejected lane 1: 2.6× realtime, 3.25 GiB closure, every path already cached,
+    weights loadable straight from the store; rejected on maintenance, not capability).
+  - **Name what the chosen shape does NOT buy.** tts's lane 2 bought a readable version in
+    place of `:latest@sha256:` — visibility, not automation: `prefetch_pins()` still resolves
+    only the gitlab pair, so those bumps stay manual. A migration that quietly implies
+    coverage it did not deliver is the same silence class as a green unit that never looked.
+
 ## Sessions & the task queue
 
 - **The live queue is `docs/tasks/`** — one file per task, slug = identity, board via
