@@ -44,10 +44,18 @@ function ageSeconds(iso) {
   return iso ? Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)) : null;
 }
 
+// ⭐ Days past 48h, added 2026-08-23 with the update tile: a threshold stated in DAYS
+// ("yellow at 7, red at 14") announced itself as "192h ago", which is a number nobody
+// converts from across a room. The unit has to match the decision the reader is making.
+// Every other tile inherits it and reads better for it — an unstamped backup job says
+// "3d ago" instead of "72h ago".
 function agoStr(iso) {
   const s = ageSeconds(iso);
   if (s == null) return "?";
-  return s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`;
+  return s < 90 ? `${s}s ago`
+       : s < 5400 ? `${Math.round(s / 60)}m ago`
+       : s < 172800 ? `${Math.round(s / 3600)}h ago`
+       : `${Math.round(s / 86400)}d ago`;
 }
 
 // Grey every instrument a source feeds once its payload outlives ~3x the writer's cadence.
@@ -1050,41 +1058,95 @@ function setLoad(f, seg, glide, nowS) {
 // two files, move them together.
 const GC_OVERDUE_S = 8 * 86400;
 
+// How long "we have not updated in a while" takes to become visible, then loud.
+// Daniel's numbers, 2026-08-23. Display-only: no pager reads these — days behind is
+// the accepted state (ADR-0073), so this is the wall saying how many, not an alarm.
+const UPDATE_WARN_S = 7 * 86400;
+const UPDATE_BAD_S = 14 * 86400;
+
+// ── the update control ─────────────────────────────────────────────────────
+// ⭐ THE ESTATE'S ONE ACTION LIVES IN THE SHELF (Daniel, 2026-08-23), on the tile
+// that already carried the press's state — fact and action are one thing. It sat in
+// `waiting on you` until now and silently inherited that pane's disappearing act:
+// the pane hides when it has no rows, so with no open MR and a green press there was
+// no way to press update from the wall at all. The shelf never hides.
+//
 // Two-tap confirm, self-disarming: the first tap arms for 5 s and says so; only a
 // second tap inside the window fires. The verdict (202 pressed / 409 refused, with
-// the daemon's reason) shows on the button itself, then the label resets — the
-// ladder above takes over as the run's real narration within one 5 s poll.
+// the daemon's reason) shows on the tile itself, then the label resets — the press
+// band takes over as the run's real narration within one 5 s poll.
 let pressArmedUntil = 0;
 
+// ⭐ The tile is repainted by every host poll, so a tap's own label needs somewhere
+// the 5 s clock cannot reach — the hazard the old button's comment named, now that
+// the label lives in a polled tile rather than in a button nothing rerenders.
+// `updateBase` is what the last poll computed; `pressUi` layers on top of it while it
+// stands, and both go through one painter so there is exactly one place deciding.
+let updateBase = null;
+let pressUi = null;
+
+// ⭐ An overlay NEVER replaces the tile's severity, it composes with it. Measured
+// 2026-08-23 by firing the two-tap on a red tile: `cls: "armed"` dropped `.chip.bad`
+// for the 5 s arm window, and `.chip.bad` carries flex-grow 3.2 — so the tile shrank
+// on the first tap and jumped back when it disarmed. A control that resizes the row
+// under the finger reads as a fault, and this panel spends motion only on activity.
+function paintUpdateChip() {
+  if (updateBase == null) return;
+  if (pressUi && Date.now() >= pressUi.until) pressUi = null;
+  if (pressUi == null) { shelfSet("update", updateBase); return; }
+  const merged = { ...updateBase, ...pressUi.chip };
+  merged.cls = pressUi.armed ? `${updateBase.cls ?? ""} armed`.trim()
+             : pressUi.chip.cls ?? updateBase.cls ?? "";
+  shelfSet("update", merged);
+}
+
+function setPressUi(chip, ms, armed = false) {
+  pressUi = { chip, armed, until: Date.now() + ms };
+  paintUpdateChip();
+  setTimeout(paintUpdateChip, ms + 200);
+}
+
+async function onUpdateTap() {
+  if (Date.now() > pressArmedUntil) {
+    pressArmedUntil = Date.now() + 5000;
+    setPressUi({ val: "really?", note: "tap again to update everything" }, 5200, true);
+    return;
+  }
+  pressArmedUntil = 0;
+  // tap:false while the POST is in flight — a second tap here would be a second
+  // press, and the daemon refusing it is a worse answer than not asking twice.
+  setPressUi({ val: "pressing…", note: "", tap: false }, 30_000);
+  let chip;
+  try {
+    const r = await fetch("/api/update/press", { method: "POST", cache: "no-store" });
+    const body = await r.json().catch(() => ({}));
+    chip = r.status === 202
+      ? { val: "pressed ✓", note: "the run takes it from here" }
+      // A refusal must never DOWNGRADE a tile that is already red: keep the base's
+      // severity when it has one, and warn only when the tile was otherwise calm.
+      : { val: "refused", note: String(body.error ?? `${r.status}`).slice(0, 60),
+          cls: updateBase?.cls || "warn" };
+  } catch {
+    chip = { val: "unreachable", note: "the pod did not answer",
+             cls: updateBase?.cls || "warn" };
+  }
+  setPressUi(chip, 4000);
+}
+
+// Delegated, because syncList replaces the tile's node whenever the shelf reflows —
+// a listener bound to the element itself would survive exactly until the first
+// subsystem went red and the row reordered around it.
 function wireUpdatePress() {
-  const btn = $("update-press");
-  btn.addEventListener("click", async () => {
-    if (Date.now() > pressArmedUntil) {
-      pressArmedUntil = Date.now() + 5000;
-      btn.textContent = "really? tap again";
-      btn.classList.add("armed");
-      setTimeout(() => {
-        if (Date.now() > pressArmedUntil) {
-          btn.textContent = "press update";
-          btn.classList.remove("armed");
-        }
-      }, 5200);
-      return;
-    }
-    pressArmedUntil = 0;
-    btn.classList.remove("armed");
-    btn.disabled = true;
-    btn.textContent = "pressing…";
-    let label;
-    try {
-      const r = await fetch("/api/update/press", { method: "POST", cache: "no-store" });
-      const body = await r.json().catch(() => ({}));
-      label = r.status === 202 ? "pressed ✓" : String(body.error ?? `refused (${r.status})`).slice(0, 60);
-    } catch {
-      label = "unreachable";
-    }
-    btn.textContent = label;
-    setTimeout(() => { btn.textContent = "press update"; btn.disabled = false; }, 4000);
+  $("shelf").addEventListener("click", (e) => {
+    const chip = e.target.closest?.('.chip[data-key="update"]');
+    if (chip?.classList.contains("tap")) onUpdateTap();
+  });
+  $("shelf").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const chip = e.target.closest?.('.chip[data-key="update"]');
+    if (!chip?.classList.contains("tap")) return;
+    e.preventDefault();          // Space would scroll the column out from under it
+    onUpdateTap();
   });
 }
 
@@ -1232,7 +1294,6 @@ function renderHost(d, tick = false) {
   // The press band first: it owns the top of the zone while a run is live, and the
   // spine verdict below is a function of where that run stands.
   lastPress = renderPressBand(d);
-  renderUpdateButton(d);
 
   // Every long-running thing becomes ONE lane list, whatever produced it. Pipelines
   // arrive as stations. A running timer or flow has no numerator at all, so it gets
@@ -1367,7 +1428,7 @@ async function pollOmada() {
 // accumulated rather than rebuilt: a poller must never blank another's chip just
 // by running. Fixed order, so a chip that loses its data greys in place instead
 // of the row reflowing around a hole.
-const SHELF_ORDER = ["estate", "forge", "press", "backups", "cleanup", "builder", "network"];
+const SHELF_ORDER = ["estate", "forge", "update", "backups", "cleanup", "builder", "network"];
 const SHELF = new Map();
 
 function shelfSet(key, chip) {
@@ -1388,7 +1449,20 @@ function paintShelf() {
       return el;
     },
     update: (el, r) => {
-      el.className = `chip ${r.cls ?? ""}`;
+      // `tap` is the shelf's one interactive chip (the update control). Role and
+      // tabindex go on ONLY that one: a row of seven focusable divs would make the
+      // shelf a tab stop maze, and a screen reader would announce six buttons that
+      // do nothing.
+      el.className = `chip ${r.cls ?? ""}${r.tap ? " tap" : ""}`;
+      if (r.tap) {
+        el.setAttribute("role", "button");
+        el.setAttribute("tabindex", "0");
+        el.setAttribute("aria-label", "update everything — tap twice to run");
+      } else {
+        el.removeAttribute("role");
+        el.removeAttribute("tabindex");
+        el.removeAttribute("aria-label");
+      }
       el.querySelector(".chipwho").textContent = r.name;
       el.querySelector(".chipage").textContent = r.age ?? "";
       el.querySelector(".chipval").textContent = r.val ?? "";
@@ -1556,11 +1630,6 @@ function renderMinePane(d, m) {
   if (mrs) {
     rows.push({ key: "mrs", ref: "forge", what: `${mrs} MR${mrs === 1 ? "" : "s"} open`,
       note: m.forge?.gate_typical_s ? `gate ~${fmtDur(m.forge.gate_typical_s)}` : "on the forge" });
-  }
-  const up = d.update_press;
-  if (up && up.verdict === "red" && !pressBusy(d)) {
-    rows.push({ key: "press", ref: "press", what: `update run stopped at ${up.point ?? "?"}`,
-      note: agoStr(up.updated), cls: "bad" });
   }
   $("pane-mine").classList.toggle("hidden", rows.length === 0);
   $("mine-count").textContent = rows.length ? String(rows.length) : "";
@@ -1961,14 +2030,49 @@ function renderHostShelf(d, m) {
     cls: mrs ? "" : "warn",
   });
 
-  // At rest the press is ONE line. A red run does NOT live here — it is a decision
-  // Daniel owes rather than a standing fact, so it moves to `waiting on you`.
-  shelfSet("press", up == null
-    ? { name: "press", val: "no run", note: "on this generation" }
-    : { name: "press", age: agoStr(up.updated),
-        val: pressBusy(d) ? "running" : (up.verdict ?? "idle"),
-        note: String(up.detail ?? "").slice(0, 80),
-        cls: up.verdict === "red" && !pressBusy(d) ? "warn" : "" });
+  // ── update everything: the shelf's one CONTROL, and its own state ────────────
+  // A red run used to leave here for `waiting on you` — "a decision Daniel owes
+  // rather than a standing fact". It comes back (2026-08-23) because that pane is
+  // now purely dynamic and an action cannot live somewhere that vanishes. Red is a
+  // standing fact here too; the tile just says it louder than it used to (bad, not
+  // warn) and `.chip.bad` grows the tile in place, which is the shelf's whole idiom.
+  //
+  // ⭐ The AGE is the reading, not the verdict. Daniel, 2026-08-23: yellow after 7
+  // days without an update, red after 14. `updated` comes from
+  // /var/lib/manamesh-update/state.json, which is NOT generation-scoped — it
+  // survives deploys and reboots, so the clock is the estate's real one. Nothing
+  // pages on this; Gatus and ntfy own paging, this only says it out loud.
+  const busy = pressBusy(d);
+  const pressAge = up?.updated ? ageSeconds(up.updated) : null;
+  const stale = pressAge == null ? "warn"
+    : pressAge >= UPDATE_BAD_S ? "bad" : pressAge >= UPDATE_WARN_S ? "warn" : "";
+  updateBase = up == null
+    // No state file at all: the wall cannot prove the estate was EVER updated, and
+    // "unknown" greys rather than reads as fine — absence has to mean absence.
+    ? { name: "update everything", val: "no run", note: "tap twice to run",
+        cls: "warn", tap: true }
+    : busy
+      // A live run owns the press band above; the tile is a readout, not a button.
+      ? { name: "update everything", age: agoStr(up.updated), val: "running",
+          note: String(up.detail ?? up.point ?? "").slice(0, 80), cls: "", tap: false }
+      : up.verdict === "red"
+        ? { name: "update everything", age: agoStr(up.updated), val: "red",
+            note: String(up.detail ?? "").slice(0, 80), cls: "bad", tap: true }
+        // ⭐ THE BIG READING EXPLAINS THE HUE. A stale-but-green tile said "green" in
+        // yellow, which is hue and text disagreeing on a panel where hue IS severity —
+        // the reader has to work out that the colour is about the age, not the run. So
+        // once it ages the age becomes the reading and the verdict steps down into the
+        // note; the age chip stands down rather than saying the same thing twice.
+        : stale
+          // The note is ~30 monospace characters wide at a resting tile's width, and
+          // only `.chip.bad` grows — so a yellow tile that spelled out "since the last
+          // run" ellipsed away the affordance, which is the half a reader needs.
+          ? { name: "update everything", age: "", val: agoStr(up.updated).replace(" ago", ""),
+              note: `${up.verdict ?? "idle"} · tap twice to run`,
+              cls: stale, tap: true }
+          : { name: "update everything", age: agoStr(up.updated),
+              val: up.verdict ?? "idle", note: "tap twice to run", cls: "", tap: true };
+  paintUpdateChip();
 
   if (stamped.length) {
     const [svc, t] = stamped.reduce((a, b) => (b[1] < a[1] ? b : a));
@@ -2010,18 +2114,6 @@ function renderHostShelf(d, m) {
         cls: sick ? "bad" : pb.live ? "" : "warn" });
 }
 
-// The press BUTTON. Only ever `hidden`-toggled here: arm state and label live in
-// wireUpdatePress's own timers, so the 1 Hz view clock cannot clobber an armed
-// two-tap. Checked rather than assumed.
-function renderUpdateButton(d) {
-  const busy = pressBusy(d);
-  $("update-press").classList.toggle("hidden", busy);
-  const up = d.update_press;
-  $("update-note").textContent = busy ? "" : up == null
-    ? "no run recorded on this generation"
-    : `last run ${up.verdict ?? "?"} · ${agoStr(up.updated)}`;
-}
-
 // A hot box with an EMPTY board is the wall lying by omission: if a human joins
 // "cpu 96%" to "these jobs are running", then absence has to mean absence. Say it
 // instead — this is also how a producer that quietly stopped reporting surfaces.
@@ -2041,6 +2133,31 @@ function hotAndEmpty(d, laneCount) {
 let lastEstate = null;
 let lastPress = null;
 
+// ⭐ A VERDICT THAT SCALES TO 61/61. Naming every down check was right for the two or
+// three this estate usually loses and catastrophic at scale: 61 names is 10 wrapped
+// lines of 11px uppercase, which is a texture, not a reading — the exact failure 61
+// unlabelled dashes had before the groups were named. Measured during Daniel's msa2
+// reboot rounds, 2026-08-23.
+//
+// So the wording follows the count. Few down: NAME them, because at three metres a red
+// tooth is not identifiable and the name is the only way to know which. Many down: the
+// teeth and their reddened group labels already say WHICH — what a human needs then is
+// the shape of the damage, biggest corner first. `all in deploy` rather than
+// `deploy 5` when one group holds it all: the count is already in "5 down".
+const NAME_DOWN_UPTO = 4;
+
+function downShape(down) {
+  const by = new Map();
+  for (const r of down) {
+    const g = r.group || "—";
+    by.set(g, (by.get(g) ?? 0) + 1);
+  }
+  const groups = [...by].sort((a, b) => b[1] - a[1]);
+  if (groups.length === 1) return `all in ${groups[0][0]}`;
+  const top = groups.slice(0, 3).map(([g, n]) => `${g} ${n}`).join(" · ");
+  return groups.length > 3 ? `${top} · +${groups.length - 3} more` : top;
+}
+
 function paintSpineVerdict(knownCount, down) {
   const verdict = $("spine-verdict");
   // ⭐ The press stops 26 pods ON PURPOSE, so Gatus reddens on purpose — the run's own
@@ -2054,7 +2171,8 @@ function paintSpineVerdict(knownCount, down) {
   verdict.textContent = expected
     ? `${down.length} down · expected — the press is at ${lastPress.station}`
     : down.length
-      ? `${down.length} down · ${down.map((r) => r.name).join(", ")}`
+      ? `${down.length} down · ${down.length <= NAME_DOWN_UPTO
+            ? down.map((r) => r.name).join(", ") : downShape(down)}`
       : `${knownCount} checks · all green`;
 }
 

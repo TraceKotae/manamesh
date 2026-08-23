@@ -527,14 +527,6 @@ html.nocursor, html.nocursor * { cursor: none; }
    The tick's material (well + engraved rule), sized for a deliberate wall tap.
    Arming is a STATE the button wears (alarm-colored rule + label swap in app.js):
    two taps inside 5 s fire; one stray tap self-disarms and never costs anything. */
-.press { align-self: flex-start; margin-top: 6px; padding: 9px 16px; border: 0;
-         border-radius: 9px; background: var(--well); color: var(--dim);
-         font: 400 13px/1 var(--display); box-shadow: inset 0 0 0 1px var(--rule);
-         cursor: pointer; }
-.press:active { color: var(--ink); }
-.press:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.press.armed { box-shadow: inset 0 0 0 1px var(--alarm); color: var(--ink); }
-.press:disabled { opacity: .5; cursor: default; }
 
 /* ── offline ──────────────────────────────────────────────────────────────── */
 .offline { position: fixed; inset: 0 0 auto 0; z-index: 9; padding: 10px; text-align: center;
@@ -641,8 +633,21 @@ html.nocursor, html.nocursor * { cursor: none; }
   /* One size. There is no busy variant, on purpose — see the head law above.
      Sized so the clock and all NINE rings share ONE row at 1920: measured, not
      guessed — "22:13" at 168px is ~450px wide, which wrapped the clock onto a row
-     of its own and made the fixed head half the screen. */
-  --dialsize: 122px;
+     of its own and made the fixed head half the screen.
+
+     ⭐ The ring FILLS the row rather than leaving a margin (2026-08-22): 122px left
+     111px of dead air at the right edge, which read as a left-aligned mistake from
+     the sofa. The row is exact arithmetic, so a change to any term re-solves it:
+
+         9 rings + 7 in-set gaps (18px) + 1 between-set gap (34px) = 1369px
+         9D + 160 = 1369  ->  D = 134
+
+     1369 is what is left of the 1792px plate after its 24px padding, the 349px
+     clock and the 26px band gap. The clock is a CONSTANT 349px — measured, not
+     assumed: every digit pair from 00:00 to 23:58 renders identically wide in this
+     Plex subset (proportional and tabular-nums agree), so the row cannot breathe
+     with the time and nothing here needs a safety margin. */
+  --dialsize: 134px;
   --clock: 140px;
   --bandpad: 24px;
   --rowpad: 12px;
@@ -688,13 +693,6 @@ body { overscroll-behavior-y: contain; }
 .home .dial figcaption { min-height: 34px; width: 100%; }
 .home .now { flex: 0 0 auto; }
 
-/* The minute sweep leaves the clock's corner and becomes the band's foot rule:
-   full width, filling once a minute. Same 2px, same quiet colour, same law — it
-   just finally has the presence a proof-of-life deserves on a wall. The three
-   framed pages keep it in the clock's corner, which is why this is scoped. */
-.bandfoot { flex: 1 0 100%; margin-top: 4px; }
-.bandfoot .minute { margin: 0; }
-
 /* ── the spine ────────────────────────────────────────────────────────────────
    61 unlabelled dashes are a texture. Eight engraved words make the same row a
    map: which GROUP went red is legible before anyone reads the verdict. Group
@@ -708,9 +706,31 @@ body { overscroll-behavior-y: contain; }
            letter-spacing: .16em; text-transform: uppercase; color: var(--dim);
            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sgroup.bad .sglabel { color: var(--alarm); }
-.spineverdict { flex: 0 0 auto; font-family: var(--legend); font-weight: 600;
+/* Level with the GREENS, against the row's flex-end. The groups bottom-align because
+   a tooth grows upward inside a 15px box; the verdict is not a group, and on the
+   labels' baseline it read as a ninth group name (Daniel, 2026-08-22). flex-start
+   centres it on that BOX — but the resting teeth are only its bottom 5px, the other
+   10px being the room a failing tooth grows into, so the box's centre is 5px above
+   the line the eye actually sees. Hence the offset, which is arithmetic, not taste:
+
+       resting tooth's centre  = 15 - 5/2   = 12.5px down the row
+       an 11px legend line is 17px tall     = 8.5px half-height
+       margin-top              = 12.5 - 8.5 = 4px
+
+   Change a tooth height and this re-solves; it is not a nudge to re-eyeball. */
+/* ⭐ THE VERDICT MAY NEVER WEDGE THE TEETH. `flex: 0 0 auto` + nowrap let it claim
+   its whole max-content width, so a storm ("61 down · <61 names>") squeezed
+   `.spinegroups` toward zero — teeth crushed into ~470px ON TOP of their own labels,
+   and the text still ran off the right edge of the SCREEN, clipped mid-word (measured
+   at 61/61, 2026-08-23). This is the structural half of the fix and it holds whatever
+   the text says: shrinkable, wrapping, and bounded to a third of the row so the teeth
+   keep two thirds no matter what. The wording half lives in paintSpineVerdict. */
+.spineverdict { flex: 0 1 auto; align-self: flex-start; margin-top: 4px;
+                min-width: 0; max-width: 33%;
+                font-family: var(--legend); font-weight: 600;
                 font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
-                color: var(--dim); white-space: nowrap; }
+                color: var(--dim); white-space: normal; text-align: right;
+                line-height: 1.5; }
 .spineverdict.bad { color: var(--alarm); }
 .home .spine > .age { display: block; margin-top: 8px; }
 
@@ -758,6 +778,19 @@ body { overscroll-behavior-y: contain; }
 .wrow.queued .ciname { display: none; }
 
 /* ── the deck: attention, waiting on you, expected load ───────────────────── */
+/* The dynamic pair. Each pane already hides itself when it has no rows, so flex
+   gives all three states with no JS at all: both hidden -> the row collapses, one
+   hidden -> the other takes the full width, neither -> 50/50. `flex: 1 1 0` (not
+   `auto`) is what makes the shared case an even split rather than a content-width
+   one — the two lists are sparse and would otherwise sit at wildly different widths.
+
+   :has() is doing real work here: without it the empty row still spends the column's
+   12px gap. Chromium 151 on the wall supports it; a browser that does not degrades to
+   that one stray gap, which is why this is a selector and not a JS class toggle. */
+.panerow { display: flex; gap: 12px; align-items: flex-start; }
+.panerow:not(:has(> .pane:not(.hidden))) { display: none; }
+.panerow > .pane { flex: 1 1 0; }
+
 .pane { display: flex; flex-direction: column; padding: 14px 22px 16px; min-width: 0; }
 .pane .jobrow { padding: var(--rowpad) 0; }
 
@@ -777,8 +810,6 @@ body { overscroll-behavior-y: contain; }
 .minerow.warn .minewhat, .minerow.warn .minenote { color: var(--warn); }
 
 /* The press button lives with the things that wait on a decision, not in the band. */
-.controls { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
-.controls .facts { margin: 0; }
 
 /* ── the shelf: standing facts, one line each ─────────────────────────────────
    A healthy subsystem is ONE LINE — name, reading, age, always present. That is
@@ -805,6 +836,17 @@ body { overscroll-behavior-y: contain; }
            text-overflow: ellipsis; }
 .chipnote { font-family: var(--mono); font-size: 11px; color: var(--dim);
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ⭐ The shelf's ONE control (update everything). There is no colour affordance and
+   there must not be one — hue is severity on this panel, so a tappable tile that
+   coloured itself would read as a fault. The tile says what a tap does in its note
+   line instead, and `:active` answers the finger. Armed borrows the alarm hairline
+   the old button used, which is the one moment this tile IS asking for attention. */
+.chip.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.chip.tap:active .chipval { color: var(--ink); }
+.chip.tap:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.chip.armed { box-shadow: inset 0 0 0 1px var(--alarm); }
+.chip.armed .chipval { color: var(--ink); }
+
 .chip.warn { box-shadow: inset 0 0 0 1px var(--warn); }
 .chip.warn .chipname, .chip.warn .chipval { color: var(--warn); }
 .chip.bad { flex-grow: 3.2; background: var(--panel);

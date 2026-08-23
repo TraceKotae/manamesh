@@ -10,15 +10,38 @@ gapped and named by group) are a FIXED instrument — one size, always the first
 on the page. An earlier pass had the band contract when work appeared, which made the
 panel's most-read element positionally dynamic: worse than the space it saved.
 
+Both were tightened 2026-08-22: the nine rings now FILL the width the clock leaves them
+(exact arithmetic on `--dialsize` in `app.css`, so changing a gap re-solves the row
+instead of re-opening the 111px of dead air that read as a left-aligned mistake from the
+sofa), the minute bar is back in the clock's corner rather than ruling the band's full
+width, and the spine's verdict sits level with its teeth instead of on its group labels'
+baseline. All three are cosmetic; none of them moves what the band MEANS.
+
 Below them the page is a COLUMN read top-down, ordered by what the first look wants:
 
 | # | section | what earns it |
 | --- | --- | --- |
 | 1 | **attention** | wrong, and nobody is on it. The row that earns the section is `feeds` — hoststats' own `degraded` notes: without it a dead collector empties the zone below and the board goes blind while looking calm. Storage faults land here too. |
 | 2 | **in flight** | the press band (below), then one lane per running thing — pipelines as stations, everything else as a bar or a bare row. Absent when nothing runs. |
-| 3 | **what stands** | the shelf: one chip per subsystem — estate · forge · press · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. |
-| 4 | **waiting on you** | in-flight where the ESTATE is not the bottleneck — Daniel is. Open MRs; a red press. The press BUTTON lives here, because it is an action rather than an instrument. |
+| 3 | **what stands** | the shelf: one chip per subsystem — estate · forge · **update everything** · backups · cleanup · pi builder · network. Healthy is ONE LINE; a subsystem in trouble grows in place and brings its detail with it. Directly under the zone at Daniel's ask, not at the foot: it is the resting-state twin of what is running. The update chip is also the estate's ONE CONTROL — see below. |
+| 4 | **waiting on you** | in-flight where the ESTATE is not the bottleneck — Daniel is: open MRs. It held the press button and a red-press row until 2026-08-23; both moved to the shelf's update chip, because this pane HIDES when it is empty and an action that disappears is an action you cannot find. |
 | 5 | **expected load** | not "upcoming timers" — upcoming COST: what will land on a box in the next hour and take something from it. |
+
+**Zones 4 and 5 share one row** (2026-08-23): both hide themselves when empty, so flex
+gives three states for nothing — gone when neither has content, one pane full-width when
+only one does, 50/50 when both do. Rank survives as POSITION rather than stacking, waiting
+on you at the left. The rule that falls out of it, and the reason the update control moved:
+**nothing permanent may live in a pane that disappears.**
+
+⭐ **update everything** is the shelf's one interactive chip, and the only control on the
+page. Two-tap to fire (arm 5 s, then run), `tap:false` while a run is live because the
+press band above is that run's narration, and it ages out loud: **yellow at 7 days, red at
+14** since the last run, read from `/var/lib/manamesh-update/state.json`, which survives
+deploys and reboots. Nothing pages on that ageing — days behind is the accepted state
+(ADR-0073) — it is the wall saying how many. A red verdict shows here too, with the run's
+own reason, and `.chip.bad` grows the tile in place the way any hurting subsystem does.
+There is no colour affordance for tappability, because hue is severity on this panel: the
+chip says `tap twice to run` in its note line instead.
 
 The wall is a TOUCHSCREEN, so anything past the 1080 fold is one swipe away. **Nothing
 folds, nothing sheds, nothing is counted-and-dropped.** That replaces a height budget
@@ -29,9 +52,9 @@ mechanism; capping was the bug.
 
 The three framed pages share `.band`, `.panel`, `.now`, `.minute` and `.spine` with this
 one, so **every home-only override in `app.css` is scoped `.home`** (index.html's body
-carries it). New class names unique to the column carry no prefix. Hand-rolled static page
-in the ADR-0058 games moldHand-rolled static page
-in the ADR-0058 games mold — vanilla JS, no build step, no upstream, no update lane
+carries it). New class names unique to the column carry no prefix.
+
+Hand-rolled static page in the ADR-0058 games mold — vanilla JS, no build step, no update lane
 (`site/` is the whole UI). Job curation (labels + what counts as plumbing) lives in
 `site/app.js` on purpose: tweaks ride the ETag self-reload to the wall, never a host
 switch. That has paid off twice — the Kestra feed and then the CI feed each landed
@@ -316,6 +339,23 @@ tracks**, because the press is not one walk:
    a pipe would claim an order they do not have. (nixci belongs here and is absent: it
    converges on its own `:14/:15` timer and publishes no per-run state, so the row would
    have to be invented.)
+
+**The verdict scales with the count, and can never wedge the teeth.** Naming every down
+check was right for the two or three this estate usually loses and catastrophic at scale:
+at 61/61 the names were 61 nowrap words in a `flex: 0 0 auto` span, so the teeth were
+crushed into ~470px on top of their own labels and the text still ran off the right edge
+of the screen (measured during Daniel's msa2 reboot rounds, 2026-08-23). Both halves are
+fixed, and the structural one holds whatever the wording later becomes:
+
+| down | the verdict reads |
+| --- | --- |
+| 0 | `61 checks · all green` |
+| ≤ 4 | `3 down · nightly, forge-gate-manamesh, forge-gate-wallpi` — at three metres a red tooth is not identifiable, so few enough to name get named |
+| one group | `5 down · all in deploy` — the count is already in "5 down" |
+| many | `61 down · services 36 · hosts 7 · deploy 5 · +5 more` — the teeth and their reddened labels already say WHICH; what a human needs then is the shape, biggest corner first |
+
+`.spineverdict` is shrinkable, wrapping and capped at a third of the row, so the teeth
+keep two thirds no matter what any future wording does.
 
 Two behaviours that both exist to stop the wall lying, and both are BOUNDED:
 

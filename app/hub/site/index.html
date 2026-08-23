@@ -82,12 +82,16 @@
          ⭐ LAN is a ring because a 1 Gbit/s wire is a STATIC, REAL ceiling — unlike
          the WAN pair, whose ceiling is a speedtest that can go stale under it.
 
-         The minute bar leaves the clock's corner and becomes the band's foot rule:
-         it is the panel's only always-moving part and therefore its proof of life,
-         which is worth the full width. -->
+         The minute bar sits in the clock's corner, as wide as the clock and no
+         wider. It was the band's full-width foot rule for a day (the argument: the
+         only always-moving part deserves the presence) — but a 1744px rule under
+         nine rings reads as a divider under the whole instrument, and it cost the
+         band a row it did not need. Proof of life does not need the full width;
+         it needs to be where the eye already is, which is the clock. -->
     <header class="band">
       <div class="now">
         <div class="clock" id="clock">--:--</div>
+        <div class="minute" aria-hidden="true"><i id="minute-fill"></i></div>
         <div class="date" id="date">&nbsp;</div>
       </div>
 
@@ -110,9 +114,6 @@
            producer is [[hub-host-vitals]], and the bar lands in the same change as
            the numbers it draws — a strip showing the wrong quantity would be worse
            than an absent one. -->
-      <div class="bandfoot">
-        <div class="minute" aria-hidden="true"><i id="minute-fill"></i></div>
-      </div>
     </header>
 
     <!-- ═══ the spine — one tooth per Gatus check, gapped and named by group ═══
@@ -204,33 +205,36 @@
          read together. Detail behind these belongs on the status page, not here. -->
     <footer class="shelf" id="shelf"></footer>
 
-    <!-- ═══ waiting on you ════════════════════════════════════════════════════
-         In-flight where the ESTATE is not the bottleneck — you are. Open MRs are
-         work that is not finished; a red press is a decision waiting. Above the
-         schedule, because a thing already started outranks a thing merely due. -->
+    <!-- ═══ the dynamic pair — waiting on you · expected load ══════════════════
+         Both panes hide themselves when empty, so this row gives three states for
+         free: gone when neither has anything, one pane at full width when only one
+         does, 50/50 when both do (Daniel, 2026-08-23 — both were sparse across
+         1744px and the column was longer than it needed to be).
+
+         ⭐ NOTHING PERMANENT MAY LIVE IN HERE. That is the point of the row: these
+         two vanish, so anything that must always be reachable — the update control
+         above all — belongs in the shelf, which never does. The press button used to
+         sit in `waiting on you` and inherited its disappearing act: with no open MR
+         and a green press there was no way to update from the wall at all.
+
+         Rank is kept by POSITION rather than by stacking: waiting on you is left,
+         because a decision you owe outranks a cost merely due. -->
+    <div class="panerow">
+    <!-- In-flight where the ESTATE is not the bottleneck — you are. Open MRs are
+         work that is not finished. -->
     <section class="pane hidden" id="pane-mine">
       <h2 class="legend">waiting on you <span class="count" id="mine-count"></span></h2>
       <div class="minelist" id="minelist"></div>
-      <!-- The update press ([[update-one-press]] MR 3). An ACTION, not an instrument,
-           so it sits with the other things that wait on a decision rather than in the
-           band. Two-tap on purpose: it stops every pod and reboots the estate. The
-           POST goes through nginx's second write route and the bearer never reaches
-           the browser. Hidden while a run is in flight — the press band above IS the
-           running state. -->
-      <div class="controls">
-        <button class="press" type="button" id="update-press">press update</button>
-        <p class="facts" id="update-note">&nbsp;</p>
-      </div>
     </section>
 
-    <!-- ═══ expected load ═════════════════════════════════════════════════════
-         Not "upcoming timers" — upcoming COST. What will land on a box in the next
+    <!-- Not "upcoming timers" — upcoming COST. What will land on a box in the next
          hour and take something from it, so a heavy job about to start is visible
          before it is the reason everything feels slow. -->
     <section class="pane hidden" id="pane-next">
       <h2 class="legend">expected load <span class="count" id="next-window"></span></h2>
       <div class="joblist" id="nextlist"></div>
     </section>
+    </div>
 
     <!-- The build marker, and it belongs INSIDE the panel — `.shell` is a flex row, so
          a <p> left as a sibling of `.panel` became a full-height COLUMN down the right
