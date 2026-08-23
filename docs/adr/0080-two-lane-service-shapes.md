@@ -2,9 +2,17 @@
 
 - Status: Accepted — decided by Daniel 2026-08-22 after a four-lane research round
   (nspawn reality, podman/quadlet, alternative shapes, per-service nix-path audit;
-  findings of record below). **Spike-gated**: no service migrates before
-  [[nspawn-first-container]] delivers its five proofs; a failed spike flips this ADR
-  to Rejected-by-evidence and ADR-0075 stands unchanged. gitlab stays omnibus
+  findings of record below). **Spike delivered 2026-08-23**: dndlog runs as the
+  first lane-1 container and all five proofs hold with measured receipts
+  ([[nspawn-first-container]] Log — identity carried over without re-enrollment
+  and the netbird-inside-nspawn pair works; cost ≈ +10 MiB closure / +1 s eval;
+  rollback = boot-into-previous-generation, ~76 s measured). Two operational facts
+  the spike added to the record: the FIRST container on a host feeds dhcpcd's
+  config via `boot.enableContainers` (so that one landing must never live-switch
+  remotely — reboot-lane it; later containers are ordinary landings), and lane-1
+  nginx reads the wildcard cert via the acme `group = "nginx"` pattern (static
+  uid/gid 60 on both sides of the container boundary). The migration lane is OPEN;
+  tts is the designated second migration. gitlab stays omnibus
   `pullImage` (Daniel, same session — the omnibus package's upgrade machinery and
   support story are worth more than lane-1 uniformity there).
 - Date: 2026-08-22

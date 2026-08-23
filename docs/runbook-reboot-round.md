@@ -37,15 +37,27 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
 > live timer, which is the authority here: `OnCalendar=00..02,06..23:00/5:00 UTC`.
 
 1. **Stop all pods on msa2** — frees nas's NFS hard mount (nas's shutdown otherwise hangs
-   while msa2 holds it — the reaper-mission ordering lesson):
-   `ssh root@msa2 'systemctl stop "manamesh-pod-*"'`
-2. **Reboot kopia** (independent): `ssh root@kopia systemctl reboot` — wait for ssh back.
-3. **Reboot nas**: `ssh root@nas systemctl reboot` — wait for ssh back and
+   while msa2 holds it — the reaper-mission ordering lesson). Both service dialects
+   (ADR-0080 rule 4): `ssh root@msa2 'systemctl stop "manamesh-pod-*" "container@*"'`
+   — keep `manamesh-pod-hub`/`-ntfy` up if there's a gap before msa2's own reboot and
+   you want the wall/pager alive for it. **This step binds EVERY deliberate nas
+   reboot, not only full rounds** (CLAUDE.md lesson, measured 2026-08-23: a nas
+   reboot under running pods froze tank-backed I/O for the outage — hard-mount
+   semantics red nothing only because the window stayed short).
+2. **`sync` on msa2** — with pods stopped it completes in milliseconds; skipping the
+   pod-stop+sync pair cost a measured ~8.5-min dark window on 2026-08-23 (the 30 s
+   shutdown sync TIMED OUT, then ~4.5 min of unjournaled per-unmount flushing).
+   Prepared, an msa2 reboot measures **76–92 s dark**; still budget watchers at
+   ~12 min — the unprepared worst case is real and ends at the 10-min hardware
+   watchdog.
+3. **Reboot kopia** (independent): `ssh root@kopia 'sync; systemctl reboot'` — wait
+   for ssh back.
+4. **Reboot nas**: `ssh root@nas 'sync; systemctl reboot'` — wait for ssh back and
    `zpool list tank` healthy. Storage must be up **before** msa2 boots.
-4. **Reboot msa2**: `ssh root@msa2 systemctl reboot` — pods start on boot with `/tank`
+5. **Reboot msa2**: `ssh root@msa2 systemctl reboot` — pods start on boot with `/tank`
    available. (If msa2 ever boots while nas is down, tank-backed pods strand with partial
    stacks: remedy = `ls /tank` to re-trigger the automount, then restart the affected pods.)
-5. **Verify** (merged ≠ landed): on each host the next loop tick logs
+6. **Verify** (merged ≠ landed): on each host the next loop tick logs
    `rebooted into staged <sha> — finalizing` then `switched to <sha> and healthy`;
    `deploy` group 3× green; `reboot_*` shows the resolving green; spot-check services
    from a client peer (never a hairpin curl from msa2 itself).

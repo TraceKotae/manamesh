@@ -161,6 +161,13 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   config remotely, read `switch-to-configuration dry-activate`'s would-restart
   list; dhcpcd or udevd there means redesign (one subnet's NAT is an iptables
   rule, not a networking.nat flip) or reboot-lane the change.
+- **Storage reboots only under stopped consumers.** msa2's tank-backed pods hold
+  nas's `/tank` as an NFS **hard** mount: rebooting nas under running pods freezes
+  their I/O for the whole outage (a longer one strands them with partial stacks),
+  and nothing reds while the window stays short — green-after is luck, not proof.
+  The runbook order (stop msa2's pods → storage boxes → msa2) binds EVERY
+  deliberate nas reboot, not only full rounds (measured 2026-08-23: an
+  out-of-order debt reboot froze tank I/O ~83 s; caught by Daniel, not a pager).
 - **A declared watcher row and its pusher run on three clocks: the merge, the
   watcher's config reload, and the first push.** A verdict pushed into the gap
   between merge and reload vanishes *successfully* — fail-open pushers swallow the

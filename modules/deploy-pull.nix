@@ -412,6 +412,15 @@ in {
         reboot ladder (points 5.6–5.8) activates it. Single source of truth: the
         press job (hosts/msa2/update-press.nix) reads this same option, so the
         writer and the reader cannot drift apart.
+
+        Hand-landing caution, measured 2026-08-23 (the nspawn spike rode this
+        marker to dodge a dhcpcd restart): the stage test is
+        `/run/booted-system != new build` — NOT "did this host's config change" —
+        so a marker landing stages EVERY host that has live-switched anything
+        since its last reboot. nas/kopia collected real reboot debt from a landing
+        that changed nothing for them (cleared by a deliberate round). Expect
+        fleet-wide staging when hand-using the marker; the debt is honest (their
+        booted system genuinely differs) but somebody has to reboot it away.
       '';
     };
 

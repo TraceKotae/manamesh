@@ -3,8 +3,8 @@
 # container. Inside ONE netns live three ordinary systemd units — nginx (serves
 # /var/lib/sites/dndlog READ-ONLY; the recording pipeline's publish job writes it, so
 # content updates never touch this container), the NetBird client (the SAME mesh peer
-# `dndlog` the docker pod carried — identity seeded from the pod's nb-state volume by
-# the one-time migrate unit below), and resolved (netbird needs it; also the fix for
+# `dndlog` the docker pod carried — identity was seeded once from the pod's nb-state
+# volume at the migration), and resolved (netbird needs it; also the fix for
 # nspawn's host-resolv.conf-is-garbage gotcha). Inbound stays acc_dndlog ->
 # scar_dndlog:443 (netbird/policies.tf) — the ACL is the boundary, unchanged.
 #
@@ -195,27 +195,10 @@
     '';
   };
 
-  # ONE-TIME migration shim ([[nspawn-first-container]] proof 1): seed the container's
-  # netbird identity from the retired docker pod's nb-state volume, so the peer (and
-  # its mesh IP — which netbird/dns.tf's A-record and the Gatus probe resolve through)
-  # survives the runtime move with NO re-enrollment. The docker volume's 0.77 profile
-  # layout maps onto the module client's single-config layout as default.json ->
-  # config.json; state.json is runtime state and deliberately NOT copied. Inert once
-  # config.json exists (or once the volume is gone) — REMOVE when the task closes.
-  systemd.services.dndlog-nb-migrate = {
-    description = "one-time: seed dndlog container netbird identity from the docker pod volume";
-    before = [ "container@dndlog.service" ];
-    wantedBy = [ "container@dndlog.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/dndlog/var/lib/netbird-dndlog/config.json"
-      "/var/lib/docker/volumes/manamesh-dndlog_nb-state/_data/default.json"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      install -D -m 0600 \
-        /var/lib/docker/volumes/manamesh-dndlog_nb-state/_data/default.json \
-        /var/lib/nixos-containers/dndlog/var/lib/netbird-dndlog/config.json
-      echo "seeded netbird identity from manamesh-dndlog_nb-state"
-    '';
-  };
+  # The one-time migration shim (seeded config.json from the pod volume's
+  # default.json) did its job on 2026-08-22 and was removed with the task's close;
+  # the volume is gone too. The identity's live home is
+  # /var/lib/nixos-containers/dndlog/var/lib/netbird-dndlog/config.json — if that
+  # is ever lost, the fallback is a fresh enrollment (new one-off key in
+  # netbird/setup-keys.tf; the A-record follows the new peer via tofu).
 }
