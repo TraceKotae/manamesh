@@ -546,6 +546,48 @@ panel is the product; that is the one thing here that needs `font-src 'self'` in
 CSP — **without it `default-src 'none'` silently drops all five back to DejaVu**
 (verified in both directions). Dark only, on purpose: no light variant to keep honest.
 
+### checking a change (`tools/check.py`)
+
+`preview.py` serves the page and you LOOK at it. `check.py` drives the same server and
+MEASURES it, because the two failures that reached the wall on 2026-08-23 were both
+invisible to a screenshot of a healthy estate — geometry, not data:
+
+```sh
+python3 app/hub/tools/check.py --fixtures /tmp/fx           # every scenario
+python3 app/hub/tools/check.py --fixtures /tmp/fx --scenario storm
+```
+
+It asserts what the head is FOR, at every scenario: the teeth keep two thirds of the
+spine row, the verdict stays inside its plate and level with the greens, the spine stays
+a strip rather than becoming a paragraph, the minute rule is clock-wide, the nine rings
+share one row and fill it (dead air bounded — a changed gap that nobody re-solved shows
+up here, not on the wall), the pane row's three states hold, and the update tile's
+two-tap arms and fires **without dropping the tile's severity** — the regression that
+made it shrink under the finger. Exit 0 or 1, with the measured numbers printed.
+
+⭐ **Both halves of a guard need their own check.** The storm was fixed twice over — the
+verdict's wording stopped listing 61 names, AND `.spineverdict` was bounded so no wording
+can wedge the teeth. Removing the CSS guard alone changed nothing measurable, because the
+wording keeps the text short; a suite watching only the teeth would have missed either
+half regressing on its own. Hence the plate-height assertion beside the teeth one. Proven
+by forcing both: wording-only → the plate becomes a 201px paragraph; wording + guard →
+teeth at 0% of their row and the verdict extending 3462px past its plate, which is the
+original failure, reproduced numerically.
+
+⭐ **Two ways to read a rendered page, and they are not rivals.** `geom-check.py` and
+`glide-probe.py` drive Chrome over **CDP**: arbitrary JS in a live page, CSP irrelevant,
+and the only way to reach a property that needs one standing page sampled over time (the
+glide). They cost a `websocket-client` dependency through a nix shell. `check.py` is the
+dependency-free half: `--dump-dom` against a page the harness serves itself, with the
+probe delivered as an external script beside an in-memory copy of `index.html` (the pod
+sends `script-src 'self'`, so an inline one is dropped; nothing is written into `site/`).
+It sweeps many scenarios and is the half aimed at CI, where every dependency is a cost on
+nixci's serial slots. **`geom-check.py` asserts the page's outer frame; `check.py` asserts
+the head's inner shape — run both.**
+
+Running it in CI is queued and deliberately not done: [[hub-render-gate]] weighs a
+headless chromium on nixci's serial slots against the class it would close.
+
 ### previewing a change (`tools/preview.py`)
 
 This page has now shipped visibly broken to the wall twice for the same reason — the
@@ -563,6 +605,13 @@ result/bin/chromium --headless --disable-gpu --no-sandbox --hide-scrollbars \
   --window-size=1920,1080 --virtual-time-budget=5000 --enable-logging=stderr \
   --log-level=0 --screenshot=shot.png http://127.0.0.1:8099/
 ```
+
+Four scenarios exist to produce STATES THAT BREAK LAYOUT rather than states that look
+interesting: `storm` (61/61 red — the shape a reboot round puts on the wall, and the one
+that broke the spine on 2026-08-23; note `stress` reddens three probes and never came
+near it), `stormgroup` (one group entirely down), `updatestale` / `updateoverdue` (the
+update tile eight and fifteen days old, its yellow and red ageing). They are what
+`check.py` below asserts against.
 
 `--scenario list` shows the rest (`idle` — no zone at all; `gate` — gate cells
 mid-check with a queued MR pipeline; `ci` — an image build's stage pipe with no

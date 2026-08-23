@@ -318,6 +318,58 @@ def scenario_stress(fx):
     return fx
 
 
+def _redden(fx, n, group=None):
+    """Turn N probes red, group by group — the way an outage actually lands (a host
+    dies and takes its whole group with it), never scattered at random."""
+    eps = [e for e in fx.get("estate", [])
+           if group is None or (e.get("group") or "") == group]
+    eps.sort(key=lambda e: ((e.get("group") or ""), (e.get("name") or "")))
+    for e in eps[:n]:
+        for r in e.get("results") or []:
+            r["success"] = False
+    return fx
+
+
+def scenario_storm(fx):
+    """EVERY probe red (61/61) — a reboot round's shape, and the state that BROKE
+    the spine on 2026-08-23: the verdict named all 61 checks in a nowrap span that
+    could not shrink, so the teeth were crushed into a third of their row and drawn
+    over their own labels while the text ran off the edge of the screen. `stress`
+    reddens three probes and never came near it."""
+    return _redden(fx, len(fx.get("estate", [])))
+
+
+def scenario_stormgroup(fx):
+    """One group down entirely — a single host dying, and the verdict's `all in
+    <group>` branch, which exists so the count is not printed twice."""
+    return _redden(fx, 10_000, group="deploy")
+
+
+def _age_press(fx, days):
+    """Move the last update run back N days, green, with no unit active — so the
+    tile's ageing is what is under test rather than a verdict or a live run."""
+    when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - days * 86400))
+    host = fx["host"]
+    host["update_press"] = {"started": when, "updated": when, "point": None,
+                            "points": (host.get("update_press") or {}).get("points"),
+                            "verdict": "green", "detail": "", "mr": None}
+    units = host.setdefault("units", {})
+    units["update_press"] = "inactive"
+    units["update_press_resume"] = "inactive"
+    return fx
+
+
+def scenario_updatestale(fx):
+    """The update press eight days old: the shelf tile's YELLOW ageing branch."""
+    return _age_press(fx, 8)
+
+
+def scenario_updateoverdue(fx):
+    """The update press fifteen days old: the RED one. Nothing pages on this —
+    days behind is the accepted state (ADR-0073) — it is the wall saying how many."""
+    return _age_press(fx, 15)
+
+
 def scenario_idle(fx):
     """The resting state this panel is designed around: nothing wrong, nothing
     on — and since the rebuild, NO ZONE AT ALL. The ledger holds the facts."""
@@ -465,7 +517,10 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "landed": scenario_landed, "waiting": scenario_waiting,
              "recording": scenario_recording, "gc": scenario_gc,
-             "bots": scenario_bots, "done": scenario_done}
+             "bots": scenario_bots, "done": scenario_done,
+             "storm": scenario_storm, "stormgroup": scenario_stormgroup,
+             "updatestale": scenario_updatestale,
+             "updateoverdue": scenario_updateoverdue}
 
 
 # ---------------------------------------------------------------- server
