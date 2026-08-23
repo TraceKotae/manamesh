@@ -176,14 +176,17 @@ list by how badly a thing rots, not by how easy its body is to migrate.**
 The two pins that are not one service's problem but the estate's. Highest leverage on the
 list.
 
-- [ ] **netbird sidecar** — `netbirdio/netbird:0.77.0`, **27** copies in `app/*/compose.yaml`,
+- [ ] **netbird sidecar** — `netbirdio/netbird:0.77.0`, **26** copies in `app/*/compose.yaml`
+      (27 until vault's lane-1 migration, 2026-08-23 — every lane-1 service takes one copy
+      off this line permanently, because its mesh client is a nixpkgs unit, not an image),
       last touched 2026-08-17. Behind: upstream **0.77.1** (2026-08-21). The **host** agent
       moves every press while the sidecar does not, so agent-vs-sidecar skew is now
       *structural*, not accidental. The fix is already decided — one shared `pullImage` drv
       consumed by every pod's `images` (Daniel, 2026-08-18, recorded in
-      [[service-shape-migrate-rest]]); until it lands a fleet bump is a 27-file edit.
-      *Check:* land the shared drv, or bump 27 lines.
-- [ ] **`nginx:alpine`** — the TLS edge, **15** copies in `app/*/compose.yaml`, last touched
+      [[service-shape-migrate-rest]]); until it lands a fleet bump is a 26-file edit.
+      *Check:* land the shared drv, or bump 26 lines.
+- [ ] **`nginx:alpine`** — the TLS edge, **14** copies in `app/*/compose.yaml` (15 until
+      vault's lane-1 migration, 2026-08-23), last touched
       2026-07-20. Behind: tag re-pushed 2026-08-20, our digest is **not** the current one.
       A floating tag frozen by digest carries no version number, so "behind" is invisible
       without resolving the tag. *Check:* re-resolve and bump, ideally in the same sweep as

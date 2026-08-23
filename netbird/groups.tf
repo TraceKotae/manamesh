@@ -655,11 +655,11 @@ resource "netbird_group" "scar_claude" { # Claude AI-service pod (Phase 8 item 2
   name = "scar_claude"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "scar_dndlog" { # dndlog pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/dndlog RO (player-facing campaign Quartz sites + landing)
+resource "netbird_group" "scar_dndlog" { # dndlog lane-1 container (Phase 8 item 2, P4; ADR-0080) — nginx terminates the wildcard on :443, serves /var/lib/sites/dndlog RO (player-facing campaign Quartz sites + landing)
   name = "scar_dndlog"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "scar_vault" { # vault pod (Phase 8 item 2, P4) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)
+resource "netbird_group" "scar_vault" { # vault lane-1 container (Phase 8 item 2, P4; ADR-0080) — nginx terminates the wildcard on :443, serves /var/lib/sites/vault RO (Daniel-private: dm-vault + meetings)
   name = "scar_vault"
   lifecycle { create_before_destroy = true }
 }

@@ -128,7 +128,7 @@ finalize:
 # unskipped) triggers this; vault/** edits by hand land the same way. Builds
 # the repo's vault/ with a fresh Quartz v4.5.2 clone and writes it STRAIGHT
 # into the served webroot (/var/lib/sites/$SITE/$SLUG/ — the pipeline lane's
-# rw mount; the dndlog/vault pods serve it RO, so publishing restarts
+# rw mount; the dndlog/vault containers serve it RO, so publishing restarts
 # NOTHING). Per-repo theming: the repo's own quartz.config.ts /
 # quartz.layout.ts / quartz-plugins/ overlay the clone when present (meetings
 # has none — stock config + a title from CAMPAIGN); the pipeline OWNS

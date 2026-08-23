@@ -14,7 +14,7 @@ serialization note; the edgewalk lane since 2026-07-15):
 - **`manamesh-pipeline` lane** (`tags: [pipeline]`, `run_untagged = false` so it can never steal build
   jobs, 72h max timeout): runs the recording pipeline's jobs (`ci/recording-pipeline.yml`) — these
   reach whisper/claude by docker-DNS alias on `manamesh-ci` and mount **`/var/lib/sites` rw** (the
-  publish path; the dndlog/vault pods serve the same trees RO).
+  publish path; the dndlog/vault containers serve the same trees RO).
 - **`edgewalk-ci` lane** (`tags: [edgewalk]`, PROJECT-scoped to edgewalk/edgewalk + locked,
   `run_untagged = false`, runner id 3): the edgewalk game's flake jobs on a **persistent `/nix`**
   (named volume `edgewalk-nix` — the ~2.5GB toolchain closure pulls once, not per job; edgewalk #491

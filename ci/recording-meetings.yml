@@ -77,7 +77,7 @@ land-enqueue:
     - python -m app.cli land-enqueue
 
 # publish — MAIN-branch job: the agent's vault/** push triggers it (nothing
-# restarts; the vault pod serves /var/lib/sites RO). Same build as the split
+# restarts; the vault container serves /var/lib/sites RO). Same build as the split
 # ci/recording-publish.yml: the repo's own quartz.config.ts / quartz.layout.ts /
 # quartz-plugins/ overlay a fresh Quartz clone (meeting-minutes has none — stock
 # config + a title from CAMPAIGN); the pipeline OWNS baseUrl by sed.

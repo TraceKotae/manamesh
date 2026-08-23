@@ -16,7 +16,7 @@
 #     CAMPAIGN: avernus        # page-title fallback when the repo has no quartz.config.ts
 #
 # The agent's (or a player's) push to main touching `vault/**` triggers this; nothing
-# restarts (the dndlog/vault pods serve /var/lib/sites RO). Identical build to the old
+# restarts (the dndlog/vault containers serve /var/lib/sites RO). Identical build to the old
 # ci/recording-pipeline.yml publish job: the repo's own quartz.config.ts /
 # quartz.layout.ts / quartz-plugins/ overlay the fresh Quartz clone; the pipeline OWNS
 # `baseUrl` by sed (repo configs carry tailscale-era hardcodes). Repo plugins are

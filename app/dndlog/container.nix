@@ -8,14 +8,19 @@
 # nspawn's host-resolv.conf-is-garbage gotcha). Inbound stays acc_dndlog ->
 # scar_dndlog:443 (netbird/policies.tf) — the ACL is the boundary, unchanged.
 #
-# Lane-1 mold notes (first user — [[nspawn-first-container]] holds the proofs; tts is
-# the designated second migration and the mold extraction happens THERE, not here):
+# Lane-1 mold notes ([[nspawn-first-container]] holds the proofs; the mold was
+# EXTRACTED at the second member, vault — ADR-0080 amended 2026-08-23):
 #   * veth 172.31.255.0/24 — TOP of ADR-0063's 172.16/12 so docker's pool allocator
 #     (grows from 172.16.0.0 upward, /24 at a time) can't collide, and container-egress's
 #     MANAMESH-LAN fence (keyed on source 172.16/12, hooked via DOCKER-USER which docker
 #     jumps ALL forwarded traffic through) covers this container with no new rules.
 #     Egress exists for the NetBird control plane/relays; the fence denying LAN is
 #     re-proven from inside the container as part of the spike.
+#   * the egress rules themselves are NOT in this file any more. They were a per-service
+#     unit here until vault's migration showed what a second copy does: the chain name
+#     carried no service, so member two's `-F` wiped member one's MASQUERADE on every
+#     start. hosts/msa2/container-nat.nix now owns one unit for all members and this
+#     file declares only its own /24.
 #   * container name <= 11 chars (veth IFNAMSIZ) — "dndlog" fits.
 #   * the FIRST lane-1 container on a host flips boot.enableContainers, which adds
 #     ve-*/vb-* to dhcpcd's deny list — a dhcpcd.conf change, so a LIVE switch would
@@ -117,66 +122,10 @@
     };
   };
 
-  # Egress NAT for the veth — the netbird control plane/relays and nothing the
-  # MANAMESH-LAN fence denies (see header). docker's MASQUERADE only covers its own
-  # bridge subnets, so the container's /24 needs its own — and it must NOT be
-  # `networking.nat`: that option's internalInterfaces feeds dhcpcd's config, and the
-  # 2026-08-22 landing measured what a live switch does then — dhcpcd restarts, its
-  # stop deletes enp3s0's address AND the default route, and msa2 sat dark ~75 min
-  # ([[nspawn-first-container]] Log). Same job, container-egress.nix's mold instead:
-  # idempotent own-chain rules in a oneshot unit, touching neither dhcpcd nor the
-  # firewall unit.
-  #
-  # dockerd sets ip_forward too, but lane 1 has no docker in it — the container's
-  # egress must not silently depend on another runtime's daemon flag.
-  boot.kernel.sysctl."net.ipv4.ip_forward" = true;
-
-  systemd.services.dndlog-container-nat = {
-    description = "veth egress for the dndlog container (own-chain NAT, never networking.nat)";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@dndlog.service" ];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-    };
-    path = [ pkgs.iptables ];
-    script = ''
-      set -eu
-
-      # nat: the veth /24 out the WAN NIC — rebuilt atomically, hooked exactly once
-      # (-C is the idempotence test; docker restarts don't flush built-in chains, so
-      # no partOf coupling is needed — unlike DOCKER-USER, POSTROUTING is ours to keep).
-      iptables -t nat -N MANAMESH-CTR-NAT 2>/dev/null || iptables -t nat -F MANAMESH-CTR-NAT
-      iptables -t nat -A MANAMESH-CTR-NAT -s 172.31.255.0/24 -o enp3s0 \
-        -m comment --comment "manamesh: dndlog container egress" -j MASQUERADE
-      iptables -t nat -C POSTROUTING -j MANAMESH-CTR-NAT 2>/dev/null \
-        || iptables -t nat -A POSTROUTING -j MANAMESH-CTR-NAT
-
-      # filter: explicit forward accepts for the veth. msa2's FORWARD policy is ACCEPT
-      # today (measured 2026-08-23), so these are insurance against a future docker
-      # flipping it to DROP — a quiet way for the peer to die. APPENDED (-A), never
-      # inserted: DOCKER-USER (the MANAMESH-LAN fence, ADR-0068) sits first in FORWARD
-      # and must keep denying this /24's reach into private space before anything here
-      # accepts (fence continuity is proof 2's extra leg).
-      iptables -N MANAMESH-CTR-FWD 2>/dev/null || iptables -F MANAMESH-CTR-FWD
-      iptables -A MANAMESH-CTR-FWD -i ve-dndlog \
-        -m comment --comment "manamesh: dndlog container egress" -j ACCEPT
-      iptables -A MANAMESH-CTR-FWD -o ve-dndlog -m conntrack --ctstate RELATED,ESTABLISHED \
-        -m comment --comment "manamesh: dndlog container return path" -j ACCEPT
-      iptables -C FORWARD -j MANAMESH-CTR-FWD 2>/dev/null \
-        || iptables -A FORWARD -j MANAMESH-CTR-FWD
-    '';
-    # Unhook on stop so a rollback generation without this unit leaves no orphaned
-    # rules — the container-egress honesty pattern.
-    preStop = ''
-      iptables -t nat -D POSTROUTING -j MANAMESH-CTR-NAT 2>/dev/null || true
-      iptables -t nat -F MANAMESH-CTR-NAT 2>/dev/null || true
-      iptables -t nat -X MANAMESH-CTR-NAT 2>/dev/null || true
-      iptables -D FORWARD -j MANAMESH-CTR-FWD 2>/dev/null || true
-      iptables -F MANAMESH-CTR-FWD 2>/dev/null || true
-      iptables -X MANAMESH-CTR-FWD 2>/dev/null || true
-    '';
-  };
+  # This service's whole claim on the shared egress unit — see hosts/msa2/container-nat.nix
+  # for why the rules live there and not here (and what the second member would have
+  # done to this one). The ip_forward sysctl moved with them.
+  manamesh.containerNat.members = [{ name = "dndlog"; subnet = "172.31.255.0/24"; }];
 
   # Reload the container's nginx when the wildcard renews in place (~day 60) — the
   # nextcloud-cert-reload pattern, lane-1 form: the acme renew service runs as the

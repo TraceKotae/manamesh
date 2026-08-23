@@ -19,7 +19,13 @@
   and MEASURES this ADR's "later containers are ordinary live-switch landings"
   claim — which is inferred, not measured — before tts has to depend on it.
   Ordering only: tts's designation as the first stateful + estate-code migration is
-  unchanged. gitlab stays omnibus
+  unchanged. **vault landed 2026-08-23** ([[service-shape-migrate-vault]]), and the mold
+  extraction it was picked for found one thing a single container could not show: the
+  veth-egress rules dndlog shipped as a *per-service* unit used a chain name with no
+  service in it, flushed on every start — so member two would have silently wiped member
+  one's MASQUERADE and dropped its peer off the mesh. The lane's egress is therefore ONE
+  unit per host (`hosts/msa2/container-nat.nix`) rendering a merged member list, with the
+  per-service file declaring only its own /24; see the hygiene rule below. gitlab stays omnibus
   `pullImage` (Daniel, same session — the omnibus package's upgrade machinery and
   support story are worth more than lane-1 uniformity there).
 - Date: 2026-08-22
@@ -157,7 +163,12 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
 - **Lane-1 hygiene, from the findings**: container names ≤ 11 chars; per-container
   `system.stateVersion`; resolved inside; `timeoutStartSec` sized per service;
   `nixpkgs.pkgs = pkgs;` always; veth egress NAT restricted to the netbird control
-  plane's needs, honoring ADR-0068's no-LAN posture.
+  plane's needs, honoring ADR-0068's no-LAN posture — and that NAT is **one shared unit
+  per host, never a per-service copy** (amended 2026-08-23 at the second migration; the
+  shared unit asserts subnet uniqueness, /12 containment, name length and that each
+  member names a real container, so the next lane-1 service cannot reintroduce the
+  collision). Veth /24s are allocated DOWNWARD from the top of ADR-0063's 172.16/12,
+  away from docker's upward-growing pool.
 - **Interim rule for [[service-shape-migrate-rest]]**: while the spike is open,
   image-migrate only services that are lane 2 in *both* worlds (sidecar drv,
   kestra, foundry, minecraft, ytqueue). Module-ready services hold — no image.nix
@@ -182,7 +193,7 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   while its docker image store lightens.
 - **~17 real migrations instead of ~17 image swaps**: one per session, stateful
   ones with kopia continuity at cutover, spread over months at one-in-flight pace.
-  vault is the designated second migration (the mold extraction, no new mechanism —
-  amended 2026-08-23); tts is third (first with real state + estate code:
+  vault was the second migration and is DONE (2026-08-23 — the mold extraction; it
+  needed no new mechanism and produced the shared egress unit above); tts is third (first with real state + estate code:
   portal as module, kokoro engine from the pin behind a thin OpenAI-compatible
   shim — its vendor engine image dies with it).

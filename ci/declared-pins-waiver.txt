@@ -32,7 +32,6 @@ app/ntfy/compose.yaml
 app/obsidianai/compose.yaml
 app/status/compose.yaml
 app/tts/compose.yaml
-app/vault/compose.yaml
 app/vaultwarden/compose.yaml
 app/whisper/compose.yaml
 app/ytqueue/compose.yaml

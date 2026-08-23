@@ -3,7 +3,9 @@
 {
   imports = [
     ./services.nix
+    ./container-nat.nix # ONE veth-egress unit for every lane-1 container — never a per-service copy (see its header)
     ../../app/dndlog/container.nix # FIRST lane-1 service (ADR-0080): nspawn container, no pod — [[nspawn-first-container]]
+    ../../app/vault/container.nix # SECOND lane-1 service: dndlog's twin, the static-site mold extracted — [[service-shape-migrate-vault]]
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)

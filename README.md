@@ -44,7 +44,7 @@ Every load-bearing choice — with its reasoning, alternatives, and consequences
 
 ## Services
 
-The bread-and-butter apps — **Nextcloud**, **ntfy**, and the `vault` static site — are plain pods on the pattern above; **`dndlog` is the first lane-1 service** — an nspawn NixOS container with its NetBird client inside, no image and no sidecar ([ADR-0080](docs/adr/0080-two-lane-service-shapes.md), spike delivered 2026-08-23; ~17 module-ready services follow at one-per-session pace). The rest have their own ADRs:
+The bread-and-butter apps — **Nextcloud** and **ntfy** — are plain pods on the pattern above; the two static sites **`dndlog` and `vault` are lane-1 services** — nspawn NixOS containers with their NetBird client inside, no image and no sidecar ([ADR-0080](docs/adr/0080-two-lane-service-shapes.md), spike delivered 2026-08-23, vault second on 2026-08-23; ~15 module-ready services follow at one-per-session pace). The rest have their own ADRs:
 
 - **GitLab** — also runs as **EE-Free** ([ADR-0032](docs/adr/0032-gitlab-ce-to-ee-migration.md)) and doubles as the in-house image-build + registry engine ([ADR-0017](docs/adr/0017-custom-image-build-and-gitlab-storage.md)).
 - **Matrix** — friends-only Synapse with federation off and Element Call routed to the estate's own SFU ([ADR-0029](docs/adr/0029-matrix-friends-only-comms.md)).

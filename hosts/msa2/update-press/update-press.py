@@ -1732,7 +1732,7 @@ def _self_test():
     # alone, and its cost is silent (live through 5.2→5.4, snapshotted mid-write).
     check("rule-4 cross-check: baked container is fine",
           missed_containers(["container@dndlog.service"],
-                            ["manamesh-pod-vault.service",
+                            ["manamesh-pod-nextcloud.service",
                              "container@dndlog.service"]), [])
     check("rule-4 cross-check: unbaked container refuses",
           missed_containers(["container@dndlog.service", "container@tts.service"],

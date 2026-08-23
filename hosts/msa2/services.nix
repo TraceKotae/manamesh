@@ -130,12 +130,12 @@
     "d /var/lib/craig/exporter 0750 33 33 -"
     # sites (Phase 8 item 2 / P1): built Quartz sites + landing pages, WRITTEN by
     # pipeline-lane CI jobs (run as root in their containers — the runner mounts this
-    # rw), SERVED read-only by the dndlog/vault pods' nginx as "other". 0755 root is
+    # rw), SERVED read-only by the dndlog/vault containers' nginx as "other". 0755 root is
     # therefore LOAD-BEARING both ways — never tighten it (the GitLab 0750-EACCES
     # lesson; tmpfiles re-asserts on every switch). Derived artifacts: backup-exempt.
     "d /var/lib/sites 0755 root root -"
     # Per-site webroots (Phase 8 item 2, P4): written by root-running pipeline-lane
-    # jobs (landing:render, publish), served RO by the dndlog/vault pods. 0755 root
+    # jobs (landing:render, publish), served RO by the dndlog/vault containers. 0755 root
     # like the parent — NEVER tighten (the GitLab 0750-EACCES lesson).
     "d /var/lib/sites/dndlog 0755 root root -"
     "d /var/lib/sites/vault 0755 root root -"
@@ -627,36 +627,11 @@
   # /var/lib/sites/<site> RO; the pipeline lane writes the content, so deploys here
   # are definition-only — publishing never restarts anything. Disjoint audiences by
   # design: acc_dndlog (players, as onboarded) vs acc_vault (Daniel ONLY).
-  # dndlog is the estate's FIRST lane-1 service (ADR-0080): an nspawn container, not
-  # a pod — app/dndlog/container.nix, imported from configuration.nix. Its spent
-  # one-off setup key + sops template died with the pod (identity carried over).
-  # vault stays a pod until the spike's proofs hold ([[nspawn-first-container]]).
-
-  sops.secrets."vault_nb_setup_key".sopsFile = ../../app/vault/secrets.yaml;
-  sops.templates."vault-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."vault_nb_setup_key"}";
-
-  manamesh.pods.vault = {
-    enable = true;
-    dir = ../../app/vault;
-    netbird.keyFile = config.sops.templates."vault-nb.env".path;
-  };
-
-  # dndlog's cert-reload moved with the service to app/dndlog/container.nix (lane 1,
-  # ADR-0080): same path-watcher pattern, but the reload is `systemctl -M`, not a
-  # docker exec.
-
-  systemd.paths.vault-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.vault-cert-reload = {
-    description = "Reload vault's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec vault-nginx nginx -s reload || true
-    '';
-  };
+  # BOTH are lane-1 services now (ADR-0080): nspawn containers, not pods —
+  # app/dndlog/container.nix and app/vault/container.nix, imported from
+  # configuration.nix, each with its cert-reload path-unit and its shared-NAT member.
+  # Their spent one-off setup keys + sops templates died with the pods (identity
+  # carried over in both cases). Nothing about either service lives in this file.
 
   # livekit — Phase 8 (ADR-0028): the estate A/V SFU (every Foundry world's avclient
   # module; later Element/Synapse). Signal = nginx wss :443 -> 127.0.0.1:7880; media =

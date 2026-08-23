@@ -100,8 +100,9 @@ edit. ADR-0063 removed the squat instead of patching around it.
 ### ⭐ Exit 4 right after a boot = wrong endpoint, not the cert
 
 With broken addressing, `192.168.0.2` resolves onto a docker bridge and the pin
-**correctly refuses** the wrong certificate (seen live: vault-sidecar serving the
-`*.manamesh.org` wildcard). Do **not** re-pin. Triage: `ip route get 192.168.0.2` — a
+**correctly refuses** the wrong certificate (seen live 2026-08: vault-sidecar serving
+the `*.manamesh.org` wildcard — vault was a docker pod then; it is a lane-1 container
+since 2026-08-23, so expect a different container name, not a different mechanism). Do **not** re-pin. Triage: `ip route get 192.168.0.2` — a
 `br-…` device means a pool squat regressed; `docker network inspect` the offender for a
 `192.168.*` subnet (ADR-0063 forbids them; the fix is recreating that network, i.e.
 stop→start its pod). A *genuine* re-pin case (controller upgrade) presents with the

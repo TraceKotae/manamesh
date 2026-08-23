@@ -40,7 +40,7 @@ composite-system case, `docs/README.md` "The estate graph").
    `vault/` in one commit (ADR-0038; `app/obsidianai/README.md`).
 6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`:
    the job builds Quartz and rsyncs the site into `/var/lib/sites/<site>/<slug>/`,
-   which the dndlog/vault pods serve read-only — content updates never touch a
+   which the dndlog/vault containers serve read-only — content updates never touch a
    pod (`app/dndlog/README.md`, `app/vault/README.md`).
 
 Channels: *(files)* = a shared filesystem hop, *(git)* = a repo push/poll,

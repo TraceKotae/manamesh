@@ -27,7 +27,10 @@ onboarding pattern). Everything DM-private lives on the separate, Daniel-only
 Ops: serves the in-house wildcard (RO bind from `/var/lib/acme/manamesh.org`);
 a root path-unit reloads nginx on renewal (`systemctl -M dndlog reload nginx`,
 in `container.nix`). Inner logs: `journalctl -M dndlog`; inner failed units red
-`hosts_msa2` via the health publisher's machine sweep. Sites are
+`hosts_msa2` via the health publisher's machine sweep. The veth's way out is
+**not** in this file — `hosts/msa2/container-nat.nix` holds one egress unit for
+every lane-1 container, and this service contributes one `members` entry
+(`172.31.255.0/24`). Sites are
 **backup-exempt** — pure derivations of the campaign repos (rebuild = re-run
 the publish jobs).
 
