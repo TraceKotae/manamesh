@@ -15,9 +15,18 @@
 # plus 22 container healthchecks and the reporter timers — and on `balance_performance`
 # the SMU answered each of those millisecond wakeups by slamming a core to **5.09 GHz**
 # at full voltage. Caught in the act at load 1.5: one core at 5.09 GHz, package 25.1 W,
-# against 13.8 W when genuinely quiet. `power` stops buying maximum boost for a shell
-# script. Nothing msa2 runs in the background wants 5 GHz, and its aarch64 builds are
-# all-core power-limited at ~3.87 GHz — well under any ceiling this changes.
+# against 13.8 W when genuinely quiet. Nothing msa2 runs in the background wants 5 GHz,
+# and its aarch64 builds are all-core power-limited at ~3.87 GHz — well under any ceiling
+# this changes.
+#
+# WHAT `power` ACTUALLY DOES, measured on the live box after landing (2026-08-23): it is
+# a BIAS, not a cap. Over 30 idle seconds the cores' average effective clock
+# (`cpuinfo_avg_freq`) sat at the pinned 1.494 GHz floor — median 1494 MHz, mean 1678,
+# busiest core 3058 — and the package averaged 12.9 W over a minute. But a 1 Hz sample of
+# `scaling_cur_freq` still caught a core at 5.094 GHz, on the very shell loop doing the
+# sampling. Boost is not abolished and this option cannot abolish it; what collapses is
+# how much of the time it gets bought, which is exactly what the wall meter's mean and
+# ceiling measured. Do not read this module as a frequency cap — there is none here.
 #
 # ⚠ THIS IS A POWER OPTIMISATION, NOT A THERMAL ONE — do not re-open it expecting cooler
 # idle. The same run measured DIMM temps (the case-air proxy) as **unchanged, 45.9 °C
@@ -37,7 +46,10 @@
 #
 # Deliberately NOT included, because they were not measured: `scaling_min_freq` is pinned
 # at 1.494 GHz against a 1.220 GHz hardware floor, and a `scaling_max_freq` cap is the
-# obvious next lever. Both are testable the same way; neither ships on a hunch.
+# obvious next lever. Both are testable the same way; neither ships on a hunch. The
+# 2026-08-23 readings above sharpen which one to try first: idle cores now sit AT that
+# 1.494 GHz floor essentially all the time, so the floor is where the remaining idle
+# headroom is — a max cap would only touch peaks the wall meter says already collapsed.
 let
   cfg = config.manamesh.cpuPower;
   coreutils = pkgs.coreutils;
