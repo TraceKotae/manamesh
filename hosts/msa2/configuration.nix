@@ -41,6 +41,7 @@
     ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
     ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
     ./update-control.nix # the hub's update button -> systemctl start manamesh-update (MR 3)
+    ./power.nix # amd-pstate EPP posture: stop millisecond background wakeups buying a 5.09 GHz boost (measured −10% idle draw)
   ];
 
   # A pod's paths are the internet and the mesh ports NetBird grants it; the LAN in
@@ -166,6 +167,13 @@
   # static emulators; the build bench does not, and buying them here would be paying for a
   # capability nothing asks for.
   boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
+
+  # Idle power posture (hosts/msa2/power.nix carries the measurement). msa2 never truly
+  # idles — hoststats beats every ~5 s, plus 22 container healthchecks — and the driver
+  # default answered each of those with a 5.09 GHz boost. Measured −10% idle wall draw
+  # and −6.7 W off the spike ceiling, for nothing this host's workloads want.
+  # NOT a thermal fix: idle Tctl moved only −1.2 °C, and the case-air proxy not at all.
+  manamesh.cpuPower.enable = true;
 
   networking.hostName = "msa2";
   disko.devices.disk.main.device = "/dev/nvme0n1";

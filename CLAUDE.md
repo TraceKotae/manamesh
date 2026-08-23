@@ -133,8 +133,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   babysitting — merging receipts mid-watch stops the queue you are watching.
 - **NixOS prepends `set -e` to every `systemd.services.<n>.script`** — a bare
   `x=$(cmd | …)` aborts on the assignment, one line before the guard written to handle
-  it, losing the diagnostic. Guard the assignment (`|| true`) or open with `set +e` and
-  say why; a repro that copies the script but not the wrapper's options proves nothing.
+  it, losing the diagnostic. Guard the assignment with a **sentinel** (`|| x="<unread>"`)
+  or open with `set +e` and say why; a repro that copies the script but not the wrapper's
+  options proves nothing. **Never a bare `|| true`** — when the thing that failed to read
+  and the thing that failed to change are the same object, the survivors agree, the guard
+  passes and the unit exits GREEN (measured 2026-08-23 against a fixture sysfs: one
+  unreadable CPU, exit 0, that core still on the driver default).
   Lint queued: unit-script-set-e-lint.
 - **A probe you can summon beats one that always runs.** When a check consumes the
   capacity it tests, fire it when something needs proving, keep a cheap read-side
