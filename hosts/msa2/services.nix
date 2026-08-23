@@ -1147,10 +1147,12 @@
   # The update train's kestra credentials (forge Reporter token, forge pipeline
   # trigger, pair-lane trigger, train-merge Maintainer PAT, doorbell key pair)
   # were unwired here 2026-08-18 when the train retired (ADR-0073,
-  # docs/tasks/retire-renovate-and-train.md), and the server-side tokens were
-  # revoked/deleted 2026-08-22 ([[update-one-press]]'s remnant sweep). The dead
-  # sops VALUES still sit in app/kestra/secrets.yaml until the next YubiKey
-  # session (editing a sops file needs one). One measured fact worth keeping: a
+  # docs/tasks/retire-renovate-and-train.md), the server-side tokens were
+  # revoked/deleted 2026-08-22, and the last three dead sops VALUES
+  # (kestra_train_forge_{token,trigger,merge}) were removed from
+  # app/kestra/secrets.yaml on 2026-08-23 in the attended session that closed
+  # [[update-one-press]] — that file now holds exactly the five keys this host
+  # declares. Nothing here is left of the train. One measured fact worth keeping: a
   # Maintainer project token reads that project's CI/CD variables in PLAINTEXT
   # (2026-08-09) — architecture/manamesh deliberately carries only
   # IMAGE_IDENT_TOKEN (a Developer-level note-writer; ci/forge-gate.yml's header
