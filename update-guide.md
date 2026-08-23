@@ -119,31 +119,35 @@ wait, no alignment hold.
   tree (the Kernels section above): nobody bumps kernels by hand, so the vendor
   input holds until [[pi-reboot-round]] lets the press move it unattended.
 
-## The coverage inventory — what nothing updates (surveyed 2026-08-23)
+## The coverage checklist — what nothing updates (surveyed 2026-08-23)
 
 Plain version: **the press moves the NixOS half of the estate and the two GitLabs.**
 Everything that arrives as a vendor container image, and everything that lives outside a
 nix derivation, is a version somebody typed once and nothing has offered to change since.
 That is the accepted state (ADR-0073 — "days behind" is not a defect), but it was never
-written down as one list. This is that list, grouped by the thing it belongs to, so the
-set is *countable* rather than remembered, and so [[service-shape-migrate-rest]] can be
-ordered by what actually rots.
+written down as one list. This is that list, as a checklist, so the estate's update
+surface can be *walked* rather than remembered.
 
-**Two kinds of fact are mixed here, deliberately.** *Nothing moves this* is durable — it
-changes only when a migration lands, and it is why the row exists at all. *Behind* is a
-2026-08-23 snapshot of how far the pin had actually drifted; it rots by the day, so
-re-measure before acting on any number here (the recipe is at the end).
+**How to use it.** One box per surface, grouped by the thing it belongs to. Walk a box,
+decide, and either move the pin or record why not — an item ticked with a reason is worth
+as much as an item bumped. A ticked box is a **decision**, not a bump: `[x]` here means
+*settled, do not re-litigate*, and the decision's home is named on the line. **54 boxes,
+8 already settled.**
+
+**Two kinds of fact are mixed in, deliberately.** *Nothing moves this* is durable — it is
+why the box exists, and it changes only when a migration lands. *Behind* is a 2026-08-23
+snapshot of drift; it rots by the day, so re-measure before acting on any number here (the
+recipe is at the end). **Nothing on this list is on fire** — it is a walk-list, not a
+backlog.
 
 **⚠ Renovate did not cover all of this either** — that was one reason it retired. Its
 `enabledManagers` were `nix`, `docker-compose`, `dockerfile`, `pip_requirements` and four
-custom regexes (claude-code's npm pin; the kestra CLI pin in `services.nix`; the kestra
-and renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
-`0275c69^:renovate.json`. Anything below marked **⊘ never covered** was outside that set
-*before* 2026-08-18 as well, so its clock started long before the press existed. Two
-package rules also switched real services off by name: `itzg/minecraft-server` and
-`registry.manamesh.org/**`.
+custom regexes (claude-code's npm pin; the kestra CLI pin in `services.nix`; the kestra and
+renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
+`0275c69^:renovate.json`. Boxes marked **⊘ never covered** were outside that set *before*
+2026-08-18 as well, so their clock started long before the press existed.
 
-### What DOES move on a press — the contrast
+### What DOES move on a press — the contrast (nothing to walk here)
 
 - Every package and kernel on **msa2 / nas / kopia** and on **nixci** (full `nix flake
   update`, all inputs).
@@ -151,8 +155,8 @@ package rules also switched real services off by name: `itzg/minecraft-server` a
   `nixpkgs` only — see §7).
 - The **netbird host agent**, via the unstable overlay (ADR-0019). Measured on msa2:
   `netbird-client-0.77.0`.
-- **whisper** — `dockerTools.streamLayeredImage`, so its versions are nixpkgs' at the
-  lock rev (`app/whisper/image.nix`).
+- **whisper** — `dockerTools.streamLayeredImage`, so its versions are nixpkgs' at the lock
+  rev (`app/whisper/image.nix`).
 - **dndlog** — lane 1, an nspawn NixOS container with no image at all
   (`app/dndlog/container.nix`).
 - **gitlab / gitlab-runner / forge** — `pullImage` recipes moved by the path-ruled picker.
@@ -163,202 +167,254 @@ package rules also switched real services off by name: `itzg/minecraft-server` a
 `update-press.py` refreshes declared `pullImage` argument sets — "what digest is this tag
 now", the base-security stream — and today the only recipes are gitlab's, so the pass is
 the picker. Version discovery ("does a newer kestra exist?") is the ⭐ in
-[[update-one-press]] and is deliberately unbuilt. A migrated vendor service therefore
-gains a digest stream and stays version-frozen until something proposes the version.
+[[update-one-press]] and is deliberately unbuilt. A migrated vendor service therefore gains
+a digest stream and stays version-frozen until something proposes the version. **Walk this
+list by how badly a thing rots, not by how easy its body is to migrate.**
 
-### 1 · The fleet images every pod carries
+### 1 · The fleet images every pod carries — 2 boxes
 
-The two pins that are not one service's problem but the estate's.
+The two pins that are not one service's problem but the estate's. Highest leverage on the
+list.
 
-| Pin | Copies | Last touched | Behind (2026-08-23) |
-|---|---|---|---|
-| `netbirdio/netbird:0.77.0` sidecar | **27** `app/*/compose.yaml` | 2026-08-17 | upstream **0.77.1** (2026-08-21) |
-| `nginx:alpine` (TLS edge) | **15** `app/*/compose.yaml` | 2026-07-20 | tag re-pushed 2026-08-20; our digest is **not** the current one |
+- [ ] **netbird sidecar** — `netbirdio/netbird:0.77.0`, **27** copies in `app/*/compose.yaml`,
+      last touched 2026-08-17. Behind: upstream **0.77.1** (2026-08-21). The **host** agent
+      moves every press while the sidecar does not, so agent-vs-sidecar skew is now
+      *structural*, not accidental. The fix is already decided — one shared `pullImage` drv
+      consumed by every pod's `images` (Daniel, 2026-08-18, recorded in
+      [[service-shape-migrate-rest]]); until it lands a fleet bump is a 27-file edit.
+      *Check:* land the shared drv, or bump 27 lines.
+- [ ] **`nginx:alpine`** — the TLS edge, **15** copies in `app/*/compose.yaml`, last touched
+      2026-07-20. Behind: tag re-pushed 2026-08-20, our digest is **not** the current one.
+      A floating tag frozen by digest carries no version number, so "behind" is invisible
+      without resolving the tag. *Check:* re-resolve and bump, ideally in the same sweep as
+      the sidecar.
 
-The sidecar is the sharper one: the **host** agent moves every press while the **sidecar**
-does not, so agent-vs-sidecar skew is now structural rather than accidental. The decided
-fix is one shared `pullImage` drv consumed by every pod's `images` (Daniel, 2026-08-18 —
-recorded in [[service-shape-migrate-rest]]); until it lands, a fleet sidecar bump is a
-27-file edit. `nginx:alpine` is a floating tag frozen by digest: it carries no version
-number, so "behind" is invisible without resolving the tag.
+### 2 · Shared datastores — 2 boxes
 
-### 2 · Shared datastores
+- [ ] **postgres** — `postgres:18-alpine` (matrix ×2, kestra, nextcloud) and `postgres:18`
+      (craig), both last touched 2026-08-16. Behind: **current** — our digests *are* the
+      live tags, which is residue of Renovate's last digest refresh, not a mechanism.
+      *Check:* confirm still current; note that a **major** is a dump/restore migration
+      either way — the reusable runbook is
+      [`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §8.
+- [ ] **redis** — `redis:8-alpine` (nextcloud, 2026-08-02) and `redis:8` (craig,
+      2026-08-07). Behind: tag moved 2026-08-20 on both. Both instances are ephemeral
+      (`docs/runbook-backups.md`), so a bump is a container recreate. *Check:* re-resolve
+      and bump.
 
-| Pin | Where | Last touched | Behind |
-|---|---|---|---|
-| `postgres:18-alpine` | matrix (×2), kestra, nextcloud | 2026-08-16 | **current** — our digest *is* the live `18-alpine` |
-| `postgres:18` | craig | 2026-08-16 | **current** |
-| `redis:8-alpine` | nextcloud | 2026-08-02 | tag moved 2026-08-20 |
-| `redis:8` | craig | 2026-08-07 | tag moved 2026-08-20 |
+### 3 · Vendor application images — 15 boxes
 
-Postgres being current is residue of Renovate's last digest refresh (2026-08-16/17), not a
-mechanism. All four are floating majors frozen by digest, so the drift is silent; and a
-postgres **major** is a dump/restore migration either way — the reusable runbook is
-[`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §8.
+One per service image. Every unticked box means **nothing moves this**; "behind" is the
+2026-08-23 snapshot.
 
-### 3 · Vendor application images — one per service
+- [ ] **vaultwarden** — `vaultwarden/server:1.37.1` → **1.37.2** (2026-08-22).
+- [ ] **matrix / synapse** — `ghcr.io/element-hq/synapse:v1.158.0` → **v1.159.0**
+      (2026-08-18).
+- [ ] **matrix / whatsapp bridge** — `dock.mau.dev/mautrix/whatsapp:v0.2608.0` — current.
+- [ ] **matrix / call auth** — `ghcr.io/element-hq/lk-jwt-service:`**`latest`**`@sha256:…`,
+      pinned 2026-06-12 → upstream **v0.6.0** (2026-08-19). ⭐ One of the two worst shapes
+      on the list: a `:latest` frozen by digest has **no version in the reference**, so
+      neither a human reading compose nor any tag-diffing tool can see the gap. *Check:*
+      move it to a real version tag.
+- [ ] **kestra** — `kestra/kestra:v1.3.33` → **v1.3.34** (2026-08-18), in **three** homes
+      that must move together: `app/kestra/compose.yaml`, `hosts/msa2/services.nix`
+      (`kestraImage`, the CLI) and `ci/forge-gate.yml` (the gate job). The declared-pin lint
+      reds on a *skew*; nothing moves any of the three.
+- [ ] **kestra / exec sandbox** — `quay.io/podman/stable@sha256:…`, pinned 2026-06-27;
+      `stable` is now **v5.8.4** (2026-08-21). The runtime every sandboxed flow task runs in.
+- [ ] **ytqueue / ytptube** — `ghcr.io/arabcoders/ytptube:v2.6.7` → **v2.7.0** (2026-08-20).
+      (Its bundled yt-dlp self-updates; the app around it does not.)
+- [ ] **ytqueue / PO-token provider** — `brainicism/bgutil-ytdlp-pot-provider:1.3.1` →
+      **1.3.2** (2026-08-21). ⭐ Must **major-match** ytptube's bundled bgutil plugin — bump
+      the pair, then re-check the live log for the mismatch warning.
+- [ ] **foundryvtt** — `ghcr.io/felddy/foundryvtt:14.365.0` → **v14.367.0** (2026-08-19).
+      Held to the 14.x stream on purpose (a core major is a one-way world migration); the
+      *patch* stream is what nothing moves.
+- [x] **minecraft** — `itzg/minecraft-server:2026.6.1-java21`. **SETTLED: this one does not
+      update, on purpose.** `itzg/minecraft-server` gets **no automated bumps of any kind**
+      — no tag moves, no digest refreshes — decided 2026-07-05, recorded in
+      [`app/minecraft/README.md`](app/minecraft/README.md) §Operations. The MC/NeoForge/pack
+      trio and the image tag move only by deliberate PR, because the server and every
+      friend's client must move together, and the `java21` variant is load-bearing (MC
+      1.21.1 needs Java 21; the image's `latest` is already Java 25). Renovate's
+      disable-by-name rule was this decision, not an oversight.
+- [ ] **tts / kokoro engine** — `ghcr.io/remsky/kokoro-fastapi-cpu:`**`latest`**`@sha256:…`,
+      pinned 2026-08-16 → upstream **v0.8.0** (2026-08-15). ⭐ The second `:latest`-frozen
+      image. Dies at tts's lane-1 migration (kokoro from the pin behind a thin shim), so the
+      cheapest fix may be to migrate rather than bump.
+- [ ] **jellyfin** — `jellyfin/jellyfin:10.11.11` — current. *Check:* confirm and tick.
+- [ ] **ntfy** — `binwiederhier/ntfy:v2.27.0` — current. *Check:* confirm and tick.
+- [ ] **livekit** — `livekit/livekit-server:v1.13.5` — current. *Check:* confirm and tick.
+- [ ] **factorio** — `factoriotools/factorio:stable-2.0.77` — current. Unlike minecraft,
+      factorio *wants* prompt stable-channel bumps (Steam moves friends' clients externally),
+      so this box is a real one — it just happens to be green today.
 
-Every row: **no mechanism**. "Behind" is the 2026-08-23 snapshot.
-
-| Service | Pin | Behind |
-|---|---|---|
-| vaultwarden | `vaultwarden/server:1.37.1` | **1.37.2** (2026-08-22) |
-| matrix (synapse) | `ghcr.io/element-hq/synapse:v1.158.0` | **v1.159.0** (2026-08-18) |
-| matrix (bridge) | `dock.mau.dev/mautrix/whatsapp:v0.2608.0` | current |
-| matrix (call auth) | `ghcr.io/element-hq/lk-jwt-service:**latest**@sha256:…` | pinned 2026-06-12; upstream **v0.6.0** (2026-08-19) |
-| kestra | `kestra/kestra:v1.3.33` (×3 homes) | **v1.3.34** (2026-08-18) |
-| kestra (exec sandbox) | `quay.io/podman/stable@sha256:…` | pinned 2026-06-27; `stable` now **v5.8.4** (2026-08-21) |
-| ytqueue | `ghcr.io/arabcoders/ytptube:v2.6.7` | **v2.7.0** (2026-08-20) |
-| ytqueue (PO-token) | `brainicism/bgutil-ytdlp-pot-provider:1.3.1` | **1.3.2** (2026-08-21) — must major-match ytptube's bundled plugin |
-| foundryvtt | `ghcr.io/felddy/foundryvtt:14.365.0` | **v14.367.0** (2026-08-19) |
-| minecraft | `itzg/minecraft-server:2026.6.1-java21` | **2026.8.1-java21** — two releases; **⊘ Renovate-disabled by name** |
-| tts (engine) | `ghcr.io/remsky/kokoro-fastapi-cpu:**latest**@sha256:…` | pinned 2026-08-16; upstream **v0.8.0** (2026-08-15) |
-| jellyfin | `jellyfin/jellyfin:10.11.11` | current |
-| ntfy | `binwiederhier/ntfy:v2.27.0` | current |
-| livekit | `livekit/livekit-server:v1.13.5` | current |
-| factorio | `factoriotools/factorio:stable-2.0.77` | current |
-
-**The `:latest`-pinned-by-digest pair (lk-jwt-service, kokoro) is the worst shape in the
-estate.** There is no version in the reference to compare, so neither a human reading the
-compose file nor any tag-diffing tool can see the gap; only resolving the tag shows it.
-Both should acquire a real version tag at their migration.
-
-### 4 · Our own images — the layers under our code
+### 4 · Our own images — the layers under our code — 8 boxes
 
 Our code moves on merge (CI rebuilds, digest re-pinned by hand since the pin-bot retired).
 What does **not** move is everything the code is built *on*.
 
-| Image | Base | Baked toolchain that nothing tracks |
-|---|---|---|
-| claude, claude-usage, obsidianai | `python:3.14-alpine` (current) | `@anthropic-ai/claude-code@2.1.232` → npm **2.1.241** (a custom regex covered this; it is gone with Renovate) |
-| tts-app, dnd-worker | `python:3.14-slim` (current) | — |
-| exit | `alpine:3.24` (current) | — |
-| craig | `ubuntu:24.04` ×2 — **tag moved 2026-08-19** | ⊘ upstream Craig git SHA `b03e1f51` → HEAD **1bad4848** (2026-08-03); ⊘ Node **18.18.2**, yarn 1.22.22, pm2 5.4.3 |
-| craig-export | `debian:bookworm-slim` (current) | — |
-| nextcloud | `nextcloud:34-fpm` — same version (34.0.3, measured live), newer rebuild | — |
-| quartz-builder | `node:24-bookworm` (current) | ⊘ `ARG QUARTZ_REF=v5.0.0` — current, but read from a `git clone -b`, which no manager sees |
+- [ ] **claude / claude-usage / obsidianai** — base `python:3.14-alpine` (current). Baked:
+      `@anthropic-ai/claude-code@2.1.232` → npm **2.1.241**. ⊘ A custom regex covered this
+      pin precisely because no manager could see a `RUN npm install -g` line; it went with
+      Renovate. Three Dockerfiles move together.
+- [ ] **tts-app / dnd-worker** — base `python:3.14-slim` (current). *Check:* confirm and tick.
+- [ ] **exit** — base `alpine:3.24` (current). *Check:* confirm and tick.
+- [ ] **craig** — base `ubuntu:24.04` ×2, **tag moved 2026-08-19**. Plus ⊘ never-covered
+      build inputs: upstream Craig git SHA `b03e1f51` → HEAD **1bad4848** (2026-08-03), and
+      Node **18.18.2** / yarn 1.22.22 / pm2 5.4.3 (locked to upstream's `install.config`,
+      moving only when the SHA moves). The deepest per-service stack on the list — the
+      layer-by-layer policy is [`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §5.
+- [ ] **craig-export** — base `debian:bookworm-slim` (current). *Check:* confirm and tick.
+- [ ] **nextcloud** — base `nextcloud:34-fpm`. Live version **34.0.3** = current (measured
+      on msa2), but the tag has been re-pushed since our digest, so the *build* is behind
+      even though the *version* is not. Majors are never skipped (one NC major at a time).
+- [ ] **quartz-builder** — base `node:24-bookworm` (current); ⊘ `ARG QUARTZ_REF=v5.0.0` —
+      currently the newest tag, but read from a `git clone -b`, which no manager sees.
+- [ ] **the Python app pins** — six `requirements.txt` files (exact in claude/tts, ranges
+      elsewhere), nothing refreshes any of them. Two —
+      `app/claude/app/requirements.txt`, `app/tts/app/requirements.txt` — still open with
+      *"Renovate's pip_requirements manager bumps these"*, false since 2026-08-18. *Check:*
+      correct both comments at their service's migration.
 
-Six `requirements.txt` files carry the app-level Python pins (exact in claude/tts, ranges
-elsewhere) and nothing refreshes any of them. Two — `app/claude/app/requirements.txt`,
-`app/tts/app/requirements.txt` — still open with *"Renovate's pip_requirements manager
-bumps these"*, false since 2026-08-18. Correct both at their service's migration.
-
-### 5 · The CI lanes that build everything — ⊘ never covered
+### 5 · The CI lanes that build everything — ⊘ never covered — 6 boxes
 
 Renovate's `gitlabci` manager was **not** enabled, and `ci/*.yml` is not a `.gitlab-ci.yml`
-path anyway. These pins have had no updater at any point.
+path anyway. These pins have had no updater at any point, and they are the oldest cluster in
+the estate. All of them die with the per-service CI lanes that
+[[service-shape-migrate-rest]] already plans to delete — which makes that deletion a
+coverage win, not only a tidy-up.
 
-| Pin | Sites | Last touched | Behind |
-|---|---|---|---|
-| `moby/buildkit:rootless` | 15 lines — `app/gitlab-runner/config.toml` (all three lanes), 9 service CI files, `ci/gitlab-canary.yml`, the lint fixture | **2026-06-09** | tag moved 2026-08-04 |
-| `python:3.11-slim` | 5 CI files (dnd-worker, obsidianai, claude-usage, tts, fixture) | 2026-06-13 | tag moved 2026-08-16 |
-| `python:3.12-alpine` | claude CI, `ci/diagnostics.yml`, `sites/landing` CI | 2026-06-11 | tag moved 2026-08-16 |
-| `node:22-bookworm` | `ci/recording-{pipeline,publish,meetings}.yml` | 2026-06-12 | tag moved 2026-08-05 |
-| `alpine:3.21` | `app/exit/.gitlab-ci.yml` | 2026-06-23 | the service's own Dockerfile is on **3.24** — the CI lane is three minors behind its own product |
-| `nixos/nix:2.34.8` | `ci/forge-gate.yml` | 2026-08-08 | **2.35.2** (2026-08-12) |
-| `kestra/kestra:v1.3.33` | `ci/forge-gate.yml` | 2026-08-13 | the third copy of the kestra pin (asserted in-job against compose) |
+- [ ] **`moby/buildkit:rootless`** — 15 lines: `app/gitlab-runner/config.toml` (all three
+      lanes), 9 service CI files, `ci/gitlab-canary.yml`, the lint fixture. Last touched
+      **2026-06-09**; tag moved 2026-08-04. ⭐ **Every custom image in the estate is built by
+      a buildkit from 2026-06-09.**
+- [ ] **`python:3.11-slim`** — 5 CI files (dnd-worker, obsidianai, claude-usage, tts, the
+      fixture), 2026-06-13; tag moved 2026-08-16.
+- [ ] **`python:3.12-alpine`** — claude CI, `ci/diagnostics.yml`, `sites/landing` CI,
+      2026-06-11; tag moved 2026-08-16.
+- [ ] **`node:22-bookworm`** — `ci/recording-{pipeline,publish,meetings}.yml`, 2026-06-12;
+      tag moved 2026-08-05.
+- [ ] **`alpine:3.21`** — `app/exit/.gitlab-ci.yml`, 2026-06-23. The service's own Dockerfile
+      is on **3.24**: the CI lane is three minors behind its own product.
+- [ ] **`nixos/nix:2.34.8`** — `ci/forge-gate.yml`, 2026-08-08 → **2.35.2** (2026-08-12). The
+      gate's own nix. (The gate's kestra pin rides the kestra box in §3.)
 
-This is the oldest cluster in the estate: **every custom image is built by a buildkit from
-2026-06-09.**
+### 6 · Kestra flow task images — 2 boxes
 
-### 6 · Kestra flow task images — including the one class no lint sees
+- [ ] **The seven digest-pinned flows** — `containerImage:
+      docker.io/library/python:3.13-alpine`, tag moved 2026-08-11. ⊘ Never Renovate-visible;
+      the waiver file names them individually precisely because they are "neither compose nor
+      nix; the class that is easy to miss".
+- [ ] **The two bare-tag flows — and the lint hole under them.**
+      `app/kestra-flows/taskmesh-smoke.yaml` (`python:3.13-alpine`) and
+      `app/kestra-flows/exec-isolation-probe.yaml` (`alpine:3`) carry **no digest at all**.
+      `ci/declared-pin-lint.py` matches `@sha256:<64 hex>`, so a bare tag **produces no hit,
+      needs no waiver and passes green** — the lint's own promise has a floor it cannot see.
+      Both are manual-trigger probes, so the blast radius is small and the defect is the
+      guard's, not theirs. Queued as [[declared-pin-bare-tags]]: *fix the class*, don't edit
+      these two files.
 
-Eight flows run `containerImage: docker.io/library/python:3.13-alpine`. Seven are
-digest-pinned (tag moved 2026-08-11) and waived; ⊘ none was ever Renovate-visible — the
-waiver file names them precisely because they are "neither compose nor nix; the class that
-is easy to miss".
-
-**Two carry no digest at all**, and that is a hole in the guard rather than a pin:
-
-- `app/kestra-flows/taskmesh-smoke.yaml` → `docker.io/library/python:3.13-alpine`
-- `app/kestra-flows/exec-isolation-probe.yaml` → `docker.io/library/alpine:3`
-
-`ci/declared-pin-lint.py` matches `@sha256:<64 hex>`, so a **bare tag produces no hit,
-needs no waiver, and passes green**. Both flows are manual-trigger probes, so the blast
-radius is small — but the lint's own promise ("no raw image digest without a home") has a
-floor it cannot see. Fixing the class means teaching the lint bare tags too, not editing
-these two files.
-
-### 7 · The sibling repos' non-nixpkgs inputs
+### 7 · The sibling repos' non-nixpkgs inputs — 3 boxes
 
 The press resolves `nixpkgs` only in the four Pi repos (`update_inputs = [ "nixpkgs" ]`,
 `hosts/msa2/update-press.nix`); nixci resolves everything. Measured from each repo's
-`flake.lock` on `main`, 2026-08-23:
+`flake.lock` on `main`, 2026-08-23.
 
-| Repo | Frozen input | Locked | Upstream |
-|---|---|---|---|
-| wallpi, forgepi, buildpi | `nixos-raspberrypi` | 2026-07-07 | **at the `nixos-26.05` branch tip** — frozen mechanism, zero debt today |
-| wallpi, forgepi | `sops-nix` | 2026-07-04 | 2026-08-13 — **40 days behind** |
-| buildpi, watchpi | `sops-nix` | 2026-08-13 | at tip (these repos are young; the freeze has not bitten yet) |
-| wallpi, forgepi, buildpi | the vendor's own `nixpkgs` | 2026-07-04 | this is what `sops-nix` builds against, while the system's userland rides a 3-day-old rev |
-| wallpi, forgepi, buildpi | `argononed` / `nixos-images` / `flake-compat` (vendor transitives) | 2024-10-22 / 2025-05-20 / 2025-12-29 | ride the vendor input |
+- [ ] **`nixos-raspberrypi`** (wallpi, forgepi, buildpi) — locked 2026-07-07, which **is**
+      the `nixos-26.05` branch tip today. Frozen mechanism, zero debt right now — that is
+      luck, not coverage: nothing would move it if it advanced, and the ADR-0074 rule returns
+      in full at a release-branch change (26.05 → 26.11). *Check:* re-compare to the branch
+      tip; this box's value is the re-check, not a bump.
+- [ ] **`sops-nix`** — wallpi and forgepi are at 2026-07-04 vs upstream 2026-08-13,
+      **40 days behind**. buildpi and watchpi are at tip only because those repos are young;
+      the freeze applies to them equally. ⭐ On the three Pi-5 repos sops-nix `follows` the
+      *vendor's* nixpkgs (2026-07-04) while the system's userland rides a 3-day-old rev — a
+      split worth knowing before debugging a secrets activation.
+- [ ] **The vendor's transitive inputs** — `argononed` (2024-10-22), `nixos-images`
+      (2025-05-20), `flake-compat` (2025-12-29). They ride the vendor input, so they move
+      only when it does. *Check:* nothing to do independently — tick when the vendor box is
+      walked.
 
-The vendor input sitting at branch tip is luck, not coverage: nothing would move it if it
-advanced, and the ADR-0074 rule returns in full at a release-branch change (26.05 → 26.11).
+### 8 · Kernels, firmware, and the boxes outside nix — 7 boxes
 
-### 8 · Kernels, firmware, and the boxes outside nix
+- [x] **Kernels** — **SETTLED as posture** (§Kernels above, Daniel 2026-08-22): manual kernel
+      bumps do not happen; the lag is expected and must become *visible*, not silent. The
+      queued tree is [[pi-kernel-lag-visibility]] → [[pi-tryboot-fallback]] →
+      [[pi-reboot-round]]. Measured state at survey: Pi 5s on vendor **6.18.34** (build
+      `20260604`); watchpi booted **6.18.44** vs current **6.18.45**; forgepi and buildpi had
+      `/run/current-system` ≠ `/run/booted-system` (a live switch happened, a reboot is owed
+      for the boot-path components — same kernel version either side, so no kernel delta;
+      buildpi's booted system dated 2026-07-04 is the on-box lane's visible defer, ADR-0078
+      decision 5).
+- [ ] **Pi bootloader EEPROM** — measured: **no `rpi-eeprom-update` present on any Pi**.
+      Whatever was flashed at commissioning, with no mechanism and no visibility. *Check:*
+      decide whether the estate wants one at all.
+- [ ] **Pi VideoCore firmware** — ships with `nixos-raspberrypi`, so it rides the frozen
+      vendor input. *Check:* tick with the vendor box in §7.
+- [ ] **x86 CPU microcode** — measured: **no microcode derivation in any host's system
+      closure**. msa2 `0xb404024`, nas `0x3a`, kopia `0x8701030` — whatever the BIOS carries.
+      *Check:* one NixOS option per host would move this into the press; decide whether that
+      is wanted.
+- [ ] **BIOS / UEFI** — msa2 **1.02** (2025-06-16), nas **1820** (2025-05-15), kopia **P3.40**
+      (2024-01-18). No mechanism, and each is an attended reboot.
+- [x] **rpi3-reaper** — **SETTLED by design (ADR-0026)**: Raspberry Pi OS, `apt` runs on each
+      boot, and the box is normally powered *off* — so it self-updates, but only during a
+      drill or a kill. Months of gap is the intended shape, not a defect.
+- [ ] **OC200 / router / switch** — not declarative in any form, no mechanism.
+      [[triangle-containment]] and its three children are the queued answer.
 
-Kernels are the declared posture (§Kernels above) — repeated here only as measured state:
+### 9 · Infrastructure-as-code providers — ⊘ never covered — 2 boxes
 
-- Pi 5s (wallpi/forgepi/buildpi): vendor kernel **6.18.34** (build `20260604`) on all
-  three, moving only with the frozen vendor input.
-- watchpi: booted **6.18.44**, current system **6.18.45** — mainline moves every press and
-  the delta lands at the next reboot. This is the visible half of the kernel posture.
-- forgepi and buildpi had `/run/current-system` ≠ `/run/booted-system` at survey time —
-  a live switch happened, a reboot is still owed for the boot-path components. Their
-  kernel *version* is identical either side (6.18.34), so that reboot carries no kernel
-  delta. buildpi's booted system dated 2026-07-04: the on-box lane's visible defer
-  (ADR-0078 decision 5), not a fault.
+Renovate's `terraform` manager was not enabled. OpenTofu itself is a nixpkgs package on
+watchpi and moves with the press.
 
-Below the kernel, nothing has a mechanism at all — all measured 2026-08-23:
+- [ ] **`netbirdio/netbird`** — locked **0.0.9** exactly (`netbird/provider.tf` +
+      `.terraform.lock.hcl`, 2026-08-09) → **v0.0.10**. The mesh's entire declarative surface
+      rides this provider.
+- [ ] **`cloudflare/cloudflare`** — locked **4.52.7** under constraint `~> 4.0` → upstream
+      **v5.23.0** (2026-08-05). The constraint holds a whole major back and nothing revisits
+      it. *Check:* decide whether the 4.x line is still where the estate wants to be.
 
-| Surface | State | Mechanism |
-|---|---|---|
-| Pi bootloader EEPROM | no `rpi-eeprom-update` present on any Pi | **none** — whatever was flashed at commissioning |
-| Pi VideoCore firmware | ships with `nixos-raspberrypi` | rides the frozen vendor input |
-| x86 CPU microcode | **no microcode derivation in any host's system closure**; msa2 `0xb404024`, nas `0x3a`, kopia `0x8701030` | **none** — whatever the BIOS carries |
-| BIOS / UEFI | msa2 **1.02** (2025-06-16), nas **1820** (2025-05-15), kopia **P3.40** (2024-01-18) | **none** |
-| rpi3-reaper | Raspberry Pi OS; `apt` runs on each boot, and the box is normally **powered off** | self-updating, but only during a drill or a kill — months of gap by design (ADR-0026) |
-| OC200 / router / switch | not declarative in any form | **none** — [[triangle-containment]] |
+### 10 · Application content — mods, worlds, models, apps — 7 boxes
 
-### 9 · Infrastructure-as-code providers — ⊘ never covered
-
-Renovate's `terraform` manager was not enabled.
-
-| Provider | Locked | Upstream | Note |
-|---|---|---|---|
-| `netbirdio/netbird` | **0.0.9**, exact, lock 2026-08-09 | **v0.0.10** | the mesh's entire declarative surface rides this |
-| `cloudflare/cloudflare` | **4.52.7**, constraint `~> 4.0` | **v5.23.0** (2026-08-05) | the constraint holds a whole major back and nothing revisits it |
-
-OpenTofu itself is a nixpkgs package on watchpi and moves with the press.
-
-### 10 · Application content — mods, worlds, models, apps
-
-| Content | State | Mechanism |
-|---|---|---|
-| Minecraft modpack | 61 mods, sha512-pinned by packwiz, last moved **2026-07-05** | ⊘ by PR only — and the server image is Renovate-disabled by name, so the whole stack is hand-driven ([`app/minecraft/`](app/minecraft/README.md)) |
-| Factorio mods | `UPDATE_MODS_ON_START: "false"`, vanilla | nothing installed to update |
-| Foundry systems / modules | updated in-app by a human, outside the repo | ⊘ none in the repo (the felddy image auto-downloads only the pinned **core** distribution) |
-| whisper model | `large-v3` in the HF cache | frozen by design |
-| kokoro voices | bundled in the engine image | frozen with the image |
-| Nextcloud apps | all bundled; `occ app:update --showonly` reported none, and NC is **34.0.3** = current (measured on msa2) | no separate surface today |
-| Jellyfin plugins | none installed (only MusicBrainz/Tmdb configurations) | no surface today |
+- [x] **Minecraft modpack** — **SETTLED with the server image above**: 61 mods, sha512-pinned
+      by packwiz, last moved 2026-07-05; updates by PR only, and the star pins carry
+      `pin = true` so a stray `packwiz update all` cannot move them. Worldgen mods are pinned
+      for the world's lifetime by design ([`app/minecraft/`](app/minecraft/README.md)).
+- [x] **Factorio mods** — **SETTLED**: `UPDATE_MODS_ON_START: "false"`, vanilla, nothing
+      installed to update.
+- [ ] **Foundry systems / modules** — updated in-app by a human, entirely outside the repo.
+      ⊘ Nothing in the repo tracks them (the felddy image auto-downloads only the pinned
+      **core** distribution). *Check:* decide whether that stays acceptable or gets a record.
+- [x] **whisper model** — **SETTLED**: `large-v3` in the HF cache, frozen by design.
+- [ ] **kokoro voices** — bundled in the engine image, so they move only when it does.
+      *Check:* ticks with the kokoro box in §3.
+- [x] **Nextcloud apps** — **SETTLED, measured**: all bundled, `occ app:update --showonly`
+      reported none, NC is 34.0.3 = current. No separate surface today; re-check if a
+      third-party appstore app is ever installed.
+- [x] **Jellyfin plugins** — **SETTLED, measured**: none installed (only MusicBrainz/Tmdb
+      configurations). No surface today.
 
 ### Re-measuring this
 
-The classification above is stable; the numbers are not. To refresh them:
+The boxes are stable; the numbers are not. To refresh them:
 
-1. **Last-touched per pin** — `git blame` each line carrying `@sha256:` under `app/`,
-   `ci/`, `hosts/`, `sites/`. That is the honest "when did a human last move this".
-2. **Digest drift for floating tags** — resolve the tag through the registry and compare
-   to the pinned digest; a match means current, a mismatch means behind with no version
-   to show for it.
-3. **Version drift** — the vendor's tag list or GitHub releases, per row in §3.
+1. **Last-touched per pin** — `git blame` each line carrying `@sha256:` under `app/`, `ci/`,
+   `hosts/`, `sites/`. That is the honest "when did a human last move this".
+2. **Digest drift for floating tags** — resolve the tag through the registry and compare to
+   the pinned digest; a match means current, a mismatch means behind with no version to show
+   for it.
+3. **Version drift** — the vendor's tag list or GitHub releases, per box in §3.
 4. **Flake inputs** — read `lastModified` out of each repo's `flake.lock` and compare with
    the upstream branch tip; the sibling locks are readable over the API without cloning.
 5. **The boxes** — `/sys/class/dmi/id/bios_{version,date}`, `grep microcode /proc/cpuinfo`,
    `nix-store -q --requisites /run/current-system | grep -i microcode`, and
    `readlink /run/{booted,current}-system` on each host.
+
+⚠ Run the repo-wide lints from a clean export (`git archive HEAD | tar -x -C …`), not the
+working tree: `ci/declared-pin-lint.py` and `tools/estate-graph.py` walk every directory,
+and a local `.claude/worktrees/` checkout trips both.
 
 ## During a press — reading the board (measured 2026-08-20/21, Daniel's option-4 call)
 
