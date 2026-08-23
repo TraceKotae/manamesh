@@ -162,9 +162,12 @@
   # manamesh-vault_nb-state" — and is removed with the task's close. The identity's live
   # home is /var/lib/nixos-containers/vault/var/lib/netbird-vault/config.json.
   #
-  # Unlike dndlog's close-out, the pod's `manamesh-vault_nb-state` docker volume is
-  # RETAINED (deleting it needs Daniel's call — it is the only offline copy of this
-  # peer's key). While it exists it is a manual re-seed source; once it goes, the
-  # fallback is a fresh enrollment (new one-off key in netbird/setup-keys.tf; the
-  # A-record follows the new peer via tofu).
+  # The pod's `manamesh-vault_nb-state` docker volume is GONE too (Daniel's call,
+  # 2026-08-23) — it held a byte-identical duplicate of that key and nothing read it
+  # once the shim was removed. Proven in that order, per the credential-move rule: the
+  # container had already run 20+ min purely off its own state dir (the volume was never
+  # mounted into it), and after the delete a full `systemctl restart container@vault`
+  # brought wt0 back at the SAME 100.94.123.23 in ~5 s with no fallback copy in
+  # existence. If this dir is ever lost, the fallback is a fresh enrollment (new one-off
+  # key in netbird/setup-keys.tf; the A-record follows the new peer via tofu).
 }
