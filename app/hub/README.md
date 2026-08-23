@@ -767,6 +767,28 @@ near it), `stormgroup` (one group entirely down), `updatestale` / `updateoverdue
 update tile eight and fifteen days old, its yellow and red ageing). They are what
 `check.py` below asserts against.
 
+⭐ **`reel` is the only scenario that MOVES, and it was the precondition for the whole
+motion language.** Every other scenario is a still life, and a still life animates
+exactly once, on load — so no transition and no judgement about one was possible at all.
+It walks a lap of the estate at five seconds a beat, off the WALL CLOCK (routes poll at
+5/30/60 s, so per-route counters would desync), and every route it serves re-stamps its
+own `collected_at` — payload-driven staleness greys the whole panel within ~15 s, and
+everything after that is a screenshot of the stale state rather than of the motion.
+
+⭐ **A moving fixture must emit plausible PROGRESSION, not just plausible states**, and
+this is the trap that cost the most. The reel's first cut gave each gate stage one beat
+with a jittered elapsed; the renderer derives fill from elapsed/median, so a stage
+appeared at a random fraction and was done before the next sample (95 %, 21 %, 57 %).
+That is not slow test data — it is test data that *cannot* be smooth, and chasing it in
+the renderer means tuning the page to hide a lying fixture. A still life makes motion
+unjudgeable; a jittering one makes it **misjudgeable**, which is worse, because it looks
+like evidence. Fixed to the real shape (~16 s per stage, three beats): 19.3 % → 91.1 %
+→ 95 % → done.
+
+`press` is `reel`'s opposite and exists for the gate: it PINS the run at 5.6-nas so the
+valley is a fixture rather than a beat — all three levels, both legitimate skips, a
+running station and the tail on one screen, the same every time.
+
 `--scenario list` shows the rest (`idle` — no zone at all; `gate` — gate cells
 mid-check with a queued MR pipeline; `ci` — an image build's stage pipe with no
 walk; `landed` — flips the applied sha mid-session via the `_host2` fixture so

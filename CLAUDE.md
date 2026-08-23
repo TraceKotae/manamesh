@@ -185,6 +185,19 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   `linger = true`** — the manager stays up, so there is no teardown window to race.
   Ad-hoc human SSH is the same class, just rarer; suspect it when a switch fails
   status 4 with nothing else wrong.
+- **When a property cannot be observed deterministically, change the QUESTION — do
+  not accept a flaky gate.** Headless Chromium's `--virtual-time-budget` does not
+  drive the animation clock, so "did it move" is answered by machine load: the same
+  assertion passes or fails per run, and a flaky gate is worse than no gate because
+  its reds get ignored. "Is the mechanism DECLARED" is the same failure surface asked
+  deterministically — reading `animation-name` / `transition-property` back out of a
+  rendered page caught both rules that had vanished silently (a malformed comment ate
+  one; a doubled timing function in one shorthand made Chromium drop the other, and
+  neither changed how the page looked). Corollary: assert the OFF branch too — under
+  forced reduced motion the same reads must come back `none`, or "quiet" is only
+  untested. Applies past CSS: whenever the thing you want to catch is a
+  configuration that either exists or does not, assert its existence, not its effect.
+
 - **A declared watcher row and its pusher run on three clocks: the merge, the
   watcher's config reload, and the first push.** A verdict pushed into the gap
   between merge and reload vanishes *successfully* — fail-open pushers swallow the
