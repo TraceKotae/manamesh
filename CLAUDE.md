@@ -123,6 +123,20 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   path once (test seams exist for exactly this) before trusting a unit's reds — and check
   the sad path's tools are in the unit's `path`: a dependency used only on failure is
   invisible until the failure is real.
+- **A verdict rollup keyed on "is there an error string?" cannot tell a failed SUBJECT
+  from a failed CHECK** — and the check fails far more often. buildpi's `all_ok` was
+  `[targets[].last_error] | all(== null)`, and an unreachable source wrote a
+  `last_error`; so a row promising "a Pi system build FAILED or went stale" reddened on
+  every press, because a press stops msa2's gitlab pod by design (measured across three
+  drills 2026-08-23 — `stale` stayed false and all four targets were current AND served,
+  the row's own second condition already disagreeing with its verdict). Worse, the press
+  then waited at point 6 for the estate to drain green, i.e. for an alarm its own ladder
+  had set off. Fix the shape, not the threshold: split the fields (`probe_error` beside
+  `last_error`), leave the state you learned NOTHING about untouched, keep the unknown
+  visible where a human reads it, and bound it — an hour, promoted into the real error —
+  because an unbounded defer is the new silence. **Ask of every rollup: what does it say
+  when it could not look?**
+
 - **A gate on a shared host needs three verdicts: proceed, refuse, and defer** — don't
   act, retry next tick, with the wait visible and the reason attached (a named red, never
   a green "stuck"). Bound the defer (N attempts, then escalate) or it becomes the new
