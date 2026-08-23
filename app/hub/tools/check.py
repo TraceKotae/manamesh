@@ -160,6 +160,253 @@ function armed() {
   return out;
 }
 
+// ⭐ The text roll is WAAPI, so it never appears in `animation-name` and armed()
+// above is structurally blind to it. It is also an EVENT rather than a resting rule,
+// so no static dump can catch it. The probe therefore FIRES it on scratch elements
+// and asks the same deterministic question armed() asks of the stylesheet — is the
+// mechanism declared — by counting animations carrying setText's own tag.
+//
+// Three cases, because two of them are the ones that break quietly: a string that did
+// NOT change must animate nothing (or the 1 Hz view clock turns every label into a
+// permanent loop), and a ticker that opted out must still LAND its text (or the
+// panel goes silently stale wherever the opt-out was applied).
+function roll() {
+  if (typeof setText !== "function") return { no: "setText" };
+  const mk = (txt) => {
+    const el = document.createElement("span");
+    if (txt) el.textContent = txt;
+    document.body.appendChild(el);
+    return el;
+  };
+  const tagged = (el) => el.getAnimations().filter((a) => a.id === "txtroll").length;
+  const a = mk("before"), b = mk("before"), c = mk(), d = mk("before");
+  setText(a, "before");   // the 1 Hz case: the data did not move
+  setText(b, "after");    // a real delta on a settled element
+  setText(c, "hello");    // an ENTRANCE: an empty element arriving
+  // ⭐ Two changes back to back — a countdown. The first is an entrance and earns its
+  // gesture; the second must go quiet and simply update. "Animate on enter, then just
+  // update" (Daniel, 2026-08-23).
+  setText(d, "one");
+  const churnFirst = tagged(d);
+  setText(d, "two");
+  const out = {
+    same: tagged(a), changed: tagged(b), entrance: tagged(c),
+    churnFirst, churnSecond: tagged(d), churnText: d.textContent,
+    target: b.dataset.txt,        // recorded even while the DOM still shows the old
+    shown: b.textContent,         // mid-roll under motion; already landed without it
+  };
+  a.remove(); b.remove(); c.remove(); d.remove();
+  // ⭐ Self-maintaining: setText stamps `data-txt` on everything it owns, so this
+  // finds the call sites without anyone maintaining a list. `transform` is inert on a
+  // non-replaced INLINE box, so a rolled element left inline plays its opacity and
+  // silently drops its travel — half an animation, indistinguishable from a whole one
+  // unless you measure. Three were inline when the sweep landed.
+  out.inline = [...document.querySelectorAll("[data-txt]")]
+    .filter((el) => getComputedStyle(el).display === "inline")
+    .map((el) => el.id || el.className || el.tagName);
+  return out;
+}
+
+// The spawn sequence, asked the same way as the roll: fire it on a scratch row and
+// read the declared timings back out. What matters is not that it moves — a DOM dump
+// cannot answer that — but that the ORDER is what it claims: the frame and the ground
+// on the row, structure before strings, and a stagger that is bounded rather than
+// growing with the child count.
+function spawn() {
+  if (typeof spawnIn !== "function") return { no: "spawnIn" };
+  const MS = 1000;
+  const tag = (el) => el.getAnimations().filter((a) => a.id === "rowspawn");
+  const delay = (el) => { const a = tag(el)[0]; return a ? a.effect.getTiming().delay : -1; };
+
+  const mkRow = (framed) => {
+    const el = document.createElement("div");
+    // CSSOM, not a style="" attribute: the pod sends `script-src 'self'` AND
+    // `style-src 'self'`, so a parsed inline style is DROPPED and this row would come
+    // back frameless — silently testing the same branch twice.
+    if (framed) el.style.background = "rgb(20, 20, 20)";
+    el.innerHTML = '<svg class="rlink"></svg><span class="node"></span>'
+                 + '<span data-txt="a">a</span><span data-txt="b">b</span>';
+    document.body.appendChild(el);
+    spawnIn(el, MS);
+    return el;
+  };
+  // What a keyframe list actually animates, so "the rail DRAWS" is a checked claim
+  // rather than a comment. A link that quietly fell back to the fade would still be
+  // armed, still count as one animation, and still look wrong.
+  const props = (el) => {
+    const a = tag(el)[0];
+    if (!a) return "NONE";
+    return a.effect.getKeyframes()
+      .map((k) => k.transform ?? k.opacity ?? "?").join(" -> ");
+  };
+
+  // ⭐ Both branches, because a frameless row is the CI lane and a framed one is the
+  // tile, and they take different paths through spawnIn. A clip sweep across a row
+  // with nothing to draw is dead air, so the frameless row must NOT declare one — and
+  // must start its content almost immediately instead of waiting out a phase that
+  // paints nothing.
+  const bare = mkRow(false);
+  const out = {
+    frame: tag(bare).length,
+    struct: delay(bare.querySelector(".node")),
+    texts: [...bare.querySelectorAll("[data-txt]")].map(delay),
+    kidsArmed: [...bare.querySelectorAll("*")].every((k) => tag(k).length === 1),
+    rail: props(bare.querySelector(".rlink")),
+    node: props(bare.querySelector(".node")),
+  };
+  bare.remove();
+
+  const tile = mkRow(true);
+  out.tileFrame = tag(tile).length;               // clip sweep + ground blend = 2
+  out.tileStruct = delay(tile.querySelector(".node"));
+  tile.remove();
+
+  // ⭐ The bound. A wide lane can carry a dozen stations and their names; if the
+  // stagger simply multiplied out, a spawn would run long past the poll that made it.
+  const wide = document.createElement("div");
+  wide.innerHTML = Array.from({ length: 40 }, (_, i) =>
+    `<span data-txt="${i}">${i}</span>`).join("");
+  document.body.appendChild(wide);
+  spawnIn(wide, MS);
+  out.widest = Math.max(...[...wide.querySelectorAll("*")].map(delay));
+  // ⭐ When does the LAST thing in the sequence finish? The queue hands each area a slot
+  // of exactly its pace and starts the next when that expires, so a sequence ending even
+  // slightly past its pace puts two areas on screen at once.
+  out.lastEnd = Math.max(...[...wide.querySelectorAll("*")].map((k) => {
+    const a = tag(k)[0];
+    if (!a) return 0;
+    const t = a.effect.getTiming();
+    return (t.delay || 0) + (t.duration || 0);
+  }));
+  out.pace = MS;
+  wide.remove();
+  return out;
+}
+
+// The folding areas, and how long each of their beats actually lasts. A tall box that
+// folds at a small box's speed is a snap however correct the mechanism is — the press
+// band was 374 px collapsing in 0.5 s — and a fade that finishes long before the fold
+// empties the box before it moves.
+function folds() {
+  const out = {};
+  for (const sel of [".zone", ".pane", ".pressband"]) {
+    const el = document.querySelector(sel);
+    if (!el) { out[sel] = null; continue; }
+    const cs = getComputedStyle(el);
+    const props = cs.transitionProperty.split(",").map((s) => s.trim());
+    const durs = cs.transitionDuration.split(",").map((s) => parseFloat(s));
+    const of = (p) => durs[props.indexOf(p)] ?? -1;
+    out[sel] = { h: of("height"), o: of("opacity"),
+                 px: Math.round(el.getBoundingClientRect().height) };
+  }
+  return out;
+}
+
+// The gesture queue. Three properties, and the first is the one that decides whether a
+// queue is safe to have at all: an element already on screen must update the instant its
+// data does, no matter what is animating elsewhere. Daniel named it before it was built —
+// "once something has rendered updates to content should not depend on other boxes
+// spawning or despawning" — and a regression there would be invisible until the wall was
+// quietly showing a stale number behind a long spawn.
+function queue() {
+  if (typeof queueGesture !== "function") return { no: "queueGesture" };
+  const boxes = ["shelf", "work", "pressband"]
+    .map((id) => document.getElementById(id)).filter(Boolean);
+  if (boxes.length < 2) return { no: "boxes" };
+
+  const before = gestures.length;
+  // Enqueued in a deliberately WRONG order, so the document-order sort has to do work.
+  for (const b of [...boxes].reverse()) {
+    queueGesture({ box: b, ms: 400, hold: [], run: () => {} });
+  }
+  const out = {
+    queued: gestures.length - before,
+    // ⭐ Nothing may have run yet: the drain is deferred to a microtask so one render
+    // tick's worth of areas can all arrive before anything is sorted.
+    ranSynchronously: gestures.length - before !== boxes.length,
+  };
+
+  // ⭐ An UPDATE, while that queue is full. It must land immediately.
+  const t = document.querySelector("[data-txt]");
+  if (t) {
+    setText(t, "QUEUEPROBE");
+    out.updateLanded = t.dataset.txt === "QUEUEPROBE";
+  } else {
+    out.updateLanded = "no [data-txt]";
+  }
+  // ⭐ The stalled path: a job that has waited past the cap plays with NO gesture rather
+  // than waiting longer. A queue that can stall is a way to hide content forever.
+  let gotMs = null;
+  queueGesture({ box: boxes[0], ms: 400, hold: [],
+                 run: (ms) => { gotMs = ms; } });
+  gestures[gestures.length - 1].at = -1e9;   // pretend it has waited since the epoch
+  out.stalledPending = gotMs === null;
+
+  // ⭐ THE DUPLICATE-JOB BUG. setArea used to compare against the DOM class, which does
+  // not change until its queued job runs — so every 1 Hz render during the wait enqueued
+  // another job for the same transition, and they ran in sequence each cancelling the
+  // last. Daniel saw the press band "spawn multiple times... before at some point after
+  // like 5 cancels actually spawning fully". Five cancels is five seconds of queue wait.
+  const band = document.getElementById("pressband");
+  if (band && typeof setArea === "function") {
+    // The press band only takes the queued path once its AREA has arrived; force that,
+    // or this measures the class-toggle shortcut instead of the branch that broke.
+    const zone = document.getElementById("zone");
+    if (zone) arrived.add(zone);
+    arrived.add(band);
+    // Clear any intent the live page already has for this box, or the first ask below
+    // matches it and returns early — measuring nothing.
+    if (typeof areaWanted !== "undefined") areaWanted.delete(band);
+    const want = band.classList.contains("hidden");
+    const base = gestures.length;
+    setArea(band, want, 400);
+    out.firstAsk = gestures.length - base;
+    setArea(band, want, 400);      // same target again, while the first is still queued
+    out.secondAsk = gestures.length - base;
+    gestures.length = base;
+    if (typeof areaWanted !== "undefined") areaWanted.delete(band);
+  }
+  gestures.length = before;                  // leave the real queue as we found it
+  return out;
+}
+
+// The AREAS — the queue's unit, and the thing the first cut got wrong. Two structural
+// facts, both of which were false in the broken version and both of which are invisible
+// on a healthy screenshot: every list must sit inside exactly one area, and no area may
+// nest inside another. A list outside every area never gets an entrance (it pops); a
+// nested area gets TWO entrances for one box, which is how `#pressband` inside `#zone`
+// produced an empty frame that filled in slowly.
+function areas() {
+  const SEL = "#band, #spine, #pressband, #zone, #pane-att, #shelf, #pane-mine, #pane-next";
+  const found = [...document.querySelectorAll(SEL)];
+  const LISTS = ["spinegroups", "work", "shelf", "attlist", "minelist", "nextlist",
+                 "p-ladder", "p-tailrow"];
+  const orphans = [];
+  const homes = {};
+  for (const id of LISTS) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const a = el.closest(SEL);
+    if (!a) orphans.push(id); else homes[id] = a.id;
+  }
+  return {
+    ids: found.map((a) => a.id),
+    // ⭐ The coupling that would gut the tail of the build in silence: a job waiting
+    // past QUEUE_WAIT_MAX plays with NO gesture, and the LAST area starts
+    // (areaCount - 1) * AREA_MS into the build. If the cap is under that, every area
+    // below the first few simply appears while the top of the page performs.
+    areaMs: typeof AREA_MS !== "undefined" ? AREA_MS : -1,
+    waitMax: typeof QUEUE_WAIT_MAX !== "undefined" ? QUEUE_WAIT_MAX : -1,
+    budget: typeof QUEUE_BUDGET !== "undefined" ? QUEUE_BUDGET : -1,
+    lastStartsAt: found.length ? (found.length - 1) * (typeof AREA_MS !== "undefined" ? AREA_MS : 0) : 0,
+    // An area inside another area — the nesting that made one box two jobs.
+    nested: found.filter((a) => a.parentElement && a.parentElement.closest(SEL))
+                 .map((a) => a.id),
+    orphanLists: orphans,
+    homes,
+  };
+}
+
 function nodes() {
   const lanes = [...document.querySelectorAll(".wrow .wtrack")]
     .filter((t) => t.querySelector(".cistage")).map((t) => walk(t, ".cistage"));
@@ -187,6 +434,11 @@ const measure = () => ({
   verdictText: document.getElementById("spine-verdict")?.textContent ?? "",
   chip: chipState(),
   nodes: nodes(),
+  roll: roll(),
+  spawn: spawn(),
+  folds: folds(),
+  queue: queue(),
+  areas: areas(),
   panes: {
     rowDisplay: getComputedStyle(document.querySelector(".panerow")).display,
     mineHidden: document.getElementById("pane-mine").classList.contains("hidden"),
@@ -355,6 +607,25 @@ def assert_common(m, r, scenario):
 
     r.check("shelf: the update tile exists", m["chip"]["exists"], m["chip"].get("cls", ""))
 
+    # ⭐ The OFF branch of the text roll, on the measured path for every scenario.
+    # Quiet is only tested if you assert it: under forced reduced motion setText must
+    # declare NOTHING and still deliver the string. A roll that kept animating here
+    # would look identical in a screenshot and be wrong for every viewer who asked
+    # the wall to hold still.
+    rl = m.get("roll") or {}
+    r.check("roll: reduced motion declares no animation at all",
+            rl.get("changed") == 0 and rl.get("same") == 0
+            and rl.get("entrance") == 0 and rl.get("churnFirst") == 0, str(rl))
+    r.check("roll: reduced motion still LANDS the text immediately",
+            rl.get("shown") == "after" and rl.get("churnText") == "two", str(rl))
+    # Geometry, so it belongs on the settled pass rather than the motion one.
+    r.check("roll: no rolled element is inline (transform would be inert)",
+            rl.get("inline") == [], str(rl.get("inline")))
+    # The spawn's OFF branch. A row that still clipped itself open under reduced
+    # motion would hide content from exactly the viewer who asked for stillness.
+    sp = m.get("spawn") or {}
+    r.check("spawn: reduced motion declares nothing",
+            sp.get("frame") == 0 and sp.get("struct") == -1, str(sp))
 
 def assert_storm(m, r):
     t = m["verdictText"]
@@ -445,13 +716,17 @@ def assert_nodes(m, r, scenario):
     # equal columns and centred nodes a three-station lane began a hundred pixels
     # right of a seven-station one (Daniel, 2026-08-23: the stack read as ragged),
     # and nothing about that is visible in a diff — it is a flex ratio.
+    # ⭐ ONE-STATION walks are in the START set, not exempt from it. Exempting them is
+    # how the defect shipped: a lone node kept its whole body inside the track, so its
+    # centre sat half a node right of every neighbour's first station — the one lane on
+    # the page that did not line up, and precisely the case this work was about.
     lanes = [w for kind, w in walks if kind == "lane"]
-    ends = {(w[0]["mid"], w[-1]["mid"]) for w in lanes if len(w) > 1}
-    r.check("lanes: every walk starts and ends at the same x", len(ends) <= 1,
+    starts = {w[0]["mid"] for w in lanes}
+    r.check("lanes: every walk starts at the same x, one station or seven",
+            len(starts) <= 1, str(sorted(starts)))
+    ends = {w[-1]["mid"] for w in lanes if len(w) > 1}
+    r.check("lanes: every multi-station walk ends at the same x", len(ends) <= 1,
             str(sorted(ends)))
-    solo = [w[0]["mid"] - w[0]["d"] // 2 for w in lanes if len(w) == 1]
-    r.check("lanes: a one-station walk sits whole against the left edge",
-            all(abs(x) <= 1 for x in solo), str(solo))
 
     cells = [c for _, w in walks for c in w]
     # ⭐ The ring law, enforced on the object that bends it. A completion node earns
@@ -549,6 +824,139 @@ def assert_armed(m, r):
     # the node hanging.
     r.check("armed: a verdict closes faster than a reading travels",
             a["ok"]["arc"] != a["run"]["arc"], repr(a["ok"]["arc"]))
+
+    # ⭐ The text roll, asked the only way a WAAPI gesture CAN be asked: fire it and
+    # count the animations carrying its tag. armed() above cannot see this — WAAPI
+    # never populates `animation-name` — so without these three the 41 swept call
+    # sites would be unguarded, and a roll that silently stopped firing would look
+    # exactly like the panel it replaced.
+    rl = m.get("roll") or {}
+    r.check("roll: a changed string declares a tagged animation",
+            rl.get("changed") == 1, str(rl))
+    # The one that turns a label into a permanent loop if it regresses: the view clock
+    # re-renders everything 60x a minute, so an unchanged string MUST animate nothing.
+    r.check("roll: an unchanged string declares nothing (the 1 Hz guard)",
+            rl.get("same") == 0, str(rl))
+    r.check("roll: the target is recorded before the DOM shows it",
+            rl.get("target") == "after" and rl.get("shown") == "before", str(rl))
+    r.check("roll: an empty element arriving gets its entrance",
+            rl.get("entrance") == 1, str(rl))
+    # ⭐ The churn rule, and it is the assertion that replaces a hand-maintained list of
+    # tickers. First change animates (an entrance), the immediate second does not — and
+    # it must still LAND, or "quiet" would mean "stale" and the countdown would freeze.
+    r.check("roll: a value's first change animates",
+            rl.get("churnFirst") == 1, str(rl))
+    r.check("roll: a value changing again immediately goes quiet",
+            rl.get("churnSecond") == 0, str(rl))
+    r.check("roll: a churning value still updates its text",
+            rl.get("churnText") == "two", str(rl))
+
+    # ── the spawn sequence ───────────────────────────────────────────────────
+    sp = m.get("spawn") or {}
+    r.check("spawn: a framed row draws its frame and its ground",
+            sp.get("tileFrame") == 2, str(sp))
+    # ⭐ The dead-air guard. A CI lane has no background, border or shadow, so a clip
+    # sweep across it paints NOTHING — and if the content bands still waited for that
+    # phase the lane would open with over a second of blank. Frameless rows must
+    # declare no frame and start their content almost at once.
+    r.check("spawn: a frameless row declares no frame to draw",
+            sp.get("frame") == 0, str(sp))
+    r.check("spawn: a frameless row does not wait out a phase it cannot paint",
+            0 <= sp.get("struct", -1) < sp.get("tileStruct", 0), str(sp))
+    r.check("spawn: every child is armed to arrive",
+            sp.get("kidsArmed") is True, str(sp))
+    # On a frameless row the rail is the closest thing to a frame, so it must DRAW —
+    # scaleX from its left edge — where everything else fades and lifts.
+    r.check("spawn: the rail draws rather than fades",
+            "scale" in (sp.get("rail") or ""), repr(sp.get("rail")))
+    r.check("spawn: an ordinary child still fades and lifts",
+            "translate" in (sp.get("node") or ""), repr(sp.get("node")))
+    # ⭐ The progressive-disclosure claim, and the one that would regress in silence:
+    # a lane must show its stations before their names. Daniel saw this happen by
+    # accident through poll lag and asked for it on purpose; if the bands ever
+    # collapsed to one delay the page would look fine and the intent would be gone.
+    texts = sp.get("texts") or [-1]
+    r.check("spawn: structure arrives before any string",
+            sp.get("struct", -1) >= 0 and sp["struct"] < min(texts), str(sp))
+    r.check("spawn: strings arrive staggered, not together",
+            len(set(texts)) > 1, str(texts))
+    # ⭐ Bounded by construction, expressed as the RULE rather than a number: going from
+    # 2 children to 40 may add no more than one cap's worth of delay. Stated this way it
+    # survives any retuning of the band fractions, where a hard bound would red on a
+    # change that was perfectly correct — and it still fails loudly if the cap is ever
+    # dropped, because 38 extra children would then add ~760 ms instead of ~240 ms.
+    widest, texts_max = sp.get("widest", 1e9), max(sp.get("texts") or [0])
+    r.check("spawn: 38 more children add no more than the cap",
+            0 < widest - texts_max <= 260, f"{texts_max} -> {widest}")
+    # ⭐ The gateable half of "only one gesture at a time". Real-time serialization
+    # cannot be measured here — the queue's slots are setTimeouts and
+    # --virtual-time-budget fast-forwards those while animations run on real frames, so
+    # a headless read of it shows overlap that is not there (measured: 33/99 samples
+    # "concurrent" with the queue provably holding, `draining` true throughout). What IS
+    # deterministic is whether a sequence can outlast the slot it was given, which is the
+    # only way a correct queue still ends up with two areas moving at once.
+    r.check("spawn: the sequence finishes inside its own pace",
+            0 < sp.get("lastEnd", 1e9) <= sp.get("pace", 0), str(sp))
+
+    # ── the folding areas ────────────────────────────────────────────────────
+    # These are stylesheet facts, so they read the same on every pass.
+    fo = m.get("folds") or {}
+    pb = fo.get(".pressband") or {}
+    # ⭐ The press band is the tallest thing that folds — measured 374 px — and it was
+    # doing it in the same 0.5 s as a pane of three rows, at ~750 px/s. Tie the rule to
+    # its HEIGHT rather than to a duration, so it keeps meaning something if the band
+    # grows another station.
+    r.check("fold: the press band folds slower than a small pane",
+            pb.get("h", 0) >= 1.0, str(pb))
+    r.check("fold: the press band folds no faster than 500 px/s",
+            pb.get("h", 0) > 0 and pb.get("px", 0) / pb["h"] <= 500, str(pb))
+    # ⭐ The regression this exists for: override --fold, forget --foldfade, and the box
+    # empties itself in the first quarter of its own fold. Nothing looks broken; the
+    # gesture is just gone.
+    r.check("fold: the fade never outruns the fold it belongs to",
+            pb.get("o", 0) >= pb.get("h", 1) * 0.6, str(pb))
+
+    # ── the gesture queue ────────────────────────────────────────────────────
+    q = m.get("queue") or {}
+    # ⭐ THE rule. Everything else about the queue is polish; this one is why a queue is
+    # safe to have. An element already on screen updates the instant its data does,
+    # whatever is animating elsewhere on the page.
+    r.check("queue: an update lands while the queue is busy",
+            q.get("updateLanded") is True, str(q))
+    # One render tick enqueues several areas; the drain waits a microtask so the sort
+    # has all of them. Running on the first would order by render order, not document
+    # order, and would keep working by coincidence until a render moved.
+    r.check("queue: a tick's areas all enqueue before anything runs",
+            q.get("ranSynchronously") is False and q.get("queued") == 3, str(q))
+    r.check("queue: a stalled job is still pending, not lost",
+            q.get("stalledPending") is True, str(q))
+    # ⭐ Asking for the same transition twice while the first is still queued must not
+    # enqueue it twice — the second would cancel the first mid-flight.
+    r.check("queue: a repeated request does not double-enqueue",
+            q.get("firstAsk") == 1 and q.get("secondAsk") == 1, str(q))
+
+    # ── the areas, which are the queue's unit ────────────────────────────────
+    ar = m.get("areas") or {}
+    r.check("areas: the eight page areas are all present",
+            len(ar.get("ids") or []) == 8, str(ar.get("ids")))
+    # ⭐ Every list must have an area to belong to. One that does not never gets an
+    # entrance — it simply pops into an already-built page.
+    r.check("areas: every list lives inside exactly one area",
+            ar.get("orphanLists") == [], str(ar.get("orphanLists")))
+    # ⭐ No area inside another. A nested one takes TWO entrances for a single box,
+    # which is how the first cut left an empty frame filling in slowly.
+    r.check("areas: no area nests inside another",
+            ar.get("nested") == [], str(ar.get("nested")))
+    # ⭐ Two coupled constants, asserted as a RELATIONSHIP rather than as numbers, so
+    # retuning the pace cannot quietly break them.
+    r.check("areas: the wait cap outlasts the whole build",
+            ar.get("waitMax", 0) > ar.get("lastStartsAt", 1e9),
+            f"cap {ar.get('waitMax')} vs last area starting at {ar.get('lastStartsAt')}")
+    # And the budget must not squeeze a normal build below the pace it was given —
+    # otherwise AREA_MS is a number that looks set and does nothing.
+    r.check("areas: the budget does not squeeze a normal build",
+            ar.get("budget", 0) >= len(ar.get("ids") or []) * ar.get("areaMs", 1e9),
+            f"budget {ar.get('budget')} vs {len(ar.get('ids') or [])} x {ar.get('areaMs')}")
 
 
 PLAN = {

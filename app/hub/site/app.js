@@ -65,12 +65,12 @@ function setAge(ids, ageId, iso, staleAfterS) {
   const stale = age == null || age > staleAfterS;
   for (const id of ids) $(id).classList.toggle("stale", stale);
   el.classList.toggle("bad", stale);
-  el.textContent = age == null ? "no data" : age < 90 ? `${age}s` : `${Math.round(age / 60)}m old`;
+  setText(el, age == null ? "no data" : age < 90 ? `${age}s` : `${Math.round(age / 60)}m old`);
 }
 
 function markStale(ids, ageId, why) {
   for (const id of ids) $(id).classList.add("stale");
-  $(ageId).textContent = why;
+  setText($(ageId), why);
   $(ageId).classList.add("bad");
 }
 
@@ -99,18 +99,63 @@ const LEAVE_MS = 320;
 // that comes back mid-exit (a lane that flaps across two polls) must become a NEW
 // node, or `find(c => c.dataset.key === k)` hands the next render a corpse that is
 // already animating to zero height.
-function leaveRow(el) {
-  const h = el.getBoundingClientRect().height;
+// ⭐ The duration is passed in, not read from a constant. It used to be one global
+// pair — LEAVE_MS here and `--leave` in app.css — shared by all eight lists, so the
+// 5 s-poll CI lanes and the tiles were locked to the same number and slowing one meant
+// a finished lane holding its space for most of a poll cycle. The CSS variable is
+// written per element so the two can no longer disagree: the JS timeout that REMOVES
+// the node must outlast the CSS that collapses it, or the corpse is yanked mid-fold.
+// ⭐ Despawn is the spawn run backwards, and it is a SEQUENCE for the same reason the
+// arrival is: a row that simply collapses has no middle to watch. Strings leave first,
+// then the structure, then the rails un-draw, then the frame closes, and only then does
+// the height fold — so the gap closes after the thing in it has gone, not around it.
+const LEAVE_TEXT = [0, 0.20];
+const LEAVE_BONES = [0.10, 0.32];
+const LEAVE_RAILS = [0.18, 0.40];
+const LEAVE_FRAME = [0.30, 0.58];
+const LEAVE_FOLD = 0.54;   // where the height starts collapsing under all of it
+// ⭐ Marked gone IMMEDIATELY, animated when the queue reaches it. `leaving` and the
+// freed key are data-model facts — every later render must index the list as though the
+// row has already gone — so they are set here, synchronously, and only the gesture is
+// deferred. Queueing the whole thing would leave a departed row still keyed and still
+// counted for however long another area was busy.
+function leaveRow(el, ms) {
   el.dataset.leaving = "1";
   el.dataset.key = "";
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { el.remove(); return; }
+  queueGesture({ box: el, ms, run: (t) => leaveRowNow(el, t || 1) });
+}
+
+function leaveRowNow(el, ms) {
+  const h = el.getBoundingClientRect().height;
+  // The fold is the tail of the gesture, so it gets what is left after the wait.
+  el.style.setProperty("--leave", `${Math.round(ms * (1 - LEAVE_FOLD))}ms`);
+  el.style.setProperty("--leavewait", `${Math.round(ms * LEAVE_FOLD)}ms`);
   el.style.height = `${h}px`;
   void el.offsetHeight;                 // commit the measured height first
   el.classList.add("leaving");
+
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const at = (f) => Math.round(ms * f);
+    const span = ([a, b]) => ({ delay: at(a), duration: at(b) - at(a) });
+    const out = (nodes, phase, kf) => nodes.forEach((n, i) => n.animate(kf, {
+      ...span(phase), delay: span(phase).delay + Math.min(i * at(SPAWN_STEP), at(0.12)),
+      easing: "ease-in", fill: "forwards", id: SPAWN_ID }));
+    const fade = [{ opacity: 1, transform: "translateY(0)" },
+                  { opacity: 0, transform: "translateY(-4px)" }];
+    const [rails, bones, text] = bandsOf(el);
+    out(text, LEAVE_TEXT, fade);
+    out(bones, LEAVE_BONES, fade);
+    out(rails, LEAVE_RAILS, [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }]);
+    el.animate([{ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(0 100% 100% 0)" }],
+               { ...span(LEAVE_FRAME), easing: "ease-in", fill: "forwards",
+                 id: SPAWN_ID });
+  }
   el.style.height = "0px";
-  setTimeout(() => el.remove(), LEAVE_MS);
+  setTimeout(() => el.remove(), ms + 60);
 }
 
-function syncList(box, items, { key, create, update }) {
+function syncList(box, items, { key, create, update, pace = PACE.row }) {
   const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const live = () => [...box.children].filter((c) => !c.dataset.leaving);
 
@@ -129,19 +174,40 @@ function syncList(box, items, { key, create, update }) {
   const want = new Set(items.map(key));
   for (const el of [...box.children]) {
     if (el.dataset.leaving || want.has(el.dataset.key)) continue;
-    if (motion) leaveRow(el); else el.remove();
+    if (motion) leaveRow(el, pace.leave); else el.remove();
   }
+  const born = [];
   items.forEach((item, i) => {
     const k = key(item);
     const now = live();
     let el = now.find((c) => c.dataset.key === k);
     const fresh = !el;
     if (fresh) { el = create(item); el.dataset.key = k; }
+    // ⭐ Marked BEFORE update populates it, so every setText inside a spawning row sees
+    // the flag and stands down — the row owns the reveal, and a label that also played
+    // its own entrance would animate twice and hide the stagger.
+    if (fresh && motion) el.dataset.spawn = "1";
     // Reorder only when the order actually changed — an unconditional insertBefore
     // moves the node, and a moved node restarts its transitions.
     if (now[i] !== el) box.insertBefore(el, now[i] ?? null);
     update(el, item, fresh);
+    if (fresh && motion) born.push(el);
   });
+  // ...and the sequence runs after update, because the bands are read off the populated
+  // DOM: `[data-txt]` does not exist until the strings have been written. One job for
+  // the whole batch, not one per row — the queue sequences AREAS, and five lanes
+  // arriving together are one area's arrival, not five.
+  // ⭐ Rows only get a gesture of their own once their AREA has made its entrance.
+  // Before that they belong to the area's arrival — queueing them separately is what
+  // left `#spine` and `#shelf` standing empty while their rows trickled in.
+  if (born.length) {
+    const area = box.closest(AREA_SEL);
+    if (area && !arrived.has(area)) arriveArea(area);
+    else {
+      queueGesture({ box, ms: pace.spawn, hold: born,
+                     run: (ms) => { for (const el of born) spawnIn(el, ms); } });
+    }
+  }
 
   // FLIP, second half: hand each moved row its own inverse and release it. Fresh
   // rows are skipped — they have no `before`, and they already arrive on the
@@ -153,6 +219,11 @@ function syncList(box, items, { key, create, update }) {
     const r = el.getBoundingClientRect();
     const dx = was[0] - r.left, dy = was[1] - r.top;
     if (!dx && !dy) continue;
+    // ⭐ The shove is its OWN beat now, and it has to be slow enough to read as one:
+    // the room opens, and only then does the new thing start building in it. Written
+    // as a custom property rather than an inline `transition`, because an inline
+    // shorthand would also out-cascade `.leaving`'s transition and break the fold.
+    el.style.setProperty("--shove", `${pace.shove}ms`);
     el.style.transition = "none";
     el.style.transform = `translate(${dx}px, ${dy}px)`;
     requestAnimationFrame(() => { el.style.transition = ""; el.style.transform = ""; });
@@ -242,21 +313,42 @@ function setDial(id, { pct, val, suf = "", abs = "", warn = 70, crit = 90,
   fig.classList.toggle("warn", known && sev >= warn && sev < crit);
   fig.classList.toggle("crit", known && sev >= crit && sev < 100);
   fig.classList.toggle("over", known && sev >= 100);
-  arc.style.strokeDashoffset = 100 - Math.max(0, Math.min(100, known ? pct : 0));
+  // ⭐ A dial whose AREA is still making its entrance is held INVISIBLE, so a tween
+  // started now plays out behind an opacity-0 element and is already over by the time
+  // anyone sees it. That is exactly what Daniel got when the zero-start went in: *"the
+  // circles render at an arbitrary value, then snap to the actual value. no 0 in there
+  // at all."* The animation was working — it was just happening in the dark.
+  //
+  // So a held dial is PINNED at zero and does not travel. The 1 Hz view clock re-renders
+  // everything within a second of the reveal, and that render walks the ring and the
+  // number up together, in view. Gated on `spawning` so the ancestor walk stays off the
+  // hot path whenever nothing is arriving, which is almost always.
+  // ⭐ Enrol the band HERE, not only in renderHost. The line's dials are written by
+  // `pollOmada` — a different poll on a different clock — so whichever of the two
+  // resolves first writes a dial, and if that is omada the band has not been enrolled
+  // yet and those dials skip the hold entirely. Measured: ping and jitter (renderHost)
+  // pinned at zero while down/up/lan (omada) sat at real values in the same frame.
+  // Putting it in setDial means every path that fills the band enrols it first, so no
+  // caller has to remember. Guarded inside arriveArea, so it costs one WeakSet hit.
+  const bandEl = $("band");
+  if (bandEl && !arrived.has(bandEl)) arriveArea(bandEl);
+  const held = spawning > 0 && fig.closest("[data-spawn]") !== null;
+  arc.style.strokeDashoffset = held
+    ? 100 : 100 - Math.max(0, Math.min(100, known ? pct : 0));
   // The reading travels with its own ring instead of arriving 0.9 s ahead of it. Both
   // endpoints are numbers the collector supplied and the middle is the needle in
   // transit — but the severity classes above already switched on the TRUE value, so a
   // threshold crossing is never late.
-  tweenReading(fig.querySelector(".val"), val);
-  fig.querySelector(".suf").textContent = suf;
-  fig.querySelector(".dabs").textContent = abs;
+  tweenReading(fig.querySelector(".val"), held ? "0" : val);
+  setText(fig.querySelector(".suf"), suf);
+  setText(fig.querySelector(".dabs"), abs);
 
   // The range mark: a faint tick further round the same ring. The GAP between the arc
   // and the tick IS the spread — one instrument carrying two facts, rather than a
   // second ring for something that has no capacity of its own.
   const el = fig.querySelector(".mark");
   if (el) {
-    const show = mark != null && Number.isFinite(mark) && known;
+    const show = mark != null && Number.isFinite(mark) && known && !held;
     el.style.opacity = show ? "" : "0";
     if (show) el.style.strokeDashoffset = 100 - Math.max(0, Math.min(100, mark));
   }
@@ -267,7 +359,13 @@ function setDial(id, { pct, val, suf = "", abs = "", warn = 70, crit = 90,
 const tweens = new Map();
 function tweenReading(el, val) {
   const to = Number(val);
-  const from = parseFloat(el.textContent);
+  // ⭐ A reading that has never held a number starts at ZERO rather than appearing at its
+  // value — Daniel's *"numbers all at 0 -> converge to their actual values"*. Cheap
+  // because tweenReading already walks from wherever it is; the only change is what
+  // "wherever" means on the first paint. A dial coming back from "–" gets the same
+  // treatment, which is right: that is an arrival too.
+  const seen = parseFloat(el.textContent);
+  const from = Number.isFinite(seen) ? seen : (Number.isFinite(to) ? 0 : NaN);
   if (!Number.isFinite(to) || !Number.isFinite(from) || from === to
       || matchMedia("(prefers-reduced-motion: reduce)").matches) {
     cancelAnimationFrame(tweens.get(el) ?? 0);
@@ -291,6 +389,533 @@ function tweenReading(el, val) {
     else el.textContent = val;          // land on the collector's own string
   };
   tweens.set(el, requestAnimationFrame(step));
+}
+
+// A WORD traverses too. tweenReading above counts a number to its new value; there is
+// no counting a hostname, a verdict or a note, so those ROLL — the old string leaves
+// upward while the new one arrives from below. Opacity and transform only, both
+// composited, which is what makes it affordable at ~48 call sites on a Pi 5.
+//
+// Until 2026-08-23 every one of those sites was a bare assignment: the old string in
+// one frame, the new one in the next. It is the largest single class of jump the panel
+// had left, and the one nothing had ever looked at.
+//
+// ⭐ WAAPI rather than a class toggle, and the reason is the Pi rather than taste.
+// Retriggering a CSS animation needs a forced reflow (`void el.offsetWidth`); doing
+// that at every text site on every poll interleaves reads and writes across the whole
+// page, which is precisely the layout thrash syncList batches its measurements to
+// avoid. element.animate() retriggers with no reflow at all. The price is that a WAAPI
+// animation does NOT show up in `animation-name`, so the gate's motion pass has to
+// read getAnimations() for these — see assert_armed in tools/check.py.
+//
+// ⭐ Idempotent under the 1 Hz view clock: same string in, nothing happens. The target
+// is remembered ON the element rather than read back from the DOM, because mid-roll
+// the DOM still holds the OLD string and a naive compare would restart the roll on
+// every render — sixty times a minute, forever.
+//
+// ⭐ ANIMATE ON ENTER, THEN JUST UPDATE — Daniel's rule, 2026-08-23, watching the reel:
+// a value's arrival is an event and earns its roll, but a value that keeps changing is
+// a live readout and must go quiet. A countdown that rolled every second was the one
+// thing on the swept page that read as too much.
+//
+// The classification is MEASURED, not declared. The first draft carried a `roll: false`
+// flag at each site I judged to be a ticker, and it missed one — `.wnote`, the CI
+// lane's countdown, which is exactly the element Daniel objected to. A hand-maintained
+// list of tickers is a list someone has to keep correct forever; asking the element how
+// recently it last changed cannot be forgotten, and it classifies sites that do not
+// exist yet. (CLAUDE.md: fix the class, not the instance.)
+//
+// The threshold has to sit between the two clocks that drive this page: above the 1 Hz
+// view clock, so a per-second countdown is always caught, and below the 5 s host poll,
+// so ordinary data changes still roll. 2.5 s has ~1.5 s of margin on both sides.
+const ROLL_OUT_MS = 90;
+const ROLL_IN_MS = 140;
+const ROLL_STABLE_MS = 2500;
+// Per-element clock. A WeakMap rather than another data- attribute: a ticker would
+// otherwise write an attribute every second for the life of the page, and this one is
+// read by nothing but the function below.
+const rollAt = new WeakMap();
+// ⭐ Tagged, and cancelled BY TAG. `el.getAnimations()` returns every animation on the
+// element including CSS ones — a bare `.forEach(a => a.cancel())` would silently kill
+// a stylesheet animation that happened to be running on the same node, which is the
+// dropped-CSS-rule failure all over again except JS did it. Cancelling only what this
+// function started keeps the two registers from reaching into each other.
+const ROLL_ID = "txtroll";
+
+// ⭐ Invariant: an element setText owns is never written by a bare assignment as well.
+// The comparison is against `dataset.txt` — mid-roll the DOM holds the OLD string —
+// so a direct write elsewhere would leave the two disagreeing and the next setText
+// would decide, wrongly, that nothing had changed.
+function setText(el, val) {
+  if (!el) return;
+  const next = val == null ? "" : String(val);
+  if ((el.dataset.txt ?? el.textContent) === next) return;
+
+  const now = performance.now();
+  const last = rollAt.get(el);
+  // No previous change means this is the element's entrance, which always gets its
+  // gesture — that is the half of Daniel's rule a plain ticker flag threw away.
+  const churning = last !== undefined && now - last < ROLL_STABLE_MS;
+  el.dataset.txt = next;
+  rollAt.set(el, now);
+
+  // ⭐ Inside a row that is mid-spawn the row owns the reveal, so the entrance roll
+  // must stand down — otherwise every label animates twice, once for itself and once
+  // for the sequence, and the stagger the spawn is building is invisible underneath.
+  // Gated on the counter so the `closest()` walk stays off the hot path entirely:
+  // spawns are rare, and this runs at ~41 sites on every poll.
+  if (spawning && el.closest("[data-spawn]")) { el.textContent = next; return; }
+
+  if (churning || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    // Cancel first: a value that starts churning mid-roll must drop the gesture, not
+    // let it finish over the top of a string it has already replaced.
+    for (const a of el.getAnimations()) if (a.id === ROLL_ID) a.cancel();
+    el.textContent = next;
+    return;
+  }
+  const land = () => {
+    // ⭐ The FRESHEST target, not the one captured when this roll began. A value that
+    // changed again mid-roll re-aims here for nothing: the swap reads where the data
+    // is NOW, so the panel never plays a string it has already superseded.
+    el.textContent = el.dataset.txt;
+    el.animate([{ opacity: 0, transform: "translateY(3px)" },
+                { opacity: 1, transform: "translateY(0)" }],
+               { duration: ROLL_IN_MS, easing: "cubic-bezier(.22,.68,.24,1)",
+                 id: ROLL_ID });
+  };
+  // An empty element has no old string to carry out — it only arrives. Without this a
+  // cell filling for the first time spends 90 ms fading out its own blank.
+  if (el.textContent === "") { land(); return; }
+  // Cancelling rejects the in-flight `finished`, which the handler below swallows on
+  // purpose: the roll that REPLACED it owns the landing now, and it will read the
+  // newer target. Two rolls must never both land.
+  for (const a of el.getAnimations()) if (a.id === ROLL_ID) a.cancel();
+  el.animate([{ opacity: 1, transform: "translateY(0)" },
+              { opacity: 0, transform: "translateY(-3px)" }],
+             { duration: ROLL_OUT_MS, easing: "ease-in", id: ROLL_ID })
+    .finished.then(land, () => {});
+}
+
+// ---------------------------------------------------------------- arriving and leaving
+//
+// A thing coming into existence on this panel used to simply BE there on the next
+// frame. Daniel, watching the reel: *"too little animation: a new ci line spawning or
+// closing"*, and the shape he wants is a sequence — *"The existing tile moves out of
+// the way -> the frame spawns in (somehow expanding, perhaps being 'drawn' from the
+// topleft to the bottom right, with the background color then blending in) -> The
+// content fills the new tile, animated."*
+//
+// So, in order, and all of it off the layout path:
+//
+//   the neighbours move    FLIP, already in syncList — transform only
+//   the frame is DRAWN     clip-path sweeps top-left to bottom-right, revealing the
+//                          border and the inset hairline progressively. Same verb as
+//                          the node's `ndraw`, at the scale of a whole row.
+//   the ground fills       background blends up from transparent, UNDER the frame
+//   the content arrives    two bands, staggered: structure first, then every string
+//
+// ⭐ STAGGER FROM ONE t0, NEVER A CHAIN. Every animation below is created in the same
+// synchronous pass with its own `delay`, and `fill: "backwards"` holds each start state
+// until its turn. Nothing waits on anything else finishing, so a child that never
+// arrives cannot strand the rest — and the total is bounded by SPAWN_STEP_CAP rather
+// than growing with the number of children.
+//
+// ⭐ The two bands are read off the DOM rather than declared: a string is anything
+// setText owns (`[data-txt]`), structure is everything else that draws. That is why
+// the lane shows its stations before their names — Daniel's own observation about the
+// half-loaded pipeline, built on purpose instead of inherited from lag.
+//
+// ⭐ Sized to the object, not to taste, and safe for a reason worth writing down: a
+// spawn is TRIGGERED by a poll, so the next poll lands a full interval later and no
+// spawn is ever interrupted by data. Only `renderSpineGroups` runs on the 60 s estate
+// poll; everything else here is fed by the 5 s host poll.
+// ⭐ A SPAWN HAS A MIDDLE. Daniel, 2026-08-23, on the first cut: *"a spawn should be
+// more than 'other containers slide to the side -> something else takes their place',
+// it should be: 'other containers slide to the side -> something spawns over a couple
+// of seconds -> something new is there now.'"* The first version had the shove and the
+// build starting together, so there was no construction to watch — the room opened and
+// the thing was simply in it. `shove` is now its own beat and the build waits for it.
+const PACE = {
+  tile: { spawn: 5200, leave: 2000, shove: 800 },  // a CI lane, a shelf tile, a press box
+  row:  { spawn: 2000, leave: 700, shove: 380 },   // a ledger, agenda or spine line
+};
+// Phases as FRACTIONS of the pace, so one number tunes the whole sequence. They overlap
+// deliberately — each beat starts while the one before is still finishing, which is
+// what makes it read as one movement rather than four queued ones.
+const SPAWN_FRAME = [0.04, 0.34];    // the clip sweeping open, after the shove
+const SPAWN_GROUND = [0.20, 0.48];   // the ground blending up under the frame
+// Three bands, not two: rails DRAW, structure lands, strings arrive. A frameless row
+// has no clip phase to watch, so its rail starts early and becomes the frame.
+const BANDS_FRAMED = [0.24, 0.40, 0.58];
+const BANDS_BARE = [0.06, 0.28, 0.52];
+const SPAWN_STEP = 0.020;           // one child's share of the pace
+const SPAWN_STEP_CAP = 0.22;        // ...and the bound, so a wide lane cannot run long
+// ⭐ The last band must END inside the pace, not at 1.01x it. The queue gives each
+// area a slot of exactly `ms` and starts the next area when it expires, so a
+// sequence that runs even slightly long puts two areas on screen at once — which is
+// the one thing the queue exists to prevent. Keep `start + SPAWN_STEP_CAP + dur <= 1`
+// for every band; the gate asserts it rather than trusting the arithmetic here.
+const SPAWN_ID = "rowspawn";
+// >0 while any row is mid-spawn. setText reads it to keep an ancestor walk off the
+// hot path when nothing is spawning, which is almost always.
+let spawning = 0;
+
+const OUT_EASE = "cubic-bezier(.22, .68, .24, 1)";
+
+// ── ONE GESTURE AT A TIME ────────────────────────────────────────────────────
+// Daniel, 2026-08-23: *"I want the page to load top to bottom. Only one 'spawn' or
+// 'despawn' animation should be running at a time… sequence area after area, not 'spawn
+// all areas, then fill with content then with text' but rather these same steps, per
+// area, top to bottom, left to right."*
+//
+// ⭐ This looks like it contradicts OVERLAP-NEVER-SEQUENCE and it does not, because that
+// rule is about ROWS. A chain over rows is unbounded — a storm of lanes takes as long to
+// draw as there are lanes — and a row that never finishes stalls every row behind it. A
+// queue over AREAS is bounded by the PAGE's structure: there are about nine and there
+// will never be forty. Inside an area everything still overlaps and staggers exactly as
+// before; only the seams between areas are serial.
+//
+// ⭐ THE QUEUE HOLDS ARRIVALS AND DEPARTURES, NEVER UPDATES. Daniel saw this coming:
+// *"once something has rendered updates to content should not depend on other boxes
+// spawning or despawning."* setText, setArc and setLoad never consult the queue. An
+// element already on screen updates the instant its data does, whatever is animating
+// elsewhere — that is what keeps "motion may never delay information" true even though
+// a queue now exists.
+//
+// ⭐ THE DATA MODEL NEVER WAITS, ONLY THE GESTURE. A departing row is marked `leaving`
+// and has its key freed at ENQUEUE time, so every later render indexes the list
+// correctly from that instant. All that waits is the exit animation.
+//
+// ⭐ BOUNDED WAIT. A queue that can stall is a way to make content permanently
+// invisible, so a job that has waited past QUEUE_WAIT_MAX plays with NO gesture — it
+// simply appears. The sad path is the one worth having: a page that shows everything
+// unanimated is fine, a page that never shows something is not.
+//
+// ⭐ BUDGETED, NOT SUMMED. Nine areas at their natural pace would take three quarters of
+// a minute to draw the wall. Each job's duration is squeezed to fit what is still
+// waiting, so a full reload has a ceiling while a lone lane arriving later still gets
+// its unhurried 5.2 s.
+// ⭐ THE QUEUE IS OVER AREAS, AND AN AREA IS A BOX — not a batch of rows inside one.
+// The first cut got this wrong and it broke the page, exactly as Daniel described:
+// *"we have empty boxes that should fill up with data… reloading the website is very
+// broken, it has a stroke for roughly 5s where stuff is randomly blinking and only some
+// random elements render, while the rest stays blank."* Measured: 8 queued jobs and 9
+// separate elements held invisible, revealed one at a time.
+//
+// The cause was granularity. The areas are STATIC containers in index.html and several
+// of them are always visible (`#spine`, `#shelf`), so holding their ROWS left the boxes
+// standing there empty while their contents trickled in one job at a time — and the
+// shelf alone produced seven jobs, because `paintShelf` runs once per `shelfSet`.
+//
+// So: the six areas below are the queue's unit. An area makes ONE entrance — the box
+// itself is what is held, so an empty frame is never on screen — and everything inside
+// it arrives as part of that same gesture. Only once an area has ARRIVED do rows
+// appearing inside it get gestures of their own.
+// ⭐ `#band` is here on Daniel's ask — *"I would prefer a continuous flow from top to
+// bottom"*. It carries no list, so nothing enqueues it by way of `syncList`; it is
+// enrolled from renderHost instead, which is the first thing that gives it content.
+// Being first in the document it is also first out of the queue, so the build now
+// starts at the very top of the page rather than under the instrument.
+const AREA_SEL = "#band, #spine, #pressband, #zone, #pane-att, #shelf, #pane-mine, #pane-next";
+const arrived = new WeakSet();
+const arriving = new WeakSet();
+const AREA_MS = 7000;
+
+// ⭐ MUST EXCEED THE WHOLE BUILD, and this is a coupling that would have broken the tail
+// of the page in silence. A job that has waited this long plays with NO gesture — and at
+// seven seconds an area, the eighth starts 49 s in. An earlier 4.5 s would have meant
+// every area below the first simply appearing, unanimated, while the top of the page
+// performed. The gate asserts the relationship rather than the number, which is what
+// caught it when the pace went up.
+const QUEUE_WAIT_MAX = 90000;
+// ⭐ THE BUDGET, NOT `AREA_MS`, IS WHAT SET THE PACE — and that is why the areas still
+// felt quick after everything else had been slowed. A slot is `min(job.ms, budget /
+// pending)`, so with four areas waiting each got 6000/4 = 1500 ms however large AREA_MS
+// was. Raising one without the other changes nothing: exactly the kind of knob that looks
+// adjusted and is not.
+//
+// ⭐ So AREA_MS is a MAXIMUM and the budget is a CEILING ON THE WHOLE BUILD, not on one
+// area — which means raising the budget alone changes nothing while AREA_MS is the
+// binding constraint. Daniel: *"I think we put the budget to a full minute. Its only on
+// pi boot and makes everything look nice."* Both moved: eight areas at seven seconds is a
+// ~56 s build, just inside the minute, and the budget stops biting until a ninth area
+// exists. It still exists for the pathological case — a burst of row spawns landing on
+// top of a build — where without it the queue would run for several minutes.
+const QUEUE_BUDGET = 60000;
+const QUEUE_FLOOR = 1400;
+const gestures = [];
+let draining = false;
+let scheduled = false;
+
+// ⭐ Drained on a MICROTASK, never synchronously on the first job. One render tick
+// enqueues several areas back to back; draining on the first would sort a queue of one
+// and run whichever area happened to render first. That produced the right order only
+// because renderHost happens to call its renders in column order — a coincidence, and
+// one that would break silently the day a render moved. Waiting a microtask lets the
+// whole tick's worth arrive, so the sort has everything to sort.
+// ⭐ A microtask is not long enough to collect one PAGE's worth of areas. The polls are
+// separate fetches that resolve in whatever order the network gives them, so the spine
+// (fed by pollEstate) and the zone (pollHost) land in different ticks — and a queue that
+// drains per tick sorts each tick separately, which put the spine BELOW the zone on
+// screen despite sitting above it in the document. Measured on a reload: the spine
+// arrived last, after everything under it.
+//
+// So a drain that starts from IDLE waits a beat and lets the burst gather; drains
+// BETWEEN jobs stay on a microtask, because by then the sort has everything it needs and
+// any extra delay is dead air between areas.
+const QUEUE_GATHER_MS = 300;
+let gather = 0;
+
+function schedule({ gathered = false } = {}) {
+  if (draining || scheduled || !gestures.length) return;
+  if (gathered) {
+    scheduled = true;
+    queueMicrotask(() => { scheduled = false; drain(); });
+    return;
+  }
+  clearTimeout(gather);
+  gather = setTimeout(() => { schedule({ gathered: true }); }, QUEUE_GATHER_MS);
+}
+
+function queueGesture(job) {
+  job.at = performance.now();
+  // Held from this moment, so a row cannot be visible-then-animated: it is created and
+  // populated (its data is correct immediately) but not yet painted. Inline, because a
+  // WAAPI animation out-cascades inline style and `run` starts one in the same frame it
+  // clears this — so there is no gap for a flash to happen in.
+  for (const el of job.hold ?? []) el.style.opacity = "0";
+  spawning += 1;
+  gestures.push(job);
+  schedule();
+}
+
+// An area's ONE entrance. The box is what is held, so it is never on screen empty, and
+// everything already inside it rides the same gesture rather than queueing behind it.
+// Enqueued once — `arriving` matters because paintShelf alone calls syncList seven times
+// in a tick, which is how the first cut ended up with seven jobs for one footer.
+function arriveArea(area) {
+  if (arrived.has(area) || arriving.has(area)) return;
+  arriving.add(area);
+  area.dataset.spawn = "1";
+  queueGesture({
+    box: area, ms: AREA_MS, hold: [area],
+    run: (ms) => {
+      arriving.delete(area);
+      arrived.add(area);
+      spawnIn(area, ms);
+    },
+  });
+}
+
+function drain() {
+  if (!gestures.length) { draining = false; return; }
+  draining = true;
+  // Top to bottom, and left to right inside a row of boxes — document order is both.
+  gestures.sort((a, b) => {
+    const rel = a.box.compareDocumentPosition(b.box);
+    if (rel & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+    if (rel & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+    return 0;
+  });
+  const job = gestures.shift();
+  const stalled = performance.now() - job.at > QUEUE_WAIT_MAX;
+  const share = Math.max(QUEUE_FLOOR, Math.round(QUEUE_BUDGET / (gestures.length + 1)));
+  const ms = stalled ? 0 : Math.min(job.ms, share);
+  for (const el of job.hold ?? []) el.style.opacity = "";
+  try { job.run(ms); } catch { /* one bad job must not wedge the queue */ }
+  setTimeout(() => {
+    spawning -= 1;
+    draining = false;
+    schedule({ gathered: true });   // mid-build: no gathering pause between areas
+  }, ms);
+}
+
+// The three bands, in build order, shared by every sequence: rails DRAW, structure
+// lands, strings arrive. One definition, so a spawn, a despawn and an area opening
+// cannot drift into disagreeing about what counts as structure.
+function bandsOf(el) {
+  return [
+    [...el.querySelectorAll(".rlink")],
+    [...el.querySelectorAll(".node, .wbar, .teeth, svg")]
+      .filter((n) => !n.classList.contains("rlink")),
+    // ⭐ `.val` is here because it does NOT go through setText — a dial's number is
+    // counted by tweenReading, so it carries no `data-txt` and no band owned it. It
+    // therefore arrived before the ring it belongs to, which is what Daniel saw:
+    // "numbers first, then circles, then the circles adjust to the actual numbers".
+    [...el.querySelectorAll("[data-txt], .val")],
+  ];
+}
+
+function spawnIn(el, ms) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    delete el.dataset.spawn;
+    return;
+  }
+  const at = (f) => Math.round(ms * f);
+  const span = ([a, b]) => ({ delay: at(a), duration: at(b) - at(a) });
+
+  // ⭐ `settle` is the old arrival — a 0.22 s fade-and-lift that fires from the
+  // stylesheet the moment the row exists. It is what this sequence REPLACES, so it has
+  // to be called off or the row lifts into place while the frame is still being drawn.
+  // Cancelled by name rather than by dropping the CSS rule: removing an attribute to
+  // un-suppress it would re-trigger the animation at the end of the spawn, which is
+  // the bug this looks like it is avoiding and would actually cause.
+  for (const a of el.getAnimations()) if (a.animationName === "settle") a.cancel();
+
+  // ⭐ Not every row HAS a frame. A `.chip` carries a background and an inset hairline,
+  // so a clip sweeping top-left to bottom-right genuinely draws it. A `.wrow` — a CI
+  // lane, which is the case Daniel asked for — is a bare grid: no background, no
+  // border, no shadow. Sweeping a clip across nothing draws nothing, and because the
+  // content bands wait for that phase the lane would open with 1.3 s of dead air, which
+  // is WORSE than the pop it replaced. So the frame phase is conditional, and a
+  // frameless row starts its content almost immediately instead.
+  const cs = getComputedStyle(el);
+  const framed = cs.backgroundColor !== "rgba(0, 0, 0, 0)" || cs.boxShadow !== "none"
+                 || parseFloat(cs.borderTopWidth) > 0;
+  if (framed) {
+    // An empty second keyframe lands on the stylesheet's own value, so the resting
+    // state stays the source of truth and this only owns the run-up to it.
+    el.animate([{ clipPath: "inset(0 100% 100% 0)" }, { clipPath: "inset(0 0 0 0)" }],
+               { ...span(SPAWN_FRAME), easing: OUT_EASE, fill: "backwards",
+                 id: SPAWN_ID });
+    el.animate([{ backgroundColor: "transparent" }, {}],
+               { ...span(SPAWN_GROUND), easing: OUT_EASE, fill: "backwards",
+                 id: SPAWN_ID });
+  }
+  const starts = framed ? BANDS_FRAMED : BANDS_BARE;
+
+  // ⭐ Three bands, and the first of them is the one Daniel singled out as working:
+  // *"i like the chaining of animations you did for the ci lanes… more of what you did
+  // for the ci lanes."* Rails DRAW (scaleX from their left edge), structure lands, then
+  // every string arrives. On a frameless row the rail IS the frame, which is why it
+  // starts first and takes the longest of the three.
+  const bands = bandsOf(el);
+  // ⭐ Long children, spread across the whole slot. The first cut front-loaded the
+  // frame and then crammed three bands into the last half, so it read exactly as Daniel
+  // put it: *"it spawns in nice and slow and then rushes the end."* Each band now starts
+  // earlier and each child takes far longer — a rail draws for 0.24 of the pace rather
+  // than 0.18, text arrives over 0.18 rather than 0.11 — and the only thing still
+  // bounding anything is the stagger cap, which exists solely to stop a wide lane
+  // overrunning its slot. Slow everywhere, bound only where it would genuinely overshoot.
+  const DUR = [0.24, 0.20, 0.18];
+
+  let last = 0;
+  bands.forEach((band, b) => {
+    band.forEach((child, i) => {
+      const step = Math.min(i * SPAWN_STEP, SPAWN_STEP_CAP);
+      const delay = at(starts[b] + step);
+      last = Math.max(last, delay + at(DUR[b]));
+      child.animate(b === 0
+        ? [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }]
+        : [{ opacity: 0, transform: "translateY(6px)" },
+           { opacity: 1, transform: "translateY(0)" }],
+        { delay, duration: at(DUR[b]), easing: OUT_EASE,
+          fill: "backwards", id: SPAWN_ID });
+    });
+  });
+
+  // ⭐ `spawning` is the QUEUE's counter, not this function's — a row is held before it
+  // ever gets here, and setText has to stand down for that whole wait too, not just for
+  // the animation. Cleared on a timer rather than on any animation's `finished`, because
+  // a child removed mid-spawn cancels its animation and REJECTS, which would leak.
+  setTimeout(() => { delete el.dataset.spawn; }, last + 40);
+}
+
+// ── an AREA opens and closes ─────────────────────────────────────────────────
+// The press band is not a list row: it is a persistent element that hides and re-shows
+// rather than being created and destroyed, so syncList's spawn and leave never touched
+// it. It was folding — measured, 6 transitions including height — but it is **374 px
+// tall** and `--fold` is 0.5 s, with the opacity gone in 0.3. A third of a metre of
+// panel disappearing at ~750 px/s, its content killed before the box had moved, reads
+// as exactly what Daniel called it: *"It is relatively high. It snaps on close."*
+//
+// So it gets both halves of the fix: its own much longer fold (`.pressband` overrides
+// `--fold` in app.css) and the same band sequence everything else has — the content
+// leaves in reverse, and only then does the box collapse under it.
+// Longer than any row's, because it is taller than any row. Paired with the `--fold`
+// override on `.pressband` in app.css: this drives the CONTENT sequence, that drives
+// the box, and the two have to agree or the fold outruns what it is folding.
+const PRESS_FOLD_MS = 2600;
+const areaTimer = new WeakMap();
+
+// ⭐ What a QUEUED job will make true, which is not what the DOM says yet. Without this
+// setArea compares against the class — and the class does not change until the job runs.
+// The press band's job waits behind the whole page build, and `renderPressBand` is called
+// from renderHost at 1 Hz, so every single tick of that wait saw "still hidden, still
+// needs showing" and enqueued ANOTHER job. They then ran in sequence, each cancelling the
+// last: Daniel, exactly — *"the press area spawns multiple times, cancelling the
+// animation and replaying it, before at some point after like 5 cancels actually
+// spawning fully."* Five cancels is five seconds of queue wait.
+const areaWanted = new WeakMap();
+
+function setArea(el, show, ms) {
+  const hidden = el.classList.contains("hidden");
+  clearTimeout(areaTimer.get(el));
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    areaWanted.delete(el);
+    el.classList.toggle("hidden", !show);
+    return;
+  }
+  // Compare against where it is GOING, falling back to where it is.
+  const pending = areaWanted.get(el);
+  if (show === (pending === undefined ? !hidden : pending)) return;
+  // ⭐ Before its AREA has arrived, an inner box has no gesture of its own — the press
+  // band lives inside `#zone`, and letting it queue separately would put two jobs on
+  // one area and reintroduce the empty-box trickle. Toggle the class and let the area's
+  // entrance animate it along with everything else in there.
+  const area = el.closest(AREA_SEL);
+  if (area && area !== el && !arrived.has(area)) {
+    areaWanted.delete(el);
+    el.classList.toggle("hidden", !show);
+    return;
+  }
+  // An area is a queued gesture like any other, so the whole page still builds one box
+  // at a time. `.hidden` IS the hold while it waits to open — nothing to paint, nothing
+  // to suppress — and while it waits to close the band is genuinely still on screen, so
+  // `pressLive` reading it as visible stays true rather than becoming a lie.
+  areaWanted.set(el, show);
+  queueGesture({ box: el, ms,
+                 run: (t) => { areaWanted.delete(el); areaNow(el, show, t || 1); } });
+}
+
+function areaNow(el, show, ms) {
+  // A reopen mid-close must drop the exit rather than play over it. Subtree, because
+  // the sequence lives on the children — the box itself only folds.
+  for (const a of el.getAnimations({ subtree: true })) {
+    if (a.id === SPAWN_ID) a.cancel();
+  }
+  const at = (f) => Math.round(ms * f);
+  const bands = bandsOf(el);
+
+  if (show) {
+    el.classList.remove("hidden");               // the CSS fold opens the box
+    // ...and the content builds inside it while it opens. Later starts than a row's,
+    // because here the FOLD is the frame and it takes the whole first half.
+    const starts = [0.24, 0.40, 0.56];
+    bands.forEach((band, b) => band.forEach((child, i) => {
+      child.animate(b === 0
+        ? [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }]
+        : [{ opacity: 0, transform: "translateY(6px)" },
+           { opacity: 1, transform: "translateY(0)" }],
+        { delay: at(starts[b] + Math.min(i * SPAWN_STEP, SPAWN_STEP_CAP)),
+          duration: at(0.20), easing: OUT_EASE, fill: "backwards", id: SPAWN_ID });
+    }));
+    return;
+  }
+
+  const fade = [{ opacity: 1, transform: "translateY(0)" },
+                { opacity: 0, transform: "translateY(-4px)" }];
+  const starts = [LEAVE_RAILS[0], LEAVE_BONES[0], LEAVE_TEXT[0]];
+  [bands[0], bands[1], bands[2]].forEach((band, b) => band.forEach((child, i) => {
+    child.animate(b === 0
+      ? [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }] : fade,
+      { delay: at(starts[b] + Math.min(i * SPAWN_STEP, at(0.12) / ms)),
+        duration: at(0.20), easing: "ease-in", fill: "forwards", id: SPAWN_ID });
+  }));
+  // The box folds only once the content has gone. `.hidden` is still the mechanism, so
+  // every `:has()` rule and every other reader of it is untouched — it just arrives as
+  // the last beat instead of the whole event.
+  areaTimer.set(el, setTimeout(() => el.classList.add("hidden"), at(LEAVE_FRAME[0])));
 }
 
 // ---------------------------------------------------------------- the line's feel
@@ -365,9 +990,9 @@ function tickClock() {
   const t = new Intl.DateTimeFormat("de-DE", {
     hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: TZ,
   }).format(now);
-  $("clock").textContent = t.slice(0, 5);
-  $("date").textContent = now.toLocaleDateString("en-GB",
-    { weekday: "long", day: "numeric", month: "long", timeZone: TZ });
+  setText($("clock"), t.slice(0, 5));
+  setText($("date"), now.toLocaleDateString("en-GB",
+    { weekday: "long", day: "numeric", month: "long", timeZone: TZ }));
 
   // The minute bar is the panel's only moving part and its proof of life. Cut the
   // transition on the wrap so it snaps back to zero instead of sliding leftwards.
@@ -415,7 +1040,7 @@ async function pollEstate() {
     paintSpineVerdict(known.length, down);
 
     $("spine").classList.remove("stale");
-    $("estate-age").textContent = "";
+    setText($("estate-age"), "");
     $("estate-age").classList.remove("bad");
   } catch (err) {
     renderFault(err, [["spine"], "estate-age"]);
@@ -1066,6 +1691,14 @@ function exceptionRows(d, rows, forgeRow) {
 // than a reshape. Above this the denominator changed or the job restarted, and a snap
 // is the honest answer.
 const CATCHUP_MAX = 9;
+// ⭐ The slowest thing on the wall, on purpose. A determinate reading — a transcribe
+// with real track progress, a stage with an honest numerator — is the one place where
+// a long travel is unambiguously better than a fast one: the number it is heading at
+// is already correct in the DOM, so only the paint is behind, and a reading that
+// crawls to its value is legible in a way one that jumps is not. Daniel, 2026-08-23:
+// *"these can get the slowest animations of the whole bunch. The animation can catch
+// up to the true state with a duration of 3s."*
+const ARC_CATCHUP_S = 3;
 
 function renderedPct(el) {
   const w = parseFloat(getComputedStyle(el).width) || 0;
@@ -1128,19 +1761,26 @@ function setLoad(f, seg, glide, nowS) {
   // Backwards drift is held rather than followed: progress that reverses a percent
   // because two polls disagree is stutter, not information. A gap too large to be drift
   // still snaps — that is a real reshape and pretending otherwise would be the lie.
+  // ⭐ Same change as setArc's, and for the same reason: the bar TRAVELS rather than
+  // snapping. Only a small BACKWARD move is held (two polls disagreeing is stutter, not
+  // information); everything else walks from wherever the bar is actually drawn.
   const shown = live ? renderedPct(f) : truth;
-  const start = (live && f.dataset.live === "1" && Math.abs(shown - truth) <= CATCHUP_MAX)
-    ? Math.max(shown, truth) : truth;
+  const was = live && f.dataset.live === "1";
+  const backward = truth < shown;
+  const start = was ? (backward && shown - truth <= CATCHUP_MAX ? truth : shown) : truth;
 
   f.style.transition = "none";
   f.style.width = `${start}%`;
   f.dataset.live = live ? "1" : "";
-  if (glide && live && seg.eta > nowS && (seg.cap ?? 100) > start) {
+  const cap = seg.cap ?? 100;
+  const to = glide && live && seg.eta > nowS && cap > truth ? cap : truth;
+  if (was && glide && live && to !== start) {
     void f.offsetWidth;
-    // The duration shrinks as the deadline nears, so the bar keeps arriving at the same
-    // ABSOLUTE moment however often this is re-aimed.
-    f.style.transition = `width ${Math.max(1, Math.round(seg.eta - nowS))}s linear`;
-    f.style.width = `${seg.cap ?? 100}%`;
+    // Floored at ARC_CATCHUP_S so a late chunk never sprints to catch up — arriving a
+    // little after the eta is the trade, and it is the one Daniel asked for.
+    const secs = Math.max(ARC_CATCHUP_S, Math.round(seg.eta - nowS) || 0);
+    f.style.transition = `width ${secs}s linear`;
+    f.style.width = `${to}%`;
   }
 }
 
@@ -1278,18 +1918,38 @@ function setArc(node, seg, glide, nowS) {
   node.removeAttribute("data-indet");
   const truth = Math.max(0, Math.min(RUN_ARC_MAX, seg.fill));
   const shown = arcPct(a);
-  const start = (a.dataset.live === "1" && Math.abs(shown - truth) <= CATCHUP_MAX)
-    ? Math.max(shown, truth) : truth;
+  const live = a.dataset.live === "1";
+  // ⭐ THE ARC ALWAYS TRAVELS. It used to re-anchor only within CATCHUP_MAX and hard-set
+  // anything larger with `transition: none` — and a transcribe job reports in chunks far
+  // bigger than nine points, so the circle snapped on nearly every poll. Daniel saw it:
+  // *"'Transcribes' circles jump on update, dont animate smoothly. Those CI tiles that
+  // actually show progress rather than 'just' a circle spinner - these can get the
+  // slowest animations of the whole bunch. The animation can catch up to the true state
+  // with a duration of 3s."*
+  //
+  // So there is no snap branch left. The arc departs from wherever it is actually drawn
+  // and walks to the freshest target, and the only thing CATCHUP_MAX still decides is
+  // whether a BACKWARD move is followed: progress that reverses a point because two
+  // polls disagree is stutter, not information, so small reversals are held. A large
+  // reversal is a real reshape and is walked, backwards, like anything else.
+  const backward = truth < shown;
+  const start = live ? (backward && shown - truth <= CATCHUP_MAX ? truth : shown) : truth;
   a.style.transition = "none";
-  a.style.strokeDashoffset = String(100 - start);
+  a.style.strokeDashoffset = String(100 - (live ? start : truth));
   a.dataset.live = "1";
   const cap = Math.min(RUN_ARC_MAX, seg.cap ?? 100);
-  if (glide && seg.eta > nowS && cap > start) {
+  // Predict past the last reported value when there is an eta to predict toward,
+  // otherwise simply arrive at the truth.
+  const to = glide && seg.eta > nowS && cap > truth ? cap : truth;
+  if (live && glide && to !== start) {
     void node.offsetWidth;
-    // Shrinking duration, so the arc keeps arriving at the same ABSOLUTE moment
-    // however often this is re-aimed.
-    a.style.transition = `stroke-dashoffset ${Math.max(1, Math.round(seg.eta - nowS))}s linear`;
-    a.style.strokeDashoffset = String(100 - cap);
+    // ⭐ At least ARC_CATCHUP_S, however near the deadline. The old duration was
+    // `eta - now` alone, which made a late-arriving chunk sprint to catch up — the
+    // opposite of what a progress reading should do. Arriving a little late is the
+    // trade Daniel asked for explicitly.
+    const secs = Math.max(ARC_CATCHUP_S, Math.round(seg.eta - nowS) || 0);
+    a.style.transition = `stroke-dashoffset ${secs}s linear`;
+    a.style.strokeDashoffset = String(100 - to);
   }
 }
 
@@ -1508,6 +2168,10 @@ async function pollHost() {
 let lastHost = null;
 
 function renderHost(d, tick = false) {
+  // The band has no keyed list, so nothing else would ever enrol it. Guarded inside
+  // arriveArea, so the 1 Hz tick re-calling this is free.
+  const band = $("band");
+  if (band) arriveArea(band);
   // ~3x the fast lane's ~5s beat, plus the demand gate's wake-up cycle.
   setAge(["set-msa2"], "host-age", d.collected_at, 30);
 
@@ -1689,6 +2353,7 @@ function shelfSet(key, chip) {
 function paintShelf() {
   const rows = SHELF_ORDER.map((k) => SHELF.get(k)).filter(Boolean);
   syncList($("shelf"), rows, {
+    pace: PACE.tile,
     key: (r) => r.key,
     create: () => {
       const el = document.createElement("div");
@@ -1713,10 +2378,10 @@ function paintShelf() {
         el.removeAttribute("tabindex");
         el.removeAttribute("aria-label");
       }
-      el.querySelector(".chipwho").textContent = r.name;
-      el.querySelector(".chipage").textContent = r.age ?? "";
-      el.querySelector(".chipval").textContent = r.val ?? "";
-      el.querySelector(".chipnote").textContent = r.note ?? "";
+      setText(el.querySelector(".chipwho"), r.name);
+      setText(el.querySelector(".chipage"), r.age ?? "");
+      setText(el.querySelector(".chipval"), r.val ?? "");
+      setText(el.querySelector(".chipnote"), r.note ?? "");
     },
   });
 }
@@ -1747,7 +2412,7 @@ function renderSpineGroups(rows) {
       // Proportional flex, so a group of nine is three times a group of three and
       // every tooth on the row keeps one width.
       el.style.flex = `${g.checks.length} 1 0`;
-      el.querySelector(".sglabel").textContent = g.name;
+      setText(el.querySelector(".sglabel"), g.name);
       const box = el.querySelector(".teeth");
       while (box.children.length > g.checks.length) box.lastChild.remove();
       while (box.children.length < g.checks.length) {
@@ -1769,13 +2434,17 @@ function renderSpineGroups(rows) {
 // bar is a walk COMPLETE, which is good, and a full ring is always bad.
 function renderWorkLanes(lanes, blindNote) {
   const zone = $("zone");
-  const pressLive = !$("pressband").classList.contains("hidden");
-  zone.classList.toggle("hidden", !lanes.length && !blindNote && !pressLive);
-  $("zone-count").textContent = lanes.length ? `${lanes.length} running` : "";
+  // ⭐ No `pressLive` term any more. The press band used to live INSIDE this section, so
+  // the zone had to stay open to hold it; now it is its own area and sibling, and keeping
+  // the term would leave an empty "in flight" header standing open for the whole of every
+  // press run.
+  zone.classList.toggle("hidden", !lanes.length && !blindNote);
+  setText($("zone-count"), lanes.length ? `${lanes.length} running` : "");
 
   const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const nowS = Date.now() / 1000;
   syncList($("work"), lanes, {
+    pace: PACE.tile,
     key: (w) => w.key,
     create: () => {
       const el = document.createElement("div");
@@ -1786,9 +2455,9 @@ function renderWorkLanes(lanes, blindNote) {
     },
     update: (el, w) => {
       el.className = `wrow ${w.cls ?? ""}`;
-      el.querySelector(".whost").textContent = w.host;
-      el.querySelector(".wjob").textContent = w.job;
-      el.querySelector(".wnote").textContent = w.note ?? "";
+      setText(el.querySelector(".whost"), w.host);
+      setText(el.querySelector(".wjob"), w.job);
+      setText(el.querySelector(".wnote"), w.note ?? "");
       const track = el.querySelector(".wtrack");
       const sig = w.kind === "cells" ? w.cells.map((c) => c.name).join("|") : w.kind;
       if (track.dataset.sig !== sig) {
@@ -1821,7 +2490,7 @@ function renderWorkLanes(lanes, blindNote) {
           const ns = nodeState(st);
           cell.className = `cistage ${st}${i ? "" : " nolink"}`
             + `${i && reached(ns) ? " walked" : ""}`;
-          cell.querySelector(".ciname").textContent = c.name;
+          setText(cell.querySelector(".ciname"), c.name);
           const node = cell.querySelector(".node");
           setNode(node, ns);
           setArc(node, c, glide, nowS);
@@ -1840,7 +2509,7 @@ function renderWorkLanes(lanes, blindNote) {
     blind.className = "blind";
     $("work").before(blind);
   } else if (!blindNote && blind) { blind.remove(); blind = null; }
-  if (blind) blind.textContent = blindNote;
+  if (blind) setText(blind, blindNote);
 }
 
 // A running timer/flow has no numerator at all — it is honest ignorance, so it
@@ -1861,7 +2530,7 @@ function laneFromStrip(s) {
 function renderAttentionPane(exceptions) {
   const rows = exceptions.map((r) => ({ key: `${r.label}|${r.value}`, ...r }));
   $("pane-att").classList.toggle("hidden", rows.length === 0);
-  $("att-count").textContent = rows.length ? String(rows.length) : "";
+  setText($("att-count"), rows.length ? String(rows.length) : "");
   syncList($("attlist"), rows, {
     key: (r) => r.key,
     create: () => {
@@ -1872,9 +2541,9 @@ function renderAttentionPane(exceptions) {
     },
     update: (el, r) => {
       el.className = `minerow ${r.cls ?? ""}`;
-      el.querySelector(".mineref").textContent = r.label ?? "";
-      el.querySelector(".minewhat").textContent = r.value ?? "";
-      el.querySelector(".minenote").textContent = r.note ?? "";
+      setText(el.querySelector(".mineref"), r.label ?? "");
+      setText(el.querySelector(".minewhat"), r.value ?? "");
+      setText(el.querySelector(".minenote"), r.note ?? "");
     },
   });
 }
@@ -1892,7 +2561,7 @@ function renderMinePane(d, m) {
       note: m.forge?.gate_typical_s ? `gate ~${fmtDur(m.forge.gate_typical_s)}` : "on the forge" });
   }
   $("pane-mine").classList.toggle("hidden", rows.length === 0);
-  $("mine-count").textContent = rows.length ? String(rows.length) : "";
+  setText($("mine-count"), rows.length ? String(rows.length) : "");
   syncList($("minelist"), rows, {
     key: (r) => r.key,
     create: () => {
@@ -1903,9 +2572,9 @@ function renderMinePane(d, m) {
     },
     update: (el, r) => {
       el.className = `minerow ${r.cls ?? ""}`;
-      el.querySelector(".mineref").textContent = r.ref;
-      el.querySelector(".minewhat").textContent = r.what;
-      el.querySelector(".minenote").textContent = r.note ?? "";
+      setText(el.querySelector(".mineref"), r.ref);
+      setText(el.querySelector(".minewhat"), r.what);
+      setText(el.querySelector(".minenote"), r.note ?? "");
     },
   });
 }
@@ -1933,7 +2602,7 @@ function renderNextPane(queue) {
     rows.push({ key: `${r.at}|${r.label}`, ...r });
   }
   $("pane-next").classList.toggle("hidden", rows.length === 0);
-  $("next-window").textContent = rows.length ? "next 60 min" : "";
+  setText($("next-window"), rows.length ? "next 60 min" : "");
   syncList($("nextlist"), rows, {
     key: (r) => r.key,
     create: (r) => {
@@ -1947,9 +2616,9 @@ function renderNextPane(queue) {
     update: (el, r) => {
       if (r.daybreak) { el.className = "daybreak"; el.textContent = r.daybreak; return; }
       el.className = `jobrow${r.raw ? " raw" : ""}`;
-      el.querySelector(".when").textContent = r.when ?? fmtT(r.at);
-      el.querySelector(".what").textContent = r.label;
-      el.querySelector(".impact").textContent = r.impact ?? "";
+      setText(el.querySelector(".when"), r.when ?? fmtT(r.at));
+      setText(el.querySelector(".what"), r.label);
+      setText(el.querySelector(".impact"), r.impact ?? "");
     },
   });
 }
@@ -1967,7 +2636,7 @@ let pageHash = null;
 function renderBuild(d) {
   const el = $("build");
   const estate = shortSha(d.deploy?.applied) ?? "?";
-  el.textContent = `page ${pageHash ?? "…"} · estate ${estate}`;
+  setText(el, `page ${pageHash ?? "…"} · estate ${estate}`);
   // Deliberately NOT hue-coded against each other: they are not comparable values.
   // What earns the warn colour is the page's own files having moved under it — see
   // pollVersion, which reloads on exactly that.
@@ -2191,7 +2860,11 @@ function pressModel(d, now) {
 function renderPressBand(d) {
   const band = $("pressband");
   const p = pressModel(d, Date.now() / 1000);
-  band.classList.toggle("hidden", !p);
+  // ⭐ The tallest thing on the page that opens and closes, so it gets the sequence
+  // rather than a bare class toggle: 374 px vanishing in one 0.5 s fold is the snap
+  // Daniel reported. setArea still uses `.hidden` as the mechanism — every :has() rule
+  // reading it is untouched — it just arrives as the last beat.
+  setArea(band, !!p, PRESS_FOLD_MS);
   if (!p) return null;
 
   // `away`, NOT `blind`: renderWorkLanes OWNS `.blind` inside this same zone and
@@ -2200,10 +2873,10 @@ function renderPressBand(d) {
   band.classList.toggle("away", p.blindS != null);
   band.classList.toggle("overdue", !!p.overdue);
 
-  $("p-station").textContent = p.station;
-  $("p-elapsed").textContent = p.stationFor
-    ? `${p.elapsed} · here ${p.stationFor}` : p.elapsed;
-  $("p-mr").textContent = p.mr;
+  setText($("p-station"), p.station);
+  setText($("p-elapsed"), p.stationFor
+    ? `${p.elapsed} · here ${p.stationFor}` : p.elapsed);
+  setText($("p-mr"), p.mr);
 
   // The valley's geometry, and JS is its ONE home: a link SVG's endpoints and the
   // node's own box have to agree to the pixel, so app.css reads these back off the
@@ -2237,15 +2910,15 @@ function renderPressBand(d) {
       // change draws itself as a ramp with nothing measured.
       aimLink(el.querySelector(".rlink"), PNODE_D + PDROP * PLEVELS,
               PNODE_D / 2 + c.prevLvl * PDROP, PNODE_D / 2 + c.lvl * PDROP);
-      el.querySelector(".pname").textContent = c.name;
+      setText(el.querySelector(".pname"), c.name);
       const node = el.querySelector(".node");
       setNode(node, nodeState(c.st));
       setArc(node, c, false, 0);
     },
   });
 
-  $("p-now").textContent = p.now || "—";
-  $("p-next").textContent = p.next;
+  setText($("p-now"), p.now || "—");
+  setText($("p-next"), p.next);
 
   let bl = band.querySelector(".pblind");
   if (p.blindS != null && !bl) {
@@ -2254,19 +2927,20 @@ function renderPressBand(d) {
     band.querySelector(".psay").after(bl);
   } else if (p.blindS == null && bl) { bl.remove(); bl = null; }
   if (bl) {
-    bl.textContent = p.overdue
+    setText(bl, p.overdue
       ? `msa2 has not returned in ${fmtDur(p.blindS)} — expected ~${fmtDur(BLIND_BOUND_S / 2)}`
-      : `msa2 rebooting — the wall is blind until it returns · ${fmtDur(p.blindS)}`;
+      : `msa2 rebooting — the wall is blind until it returns · ${fmtDur(p.blindS)}`);
   }
 
   const tail = $("p-tail");
   tail.classList.toggle("hidden", !p.tail);
   if (p.tail) {
-    $("p-tailrev").textContent = shortSha(p.tail.rev) ?? "?";
+    setText($("p-tailrev"), shortSha(p.tail.rev) ?? "?");
     const left = p.tail.boxes.filter((b) => b.st !== "done").length;
-    $("p-tailnote").textContent = left
-      ? `${left} still converging · own clocks` : "all boxes hold it";
+    setText($("p-tailnote"), left
+      ? `${left} still converging · own clocks` : "all boxes hold it");
     syncList($("p-tailrow"), p.tail.boxes, {
+      pace: PACE.tile,
       key: (b) => b.name,
       create: () => {
         const el = document.createElement("div");
@@ -2282,8 +2956,8 @@ function renderPressBand(d) {
       },
       update: (el, b) => {
         el.className = `pbox ${b.st}`;
-        el.querySelector(".pboxname").textContent = b.name;
-        el.querySelector(".pboxstate").textContent = b.note ?? "";
+        setText(el.querySelector(".pboxname"), b.name);
+        setText(el.querySelector(".pboxstate"), b.note ?? "");
         const node = el.querySelector(".node");
         setNode(node, nodeState(b.st));
         setArc(node, b, false, 0);
@@ -2471,12 +3145,12 @@ function paintSpineVerdict(knownCount, down) {
   // Bounded exactly like the blind latch, and for the same reason.
   const expected = !!lastPress?.downNow && down.length > 0;
   verdict.classList.toggle("bad", down.length > 0 && !expected);
-  verdict.textContent = expected
+  setText(verdict, expected
     ? `${down.length} down · expected — the press is at ${lastPress.station}`
     : down.length
       ? `${down.length} down · ${down.length <= NAME_DOWN_UPTO
             ? down.map((r) => r.name).join(", ") : downShape(down)}`
-      : `${knownCount} checks · all green`;
+      : `${knownCount} checks · all green`);
 }
 
 function repaintSpineVerdict() {

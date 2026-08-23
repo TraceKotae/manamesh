@@ -254,6 +254,193 @@ into one shorthand, which Chromium drops SILENTLY (measured on 151: it computes 
 page's appearance. **After any change to motion, read `transition-property` and
 `animation-name` back out of a RENDERED page** — looking at it cannot find this.
 
+### text TRAVERSES — a word rolls, a number counts
+
+Every string on the panel used to change by assignment: the old one in one frame, the
+new one in the next. 48 sites, and it was the largest single class of jump left after
+the sections learned to fold. **`setText` is now the one door.** A number still counts
+to its value through `tweenReading`; a word ROLLS — out upward, in from below — on
+opacity and transform only, both composited.
+
+- ⭐ **Animate on enter, then just update.** A value's arrival is an event and earns its
+  roll; a value that keeps changing is a live readout and goes quiet. Daniel, watching
+  the reel: a CI countdown rolling every second was the one thing on the swept page that
+  read as *too much*.
+- ⭐ **The ticker classification is MEASURED, not declared, and that is the load-bearing
+  part.** The first draft carried a `roll: false` flag at each site judged to be a
+  ticker — and it missed one, `.wnote`, which is exactly the element Daniel objected to.
+  `setText` now asks the element how recently it last changed: under `ROLL_STABLE_MS` it
+  swaps silently, otherwise it rolls. A hand-maintained list of tickers is a list
+  somebody has to keep correct forever; asking the element cannot be forgotten and it
+  classifies call sites that do not exist yet. The threshold sits between the page's two
+  clocks — above the 1 Hz view clock so every per-second value is caught, below the 5 s
+  host poll so ordinary data changes still roll. **Whenever a rule needs a list of
+  exceptions, check whether the thing can simply be measured instead.**
+- ⭐ **WAAPI here, and the reason is the Pi, not taste.** Retriggering a CSS animation
+  needs a forced reflow (`void el.offsetWidth`); doing that at every text site on every
+  poll interleaves reads and writes across the whole page — exactly the layout thrash
+  `syncList` batches its measurements to avoid. `element.animate()` retriggers with none.
+  **CSS stays the default for motion; WAAPI earns its way in per gesture**, where CSS
+  would cost a reflow or an uncancellable mid-flight state.
+- ⭐ **A WAAPI animation is invisible to `animation-name`**, so `armed()` cannot see any
+  of this. The probe FIRES `setText` on scratch elements and counts animations carrying
+  its tag — the same deterministic "is the mechanism declared" question, asked of a
+  gesture instead of a stylesheet. Any gesture moved to WAAPI must teach the gate in the
+  same change or it ships unguarded.
+- ⭐ **`transform` does nothing on a non-replaced INLINE box.** Three swept targets were
+  inline, so their roll would have played the opacity and silently dropped the travel —
+  half an animation, indistinguishable from a whole one from across the room, and
+  invisible in a screenshot. The guard reads every `[data-txt]` on the page rather than a
+  maintained list, so it covers whatever gets swept next.
+- The comparison is against the element's recorded target, never its `textContent`:
+  mid-roll the DOM still holds the OLD string, so a naive compare would restart the roll
+  on every render, sixty times a minute. **An element `setText` owns is never written by
+  a bare assignment as well** — the two would disagree and the next call would decide,
+  wrongly, that nothing had changed.
+
+### arriving and leaving — the spawn sequence
+
+A thing coming into existence used to simply BE there on the next frame. It now arrives
+as a sequence, and all of it lives in `syncList` — the one door every list on the page
+goes through — so no call site has to know about it.
+
+⭐ **A spawn has a MIDDLE.** Daniel, on the first cut: *"a spawn should be more than
+'other containers slide to the side → something else takes their place', it should be:
+'other containers slide to the side → something spawns over a couple of seconds →
+something new is there now.'"* The first version started the shove and the build
+together, so there was no construction to watch — the room opened and the thing was
+already in it. The shove is its own beat now (`pace.shove`, written onto moved elements
+as `--shove`) and the build waits for it.
+
+| phase | what moves | why it is safe |
+| --- | --- | --- |
+| the neighbours move aside | FLIP, transform only, over `pace.shove` | off the layout path, which is what makes it affordable on the Pi |
+| the frame is **drawn** | `clip-path` sweeps top-left → bottom-right, revealing the border and the inset hairline | the same verb as the node's `ndraw`, at the scale of a row |
+| the ground fills | background blends up from transparent, under the frame | an empty end keyframe lands on the stylesheet's own value |
+| the content arrives | **three** bands, staggered: rails **draw**, structure lands, strings arrive | bounded by `SPAWN_STEP_CAP`, never by the child count |
+
+The phases overlap on purpose — each begins while the one before is still finishing,
+which is what makes it read as one movement instead of four queued ones. Despawn is the
+same sequence backwards (strings, structure, rails, frame) and only then does the height
+fold, so the gap closes *after* the row has emptied rather than around it.
+
+- ⭐ **Stagger from one t0, never a chain.** Every animation is created in one
+  synchronous pass with its own `delay`, and `fill: "backwards"` holds each start state
+  until its turn. Nothing waits on anything else finishing, so a child that never
+  arrives cannot strand the rest, and the total does not grow with the list.
+- ⭐ **The bands are read off the DOM, not declared.** A string is anything `setText`
+  owns (`[data-txt]`); structure is everything else that draws. That is why a lane shows
+  its stations before their names — Daniel's own observation about a half-loaded
+  pipeline, built on purpose instead of inherited from poll lag.
+- ⭐ **NOT EVERY ROW HAS A FRAME, and assuming one is dead air.** A `.chip` carries a
+  background and a hairline, so a clip sweep genuinely draws it. A `.wrow` — a CI lane —
+  is a bare grid with none of the three, so the same sweep paints *nothing*, and because
+  the content bands waited for it the lane opened with over a second of blank. Worse
+  than the pop it replaced. `spawnIn` now reads the computed style and a frameless row
+  skips the phase and starts its content at once; its rail **draws** (scaleX from the
+  left) instead, which is the nearest thing a lane has to a frame.
+- ⭐ **A spawn is triggered by a poll, so the next poll lands a full interval later** —
+  no spawn is ever interrupted by data. That, not the length of the animation, is what
+  makes a 4 s tile reveal safe on a 5 s feed. (Only `renderSpineGroups` runs on the 60 s
+  estate poll; everything else here is fed by the 5 s host poll.)
+- **`settle` is cancelled by name** when a row spawns. It is the old arrival animation
+  and this sequence replaces it; suppressing it with a `:not([data-spawn])` selector
+  instead would re-trigger it the moment the attribute came off, which is the bug that
+  approach looks like it is avoiding.
+- **Leave durations are per list.** They were one global pair (`LEAVE_MS` +
+  `--leave`) shared by all eight, so slowing a tile's exit also made a finished CI lane
+  hold its space for most of a poll cycle. `leaveRow` writes the variable onto the
+  element so the JS timeout that removes the node cannot drift from the CSS that
+  collapses it.
+
+### ONE GESTURE AT A TIME — the page builds area by area
+
+Daniel, 2026-08-23: *"I want the page to load top to bottom. Only one 'spawn' or
+'despawn' animation should be running at a time… sequence area after area… these same
+steps, per area, top to bottom, left to right."*
+
+⭐ **The queue's unit is an AREA, and an area is a BOX** — not a batch of rows inside
+one. Getting this wrong broke the page: the areas are static containers in `index.html`
+and several are always visible (`#spine`, `#shelf`), so holding their ROWS left the boxes
+standing there empty while their contents trickled in one job at a time. Measured on a
+reload: 8 queued jobs, 9 separate elements held invisible. Daniel: *"we have empty boxes
+that should fill up with data… it has a stroke for roughly 5s where stuff is randomly
+blinking."* The shelf alone produced seven jobs, because `paintShelf` runs once per
+`shelfSet`. The six areas are now the unit; the BOX is what is held, so an empty frame is
+never on screen, and everything inside rides the same entrance.
+
+Every arrival and departure goes through one queue. Areas run in **document order**,
+which is top-to-bottom and left-to-right at once. Inside an area everything still
+overlaps and staggers exactly as before — only the seams are serial.
+
+⭐ **This does not contradict OVERLAP-NEVER-SEQUENCE.** That rule is about ROWS: a chain
+over rows is unbounded (a storm takes as long to draw as there are lanes) and one row
+that never finishes stalls every row behind it. A queue over AREAS is bounded by the
+PAGE — there are about nine and there will never be forty.
+
+Four rules keep it safe, and the first is why a queue is allowable at all:
+
+- ⭐ **The queue holds arrivals and departures, NEVER updates.** `setText`, `setArc` and
+  `setLoad` do not consult it. An element already on screen updates the instant its data
+  does, whatever is animating elsewhere. Daniel named this before it was built.
+- ⭐ **The data model never waits — only the gesture.** A departing row is marked
+  `leaving` and has its key freed at *enqueue*, so every later render indexes the list
+  correctly from that instant.
+- ⭐ **A queued transition is compared against where it is GOING, not where it is.** The
+  DOM does not change until the job runs, so a `setArea` that compares against the class
+  re-enqueues the same transition on every render for the whole wait — and they then run
+  in sequence, each cancelling the last. That is what made the press band appear to spawn
+  five times before finally landing: five seconds of queue wait at 1 Hz.
+- ⭐ **Bounded wait.** A job that has waited past `QUEUE_WAIT_MAX` plays with no gesture
+  and simply appears. A page showing everything unanimated is fine; a page that never
+  shows something is not.
+- ⭐ **Budgeted, not summed.** Nine areas at full pace is three quarters of a minute to
+  draw the wall, so each slot is squeezed to fit what is still waiting.
+
+⭐ **A drain starting from idle GATHERS first.** A microtask is not long enough to
+collect one page's worth of areas: the polls are separate fetches resolving in whatever
+order the network gives them, so the spine (`pollEstate`) and the zone (`pollHost`) land
+in different ticks — and a queue that drains per tick sorts each tick separately. Measured
+on a reload: the spine arrived LAST, below everything it sits above. Drains between jobs
+stay on a microtask, where any extra delay is just dead air between areas.
+
+**Drained on a microtask between jobs, never synchronously on the first.** One render tick enqueues several areas;
+draining on the first would sort a queue of one and run whichever rendered first. That
+gave the right order only because `renderHost` happens to call its renders in column
+order — a coincidence that would break silently the day a render moved.
+
+⭐ **Real-time serialization cannot be gated here, and the gate says so.** The queue's
+slots are `setTimeout`s and `--virtual-time-budget` fast-forwards those while animations
+advance on real frames, so a headless read shows overlap that is not there — measured at
+33/99 samples "concurrent" with the queue provably holding (`draining` true throughout,
+nothing bypassing it). It is the same class as "did it move", and the answer is the same:
+ask a deterministic question instead. What IS gated is **whether a sequence can outlast
+the slot it was given** — the only way a correct queue still ends up with two areas
+moving at once. Watching it actually serialize needs a live page over time, which is what
+`geom-check.py`'s CDP path exists for.
+
+### an AREA opens and closes — the press band
+
+The press band is not a list row: it is a persistent element that hides and re-shows
+rather than being created and destroyed, so `syncList`'s spawn and leave never touched
+it. `setArea` gives it both sequences off the same `bandsOf()` the rows use, so a spawn,
+a despawn and an area opening cannot drift into disagreeing about what counts as
+structure. **`.hidden` is still the mechanism** — every `:has()` rule and `pressLive`
+read it unchanged — it just arrives as the last beat instead of the whole event.
+
+⭐ **A tall box folding at a small box's speed is a snap however correct the mechanism
+is.** Measured before changing anything: the fold worked (6 transitions, height included,
+`interpolate-size: allow-keywords` active) but the band is **374 px** collapsing over the
+shared `--fold` of 0.5 s — ~750 px/s — with its opacity gone in 0.3 s, so the content
+died in the first quarter and what was left was an empty box closing. Daniel: *"It is
+relatively high. It snaps on close."* It now has `--fold: 1.2s`, and the content leaves
+in reverse bands before the box moves at all.
+
+⭐ **`--foldfade` exists because the opacity used to be hardcoded.** A fade that finishes
+long before its fold empties the box before it moves. Anything overriding `--fold` must
+override `--foldfade` too; the gate guards that pairing by name, because the failure is
+invisible — nothing looks broken, the gesture is just gone.
+
 ### the status node and the rail
 
 Every station on the panel — a CI stage, a press station, a Pi converging — was a filled
@@ -301,8 +488,11 @@ ends growing 1 and the middles 2 is **N-1 equal spans**, so pinning an end node 
 half-width cell's outer edge puts every centre on `i·T/(N-1)`. The end LABELS line up
 with their node's outer edge rather than centring on it — centred, a 90 px legend would
 hang 45 px past the track, onto the lane's own note line at the left and off the panel at
-the right. A ONE-station walk has no pair to align, so it left-aligns whole against the
-track's left edge.
+the right. ⭐ A ONE-station walk is a FIRST station and nothing else — it takes every rule
+above except the last-child ones, so its node lands on exactly the x every other lane's
+first node lands on. Keeping the whole node inside the track instead reads as reasonable
+and is the bug: it puts that centre half a node further right than every neighbour's, and
+the one lane on the page that fails to line up is the lane that made the rule necessary.
 
 ⭐ **The rail is a claim about order.** Connected = an ordered walk; no rail = parallel work
 with no order between the boxes. The press tail draws nodes and NO links, and that absence
@@ -320,6 +510,27 @@ arrival overlap the next one's. Two traps, both measured:
   dash lengths into SCREEN space while `pathLength` normalises against USER space, so the
   green covered ~55 % of every link and would have covered a different fraction at every
   lane width.
+
+### a determinate reading is the SLOWEST thing on the wall
+
+An arc or a bar with an honest numerator — a transcribe with real track progress, a
+stage with a fraction — travels to its value over `ARC_CATCHUP_S` (3 s) and never snaps.
+
+Until 2026-08-23 both re-anchored only within `CATCHUP_MAX` (9 points) and hard-set
+anything larger with `transition: none`. A whisper job reports in chunks far bigger than
+nine, so the circle jumped on nearly every poll — Daniel: *"'Transcribes' circles jump on
+update, dont animate smoothly."* There is no snap branch left. The reading departs from
+wherever it is actually drawn and walks to the freshest target.
+
+`CATCHUP_MAX` now decides one much smaller thing: whether a **backward** move is
+followed. Progress that reverses a point because two polls disagree is stutter, not
+information, so small reversals are held; a large one is a real reshape and is walked.
+
+⭐ The duration is **floored** at 3 s rather than set to `eta - now`. The old duration
+made a late-arriving chunk *sprint* to catch up, which is precisely backwards for a
+progress reading. Arriving a little after the eta is the trade, and it is the one Daniel
+asked for: *"these can get the slowest animations of the whole bunch."* Nothing is
+delayed by it — the true value is already in the DOM and only the paint is behind.
 
 ### how a reading MOVES — two clocks, and the line smoothing must not cross
 

@@ -360,8 +360,14 @@ body {
    ratio wins, and a 34px-tall link comes out 1700px wide with the rail running off
    the side of the panel. Measured, not spotted: it looks like a rail that overshoots
    and reads as a styling opinion rather than as a broken box. */
+/* transform-origin left, because spawnIn DRAWS this link — scaleX from 0 — when a
+   lane arrives. A frameless row has no border to sweep a clip across, so the rail is
+   the nearest thing it has to a frame and it grows from the station behind it. Without
+   the origin the line would open from its middle in both directions, which reads as a
+   thing being stretched rather than a thing being drawn. */
 .rlink { position: absolute; left: -50%; width: 100%; z-index: 0;
-         pointer-events: none; overflow: visible; }
+         pointer-events: none; overflow: visible;
+         transform-origin: left center; }
 .rlink line { fill: none; stroke-linecap: butt; vector-effect: non-scaling-stroke; }
 .rl-base { stroke: var(--rule); stroke-width: 2; }
 /* ⭐ The traversed part is revealed by scaleX, NOT by a dash. `stroke-dasharray`
@@ -763,9 +769,14 @@ body { overscroll-behavior-y: contain; }
    expensive kind on a Pi 5. Affordable only because it is RARE — a section
    appears, it does not tick. Nothing on the 5 s or 1 Hz path may join it. */
 @media (prefers-reduced-motion: no-preference) {
+  /* ⭐ `--foldfade` is its own variable because the opacity used to be a hardcoded
+     0.3 s against a 0.5 s height, which is fine for a small pane and wrong for a tall
+     one: the press band went transparent in the first quarter of its own fold, so what
+     you saw was content vanishing and then an empty box closing. Anything overriding
+     `--fold` must override this too, or the fade outruns the thing it is fading. */
   .zone, .pane, .pressband {
     overflow: clip;
-    transition: height var(--fold), opacity .3s var(--out),
+    transition: height var(--fold), opacity var(--foldfade, .3s var(--out)),
                 padding-top var(--fold), padding-bottom var(--fold),
                 margin-bottom var(--fold),
                 display var(--fold) allow-discrete;
@@ -905,11 +916,15 @@ body { overscroll-behavior-y: contain; }
    node does, which is a place that already has room. */
 .cistage:first-child > .ciname { text-align: left; margin-left: calc(var(--d) / -2); }
 .cistage:last-child  > .ciname { text-align: right; margin-right: calc(var(--d) / -2); }
-/* A one-station walk has no pair to align, so it left-aligns with the lane's label
-   column and keeps its whole node inside the track (Daniel's call). */
+/* ⭐ A ONE-STATION walk is a FIRST station and nothing else — it keeps every rule
+   above except the last-child ones, so its node lands on exactly the x every other
+   lane's first node lands on. The first cut kept the whole node inside the track
+   instead, which put its centre half a node further right than every neighbour's:
+   the one lane on the page that did not line up, and the case the alignment work was
+   supposed to cover (Daniel, 2026-08-23, spotting it on the live wall). */
 .cistage:only-child { align-items: flex-start; }
-.cistage:only-child > .node,
-.cistage:only-child > .ciname { margin-left: 0; }
+.cistage:only-child > .node { margin-right: 0; }
+.cistage:only-child > .ciname { text-align: left; margin-right: 0; }
 .ciname { margin-top: 8px; text-align: center; font-family: var(--legend);
           font-weight: 600; font-size: 11px; letter-spacing: .14em;
           text-transform: uppercase; color: var(--dim); max-width: 100%;
@@ -1031,7 +1046,13 @@ body { overscroll-behavior-y: contain; }
    that takes the zone's head while it runs. Everything below spends SHAPE, never
    hue — hue is still the alarm channel and a red run is the only thing here that
    may take one. */
-.pressband { background: rgba(0, 0, 0, .18); border-radius: 10px; padding: 14px 16px 12px;
+/* ⭐ Its own fold, and much slower than the shared one. `--fold` is 0.5 s, which is
+   right for a pane of a few rows and wrong for this: measured at 374 px tall, it was
+   collapsing at ~750 px/s with its opacity gone in 0.3 s — the content dead before the
+   box had moved. Daniel: "It is relatively high. It snaps on close." The other half of
+   the fix is in app.js (setArea), which empties the band before this runs. */
+.pressband { --fold: 1.2s var(--out); --foldfade: .9s var(--out);
+             background: rgba(0, 0, 0, .18); border-radius: 10px; padding: 14px 16px 12px;
              box-shadow: inset 0 0 0 1px var(--rule); margin-bottom: 14px; }
 
 .phead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 20px; }
@@ -1121,6 +1142,14 @@ body { overscroll-behavior-y: contain; }
 .ptailname { font-family: var(--legend); font-weight: 600; font-size: 10px;
              letter-spacing: .18em; text-transform: uppercase; color: var(--dim); }
 .ptailnote { margin-left: 10px; letter-spacing: .1em; }
+/* ⭐ inline-block, and setText is the reason. `transform` does NOTHING on a
+   non-replaced inline box, so the roll's translateY would silently drop and only the
+   opacity half would play — a half-working animation that looks exactly like a
+   working one from across the room. These two sit inside a sentence, so they stay
+   inline-flowed; they just need a box that can be transformed. Guarded by the
+   `roll: no rolled element is inline` assertion, which reads every [data-txt] on the
+   page and so covers whatever gets swept next. */
+#p-tailrev, #p-tailnote { display: inline-block; }
 .ptailrow { display: flex; gap: 20px; margin-top: 9px; }
 /* ⭐ NO RAIL HERE, and that absence is the fact this row exists to state. These
    four converge on their own clocks with no order between them, so they get the
@@ -1131,7 +1160,9 @@ body { overscroll-behavior-y: contain; }
 /* Name and state sit TOGETHER at the box's left edge. space-between pushed them to
    opposite ends of a 280px box, which put one box's state hard against the next
    box's name and made five labelled bars read as one run-on line. */
-.pboxname { font-size: 12px; color: var(--ink-2); }
+/* `block` to match its sibling below — and because an inline box cannot carry the
+   roll's transform (see #p-tailrev above). */
+.pboxname { display: block; font-size: 12px; color: var(--ink-2); }
 .pboxstate { display: block; color: var(--dim); font-family: var(--mono);
              font-size: 11px; min-width: 0; overflow: hidden;
              text-overflow: ellipsis; white-space: nowrap; }
@@ -1190,8 +1221,12 @@ body { overscroll-behavior-y: contain; }
      snaps home with no animation, and the page looks precisely as it did
      before. Caught by reading transition-property back out of a rendered page,
      not by looking at one. */
+  /* ⭐ `--shove` is written per element by syncList's FLIP, because how long a
+     neighbour takes to move aside is part of the SEQUENCE, not a global constant: the
+     room has to visibly open before the new thing starts building in it. The default
+     keeps every list that has no pace of its own behaving as before. */
   .wrow, .minerow, .jobrow, .sgroup, .pstage, .pbox, .delivrow {
-    transition: transform var(--settle);
+    transition: transform var(--shove, 220ms) var(--out);
   }
 
   /* ── a row LEAVING ─────────────────────────────────────────────────────────
@@ -1200,12 +1235,24 @@ body { overscroll-behavior-y: contain; }
      syncList collapses it instead — height and padding to zero — so the gap
      closes in the SAME movement. Placed after the row rules on purpose: it has
      to out-cascade their border and padding. */
+  /* ⭐ `--leave` is now written per element by leaveRow, because the eight lists no
+     longer share one duration — a tile takes its time going, a ledger line does not.
+     The opacity therefore has to be a FRACTION of it rather than a fixed 0.16 s, or a
+     slow tile is invisible for the last second of a fold it is still performing. */
+  /* ⭐ `--leavewait` delays the FOLD until the despawn sequence has emptied the row.
+     Without it the gap closes around a row that is still performing its exit, which is
+     the collapse doing the talking instead of the gesture. leaveRow writes both vars,
+     so the JS that removes the node cannot drift from the CSS that folds it. */
   .leaving {
     opacity: 0; overflow: hidden; pointer-events: none;
     border-block-width: 0; min-height: 0;
-    transition: opacity .16s var(--in), height var(--leave),
-                padding-top var(--leave), padding-bottom var(--leave),
-                margin-top var(--leave), margin-bottom var(--leave);
+    transition:
+      opacity var(--leave) var(--in) var(--leavewait),
+      height var(--leave) var(--in) var(--leavewait),
+      padding-top var(--leave) var(--in) var(--leavewait),
+      padding-bottom var(--leave) var(--in) var(--leavewait),
+      margin-top var(--leave) var(--in) var(--leavewait),
+      margin-bottom var(--leave) var(--in) var(--leavewait);
   }
   /* The single bar is the counted-work device and nothing about it changed. */
   .wrow.on .wbar > i { animation: segpulse 1.8s ease-in-out infinite; }
@@ -1234,24 +1281,28 @@ body { overscroll-behavior-y: contain; }
      reading arriving), the disc blooms out from under it, the glyph strokes
      itself in. `backwards` and never `both`: the resting state IS the end state,
      so the animation only has to own the run-up to it. */
-  .node[data-st="ok"]  .n-arc { transition: stroke-dashoffset .21s var(--out),
+  .node[data-st="ok"]  .n-arc { transition: stroke-dashoffset .42s var(--out),
                                             stroke var(--settle); }
-  .node[data-st="bad"] .n-arc { transition: stroke-dashoffset .13s var(--out),
+  .node[data-st="bad"] .n-arc { transition: stroke-dashoffset .26s var(--out),
                                             stroke var(--settle); }
   .node[data-st="ok"]  .n-disc,
-  .node[data-st="bad"] .n-disc { animation: nbloom .24s var(--spring) .18s backwards; }
+  .node[data-st="bad"] .n-disc { animation: nbloom .48s var(--spring) .36s backwards; }
   .node[data-st="ok"]  .n-tick { stroke-dasharray: 24;
-                                 animation: ndraw .27s var(--out) .3s backwards; }
+                                 animation: ndraw .54s var(--out) .60s backwards; }
   .node[data-st="bad"] .n-x1 { stroke-dasharray: 17; --len: 17;
-                               animation: ndraw .18s var(--out) .22s backwards; }
+                               animation: ndraw .36s var(--out) .44s backwards; }
   .node[data-st="bad"] .n-x2 { stroke-dasharray: 17; --len: 17;
-                               animation: ndraw .18s var(--out) .28s backwards; }
+                               animation: ndraw .36s var(--out) .56s backwards; }
   /* ONE shock ring on a failure, and then dead quiet. A failure appearing is the
      most important event this panel draws and it earns exactly one gesture — a
      loop would turn the alarm into wallpaper by the second minute. */
-  .node[data-st="bad"] .n-shock { animation: nshock .58s var(--out); }
-  /* the walk advancing one station */
-  .rl-done { transition: transform .42s var(--out); }
+  .node[data-st="bad"] .n-shock { animation: nshock 1.16s var(--out); }
+  /* ⭐ The walk advancing one station, and the resolve beat with it, run at TWICE their
+     old durations. Daniel: *"the animation is too fast, lets have it play for twice as
+     long."* Worth recording that I first read "2x as fast" as halving them and shipped
+     the opposite — the resolve is a station finishing, which is the most legible single
+     event this panel draws, and it was going by too quickly to see. */
+  .rl-done { transition: transform .84s var(--out); }
 }
 @keyframes settle { from { opacity: 0; transform: translateY(5px); } }
 @keyframes orbit  { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
