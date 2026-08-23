@@ -69,6 +69,19 @@ in
       isNormalUser = true;
       description = "msa2-driven press reboot/status trigger ([[update-one-press]] MR 2)";
       shell = pkgs.bash; # sshd runs the forced command via the login shell
+      # LOAD-BEARING, not tidiness (measured 2026-08-23, kopia self-quarantined a press
+      # landing): the press polls `status` down this lane every 30 s while it waits at
+      # point 4-staged, and every login starts and stops `user@<uid>.service` (measured
+      # on kopia: 23 logins in 25 min, manager up ~11 s / down ~19 s per cycle).
+      # `switch-to-configuration` runs USER ACTIVATION for every live user manager and
+      # fails the WHOLE switch with status 4 if one is mid-teardown — kopia hit exactly
+      # that ("Failed to restart nixos-activation.service: Connection is closed" ->
+      # "warning: user activation for reboottrigger failed" -> status 4), deploy-pull
+      # rolled back and quarantined the sha, and the press then waited out its 60-min
+      # 4-staged budget for a host that would never report. Lingering keeps the manager
+      # up permanently, so there is no teardown window to race. Control experiment: with
+      # the press stopped, the identical switch succeeded in 3.8 s.
+      linger = true;
       openssh.authorizedKeys.keys = [
         # restrict = no pty/X11/agent/port-forwarding; command= overrides the client's request.
         ''restrict,command="${dispatch}" ${cfg.authorizedKey}''

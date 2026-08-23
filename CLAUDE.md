@@ -172,6 +172,19 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   The runbook order (stop msa2's pods → storage boxes → msa2) binds EVERY
   deliberate nas reboot, not only full rounds (measured 2026-08-23: an
   out-of-order debt reboot froze tank I/O ~83 s; caught by Daniel, not a pager).
+- **A live switch races every transient user manager on the box.**
+  `switch-to-configuration` runs USER ACTIVATION for each running `user@<uid>.service`
+  and fails the WHOLE switch with **status 4** if one is mid-teardown — which
+  deploy-pull reads as an activation failure, so it rolls back and *quarantines a
+  perfectly good sha*. A machine account polled on a timer makes that race systematic
+  rather than unlucky: the press's own 4-staged poll opens the reboot lane every 30 s,
+  so `user@<uid>` cycles up ~11 s / down ~19 s for the whole wait (measured on kopia
+  2026-08-23: 23 logins in 25 min; the switch died on
+  "user activation for reboottrigger failed"; with the press stopped the identical
+  switch took 3.8 s). **Any account something logs into on a schedule sets
+  `linger = true`** — the manager stays up, so there is no teardown window to race.
+  Ad-hoc human SSH is the same class, just rarer; suspect it when a switch fails
+  status 4 with nothing else wrong.
 - **A declared watcher row and its pusher run on three clocks: the merge, the
   watcher's config reload, and the first push.** A verdict pushed into the gap
   between merge and reload vanishes *successfully* — fail-open pushers swallow the
