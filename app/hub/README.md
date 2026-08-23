@@ -468,7 +468,17 @@ tracks**, because the press is not one walk:
 2. **The tail** — the four Pi targets from `pibuilder`'s own manifest. Their MRs merge at
    `4-siblings` and then each converges on its own clock behind an aarch64 build that
    takes ages, so **`6-done` is a lie about the estate**: the ladder finishes while the
-   Pis are still chewing. Parallel, not sequential, so they draw as nodes with **no rail
+   Pis are still chewing.
+
+   A tail box has a fourth state besides done/building/red: **`wait` — "can't reach
+   source"**, drawn from the manifest's per-target `probe_error`
+   ([[pibuilder-rollup-verdicts]]). buildpi could not ls-remote/clone/fetch that repo, so
+   it learned nothing about the box either way — which is NOT the same as the box being
+   broken, and is exactly what a press causes for itself when 5.2 stops msa2's gitlab pod.
+   The shelf's **pi builder** chip says the same thing at rest: `n/4 checked` · *can't
+   reach N sources*, warn rather than bad. It only goes red once buildpi promotes the
+   unknown into a real `last_error` — an hour of continuous unreachability — because a
+   defer nobody bounds is just silence. Parallel, not sequential, so they draw as nodes with **no rail
    between them** — the same object as a ladder station, minus the claim of an order they
    do not have. (nixci belongs here and is absent: it
    converges on its own `:14/:15` timer and publishes no per-run state, so the row would

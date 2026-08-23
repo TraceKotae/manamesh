@@ -2089,6 +2089,11 @@ function pressTail(d) {
     let st = "todo"; let note = "queued";
     if (t.last_error) { st = "bad"; note = String(t.last_error).slice(0, 44); }
     else if (t.building) { st = "on"; note = t.progress ? String(t.progress).slice(0, 44) : "building"; }
+    // ⭐ Before the served/stale conclusions, because they are exactly what a failed
+    // probe could not establish: buildpi reached nothing, so it learned nothing
+    // (its pibuilder.nix, the verdict split). `wait` — not `bad`: this box may well
+    // be fine, and the press that stops gitlab at 5.2 causes this every single run.
+    else if (t.probe_error) { st = "wait"; note = `can't reach source · ${String(t.probe_error).split(" (")[0]}`; }
     else if (t.stale) { st = "bad"; note = `stale — wants ${shortSha(t.wanted_rev) ?? "?"}`; }
     else if (t.built_rev && !t.served) { st = "on"; note = "awaiting serve"; }
     else if (t.built_rev) { st = "done"; note = "served"; }
@@ -2396,13 +2401,20 @@ function renderHostShelf(d, m) {
   const pb = d.pibuilder;
   const tgts = Object.values(pb?.targets ?? {});
   const sick = tgts.filter((t) => t.last_error || t.stale).length;
+  // A source buildpi could not REACH is not a target that failed — it is a target
+  // nobody checked. It renders warn, never "stuck", and never outranks a real red
+  // standing beside it. Unbounded it would be silence, so buildpi promotes it into
+  // last_error after an hour and it arrives here as `sick` like anything else.
+  const blind = tgts.filter((t) => t.probe_error).length;
   shelfSet("builder", pb == null
     ? { name: "pi builder", val: "no state", note: "unreachable, no cache", cls: "warn" }
     : { name: "pi builder", age: agoStr(pb.collected_at ?? pb.fetched_at),
         val: sick ? `${sick} stuck`
-          : tgts.some((t) => t.building) ? "building" : `all ${tgts.length}`,
-        note: pb.live ? "served" : `builder dark — cached ${agoStr(pb.fetched_at)}`,
-        cls: sick ? "bad" : pb.live ? "" : "warn" });
+          : tgts.some((t) => t.building) ? "building"
+          : blind ? `${tgts.length - blind}/${tgts.length} checked` : `all ${tgts.length}`,
+        note: !pb.live ? `builder dark — cached ${agoStr(pb.fetched_at)}`
+          : blind ? `can't reach ${blind === 1 ? "1 source" : `${blind} sources`}` : "served",
+        cls: sick ? "bad" : (blind || !pb.live) ? "warn" : "" });
 }
 
 // A hot box with an EMPTY board is the wall lying by omission: if a human joins

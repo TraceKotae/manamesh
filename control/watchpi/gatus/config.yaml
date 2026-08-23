@@ -551,6 +551,19 @@ endpoints:
   # the defer stops being temporary. Reachability red = buildpi dark (hosts_buildpi
   # pages that too) or the srv_acc_pibuilder grant broken. Grant: watchpi rides the
   # srv_acc_pibuilder group (peers-managed, netbird/groups.tf).
+  #
+  # ⭐ WHAT `all_ok` DOES NOT COVER, and deliberately so ([[pibuilder-rollup-verdicts]],
+  # 2026-08-23): buildpi failing to REACH a source repo (ls-remote/clone/fetch) is a
+  # third rollup, `probe_ok`, and this row does not assert it. It used to red here —
+  # measured on all three press drills — because a press stops msa2's gitlab pod at
+  # 5.2 and restarts the forge at 5.4, so every run reddened a row that promises "a
+  # build failed or went stale" while `stale` stayed false and all four targets were
+  # current AND served. The press then waited at point 6 for its own collateral to
+  # clear. The unknown is not silent: it shows on the hub's builder card as a warn,
+  # and buildpi PROMOTES it into `last_error` after an hour of continuous
+  # unreachability — so a source that is genuinely gone still reds this row, just
+  # not on the minute a press takes gitlab down. Do not add a `probe_ok` condition
+  # here without moving that bound: it would restore exactly the storm it removed.
   - name: pibuilder
     group: services
     url: "http://100.94.82.208:8732/latest.json"
@@ -564,8 +577,11 @@ endpoints:
         description: >-
           The Pi lane is stuck or failed: a build red (all_ok=false, reason in the
           manifest's last_error / the hub's builder card) or a target stale >6h
-          (stale=true). Pi updates wait on this lane (ADR-0078); running systems are
-          unaffected. Journal: buildpi `journalctl -u pibuilder`; msa2
+          (stale=true). A source buildpi could not REACH does not red this row for the
+          first hour — check `probe_ok` / the per-target `probe_error` before hunting a
+          build fault, and expect that state for a few minutes during a press. Pi
+          updates wait on this lane (ADR-0078); running systems are unaffected.
+          Journal: buildpi `journalctl -u pibuilder`; msa2
           `journalctl -u pibuilder-fetch`.
       - type: ntfy
         description: >-
