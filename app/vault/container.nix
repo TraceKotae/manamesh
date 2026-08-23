@@ -157,39 +157,14 @@
     '';
   };
 
-  # ONE-TIME: carry the pod's mesh identity into the container instead of enrolling a new
-  # peer. Same peer `vault`, same mesh IP, so netbird/ does not move at all — no policy,
-  # no group, no A-record, no Gatus row. The alternative was not the cheap branch it
-  # sounds like: `netbird_setup_key.vault` is one-off with usage_limit = 1 and the peer
-  # exists, so the key in the (now deleted) app/vault/secrets.yaml is SPENT — a fresh
-  # enrolment means a new tofu resource, a sops write, a new peer IP and an A-record move.
+  # The one-time migration shim (seeded config.json from the pod volume's default.json)
+  # did its job on 2026-08-23 20:39:08 CEST — journal: "seeded netbird identity from
+  # manamesh-vault_nb-state" — and is removed with the task's close. The identity's live
+  # home is /var/lib/nixos-containers/vault/var/lib/netbird-vault/config.json.
   #
-  # The pod volume holds the 0.77 PROFILE layout (active_profile.json / default.json /
-  # state.json); the module client reads a single config.json
-  # (NB_CONFIG=/var/lib/netbird-vault/config.json, read off the live wrapper), so
-  # default.json IS the file to seed and state.json is deliberately not copied. Unlike
-  # dndlog's seeding this crosses NO version boundary: the pin's client is 0.77.0, the
-  # same version that wrote the file (measured 2026-08-23).
-  #
-  # Both conditions matter: the container's config.json must be ABSENT (so a re-run can
-  # never overwrite a live identity) and the pod volume must still be there. Once it has
-  # run, this unit is inert; it is deleted with the task's close, together with the
-  # volume. If the identity is ever lost after that, the fallback is a fresh enrollment
-  # (new one-off key in netbird/setup-keys.tf; the A-record follows the new peer via tofu).
-  systemd.services.vault-nb-migrate = {
-    description = "one-time: seed vault container netbird identity from the docker pod volume";
-    before = [ "container@vault.service" ];
-    wantedBy = [ "container@vault.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/vault/var/lib/netbird-vault/config.json"
-      "/var/lib/docker/volumes/manamesh-vault_nb-state/_data/default.json"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      install -D -m 0600 \
-        /var/lib/docker/volumes/manamesh-vault_nb-state/_data/default.json \
-        /var/lib/nixos-containers/vault/var/lib/netbird-vault/config.json
-      echo "seeded netbird identity from manamesh-vault_nb-state"
-    '';
-  };
+  # Unlike dndlog's close-out, the pod's `manamesh-vault_nb-state` docker volume is
+  # RETAINED (deleting it needs Daniel's call — it is the only offline copy of this
+  # peer's key). While it exists it is a manual re-seed source; once it goes, the
+  # fallback is a fresh enrollment (new one-off key in netbird/setup-keys.tf; the
+  # A-record follows the new peer via tofu).
 }
