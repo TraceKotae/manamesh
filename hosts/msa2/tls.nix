@@ -32,6 +32,19 @@
       # cheaply — only LE's failed-validation limit (5/h), never the successful-cert
       # limit — and shows up in acme-manamesh.org.service, so we issue straight to
       # production rather than via a staging round-trip.
+
+      # Lane-1 containers (ADR-0080) read this dir through a bind mount with a
+      # NON-root nginx — unlike the docker pods, whose in-container nginx master is
+      # root and bypasses DAC. nginx's uid/gid is 60 on every NixOS system
+      # (ids.nix, static), so group nginx here IS the containers' nginx group, and
+      # acme's fixperms (0750 dir / 0640 files, acme:<group>) gives inner nginx
+      # read access. Pods read as root and don't care. Found live at the dndlog
+      # cutover: inner nginx red-looped on "Permission denied" (fullchain.pem).
+      group = "nginx";
     };
   };
+
+  # The host runs no nginx — this group exists solely as the certs' reader group,
+  # pinned to the same static gid every container's nginx carries.
+  users.groups.nginx.gid = config.ids.gids.nginx;
 }

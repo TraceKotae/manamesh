@@ -55,8 +55,12 @@ in
       # it fail — the host's failed-count above cannot see them, so ask each running
       # machine. Best-effort per the ⭐⭐ rule: an empty machine list, a mid-restart
       # container, or a machinectl error must not kill the push (every substitution
-      # guarded; machinectl's first column is the machine name).
-      machines=$(machinectl list --no-legend --plain 2>/dev/null | cut -d' ' -f1) || machines=""
+      # guarded; machinectl's first column is the machine name). NB machinectl has NO
+      # --plain — that flag is systemctl's. The first sweep shipped with it, the 2>
+      # swallowed the usage error, and the push stayed GREEN past a genuinely failed
+      # inner nginx (measured 2026-08-23, dndlog cutover) — the never-executed sad
+      # path, again. awk, not cut: column alignment padding is not a stable delimiter.
+      machines=$(machinectl list --no-legend 2>/dev/null | awk '{print $1}') || machines=""
       for m in $machines; do
         cf=$(systemctl -M "$m" list-units --state=failed --no-legend --plain --no-pager 2>/dev/null | wc -l) || cf=0
         [ "''${cf:-0}" -gt 0 ] && err="''${err}''${m}-inner-''${cf}-failed,"
