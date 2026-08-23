@@ -47,7 +47,11 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
 2. **`sync` on msa2** — with pods stopped it completes in milliseconds; skipping the
    pod-stop+sync pair cost a measured ~8.5-min dark window on 2026-08-23 (the 30 s
    shutdown sync TIMED OUT, then ~4.5 min of unjournaled per-unmount flushing).
-   Prepared, an msa2 reboot measures **76–92 s dark**; still budget watchers at
+   Prepared, an msa2 reboot measures **76–92 s dark** — and **36 s** on the fastest run
+   yet (2026-08-23, [[msa2-idle-power]]'s persistence proof: all 23 `manamesh-pod-*`
+   units plus `container@dndlog` stopped first, down in 18 s, `sync` in 14 ms, then
+   hub+ntfy and the reboot). Stopping the visibility pair too, rather than riding them
+   into the reboot, is the difference worth knowing; still budget watchers at
    ~12 min — the unprepared worst case is real and ends at the 10-min hardware
    watchdog.
 3. **Reboot kopia** (independent): `ssh root@kopia 'sync; systemctl reboot'` — wait

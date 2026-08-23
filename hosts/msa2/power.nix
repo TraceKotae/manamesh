@@ -19,23 +19,50 @@
 # and its aarch64 builds are all-core power-limited at ~3.87 GHz — well under any ceiling
 # this changes.
 #
-# WHAT `power` ACTUALLY DOES, measured on the live box after landing (2026-08-23): it is
-# a BIAS, not a cap. Over 30 idle seconds the cores' average effective clock
-# (`cpuinfo_avg_freq`) sat at the pinned 1.494 GHz floor — median 1494 MHz, mean 1678,
-# busiest core 3058 — and the package averaged 12.9 W over a minute. But a 1 Hz sample of
-# `scaling_cur_freq` still caught a core at 5.094 GHz, on the very shell loop doing the
-# sampling. Boost is not abolished and this option cannot abolish it; what collapses is
-# how much of the time it gets bought, which is exactly what the wall meter's mean and
-# ceiling measured. Do not read this module as a frequency cap — there is none here.
+# WHAT `power` ACTUALLY DOES — A/B'd on the live box, 2026-08-23, after the table above
+# failed to reproduce. Read this before trusting the numbers higher up.
 #
-# ⚠ THIS IS A POWER OPTIMISATION, NOT A THERMAL ONE — do not re-open it expecting cooler
-# idle. The same run measured DIMM temps (the case-air proxy) as **unchanged, 45.9 °C
-# before and after**, over 15 minutes; that sensor moved 4 °C within minutes when the
-# unused X710 and WiFi were disabled the same evening, so it is neither slow nor blunt.
-# 3.3 W is simply too small to shift this case's thermal state. Idle Tctl on this box is
-# set by ~28 W of TOTAL system power in a compact case, of which the CPU package is about
-# half; no governor setting reaches the rest. The measured thermal win that evening came
-# from deleting watts distributed through the case, not from tuning.
+#   axis                    balance_performance      power            method
+#   mean effective clock    3553 MHz                 ~1678 MHz        cpuinfo_avg_freq, 30 s samples
+#   Tctl                    59.8 C mean, 63.9 max    58.3 C           k10temp, same cadence
+#   package                 13.82 / 13.70 W          12.94 W          RAPL, integrated
+#   WALL                    30.68 W                  30.68 W          plug energy counter, 12 min each
+#
+# The mechanism is real and it is large on the CLOCK axis: idle cores run about twice the
+# effective frequency under the driver default, which is exactly the "5 GHz for a shell
+# script" story. It is a BIAS, not a cap — a 1 Hz sample of `scaling_cur_freq` still caught
+# 5.094 GHz under `power`, on the very shell loop doing the sampling.
+#
+# But the WALL claim does not survive. A 12-minute paired integration read 30.68 W both
+# ways (0.005 W apart); four alternating 4-minute blocks put the package 0.76 W lower under
+# `power` and the wall inside its own drift (one block read 33.67 W, three read ~30.6 W on
+# both settings). The table above says -3.3 W wall mean and -6.7 W off the ceiling; nothing
+# measured on 2026-08-23 reproduces that, and the likeliest reason is in the task's own
+# record — the same evening disabled the unused X710 and WiFi in BIOS, which that record
+# credits with the real power and thermal win, and the EPP before/after was 9 vs 15
+# instantaneous samples at 1/min straddling it.
+#
+# Why a large clock delta buys so little energy: at idle the cores are mostly in C-states,
+# so the awake fraction is tiny. The frequency they reach WHILE awake changes a lot; the
+# energy that costs does not. Tctl responds to the spikes (hence the mean and the max), the
+# wall meter integrates them away.
+#
+# What this module is therefore worth: cooler peaks and calmer clocks for no measured cost,
+# NOT the 10% power saving it was sold on. It stays on that revised basis — the knob is
+# free, persists across a reboot and moves the die a couple of degrees; the disposition
+# and its evidence live in docs/tasks/done/msa2-idle-power.md.
+#
+# ⚠ WHICH TEMPERATURE MOVES, AND WHICH DOES NOT — this replaces a flat "not a thermal
+# change" claim that the 2026-08-23 A/B contradicted. The DIE does move: Tctl runs 59.8 C
+# mean / 63.9 C peak under `balance_performance` against 58.3 C under `power`, because Tctl
+# tracks the boost spikes this setting suppresses. Daniel reads the difference on the hub
+# (~60 C before, ~55 C after) and that observation is what forced the A/B. The CASE does
+# NOT move: the DIMM proxy sat at 45.9 C before and after over 15 minutes on 2026-08-17 and
+# 43.8 C throughout on 2026-08-23 — the same sensor that fell 4 C within minutes when the
+# unused X710 and WiFi were disabled in BIOS. So: expect a couple of degrees off the die
+# and its peaks, expect nothing for case air, and do not reach for this knob to fix a hot
+# case. The thermal win that evening came from deleting watts distributed through the
+# case, not from tuning the governor.
 #
 # FAILURE SIGNAL (the thing this deletes if written carelessly): a cpufreq write that
 # silently no-ops leaves the box on the driver default with nothing to see. So the unit
@@ -43,6 +70,19 @@
 # which lands as a failed unit, which `health-publisher.nix` already counts into Gatus
 # `hosts_msa2`. There is no new signal to build; there is only the discipline of failing
 # loudly enough to reach the one that exists.
+#
+# HOW TO RE-MEASURE THIS, because the method decides the number. The wall meter is a
+# Shelly Plug M Gen3 on msa2's mains, a LAN device answering Gen2+ RPC at
+# `http://192.168.8.134/rpc/Switch.GetStatus?id=0`. Integrate the ENERGY COUNTER
+# (`aenergy.total`, Wh) across the window — instantaneous `apower` means depend on how
+# often you poll: measured 2026-08-23 over the same 5 idle minutes, integration said
+# 29.2 W while 5 s samples of the same window averaged 32.0 W (median 29.8, max 58.7).
+# That 32.0 W happens to equal the figure this header quotes for `balance_performance`,
+# which is exactly the trap: the table above compares two 1/min instantaneous runs and is
+# sound as a BEFORE/AFTER, but its absolute watts are not a band another method reproduces.
+#
+# Persistence is proven, not assumed: msa2 was rebooted 2026-08-23 07:01Z and the unit ran
+# 10 s into the new boot with all 32 CPUs reading `power` (36 s dark, pods stopped first).
 #
 # Deliberately NOT included, because they were not measured: `scaling_min_freq` is pinned
 # at 1.494 GHz against a 1.220 GHz hardware floor, and a `scaling_max_freq` cap is the
