@@ -56,7 +56,7 @@ A friend is a set of **machines (peers)**, never a NetBird user (setup keys only
 
 ### The two-PR flow (the approval gate, ADR-0002 amendment)
 - **PR-1** — mint identity (`frd_*` group + a one-off setup key). Deliver the key out-of-band; the friend enrols their device (CLI setup-key path, no login ever).
-- **PR-2** — grant capability (append the peer to `acc_<svc>.peers`) **and** add the app account (`<svc>-users.nix`). The reviewed PR-2 merge **is** the manual approval; between enrolment and merge the device is inert (default-deny). Live ≤ 5 min after merge.
+- **PR-2** — grant capability (append the peer to `acc_<svc>.peers`) **and** add the app account (`<svc>-users.nix`). The reviewed PR-2 merge **is** the manual approval; between enrolment and merge the device is inert (default-deny). Live within ~30 min of merge.
 
 For an already-enrolled friend, another service is just the PR-2 half (a peer append + an account entry). Device-side steps + field lessons live in `new-user-onboarding.md`.
 
@@ -65,7 +65,7 @@ For an already-enrolled friend, another service is just the PR-2 half (a peer ap
 |---|---|---|
 | Onboard a person to a service | add entry to `<svc>-users.nix` | enrol device (PR-1) → append peer to `acc_<svc>.peers` (PR-2) |
 | Grant an existing friend another service | add entry to that `<svc>-users.nix` | append peer to that `acc_<svc>.peers` |
-| **Revoke** (reversible) | `enabled = false` | remove peer from `acc_<svc>.peers` (reach gone ≤ 5 min) |
+| **Revoke** (reversible) | `enabled = false` | remove peer from `acc_<svc>.peers` (reach gone within ~30 min) |
 | Revoke one machine | — | remove that peer from every `acc_*.peers` |
 | **Destroy** (deliberate, manual) | delete the account (`occ user:delete` / synapse deactivate / `User#destroy`) | delete the peer + drop its `frd_*` group/key |
 

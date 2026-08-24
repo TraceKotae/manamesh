@@ -27,9 +27,9 @@ ADR-0008):
 The first `apply` imports the 4 existing records into state — validated as import + no DNS-data
 change (the DKIM key was confirmed byte-identical to the live record).
 
-**Auto-reconciled since 2026-07-22** (closing the original follow-up): the Pi's 5-min
-`manamesh-tofu-reconcile` loop (ADR-0022) plans/applies `dns/` right after the `netbird/` root —
+**Auto-reconciled since 2026-07-22** (closing the original follow-up): the Pi's ~30-min
+`manamesh-reconcile` loop (ADR-0022) plans/applies `dns/` right after the `netbird/` root —
 merge to `main` and the Pi converges; an out-of-band Cloudflare edit to a managed record is
-drift and self-reverts within ~5 min. The dns step runs AFTER the mesh step, so Cloudflare/API
+drift and self-reverts within ~30 min. The dns step runs AFTER the mesh step, so Cloudflare/API
 trouble can never block mesh reconciliation. Manual runs (break-glass) stay the one-liner above,
 minus the `init` (a provider bump needs a one-off re-`init`, like the netbird root).

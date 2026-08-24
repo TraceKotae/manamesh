@@ -26,7 +26,7 @@ Every load-bearing choice — with its reasoning, alternatives, and consequences
 
 - **aarch64 boxes never build their own updates** ([ADR-0078](docs/adr/0078-pi-lane-prebuilt-systems.md), the Pi lane, live 2026-08-22): **buildpi** evals and builds each Pi repo's complete system natively, msa2 pulls it over ssh and harmonia serves it msa2-signed, and the box downloads with `--max-jobs 0` (compiling is impossible by construction) and switches — a converge costs the 1 GB class ~25 s and ~67 MB instead of 7½ min and a swap storm. The press just merges; the lane lands it, with live build progress on the wall and the `pibuilder` Gatus row paging on error/staleness. Break-glass = the old on-box path by hand, documented and drilled (each Pi repo's runbook).
 
-  > `merge → CI builds every host & fast-forwards deploy → the forge pokes each host, which pulls + rebuilds (seconds; ≤30 min fallback; auto-rollback on failure); the Pi applies the mesh Terraform (≤5 min)`
+  > `merge → CI builds every host & fast-forwards deploy → the forge pokes each host, which pulls + rebuilds (seconds; ≤30 min fallback; auto-rollback on failure); watchpi applies the mesh Terraform (~30 min)`
 
 ### Secrets
 

@@ -16,7 +16,7 @@ Per device:
 - `setup-keys.tf`: one-off key, `ephemeral = false` (phones sit offline daily — must not auto-remove), `usage_limit = 1`, `auto_groups = [the frd group ONLY]`. **Never seed `acc_*` via auto_groups** — those are `peers`-managed; the reconcile strips un-codified seeds within ~5 min (the srv_acc_whisper lesson).
 - `outputs.tf`: sensitive `setup_key_<owner>_<machine>` output.
 
-Merge → gate → the Pi reconciles ≤5 min → the keys exist.
+Merge → gate → watchpi reconciles within ~30 min → the keys exist (`sudo systemctl start manamesh-reconcile` on watchpi kicks it immediately).
 
 ## 2. Read the keys + deliver out-of-band
 On the applier (the canonical state): `ssh daniel@100.94.182.150 'sudo manamesh-tofu output -raw setup_key_<owner>_<machine>'`. Hand each key to the friend over an existing trusted channel (in person / Signal — never email). A key is spent at first use and expires unused after 1 y; delivery is the trust boundary the one-off type bounds.
@@ -51,8 +51,8 @@ Check: the peer appears in the peers API with its `frd_*` group attached (and no
 3. The peers API shows the expected groups and sane client/OS versions (posture actually passing, not vacuously).
 
 ## 7. Lifecycle
-- **Grant another service:** append the peer to that `acc_<svc>.peers` — a one-line PR, live ≤5 min. No re-key: declarative membership supersedes ADR-0013's "re-key to change tier" for friend capability.
-- **Revoke one machine:** remove it from every `acc_*.peers` list (merge = access gone ≤5 min); then delete the peer (runtime act — same class as registration, ADR-0018) and drop its `frd_*` group + key + output in a cleanup PR.
+- **Grant another service:** append the peer to that `acc_<svc>.peers` — a one-line PR, live within ~30 min. No re-key: declarative membership supersedes ADR-0013's "re-key to change tier" for friend capability.
+- **Revoke one machine:** remove it from every `acc_*.peers` list (merge = access gone within ~30 min); then delete the peer (runtime act — same class as registration, ADR-0018) and drop its `frd_*` group + key + output in a cleanup PR.
 - **Lost / reinstalled device:** revoke as above, then `sudo manamesh-tofu taint netbird_setup_key.<x>` on the Pi (the loop re-mints on its next tick) and re-run from §2.
 - **Friend leaves:** all their machines, same steps.
 

@@ -52,7 +52,7 @@ deliberate drill.
 
 1. Land the PR (mesh identity + host user). The watch-tower's reconcile loop (watchpi
    since the 2026-08-20 retire) applies the mesh
-   ≤5 min after `deploy` advances; the hosts pull the `reaper` user on their next tick.
+   ~30 min after `deploy` advances; the hosts pull the `reaper` user on their next tick.
 2. Mint nothing — the key already exists. Pull it **on the applier** (watchpi, the
    only state holder): `sudo manamesh-tofu output -raw setup_key_reaper`.
 3. Flash: `sudo WIFI_SSID=… WIFI_PSK=… ./flash.sh /dev/sdX <raspios-lite-arm64.img.xz> <reaper_ed25519> [key-file]`
