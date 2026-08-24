@@ -221,6 +221,21 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   gc-rows landing: three first pushes fell into that gap; only the box that fired
   last proved the config had loaded).
 
+- **A provider that models a SUBSET of a whole-object API clears every field it does not
+  model — and only when it WRITES, which is exactly when it is doing its job.**
+  `netbird_account_settings` (netbirdio/netbird 0.0.9 *and* 0.0.10) carries 22 of the
+  account's ~25 settings and PUTs the whole object; the first apply of a two-line block
+  took the unmodeled `ipv6_enabled_groups` from `[All]` to `null` — mesh IPv6 off, every
+  peer's v6 address re-issued, nothing red (measured 2026-08-24, ADR-0002 amendment).
+  `network_range_v6`, also unmodeled and also non-zero, survived: the clearing is
+  per-field, so "unmodeled" alone does not predict it. The shape is the trap, not the
+  bug: at REST the resource is harmless (Read → plan → no diff → no PUT), so a green
+  plan proves nothing about the next enforcement. Before adopting a partial-model
+  resource over a singleton object, **diff the FULL object before and after the first
+  apply**, field by field, against the API — never against the provider's schema. And
+  read the result honestly: a field already at its zero value is indistinguishable
+  between preserved and cleared, so it taught you nothing.
+
 - **"Nix-native" names the ARC, never the requirement — the target is the best shape per
   service, and ADR-0080's lane 2 is a destination, not a waiting room.** The arc is called
   [[estate-nix-native]] and its ladder reads top-down, so every reader arrives biased toward
