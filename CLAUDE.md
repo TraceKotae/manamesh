@@ -115,6 +115,20 @@ and prose only where it can't. Enforce > default > document.
 Short rules, distilled from measured incidents; the stories live in the chronicle
 (`docs/tasks/done/`) and this file's git history.
 
+- **"A unit is active" is not "the work is happening" — ask the WORK for its own state.**
+  A unit that runs for reasons of its own is no evidence of the job it is named after:
+  `manamesh-update-resume.service` is `wantedBy multi-user.target` and `Type=oneshot`, so
+  **every `switch-to-configuration` starts it**, not every boot (measured 2026-08-24
+  23:54:16 CEST — an ordinary deploy converge started it; it no-opped in under a second).
+  The wall read that momentary `active` as "a press run is live" and unfolded its largest
+  area on the LAST run's state file, at the final station, then folded it away again. The
+  producer is not the bug — that unit is also the death-detector for a press killed by an
+  unplanned reboot, so it must run broadly; the CONSUMER was wrong to read a unit as a
+  verdict. The press writes `point` on entering a station and `verdict` when it ends, so
+  "a point with no verdict" is the run itself, and it stays true through the reboot where
+  no unit is alive at all. Corollary, unfixed and queued: the same false premise sits
+  inside the producer, where the resume tail calls a live run DEAD on the strength of "we
+  must have rebooted" ([[press-resume-boot-premise]]).
 - **A replacement ships its failure signal in the same change** — the smarter mechanism
   usually fails more quietly than the thing it replaced (a red unit becomes an unread API
   field; a stuck-detector reset by the very thing it watches). Say plainly when the

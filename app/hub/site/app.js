@@ -2714,14 +2714,28 @@ const PLEVELS = 2;      // 0 = up · 1 = services down · 2 = the wall goes blin
 const BLIND_BOUND_S = 600;
 const BLIND_KEY = "press-blind";
 
-// Liveness is the UNITS relay, not the verdict: a run parked at 5.8-reboot has a
-// null verdict and no active unit — still "running" to a human, msa2 is mid-reboot.
+// ⭐ Liveness is the RUN's own state, never a unit's ([[hub-press-band-phantom]]).
+// The press writes `point` on entering a station and `verdict` when it ends, so "a
+// point, and no verdict yet" IS the run — and it stays true through 5.8-reboot,
+// where msa2 is down and no unit is active but the run is very much alive.
+//
+// The units relay was read as liveness too, and both halves of it were wrong:
+//   * `manamesh-update-resume` runs on EVERY ACTIVATION, not every boot — it is
+//     `wantedBy multi-user.target`, `Type=oneshot`, so a `switch-to-configuration`
+//     starts it and it no-ops in under a second. Measured 2026-08-24 23:54:16 CEST:
+//     a deploy converge started it, and for that one poll the wall opened the whole
+//     press band on the PREVIOUS run's state file — a finished run, drawn at its
+//     final station — then folded it away again;
+//   * `manamesh-update` is a truer signal, but for the first beat of a real press
+//     the state file is still the last run's, so the band would open on THAT
+//     ladder before point 0 lands. One tick later is the honest moment to open.
+// A press that cannot write its state shows nothing here, deliberately: the unit's
+// own failure is that case's signal (hosts/msa2/update-press.nix — every phase is a
+// real unit whose failure reds `hosts_msa2`), and a band drawn from a state file
+// that is not this run's is the thing being fixed.
 function pressBusy(d) {
-  const u = d.units ?? {};
   const up = d.update_press;
-  return ["active", "activating"].includes(u.update_press)
-    || ["active", "activating"].includes(u.update_press_resume)
-    || (up != null && up.verdict == null && up.point != null);
+  return up != null && up.point != null && up.verdict == null;
 }
 
 // ⭐ The latch. At 5.8-reboot msa2 goes down, and the hub pod runs ON msa2 — so the

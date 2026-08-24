@@ -446,6 +446,10 @@ function nodes() {
   const tail = document.getElementById("p-tailrow");
   return {
     lanes,
+    // Read on its own, not inferred from `ladder`: "is the band open" is the whole
+    // question in the phantom-press scenario, and a null ladder could also mean the
+    // element went missing.
+    bandHidden: band.classList.contains("hidden"),
     ladder: lad && !band.classList.contains("hidden") ? walk(lad, ".pstage") : null,
     tail: tail && tail.querySelector(".pbox")
       ? { boxes: tail.querySelectorAll(".pbox").length,
@@ -687,6 +691,29 @@ def assert_stale(m, r, want_cls):
     r.check("update tile reads its age, not its old verdict",
             re.match(r"^\d+d$", c["val"] or ""), f"val={c['val']!r}")
     r.check("update tile keeps its affordance visible",
+            "tap twice" in (c["note"] or ""), f"note={c['note']!r}")
+
+
+def assert_no_phantom_press(m, r):
+    """[[hub-press-band-phantom]]: a FINISHED run plus a no-op resume unit opens
+    nothing.
+
+    Both readings are existence questions — the band is drawn or it is not, the tile
+    says `running` or it does not — which is the only kind a settled DOM answers
+    without flaking. The bug it pins was invisible in a diff and lasted one poll on
+    the wall: the tallest area on the page unfolding on two-day-old state because a
+    deploy converge had started `manamesh-update-resume.service`, which every
+    activation does.
+    """
+    n = m.get("nodes") or {}
+    r.check("press: a finished run opens no band", n.get("bandHidden") is True,
+            f"bandHidden={n.get('bandHidden')!r}")
+    r.check("press: ...and draws no ladder with it", n.get("ladder") is None,
+            f"{len(n.get('ladder') or [])} station(s) drawn")
+    c = m["chip"]
+    r.check("press: the update tile does not read 'running'", c["val"] != "running",
+            f"val={c['val']!r} note={c['note']!r}")
+    r.check("press: ...so the one control stays offered",
             "tap twice" in (c["note"] or ""), f"note={c['note']!r}")
 
 
@@ -1017,6 +1044,7 @@ PLAN = {
     "idle": (None, False),
     "gate": (None, False),
     "press": (assert_valley, False),
+    "pressstale": (assert_no_phantom_press, False),
     "storm": (assert_storm, False),
     "stormgroup": (assert_stormgroup, False),
     "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),

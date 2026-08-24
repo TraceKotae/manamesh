@@ -729,6 +729,35 @@ def scenario_press(fx):
     return fx
 
 
+def scenario_pressstale(fx):
+    """The phantom press ([[hub-press-band-phantom]]) — the exact shape of the bug.
+
+    A run that FINISHED two days ago (verdict green, parked at 6-done, which is the
+    state file's resting shape — it is not generation-scoped and outlives the run by
+    design) plus `manamesh-update-resume` momentarily `active`, which is what every
+    deploy converge does to it: the unit is `wantedBy multi-user.target` and oneshot,
+    so a `switch-to-configuration` starts it and it no-ops in under a second.
+
+    On 2026-08-24 that pair opened the whole press band on the wall, at the ladder's
+    LAST station, and folded it away a tick later. Nothing here may open: no band, and
+    the update tile reads its AGE, not `running`. Both are existence questions, which
+    is the only kind a DOM dump answers honestly.
+    """
+    host = fx.get("host") or {}
+    done = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 2 * 86400))
+    host.setdefault("units", {})["update_press"] = "inactive"
+    host["units"]["update_press_resume"] = "active"
+    host["update_press"] = {
+        "started": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                 time.gmtime(time.time() - 2 * 86400 - 28 * 60)),
+        "updated": done, "point": "6-done",
+        "points": {k: v for k, v in REEL_LADDER},
+        "verdict": "green", "detail": "estate green — run complete", "mr": None,
+    }
+    fx["host"] = host
+    return fx
+
+
 def scenario_reel(fx):
     """A LAP of the estate, five seconds per beat — the only scenario that moves.
 
@@ -743,6 +772,7 @@ def scenario_reel(fx):
 
 SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "reel": scenario_reel, "press": scenario_press,
+             "pressstale": scenario_pressstale,
              "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
              "landed": scenario_landed, "waiting": scenario_waiting,

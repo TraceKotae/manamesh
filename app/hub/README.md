@@ -753,7 +753,23 @@ fixed, and the structural one holds whatever the wording later becomes:
 `.spineverdict` is shrinkable, wrapping and capped at a third of the row, so the teeth
 keep two thirds no matter what any future wording does.
 
-Two behaviours that both exist to stop the wall lying, and both are BOUNDED:
+Three behaviours that exist to stop the wall lying, and each is BOUNDED:
+
+- **The band opens on the RUN, never on a unit** ([[hub-press-band-phantom]]).
+  `pressBusy()` asks the state file one question — *is there a point with no verdict yet?*
+  — because that is what "a press is in flight" means, and it stays true through
+  `5.8-reboot`, when no unit is alive at all. It used to read the units relay as well, and
+  both halves of that lied. `manamesh-update-resume` is `wantedBy multi-user.target` and
+  `Type=oneshot`, so **every activation starts it**, not every boot: an ordinary deploy
+  converge fired it at 2026-08-24 23:54:16 CEST, it no-opped in under a second, and the one
+  hoststats tick that caught it unfolded this whole band on the PREVIOUS run's state file —
+  at `6-done`, the last station — then folded it away again. `manamesh-update` is honest
+  about itself but starts before point 0 is written, so the first beat of a real press would
+  draw the last run's ladder too. The cost is deliberate: a press that cannot write its
+  state shows nothing here, because that case's signal is the unit's own failure reddening
+  `hosts_msa2`, and a band drawn from a state file that is not this run's is the failure
+  being fixed. `preview.py --scenario pressstale` is that exact pair, and `check.py` asserts
+  the band stays shut — against the old renderer it draws all 18 stations.
 
 - **The red storm is explained, not hidden.** `5.2-stop-pods` stops 26 service units on
   purpose (pods plus lane-1 containers, ADR-0080's two dialects), so Gatus reddens on purpose — the run's own note calls it "a red storm
@@ -968,6 +984,12 @@ it, and the press tail draws no rail at all. The `press` scenario pins the run m
 so the **valley** itself is assertable — eighteen stations, three levels, `5.8-reboot`
 alone at the deepest, both legitimate skips behind it. `reel` could not do that job: it
 walks the ladder on a wall clock, so a gate keyed on it would pass three runs in four.
+
+Its sibling `pressstale` asserts the OFF branch of the same area — a finished run plus a
+no-op resume unit must open nothing at all ([[hub-press-band-phantom]]). That is an
+existence question, not an effect, which is why a DOM dump can answer it without flaking:
+before the fix it reported `bandHidden=False`, 18 stations drawn and the update tile
+reading `running`, which is Daniel's sighting reproduced numerically.
 
 ⭐ **One pass drops `--force-prefers-reduced-motion`, and it asks a different KIND of
 question.** Everything above measures a SETTLED page and must, because
