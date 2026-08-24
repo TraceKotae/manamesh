@@ -75,7 +75,7 @@ advance.
   the read feed), so Gatus probes its tokenless `/healthz` by name.
 - **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (~5 s timer,
-  `hosts/msa2/hoststats.nix`, schema `hoststats/v4` — two lanes: vitals every tick,
+  `hosts/msa2/hoststats.nix`, schema `hoststats/v5` — two lanes since v4: vitals every tick,
   the heavy disk/pool/backup probes on a 60 s in-script TTL stamped `heavy_at`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
   `kopia_box` polled from wt0:8731 with a cached fallback, plus the kestra and CI
@@ -674,6 +674,23 @@ a pipeline arrives as a lane whose track is its stations, a running timer or flo
 lane with NO track (it has no numerator, and a bar pretending otherwise would be a lie),
 and the landed lap as a quiet `done` lane. Every lane names its HOST first, because
 "which box is busy" is half the question the wall is asked.
+
+⭐ **A lane's key is the WORK, not the record that reports it** ([[hub-oai-pipeline-split]],
+2026-08-24). `syncList` reconciles by key, so changing one tears the lane down and builds
+another in its place — on the wall, a pipeline closing and a second spawning beside it.
+obsidianai's rows keyed on the db job id, and a voice message is TWO chained jobs
+(`transcribe`, whose completion writes the `ask_claude` reply), so every voice message
+drew as two pipelines, the second arriving with its first station already full. The
+collector now ships `key` — the `(conversation, message)` pair — and three things follow
+from the row being the MESSAGE rather than whichever job is open: the walk keeps the
+station its first job engraved (a typed `!new` stays room → reply instead of shrinking to
+a bare reply), the note's kind stops flipping `room` → `chat` mid-flight, and the gap in
+which the first job is done and the reply row does not exist yet is HELD instead of drawn
+as nothing. That gap is real and small — 0.10–0.18 s for a transcribe, 0.44–1.07 s when a
+Matrix room has to be made first, measured on msa2 across 24 live chains — so the hold is
+bounded at 60 s and taken only while the first job's own result says a reply is coming: a
+rejected voice note chains nothing, and a lane promising an answer nobody will write is
+the wall lying.
 
 ### the press band — the estate's largest workload
 

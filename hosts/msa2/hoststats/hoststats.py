@@ -2,9 +2,15 @@
 """hoststats — msa2's own vitals + job board as a stable JSON snapshot (hub dashboard).
 
 Stdlib only (the omada-stats / games-control house style). The output file IS the
-contract (schema `hoststats/v4`): /var/lib/hoststats/latest.json, refreshed by a
+contract (schema `hoststats/v5`): /var/lib/hoststats/latest.json, refreshed by a
 ~5 s timer and bind-mounted read-only into the hub pod — the same file-contract
 pattern as /var/lib/omada-stats/latest.json (no mesh hop, no bearer plumbing).
+
+v5 (2026-08-24) renames the obsidianai rows' `id` to `key` and makes it the MESSAGE's
+identity rather than the db job's ([[hub-oai-pipeline-split]], obsidianai_jobs below).
+The version earns its bump on a captured fixture: a v4 capture fed to today's page
+draws every bot lane under one `undefined` key, and the string is the only thing that
+says which shape a saved latest.json is.
 
 ⭐ TWO LANES IN ONE FILE since v4 (Daniel 2026-08-12: "CPU and Memory stats should
 refresh fast. Disk usage etc. can refresh very slowly"). Every tick reads /proc and
@@ -56,7 +62,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v4"
+SCHEMA = "hoststats/v5"
 # How long the heavy lane's answer stays good. Disk and pool numbers move on the
 # scale of backups and downloads, not seconds — and the expensive probes (the kopia
 # box's 2 s timeout when it sleeps, a frozen tank's 2 s child) must not ride a 5 s
@@ -486,19 +492,93 @@ _OAI_KIND = {"transcribe": "voice", "ask_claude": "chat", "create_room": "room",
              "email_digest": "digest", "briefing_assemble": "briefing"}
 _OAI_ACT = {"ask_claude": "reply", "create_room": "room",
             "email_digest": "digest", "briefing_assemble": "briefing"}
+# The kind a message keeps for its WHOLE walk, named by the station its first link
+# engraved — never by the type of whichever job happens to be open, which is what
+# made a typed `!new` read `room` and then `chat` halfway through.
+_OAI_FIRST_KIND = {"transcribe": "voice", "room": "room"}
+# How long a message may sit with its first job DONE and its reply row not yet
+# written. The backend completes the first job, talks to Matrix, and only then
+# inserts the reply (src/api/router.py) — measured on msa2 2026-08-24 across 24 live
+# chains: transcribe hands off in 0.10-0.18 s, create_room (a Matrix room to make
+# first) in 0.44-1.07 s. This bound is ~50x the worst of those, and it exists for the
+# one case a result cannot rule out — a backend that dies mid-handoff, or a room that
+# never gets created. Past it the row drops rather than lingering forever.
+_OAI_HANDOFF_S = 60
+
+
+def _oai_key(jid, conv, msg) -> str:
+    """A row's identity: the MESSAGE, so the strip survives the job handoff.
+
+    A message-bot job always carries a message_id — the bot writes the message row
+    first, then the job (src/bot/matrix_bot.py) — while briefings and digests carry
+    none, and each of those IS its own row, so they fall back to the job.
+    """
+    return f"{conv}:{msg}" if msg else f"job:{jid}"
+
+
+def _oai_handoff(con, first_of, chained, gapped) -> dict:
+    """Messages caught mid-handoff: first job done, reply row not written yet.
+
+    Without this the split that `key` closes reopens for 0.1-1.1 s per message: the
+    first link leaves the open set before its successor exists, so a tick landing in
+    the gap draws nothing and the strip despawns and respawns anyway.
+
+    The candidates are already narrow — a first link finished inside _OAI_HANDOFF_S
+    with no `ask_claude` beside it — so this is the only place that pays to read a
+    `result`, and on almost every tick it reads none. The tests are the backend's own
+    branches (src/api/router.py `_complete_transcribe` / `_complete_create_room`): a
+    rejected voice note, an empty transcription, a room whose sender is unknown chain
+    NOTHING, and a row promising a reply nobody will write is the wall lying.
+    """
+    out = {}
+    for mid, (jid, jtype, vault, title, done_at) in gapped.items():
+        if mid in chained:
+            continue
+        row = con.execute("SELECT result FROM jobs WHERE id = ?", (jid,)).fetchone()
+        try:
+            result = json.loads((row[0] if row else None) or "{}")
+        except ValueError:
+            result = {}
+        if not isinstance(result, dict) or result.get("rejected"):
+            continue
+        if jtype == "transcribe" and not result.get("transcription"):
+            continue
+        if jtype == "create_room" and not result.get("sender"):
+            continue
+        first = first_of[mid]
+        out[mid] = {"key": f"{mid[0]}:{mid[1]}", "kind": _OAI_FIRST_KIND[first],
+                    "vault": vault, "room": title, "lane": "claude",
+                    "acts": [{"name": first, "st": "done"},
+                             {"name": "reply", "st": "wait", "since": done_at}]}
+    return out
 
 
 def obsidianai_jobs(degraded: list[str]) -> dict | None:
     """obsidianai's open message jobs as pre-walked stage rows, plus lane depth.
 
     [[obsidianai-wall-card]] (Daniel: the bots "can have a differing amount of
-    stages"): a VOICE message is two chained db jobs — `transcribe`, whose
-    completion creates the `ask_claude` reply with the SAME conversation_id +
-    message_id (src/api/router.py `_complete_transcribe`) — so its row walks
-    transcribe → reply, while a text message walks reply alone. The voice/text
-    call is that (conversation_id, message_id) join against a DONE transcribe,
-    never a heuristic. Absent db = not deployed: silent (the kestra_jobs
-    contract); unreadable = degraded. Read-only URI open; the pod owns the file.
+    stages"): a VOICE message is two chained db jobs — `transcribe`, whose completion
+    creates the `ask_claude` reply with the SAME conversation_id + message_id
+    (src/api/router.py `_complete_transcribe`; `_complete_create_room` chains
+    identically) — so its row walks transcribe -> reply, while a text message walks
+    reply alone. The voice/text call is that (conversation_id, message_id) join
+    against a DONE first link, never a heuristic.
+
+    ⭐ That pair is also the row's IDENTITY, and shipping the job id instead drew ONE
+    message as TWO pipelines ([[hub-oai-pipeline-split]], Daniel 2026-08-24): the
+    strip despawned when the transcribe row left the open set and a second spawned
+    beside it with its first station already full. Three things follow, all decided
+    here because the renderer only draws what this ships:
+
+      * `key` is the message, so the strip lives from arrival to answer;
+      * the walk and the `kind` belong to the MESSAGE, so a chained reply keeps the
+        station its first link engraved (transcribe for audio, room for a typed
+        `!new`) instead of shrinking to a bare reply mid-flight;
+      * a message between its first job completing and its reply row existing has NO
+        open job at all — a real gap, measured — so it is HELD (`_oai_handoff`).
+
+    Absent db = not deployed: silent (the kestra_jobs contract); unreadable =
+    degraded. Read-only URI open; the pod owns the file.
     """
     if not os.path.exists(OBSIDIANAI_DB):
         return None
@@ -509,6 +589,7 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
         except (ValueError, TypeError):
             return None
 
+    now = time.time()
     try:
         con = sqlite3.connect(f"file:{OBSIDIANAI_DB}?mode=ro", uri=True, timeout=2)
         try:
@@ -520,22 +601,42 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
                 "FROM jobs j LEFT JOIN conversations c ON c.id = j.conversation_id "
                 "WHERE j.status IN ('pending', 'processing') "
                 "AND j.type NOT LIKE 'recording_%' ORDER BY j.created_at"))
-            # A DONE job here means the open ask_claude that shares its
-            # (conversation, message) is a VOICE reply. create_room counts only
-            # when it actually carried audio — its handler transcribes exactly
-            # then (Daniel's live test was two create_room commands; the walk
-            # drew one cell because only plain `transcribe` was in this set).
-            voiced = set(con.execute(
-                "SELECT conversation_id, message_id FROM jobs "
-                "WHERE status = 'done' AND (type = 'transcribe' OR "
-                "(type = 'create_room' AND payload LIKE '%audio_filename%'))"))
+            # One pass over the CHAIN — a message's first job and the reply its
+            # completion writes — in cheap columns only: no payload and no result (a
+            # done reply's result is the whole Claude answer, and this runs on the
+            # 5 s lane). `audio` is pushed into SQL for the same reason; a
+            # create_room counts as a transcription only when it actually carried
+            # audio, because its handler transcribes exactly then.
+            first_of, chained, start_of, gapped = {}, set(), {}, {}
+            for (jid, jtype, status, conv, msg, vault, created, done_at, audio,
+                 title) in con.execute(
+                    "SELECT j.id, j.type, j.status, j.conversation_id, "
+                    "j.message_id, j.vault_id, j.created_at, j.completed_at, "
+                    "j.payload LIKE '%audio_filename%', c.room_title FROM jobs j "
+                    "LEFT JOIN conversations c ON c.id = j.conversation_id "
+                    "WHERE j.message_id IS NOT NULL AND j.type IN "
+                    "('transcribe', 'create_room', 'ask_claude')"):
+                mid = (conv, msg)
+                began = _ep(created)
+                if began is not None and (mid not in start_of
+                                          or began < start_of[mid]):
+                    start_of[mid] = began    # the MESSAGE arrived with its first job
+                if jtype == "ask_claude":
+                    chained.add(mid)
+                elif status == "done":
+                    first_of[mid] = ("transcribe" if jtype == "transcribe" or audio
+                                     else "room")
+                    at = _ep(done_at)
+                    if at is not None and now - at < _OAI_HANDOFF_S:
+                        gapped[mid] = (jid, jtype, vault, title, at)
+            held = _oai_handoff(con, first_of, chained, gapped)
         finally:
             con.close()
     except sqlite3.Error as exc:
         degraded.append(f"obsidianai queue unreadable ({str(exc)[:60]})")
         return None
 
-    jobs, queue = [], {"claude": 0, "transcribe": 0}
+    rows, queue = [], {"claude": 0, "transcribe": 0}
     for jid, jtype, status, conv, msg, vault, created, picked, payload, title in open_rows:
         lane = "transcribe" if jtype in _OAI_TRANSCRIBE_LANE else "claude"
         if status == "pending":
@@ -543,6 +644,7 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
         st = "on" if status == "processing" else "wait"
         since = _ep(picked if status == "processing" else created)
         kind = _OAI_KIND.get(jtype, jtype)
+        first = first_of.get((conv, msg))
         if jtype == "transcribe":
             acts = [{"name": "transcribe", "st": st, "since": since},
                     {"name": "reply", "st": "wait"}]
@@ -550,19 +652,27 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
             # Voice command or text command — either way the chained reply
             # follows, so the walk is two wagons; the first names what the
             # handler is actually doing.
-            first = "transcribe" if "audio_filename" in (payload or "") else "room"
-            acts = [{"name": first, "st": st, "since": since},
+            head = "transcribe" if "audio_filename" in (payload or "") else "room"
+            acts = [{"name": head, "st": st, "since": since},
                     {"name": "reply", "st": "wait"}]
-        elif jtype == "ask_claude" and (conv, msg) in voiced:
-            kind = "voice"
-            acts = [{"name": "transcribe", "st": "done"},
+        elif jtype == "ask_claude" and first:
+            # The chained reply inherits the message's engraved first station and
+            # its kind, so neither changes under the reader at the handoff.
+            kind = _OAI_FIRST_KIND[first]
+            acts = [{"name": first, "st": "done"},
                     {"name": "reply", "st": st, "since": since}]
         else:
             acts = [{"name": _OAI_ACT.get(jtype, kind), "st": st, "since": since}]
-        jobs.append({"id": str(jid)[:8], "kind": kind, "vault": vault,
-                     "room": title, "lane": lane, "acts": acts})
+        rows.append((start_of.get((conv, msg), _ep(created)),
+                     {"key": _oai_key(jid, conv, msg), "kind": kind, "vault": vault,
+                      "room": title, "lane": lane, "acts": acts}))
+    for mid, row in held.items():
+        rows.append((start_of.get(mid), row))
+    # Oldest first, by the MESSAGE's own arrival — so a strip keeps its slot from
+    # arrival to answer instead of sliding down the zone each time the walk moves on.
+    rows.sort(key=lambda r: r[0] or 0)
 
-    out = {"jobs": jobs, "queue": queue}
+    out = {"jobs": [row for _, row in rows], "queue": queue}
     # The gate verdict rides along only while FRESH (the worker rewrites it at
     # least per minute while claude-lane work is pending — the one time it
     # matters). A stale file is an idle queue's residue, not a gate state.

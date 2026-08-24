@@ -258,7 +258,14 @@ def scenario_bots(fx):
     """obsidianai's bots ([[obsidianai-wall-card]]): differing stage walks —
     a voice message mid-transcription (reply waiting), a voice reply being
     written (transcribe done), a plain text reply, and a queued job parked on
-    the usage-gated lane, drawn quiet."""
+    the usage-gated lane, drawn quiet.
+
+    Rows are keyed by MESSAGE, never by job ([[hub-oai-pipeline-split]]): the two
+    voice rows here are the same walk at its two phases, so watching `bots` after
+    editing that key should show a lane that ADVANCES rather than a pair of strips
+    trading places. The `!new` row is the collector's handoff hold — first station
+    done, reply not yet written — which is what a tick landing in the 0.1-1.1 s gap
+    between the two db jobs now draws instead of nothing."""
     host = fx["host"]
     host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
                       "quarantined": None}
@@ -269,15 +276,19 @@ def scenario_bots(fx):
                  "resets_at": _now() + 47 * 60, "override": False,
                  "fail_open": False, "u5h": 88.0, "u7d": 41.0},
         "jobs": [
-        {"id": "aa11bb22", "kind": "voice", "vault": "daily", "room": None, "lane": "transcribe", "acts": [
+        {"key": "conv-a:msg-1", "kind": "voice", "vault": "daily", "room": None, "lane": "transcribe", "acts": [
             {"name": "transcribe", "st": "on", "since": _now() - 24},
             {"name": "reply", "st": "wait"}]},
-        {"id": "cc33dd44", "kind": "voice", "vault": "avernus", "room": "Avernus session planning", "lane": "claude", "acts": [
+        {"key": "conv-b:msg-2", "kind": "voice", "vault": "avernus", "room": "Avernus session planning", "lane": "claude", "acts": [
             {"name": "transcribe", "st": "done"},
             {"name": "reply", "st": "on", "since": _now() - 3 * 60}]},
-        {"id": "ee55ff66", "kind": "chat", "vault": "daily", "room": "Recap D&D sessions", "lane": "claude", "acts": [
+        # the handoff hold: the room is made, the reply row is not written yet
+        {"key": "conv-c:msg-3", "kind": "room", "vault": "dnd", "room": "Avernus — #4 — Session prep", "lane": "claude", "acts": [
+            {"name": "room", "st": "done"},
+            {"name": "reply", "st": "wait", "since": _now() - 1}]},
+        {"key": "conv-d:msg-4", "kind": "chat", "vault": "daily", "room": "Recap D&D sessions", "lane": "claude", "acts": [
             {"name": "reply", "st": "on", "since": _now() - 45}]},
-        {"id": "gg77hh88", "kind": "briefing", "vault": "briefing", "room": None, "lane": "claude", "acts": [
+        {"key": "job:gg77hh88", "kind": "briefing", "vault": "briefing", "room": None, "lane": "claude", "acts": [
             {"name": "briefing", "st": "wait", "since": _now() - 11 * 60}]}]}
     _pull_timer(host)
     return fx

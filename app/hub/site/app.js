@@ -1536,13 +1536,18 @@ function forgeModel(d, mem) {
       note: bits.join(" · ") });
   }
 
-  // -- obsidianai's bots ([[obsidianai-wall-card]]): one strip per open message
-  // job, and the walks DIFFER by kind — a voice message is transcribe → reply
-  // (two chained db jobs, joined collector-side), a text message is reply
-  // alone, digests/briefings their own single station. Same pipe device, no
-  // fills: these stages have no honest numerator (a Claude reply has no
-  // denominator), so an active cell pulses full and the note carries elapsed.
-  // A pending job draws quiet — the usage-gated lane parking is a fact.
+  // -- obsidianai's bots ([[obsidianai-wall-card]]): one strip per open MESSAGE,
+  // and the walks DIFFER by kind — a voice message is transcribe → reply (two
+  // chained db jobs, joined collector-side), a text message is reply alone,
+  // digests/briefings their own single station. Same pipe device, no fills:
+  // these stages have no honest numerator (a Claude reply has no denominator),
+  // so an active cell pulses full and the note carries elapsed. A pending job
+  // draws quiet — the usage-gated lane parking is a fact.
+  // ⭐ The strip's key is `j.key`, the collector's MESSAGE identity, never a job
+  // id ([[hub-oai-pipeline-split]]): a voice message hands off from one db job to
+  // the next mid-walk, and keying on the job made syncList tear the lane down and
+  // build a new one beside it — on the wall, one pipeline closing and a second
+  // spawning with its first station already full.
   for (const j of d.obsidianai?.jobs ?? []) {
     const cur = (j.acts ?? []).find((a) => a.st !== "done") ?? null;
     const bits = [j.kind];
@@ -1556,7 +1561,7 @@ function forgeModel(d, mem) {
     // (Daniel 2026-08-12): the Matrix room's title when the conversation has
     // one, the vault when it is a named one, the service name otherwise.
     const who = j.room ?? (j.vault && j.vault !== "daily" ? j.vault : "obsidianai");
-    strips.push({ key: `oai-${j.id}`, host: "msa2",
+    strips.push({ key: `oai-${j.key}`, host: "msa2",
       cls: cur?.st === "wait" ? "queued" : "",
       label: `oai · ${who.slice(0, 26)}`,
       cells: (j.acts ?? []).map((a) => ({ name: a.name, st: a.st })),

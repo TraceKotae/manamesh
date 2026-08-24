@@ -505,7 +505,13 @@ class TestObsidianaiJobs(unittest.TestCase):
     """[[obsidianai-wall-card]]: the ways the bot rows could lie to the wall —
     a text reply drawn as a voice walk (or vice versa), recording jobs leaking
     in beside their story strip, a pending job miscounted into the wrong lane,
-    an absent pod paging instead of staying silent."""
+    an absent pod paging instead of staying silent.
+
+    [[hub-oai-pipeline-split]] adds the ways ONE message could draw as two: a row
+    identified by the job that happens to be open rather than by the message, a walk
+    that loses a station at the handoff, and the gap between the first job
+    completing and its reply row existing — held here, but only while the first
+    job's own result says a reply is coming, and never past the bound."""
 
     def _db(self, tmp, rows):
         import sqlite3
@@ -527,6 +533,29 @@ class TestObsidianaiJobs(unittest.TestCase):
         con.close()
         return path
 
+    def _add(self, path, row):
+        """One more job row, same columns as _db — the backend chaining a reply."""
+        import sqlite3
+        con = sqlite3.connect(path)
+        con.execute("INSERT INTO jobs (id, conversation_id, message_id, type, "
+                    "status, created_at, picked_up_at, vault_id) "
+                    "VALUES (?,?,?,?,?,?,?,?)", row)
+        con.commit()
+        con.close()
+
+    def _finish(self, path, jid, result, ago=1):
+        """Complete a job `ago` seconds back with `result` — the two columns the
+        handoff hold reads, and the two _db() deliberately leaves NULL."""
+        import sqlite3
+        from datetime import datetime, timedelta, timezone
+        at = (datetime.now(timezone.utc) - timedelta(seconds=ago)).isoformat()
+        con = sqlite3.connect(path)
+        con.execute("UPDATE jobs SET status='done', completed_at=?, result=? "
+                    "WHERE id=?", (at, json.dumps(result), jid))
+        con.commit()
+        con.close()
+        return at
+
     def test_voice_chain_walks_two_stages_text_walks_one(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._db(tmp, [
@@ -539,12 +568,12 @@ class TestObsidianaiJobs(unittest.TestCase):
             ])
             with mock.patch.object(hs, "OBSIDIANAI_DB", path):
                 out = hs.obsidianai_jobs([])
-            by = {j["id"]: j for j in out["jobs"]}
-            voice = by["j2"]
+            by = {j["key"]: j for j in out["jobs"]}
+            voice = by["c1:m1"]
             self.assertEqual(voice["kind"], "voice")
             self.assertEqual([(a["name"], a["st"]) for a in voice["acts"]],
                              [("transcribe", "done"), ("reply", "on")])
-            text = by["j3"]
+            text = by["c2:m9"]
             self.assertEqual(text["kind"], "chat")
             self.assertEqual([(a["name"], a["st"]) for a in text["acts"]],
                              [("reply", "on")])
@@ -573,7 +602,7 @@ class TestObsidianaiJobs(unittest.TestCase):
             ])
             with mock.patch.object(hs, "OBSIDIANAI_DB", path):
                 out = hs.obsidianai_jobs([])
-            self.assertEqual({j["id"] for j in out["jobs"]}, {"j2", "j3"})
+            self.assertEqual({j["key"] for j in out["jobs"]}, {"c2:m2", "c3:m3"})
             self.assertEqual(out["queue"], {"claude": 1, "transcribe": 1})
 
     def test_create_room_voice_walks_two_wagons_and_room_title_labels(self):
@@ -621,6 +650,133 @@ class TestObsidianaiJobs(unittest.TestCase):
             with mock.patch.object(hs, "OBSIDIANAI_DB", path):
                 out = hs.obsidianai_jobs([])
             self.assertEqual(out["jobs"][0]["acts"][0]["name"], "room")
+
+    def test_the_row_is_the_message_so_a_chain_is_ONE_pipeline(self):
+        """[[hub-oai-pipeline-split]], the reported bug (Daniel 2026-08-24). A voice
+        message is two chained db jobs, so a row keyed on the JOB despawned at the
+        handoff and a second spawned beside it with transcribe already full. One
+        message, one key, one lane that walks."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+            ])
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                before = hs.obsidianai_jobs([])["jobs"]
+            self.assertEqual([j["key"] for j in before], ["c1:m1"])
+            self.assertEqual([(a["name"], a["st"]) for a in before[0]["acts"]],
+                             [("transcribe", "on"), ("reply", "wait")])
+            # the handoff the backend performs: the transcribe completes, and its
+            # completion writes the reply with the SAME conversation + message
+            self._finish(path, "j1", {"transcription": "what did we decide"})
+            self._add(path, ("j2", "c1", "m1", "ask_claude", "processing",
+                             "2026-08-12T10:00:31+00:00",
+                             "2026-08-12T10:00:32+00:00", "daily"))
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                after = hs.obsidianai_jobs([])["jobs"]
+            self.assertEqual([j["key"] for j in after], ["c1:m1"])   # the SAME strip
+            self.assertEqual([(a["name"], a["st"]) for a in after[0]["acts"]],
+                             [("transcribe", "done"), ("reply", "on")])
+
+    def test_the_handoff_gap_holds_the_row_instead_of_dropping_it(self):
+        """Between the first job completing and the reply row existing the message
+        has NO open job at all — 0.10-1.07 s measured live on msa2 2026-08-24 — so a
+        tick landing in the gap drew nothing and split the strip anyway. Held under
+        the message's own key, with the wait dated from the completion."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+            ])
+            at = self._finish(path, "j1", {"transcription": "what did we decide"})
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            row = out["jobs"][0]
+            self.assertEqual(row["key"], "c1:m1")
+            self.assertEqual(row["kind"], "voice")
+            self.assertEqual(row["lane"], "claude")
+            self.assertEqual(row["room"], "Recap D&D sessions")
+            self.assertEqual([(a["name"], a["st"]) for a in row["acts"]],
+                             [("transcribe", "done"), ("reply", "wait")])
+            from datetime import datetime as _dt
+            self.assertEqual(row["acts"][1]["since"],
+                             int(_dt.fromisoformat(at).timestamp()))
+            # ...and nothing is QUEUED: the reply row does not exist yet
+            self.assertEqual(out["queue"], {"claude": 0, "transcribe": 0})
+
+    def test_the_hold_is_bounded_and_a_chainless_first_link_draws_nothing(self):
+        """The hold's three exits. Past _OAI_HANDOFF_S the row drops rather than
+        becoming a permanent ghost; a rejected note and an empty transcription chain
+        NOTHING (src/api/router.py returns before create_job), so both must draw
+        nothing at all — a row promising a reply nobody will write is the wall
+        lying, and it would outlive the Matrix message that says so."""
+        for ago, result in ((hs._OAI_HANDOFF_S + 5, {"transcription": "late"}),
+                            (1, {"rejected": True}),
+                            (1, {"transcription": ""})):
+            with tempfile.TemporaryDirectory() as tmp:
+                path = self._db(tmp, [
+                    ("j1", "c1", "m1", "transcribe", "processing",
+                     "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00",
+                     "daily")])
+                self._finish(path, "j1", result, ago=ago)
+                with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                    out = hs.obsidianai_jobs([])
+                self.assertEqual(out["jobs"], [], f"ago={ago} result={result}")
+
+    def test_a_typed_new_keeps_its_room_station_through_the_reply(self):
+        """The chained reply inherits the station its first link engraved, and the
+        message's kind with it. Before this a text `!new` walked room -> reply and
+        then SHRANK to a bare reply at the handoff, its note flipping room -> chat
+        under the reader — the engraved-stations promise broken in place."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "create_room", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "dnd"),
+            ])
+            self._finish(path, "j1", {"title": "Planning", "sender": "@d:manamesh"})
+            self._add(path, ("j2", "c1", "m1", "ask_claude", "processing",
+                             "2026-08-12T10:00:05+00:00",
+                             "2026-08-12T10:00:06+00:00", "dnd"))
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            row = out["jobs"][0]
+            self.assertEqual(row["key"], "c1:m1")
+            self.assertEqual(row["kind"], "room")
+            self.assertEqual([(a["name"], a["st"]) for a in row["acts"]],
+                             [("room", "done"), ("reply", "on")])
+
+    def test_a_briefing_has_no_message_so_each_one_keys_on_its_job(self):
+        """Digests and briefings carry no message_id and share one stable per-vault
+        conversation, so the message key would collapse every one of them into a
+        single strip. Each IS its own row, so each falls back to its job."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "cbrief", None, "briefing_assemble", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00",
+                 "briefing"),
+                ("j2", "cbrief", None, "email_digest", "pending",
+                 "2026-08-12T10:00:02+00:00", None, "briefing"),
+            ])
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            self.assertEqual([j["key"] for j in out["jobs"]], ["job:j1", "job:j2"])
+
+    def test_a_strip_keeps_its_slot_when_the_walk_moves_to_the_next_job(self):
+        """Rows are ordered by the MESSAGE's arrival, not by the open job's. The
+        reply is created ~25 s after the voice note lands, so the job's own
+        created_at slid the strip down past everything that arrived between."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "done",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+                ("j2", "c2", "m2", "ask_claude", "processing",
+                 "2026-08-12T10:00:10+00:00", "2026-08-12T10:00:11+00:00", "daily"),
+                ("j3", "c1", "m1", "ask_claude", "processing",
+                 "2026-08-12T10:00:25+00:00", "2026-08-12T10:00:26+00:00", "daily"),
+            ])
+            with mock.patch.object(hs, "OBSIDIANAI_DB", path):
+                out = hs.obsidianai_jobs([])
+            self.assertEqual([j["key"] for j in out["jobs"]], ["c1:m1", "c2:m2"])
 
     def test_absent_db_is_silent_none(self):
         degraded = []

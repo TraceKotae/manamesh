@@ -1,7 +1,7 @@
 # hosts/msa2/hoststats.nix — msa2 vitals + job board as JSON (hub dashboard card).
 #
 # The omada-stats sibling: a ~5 s timer refreshes /var/lib/hoststats/latest.json
-# (schema hoststats/v4), and the hub pod bind-mounts the directory read-only —
+# (schema hoststats/v5), and the hub pod bind-mounts the directory read-only —
 # the file IS the contract (no mesh hop, no bearer, nothing listening). Carries
 # NO secrets by construction: host vitals, unit states, the collector relays.
 # The fast beat is safe because the file is TWO LANES (hoststats.py): each tick
