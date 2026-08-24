@@ -204,6 +204,12 @@ data "netbird_peer" "robin_pixel6" { name = "oriole" }
 data "netbird_peer" "robin_mainpc" { name = "RobinsPC" }
 # Daniel's Pixel 6 — renamed from its second-"oriole" enrollment name at registration
 # (2026-06-12, the codename-collision protocol in the frd_me_pixel6 comment above).
+# RE-ENROLLED 2026-08-24 after a factory reset. A wipe means a fresh WireGuard identity,
+# so it came back as a NEW peer (100.94.150.6 -> 100.94.224.8) — but the DEVICE changed
+# and the access did not: this by-name lookup is what carried all 11 acc_* grants across,
+# and the swap needed NO config change at all. One reconcile added the new id to every
+# acc_*.peers AND stripped the old peer, because those lists are declarative. Procedure
+# (and the applier-stop that keeps Robin's "oriole" safe meanwhile): new-user-onboarding.md §7.
 data "netbird_peer" "daniel_pixel6" { name = "daniel-pixel6" }
 # Second friend Kira — enrolled 2026-06-13 as the Windows DEFAULT hostname (never
 # renamed; unique on the mesh, so no rename was needed). FoundryVTT + dndlog + livekit

@@ -53,7 +53,15 @@ Check: the peer appears in the peers API with its `frd_*` group attached (and no
 ## 7. Lifecycle
 - **Grant another service:** append the peer to that `acc_<svc>.peers` — a one-line PR, live within ~30 min. No re-key: declarative membership supersedes ADR-0013's "re-key to change tier" for friend capability.
 - **Revoke one machine:** remove it from every `acc_*.peers` list (merge = access gone within ~30 min); then delete the peer (runtime act — same class as registration, ADR-0018) and drop its `frd_*` group + key + output in a cleanup PR.
-- **Lost / reinstalled device:** revoke as above, then `sudo manamesh-tofu taint netbird_setup_key.<x>` on the Pi (the loop re-mints on its next tick) and re-run from §2.
+- **Re-imaged / reset device, identity and access KEPT:** a wipe gives the device a fresh WireGuard identity, so it enrolls as a **new peer** — but the `data "netbird_peer"` lookups are **by name**, so giving the new peer the old name carries every `acc_*` grant across with **no PR and no config change**. Do NOT "revoke as above" first — that is the retire path below, and it throws away exactly what you are trying to keep. Measured live 2026-08-24 (Daniel's Pixel 6, 11 grants, zero diff):
+  1. **Stop `manamesh-reconcile.timer` on watchpi before anything else.** A reset device re-enrolls under its default hostname, which may collide with a peer that already exists (a Pixel 6 comes back as `oriole` — *Robin's* peer name). While two peers share a name, that by-name lookup is ambiguous and a reconcile can write the WRONG id into her `acc_*` lists.
+  2. The one-off key is spent, so re-mint it: `sudo manamesh-tofu apply -replace=netbird_setup_key.<x> -auto-approve` — run the `plan -replace=…` first and confirm it is **1 to add, 1 to destroy and nothing else**. Read the new value with `output -raw` (§2).
+  3. **Park the old peer under another name** (`<name>-retired`) via the API — renamed, *not* deleted. It is the rollback until the new device is proven, and its name has to be free for step 5.
+  4. Enroll (§3). The device lands **inert** — `All` + its `frd_*` group only — so the client reporting *0 of 0 peers* and no mesh DNS is CORRECT at this point, not a failed enrollment.
+  5. Rename the new peer to the old name **by peer id, never by name** — the name is ambiguous right now, which is the whole reason for step 1. Guard the call on the target's groups being exactly `All,frd_*`.
+  6. Restart the timer and kick one reconcile (`systemctl start manamesh-reconcile`): it adds the new id to every `acc_*.peers` **and** strips the old peer in the same apply.
+  7. Reconnect the client once (the Android DNS rule in §3), prove a mesh name loads, and only **then** delete the parked peer — guarded on name + `connected=false` + no `acc_*` groups.
+- **Lost or retired device (access ends):** revoke as above, then delete the peer and drop its `frd_*` group + key + output in a cleanup PR. If the same *person* is getting a replacement machine instead, that is a fresh device: new `frd_*` group, new key, new PR-2.
 - **Friend leaves:** all their machines, same steps.
 
 ## Hard rules
