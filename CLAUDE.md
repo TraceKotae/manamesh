@@ -177,6 +177,19 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   passes and the unit exits GREEN (measured 2026-08-23 against a fixture sysfs: one
   unreadable CPU, exit 0, that core still on the driver default).
   Lint queued: unit-script-set-e-lint.
+- **A "not found" that exits 0 turns a sentinel into a lie.** The `set -e` rule above
+  says guard every assignment with a sentinel — but a sentinel only fires on a non-zero
+  exit, so it is worth nothing against a tool that reports absence as success.
+  `readlink -f` requires only the LEADING components of a path to exist: on a system
+  path with no `kernel` link it prints `<toplevel>/kernel` and exits **0** (measured
+  2026-08-25). The sentinel never fired, a label parsed out of it became the toplevel's
+  own name, and — the part that mattered — two absent kernels compared **EQUAL**, so the
+  unit reported `kernel_pending: false` about a fact nothing had read. `readlink -e`
+  demands the final target exist. Ask of every guarded read: *does this tool distinguish
+  "absent" from "fine"?* — and force the absence once, because that branch is where the
+  answer lives (`-f` vs `-e`, `grep -q` on an empty file, `jq // empty` on a missing
+  key). Same family as the rollup rule: what a probe could not look at is not a state it
+  learned.
 - **A probe you can summon beats one that always runs.** When a check consumes the
   capacity it tests, fire it when something needs proving, keep a cheap read-side
   dead-man beside it (never a slower copy of the probe), and make the summon path itself
@@ -348,7 +361,14 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   matching spins silently past a green gate. Merge race-safe and sha-pinned:
   `glab api -X PUT "projects/…/merge_requests/N/merge" -f squash=true -f sha=<head sha>`
   (`glab mr merge` fails wanting a SHA) — and match verdicts on the right commit: a
-  squash lands on main wrapped in a merge commit, so the squash sha never tips main.
+  squash lands on main wrapped in a merge commit, so the squash sha never tips main —
+  and the merge API HANDS you `squash_commit_sha`, the most convenient value and the
+  wrong one (measured 2026-08-25: three sibling watchers read "waiting" while all three
+  boxes were already publishing). Read the branch tip back instead. **Keep the checker
+  in its own FILE**, never inline `python3 -c '…'` inside a quoted script: the checker's
+  own quotes terminate the shell's, and the watcher then writes syntax errors into its
+  log at every tick while looking exactly like a watcher that is polling (measured
+  2026-08-25 — twice in one session).
   A reusable watcher tool is queued: merge-watch.
 - Updates: Renovate, the train and the pin-bot are retired (ADR-0073); **the press** is
   the mechanism. Services not yet on recipes still take deliberate manual pin MRs, and
