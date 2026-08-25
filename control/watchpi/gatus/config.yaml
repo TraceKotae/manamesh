@@ -643,6 +643,17 @@ endpoints:
 #     problem), OR a MISSED heartbeat (host fully down / publisher wedged) = the dead-man's-switch.
 #     token = ${GATUS_PUSH_TOKEN} (sops, shared with the publishers). Pushed to keys hosts_msa2 /
 #     hosts_nas. The backups_nightly endpoint (the Kopia seam) receives msa2's post-window push.
+#
+# ⚠ READING A ROW BACK AFTER LANDING IT: Gatus does NOT list an external endpoint in
+#   /api/v1/endpoints/statuses until it has its FIRST RESULT. An absent row therefore means
+#   "nothing has pushed yet", NOT "the config failed to load" — measured 2026-08-25 landing
+#   hosts_wallpi, where it looked exactly like a failed reload. The authoritative check that
+#   a new row is live is Gatus's own reload log on watchpi:
+#       sudo journalctl -u gatus | grep "Validated .* external endpoints"
+#   (the count must include your row; it also prints "Total endpoint keys to preserve").
+#   And per the three-clocks rule, a push landing before that reload 404s and is SWALLOWED by
+#   the fail-open pushers — measured the same day, an 11 s gap (push 09:57:42, reload 09:57:53).
+#   Prove a row/pusher pair by READING THE ROW, never by the push's exit code.
 external-endpoints:
   # ⭐ threshold 1/1 on every 11m host row (2026-08-13 audit — the alerting header holds the
   # mechanism): the dead-man is the point of these rows, and the inherited defaults paged a

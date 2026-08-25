@@ -129,6 +129,15 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   no unit is alive at all. Corollary, unfixed and queued: the same false premise sits
   inside the producer, where the resume tail calls a live run DEAD on the strength of "we
   must have rebooted" ([[press-resume-boot-premise]]).
+- **A reused unit name makes the journal lie about work that never happened.**
+  `journalctl -u <unit>` is persistent across boots, so a newly-landed unit whose name
+  existed before shows its PREDECESSOR's tidy "Finished … Deactivated successfully" lines
+  as the most recent entries — a green history for a unit that has not run once (measured
+  2026-08-25: wallpi's restored `health-publisher` showed four clean runs dated **Aug 03**,
+  the day the old module was deleted). Scope every post-landing journal read to `-b`, and
+  confirm with `ActiveEnterTimestamp` (empty = never ran this boot) rather than the log's
+  tone. Same family as "a unit is active is not the work is happening" — the observable is
+  real, it is just about a different run.
 - **A replacement ships its failure signal in the same change** — the smarter mechanism
   usually fails more quietly than the thing it replaced (a red unit becomes an unread API
   field; a stuck-detector reset by the very thing it watches). Say plainly when the
