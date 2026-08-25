@@ -83,15 +83,23 @@ wait, no alignment hold.
   it afterwards, hours later at worst. The ADR-0074 alignment probe is DELETED —
   release-proven 2026-08-22 03:04Z when wallpi landed 5880666, the rev the probe
   had held on, without compiling anything on-box.
-- **A prebuilt converge costs the box ~25 s and ~67 MB** (watchpi's maiden run,
-  2026-08-22: 24.6 s wall / 67.1 MB peak / no swap, vs 7m38s / 509 MB / 219 MB
-  swap on-box — the 1 GB motivation, measured closed). The blind window is the
-  ~6 s activation, nothing more.
+- **A prebuilt converge costs the box ~25 s and ~67 MB *for a small delta*** (watchpi's
+  maiden run, 2026-08-22: 24.6 s wall / 67.1 MB peak / no swap, vs 7m38s / 509 MB /
+  219 MB swap on-box — the 1 GB motivation, measured closed).
+  ⚠ **That is a maiden-run figure, not the lane's cost.** The download is proportional to
+  the closure delta: on 2026-08-25 a three-day `nixpkgs` move (5880666 → a3b9886) had
+  watchpi pulling **~131 MB over ~35 min** on WiFi, and its own mesh probes timed out for
+  the duration. Quote 25 s/67 MB as the *floor*, never as the expectation.
 - **Transfer speed is relay-speed and that is normal**: buildpi's mesh legs run via
   NetBird relay by posture (only nas/kopia/msa2 are P2P-direct today), so a
   full-closure msa2 fetch takes ~25 min (~3.4 MB/s single-stream, ~30 ms per-path
   round-trips). Do not diagnose it as a bottleneck; the lane is asynchronous by
   design and nothing user-facing waits on it.
+  ⚠ **~25 min is the FULL-CLOSURE maiden figure; deltas are minutes** — msa2 fetched all
+  three Pi systems in under three on 2026-08-25. Reading the maiden number as the steady
+  state predicted "most of an hour" for a run that took ~3 min. And 3.4 MB/s is the
+  *relay's* ceiling, not a box's: watchpi on WiFi managed **0.08 MB/s with 28k
+  out-of-order packets** the same morning. A slow consumer is its own link, not the lane.
 - **Watch it on the wall**: the ledger card's *pi builder* section — one row per
   target (building pulses, failed/stale red with the reason, served is the quiet
   state). Paging: `hosts_buildpi`, the `nixcache` row, and the `pibuilder` Gatus row
@@ -442,5 +450,12 @@ converge is real (2026-08-21's example: nas's boot-time `kopia-connect` losing t
 5.6/5.7 wave race and staying `failed` — see [[update-one-press]] Log). watchpi-specific:
 its own converge is the estate's blind window — when its repo joins the press resolve,
 order it so that window overlaps no other box's apply. The structural fix (no on-box
-assemble at all) is the Pi lane above (ADR-0078, [[buildpi-prebuilt-systems]]) — this
-blind-window caution dissolves at watchpi's cutover.
+assemble at all) is the Pi lane above (ADR-0078, [[buildpi-prebuilt-systems]]).
+⚠ **That caution did NOT dissolve at watchpi's cutover — it changed shape** (measured
+2026-08-25, the first unattended press). The on-box build is gone, but the box still
+DOWNLOADS its system over the mesh, and while it does, its own Gatus probes fail at their
+10 s timeout: the estate showed 7 → 15 → 2 red in minutes while every "broken" service
+answered a workstation in under a second. **A red storm concentrated on rows watchpi must
+cross the mesh to reach, during or after a press, is the watch-tower and not the estate** —
+verify from a second vantage before believing it. The remaining fix is a Pi that is not
+also the observer, or a faster path for the observer's own updates.
