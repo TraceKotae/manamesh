@@ -384,6 +384,40 @@ class TestPiHealth(unittest.TestCase):
                               "unknown must not render as 'aligned'")
 
 
+class TestUpdatePressState(unittest.TestCase):
+    """The press-state relay is a WHITELIST: a field the run writes reaches the wall
+    only if it is named here — so the round-2 object ([[press-arch-round-split]])
+    must be, and the run's top-level shape must stay exactly what pressBusy() reads
+    (a point with no verdict = a press in flight)."""
+
+    def _relay(self, payload):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "state.json")
+            json.dump(payload, open(path, "w"))
+            with mock.patch.object(hs, "UPDATE_PRESS_STATE", path):
+                return hs.update_press_state()
+
+    def test_round_two_rides_the_relay_and_round_one_verdict_stands(self):
+        got = self._relay({"point": "6-done", "verdict": "green", "points": {"6-done": "ok"},
+                           "pi_round": {"point": "7-pi-lane", "verdict": None,
+                                        "boxes": {"wallpi": {"stage": "downloading"}}},
+                           "siblings": {"wallpi": {"gate": {"token_file": "/run/secrets/x"}}},
+                           "landed": "abc"})
+        self.assertEqual((got["point"], got["verdict"]), ("6-done", "green"))
+        self.assertEqual(got["pi_round"]["boxes"]["wallpi"]["stage"], "downloading")
+        self.assertNotIn("siblings", got)
+        self.assertNotIn("landed", got)
+
+    def test_a_run_without_a_round_relays_null_not_absence(self):
+        got = self._relay({"point": "2-resolve", "verdict": None})
+        self.assertIn("pi_round", got)
+        self.assertIsNone(got["pi_round"])
+
+    def test_absent_or_broken_file_is_none(self):
+        with mock.patch.object(hs, "UPDATE_PRESS_STATE", "/nonexistent/state.json"):
+            self.assertIsNone(hs.update_press_state())
+
+
 class TestKestraJobs(unittest.TestCase):
     def _write(self, d, payload, age_s=0):
         path = os.path.join(d, "latest.json")

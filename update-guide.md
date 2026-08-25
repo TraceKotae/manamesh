@@ -8,7 +8,14 @@ Pi repos moving only the estate nixpkgs input — the six-repo section below), p
 declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-merges
 manamesh under the **stage-only marker** (hosts `boot`, nothing activates), backs up
 everything, then activates by reboot waves nas → kopia → msa2 and drains Gatus green.
-The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
+**That is round 1 — x86.** Since 2026-08-25 the press is **one button, two rounds, split
+by architecture** ([[press-arch-round-split]], ADR-0078 amendment): the four Pi repos'
+MRs are gated alongside everyone's but merge only in **round 2**, after round 1 has
+certified green — `manamesh-update-pi-round.service` merges wallpi → watchpi → buildpi →
+forgepi and watches each box to a verdict of its own from buildpi's manifest and the
+box's own `pihealth` (never Gatus): landed, or deferred (dark), or red by name. So the
+forge and Gatus are never being updated while they certify, and `6-done` means what it
+says. The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
 is [[estate-nix-native]]; the machinery it replaced (Renovate, the train, the
 pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is the
 accepted state.
@@ -54,6 +61,17 @@ build locally"). Each sibling gets its own gated, sha-pinned MR on its own GitLa
 the receipt names every repo's outcome. First full round ran 2026-08-22
 (07:49–09:27Z; receipts in the done/ chronicle).
 
+**Two rounds since 2026-08-25** ([[press-arch-round-split]]): nixci (x86) merges in
+round 1 at `4-siblings` as before; the four aarch64 repos are held `gated` and merge in
+round 2, after `6-done`. The state file carries the round under `pi_round` — `point`
+(`7-pi-merge` → `7-pi-lane` → `7-pi-done`), `verdict`, and one `boxes.<pi>` entry with
+its stage (`gated` → `merged` → `waiting-builder` → `building` → `built` →
+`downloading` → `landed`, or `dark` / `failed`) and per-stage stamps — relayed to the
+hub as `/api/host.update_press.pi_round`. The bound is `PI_ROUND_MAX_S` (2 h); the
+drill seams are `PRESS_DRILL=pi-merge-reject` and a short `PI_ROUND_MAX_S`, armed as a
+runtime drop-in on `manamesh-update-pi-round`. A press refuses to start while the
+resume tail or the Pi round is still active (one change in flight).
+
 ## Kernels — nobody bumps them by hand (Daniel, 2026-08-22)
 
 The standing posture: **manual kernel bumps do not happen.** watchpi (mainline)
@@ -80,9 +98,11 @@ wait, no alignment hold.
 
 - **The press neither probes nor holds any Pi** (every Pi `SIBLINGS` entry carries
   `lane = "prebuilt"` since 2026-08-22): resolve → gate → merge, and the lane lands
-  it afterwards, hours later at worst. The ADR-0074 alignment probe is DELETED —
-  release-proven 2026-08-22 03:04Z when wallpi landed 5880666, the rev the probe
-  had held on, without compiling anything on-box.
+  it afterwards. Since 2026-08-25 that merge is **round 2**, after the x86 round has
+  certified green, and the press's own Pi round watches the lane to a verdict — bounded
+  at 2 h, never "hours later at worst" unwatched ([[press-arch-round-split]]). The
+  ADR-0074 alignment probe is DELETED — release-proven 2026-08-22 03:04Z when wallpi
+  landed 5880666, the rev the probe had held on, without compiling anything on-box.
 - **A prebuilt converge costs the box ~25 s and ~67 MB *for a small delta*** (watchpi's
   maiden run, 2026-08-22: 24.6 s wall / 67.1 MB peak / no swap, vs 7m38s / 509 MB /
   219 MB swap on-box — the 1 GB motivation, measured closed).
@@ -459,3 +479,7 @@ answered a workstation in under a second. **A red storm concentrated on rows wat
 cross the mesh to reach, during or after a press, is the watch-tower and not the estate** —
 verify from a second vantage before believing it. The remaining fix is a Pi that is not
 also the observer, or a faster path for the observer's own updates.
+**Since the round split (2026-08-25) that storm can no longer land inside `6-gatus`:**
+watchpi downloads its system in round 2, after the press has certified green — so a red
+storm *during* round 1 is the estate, and one during round 2 is the watch-tower updating
+itself, which round 2's own verdict (pihealth, not Gatus) is immune to.

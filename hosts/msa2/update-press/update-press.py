@@ -4,6 +4,10 @@
 MR 1 built points 0-4 (press -> one commit -> gated -> merged -> deploy advanced);
 MR 2 adds the orchestration ladder (stage-only landings, points 5-6) and the
 post-reboot resume tail (`--resume`, run by manamesh-update-resume.service at boot).
+[[press-arch-round-split]] (2026-08-25) splits the run by ARCHITECTURE: points 0-6 are
+round 1 (x86: msa2/nas/kopia/nixci) and end where they always did; the four aarch64
+repos merge only afterwards, in round 2 (`--pi-round`, manamesh-update-pi-round.service,
+point 7), which reaches its own verdict from the Pis' own facts and never asks Gatus.
 
 The sequence this implements, in the task file's easy words:
 
@@ -17,24 +21,36 @@ The sequence this implements, in the task file's easy words:
     4    merge       manamesh first: sha-pinned squash merge (the squash message carries
                      the stage-only marker) -> deploy advances -> every wave host STAGES
                      via `boot`, nothing activates (modules/deploy-pull.nix reads the
-                     marker). SIBLINGS merge only after the hosts hold the manamesh
-                     landing — forgepi's convergence restarts the forge (~15 min), which
-                     must never race the hosts' own pull of this landing (measured
-                     2026-08-18 23:01Z: forge restart x pull tick = 3 red heartbeats).
-                     Sibling landings need no marker: each box converges through its own
-                     lane (webhook poke -> substitute-only gate -> switch; nixci :14/15).
-    5.1  wallpi      no wave — merged + webhook-poked at 4; converges through its own
-                     gate. The REBOOT half is deliberately not built ([[boot-counting]]).
+                     marker). The x86 SIBLING (nixci) merges only after the hosts hold
+                     the manamesh landing (its landing needs no marker: the box converges
+                     through its own lane, :14/15). The aarch64 siblings' MRs are gated
+                     here but NOT merged: they wait, `gated`, for round 2 — so nothing
+                     aarch64 is in flight while round 1 certifies, and the forge (forgepi)
+                     stays up through the whole ladder.
+    5.1  wallpi      no wave — its MR waits for round 2. The REBOOT half is deliberately
+                     not built ([[boot-counting]]).
     5.2  stop pods   everything but the hub and ntfy (the wall + the pager stay up)
     5.3  ntfy        kopia-backup-ntfy: stop -> snapshot -> its own trap restarts it
     5.4  backup all  every other kopia job, 20-s stagger, WAIT for all
-    5.5  forgepi     no wave — same lane as 5.1; its switch restarts the forge mid-ladder,
-                     priced in (hosts need the forge again only at the resume tail)
+    5.5  forgepi     no wave — same as 5.1: its MR waits for round 2, so the forge is NOT
+                     restarted mid-ladder any more (it used to be, ~15 min, priced in).
     5.6  nas         reboot -> back on the staged generation, pool ONLINE
     5.7  kopia       reboot -> back on the staged generation, pool ONLINE
     5.8  msa2        reboots itself; the resume tail picks up at boot
     6    resume      poke deploy-pull estate-wide -> finalize -> pods autostart ->
-                     Gatus drains green -> receipt (incl. every sibling's outcome)
+                     Gatus drains green -> receipt (incl. every sibling's outcome) ->
+                     hands the gated aarch64 MRs to round 2 (a separate unit, so this
+                     verdict stands on its own and the wall's band folds here)
+    7    pi round    manamesh-update-pi-round.service: re-verify each Pi gate at the head
+                     it was green on, merge wallpi -> watchpi -> buildpi -> forgepi (the
+                     forge-restarter last), then WATCH the lane — buildpi's manifest
+                     (built + served at the merged tip) and each box's own pihealth
+                     (current_system == that toplevel) — to a verdict of its own,
+                     bounded. A dark box (wallpi is off by design) is DEFERRED, never a
+                     red; a builder error or a live box not landing inside the bound is.
+                     Reads the wall's own relay (hoststats' latest.json) so the verdict
+                     IS what the wall shows. A Pi REBOOT stage is deliberately not built
+                     ([[pi-reboot-round]], blocked on [[pi-tryboot-fallback]]).
 
 Every exit path writes WHICH point it exited at and why into the state file (the
 CLAUDE.md which-exit rule) — hoststats relays that file to the hub, and the unit's own
@@ -49,8 +65,9 @@ commit identity staying the job's own. Its label machinery retired with the trai
 `$PRESS` retired with the pump (ADR-0073).
 
 Environment contract (set by hosts/msa2/update-press.nix): FORGE_URL, FORGE_PROJECT,
-FORGE_REPO_URL, TOKEN_FILE, STATE_FILE, WORK_DIR, NTFY_TOPIC, KOPIA_SERVER — plus the
-GIT_CONFIG_* lazy credential helper (the deploy-pull idiom: the token never enters argv).
+FORGE_REPO_URL, TOKEN_FILE, STATE_FILE, WORK_DIR, NTFY_TOPIC, KOPIA_SERVER,
+HOSTSTATS_FILE — plus the GIT_CONFIG_* lazy credential helper (the deploy-pull idiom:
+the token never enters argv).
 
 Local dry run (no credentials, no push; DOES rewrite the workspace's flake.lock):
     update-press --dry-run       # or --self-test for just the teeth
@@ -136,19 +153,71 @@ RESUME_PODS_MAX_S = 20 * 60
 # 60 min, not 30: the first six-repo round (2026-08-22) proved a Pi's lane
 # landing can keep watchpi's API in IncompleteRead territory for the length of
 # a closure download — the estate was green, the press just could not read it.
+# Since the round split ([[press-arch-round-split]]) no Pi is downloading while
+# this drains — the cause is gone, not budgeted for. Kept at 60 until the first
+# split run MEASURES the drain; re-size on that evidence, not on the old overlap.
 RESUME_GATUS_MAX_S = 60 * 60
 
-_state = {"schema": "update-press/v1", "started": None, "updated": None,
+# --- round 2, the Pi round ([[press-arch-round-split]]) ----------------------------
+# The wall's own relay of the Pi lane's facts (hosts/msa2/hoststats.nix): buildpi's
+# manifest under `pibuilder.targets` and each box's pihealth under `pis` — read HERE
+# rather than from the Pis directly so the round's verdict is drawn from the same
+# facts the wall renders, with hoststats' live/cached distinction for free and no
+# third copy of the Pi mesh-IP pins. Cost: ≤ ~3 min of staleness (the heavy lane's
+# 60 s TTL + the 120 s stale floor), irrelevant against a minutes-long wait.
+HOSTSTATS_FILE = os.environ.get("HOSTSTATS_FILE", "/var/lib/hoststats/latest.json")
+# A snapshot older than this is a CHECK failure, named as such — the round must never
+# read "hoststats stopped" as "nothing landed" (the rollup rule: what a probe could
+# not look at is not a state it learned).
+HOSTSTATS_STALE_S = 10 * 60
+PI_ROUND_POLL_S = 30
+# The Pi round's bound — the msa2-side defer bound [[pi-lane-defer-bound]] asks for,
+# for presses. Measured normal (2026-08-25): merge → built ≈ 2 min, fetch + serve
+# ≈ 3 min, a box switches on its next quarter-hour tick (watchpi/buildpi have no
+# deploy poke) and buildpi's own wanted_rev lags one ~16-min builder tick — worst
+# normal ≈ 50 min. Env-overridable so the bound's red path can be DRILLED (a runtime
+# drop-in on manamesh-update-pi-round); an unparsable value crashes, never silently
+# unbounds.
+PI_ROUND_MAX_S = int(os.environ.get("PI_ROUND_MAX_S", str(2 * 60 * 60)))
+# Merge order inside the round: the forge-restarter LAST. forgepi's switch restarts
+# the forge that wallpi/watchpi/buildpi ls-remote (their self-updates and buildpi's
+# pibuilder both), so its poke fires after theirs. One pass, not a serialized
+# sub-phase: today's batch shape is measured-good (2026-08-22, 2026-08-25); the
+# per-box stamps this round records will show whether the restart ever costs the
+# others a tick, which is the evidence a sub-phase would need.
+PI_MERGE_ORDER = ("wallpi", "watchpi", "buildpi", "forgepi")
+PI_ROUND_UNIT = "manamesh-update-pi-round.service"
+RESUME_UNIT = "manamesh-update-resume.service"
+# Which state object write_state/red address: the press + resume tail write the run
+# (points 0-6, `verdict`); the Pi round writes `pi_round` (point 7) so round 1's
+# verdict stands on its own and the wall's band — gated on `verdict == null` —
+# folds at 6-done exactly as [[pi-lane-progress-visibility]] was told it would.
+MODE = "press"
+
+_state = {"schema": "update-press/v2", "started": None, "updated": None,
           "point": None, "points": {}, "verdict": None, "detail": "", "mr": None,
-          "landed": None, "siblings": {}}
+          "landed": None, "siblings": {}, "pi_round": None}
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _flush():
+    """The one atomic write of the whole state file (tmp + rename)."""
+    tmp = STATE_FILE + ".tmp"
+    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+    with open(tmp, "w") as f:
+        json.dump(_state, f, indent=1)
+    os.replace(tmp, STATE_FILE)
+
+
 def write_state(point: str, detail: str = "", verdict=None):
-    """Atomic state write — every point transition lands here; hoststats relays it."""
+    """Atomic state write — every point transition lands here; hoststats relays it.
+    In pi-round MODE the same call addresses `pi_round` (round 2's own object), so
+    a Pi-round point can never move round 1's `point`/`verdict`."""
+    if MODE == "pi-round":
+        return write_round(point, detail, verdict)
     _state["started"] = _state["started"] or _now()
     _state["updated"] = _now()
     _state["point"] = point
@@ -156,12 +225,27 @@ def write_state(point: str, detail: str = "", verdict=None):
     _state["detail"] = detail
     if verdict is not None:
         _state["verdict"] = verdict
-    tmp = STATE_FILE + ".tmp"
-    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
-    with open(tmp, "w") as f:
-        json.dump(_state, f, indent=1)
-    os.replace(tmp, STATE_FILE)
+    _flush()
     print("[update-press] %s%s" % (point, ": " + detail if detail else ""))
+
+
+def write_round(point: str, detail: str = "", verdict=None):
+    """Round 2's state write: the same shape as the run's (point, points, verdict,
+    detail, started, updated) plus `boxes`, kept under `_state["pi_round"]`."""
+    r = _state.get("pi_round")
+    if not isinstance(r, dict):
+        r = _state["pi_round"] = {"started": None, "updated": None, "point": None,
+                                  "points": {}, "verdict": None, "detail": "",
+                                  "boxes": {}}
+    r["started"] = r.get("started") or _now()
+    r["updated"] = _now()
+    r["point"] = point
+    r.setdefault("points", {})[point] = detail or "ok"
+    r["detail"] = detail
+    if verdict is not None:
+        r["verdict"] = verdict
+    _flush()
+    print("[update-press] pi-round %s%s" % (point, ": " + detail if detail else ""))
 
 
 def ntfy(msg: str):
@@ -212,8 +296,14 @@ def _git(*args, cwd=None):
 
 def red(point: str, reason: str, cancelled: bool = False) -> "NoReturn":
     verdict = "cancelled" if cancelled else "red"
-    write_state(point, reason, verdict=verdict)
-    ntfy("update run %s at point %s: %s" % (verdict.upper(), point, reason))
+    write_state(point, reason, verdict=verdict)  # MODE-aware: round 2 reds `pi_round`
+    what = "Pi round" if MODE == "pi-round" else "update run"
+    # A round-1 red leaves the gated aarch64 MRs open and unmerged — say so, by name:
+    # the next press refreshes them; nothing lands them meanwhile.
+    left = gated_pis() if MODE != "pi-round" else []
+    ntfy("%s %s at point %s: %s%s" % (what, verdict.upper(), point, reason,
+                                      " — Pi MRs left open, unmerged: %s" % ", ".join(left)
+                                      if left else ""))
     sys.exit("update-press: %s at %s — %s" % (verdict, point, reason))
 
 
@@ -238,8 +328,22 @@ def active_container_units():
     return [ln.split()[0] for ln in out.splitlines() if ln.strip()]
 
 
+def landing_in_progress(active: list) -> str:
+    """Pure (self-tested): the previous run's units that must be idle before a new
+    press may write the shared state file. One change in flight — a press started
+    while the resume tail or the Pi round is still landing would overwrite the
+    narrative of a run that is still going."""
+    return " ".join(u for u in (RESUME_UNIT, PI_ROUND_UNIT) if u in active)
+
+
 def preflight(token: str):
     write_state("0-preflight", "checking kopia + forge")
+    busy = landing_in_progress(
+        [u for u in (RESUME_UNIT, PI_ROUND_UNIT)
+         if _sctl("is-active", "--quiet", u).returncode == 0])
+    if busy:
+        red("0-preflight", "the previous run is still landing (%s active) — one change "
+            "in flight; press again when it has concluded" % busy, cancelled=True)
     # Cheapest possible home for the rule-4 cross-check: point 0's red costs nothing
     # (the red table's "0-3 | zero — nothing touched"), and a config error is a
     # refuse, not a defer — there is nothing to wait for.
@@ -795,6 +899,25 @@ def sibling_lane(repo: dict) -> str:
     return "prebuilt" if repo.get("lane") == "prebuilt" else "plain"
 
 
+def sibling_round(repo: dict) -> str:
+    """Pure (self-tested): which ROUND merges a sibling ([[press-arch-round-split]]).
+    The split key is ARCHITECTURE, stated per repo (`arch` in update-press.nix) —
+    never the lane: buildpi is aarch64 on the on-box lane (the builder must not need
+    the builder, ADR-0078 §5), so a lane-keyed split would leave it switching while
+    round 1 certifies, silently. 'x86' — round 1, merged at 4-siblings; 'pi' —
+    round 2, gated at 3 and merged only after 6-done."""
+    return "pi" if repo.get("arch") == "aarch64" else "x86"
+
+
+def gate_record(repo: dict, iid: int, head: str, title: str) -> dict:
+    """Pure (self-tested): what round 2 needs to merge a gated MR after msa2's reboot
+    — persisted in the state file at MR-open time, because the resume tail reads
+    only that file. The token's PATH, never the token: hoststats relays this file to
+    the hub."""
+    return {"iid": iid, "head": head, "title": title, "api": repo["api"],
+            "project": repo["project"], "token_file": repo["token_file"]}
+
+
 def resolve_siblings() -> list:
     """Point 2 for the standalone boxes: update each sibling's lock in its own
     workspace and record one outcome per repo — every exit named (the which-exit
@@ -826,7 +949,8 @@ def resolve_siblings() -> list:
             repo["outcome"], repo["detail"] = "ready", (
                 "plain lane — this repo's own gate and self-update land it")
         _state["siblings"][name] = {"outcome": repo["outcome"],
-                                    "detail": repo["detail"]}
+                                    "detail": repo["detail"],
+                                    "round": sibling_round(repo)}
         write_state("2-resolve", "%s: %s — %s" % (name, repo["outcome"], repo["detail"]))
     return SIBLINGS
 
@@ -863,6 +987,8 @@ def open_sibling_mrs(ready: list) -> list:
         iid, url, verb = open_or_refresh_mr(token, title, body,
                                             base=repo["api"], project=repo["project"])
         _state["siblings"][repo["name"]]["mr"] = url
+        # Round 2 rebuilds its merge from this record after msa2's reboot.
+        _state["siblings"][repo["name"]]["gate"] = gate_record(repo, iid, head, title)
         write_state("2-resolve", "%s: %s %s" % (repo["name"], verb, url))
         gates.append({"name": repo["name"], "token": token, "iid": iid, "head": head,
                       "base": repo["api"], "project": repo["project"],
@@ -871,23 +997,37 @@ def open_sibling_mrs(ready: list) -> list:
 
 
 def merge_siblings(gates: list, shas: dict):
-    """Point 4's sibling half — runs only after the wave hosts hold the manamesh
-    landing (see the sequence note: forgepi's convergence restarts the forge).
-    No stage-only marker: each box converges through its own lane, and the merge
-    itself fires that repo's webhooks (poke + builder summon) — nothing to start."""
+    """Point 4's sibling half, ROUND 1 ONLY — the x86 siblings (nixci) merge here,
+    after the wave hosts hold the manamesh landing. The aarch64 siblings are
+    recorded `gated` and left open for round 2 ([[press-arch-round-split]]): nothing
+    aarch64 is in flight while 6-gatus certifies, and the forge stays up through the
+    ladder (its restart used to ride forgepi's mid-ladder switch). No stage-only
+    marker: each box converges through its own lane, and the merge itself fires
+    that repo's webhooks (poke + builder summon) — nothing to start."""
     for g in gates:
         if g["name"] == "manamesh":
             continue
+        sib = _state["siblings"][g["name"]]
+        if sib.get("round") == "pi":
+            sib["outcome"] = "gated"
+            sib["detail"] = ("gate green at %s — merges in the Pi round, after 6-done"
+                             % shas[g["name"]][:8])
+            write_state("4-siblings", "%s gated %s — held for the Pi round (round 2, "
+                        "after 6-done)" % (g["name"], shas[g["name"]][:8]))
+            continue
         landed = merge(g["token"], g["iid"], shas[g["name"]], g["title"],
                        base=g["base"], project=g["project"], marker=False)
-        _state["siblings"][g["name"]]["landed"] = landed
-        _state["siblings"][g["name"]]["outcome"] = "merged"
+        sib["landed"] = landed
+        sib["outcome"] = "merged"
         write_state("4-siblings", "%s merged %s — converging via its own lane"
                     % (g["name"], landed[:8]))
 
 
 def sib_note(name: str) -> str:
     s = (_state.get("siblings") or {}).get(name) or {}
+    if s.get("outcome") == "gated":
+        return ("its MR is gated green and waits for the Pi round (round 2, after "
+                "6-done); nothing aarch64 moves during the ladder")
     if s.get("outcome") == "merged":
         return ("its MR is merged + webhook-poked; it converges through its own "
                 "substitute-only gate")
@@ -1025,7 +1165,7 @@ def watch_deploy(token: str, landed_sha: str):
 # normal ladder while claiming to drill). The backup-red drill needs no seam here:
 # a runtime drop-in failing one kopia-backup unit executes 5.4's real path.
 PRESS_DRILL = os.environ.get("PRESS_DRILL", "")
-KNOWN_DRILLS = ("wave-reject",)
+KNOWN_DRILLS = ("wave-reject", "pi-merge-reject")
 
 
 def wave_command(drill: str, host: str) -> str:
@@ -1283,9 +1423,8 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     stop_pods()
     ntfy_backup()
     backup_all()
-    write_state("5.5-forgepi", "no wave — %s; its switch restarts the forge (~15 "
-                "min), priced in: hosts touch the forge again only at the resume "
-                "tail" % sib_note("forgepi"))
+    write_state("5.5-forgepi", "no wave — %s; the forge stays up through the ladder "
+                "(its restart rides forgepi's switch, in round 2)" % sib_note("forgepi"))
     wave("5.6-nas", "nas", NAS_ADDR, staged_top["nas"])
     wave("5.7-kopia", "kopia", KOPIA_ADDR, staged_top["kopia"])
     mode, _ = staged_verdict(local_deploy_state(), landed)
@@ -1336,10 +1475,56 @@ def gatus_red_endpoints() -> list:
     return reds
 
 
+def pi_round_pending(st) -> bool:
+    """Pure (self-tested): round 2 has started and not concluded — a `pi_round` with a
+    point and no verdict. The resume unit (every boot AND every activation) then
+    `start`s the round's unit: a no-op if it is still running, a continuation if
+    msa2 took it down mid-round — so this can never mis-call a live round dead
+    (the [[press-resume-boot-premise]] class), and a round is idempotent by
+    construction (merges already recorded are skipped; the watch just resumes)."""
+    r = st.get("pi_round") if isinstance(st, dict) else None
+    return bool(isinstance(r, dict) and r.get("point") and r.get("verdict") is None)
+
+
+def gated_pis() -> list:
+    sib = _state.get("siblings") or {}
+    return pi_order([n for n, s in sib.items()
+                     if s.get("round") == "pi" and s.get("outcome") == "gated"
+                     and s.get("gate")])
+
+
+def hand_off_pi_round():
+    """Round 1's last act: start round 2 in its OWN unit (manamesh-update-pi-round).
+    Round 1's verdict is already written and stands whatever happens next; a round
+    that cannot even start is a red in `pi_round` and a failed unit here — the
+    gated MRs stay open, named, for the next press to refresh."""
+    names = gated_pis()
+    if not names:
+        _state["points"]["6-pi-round"] = "no aarch64 MR gated this run — no Pi round"
+        _flush()
+        return
+    p = _sctl("start", "--no-block", PI_ROUND_UNIT)
+    if p.returncode != 0:
+        write_round("7-start", "could not start %s (rc=%d: %s) — the gated MRs stay "
+                    "open: %s" % (PI_ROUND_UNIT, p.returncode, (p.stderr or "").strip(),
+                                  ", ".join(names)), verdict="red")
+        ntfy("Pi round could NOT start (%s rc=%d) — %s left gated, unmerged"
+             % (PI_ROUND_UNIT, p.returncode, ", ".join(names)))
+        sys.exit(1)
+    _state["points"]["6-pi-round"] = "handed to %s: %s" % (PI_ROUND_UNIT, ", ".join(names))
+    _flush()
+    print("[update-press] 6-pi-round: %s" % _state["points"]["6-pi-round"])
+
+
 def resume():
     st = load_state()
     act = resume_action(st)
     if act == "noop":
+        if pi_round_pending(st):
+            p = _sctl("start", "--no-block", PI_ROUND_UNIT)
+            print("[update-press] resume: the Pi round is in flight — (re)started %s "
+                  "(rc=%d; a no-op if it was still running)" % (PI_ROUND_UNIT, p.returncode))
+            return
         print("[update-press] resume: no press run parked at reboot — nothing to do")
         return
     _state.update(st)  # continue the SAME run's state file, points history intact
@@ -1409,11 +1594,280 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
-    write_state("6-done", "estate green — run complete. %s. %s"
+    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s"
                 % (gitlab_summary(), sibling_summary()), verdict="green")
-    ntfy("update COMPLETE: %s activated estate-wide — backups taken, nas/kopia/msa2 "
-         "rebooted, pods up, Gatus green. %s. %s. %s"
-         % (landed[:8], gitlab_summary(), sibling_summary(), st.get("mr") or ""))
+    ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
+         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s%s"
+         % (landed[:8], gitlab_summary(), sibling_summary(), st.get("mr") or "",
+            " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
+            if gated_pis() else ""))
+    hand_off_pi_round()
+
+
+# --- round 2: the Pi round (manamesh-update-pi-round.service, --pi-round) --------
+
+def pi_order(names) -> list:
+    """Pure (self-tested): PI_MERGE_ORDER first, anything unlisted after, sorted."""
+    known = [n for n in PI_MERGE_ORDER if n in names]
+    return known + sorted(set(names) - set(known))
+
+
+def pi_drill_refuses(drill: str, name: str) -> bool:
+    """Pure (self-tested): the Pi round's drill seam. 'pi-merge-reject' refuses
+    wallpi's merge ONLY, with a named reason — the other three merge and land, the
+    round ends red naming wallpi, and its MR stays open for the next press to
+    refresh. The cheapest honest round-2 red: nothing aarch64 is touched that would
+    not have been anyway. Arm it on the ROUND's unit (systemctl edit --runtime
+    manamesh-update-pi-round), not the press's."""
+    return drill == "pi-merge-reject" and name == "wallpi"
+
+
+def branch_tip(token: str, base: str, project: str) -> str:
+    """main's tip AFTER the merge — the rev buildpi's ls-remote and the box's own
+    self-update will see. Never `squash_commit_sha`: msa2's GitLab wraps the squash
+    in a merge commit, so the squash sha never tips main (the CLAUDE.md lesson)."""
+    return _api("/repository/branches/main", token, base=base,
+                project=project)["commit"]["id"]
+
+
+def _parse_ts(s):
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except (ValueError, TypeError):
+        return None
+
+
+def snapshot_problem(snap, now_s: float):
+    """Pure (self-tested): why this hoststats snapshot cannot be read as the lane's
+    state — or None. Absence and age are CHECK failures, reported as such; they are
+    never allowed to read as 'nothing landed'."""
+    if not isinstance(snap, dict):
+        return "hoststats snapshot unreadable"
+    at = _parse_ts(snap.get("collected_at"))
+    if at is None:
+        return "hoststats snapshot carries no collected_at"
+    age = now_s - at
+    if age > HOSTSTATS_STALE_S:
+        return ("hoststats snapshot is %d min old (bound %d min) — cannot see the lane"
+                % (age // 60, HOSTSTATS_STALE_S // 60))
+    return None
+
+
+def read_snapshot():
+    try:
+        with open(HOSTSTATS_FILE) as f:
+            snap = json.load(f)
+    except (OSError, ValueError) as e:
+        return None, "hoststats snapshot unreadable: %s" % e
+    return snap, snapshot_problem(snap, time.time())
+
+
+def box_stage(target, pi, tip) -> tuple:
+    """Pure (self-tested): one box's place in the lane — (stage, note) — from the
+    manifest's target entry (buildpi, via hoststats `pibuilder.targets`) and the
+    box's own pihealth (`pis`), anchored on the TIP round 2 merged. The ORDER of
+    the checks is the whole point: a box whose current_system equals the manifest's
+    toplevel is LANDED only if that toplevel was built at the tip — until the
+    builder moves, the manifest still names the OLD system, which the box is of
+    course already running (the false-landing trap, tested below).
+      waiting-builder  the builder has not seen the tip / cannot reach its source
+      building         wanted == tip, not built yet (progress text while it runs)
+      built            built at the tip, msa2 has not fetched + served it yet
+      downloading      served; the box is live and still on its old system
+      dark             served; the box is unreachable (wallpi is off by design)
+      landed           served and current_system == toplevel — the box took it
+      failed           the builder reports an error for this box"""
+    t = target if isinstance(target, dict) else {}
+    p = pi if isinstance(pi, dict) else {}
+    short = str(tip or "")[:8]
+    if not tip:
+        return ("unmerged", "not merged")
+    if not t:
+        return ("waiting-builder", "no manifest entry for this box yet")
+    if t.get("wanted_rev") != tip:
+        if t.get("last_error"):
+            return ("failed", "builder red before it saw %s: %s"
+                    % (short, str(t["last_error"])[:120]))
+        return ("waiting-builder", "builder has not seen %s yet (wants %s)"
+                % (short, str(t.get("wanted_rev") or "?")[:8]))
+    if t.get("built_rev") != tip:
+        if t.get("last_error"):
+            return ("failed", "builder: %s" % str(t["last_error"])[:120])
+        if t.get("building"):
+            return ("building", str(t.get("progress") or "building")[:120])
+        if t.get("probe_error"):
+            return ("waiting-builder", "builder can't reach the source: %s"
+                    % str(t["probe_error"])[:100])
+        return ("building", "queued at the builder")
+    if not t.get("served"):
+        return ("built", "built %s — awaiting msa2's fetch + serve" % short)
+    top = t.get("toplevel") or ""
+    if not p.get("live"):
+        return ("dark", "served — box unreachable (last seen %s)"
+                % (p.get("fetched_at") or "never"))
+    if top and p.get("current_system") == top:
+        return ("landed", "switched to %s" % top.rsplit("/", 1)[-1])
+    return ("downloading", "served — box still on %s" % str(p.get("rev") or "?")[:8])
+
+
+def round_verdict(boxes: dict) -> tuple:
+    """Pure (self-tested): ('green'|'red', summary). green = every box LANDED or
+    DARK (deferred: the lane lands a dark box when it wakes — wallpi is switched
+    off by design, and a round that reds msa2 for that would be the standing false
+    alarm hoststats' relay already refuses). red = any box failed, still mid-lane
+    at the bound, or unobservable — each named with its stage and reason."""
+    parts, bad = [], False
+    for n in pi_order(list(boxes)):
+        b = boxes[n] or {}
+        st = b.get("stage")
+        if st == "landed":
+            parts.append("%s landed %s" % (n, b.get("landed_at") or ""))
+        elif st == "dark":
+            parts.append("%s deferred (%s)" % (n, b.get("note") or "dark"))
+        else:
+            bad = True
+            parts.append("%s %s — %s" % (n, st or "?", b.get("note") or ""))
+    return ("red" if bad else "green", "; ".join(parts))
+
+
+def pi_round():
+    """Round 2 (point 7): merge the gated aarch64 MRs — forge-restarter last — and
+    watch the lane to a verdict of its own. Every exit is named in `pi_round`
+    (the which-exit rule), per box."""
+    global MODE
+    MODE = "pi-round"
+    st = load_state()
+    if not st:
+        sys.exit("update-press --pi-round: no state file — nothing was handed off")
+    _state.update(st)
+    sib = _state.get("siblings") or {}
+    names = pi_order([n for n, s in sib.items()
+                      if s.get("round") == "pi" and s.get("gate")
+                      and s.get("outcome") in ("gated", "merged")])
+    r = _state.get("pi_round")
+    resumed = isinstance(r, dict) and bool(r.get("point"))
+    if resumed and r.get("verdict") is not None:
+        print("[update-press] pi-round: already concluded (%s) — nothing to do"
+              % r["verdict"])
+        return
+    if not names:
+        write_round("7-pi-done", "no aarch64 MR gated this run — nothing to land",
+                    verdict="green")
+        return
+    if PRESS_DRILL and PRESS_DRILL not in KNOWN_DRILLS:
+        red("7-config", "unknown PRESS_DRILL %r (known: %s) — refusing the round; "
+            "remove the runtime drop-in" % (PRESS_DRILL, ", ".join(KNOWN_DRILLS)))
+    if resumed:
+        r.setdefault("points", {})["resumed"] = (
+            "unit (re)started %s — continuing the same round" % _now())
+        _flush()
+    boxes = _state["pi_round"]["boxes"] if resumed else {}
+    for n in names:
+        boxes.setdefault(n, {"stage": "gated", "note": sib[n].get("mr") or "",
+                             "tip": sib[n].get("landed")})
+    if not resumed:
+        write_round("7-pi-merge", "merging %s — the forge-restarter last"
+                    % ", ".join(names))
+        _state["pi_round"]["boxes"] = boxes
+    if PRESS_DRILL:
+        write_round("7-pi-merge", "DRILL ARMED: %s — this round is a deliberate red "
+                    "proof" % PRESS_DRILL)
+        ntfy("Pi round: DRILL ARMED (%s) — the coming red is on purpose." % PRESS_DRILL)
+
+    for name in names:
+        s, b = sib[name], boxes[name]
+        if s.get("outcome") == "merged" and s.get("landed"):
+            b["tip"] = s["landed"]
+            if b.get("stage") == "gated":
+                b["stage"] = "merged"
+            continue  # merged before a restart — the watch resumes below
+        g = s["gate"]
+        fail, token, tip = None, "", ""
+        try:
+            token = open(g["token_file"]).read().strip()
+        except OSError as e:
+            fail = "token unreadable: %s" % e
+        if not fail and pi_drill_refuses(PRESS_DRILL, name):
+            fail = "DRILL pi-merge-reject: refusing this merge on purpose (the MR stays open)"
+        if not fail:
+            try:
+                mr = _api("/merge_requests/%d" % g["iid"], token, base=g["api"],
+                          project=g["project"])
+                if mr.get("state") != "opened":
+                    fail = ("MR is %s, expected opened — not merging (%s)"
+                            % (mr.get("state"), mr.get("web_url")))
+                else:
+                    verdict, info = gate_verdict(mr, g["head"])
+                    if verdict != "green":
+                        fail = ("gate no longer green at %s (%s) — not merging"
+                                % (g["head"][:8], info))
+            except Exception as e:  # noqa: BLE001 — the box fails by name, the round goes on
+                fail = "gate re-check failed: %s" % e
+        if not fail:
+            try:
+                merge(token, g["iid"], g["head"], g["title"], base=g["api"],
+                      project=g["project"], marker=False)
+                tip = branch_tip(token, g["api"], g["project"])
+            except Exception as e:  # noqa: BLE001 — same: named per box
+                fail = "merge failed: %s" % e
+        if fail:
+            b.update(stage="failed", note=fail, failed_at=_now())
+            s["detail"] = fail
+            write_round("7-pi-merge", "%s FAILED — %s" % (name, fail))
+            continue
+        s["outcome"], s["landed"] = "merged", tip
+        b.update(stage="merged", tip=tip, merged_at=_now(),
+                 note="merged; tip %s" % tip[:8])
+        write_round("7-pi-merge", "%s merged — tip %s; the lane takes it from here"
+                    % (name, tip[:8]))
+
+    merged = [n for n in names if boxes[n]["stage"] != "failed"]
+    if merged and not resumed:
+        ntfy("Pi round: merged %s — watching the lane to a verdict (bound %d min)"
+             % (", ".join(merged), PI_ROUND_MAX_S // 60))
+    deadline = (_parse_ts(_state["pi_round"].get("started")) or time.time()) + PI_ROUND_MAX_S
+    timed_out = False
+    while merged:
+        snap, problem = read_snapshot()
+        pb = (snap or {}).get("pibuilder") or {}
+        targets = pb.get("targets") or {}
+        pis = (snap or {}).get("pis") or {}
+        for n in merged:
+            b = boxes[n]
+            if b["stage"] in ("landed", "failed"):
+                continue
+            if problem:
+                b["note"] = problem  # the stage is what it was: nothing was learned
+                continue
+            stage, note = box_stage(targets.get(n), pis.get(n), b.get("tip"))
+            if stage != b["stage"]:
+                b.setdefault("stamps", {})[stage] = _now()
+            b["stage"], b["note"] = stage, note
+            if stage == "landed":
+                b["landed_at"] = _now()
+        open_ = [n for n in merged if boxes[n]["stage"] not in ("landed", "failed")]
+        waitable = [n for n in open_ if boxes[n]["stage"] != "dark"]
+        if not open_ or (not waitable and not problem):
+            break  # everything observable concluded; dark boxes are deferred
+        if time.time() >= deadline:
+            timed_out = True
+            break
+        line = " · ".join("%s %s" % (n, boxes[n]["stage"]) for n in names)
+        if problem:
+            line += " — " + problem
+        elif pb.get("live") is False:
+            line += " — manifest cached (buildpi unreachable since %s)" % pb.get("fetched_at")
+        write_round("7-pi-lane", line)
+        time.sleep(PI_ROUND_POLL_S)
+
+    verdict, summary = round_verdict(boxes)
+    if timed_out:
+        summary += " (bound %d min reached)" % (PI_ROUND_MAX_S // 60)
+    if verdict == "green":
+        write_round("7-pi-done", "Pi round green — %s" % summary, verdict="green")
+        ntfy("Pi round COMPLETE: %s" % summary)
+        return
+    red("7-pi-done", summary)
 
 
 # --- self-test -------------------------------------------------------------------
@@ -1422,8 +1876,10 @@ def _self_test():
     """Prove the teeth on every run — a press job's dangerous state is a silent no-op
     (the flake-lock mold's rule, kept verbatim in spirit)."""
     fails = []
+    ran = {"n": 0}  # counted, never hardcoded — a stale total is its own silent lie
 
     def check(name, got, want):
+        ran["n"] += 1
         if got != want:
             fails.append("%s\n      got:  %r\n      want: %r" % (name, got, want))
 
@@ -1742,18 +2198,144 @@ def _self_test():
           missed_containers(["container@hub.service", "container@ntfy.service"], []),
           [])
 
+    # --- round 2, the Pi round ([[press-arch-round-split]]) ---------------------
+    # The split key is ARCHITECTURE, stated per repo — never the lane: buildpi is
+    # aarch64 on the on-box lane and a lane-keyed split would leave it in round 1.
+    check("round: aarch64 is round 2", sibling_round({"arch": "aarch64"}), "pi")
+    check("round: buildpi-shaped entry (aarch64, NO lane) is still round 2",
+          sibling_round({"arch": "aarch64", "mr_note": "on-box lane"}), "pi")
+    check("round: x86_64 is round 1", sibling_round({"arch": "x86_64"}), "x86")
+    check("round: unstated arch defaults to round 1 (nixci's shape)",
+          sibling_round({"lane": "prebuilt"}), "x86")
+    check("pi order: forge-restarter last, unknowns appended sorted",
+          pi_order(["forgepi", "zpi", "buildpi", "wallpi", "apix", "watchpi"]),
+          ["wallpi", "watchpi", "buildpi", "forgepi", "apix", "zpi"])
+    # The gate record persists everything round 2 needs across msa2's reboot — and
+    # never the token itself (hoststats relays this file to the hub).
+    rec = gate_record({"api": "https://forge.manamesh.org", "project": "architecture/wallpi",
+                       "token_file": "/run/secrets/t", "name": "wallpi"},
+                      12, "h" * 40, "press: flake.lock — nixpkgs")
+    check("gate record: the merge's inputs survive the reboot",
+          (rec["iid"], rec["head"], rec["title"], rec["api"], rec["project"],
+           rec["token_file"]),
+          (12, "h" * 40, "press: flake.lock — nixpkgs", "https://forge.manamesh.org",
+           "architecture/wallpi", "/run/secrets/t"))
+    check("gate record: NO token in the state file", "token" in rec, False)
+    # The one-change-in-flight refusal at point 0.
+    check("preflight: a landing round refuses a new press",
+          landing_in_progress([PI_ROUND_UNIT, "foo.service"]), PI_ROUND_UNIT)
+    check("preflight: idle units let the press through",
+          landing_in_progress(["foo.service"]), "")
+    # The box stage machine — the FALSE-LANDING TRAP first: before the builder
+    # moves, the manifest still names the old system and the box is on it.
+    old_top, new_top = "/nix/store/aaa-nixos-system-wallpi-old", "/nix/store/bbb-nixos-system-wallpi-new"
+    old_t = {"wanted_rev": "O" * 40, "built_rev": "O" * 40, "served": True,
+             "toplevel": old_top, "building": False}
+    on_old = {"live": True, "current_system": old_top, "rev": "O" * 40}
+    check("stage: old toplevel still matching is NOT a landing",
+          box_stage(old_t, on_old, "N" * 40)[0], "waiting-builder")
+    check("stage: building with progress",
+          box_stage({"wanted_rev": "N" * 40, "built_rev": "O" * 40, "building": True,
+                     "progress": "3 drvs built"}, on_old, "N" * 40),
+          ("building", "3 drvs built"))
+    check("stage: wanted moved, not started = building (queued)",
+          box_stage({"wanted_rev": "N" * 40, "built_rev": "O" * 40, "building": False},
+                    on_old, "N" * 40)[0], "building")
+    check("stage: unreachable source is a wait, not a red",
+          box_stage({"wanted_rev": "N" * 40, "built_rev": "O" * 40, "building": False,
+                     "probe_error": "ls-remote failed"}, on_old, "N" * 40)[0],
+          "waiting-builder")
+    check("stage: built, not served",
+          box_stage({"wanted_rev": "N" * 40, "built_rev": "N" * 40, "served": False,
+                     "toplevel": new_top}, on_old, "N" * 40)[0], "built")
+    new_t = {"wanted_rev": "N" * 40, "built_rev": "N" * 40, "served": True,
+             "toplevel": new_top}
+    check("stage: served, box live on the old system = downloading",
+          box_stage(new_t, on_old, "N" * 40)[0], "downloading")
+    check("stage: served, box dark = dark (deferred, never a red)",
+          box_stage(new_t, {"live": False, "current_system": new_top,
+                            "fetched_at": "2026-08-25T10:00:00Z"}, "N" * 40)[0], "dark")
+    check("stage: a CACHED current_system on a dark box is not a landing",
+          box_stage(new_t, {"live": False, "current_system": new_top}, "N" * 40)[0],
+          "dark")
+    check("stage: served + live + current_system == toplevel = landed",
+          box_stage(new_t, {"live": True, "current_system": new_top}, "N" * 40),
+          ("landed", "switched to bbb-nixos-system-wallpi-new"))
+    check("stage: builder error at the tip = failed",
+          box_stage({"wanted_rev": "N" * 40, "built_rev": "O" * 40,
+                     "last_error": "boom"}, on_old, "N" * 40)[0], "failed")
+    check("stage: builder red before it saw the tip = failed (it cannot land)",
+          box_stage({"wanted_rev": "O" * 40, "built_rev": "O" * 40,
+                     "last_error": "unreachable 120 min"}, on_old, "N" * 40)[0],
+          "failed")
+    check("stage: a stale last_error behind a successful build does not red",
+          box_stage({**new_t, "last_error": "old"},
+                    {"live": True, "current_system": new_top}, "N" * 40)[0], "landed")
+    check("stage: no manifest entry yet is a wait",
+          box_stage(None, on_old, "N" * 40)[0], "waiting-builder")
+    check("stage: no tip = unmerged", box_stage(new_t, on_old, "")[0], "unmerged")
+    # The round's verdict: dark boxes DEFER, everything else unfinished is red.
+    check("verdict: all landed = green",
+          round_verdict({"wallpi": {"stage": "landed", "landed_at": "T1"},
+                         "forgepi": {"stage": "landed", "landed_at": "T2"}}),
+          ("green", "wallpi landed T1; forgepi landed T2"))
+    check("verdict: landed + dark = green, the dark box named as deferred",
+          round_verdict({"wallpi": {"stage": "dark", "note": "served — box unreachable"},
+                         "watchpi": {"stage": "landed", "landed_at": "T"}}),
+          ("green", "wallpi deferred (served — box unreachable); watchpi landed T"))
+    check("verdict: a box still mid-lane is red, by stage",
+          round_verdict({"watchpi": {"stage": "landed", "landed_at": "T"},
+                         "buildpi": {"stage": "building", "note": "2 drvs"}}),
+          ("red", "watchpi landed T; buildpi building — 2 drvs"))
+    check("verdict: a failed merge is red",
+          round_verdict({"wallpi": {"stage": "failed", "note": "gate no longer green"}})[0],
+          "red")
+    # What the round says when it could not look.
+    now_s = _parse_ts("2026-08-25T12:00:00Z")
+    check("snapshot: fresh is fine",
+          snapshot_problem({"collected_at": "2026-08-25T11:58:00Z"}, now_s), None)
+    check("snapshot: stale is a named CHECK failure",
+          "cannot see the lane" in (snapshot_problem(
+              {"collected_at": "2026-08-25T11:30:00Z"}, now_s) or ""), True)
+    check("snapshot: unreadable is a named CHECK failure",
+          snapshot_problem(None, now_s), "hoststats snapshot unreadable")
+    # Routing across the reboot boundary.
+    check("pi-round pending: in flight",
+          pi_round_pending({"verdict": "green", "pi_round": {"point": "7-pi-lane",
+                                                                 "verdict": None}}), True)
+    check("pi-round pending: concluded",
+          pi_round_pending({"verdict": "green", "pi_round": {"point": "7-pi-done",
+                                                                 "verdict": "green"}}), False)
+    check("pi-round pending: never started", pi_round_pending({"verdict": "green"}), False)
+    check("pi-round pending: no state", pi_round_pending(None), False)
+    check("resume: round 1 concluded with the Pi round in flight is NOT a death",
+          resume_action({"point": "6-done", "verdict": "green",
+                         "pi_round": {"point": "7-pi-lane", "verdict": None}}), "noop")
+    # The round's drill seam: wallpi only, and no drill = the real merge.
+    check("drill: pi-merge-reject refuses wallpi",
+          pi_drill_refuses("pi-merge-reject", "wallpi"), True)
+    check("drill: pi-merge-reject leaves forgepi alone",
+          pi_drill_refuses("pi-merge-reject", "forgepi"), False)
+    check("drill: no drill merges", pi_drill_refuses("", "wallpi"), False)
+    check("drill: the ladder's drill does not leak into the round",
+          pi_drill_refuses("wave-reject", "wallpi"), False)
+
     if fails:
-        print("update-press self-test: FAILED %d of 61" % len(fails), file=sys.stderr)
+        print("update-press self-test: FAILED %d of %d" % (len(fails), ran["n"]),
+              file=sys.stderr)
         for f in fails:
             print("  - " + f, file=sys.stderr)
         sys.exit(1)
-    print("update-press self-test: 61/61 — title parsing, error-body surfacing, "
+    print("update-press self-test: %d/%d — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
           "status parsing, staged verdicts, resume routing, drill seam (wave-reject "
           "reaches nas only), path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
-          "runner floor), 5.2's two-dialect stop list (ADR-0080 rule 4)")
+          "runner floor), 5.2's two-dialect stop list (ADR-0080 rule 4), the Pi "
+          "round (arch split, gate persistence without the token, the box stage "
+          "machine incl. the false-landing trap, the defer-vs-red verdict, the "
+          "reboot-boundary routing, the pi-merge-reject seam)" % (ran["n"], ran["n"]))
 
 
 # --- main ------------------------------------------------------------------------
@@ -1793,6 +2375,8 @@ def _press():
     _self_test()  # always-on: prove the teeth before trusting them
     if "--resume" in sys.argv:
         return resume()  # point 6, run by manamesh-update-resume.service at boot
+    if "--pi-round" in sys.argv:
+        return pi_round()  # point 7, manamesh-update-pi-round.service (round 2)
 
     global WORK_DIR, STATE_FILE
     dry = "--dry-run" in sys.argv
@@ -1903,11 +2487,16 @@ def _press():
                         "un-activated — running the ladder to finish it" % tip[:8])
             orchestrate(tip, expect_stage=False)
             return
-        write_state("4-siblings", "sibling landings merged — each converges via its "
-                    "own lane; nothing to stage on the wave hosts. %s"
+        write_state("4-siblings", "x86 sibling landings merged — each converges via "
+                    "its own lane; nothing to stage on the wave hosts. %s"
                     % sibling_summary(), verdict="green")
-        ntfy("update press: sibling-only run complete — %s. Boxes converge via "
-             "poke/timer (nixci ≤15 min; Pis gate-then-switch)." % sibling_summary())
+        ntfy("update press: sibling-only round 1 complete — %s. nixci converges on "
+             "its timer (≤15 min)%s" % (sibling_summary(),
+                                        "; the Pi round starts now: %s."
+                                        % ", ".join(gated_pis()) if gated_pis()
+                                        else "."))
+        # Nothing x86 is in flight, so round 2 needs no green to wait for.
+        hand_off_pi_round()
         return
 
     write_state("4-merge", "gate green — merging %s" % shas["manamesh"][:8])

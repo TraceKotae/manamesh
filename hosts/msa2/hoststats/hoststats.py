@@ -149,6 +149,7 @@ WATCHED_UNITS = {
     "omada_stats": "omada-stats.service",
     "update_press": "manamesh-update.service",
     "update_press_resume": "manamesh-update-resume.service",
+    "update_press_pi_round": "manamesh-update-pi-round.service",
     "pibuilder_fetch": "pibuilder-fetch.service",
 }
 
@@ -770,8 +771,14 @@ def update_press_state() -> dict | None:
             data = json.load(fh)
     except (OSError, ValueError):
         return None
+    # `pi_round` is round 2's own object ([[press-arch-round-split]]): the four Pi
+    # MRs merge only after 6-done, in their own unit, and this is where that round
+    # narrates itself — point/points/verdict/detail of its own plus `boxes`, one
+    # stage per Pi. Relayed whole, never re-judged; `siblings` and `landed` stay
+    # out (nothing on the wall reads them).
     return {k: data.get(k) for k in
-            ("started", "updated", "point", "points", "verdict", "detail", "mr")}
+            ("started", "updated", "point", "points", "verdict", "detail", "mr",
+             "pi_round")}
 
 
 def backup_stamps(degraded: list[str]) -> dict | None:

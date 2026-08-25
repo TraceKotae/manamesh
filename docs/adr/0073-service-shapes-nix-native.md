@@ -292,3 +292,6 @@ deltas from what is written above:
 - **v1 waves are nas → kopia → msa2 only.** The Pis join the ladder when harmonia holds
   their artifacts ([[pi-nixcache-consumers]] / [[pi-nixpkgs-decouple]]); until then the
   wallpi/forgepi points are visible SKIPs in the run's state, never silent omissions.
+  *(2026-08-25: the Pis are **round 2** — merged and verified only after this ladder
+  has certified green, by their own unit; ADR-0078's amendment of the same date,
+  [[press-arch-round-split]].)*

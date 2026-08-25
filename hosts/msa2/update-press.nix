@@ -9,6 +9,17 @@
 # msa2's own reboot. The hub button (point 1's front half) is MR 3 — until then the press
 # is `systemctl start manamesh-update` by hand.
 #
+# [[press-arch-round-split]] (2026-08-25): ONE press, TWO rounds, split by architecture.
+# Points 0-6 are round 1 — x86 (msa2/nas/kopia/nixci) — and end where they always did,
+# at 6-done, with nothing aarch64 in flight while Gatus certifies. The four Pi repos'
+# MRs are gated at point 3 but merged only by round 2, manamesh-update-pi-round.service
+# (point 7, the third unit below), which the resume tail starts at 6-done: it merges
+# wallpi -> watchpi -> buildpi -> forgepi (the forge-restarter last), then watches the
+# lane — buildpi's manifest and each Pi's own pihealth, via hoststats' relay — to a
+# verdict of its own, bounded. Its own unit so round 1's verdict stands whatever the Pi
+# round does, its failure is a real failed unit (-> hosts_msa2), and the wall's band —
+# gated on `verdict == null` — folds at 6-done while the Pi round draws its own area.
+#
 # Failure visibility (Daniel, 2026-08-18 — no dedicated dead-man row): every phase is a
 # real unit whose failure is fatal — the press unit for points 0-5.8, the resume unit for
 # the post-reboot tail — so a death lands in `systemctl --failed`, which the health
@@ -115,6 +126,11 @@ let
     # Point 6's estate-green read: the same Pi IP:port the push side uses
     # (modules/deploy-pull.nix reportScript). GET measured from msa2 2026-08-18.
     GATUS_API = "http://100.94.182.150:8080/api/v1";
+    # Point 7's lane read (round 2): the wall's own relay of buildpi's manifest
+    # (`pibuilder.targets`) and each Pi's pihealth (`pis`) — hosts/msa2/hoststats.nix
+    # writes it, the hub serves it as /api/host. One relay, one set of Pi pins, and a
+    # verdict that IS what the wall shows.
+    HOSTSTATS_FILE = "/var/lib/hoststats/latest.json";
     # Lazy credential helper (the deploy-pull idiom): git reads the helper's
     # stdout, so the token never enters argv or the environment — only the path
     # does. Any non-blank username works for a project access token over HTTPS.
@@ -139,6 +155,12 @@ let
     # lane = "prebuilt" (ADR-0078: buildpi builds, the box downloads — the ADR-0074
     # alignment probe retired 2026-08-22 with the last Pi cutover); nixci is
     # x86_64/Hydra-cached and takes a full lock refresh. [] means all inputs.
+    #
+    # `arch` is the ROUND key ([[press-arch-round-split]]): aarch64 = round 2 (gated
+    # at point 3, merged after 6-done by manamesh-update-pi-round); anything else =
+    # round 1 (merged at 4-siblings). Stated per repo, never derived from `lane`:
+    # buildpi is aarch64 WITHOUT the prebuilt lane, and a lane-keyed split would
+    # leave it switching while round 1 certifies — silently.
     SIBLINGS = builtins.toJSON [
       {
         name = "nixci";
@@ -148,6 +170,7 @@ let
         token_file = config.sops.secrets.gitlab_nixci_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/nixci";
         update_inputs = [ ];
+        arch = "x86_64";
         mr_note = "Full lock refresh (x86_64, Hydra-cached; nixci's own gate evals the toplevel; its ungated q15 self-update is the recorded accepted risk).";
       }
       {
@@ -158,6 +181,7 @@ let
         token_file = config.sops.secrets.forge_wallpi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/wallpi";
         update_inputs = [ "nixpkgs" ];
+        arch = "aarch64";
         # Cut over 2026-08-21 (ADR-0078, the lane's first consumer). Release-proven
         # 2026-08-22 03:04Z: landed nixpkgs 5880666 — the rev the probe HELD on —
         # without compiling a thing.
@@ -171,6 +195,7 @@ let
         token_file = config.sops.secrets.gitlab_forgepi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/forgepi";
         update_inputs = [ "nixpkgs" ];
+        arch = "aarch64";
         # Cut over 2026-08-22 (ADR-0078, the last on-box Pi — the alignment probe
         # and its PI_SUBSTITUTERS/PI_TRUSTED_KEYS machinery retired with this flip).
         lane = "prebuilt";
@@ -185,6 +210,7 @@ let
         token_file = config.sops.secrets.forge_watchpi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/watchpi";
         update_inputs = [ "nixpkgs" ];
+        arch = "aarch64";
         lane = "prebuilt";
       }
       {
@@ -195,6 +221,8 @@ let
         token_file = config.sops.secrets.forge_buildpi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/buildpi";
         update_inputs = [ "nixpkgs" ];
+        # Round 2 by ARCHITECTURE, on-box by LANE: the two are different questions.
+        arch = "aarch64";
         # Deliberately NO lane="prebuilt": the builder must not need the builder
         # (ADR-0078 decision 5) — buildpi keeps its on-box lane, and its
         # self-update's manifest defer-gate keeps the wait visible and un-paged
@@ -276,9 +304,33 @@ in
       environment = pressEnv;
       serviceConfig = {
         Type = "oneshot";
-        # finalize (25) + pods (20) + Gatus drain (30) + margin.
+        # finalize (25) + pods (20) + Gatus drain (60) + the round-2 handoff (seconds).
         TimeoutStartSec = "2h";
         ExecStart = "${update-press}/bin/update-press --resume";
+      };
+    };
+
+    # Round 2, the Pi round (point 7; [[press-arch-round-split]]): started by the resume
+    # tail at 6-done — and re-`start`ed by every later resume run while `pi_round` has
+    # a point and no verdict, which is a no-op on a running unit and a continuation on
+    # one msa2 took down with it. No wantedBy, no timer: a round exists only when a
+    # press gated aarch64 MRs. Its failure IS the decided channel for "the Pis did not
+    # land": a real failing unit -> failed-units -> hosts_msa2, with `pi_round` naming
+    # which box, at which stage, why. Drill seam: `systemctl edit --runtime
+    # manamesh-update-pi-round` -> Environment=PRESS_DRILL=pi-merge-reject (refuses
+    # wallpi's merge, the round reds naming it) or Environment=PI_ROUND_MAX_S=60 (the
+    # bound's red, boxes named by stage). Tear the drop-in down afterwards.
+    systemd.services.manamesh-update-pi-round = {
+      description = "manamesh one-press update: round 2, the Pi round (point 7)";
+      restartIfChanged = false;
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      environment = pressEnv;
+      serviceConfig = {
+        Type = "oneshot";
+        # four merges (seconds) + the lane watch's bound (PI_ROUND_MAX_S, 2 h) + margin.
+        TimeoutStartSec = "3h";
+        ExecStart = "${update-press}/bin/update-press --pi-round";
       };
     };
   };

@@ -722,10 +722,19 @@ tracks**, because the press is not one walk:
    `deploy-poke-miss` and `ntfy-miss` are written straight into the run's `points` and
    are annotations on the walk, so they draw as a dot above the neighbouring station rather
    than as a station of their own.
-2. **The tail** — the four Pi targets from `pibuilder`'s own manifest. Their MRs merge at
-   `4-siblings` and then each converges on its own clock behind an aarch64 build that
-   takes ages, so **`6-done` is a lie about the estate**: the ladder finishes while the
-   Pis are still chewing.
+2. **The tail** — the four Pi targets from `pibuilder`'s own manifest. Until 2026-08-25
+   their MRs merged at `4-siblings` and each converged on its own clock behind the
+   ladder, so `6-done` was a lie about the estate. **Since [[press-arch-round-split]]
+   they merge only AFTER `6-done`, in round 2** (`manamesh-update-pi-round.service`), so
+   `6-done` is exactly what it says — round 1, the x86 estate, landed and green — and the
+   Pi round narrates itself in `update_press.pi_round`: its own `point`
+   (`7-pi-merge` → `7-pi-lane` → `7-pi-done`), `verdict`, `started`/`updated`, and
+   `boxes.<pi>` with a stage (`gated` → `merged` → `waiting-builder` → `building` →
+   `built` → `downloading` → `landed`, or `dark` = deferred, `failed`), a `note`, a
+   `tip`, per-stage `stamps` and `landed_at`. `pressBusy()` folds the band at `6-done`
+   by design (the run's verdict is set); rendering the round is
+   [[pi-lane-progress-visibility]]'s own area — until it lands, this tail still reads
+   only `pibuilder`, and the ladder's 18 stations are unchanged.
 
    A tail box has a fourth state besides done/building/red: **`wait` — "can't reach
    source"**, drawn from the manifest's per-target `probe_error`

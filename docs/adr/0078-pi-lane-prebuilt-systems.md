@@ -189,3 +189,50 @@ direction grants msa2 no authority over a Pi it did not already have.
 (how long since `nixos-raspberrypi` was bumped) is not a Pi-side fact at all — the
 prebuilt lane leaves no `flake.lock` on the box. It belongs to buildpi, which holds
 every checkout, and rides the decision-4 manifest instead ([[pi-vendor-input-age]]).
+
+## Amendment (2026-08-25): the press splits by architecture — round 1 to green, then the Pi round ([[press-arch-round-split]])
+
+Decision 7 said *the press just merges; the lane lands it*, and the Context said *the
+press never waits on a build*. Both stay true of the press — points 0–6. What changes is
+**when** the Pi repos merge and **who watches them land**.
+
+- **Round 1 (points 0–6) merges manamesh + nixci and certifies green with nothing aarch64
+  in flight.** Two of the three certifiers are Pis: the forge on forgepi merges three of
+  the sibling MRs, Gatus on watchpi decides `6-gatus`. Merging the Pi repos at the top
+  of the wave (the old `after_staged` position) put those instruments *inside* the round
+  they certify — measured 2026-08-25: the run declared green at 08:02:44Z and the estate
+  reddened five more times inside the next 44 min while watchpi pulled its own closure,
+  and `RESUME_GATUS_MAX_S` had already been doubled to budget for exactly that. Daniel's
+  model, verbatim: *"update round 1 depends on the forge. the forge depends on msa2.
+  decoupling is the cleaner model."*
+- **Round 2 (point 7) is `manamesh-update-pi-round.service`**, started by the resume tail
+  at `6-done`. The Pi MRs are gated at point 3 like everyone's and held `gated`; round 2
+  re-verifies each gate at the head it was green on, merges **wallpi → watchpi → buildpi →
+  forgepi** — the forge-restarter last, since the other three `ls-remote` that forge — and
+  then watches the lane to **a verdict of its own**: buildpi's manifest (built + served at
+  the merged tip) and each box's own `pihealth` (`current_system` == that toplevel), read
+  through hoststats' relay so the verdict is the fact the wall shows. Gatus is not
+  consulted. A **dark box is deferred**, never a red (wallpi is off by design); a builder
+  error, or a live box not landing inside the bound (2 h; normal ≈ 50 min worst), reds
+  the unit — the msa2-side defer bound [[pi-lane-defer-bound]] asks for, for presses.
+- **"Never waits on a build" is narrowed, not broken.** The press does not; the Pi round
+  waits, bounded, in its own unit, after msa2's reboot. The original rationale — an
+  attended run that ends with the dispatch client rebooting itself — does not apply past
+  `6-done`, and *"hours later at worst"* with nothing watching was the silence the
+  defer-bound task names. Its own unit so round 1's verdict stands whatever round 2 does,
+  its failure is a real failed unit (→ `hosts_msa2`), and the wall's band — gated on
+  *a point with no verdict* — folds at `6-done` while the round draws its own area
+  ([[pi-lane-progress-visibility]]).
+- **The split key is architecture, stated per repo** (`arch` in `update-press.nix`) —
+  never the lane. buildpi is aarch64 on the on-box lane (decision 5); a lane-keyed split
+  would leave it switching while round 1 certifies, silently, and it would be the one Pi
+  whose landing no round verifies.
+- **A Pi reboot stage is deliberately not built.** [[pi-reboot-round]] stays blocked on
+  [[pi-tryboot-fallback]]: the Pis boot firmware-direct with no menu, so a bad generation
+  is a house call — and no msa2 → Pi reboot lane exists (the `reboottrigger@` lane is
+  nas/kopia only). The shape decided for it, so that session starts from a decision: the
+  box reboots itself after a successful switch when `kernel_pending`, tryboot-guarded;
+  round 2 verifies via `pihealth` (`booted_system`, `booted_at`). No new lane needed.
+- **Not bought, said plainly:** a hand merge of a Pi repo still lands through the
+  unbounded lane — the round bounds presses only. And `RESUME_GATUS_MAX_S` keeps its
+  60 min until the first split run measures the drain it no longer has to budget for.
