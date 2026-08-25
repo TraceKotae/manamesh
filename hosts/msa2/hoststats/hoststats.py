@@ -910,6 +910,8 @@ def pihealth(degraded: list[str]) -> dict | None:
     Cost: four sequential 2 s fetches, so a heavy tick with every Pi dark grows by
     ~8 s. Against the unit's 45 s TimeoutStartSec (hoststats.nix), with the tank
     frozen and kopia asleep on the same tick, worst case is ~15 s — still clear.
+    Measured 2026-08-25 across 2595 ticks of one boot, a window that includes hours
+    with every Pi unreachable: median 1.27 s, p95 1.41 s, max 9.3 s.
     """
     now = _now()
     try:

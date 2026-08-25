@@ -129,6 +129,19 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   no unit is alive at all. Corollary, unfixed and queued: the same false premise sits
   inside the producer, where the resume tail calls a live run DEAD on the strength of "we
   must have rebooted" ([[press-resume-boot-premise]]).
+- **A path unit on a SYMLINK never fires — and looks perfectly healthy while not
+  firing.** `PathChanged` waits for a write-and-close; `switch-to-configuration`
+  REPLACES `/run/current-system` with `ln -sfn`, a rename with no write. Measured
+  2026-08-25 on a scratch path unit doing exactly that replacement: it never triggered
+  once, while the real units sat `active (waiting)` on four boxes and every run in every
+  journal was on the plain timer grid. This is the mirror of the sad-path rule above — a
+  SUCCESS path that never executed, which nothing reds and no alarm catches; the only
+  way to find it is to ask "has this ever actually fired?" and check the timestamps
+  against the cadence it was supposed to beat. For *"run when the system changes"* the
+  estate already had the answer, measured from the other side: `wantedBy
+  multi-user.target` + `Type=oneshot` is started by **every** `switch-to-configuration`
+  (the lesson above, where that same behaviour was the trap). Watch a file something
+  WRITES, or hang the work off the switch itself — and prove it by firing it once.
 - **A reused unit name makes the journal lie about work that never happened.**
   `journalctl -u <unit>` is persistent across boots, so a newly-landed unit whose name
   existed before shows its PREDECESSOR's tidy "Finished … Deactivated successfully" lines

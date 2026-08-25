@@ -50,6 +50,8 @@ in
         # probe timeouts: the tank frozen, the kopia box asleep AND all four Pis
         # dark is ~15 s (four 2 s pihealth fetches join the kopia one from
         # [[pi-kernel-lag-visibility]]) — the 45 s ceiling still clears that.
+        # MEASURED 2026-08-25 over 2595 ticks of one boot, a window that INCLUDES
+        # hours with every Pi unreachable: median 1.27 s, p95 1.41 s, max 9.3 s.
         TimeoutStartSec = "45s";
         # Nobody looking at /api/host ⇒ the fast lane rests — but never fully:
         # `--stale-floor 120` runs the collector regardless of demand once the payload
