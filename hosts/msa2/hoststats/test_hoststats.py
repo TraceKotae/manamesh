@@ -369,6 +369,22 @@ class TestPiHealth(unittest.TestCase):
             got, _, _ = self._run(d, {"wallpi": facts})
             self.assertEqual(got["wallpi"]["booted_age_days"], 0)
 
+    def test_tryboot_facts_are_relayed_by_name_and_absent_when_the_box_has_none(self):
+        # [[pi-tryboot-fallback]]: a box on the tryboot module says which system the
+        # firmware default holds; a box without it emits nothing, and the relay names
+        # the keys either way (a missing producer field is null here, never a ghost).
+        facts = dict(self.FACTS, committed_system="/nix/store/bbb-nixos-system-wallpi-26.05.20260820.5880666",
+                     commit_pending=False, booted_via_tryboot=True)
+        with tempfile.TemporaryDirectory() as d:
+            got, _, _ = self._run(d, {"wallpi": facts})
+            self.assertEqual(got["wallpi"]["committed_system"], facts["committed_system"])
+            self.assertIs(got["wallpi"]["commit_pending"], False)
+            self.assertIs(got["wallpi"]["booted_via_tryboot"], True)
+        with tempfile.TemporaryDirectory() as d:
+            got, _, _ = self._run(d, {"wallpi": self.FACTS})
+            for k in ("committed_system", "commit_pending", "booted_via_tryboot"):
+                self.assertIn(k, got["wallpi"]); self.assertIsNone(got["wallpi"][k])
+
     def test_version_date_is_found_by_shape_never_by_position(self):
         self.assertEqual(hs.version_date("26.05.20260820.5880666").strftime("%Y%m%d"),
                          "20260820")

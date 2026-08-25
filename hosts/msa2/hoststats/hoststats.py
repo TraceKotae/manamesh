@@ -897,6 +897,11 @@ def pi_facts(data: object, live: bool, fetched_at: object) -> dict | None:
         "current_version": data.get("current_version"), "booted_version": data.get("booted_version"),
         "current_kernel": data.get("current_kernel"), "booted_kernel": data.get("booted_kernel"),
         "reboot_pending": data.get("reboot_pending"), "kernel_pending": data.get("kernel_pending"),
+        # tryboot ([[pi-tryboot-fallback]]): the firmware default is the COMMITTED system,
+        # which a box on the tryboot module reports; boxes without it emit nothing here.
+        "committed_system": data.get("committed_system"),
+        "commit_pending": data.get("commit_pending"),
+        "booted_via_tryboot": data.get("booted_via_tryboot"),
         "booted_at": data.get("booted_at"), "booted_age_days": age,
     }
 

@@ -236,3 +236,51 @@ press never waits on a build*. Both stay true of the press — points 0–6. Wha
 - **Not bought, said plainly:** a hand merge of a Pi repo still lands through the
   unbounded lane — the round bounds presses only. And `RESUME_GATUS_MAX_S` keeps its
   60 min until the first split run measures the drain it no longer has to budget for.
+
+## Amendment (2026-08-25): a failed Pi boot falls back by itself — firmware tryboot ([[pi-tryboot-fallback]])
+
+The split amendment above left one thing deliberately unbuilt: the Pis boot
+firmware-direct with no menu, so a bad generation was a house call, and that alone
+blocked unattended Pi reboots ([[pi-reboot-round]]). The measured state made it worse
+than "no menu": the stock installer made the NEWEST generation the firmware default at
+every switch, so wallpi's nightly power-on booted a kernel+initrd nobody had tried
+(gen 29 as default, the box booted on the Aug-20 gen); `panic=0` and stage-1's `fail()`
+on `read -n 1` meant a panic or an initrd failure hung forever; and the "rescue SD in
+the slot" the README promised was not there (`lsblk`: NVMe only).
+
+**The mechanism is the firmware's own, and it is documented verbatim** (Raspberry Pi
+docs, `bootflow-eeprom.adoc`): a one-shot `tryboot` flag, set by the reboot argument
+(`reboot "0 tryboot"`; the vendor kernel's `rpi_firmware_notify_reboot` passes it), is
+"cleared before starting the firmware, [so] a crash or reset will cause the original
+`config.txt` file to be loaded"; while set, `tryboot.txt` is loaded instead of
+`config.txt`; the OS reads it at `/proc/device-tree/chosen/bootloader/tryboot`. Ladder
+rung 3 — nothing to invent, only to wire.
+
+Decisions (wallpi repo, `modules/tryboot.nix`; the same module goes to buildpi and
+forgepi next):
+
+- **`nixos/default/` means the committed generation** — the last one that booted and
+  passed health. `config.txt` stays nix-generated and untouched. The installer wrapper
+  hands the stock nixos-raspberrypi builder `-c /run/booted-system` through its
+  documented `firmwarePopulateCmd` hook (no fork), so `default` is regenerated from the
+  *booted* system and everything else — numbered dirs, pruning, firmware blobs — is
+  upstream's; a new toplevel gets `tryboot.txt` = config.txt with
+  `os_prefix=nixos/<N>-default/`, no extra copy. A gcroot on the committed system
+  closes the window in which a Persistent `estate-gc` could collect it.
+- **Health is `boot-complete.target`** — systemd's own "boot succeeded" vocabulary,
+  the same one the x86 hosts' [[boot-counting]] will use: sshd, `netbird-mesh`,
+  greetd active and wt0 addressed within 5 min. `tryboot-commit` requires it;
+  `tryboot-revert` fires 10 min after boot and answers an uncommitted tryboot boot
+  with a *plain* reboot. `boot.panic_on_fail panic=10` and the 15 s BCM2835 watchdog
+  turn the deaths that never reach userspace into resets.
+- **A plain reboot or a power cycle boots the committed generation, never an untried
+  one.** `reboot-tryboot` is the one spelling — for hands now, for the reboot round
+  next — that boots what was switched to, exactly once.
+- **Two Pi classes, said plainly.** The three Pi 5s boot firmware-direct on the vendor
+  kernel and take this module. watchpi boots through U-Boot on a *mainline* kernel,
+  which has no reboot-flag notifier: the firmware flag cannot be set from it, and its
+  fallback is U-Boot's bootcount — a separate rung, not this one.
+- **Not bought:** a kernel that hangs before PID 1 (the firmware has no boot watchdog)
+  and an image the firmware cannot load (that falls through `BOOT_ORDER`, and on
+  wallpi nothing is behind the NVMe). Those stay house calls; every other failure
+  class measured in the task's drills is not.

@@ -83,7 +83,9 @@ advance.
   ([[pi-kernel-lag-visibility]], ADR-0078). ⭐ Unlike `kopia_box`, a Pi that does not
   answer is **never** written into `degraded`: wallpi is switched off by design, and a
   dark box is not a fault — it holds its last facts with their age, and one that has
-  never spoken is simply absent. Plus the kestra and CI
+  never spoken is simply absent. A box on the tryboot module ([[pi-tryboot-fallback]])
+  adds `committed_system` (what the firmware default boots), `commit_pending` and
+  `booted_via_tryboot`; boxes without it relay those as null. Plus the kestra and CI
   feeds behind the delivery card below) and
   `/var/lib/omada-stats/latest.json` (2 min timer, `hosts/msa2/omada-stats.nix`,
   `docs/runbook-omada-stats.md` — ⭐ that file carries **two clocks**: the WAN rate is

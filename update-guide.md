@@ -84,6 +84,17 @@ Both lags are EXPECTED and must become visible, not silent — the queued tree:
 press). Until it lands: kernel-behind is a known state, and an attended reboot
 after a kernel-moving press is the interim answer.
 
+**Tryboot is live on wallpi (2026-08-25, ADR-0078 §Amendment "tryboot").** On a box
+with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that
+booted and passed `boot-complete.target` — and a switch writes `tryboot.txt` for the
+new one instead of making it the default. So: a plain `reboot` or a power cycle boots
+the committed generation, never an untried kernel/initrd; **`reboot-tryboot`** (on the
+box) boots the new one exactly once, and it commits itself when healthy or falls back
+by itself when not (revert unit, `panic=10`, hardware watchdog). That is the spelling
+the reboot round will use; a hand reboot after a kernel-moving press uses it too.
+buildpi/forgepi take the same module next; watchpi (U-Boot + mainline kernel) cannot
+set the firmware flag and gets its own rung.
+
 ## The Pi lane — buildpi builds, the boxes download (ADR-0078, live estate-wide since 2026-08-22)
 
 Since 2026-08-21/22 every aarch64 host rides the **prebuilt
