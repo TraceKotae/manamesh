@@ -256,8 +256,10 @@ docs, `bootflow-eeprom.adoc`): a one-shot `tryboot` flag, set by the reboot argu
 `config.txt`; the OS reads it at `/proc/device-tree/chosen/bootloader/tryboot`. Ladder
 rung 3 — nothing to invent, only to wire.
 
-Decisions (wallpi repo, `modules/tryboot.nix`; the same module goes to buildpi and
-forgepi next):
+Decisions (wallpi repo, `modules/tryboot.nix`, drilled there 2026-08-25 — D1 commit,
+D2 panic → reset → committed, D3 unhealthy → 10-min revert → committed; buildpi and
+forgepi carry a byte-identical copy, the per-box job unit set beside the unit via
+`tryboot.healthUnits`):
 
 - **`nixos/default/` means the committed generation** — the last one that booted and
   passed health. `config.txt` stays nix-generated and untouched. The installer wrapper

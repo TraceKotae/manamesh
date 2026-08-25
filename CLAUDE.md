@@ -247,7 +247,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   switch took 3.8 s). **Any account something logs into on a schedule sets
   `linger = true`** — the manager stays up, so there is no teardown window to race.
   Ad-hoc human SSH is the same class, just rarer; suspect it when a switch fails
-  status 4 with nothing else wrong.
+  status 4 with nothing else wrong — **and a babysit watcher that ssh-polls the box it
+  is waiting on IS a scheduled login** (measured 2026-08-25: a 30 s ssh poll as `daniel`
+  failed buildpi's tryboot landing with "user activation for daniel failed"; the
+  system switch had completed, the unit reddened the `hosts_buildpi` row for 11 min). Watch a
+  landing from a side that needs no login — the hub's `/api/host` relay, Gatus — and
+  log in once, afterwards.
 - **When a property cannot be observed deterministically, change the QUESTION — do
   not accept a flaky gate.** Headless Chromium's `--virtual-time-budget` does not
   drive the animation clock, so "did it move" is answered by machine load: the same
