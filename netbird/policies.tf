@@ -1072,6 +1072,38 @@ resource "netbird_policy" "srv_acc_pibuilder_tcp" {
   }
 }
 
+# msa2 -> the four Pis:8733 — each Pi's own booted-vs-current facts, read-only JSON on
+# its wt0 ([[pi-kernel-lag-visibility]], ADR-0078). The kopia hubstats mold for the third
+# time (8731 kopia, 8732 buildpi's manifest, 8733 here): the box writes what only IT can
+# know — which system it BOOTED versus which one it has switched to — and msa2's hoststats
+# polls it live-or-cached onto /api/host for the wall. Gatus cannot carry this: its push
+# API is `?success=&error=`, a verdict channel, and a rev is not a verdict.
+#
+# host_msa2 as the sole source reuses the group msa2 already joins — the
+# srv_acc_kopia_stats precedent: no new group, no re-enrollment. Destinations are the
+# per-host groups; watchpi has no host_* group (it is control-class, ADR-0076), so
+# frd_me_watchpi stands in — the srv_acc_hosts_ssh precedent, already used that way.
+# Machine-to-machine, no posture, one-way. The payload is store paths, revs and two
+# booleans: nothing secret, but fleet-only anyway — it names the estate's private repos.
+resource "netbird_policy" "srv_acc_pihealth_tcp" {
+  name    = "srv_acc_pihealth_tcp"
+  enabled = true
+  rule {
+    name          = "pi-health-facts"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8733"]
+    bidirectional = false
+    sources       = [netbird_group.host_msa2.id]
+    destinations = [
+      netbird_group.host_wallpi.id,
+      netbird_group.host_forgepi.id,
+      netbird_group.host_buildpi.id,
+      netbird_group.frd_me_watchpi.id,
+    ]
+  }
+}
+
 # acc_hub -> scar_hub:443 — hub.manamesh.org, the wall/desk dashboard (ADR-0062 context).
 # Human-facing => the acc_baseline hygiene floor applies. This rule is the pod's entire
 # inbound surface: its data cards are host FILE-contracts (RO bind-mounts, no mesh hops);

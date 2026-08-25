@@ -47,8 +47,9 @@ in
         StateDirectory = "hoststats";
         # A fast tick is ~1.3 s (the 1 s cpu window dominates; the docker-stats
         # sample retired with the containers section). A heavy tick adds the
-        # probe timeouts, worst-case a few seconds with the tank frozen AND the
-        # kopia box asleep — the 45 s ceiling still clears that comfortably.
+        # probe timeouts: the tank frozen, the kopia box asleep AND all four Pis
+        # dark is ~15 s (four 2 s pihealth fetches join the kopia one from
+        # [[pi-kernel-lag-visibility]]) — the 45 s ceiling still clears that.
         TimeoutStartSec = "45s";
         # Nobody looking at /api/host ⇒ the fast lane rests — but never fully:
         # `--stale-floor 120` runs the collector regardless of demand once the payload

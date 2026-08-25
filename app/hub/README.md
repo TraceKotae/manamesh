@@ -78,7 +78,12 @@ advance.
   `hosts/msa2/hoststats.nix`, schema `hoststats/v5` — two lanes since v4: vitals every tick,
   the heavy disk/pool/backup probes on a 60 s in-script TTL stamped `heavy_at`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
-  `kopia_box` polled from wt0:8731 with a cached fallback, plus the kestra and CI
+  `kopia_box` polled from wt0:8731 with a cached fallback, and `pis` — each Pi's own
+  booted-vs-current facts polled from its wt0:8733, same live-or-cached shape
+  ([[pi-kernel-lag-visibility]], ADR-0078). ⭐ Unlike `kopia_box`, a Pi that does not
+  answer is **never** written into `degraded`: wallpi is switched off by design, and a
+  dark box is not a fault — it holds its last facts with their age, and one that has
+  never spoken is simply absent. Plus the kestra and CI
   feeds behind the delivery card below) and
   `/var/lib/omada-stats/latest.json` (2 min timer, `hosts/msa2/omada-stats.nix`,
   `docs/runbook-omada-stats.md` — ⭐ that file carries **two clocks**: the WAN rate is

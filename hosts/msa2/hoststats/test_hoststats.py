@@ -266,6 +266,124 @@ class TestKopiaBox(unittest.TestCase):
             self.assertTrue(any("kopia box" in x for x in degraded))
 
 
+class TestPiHealth(unittest.TestCase):
+    """The Pi booted-vs-current relay ([[pi-kernel-lag-visibility]]).
+
+    The behaviour worth pinning is the one that separates this from four copies of
+    kopia_box: a dark Pi is NOT degraded. wallpi is off by design, and a standing
+    "unreachable" warning for a box behaving correctly is the false-alarm class the
+    whole chain exists to avoid.
+    """
+
+    FACTS = {
+        "schema": "pihealth/v1", "host": "wallpi", "collected_at": "2026-08-25T12:00:00Z",
+        "rev": "b" * 40, "booted_rev": "a" * 40,
+        "current_system": "/nix/store/aaa-nixos-system-wallpi-26.05.20260823.a3b9886",
+        "booted_system": "/nix/store/bbb-nixos-system-wallpi-26.05.20260820.5880666",
+        "current_version": "26.05.20260823.a3b9886", "booted_version": "26.05.20260820.5880666",
+        "current_kernel": "linux-6.12.34", "booted_kernel": "linux-6.12.34",
+        "reboot_pending": True, "kernel_pending": False,
+        "booted_at": "2026-08-20T09:14:02Z",
+    }
+
+    def _resp(self, payload):
+        class FakeResp:
+            def read(self):
+                return json.dumps(payload).encode()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        return FakeResp()
+
+    def _run(self, d, answers, cache_seed=None):
+        """answers: {host: payload} — hosts absent from it raise, i.e. are dark."""
+        cache = os.path.join(d, "pihealth-cache.json")
+        if cache_seed is not None:
+            with open(cache, "w") as fh:
+                json.dump(cache_seed, fh)
+        urls = {h: f"http://pi/{h}" for h in ("wallpi", "watchpi", "forgepi", "buildpi")}
+
+        def fake_urlopen(url, timeout=None):
+            host = url.rsplit("/", 1)[1]
+            if host not in answers:
+                raise OSError("box dark")
+            return self._resp(answers[host])
+
+        with mock.patch.object(hs, "PIHEALTH_CACHE", cache), \
+             mock.patch.object(hs, "PIHEALTH_URLS", urls), \
+             mock.patch.object(hs.urllib.request, "urlopen", fake_urlopen):
+            degraded = []
+            return hs.pihealth(degraded), degraded, cache
+
+    def test_live_fetch_names_its_keys_and_caches(self):
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded, cache = self._run(d, {"wallpi": self.FACTS})
+            self.assertEqual(list(got), ["wallpi"])
+            w = got["wallpi"]
+            self.assertTrue(w["live"])
+            self.assertTrue(w["reboot_pending"])
+            self.assertEqual(w["rev"], "b" * 40)
+            self.assertEqual(w["at"], "2026-08-25T12:00:00Z")
+            self.assertEqual(degraded, [])
+            with open(cache) as fh:
+                self.assertEqual(json.load(fh)["wallpi"]["data"], self.FACTS)
+
+    def test_a_dark_box_holds_its_cached_facts_and_never_degrades(self):
+        seed = {"wallpi": {"fetched_at": "2026-08-25T11:00:00Z", "data": self.FACTS}}
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded, _ = self._run(d, {}, cache_seed=seed)
+            self.assertFalse(got["wallpi"]["live"])
+            self.assertEqual(got["wallpi"]["fetched_at"], "2026-08-25T11:00:00Z")
+            self.assertTrue(got["wallpi"]["reboot_pending"])
+            self.assertEqual(degraded, [], "a switched-off wallpi is not a fault")
+
+    def test_a_box_that_never_answered_is_absent_not_degraded(self):
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded, _ = self._run(d, {"wallpi": self.FACTS})
+            self.assertNotIn("forgepi", got, "no cache, no answer, no ghost key")
+            self.assertEqual(degraded, [])
+
+    def test_nothing_speaking_is_none_not_empty(self):
+        with tempfile.TemporaryDirectory() as d:
+            got, degraded, _ = self._run(d, {})
+            self.assertIsNone(got, "a key the wall could read from no producer at all")
+            self.assertEqual(degraded, [])
+
+    def test_a_payload_without_a_current_system_is_absent(self):
+        with tempfile.TemporaryDirectory() as d:
+            got, _, _ = self._run(d, {"wallpi": {"schema": "pihealth/v1", "host": "wallpi"}})
+            self.assertIsNone(got, "a producer emitting nothing usable drops out here")
+
+    def test_booted_age_days_is_derived_from_the_two_version_strings(self):
+        with tempfile.TemporaryDirectory() as d:
+            got, _, _ = self._run(d, {"wallpi": self.FACTS})
+            self.assertEqual(got["wallpi"]["booted_age_days"], 3)
+
+    def test_a_rollback_floors_at_zero_rather_than_going_negative(self):
+        facts = dict(self.FACTS, current_version="26.05.20260820.5880666",
+                     booted_version="26.05.20260823.a3b9886")
+        with tempfile.TemporaryDirectory() as d:
+            got, _, _ = self._run(d, {"wallpi": facts})
+            self.assertEqual(got["wallpi"]["booted_age_days"], 0)
+
+    def test_version_date_is_found_by_shape_never_by_position(self):
+        self.assertEqual(hs.version_date("26.05.20260820.5880666").strftime("%Y%m%d"),
+                         "20260820")
+        self.assertIsNone(hs.version_date("26.05"), "a tagged release carries no date")
+        self.assertIsNone(hs.version_date(None))
+        self.assertIsNone(hs.version_date("26.05.19990101.abc"), "not a 20xx date")
+
+    def test_an_unparseable_version_leaves_the_age_unknown_not_zero(self):
+        facts = dict(self.FACTS, booted_version="26.05")
+        with tempfile.TemporaryDirectory() as d:
+            got, _, _ = self._run(d, {"wallpi": facts})
+            self.assertIsNone(got["wallpi"]["booted_age_days"],
+                              "unknown must not render as 'aligned'")
+
+
 class TestKestraJobs(unittest.TestCase):
     def _write(self, d, payload, age_s=0):
         path = os.path.join(d, "latest.json")

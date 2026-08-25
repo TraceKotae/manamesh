@@ -142,3 +142,50 @@ Daniel's calls, made in this session's design round:
   signer/writer is the moment ADR-0060 said to reconsider the design; not needed.
 - **Pi-side eval to verify the manifest** — re-imports the eval cost the lane exists
   to remove; buildpi's content authority is inherent to being the builder.
+
+## Amendment (2026-08-25): the lane gains a return channel — each Pi publishes what only it knows ([[pi-kernel-lag-visibility]])
+
+Decision 4 gave the lane one manifest, flowing **builder → estate**: buildpi says which
+rev it built and whether msa2 serves it. That answers everything up to the moment the
+bytes are fetchable, and nothing after. Decision 5's "visible defer" is visible only in
+a journal, and the final legs — *did the box switch*, *is it running what it switched
+to* — have no fact anywhere. Between a press and a converged Pi the estate's only
+symptom was network activity.
+
+**Each Pi therefore serves its own small facts file, read-only on wt0:8733, using
+decision 4's mold verbatim** (state JSON + stdlib server + one named policy —
+`srv_acc_pihealth_tcp`, msa2 the only source). msa2's hoststats polls it live-or-cached
+onto `/api/host.pis`, and the wall renders it without re-judging. The payload
+(`pihealth/v1`) is what *only the box* can know: the store paths and revs of the system
+it **booted** versus the one it has since **switched to**, the two baked version
+strings, and the two derived booleans `reboot_pending` / `kernel_pending`.
+
+Three points that are decisions, not detail:
+
+- **Gatus cannot carry this.** Its push API is `?success=<bool>&error=<str>` — a verdict
+  channel. A rev is not a verdict, and smuggling one into `error` would put a fact the
+  wall renders as a *fault* on every healthy box. The prior task file assumed this fact
+  could "ride each Pi's health publisher"; it cannot, and that is why a data path exists
+  at all.
+- **`reboot_pending` and `kernel_pending` are two different facts, not one.** On the
+  three vendor Pis the kernel comes from the pinned `nixos-raspberrypi` input, so
+  booted-kernel and current-kernel are the *same store path* while the box is days
+  behind on generations (measured on wallpi 2026-08-25: identical kernel path, five days
+  of generation debt). Only watchpi is mainline and has a kernel that moves with
+  nixpkgs. A single "kernel lag" number would have read as aligned on exactly the boxes
+  that were not.
+- **A dark Pi is not a fault.** wallpi is switched off by design — the reason its Gatus
+  row deliberately carries no heartbeat ([[wallpi-health-publisher]]). The relay holds a
+  silent box's last facts with their age, and a box that has never spoken is absent;
+  neither is written into `degraded`. Without this the mold's own
+  "unreachable, no cached state" line would put standing warnings on the wall for boxes
+  behaving correctly.
+
+Trust is unchanged from decision 4's statement: the payload names store paths and revs
+of the estate's private repos — nothing secret, kept fleet-only anyway — and the reverse
+direction grants msa2 no authority over a Pi it did not already have.
+
+**Not bought by this amendment, said plainly:** the age of the *vendor* input itself
+(how long since `nixos-raspberrypi` was bumped) is not a Pi-side fact at all — the
+prebuilt lane leaves no `flake.lock` on the box. It belongs to buildpi, which holds
+every checkout, and rides the decision-4 manifest instead ([[pi-vendor-input-age]]).

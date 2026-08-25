@@ -15,8 +15,9 @@ says which shape a saved latest.json is.
 ⭐ TWO LANES IN ONE FILE since v4 (Daniel 2026-08-12: "CPU and Memory stats should
 refresh fast. Disk usage etc. can refresh very slowly"). Every tick reads /proc and
 relays the sibling collectors' files — cheap. Everything that costs real I/O (the
-statvfs, the tank child, the NFS read, the kopia HTTP fetch, the stamp dir) lives in
-heavy_lane() behind its own HEAVY_TTL_S clock and is CARRIED between refreshes.
+statvfs, the tank child, the NFS read, the kopia and four Pi HTTP fetches, the stamp
+dir) lives in heavy_lane() behind its own HEAVY_TTL_S clock and is CARRIED between
+refreshes.
 `heavy_at` is that lane's own staleness stamp (the omada inventory_at precedent):
 `collected_at` now vouches only for the fast keys, and a page that greyed disk truth
 on it would be claiming freshness the lane no longer has.
@@ -70,7 +71,7 @@ SCHEMA = "hoststats/v5"
 HEAVY_TTL_S = 60
 # The keys the heavy lane owns — carried verbatim from the previous snapshot while
 # the TTL holds, refreshed together when it expires.
-HEAVY_KEYS = ("disks", "tank", "nas_pool", "kopia_box", "backups")
+HEAVY_KEYS = ("disks", "tank", "nas_pool", "kopia_box", "backups", "pis")
 OMADA_LATEST = "/var/lib/omada-stats/latest.json"
 TANK = "/tank"
 # Pool truth written by nas itself (hosts/nas/hubstats.nix): statvfs through the
@@ -87,6 +88,20 @@ KOPIA_CACHE = "/var/lib/hoststats/kopia-cache.json"
 # builder shows its last-known state with age, not a hole.
 PIBUILDER_URL = "http://100.94.82.208:8732/latest.json"
 PIBUILDER_CACHE = "/var/lib/hoststats/pibuilder-cache.json"
+# Each Pi's OWN booted-vs-current facts, served read-only on its wt0:8733
+# ([[pi-kernel-lag-visibility]], ADR-0078; srv_acc_pihealth_tcp). The kopia hubstats
+# mold for the third time — 8731 kopia, 8732 buildpi's build manifest, 8733 here.
+# What only the BOX can know: which system it booted versus which one it has since
+# switched to. Mesh IPs pinned, not names: estate hosts have no mesh DNS (CLAUDE.md).
+# Re-pin here if a Pi ever re-enrolls — buildpi's is the same address pibuilder-fetch
+# already pins, and watchpi's the one every health publisher pushes to.
+PIHEALTH_URLS = {
+    "wallpi": "http://100.94.250.63:8733/latest.json",
+    "watchpi": "http://100.94.182.150:8733/latest.json",
+    "forgepi": "http://100.94.239.217:8733/latest.json",
+    "buildpi": "http://100.94.82.208:8733/latest.json",
+}
+PIHEALTH_CACHE = "/var/lib/hoststats/pihealth-cache.json"
 # Kestra jobs, written by the kestra-stats collector (1-min timer) — relayed
 # so the jobs card has ONE source and the hub pod keeps its route allowlist.
 KESTRA_STATS = "/var/lib/kestra-stats/latest.json"
@@ -838,6 +853,94 @@ def pibuilder(degraded: list[str]) -> dict | None:
         return None
 
 
+def version_date(version: object) -> datetime | None:
+    """The build date baked into a nixos version string (`26.05.20260820.5880666`).
+
+    Found by SHAPE, never by position: the release field itself contains a dot, and
+    a tagged release carries no date suffix at all — so "the third component" is a
+    rule that breaks on the exact inputs it would matter for.
+    """
+    for part in str(version or "").split("."):
+        if len(part) == 8 and part.isdigit() and part.startswith("20"):
+            try:
+                return datetime.strptime(part, "%Y%m%d").replace(tzinfo=timezone.utc)
+            except ValueError:
+                return None
+    return None
+
+
+def pi_facts(data: object, live: bool, fetched_at: object) -> dict | None:
+    """One Pi's booted-vs-current facts, NAMED down to what the wall says.
+
+    The relay names its keys (the ci_stats github lesson): a producer that stops
+    emitting `booted_rev` drops the field here instead of ghosting on the wall
+    forever. `booted_age_days` is derived HERE and not on the Pi — the box emits the
+    two baked version strings as raw facts, and the arithmetic lands where the test
+    suite is. It is a floor of 0, never negative: a booted system NEWER than the
+    current one means a rollback, which is a real state and not a negative age.
+    """
+    if not isinstance(data, dict) or not data.get("current_system"):
+        return None
+    cur_d, boot_d = version_date(data.get("current_version")), version_date(data.get("booted_version"))
+    age = max(0, (cur_d - boot_d).days) if cur_d and boot_d else None
+    return {
+        "live": live, "fetched_at": fetched_at, "at": data.get("collected_at"),
+        "rev": data.get("rev"), "booted_rev": data.get("booted_rev"),
+        "current_system": data.get("current_system"), "booted_system": data.get("booted_system"),
+        "current_version": data.get("current_version"), "booted_version": data.get("booted_version"),
+        "current_kernel": data.get("current_kernel"), "booted_kernel": data.get("booted_kernel"),
+        "reboot_pending": data.get("reboot_pending"), "kernel_pending": data.get("kernel_pending"),
+        "booted_at": data.get("booted_at"), "booted_age_days": age,
+    }
+
+
+def pihealth(degraded: list[str]) -> dict | None:
+    """Every Pi's booted-vs-current facts: live when the box answers, cached when dark.
+
+    ⭐ A DARK PI IS NOT DEGRADED, and this is the whole reason the collector is not
+    just four copies of kopia_box. wallpi is switched off for long stretches BY
+    DESIGN — that is exactly why its Gatus row carries no heartbeat
+    ([[wallpi-health-publisher]]: "wallpi is offline" must never redden, "wallpi
+    failed an update" must be loud). So an unanswered poll holds the last known
+    facts with their age, and a box that has NEVER answered is simply absent. None
+    of that belongs in `degraded`, which the wall renders as a fault — during a
+    rollout it would put four standing warnings on the screen for boxes behaving
+    correctly.
+
+    Cost: four sequential 2 s fetches, so a heavy tick with every Pi dark grows by
+    ~8 s. Against the unit's 45 s TimeoutStartSec (hoststats.nix), with the tank
+    frozen and kopia asleep on the same tick, worst case is ~15 s — still clear.
+    """
+    now = _now()
+    try:
+        with open(PIHEALTH_CACHE) as fh:
+            cache = json.load(fh)
+        if not isinstance(cache, dict):
+            cache = {}
+    except (OSError, ValueError):
+        cache = {}
+
+    out = {}
+    for host, url in PIHEALTH_URLS.items():
+        try:
+            with urllib.request.urlopen(url, timeout=2) as r:
+                data = json.loads(r.read().decode())
+            cache[host] = {"fetched_at": now, "data": data}
+            entry = pi_facts(data, True, now)
+        except (OSError, ValueError):
+            env = cache.get(host)
+            env = env if isinstance(env, dict) else {}
+            entry = pi_facts(env.get("data"), False, env.get("fetched_at"))
+        if entry:
+            out[host] = entry
+
+    try:
+        emit(cache, PIHEALTH_CACHE)
+    except OSError:
+        pass
+    return out or None
+
+
 def fleet_host(src: dict | None, live: bool = True) -> dict | None:
     """One fleet host's GitOps position, named out of its hubstats blob.
 
@@ -981,6 +1084,7 @@ def heavy_lane(prev: dict | None, degraded: list[str]) -> dict:
         "nas_pool": read_nas_pool(hdeg),
         "kopia_box": kopia_box(hdeg),
         "backups": backup_stamps(hdeg),
+        "pis": pihealth(hdeg),
         "heavy_at": _now(),
         "heavy_degraded": hdeg,
     }
