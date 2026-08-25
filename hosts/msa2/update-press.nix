@@ -304,7 +304,7 @@ in
       environment = pressEnv;
       serviceConfig = {
         Type = "oneshot";
-        # finalize (25) + pods (20) + Gatus drain (60) + the round-2 handoff (seconds).
+        # finalize (25) + pods (20) + Gatus drain (30) + the round-2 handoff (seconds).
         TimeoutStartSec = "2h";
         ExecStart = "${update-press}/bin/update-press --resume";
       };

@@ -150,13 +150,15 @@ BACKUP_POLL_S, BACKUP_MAX_S = 30, 90 * 60
 WAVE_POLL_S, WAVE_MAX_S = 15, 20 * 60
 RESUME_FINALIZE_MAX_S = 25 * 60
 RESUME_PODS_MAX_S = 20 * 60
-# 60 min, not 30: the first six-repo round (2026-08-22) proved a Pi's lane
-# landing can keep watchpi's API in IncompleteRead territory for the length of
-# a closure download — the estate was green, the press just could not read it.
-# Since the round split ([[press-arch-round-split]]) no Pi is downloading while
-# this drains — the cause is gone, not budgeted for. Kept at 60 until the first
-# split run MEASURES the drain; re-size on that evidence, not on the old overlap.
-RESUME_GATUS_MAX_S = 60 * 60
+# Back to 30 min. It was doubled to 60 on 2026-08-22 because a Pi's lane landing
+# could keep watchpi's API in IncompleteRead territory for the length of a closure
+# download — the estate was green, the press just could not read it. The round
+# split ([[press-arch-round-split]]) removed the cause: no Pi downloads while this
+# drains. MEASURED on the first split press (2026-08-25): 6-gatus drained in
+# 4m56s (14:58:25Z → 15:03:21Z), the last red being hosts_nixci's own
+# self-update heartbeat — no Pi row. 30 min is six times that; a drain that
+# needs more is a real red, not a budget.
+RESUME_GATUS_MAX_S = 30 * 60
 
 # --- round 2, the Pi round ([[press-arch-round-split]]) ----------------------------
 # The wall's own relay of the Pi lane's facts (hosts/msa2/hoststats.nix): buildpi's
