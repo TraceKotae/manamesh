@@ -45,6 +45,14 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
   press stage-only landing the msa2 door runs its checks but lifts only the
   reboot-required refusal (`press_stage`, deploy-pull's 5th hook arg) — the ladder's
   backups cover the reboot.
+- **Measured, the first hop under the round split (2026-08-26, 19.3.0 → 19.3.1,
+  [[press-pi-round-proofs]])**: msa2's door snapshot took its GitLab away 94 s at
+  `4-staged`; forgepi's door + pod recreate in round 2 took the forge away **7m07s**
+  (snapshot 55 s, image copy 43 s, switch, GitLab boot); buildpi's build of the moved
+  forge closure took 18 min; the press ran 1h14m end to end and both instances served
+  the new version. The two self-healing red classes such a press produces are
+  [[forgepi-self-update-round-retry]] (msa2's GitLab away ~13.5 min per press) and
+  [[forge-away-puller-reds]] (every puller of the forge fails one tick).
 - **Hand MRs stay first-class**: write any legal version into the recipes (keep the
   tag's digest suffix in step — the ticket REDs a stale one); the picker continues
   from wherever your hand put it.

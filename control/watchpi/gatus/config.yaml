@@ -775,14 +775,21 @@ external-endpoints:
   #     split press: the forge pod's restarts=0 through round 2, services_forge green
   #     throughout);
   #   - the forge's per-press restart is round 1's 5.4 backup window — kopia-backup-forge
-  #     stops the pod, snapshots, starts it (pod StartedAt 14:46:04Z that day). Its length is
-  #     not yet measured; at 5-min cadence an outage under 5 min is at most ONE red push,
-  #     which threshold 2 (~10 min) absorbs on both channels;
-  #   - NOT covered: a press that MOVES the forge image (a gitlab hop recreates the pod —
-  #     ~8–15 min on the pre-split datapoints, unmeasured under the split) is 2–3 red pushes
-  #     and WILL page here. That is the honest verdict, by the publisher's own reading (forge
+  #     stops the pod, snapshots, starts it: MEASURED 2026-08-26 from a mesh peer, 3m34s
+  #     (18:10:47Z → 18:14:21Z). At 5-min cadence that is at most ONE red push, which
+  #     threshold 2 (~10 min) absorbs on both channels;
+  #   - a press that MOVES the forge image (a gitlab hop; forgepi's self-update door buys a
+  #     snapshot, then the switch recreates the pod): MEASURED 2026-08-26 under the split,
+  #     7m07s (18:56:11Z → 19:03:18Z, 19.3.0 → 19.3.1) — exactly one `forge-unreachable`
+  #     push (19:00:37Z), absorbed, no page. A longer recreate (a major hop's migrations)
+  #     would be 2–3 pushes and WOULD page — honest by the publisher's own reading (forge
   #     unreachable = the gate runner cannot validate = deploys paused): priced, not
-  #     suppressed. Measure it on the first gitlab-hop press and update this note.
+  #     suppressed;
+  #   - the OTHER red this row shows on every press is `1-failed-units`: nixci-self-update
+  #     polls msa2's GitLab, which a press takes away ~13.5 min (measured 2026-08-26
+  #     18:07:54Z → 18:21:30Z: pods stopped for backups, reboot, pods up), far past its
+  #     retry budget. Self-heals on its next q15 tick (~15 min red, 18:14–18:33Z that day);
+  #     the [[forgepi-self-update-round-retry]] class, which the press makes systematic.
   # Pure silence reds the heartbeat at ~11 min and pages at the second miss (~22 min) — down
   # from 4.5 h. The publisher's own retries (`--retry 2 --retry-delay 5`) still absorb
   # sub-blip API noise one layer down.
