@@ -546,6 +546,13 @@ arrival overlap the next one's. Two traps, both measured:
 
 An arc or a bar with an honest numerator — a transcribe with real track progress, a
 stage with a fraction — travels to its value over `ARC_CATCHUP_S` (3 s) and never snaps.
+(Since 2026-08-26 the transcribe fraction is counted INSIDE the running track too:
+whisper reports seconds of audio decoded against the file's duration, recording-stats
+attributes that job to the one live session owning the filename and ships it as the
+act's `p`, and the cell fills `(k + p) / n` — [[whisper-progress-marker]]. Still no
+invented denominator: `p` absent is the old per-track lurch, never a guess. The same
+act also spawns a second strip, `whisper · <channel>`, one station per TRACK named by
+speaker — Daniel's call: the job with its checkpoints, not one bar reading 5/7.)
 
 Until 2026-08-23 both re-anchored only within `CATCHUP_MAX` (9 points) and hard-set
 anything larger with `transition: none`. A whisper job reports in chunks far bigger than

@@ -1506,7 +1506,12 @@ function forgeModel(d, mem) {
         // waiting to be collected — full + pulsing, not parked at 95
         // (Daniel 2026-08-12: "bars that should show completed stop just short").
         if (a.k != null && a.n) {
-          c.fill = Math.min(100, (a.k / a.n) * 100);
+          // `p` is the RUNNING track's own fraction — whisper's seconds of audio
+          // decoded against the file's duration ([[whisper-progress-marker]]) —
+          // so the cell moves inside a track instead of lurching once per track.
+          // Every part of the numerator is counted work; absent `p` is today's
+          // track-grained fill, never a guess.
+          c.fill = Math.min(100, ((a.k + (a.p ?? 0)) / a.n) * 100);
         } else if (a.since != null && a.eta > a.since) {
           c.fill = Math.max(0, Math.min(100, (100 * (now - a.since)) / (a.eta - a.since)));
           c.eta = a.eta;
@@ -1520,8 +1525,14 @@ function forgeModel(d, mem) {
     // for the wall (Daniel 2026-08-12) — the strip key keeps the full identity.
     const bits = [s.session.slice(0, 10)];
     if (cur?.st === "bad") bits.push(`${cur.name} failed`);
-    else if (cur?.k != null && cur.n) bits.push(`track ${cur.k}/${cur.n}`);
-    else if (cur?.st === "on") {
+    else if (cur?.k != null && cur.n) {
+      // With whisper's pointer the note names the track being DECODED (k done, so
+      // the (k+1)th) and how far into its audio; without it, the count of done ones.
+      if (cur.p != null && cur.cur?.duration_s > 0) {
+        bits.push(`track ${Math.min(cur.k + 1, cur.n)}/${cur.n} · `
+          + `${fmtDur(cur.cur.processed_s ?? 0)} of ${fmtDur(cur.cur.duration_s)}`);
+      } else bits.push(`track ${cur.k}/${cur.n}`);
+    } else if (cur?.st === "on") {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
     } else if (cur?.st === "wait" && cur.since != null) {
       bits.push(`${cur.name} queued ${fmtDur(now - cur.since)}`);
@@ -1534,6 +1545,35 @@ function forgeModel(d, mem) {
       cls: cur?.st === "bad" ? "bad" : cur?.st === "wait" ? "queued" : "",
       label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells,
       note: bits.join(" · ") });
+
+    // The transcription as its own JOB lane, one station per track (Daniel
+    // 2026-08-26: "spawn one job with 7 checkpoints" over "whisper 5/7 on one bar").
+    // The pipe above answers where the SESSION is in its story; this answers what
+    // whisper is doing — a second track, in-flight only, gone with the act. Stations
+    // are the speakers (the collector's mirror of dnd-worker's filename parse); the
+    // lit one fills whisper's own `p` and pulses without it. The strip key is the
+    // session — the WORK's identity ([[hub-oai-pipeline-split]]), so a retried
+    // pipeline does not respawn the lane.
+    const tr = (s.acts ?? []).find((a) => a.name === "transcribe");
+    if (tr?.st === "on" && tr.tracks?.length) {
+      const k = tr.tracks.filter((t) => t.st === "done").length;
+      const lit = tr.tracks[k];
+      const tb = [s.session.slice(0, 10)];
+      if (lit) {
+        tb.push(`track ${k + 1}/${tr.tracks.length}`);
+        if (lit.p != null && tr.cur?.duration_s > 0) {
+          tb.push(`${fmtDur(tr.cur.processed_s ?? 0)} of ${fmtDur(tr.cur.duration_s)}`);
+        }
+      } else tb.push("merging");
+      strips.push({ key: `whisper-${s.session}`, host: "msa2",
+        label: `whisper · ${s.channel ?? s.repo ?? "?"}`,
+        cells: tr.tracks.map((t) => {
+          const c = { name: t.name.slice(0, 12), st: t.st };
+          if (t.st === "on" && t.p != null) c.fill = Math.min(100, t.p * 100);
+          return c;
+        }),
+        note: tb.join(" · ") });
+    }
   }
 
   // -- obsidianai's bots ([[obsidianai-wall-card]]): one strip per open MESSAGE,

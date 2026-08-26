@@ -14,7 +14,13 @@ emits ONE row per in-flight session, walking the acts the estate actually perfor
                (hosts/msa2/recording-ingest.nix: newest mtime + 10 min)
   * transcribe the CI pipeline on `session/<s>` — with REAL progress: the
                dnd-worker commits `transcribe(<s>): track <stem> [i/total]` per
-               track (app/dnd-worker/app/cli.py), so the fill is k/n, not a norm
+               track (app/dnd-worker/app/cli.py), so the fill is k/n, not a norm —
+               and WITHIN the running track, whisper's own job file says how many
+               seconds of its audio are decoded ([[whisper-progress-marker]]):
+               the act carries `p` (that track's fraction) and the wall fills
+               (k + p) / n. Whisper knows only the file it was handed, so the job
+               is attributed to the ONE live session whose track list holds that
+               name — and to none when two do (a guess would move the wrong bar).
   * notes      the git-as-queue leg: `recording-jobs/pending/<s>__*.json` waiting,
                then obsidianai's job processing (ADR-0038)
   * publish    the quartz pipeline on `main` after the notes land
@@ -30,8 +36,10 @@ secrets/hosts/msa2-recstats.yaml). Read-only telemetry; push verified 403 at min
 The token never reaches the pod: only this JSON does (pinned by a unit test).
 
 Local sources cost nothing and need no credential: the share tree under
-/tank/recordings/craig (the exporter's output = the ingest queue) and obsidianai's
-queue db at /var/lib/obsidianai/assistant.db, opened read-only.
+/tank/recordings/craig (the exporter's output = the ingest queue), obsidianai's
+queue db at /var/lib/obsidianai/assistant.db, opened read-only, and whisper's job
+file at /var/lib/whisper/state/job.json (the pod's bind mount — the same mold: the
+msa2 host holds no srv_acc_whisper grant, and needs none).
 
 ⭐ Every GitLab read is conditional (the ci_stats.py discipline; helpers copied, not
 imported — the unittest suites run standalone per directory; keep them in step). On
@@ -74,6 +82,14 @@ SESSION_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_[A-Za-z0-9]+$")
 SESSION_ANY_RE = re.compile(r"\d{4}-\d{2}-\d{2}_[A-Za-z0-9]+")
 # app/dnd-worker/app/cli.py: "transcribe(<s>): track <stem> [i/total]"
 TRACK_RE = re.compile(r"\[(\d+)/(\d+)\]\s*$")
+# Mirror of app/dnd-worker/app/main.py AUDIO_EXTENSIONS / find_audio_tracks (name-sorted
+# audio files directly in recordings/<s>/): the session's track list, so `n` is known
+# before the first checkpoint and a whisper job can be attributed by filename. Keep
+# the two in step.
+AUDIO_EXTENSIONS = (".flac", ".wav", ".mp3", ".m4a", ".ogg", ".opus")
+# A whisper job file that stops moving for this long belongs to a process that died
+# mid-job (its clearing `finally` never ran) — the relay's own 600 s stale rule.
+WHISPER_STALE_S = 600
 
 
 class SourceError(Exception):
@@ -247,6 +263,47 @@ def obsidianai_jobs(db_path: str, degraded: list[str]) -> list[dict]:
     return rows
 
 
+def _speaker(filename: str) -> str:
+    """Mirror of app/dnd-worker/app/transcribe.py parse_speaker_from_filename —
+    Craig's `{track}-{username}_{segment}.flac` → username (underscores survive)."""
+    name = os.path.splitext(filename)[0]
+    parts = name.split("-", 1)
+    if len(parts) < 2:
+        return name
+    return parts[1].rsplit("_", 1)[0]
+
+
+# ---------------------------------------------------------------- whisper job file
+
+def whisper_job(path: str, now: int, degraded: list[str]) -> dict | None:
+    """The transcription whisper is decoding RIGHT NOW, from its own job file
+    (app/whisper/app/main.py, schema whisper-job/v1) read over the pod's bind mount.
+
+    Only whisper knows how far into a track it is — segment timestamps against the
+    file's duration. This returns that one job's facts UNATTRIBUTED: which session
+    it belongs to is `assemble`'s question. Absent = whisper not deployed with the
+    file yet, or never started: silent, the old track-grained fill stands. Stale =
+    whisper died mid-job: a note, and NOT a job (a probe that could not look learned
+    nothing — never a fill).
+    """
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except OSError:
+        return None
+    except ValueError:
+        degraded.append("whisper job file unparseable")
+        return None
+    job = data.get("job") if isinstance(data, dict) else None
+    if not isinstance(job, dict) or not job.get("file"):
+        return None
+    updated = data.get("updated")
+    if not isinstance(updated, int) or now - updated > WHISPER_STALE_S:
+        degraded.append("whisper job state stale (whisper died mid-job?)")
+        return None
+    return job
+
+
 # ---------------------------------------------------------------- gitlab (campaigns)
 
 def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
@@ -292,6 +349,27 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
                     row["k"], row["n"] = old.get("k"), old.get("n")
                 except SourceError:
                     pass    # progress is garnish; the act itself still shows
+                # The session's track NAMES (LFS pointers list like files), so a
+                # whisper job — which knows only the file it was handed — can be
+                # attributed to this session, and `n` exists before the first
+                # checkpoint commit. One conditional read per live session.
+                sess = str(p["ref"]).removeprefix("session/")
+                try:
+                    tree = _get_json(
+                        f"{base}/api/v4/projects/{pid}/repository/tree"
+                        f"?path={urllib.parse.quote('recordings/' + sess, safe='')}"
+                        f"&ref={bref}&per_page={TREE_PER_PAGE}", headers, cond)
+                    row["tracks"] = sorted(
+                        t["name"] for t in tree if t.get("type") == "blob"
+                        and os.path.splitext(t.get("name", ""))[1].lower()
+                        in AUDIO_EXTENSIONS)
+                except NotModified:
+                    old = next((q for q in out["pipelines"]
+                                if q.get("ref") == row["ref"]), {})
+                    if old.get("tracks") is not None:
+                        row["tracks"] = old["tracks"]
+                except SourceError:
+                    pass    # same: garnish
             elif p.get("ref") == "main" and p.get("sha"):
                 # A live main pipeline is the publish act; its commit title names the
                 # session when the notes handler pushed it. No match -> repo-wide row.
@@ -336,12 +414,14 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
 # ---------------------------------------------------------------- assembly
 
 def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
-             repo_rows: list[dict], now: int) -> list[dict]:
+             repo_rows: list[dict], now: int,
+             whisper: dict | None = None) -> list[dict]:
     """Merge every source into one row per session, acts in story order.
 
     An act with any live signal is `on` (or `bad`); everything left of the
     furthest signal is `done`, everything right is `wait` — the pipe device's
     monotonic walk. A session no source knows is over and simply not a row.
+    `whisper` is the running job from whisper_job(), attributed here by filename.
     """
     by_channel = {}
     for r in repo_rows:
@@ -360,7 +440,7 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
 
     def row(sess: str) -> dict:
         return sessions.setdefault(sess, {"session": sess, "channel": None,
-                                          "repo": None, "acts": {}})
+                                          "repo": None, "acts": {}, "tracks": None})
 
     for s in share:
         r = row(s["session"])
@@ -383,6 +463,8 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
                 if p.get("k") is not None and p.get("n"):
                     act["k"], act["n"] = p["k"], p["n"]
                 r["acts"]["transcribe"] = act
+                if p.get("tracks") is not None:
+                    r["tracks"] = list(p["tracks"])
             elif ref == "main":
                 sess = p.get("session") or f"{label} publish"
                 r = row(sess)
@@ -410,6 +492,49 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
             r["acts"]["notes"] = {"st": "on", "since": j["since"]}
         elif r["acts"].get("notes", {}).get("st") != "on":
             r["acts"].setdefault("notes", {"st": "wait", "since": j["since"]})
+
+    # Within-track progress ([[whisper-progress-marker]]). whisper knows only the FILE
+    # it is decoding, so the job goes to the one live session whose track list holds
+    # that name — and to none when two do (the same player names recur across
+    # campaigns; a guess would move the wrong bar). obsidianai's voice messages
+    # upload as `audio.wav`, never a Craig track name, so they never match. `k` stays
+    # "tracks done" (the int the note prints), `p` is the running track's own
+    # fraction, `cur` names it — the wall fills (k + p) / n, every part counted.
+    if whisper and whisper.get("file"):
+        hits = [r for r in sessions.values()
+                if r["acts"].get("transcribe", {}).get("st") == "on"
+                and whisper["file"] in (r.get("tracks") or ())]
+        if len(hits) == 1:
+            hit = hits[0]
+            act = hit["acts"]["transcribe"]
+            if not act.get("n"):
+                act["k"], act["n"] = 0, len(hit["tracks"])
+            dur = whisper.get("duration_s")
+            done = whisper.get("processed_s") or 0
+            if isinstance(dur, (int, float)) and dur > 0:
+                act["p"] = round(min(1.0, max(0.0, float(done) / float(dur))), 4)
+            act["cur"] = {"file": whisper["file"], "processed_s": done,
+                          "duration_s": dur, "since": whisper.get("started")}
+
+    # The transcription as a JOB with one station per track (Daniel 2026-08-26: "spawn
+    # one job with 7 checkpoints" over "whisper 5/7 on one bar"). dnd-worker walks the
+    # tracks in name order and skips checkpointed ones (app/dnd-worker/app/cli.py), so
+    # position IS state: the first k are done, the (k+1)th is the one being decoded,
+    # the rest wait. The lit track carries whisper's own `p` when the job was
+    # attributed above, and pulses "active, progress unknown" when it was not.
+    for r in sessions.values():
+        act = r["acts"].get("transcribe")
+        if not act or act.get("st") != "on" or not r.get("tracks"):
+            continue
+        k = act.get("k") or 0
+        walk = []
+        for i, f in enumerate(r["tracks"]):
+            t = {"name": _speaker(f), "file": f,
+                 "st": "done" if i < k else "on" if i == k else "wait"}
+            if i == k and act.get("p") is not None:
+                t["p"] = act["p"]
+            walk.append(t)
+        act["tracks"] = walk
 
     out = []
     for sess in sorted(sessions, reverse=True):
@@ -478,6 +603,8 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
                            now, degraded)
     jobs = obsidianai_jobs(
         os.environ.get("OBSIDIANAI_DB", "/var/lib/obsidianai/assistant.db"), degraded)
+    whisper = whisper_job(
+        os.environ.get("WHISPER_STATE", "/var/lib/whisper/state/job.json"), now, degraded)
 
     try:
         repo_rows = json.loads(os.environ.get("RECORDING_REPOS") or "[]")
@@ -499,7 +626,7 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
                 base, r, token, cond, (prev or {}).get("repos", {}).get(label),
                 degraded)
 
-    snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now)
+    snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now, whisper)
     cond.save()
     snap["timing"] = {"requests": cond.fetched + cond.not_modified,
                       "fetched": cond.fetched, "not_modified": cond.not_modified}
@@ -511,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--env-file", metavar="PATH",
                     help="KEY=VALUE config (GITLAB_URL/RECORDING_REPOS/"
-                         "GL_TOKEN_CAMPAIGNS/SHARE_DIR/OBSIDIANAI_DB)")
+                         "GL_TOKEN_CAMPAIGNS/SHARE_DIR/OBSIDIANAI_DB/WHISPER_STATE)")
     ap.add_argument("--output", metavar="PATH",
                     help="write the snapshot to PATH atomically instead of stdout")
     ap.add_argument("--state-dir", metavar="DIR",

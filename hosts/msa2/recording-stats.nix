@@ -11,8 +11,10 @@
 # Sources: the share tree (/tank/recordings/craig — the exporter's output = the
 # ingest queue), the campaigns GitLab group (ONE `hub-recstats` group token,
 # read_api/Reporter, app/gitlab/README.md; push verified 403 at mint), the git-as-
-# queue dirs (recording-jobs/{pending,failed} on main) and obsidianai's queue db
-# read host-side read-only (/var/lib/obsidianai — the tts-lane-reporter precedent).
+# queue dirs (recording-jobs/{pending,failed} on main), obsidianai's queue db
+# read host-side read-only (/var/lib/obsidianai — the tts-lane-reporter precedent)
+# and whisper's running-job file (/var/lib/whisper/state — the same mold; it carries
+# how far into the CURRENT track the decode is, [[whisper-progress-marker]]).
 #
 # Read-only by construction: read_api cannot push, the db opens mode=ro, and the
 # snapshot carries session/act metadata only — never a token (pinned by a unit test).
@@ -52,6 +54,16 @@ in
       description = "obsidianai's job queue, read host-side read-only (ADR-0038 notes leg).";
     };
 
+    whisperState = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/whisper/state/job.json";
+      description = ''
+        whisper's running-job file (schema whisper-job/v1, written by the pod over its
+        bind mount — app/whisper/compose.yaml). Seconds of audio reached against the
+        track's duration; absent = the old track-grained fill.
+      '';
+    };
+
     repos = lib.mkOption {
       type = lib.types.listOf (lib.types.attrsOf lib.types.anything);
       default = [
@@ -79,6 +91,7 @@ in
       RECORDING_REPOS=${reposJson}
       SHARE_DIR=${cfg.shareDir}
       OBSIDIANAI_DB=${cfg.obsidianaiDb}
+      WHISPER_STATE=${cfg.whisperState}
       GL_TOKEN_CAMPAIGNS=${config.sops.placeholder."recstats_campaigns_token"}
     '';
 

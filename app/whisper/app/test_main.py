@@ -381,5 +381,156 @@ class TestQueueSerialization(unittest.TestCase):
         asyncio.run(scenario())
 
 
+# ---------------------------------------------------------------------------
+# Job progress ([[whisper-progress-marker]]): the running job's own facts on
+# /health and in the job file — seconds of audio reached against the duration.
+# ---------------------------------------------------------------------------
+
+class _FakeSeg:
+    def __init__(self, i, start, end):
+        self.id, self.start, self.end, self.text = i, start, end, f" seg {i}"
+        self.temperature = 0.0
+        self.avg_logprob, self.compression_ratio, self.no_speech_prob = -0.2, 1.1, 0.01
+        self.words = None
+
+
+class TestJobProgress(unittest.TestCase):
+    def setUp(self):
+        import asyncio
+        import app.main as m
+        self._m = m
+        self._saved = (m._model, m._do_transcribe, m._transcribe_lock, m._inflight,
+                       m._job, m._last, m.WHISPER_STATE_FILE, m._state_written_at)
+        m._transcribe_lock = asyncio.Lock()
+        m._inflight = 0
+        m._job = None
+        m._last = None
+        m.WHISPER_STATE_FILE = ""
+        m._state_written_at = 0.0
+
+    def tearDown(self):
+        m = self._m
+        (m._model, m._do_transcribe, m._transcribe_lock, m._inflight,
+         m._job, m._last, m.WHISPER_STATE_FILE, m._state_written_at) = self._saved
+
+    def test_real_loop_advances_the_job_per_segment(self):
+        """The REAL _do_transcribe: `info.duration` lands before the first segment,
+        `processed_s` follows each segment's end, `segments` is a plain count."""
+        m = self._m
+        seen = []
+
+        class FakeModel:
+            def transcribe(self, path, **kw):
+                def gen():
+                    for seg in (_FakeSeg(0, 0.0, 3.5), _FakeSeg(1, 3.5, 7.2)):
+                        seen.append((m._job["duration_s"], m._job["processed_s"],
+                                     m._job["segments"]))
+                        yield seg
+                return gen(), _FakeInfo(language="de", duration=12.5)
+
+        m._model = FakeModel()
+        m._job = {"file": "1-dan_0.flac", "size_b": 1, "started": 0, "queued_s": 0.0,
+                  "duration_s": None, "processed_s": 0.0, "segments": 0, "language": None}
+        segments, info = m._do_transcribe("/nonexistent", {}, False)
+        self.assertEqual(len(segments), 2)
+        # Before segment 1: duration known, nothing processed. Before segment 2: 3.5 s.
+        self.assertEqual(seen, [(12.5, 0.0, 0), (12.5, 3.5, 1)])
+        self.assertEqual(m._job["processed_s"], 7.2)
+        self.assertEqual(m._job["segments"], 2)
+        self.assertEqual(m._job["language"], "de")
+
+    def test_health_carries_job_then_last(self):
+        """Endpoint-level: /health shows the job mid-run with the caller's filename,
+        then `job: null` and a `last` with ok/elapsed once it returns."""
+        import asyncio
+        import httpx
+
+        m = self._m
+        started, release = threading.Event(), threading.Event()
+
+        def fake_do_transcribe(tmp_path, transcribe_kwargs, use_word_ts):
+            m._job["duration_s"] = 100.0
+            m._job["processed_s"] = 25.0
+            m._job["segments"] = 3
+            started.set()
+            release.wait(timeout=10)
+            return [], _FakeInfo()
+
+        m._model = object()
+        m._do_transcribe = fake_do_transcribe
+
+        async def scenario():
+            transport = httpx.ASGITransport(app=m.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://whisper") as c:
+                idle = (await c.get("/health")).json()
+                self.assertIsNone(idle["job"])
+                self.assertIsNone(idle["last"])
+
+                job = asyncio.create_task(c.post(
+                    "/v1/audio/transcriptions",
+                    files={"file": ("3-player6_0.flac", b"fLaCxxxx")}))
+                self.assertTrue(await asyncio.to_thread(started.wait, 10))
+                h = (await c.get("/health")).json()
+                self.assertTrue(h["busy"])
+                j = h["job"]
+                self.assertEqual(j["file"], "3-player6_0.flac")
+                self.assertEqual(j["size_b"], 8)
+                self.assertEqual((j["duration_s"], j["processed_s"], j["segments"]),
+                                 (100.0, 25.0, 3))
+                self.assertIsInstance(j["started"], int)
+
+                release.set()
+                r = await job
+                self.assertEqual(r.status_code, 200)
+                h = (await c.get("/health")).json()
+                self.assertIsNone(h["job"])
+                self.assertEqual(h["last"]["file"], "3-player6_0.flac")
+                self.assertTrue(h["last"]["ok"])
+                self.assertIn("elapsed_s", h["last"])
+                self.assertIn("finished", h["last"])
+
+        asyncio.run(scenario())
+
+    def test_failed_job_still_clears_and_marks_last_not_ok(self):
+        m = self._m
+        m._job = {"file": "x.wav", "processed_s": 0.0}
+        m._finish_job(False, 1.25)
+        self.assertIsNone(m._job)
+        self.assertFalse(m._last["ok"])
+        self.assertEqual(m._last["elapsed_s"], 1.2)
+
+    def test_job_file_is_atomic_throttled_and_idle_on_publish(self):
+        import os
+        import tempfile
+
+        m = self._m
+        with tempfile.TemporaryDirectory() as d:
+            m.WHISPER_STATE_FILE = os.path.join(d, "state", "job.json")
+            m._publish_state(force=True)
+            with open(m.WHISPER_STATE_FILE) as fh:
+                data = json.load(fh)
+            self.assertEqual(data["schema"], "whisper-job/v1")
+            self.assertIsNone(data["job"])
+            self.assertIsInstance(data["updated"], int)
+
+            m._job = {"file": "1-dan_0.flac", "processed_s": 3.5, "duration_s": 12.5}
+            m._publish_state()                     # throttled: too soon after the forced write
+            with open(m.WHISPER_STATE_FILE) as fh:
+                self.assertIsNone(json.load(fh)["job"])
+            m._state_written_at = 0.0
+            m._publish_state()                     # window open: the job lands
+            with open(m.WHISPER_STATE_FILE) as fh:
+                self.assertEqual(json.load(fh)["job"]["processed_s"], 3.5)
+            # tmp + rename: no stray temp files remain beside the state file.
+            self.assertEqual(sorted(os.listdir(os.path.dirname(m.WHISPER_STATE_FILE))),
+                             ["job.json"])
+
+    def test_unset_state_file_writes_nothing(self):
+        m = self._m
+        m.WHISPER_STATE_FILE = ""
+        m._job = {"file": "a"}
+        m._publish_state(force=True)               # must simply not raise
+
+
 if __name__ == "__main__":
     unittest.main()

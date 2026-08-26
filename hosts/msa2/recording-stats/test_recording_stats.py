@@ -70,6 +70,154 @@ class TestAssemble(unittest.TestCase):
         tr = rows[0]["acts"][2]
         self.assertEqual((tr["k"], tr["n"]), (4, 9))
 
+    # -- within-track progress from whisper's job file ([[whisper-progress-marker]])
+
+    TRACKS = ["1-dan_0.flac", "2-robin_0.flac", "3-player6_0.flac"]
+
+    def _live(self, sess="2026-08-11_abc", k=None, n=None, tracks=None):
+        p = {"ref": f"session/{sess}", "status": "running", "id": 1, "since": NOW - 300,
+             "tracks": self.TRACKS if tracks is None else tracks}
+        if k is not None:
+            p["k"], p["n"] = k, n
+        return p
+
+    def test_whisper_job_fills_within_the_running_track(self):
+        repos = {"meetings": {"pipelines": [self._live(k=1, n=3)], "pending": [],
+                              "failed": []}}
+        job = {"file": "2-robin_0.flac", "processed_s": 300.0, "duration_s": 1200.0,
+               "started": NOW - 400}
+        rows = rs.assemble([], repos, [], REPO_ROWS, NOW, job)
+        tr = rows[0]["acts"][2]
+        self.assertEqual((tr["k"], tr["n"], tr["p"]), (1, 3, 0.25))   # k stays an int
+        self.assertEqual(tr["cur"]["file"], "2-robin_0.flac")
+        self.assertEqual(tr["cur"]["since"], NOW - 400)
+        self.assertNotIn("tracks", rows[0])                            # internal only
+
+    def test_transcribe_act_walks_the_tracks_as_stations(self):
+        """One station per track, named by speaker: the first k done, the (k+1)th
+        lit with whisper's fraction when attributed, the rest waiting."""
+        repos = {"meetings": {"pipelines": [self._live(k=1, n=3)], "pending": [],
+                              "failed": []}}
+        job = {"file": "2-robin_0.flac", "processed_s": 300.0, "duration_s": 1200.0}
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW, job)[0]["acts"][2]
+        self.assertEqual([(t["name"], t["st"]) for t in tr["tracks"]],
+                         [("dan", "done"), ("robin", "on"), ("player6", "wait")])
+        self.assertEqual(tr["tracks"][1]["p"], 0.25)
+        self.assertNotIn("p", tr["tracks"][0])
+        # Unattributed (whisper busy with someone else's file): the lit station
+        # stays lit by POSITION and simply carries no fraction.
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW,
+                         {"file": "audio.wav", "processed_s": 1.0,
+                          "duration_s": 9.0})[0]["acts"][2]
+        self.assertEqual([t["st"] for t in tr["tracks"]], ["done", "on", "wait"])
+        self.assertNotIn("p", tr["tracks"][1])
+        # No checkpoint yet: the first track is the lit one. All checkpointed: none lit.
+        repos["meetings"]["pipelines"] = [self._live()]
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW)[0]["acts"][2]
+        self.assertEqual([t["st"] for t in tr["tracks"]], ["on", "wait", "wait"])
+        repos["meetings"]["pipelines"] = [self._live(k=3, n=3)]
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW)[0]["acts"][2]
+        self.assertEqual([t["st"] for t in tr["tracks"]], ["done", "done", "done"])
+
+    def test_speaker_parse_mirrors_dnd_worker(self):
+        for f, want in (("1-player1_0.flac", "player1"),
+                        ("4-player6_0.flac", "player6"),
+                        ("1-player3_0.flac", "player3"),
+                        ("1-player4_0.flac", "player4"),
+                        ("odd.wav", "odd")):
+            self.assertEqual(rs._speaker(f), want)
+
+    def test_whisper_job_gives_n_before_the_first_checkpoint(self):
+        """A single-track session never commits a checkpoint before it is done —
+        the case that used to pulse "progress unknown" for its whole runtime."""
+        repos = {"meetings": {"pipelines": [self._live(tracks=["1-dan_0.flac"])],
+                              "pending": [], "failed": []}}
+        job = {"file": "1-dan_0.flac", "processed_s": 600.0, "duration_s": 1200.0}
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW, job)[0]["acts"][2]
+        self.assertEqual((tr["k"], tr["n"], tr["p"]), (0, 1, 0.5))
+
+    def test_whisper_job_without_duration_yet_has_no_fraction(self):
+        repos = {"meetings": {"pipelines": [self._live(k=1, n=3)], "pending": [],
+                              "failed": []}}
+        job = {"file": "2-robin_0.flac", "processed_s": 0.0, "duration_s": None}
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW, job)[0]["acts"][2]
+        self.assertNotIn("p", tr)
+        self.assertEqual(tr["cur"]["file"], "2-robin_0.flac")
+
+    def test_whisper_job_ambiguous_across_sessions_is_not_attributed(self):
+        """Same player names recur across campaigns: two live sessions holding the
+        running filename means a guess, and a guess moves the wrong bar."""
+        repos = {"meetings": {"pipelines": [self._live("2026-08-11_abc", 1, 3)],
+                              "pending": [], "failed": []},
+                 "avernus": {"pipelines": [self._live("2026-08-12_def", 0, 3)],
+                             "pending": [], "failed": []}}
+        job = {"file": "2-robin_0.flac", "processed_s": 300.0, "duration_s": 1200.0}
+        rows = rs.assemble([], repos, [], REPO_ROWS, NOW, job)
+        for r in rows:
+            self.assertNotIn("p", r["acts"][2])
+            self.assertNotIn("cur", r["acts"][2])
+
+    def test_whisper_voice_message_never_matches_a_session(self):
+        repos = {"meetings": {"pipelines": [self._live(k=1, n=3)], "pending": [],
+                              "failed": []}}
+        job = {"file": "audio.wav", "processed_s": 3.0, "duration_s": 9.0}
+        tr = rs.assemble([], repos, [], REPO_ROWS, NOW, job)[0]["acts"][2]
+        self.assertEqual((tr["k"], tr["n"]), (1, 3))
+        self.assertNotIn("p", tr)
+
+    def test_whisper_job_file_absent_stale_or_idle(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "job.json")
+            deg: list[str] = []
+            self.assertIsNone(rs.whisper_job(path, NOW, deg))       # absent: silent
+            self.assertEqual(deg, [])
+            with open(path, "w") as fh:
+                json.dump({"schema": "whisper-job/v1", "updated": NOW - 5,
+                           "job": None, "last": {"file": "x"}}, fh)
+            self.assertIsNone(rs.whisper_job(path, NOW, deg))       # idle: silent
+            self.assertEqual(deg, [])
+            with open(path, "w") as fh:
+                json.dump({"schema": "whisper-job/v1", "updated": NOW - 5,
+                           "job": {"file": "1-dan_0.flac", "processed_s": 1.0,
+                                   "duration_s": 2.0}}, fh)
+            self.assertEqual(rs.whisper_job(path, NOW, deg)["file"], "1-dan_0.flac")
+            with open(path, "w") as fh:
+                json.dump({"schema": "whisper-job/v1",
+                           "updated": NOW - rs.WHISPER_STALE_S - 1,
+                           "job": {"file": "1-dan_0.flac"}}, fh)
+            self.assertIsNone(rs.whisper_job(path, NOW, deg))       # stale: a note, no job
+            self.assertTrue(any("stale" in n for n in deg))
+            with open(path, "w") as fh:
+                fh.write("{not json")
+            self.assertIsNone(rs.whisper_job(path, NOW, deg))
+            self.assertTrue(any("unparseable" in n for n in deg))
+
+    def test_collect_repo_lists_a_live_session_tracks(self):
+        """The tree read: audio blobs only, name-sorted (find_audio_tracks order),
+        raw.dat and the checkpoint dir excluded; k/n still from the commit title."""
+        def fake_get(url, headers, cond=None):
+            if "/pipelines?" in url:
+                return [{"ref": "session/2026-08-11_abc", "status": "running", "id": 7,
+                         "sha": "s", "web_url": "u", "created_at": "2026-08-11T10:00:00Z"}]
+            if "/repository/commits?" in url:
+                return [{"title": "transcribe(2026-08-11_abc): track 2-robin_0 [2/3]"}]
+            if "/repository/tree?" in url and "recordings" in url:
+                return [{"name": "raw.dat", "type": "blob"},
+                        {"name": "3-player6_0.flac", "type": "blob"},
+                        {"name": "1-dan_0.FLAC", "type": "blob"},
+                        {"name": "2-robin_0.flac", "type": "blob"},
+                        {"name": "notes.txt", "type": "blob"},
+                        {"name": "tracks", "type": "tree"}]
+            raise rs.SourceError("HTTP 404: none")
+        deg: list[str] = []
+        with mock.patch.object(rs, "_get_json", side_effect=fake_get):
+            out = rs.collect_repo("https://g", REPO_ROWS[1], "tok",
+                                  rs.Conditional(None), None, deg)
+        p = out["pipelines"][0]
+        self.assertEqual((p["k"], p["n"]), (2, 3))
+        self.assertEqual(p["tracks"], ["1-dan_0.FLAC", "2-robin_0.flac",
+                                       "3-player6_0.flac"])
+
     def test_pending_file_is_notes_wait_and_processing_wins(self):
         repos = {"meetings": {"pipelines": [], "failed": [],
                               "pending": ["2026-08-11_abc__meeting.json"]}}

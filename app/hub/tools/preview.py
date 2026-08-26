@@ -219,8 +219,22 @@ def scenario_recording(fx):
         {"session": "2026-08-11_x9KpQ2vRw4Ts", "channel": "Avernus Voice",
          "repo": "avernus", "acts": [
              {"name": "cook", "st": "done"}, {"name": "ingest", "st": "done"},
+             # 4 tracks done, the 5th 42 % decoded — whisper's own pointer rides the
+             # act as `p`/`cur` ([[whisper-progress-marker]]); the cell fills (k+p)/n.
              {"name": "transcribe", "st": "on", "since": _now() - 22 * 60,
-              "k": 4, "n": 9, "url": "https://g/x"},
+              "k": 4, "n": 9, "p": 0.42, "url": "https://g/x",
+              "cur": {"file": "5-player6_0.flac", "processed_s": 1512,
+                      "duration_s": 3600, "since": _now() - 6 * 60},
+              # ...and the job lane: one station per track, speakers as names.
+              "tracks": [
+                  {"name": n, "file": f, "st": "done"} for n, f in (
+                      ("player1", "1-player1_0.flac"), ("robin", "2-robin_0.flac"),
+                      ("player3", "3-player3_0.flac"), ("player4", "4-player4_0.flac"))
+              ] + [{"name": "player6", "file": "5-player6_0.flac",
+                    "st": "on", "p": 0.42}] + [
+                  {"name": n, "file": f, "st": "wait"} for n, f in (
+                      ("elly", "6-elly_0.flac"), ("marcus", "7-marcus_0.flac"),
+                      ("kai", "8-kai_0.flac"), ("dm", "9-dm_0.flac"))]},
              {"name": "notes", "st": "wait"}, {"name": "publish", "st": "wait"}]},
         {"session": "2026-08-11_7a9gUneDEWrT", "channel": "Trace",
          "repo": "meetings", "acts": [

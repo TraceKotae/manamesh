@@ -26,6 +26,36 @@ image ships.
 - A deploy (`compose down`) **aborts an in-flight job** — workers must treat a dropped
   connection as retryable.
 
+## Progress ([[whisper-progress-marker]])
+
+faster-whisper decodes segment by segment with audio timestamps, and `info.duration` is
+known before the first segment — so the running job's own pointer is free. It is
+published in two places, same block:
+
+- `GET /health` → `job` (null when idle) and `last` (the most recent finished job):
+
+      job:  {file, size_b, started, queued_s, duration_s, processed_s, segments, language}
+      last: {…the same, finished, elapsed_s, ok}
+
+  `processed_s / duration_s` is the honest fraction (`duration_s` is null for the
+  moment before `info` arrives). `segments` is a COUNT — there is no segment total, so
+  it is never a fraction. `file` is the caller's own filename: whisper knows nothing
+  about sessions or tracks; attribution is the consumer's job. `status`, `busy` and
+  `queue_depth` are unchanged (the Gatus probe reads `status` only).
+- The job file `/var/lib/whisper/state/job.json` on msa2 (`WHISPER_STATE_FILE`, schema
+  `whisper-job/v1`: `{schema, updated, job, last}`), rewritten atomically per segment
+  and throttled to one write per 2 s. This is what `hosts/msa2/recording-stats` reads —
+  host-side over the bind mount, the obsidianai/tts direct-read mold, so the msa2 host
+  needs no `srv_acc_whisper` grant. `updated` is the consumer's liveness clock: a file
+  that stops moving for 10 min mid-job means this process died (the clearing `finally`
+  never ran); startup republishes an idle state for exactly that case.
+
+Consumer today: recording-stats folds `processed_s / duration_s` into the session's
+transcribe act as `p`, and the wall fills `(tracks done + p) / tracks` — and draws the
+transcription as its own lane, one station per track, the lit one filling `p`. A
+single-track session — which never commits a checkpoint before it is done — moves for
+the first time.
+
 ## Model cache
 
 `/var/lib/whisper/model-cache` (msa2 NVMe, ADR-0014/0016 hot tier) → `/root/.cache/huggingface`.

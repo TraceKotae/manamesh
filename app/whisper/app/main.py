@@ -49,6 +49,15 @@ WHISPER_CPU_THREADS = int(os.getenv("WHISPER_CPU_THREADS", "0"))
 # high compression ratio or low log probability.
 DEFAULT_TEMPERATURE = "0.0,0.2,0.4,0.6,0.8,1.0"
 
+# Where the running job's progress is published as a FILE (schema whisper-job/v1);
+# empty = no file, /health only. The pod bind-mounts /var/lib/whisper/state so msa2's
+# recording-stats reads it host-side — the obsidianai/tts direct-read mold: no new
+# mesh grant, no API round-trip ([[whisper-progress-marker]]).
+WHISPER_STATE_FILE = os.getenv("WHISPER_STATE_FILE", "")
+# A segment costs up to a minute of CPU on large-v3 float32, but short ones can come
+# every second; writes are throttled to this so the file never becomes disk chatter.
+STATE_WRITE_MIN_S = 2.0
+
 # ---------------------------------------------------------------------------
 # Global model — loaded once at startup via lifespan
 # ---------------------------------------------------------------------------
@@ -63,6 +72,57 @@ _model_name = ""
 _transcribe_lock = asyncio.Lock()
 _transcribe_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="transcribe")
 _inflight = 0
+
+# The running job's own facts ([[whisper-progress-marker]]): set by the endpoint once
+# it holds the lock, advanced per segment by _do_transcribe on the executor thread,
+# cleared by _finish_job. Key updates on a dict are atomic under the GIL and /health
+# only ever copies it, so no lock. Exactly one job runs at a time, so "the job" needs
+# no id. `_last` is the most recent finished job — a consumer's honest rate estimate.
+_job: Optional[dict] = None
+_last: Optional[dict] = None
+_state_written_at = 0.0
+
+
+def _job_state() -> dict:
+    return {"schema": "whisper-job/v1", "updated": int(time.time()),
+            "job": dict(_job) if _job else None,
+            "last": dict(_last) if _last else None}
+
+
+def _publish_state(force: bool = False) -> None:
+    """Write the job file atomically (tmp + rename), throttled unless forced.
+
+    Best-effort by design: a full disk must never fail a transcription. Runs on
+    whichever thread advanced the job. `updated` is the consumer's liveness clock —
+    a file that stops moving mid-job means this process died (the finally that
+    clears it never ran), and startup republishes an idle state for that case.
+    """
+    global _state_written_at
+    if not WHISPER_STATE_FILE:
+        return
+    now = time.monotonic()
+    if not force and now - _state_written_at < STATE_WRITE_MIN_S:
+        return
+    _state_written_at = now
+    try:
+        d = os.path.dirname(WHISPER_STATE_FILE) or "."
+        os.makedirs(d, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".job-", dir=d)
+        with os.fdopen(fd, "w") as fh:
+            json.dump(_job_state(), fh)
+        os.replace(tmp, WHISPER_STATE_FILE)
+    except OSError as exc:
+        logger.warning("job state not written (%s)", exc)
+
+
+def _finish_job(ok: bool, elapsed: float) -> None:
+    """Retire the running job into `_last` and publish the idle state."""
+    global _job, _last
+    job, _job = _job, None
+    if job is not None:
+        _last = {**job, "finished": int(time.time()),
+                 "elapsed_s": round(elapsed, 1), "ok": ok}
+    _publish_state(force=True)
 
 
 @asynccontextmanager
@@ -85,6 +145,8 @@ async def lifespan(app: FastAPI):
 
     elapsed = time.monotonic() - t0
     logger.info("Model loaded in %.1fs", elapsed)
+    # Idle, published: clears a job file left behind by a process killed mid-job.
+    _publish_state(force=True)
     yield
     _model = None
     _transcribe_executor.shutdown(wait=False, cancel_futures=True)
@@ -212,6 +274,14 @@ def _do_transcribe(tmp_path: str, transcribe_kwargs: dict, use_word_ts: bool):
     on the event loop. Returns (segments, info)."""
     segments_gen, info = _model.transcribe(tmp_path, **transcribe_kwargs)
 
+    # `info` arrives BEFORE the first segment is decoded: the denominator is known
+    # from the start, and the progress file can say "0 of 3612 s" honestly.
+    if _job is not None:
+        dur = getattr(info, "duration", None)
+        _job["duration_s"] = round(float(dur), 2) if dur is not None else None
+        _job["language"] = getattr(info, "language", None)
+        _publish_state(force=True)
+
     segments = []
     for seg in segments_gen:
         seg_dict = {
@@ -230,6 +300,12 @@ def _do_transcribe(tmp_path: str, transcribe_kwargs: dict, use_word_ts: bool):
                 for w in seg.words
             ]
         segments.append(seg_dict)
+        # Seconds of AUDIO reached — the only honest numerator; `segments` is a
+        # count with no total and is never a fraction.
+        if _job is not None:
+            _job["processed_s"] = round(float(seg.end), 2)
+            _job["segments"] = len(segments)
+            _publish_state()
 
     return segments, info
 
@@ -248,6 +324,11 @@ async def health():
         "busy": busy,
         # Requests waiting behind the running one (the runner itself is `busy`).
         "queue_depth": max(0, _inflight - (1 if busy else 0)),
+        # The running job's own facts ([[whisper-progress-marker]]), null when idle:
+        # processed_s / duration_s is the fraction; the caller's filename is the
+        # identity (whisper never knows a session — the consumer attributes it).
+        "job": dict(_job) if _job else None,
+        "last": dict(_last) if _last else None,
     }
 
 
@@ -287,7 +368,7 @@ async def transcribe(
     hotwords: Optional[str] = Form(default=None),
     vad_parameters: Optional[str] = Form(default=None),
 ):
-    global _inflight
+    global _inflight, _job
 
     if _model is None:
         return JSONResponse({"error": "Model not loaded"}, status_code=503)
@@ -359,11 +440,20 @@ async def transcribe(
                 "yes" if hotwords else "no", waited,
             )
             t0 = time.monotonic()
+            _job = {"file": file.filename, "size_b": size, "started": int(time.time()),
+                    "queued_s": round(waited, 1), "duration_s": None,
+                    "processed_s": 0.0, "segments": 0, "language": None}
+            _publish_state(force=True)
 
             loop = asyncio.get_running_loop()
-            segments, info = await loop.run_in_executor(
-                _transcribe_executor, _do_transcribe, tmp_path, transcribe_kwargs, use_word_ts
-            )
+            ok = False
+            try:
+                segments, info = await loop.run_in_executor(
+                    _transcribe_executor, _do_transcribe, tmp_path, transcribe_kwargs, use_word_ts
+                )
+                ok = True
+            finally:
+                _finish_job(ok, time.monotonic() - t0)
 
             elapsed = time.monotonic() - t0
             logger.info(

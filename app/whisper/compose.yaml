@@ -49,6 +49,10 @@ services:
       WHISPER_COMPUTE_TYPE: float32
       # Matches cpuset below — ctranslate2 must not size itself for all 32 threads.
       WHISPER_CPU_THREADS: "8"
+      # The running job's progress file ([[whisper-progress-marker]]), read host-side
+      # by msa2's recording-stats over the bind mount below — the obsidianai/tts
+      # direct-read mold, so the msa2 HOST needs no srv_acc_whisper grant.
+      WHISPER_STATE_FILE: /var/lib/whisper-state/job.json
     # 8 PHYSICAL cores, explicitly pinned (msa2 SMT siblings are N/N+16, so 0-7 is one
     # thread on each of 8 distinct cores — verified via lscpu). GitLab/Nextcloud keep
     # the other 24 threads.
@@ -59,6 +63,9 @@ services:
       # Model cache on the NVMe hot tier (ADR-0014/0016) — NOT in the image; survives
       # deploys, reconstructible from HF (backup-exempt, see README).
       - /var/lib/whisper/model-cache:/root/.cache/huggingface
+      # Job progress (whisper-job/v1): one small JSON, rewritten atomically per
+      # segment (throttled); root-owned like the cache (hosts/msa2/services.nix tmpfiles).
+      - /var/lib/whisper/state:/var/lib/whisper-state
     restart: unless-stopped
     # No ports: — inbound is mesh-only via the shared netns (ADR-0016).
 

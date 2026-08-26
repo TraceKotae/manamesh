@@ -121,6 +121,9 @@
     # writes the cache itself, so root 0755 agrees with what the entrypoint produces.
     "d /var/lib/whisper 0755 root root -"
     "d /var/lib/whisper/model-cache 0755 root root -"
+    # whisper's running-job progress file, read host-side by recording-stats
+    # ([[whisper-progress-marker]]; the obsidianai-db direct-read mold).
+    "d /var/lib/whisper/state 0755 root root -"
     # craig (Phase 8): parent 0751 so postgres (999) and the exporter (33) traverse to
     # their own subdirs; PGDATA strict 0700/999 (official postgres image uid); exporter
     # state 0750/33. Parent-only beyond that — containers own their interiors (the
