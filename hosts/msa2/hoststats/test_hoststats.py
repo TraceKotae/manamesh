@@ -777,6 +777,34 @@ class TestObsidianaiJobs(unittest.TestCase):
             self.assertEqual(w["job"]["claimed_by"], "obsidianai")
             self.assertEqual(deg, [])
 
+    def test_after_whisper_returns_the_act_reads_full_during_cleanup(self):
+        """Whisper done, handler still on its tail: `last` names this message's upload
+        and finished inside the act's window -> k == n and post=cleanup; a `last`
+        from BEFORE this act (an older message) fills nothing."""
+        with tempfile.TemporaryDirectory() as tmp:
+            db = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+            ])
+            from datetime import datetime, timezone
+            since = int(datetime(2026, 8, 12, 10, 0, 1, tzinfo=timezone.utc).timestamp())
+            path = os.path.join(tmp, "job.json")
+            for fin, want in ((since + 40, True), (since - 5, False)):
+                with open(path, "w") as fh:
+                    json.dump({"schema": "whisper-job/v1", "updated": int(time.time()),
+                               "job": None,
+                               "last": {"file": "audio.wav", "duration_s": 106.5,
+                                        "processed_s": 106.0, "finished": fin, "ok": True}},
+                              fh)
+                with mock.patch.object(hs, "OBSIDIANAI_DB", db), \
+                     mock.patch.object(hs, "WHISPER_STATE", path):
+                    w = hs.whisper_job([])
+                    act = hs.obsidianai_jobs([], w)["jobs"][0]["acts"][0]
+                if want:
+                    self.assertEqual((act["k"], act["n"], act["post"]), (106.5, 106.5, "cleanup"))
+                else:
+                    self.assertNotIn("k", act)
+
     def test_whisper_job_not_a_voice_upload_or_ambiguous_is_not_claimed(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = self._db(tmp, [
@@ -801,6 +829,43 @@ class TestObsidianaiJobs(unittest.TestCase):
                 out = hs.obsidianai_jobs([], w)
             self.assertNotIn("k", out["jobs"][0]["acts"][0])
             self.assertIsNone(w["job"]["claimed_by"])
+
+    def test_recording_session_claims_its_track_and_leaves_others(self):
+        """[[whisper-progress-any-caller]]: the session whose `cur.file` is whisper's
+        file claims the job; a voice upload or a different file is left unclaimed."""
+        recs = {"sessions": [{"session": "s", "acts": [
+            {"name": "cook", "st": "done"},
+            {"name": "transcribe", "st": "on", "cur": {"file": "1-dan_0.flac"}}]}]}
+        w = {"job": {"file": "1-dan_0.flac", "claimed_by": None}, "last": None}
+        hs.claim_by_recordings(w, recs)
+        self.assertEqual(w["job"]["claimed_by"], "recordings")
+        w = {"job": {"file": "audio.wav", "claimed_by": None}, "last": None}
+        hs.claim_by_recordings(w, recs)
+        self.assertIsNone(w["job"]["claimed_by"])
+        hs.claim_by_recordings(None, recs)                       # idle: no-op
+        hs.claim_by_recordings(w, None)                          # no relay: no-op
+
+    def test_snapshot_survives_a_whisper_job_beside_a_session(self):
+        """The regression that shipped 2026-08-26: snapshot() must not die in cpu_pct
+        when whisper has a job AND a recording session is on the feed (the inlined
+        claim loop's `a` shadowed the CPU sample). Drives the REAL snapshot() with
+        the two inputs faked at their file boundaries."""
+        with tempfile.TemporaryDirectory() as tmp:
+            wpath = self._whisper_file(tmp, {"file": "1-dan_0.flac", "processed_s": 3.0,
+                                             "duration_s": 9.0, "started": 1})
+            rpath = os.path.join(tmp, "recording-stats.json")
+            with open(rpath, "w") as fh:
+                json.dump({"schema": "recording-stats/v1", "degraded": [],
+                           "sessions": [{"session": "s", "channel": "c", "repo": "r",
+                                         "acts": [{"name": "transcribe", "st": "on",
+                                                   "cur": {"file": "1-dan_0.flac"}}]}]},
+                          fh)
+            with mock.patch.object(hs, "WHISPER_STATE", wpath), \
+                 mock.patch.object(hs, "RECORDING_STATS", rpath), \
+                 mock.patch.object(hs, "OBSIDIANAI_DB", os.path.join(tmp, "none.db")):
+                snap = hs.snapshot(os.path.join(tmp, "latest.json"))
+            self.assertIsInstance(snap["cpu_pct"], float)
+            self.assertEqual(snap["whisper"]["job"]["claimed_by"], "recordings")
 
     def test_whisper_job_absent_idle_and_stale(self):
         with tempfile.TemporaryDirectory() as tmp:

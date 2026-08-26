@@ -614,6 +614,27 @@ def whisper_job(degraded: list[str]) -> dict | None:
     return {"job": job, "last": last}
 
 
+def claim_by_recordings(whisper: dict | None, recordings: dict | None) -> None:
+    """Stamp whisper's job `claimed_by = "recordings"` when a live session's transcribe
+    act names that file as the track it is decoding (recording-stats' own attribution,
+    relayed as `cur`). Its own function ON PURPOSE: the first cut inlined this loop in
+    snapshot() as `for a in acts`, and Python's loop variable leaked over the CPU sample
+    `a` taken at the top of snapshot() — every tick with a whisper job AND a session on
+    the feed died in cpu_pct with `KeyError: 0`, and the hub served a stale snapshot
+    for exactly the seconds the wall was meant to show (measured 2026-08-26 21:59Z,
+    six ticks). A scope of its own makes that class impossible here.
+    """
+    job = (whisper or {}).get("job")
+    if not job or job.get("claimed_by") is not None:
+        return
+    for session in (recordings or {}).get("sessions") or []:
+        for act in session.get("acts") or []:
+            if act.get("name") == "transcribe" and act.get("st") == "on" \
+                    and (act.get("cur") or {}).get("file") == job.get("file"):
+                job["claimed_by"] = "recordings"
+                return
+
+
 def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | None:
     """obsidianai's open message jobs as pre-walked stage rows, plus lane depth.
 
@@ -743,14 +764,28 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | 
     # it does) or a different filename: no fill, no guess. The act's `k`/`n` are
     # seconds — counted work with a real denominator, the contract's shape.
     job = (whisper or {}).get("job")
+    lit = [a for row in out["jobs"] for a in row["acts"]
+           if a["name"] == "transcribe" and a["st"] == "on"]
     if job and job.get("file") == "audio.wav" and job.get("claimed_by") is None:
-        lit = [a for row in out["jobs"] for a in row["acts"]
-               if a["name"] == "transcribe" and a["st"] == "on"]
         dur = job.get("duration_s")
         if len(lit) == 1 and isinstance(dur, (int, float)) and dur > 0:
             lit[0]["k"] = float(job.get("processed_s") or 0)
             lit[0]["n"] = float(dur)
             job["claimed_by"] = "obsidianai"
+    # After whisper returns, the act stays `on` for the handler's own tail — Haiku
+    # cleanup, room creation — with no whisper job to fill from, and the cell fell
+    # back to pulsing (Daniel, 2026-08-26: "switched to a spinner mid-transcription").
+    # The audio IS fully decoded by then: whisper's `last` names this message's upload
+    # and finished inside this act's window, so the bar reads FULL and the note says
+    # what is left. The one-at-a-time invariant makes "inside the window" exact.
+    last = (whisper or {}).get("last")
+    if last and last.get("file") == "audio.wav" and last.get("ok") and len(lit) == 1 \
+            and "k" not in lit[0]:
+        dur, fin, since = last.get("duration_s"), last.get("finished"), lit[0].get("since")
+        if isinstance(dur, (int, float)) and dur > 0 and isinstance(fin, int) \
+                and isinstance(since, int) and fin >= since:
+            lit[0]["k"] = lit[0]["n"] = float(dur)
+            lit[0]["post"] = "cleanup"
     # The gate verdict rides along only while FRESH (the worker rewrites it at
     # least per minute while claude-lane work is pending — the one time it
     # matters). A stale file is an idle queue's residue, not a gate state.
@@ -1210,12 +1245,7 @@ def snapshot(output: str | None = None) -> dict:
     # (obsidianai below; a recording session via recording-stats' own `cur`).
     whisper = whisper_job(degraded)
     recordings = recording_stats(degraded)
-    if whisper and whisper.get("job") and whisper["job"].get("claimed_by") is None:
-        for s in (recordings or {}).get("sessions") or []:
-            for a in s.get("acts") or []:
-                if a.get("name") == "transcribe" and a.get("st") == "on" \
-                        and (a.get("cur") or {}).get("file") == whisper["job"].get("file"):
-                    whisper["job"]["claimed_by"] = "recordings"
+    claim_by_recordings(whisper, recordings)
 
     # `containers` (collect_containers) is deliberately NOT collected — see the
     # module docstring. Nothing re-injects an empty section: a key the wall could

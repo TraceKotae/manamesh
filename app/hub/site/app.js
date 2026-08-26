@@ -1602,8 +1602,11 @@ function forgeModel(d, mem) {
     if (cur?.st === "on") {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
       // A transcribe with whisper's own pointer ([[whisper-progress-any-caller]]):
-      // seconds of the message decoded against its length — k/n in seconds.
-      if (cur.k != null && cur.n > 0) bits.push(`${fmtDur(cur.k)} of ${fmtDur(cur.n)}`);
+      // seconds of the message decoded against its length — k/n in seconds. Once
+      // whisper has returned, the handler's tail (Haiku cleanup, the room) keeps
+      // the act `on`: the bar stays FULL and the note says what is left.
+      if (cur.post === "cleanup") bits.push("transcribed · cleaning up");
+      else if (cur.k != null && cur.n > 0) bits.push(`${fmtDur(cur.k)} of ${fmtDur(cur.n)}`);
     } else if (cur?.st === "wait") {
       bits.push(`queued${cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""}`);
       if (j.lane === "claude") bits.push(...gateNote(d.obsidianai?.gate, now));
