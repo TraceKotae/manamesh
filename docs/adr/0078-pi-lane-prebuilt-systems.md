@@ -280,8 +280,29 @@ forgepi carry a byte-identical copy, the per-box job unit set beside the unit vi
   next — that boots what was switched to, exactly once.
 - **Two Pi classes, said plainly.** The three Pi 5s boot firmware-direct on the vendor
   kernel and take this module. watchpi boots through U-Boot on a *mainline* kernel,
-  which has no reboot-flag notifier: the firmware flag cannot be set from it, and its
-  fallback is U-Boot's bootcount — a separate rung, not this one.
+  which has no reboot-flag notifier (and the Pi 3 firmware exposes no tryboot/count at
+  all — `/proc/device-tree/chosen/bootloader/` is empty, measured 2026-08-26), so the
+  one-shot property is rebuilt in the loader — the watchpi paragraph below.
+- **watchpi (2026-08-26, [[watchpi-bootcount]]): the same shape over U-Boot.** The loader
+  on FIRMWARE is the watchpi repo's own build of the pin's `ubootRaspberryPi3_64bit`
+  (buildpi's native build reproduces Hydra's bit-for-bit, measured) plus two Kconfig
+  lines: `CMD_SYSBOOT` and `BOOTCOMMAND="if fatsize mmc 0:1 tryboot; then fatrm mmc 0:1
+  tryboot; sysboot mmc 0:3 ext2 ${pxefile_addr_r} /extlinux/trial.conf; fi; bootflow
+  scan"` — the flag is a *file* the loader deletes before the trial boots (no U-Boot
+  env: a missing or corrupt `uboot.env` is still this compiled default), and the trial
+  goes through the stock extlinux parser. `extlinux.conf`'s DEFAULT is the committed
+  generation (the stock builder handed `-c /run/booted-system` through `populateCmd`),
+  `trial.conf` carries only the new generation's entry with `tryboot=1` appended (so
+  `/proc/cmdline` is the loader's own word, and a trial that fails to load falls
+  through `sysboot` into `bootflow scan` — pxe_utils would otherwise try the file's
+  other labels), `uboot-sync` keeps the binary on the card equal to the closure's
+  (`.prev` kept). Health adds gatus and pihealth-server. Proven in QEMU raspi3b before
+  it touched the card (flag consumed, trial booted once with `tryboot=1`, second boot
+  skipped it), then drilled on the box. One refinement the Pi 5 module lacks: a switch
+  DURING an uncommitted trial boot keeps DEFAULT on the committed generation instead of
+  promoting the booted one ([[tryboot-switch-promotes-untried]]). Not bought: a hang
+  inside U-Boot itself (no loader watchdog in this build) — SD card in a reader,
+  `config.txt` → `u-boot-rpi3.bin.prev`.
 - **Not bought:** a kernel that hangs before PID 1 (the firmware has no boot watchdog)
   and an image the firmware cannot load (that falls through `BOOT_ORDER`, and on
   wallpi nothing is behind the NVMe). Those stay house calls; every other failure

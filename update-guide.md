@@ -94,8 +94,14 @@ by itself when not (revert unit, `panic=10`, hardware watchdog). That is the spe
 the reboot round will use; a hand reboot after a kernel-moving press uses it too.
 Drilled on wallpi (D1 commit, D2 panic → reset → committed, D3 unhealthy → 10-min
 revert → committed); buildpi/forgepi carry a byte-identical copy of the module, no
-drill. watchpi (U-Boot + mainline kernel) cannot set the firmware flag and gets its
-own rung ([[boot-counting]]).
+drill. **watchpi has the same net since 2026-08-26 ([[watchpi-bootcount]])**, rebuilt
+in U-Boot because the mainline kernel cannot set the firmware flag: the loader on
+FIRMWARE is the watchpi repo's own U-Boot build (`sysboot` + a one-shot bootcmd, kept
+in sync by `uboot-sync`), `extlinux.conf`'s DEFAULT is the committed generation, a
+switch writes `trial.conf`, and `reboot-tryboot` plants a flag *file* U-Boot deletes
+before booting the trial once. Same spelling, same `pihealth` fields, same health
+vocabulary (sshd, netbird, gatus, pihealth-server). All four Pis: a plain reboot boots
+the committed generation.
 
 ## The Pi lane — buildpi builds, the boxes download (ADR-0078, live estate-wide since 2026-08-22)
 
