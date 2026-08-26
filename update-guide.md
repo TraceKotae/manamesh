@@ -69,8 +69,12 @@ its stage (`gated` → `merged` → `waiting-builder` → `building` → `built`
 `downloading` → `landed`, or `dark` / `failed`) and per-stage stamps — relayed to the
 hub as `/api/host.update_press.pi_round`. The bound is `PI_ROUND_MAX_S` (2 h); the
 drill seams are `PRESS_DRILL=pi-merge-reject` and a short `PI_ROUND_MAX_S`, armed as a
-runtime drop-in on `manamesh-update-pi-round`. A press refuses to start while the
-resume tail or the Pi round is still active (one change in flight).
+runtime drop-in on `manamesh-update-pi-round` — **after msa2 is back from its 5.8 reboot
+and before `6-done`** (a runtime drop-in lives in `/run` and dies with that reboot;
+`/etc/systemd/system` on a NixOS box is a store symlink, so there is no persistent
+variant), i.e. during `6-pods`/`6-gatus`, never `6-finalize` (a switch runs there, and a
+login then is the status-4 race). A press refuses to start while the resume tail or the
+Pi round is still active (one change in flight).
 
 ## Kernels — nobody bumps them by hand (Daniel, 2026-08-22)
 
