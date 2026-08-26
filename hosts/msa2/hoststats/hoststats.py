@@ -123,6 +123,15 @@ OBSIDIANAI_DB = "/var/lib/obsidianai/assistant.db"
 # included). Written only while claude-lane work is pending, so staleness means
 # "no verdict", never "not gated".
 OBSIDIANAI_GATE = "/var/lib/obsidianai/usage-gate.json"
+# whisper's running-job file (app/whisper/app/main.py, schema whisper-job/v1), written
+# by the pod over its bind mount — the same direct-read mold as the db above
+# ([[whisper-progress-any-caller]]). Read ONCE per tick: obsidianai's voice lane fills
+# from it, recording-stats does its own attribution, and a job nobody claims still
+# reaches the wall as `whisper.job` so it can draw a lane of its own.
+WHISPER_STATE = "/var/lib/whisper/state/job.json"
+# A job file that stops moving for this long belongs to a whisper that died mid-job
+# (its clearing `finally` never ran) — the relay's own 600 s stale rule.
+WHISPER_STALE_S = 600
 
 # WAN latency + jitter (hosts/msa2/netlat.nix, ~1 min while the home screen is up).
 # Relayed rather than given a route: eight numbers belong beside the vitals at the same
@@ -569,7 +578,43 @@ def _oai_handoff(con, first_of, chained, gapped) -> dict:
     return out
 
 
-def obsidianai_jobs(degraded: list[str]) -> dict | None:
+def whisper_job(degraded: list[str]) -> dict | None:
+    """whisper's own pointer for the ONE transcription it is decoding: `{job, last}`.
+
+    `job` is `{file, size_b, started, queued_s, duration_s, processed_s, segments,
+    language}` or null when idle; `processed_s / duration_s` is the honest fraction
+    (the file's seconds decoded against its length), `segments` a count with no total.
+    `file` is the CALLER's filename — whisper knows nothing about sessions or messages,
+    so who owns the job is decided here (obsidianai) and in recording-stats (sessions),
+    and recorded on the job as `claimed_by` so the wall draws it exactly once.
+
+    Absent = whisper not deployed with the file, or never started: silent (the
+    kestra_jobs contract). Stale = whisper died mid-job: a note, and the job dropped —
+    a probe that could not look learned nothing, never a fill.
+    """
+    try:
+        with open(WHISPER_STATE) as fh:
+            data = json.load(fh)
+    except OSError:
+        return None
+    except ValueError:
+        degraded.append("whisper job file unparseable")
+        return None
+    if not isinstance(data, dict):
+        return None
+    job = data.get("job") if isinstance(data.get("job"), dict) else None
+    if job is not None:
+        updated = data.get("updated")
+        if not isinstance(updated, int) or time.time() - updated > WHISPER_STALE_S:
+            degraded.append("whisper job state stale (whisper died mid-job?)")
+            job = None
+        else:
+            job = {**job, "claimed_by": None}
+    last = data.get("last") if isinstance(data.get("last"), dict) else None
+    return {"job": job, "last": last}
+
+
+def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | None:
     """obsidianai's open message jobs as pre-walked stage rows, plus lane depth.
 
     [[obsidianai-wall-card]] (Daniel: the bots "can have a differing amount of
@@ -689,6 +734,23 @@ def obsidianai_jobs(degraded: list[str]) -> dict | None:
     rows.sort(key=lambda r: r[0] or 0)
 
     out = {"jobs": [row for _, row in rows], "queue": queue}
+
+    # Within-message progress ([[whisper-progress-any-caller]], Daniel: "transcription
+    # of ANY kind in whisper -> show progress"). obsidianai always uploads as
+    # `audio.wav` (src/worker/handlers/transcribe.py) and runs one transcribe job at a
+    # time, so the rule is exact: whisper's job is `audio.wav` AND exactly one
+    # transcribe act here is `on`. Two on (impossible today, but a rule must say what
+    # it does) or a different filename: no fill, no guess. The act's `k`/`n` are
+    # seconds — counted work with a real denominator, the contract's shape.
+    job = (whisper or {}).get("job")
+    if job and job.get("file") == "audio.wav" and job.get("claimed_by") is None:
+        lit = [a for row in out["jobs"] for a in row["acts"]
+               if a["name"] == "transcribe" and a["st"] == "on"]
+        dur = job.get("duration_s")
+        if len(lit) == 1 and isinstance(dur, (int, float)) and dur > 0:
+            lit[0]["k"] = float(job.get("processed_s") or 0)
+            lit[0]["n"] = float(dur)
+            job["claimed_by"] = "obsidianai"
     # The gate verdict rides along only while FRESH (the worker rewrites it at
     # least per minute while claude-lane work is pending — the one time it
     # matters). A stale file is an idle queue's residue, not a gate state.
@@ -1144,6 +1206,16 @@ def snapshot(output: str | None = None) -> dict:
         degraded.append("omada latest.json missing")
 
     heavy = heavy_lane(read_prev(output), degraded)
+    # whisper's job, read once; claims are recorded on it by the lanes that own it
+    # (obsidianai below; a recording session via recording-stats' own `cur`).
+    whisper = whisper_job(degraded)
+    recordings = recording_stats(degraded)
+    if whisper and whisper.get("job") and whisper["job"].get("claimed_by") is None:
+        for s in (recordings or {}).get("sessions") or []:
+            for a in s.get("acts") or []:
+                if a.get("name") == "transcribe" and a.get("st") == "on" \
+                        and (a.get("cur") or {}).get("file") == whisper["job"].get("file"):
+                    whisper["job"]["claimed_by"] = "recordings"
 
     # `containers` (collect_containers) is deliberately NOT collected — see the
     # module docstring. Nothing re-injects an empty section: a key the wall could
@@ -1164,8 +1236,9 @@ def snapshot(output: str | None = None) -> dict:
         "gc": gc_block(degraded, heavy.get("nas_pool"), heavy.get("kopia_box")),
         "kestra_jobs": kestra_jobs(degraded),
         "ci": ci_stats(degraded),
-        "recordings": recording_stats(degraded),
-        "obsidianai": obsidianai_jobs(degraded),
+        "recordings": recordings,
+        "obsidianai": obsidianai_jobs(degraded, whisper),
+        "whisper": whisper,
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
         "update_press": update_press_state(),

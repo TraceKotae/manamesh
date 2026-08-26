@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -746,6 +747,77 @@ class TestObsidianaiJobs(unittest.TestCase):
             self.assertEqual([(a["name"], a["st"]) for a in text["acts"]],
                              [("reply", "on")])
             self.assertEqual(text["vault"], "avernus")
+
+    def _whisper_file(self, tmp, job, updated=None):
+        path = os.path.join(tmp, "job.json")
+        with open(path, "w") as fh:
+            json.dump({"schema": "whisper-job/v1",
+                       "updated": int(time.time()) if updated is None else updated,
+                       "job": job, "last": None}, fh)
+        return path
+
+    def test_whisper_job_fills_the_one_running_voice_transcribe(self):
+        """[[whisper-progress-any-caller]]: audio.wav + exactly one transcribe on ->
+        k/n in seconds on that act, and the job marked claimed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            db = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+            ])
+            wpath = self._whisper_file(tmp, {"file": "audio.wav", "processed_s": 10.5,
+                                             "duration_s": 42.0, "started": 1})
+            deg = []
+            with mock.patch.object(hs, "OBSIDIANAI_DB", db), \
+                 mock.patch.object(hs, "WHISPER_STATE", wpath):
+                w = hs.whisper_job(deg)
+                out = hs.obsidianai_jobs(deg, w)
+            act = out["jobs"][0]["acts"][0]
+            self.assertEqual((act["name"], act["st"], act["k"], act["n"]),
+                             ("transcribe", "on", 10.5, 42.0))
+            self.assertEqual(w["job"]["claimed_by"], "obsidianai")
+            self.assertEqual(deg, [])
+
+    def test_whisper_job_not_a_voice_upload_or_ambiguous_is_not_claimed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = self._db(tmp, [
+                ("j1", "c1", "m1", "transcribe", "processing",
+                 "2026-08-12T10:00:00+00:00", "2026-08-12T10:00:01+00:00", "daily"),
+            ])
+            # A Craig track name: a recording session's job, never a voice message.
+            wpath = self._whisper_file(tmp, {"file": "1-dan_0.flac", "processed_s": 5.0,
+                                             "duration_s": 180.0})
+            with mock.patch.object(hs, "OBSIDIANAI_DB", db), \
+                 mock.patch.object(hs, "WHISPER_STATE", wpath):
+                w = hs.whisper_job([])
+                out = hs.obsidianai_jobs([], w)
+            self.assertNotIn("k", out["jobs"][0]["acts"][0])
+            self.assertIsNone(w["job"]["claimed_by"])
+            # No duration yet (the moment before `info` arrives): no fraction, no claim.
+            wpath = self._whisper_file(tmp, {"file": "audio.wav", "processed_s": 0.0,
+                                             "duration_s": None})
+            with mock.patch.object(hs, "OBSIDIANAI_DB", db), \
+                 mock.patch.object(hs, "WHISPER_STATE", wpath):
+                w = hs.whisper_job([])
+                out = hs.obsidianai_jobs([], w)
+            self.assertNotIn("k", out["jobs"][0]["acts"][0])
+            self.assertIsNone(w["job"]["claimed_by"])
+
+    def test_whisper_job_absent_idle_and_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            deg = []
+            with mock.patch.object(hs, "WHISPER_STATE", os.path.join(tmp, "none.json")):
+                self.assertIsNone(hs.whisper_job(deg))          # not deployed: silent
+            self.assertEqual(deg, [])
+            wpath = self._whisper_file(tmp, None)
+            with mock.patch.object(hs, "WHISPER_STATE", wpath):
+                self.assertEqual(hs.whisper_job(deg), {"job": None, "last": None})
+            wpath = self._whisper_file(tmp, {"file": "audio.wav", "processed_s": 1.0,
+                                             "duration_s": 2.0},
+                                       updated=int(time.time()) - hs.WHISPER_STALE_S - 1)
+            with mock.patch.object(hs, "WHISPER_STATE", wpath):
+                w = hs.whisper_job(deg)
+            self.assertIsNone(w["job"])                         # stale: dropped
+            self.assertTrue(any("stale" in n for n in deg))     # ...and said
 
     def test_running_transcribe_shows_reply_waiting(self):
         with tempfile.TemporaryDirectory() as tmp:

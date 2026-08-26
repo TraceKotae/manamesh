@@ -291,7 +291,8 @@ def scenario_bots(fx):
                  "fail_open": False, "u5h": 88.0, "u7d": 41.0},
         "jobs": [
         {"key": "conv-a:msg-1", "kind": "voice", "vault": "daily", "room": None, "lane": "transcribe", "acts": [
-            {"name": "transcribe", "st": "on", "since": _now() - 24},
+            # whisper's pointer rides the act as k/n SECONDS ([[whisper-progress-any-caller]])
+            {"name": "transcribe", "st": "on", "since": _now() - 24, "k": 12.4, "n": 31.4},
             {"name": "reply", "st": "wait"}]},
         {"key": "conv-b:msg-2", "kind": "voice", "vault": "avernus", "room": "Avernus session planning", "lane": "claude", "acts": [
             {"name": "transcribe", "st": "done"},
@@ -784,7 +785,26 @@ def scenario_reel(fx):
     return fx
 
 
+def scenario_whisperjob(fx):
+    """[[whisper-progress-any-caller]]: a transcription NOBODY claims — no recording
+    session owns the filename, no voice message is open — draws its own one-station
+    lane from whisper's job alone, and a claimed one draws nowhere twice."""
+    host = fx["host"]
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["recordings"] = {"sessions": []}
+    host["obsidianai"] = {"jobs": [], "queue": {"claude": 0, "transcribe": 0}}
+    host["whisper"] = {"job": {"file": "interview-2026-08-26.flac", "size_b": 40_000_000,
+                               "started": _now() - 140, "queued_s": 0.0,
+                               "duration_s": 1260.0, "processed_s": 410.5, "segments": 61,
+                               "language": "de", "claimed_by": None},
+                       "last": None}
+    _pull_timer(host)
+    return fx
+
+
 SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
+             "whisperjob": scenario_whisperjob,
              "reel": scenario_reel, "press": scenario_press,
              "pressstale": scenario_pressstale,
              "renderfault": scenario_renderfault,

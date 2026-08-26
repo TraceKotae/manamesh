@@ -1601,6 +1601,9 @@ function forgeModel(d, mem) {
     const bits = [j.kind];
     if (cur?.st === "on") {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
+      // A transcribe with whisper's own pointer ([[whisper-progress-any-caller]]):
+      // seconds of the message decoded against its length — k/n in seconds.
+      if (cur.k != null && cur.n > 0) bits.push(`${fmtDur(cur.k)} of ${fmtDur(cur.n)}`);
     } else if (cur?.st === "wait") {
       bits.push(`queued${cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""}`);
       if (j.lane === "claude") bits.push(...gateNote(d.obsidianai?.gate, now));
@@ -1615,8 +1618,33 @@ function forgeModel(d, mem) {
     strips.push({ key: `oai-${j.key}`, host: "msa2",
       cls: cur?.st === "wait" ? (walkedOai ? "parked" : "queued") : "",
       label: `oai · ${who.slice(0, 26)}`,
-      cells: (j.acts ?? []).map((a) => ({ name: a.name, st: a.st })),
+      // Still no fills for the Claude stages (no denominator exists) — but a
+      // transcribe act now carries k/n when whisper reported the message
+      // ([[whisper-progress-any-caller]]), and that is counted work: it fills.
+      cells: (j.acts ?? []).map((a) => {
+        const c = { name: a.name, st: a.st };
+        if (a.st === "on" && a.k != null && a.n > 0) c.fill = Math.min(100, (a.k / a.n) * 100);
+        return c;
+      }),
       note: bits.join(" · ") });
+  }
+
+  // -- a whisper job NOBODY claims ([[whisper-progress-any-caller]], Daniel:
+  // "transcription of ANY kind in whisper -> show progress"): a recording session
+  // claims its track (recording-stats), obsidianai its voice message (hoststats), and
+  // hoststats stamps `claimed_by` so those draw exactly once. Anything else — a
+  // hand-submitted file, a client not yet taught to the wall — still deserves a lane:
+  // one station, whisper's own fraction. The key is the WORK (file + start), so a
+  // second job with the same filename is a new lane, not a reused one.
+  const wj = d.whisper?.job;
+  if (wj && !wj.claimed_by) {
+    const c = { name: "transcribe", st: "on" };
+    const known = wj.duration_s > 0;
+    if (known) c.fill = Math.min(100, ((wj.processed_s ?? 0) / wj.duration_s) * 100);
+    strips.push({ key: `whisper-${wj.file}-${wj.started ?? 0}`, host: "msa2",
+      label: `whisper · ${String(wj.file ?? "?").slice(0, 26)}`, cells: [c],
+      note: known ? `${fmtDur(wj.processed_s ?? 0)} of ${fmtDur(wj.duration_s)}`
+        : `transcribing${wj.started != null ? ` ${fmtDur(now - wj.started)}` : ""}` });
   }
 
   // -- the landing strip: gate ✓ · estate · soak — the delivery tail of the

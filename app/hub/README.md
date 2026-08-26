@@ -552,7 +552,11 @@ attributes that job to the one live session owning the filename and ships it as 
 act's `p`, and the cell fills `(k + p) / n` — [[whisper-progress-marker]]. Still no
 invented denominator: `p` absent is the old per-track lurch, never a guess. The same
 act also spawns a second strip, `whisper · <channel>`, one station per TRACK named by
-speaker — Daniel's call: the job with its checkpoints, not one bar reading 5/7.)
+speaker — Daniel's call: the job with its checkpoints, not one bar reading 5/7. And the
+rule is general — *"transcription of ANY kind in whisper → show progress"*: hoststats
+reads whisper's job file once, obsidianai's voice message fills its transcribe act
+from it (`k/n` in seconds), and a job nobody claims draws its own one-station
+`whisper · <file>` lane. `whisper.job.claimed_by` says who owns it, so it draws once.)
 
 Until 2026-08-23 both re-anchored only within `CATCHUP_MAX` (9 points) and hard-set
 anything larger with `transition: none`. A whisper job reports in chunks far bigger than
