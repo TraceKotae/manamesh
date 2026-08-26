@@ -441,11 +441,24 @@ function collapsed() {
 function nodes() {
   const lanes = [...document.querySelectorAll(".wrow .wtrack")]
     .filter((t) => t.querySelector(".cistage")).map((t) => walk(t, ".cistage"));
+  // Per ROW, not per track: the row's class decides the lane's register (queued
+  // thins, parked keeps shape), so the assertion needs the class beside the cells.
+  const rows = [...document.querySelectorAll(".wrow")].map((r) => {
+    const cells = [...r.querySelectorAll(".cistage")];
+    return {
+      cls: r.className, job: r.querySelector(".wjob")?.textContent ?? "",
+      d: cells.length ? Math.round(cells[0].querySelector(".node").getBoundingClientRect().width) : null,
+      namesShown: cells.length
+        ? cells.every((c) => getComputedStyle(c.querySelector(".ciname")).display !== "none")
+        : null,
+      walked: cells.some((c) => c.classList.contains("done")),
+    };
+  });
   const band = document.getElementById("pressband");
   const lad = document.getElementById("p-ladder");
   const tail = document.getElementById("p-tailrow");
   return {
-    lanes,
+    lanes, rows,
     // Read on its own, not inferred from `ladder`: "is the band open" is the whole
     // question in the phantom-press scenario, and a null ladder could also mean the
     // element went missing.
@@ -672,6 +685,26 @@ def assert_common(m, r, scenario):
     if "no" not in co:
         r.check("collapsed: the verdict is right without the gesture",
                 co.get("discOpacity") == 1 and co.get("tickOpacity") == 1, str(co))
+
+def assert_parked(m, r):
+    """[[parked-strip-keeps-shape]]: a strip that has WALKED and now waits keeps its
+    stations at full size with their names; only a lane with nothing walked thins.
+    The `recording` scenario carries both: a session parked on `notes` after three
+    done stations, and live strips beside it to compare the node size against."""
+    rows = (m.get("nodes") or {}).get("rows") or []
+    parked = [w for w in rows if "parked" in w["cls"].split()]
+    live = [w for w in rows if w["d"] and not {"parked", "queued"} & set(w["cls"].split())]
+    r.check("parked: a walked strip that waits is parked, never queued",
+            bool(parked) and not any("queued" in w["cls"].split() and w["walked"] for w in rows),
+            f"{len(parked)} parked, "
+            f"{sum(1 for w in rows if 'queued' in w['cls'].split() and w['walked'])} walked-but-queued")
+    for w in parked:
+        ref = live[0]["d"] if live else None
+        r.check("parked: stations keep their size", ref is not None and w["d"] == ref,
+                f"{w['job']}: d={w['d']} vs live {ref}")
+        r.check("parked: station names stay visible", w["namesShown"] is True,
+                f"{w['job']}: namesShown={w['namesShown']}")
+
 
 def assert_storm(m, r):
     t = m["verdictText"]
@@ -1046,6 +1079,7 @@ PLAN = {
     "press": (assert_valley, False),
     "pressstale": (assert_no_phantom_press, False),
     "storm": (assert_storm, False),
+    "recording": (assert_parked, False),
     "stormgroup": (assert_stormgroup, False),
     "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),
     "updateoverdue": (lambda m, r: assert_stale(m, r, "bad"), False),

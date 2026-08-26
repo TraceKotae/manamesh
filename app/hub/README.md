@@ -867,7 +867,12 @@ estate cell. A running job's "how far against its own recent norm" moved with
 them onto the stations; the norm is still that job name's median recent
 duration, and a job with no usable norm ORBITS rather than invent an estimate. Queued CI moved to the zone too (2026-08-11, the strips redesign):
 a pipeline waiting on nixci's serial slots is a quiet strip in place, so queue
-depth reads where the pipelines are — the old hollow-dot shelf is gone.
+depth reads where the pipelines are — the old hollow-dot shelf is gone. ⭐ That
+thinning (`.wrow.queued`: 16 px stations, names hidden) is for a lane with NOTHING
+walked. A strip that waits AFTER a walk — a recording parked on `notes`, a voice
+message between transcribe and reply — is `.wrow.parked`: words dim, shape and labels
+stay (2026-08-26, measured on the first live recording; `check.py`'s `recording`
+scenario asserts it).
 
 ⭐ **Every row on that card names a piece of work.** Container CPU rows died of
 that rule on 2026-08-03 (`gitlab · 100% cpu` — "a measurement and not the workload

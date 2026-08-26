@@ -1541,8 +1541,16 @@ function forgeModel(d, mem) {
       // so a budget hold never reads as a stuck scanner.
       if (cur.name === "notes") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
+    // `queued` thins the lane — a rule made for a pipeline with NOTHING walked yet
+    // (the empty box that used to be the largest thing on the panel). A session
+    // parked AFTER a walk is a different fact: its rail has reached a station and
+    // stops there, and thinning it shrank the stations to specks, hid their names
+    // and left the rail ending mid-screen (Daniel, 2026-08-26, first live
+    // recording: "looks broken"). So a walked strip that waits is `parked`: the
+    // text dims, the shape stays. Nothing pulses either way.
+    const walked = (s.acts ?? []).some((a) => a.st === "done");
     strips.push({ key: `rec-${s.session}`, host: "msa2",
-      cls: cur?.st === "bad" ? "bad" : cur?.st === "wait" ? "queued" : "",
+      cls: cur?.st === "bad" ? "bad" : cur?.st === "wait" ? (walked ? "parked" : "queued") : "",
       label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells,
       note: bits.join(" · ") });
 
@@ -1601,8 +1609,11 @@ function forgeModel(d, mem) {
     // (Daniel 2026-08-12): the Matrix room's title when the conversation has
     // one, the vault when it is a named one, the service name otherwise.
     const who = j.room ?? (j.vault && j.vault !== "daily" ? j.vault : "obsidianai");
+    // Same parked/queued split as the recording strip: a message between its
+    // transcribe and its reply has walked, and keeps its shape while it waits.
+    const walkedOai = (j.acts ?? []).some((a) => a.st === "done");
     strips.push({ key: `oai-${j.key}`, host: "msa2",
-      cls: cur?.st === "wait" ? "queued" : "",
+      cls: cur?.st === "wait" ? (walkedOai ? "parked" : "queued") : "",
       label: `oai · ${who.slice(0, 26)}`,
       cells: (j.acts ?? []).map((a) => ({ name: a.name, st: a.st })),
       note: bits.join(" · ") });

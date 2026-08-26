@@ -944,6 +944,14 @@ body { overscroll-behavior-y: contain; }
 .wrow.queued .wbar { height: 10px; opacity: .6; }
 .wrow.queued .cistage { --d: 16px; opacity: .6; }
 .wrow.queued .ciname { display: none; }
+/* Parked is queued AFTER a walk — a recording at its third station waiting on the
+   notes scanner, a voice message between transcribe and reply. The thinning above
+   was made for an EMPTY lane; on a walked pipe it shrank the stations to 16px
+   specks, hid their names and left the green rail stopping mid-screen (measured
+   over CDP 2026-08-26: --d 16px, five unlabeled cells, rail ending at x≈1140 of
+   1920 — Daniel: "looks broken"). A parked strip keeps its shape and its labels;
+   only the words dim. Nothing pulses either way — waiting is still a fact. */
+.wrow.parked .whost, .wrow.parked .wjob, .wrow.parked .wnote { color: var(--dim); }
 
 /* ── the deck: attention, waiting on you, expected load ───────────────────── */
 /* The dynamic pair. Each pane already hides itself when it has no rows, so flex
