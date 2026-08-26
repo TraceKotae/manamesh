@@ -218,3 +218,25 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   dormant since 2025-08-06. The estate-code half still moved: the portal is a
   `streamLayeredImage` of repo source, and the CI lane, Dockerfile, registry image and
   deploy-token all died with it.
+- **claude-usage was fourth and is the first lane-1 service running ESTATE code**
+  (2026-08-26, [[service-shape-migrate-claude-usage]]) — the application mold, which
+  claude and obsidianai copy next. What it adds to the static mold, as rules:
+  - **The container name is not the peer name.** NixOS asserts ≤ 11 characters under
+    `privateNetwork` (the veth is `ve-<name>`), and a mesh peer name need not fit: the
+    container is `claudeusage`, the inner `networking.hostName` is `claude-usage`, and
+    because the netbird client reports the system hostname the peer, its DNS label and
+    the Gatus row keep their name. dndlog and vault never had to split the two.
+  - **Estate code runs from the store, defined once.** `app/<svc>/app.nix` returns the
+    Python env and the app root; the container's unit and the flake check import the
+    same file, so the gate tests the env the unit runs (the lane-2 image.nix/flake-check
+    pair, folded into one definition).
+  - **A read-write state bind keeps the host path.** `/data` is the host's
+    `/var/lib/claude-usage`, the pod's own bind; the inner user takes the host dir's uid
+    (1000) explicitly — no `privateUsers` shift — so the pod era's file is the container's
+    file and a generation rollback reads what the container wrote.
+  - **Vendor CLIs come from nixpkgs, unstable where the channel lags** (ADR-0019
+    amended): `pkgs.claude-code`, unfree, allowed by name on the host. The service's
+    version-mirroring User-Agent is derived from the package rather than typed twice.
+  - Still unpaid by this one, because it needed none of them: secrets into a container
+    (its only sops key was a spent setup key), kopia continuity (exempt), and the
+    backups orchestrator's `container@` dialect — vaultwarden's to pay.

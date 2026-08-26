@@ -10,7 +10,6 @@
 # pod compose files: main images and/or netbird sidecar pins (the sidecar becomes ONE
 # shared pullImage drv — Daniel 2026-08-18, recorded in service-shape-migrate-rest).
 app/claude/compose.yaml
-app/claude-usage/compose.yaml
 app/craig/compose.yaml
 app/dnd-worker/compose.yaml
 app/exit/compose.yaml
@@ -39,7 +38,6 @@ app/ytqueue/compose.yaml
 app/gitlab-runner/config.toml
 # Dockerfile FROM pins — each dies with its service's migration (ADR-0075).
 app/claude/Dockerfile
-app/claude-usage/Dockerfile
 app/craig/Dockerfile
 app/craig/exporter/Dockerfile
 app/dnd-worker/Dockerfile
@@ -49,7 +47,6 @@ app/obsidianai/Dockerfile
 app/quartz-builder/Dockerfile
 # per-service CI build lanes (registry-built images; retire with their migrations).
 app/claude/.gitlab-ci.yml
-app/claude-usage/.gitlab-ci.yml
 app/craig/.gitlab-ci.yml
 app/dnd-worker/.gitlab-ci.yml
 app/exit/.gitlab-ci.yml

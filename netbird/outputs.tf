@@ -95,7 +95,9 @@ output "setup_key_claude" {
 }
 
 # claude-usage — Read on the Pi (`sudo manamesh-tofu output -raw setup_key_claude_usage`) after the
-# identity applies, then placed into app/claude-usage/secrets.yaml (sops) for the pod deploy.
+# identity applies. Was placed into app/claude-usage/secrets.yaml for the pod deploy; since the
+# 2026-08-26 lane-1 migration the peer identity lives in the container's state dir and the key is
+# spent — only a fresh enrollment reads this output again (netbird/setup-keys.tf).
 output "setup_key_claude_usage" {
   value     = netbird_setup_key.claude_usage.key
   sensitive = true

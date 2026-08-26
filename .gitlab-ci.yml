@@ -32,8 +32,6 @@ include:
     rules: *push_only
   - local: app/claude/.gitlab-ci.yml
     rules: *push_only
-  - local: app/claude-usage/.gitlab-ci.yml
-    rules: *push_only
   - local: app/obsidianai/.gitlab-ci.yml
     rules: *push_only
   - local: app/nextcloud/.gitlab-ci.yml

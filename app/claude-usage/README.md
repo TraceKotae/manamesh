@@ -1,8 +1,8 @@
 # Runbook — claude-usage (the Claude subscription-usage meter)
 
-A standalone mesh service (`app/claude-usage/`, pod on msa2) that holds ONE
-`user:profile` Claude OAuth login and serves the estate's **real account-wide**
-5h/7d subscription usage over the mesh — `GET http://<mesh-ip>:8080/usage`.
+A standalone mesh service (`app/claude-usage/`) that holds ONE `user:profile`
+Claude OAuth login and serves the estate's **real account-wide** 5h/7d
+subscription usage over the mesh — `GET http://<mesh-ip>:8080/usage`.
 Consumers gate on it; today: obsidianai's worker usage-gate (queues jobs at
 ≥80% 5h / ≥95% 7d — `THRESHOLD_5H`/`THRESHOLD_7D` in
 `app/obsidianai/src/worker/usage_gate.py`, set below the top of the window to
@@ -14,17 +14,58 @@ command. The dnd transcription pipeline is a planned second consumer.
 Why it exists: the estate's long-lived `claude setup-token` is **inference-only**
 (no `user:profile` scope), so it cannot read `/api/oauth/usage`. This service
 holds the one login that can — in one place, for the whole estate (the ADR-0030
-usage-gate follow-up).
+usage-gate follow-up). **It does no reasoning**: the `claude` CLI is present only
+to refresh that login. The pods that *run* Claude are `app/claude` (the API the
+CI jobs call) and `app/obsidianai`.
 
-Mesh IP: **`100.94.234.125`** (stable via the sidecar's `nb-state`; only changes
-on a re-enrollment — see "Mesh IP changed" below).
+Mesh IP: **`100.94.234.125`** (stable: the peer identity persists in the container's
+state dir; it only changes on a re-enrollment — see "Mesh IP changed" below).
+
+## The shape — a lane-1 container (since 2026-08-26)
+
+The estate's **third lane-1 service (ADR-0080)** and the first running
+estate-written code: an nspawn NixOS container (`container.nix` here, imported
+by msa2's configuration), not a docker pod. Inside one netns: the meter (a
+systemd unit running uvicorn from a nixpkgs Python env — `app.nix` is the one
+definition of that env, shared with the forge gate's `claude-usage-tests`
+check), the NetBird client (the same mesh peer the pod carried — identity
+migrated, not re-enrolled), and resolved. No nginx, no TLS, no DNS: consumers
+hit the mesh IP on `:8080`, WireGuard is the encryption,
+`srv_acc_claude_usage -> scar_claude_usage:8080` is the access boundary.
+
+Two names, on purpose: the **container** is `claudeusage` (NixOS caps
+`privateNetwork` container names at 11 characters — the veth is `ve-<name>`),
+the **peer** is `claude-usage` (the inner hostname, which is what the NetBird
+client reports). `container@claudeusage`, `machinectl shell claudeusage`,
+`journalctl -M claudeusage`; but `netbird status` says `claude-usage`.
+
+The `claude` CLI is `pkgs.claude-code` from the flake's unstable overlay
+(ADR-0019, amended for it) — the version moves with every press instead of a
+hand-typed npm pin, and the meter's User-Agent is derived from the package. It
+is unfree; `hosts/msa2/configuration.nix` allows exactly that name.
+
+Ops, container form:
+
+```bash
+ssh root@msa2 'systemctl status container@claudeusage'          # the outer unit
+ssh root@msa2 'systemctl -M claudeusage status claude-usage'     # the meter
+ssh root@msa2 'systemctl -M claudeusage status netbird-claude-usage'
+ssh root@msa2 'journalctl -M claudeusage -u claude-usage -n 50'
+ssh root@msa2 'machinectl shell claudeusage /run/current-system/sw/bin/netbird status'
+```
+
+Inner failed units red `hosts_msa2` via the health publisher's machine sweep.
+The veth's way out is **not** in this folder — `hosts/msa2/container-nat.nix`
+holds one egress unit for every lane-1 container, and this service contributes
+one `members` entry (`172.31.253.0/24`).
 
 ## The credential — and why it (eventually) needs re-auth
 
 - Lives at **`/var/lib/claude-usage/usage-claude/.credentials.json`** on msa2
-  (the pod's `/data`, i.e. `CLAUDE_CONFIG_DIR`, uid 1000). It is **NOT a sops
-  secret** — refresh tokens rotate and must be written back, which sops can't
-  do — and it is **Kopia-exempt** (re-seedable, so there's nothing to restore).
+  (the container's `/data` bind, i.e. `CLAUDE_CONFIG_DIR`, uid 1000 on both
+  sides). It is **NOT a sops secret** — refresh tokens rotate and must be
+  written back, which sops can't do — and it is **Kopia-exempt** (re-seedable,
+  so there's nothing to restore).
 - It stays fresh on its own: the access token lasts ~8 h, and the official
   `claude` CLI auto-refreshes + rotates + writes it back whenever the service's
   fetch gets a 401 (verified in prod). So there is **no routine maintenance** —
@@ -48,19 +89,21 @@ on a re-enrollment — see "Mesh IP changed" below).
 - **This is not an outage.** obsidianai's gate **fails open** (jobs keep
   running, just ungated) when the meter is unavailable. So re-seed at your
   convenience — there's no fire.
-- **Confirm it is the credential, not the pod.** `/livez` stays `200` (the
-  Docker healthcheck) while `/healthz` returns `503` — that split IS the
-  diagnosis: the process is fine, the login is dead.
+- **Confirm it is the credential, not the service.** `/livez` stays `200`
+  while `/healthz` returns `503` — that split IS the diagnosis: the process is
+  fine, the login is dead.
   ```bash
-  ssh root@msa2 'docker exec claude-usage-api sh -c "curl -sS -w \" %{http_code}\n\" localhost:8080/livez; curl -sS -w \" %{http_code}\n\" localhost:8080/healthz"'
+  ssh root@msa2 'curl -sS -w " %{http_code}\n" http://172.31.253.2:8080/livez; curl -sS -w " %{http_code}\n" http://172.31.253.2:8080/healthz'
   ```
+  (`172.31.253.2` is the container's veth address, reachable from the host;
+  from an ACL'd mesh peer use the mesh IP.)
   The observed **2026-07-18** failure signature was a **blanked refresh
   token** — the CLI rewrote `.credentials.json` with `refreshToken: ""` (not
   merely an expired *access* token), so no refresh could ever succeed again.
   Check it without printing any secret:
   ```bash
-  ssh root@msa2 'docker exec claude-usage-api python3 -c "
-  import json; o=json.load(open(\"/data/usage-claude/.credentials.json\"))[\"claudeAiOauth\"]
+  ssh root@msa2 'python3 -c "
+  import json; o=json.load(open(\"/var/lib/claude-usage/usage-claude/.credentials.json\"))[\"claudeAiOauth\"]
   print(\"refreshToken chars:\", len(o.get(\"refreshToken\") or \"\"))"'
   ```
   `0` = blanked → re-seed. A healthy credential is ~108 chars.
@@ -71,9 +114,9 @@ On a terminal where you can open a URL in a browser:
 
 ```bash
 ssh root@msa2
-# The pod has NO setup-token env, and CLAUDE_CONFIG_DIR=/data/usage-claude is
-# baked into the image, so the new login lands in the right place automatically.
-docker exec -it claude-usage-api claude auth login --claudeai
+machinectl shell claude@claudeusage      # a shell as the meter's user, INSIDE the container
+CLAUDE_CONFIG_DIR=/data/usage-claude claude auth login --claudeai
+exit
 ```
 
 Follow the printed URL → approve → paste the code back (overwrites the dead
@@ -82,34 +125,35 @@ recovers only on the next `/usage` call or the ~3 h baseline refresh, and
 `/healthz` stays `503` until a refresh actually runs:
 
 ```bash
-docker restart claude-usage-api
-docker exec claude-usage-api curl -fsS http://localhost:8080/healthz; echo      # -> {"status":"ok",...}
-docker exec claude-usage-api curl -fsS http://localhost:8080/usage | head -c 200; echo
+systemctl -M claudeusage restart claude-usage
+curl -fsS http://172.31.253.2:8080/healthz; echo      # -> {"status":"ok",...}
+curl -fsS http://172.31.253.2:8080/usage | head -c 200; echo
 ```
 
 `/healthz` `200` with `"status":"ok"` + `/usage` returning percentages =
 recovered; Gatus clears the alert on its next probe (and obsidianai resumes
 gating on real numbers).
 
-> Keep this login dedicated to the pod. Don't reuse this exact session
+> Keep this login dedicated to the meter. Don't reuse this exact session
 > interactively on another machine, or its rotating refresh token can be
 > invalidated (which is the most likely cause of an expiry in the first place).
 
 ## Less-common recovery
 
-- **Pod re-created / NetBird identity wiped** (the one-off setup key is spent —
-  rare, since identity persists in the `nb-state` volume across restarts). On
-  the Pi: re-mint and redeploy —
+- **NetBird identity lost** (the container's state dir
+  `/var/lib/nixos-containers/claudeusage/var/lib/netbird-claude-usage/` is
+  gone — it is not backed up, exactly as the pod's `nb-state` volume was not).
+  The one-off setup key is spent, so this is a fresh enrollment: on the Pi,
   `sudo manamesh-tofu taint netbird_setup_key.claude_usage && sudo manamesh-tofu apply`,
-  then `sops app/claude-usage/secrets.yaml` with the new
-  `setup_key_claude_usage` output, then deploy. (sops to a yubikey recipient
-  needs `age-plugin-yubikey` on `$PATH`.)
+  then give the container the new key ONCE — the NixOS netbird module reads it from
+  a `NB_SETUP_KEY_FILE` credential (a host-rendered sops file bind-mounted in; the key
+  never lands in the repo in plaintext) — and expect a **new mesh IP**.
 - **Mesh IP changed** (only on a re-enrollment): update the pinned IP in **two**
   places — `CLAUDE_USAGE_URL` in `app/obsidianai/compose.yaml` and the probe URL
   in `control/watchpi/gatus/config.yaml` — then redeploy both. Read the new IP with
-  `ssh root@msa2 'docker exec claude-usage-sidecar netbird status | grep "NetBird IP"'`.
+  `ssh root@msa2 'machinectl shell claudeusage /run/current-system/sw/bin/netbird status | grep "NetBird IP"'`.
 - **Quick health check any time:**
-  `ssh root@msa2 'docker exec claude-usage-api curl -fsS localhost:8080/usage'`.
+  `ssh root@msa2 'curl -fsS http://172.31.253.2:8080/usage'`.
 
 ## Notes
 
@@ -126,17 +170,21 @@ gating on real numbers).
   and match `limits[]`'s `session`/`weekly_all`, so the old gate fields are
   unaffected. If Fable ever vanishes from `limits[]`, `seven_day_fable` goes
   null and obsidianai's picker degrades to opus (safe) — re-verify the raw
-  shape from the pod (the `fetch_raw` snippet below) before touching thresholds.
+  shape from the container before touching thresholds — as the meter's user, from
+  the unit's own working directory and Python env:
   ```bash
-  ssh root@msa2 'docker exec claude-usage-api python -c "
-  from app.usage import fetch_raw; import json
-  s, d = fetch_raw(); print(s); print(json.dumps(d, indent=2))"'
+  ssh root@msa2
+  machinectl shell claude@claudeusage
+  cd "$(systemctl show claude-usage -p WorkingDirectory --value)"
+  PY="$(systemctl show claude-usage -p ExecStart --value | grep -o '/nix/store/[^ ]*-env')/bin/python3"
+  CLAUDE_CONFIG_DIR=/data/usage-claude "$PY" -c 'from app.usage import fetch_raw; import json
+  s, d = fetch_raw(); print(s); print(json.dumps(d, indent=2))'
   ```
 - `/usage` is cached ~5 min and force-refreshed at most every ~3 h; on a
   transient (non-auth) error it serves the last-good value with `stale:true`.
-- `/livez` (always 200 while the process is up) is the Docker healthcheck;
+- `/livez` (always 200 while the process is up) is the liveness signal;
   `/healthz` (credential-aware) is the Gatus signal — a dead credential must not
-  mark the container unhealthy, only the meter.
+  mark the service failed, only the meter.
 - **`/healthz` returns JSON** (status codes unchanged — 200 healthy, 503 dead):
 
   ```json
@@ -153,9 +201,10 @@ gating on real numbers).
   `refresh_token` of `blank` means it cannot self-heal — only a re-seed fixes
   it. `detail` always states that Claude itself is unaffected, because the old
   bare `503` was misread as "the Claude pod is down".
-- Image, CI, and the digest pin follow the standard pipeline (`app/claude-usage/
-  .gitlab-ci.yml` + the pin-bot); the pinned `claude` CLI version must stay in
-  lockstep with `app/claude` (the OAuth refresh rides on it).
+- Versions: Python and its deps are nixpkgs' at the flake pin, the CLI is
+  unstable's — both move with the press (`update-guide.md`). There is no
+  Dockerfile, no CI lane and no registry image any more; the tests run in
+  `nix flake check` (`claude-usage-tests`).
 
 <!-- graph:begin -->
 ## Estate graph

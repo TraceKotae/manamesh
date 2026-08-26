@@ -7,34 +7,44 @@
     # then freezes it). The permanent pattern behind ADR-0019. See netbirdFromUnstable.
     #
     # ⚠ THIS INPUT IS WHY A LOCKFILE BUMP CAN BE A MESH BUMP ([[nixpkgs-lane]], 2026-08-16).
-    # Its ONLY consumer is netbirdFromUnstable below, so moving it moves the netbird HOST
-    # AGENT on every host — and the fleet's canary-ahead precondition cannot see that,
-    # because it reads `app/*/compose.yaml` image lines and a lockfile has none.
+    # Its consumer is fromUnstable below, so moving it moves the netbird HOST AGENT on
+    # every host — and the fleet's canary-ahead precondition cannot see that, because it
+    # reads `app/*/compose.yaml` image lines and a lockfile has none. Since 2026-08-26 it
+    # also moves `claude-code` (msa2's claude-usage container — ADR-0019 amended); that
+    # second consumer changes nothing about the mesh coupling below, it only means "this
+    # input moved" no longer implies "only netbird moved".
     # The update train handles this at the LANDING, not at admission: when a lockfile moves
     # this input it sets the `netbird-fleet` probe key, so the landing demands fresh
     # `mesh_handshake-canary` greens — the mesh must still broker NEW connections (ADR-0072),
     # which `systemctl is-active netbird-mesh` cannot tell you. (An earlier version refused
     # such lockfiles outright; that was reverted the same day — this input moves in ~10 of
     # every 11 lockfile commits, so refusing on it automated nothing.)
-    # If you ever give this input a SECOND consumer, or move netbird back to stable,
-    # revisit whether the update tooling needs the `LOCK_MESH_INPUT`-style coupling the
-    # retired train carried (git history: app/kestra-flows/update-train.yaml).
+    # If you ever move netbird back to stable, revisit whether the update tooling needs
+    # the `LOCK_MESH_INPUT`-style coupling the retired train carried (git history:
+    # app/kestra-flows/update-train.yaml).
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     disko = { url = "github:nix-community/disko"; inputs.nixpkgs.follows = "nixpkgs"; };
     sops-nix = { url = "github:Mic92/sops-nix"; inputs.nixpkgs.follows = "nixpkgs"; };
   };
   outputs = { self, nixpkgs, nixpkgs-unstable, disko, sops-nix, ... }:
     let
-      # Overlay ONLY `netbird` (not netbird-ui) from unstable. The stable module
-      # is kept; netbird-host.nix sets ui.enable = false so the GUI wrapper (which
-      # breaks against unstable netbird-ui) is never built.
-      netbirdFromUnstable = _final: prev: {
-        inherit (import nixpkgs-unstable { inherit (prev) system config; }) netbird;
+      # Overlay from unstable, by NAME and nothing else (ADR-0019): `netbird` (not
+      # netbird-ui — the stable module is kept; netbird-host.nix sets ui.enable = false so
+      # the GUI wrapper, which breaks against unstable netbird-ui, is never built) and,
+      # since 2026-08-26, `claude-code` (ADR-0019 amendment, [[service-shape-migrate-
+      # claude-usage]]): a frozen release lags fast-moving tools within weeks — at the same
+      # lockfile 26.05 shipped 2.1.223 against unstable's 2.1.238 — and the three
+      # Claude-CLI services (claude-usage now; claude, obsidianai next) need the current
+      # CLI, so they take unstable's cadence on every press rather than a typed npm pin.
+      # `config` is inherited from the host's nixpkgs.config, so msa2's allowUnfreePredicate
+      # (claude-code is unfree) applies to this import too.
+      fromUnstable = _final: prev: {
+        inherit (import nixpkgs-unstable { inherit (prev) system config; }) netbird claude-code;
       };
       mkHost = name: nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         modules = [
-          { nixpkgs.overlays = [ netbirdFromUnstable ]; }
+          { nixpkgs.overlays = [ fromUnstable ]; }
           disko.nixosModules.disko
           sops-nix.nixosModules.sops
           ./modules/base.nix
@@ -202,6 +212,28 @@
             } ''
             cd ${./app/tts}
             python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # claude-usage meter unit tests (ADR-0080, lane 1): the suite that gated the
+        # retired claude-usage:test CI job, run against the SAME nixpkgs env the container's
+        # unit runs (app/claude-usage/app.nix — one definition, two consumers) plus the
+        # test-only deps. Hermetic: NO network, NO CLI, NO real credentials — fetch_raw,
+        # cli_refresh and the credential read are monkeypatched; what it pins is the
+        # usage-shape normalisation (the Fable scoped-weekly lift, ADR-0050), the
+        # cache/health state machine, the 401 refresh-retry and the three handlers.
+        # pytest, not unittest: the suite is pytest-style classes without TestCase.
+        claude-usage-tests =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            app = import ./app/claude-usage/app.nix { inherit pkgs; };
+          in pkgs.runCommand "claude-usage-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              nativeBuildInputs = [ app.testEnv ];
+            } ''
+            cd ${./app/claude-usage}
+            python3 -m pytest -q -p no:cacheprovider app/
             touch $out
           '';
 

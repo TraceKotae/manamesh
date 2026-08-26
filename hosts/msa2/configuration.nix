@@ -1,4 +1,4 @@
-{ config, ... }:
+{ config, lib, ... }:
 # msa2 — Ryzen 9 / 2TB NVMe. Hosts every service pod (ADR-0016).
 {
   imports = [
@@ -6,6 +6,7 @@
     ./container-nat.nix # ONE veth-egress unit for every lane-1 container — never a per-service copy (see its header)
     ../../app/dndlog/container.nix # FIRST lane-1 service (ADR-0080): nspawn container, no pod — [[nspawn-first-container]]
     ../../app/vault/container.nix # SECOND lane-1 service: dndlog's twin, the static-site mold extracted — [[service-shape-migrate-vault]]
+    ../../app/claude-usage/container.nix # THIRD lane-1 service, the first running estate code: the application mold — [[service-shape-migrate-claude-usage]]
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
@@ -45,6 +46,15 @@
     ./update-control.nix # the hub's update button -> systemctl start manamesh-update (MR 3)
     ./power.nix # amd-pstate EPP posture: stop millisecond background wakeups buying a 5.09 GHz boost (measured −10% idle draw)
   ];
+
+  # Unfree packages, by NAME and nothing else — the first in any host closure
+  # (2026-08-26, [[service-shape-migrate-claude-usage]]). `claude-code` is the official
+  # Claude CLI, a binary Anthropic ships under its own terms; the claude-usage container
+  # runs it for OAuth refresh (the same binary the docker pod installed from npm, so the
+  # posture is unchanged — only the eval gate is new). Widen this list, never replace it
+  # with allowUnfree = true: an unfree package arriving by transitive dependency should
+  # fail eval and be named here on purpose.
+  nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "claude-code" ];
 
   # A pod's paths are the internet and the mesh ports NetBird grants it; the LAN in
   # between is denied, with no exception (ADR-0068). This started as a device list aimed

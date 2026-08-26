@@ -403,8 +403,13 @@ resource "netbird_setup_key" "claude" {
 # is its only group: consumers reach it inbound (srv_acc_claude_usage -> :8080) and it consumes nothing
 # over the mesh — the Anthropic usage API + OAuth refresh are plain egress through the sidecar netns
 # (the claude pattern). The user:profile OAuth credential lives on /data (seeded once by `claude auth
-# login`), NOT in this key. Persistent peer; identity survives pod down/up via the nb-state volume.
-# Source-of-truth for NB_SETUP_KEY -> sops app/claude-usage/secrets.yaml.
+# login`), NOT in this key. Persistent peer.
+# SPENT, kept as the enrollment record (2026-08-26, [[service-shape-migrate-claude-usage]]):
+# claude-usage is a lane-1 nspawn container now, and its identity was SEEDED from the pod's
+# nb-state volume into /var/lib/nixos-containers/claudeusage/var/lib/netbird-claude-usage/
+# config.json — so this resource, the group, the policies and the Gatus row did not move (the
+# dndlog/vault record). app/claude-usage/secrets.yaml is gone with the pod. A lost identity
+# means a fresh enrollment: taint this key, apply, hand the container the new key once.
 resource "netbird_setup_key" "claude_usage" {
   name           = "scar-claude-usage"
   type           = "one-off"
