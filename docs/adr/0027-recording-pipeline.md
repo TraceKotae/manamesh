@@ -141,3 +141,15 @@ bitten by (a unit `active (waiting)` for weeks), so the landing fires it once on
 and `recording-stats` compares a marker-bearing folder's age with the ingest service's
 last start — a cook older than a minute that no ingest run followed is a named
 `degraded` note, and the timer collects it.
+
+**Relaxed 2026-08-27 (recording-pokes-relax-fallbacks).** With the poke proven on real
+recordings and drilled suppressed — path unit stopped, the flag written, the timer tick
+at 13:20:58Z collected the marked cook without the settle wait; the collector's
+`ingest poke MISSED` note proven on a marker-bearing drill folder with both units
+stopped — the fallback timer moved from 5 to 15 minutes (the deploy-poke precedent).
+The manual door's bound is now 10 min quiet + ≤15 min, and the wall's ingest cell
+glides to the timer's next fire ([[recording-ingest-eta-honest]]), so the longer wait
+is never a silent one. The notes scanner's hourly grid was deliberately NOT relaxed:
+an N-hourly epoch grid lands on 07:00 only for N ∈ {1, 7}, and ADR-0046's morning
+briefing pickup rides that tick — five `git fetch`es an hour are the cheaper side of
+that trade.

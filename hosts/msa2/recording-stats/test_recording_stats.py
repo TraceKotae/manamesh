@@ -61,6 +61,18 @@ class TestAssemble(unittest.TestCase):
         rows = rs.assemble(marked, {}, [], REPO_ROWS, NOW, timer_next=NOW + 700)
         act = next(a for a in rows[0]["acts"] if a["name"] == "ingest")
         self.assertEqual((act["settle_at"], act["eta"]), (NOW - 60, NOW - 60))
+        # a marked cook the poke evidently missed (no ingest start since it landed,
+        # grace elapsed) aims at the timer tick like any settler — the 2026-08-27
+        # drill read `->13:19:01` while the 13:20:58 tick was the real collector
+        old = [dict(share[0], complete=True, since=NOW - 120, quiesce_at=NOW - 120)]
+        rows = rs.assemble(old, {}, [], REPO_ROWS, NOW, timer_next=NOW + 700,
+                           ingest_last_start=NOW - 3600)
+        act = next(a for a in rows[0]["acts"] if a["name"] == "ingest")
+        self.assertEqual(act["eta"], NOW + 700)
+        rows = rs.assemble(old, {}, [], REPO_ROWS, NOW, timer_next=NOW + 700,
+                           ingest_last_start=NOW - 30)     # a run followed: poked
+        act = next(a for a in rows[0]["acts"] if a["name"] == "ingest")
+        self.assertEqual(act["eta"], NOW - 120)
 
     def test_ingest_timer_next_reads_list_timers_json(self):
         fake = mock.Mock(stdout='[{"next":1787810485813034,"left":1,"last":1,'
@@ -83,7 +95,15 @@ class TestAssemble(unittest.TestCase):
             return next(a for a in rows[0]["acts"] if a["name"] == "notes")
         self.assertEqual(notes(poke=None)["eta"], rs.next_grid(NOW))              # absent/stale
         self.assertEqual(notes(poke={"connected": False})["eta"], rs.next_grid(NOW))
-        self.assertNotIn("eta", notes(poke={"connected": True}))                  # live: seconds
+        # live and heard: seconds away, no deadline (the file is 120 s old, inside grace)
+        self.assertNotIn("eta", notes(poke={"connected": True}))
+        # live but THIS poke was missed (grace elapsed, nothing heard since the landing):
+        # the grid hour — the 2026-08-27 drill (muted hook) showed no deadline here
+        repos["meetings"]["pending"][0]["since"] = NOW - 400
+        self.assertEqual(notes(poke={"connected": True, "last_poke": NOW - 900})["eta"],
+                         rs.next_grid(NOW))
+        self.assertNotIn("eta", notes(poke={"connected": True, "last_poke": NOW - 300}))
+        repos["meetings"]["pending"][0]["since"] = NOW - 120
         # obsidianai already holds the job: the grid is not what it waits for
         jobs = [{"session": "2026-08-11_abc", "type": "recording_meeting",
                  "status": "pending", "since": NOW - 60}]

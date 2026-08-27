@@ -32,7 +32,7 @@
 # kernel, so the client VFS raises the inotify event) and starts this service at
 # once. A marker-bearing folder skips the 10-min wait — it is whole by
 # construction. The manual door never carries a marker and still settles; the
-# 5-min timer stays as the fallback. The flag's CONTENT is never read: a poke
+# timer (15 min since the relax) stays as the fallback. The flag's CONTENT is never read: a poke
 # carries zero capability (modules/deploy-poke.nix), the tick re-walks the whole
 # share exactly as before. ⚠ Proven by firing once, on purpose, after landing —
 # a path unit reads `active (waiting)` whether or not it can ever fire (the
@@ -185,15 +185,18 @@
   };
 
   # The path unit is the responsiveness; this is the fallback for the manual door
-  # and for a lost inotify watch — relaxed only after the poke is proven on real
-  # recordings ([[recording-pipeline-pokes]]).
+  # and for a lost inotify watch. Relaxed 5 -> 15 min on 2026-08-27 after the poke
+  # was proven on real recordings AND drilled suppressed (the timer collected a
+  # marked cook without the settle wait; [[recording-pokes-relax-fallbacks]]). The
+  # manual door's bound is therefore 10 min quiet + ≤15 min; the wall's ingest cell
+  # glides to this timer's next fire, so the wait is honest at whatever length.
   systemd.timers.recording-ingest = {
     wantedBy = [ "timers.target" ];
     timerConfig = {
       # OnActiveSec (NOT OnBootSec): never fire into a mid-switch window — the
       # gitlab-mirror #47 lesson, same shape.
       OnActiveSec = "3min";
-      OnUnitActiveSec = "5min";
+      OnUnitActiveSec = "15min";
       RandomizedDelaySec = "30s";
     };
   };

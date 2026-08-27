@@ -60,7 +60,7 @@ runner lane itself, egress = plain internet through a pod's own netns.
 
 - End-to-end latency is no longer the portal's hourly scan: the exporter pokes ingest and
   the enqueue pokes the portal (`recording-pipeline-pokes`,
-  landed 2026-08-27 — cook to obsidianai queue measured at 48 s; the timer and the hourly
+  landed 2026-08-27 — cook to obsidianai queue measured at 48 s; the timer (15 min) and the hourly
   scan remain as fallbacks, see `recording-pokes-relax-fallbacks`).
 - Campaign-repo bootstrap (groups, tokens, runners — one-shot GitLab-side state):
   [`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md).

@@ -43,7 +43,7 @@ branch, and removes it from the share once the push is verified. Since
 2026-08-27 the exporter also drops a `.complete` marker inside the folder (it
 arrives with the atomic rename) and writes the share-root flag `craig/.poke`,
 which msa2's `recording-ingest.path` watches — a cook is ingested within seconds
-instead of waiting out the settle gate plus a 5-min timer tick
+instead of waiting out the settle gate plus a timer tick (15 min since the relax)
 ([[recording-pipeline-pokes]], ADR-0027 amendment). The flag's content is never
 read; the timer stays as the fallback.
 

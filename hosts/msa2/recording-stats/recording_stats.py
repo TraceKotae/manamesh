@@ -13,7 +13,7 @@ emits ONE row per in-flight session, walking the acts the estate actually perfor
   * ingest     the cooked folder settling toward the quiescence gate
                (hosts/msa2/recording-ingest.nix: newest mtime + 10 min) — and
                then to the TICK that collects it: nothing acts at the quiet point,
-               the 5-min timer does, so `eta` is the first timer fire at/after the
+               the timer does (15 min), so `eta` is the first timer fire at/after the
                gate (`systemctl list-timers … .next`); a fire scheduled before the
                gate cannot collect, so the gate itself is shipped until systemd
                schedules the next one (the cell re-anchors once, on purpose —
@@ -93,7 +93,8 @@ LIVE_PIPELINE = ("running", "pending", "created", "waiting_for_resource", "prepa
 PIPELINES_PER_PAGE = 10
 TREE_PER_PAGE = 100
 # Mirror of hosts/msa2/recording-ingest.nix's quiescence gate: a session folder is
-# pushed once its newest mtime is this old (plus up to a 5-min timer tick).
+# pushed once its newest mtime is this old (plus up to a 15-min timer tick — the
+# fallback since [[recording-pokes-relax-fallbacks]]; cooks are poked).
 QUIESCE_S = 600
 ACTS = ("cook", "ingest", "transcribe", "notes", "publish")
 
@@ -493,7 +494,7 @@ def ingest_misses(share: list[dict], last_start: int | None, running: bool,
             continue
         if last_start < since:
             notes.append(f"ingest poke MISSED for {s['session']} (cooked "
-                         f"{_hhmm(since)}, no ingest run since) — the 5-min timer "
+                         f"{_hhmm(since)}, no ingest run since) — the 15-min timer "
                          "collects it")
     return notes
 
@@ -649,15 +650,18 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
 def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
              repo_rows: list[dict], now: int,
              whisper: dict | None = None, poke: dict | None = None,
-             timer_next: int | None = None) -> list[dict]:
+             timer_next: int | None = None,
+             ingest_last_start: int | None = None) -> list[dict]:
     """Merge every source into one row per session, acts in story order.
 
     An act with any live signal is `on` (or `bad`); everything left of the
     furthest signal is `done`, everything right is `wait` — the pipe device's
     monotonic walk. A session no source knows is over and simply not a row.
     `whisper` is the running job from whisper_job(), attributed here by filename.
-    `poke` is scan_poke()'s state (None = absent or stale) and `timer_next` the
-    ingest timer's next fire: the two wait acts' honest deadlines hang off them.
+    `poke` is scan_poke()'s state (None = absent or stale), `timer_next` the
+    ingest timer's next fire and `ingest_last_start` the ingest unit's last start:
+    the two wait acts' honest deadlines hang off them — including the case where
+    a poke was evidently MISSED (the dead-men's own rule, applied to the deadline).
     """
     by_channel = {}
     for r in repo_rows:
@@ -689,9 +693,18 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
             # skips the wait); `eta` is the tick that collects it. The wall glides
             # to `eta` and prints both moments.
             settle = s["quiesce_at"]
+            # A marked cook's deadline is its landing — unless the poke evidently
+            # failed (no ingest start since the landing, grace elapsed: the drill of
+            # 2026-08-27 showed `->13:19:01` while the timer was the real collector),
+            # in which case the timer tick is the honest target, like any settler.
+            poked = bool(s.get("complete"))
+            if poked and isinstance(ingest_last_start, int) \
+                    and ingest_last_start < s["since"] \
+                    and now - s["since"] >= INGEST_GRACE_S:
+                poked = False
             r["acts"]["ingest"] = {"st": "on", "since": s["since"],
                                    "settle_at": settle,
-                                   "eta": settle if s.get("complete")
+                                   "eta": settle if poked
                                    else ingest_eta(settle, timer_next)}
 
     for label, cache in repos.items():
@@ -725,9 +738,16 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
                 if isinstance(entry.get("since"), int):
                     act["since"] = entry["since"]
                 # The honest deadline while the poke path is NOT live (absent, stale
-                # or down): the next grid hour. Live, the pickup is seconds away and
+                # or down) — or when THIS file's poke was evidently missed (grace
+                # elapsed, nothing heard since it landed: a muted hook, an ntfy 429):
+                # the next grid hour. Live and heard, the pickup is seconds away and
                 # a deadline would only lie long.
-                if not (poke and poke.get("connected")):
+                live = bool(poke and poke.get("connected"))
+                missed = (live and isinstance(entry.get("since"), int)
+                          and now - entry["since"] >= POKE_GRACE_S
+                          and not (isinstance(poke.get("last_poke"), int)
+                                   and poke["last_poke"] >= entry["since"]))
+                if not live or missed:
                     act["eta"] = next_grid(now)
                 r["acts"].setdefault("notes", act)
         for name in cache.get("failed", []):
@@ -885,14 +905,14 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
                 base, r, token, cond, (prev or {}).get("repos", {}).get(label),
                 degraded)
 
-    timer_next = ingest_timer_next() if any(
-        not s.get("cooking") and not s.get("complete") for s in share) else None
+    settling = [s for s in share if not s.get("cooking")]
+    timer_next = ingest_timer_next() if settling else None
+    last_start, running = ingest_unit_state() if any(
+        s.get("complete") for s in settling) else (None, False)
     snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now, whisper,
-                                poke, timer_next)
+                                poke, timer_next, last_start)
     degraded.extend(poke_misses(snap["repos"], jobs, poke, now))
-    if any(s.get("complete") for s in share):
-        last_start, running = ingest_unit_state()
-        degraded.extend(ingest_misses(share, last_start, running, now))
+    degraded.extend(ingest_misses(share, last_start, running, now))
     cond.save()
     snap["timing"] = {"requests": cond.fetched + cond.not_modified,
                       "fetched": cond.fetched, "not_modified": cond.not_modified}
