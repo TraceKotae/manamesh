@@ -151,6 +151,16 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   confirm with `ActiveEnterTimestamp` (empty = never ran this boot) rather than the log's
   tone. Same family as "a unit is active is not the work is happening" — the observable is
   real, it is just about a different run.
+- **A poke's health lives at the CONSUMER, and "nothing there" must be proven once against
+  a place known to be full.** A GitLab webhook's own `alert_status` stayed green through
+  deliveries ntfy had dropped with 429 (measured 2026-08-16), so a Gatus check on it would
+  have shipped a green tile over a live fault; the signal that cannot lie is the consumer
+  comparing what LANDED with what it HEARD (`recording-stats`' dead-men, 2026-08-27). Same
+  family, other direction: a reader that gets 404 from the wrong repo reports "queue
+  empty", and it did for two weeks — recording-stats walked the job-file queue on the
+  `-recordings` twins while the job-files land on the CONTENT repos (measured 2026-08-27,
+  the notes act blind for both D&D campaigns). Every "none" a collector emits has to have
+  been seen returning "some" at least once from the same URL, or it is unread, not empty.
 - **A replacement ships its failure signal in the same change** — the smarter mechanism
   usually fails more quietly than the thing it replaced (a red unit becomes an unread API
   field; a stuck-detector reset by the very thing it watches). Say plainly when the

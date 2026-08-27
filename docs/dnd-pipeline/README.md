@@ -58,8 +58,10 @@ runner lane itself, egress = plain internet through a pod's own netns.
 
 ## Operating notes
 
-- End-to-end latency is dominated by the portal's hourly scan; the wired-pokes
-  work is queued as `recording-pipeline-pokes`.
+- End-to-end latency is no longer the portal's hourly scan: the exporter pokes ingest and
+  the enqueue pokes the portal (`recording-pipeline-pokes`,
+  landed 2026-08-27 — cook to obsidianai queue measured at 48 s; the timer and the hourly
+  scan remain as fallbacks, see `recording-pokes-relax-fallbacks`).
 - Campaign-repo bootstrap (groups, tokens, runners — one-shot GitLab-side state):
   [`../runbook-phase8-campaigns.md`](../runbook-phase8-campaigns.md).
 - Decisions: ADR-0027 (the pipeline), ADR-0038 (agentic notes, the current
