@@ -165,6 +165,14 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   usually fails more quietly than the thing it replaced (a red unit becomes an unread API
   field; a stuck-detector reset by the very thing it watches). Say plainly when the
   signal is missing, and prove the new one by firing it once on purpose.
+- **A self-test that runs only when the unit starts is invisible to the gate.**
+  `update-press.py` proved its teeth at every run (`_self_test()` always-on) and the
+  forge gate had never executed it once — the package was a bare `install` (measured
+  2026-08-27): a check broken by an edit shipped green and would have redded the
+  ROUND's unit at the next press, the first place the code ran. Run the self-test in
+  the BUILD (`runCommand`'s script, a `checkPhase`) so `flake-check` and the box's own
+  converge both fail instead — and prove it by reading the self-test's line in the
+  gate's trace once (`gitlab-preflight` was the convention; `update-press` now follows).
 - **A failure branch that has never executed is unshipped code.** Force each named sad
   path once (test seams exist for exactly this) before trusting a unit's reds — and check
   the sad path's tools are in the unit's `path`: a dependency used only on failure is
