@@ -96,6 +96,15 @@ class Settings(BaseSettings):
     # scan-enabled repo) — separate from the worker's read-write vault clones so
     # the scanner thread and the job thread never race on the same .git.
     recording_scan_root: str = "/data/recording-scan"
+    # The enqueue POKE ([[recording-pipeline-pokes]], ADR-0038 amendment 2026-08-27):
+    # a push to a content repo's main publishes to this mesh-only ntfy topic and the
+    # scanner wakes at once instead of sleeping to the next grid tick. Empty = no
+    # subscription, grid only. The message is never read (zero-capability poke).
+    recording_scan_poke_url: str = "https://ntfy.manamesh.org/obsidianai-scan"
+    # Where the subscription publishes its own state (connected? last poke?) for
+    # msa2's recording-stats to read host-side — the whisper job-file mold: the
+    # hourly fallback hides a dead poke path, so the path must say how it is.
+    recording_scan_poke_state: str = "/data/recording-scan/poke.json"
 
     def get_vault_profiles(self) -> list[VaultProfile]:
         """Load and return the list of configured vault profiles.

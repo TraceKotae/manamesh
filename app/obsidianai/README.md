@@ -25,6 +25,21 @@ The pod `extra_hosts`-pins `matrix.manamesh.org` / `gitlab.manamesh.org` /
 `ntfy.manamesh.org` to their sidecars' mesh IPs (pods have no mesh DNS, ADR-0025);
 TLS still verifies the public names against the wildcard.
 
+**The enqueue poke** (`worker/recording_scan.py`, ADR-0038 amendment 2026-08-27):
+the git-as-queue scanner no longer sleeps to the next full hour — it holds a
+`GET …/obsidianai-scan/json` stream open and scans the moment a message arrives;
+the hourly grid tick remains as the reconciler. The message is never read (a poke
+carries zero capability — `modules/deploy-poke.nix`), `since=<last message id>`
+replays anything published inside a reconnect gap, and seen ids never trigger
+twice. The subscription publishes its own state to `/data/recording-scan/poke.json`
+(schema `scan-poke/v1`: `connected`, `connected_since`, `last_poke`, `failures`,
+`last_error`, rewritten on every keepalive so `updated` is a liveness stamp); msa2's
+`recording-stats` reads it host-side and is the dead-man for the whole
+hook → ntfy → subscriber chain: a job-file minutes old that nothing heard about or
+enqueued becomes a named `degraded` note on the wall — the hourly fallback would
+otherwise make a dead fast path look like a slow day. Knobs:
+`RECORDING_SCAN_POKE_URL` (empty = grid only), `RECORDING_SCAN_POKE_STATE`.
+
 Unlike `app/claude` (single-shot, no-tools, sonnet-floored, FIFO — a *pipeline*
 door), obsidianai is **agentic**: tools, `--resume` sessions, plan mode, opus at
 the assistant's discretion. The two pods share one OAuth token but never one

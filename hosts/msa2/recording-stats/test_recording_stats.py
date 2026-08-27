@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,7 +29,7 @@ NOW = 1785690400
 
 REPO_ROWS = [
     {"id": "campaigns/descent-into-avernus-recordings", "label": "avernus",
-     "match": ["avernus"]},
+     "match": ["avernus"], "queue": "campaigns/descent-into-avernus"},
     {"id": "campaigns/meeting-minutes", "label": "meetings", "default": True},
 ]
 
@@ -223,10 +224,58 @@ class TestAssemble(unittest.TestCase):
                               "pending": ["2026-08-11_abc__meeting.json"]}}
         rows = rs.assemble([], repos, [], REPO_ROWS, NOW)
         self.assertEqual(acts(rows[0])["notes"], "wait")
+        # a bare name (a pre-2026-08-27 cache) has no landing time: no `since`,
+        # never `now` — that restarted the wall's counter every tick
+        notes = next(a for a in rows[0]["acts"] if a["name"] == "notes")
+        self.assertNotIn("since", notes)
+        repos["meetings"]["pending"] = [{"name": "2026-08-11_abc__meeting.json",
+                                        "since": NOW - 900}]
+        rows = rs.assemble([], repos, [], REPO_ROWS, NOW)
+        notes = next(a for a in rows[0]["acts"] if a["name"] == "notes")
+        self.assertEqual(notes["since"], NOW - 900)
         jobs = [{"session": "2026-08-11_abc", "type": "recording_meeting",
                  "status": "processing", "since": NOW - 60}]
         rows = rs.assemble([], repos, jobs, REPO_ROWS, NOW)
         self.assertEqual(acts(rows[0])["notes"], "on")
+
+    def test_pending_queue_is_read_on_the_content_repo_with_its_landing_commit(self):
+        """The split campaigns keep recording-jobs/ on the CONTENT repo (the
+        -recordings twin has none — 404, measured 2026-08-27); `since` is the
+        commit that landed the file, carried forward on 304."""
+        seen = []
+
+        def fake_get(url, headers, cond=None):
+            seen.append(url)
+            if "/pipelines?" in url:
+                return []
+            if "/repository/tree?" in url and "pending" in url:
+                self.assertIn("campaigns%2Fdescent-into-avernus/", url)
+                return [{"name": "2026-08-11_abc__notes.json", "type": "blob"}]
+            if "/repository/commits?path=" in url:
+                self.assertIn("campaigns%2Fdescent-into-avernus/", url)
+                self.assertIn("recording-jobs%2Fpending%2F2026-08-11_abc__notes.json", url)
+                return [{"committed_date": "2026-08-11T10:00:00Z"}]
+            raise rs.SourceError("HTTP 404: none")
+        deg: list[str] = []
+        with mock.patch.object(rs, "_get_json", side_effect=fake_get):
+            out = rs.collect_repo("https://g", REPO_ROWS[0], "tok",
+                                  rs.Conditional(None), None, deg)
+        self.assertEqual(out["pending"], [{"name": "2026-08-11_abc__notes.json",
+                                           "since": rs._epoch("2026-08-11T10:00:00Z")}])
+        self.assertFalse(any("descent-into-avernus-recordings/repository/tree" in u
+                             and "recording-jobs" in u for u in seen))
+        # 304 on the commits read carries the known landing time forward
+        def fake_304(url, headers, cond=None):
+            if "/pipelines?" in url:
+                return []
+            if "/repository/tree?" in url and "pending" in url:
+                return [{"name": "2026-08-11_abc__notes.json", "type": "blob"}]
+            raise rs.NotModified(url)
+        with mock.patch.object(rs, "_get_json", side_effect=fake_304):
+            out2 = rs.collect_repo("https://g", REPO_ROWS[0], "tok",
+                                   rs.Conditional(None), out, deg)
+        self.assertEqual(out2["pending"][0]["since"], rs._epoch("2026-08-11T10:00:00Z"))
+        self.assertEqual(deg, [])
 
     def test_failed_job_file_is_bad(self):
         repos = {"meetings": {"pipelines": [], "pending": [],
@@ -323,6 +372,97 @@ class TestSnapshot(unittest.TestCase):
             snap = rs.snapshot()
             self.assertEqual(len(snap["sessions"]), 1)
             self.assertTrue(any("pipelines" in n for n in snap["degraded"]))
+
+
+class TestPokeDeadMan(unittest.TestCase):
+    """The enqueue poke chain ([[recording-pipeline-pokes]]) has three legs that fail
+    quietly behind the hourly fallback; every state the collector can read must
+    become a named note, and every state it cannot read must become NO verdict."""
+
+    def _state(self, d, **kw):
+        body = {"schema": "scan-poke/v1", "updated": NOW - 30, "connected": True,
+                "connected_since": NOW - 3600, "last_poke": None, "pokes": 0,
+                "failures": 0, "last_error": None}
+        body.update(kw)
+        p = os.path.join(d, "poke.json")
+        with open(p, "w") as fh:
+            json.dump(body, fh)
+        return p
+
+    def test_poke_state_absent_stale_down_connected(self):
+        with tempfile.TemporaryDirectory() as d:
+            deg: list[str] = []
+            self.assertIsNone(rs.scan_poke(os.path.join(d, "none.json"), NOW, deg))
+            self.assertEqual(deg, [])                       # not deployed: silent
+            p = self._state(d, updated=NOW - 700)
+            self.assertIsNone(rs.scan_poke(p, NOW, deg))
+            self.assertTrue(any("stale" in n for n in deg))  # thread dead: a note, no dict
+            deg.clear()
+            p = self._state(d, connected=False, last_error="ConnectionError: refused")
+            st = rs.scan_poke(p, NOW, deg)
+            self.assertFalse(st["connected"])
+            self.assertTrue(any("subscriber down" in n and "refused" in n for n in deg))
+            deg.clear()
+            p = self._state(d)
+            self.assertTrue(rs.scan_poke(p, NOW, deg)["connected"])
+            self.assertEqual(deg, [])
+            with open(p, "w") as fh:
+                fh.write("{nope")
+            rs.scan_poke(p, NOW, deg)
+            self.assertTrue(any("unparseable" in n for n in deg))
+
+    def test_miss_is_named_only_after_grace_only_when_uncollected(self):
+        pend = lambda since: {"avernus": {"pipelines": [], "failed": [], "pending": [
+            {"name": "2026-08-11_abc__notes.json", "since": since}]}}
+        connected = {"connected": True, "last_poke": None}
+        # fresh: inside the grace window, nothing to say yet
+        self.assertEqual(rs.poke_misses(pend(NOW - 60), [], connected, NOW), [])
+        # old and nothing heard: the hook -> ntfy -> subscriber leg dropped it
+        notes = rs.poke_misses(pend(NOW - 600), [], connected, NOW)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("MISSED", notes[0])
+        self.assertIn("2026-08-11_abc__notes.json", notes[0])
+        self.assertIn("hourly scan", notes[0])
+        # old, a poke arrived AFTER the landing, still no job: the scan itself failed
+        heard = {"connected": True, "last_poke": NOW - 500}
+        notes = rs.poke_misses(pend(NOW - 600), [], heard, NOW)
+        self.assertIn("still not enqueued", notes[0])
+        self.assertNotIn("MISSED", notes[0])
+        # a poke that predates the landing is not this file's poke
+        stale_poke = {"connected": True, "last_poke": NOW - 700}
+        self.assertIn("MISSED", rs.poke_misses(pend(NOW - 600), [], stale_poke, NOW)[0])
+        # collected: a queue job exists for the session -> no verdict, whoever noticed
+        jobs = [{"session": "2026-08-11_abc", "type": "recording_notes",
+                 "status": "pending", "since": NOW - 550}]
+        self.assertEqual(rs.poke_misses(pend(NOW - 600), jobs, connected, NOW), [])
+        # landing time unknown (a bare name / a failed commits read): no verdict
+        self.assertEqual(rs.poke_misses(pend(None), [], connected, NOW), [])
+        # subscriber down or absent: scan_poke already said so; no second accusation
+        self.assertEqual(rs.poke_misses(pend(NOW - 600), [], {"connected": False}, NOW), [])
+        self.assertEqual(rs.poke_misses(pend(NOW - 600), [], None, NOW), [])
+
+    def test_snapshot_carries_the_dead_man_note(self):
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch.dict(os.environ, {
+                 "RECORDING_REPOS": json.dumps(REPO_ROWS), "SHARE_DIR": d,
+                 "OBSIDIANAI_DB": os.path.join(d, "none.db"),
+                 "SCAN_POKE_STATE": self._state(d, updated=int(time.time())),
+                 "GL_TOKEN_CAMPAIGNS": "tok"}, clear=False):
+            def fake_get(url, headers, cond=None):
+                if "/pipelines?" in url:
+                    return []
+                if "/repository/tree?" in url and "pending" in url \
+                        and "descent-into-avernus/" in url:
+                    return [{"name": "2026-08-11_abc__notes.json", "type": "blob"}]
+                if "/repository/commits?path=" in url:
+                    return [{"committed_date": datetime.fromtimestamp(
+                        time.time() - 900, timezone.utc).isoformat()}]
+                raise rs.SourceError("HTTP 404: none")
+            with mock.patch.object(rs, "_get_json", side_effect=fake_get):
+                snap = rs.snapshot()
+            self.assertTrue(any("enqueue poke MISSED" in n for n in snap["degraded"]),
+                            snap["degraded"])
+            self.assertEqual(acts(snap["sessions"][0])["notes"], "wait")
 
 
 if __name__ == "__main__":

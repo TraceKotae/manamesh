@@ -14,7 +14,10 @@
 # queue dirs (recording-jobs/{pending,failed} on main), obsidianai's queue db
 # read host-side read-only (/var/lib/obsidianai — the tts-lane-reporter precedent)
 # and whisper's running-job file (/var/lib/whisper/state — the same mold; it carries
-# how far into the CURRENT track the decode is, [[whisper-progress-marker]]).
+# how far into the CURRENT track the decode is, [[whisper-progress-marker]]), and
+# obsidianai's poke-subscription state (/var/lib/obsidianai/recording-scan/poke.json,
+# [[recording-pipeline-pokes]]): this collector is the dead-man for the enqueue poke
+# chain — a landed job-file nobody heard about or enqueued becomes a named note.
 #
 # Read-only by construction: read_api cannot push, the db opens mode=ro, and the
 # snapshot carries session/act metadata only — never a token (pinned by a unit test).
@@ -64,14 +67,29 @@ in
       '';
     };
 
+    scanPokeState = lib.mkOption {
+      type = lib.types.str;
+      default = "/var/lib/obsidianai/recording-scan/poke.json";
+      description = ''
+        obsidianai's poke-subscription state (schema scan-poke/v1, written by the
+        scanner thread over the pod's /data bind mount — app/obsidianai
+        recording_scan.py). Absent = subscriber not deployed, silent; stale/down =
+        a degraded note; connected = the dead-man over pending job-files is armed.
+      '';
+    };
+
     repos = lib.mkOption {
       type = lib.types.listOf (lib.types.attrsOf lib.types.anything);
       default = [
         # `match` mirrors recording-ingest.nix's channel-substring routing, so a
         # session still on the share already knows which repo it will land in;
         # `default = true` is the anything-else row (meetings). Keep the two in step.
-        { id = "campaigns/descent-into-avernus-recordings"; label = "avernus"; match = [ "avernus" ]; }
-        { id = "campaigns/pirate-campaign-recordings"; label = "pirates"; match = [ "pirate" ]; }
+        # `queue` = the CONTENT repo whose main carries recording-jobs/ (ADR-0038
+        # split): the -recordings twins have no queue at all (measured 2026-08-27),
+        # so without it the notes act was blind for both D&D campaigns. Unset = same
+        # repo (meetings is content == recordings == itself).
+        { id = "campaigns/descent-into-avernus-recordings"; label = "avernus"; match = [ "avernus" ]; queue = "campaigns/descent-into-avernus"; }
+        { id = "campaigns/pirate-campaign-recordings"; label = "pirates"; match = [ "pirate" ]; queue = "campaigns/pirate-campaign"; }
         { id = "campaigns/meeting-minutes"; label = "meetings"; default = true; }
       ];
       description = ''
@@ -92,6 +110,7 @@ in
       SHARE_DIR=${cfg.shareDir}
       OBSIDIANAI_DB=${cfg.obsidianaiDb}
       WHISPER_STATE=${cfg.whisperState}
+      SCAN_POKE_STATE=${cfg.scanPokeState}
       GL_TOKEN_CAMPAIGNS=${config.sops.placeholder."recstats_campaigns_token"}
     '';
 

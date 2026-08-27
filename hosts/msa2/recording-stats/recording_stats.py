@@ -22,7 +22,18 @@ emits ONE row per in-flight session, walking the acts the estate actually perfor
                is attributed to the ONE live session whose track list holds that
                name — and to none when two do (a guess would move the wrong bar).
   * notes      the git-as-queue leg: `recording-jobs/pending/<s>__*.json` waiting,
-               then obsidianai's job processing (ADR-0038)
+               then obsidianai's job processing (ADR-0038). The queue lives on the
+               CONTENT repo (`queue` in the repo row — for the split campaigns that
+               is not the -recordings repo the pipelines run in; measured 2026-08-27,
+               the twins carry no recording-jobs tree at all), and `since` is the
+               commit that LANDED the job-file, never the tick that noticed it.
+               Since [[recording-pipeline-pokes]] that landing pokes obsidianai's
+               scanner over ntfy; the scanner publishes its subscription state
+               (/var/lib/obsidianai/recording-scan/poke.json) and this collector is
+               the DEAD-MAN for the whole hook -> ntfy -> subscriber chain: a job-file
+               minutes old that nothing has heard about or enqueued is a named
+               `degraded` note, because the hourly fallback would otherwise make a
+               dead fast path look like a slow day.
   * publish    the quartz pipeline on `main` after the notes land
 
 The ci-stats/kestra-stats file-contract mold: a 60 s demand-gated timer writes
@@ -90,6 +101,13 @@ AUDIO_EXTENSIONS = (".flac", ".wav", ".mp3", ".m4a", ".ogg", ".opus")
 # A whisper job file that stops moving for this long belongs to a process that died
 # mid-job (its clearing `finally` never ran) — the relay's own 600 s stale rule.
 WHISPER_STALE_S = 600
+# The scanner rewrites its poke state on every ntfy keepalive (~45 s); a file this
+# old means the scanner thread is gone, not quiet (same 600 s rule).
+POKE_STALE_S = 600
+# A landed job-file gets this long to be heard about and enqueued before the chain
+# is called out: webhook delivery + a scan (five `git fetch`es) is seconds, so
+# three minutes is generous without hiding a miss inside an hour.
+POKE_GRACE_S = 180
 
 
 class SourceError(Exception):
@@ -304,6 +322,92 @@ def whisper_job(path: str, now: int, degraded: list[str]) -> dict | None:
     return job
 
 
+# ---------------------------------------------------------------- scanner poke state
+
+def _hhmm(epoch) -> str:
+    try:
+        return datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%H:%MZ")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return "?"
+
+
+def scan_poke(path: str, now: int, degraded: list[str]) -> dict | None:
+    """obsidianai's poke-subscription state (app/obsidianai recording_scan.py, schema
+    scan-poke/v1), read over the pod's bind mount. Absent = the subscriber is not
+    deployed: silent, the grid scan is the whole story. Stale = the scanner thread
+    died: a note, and None (nothing it says is current). Down = a note naming since
+    when and why, and the dict (so the dead-man knows not to double-report).
+    """
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+    except OSError:
+        return None
+    except ValueError:
+        degraded.append("obsidianai poke state unparseable")
+        return None
+    if not isinstance(data, dict):
+        degraded.append("obsidianai poke state unparseable")
+        return None
+    updated = data.get("updated")
+    if not isinstance(updated, int) or now - updated > POKE_STALE_S:
+        degraded.append("obsidianai poke state stale (scanner thread dead?) — "
+                        "hourly scan is the fallback")
+        return None
+    if not data.get("connected"):
+        err = data.get("last_error") or "no error recorded"
+        degraded.append(f"obsidianai poke subscriber down ({err}) — "
+                        "hourly scan is the fallback")
+    return data
+
+
+def poke_misses(repos: dict[str, dict], jobs: list[dict], poke: dict | None,
+                now: int) -> list[str]:
+    """The dead-man over the enqueue chain: every pending job-file older than
+    POKE_GRACE_S that obsidianai has NOT turned into a queue job is a miss — and the
+    text says WHICH leg missed. `last_poke` before the landing = the hook -> ntfy ->
+    subscriber leg dropped it (auto-disabled hook, ntfy 429, a reconnect gap: the
+    hook's own alert_status stays green through all three, measured 2026-08-16);
+    `last_poke` after it = the poke arrived and the scan still enqueued nothing.
+    No verdict when the subscriber is absent, stale or down (scan_poke already
+    said so), or when the landing time is unknown (a probe that could not look).
+    """
+    if not poke or not poke.get("connected"):
+        return []
+    queued = {j["session"] for j in jobs if j.get("session")}
+    last_poke = poke.get("last_poke")
+    notes = []
+    for label, cache in repos.items():
+        for entry in _pending_rows(cache):
+            since = entry.get("since")
+            if not isinstance(since, int) or now - since < POKE_GRACE_S:
+                continue
+            m = SESSION_ANY_RE.search(entry["name"])
+            if m and m.group(0) in queued:
+                continue    # collected — the queue job exists, whoever noticed it
+            if isinstance(last_poke, int) and last_poke >= since:
+                notes.append(f"{label}: {entry['name']} landed {_hhmm(since)}, poke "
+                             f"heard {_hhmm(last_poke)}, still not enqueued — scan "
+                             "failing? (hourly fallback stands)")
+            else:
+                notes.append(f"{label}: enqueue poke MISSED for {entry['name']} "
+                             f"(landed {_hhmm(since)}, subscriber heard nothing) — "
+                             "hourly scan will collect it")
+    return notes
+
+
+def _pending_rows(cache: dict) -> list[dict]:
+    """`pending` entries as dicts. A previous snapshot written before 2026-08-27
+    carried bare names; they read as landing-time-unknown until the next fetch."""
+    rows = []
+    for e in cache.get("pending", []) or []:
+        if isinstance(e, dict) and e.get("name"):
+            rows.append(e)
+        elif isinstance(e, str):
+            rows.append({"name": e, "since": None})
+    return rows
+
+
 # ---------------------------------------------------------------- gitlab (campaigns)
 
 def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
@@ -314,9 +418,12 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
     degrades THIS repo's section and ships the siblings (the ci_stats failure shape).
     """
     pid = urllib.parse.quote(str(repo["id"]), safe="")
+    # The git-as-queue lives on the CONTENT repo (`queue`), which for the split
+    # campaigns is not the repo the pipelines run in; unset = the same repo.
+    qid = urllib.parse.quote(str(repo.get("queue") or repo["id"]), safe="")
     headers = {"PRIVATE-TOKEN": token}
     out = {"pipelines": (prev or {}).get("pipelines", []),
-           "pending": (prev or {}).get("pending", []),
+           "pending": _pending_rows(prev or {}),
            "failed": (prev or {}).get("failed", [])}
     label = repo.get("label", repo["id"])
 
@@ -393,12 +500,36 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
                           ("failed", "recording-jobs/failed")):
         try:
             tree = _get_json(
-                f"{base}/api/v4/projects/{pid}/repository/tree"
+                f"{base}/api/v4/projects/{qid}/repository/tree"
                 f"?path={urllib.parse.quote(path, safe='')}"
                 f"&ref=main&per_page={TREE_PER_PAGE}", headers, cond)
-            out[section] = [t["name"] for t in tree
-                            if t.get("type") == "blob"
-                            and SESSION_ANY_RE.search(t.get("name", ""))]
+            names = [t["name"] for t in tree
+                     if t.get("type") == "blob"
+                     and SESSION_ANY_RE.search(t.get("name", ""))]
+            if section == "failed":
+                out[section] = names
+                continue
+            # A pending file's `since` is the commit that landed it — one conditional
+            # read per file (the track-list discipline). The dead-man and the wall's
+            # "queued for" both hang off it; unknown stays None, never `now`.
+            known = {e["name"]: e.get("since") for e in out["pending"]}
+            rows = []
+            for name in names:
+                since = known.get(name)
+                try:
+                    commits = _get_json(
+                        f"{base}/api/v4/projects/{qid}/repository/commits"
+                        f"?path={urllib.parse.quote(path + '/' + name, safe='')}"
+                        f"&ref_name=main&per_page=1", headers, cond)
+                    if commits:
+                        since = _epoch(commits[0].get("committed_date")
+                                       or commits[0].get("created_at"))
+                except NotModified:
+                    pass    # carried from `known`
+                except SourceError:
+                    pass    # landing time unknown this tick; the act still shows
+                rows.append({"name": name, "since": since})
+            out[section] = rows
         except NotModified:
             pass
         except SourceError as exc:
@@ -471,12 +602,18 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
                 r["repo"] = label
                 r["acts"]["publish"] = {"st": "on", "since": p.get("since"),
                                         "url": p.get("url")}
-        for name in cache.get("pending", []):
-            m = SESSION_ANY_RE.search(name)
+        for entry in _pending_rows(cache):
+            m = SESSION_ANY_RE.search(entry["name"])
             if m:
                 r = row(m.group(0))
                 r["repo"] = r["repo"] or label
-                r["acts"].setdefault("notes", {"st": "wait", "since": now})
+                # `since` = the landing commit; unknown is unknown (no key), never
+                # `now` — that restarted the wall's "queued for" every 55 s tick
+                # (measured 2026-08-26: 58 min read as "queued 8s").
+                act = {"st": "wait"}
+                if isinstance(entry.get("since"), int):
+                    act["since"] = entry["since"]
+                r["acts"].setdefault("notes", act)
         for name in cache.get("failed", []):
             m = SESSION_ANY_RE.search(name)
             if m:
@@ -605,6 +742,9 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
         os.environ.get("OBSIDIANAI_DB", "/var/lib/obsidianai/assistant.db"), degraded)
     whisper = whisper_job(
         os.environ.get("WHISPER_STATE", "/var/lib/whisper/state/job.json"), now, degraded)
+    poke = scan_poke(
+        os.environ.get("SCAN_POKE_STATE", "/var/lib/obsidianai/recording-scan/poke.json"),
+        now, degraded)
 
     try:
         repo_rows = json.loads(os.environ.get("RECORDING_REPOS") or "[]")
@@ -627,6 +767,7 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
                 degraded)
 
     snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now, whisper)
+    degraded.extend(poke_misses(snap["repos"], jobs, poke, now))
     cond.save()
     snap["timing"] = {"requests": cond.fetched + cond.not_modified,
                       "fetched": cond.fetched, "not_modified": cond.not_modified}
@@ -638,7 +779,8 @@ def main(argv: list[str] | None = None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--env-file", metavar="PATH",
                     help="KEY=VALUE config (GITLAB_URL/RECORDING_REPOS/"
-                         "GL_TOKEN_CAMPAIGNS/SHARE_DIR/OBSIDIANAI_DB/WHISPER_STATE)")
+                         "GL_TOKEN_CAMPAIGNS/SHARE_DIR/OBSIDIANAI_DB/WHISPER_STATE/"
+                         "SCAN_POKE_STATE)")
     ap.add_argument("--output", metavar="PATH",
                     help="write the snapshot to PATH atomically instead of stdout")
     ap.add_argument("--state-dir", metavar="DIR",
