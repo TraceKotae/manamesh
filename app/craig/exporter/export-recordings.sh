@@ -134,6 +134,11 @@ export_one() {
     return 1
   fi
   rm -f "$tmp/recording.zip"
+  # The completeness marker ([[recording-pipeline-pokes]], ADR-0027 amendment): written
+  # INSIDE the tmpdir so it arrives with the atomic rename below, never ahead of the
+  # audio. recording-ingest skips its 10-min settle wait for a folder carrying it
+  # (and strips it before committing). A failed write only costs the wait.
+  : > "$tmp/.complete" || log "[$id] .complete marker not written (ingest settles instead)"
   mkdir -p "$(dirname "$target")"
   if ! mv "$tmp" "$target"; then
     log "[$id] final rename failed (transient)"
@@ -142,6 +147,12 @@ export_one() {
   fi
   mark "$id"
   log "[$id] archived -> ${target#"$SHARE_DIR"/}"
+  # The poke: one write+close on the share-root flag. msa2's recording-ingest.path
+  # watches it (inotify through the NFS client this container and the host share)
+  # and starts the ingest at once. The content is never read — a poke carries zero
+  # capability. A failed write costs latency only: the 5-min timer collects it.
+  printf '%s\n' "${target#"$SHARE_DIR"/}" > "$SHARE_DIR/craig/.poke" \
+    || log "[$id] poke flag write failed — recording-ingest's timer will collect it"
   return 0
 }
 

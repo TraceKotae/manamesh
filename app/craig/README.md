@@ -39,13 +39,20 @@ pipeline consumed it" is *the folder is on Nextcloud* — and since Phase 8
 item 2 the pipeline DOES consume it: `recording-ingest` (hosts/msa2/) routes
 each session folder by channel-name substring (avernus → descent-into-avernus,
 pirate → pirate-campaign, else → meeting-minutes), pushes it as a `session/*`
-branch, and removes it from the share once the push is verified.
+branch, and removes it from the share once the push is verified. Since
+2026-08-27 the exporter also drops a `.complete` marker inside the folder (it
+arrives with the atomic rename) and writes the share-root flag `craig/.poke`,
+which msa2's `recording-ingest.path` watches — a cook is ingested within seconds
+instead of waiting out the settle gate plus a 5-min timer tick
+([[recording-pipeline-pokes]], ADR-0027 amendment). The flag's content is never
+read; the timer stays as the fallback.
 
 **Manual ingest door:** drop a session folder onto the Nextcloud mount as
 `craig-recordings/manual/<channel-hint>/<YYYY-MM-DD>_<some-id>/` (the
 channel-hint segment drives the routing; the folder name must keep the
 date_id shape). The ingest waits until the newest file is >10 min old, so a
-trickling WebDAV upload can't be half-consumed.
+trickling WebDAV upload can't be half-consumed (a hand-dropped folder carries no
+`.complete` marker, so it always settles).
 
 State: `exported.txt` (one id/line; `# reason` marks permanent skips —
 expired rec files, rejected keys) plus target-folder existence. Transient

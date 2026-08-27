@@ -71,6 +71,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -108,6 +109,11 @@ POKE_STALE_S = 600
 # is called out: webhook delivery + a scan (five `git fetch`es) is seconds, so
 # three minutes is generous without hiding a miss inside an hour.
 POKE_GRACE_S = 180
+# A cooked folder carrying the exporter's `.complete` marker should see an ingest
+# run within seconds (the path unit, [[recording-pipeline-pokes]]); this long with
+# no run is the watch not firing — the shape that looks healthy forever.
+INGEST_GRACE_S = 90
+INGEST_UNIT = "recording-ingest.service"
 
 
 class SourceError(Exception):
@@ -239,9 +245,15 @@ def share_sessions(share_dir: str, now: int, degraded: list[str]) -> list[dict]:
                                              os.stat(os.path.join(root, f)).st_mtime)
                             except OSError:
                                 continue
+                    # The exporter's marker (arrives with the atomic rename) means
+                    # whole-by-construction: ingest needs no settle wait, so the
+                    # deadline IS the landing. Manual drops never carry it.
+                    complete = os.path.exists(os.path.join(sdir, ".complete"))
                     rows.append({"session": sess, "channel": channel,
                                  "cooking": False, "since": int(newest),
-                                 "quiesce_at": int(newest) + QUIESCE_S})
+                                 "complete": complete,
+                                 "quiesce_at": int(newest) + (0 if complete
+                                                              else QUIESCE_S)})
     except OSError as exc:
         degraded.append(f"recording share walk failed ({str(exc)[:60]})")
     return rows
@@ -393,6 +405,49 @@ def poke_misses(repos: dict[str, dict], jobs: list[dict], poke: dict | None,
                 notes.append(f"{label}: enqueue poke MISSED for {entry['name']} "
                              f"(landed {_hhmm(since)}, subscriber heard nothing) — "
                              "hourly scan will collect it")
+    return notes
+
+
+def ingest_unit_state() -> tuple[int | None, bool]:
+    """(last start epoch, running?) of recording-ingest.service, or (None, False)
+    when systemctl could not be asked — a probe that could not look learns
+    nothing, and the dead-man below then says nothing."""
+    try:
+        out = subprocess.run(
+            ["systemctl", "show", "--timestamp=unix", "-p", "ExecMainStartTimestamp",
+             "-p", "ActiveState", INGEST_UNIT],
+            capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None, False
+    props = dict(line.split("=", 1) for line in out.stdout.splitlines() if "=" in line)
+    start = props.get("ExecMainStartTimestamp", "").strip()
+    try:
+        epoch = int(start.lstrip("@")) if start.startswith("@") else None
+    except ValueError:
+        epoch = None
+    return epoch, props.get("ActiveState", "").strip() in ("active", "activating")
+
+
+def ingest_misses(share: list[dict], last_start: int | None, running: bool,
+                  now: int) -> list[str]:
+    """The dead-man over the exporter -> path unit -> ingest leg: a folder that
+    carries `.complete`, has sat INGEST_GRACE_S, and saw no ingest start since it
+    landed is a poke that never fired. A run in progress, an unknown last start,
+    or a run that DID follow the landing (a lingering folder is then the existing
+    stuck-state alarm, not this one) all say nothing."""
+    if last_start is None or running:
+        return []
+    notes = []
+    for s in share:
+        if s.get("cooking") or not s.get("complete"):
+            continue
+        since = s.get("since")
+        if not isinstance(since, int) or now - since < INGEST_GRACE_S:
+            continue
+        if last_start < since:
+            notes.append(f"ingest poke MISSED for {s['session']} (cooked "
+                         f"{_hhmm(since)}, no ingest run since) — the 5-min timer "
+                         "collects it")
     return notes
 
 
@@ -768,6 +823,9 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
 
     snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now, whisper)
     degraded.extend(poke_misses(snap["repos"], jobs, poke, now))
+    if any(s.get("complete") for s in share):
+        last_start, running = ingest_unit_state()
+        degraded.extend(ingest_misses(share, last_start, running, now))
     cond.save()
     snap["timing"] = {"requests": cond.fetched + cond.not_modified,
                       "fetched": cond.fetched, "not_modified": cond.not_modified}

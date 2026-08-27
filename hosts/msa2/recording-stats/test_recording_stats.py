@@ -441,6 +441,48 @@ class TestPokeDeadMan(unittest.TestCase):
         self.assertEqual(rs.poke_misses(pend(NOW - 600), [], {"connected": False}, NOW), [])
         self.assertEqual(rs.poke_misses(pend(NOW - 600), [], None, NOW), [])
 
+    def test_complete_marker_makes_the_deadline_the_landing(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = os.path.join(d, "Guild", "Trace", "2026-08-11_cooked")
+            b = os.path.join(d, "Guild", "Trace", "2026-08-11_manual")
+            os.makedirs(a); os.makedirs(b)
+            open(os.path.join(a, ".complete"), "w").close()
+            deg: list[str] = []
+            rows = {r["session"]: r for r in rs.share_sessions(d, NOW, deg)}
+            self.assertTrue(rows["2026-08-11_cooked"]["complete"])
+            self.assertEqual(rows["2026-08-11_cooked"]["quiesce_at"],
+                             rows["2026-08-11_cooked"]["since"])
+            self.assertFalse(rows["2026-08-11_manual"]["complete"])
+            self.assertEqual(rows["2026-08-11_manual"]["quiesce_at"],
+                             rows["2026-08-11_manual"]["since"] + rs.QUIESCE_S)
+
+    def test_ingest_miss_only_for_marked_old_folders_no_run_followed(self):
+        cooked = {"session": "2026-08-11_abc", "channel": "Trace", "cooking": False,
+                  "since": NOW - 600, "complete": True, "quiesce_at": NOW - 600}
+        manual = dict(cooked, session="2026-08-11_man", complete=False)
+        fresh = dict(cooked, session="2026-08-11_new", since=NOW - 30)
+        share = [cooked, manual, fresh]
+        # no run since the cook: the watch never fired
+        notes = rs.ingest_misses(share, NOW - 3600, False, NOW)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("MISSED for 2026-08-11_abc", notes[0])
+        # a run AFTER the cook: not a poke miss (the lingering folder is the
+        # stuck-state alarm the ingest already has)
+        self.assertEqual(rs.ingest_misses(share, NOW - 300, False, NOW), [])
+        # running now, or could not ask systemd: no verdict
+        self.assertEqual(rs.ingest_misses(share, NOW - 3600, True, NOW), [])
+        self.assertEqual(rs.ingest_misses(share, None, False, NOW), [])
+
+    def test_ingest_unit_state_parses_unix_stamps_and_survives_no_systemctl(self):
+        fake = mock.Mock(stdout="ExecMainStartTimestamp=@1787812680\nActiveState=inactive\n")
+        with mock.patch.object(rs.subprocess, "run", return_value=fake):
+            self.assertEqual(rs.ingest_unit_state(), (1787812680, False))
+        fake = mock.Mock(stdout="ExecMainStartTimestamp=\nActiveState=active\n")
+        with mock.patch.object(rs.subprocess, "run", return_value=fake):
+            self.assertEqual(rs.ingest_unit_state(), (None, True))
+        with mock.patch.object(rs.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertEqual(rs.ingest_unit_state(), (None, False))
+
     def test_snapshot_carries_the_dead_man_note(self):
         with tempfile.TemporaryDirectory() as d, \
              mock.patch.dict(os.environ, {
