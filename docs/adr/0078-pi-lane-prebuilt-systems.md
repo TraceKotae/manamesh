@@ -298,9 +298,10 @@ forgepi carry a byte-identical copy, the per-box job unit set beside the unit vi
   other labels), `uboot-sync` keeps the binary on the card equal to the closure's
   (`.prev` kept). Health adds gatus and pihealth-server. Proven in QEMU raspi3b before
   it touched the card (flag consumed, trial booted once with `tryboot=1`, second boot
-  skipped it), then drilled on the box. One refinement the Pi 5 module lacks: a switch
-  DURING an uncommitted trial boot keeps DEFAULT on the committed generation instead of
-  promoting the booted one ([[tryboot-switch-promotes-untried]]). Not bought: a hang
+  skipped it), then drilled on the box. One refinement the Pi 5 module lacked until
+  2026-08-27: a switch DURING an uncommitted trial boot keeps DEFAULT on the committed
+  generation instead of promoting the booted one — ported to all three Pi 5s the same
+  day, harness-gated ([[tryboot-switch-promotes-untried]]). Not bought: a hang
   inside U-Boot itself (no loader watchdog in this build) — SD card in a reader,
   `config.txt` → `u-boot-rpi3.bin.prev`.
 - **Not bought:** a kernel that hangs before PID 1 (the firmware has no boot watchdog)
