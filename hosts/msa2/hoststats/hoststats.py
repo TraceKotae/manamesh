@@ -999,6 +999,14 @@ def pi_facts(data: object, live: bool, fetched_at: object) -> dict | None:
         "committed_system": data.get("committed_system"),
         "commit_pending": data.get("commit_pending"),
         "booted_via_tryboot": data.get("booted_via_tryboot"),
+        # the self-reboot ([[pi-reboot-round]]): `self_reboot` is the box's own promise
+        # that it reboots after every landing (sessions 3/5 add the module), and
+        # `tried_systems` the toplevels its one-try marker has armed — round 2 reads
+        # both (update-press.py box_stage / round_verdict): a landed box that never
+        # reboots is a fault only once it promised, and a box booted elsewhere after
+        # trying the toplevel is `reverted` without the round having seen it land.
+        "self_reboot": data.get("self_reboot"),
+        "tried_systems": data.get("tried_systems"),
         "booted_at": data.get("booted_at"), "booted_age_days": age,
     }
 

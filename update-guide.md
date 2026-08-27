@@ -13,7 +13,8 @@ by architecture** ([[press-arch-round-split]], ADR-0078 amendment): the four Pi 
 MRs are gated alongside everyone's but merge only in **round 2**, after round 1 has
 certified green — `manamesh-update-pi-round.service` merges wallpi → watchpi → buildpi →
 forgepi and watches each box to a verdict of its own from buildpi's manifest and the
-box's own `pihealth` (never Gatus): landed, or deferred (dark), or red by name. So the
+box's own `pihealth` (never Gatus): landed and rebooted (`committed`), or deferred
+(dark), or red by name (`reverted`, a box booted but never committed). So the
 forge and Gatus are never being updated while they certify, and `6-done` means what it
 says. The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
 is [[estate-nix-native]]; the machinery it replaced (Renovate, the train, the
@@ -74,9 +75,21 @@ round 1 at `4-siblings` as before; the four aarch64 repos are held `gated` and m
 round 2, after `6-done`. The state file carries the round under `pi_round` — `point`
 (`7-pi-merge` → `7-pi-lane` → `7-pi-done`), `verdict`, and one `boxes.<pi>` entry with
 its stage (`gated` → `merged` → `waiting-builder` → `building` → `built` →
-`downloading` → `landed`, or `dark` / `failed`) and per-stage stamps — relayed to the
-hub as `/api/host.update_press.pi_round`. The bound is `PI_ROUND_MAX_S` (2 h); the
-drill seams are `PRESS_DRILL=pi-merge-reject` and a short `PI_ROUND_MAX_S`, armed as a
+`downloading` → `landed` → `rebooting` → `booted` → `committed`, or `dark` = deferred,
+`failed`, `reverted`) and per-stage stamps — relayed to the hub as
+`/api/host.update_press.pi_round`. **Since [[press-pi-round-reboot-stages]] the round
+expects a reboot after every landing** (ADR-0078 amendment 2026-08-27) and reads it from
+`pihealth`: a box dark after answering inside the round is `rebooting`, `booted_system ==
+toplevel` is `booted`, `commit_pending: false` makes it `committed` (the only green past
+`landed`); a box booted elsewhere after taking the toplevel is `reverted` (red). Each box
+gets a window of `PI_BOX_WINDOW_S` (20 min: boot + 7-min health + the 10-min revert) —
+past it the round stops waiting and says why: `landed` with no reboot seen stays green
+*by name* until the box itself publishes `self_reboot: true` (then it is a fault),
+`rebooting` becomes deferred ("off, or a boot its own tryboot is handling"), `booted`
+never committed is red. Until a Pi reboots itself ([[pi-self-reboot-on-kernel]]) a press
+therefore reads exactly as before, plus the named 20-min wait per landed box. The round's
+bound is `PI_ROUND_MAX_S` (2 h); the drill seams are `PRESS_DRILL=pi-merge-reject`, a
+short `PI_ROUND_MAX_S` and a short `PI_BOX_WINDOW_S`, armed as a
 runtime drop-in on `manamesh-update-pi-round` — **after msa2 is back from its 5.8 reboot
 and before `6-done`** (a runtime drop-in lives in `/run` and dies with that reboot;
 `/etc/systemd/system` on a NixOS box is a store symlink, so there is no persistent
@@ -92,9 +105,11 @@ the vendor Pis' kernels sit at the pinned vendor input until the automation land
 Both lags are EXPECTED and must become visible, not silent — the queued tree:
 [[pi-kernel-lag-visibility]] (booted≠current on the hub, display-only) →
 [[pi-tryboot-fallback]] (firmware A/B; a failed boot self-reverts) →
-[[pi-reboot-round]] (kernel-delta-triggered reboots + the vendor input joins the
-press). Until it lands: kernel-behind is a known state, and an attended reboot
-after a kernel-moving press is the interim answer.
+[[pi-reboot-round]] (a tryboot-guarded self-reboot after every landing — round 2 sees
+it since [[press-pi-round-reboot-stages]]; the boxes fire it from
+[[pi-self-reboot-on-kernel]] on — then the vendor input joins the press). Until the
+boxes reboot themselves: kernel-behind is a known state, and an attended
+`reboot-tryboot` after a kernel-moving press is the interim answer.
 
 **Tryboot is live on the three Pi 5s — wallpi, buildpi, forgepi (2026-08-25, ADR-0078
 §Amendment "tryboot").** On a box with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that

@@ -245,6 +245,13 @@ press never waits on a build*. Both stay true of the press — points 0–6. Wha
   landing exercise the fallback net and needs no press-vs-hand test on the box. Cost
   accepted: a forgepi landing darkens the forge ~4 min, a buildpi one 404s the manifest
   ~5 min ([[pi-reboot-collateral]]). Measurements: [[pi-reboot-round]]'s Briefing.
+  *Built, round side, 2026-08-27 ([[press-pi-round-reboot-stages]]):* round 2 derives
+  `rebooting → booted → committed` and the red `reverted` from `pihealth` on every
+  read, inside a per-box window (`PI_BOX_WINDOW_S`, 20 min); a landed box that never
+  reboots is green by name until the box publishes `self_reboot: true`, and
+  `tried_systems` (the one-try marker) makes `reverted` provable without the round
+  having seen the landing — both fields relayed by hoststats, emitted by the boxes
+  from [[pi-self-reboot-on-kernel]] on.
 - **Not bought, said plainly:** a hand merge of a Pi repo still lands through the
   unbounded lane — the round bounds presses only. And `RESUME_GATUS_MAX_S` keeps its
   60 min until the first split run measures the drain it no longer has to budget for.

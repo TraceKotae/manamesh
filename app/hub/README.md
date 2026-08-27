@@ -750,8 +750,12 @@ tracks**, because the press is not one walk:
    Pi round narrates itself in `update_press.pi_round`: its own `point`
    (`7-pi-merge` → `7-pi-lane` → `7-pi-done`), `verdict`, `started`/`updated`, and
    `boxes.<pi>` with a stage (`gated` → `merged` → `waiting-builder` → `building` →
-   `built` → `downloading` → `landed`, or `dark` = deferred, `failed`), a `note`, a
-   `tip`, per-stage `stamps` and `landed_at`. `pressBusy()` folds the band at `6-done`
+   `built` → `downloading` → `landed` → `rebooting` → `booted` → `committed`, or `dark`
+   = deferred, `failed`, `reverted` — the reboot stages since
+   [[press-pi-round-reboot-stages]]), a `note`, a `tip`, per-stage `stamps`,
+   `landed_at`, and past a landing `booted_at_seen`, `reboot_promised` and
+   `window_closed` (the round's evidence; `update-guide.md` §Two rounds).
+   `pressBusy()` folds the band at `6-done`
    by design (the run's verdict is set); rendering the round is
    [[pi-lane-progress-visibility]]'s own area — until it lands, this tail still reads
    only `pibuilder`, and the ladder's 18 stations are unchanged.

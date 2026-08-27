@@ -386,6 +386,22 @@ class TestPiHealth(unittest.TestCase):
             for k in ("committed_system", "commit_pending", "booted_via_tryboot"):
                 self.assertIn(k, got["wallpi"]); self.assertIsNone(got["wallpi"][k])
 
+    def test_self_reboot_facts_are_relayed_by_name_for_round_two(self):
+        # [[press-pi-round-reboot-stages]]: the press's round 2 reads `self_reboot`
+        # (the box's promise) and `tried_systems` (its one-try marker) from THIS relay
+        # — a box without the module (every Pi until sessions 3/5) relays null, never
+        # a ghost, and null reads as "not promised" there.
+        facts = dict(self.FACTS, self_reboot=True,
+                     tried_systems=["/nix/store/bbb-nixos-system-wallpi-26.05.20260820.5880666"])
+        with tempfile.TemporaryDirectory() as d:
+            got, _, _ = self._run(d, {"wallpi": facts})
+            self.assertIs(got["wallpi"]["self_reboot"], True)
+            self.assertEqual(got["wallpi"]["tried_systems"], facts["tried_systems"])
+        with tempfile.TemporaryDirectory() as d:
+            got, _, _ = self._run(d, {"wallpi": self.FACTS})
+            for k in ("self_reboot", "tried_systems"):
+                self.assertIn(k, got["wallpi"]); self.assertIsNone(got["wallpi"][k])
+
     def test_version_date_is_found_by_shape_never_by_position(self):
         self.assertEqual(hs.version_date("26.05.20260820.5880666").strftime("%Y%m%d"),
                          "20260820")

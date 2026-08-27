@@ -53,8 +53,15 @@ let
 
   src = ./update-press;
 
+  # The self-test runs HERE, at build: the script proves its own teeth before every
+  # run on msa2 (always-on in _press), but a check broken by an edit used to ship
+  # green through the gate and red the ROUND's unit at the next press — the first
+  # place it executed. Building msa2 (`nix flake check` on the forge gate, the box's
+  # own converge) now fails instead ([[press-pi-round-reboot-stages]], the
+  # gitlab-preflight convention).
   update-press = pkgs.runCommand "update-press"
-    { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+    { nativeBuildInputs = [ pkgs.makeWrapper pkgs.python3 ]; } ''
+      python3 ${src}/update-press.py --self-test
       install -Dm755 ${src}/update-press.py $out/bin/update-press
       wrapProgram $out/bin/update-press \
         --prefix PATH : ${lib.makeBinPath
@@ -151,7 +158,9 @@ let
 
     # The sibling resolve's contract (six repos with manamesh). Pi repos move ONLY the estate
     # nixpkgs input (vendor + sops-nix bumps stay deliberate manual MRs — a vendor
-    # move changes the kernel, and the 5.1/5.5 reboot half is not built) and ride
+    # move changes the kernel; round 2 can see a reboot since [[press-pi-round-reboot-stages]],
+    # the boxes reboot themselves from [[pi-self-reboot-on-kernel]] on, and the vendor
+    # input joins the press in [[pi-vendor-input-on-press]]) and ride
     # lane = "prebuilt" (ADR-0078: buildpi builds, the box downloads — the ADR-0074
     # alignment probe retired 2026-08-22 with the last Pi cutover); nixci is
     # x86_64/Hydra-cached and takes a full lock refresh. [] means all inputs.

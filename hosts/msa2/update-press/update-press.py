@@ -27,8 +27,8 @@ The sequence this implements, in the task file's easy words:
                      here but NOT merged: they wait, `gated`, for round 2 — so nothing
                      aarch64 is in flight while round 1 certifies, and the forge (forgepi)
                      stays up through the whole ladder.
-    5.1  wallpi      no wave — its MR waits for round 2. The REBOOT half is deliberately
-                     not built ([[boot-counting]]).
+    5.1  wallpi      no wave — its MR waits for round 2 (which watches the box's own
+                     tryboot-guarded reboot, [[pi-reboot-round]]).
     5.2  stop pods   everything but the hub and ntfy (the wall + the pager stay up)
     5.3  ntfy        kopia-backup-ntfy: stop -> snapshot -> its own trap restarts it
     5.4  backup all  every other kopia job, 20-s stagger, WAIT for all
@@ -49,8 +49,13 @@ The sequence this implements, in the task file's easy words:
                      bounded. A dark box (wallpi is off by design) is DEFERRED, never a
                      red; a builder error or a live box not landing inside the bound is.
                      Reads the wall's own relay (hoststats' latest.json) so the verdict
-                     IS what the wall shows. A Pi REBOOT stage is deliberately not built
-                     ([[pi-reboot-round]], blocked on [[pi-tryboot-fallback]]).
+                     IS what the wall shows. After a landing the round EXPECTS a reboot
+                     (ADR-0078 amendment 2026-08-27: every landing reboots, tryboot-
+                     guarded) and reads it from pihealth — rebooting -> booted ->
+                     committed, or `reverted` (red) — inside a per-box window
+                     (PI_BOX_WINDOW_S); a landed box that never reboots is named, green
+                     until the box itself promises a reboot (`self_reboot`, sessions
+                     3/5 of [[pi-reboot-round]]).
 
 Every exit path writes WHICH point it exited at and why into the state file (the
 CLAUDE.md which-exit rule) — hoststats relays that file to the hub, and the unit's own
@@ -126,7 +131,8 @@ GATUS_API = os.environ.get("GATUS_API", "http://100.94.182.150:8080/api/v1")
 # two exist, and the host is set per repo, never trusted from a default), project,
 # repo_url, token_file, workdir, update_inputs ([] = all; Pi repos name ["nixpkgs"]
 # only — vendor + sops-nix moves stay deliberate manual MRs: a vendor bump changes the
-# kernel, and 5.1/5.5's reboot half does not exist yet), lane ("prebuilt" = ADR-0078:
+# kernel, and the vendor input joins the press only in [[pi-vendor-input-on-press]],
+# once the boxes reboot themselves), lane ("prebuilt" = ADR-0078:
 # buildpi evals + builds this box's complete system and harmonia serves it, so the
 # press just resolves, gates and merges — the box downloads when served; absent =
 # the plain lane: the repo's own gate + self-update land it, and the optional
@@ -181,6 +187,18 @@ PI_ROUND_POLL_S = 30
 # drop-in on manamesh-update-pi-round); an unparsable value crashes, never silently
 # unbounds.
 PI_ROUND_MAX_S = int(os.environ.get("PI_ROUND_MAX_S", str(2 * 60 * 60)))
+# The per-box window after round 2 lands a box (ADR-0078 amendment 2026-08-27: every
+# landing reboots, tryboot-guarded, so the round EXPECTS a reboot after each one).
+# Measured 2026-08-25/26: a Pi 5 is back in ~45 s (watchpi 30 s, a failed trial 59 s),
+# tryboot-health passes by boot+7 min at the latest, tryboot-revert fires at boot+10
+# min and one more ~1 min plain boot follows — a box's fate is knowable ≤ ~15 min
+# after its reboot starts; 20 min is honest. Past it the round stops WAITING for the
+# box and says why: landed and never dark = "no reboot seen" (green until the box
+# itself promises a reboot — `self_reboot` in its pihealth, sessions 3/5 — then red);
+# dark that long = deferred ("off, or a boot its own tryboot is handling"); booted
+# and never committed = red. Env-overridable like PI_ROUND_MAX_S (drillable), and an
+# unparsable value crashes rather than unbounding.
+PI_BOX_WINDOW_S = int(os.environ.get("PI_BOX_WINDOW_S", str(20 * 60)))
 # Merge order inside the round: the forge-restarter LAST. forgepi's switch restarts
 # the forge that wallpi/watchpi/buildpi ls-remote (their self-updates and buildpi's
 # pibuilder both), so its poke fires after theirs. One pass, not a serialized
@@ -1420,8 +1438,8 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
          "ladder: pods stop, backups, reboot waves. Gatus red storm expected and "
          "accepted (no mute — Daniel 2026-08-18). %s"
          % (landed[:8], sibling_summary()))
-    write_state("5.1-wallpi", "no wave — %s; the reboot half is deliberately not "
-                "built ([[boot-counting]])" % sib_note("wallpi"))
+    write_state("5.1-wallpi", "no wave — %s; its reboot is the box's own, watched by "
+                "round 2 ([[pi-reboot-round]])" % sib_note("wallpi"))
     stop_pods()
     ntfy_backup()
     backup_all()
@@ -1664,23 +1682,48 @@ def read_snapshot():
     return snap, snapshot_problem(snap, time.time())
 
 
-def box_stage(target, pi, tip) -> tuple:
+def box_stage(target, pi, tip, box=None, now_s=None) -> tuple:
     """Pure (self-tested): one box's place in the lane — (stage, note) — from the
-    manifest's target entry (buildpi, via hoststats `pibuilder.targets`) and the
-    box's own pihealth (`pis`), anchored on the TIP round 2 merged. The ORDER of
-    the checks is the whole point: a box whose current_system equals the manifest's
-    toplevel is LANDED only if that toplevel was built at the tip — until the
-    builder moves, the manifest still names the OLD system, which the box is of
-    course already running (the false-landing trap, tested below).
+    manifest's target entry (buildpi, via hoststats `pibuilder.targets`), the box's
+    own pihealth (`pis`) and the round's own record of the box (`box`: merged_at,
+    stamps, booted_at_seen — the evidence `rebooting` and `reverted` need), anchored
+    on the TIP round 2 merged. The ORDER of the checks is the whole point: a box
+    whose current_system equals the manifest's toplevel is LANDED only if that
+    toplevel was built at the tip — until the builder moves, the manifest still
+    names the OLD system, which the box is of course already running (the
+    false-landing trap, tested below). Past `served` the stage is derived from the
+    FACTS on every read, never from the stage seen before: session 3 of
+    [[pi-reboot-round]] reboots a box seconds after its switch and hoststats polls
+    the Pis once a minute, so `landed` may never be observed on the way to `booted`.
       waiting-builder  the builder has not seen the tip / cannot reach its source
       building         wanted == tip, not built yet (progress text while it runs)
       built            built at the tip, msa2 has not fetched + served it yet
       downloading      served; the box is live and still on its old system
-      dark             served; the box is unreachable (wallpi is off by design)
-      landed           served and current_system == toplevel — the box took it
-      failed           the builder reports an error for this box"""
+      dark             served; the box is unreachable and was NOT alive in this
+                       round (its last answer predates the merge, or is more than
+                       PI_BOX_WINDOW_S ago) — wallpi is off by design; deferred
+      rebooting        served; the box is unreachable but answered AFTER the merge,
+                       inside the window — it was here and went dark, which after a
+                       landing is the reboot the round expects (ADR-0078: every
+                       landing reboots); open until the window closes
+      landed           served, current_system == toplevel, booted on the old one —
+                       switched, not (yet) rebooted; open until the window closes
+      booted           booted_system == toplevel, commit pending — tryboot-health
+                       is running; the box commits or reverts by itself
+      committed        booted_system == toplevel and commit_pending false — done
+      reverted         the box rebooted after the merge and runs a booted system
+                       that is not the toplevel, HAVING TAKEN IT: its pihealth says
+                       the toplevel was tried (`tried_systems`, session 3+), or this
+                       round saw it landed/booted and its booted_at has moved since
+                       — tryboot's own revert of a failed trial (red)
+      failed           the builder reports an error for this box
+    Not caught, said plainly: a trial that dies before userspace inside the one
+    relay gap after a landing the relay never saw reads as `landed` with no reboot
+    seen — `tried_systems` from the box closes that hole once a Pi publishes it."""
     t = target if isinstance(target, dict) else {}
     p = pi if isinstance(pi, dict) else {}
+    b = box if isinstance(box, dict) else {}
+    now_s = time.time() if now_s is None else now_s
     short = str(tip or "")[:8]
     if not tip:
         return ("unmerged", "not merged")
@@ -1704,28 +1747,117 @@ def box_stage(target, pi, tip) -> tuple:
     if not t.get("served"):
         return ("built", "built %s — awaiting msa2's fetch + serve" % short)
     top = t.get("toplevel") or ""
+    name = top.rsplit("/", 1)[-1]
+    mins = PI_BOX_WINDOW_S // 60
+    merged = _parse_ts(b.get("merged_at"))
     if not p.get("live"):
+        last = _parse_ts(p.get("fetched_at"))
+        if last is not None and merged is not None and last >= merged:
+            if now_s - last < PI_BOX_WINDOW_S:
+                return ("rebooting", "dark since %s — answered after the merge, so this "
+                        "is the reboot the round expects (bound %d min)"
+                        % (p.get("fetched_at"), mins))
+            return ("dark", "dark since %s — did not come back in %d min: off, or a "
+                    "boot its own tryboot is handling" % (p.get("fetched_at"), mins))
         return ("dark", "served — box unreachable (last seen %s)"
                 % (p.get("fetched_at") or "never"))
+    booted = p.get("booted_system")
+    if top and booted == top:
+        via = " via tryboot" if p.get("booted_via_tryboot") else ""
+        if p.get("commit_pending") is False:
+            return ("committed", "booted %s%s and committed" % (name, via))
+        return ("booted", "booted %s%s — commit pending%s"
+                % (name, via, "" if p.get("commit_pending") else " (commit state unread)"))
+    booted_at = _parse_ts(p.get("booted_at"))
+    if top and booted_at is not None and merged is not None and booted_at > merged:
+        tried = top in (p.get("tried_systems") or [])
+        seen = b.get("booted_at_seen")
+        if tried or (seen and p.get("booted_at") != seen):
+            return ("reverted", "rebooted %s onto %s, not %s — %s"
+                    % (p.get("booted_at"), str(booted or "?").rsplit("/", 1)[-1], name,
+                       "the box says it tried it" if tried
+                       else "this round saw it take it"))
     if top and p.get("current_system") == top:
-        return ("landed", "switched to %s" % top.rsplit("/", 1)[-1])
+        return ("landed", "switched to %s" % name)
     return ("downloading", "served — box still on %s" % str(p.get("rev") or "?")[:8])
 
 
+# Stages the watch never re-reads: the box's fate is known.
+PI_TERMINAL = ("committed", "failed", "reverted")
+
+
+def round_step(boxes: dict, names, snap, problem, now_s: float) -> list:
+    """Pure (self-tested): one tick of the lane watch. Re-derives every non-terminal
+    box's stage from this snapshot, stamps transitions, records the evidence later
+    stages need (`landed_at`, `booted_at_seen`, `reboot_promised` — the box's own
+    `self_reboot` fact, read at its landing) and closes the per-box window: a box
+    `landed` or `booted` for PI_BOX_WINDOW_S gets `window_closed` and is no longer
+    waited for (the verdict names why). Returns the names still WAITABLE — worth
+    another tick. A `problem` (stale or unreadable snapshot) freezes everything:
+    nothing was learned, so no stage moves and no window closes on a box nobody
+    could see; every non-terminal box stays waitable so the loop keeps looking.
+    `dark` is never waitable (deferred: the lane lands it when it wakes)."""
+    pb = (snap or {}).get("pibuilder") or {}
+    targets, pis = pb.get("targets") or {}, (snap or {}).get("pis") or {}
+    stamp = (datetime.fromtimestamp(now_s, timezone.utc)
+             .isoformat(timespec="seconds").replace("+00:00", "Z"))
+    waitable = []
+    for n in names:
+        b = boxes[n]
+        if b["stage"] in PI_TERMINAL:
+            continue
+        if problem:
+            b["note"] = problem  # the stage is what it was: nothing was learned
+            waitable.append(n)
+            continue
+        p = pis.get(n) if isinstance(pis.get(n), dict) else {}
+        stage, note = box_stage(targets.get(n), p, b.get("tip"), b, now_s)
+        if stage != b["stage"]:
+            b.setdefault("stamps", {})[stage] = stamp
+            b.pop("window_closed", None)
+        b["stage"], b["note"] = stage, note
+        if stage == "landed":
+            b.setdefault("landed_at", stamp)
+            b["reboot_promised"] = bool(p.get("self_reboot"))
+        if stage in ("landed", "booted") and not b.get("booted_at_seen"):
+            b["booted_at_seen"] = p.get("booted_at")
+        if stage in PI_TERMINAL or stage == "dark":
+            continue
+        if stage in ("landed", "booted"):
+            opened = _parse_ts((b.get("stamps") or {}).get(stage))
+            if opened is not None and now_s - opened >= PI_BOX_WINDOW_S:
+                b.setdefault("window_closed", stamp)
+                continue
+        waitable.append(n)
+    return waitable
+
+
 def round_verdict(boxes: dict) -> tuple:
-    """Pure (self-tested): ('green'|'red', summary). green = every box LANDED or
-    DARK (deferred: the lane lands a dark box when it wakes — wallpi is switched
-    off by design, and a round that reds msa2 for that would be the standing false
-    alarm hoststats' relay already refuses). red = any box failed, still mid-lane
-    at the bound, or unobservable — each named with its stage and reason."""
+    """Pure (self-tested): ('green'|'red', summary). green = every box COMMITTED,
+    LANDED with no reboot seen (green by name until the box itself promises a
+    reboot — `self_reboot` in its pihealth, then it is a fault) or DARK (deferred:
+    the lane lands a dark box when it wakes — wallpi is switched off by design, and
+    a round that reds msa2 for that would be the standing false alarm hoststats'
+    relay already refuses). red = any box failed, reverted, booted but never
+    committed, still mid-lane at the bound, or unobservable — each named with its
+    stage and reason."""
     parts, bad = [], False
     for n in pi_order(list(boxes)):
         b = boxes[n] or {}
         st = b.get("stage")
-        if st == "landed":
-            parts.append("%s landed %s" % (n, b.get("landed_at") or ""))
+        if st == "committed":
+            parts.append("%s committed %s" % (n, (b.get("stamps") or {}).get("committed") or ""))
+        elif st == "landed" and not b.get("reboot_promised"):
+            parts.append("%s landed %s (no reboot seen)" % (n, b.get("landed_at") or ""))
+        elif st == "landed":
+            bad = True
+            parts.append("%s landed %s but never rebooted — its self-reboot is built"
+                         % (n, b.get("landed_at") or ""))
         elif st == "dark":
             parts.append("%s deferred (%s)" % (n, b.get("note") or "dark"))
+        elif st == "booted":
+            bad = True
+            parts.append("%s booted, never committed — %s" % (n, b.get("note") or ""))
         else:
             bad = True
             parts.append("%s %s — %s" % (n, st or "?", b.get("note") or ""))
@@ -1831,30 +1963,15 @@ def pi_round():
     timed_out = False
     while merged:
         snap, problem = read_snapshot()
-        pb = (snap or {}).get("pibuilder") or {}
-        targets = pb.get("targets") or {}
-        pis = (snap or {}).get("pis") or {}
-        for n in merged:
-            b = boxes[n]
-            if b["stage"] in ("landed", "failed"):
-                continue
-            if problem:
-                b["note"] = problem  # the stage is what it was: nothing was learned
-                continue
-            stage, note = box_stage(targets.get(n), pis.get(n), b.get("tip"))
-            if stage != b["stage"]:
-                b.setdefault("stamps", {})[stage] = _now()
-            b["stage"], b["note"] = stage, note
-            if stage == "landed":
-                b["landed_at"] = _now()
-        open_ = [n for n in merged if boxes[n]["stage"] not in ("landed", "failed")]
-        waitable = [n for n in open_ if boxes[n]["stage"] != "dark"]
+        waitable = round_step(boxes, merged, snap, problem, time.time())
+        open_ = [n for n in merged if boxes[n]["stage"] not in PI_TERMINAL]
         if not open_ or (not waitable and not problem):
-            break  # everything observable concluded; dark boxes are deferred
+            break  # everything observable concluded: dark boxes deferred, windows closed by name
         if time.time() >= deadline:
             timed_out = True
             break
         line = " · ".join("%s %s" % (n, boxes[n]["stage"]) for n in names)
+        pb = (snap or {}).get("pibuilder") or {}
         if problem:
             line += " — " + problem
         elif pb.get("live") is False:
@@ -2280,18 +2397,211 @@ def _self_test():
     check("verdict: all landed = green",
           round_verdict({"wallpi": {"stage": "landed", "landed_at": "T1"},
                          "forgepi": {"stage": "landed", "landed_at": "T2"}}),
-          ("green", "wallpi landed T1; forgepi landed T2"))
+          ("green", "wallpi landed T1 (no reboot seen); forgepi landed T2 (no reboot seen)"))
     check("verdict: landed + dark = green, the dark box named as deferred",
           round_verdict({"wallpi": {"stage": "dark", "note": "served — box unreachable"},
                          "watchpi": {"stage": "landed", "landed_at": "T"}}),
-          ("green", "wallpi deferred (served — box unreachable); watchpi landed T"))
+          ("green", "wallpi deferred (served — box unreachable); watchpi landed T (no reboot seen)"))
     check("verdict: a box still mid-lane is red, by stage",
           round_verdict({"watchpi": {"stage": "landed", "landed_at": "T"},
                          "buildpi": {"stage": "building", "note": "2 drvs"}}),
-          ("red", "watchpi landed T; buildpi building — 2 drvs"))
+          ("red", "watchpi landed T (no reboot seen); buildpi building — 2 drvs"))
     check("verdict: a failed merge is red",
           round_verdict({"wallpi": {"stage": "failed", "note": "gate no longer green"}})[0],
           "red")
+    # --- the reboot stages ([[press-pi-round-reboot-stages]]; ADR-0078 amendment
+    # 2026-08-27: every landing reboots, so the round expects one after each) ------
+    M = "2026-08-27T12:00:00Z"                       # the merge
+    t_m = _parse_ts(M)
+    rb = {"stage": "merged", "tip": "N" * 40, "merged_at": M}   # the round's record
+    up_old = "2026-08-27T09:00:00Z"                  # booted before the merge
+    up_new = "2026-08-27T12:30:00Z"                  # booted after it
+    on_new = {"live": True, "current_system": new_top, "booted_system": old_top,
+              "booted_at": up_old}
+    check("stage: switched, booted on the old system = landed (open — a reboot is expected)",
+          box_stage(new_t, on_new, "N" * 40, rb, t_m + 300)[0], "landed")
+    check("stage: dark, last answer AFTER the merge, inside the window = rebooting",
+          box_stage(new_t, {"live": False, "current_system": new_top,
+                            "fetched_at": "2026-08-27T12:10:00Z"},
+                    "N" * 40, rb, t_m + 720)[0], "rebooting")
+    check("stage: dark, last answer after the merge but past the window = dark, by name",
+          box_stage(new_t, {"live": False, "current_system": new_top,
+                            "fetched_at": "2026-08-27T12:10:00Z"},
+                    "N" * 40, rb, t_m + 600 + PI_BOX_WINDOW_S),
+          ("dark", "dark since 2026-08-27T12:10:00Z — did not come back in %d min: off, "
+                   "or a boot its own tryboot is handling" % (PI_BOX_WINDOW_S // 60)))
+    check("stage: dark, last answer BEFORE the merge = dark (wallpi off by design, deferred at once)",
+          box_stage(new_t, {"live": False, "current_system": new_top,
+                            "fetched_at": "2026-08-27T11:00:00Z"},
+                    "N" * 40, rb, t_m + 720)[0], "dark")
+    check("stage: dark with no round record (no merged_at) is dark, never rebooting",
+          box_stage(new_t, {"live": False, "fetched_at": "2026-08-27T12:10:00Z"},
+                    "N" * 40, None, t_m + 720)[0], "dark")
+    check("stage: booted on the toplevel, commit pending = booted",
+          box_stage(new_t, {"live": True, "current_system": new_top,
+                            "booted_system": new_top, "booted_at": up_new,
+                            "booted_via_tryboot": True, "commit_pending": True},
+                    "N" * 40, rb, t_m + 1800),
+          ("booted", "booted bbb-nixos-system-wallpi-new via tryboot — commit pending"))
+    check("stage: commit state unread is booted (open), never committed",
+          box_stage(new_t, {"live": True, "current_system": new_top,
+                            "booted_system": new_top, "commit_pending": None},
+                    "N" * 40, rb, t_m + 1800)[0], "booted")
+    check("stage: booted on the toplevel and committed = committed",
+          box_stage(new_t, {"live": True, "current_system": new_top,
+                            "booted_system": new_top, "booted_at": up_new,
+                            "booted_via_tryboot": True, "commit_pending": False},
+                    "N" * 40, rb, t_m + 1800),
+          ("committed", "booted bbb-nixos-system-wallpi-new via tryboot and committed"))
+    check("stage: booted == toplevel is booted whatever path led there (landed never seen)",
+          box_stage(new_t, {"live": True, "current_system": new_top,
+                            "booted_system": new_top, "commit_pending": False},
+                    "N" * 40, {"stage": "downloading", "merged_at": M}, t_m + 900)[0],
+          "committed")
+    # reverted: rebooted after the merge, not on the toplevel, having TAKEN it.
+    back_old = {"live": True, "current_system": new_top, "booted_system": old_top,
+                "booted_at": up_new, "booted_via_tryboot": False}
+    check("stage: the box says it tried the toplevel and is booted elsewhere = reverted",
+          box_stage(new_t, {**back_old, "tried_systems": [new_top]}, "N" * 40, rb,
+                    t_m + 2400),
+          ("reverted", "rebooted 2026-08-27T12:30:00Z onto aaa-nixos-system-wallpi-old, not "
+                       "bbb-nixos-system-wallpi-new — the box says it tried it"))
+    check("stage: this round saw it land and booted_at moved since = reverted",
+          box_stage(new_t, back_old, "N" * 40,
+                    {**rb, "stamps": {"landed": "2026-08-27T12:05:00Z"},
+                     "booted_at_seen": up_old}, t_m + 2400)[0], "reverted")
+    check("stage: reverted even before the old generation re-switches (current still old)",
+          box_stage(new_t, {**back_old, "current_system": old_top}, "N" * 40,
+                    {**rb, "booted_at_seen": up_old}, t_m + 2400)[0], "reverted")
+    check("stage: NOT reverted — rebooted after the merge with no evidence it took the "
+          "toplevel (wallpi switched on mid-round) = landed",
+          box_stage(new_t, back_old, "N" * 40, rb, t_m + 2400)[0], "landed")
+    check("stage: NOT reverted — seen landing, booted_at unchanged = landed",
+          box_stage(new_t, {**on_new}, "N" * 40, {**rb, "booted_at_seen": up_old},
+                    t_m + 600)[0], "landed")
+    check("stage: NOT reverted — power-cycled before it downloaded = downloading",
+          box_stage(new_t, {**back_old, "current_system": old_top, "rev": "O" * 40},
+                    "N" * 40, rb, t_m + 600)[0], "downloading")
+    check("stage: tried the toplevel but booted BEFORE the merge is not a revert",
+          box_stage(new_t, {**on_new, "tried_systems": [new_top]}, "N" * 40, rb,
+                    t_m + 600)[0], "landed")
+
+    # The watch, one tick at a time, on fixture snapshots — the loop seam.
+    def snap(pi, target=new_t):
+        return {"collected_at": M, "pibuilder": {"targets": {"wallpi": target}},
+                "pis": {"wallpi": pi}}
+
+    def fresh():
+        return {"wallpi": {"stage": "merged", "tip": "N" * 40, "merged_at": M}}
+
+    W = PI_BOX_WINDOW_S
+    # landed -> rebooting -> booted -> committed
+    bx = fresh()
+    check("step: landed opens the box (waitable), stamps it, records the evidence",
+          (round_step(bx, ["wallpi"], snap({**on_new, "self_reboot": True}), None, t_m + 60),
+           bx["wallpi"]["stage"], bx["wallpi"]["landed_at"], bx["wallpi"]["booted_at_seen"],
+           bx["wallpi"]["reboot_promised"]),
+          (["wallpi"], "landed", "2026-08-27T12:01:00Z", up_old, True))
+    check("step: landed -> dark after the merge = rebooting, still waitable",
+          (round_step(bx, ["wallpi"], snap({"live": False, "current_system": new_top,
+                                            "fetched_at": "2026-08-27T12:01:00Z"}),
+                      None, t_m + 180), bx["wallpi"]["stage"]),
+          (["wallpi"], "rebooting"))
+    check("step: rebooting -> booted (commit pending), still waitable",
+          (round_step(bx, ["wallpi"], snap({"live": True, "current_system": new_top,
+                                            "booted_system": new_top, "booted_at": up_new,
+                                            "commit_pending": True}), None, t_m + 240),
+           bx["wallpi"]["stage"]), (["wallpi"], "booted"))
+    check("step: booted -> committed is terminal (nothing left to wait for)",
+          (round_step(bx, ["wallpi"], snap({"live": True, "current_system": new_top,
+                                            "booted_system": new_top, "booted_at": up_new,
+                                            "commit_pending": False}), None, t_m + 300),
+           bx["wallpi"]["stage"], sorted(bx["wallpi"]["stamps"])),
+          ([], "committed", ["booted", "committed", "landed", "rebooting"]))
+    check("step: a terminal box is never re-read (a later snapshot cannot move it)",
+          (round_step(bx, ["wallpi"], snap(on_new), None, t_m + 360), bx["wallpi"]["stage"]),
+          ([], "committed"))
+    check("verdict: committed is green, stamped",
+          round_verdict(bx), ("green", "wallpi committed 2026-08-27T12:05:00Z"))
+    # landed -> rebooting -> reverted
+    bx = fresh()
+    round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60)
+    round_step(bx, ["wallpi"], snap({"live": False, "fetched_at": "2026-08-27T12:01:00Z"}),
+               None, t_m + 180)
+    check("step: rebooting -> back on the old generation with booted_at moved = reverted, terminal",
+          (round_step(bx, ["wallpi"], snap(back_old), None, t_m + 900), bx["wallpi"]["stage"]),
+          ([], "reverted"))
+    check("verdict: reverted is red, by name",
+          round_verdict(bx),
+          ("red", "wallpi reverted — rebooted 2026-08-27T12:30:00Z onto aaa-nixos-system-wallpi-old, "
+                  "not bbb-nixos-system-wallpi-new — this round saw it take it"))
+    # dark by design: deferred at once, not waitable, never terminal
+    bx = fresh()
+    check("step: dark since before the merge = dark, not waitable (deferred), the round may end",
+          (round_step(bx, ["wallpi"], snap({"live": False, "current_system": new_top,
+                                            "fetched_at": "2026-08-27T11:00:00Z"}),
+                      None, t_m + 600), bx["wallpi"]["stage"]),
+          ([], "dark"))
+    check("step: a dark box that wakes is re-read (lands while others still run)",
+          (round_step(bx, ["wallpi"], snap(on_new), None, t_m + 660), bx["wallpi"]["stage"]),
+          (["wallpi"], "landed"))
+    # landed, no reboot ever: the window closes by name; green until promised
+    bx = fresh()
+    round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60)
+    check("step: landed inside the window stays waitable",
+          (round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60 + W - 30),
+           "window_closed" in bx["wallpi"]), (["wallpi"], False))
+    check("step: landed for the whole window = window closed, no longer waited for",
+          (round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60 + W),
+           bx["wallpi"]["stage"], bx["wallpi"]["window_closed"]),
+          ([], "landed", "2026-08-27T12:21:00Z"))
+    check("verdict: landed with no reboot seen is GREEN by name (the reboot is not built)",
+          round_verdict(bx), ("green", "wallpi landed 2026-08-27T12:01:00Z (no reboot seen)"))
+    bx["wallpi"]["reboot_promised"] = True
+    check("verdict: the same, when the box PROMISED a reboot (self_reboot), is red",
+          round_verdict(bx),
+          ("red", "wallpi landed 2026-08-27T12:01:00Z but never rebooted — its self-reboot is built"))
+    check("step: a late reboot after the window is still seen (window_closed cleared on a move)",
+          (round_step(bx, ["wallpi"], snap({"live": True, "current_system": new_top,
+                                            "booted_system": new_top, "commit_pending": False}),
+                      None, t_m + 60 + W + 600),
+           bx["wallpi"]["stage"], "window_closed" in bx["wallpi"]),
+          ([], "committed", False))
+    # booted, never committed
+    bx = fresh()
+    booted_pi = {"live": True, "current_system": new_top, "booted_system": new_top,
+                 "booted_at": up_new, "commit_pending": True}
+    round_step(bx, ["wallpi"], snap(booted_pi), None, t_m + 60)
+    check("step: booted for the whole window = window closed",
+          (round_step(bx, ["wallpi"], snap(booted_pi), None, t_m + 60 + W),
+           bx["wallpi"]["stage"]), ([], "booted"))
+    check("verdict: booted but never committed is red",
+          round_verdict(bx),
+          ("red", "wallpi booted, never committed — booted bbb-nixos-system-wallpi-new — commit pending"))
+    # a problem freezes the box: no stage move, no window closes on the unseen
+    bx = fresh()
+    round_step(bx, ["wallpi"], snap(on_new), None, t_m + 60)
+    check("step: a stale snapshot moves nothing, closes nothing, keeps waiting",
+          (round_step(bx, ["wallpi"], None, "hoststats snapshot is 12 min old", t_m + 60 + 2 * W),
+           bx["wallpi"]["stage"], bx["wallpi"]["note"], "window_closed" in bx["wallpi"]),
+          (["wallpi"], "landed", "hoststats snapshot is 12 min old", False))
+    check("step: a problem does not resurrect a terminal box",
+          round_step({"wallpi": {"stage": "failed", "note": "gate"}}, ["wallpi"], None,
+                     "stale", t_m), [])
+    # two boxes: the round waits for the slower, names each
+    bx = {"wallpi": {"stage": "merged", "tip": "N" * 40, "merged_at": M},
+          "forgepi": {"stage": "merged", "tip": "N" * 40, "merged_at": M}}
+    two = {"collected_at": M, "pibuilder": {"targets": {"wallpi": new_t, "forgepi": new_t}},
+           "pis": {"wallpi": {"live": False, "fetched_at": "2026-08-27T11:00:00Z"},
+                   "forgepi": {"live": True, "current_system": new_top,
+                               "booted_system": new_top, "commit_pending": False}}}
+    check("step: names are per box — dark wallpi deferred, forgepi committed, nothing waitable",
+          (round_step(bx, ["wallpi", "forgepi"], two, None, t_m + 60),
+           bx["wallpi"]["stage"], bx["forgepi"]["stage"]), ([], "dark", "committed"))
+    check("verdict: the pair, in merge order",
+          round_verdict(bx),
+          ("green", "wallpi deferred (served — box unreachable (last seen 2026-08-27T11:00:00Z)); "
+                    "forgepi committed 2026-08-27T12:01:00Z"))
     # What the round says when it could not look.
     now_s = _parse_ts("2026-08-25T12:00:00Z")
     check("snapshot: fresh is fine",
@@ -2336,7 +2646,9 @@ def _self_test():
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
           "runner floor), 5.2's two-dialect stop list (ADR-0080 rule 4), the Pi "
           "round (arch split, gate persistence without the token, the box stage "
-          "machine incl. the false-landing trap, the defer-vs-red verdict, the "
+          "machine incl. the false-landing trap and the reboot stages — rebooting/"
+          "booted/committed/reverted, the per-box window, the loop seam — the "
+          "defer-vs-red verdict, the "
           "reboot-boundary routing, the pi-merge-reject seam)" % (ran["n"], ran["n"]))
 
 
