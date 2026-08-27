@@ -1,5 +1,5 @@
 ---
-consumes: [matrix, whisper, gitlab, claude-usage, tts]
+consumes: [matrix, whisper, gitlab, claude-usage, tts, ntfy]
 ---
 
 # app/obsidianai — the agentic Matrix→Claude-Code vault assistant
@@ -17,10 +17,13 @@ A NetBird `sidecar` (peer `obsidianai`) + a `worker` sharing its netns
 (`network_mode: service:sidecar`). **No nginx, no DNS record, no TLS, no inbound
 policy** — `scar_obsidianai` is identity-only (the gitlab-runner / dnd-worker
 precedent). Nothing reaches the bot; the bot reaches out: to `scar_matrix:443`
-(client API + media + admin API), `scar_whisper:8000`, and `scar_gitlab:443`.
-The pod `extra_hosts`-pins `matrix.manamesh.org` / `gitlab.manamesh.org` to
-their sidecars' mesh IPs (pods have no mesh DNS, ADR-0025); TLS still verifies
-the public names against the wildcard.
+(client API + media + admin API), `scar_whisper:8000`, `scar_gitlab:443` — and,
+since 2026-08-27, `scar_ntfy:443` via `srv_acc_ntfy`, for the recording scanner's
+subscription on the `obsidianai-scan` topic ([[recording-pipeline-pokes]]:
+a push to a content repo's `main` wakes the scan instead of the next full hour).
+The pod `extra_hosts`-pins `matrix.manamesh.org` / `gitlab.manamesh.org` /
+`ntfy.manamesh.org` to their sidecars' mesh IPs (pods have no mesh DNS, ADR-0025);
+TLS still verifies the public names against the wildcard.
 
 Unlike `app/claude` (single-shot, no-tools, sonnet-floored, FIFO — a *pipeline*
 door), obsidianai is **agentic**: tools, `--resume` sessions, plan mode, opus at

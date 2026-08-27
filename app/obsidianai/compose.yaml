@@ -47,6 +47,11 @@ services:
       # (`getent hosts <name>` on a mesh host: matrix + gitlab below, 2026-06-13).
       - "matrix.manamesh.org:100.94.188.76"
       - "gitlab.manamesh.org:100.94.197.53"
+      # ntfy (2026-08-27, [[recording-pipeline-pokes]]): the recording scanner SUBSCRIBES
+      # to the obsidianai-scan topic — the deploy-poke mold (modules/deploy-poke.nix):
+      # outbound only, mesh-gated by srv_acc_ntfy, the message never read. Same pin as
+      # app/kestra/compose.yaml and hosts/nas/pi-watchdog.nix.
+      - "ntfy.manamesh.org:100.94.40.26"
     volumes:
       - nb-state:/var/lib/netbird        # persist peer identity across down/up
     restart: unless-stopped

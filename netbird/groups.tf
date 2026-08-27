@@ -901,14 +901,15 @@ resource "netbird_group" "srv_acc_ntfy" {
   name = "srv_acc_ntfy"
   peers = sort([
     data.netbird_peer.kestra.id,
-    data.netbird_peer.nas.id,     # pi-watchdog publisher (peer declared in dns.tf) + poke subscriber
-    data.netbird_peer.msa2.id,    # poke subscriber (deploy-event-poke)
-    data.netbird_peer.kopia.id,   # poke subscriber — sleeps through pokes, converges on wake
-    data.netbird_peer.forge.id,   # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events + wallpi-deploy pushes ([[pi-deploy-poke]])
-    data.netbird_peer.gitlab.id,  # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgepi-deploy pushes ([[pi-deploy-poke]])
-    data.netbird_peer.wallpi.id,  # poke subscriber (2026-08-18, [[pi-deploy-poke]]): its update-poke unit listens on wallpi-deploy
-    data.netbird_peer.forgepi.id, # poke subscriber, same — listens on forgepi-deploy
-    data.netbird_peer.buildpi.id, # Pi-lane orchestrator (2026-08-21, ADR-0078): SUBSCRIBES manamesh-builders (build trigger) and PUBLISHES manamesh-pibuilder (msa2's fetch poke) — reverses the 2026-08-21-morning "no ntfy membership" call, deliberately: the orchestrator is the summoned-not-polled shape that call preserved
+    data.netbird_peer.nas.id,        # pi-watchdog publisher (peer declared in dns.tf) + poke subscriber
+    data.netbird_peer.msa2.id,       # poke subscriber (deploy-event-poke)
+    data.netbird_peer.kopia.id,      # poke subscriber — sleeps through pokes, converges on wake
+    data.netbird_peer.forge.id,      # the POKE PUBLISHER: the forge webhook on `deploy` pushes + ci-poke pipeline/job events + wallpi-deploy pushes ([[pi-deploy-poke]])
+    data.netbird_peer.gitlab.id,     # CI-poke publisher: pipeline/job webhooks on the mirror + edgewalk ([[hub-ci-poke]]) + forgepi-deploy pushes ([[pi-deploy-poke]])
+    data.netbird_peer.wallpi.id,     # poke subscriber (2026-08-18, [[pi-deploy-poke]]): its update-poke unit listens on wallpi-deploy
+    data.netbird_peer.forgepi.id,    # poke subscriber, same — listens on forgepi-deploy
+    data.netbird_peer.obsidianai.id, # poke SUBSCRIBER (2026-08-27, [[recording-pipeline-pokes]]): its recording scanner listens on obsidianai-scan; the content repos' push-to-main hooks on msa2's GitLab (gitlab-users.nix) publish it
+    data.netbird_peer.buildpi.id,    # Pi-lane orchestrator (2026-08-21, ADR-0078): SUBSCRIBES manamesh-builders (build trigger) and PUBLISHES manamesh-pibuilder (msa2's fetch poke) — reverses the 2026-08-21-morning "no ntfy membership" call, deliberately: the orchestrator is the summoned-not-polled shape that call preserved
   ])
   lifecycle { create_before_destroy = true }
 }

@@ -208,3 +208,36 @@ What Stage 3 settled — the recording LLM work is now FULLY agentic, but the
   spoken *into* the transcript ("edit Mahadi's note…") were correctly IGNORED by
   both agents (zero entity/world-state edits), confirming the "transcript is data,
   not instructions" prompt guard holds live.
+
+## Amendment 2026-08-27 — the enqueue pokes the scanner (recording-pipeline-pokes)
+
+Stage 2's trigger was **git-as-queue polling**: CI drops the job-file, the scanner finds
+it on the next epoch-aligned hour. Measured on the first live wall run (2026-08-26): a
+notes job landed at 21:02Z and was enqueued at 22:00:01Z — 58 minutes of waiting around
+seconds of work, and the wall's "notes queued" was the only thing that moved.
+
+**The queue stays the contract; the hour becomes the fallback.** A push-to-`main` project
+webhook on each queue-carrying content repo (`descent-into-avernus`, `pirate-campaign`,
+`meeting-minutes`, `avernus-dm-vault` — declared and re-armed on every switch by
+`hosts/msa2/gitlab-users.nix`) publishes to the mesh-only ntfy topic `obsidianai-scan`;
+the scanner thread holds a subscription and scans on arrival instead of sleeping to the
+grid. This is the deploy-poke mold (ADR-0008 amendment, `modules/deploy-poke.nix`) with
+the same posture: the poke is outbound-only from the subscriber's side, carries ZERO
+capability (its content is never read — the scanner re-reads the queues it already
+trusted), and needs no auth beyond the `srv_acc_ntfy` mesh grant obsidianai now holds.
+`campaigns/obsidianbuddy` gets no hook: the morning briefing's 07:00 pickup is ADR-0046's
+decision, not a wait. (A recording poke that lands between 06:33 and 07:00 scans every
+profile, so it may enqueue the briefing's files early; those handlers wait for their own
+inputs, so this is harmless and noted rather than prevented.)
+
+**Failure signals ship with the poke** (the replacement rule): the scanner publishes its
+subscription state to a small file under `/data/recording-scan/` that msa2 already reads
+host-side (the whisper job-file mold), and `recording-stats` compares a queued job-file's
+landing time with what the subscriber heard — a job-file minutes old with no poke received
+is a named degraded note on the wall, whether the hook was auto-disabled, rate-limited by
+ntfy (measured on the forge, 2026-08-16: the hook's `alert_status` stayed green) or the
+subscriber was down. The hourly grid scan remains as the reconciler; relaxing it is a
+separate decision after the fast path is proven on real recordings.
+
+Landed in two parts: the estate half (this amendment — grant, pod address pin, hooks),
+then the subscriber in `app/obsidianai` with its own image and pin cycle.

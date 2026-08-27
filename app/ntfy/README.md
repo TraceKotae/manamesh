@@ -44,5 +44,5 @@ pinned by digest in `compose.yaml`.
 <!-- graph:begin -->
 ## Estate graph
 
-- Consumed by: [gitlab](../gitlab/README.md), [kestra](../kestra/README.md)
+- Consumed by: [gitlab](../gitlab/README.md), [kestra](../kestra/README.md), [obsidianai](../obsidianai/README.md)
 <!-- graph:end -->

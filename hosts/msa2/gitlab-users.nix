@@ -352,6 +352,57 @@ in
         end
       end
 
+      # --- recording enqueue pokes ([[recording-pipeline-pokes]], ADR-0038 amendment 2026-08-27):
+      #     push-to-main on the queue-carrying CONTENT repos -> the topic obsidianai's scanner
+      #     subscribes to. Without it the scanner sleeps to the next full hour. ---
+      # Same zero-capability posture as the ci-poke above: the payload is never read, the
+      # subscriber just scans the queues it already trusts. ONLY the repos whose main carries
+      # recording-jobs/pending (verified 2026-08-27: the -recordings twins have no queue at all),
+      # and NOT campaigns/obsidianbuddy — the morning briefing's 07:00 pickup is a decision
+      # (ADR-0046 "every full hour"), not a wait to shorten.
+      scan_url = "https://ntfy.manamesh.org/obsidianai-scan"
+      ["campaigns/descent-into-avernus", "campaigns/pirate-campaign",
+       "campaigns/meeting-minutes", "campaigns/avernus-dm-vault"].each do |path|
+        proj = Project.find_by_full_path(path)
+        if proj.nil?
+          puts "#{path} not found; skipping enqueue-poke webhook assert"
+          next
+        end
+        hook = proj.hooks.find { |h| h.url.to_s == scan_url } || proj.hooks.new
+        scan_want = {
+          url: scan_url,
+          push_events: true,
+          push_events_branch_filter: "main",  # the queue lives on main; session/* pushes are noise
+          pipeline_events: false,
+          job_events: false,
+          tag_push_events: false,
+          merge_requests_events: false,
+          issues_events: false,
+          confidential_issues_events: false,
+          note_events: false,
+          wiki_page_events: false,
+          deployment_events: false,
+          releases_events: false,
+          enable_ssl_verification: true   # real ACME wildcard on ntfy-nginx; never disable this
+        }
+        scan_drift = scan_want.reject { |k, v| hook.persisted? && hook.public_send(k) == v }
+        if scan_drift.empty?
+          puts "#{path} enqueue-poke webhook already converged"
+        else
+          scan_drift.each { |k, v| hook.public_send("#{k}=", v) }
+          hook.save!
+          puts "#{path} enqueue-poke webhook asserted: #{scan_drift.keys.join(", ")}"
+        end
+        # Re-arm on switch (the doorbell precedent). Between switches the chain watches ITSELF:
+        # recording-stats compares a queued job-file's landing time with what the subscriber
+        # heard — a hook's own alert_status was measured to stay green through dropped
+        # deliveries ([[deploy-event-poke]] 2026-08-16), so it is not the signal.
+        if hook.persisted? && (hook.recent_failures.to_i > 0 || !hook.disabled_until.nil?)
+          hook.update!(recent_failures: 0, disabled_until: nil)
+          puts "#{path} enqueue-poke webhook re-armed (was backing off after delivery failures)"
+        end
+      end
+
       # --- instance-wide OAuth applications (public/PKCE clients; e.g. the glab CLI) ---
       OAUTH_APPS.each do |a|
         app = Doorkeeper::Application.find_or_initialize_by(uid: a["uid"])  # stable uid => stable client_id
