@@ -24,6 +24,21 @@
 # drops trickle in over WebDAV — the quiescence gate (newest mtime > 10 min)
 # covers both.
 #
+# The POKE ([[recording-pipeline-pokes]], ADR-0027 amendment 2026-08-27): the
+# exporter drops a `.complete` marker INSIDE the tmpdir before its atomic rename
+# (so the marker arrives with the folder, never before it) and then writes the
+# share-root flag `/tank/recordings/craig/.poke`; the path unit below watches that
+# flag through the NFS client mount msa2 and the exporter container share (same
+# kernel, so the client VFS raises the inotify event) and starts this service at
+# once. A marker-bearing folder skips the 10-min wait — it is whole by
+# construction. The manual door never carries a marker and still settles; the
+# 5-min timer stays as the fallback. The flag's CONTENT is never read: a poke
+# carries zero capability (modules/deploy-poke.nix), the tick re-walks the whole
+# share exactly as before. ⚠ Proven by firing once, on purpose, after landing —
+# a path unit reads `active (waiting)` whether or not it can ever fire (the
+# CLAUDE.md symlink lesson); the boot-time risk is the share automount not yet
+# mounted when the watch is armed, which RequiresMountsFor= orders away.
+#
 # Idempotence: remote branch exists ⇒ the push landed ⇒ delete the folder and
 # move on. A crash between push and delete re-enters there. A re-export under
 # the SAME id after its branch exists is silently dropped (manual case: delete
@@ -76,6 +91,9 @@
           git -C "$work/repo" checkout -q -b "$branch"
           mkdir -p "$work/repo/recordings/$session"
           cp -a "$dir"/. "$work/repo/recordings/$session/"
+          # The exporter's marker is a share-side fact, not a recording: never an
+          # (empty) LFS pointer in the campaign repo.
+          rm -f "$work/repo/recordings/$session/.complete"
           git -C "$work/repo" add -A
           # Whitelist-.gitignore alarm: if nothing staged, the repo's ignore
           # rules ate the files — a repo-side bug, not a transient. Loud log;
@@ -120,12 +138,16 @@
           *) echo "skip (not a session folder): $dir"; continue ;;
         esac
 
-        # Quiescence: newest file mtime must be >10 min old. Craig cooks land
-        # atomically but freshly-written; manual WebDAV drops trickle. Both
-        # just wait out one or two ticks.
-        newest=$(find "$dir" -type f -printf "%T@\n" | sort -rn | head -1 | cut -d. -f1)
-        if [ -z "$newest" ]; then echo "skip (empty): $dir"; continue; fi
-        if [ $((now - newest)) -lt 600 ]; then echo "not quiescent yet: $session"; continue; fi
+        # A cook the exporter finished carries `.complete` (header): whole by
+        # construction, ingest now. Otherwise quiescence: newest file mtime must
+        # be >10 min old — manual WebDAV drops trickle and wait out a tick or two.
+        if [ -e "$dir/.complete" ]; then
+          echo "complete marker: $session — ingesting without the settle wait"
+        else
+          newest=$(find "$dir" -type f -printf "%T@\n" | sort -rn | head -1 | cut -d. -f1)
+          if [ -z "$newest" ]; then echo "skip (empty): $dir"; continue; fi
+          if [ $((now - newest)) -lt 600 ]; then echo "not quiescent yet: $session"; continue; fi
+        fi
 
         # The routing map (plan decision #6; the old CHANNEL_CAMPAIGN_MAP as
         # substring rules, fallback included). Player audio now lands in the
@@ -147,6 +169,24 @@
     '';
   };
 
+  # The poke (header). PathChanged = IN_CLOSE_WRITE: the exporter writes the flag
+  # with a real open/write/close (never a bare touch — the agenda-stats lesson in
+  # reverse). RequiresMountsFor: the share is a mesh-gated automount; without the
+  # ordering a boot could arm the watch on the bare /tank directory and sit
+  # `active (waiting)` forever — the never-fires-and-looks-healthy shape.
+  systemd.paths.recording-ingest = {
+    description = "Ingest the moment the exporter finishes a cook (share-root flag)";
+    wantedBy = [ "paths.target" ];
+    unitConfig.RequiresMountsFor = "/tank/recordings/craig";
+    pathConfig = {
+      PathChanged = "/tank/recordings/craig/.poke";
+      Unit = "recording-ingest.service";
+    };
+  };
+
+  # The path unit is the responsiveness; this is the fallback for the manual door
+  # and for a lost inotify watch — relaxed only after the poke is proven on real
+  # recordings ([[recording-pipeline-pokes]]).
   systemd.timers.recording-ingest = {
     wantedBy = [ "timers.target" ];
     timerConfig = {

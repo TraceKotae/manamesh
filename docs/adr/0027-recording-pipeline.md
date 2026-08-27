@@ -114,3 +114,30 @@ the wikilinker (`claude-sonnet-4-6` @ high), Opus being floor-exempt (any effort
 mirroring how Fable was treated), and the startup selftest (a one-shot
 `claude-opus-4-8` round-trip at `max`). The Decision/stage text above records the
 original 2026-06-12 build on Fable 5 and is left as the historical record.
+
+## Amendment 2026-08-27 — the exporter pokes ingest (recording-pipeline-pokes)
+
+`recording-ingest` was a 5-minute timer behind a 10-minute quiescence gate: a cooked
+folder waited up to fifteen minutes to be noticed (measured 2026-08-26 on the first
+wall-visible run: quiet at 20:53:44Z, collected 20:57:32Z, the bar "almost full" the
+whole time). Craig's cooks arrive by atomic rename, so the gate never protected them —
+it existed for the manual WebDAV door, where files trickle.
+
+**The exporter now says when a cook is whole, and ingest listens.** The exporter writes
+a `.complete` marker inside its tmpdir before the atomic rename (the marker arrives with
+the folder, never ahead of it) and then writes the share-root flag
+`/tank/recordings/craig/.poke`. On msa2 a systemd path unit (`PathChanged` on that flag,
+`RequiresMountsFor` the share) starts `recording-ingest.service` at once, and the tick
+ingests marker-bearing folders without the settle wait; the marker never reaches the
+campaign repo. Manual drops carry no marker and keep the 10-minute rule; the 5-minute
+timer stays as the fallback until the poke is proven on real recordings. No mesh work:
+the exporter container and the host share one kernel, so the NFS client raises the
+inotify event for the container's own write. The flag's content is never read (the
+zero-capability poke posture of the ADR-0008 amendment).
+
+**Failure signal:** a path unit that cannot arm lands in `failed` and msa2's health
+publisher counts it; a watch that silently never fires is the shape the estate has been
+bitten by (a unit `active (waiting)` for weeks), so the landing fires it once on purpose
+and `recording-stats` compares a marker-bearing folder's age with the ingest service's
+last start — a cook older than a minute that no ingest run followed is a named
+`degraded` note, and the timer collects it.
