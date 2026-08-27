@@ -17,6 +17,16 @@
 # suppresses repeats while down; a failed ntfy POST leaves it unset so the alert
 # retries next tick. /run state = counters reset on a nas reboot, which is fine
 # (three fresh misses re-trip it).
+#
+# Sized against watchpi's own reboots ([[pi-reboot-collateral]], 2026-08-27 — the Pis
+# now reboot themselves after every landing, [[pi-reboot-round]]): a self-reboot is
+# ~30 s box-side and ~70 s of Gatus dark from outside (measured 2026-08-27 on three
+# reboots), so it costs this probe at most ONE miss (5-min cadence) and never
+# approaches the 3-miss trip. The honest exposure is an UNHEALTHY trial: tryboot
+# reverts a bad generation 10 min after boot, and if gatus.service is the casualty
+# for that whole window this probe misses 2–3 times — a page is possible at the
+# boundary, and correct (monitoring WAS dark ~11 min). No threshold change: the
+# trip is sized to the failure it exists for, not to the drill.
 { pkgs, ... }:
 let
   gatusHealth = "http://100.94.182.150:8080/health";

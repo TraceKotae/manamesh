@@ -406,7 +406,11 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   squash lands on main wrapped in a merge commit, so the squash sha never tips main —
   and the merge API HANDS you `squash_commit_sha`, the most convenient value and the
   wrong one (measured 2026-08-25: three sibling watchers read "waiting" while all three
-  boxes were already publishing). Read the branch tip back instead. **Keep the checker
+  boxes were already publishing). Read the branch tip back instead. **A recovery
+  watcher keys on an observation NEWER than the trigger** — a Gatus result stamped the
+  same second as the reboot command is the previous state, and a watcher that accepted
+  it declared the forge green four minutes before it was (measured 2026-08-27); see the
+  failure first, or compare timestamps against the trigger. **Keep the checker
   in its own FILE**, never inline `python3 -c '…'` inside a quoted script: the checker's
   own quotes terminate the shell's, and the watcher then writes syntax errors into its
   log at every tick while looking exactly like a watcher that is polling (measured

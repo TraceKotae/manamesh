@@ -243,8 +243,11 @@ press never waits on a build*. Both stay true of the press — points 0–6. Wha
   generations while stage-1 moved 7 times — so a delta trigger either never fires
   (kernel-only) or fires on debt that is not a hazard (the triad); "always" makes every
   landing exercise the fallback net and needs no press-vs-hand test on the box. Cost
-  accepted: a forgepi landing darkens the forge ~4 min, a buildpi one 404s the manifest
-  ~5 min ([[pi-reboot-collateral]]). Measurements: [[pi-reboot-round]]'s Briefing.
+  accepted: a forgepi landing darkens the forge ~4 min ([[pi-reboot-collateral]] sized
+  the `services/forge` leash to it); a buildpi one no longer empties the manifest — it
+  is served from `/var/lib/pibuilder/www` since buildpi `4ea6a855` (2026-08-27), and a
+  reboot costs the lane only the ~45 s the box is down. Measurements:
+  [[pi-reboot-round]]'s Briefing.
   *Built, round side, 2026-08-27 ([[press-pi-round-reboot-stages]]):* round 2 derives
   `rebooting → booted → committed` and the red `reverted` from `pihealth` on every
   read, inside a per-box window (`PI_BOX_WINDOW_S`, 20 min); a landed box that never

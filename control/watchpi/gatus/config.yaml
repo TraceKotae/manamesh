@@ -139,6 +139,20 @@ endpoints:
   # condition: forgepi runs the estate's SECOND ACME issuer (ADR-0006 amendment
   # 2026-08-08), so its wildcard copy renews on its own clock — the hello canary above
   # only ever proves msa2's copy.
+  # ⭐ ntfy threshold 3, not the default 2 — sized to a MEASURED window, the hosts_nixci
+  # reasoning ([[pi-reboot-collateral]], 2026-08-27): forgepi reboots itself after every
+  # landing from [[pi-reboot-round]] session 5 on, and a forgepi reboot darkens the forge
+  # from the reboot command until GitLab's puma serves again — 4 min 03 s on the hand
+  # `reboot-tryboot` of 2026-08-27 21:31:54Z (2-s probes from a workstation: 502 at +3 s as
+  # the pod stopped, connection refused +5 s → +2:15, 502 with nginx up and puma not
+  # +2:17 → +4:01, serving at 21:35:57Z). This row that night: ok 21:31:54, FAIL 21:33:54
+  # (refused), FAIL 21:35:54 (502), ok 21:37:55 — two consecutive, so the default paged;
+  # a 4-min window ALWAYS holds two 2-min probes, i.e. every press would have paged.
+  # Three fit only when the first lands inside the window's first ~3 s — priced, not
+  # suppressed. Email stays at the default 4 (8 min): a forge dark that long is real.
+  # The forge-gate rows (5-min pull) failed once and paged nothing, as their interval says.
+  # This does NOT make a dead forge silent — hosts_forgepi still pages on the first missed
+  # heartbeat (11 min), and a forge that stays dark past 6 min pages here.
   - name: forge
     group: services
     url: "https://forge.manamesh.org/"
@@ -149,6 +163,7 @@ endpoints:
     alerts:
       - type: email
       - type: ntfy
+        failure-threshold: 3   # 6 min > the measured reboot window; see the note above
 
   # forge-gate verdicts — ADR-0070 §7's promised page ("a failed pipeline pages through Gatus →
   # ntfy + email"), realized as a PULL check (this file's native shape) rather than the forge
@@ -564,6 +579,16 @@ endpoints:
   # unreachability — so a source that is genuinely gone still reds this row, just
   # not on the minute a press takes gitlab down. Do not add a `probe_ok` condition
   # here without moving that bound: it would restore exactly the storm it removed.
+  #
+  # A buildpi REBOOT no longer empties the manifest ([[pi-reboot-collateral]], 2026-08-27):
+  # it is served from /var/lib/pibuilder/www since buildpi `4ea6a855`, so after a boot the
+  # last tick's file answers at once and the boot+5-min tick refreshes it. Measured on the
+  # hand `reboot-tryboot` of 2026-08-27 21:14:35Z (the box reboots itself after every
+  # landing from [[pi-reboot-round]] session 5 on): connection refused for ~34 s
+  # (21:14:37–21:15:09Z, 2-s probes from msa2), 200 again at +36 s with the pre-reboot manifest — this row's 5-min probes see at
+  # most one refusal (ntfy at 2 → no page); the 21:15:59Z probe, 84 s after the command,
+  # was already green. Before the change the same reboot cost ~5 min of `[STATUS] 404`
+  # (measured 2026-08-25) and a deferred tick on every Pi.
   - name: pibuilder
     group: services
     url: "http://100.94.82.208:8732/latest.json"
@@ -712,6 +737,14 @@ external-endpoints:
   # The #595 reconcile wedge looped red 42h with NO alert because nothing watched the Pi's UNITS —
   # the nas reverse dead-man covers a DARK Gatus, not a sick host. Heartbeat = publisher wedged;
   # a fully-dark Pi still pages via the nas watchdog.
+  # Sized against the box's own self-reboots ([[pi-reboot-collateral]], 2026-08-27 — every
+  # landing reboots it, [[pi-reboot-round]]): the publisher pushes every 5 min and 3 min after
+  # boot (`OnActiveSec`), so the worst gap around a ~1-min reboot is 5 + 1 + 3 ≈ 9 min < 11 —
+  # measured 2026-08-27: three self-reboots (~30 s box-side, ~70 s dark from outside), zero
+  # missed pushes. What DOES red here is an unhealthy trial: the failed `tryboot-health` is a
+  # failed unit, pushed as success=false until the 10-min revert (measured 19:08 → 19:16Z the
+  # same day) — the honest shape of a bad generation, not a leash problem. A trial that never
+  # gets a network pushes nothing for 5 + 10 + 1 + 3 ≈ 19 min → "host down", also honest.
   - name: watchpi
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
@@ -840,6 +873,13 @@ external-endpoints:
   # 2026-08-10, so there is no baseline; a threshold with a veto over estate updates attached must
   # not be a guess. forgepi's flight recorder samples PSI every 60 s and a gate can be added here
   # later on that evidence).
+  #
+  # Reboots ([[pi-reboot-collateral]], 2026-08-27 — the box reboots itself after every landing
+  # from [[pi-reboot-round]] session 5 on): the same 5-min push / 3-min post-boot push arithmetic
+  # as watchpi's row (worst gap ≈ 9 min < 11). Measured on the hand `reboot-tryboot` of
+  # 2026-08-27 21:31:54Z: booted 21:32:25Z, committed by 21:33:25Z, last push before 21:27:28Z,
+  # first push after 21:35:48Z (boot+3:23) — an 8:20 gap, no miss.
+  # The reboot's real cost is the FORGE, not this tile: see services/forge.
   - name: forgepi
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
@@ -863,6 +903,11 @@ external-endpoints:
   # wait for a first push (only the push API 404s; the leash runs from row creation),
   # so a row that lands before its box boots fires one spurious page pair at
   # ~leash+cadence. Land the row WITH the pusher, or expect that page.
+  # Reboots ([[pi-reboot-collateral]], 2026-08-27 — self-reboot after every landing from
+  # [[pi-reboot-round]] session 5 on): same arithmetic as watchpi's row (worst gap ≈ 9 min < 11).
+  # Measured on the hand `reboot-tryboot` of 2026-08-27 21:14:35Z: healthy at boot+18 s,
+  # committed 21:15:12Z, last push before 21:13:31Z, first push after 21:18:24Z, no miss;
+  # the manifest this box serves survived the boot (see services/pibuilder).
   - name: buildpi
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"
