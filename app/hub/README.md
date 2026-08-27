@@ -501,7 +501,8 @@ Two readings had to change to keep that law true against real data:
   are elapsed against a MEDIAN, capped at 95; on a 7-second gate stage that means the
   reading sits at 95 for most of the station's life. As a bar that was survivable (full =
   a walk complete, which is good). As a ring it says the opposite of what it means. Four
-  of the forge gate's seven stages are shorter than the 5 s host poll, so their fraction
+  of the forge gate's then-seven serial stages were shorter than the 5 s host poll (two
+  stages since 2026-08-27, `ci/forge-gate.yml`), so their fraction
   was fiction however smoothly it was drawn. Counted work (`k/n`) and real deadlines are
   unaffected — they have honest numerators.
 - **A running arc is clamped at 96 %.** Some numerators legitimately reach 100 before their

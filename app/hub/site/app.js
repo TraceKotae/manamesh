@@ -1239,10 +1239,11 @@ function dayLabel(epoch) {
 //     one quiet line for a landed change's 10-minute lap, display:none when
 //     idle. The ledger carries the resting facts and the staleness home.
 //   * EVERY live pipeline is one full-width strip of stage cells — the gate
-//     (serialized one job per stage, ci/forge-gate.yml, so the cells ARE the
-//     gates), MR checks, image builds. Queued pipelines
-//     draw quiet in place (waiting for nixci's serial slots is a fact worth
-//     seeing, not motion) — nothing live is ever hidden.
+//     (two stages since 2026-08-27, ci/forge-gate.yml: `gate`, every verdict job
+//     at once, then `deploy` — the cell counts k/n and names the running or
+//     failing job; it was one job per stage 2026-08-11..27), MR checks, image
+//     builds. Queued pipelines draw quiet in place (waiting for nixci's five
+//     slots is a fact worth seeing, not motion) — nothing live is ever hidden.
 //   * The LANDING is its own strip — gate ✓ · estate · soak — because after
 //     the green FF the only real duration left is the soak: pull and apply are
 //     sub-poll events on the poke lane and render as a binary estate cell
@@ -1318,7 +1319,7 @@ function refPretty(p) {
 // unaffected — they have honest numerators and build their own cells.
 const NORM_FILL_MIN_S = 30;
 
-// Serial gate stages run 5-20 s each: the wall speaks seconds below 90 and
+// Gate jobs run 5-25 s each: the wall speaks seconds below 90 and
 // minutes above, rather than flooring an 8-second job to "0m".
 const fmtDur = (s) => (s < 90 ? `${Math.max(0, Math.round(s))}s`
   : `${Math.floor(s / 60)}m`);

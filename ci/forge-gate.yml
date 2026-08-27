@@ -16,19 +16,28 @@
 # wide, and Gatus's forge-gate-manamesh pages exactly that. ADR-0070 §7's recovery is
 # nixci on the LAN or an Owner override-merge — there is deliberately no cloud lane.
 #
-# STAGE ORDERING (Daniel, 2026-08-11, superseding his 2026-08-08 three-stage shape):
-# FULLY SERIAL, one job per stage, cheapest first — "run a single pipeline in
-# sequence, ordered from the cheapest job to the most expensive one in order to fail
-# fast". Order is MEASURED, not guessed (medians over the last 100 green jobs,
-# 2026-08-11): sops-guard 5s → needs-lint 6s → tasks-lint 7s → gatus-config 7s →
-# image-ident 7s (MR-only) → tofu-validate 11s → kestra-validate 16s (conditional) →
-# flake-check 19s warm (minutes cold — the
-# expensive eval stays last) → advance-deploy 5s. Accepted trade: an all-green
-# pipeline pays the serialization (sum of jobs + a runner pickup per stage) instead
-# of lint-parallelism; a red one now costs only the failing gate and everything
-# cheaper. The wall's gate strip renders one cell per stage, so this order IS the
-# display (docs/tasks/forge-wall-stats.md). Stage barriers ARE the `needs:` DAG —
-# advance-deploy runs only after every earlier job passed.
+# STAGE SHAPE (Daniel, 2026-08-27, superseding his 2026-08-11 fully-serial order):
+# TWO STAGES — `gate`, every verdict job at once, then `deploy`. The serial shape was a
+# call made during the live train session, when 3–5 bot MRs shared TWO runner slots and
+# the wall wanted one cell per job; the runner has been five wide since 2026-08-13 and
+# the MR waves retired with the train (ADR-0073), so the serialization had lost its
+# reason and kept its cost. Measured over the last 40 green pipelines (1782–1829,
+# 2026-08-27): median wall 122–124 s, of which the jobs themselves sum to ~95 s and
+# eleven per-stage runner pickups to ~22 s — while the one real job, flake-check, took
+# 24 s warm. The parallel critical path is flake-check + advance-deploy + two pickups,
+# ~35 s; with five slots and ten jobs it is two waves, ~40–45 s. Accepted trade: a red
+# lint no longer spares flake-check its run (24 s warm, minutes cold after a press) —
+# the box is otherwise idle, and "build time does not matter" (Daniel, 2026-08-16).
+# Auto-cancel still kills a superseded push.
+# ⭐ flake-check is DEFINED FIRST below on purpose: GitLab creates a stage's jobs in
+# config order and the runner takes pending jobs by id, so the long pole starts in the
+# first wave of five instead of queueing behind nine lints. The wall's gate strip draws
+# one cell per STAGE, so a pipeline now reads `gate k/n · deploy`, naming the running or
+# failing job on the cell (hosts/msa2/ci-stats/ci_stats.py parse_stages).
+# Stage barriers ARE the DAG — no `needs:` here, deliberately: image-ident,
+# gitlab-ticket and kestra-validate are rules-selected, and a `needs:` on a job the
+# rules left out fails pipeline creation unless marked optional; the stage barrier waits
+# for whatever was created. advance-deploy runs only after every gate job passed.
 #
 # EXECUTOR REALITY (nixci's forge-gate runner; its repo's forge-runners.nix is the
 # record): docker executor, this digest-pinned nixos/nix image, plain nix against a
@@ -74,9 +83,7 @@ workflow:
     # every job that has no rules of its own (web pipeline 37 materialised seven jobs,
     # 2026-08-09). Reopen a door only together with that isolation.
 
-stages: [sops-guard, needs-lint, tasks-lint, ref-lint, estate-graph, declared-pin, gatus-config,
-         image-ident, gitlab-ticket, tofu-validate, kestra-validate,
-         check, deploy]
+stages: [gate, deploy]
 
 default:
   image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01
@@ -129,12 +136,23 @@ variables:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
 
+# `nix flake check` BUILDS every host toplevel (ADR-0020/0024) — on the warm volume
+# that is delta substitution plus the config layer; a fresh volume makes it a full
+# closure download (bounded by the timeout; if the maiden run busts it, the number
+# is the finding).
+flake-check:
+  extends: .gate-job
+  stage: gate
+  timeout: 45m
+  script:
+    - nix flake check --print-build-logs
+
 # The task queue's gate (docs/tasks/, format law in its README) — board state is
 # exactly as true as the checkout only if a stale board cannot merge. gawk via nix:
 # neither the NixOS runner PATH nor this image guarantees awk.
 tasks-lint:
   extends: .gate-job
-  stage: tasks-lint
+  stage: gate
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#gawk --command tools/tasks.sh lint
@@ -147,7 +165,7 @@ tasks-lint:
 # The fixture inversion is the needs-lint idiom: teeth proven on every run.
 ref-lint:
   extends: .gate-job
-  stage: ref-lint
+  stage: gate
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils --command tools/reflint.sh
@@ -167,7 +185,7 @@ ref-lint:
 # inversion is the needs-lint idiom: teeth proven on every run.
 estate-graph:
   extends: .gate-job
-  stage: estate-graph
+  stage: gate
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py
@@ -187,7 +205,7 @@ estate-graph:
 # proven on every run, red-on-seeded.
 declared-pin:
   extends: .gate-job
-  stage: declared-pin
+  stage: gate
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#python3 --command python3 ci/declared-pin-lint.py
@@ -223,7 +241,7 @@ declared-pin:
 # would simply never inject here. Project-scoped rather than group-scoped on
 # purpose: unprotected at group level would hand it to architecture/wallpi's CI too.
 image-ident:
-  stage: image-ident
+  stage: gate
   timeout: 10m
   allow_failure: true
   rules:
@@ -272,7 +290,7 @@ image-ident:
 # there. bash + curl come from nixpkgs rather than being assumed: the script is pure-bash
 # by design, but bash itself is not a thing to assume about a pinned image.
 gitlab-ticket:
-  stage: gitlab-ticket
+  stage: gate
   timeout: 10m
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -300,7 +318,7 @@ gitlab-ticket:
 # is a writeShellApplication, so flake-check already lints it while building msa2.
 gitlab-preflight:
   extends: .gate-job
-  stage: gitlab-ticket
+  stage: gate
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#bash --command bash hosts/msa2/gitlab-upgrade-preflight.sh --self-test
@@ -311,7 +329,7 @@ gitlab-preflight:
 # paths, and the body stays portable across the image's shells.
 sops-guard:
   extends: .gate-job
-  stage: sops-guard
+  stage: gate
   timeout: 10m
   script:
     - |
@@ -339,7 +357,7 @@ sops-guard:
 # Red-on-seeded every run, the needs-lint mold: a thresholdless heartbeat row must fail.
 gatus-config:
   extends: .gate-job
-  stage: gatus-config
+  stage: gate
   timeout: 10m
   script:
     - |
@@ -377,7 +395,7 @@ gatus-config:
 # (ci/needs-lint-fixture/) — red-on-seeded, proven every run.
 needs-lint:
   extends: .gate-job
-  stage: needs-lint
+  stage: gate
   timeout: 10m
   script:
     - nix shell --inputs-from . nixpkgs#python3 nixpkgs#yq-go --command python3 ci/needs-lint.py
@@ -407,7 +425,7 @@ needs-lint:
 # the missing KV bean (the Actions header's lesson, verbatim). Fence: nixci's
 # allowed_images admits kestra/kestra* (nixci MR !3, same decision session).
 kestra-validate:
-  stage: kestra-validate
+  stage: gate
   timeout: 10m
   image:
     name: kestra/kestra:v1.3.33@sha256:293f7f7885099202b9f37142b313f7fd0ac991542bfcdb4321b9146daa481ebd
@@ -456,7 +474,7 @@ kestra-validate:
 # HCL being wrong.
 tofu-validate:
   extends: .gate-job
-  stage: tofu-validate
+  stage: gate
   timeout: 45m # the init retry ladder alone can hold ~31 min
   script:
     - |
@@ -481,17 +499,6 @@ tofu-validate:
       tofu -chdir=dns fmt -check
       tofu_init dns
       tofu -chdir=dns validate
-
-# `nix flake check` BUILDS every host toplevel (ADR-0020/0024) — on the warm volume
-# that is delta substitution plus the config layer; a fresh volume makes it a full
-# closure download (bounded by the timeout; if the maiden run busts it, the number
-# is the finding).
-flake-check:
-  extends: .gate-job
-  stage: check
-  timeout: 45m
-  script:
-    - nix flake check --print-build-logs
 
 # Non-force push = fast-forward-or-fail: `deploy` only ever points at a
 # previously-gated `main` commit. First successful run creates the branch. Two main
