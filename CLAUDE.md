@@ -329,10 +329,16 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   `tools/tasks.sh list`, format law in `docs/tasks/README.md`. Any branch whose work
   opens, advances or closes a task updates the task file in the same branch (`tasks.sh
   lint` before committing task changes).
-- **Sessions start at the board; at most one task is `active`** — `active` = the change
-  in flight (lint enforces the cap). An `active` task on `tasks.sh list` is the previous
-  change still landing: verify it before starting the next. Parked or absorbed intent is
-  untrusted — its work restarts at re-verifying the premise, never at build.
+- **Sessions start at the board: `tasks.sh list --live`, then `tasks.sh next` and
+  `tasks.sh brief` for the session you take.** Goals are lanes: at most one session
+  `running` per goal (lint), sessions of different goals run in parallel in their own
+  worktrees, and `active` means *being worked in a session* — not landing. **Landing stays
+  one change at a time estate-wide, and that is a live fact, never a file's**: worktrees
+  cannot see each other, so read `tools/estate-sync.sh` before merging (`WARN` = something
+  is converging, staged, quarantined or a press is running; `UNKNOWN` = could not look,
+  which is not OK). It is a hint by design — a check the repo could not override would be a
+  risk, not a rule. Parked or absorbed intent is untrusted — its work restarts at
+  re-verifying the premise, never at build.
 - Work session-sized: one PR per session is the ideal shape. Oversized intents get split
   into queued tasks before work starts, not discovered mid-flight.
 - When context grows heavy, write the handover *before* quality degrades: update the task
