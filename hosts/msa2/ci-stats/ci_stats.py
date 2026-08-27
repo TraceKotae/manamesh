@@ -84,7 +84,8 @@ from datetime import datetime, timezone
 # rows live on the forge's project row.
 # v3 (2026-08-11, [[forge-wall-stats]]): the wall's CI display was rebuilt around
 # pipelines-with-stages, so a running pipeline row now carries `stages` (one summary per
-# stage: status, done/total, the speaking job with its duration norm) instead of the old
+# stage: status, done/total, the speaking job with its duration norm — and, for a stage
+# holding several jobs, the jobs themselves, since 2026-08-27) instead of the old
 # flat per-project `jobs` list; pipeline rows gain `sha` (walk identity) and `source`
 # (a non-push pipeline is not a merge). The delivery row finally
 # EMITS its `delivery: true` flag — the wall was told to find the row by flag while the
@@ -420,6 +421,15 @@ def parse_stages(payload: list) -> list[dict]:
     `job` is the stage's speaking job — the running one (its elapsed becomes
     "2m of ~5m" once the norms land), or the failed one on a bad stage, so the wall
     names the culprit and not just the stage.
+
+    ⭐ A stage holding MORE THAN ONE job also lists them — `jobs: [{name, st, since}]`
+    in creation order, each with its own state in the cell vocabulary (`skip` for a
+    soft failure or a skipped job: it ran, it does not count). The forge gate went
+    parallel on 2026-08-27 (ci/forge-gate.yml: eleven verdict jobs in one `gate`
+    stage), and one summary per stage turned its whole walk into a single node whose
+    caption cycled through job names ([[hub-parallel-stage-nodes]]). The wall draws
+    these as unlinked nodes — parallel work has no order to claim a rail for — and
+    keeps the stage summary for the note. A single-job stage carries no `jobs` key.
     """
     order: list[str] = []
     by_stage: dict[str, list[dict]] = {}
@@ -442,12 +452,31 @@ def parse_stages(payload: list) -> list[dict]:
         st = ("bad" if bad else "on" if running
               else "wait" if len(done) < len(jobs) else "done")
         speak = running[0] if running else (bad[0] if bad else None)
-        out.append({"name": name, "st": st, "done": len(done), "total": len(jobs),
-                    "job": {"name": speak.get("name"),
-                            "since": _epoch(speak.get("started_at")
-                                            or speak.get("created_at"))}
-                    if speak else None})
+        row = {"name": name, "st": st, "done": len(done), "total": len(jobs),
+               "job": {"name": speak.get("name"),
+                       "since": _epoch(speak.get("started_at")
+                                       or speak.get("created_at"))}
+               if speak else None}
+        if len(jobs) > 1:
+            row["jobs"] = [{"name": j.get("name"), "st": _job_state(j),
+                            "since": _epoch(j.get("started_at") or j.get("created_at"))}
+                           for j in jobs]
+        out.append(row)
     return out
+
+
+def _job_state(j: dict) -> str:
+    """One job's state in the cell vocabulary — the per-stage judgment, per job."""
+    status = j.get("status")
+    if status in ("running", "preparing"):
+        return "on"
+    if status == "success":
+        return "done"
+    if status in ("failed", "canceled"):
+        return "skip" if j.get("allow_failure") else "bad"
+    if status == "skipped":
+        return "skip"
+    return "wait"
 
 
 def parse_mrs(payload: list) -> dict:
@@ -720,6 +749,10 @@ def collect_gitlab(base: str, projects: list[dict], degraded: list[str],
             # per-stage ones now — same norms store, new riders.
             speaking = [s["job"] for r in entry["running"]
                         for s in r.get("stages", []) if s.get("job")]
+            # A parallel stage's listed jobs are riders too: each node fills against
+            # its own norm, not the speaking job's.
+            speaking += [j for r in entry["running"]
+                         for s in r.get("stages", []) for j in s.get("jobs") or []]
             running_names = {j["name"] for j in speaking if j.get("name")}
             entry_norms = norms.get(label, {})
             if norms_due(entry_norms, running_names, now):

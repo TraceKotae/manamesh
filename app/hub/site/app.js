@@ -1240,10 +1240,14 @@ function dayLabel(epoch) {
 //     idle. The ledger carries the resting facts and the staleness home.
 //   * EVERY live pipeline is one full-width strip of stage cells — the gate
 //     (two stages since 2026-08-27, ci/forge-gate.yml: `gate`, every verdict job
-//     at once, then `deploy` — the cell counts k/n and names the running or
-//     failing job; it was one job per stage 2026-08-11..27), MR checks, image
-//     builds. Queued pipelines draw quiet in place (waiting for nixci's five
-//     slots is a fact worth seeing, not motion) — nothing live is ever hidden.
+//     at once, then `deploy`; one job per stage 2026-08-11..27), MR checks, image
+//     builds. A stage holding several jobs draws them as UNLINKED nodes, one per
+//     job — parallel work claims no rail — and the ordered station after it
+//     resumes the rail; the note counts that stage's jobs k/n
+//     ([[hub-parallel-stage-nodes]]: the one-summary-per-stage cut drew the whole
+//     gate as one node whose caption cycled through job names). Queued pipelines
+//     draw quiet in place (waiting for nixci's five slots is a fact worth seeing,
+//     not motion) — nothing live is ever hidden.
 //   * The LANDING is its own strip — gate ✓ · estate · soak — because after
 //     the green FF the only real duration left is the soak: pull and apply are
 //     sub-poll events on the poke lane and render as a binary estate cell
@@ -1283,8 +1287,9 @@ const PULL_OVERDUE_S = 120;
 //             every reboot invents a fresh soak (the `waiting` scenario, 2026-08-04)
 //   behindAt: when deploy first ran ahead of applied, by our own watching — the
 //             overdue-pull clock (hoststats ships states, never since-when)
-//   pipes:    pipeline id -> stage names last seen on its LIVE walk, so a done lap
-//             can complete the engraved cells in place ([[hub-ci-done-strips]])
+//   pipes:    pipeline id -> the cells last seen on its LIVE walk (a name, or {n, p}
+//             for a parallel node), so a done lap can complete the engraved cells
+//             in place ([[hub-ci-done-strips]])
 //   done:     pipeline id -> epoch this session first saw it FINISHED (the lap clock)
 function loadMem() {
   try {
@@ -1386,15 +1391,26 @@ function forgeModel(d, mem) {
   // Collector stages -> a lane's stations. An active station fills against its own
   // job's norm and glides to the norm's endpoint; without one it ORBITS ("active,
   // progress unknown" — the house convention). Queued work waits.
-  const cells = (stages) => (stages ?? []).map((s) => {
-    const j = s.job;
-    const c = { name: s.name, st: s.st };
-    if (s.st === "on" && j?.typical_s >= NORM_FILL_MIN_S && j.since) {
+  const fillFrom = (c, j) => {
+    if (j?.typical_s >= NORM_FILL_MIN_S && j.since) {
       c.fill = Math.min(95, ((now - j.since) / j.typical_s) * 100);
       c.eta = j.since + j.typical_s;
       c.cap = 95;
     }
     return c;
+  };
+  const cells = (stages) => (stages ?? []).flatMap((s) => {
+    // ⭐ A stage holding several jobs is PARALLEL WORK: one node per job and no rail
+    // between them — the rail is a claim about order, and inside the stage there is
+    // none (README §the rail; the press tail's device). Each node fills against its
+    // OWN norm. The forge gate has been this shape since 2026-08-27, and the
+    // one-summary-per-stage cut drew its whole walk as a single node whose caption
+    // cycled through job names ([[hub-parallel-stage-nodes]]).
+    if ((s.jobs?.length ?? 0) > 1) {
+      return s.jobs.map((j) => fillFrom({ name: j.name, st: j.st, par: true },
+                                         j.st === "on" ? j : null));
+    }
+    return [fillFrom({ name: s.name, st: s.st }, s.st === "on" ? s.job : null)];
   });
 
   const stripNote = (r) => {
@@ -1407,7 +1423,10 @@ function forgeModel(d, mem) {
       bits.push(fmtDur(now - act.job.since)
         + (act.job.typical_s ? ` of ~${fmtDur(act.job.typical_s)}` : ""));
     }
-    if (st.length) bits.push(`${Math.min(doneN + 1, st.length)}/${st.length}`);
+    // A parallel stage counts its JOBS — counted work, an honest numerator — where
+    // a serial walk counts its stations.
+    if (act?.jobs?.length > 1) bits.push(`${act.done}/${act.total} jobs`);
+    else if (st.length) bits.push(`${Math.min(doneN + 1, st.length)}/${st.length}`);
     return bits.join(" · ");
   };
 
@@ -1415,8 +1434,10 @@ function forgeModel(d, mem) {
     const queued = QUEUED.includes(r.status);
     // Remember the walk's engraved stations while we can see them: the done lap
     // completes THESE cells in place once the pipeline finishes.
+    // (A parallel node is remembered as {n, p} so the lap redraws it unlinked;
+    // older sessions hold plain names and still read.)
     if (r.id != null && r.stages?.length) {
-      mem.pipes[r.id] = r.stages.map((s) => s.name);
+      mem.pipes[r.id] = cells(r.stages).map((c) => (c.par ? { n: c.name, p: 1 } : c.name));
     }
     return { key: `p${r.id ?? `${label}-${r.iid}`}`, label,
       cls: queued ? "queued" : "",
@@ -1472,7 +1493,8 @@ function forgeModel(d, mem) {
       strips.push({ key: `p${r.id}`, host: "nixci", label: `${p.project} · ${refPretty(r)}`,
         cls: ok ? "done" : "bad",
         cells: ok
-          ? (names.length ? names : ["done"]).map((n) => ({ name: n, st: "ok" }))
+          ? (names.length ? names : ["done"]).map((n) => (typeof n === "string"
+            ? { name: n, st: "ok" } : { name: n.n, st: "ok", par: true }))
           : [{ name: "failed", st: "bad" }],
         note: ok ? `✓ passed · ${fmtT(r.at)}`
           : `failed #${r.iid ?? "?"} · ${fmtT(r.at)}` });
@@ -2586,8 +2608,11 @@ function renderWorkLanes(lanes, blindNote) {
           const cell = track.children[i];
           const st = c.st === "rest" ? "wait" : c.st;
           const ns = nodeState(st);
-          cell.className = `cistage ${st}${i ? "" : " nolink"}`
-            + `${i && reached(ns) ? " walked" : ""}`;
+          // A `par` node claims no rail (parallel work); the ordered station after a
+          // parallel block keeps its link, walked once that station is reached.
+          cell.className = `cistage ${st}${i && !c.par ? "" : " nolink"}`
+            + `${c.par ? " par" : ""}`
+            + `${i && !c.par && reached(ns) ? " walked" : ""}`;
           setText(cell.querySelector(".ciname"), c.name);
           const node = cell.querySelector(".node");
           setNode(node, ns);

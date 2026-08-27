@@ -528,7 +528,13 @@ the one lane on the page that fails to line up is the lane that made the rule ne
 
 ⭐ **The rail is a claim about order.** Connected = an ordered walk; no rail = parallel work
 with no order between the boxes. The press tail draws nodes and NO links, and that absence
-is the fact it exists to state. It is **one SVG per link**, not one polyline behind the row:
+is the fact it exists to state. **A CI stage holding several jobs draws the same way**
+(since 2026-08-27, [[hub-parallel-stage-nodes]]): one `par` node per job, no rail between
+them, each filling against its own norm, and the ordered station after the block — the
+gate's `deploy` — resumes the rail; the note counts that stage's jobs `k/n`. The forge gate
+went parallel that day (`ci/forge-gate.yml`: eleven verdict jobs in one stage), and the
+one-cell-per-stage rule alone drew its whole walk as a single node whose caption cycled
+through job names — the wall had lost the walk and the failing job's name with it. It is **one SVG per link**, not one polyline behind the row:
 a link spans `-50%`…`+50%` of a station whose siblings are all `flex: 1 1 0`, so it lands on
 its neighbour's centre with nothing measured — no layout read, no ResizeObserver on the
 page's hottest path — and each link runs on its own clock, which is what lets one station's
@@ -981,8 +987,8 @@ where the group changes, a failure grows its tooth and names itself), **plain ro
 **the bar** (elapsed against a deadline: the minute sweep — the shape whose full state
 is *good*, which is exactly why it may never be drawn as a ring), and **the pipe**
 (the bar's discrete sibling: a walk through fixed engraved stations, one cell per
-stage, full = complete — a count stays a numeral because a count is
-not a phase) — and its variant the **profile**, where the pipe's cells differ in HEIGHT
+stage — or, for a stage of several parallel jobs, one unlinked node per job — full =
+complete; a count stays a numeral because a count is not a phase) — and its variant the **profile**, where the pipe's cells differ in HEIGHT
 to carry a second fact about the walk itself: the press ladder draws its nine
 service-down stations tall, so the run has a silhouette (flat, plateau, flat) and where
 you stand on it answers "can I use anything right now" before a station name is legible.

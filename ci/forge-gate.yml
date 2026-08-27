@@ -31,9 +31,10 @@
 # Auto-cancel still kills a superseded push.
 # ⭐ flake-check is DEFINED FIRST below on purpose: GitLab creates a stage's jobs in
 # config order and the runner takes pending jobs by id, so the long pole starts in the
-# first wave of five instead of queueing behind nine lints. The wall's gate strip draws
-# one cell per STAGE, so a pipeline now reads `gate k/n · deploy`, naming the running or
-# failing job on the cell (hosts/msa2/ci-stats/ci_stats.py parse_stages).
+# first wave of five instead of queueing behind nine lints. On the wall the gate's jobs
+# draw as UNLINKED nodes (parallel work claims no rail) and `deploy` keeps its rail
+# behind them ([[hub-parallel-stage-nodes]]; the collector lists a multi-job stage's
+# jobs — hosts/msa2/ci-stats/ci_stats.py parse_stages).
 # Stage barriers ARE the DAG — no `needs:` here, deliberately: image-ident,
 # gitlab-ticket and kestra-validate are rules-selected, and a `needs:` on a job the
 # rules left out fails pipeline creation unless marked optional; the stage barrier waits

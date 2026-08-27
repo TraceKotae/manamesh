@@ -115,6 +115,7 @@ function walk(box, cellSel) {
     return {
       name: (c.querySelector(".pname, .ciname")?.textContent ?? "").trim(),
       st: n.dataset.st, indet: n.hasAttribute("data-indet"), d: Math.round(nb.width),
+      par: c.classList.contains("par"),
       mid: Math.round(nb.left + nb.width / 2 - b.left),
       y: Math.round(nb.top + nb.height / 2 - b.top),
       // ⭐ y1/y2 are viewBox units and the viewBox is stretched — a flat link uses a
@@ -795,10 +796,14 @@ def assert_nodes(m, r, scenario):
     # out 1700px wide. On screen that reads as a styling opinion — a rail that
     # overshoots — not as a broken box, and it is invisible in a diff.
     for kind, w in walks:
+        # ⭐ A `par` node is parallel work and has no link BY DESIGN — several jobs in
+        # one stage, no order between them ([[hub-parallel-stage-nodes]]). Every
+        # other non-first station must have one: a missing rail elsewhere is a
+        # broken box, not a claim.
         gaps = [(i, c) for i, c in enumerate(w)
-                if (c["link"] is None) != (i == 0)]
-        r.check(f"{kind}: the first station has no link, every other one does",
-                not gaps, f"wrong at {[i for i, _ in gaps]}")
+                if (c["link"] is None) != (i == 0 or c.get("par", False))]
+        r.check(f"{kind}: the first station and parallel nodes have no link, "
+                "every other one does", not gaps, f"wrong at {[i for i, _ in gaps]}")
         off = [(i, c["link"]["l"], w[i - 1]["mid"], c["link"]["r"], c["mid"])
                for i, c in enumerate(w)
                if i and c["link"]
@@ -823,6 +828,15 @@ def assert_nodes(m, r, scenario):
     # centre sat half a node right of every neighbour's first station — the one lane on
     # the page that did not line up, and precisely the case this work was about.
     lanes = [w for kind, w in walks if kind == "lane"]
+    # The parallel block, proven on the fixture that models the real gate: at least
+    # two unlinked job nodes, and an ordered station after them that keeps its rail.
+    if scenario == "gate":
+        shaped = [w for w in lanes
+                  if sum(1 for c in w if c.get("par")) >= 2
+                  and any(c["link"] is not None and not c.get("par") for c in w)]
+        r.check("gate: a parallel stage draws unlinked job nodes and the ordered "
+                "station after them keeps its rail", bool(shaped),
+                f"{len(shaped)} lane(s) shaped so")
     starts = {w[0]["mid"] for w in lanes}
     r.check("lanes: every walk starts at the same x, one station or seven",
             len(starts) <= 1, str(sorted(starts)))

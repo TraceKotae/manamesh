@@ -925,6 +925,19 @@ body { overscroll-behavior-y: contain; }
 .cistage:only-child { align-items: flex-start; }
 .cistage:only-child > .node { margin-right: 0; }
 .cistage:only-child > .ciname { text-align: left; margin-right: 0; }
+/* ⭐ A PARALLEL block: several jobs in one stage draw as nodes with NO rail between
+   them — the rail is a claim about order, and inside the stage there is none (the
+   press tail's device, README §the rail). The ordered station after the block keeps
+   its link, so the lane still reads as "these, then that". Names stay: a red or lit
+   node must be nameable from the sofa, and the ellipsis rule below already bounds a
+   long one ([[hub-parallel-stage-nodes]]). `.nolink` does the hiding; this rule is
+   the claim stated on the class the checker reads. */
+.cistage.par > .rlink { display: none; }
+/* The first station is half a cell wide (the alignment law above), which cuts the
+   first job's name — and in the gate that is flake-check, the one that matters. A
+   parallel first node may run its label into its own span: nothing is drawn there
+   (no rail), and the next label centres a full span away. */
+.cistage.par:first-child > .ciname { max-width: 200%; }
 .ciname { margin-top: 8px; text-align: center; font-family: var(--legend);
           font-weight: 600; font-size: 11px; letter-spacing: .14em;
           text-transform: uppercase; color: var(--dim); max-width: 100%;

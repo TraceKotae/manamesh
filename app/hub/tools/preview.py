@@ -100,27 +100,43 @@ def _stage(name, st, done, total, job=None):
     return {"name": name, "st": st, "done": done, "total": total, "job": job}
 
 
-GATE_ORDER = [("sops-guard", 5), ("needs-lint", 6), ("tasks-lint", 7),
-              ("gatus-config", 7), ("tofu-validate", 11), ("check", 19),
-              ("deploy", 5)]
+# The forge gate since 2026-08-27 (ci/forge-gate.yml): every verdict job at once in
+# `gate`, then `deploy` — the MR shape (a main push adds nothing to the gate's list).
+# Norms are the medians over the last 40 green pipelines, measured that day.
+GATE_JOBS = [("flake-check", 24), ("tasks-lint", 10), ("ref-lint", 7),
+             ("estate-graph", 6), ("declared-pin", 5), ("gitlab-preflight", 6),
+             ("sops-guard", 5), ("gatus-config", 7), ("needs-lint", 7),
+             ("tofu-validate", 11)]
+GATE_WAVE = 5                       # nixci's slots: at most five jobs run at once
+GATE_STEPS = len(GATE_JOBS) + 1     # the jobs land one by one, then deploy runs
 
 
 def gate_stages(done=4, elapsed_s=6):
-    """The SERIALIZED forge gate mid-walk: one job per stage, cheapest first
-    (ci/forge-gate.yml, 2026-08-11) — `done` stages passed, the next running
-    against its measured norm, the rest waiting."""
-    out = []
-    for i, (name, typical) in enumerate(GATE_ORDER):
-        if i < done:
-            out.append(_stage(name, "done", 1, 1))
-        elif i == done:
-            job = {"name": "flake-check" if name == "check"
-                   else "advance-deploy" if name == "deploy" else name,
-                   "since": _now() - elapsed_s, "typical_s": typical}
-            out.append(_stage(name, "on", 0, 1, job))
-        else:
-            out.append(_stage(name, "wait", 0, 1))
-    return out
+    """The PARALLEL forge gate mid-walk ([[hub-parallel-stage-nodes]]): `done` jobs
+    passed, the next wave running against their measured norms, the rest waiting —
+    the stage summary beside the job list, exactly as parse_stages ships it. `deploy`
+    waits behind the stage, runs at done == len(GATE_JOBS), is done past that."""
+    n = len(GATE_JOBS)
+    jobs = []
+    for i, (name, typical) in enumerate(GATE_JOBS):
+        st = "done" if i < done else "on" if i < min(n, done + GATE_WAVE) else "wait"
+        jobs.append({"name": name, "st": st, "typical_s": typical,
+                     "since": _now() - elapsed_s if st == "on" else None})
+    running = [j for j in jobs if j["st"] == "on"]
+    k = min(done, n)
+    gate = _stage("gate", "done" if k >= n else "on", k, n,
+                  {"name": running[0]["name"], "since": running[0]["since"],
+                   "typical_s": running[0]["typical_s"]} if running else None)
+    gate["jobs"] = jobs
+    if done > n:
+        deploy = _stage("deploy", "done", 1, 1)
+    elif done == n:
+        deploy = _stage("deploy", "on", 0, 1, {"name": "advance-deploy",
+                                               "since": _now() - elapsed_s,
+                                               "typical_s": 6})
+    else:
+        deploy = _stage("deploy", "wait", 0, 1)
+    return [gate, deploy]
 
 
 def forge_row(**over):
@@ -620,22 +636,21 @@ def _reel_host(host, beat):
             "verdict": None, "detail": detail,
             "mr": "https://forge.manamesh.org/architecture/manamesh/-/merge_requests/379"}
 
-    # ── the forge gate, walking its seven cells and then going quiet ──
+    # ── the forge gate, landing its jobs one by one, then deploying, then quiet ──
     #
-    # ⭐ THREE BEATS PER STAGE, AND A MONOTONIC ELAPSED. The first cut of this
-    # gave every stage exactly one beat and jittered its elapsed
+    # ⭐ A MONOTONIC ELAPSED. The first cut of this jittered each stage's elapsed
     # (`(beat % 4) * 3 + 1`), which is not slow test data — it is test data that
-    # cannot be smooth. The renderer derives a cell's fill from elapsed/median, so
-    # a stage that exists for a single poll at a random elapsed appears at a random
+    # cannot be smooth. The renderer derives a node's fill from elapsed/median, so a
+    # job that exists for a single poll at a random elapsed appears at a random
     # fraction and is `done` before the next sample: 95%, then 14%, then 57%. That
     # reads as exactly the popping this branch exists to remove, and chasing it in
     # the RENDERER would mean tuning the page to hide a lying fixture.
     #
-    # The real gate is `gate_typical_s` ~115 s over seven serial stages — about
-    # 16 s each, so three 5 s beats. Elapsed grows inside a stage instead of
-    # bouncing, and the pipeline's own `since` walks with the run.
-    GATE_BEATS = 3
-    span = len(GATE_ORDER) * GATE_BEATS
+    # The real gate is ~40 s since 2026-08-27 — ten jobs in one parallel stage, then
+    # deploy — eight 5 s beats. One job lands per beat, the wave's elapsed grows from
+    # the pipeline's own start, and `since` walks with the run.
+    GATE_BEATS = 1
+    span = GATE_STEPS * GATE_BEATS + 1        # the jobs, deploy running, deploy done
     for row in (host.get("ci") or {}).get("gitlab") or []:
         if row.get("project") != "forge":
             continue
@@ -649,8 +664,7 @@ def _reel_host(host, beat):
                  "sha": "c" * 40, "source": "merge_request_event",
                  "status": "running", "url": "https://forge/x",
                  "since": _now() - t * REEL_BEAT_S - 20,
-                 "stages": gate_stages(done=k,
-                                       elapsed_s=within * REEL_BEAT_S + 1)}]
+                 "stages": gate_stages(done=k, elapsed_s=t * REEL_BEAT_S + 1)}]
         row["mrs"] = {"open": 1 + (beat % 3)}
 
     # ── lanes arriving and leaving: one to three sessions, cycling ──

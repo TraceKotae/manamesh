@@ -405,6 +405,32 @@ class TestStages(unittest.TestCase):
         self.assertEqual(got[0]["st"], "wait")
         self.assertIsNone(got[0]["job"])
 
+    def test_a_parallel_stage_lists_its_jobs_in_creation_order(self):
+        """The forge gate since 2026-08-27: eleven jobs in one stage. One summary per
+        stage drew the whole gate as a single node ([[hub-parallel-stage-nodes]]);
+        the wall needs each job, in the order the pipeline created them, with its
+        own state — a soft failure is `skip` (it ran, it does not count), never red."""
+        got = cs.parse_stages([
+            self.job("tofu-validate", "gate", "pending", jid=910),
+            self.job("image-ident", "gate", "failed", allow_failure=True, jid=905),
+            self.job("tasks-lint", "gate", "success", jid=902),
+            self.job("flake-check", "gate", "running", jid=901),
+            self.job("advance-deploy", "deploy", "created", jid=911)])
+        gate, deploy = got
+        self.assertEqual([j["name"] for j in gate["jobs"]],
+                         ["flake-check", "tasks-lint", "image-ident", "tofu-validate"])
+        self.assertEqual([j["st"] for j in gate["jobs"]], ["on", "done", "skip", "wait"])
+        self.assertEqual(gate["jobs"][0]["since"], 1785690000)
+        self.assertEqual((gate["st"], gate["done"], gate["total"]), ("on", 2, 4))
+        self.assertEqual(gate["job"]["name"], "flake-check")
+        self.assertNotIn("jobs", deploy)          # one job: the summary IS the job
+
+    def test_a_real_failure_inside_a_parallel_stage_is_the_red_node(self):
+        got = cs.parse_stages([self.job("sops-guard", "gate", "failed", jid=920),
+                               self.job("tasks-lint", "gate", "success", jid=921)])
+        self.assertEqual([j["st"] for j in got[0]["jobs"]], ["bad", "done"])
+        self.assertEqual(got[0]["st"], "bad")
+
 
 class TestMrs(unittest.TestCase):
     """parse_mrs — the MR count. The lane/hopper parsing retired 2026-08-18 with the
