@@ -39,6 +39,56 @@ def acts(row):
 
 
 class TestAssemble(unittest.TestCase):
+    def test_ingest_glides_to_the_tick_that_collects_it(self):
+        """The quiet point is when nothing happens; the timer's next fire at/after
+        it is the deadline. A fire BEFORE the gate cannot collect: ship the gate and
+        re-anchor once systemd schedules the following one (measured 2026-08-26:
+        gate 20:53:44Z, tick 20:52:19Z, next 20:57:32Z — 'almost full' for 5 min)."""
+        gate = NOW + 300
+        self.assertEqual(rs.ingest_eta(gate, gate + 120), gate + 120)   # after: the tick
+        self.assertEqual(rs.ingest_eta(gate, gate), gate)               # at: the tick
+        self.assertEqual(rs.ingest_eta(gate, gate - 85), gate)          # before: the gate
+        self.assertEqual(rs.ingest_eta(gate, None), gate)               # unknown: the gate
+        share = [{"session": "2026-08-11_abc", "channel": "Trace", "cooking": False,
+                  "since": NOW - 60, "complete": False, "quiesce_at": NOW + 540}]
+        rows = rs.assemble(share, {}, [], REPO_ROWS, NOW, timer_next=NOW + 700)
+        act = next(a for a in rows[0]["acts"] if a["name"] == "ingest")
+        self.assertEqual((act["settle_at"], act["eta"]), (NOW + 540, NOW + 700))
+        rows = rs.assemble(share, {}, [], REPO_ROWS, NOW, timer_next=NOW + 100)
+        act = next(a for a in rows[0]["acts"] if a["name"] == "ingest")
+        self.assertEqual(act["eta"], NOW + 540)
+        marked = [dict(share[0], complete=True, quiesce_at=NOW - 60)]
+        rows = rs.assemble(marked, {}, [], REPO_ROWS, NOW, timer_next=NOW + 700)
+        act = next(a for a in rows[0]["acts"] if a["name"] == "ingest")
+        self.assertEqual((act["settle_at"], act["eta"]), (NOW - 60, NOW - 60))
+
+    def test_ingest_timer_next_reads_list_timers_json(self):
+        fake = mock.Mock(stdout='[{"next":1787810485813034,"left":1,"last":1,'
+                                '"passed":1,"unit":"recording-ingest.timer",'
+                                '"activates":"recording-ingest.service"}]')
+        with mock.patch.object(rs.subprocess, "run", return_value=fake):
+            self.assertEqual(rs.ingest_timer_next(), 1787810485)
+        with mock.patch.object(rs.subprocess, "run", return_value=mock.Mock(stdout="")):
+            self.assertIsNone(rs.ingest_timer_next())
+        with mock.patch.object(rs.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertIsNone(rs.ingest_timer_next())
+
+    def test_notes_wait_deadline_is_the_grid_only_while_the_poke_is_not_live(self):
+        self.assertEqual(rs.next_grid(1787812676), 1787814000)      # 06:37Z -> 07:00Z
+        self.assertEqual(rs.next_grid(1787814000), 1787817600)      # on the hour -> next
+        repos = {"meetings": {"pipelines": [], "failed": [], "pending": [
+            {"name": "2026-08-11_abc__meeting.json", "since": NOW - 120}]}}
+        def notes(**kw):
+            rows = rs.assemble([], repos, kw.pop("jobs", []), REPO_ROWS, NOW, **kw)
+            return next(a for a in rows[0]["acts"] if a["name"] == "notes")
+        self.assertEqual(notes(poke=None)["eta"], rs.next_grid(NOW))              # absent/stale
+        self.assertEqual(notes(poke={"connected": False})["eta"], rs.next_grid(NOW))
+        self.assertNotIn("eta", notes(poke={"connected": True}))                  # live: seconds
+        # obsidianai already holds the job: the grid is not what it waits for
+        jobs = [{"session": "2026-08-11_abc", "type": "recording_meeting",
+                 "status": "pending", "since": NOW - 60}]
+        self.assertNotIn("eta", notes(poke=None, jobs=jobs))
+
     def test_share_session_settles_toward_quiescence(self):
         share = [{"session": "2026-08-11_abc", "channel": "Trace", "cooking": False,
                   "since": NOW - 120, "quiesce_at": NOW + 480}]

@@ -1532,8 +1532,18 @@ function forgeModel(d, mem) {
         bits.push(`track ${Math.min(cur.k + 1, cur.n)}/${cur.n} · `
           + `${fmtDur(cur.cur.processed_s ?? 0)} of ${fmtDur(cur.cur.duration_s)}`);
       } else bits.push(`track ${cur.k}/${cur.n}`);
+    } else if (cur?.st === "on" && cur.name === "ingest" && cur.settle_at != null) {
+      // The two moments the collector knows ([[recording-ingest-eta-honest]]): when
+      // the folder counts as quiet, and the timer tick that actually collects it —
+      // the cell glides to the second, never to the first. A marked cook (settle ==
+      // since) was poked and needs neither.
+      if (cur.settle_at <= cur.since) bits.push("ingest · marked whole · ingesting");
+      else bits.push(`ingest · settles ${fmtT(cur.settle_at)} · picked up ${fmtT(cur.eta)}`);
     } else if (cur?.st === "on") {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
+    } else if (cur?.st === "wait" && cur.name === "notes" && cur.since != null && cur.eta != null) {
+      // The poke path is not live: the next grid hour is the honest pickup.
+      bits.push(`notes · landed ${fmtT(cur.since)} · scanned ${fmtT(cur.eta)}`);
     } else if (cur?.st === "wait" && cur.since != null) {
       bits.push(`${cur.name} queued ${fmtDur(now - cur.since)}`);
       // The notes act is claude-lane work: a parked one under an active usage

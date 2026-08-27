@@ -11,7 +11,14 @@ emits ONE row per in-flight session, walking the acts the estate actually perfor
 
   * cook       the craig exporter downloading + unpacking (share `.tmp/`)
   * ingest     the cooked folder settling toward the quiescence gate
-               (hosts/msa2/recording-ingest.nix: newest mtime + 10 min)
+               (hosts/msa2/recording-ingest.nix: newest mtime + 10 min) — and
+               then to the TICK that collects it: nothing acts at the quiet point,
+               the 5-min timer does, so `eta` is the first timer fire at/after the
+               gate (`systemctl list-timers … .next`); a fire scheduled before the
+               gate cannot collect, so the gate itself is shipped until systemd
+               schedules the next one (the cell re-anchors once, on purpose —
+               [[recording-ingest-eta-honest]]). A marker-bearing cook is poked
+               ([[recording-pipeline-pokes]]): deadline == landing.
   * transcribe the CI pipeline on `session/<s>` — with REAL progress: the
                dnd-worker commits `transcribe(<s>): track <stem> [i/total]` per
                track (app/dnd-worker/app/cli.py), so the fill is k/n, not a norm —
@@ -114,6 +121,11 @@ POKE_GRACE_S = 180
 # no run is the watch not firing — the shape that looks healthy forever.
 INGEST_GRACE_S = 90
 INGEST_UNIT = "recording-ingest.service"
+INGEST_TIMER = "recording-ingest.timer"
+# Mirror of app/obsidianai recording_scan.py: the scanner's fallback is the next
+# EPOCH-ALIGNED hour — the honest deadline of a queued job-file while the poke
+# path is down. Keep in step with `recording_scan_interval`.
+SCAN_GRID_S = 3600
 
 
 class SourceError(Exception):
@@ -428,6 +440,41 @@ def ingest_unit_state() -> tuple[int | None, bool]:
     return epoch, props.get("ActiveState", "").strip() in ("active", "activating")
 
 
+def ingest_timer_next() -> int | None:
+    """The wall-clock epoch of recording-ingest.timer's next fire, or None when
+    systemctl could not say. `list-timers --output=json` is the ONE place systemd
+    publishes a monotonic (`OnUnitActiveSec`) timer's next fire on the wall clock —
+    `NextElapseUSecRealtime` is empty for such timers (measured 2026-08-27)."""
+    try:
+        out = subprocess.run(
+            ["systemctl", "list-timers", INGEST_TIMER, "--all", "--output=json"],
+            capture_output=True, text=True, timeout=5, check=False)
+        rows = json.loads(out.stdout or "[]")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    for r in rows:
+        if isinstance(r, dict) and r.get("unit") == INGEST_TIMER:
+            nxt = r.get("next")
+            if isinstance(nxt, (int, float)) and nxt > 0:
+                return int(nxt // 1_000_000)
+    return None
+
+
+def ingest_eta(settle_at: int, timer_next: int | None) -> int:
+    """The tick that collects a settling folder: the timer's next fire if it is at or
+    after the quiet point; otherwise the quiet point itself — the FOLLOWING fire is
+    not knowable until systemd schedules it, and the cell re-anchors then."""
+    if isinstance(timer_next, int) and timer_next >= settle_at:
+        return timer_next
+    return settle_at
+
+
+def next_grid(now: int, interval: int = SCAN_GRID_S) -> int:
+    """The next epoch-aligned grid tick strictly after `now` (recording_scan.py's
+    _seconds_to_next_grid, from the other side)."""
+    return (now // interval + 1) * interval
+
+
 def ingest_misses(share: list[dict], last_start: int | None, running: bool,
                   now: int) -> list[str]:
     """The dead-man over the exporter -> path unit -> ingest leg: a folder that
@@ -601,13 +648,16 @@ def collect_repo(base: str, repo: dict, token: str, cond: Conditional,
 
 def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
              repo_rows: list[dict], now: int,
-             whisper: dict | None = None) -> list[dict]:
+             whisper: dict | None = None, poke: dict | None = None,
+             timer_next: int | None = None) -> list[dict]:
     """Merge every source into one row per session, acts in story order.
 
     An act with any live signal is `on` (or `bad`); everything left of the
     furthest signal is `done`, everything right is `wait` — the pipe device's
     monotonic walk. A session no source knows is over and simply not a row.
     `whisper` is the running job from whisper_job(), attributed here by filename.
+    `poke` is scan_poke()'s state (None = absent or stale) and `timer_next` the
+    ingest timer's next fire: the two wait acts' honest deadlines hang off them.
     """
     by_channel = {}
     for r in repo_rows:
@@ -635,8 +685,14 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
         if s.get("cooking"):
             r["acts"]["cook"] = {"st": "on", "since": s["since"]}
         else:
+            # `settle_at` is the quiet point (== `since` for a marked cook, which
+            # skips the wait); `eta` is the tick that collects it. The wall glides
+            # to `eta` and prints both moments.
+            settle = s["quiesce_at"]
             r["acts"]["ingest"] = {"st": "on", "since": s["since"],
-                                   "eta": s["quiesce_at"]}
+                                   "settle_at": settle,
+                                   "eta": settle if s.get("complete")
+                                   else ingest_eta(settle, timer_next)}
 
     for label, cache in repos.items():
         for p in cache.get("pipelines", []):
@@ -668,6 +724,11 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
                 act = {"st": "wait"}
                 if isinstance(entry.get("since"), int):
                     act["since"] = entry["since"]
+                # The honest deadline while the poke path is NOT live (absent, stale
+                # or down): the next grid hour. Live, the pickup is seconds away and
+                # a deadline would only lie long.
+                if not (poke and poke.get("connected")):
+                    act["eta"] = next_grid(now)
                 r["acts"].setdefault("notes", act)
         for name in cache.get("failed", []):
             m = SESSION_ANY_RE.search(name)
@@ -684,6 +745,9 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
             r["acts"]["notes"] = {"st": "on", "since": j["since"]}
         elif r["acts"].get("notes", {}).get("st") != "on":
             r["acts"].setdefault("notes", {"st": "wait", "since": j["since"]})
+            # obsidianai holds the job already: the scanner's grid is no longer the
+            # thing it waits for (the usage gate or the FIFO is), so no deadline.
+            r["acts"]["notes"].pop("eta", None)
 
     # Within-track progress ([[whisper-progress-marker]]). whisper knows only the FILE
     # it is decoding, so the job goes to the one live session whose track list holds
@@ -821,7 +885,10 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
                 base, r, token, cond, (prev or {}).get("repos", {}).get(label),
                 degraded)
 
-    snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now, whisper)
+    timer_next = ingest_timer_next() if any(
+        not s.get("cooking") and not s.get("complete") for s in share) else None
+    snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now, whisper,
+                                poke, timer_next)
     degraded.extend(poke_misses(snap["repos"], jobs, poke, now))
     if any(s.get("complete") for s in share):
         last_start, running = ingest_unit_state()

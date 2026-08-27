@@ -240,7 +240,7 @@ def scenario_recording(fx):
          "repo": "meetings", "acts": [
              {"name": "cook", "st": "done"},
              {"name": "ingest", "st": "on", "since": _now() - 240,
-              "eta": _now() + 360},
+              "settle_at": _now() + 360, "eta": _now() + 480},
              {"name": "transcribe", "st": "wait"}, {"name": "notes", "st": "wait"},
              {"name": "publish", "st": "wait"}]},
         {"session": "2026-08-11_pastDeadline", "channel": "Trace",
@@ -250,14 +250,15 @@ def scenario_recording(fx):
              # and pulse, never park at 95 (Daniel 2026-08-12) — `eta` is a known
              # deadline, not a norm.
              {"name": "ingest", "st": "on", "since": _now() - 700,
-              "eta": _now() - 100},
+              "settle_at": _now() - 100, "eta": _now() - 100},
              {"name": "transcribe", "st": "wait"}, {"name": "notes", "st": "wait"},
              {"name": "publish", "st": "wait"}]},
         {"session": "2026-08-11_WaGlFhbp5xpQ", "channel": "sound",
          "repo": "meetings", "acts": [
              {"name": "cook", "st": "done"}, {"name": "ingest", "st": "done"},
              {"name": "transcribe", "st": "done"},
-             {"name": "notes", "st": "wait", "since": _now() - 31 * 60},
+             {"name": "notes", "st": "wait", "since": _now() - 31 * 60,
+              "eta": (_now() // 3600 + 1) * 3600},
              {"name": "publish", "st": "wait"}]},
         {"session": "2026-08-10_oldBadSess1", "channel": "Trace",
          "repo": "meetings", "acts": [

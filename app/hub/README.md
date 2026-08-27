@@ -878,6 +878,22 @@ message between transcribe and reply — is `.wrow.parked`: words dim, shape and
 stay (2026-08-26, measured on the first live recording; `check.py`'s `recording`
 scenario asserts it).
 
+⭐ **A wait act glides to the tick that collects it, never to the moment it became
+ready** ([[recording-ingest-eta-honest]], 2026-08-27). Nothing acts at a recording's
+quiet point — a timer does, minutes later — so the ingest cell used to reach full and
+sit there ("almost full for a solid 5 min"). The collector now ships two moments:
+`settle_at` (the quiet point) and `eta` (the ingest timer's next fire at or after it,
+read from `systemctl list-timers`); the cell glides to `eta` and the note prints both
+(`ingest · settles 20:53 · picked up 20:57`). A fire scheduled BEFORE the quiet point
+cannot collect, so the gate is shipped until systemd schedules the next one and the
+cell re-anchors once — a backward move on purpose, the honest shape for a deadline
+that was not knowable earlier. Same rule for `notes`: while the enqueue poke path is
+not live the honest pickup is the next grid hour (`notes · landed 21:02 · scanned
+22:00`); live, the pickup is seconds away and no deadline is printed. Since
+[[recording-pipeline-pokes]] both waits last seconds on the normal path — these
+readings are the FALLBACK path's honesty (a hand-dropped folder, a poke down), which
+is exactly when a wall reading matters most.
+
 ⭐ **Every row on that card names a piece of work.** Container CPU rows died of
 that rule on 2026-08-03 (`gitlab · 100% cpu` — "a measurement and not the workload
 that caused it"), and on 2026-08-11 the **containers ranking followed** (Daniel:
