@@ -233,6 +233,18 @@ press never waits on a build*. Both stay true of the press — points 0–6. Wha
   nas/kopia only). The shape decided for it, so that session starts from a decision: the
   box reboots itself after a successful switch when `kernel_pending`, tryboot-guarded;
   round 2 verifies via `pihealth` (`booted_system`, `booted_at`). No new lane needed.
+  *Amended 2026-08-27 (Daniel: "Always reboot on update press. Always." — and, asked
+  which landings, "Every landing"):* **the delta test is dropped — the box reboots after
+  every successful switch, press-landed or hand-merged**, tryboot-guarded, once per
+  toplevel (a reverted box never retries by itself), so round 2 expects a reboot after
+  every landing by construction. What was weighed and why it lost: neither an initrd nor
+  a kernel-modules move touches the running box (kmod reads the booted tree, the initrd
+  is read only at boot), and on the vendor Pi 5s the kernel had not moved in 108
+  generations while stage-1 moved 7 times — so a delta trigger either never fires
+  (kernel-only) or fires on debt that is not a hazard (the triad); "always" makes every
+  landing exercise the fallback net and needs no press-vs-hand test on the box. Cost
+  accepted: a forgepi landing darkens the forge ~4 min, a buildpi one 404s the manifest
+  ~5 min ([[pi-reboot-collateral]]). Measurements: [[pi-reboot-round]]'s Briefing.
 - **Not bought, said plainly:** a hand merge of a Pi repo still lands through the
   unbounded lane — the round bounds presses only. And `RESUME_GATUS_MAX_S` keeps its
   60 min until the first split run measures the drain it no longer has to budget for.
