@@ -248,6 +248,13 @@ press never waits on a build*. Both stay true of the press — points 0–6. Wha
   is served from `/var/lib/pibuilder/www` since buildpi `4ea6a855` (2026-08-27), and a
   reboot costs the lane only the ~45 s the box is down. Measurements:
   [[pi-reboot-round]]'s Briefing.
+  *Built, box side, 2026-08-27/28 ([[pi-self-reboot-on-kernel]]):* all four Pis run
+  `tryboot-self-reboot` after every switch and on every no-op tick (watchpi `51377e1`;
+  wallpi `8d75847`, buildpi `a6ea955`, forgepi `1b68ed6` — the Pi 5 tryboot files stay
+  byte-identical), the marker `/var/lib/tryboot/tried` on the wire as `tried_systems`
+  beside `self_reboot: true`. Every Pi self-update waits out a dark forge for 6 min
+  (forgepi's reboot darkens it 4:03; measured absorbed on the first one, 2026-08-28),
+  and buildpi's reboot waits while its own `pibuilder` is building for the other boxes.
   *Built, round side, 2026-08-27 ([[press-pi-round-reboot-stages]]):* round 2 derives
   `rebooting → booted → committed` and the red `reverted` from `pihealth` on every
   read, inside a per-box window (`PI_BOX_WINDOW_S`, 20 min); a landed box that never

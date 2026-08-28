@@ -588,7 +588,10 @@ endpoints:
   # (21:14:37–21:15:09Z, 2-s probes from msa2), 200 again at +36 s with the pre-reboot manifest — this row's 5-min probes see at
   # most one refusal (ntfy at 2 → no page); the 21:15:59Z probe, 84 s after the command,
   # was already green. Before the change the same reboot cost ~5 min of `[STATUS] 404`
-  # (measured 2026-08-25) and a deferred tick on every Pi.
+  # (measured 2026-08-25) and a deferred tick on every Pi. Confirmed on the first
+  # self-reboot landing (2026-08-27 23:43:03Z reboot command, session 5): the 23:43:38Z
+  # probe read `no route to host` (the mesh was not back yet — wt0 addressed at +23 s),
+  # one red sample, the 23:48 probe green, no page.
   - name: pibuilder
     group: services
     url: "http://100.94.82.208:8732/latest.json"

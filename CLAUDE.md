@@ -394,6 +394,11 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   The trap is worst exactly when the answer decides a blast-radius question.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
+- **A flake reads the git INDEX, not the worktree — and a gate piped into `tail` cannot
+  fail.** `nix eval .#…toplevel.drvPath` on a tree with an un-`add`ed new file errors with
+  "path … is not tracked by Git", and `… | tail -3` reported exit 0 over it (measured
+  2026-08-27: a first eval "passed" without the new script it was meant to prove).
+  `git add` before any local flake gate, and read the gate's exit, not its tail.
 - **A babysit watcher watches for FAILURE with the same priority as success.** Every
   watcher enumerates its failure states (unit `failed`, a REFUSING/error line naming the
   awaited rev, a dead pipeline) and exits IMMEDIATELY on any of them with the journal

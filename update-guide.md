@@ -86,8 +86,10 @@ gets a window of `PI_BOX_WINDOW_S` (20 min: boot + 7-min health + the 10-min rev
 past it the round stops waiting and says why: `landed` with no reboot seen stays green
 *by name* until the box itself publishes `self_reboot: true` (then it is a fault),
 `rebooting` becomes deferred ("off, or a boot its own tryboot is handling"), `booted`
-never committed is red. Until a Pi reboots itself ([[pi-self-reboot-on-kernel]]) a press
-therefore reads exactly as before, plus the named 20-min wait per landed box. The round's
+never committed is red. Since [[pi-self-reboot-on-kernel]] (watchpi 2026-08-27, the three
+Pi 5s 2026-08-28) every Pi reboots itself seconds after its switch, so a round-2 landing
+reads `downloading → rebooting → committed` on all four boxes; `landed` with no reboot
+seen is now the fault it was designed to be. The round's
 bound is `PI_ROUND_MAX_S` (2 h); the drill seams are `PRESS_DRILL=pi-merge-reject`, a
 short `PI_ROUND_MAX_S` and a short `PI_BOX_WINDOW_S`, armed as a
 runtime drop-in on `manamesh-update-pi-round` — **after msa2 is back from its 5.8 reboot
@@ -107,9 +109,12 @@ Both lags are EXPECTED and must become visible, not silent — the queued tree:
 [[pi-tryboot-fallback]] (firmware A/B; a failed boot self-reverts) →
 [[pi-reboot-round]] (a tryboot-guarded self-reboot after every landing — round 2 sees
 it since [[press-pi-round-reboot-stages]]; the boxes fire it from
-[[pi-self-reboot-on-kernel]] on — then the vendor input joins the press). Until the
-boxes reboot themselves: kernel-behind is a known state, and an attended
-`reboot-tryboot` after a kernel-moving press is the interim answer.
+[[pi-self-reboot-on-kernel]] on — **live on all four boxes since 2026-08-28**: every
+landing boots its trial once, tryboot-guarded, marker `/var/lib/tryboot/tried`; the
+per-landing cost is ~1 min of wall, ~40 s of manifest, ~4 min of forge, and every Pi's
+self-update waits a dark forge out for 6 min — then the vendor input joins the press,
+[[pi-vendor-input-on-press]]). Until that last step the vendor Pi 5 kernels still sit at
+the pin; watchpi's mainline kernel now takes effect on the press that moves it.
 
 **Tryboot is live on the three Pi 5s — wallpi, buildpi, forgepi (2026-08-25, ADR-0078
 §Amendment "tryboot").** On a box with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that
