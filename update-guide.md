@@ -194,7 +194,7 @@ wait, no alignment hold.
 ## Still manual until their own migrations land
 
 - **Unmigrated services' pins** (`tag@sha256:` in compose) move by deliberate MRs —
-  [[service-shape-migrate-rest]] shrinks this set; the declared-pin lint keeps the waiver
+  [[estate-nix-native]] shrinks this set, one scheduled session per service; the declared-pin lint keeps the waiver
   list honest. Since 2026-08-22 the target shape is **two lanes (ADR-0080)**: services
   with a nix path become nspawn NixOS containers — no pin at all, `nix flake update`
   moves them (lane 1 opened 2026-08-23 with `dndlog`); vendor-image services keep the
@@ -274,9 +274,10 @@ list.
       last touched 2026-08-17. Behind: upstream **0.77.1** (2026-08-21). The **host** agent
       moves every press while the sidecar does not, so agent-vs-sidecar skew is now
       *structural*, not accidental. The fix is already decided — one shared `pullImage` drv
-      consumed by every pod's `images` (Daniel, 2026-08-18, recorded in
-      [[service-shape-migrate-rest]]); until it lands a fleet bump is a 26-file edit.
-      *Check:* land the shared drv, or bump 26 lines.
+      consumed by every pod's `images` (Daniel, 2026-08-18) — now a task and the FIRST
+      scheduled session of [[estate-nix-native]]: [[netbird-sidecar-drv]]. Until it lands a
+      fleet bump is a 25-file edit.
+      *Check:* land the shared drv, or bump 25 lines.
 - [ ] **`nginx:alpine`** — the TLS edge, **14** copies in `app/*/compose.yaml` (15 until
       vault's lane-1 migration, 2026-08-23), last touched
       2026-07-20. Behind: tag re-pushed 2026-08-20, our digest is **not** the current one.
@@ -389,8 +390,9 @@ What does **not** move is everything the code is built *on*.
 Renovate's `gitlabci` manager was **not** enabled, and `ci/*.yml` is not a `.gitlab-ci.yml`
 path anyway. These pins have had no updater at any point, and they are the oldest cluster in
 the estate. All of them die with the per-service CI lanes that
-[[service-shape-migrate-rest]] already plans to delete — which makes that deletion a
-coverage win, not only a tidy-up.
+[[estate-nix-native]]'s sessions delete — which makes that deletion a
+coverage win, not only a tidy-up. The five services carrying them are scheduled as sessions
+4, 5, 6, 13 and 14, and [[registry-machinery-retire]] (session 15) removes what is left.
 
 - [ ] **`moby/buildkit:rootless`** — 13 lines: `app/gitlab-runner/config.toml` (all three
       lanes), **7** service CI files (tts's lane deleted 2026-08-23, claude-usage's 2026-08-26), `ci/gitlab-canary.yml`,
