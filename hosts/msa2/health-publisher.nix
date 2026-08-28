@@ -25,9 +25,23 @@
 #   ssh root@msa2 'curl -s http://100.94.182.150:8080/api/v1/endpoints/statuses' > /tmp/g.json
 # and the `hosts_msa2` entry's last `results[]` element carries `success` and `errors` (e.g.
 # `['1-failed-units,']`) with a timestamp. Two things that will otherwise cost time: **msa2 has
-# no `python3`**, so parse that JSON on the workstation and not over ssh; and pushes are ~5 min
-# apart while Gatus pages ntfy at 2 consecutive misses and email at 4 — so a deliberate
-# failure test has roughly one push of slack to be observed and undone without paging anyone.
+# no `python3`**, so parse that JSON on the workstation and not over ssh — and from a
+# workstation read it at `https://status.manamesh.org/api/v1/endpoints/statuses`, because the
+# Pi's mesh `IP:8080` above (what msa2 pushes to) is policy-blocked from workstations and just
+# times out.
+#
+# ⚠ **THERE IS NO SLACK — `hosts_msa2` PAGES ON THE FIRST RED.** This paragraph used to end
+# "Gatus pages ntfy at 2 consecutive misses and email at 4, so a deliberate failure test has
+# roughly one push of slack to be observed and undone without paging anyone." That was true
+# when it was written (2026-08-09) and was silently falsified four days later by
+# `heartbeat-threshold-audit` (6a267ef, 2026-08-13), which set this row's email AND ntfy
+# `failure-threshold: 1` (`control/watchpi/gatus/config.yaml`, the `hosts`/`msa2` block).
+# Measured 2026-08-28 while drilling the lane-1 sweep: planted failure 19:29:48Z → red push
+# 19:34:51Z → **email and ntfy both TRIGGERED at 19:34:52Z**, one second later, read from
+# watchpi's own gatus journal → `reset-failed` 19:36:16Z → RESOLVED 19:36:17Z. A drill on this
+# endpoint costs Daniel a page and a resolve, every time. Tell him before you run one, keep the
+# red as short as this, and read the ALERT DISPATCH from watchpi's journal rather than inferring
+# it from the tile — a threshold that changes elsewhere is invisible from here.
 { config, lib, pkgs, ... }:
 let
   # The rpi5 control node's stable mesh IP — it has no DNS record (control node), so target the IP

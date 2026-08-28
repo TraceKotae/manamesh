@@ -33,6 +33,16 @@
   on all seven boxes, each command word resolved against the PATH that script actually
   runs with — found **exactly one** instance of the class, this one
   ([[unit-script-set-e-lint]] Log holds the method and the gate shape it implies).
+  **Drilled on the live estate the hour it landed**, the forgepi/kopia precedent: a failed
+  unit planted INSIDE the dndlog container 19:29:48Z → the first push after it, 19:34:51Z,
+  pushed `success=false` `dndlog-inner-1-failed,` — the sweep's first true statement about a
+  container in its life → `reset-failed` 19:36:16Z → green 19:36:17Z. And the drill corrected
+  a second stale fact: `hosts_msa2` carries `failure-threshold: 1` on BOTH email and ntfy
+  (set by `heartbeat-threshold-audit` 6a267ef, 2026-08-13), so **email and ntfy TRIGGERED at
+  19:34:52Z**, one second after the red, and RESOLVED at 19:36:17Z — read from watchpi's
+  gatus journal, not inferred from the tile. The publisher's header had promised "roughly one
+  push of slack ... without paging anyone", true when written 2026-08-09 and falsified four
+  days later; it now says the opposite in the same place, with these receipts.
 
 
 ## Context
