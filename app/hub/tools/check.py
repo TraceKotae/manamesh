@@ -448,6 +448,19 @@ function nodes() {
     const cells = [...r.querySelectorAll(".cistage")];
     return {
       cls: r.className, job: r.querySelector(".wjob")?.textContent ?? "",
+      // ⭐ The contract's two load-bearing reads (ADR-0081). `host` because a lane
+      // that does not name its box answers half the question, and it is the field a
+      // regression would silently replace with the relaying host's name. The arc
+      // offsets because REDUCED MOTION makes them deterministic — setArc writes
+      // `100 - fill` and takes no transition branch — so "did it fill, and did it
+      // stop where the law says" is an exact question here and a flaky one anywhere
+      // else. `indet` is the same question for the no-numerator case, asked as
+      // existence: the attribute is there or it is not.
+      host: r.querySelector(".whost")?.textContent ?? "",
+      note: r.querySelector(".wnote")?.textContent ?? "",
+      indet: cells.map((c) => c.querySelector(".node").hasAttribute("data-indet")),
+      arcs: cells.map((c) => Math.round(
+        parseFloat(getComputedStyle(c.querySelector(".n-arc")).strokeDashoffset))),
       d: cells.length ? Math.round(cells[0].querySelector(".node").getBoundingClientRect().width) : null,
       namesShown: cells.length
         ? cells.every((c) => getComputedStyle(c.querySelector(".ciname")).display !== "none")
@@ -882,6 +895,74 @@ def assert_nodes(m, r, scenario):
     r.check("motion: reduced motion is actually still", not running, str(running))
 
 
+def assert_jobs(m, r):
+    """The job contract stayed GENERIC (ADR-0081).
+
+    Six records the hub has no code for, one per rule of the bar law. Every check
+    here fails the day someone teaches app.js what a kopia snapshot is: the point of
+    the contract is that a producer joins the wall by emitting a shape, and the only
+    way to keep that true is to gate a producer nothing in the renderer names.
+
+    Deterministic by construction — the arc offsets are `100 - fill` written straight
+    to the style under forced reduced motion, and the two shapes that must NOT fill
+    are asked as existence questions (`data-indet` is there or it is not), which is
+    the one kind a DOM dump answers honestly.
+    """
+    rows = {row["job"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    want = ["backup · nightly", "nix · wallpi", "nixci · pin soak",
+            "kestra · dnd-notes", "tts · briefing", "orphan · unattributed"]
+    missing = [j for j in want if j not in rows]
+    r.check("jobs: every contract record drew a lane", not missing, f"missing {missing}")
+    if missing:
+        return
+
+    # ⭐ The host is the producer's, never the relay's. This is the assertion that
+    # pays for the scenario: `jobRows` files every one of its rows under msa2 by
+    # construction, and the contract's whole reason for carrying `host` is that
+    # nixci can be pinned while msa2 sleeps.
+    hosts = {j: rows[j]["host"] for j in want}
+    r.check("jobs: each lane names its OWN box",
+            [hosts[j] for j in want[:4]] == ["kopia", "buildpi", "nixci", "msa2"],
+            str(hosts))
+    # A record with no host says so. Borrowing the relay's name is the bug this
+    # replaced, and it is invisible once it happens.
+    r.check("jobs: a record with no host draws '?', not a borrowed one",
+            hosts["orphan · unattributed"] == "?", hosts["orphan · unattributed"])
+
+    # 1 · counted work fills to its numerator: 3 of 4 is 75, so the offset is 25.
+    tank = rows["backup · nightly"]["arcs"][1]
+    r.check("jobs: counted work fills to k/n (3 of 4 = 75%)", tank == 25, f"offset {tank}")
+
+    # 2 · a job's own NORM stops at 95 even when the job has overrun it 4x — past
+    # its median a build is slower, not nearly done.
+    build = rows["nix · wallpi"]["arcs"][1]
+    r.check("jobs: an overrun norm caps at 95, never 100", build == 5, f"offset {build}")
+
+    # 3 · a known deadline glides toward it; halfway through the window is ~50, and
+    # the elapsed second between fixture and render is the only slack allowed.
+    soak = rows["nixci · pin soak"]["arcs"][0]
+    r.check("jobs: a known deadline fills to its position in the window",
+            48 <= soak <= 52, f"offset {soak}")
+
+    # 4 · no numerator, no bar. The act ORBITS: honest ignorance, drawn as motion
+    # rather than as an invented fraction.
+    summarise = rows["kestra · dnd-notes"]["indet"][1]
+    r.check("jobs: a running act with no numerator orbits", summarise is True,
+            "it filled instead")
+
+    # 5 · a record with no acts draws no track at all — and keeps its lane, because
+    # "something is running here" is still worth the row.
+    tts = rows["tts · briefing"]
+    r.check("jobs: no acts means no track", tts["arcs"] == [], str(tts["arcs"]))
+    r.check("jobs: a producer's own note wins over the default",
+            tts["note"] == "queued behind the morning run", tts["note"])
+
+    # 6 · …and a producer that ships none gets one for free, off the acts alone.
+    note = rows["backup · nightly"]["note"]
+    r.check("jobs: a producer that ships no note gets the default",
+            note == "tank · 3/4", note)
+
+
 def assert_valley(m, r):
     """The press ladder's three levels — the headline shape of this whole change."""
     lad = (m.get("nodes") or {}).get("ladder")
@@ -1094,6 +1175,7 @@ PLAN = {
     "pressstale": (assert_no_phantom_press, False),
     "storm": (assert_storm, False),
     "recording": (assert_parked, False),
+    "jobs": (assert_jobs, False),
     "stormgroup": (assert_stormgroup, False),
     "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),
     "updateoverdue": (lambda m, r: assert_stale(m, r, "bad"), False),

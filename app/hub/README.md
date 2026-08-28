@@ -717,6 +717,51 @@ bounded at 60 s and taken only while the first job's own result says a reply is 
 rejected voice note chains nothing, and a lane promising an answer nobody will write is
 the wall lying.
 
+#### the job contract — what a producer emits (ADR-0081)
+
+Since 2026-08-28 a lane is not something the display is taught, one producer at a time.
+Every long-running thing on the estate emits **one shape**, and this file renders it with
+no code that knows what it is:
+
+```
+{ id, host, label, acts: [{name, st, k, n, p, since, eta, typical_s, par}], note }
+```
+
+Before that change `app.js` carried **six** implementations of "may this cell fill, and
+how far" — CI's norms, the recording session's k/n-or-deadline, obsidianai's k/n,
+whisper's per-track fraction, the unclaimed whisper job's seconds-of-audio, and the
+landing soak — each with its own idea of the cap. Everything else came out of `jobRows`
+as `{label, impact}`: no progress, no ETA, and the host **hardcoded to msa2**, so a job
+relayed from another box was silently filed under the box that relayed it.
+
+Three functions are now the only implementations there are, and the decision record for
+the shape is [ADR-0081](../../docs/adr/0081-estate-job-contract.md):
+
+| function | the one law it owns |
+| --- | --- |
+| `actFill` | the bar law: counted work fills to 100 · a bare fraction fills to 100 · a known **deadline** glides to its endpoint · a job's own **norm** stops at 95 · honest ignorance **orbits**. Priority order, and the order is the law. Only an `on` act may fill. |
+| `laneCls` | the lane's register: a failed act reds it; a lane that waits is `queued` before anything has walked and `parked` after — the rail that reached a station and stopped is a different fact from the empty box. |
+| `actNote` | the note a producer gets for free when it ships none: the current act, its counted position, how long it has been there. |
+
+⭐ **Live durations are rendered HERE, never shipped as text.** A note is re-read every
+render; a producer-supplied `"4m elapsed"` is frozen at the moment the collector wrote it,
+and a frozen elapsed on a moving job is the wall lying quietly. `note` carries static
+prose only (a settle deadline, a usage gate, a track's speaker) — anything that ticks is
+derived at render time from `since`, `k/n` and `eta`.
+
+⭐ **A record with no `host` draws `?`** rather than borrowing the relaying box's name.
+The producer is wrong and the wall says so.
+
+`jobRows` survives for msa2's timers and kestra flows, which have no numerator to report
+and draw as trackless lanes; each one leaves that loop as its producer joins the contract.
+The press is a contract producer whose renderer stays specialised — its band is a valley
+profile, not a lane — and it owes the contract per-station stamps and an explicit skip
+state (ADR-0081; the producer change lands with [[hub-press-optics]]).
+
+**The generic path is gated, not merely documented**: `check.py --scenario jobs` renders
+six producers this file has no code for and asserts one rule of the bar law each, plus
+the host read-back. The day someone special-cases a producer, one of those stops holding.
+
 ### the press band — the estate's largest workload
 
 The update press takes the TOP of the in-flight zone while it runs, rather than sharing a
@@ -1131,6 +1176,17 @@ like evidence. Fixed to the real shape (~16 s per stage, three beats): 19.3 % �
 `press` is `reel`'s opposite and exists for the gate: it PINS the run at 5.6-nas so the
 valley is a fixture rather than a beat — all three levels, both legitimate skips, a
 running station and the tail on one screen, the same every time.
+
+⭐ **`jobs` is the contract's own gate** (ADR-0081) and it is built the way `press` is —
+one fixture, one rule per record, the same every time. Six producers this page has no
+code for, one per rule of the bar law: a kopia snapshot at 3 of 4 (counted work), a nix
+build 2 h into a 30-minute median (the 95 cap, deliberately overrun), a soak halfway to
+its deadline, a kestra flow with no numerator at all (it must orbit), a record with no
+acts (a lane, no track) and a record with **no host** (it must draw `?`, never msa2).
+Reduced motion is what makes it exact rather than flaky: `setArc` writes `100 - fill`
+straight to the style and takes no transition branch, so the arc offsets are read back
+as numbers. Every assertion in it was forced red once against a deliberate break before
+it was trusted.
 
 `--scenario list` shows the rest (`idle` — no zone at all; `gate` — gate cells
 mid-check with a queued MR pipeline; `ci` — an image build's stage pipe with no

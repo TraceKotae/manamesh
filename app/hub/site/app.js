@@ -1346,6 +1346,123 @@ function gateNote(gate, now) {
 // with mem the sessionStorage record loadMem/saveMem carry across polls and
 // reloads. Full-sha comparison only — never hand-expand or match on a short
 // sha (a staged-watcher once looped forever on a guessed long form).
+// ── the estate's job contract (ADR-0081) ──────────────────────────────────────
+// One shape for every long-running thing the house does:
+//
+//   { id, host, label, acts: [{name, st, k, n, p, since, eta, typical_s, par}], note }
+//
+// ⭐ `id` is the identity of the WORK, never of the record that reports it
+// ([[hub-oai-pipeline-split]], 2026-08-24). `syncList` reconciles by key, so an id that
+// changes mid-walk tears the lane down and builds a second one beside it — on the wall,
+// one pipeline closing and another spawning with its first station already full. A
+// producer whose work spans more than one record (a retry, a chained job, a rerun) has
+// to answer this before it emits anything.
+//
+// ⭐ `host` is not decoration. nixci can be pinned while msa2 sleeps, so a lane that
+// does not name its box answers half the question the wall was asked.
+//
+// The three functions below are the ONE implementation of each law. This file used to
+// carry SIX copies of the fill rule alone — CI's norms, the recording session's
+// k/n-or-deadline, obsidianai's k/n, whisper's per-track fraction, the unclaimed whisper
+// job's seconds-of-audio and the landing soak — each with its own idea of the cap; the
+// copies are gone. A producer that speaks this shape needs NO code in this
+// file — it appears on the wall as a lane, with a bar where it supplies a numerator and
+// a sweep where it does not.
+
+// The bar law (README §design), in priority order — and the order IS the law:
+//
+//   1. counted work fills to 100    — k of n, plus the running unit's own fraction
+//   2. a bare fraction fills to 100 — one unit of counted work with nothing to count
+//   3. a known DEADLINE glides      — the payload supplies the endpoint, so travelling
+//                                     toward it is a prediction the data supports
+//   4. a job's own NORM stops at 95 — past its median a job is slower, not nearly done
+//   5. honest ignorance ORBITS      — no fill at all; setArc draws indeterminate
+//
+// Only an `on` act may fill: a done cell is full by its state, and a waiting one is a
+// fact about waiting rather than a measurement of anything.
+function actFill(a, now) {
+  if (a.st !== "on") return null;
+  if (a.k != null && a.n > 0) {
+    // `p` is the RUNNING unit's own fraction — whisper's seconds decoded against the
+    // file's duration — so the cell moves INSIDE a unit instead of lurching once per
+    // unit. Every part of the numerator is counted work; an absent `p` is the coarser
+    // fill, never a guess.
+    return { fill: Math.min(100, ((a.k + (a.p ?? 0)) / a.n) * 100), cap: 100 };
+  }
+  if (a.p != null) return { fill: Math.min(100, Math.max(0, a.p) * 100), cap: 100 };
+  if (a.since != null && a.eta > a.since) {
+    return { fill: Math.max(0, Math.min(100, (100 * (now - a.since)) / (a.eta - a.since))),
+             eta: a.eta, cap: 100 };
+  }
+  if (a.typical_s >= NORM_FILL_MIN_S && a.since != null) {
+    return { fill: Math.min(95, ((now - a.since) / a.typical_s) * 100),
+             eta: a.since + a.typical_s, cap: 95 };
+  }
+  return null;
+}
+
+// acts[] → the cells renderWorkLanes draws. The only translation there is.
+const actCells = (acts, now) => (acts ?? []).map((a) => {
+  const c = { name: a.name, st: a.st };
+  if (a.par) c.par = true;                 // parallel work claims no rail
+  return Object.assign(c, actFill(a, now));
+});
+
+// The act the lane is ON — the first that is not finished. Every note and every class
+// below is a statement about this one act.
+const curAct = (acts) => (acts ?? []).find((a) => a.st !== "done") ?? null;
+
+// The lane's class, from its walk. A failed act reds the lane. A lane that WAITS is
+// `queued` when nothing has walked yet — the rule made for a pipeline with an empty
+// box — and `parked` once it has: a rail that reached a station and stopped there is a
+// different fact, and thinning it shrank the stations to specks (Daniel, 2026-08-26,
+// first live recording: "looks broken"). Nothing pulses either way.
+function laneCls(acts) {
+  const cur = curAct(acts);
+  if (cur?.st === "bad") return "bad";
+  if (cur?.st !== "wait") return "";
+  return (acts ?? []).some((a) => a.st === "done") ? "parked" : "queued";
+}
+
+// The note a producer gets for free when it ships none. Deliberately plain: it states
+// the act, its counted position and how long it has been there, and nothing else —
+// domain prose (a settle deadline, a usage gate, a track's speaker) is the producer's
+// own and rides the contract's `note` field.
+//
+// ⭐ Live durations are rendered HERE, never shipped as text. A note is re-read every
+// render; a producer-supplied "4m elapsed" would be frozen at the moment the collector
+// wrote it, and a frozen elapsed on a moving job is the wall lying quietly.
+function actNote(acts, now) {
+  const cur = curAct(acts);
+  if (!cur) return "";
+  if (cur.st === "bad") return `${cur.name} failed`;
+  const el = cur.since != null ? fmtDur(now - cur.since) : null;
+  if (cur.st === "wait") return `${cur.name} queued${el ? ` ${el}` : ""}`;
+  const bits = [cur.name];
+  if (cur.k != null && cur.n > 0) bits.push(`${cur.k}/${cur.n}`);
+  if (el) bits.push(el);
+  return bits.join(" · ");
+}
+
+// Every contract-shaped job, whatever produced it — and NOTHING in this function knows
+// what any of them are. That is the whole of the contract's promise: kestra, kopia and
+// the nix builders become a collector change and no hub change at all.
+//
+// A record with no `host` draws "?" rather than borrowing msa2's name. The producer is
+// wrong and the wall says so — the alternative is the bug this contract replaced, where
+// every unattributed job was silently filed under the box that happened to relay it.
+function contractLanes(d, now) {
+  return (d.jobs ?? [])
+    .filter((j) => j && j.id != null)
+    .map((j) => {
+      const acts = Array.isArray(j.acts) ? j.acts : [];
+      return { key: `job|${j.id}`, host: j.host ?? "?", job: j.label ?? String(j.id),
+               cls: laneCls(acts), note: j.note ?? actNote(acts, now),
+               kind: acts.length ? "cells" : "none", cells: actCells(acts, now) };
+    });
+}
+
+
 function forgeModel(d, mem) {
   const now = Date.now() / 1000;
   const rows = d.ci?.gitlab ?? [];
@@ -1388,18 +1505,11 @@ function forgeModel(d, mem) {
   const QUEUED = ["created", "pending", "waiting_for_resource", "scheduled"];
   const strips = [];
 
-  // Collector stages -> a lane's stations. An active station fills against its own
-  // job's norm and glides to the norm's endpoint; without one it ORBITS ("active,
-  // progress unknown" — the house convention). Queued work waits.
-  const fillFrom = (c, j) => {
-    if (j?.typical_s >= NORM_FILL_MIN_S && j.since) {
-      c.fill = Math.min(95, ((now - j.since) / j.typical_s) * 100);
-      c.eta = j.since + j.typical_s;
-      c.cap = 95;
-    }
-    return c;
-  };
-  const cells = (stages) => (stages ?? []).flatMap((s) => {
+  // Collector stages -> contract acts. `typical_s` is ci-stats' own field name and
+  // the contract adopted it rather than renaming a live wire (the estate already does
+  // it — ladder rung 2), so the gate needed no collector change to join the contract.
+  // The fill it used to compute for itself now lives once, in actFill.
+  const stageActs = (stages) => (stages ?? []).flatMap((s) => {
     // ⭐ A stage holding several jobs is PARALLEL WORK: one node per job and no rail
     // between them — the rail is a claim about order, and inside the stage there is
     // none (README §the rail; the press tail's device). Each node fills against its
@@ -1407,11 +1517,13 @@ function forgeModel(d, mem) {
     // one-summary-per-stage cut drew its whole walk as a single node whose caption
     // cycled through job names ([[hub-parallel-stage-nodes]]).
     if ((s.jobs?.length ?? 0) > 1) {
-      return s.jobs.map((j) => fillFrom({ name: j.name, st: j.st, par: true },
-                                         j.st === "on" ? j : null));
+      return s.jobs.map((j) => ({ name: j.name, st: j.st, par: true,
+                                  since: j.since, typical_s: j.typical_s }));
     }
-    return [fillFrom({ name: s.name, st: s.st }, s.st === "on" ? s.job : null)];
+    return [{ name: s.name, st: s.st,
+              since: s.job?.since, typical_s: s.job?.typical_s }];
   });
+  const cells = (stages) => actCells(stageActs(stages), now);
 
   const stripNote = (r) => {
     const st = r.stages ?? [];
@@ -1518,32 +1630,13 @@ function forgeModel(d, mem) {
   // an `on` act with neither pulses full ("active, progress unknown"). A
   // session parked in a wait is a quiet strip — waiting is a fact, not motion.
   for (const s of d.recordings?.sessions ?? []) {
-    const cells = (s.acts ?? []).map((a) => {
-      const c = { name: a.name, st: a.st };
-      if (a.st === "on") {
-        // ⭐ These fills may reach 100, unlike the CI cells' 95 cap — different
-        // denominators. A CI cell fills against a NORM (median duration: past it
-        // the job is slower, not done, and 100 would lie), but k/n is counted
-        // work and `eta` here is a KNOWN deadline (the quiescence gate): past
-        // either, the wait/work genuinely is complete and the act is only
-        // waiting to be collected — full + pulsing, not parked at 95
-        // (Daniel 2026-08-12: "bars that should show completed stop just short").
-        if (a.k != null && a.n) {
-          // `p` is the RUNNING track's own fraction — whisper's seconds of audio
-          // decoded against the file's duration ([[whisper-progress-marker]]) —
-          // so the cell moves inside a track instead of lurching once per track.
-          // Every part of the numerator is counted work; absent `p` is today's
-          // track-grained fill, never a guess.
-          c.fill = Math.min(100, ((a.k + (a.p ?? 0)) / a.n) * 100);
-        } else if (a.since != null && a.eta > a.since) {
-          c.fill = Math.max(0, Math.min(100, (100 * (now - a.since)) / (a.eta - a.since)));
-          c.eta = a.eta;
-          c.cap = 100;
-        }
-      }
-      return c;
-    });
-    const cur = (s.acts ?? []).find((a) => a.st !== "done") ?? null;
+    // The acts arrive pre-walked and the bar law is actFill's — a k/n transcribe is
+    // counted work, an ingest glides to the quiescence gate it knows, and both may
+    // reach 100 where a CI cell stops at 95 (Daniel 2026-08-12: "bars that should
+    // show completed stop just short" — the difference is a counted numerator and a
+    // KNOWN deadline against a mere median).
+    const cells = actCells(s.acts, now);
+    const cur = curAct(s.acts);
     // The session's DATE is for humans; its hash tail is an id and ids are not
     // for the wall (Daniel 2026-08-12) — the strip key keeps the full identity.
     const bits = [s.session.slice(0, 10)];
@@ -1574,16 +1667,7 @@ function forgeModel(d, mem) {
       // so a budget hold never reads as a stuck scanner.
       if (cur.name === "notes") bits.push(...gateNote(d.obsidianai?.gate, now));
     }
-    // `queued` thins the lane — a rule made for a pipeline with NOTHING walked yet
-    // (the empty box that used to be the largest thing on the panel). A session
-    // parked AFTER a walk is a different fact: its rail has reached a station and
-    // stops there, and thinning it shrank the stations to specks, hid their names
-    // and left the rail ending mid-screen (Daniel, 2026-08-26, first live
-    // recording: "looks broken"). So a walked strip that waits is `parked`: the
-    // text dims, the shape stays. Nothing pulses either way.
-    const walked = (s.acts ?? []).some((a) => a.st === "done");
-    strips.push({ key: `rec-${s.session}`, host: "msa2",
-      cls: cur?.st === "bad" ? "bad" : cur?.st === "wait" ? (walked ? "parked" : "queued") : "",
+    strips.push({ key: `rec-${s.session}`, host: "msa2", cls: laneCls(s.acts),
       label: `rec · ${s.channel ?? s.repo ?? "?"}`, cells,
       note: bits.join(" · ") });
 
@@ -1608,11 +1692,8 @@ function forgeModel(d, mem) {
       } else tb.push("merging");
       strips.push({ key: `whisper-${s.session}`, host: "msa2",
         label: `whisper · ${s.channel ?? s.repo ?? "?"}`,
-        cells: tr.tracks.map((t) => {
-          const c = { name: t.name.slice(0, 12), st: t.st };
-          if (t.st === "on" && t.p != null) c.fill = Math.min(100, t.p * 100);
-          return c;
-        }),
+        cells: actCells(tr.tracks.map((t) => ({ name: t.name.slice(0, 12), st: t.st,
+                                                p: t.p })), now),
         note: tb.join(" · ") });
     }
   }
@@ -1630,7 +1711,7 @@ function forgeModel(d, mem) {
   // build a new one beside it — on the wall, one pipeline closing and a second
   // spawning with its first station already full.
   for (const j of d.obsidianai?.jobs ?? []) {
-    const cur = (j.acts ?? []).find((a) => a.st !== "done") ?? null;
+    const cur = curAct(j.acts);
     const bits = [j.kind];
     if (cur?.st === "on") {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
@@ -1648,20 +1729,16 @@ function forgeModel(d, mem) {
     // (Daniel 2026-08-12): the Matrix room's title when the conversation has
     // one, the vault when it is a named one, the service name otherwise.
     const who = j.room ?? (j.vault && j.vault !== "daily" ? j.vault : "obsidianai");
-    // Same parked/queued split as the recording strip: a message between its
-    // transcribe and its reply has walked, and keeps its shape while it waits.
-    const walkedOai = (j.acts ?? []).some((a) => a.st === "done");
-    strips.push({ key: `oai-${j.key}`, host: "msa2",
-      cls: cur?.st === "wait" ? (walkedOai ? "parked" : "queued") : "",
+    // Same parked/queued split as the recording strip, and it is the shared one now:
+    // a message between its transcribe and its reply has walked, and keeps its shape
+    // while it waits. ⭐ laneCls also reds a lane whose act FAILED, which this builder
+    // never did — an obsidianai job that died drew as an ordinary lane.
+    strips.push({ key: `oai-${j.key}`, host: "msa2", cls: laneCls(j.acts),
       label: `oai · ${who.slice(0, 26)}`,
-      // Still no fills for the Claude stages (no denominator exists) — but a
-      // transcribe act now carries k/n when whisper reported the message
-      // ([[whisper-progress-any-caller]]), and that is counted work: it fills.
-      cells: (j.acts ?? []).map((a) => {
-        const c = { name: a.name, st: a.st };
-        if (a.st === "on" && a.k != null && a.n > 0) c.fill = Math.min(100, (a.k / a.n) * 100);
-        return c;
-      }),
+      // Still no fills for the Claude stages — no denominator exists, so actFill
+      // returns nothing and they orbit. A transcribe act carries k/n when whisper
+      // reported the message ([[whisper-progress-any-caller]]): counted work, it fills.
+      cells: actCells(j.acts, now),
       note: bits.join(" · ") });
   }
 
@@ -1674,11 +1751,14 @@ function forgeModel(d, mem) {
   // second job with the same filename is a new lane, not a reused one.
   const wj = d.whisper?.job;
   if (wj && !wj.claimed_by) {
-    const c = { name: "transcribe", st: "on" };
+    // Seconds decoded of seconds of audio: counted work, so the contract carries it
+    // as k/n and actFill does the rest.
     const known = wj.duration_s > 0;
-    if (known) c.fill = Math.min(100, ((wj.processed_s ?? 0) / wj.duration_s) * 100);
+    const cells = actCells([{ name: "transcribe", st: "on",
+                              k: known ? wj.processed_s ?? 0 : null,
+                              n: known ? wj.duration_s : null }], now);
     strips.push({ key: `whisper-${wj.file}-${wj.started ?? 0}`, host: "msa2",
-      label: `whisper · ${String(wj.file ?? "?").slice(0, 26)}`, cells: [c],
+      label: `whisper · ${String(wj.file ?? "?").slice(0, 26)}`, cells,
       note: known ? `${fmtDur(wj.processed_s ?? 0)} of ${fmtDur(wj.duration_s)}`
         : `transcribing${wj.started != null ? ` ${fmtDur(now - wj.started)}` : ""}` });
   }
@@ -1695,8 +1775,11 @@ function forgeModel(d, mem) {
   let landingLabel = null;
   if (hostCurrent && !dep.quarantined && !applying
       && settleAge != null && settleAge < DEFAULT_SOAK_S) {
-    soak = { fill: Math.min(100, (100 * settleAge) / DEFAULT_SOAK_S),
-      eta: mem.seen[applied] + DEFAULT_SOAK_S,
+    // A known deadline, which is the contract's third fill rule — so the soak states
+    // its two moments and actFill glides it, rather than computing a fraction of its
+    // own. The wall is the producer here: the clock starts at the first poll that saw
+    // the sha applied, never at the merge.
+    soak = { since: mem.seen[applied], eta: mem.seen[applied] + DEFAULT_SOAK_S,
       note: `soak ${Math.floor(settleAge / 60)} / ${DEFAULT_SOAK_S / 60} min` };
     landingLabel = `${shortSha(applied) ?? "?"} · landed`;
   }
@@ -1706,14 +1789,14 @@ function forgeModel(d, mem) {
     const estate = dep.quarantined ? { name: "estate", st: "bad" }
       : soak ? { name: "estate", st: "done" }
       : { name: "estate", st: "on" };
-    const soakCell = !soak ? { name: "soak", st: "wait" }
-      : { name: "soak", st: "on", fill: soak.fill, eta: soak.eta, cap: 100 };
+    const soakAct = !soak ? { name: "soak", st: "wait" }
+      : { name: "soak", st: "on", since: soak.since, eta: soak.eta };
     strips.push({ key: "landing", host: "estate",
       cls: dep.quarantined ? "bad" : behindLong ? "warn" : "",
       label: dep.quarantined
         ? `${shortSha(dep.quarantined) ?? "?"} · quarantined`
         : landingLabel ?? `${shortSha(deploySha ?? applied) ?? "?"} · landing`,
-      cells: [{ name: "gate", st: "done" }, estate, soakCell],
+      cells: actCells([{ name: "gate", st: "done" }, estate, soakAct], now),
       note: dep.quarantined ? "journalctl deploy-apply"
         : soak ? soak.note
         : applying ? "applying"
@@ -2343,10 +2426,18 @@ function renderHost(d, tick = false) {
     lanes.push({ key: "landed", host: "estate", job: model.landedLine,
                  note: "", cls: "done", kind: "none" });
   }
+  // The timer/kestra rows: msa2's own units by construction (its timer grid, its
+  // kopia services, its kestra pod), so the host is a fact here and not a guess.
+  // These have no acts yet — a running timer with no numerator gets NO track rather
+  // than a bar pretending to measure something. Each one that learns to report joins
+  // the contract lanes below instead, and this loop shrinks.
   for (const r of jobs.running) {
     lanes.push({ key: `job|${r.label}`, host: "msa2", job: r.label,
                  note: r.impact ?? "", kind: "none" });
   }
+  // …and everything that already speaks the contract (ADR-0081), with no code here
+  // that knows what any of it is.
+  lanes.push(...contractLanes(d, Date.now() / 1000));
   renderWorkLanes(lanes, hotAndEmpty(d, lanes.length));
   renderNextPane(jobs.queue);
   // Storage faults join the delivery exceptions in ONE list: attention is a

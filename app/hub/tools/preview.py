@@ -285,6 +285,54 @@ def scenario_recording(fx):
     return fx
 
 
+def scenario_jobs(fx):
+    """The estate's job contract (ADR-0081), and the ONE thing it has to prove:
+    a producer the wall has never heard of draws a full lane with no hub code.
+
+    Nothing in app.js knows what a kopia snapshot, a nix build or a kestra flow is.
+    Every record below arrives through `host["jobs"]` and is drawn by the same three
+    functions, so this scenario is the standing answer to "did the contract stay
+    generic" — the day someone special-cases a producer, one of these stops working.
+
+    One record per fill rule, in the bar law's own order, plus the two shapes that
+    must NOT draw a bar:
+
+      kopia    counted work — 3 of 4 services, the numerator the producer owns
+      buildpi  a job's own NORM, deliberately OVERRUN (2h against a 30min median):
+               it must sit at the 95 cap, because past its median a build is slower,
+               not nearly done
+      nixci    a known DEADLINE, halfway: the payload supplies the endpoint
+      msa2     a running flow with NO numerator — it orbits, and that is honest
+      tts      no acts at all — a lane with no track, and the producer's own note
+      ?        a record with NO host: the wall says "?" rather than quietly filing
+               it under the box that relayed it
+    """
+    host = fx["host"]
+    host["deploy"] = {"applied": "a" * 40, "staged": None, "staged_since": None,
+                      "quarantined": None}
+    host["jobs"] = [
+        {"id": "kopia/nightly", "host": "kopia", "label": "backup · nightly",
+         "acts": [{"name": "nextcloud", "st": "done"},
+                  {"name": "tank", "st": "on", "k": 3, "n": 4},
+                  {"name": "prune", "st": "wait"}]},
+        {"id": "buildpi/wallpi", "host": "buildpi", "label": "nix · wallpi",
+         "acts": [{"name": "eval", "st": "done"},
+                  {"name": "build", "st": "on", "since": _now() - 2 * 3600,
+                   "typical_s": 1800}]},
+        {"id": "nixci/pin-soak", "host": "nixci", "label": "nixci · pin soak",
+         "acts": [{"name": "soak", "st": "on",
+                   "since": _now() - 300, "eta": _now() + 300}]},
+        {"id": "kestra/dnd-notes", "host": "msa2", "label": "kestra · dnd-notes",
+         "acts": [{"name": "fetch", "st": "done"},
+                  {"name": "summarise", "st": "on", "since": _now() - 90}]},
+        {"id": "tts/briefing", "host": "msa2", "label": "tts · briefing", "acts": [],
+         "note": "queued behind the morning run"},
+        {"id": "orphan/nohost", "label": "orphan · unattributed",
+         "acts": [{"name": "work", "st": "on"}]}]
+    _pull_timer(host)
+    return fx
+
+
 def scenario_bots(fx):
     """obsidianai's bots ([[obsidianai-wall-card]]): differing stage walks —
     a voice message mid-transcription (reply waiting), a voice reply being
@@ -827,6 +875,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "landed": scenario_landed, "waiting": scenario_waiting,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,
+             "jobs": scenario_jobs,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,
              "updateoverdue": scenario_updateoverdue}

@@ -1,0 +1,139 @@
+# 81. The estate's job contract — one shape every long-running thing emits
+
+- Status: Accepted — decided by Daniel 2026-08-28. The renderer and the contract land
+  together (this ADR's own rule: the shape exists before the producers, or each producer
+  invents a dialect). Producer adoption is per service and rides the queued children —
+  [[kestra-progress-lane]], [[kopia-backup-progress]], [[nix-build-progress]],
+  [[kokoro-wall-row]] — each of which is now a collector change with no hub change at all.
+- Date: 2026-08-28
+- Deciders: Daniel
+- Anchors: [0062](0062-wallpi-wall-display-host.md) (the wall is the consumer, and its
+  design law in `app/hub/README.md` §design is what the fill rules below encode),
+  [0067](0067-hub-control-plane.md) (hoststats is the relay every producer reaches the
+  wall through)
+
+## Context
+
+The house runs a lot of long jobs: transcriptions, backups, nix builds, kestra flows,
+CI pipelines, the update press. Three of them showed a progress bar on the wall and
+everything else showed a pulsing dot meaning "something is happening". The difference
+was never that the jobs differ — it is that three producers were taught the display's
+shape one at a time, each in its own dialect, and the rest never were.
+
+Measured 2026-08-28, before this change: `app/hub/site/app.js` carried **six** separate
+implementations of "may this cell fill, and how far" — the CI stages' norm fill, the
+recording session's k/n-or-deadline, obsidianai's k/n, whisper's per-track fraction, the
+unclaimed whisper job's seconds-of-audio, and the landing strip's soak. Each had its own
+idea of the cap. Everything outside those six went through `jobRows` and came out as
+`{label, impact}`: no progress, no ETA, and **the host hardcoded to msa2** — so a job
+relayed from another box was silently filed under the box that relayed it.
+
+The cost of that shape is not the duplication. It is that a producer which learns to
+report its progress cannot appear on the wall without someone editing the display.
+
+## Decision
+
+**Every long-running thing on the estate emits one shape**, and the wall renders it with
+no code that knows what the thing is:
+
+```
+{ id, host, label,
+  acts: [ {name, st, k, n, p, since, eta, typical_s, par} ],
+  note }
+```
+
+| field | meaning |
+|---|---|
+| `id` | the identity of the **work** — see the rule below. Required. |
+| `host` | the box doing it. Required — a lane that does not name its box answers half the question. |
+| `label` | what a human calls it, at three metres. Ids are not for the wall. |
+| `acts[]` | the walk: fixed, ordered stations. `st` is `done` · `on` · `wait` · `bad`. |
+| `note` | the producer's own prose, optional. Static text only — see the note rule. |
+| `par` | on an act: parallel work, claims no rail (several jobs, no order between them). |
+
+### ⭐ `id` is the identity of the WORK, never of the record that reports it
+
+`syncList` reconciles by key, so an id that changes mid-walk tears the lane down and
+builds a second one beside it — on the wall, one pipeline closing and another spawning
+with its first station already full. That is not hypothetical: obsidianai shipped its
+database job id, a voice message is two chained jobs, and the wall drew the handoff as a
+death and a birth ([[hub-oai-pipeline-split]], 2026-08-24; the fix made the id the
+message). Any producer whose work spans more than one record — a retry, a chained job, a
+pipeline that reruns — answers this question **before** it emits anything.
+
+### The bar law, in priority order — and the order is the law
+
+1. **Counted work fills to 100** — `k` of `n`, plus `p`, the running unit's own fraction.
+2. **A bare fraction fills to 100** — one unit of counted work with nothing to count.
+3. **A known DEADLINE glides** — `since` + `eta`. The payload supplies the endpoint, so
+   travelling toward it between polls is a prediction the data supports.
+4. **A job's own NORM stops at 95** — `typical_s`, its median duration. Past its median a
+   job is *slower*, not nearly done, and 100 would lie.
+5. **Honest ignorance ORBITS** — no fill at all. The act pulses; it does not pretend.
+
+Only an `on` act may fill: a done cell is full by its state, and a waiting one is a fact
+about waiting rather than a measurement of anything. `typical_s` is ci-stats' own field
+name, adopted rather than renamed — the wire already carried it, so the gate joined the
+contract with no collector change.
+
+### Live durations are rendered by the wall, never shipped as text
+
+A note is re-read every render. A producer-supplied `"4m elapsed"` is frozen at the
+moment the collector wrote it, and a frozen elapsed on a moving job is the wall lying
+quietly — the silence class this estate keeps measuring. So `note` carries **static
+prose only** (a settle deadline, a usage gate, a track's speaker); anything that ticks is
+derived at render time from `since`, `k/n` and `eta`. A producer that ships no note gets
+a default built from its own acts.
+
+### What is deliberately NOT in the contract
+
+- **`cost`** — an earlier draft had each job report its cpu/net/disk. Cut by Daniel
+  (2026-08-22): the dials already say the machine is saturated and a short list of what
+  is running is the explanation; the reader joins them. That removes the whole
+  cgroup-attribution question.
+- **A liveness heartbeat.** A job that is not running emits nothing. Absence is the green
+  signal (the wall's first law) — an empty board means no load, not a dead collector.
+
+### The press is a contract producer with a specialised renderer
+
+The update press is the estate's largest workload and it is act-shaped work that does not
+speak acts: `update-press.py`'s `write_state()` records `points[point] = detail or "ok"`,
+a dict of station → prose, with no per-station timestamps and no explicit skip. The wall
+compensates with a hardcoded ladder, a **regex on prose** to find skipped stations
+(`/^no wave\b/`), and a comment conceding that "how long has this station been running"
+is underivable.
+
+Those are exactly `acts[]`. The press therefore **owes the contract** its per-station
+`since` stamps and an explicit `skip` state; what it does **not** owe is the lane
+renderer — its band is a deliberately richer device (a valley profile whose height
+carries the outage, phases, incident marks, a tail of independently converging boxes),
+and that stays. The contract governs what producers emit; the lane is the default
+renderer, and a device may specialise over the same shape.
+
+The producer change itself lands with [[hub-press-optics]], which owns the band. This ADR
+fixes the shape so that when it lands it is not a seventh dialect.
+
+## Consequences
+
+- **A new producer needs no hub code.** It emits contract records; the wall draws a lane
+  naming its box, with a bar where it supplies a numerator and a sweep where it does not.
+  The four queued producer tasks become collector-side changes.
+- **Six fill implementations became one** (`actFill`), and with it one class law
+  (`laneCls`) and one default note (`actNote`). Every cell the wall draws in a lane —
+  CI, recordings, whisper, obsidianai, the landing soak — now goes through it.
+- **One behaviour change shipped with the collapse**: `laneCls` reds a lane whose act
+  failed, which obsidianai's own builder never did — a failed voice job drew as an
+  ordinary lane. That is a fix, and it is named here because it is the only place the
+  wall's output changes for an existing producer.
+- **A record with no `host` draws `?`.** Not msa2. The producer is wrong and the wall says
+  so — the alternative is the bug this replaced, where every unattributed job was filed
+  under the box that relayed it, and nothing ever showed it.
+- **The generic path is gated, not documented.** `check.py --scenario jobs` renders six
+  producers the hub has no code for and asserts one rule of the bar law each, plus the
+  host read-back. It is the standing answer to "did the contract stay generic": the day
+  someone special-cases a producer, one of those assertions stops holding. Every one of
+  them was forced red once against a deliberate break before it was trusted
+  (2026-08-28) — a failure branch that has never executed is unshipped code.
+- **`jobRows` is not deleted.** Its rows are msa2 timers and kestra flows with no
+  numerator to report; they keep drawing as trackless lanes and each one leaves that loop
+  as its producer joins the contract.

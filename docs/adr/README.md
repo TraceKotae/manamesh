@@ -84,5 +84,6 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0078](0078-pi-lane-prebuilt-systems.md) | The Pi lane — buildpi evals and builds, every aarch64 box downloads | Accepted (amends 0060, 0074, 0077; anchors 0020, 0062, 0076) |
 | [0079](0079-estate-garbage-collection.md) | Estate garbage collection — 90 days, keep two, one clock, wall-visible | Accepted (amends 0073; anchors 0011, 0018, 0067, 0075) |
 | [0080](0080-two-lane-service-shapes.md) | Two service lanes: nspawn NixOS containers where a nix path exists; store-built images for the rest | Accepted, spike-gated on [[nspawn-first-container]] (amends 0073, 0075; anchors 0003, 0013, 0060, 0068) |
+| [0081](0081-estate-job-contract.md) | The estate's job contract — one shape every long-running thing emits | Accepted (anchors 0062, 0067) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).
