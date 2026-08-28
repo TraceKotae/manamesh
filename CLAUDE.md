@@ -161,6 +161,20 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   `-recordings` twins while the job-files land on the CONTENT repos (measured 2026-08-27,
   the notes act blind for both D&D campaigns). Every "none" a collector emits has to have
   been seen returning "some" at least once from the same URL, or it is unread, not empty.
+- **"Best-effort" turns a broken read into a PERMANENT lie — and the lie wears the word
+  FAILED.** A guard that swallows errors so it can never block must still tell "this failed"
+  from "this was never mine to do", or it reports the second as the first forever.
+  `deploy-pull`'s pre-pull greps compose `image:` lines, and its comment named the invariant
+  it rested on: *refs are always literal `tag@sha256:`*. **ADR-0075 ended that invariant from
+  a different file**, and nothing broke — awk simply handed `docker pull` a fragment of an
+  error message, which failed, which the best-effort branch logged as `pre-pull: FAILED …`
+  for five perfectly healthy store-loaded images on every deploy: **472 lines in 14 days**
+  (measured 2026-08-28; the sidecar sweep would have taken it to 30 seats). Nothing was
+  broken and nothing would ever red — the only casualty is the reader, trained that FAILED
+  here means nothing, on the one line that would announce a real registry outage. Ask of
+  every tolerant guard: *what does it print when the input was never its business?* — and
+  when an ADR retires an invariant, grep for the code whose COMMENTS still cite it, because
+  that code is not failing, it is lying.
 - **A replacement ships its failure signal in the same change** — the smarter mechanism
   usually fails more quietly than the thing it replaced (a red unit becomes an unread API
   field; a stuck-detector reset by the very thing it watches). Say plainly when the
@@ -421,7 +435,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   watcher keys on an observation NEWER than the trigger** — a Gatus result stamped the
   same second as the reboot command is the previous state, and a watcher that accepted
   it declared the forge green four minutes before it was (measured 2026-08-27); see the
-  failure first, or compare timestamps against the trigger. **Keep the checker
+  failure first, or compare timestamps against the trigger. **And match the SIDE you mean,
+  not the value** — a converge watcher grepping for the target sha went green on `applied
+  bc780f7, deploy is d299615`, because the sha it waited for appears on both sides of the
+  very comparison that says NOT YET (measured 2026-08-28, first tick). When a tool prints a
+  comparison, the success condition is its verdict string (`estate in sync`), never an
+  operand. **Keep the checker
   in its own FILE**, never inline `python3 -c '…'` inside a quoted script: the checker's
   own quotes terminate the shell's, and the watcher then writes syntax errors into its
   log at every tick while looking exactly like a watcher that is polling (measured
