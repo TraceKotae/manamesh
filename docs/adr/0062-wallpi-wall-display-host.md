@@ -42,7 +42,12 @@ reaper-target copy, cloud eval-only flake-check on ubuntu-latest), with only its
 Platform choices, verified at pin time:
 
 - **nvmd/nixos-raspberrypi, `nixos-26.05` branch** (matches the estate release;
-  their `main` still locks 25.11). Its nixpkgs is deliberately **not**
+  their `main` still locks 25.11). *Superseded 2026-08-28 ([[pi-vendor-input-on-press]],
+  Daniel's call): the input tracks the vendor's **`main`** — `nixos-26.05` turned out to
+  be a one-day cut (2026-07-07, no commit since; nvmd keeps no release branches) while
+  `main` moved to nixpkgs 26.05 that same day and is the line their README says to
+  follow. The reboot machinery this choice pre-dated (tryboot, self-reboot, round 2) is
+  what makes a moving kernel input safe; wallpi first, forgepi/buildpi in session 8.* Its nixpkgs is deliberately **not**
   `follows`-overridden: the vendor-kernel derivations must stay identical to what
   the project's CI pushed to `nixos-raspberrypi.cachix.org`, or a 4 GB Pi ends up
   compiling 6.18 itself (kernel narinfo presence in that cache was verified for

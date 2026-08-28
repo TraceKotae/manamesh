@@ -113,8 +113,10 @@ it since [[press-pi-round-reboot-stages]]; the boxes fire it from
 landing boots its trial once, tryboot-guarded, marker `/var/lib/tryboot/tried`; the
 per-landing cost is ~1 min of wall, ~40 s of manifest, ~4 min of forge, and every Pi's
 self-update waits a dark forge out for 6 min — then the vendor input joins the press,
-[[pi-vendor-input-on-press]]). Until that last step the vendor Pi 5 kernels still sit at
-the pin; watchpi's mainline kernel now takes effect on the press that moves it.
+[[pi-vendor-input-on-press]]). Until that last step forgepi's and buildpi's vendor kernels
+still sit at the pin — wallpi tracks the vendor's `main` since 2026-08-28 (session 7: the
+first Pi 5 kernel-path delta, substituted from the vendor cachix, booted through tryboot and
+committed in 37 s); watchpi's mainline kernel takes effect on the press that moves it.
 
 **Tryboot is live on the three Pi 5s — wallpi, buildpi, forgepi (2026-08-25, ADR-0078
 §Amendment "tryboot").** On a box with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that
@@ -425,7 +427,9 @@ The press resolves `nixpkgs` only in the four Pi repos (`update_inputs = [ "nixp
       the `nixos-26.05` branch tip today. Frozen mechanism, zero debt right now — that is
       luck, not coverage: nothing would move it if it advanced, and the ADR-0074 rule returns
       in full at a release-branch change (26.05 → 26.11). *Check:* re-compare to the branch
-      tip; this box's value is the re-check, not a bump.
+      tip; this box's value is the re-check, not a bump. **Re-checked 2026-08-28: the
+      branch is a one-day cut and will never advance; wallpi tracks `main` since
+      [[pi-reboot-round]] session 7 (forgepi/buildpi in session 8, then the press moves it).**
 - [ ] **`sops-nix`** — wallpi and forgepi are at 2026-07-04 vs upstream 2026-08-13,
       **40 days behind**. buildpi and watchpi are at tip only because those repos are young;
       the freeze applies to them equally. ⭐ On the three Pi-5 repos sops-nix `follows` the
