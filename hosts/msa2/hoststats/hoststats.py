@@ -893,6 +893,13 @@ PI_ACTS = ("merged", "built", "served", "downloaded", "booted", "committed")
 # stage -> (index of the lit act, its state). Everything before the index is `done`,
 # everything after is `wait`; an index of len(PI_ACTS) means the walk is complete.
 _PI_STAGE = {
+    # ⚠ `gated` and `merged` are set by `pi_round()` DIRECTLY and are not in
+    # `pi_stage()`'s docstring table — the vocabulary has two homes, and a table built
+    # from the docstring alone drew a merged box as "waiting to merge" for the whole
+    # window between the merge and the builder picking it up. `test_pi_round_jobs`
+    # scans the producer for all three assignment forms rather than trusting a list.
+    "gated":           (0, "wait"),          # MR gated, not merged yet
+    "merged":          (1, "wait"),          # merged; the builder has not seen it
     "unmerged":        (0, "wait"),
     "waiting-builder": (1, "wait"),          # the builder has not seen the tip
     "building":        (1, "on"),

@@ -7,6 +7,7 @@ Run:  python3 -m unittest discover -s hosts/msa2/hoststats -v
 """
 
 import os
+import re
 import sys
 import unittest
 
@@ -74,12 +75,42 @@ class TestStageToActs(unittest.TestCase):
                           ("downloaded", "on"), ("booted", "wait"),
                           ("committed", "wait")])
 
-    def test_every_published_stage_maps(self):
-        """A stage the table does not know would silently draw as `unmerged`."""
-        for stage in ("unmerged", "waiting-builder", "building", "built",
-                      "downloading", "dark", "landed", "rebooting", "booted",
-                      "committed", "reverted", "failed"):
-            self.assertIn(stage, hs._PI_STAGE, stage)
+    def test_every_stage_the_PRODUCER_can_emit_is_mapped(self):
+        """⭐ Read out of update-press.py, never a list copied into this file.
+
+        The stage vocabulary has TWO homes: `pi_stage()` derives twelve and returns
+        them, and `pi_round()` assigns `gated` and `merged` directly. A table built
+        from the docstring alone missed both, and an unmapped stage does not crash —
+        it silently draws as "waiting at station 0", so a merged box read as
+        un-merged for the whole window before the builder picked it up (found
+        2026-08-28, minutes before a live press). A hand-maintained list is a list
+        somebody has to keep correct forever; scanning the producer cannot be
+        forgotten and covers stages that do not exist yet.
+        """
+        # In the nix build only this directory is copied into the sandbox, so
+        # hoststats.nix hands the producer over explicitly. ⚠ Deliberately NOT
+        # skipped when neither path resolves: a drift guard that cannot look has
+        # not passed, and skipping is how it would go quiet without anyone noticing.
+        src = os.environ.get("UPDATE_PRESS_SRC") or os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "..", "update-press", "update-press.py")
+        self.assertTrue(os.path.exists(src),
+                        f"cannot reach the producer at {src} — the guard is blind")
+        text = open(src).read()
+        # `box_stage()` RETURNS the derived stages; scoped to that function's body
+        # because update-press.py is full of other `return ("word", …)` verdicts
+        # (staged/green/red/noop) that are not stages at all — the first cut of this
+        # test caught seven of them and failed for the wrong reason.
+        body = re.search(r"\ndef box_stage\(.*?(?=\ndef )", text, re.S)
+        self.assertIsNotNone(body, "box_stage() not found — has the producer moved?")
+        found = set(re.findall(r'return\s*\("([a-z-]+)"', body.group(0)))
+        # …plus the two the ROUND assigns directly, which no docstring lists.
+        found |= set(re.findall(r'"stage":\s*"([a-z-]+)"', text))
+        found |= set(re.findall(r'\["stage"\]\s*=\s*"([a-z-]+)"', text))
+        self.assertGreaterEqual(len(found), 12,
+                                f"only found {sorted(found)} — has the producer moved?")
+        self.assertEqual(sorted(found - set(hs._PI_STAGE)), [],
+                         f"unmapped: {sorted(found - set(hs._PI_STAGE))}")
 
     def test_dark_is_wait_never_bad(self):
         """wallpi is switched off by design — deferred, not a fault."""

@@ -138,7 +138,14 @@
         hub-collector-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "hub-collector-tests"
-            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            { env.PYTHONDONTWRITEBYTECODE = "1";
+              # hoststats' Pi-round table must cover every stage the PRESS can emit,
+              # and the guard scans the producer rather than a hand-kept list — so it
+              # needs the producer in the sandbox, the same way omada-stats gets its
+              # module below. Absent, the guard FAILS rather than skipping: a check
+              # that cannot look has not passed.
+              env.UPDATE_PRESS_SRC = "${./hosts/msa2/update-press/update-press.py}";
+            } ''
             for suite in ${./hosts/msa2/hoststats} ${./hosts/msa2/kestra-stats} \
                          ${./hosts/msa2/ci-stats} ${./hosts/msa2/hub-demand} \
                          ${./hosts/msa2/netlat} ${./hosts/msa2/recording-stats}; do
