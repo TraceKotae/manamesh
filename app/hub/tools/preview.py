@@ -70,6 +70,11 @@ def _now() -> int:
     return int(time.time())
 
 
+def _iso(epoch: int) -> str:
+    """The estate's wire stamp: UTC, seconds, `Z` — what every producer writes."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
+
+
 def freshen(fx):
     """Re-stamp every payload's `collected_at` to now.
 
@@ -330,6 +335,46 @@ def scenario_jobs(fx):
         {"id": "orphan/nohost", "label": "orphan · unattributed",
          "acts": [{"name": "work", "st": "on"}]}]
     _pull_timer(host)
+    return fx
+
+
+def scenario_pressclose(fx):
+    """The press band CLOSING — the transition, not either end of it
+    ([[hub-area-despawn-reenqueue]]).
+
+    Watched on the wall 2026-08-28 during a no-op press: *"the window despawned —
+    popped back into existence — despawned again."* `setArea` cleared `areaWanted`
+    when the gesture STARTED, so for the length of the fold the guard fell back to
+    reading `.hidden` — which `areaNow` adds as the LAST beat of a close. It saw
+    "still shown, want hidden", disagreed, and re-enqueued the close on every render;
+    each re-entry cancels the in-flight exit animations, snapping the content back to
+    full opacity before folding again. Opening never showed it, because `.hidden`
+    comes off synchronously there.
+
+    ⚠ A still cannot catch this and neither can either endpoint: the busy payload
+    draws a healthy band and the green one draws none. Only the CHANGE is wrong, so
+    this rides the `_host2` mechanism the landing scenario uses — poll 1 is a run in
+    flight, poll 3 onwards is the same run finished green, which is exactly the pair
+    the live sampler captured off a real press.
+    """
+    host = fx["host"]
+    busy = copy.deepcopy(host)
+    busy["update_press"] = {"schema": "update-press/v1", "point": "0-preflight",
+                            "points": {"0-preflight": "checking kopia + forge"},
+                            "verdict": None, "detail": "checking kopia + forge",
+                            "mr": None, "started": _iso(_now() - 20),
+                            "updated": _iso(_now() - 20), "pi_round": None}
+    done = copy.deepcopy(host)
+    done["update_press"] = {**busy["update_press"], "point": "2-resolve",
+                            "points": {"0-preflight": "checking kopia + forge",
+                                       "2-resolve": "nothing to update — no-op press"},
+                            "verdict": "green",
+                            "detail": "nothing to update — no-op press"}
+    fx["host"] = busy
+    fx["_host2"] = done
+    fx["_flip_after"] = 2
+    _pull_timer(fx["host"])
+    _pull_timer(fx["_host2"])
     return fx
 
 
@@ -927,6 +972,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,
              "jobs": scenario_jobs, "piround": scenario_piround,
+             "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,
              "updateoverdue": scenario_updateoverdue}

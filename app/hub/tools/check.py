@@ -1350,6 +1350,19 @@ def run_motion(fixtures_dir, chromium) -> int:
     return r.failed
 
 
+# ⛔ NOT GATED, and the attempt is recorded so nobody repeats it. The despawn
+# re-enqueue ([[hub-area-despawn-reenqueue]]) has no assertion here. A `pressclose`
+# motion pass was written, wired and then REMOVED: with the bug deliberately
+# reintroduced it still reported "every assertion held". `--virtual-time-budget`
+# fast-forwards the fold's `setTimeout`, so `.hidden` lands instantly and the window
+# in which the guard could re-enqueue never exists in this harness — the same reason
+# `render()`'s docstring gives for forcing reduced motion everywhere else. A check
+# that passes on broken code is worse than no check, so it is gone rather than green.
+# `preview.py --scenario pressclose` reproduces the transition for EYES; the
+# regression signal is a human watching a press, and that is stated rather than
+# implied.
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

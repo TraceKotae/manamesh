@@ -472,6 +472,30 @@ long before its fold empties the box before it moves. Anything overriding `--fol
 override `--foldfade` too; the gate guards that pairing by name, because the failure is
 invisible — nothing looks broken, the gesture is just gone.
 
+⭐⭐ **`areaWanted` is cleared when the gesture SETTLES, never when it starts — and the
+asymmetry in `areaNow` is why** ([[hub-area-despawn-reenqueue]], watched on the wall
+2026-08-28: *"the window despawned — popped back into existence — despawned again"*).
+`setArea`'s guard compares against where the box is GOING, falling back to where it is;
+the fallback reads `.hidden`. Opening removes that class **synchronously**, so the
+fallback agrees the moment the job runs. Closing adds it as the **last beat**, a fold
+later. Clearing `areaWanted` at the job's start therefore handed the whole close back to
+a fallback that read "still shown, want hidden" — so every render at the 1 Hz view clock
+re-enqueued the close, each re-entry cancelling the previous exit animations and snapping
+the content back to full opacity before folding again. It never converged, because the
+data had already stopped changing and the view clock had not. **Spawn was immune by luck,
+which is exactly why only the despawn was ever seen.**
+
+⛔ **This one is NOT gated, and the failed attempt is worth more than the gap.** A
+`pressclose` motion pass was written and wired, then removed: with the bug deliberately
+reintroduced it still reported *every assertion held*. `--virtual-time-budget`
+fast-forwards the fold's `setTimeout`, so `.hidden` lands instantly and the window the
+guard could re-enqueue in does not exist in the harness — the same property `render()`'s
+docstring cites for forcing reduced motion everywhere else. A check that passes on broken
+code is worse than no check. `preview.py --scenario pressclose` reproduces the transition
+(busy on poll 1, the same run green from poll 3, via the `_host2` mechanism) so a human
+can watch it; the regression signal is a person at a press, and that is said out loud
+rather than implied by a green suite.
+
 ### the status node and the rail
 
 Every station on the panel — a CI stage, a press station, a Pi converging — was a filled

@@ -873,9 +873,18 @@ function setArea(el, show, ms) {
   // at a time. `.hidden` IS the hold while it waits to open — nothing to paint, nothing
   // to suppress — and while it waits to close the band is genuinely still on screen, so
   // `pressLive` reading it as visible stays true rather than becoming a lie.
+  // ⭐ `areaWanted` is cleared when the gesture SETTLES, never when it starts — and
+  // that one beat is the whole bug ([[hub-area-despawn-reenqueue]], watched on the wall
+  // 2026-08-28: "the window despawned — popped back into existence — despawned again").
+  // Clearing it at `run` left the fallback in charge for the length of the animation,
+  // and the fallback reads `.hidden`, which `areaNow` adds as the LAST beat of a close.
+  // So for the ~1.2 s fold the guard saw "still shown, want hidden", disagreed, and
+  // re-enqueued the close on every render; each re-entry cancels the in-flight exit
+  // animations, snapping the content back to full opacity before folding again.
+  // Opening never showed it because `.hidden` comes off synchronously there — the
+  // asymmetry in `areaNow` is exactly why only the despawn misbehaved.
   areaWanted.set(el, show);
-  queueGesture({ box: el, ms,
-                 run: (t) => { areaWanted.delete(el); areaNow(el, show, t || 1); } });
+  queueGesture({ box: el, ms, run: (t) => areaNow(el, show, t || 1) });
 }
 
 function areaNow(el, show, ms) {
@@ -889,6 +898,7 @@ function areaNow(el, show, ms) {
 
   if (show) {
     el.classList.remove("hidden");               // the CSS fold opens the box
+    areaWanted.delete(el);   // settled: the fallback now reads "shown" and agrees
     // ...and the content builds inside it while it opens. Later starts than a row's,
     // because here the FOLD is the frame and it takes the whole first half.
     const starts = [0.24, 0.40, 0.56];
@@ -915,7 +925,13 @@ function areaNow(el, show, ms) {
   // The box folds only once the content has gone. `.hidden` is still the mechanism, so
   // every `:has()` rule and every other reader of it is untouched — it just arrives as
   // the last beat instead of the whole event.
-  areaTimer.set(el, setTimeout(() => el.classList.add("hidden"), at(LEAVE_FRAME[0])));
+  // …and only THEN is the close settled, so the wanted state is held until the class
+  // that the fallback reads has actually arrived. A reopen mid-close clears this timer
+  // and overwrites `areaWanted` with `true`, so nothing is stranded either way.
+  areaTimer.set(el, setTimeout(() => {
+    el.classList.add("hidden");
+    areaWanted.delete(el);
+  }, at(LEAVE_FRAME[0])));
 }
 
 // ---------------------------------------------------------------- the line's feel
