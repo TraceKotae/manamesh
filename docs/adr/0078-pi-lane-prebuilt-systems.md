@@ -48,6 +48,14 @@
   across runs is [[pi-lane-defer-bound]]'s, for all three consumers of this lane at once —
   a counter invented here would have been a fourth private one; and buildpi's own
   `self_reboot()` still cannot see msa2's copy in flight (its repo, its MR).
+  **Proven the same evening against a real buildpi reboot** (forced on the bench): the copy
+  was severed mid-stream at 20:24:20Z with the incident's own words — `Connection reset by
+  peer` / `Nix daemon disconnected unexpectedly` — retried at 20:24:20Z and 20:24:36Z
+  (`No route to host`), and completed at 20:25:09Z, unit exit 0. `hosts_msa2` stayed
+  `success=True` across the whole window and watchpi dispatched **zero** alerts; recovery
+  took 51 s inside one run, against ~6.5 min and a page before. The two post-bound verdicts
+  (`FAILED`, `DEFERRED`) remain stub-proven only — reaching them live needs a builder dark
+  for over 4 minutes.
 
 
 ## Context
