@@ -762,6 +762,28 @@ state (ADR-0081; the producer change lands with [[hub-press-optics]]).
 six producers this file has no code for and asserts one rule of the bar law each, plus
 the host read-back. The day someone special-cases a producer, one of those stops holding.
 
+⭐ **The Pi round is the contract's first real producer, and it cost this file nothing**
+([[pi-lane-progress-visibility]], 2026-08-28). Round 2 publishes one stage per box out of
+twelve; `hoststats.pi_round_jobs` maps that onto a six-station spine —
+`merged · built · served · downloaded · booted · committed` — and appends four records to
+`jobs`. No render code was added: `.wrow.parked` picks up a dark box and `laneCls` reds a
+reverted one, both already there. They are also the **only lanes on the wall naming a box
+other than msa2**, so they are what proves `host` is real rather than decorative.
+
+Two of its properties are worth knowing before touching either side:
+
+- **`downloading` orbits, and that is the honest answer, not a gap.** There is no per-box
+  byte source: harmonia 3.1.0 publishes request counts with no bytes, no store path and no
+  client identity (65 series, measured 2026-08-25), and `typical_s` would need a median the
+  press does not keep — it overwrites one state file per run, and round 2 is two rounds
+  old. Rule 5 of the bar law, on purpose. The field is already in the contract, so the day
+  something stores per-round durations the bar appears with no change here.
+- **A record exists while the box is off the tip — never because the round's verdict is
+  red.** A verdict is the record of a RUN and outlives the fault: measured 2026-08-28, a
+  drill healed at 15:09Z still read `pi_round.verdict: red` at 16:58Z. Keyed on the facts,
+  a healed box drops out by itself and a real revert persists. `check.py --scenario
+  piround` gates the render half; `test_pi_round_jobs.py` gates the mapping.
+
 ### the press band — the estate's largest workload
 
 The update press takes the TOP of the in-flight zone while it runs, rather than sharing a
@@ -1187,6 +1209,22 @@ Reduced motion is what makes it exact rather than flaky: `setArc` writes `100 - 
 straight to the style and takes no transition branch, so the arc offsets are read back
 as numbers. Every assertion in it was forced red once against a deliberate break before
 it was trusted.
+
+⭐ **`piround` is its sibling and asks a different question.** `jobs` proves the contract
+stayed generic; `piround` proves the estate's first real producer maps onto it — the four
+boxes mid-round, covering every act state the mapping can emit: a download that must
+ORBIT, a committed walk, a `dark` box that must PARK rather than redden (wallpi is off by
+design — this is the one that must never page), and a `reverted` box that must red. It
+catches a stage table drifted from `hoststats.pi_round_jobs`, which the mapping's own unit
+tests cannot see. Its assertions were forced red the same way: breaking the dark box to
+`bad` and giving the download a `k/n` fails exactly the two that name them.
+
+⚠ **Do not verify either of these with a screenshot.** Measured 2026-08-28: under
+`--virtual-time-budget` the in-flight zone had drawn no lanes at all at 45 s of virtual
+time — on the *existing* `jobs` scenario as much as on `piround` — while `check.py` read
+every lane out of the DOM and passed. Virtual time fast-forwards the gesture queue's
+`setTimeout`s while animations advance on real frames, so a still of this page is evidence
+of nothing below the spine. Look at it in a real browser, or measure it with `check.py`.
 
 `--scenario list` shows the rest (`idle` — no zone at all; `gate` — gate cells
 mid-check with a queued MR pipeline; `ci` — an image build's stage pipe with no

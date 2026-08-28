@@ -895,6 +895,63 @@ def assert_nodes(m, r, scenario):
     r.check("motion: reduced motion is actually still", not running, str(running))
 
 
+def assert_piround(m, r):
+    """The Pi round draws as four contract lanes ([[pi-lane-progress-visibility]]).
+
+    `assert_jobs` proves the contract stayed generic; this proves the estate's first
+    real producer maps onto it correctly — a different question, and the one that
+    catches a stage/act table that drifts from `hoststats.pi_round_jobs`.
+
+    Every check is deterministic: states and hosts are read out of the DOM, and the
+    two motion-dependent reads (`indet`, arc offsets) are the same existence-shaped
+    questions `assert_jobs` uses under forced reduced motion.
+    """
+    rows = {row["host"]: row for row in (m.get("nodes") or {}).get("rows") or []}
+    want = ["buildpi", "forgepi", "wallpi", "watchpi"]
+    missing = [h for h in want if h not in rows]
+    r.check("piround: every box drew a lane", not missing, f"missing {missing}")
+    if missing:
+        return
+
+    # ⭐ The assertion that pays for the scenario. These are the ONLY lanes on the
+    # wall naming a box that is not msa2, and filing them under the relay is exactly
+    # the bug ADR-0081 exists to prevent — invisible once it happens.
+    r.check("piround: each lane names its own Pi, not msa2",
+            all(rows[h]["host"] == h for h in want),
+            str({h: rows[h]["host"] for h in want}))
+
+    # Six stations, always — the walk's shape does not vary with how far it got.
+    widths = {h: len(rows[h]["arcs"]) for h in want}
+    r.check("piround: every box walks the same six stations",
+            set(widths.values()) == {6}, str(widths))
+
+    # ⭐ `downloading` ORBITS. There is no per-box byte source (harmonia publishes
+    # request counts with no bytes, no store path, no client — measured 2026-08-25)
+    # and no median to norm against, so an invented fraction would be the wall
+    # guessing. Honest ignorance is rule 5 of the bar law.
+    r.check("piround: a downloading box orbits rather than inventing a fraction",
+            rows["buildpi"]["indet"][3] is True, "it filled instead")
+
+    # The true terminal green: booted the new system AND the trial stuck. Every
+    # station done means no arc is left open anywhere on the row.
+    r.check("piround: a committed box has walked every station",
+            rows["forgepi"]["walked"] and not any(rows["forgepi"]["indet"]),
+            str(rows["forgepi"]["indet"]))
+
+    # ⭐ wallpi is switched off BY DESIGN. A dark box is deferred, never a fault —
+    # if this ever reds, the wall has started paging for a box behaving correctly.
+    dark = rows["wallpi"]
+    r.check("piround: a dark box does not redden its lane",
+            "bad" not in dark["cls"], dark["cls"])
+    r.check("piround: a dark box parks rather than orbiting",
+            dark["indet"][3] is False, "it is animating")
+
+    # …and the red that did not exist before the reboot round landed: tryboot's own
+    # revert of a trial that never came up healthy.
+    r.check("piround: a reverted box reds its lane",
+            "bad" in rows["watchpi"]["cls"], rows["watchpi"]["cls"])
+
+
 def assert_jobs(m, r):
     """The job contract stayed GENERIC (ADR-0081).
 
@@ -1176,6 +1233,7 @@ PLAN = {
     "storm": (assert_storm, False),
     "recording": (assert_parked, False),
     "jobs": (assert_jobs, False),
+    "piround": (assert_piround, False),
     "stormgroup": (assert_stormgroup, False),
     "updatestale": (lambda m, r: assert_stale(m, r, "warn"), True),
     "updateoverdue": (lambda m, r: assert_stale(m, r, "bad"), False),

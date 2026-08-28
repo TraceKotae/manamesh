@@ -23,8 +23,15 @@ let
   # can never drift from the units backups.nix actually generates.
   backupJobs = lib.concatStringsSep " " (lib.attrNames config.manamesh.backups.jobs);
 
+  # The unit tests run HERE, at build — the update-press convention, applied to the
+  # second package that had the same hole. `test_hoststats.py` is ~1100 lines and
+  # NOTHING ran it: the package was a bare `install` and no ci/ job discovers
+  # unittest, so a collector broken by an edit shipped green and would first show up
+  # as a wrong number on the wall (measured 2026-08-28). Building msa2 — `nix flake
+  # check` on the forge gate, and the box's own converge — now fails instead.
   hoststats = pkgs.runCommand "hoststats"
-    { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+    { nativeBuildInputs = [ pkgs.makeWrapper pkgs.python3 ]; } ''
+      python3 -m unittest discover -s ${src} -t ${src} -q
       install -Dm755 ${src}/hoststats.py $out/bin/hoststats
       wrapProgram $out/bin/hoststats \
         --set MANAMESH_BACKUP_JOBS "${backupJobs}" \

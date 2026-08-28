@@ -38,6 +38,10 @@ What the hub's "msa2 job board" card renders from this:
     named out of those same two blobs for the wall's convergence rows
     ([[hub-fleet-convergence]]); msa2 stays off it — its walk is the delivery strip
   * backups: per-job last-success stamps (the home screen's "oldest backup" line)
+  * jobs: the estate's job contract (ADR-0081) — records the wall draws as lanes with
+    no code that knows what they are. `pi_round_jobs` is its first producer and the
+    only one naming a box other than msa2; the queued collectors (kestra, kopia, nix
+    builds) append here the same way and need no hub change at all.
 
 The `containers` section (docker ps + a ~1.5 s docker-stats sample) is NOT collected
 since v4: nothing on the wall has read it since the ranking left on 2026-08-11, and
@@ -878,6 +882,111 @@ def update_press_state() -> dict | None:
              "pi_round")}
 
 
+# ── the Pi round as contract records (ADR-0081) ───────────────────────────────────
+# Round 2 publishes ONE stage per box out of twelve; the contract wants a walk.
+# Eight of the twelve are positions along a spine and four are BRANCHES — states of a
+# station, never stations of their own — so the spine is six acts and the branch
+# decides the lit act's `st`. Keep this table beside `box_stage()`'s docstring in
+# update-press.py: it is the only place the two vocabularies meet.
+PI_ACTS = ("merged", "built", "served", "downloaded", "booted", "committed")
+
+# stage -> (index of the lit act, its state). Everything before the index is `done`,
+# everything after is `wait`; an index of len(PI_ACTS) means the walk is complete.
+_PI_STAGE = {
+    "unmerged":        (0, "wait"),
+    "waiting-builder": (1, "wait"),          # the builder has not seen the tip
+    "building":        (1, "on"),
+    "built":           (2, "on"),            # msa2 is fetching + serving it
+    "downloading":     (3, "on"),
+    "dark":            (3, "wait"),          # unreachable and NOT alive this round
+    "landed":          (4, "wait"),          # switched; the reboot has not started
+    "rebooting":       (4, "on"),
+    "booted":          (5, "on"),            # the tryboot trial is running
+    "committed":       (len(PI_ACTS), "done"),
+    "reverted":        (4, "bad"),           # tryboot reverted a failed trial
+    "failed":          (1, "bad"),           # the builder reports an error
+}
+PI_TERMINAL = ("committed", "failed", "reverted")   # update-press.py's own tuple
+
+
+def _epoch(v) -> int | None:
+    """ISO-8601 (the estate writes `…Z`) -> epoch seconds, or None."""
+    try:
+        return int(datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp())
+    except (ValueError, TypeError):
+        return None
+
+
+def pi_round_jobs(press: dict | None, pis: dict | None,
+                  pib: dict | None) -> list[dict]:
+    """Round 2's per-box walk as estate job records (ADR-0081) — the contract's
+    first producer, and the only estate workload whose lanes name a box that is not
+    msa2, which is the exact bug the contract replaced.
+
+    ⭐ WHEN A RECORD EXISTS is the whole design, and it is NOT the round's verdict.
+    The contract's rule is "a job that is not running emits nothing", but a round's
+    `verdict` is the record of a RUN and outlives the fault: measured 2026-08-28, a
+    `pi-merge-reject` drill healed by 15:09Z still read `pi_round.verdict: red` at
+    16:58Z. A producer keyed on it would have alarmed for two hours about something
+    fixed at lunchtime — the estate's own "ask the WORK for its own state" rule,
+    which this asks instead:
+
+      round still moving   -> every box, so the round reads as a set
+      round finished       -> only boxes NOT committed AND still off the tip
+
+    A healed box drops out by itself; a real `reverted`/`failed` persists because the
+    box really is not on the tip. No latch, no clearing timer, no sticky red.
+
+    ⚠ A box that cannot be COMPARED (no pihealth entry, or no manifest toplevel) is
+    KEPT, not dropped: what a probe could not look at is not a state it learned, and
+    hiding an unverifiable red is the wrong direction for a fault.
+    """
+    rnd = (press or {}).get("pi_round")
+    boxes = (rnd or {}).get("boxes")
+    if not isinstance(boxes, dict) or not boxes:
+        return []
+    targets = ((pib or {}).get("targets") or {})
+    pis = pis if isinstance(pis, dict) else {}
+    moving = any((b or {}).get("stage") not in PI_TERMINAL for b in boxes.values())
+
+    jobs = []
+    for name in sorted(boxes):
+        b = boxes[name] if isinstance(boxes[name], dict) else {}
+        stage = b.get("stage")
+        if not moving:
+            if stage == "committed":
+                continue
+            top = (targets.get(name) or {}).get("toplevel")
+            cur = (pis.get(name) or {}).get("current_system")
+            if top and cur and top == cur:
+                continue        # the round ended red, the box has since been healed
+        tip = b.get("tip")
+        # A merge that was REFUSED never reached the builder, so the red belongs on
+        # `merged`, not on `built` — same stage name, two different failures, and the
+        # absent tip is what separates them.
+        idx, st = _PI_STAGE.get(stage, (0, "wait"))
+        if stage == "failed" and not tip:
+            idx = 0
+        stamps = b.get("stamps") if isinstance(b.get("stamps"), dict) else {}
+        acts = []
+        for i, act in enumerate(PI_ACTS):
+            a = {"name": act, "st": "done" if i < idx else "wait" if i > idx else st}
+            if i == idx and st in ("on", "bad"):
+                # Only the lit act carries a clock, and only ever as `since`: the
+                # wall derives every elapsed at render time. A producer-frozen
+                # duration on a moving job is the wall lying quietly (ADR-0081).
+                a["since"] = _epoch(stamps.get(stage) or b.get("merged_at"))
+                if a["since"] is None:
+                    del a["since"]
+            acts.append(a)
+        jobs.append({"id": "pi-round/%s/%s" % (name, (rnd or {}).get("started") or "?"),
+                     "host": name,
+                     "label": "pi round · %s" % (str(tip)[:8] if tip else "unmerged"),
+                     "acts": acts,
+                     "note": b.get("note") or None})
+    return jobs
+
+
 def backup_stamps(degraded: list[str]) -> dict | None:
     """Last-success epoch per backup job from the stamp files; null = no stamp yet.
 
@@ -1255,6 +1364,12 @@ def snapshot(output: str | None = None) -> dict:
     recordings = recording_stats(degraded)
     claim_by_recordings(whisper, recordings)
 
+    # Both are read ONCE and shared: `jobs` is derived from the same press state and
+    # manifest the wall gets raw, so a lane can never disagree with the card beside
+    # it — and `pibuilder` polls buildpi over the mesh, which must not happen twice.
+    press = update_press_state()
+    pib = pibuilder(degraded)
+
     # `containers` (collect_containers) is deliberately NOT collected — see the
     # module docstring. Nothing re-injects an empty section: a key the wall could
     # read forever from a producer that no longer runs (the ci_stats github lesson).
@@ -1279,8 +1394,12 @@ def snapshot(output: str | None = None) -> dict:
         "whisper": whisper,
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
-        "update_press": update_press_state(),
-        "pibuilder": pibuilder(degraded),
+        "update_press": press,
+        "pibuilder": pib,
+        # ADR-0081's generic lane path. Today the Pi round is its only producer; the
+        # queued collectors (kestra, kopia, nix builds) append here the same way and
+        # need no hub change at all.
+        "jobs": pi_round_jobs(press, heavy.get("pis"), pib),
         "units": units,
         "kopia_active": kopia_active(),
         "timers": list_timers(degraded),

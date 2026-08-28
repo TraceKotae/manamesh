@@ -333,6 +333,57 @@ def scenario_jobs(fx):
     return fx
 
 
+def scenario_piround(fx):
+    """The Pi round mid-walk ([[pi-lane-progress-visibility]]) — the job contract's
+    first producer, and the only lanes on the wall that name a box other than msa2.
+
+    These are ordinary contract records: hoststats maps round 2's ONE stage per box
+    onto the six-station spine (`hoststats.pi_round_jobs`, unit-tested there), and
+    nothing in app.js knows what a Pi round is. What this scenario is for is the
+    WALL — four boxes at once, covering every act state the mapping can produce:
+
+      buildpi  downloading — `on` with no numerator, so it ORBITS. There is no
+               per-box byte source to fill it: harmonia publishes request counts
+               with no bytes, no store path and no client (measured 2026-08-25),
+               and a norm would need a median the press does not keep.
+      forgepi  committed — the walk complete. The true terminal green: booted the
+               new system AND the tryboot trial stuck.
+      wallpi   dark — off by design, so the station PARKS rather than reddening.
+               The one state that must never take colour.
+      watchpi  reverted — tryboot's own revert of a failed trial, the red that did
+               not exist before the reboot round landed.
+
+    Absent here on purpose: a healed round. Once every box is on the tip the
+    producer emits nothing at all, so the board is empty — which is `idle`.
+    """
+    host = fx["host"]
+    now = _now()
+
+    def walk(lit, st, since=None):
+        acts = []
+        for i, name in enumerate(("merged", "built", "served", "downloaded",
+                                  "booted", "committed")):
+            a = {"name": name,
+                 "st": "done" if i < lit else "wait" if i > lit else st}
+            if i == lit and since is not None:
+                a["since"] = since
+            acts.append(a)
+        return acts
+
+    host["jobs"] = [
+        {"id": "pi-round/buildpi/x", "host": "buildpi", "label": "pi round · 8826dec2",
+         "acts": walk(3, "on", now - 74)},
+        {"id": "pi-round/forgepi/x", "host": "forgepi", "label": "pi round · 8826dec2",
+         "acts": walk(6, "done")},
+        {"id": "pi-round/wallpi/x", "host": "wallpi", "label": "pi round · 8826dec2",
+         "acts": walk(3, "wait"), "note": "dark since 16:41Z — off by design"},
+        {"id": "pi-round/watchpi/x", "host": "watchpi", "label": "pi round · 8826dec2",
+         "acts": walk(4, "bad", now - 320),
+         "note": "rebooted onto the old system — tryboot reverted the trial"}]
+    _pull_timer(host)
+    return fx
+
+
 def scenario_bots(fx):
     """obsidianai's bots ([[obsidianai-wall-card]]): differing stage walks —
     a voice message mid-transcription (reply waiting), a voice reply being
@@ -875,7 +926,7 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "landed": scenario_landed, "waiting": scenario_waiting,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,
-             "jobs": scenario_jobs,
+             "jobs": scenario_jobs, "piround": scenario_piround,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,
              "updateoverdue": scenario_updateoverdue}
