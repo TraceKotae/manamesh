@@ -33,6 +33,7 @@ Checks (any hit = exit 1):
 Modes:  estate-graph.py            check only (the gate's mode)
         estate-graph.py --write    regenerate blocks in place
         estate-graph.py --root DIR run against DIR (the fixture inversion)
+        estate-graph.py --self-test  prove the walk's pruning and path rules
 
 stdlib only (the declared-pin-lint idiom); the frontmatter dialect is the strict
 subset above, hand-parsed — an unparseable frontmatter line is a red, not a skip.
@@ -43,6 +44,7 @@ import re
 import sys
 
 WRITE = "--write" in sys.argv[1:]
+SELF_TEST = "--self-test" in sys.argv[1:]
 ROOT = "."
 if "--root" in sys.argv[1:]:
     ROOT = sys.argv[sys.argv.index("--root") + 1]
@@ -61,17 +63,88 @@ def err(msg):
     print(f"ERROR: {msg}")
 
 
+def doc_path(rel, name):
+    """A walked file's repo-relative path.
+
+    ⭐ `removeprefix`, never `lstrip("./")`. lstrip takes a SET of characters and eats
+    EVERY leading `.` and `/`, so a path under a dot-directory came back with its dot
+    gone — `.claude/x/CLAUDE.md` became `claude/x/CLAUDE.md` — and the open() below died
+    on a file that was plainly there (measured 2026-08-28). The prefix is what we mean,
+    so say prefix.
+    """
+    return os.path.join(rel, name).replace("\\", "/").removeprefix("./") if rel != "." else name
+
+
+def skipped_dir(rel, name):
+    """Is this directory pruned from the walk?
+
+    ⭐ DOT-DIRECTORIES ARE SKIPPED AS A CLASS, not by name. They are where tools park
+    working copies of the whole repo — `.claude/worktrees/` holds one per parked session
+    — and a copy's docs declare the same edges as the originals, so walking them turns
+    every real edge into a duplicate. Measured 2026-08-28: six stale worktrees put 2157
+    extra .md files in the walk and the check reported 418 problems, not one of them
+    real. Safe as a blanket rule because this repo keeps no tracked markdown inside a
+    dot-directory (checked: zero); SKIP_DIRS keeps the entries that are not dotted.
+    """
+    return (name in SKIP_DIRS or name.startswith(".") or name.endswith("-fixture")
+            or doc_path(rel, name) in ("docs/tasks", "docs/adr"))
+
+
 def md_files():
     for dirpath, dirnames, filenames in os.walk(ROOT):
         rel = os.path.relpath(dirpath, ROOT)
-        dirnames[:] = [
-            d for d in dirnames
-            if d not in SKIP_DIRS and not d.endswith("-fixture")
-            and os.path.join(rel, d).replace("\\", "/").lstrip("./") not in ("docs/tasks", "docs/adr")
-        ]
+        dirnames[:] = [d for d in dirnames if not skipped_dir(rel, d)]
         for f in sorted(filenames):
             if f.endswith(".md"):
-                yield os.path.join(rel, f).replace("\\", "/").lstrip("./") if rel != "." else f
+                yield doc_path(rel, f)
+
+
+def _self_test():
+    """Prove the two rules above, because THE GATE CANNOT SEE THEM otherwise.
+
+    A CI checkout is clean: no `.claude/worktrees/`, no dot-directory of any kind, so
+    the walk's pruning rule has nothing to prune and a regression in it would pass every
+    pipeline green and only break on the operator's own box. This is the
+    `gitlab-preflight --self-test` idiom for exactly that reason — the assertions run
+    where the condition can be constructed rather than where it happens to occur.
+    """
+    fails = []
+
+    def check(what, got, want):
+        ok = got == want
+        print(f"  {'ok  ' if ok else 'FAIL'}  {what}" + ("" if ok else f"  got {got!r}, want {want!r}"))
+        if not ok:
+            fails.append(what)
+
+    # the pruning rule — the dot-directory class, and the named exceptions beside it
+    check("a dot-directory is pruned", skipped_dir(".", ".claude"), True)
+    check("so is one nested deeper", skipped_dir("app/hub", ".direnv"), True)
+    check("a named skip is pruned", skipped_dir(".", "node_modules"), True)
+    check("a fixture tree is pruned", skipped_dir("ci", "estate-graph-fixture"), True)
+    check("docs/tasks is pruned", skipped_dir("docs", "tasks"), True)
+    check("docs/adr is pruned", skipped_dir("docs", "adr"), True)
+    check("an ordinary directory is NOT", skipped_dir(".", "docs"), False)
+    check("nor is one that merely contains a dot", skipped_dir(".", "a.b"), False)
+    check("nor a hosts subdirectory", skipped_dir("hosts", "msa2"), False)
+
+    # the path rule — the lstrip trap, asserted from both sides
+    check("a root file keeps its bare name", doc_path(".", "README.md"), "README.md")
+    check("a nested file gets its directory", doc_path("docs", "README.md"), "docs/README.md")
+    check("a dotted path KEEPS its dot", doc_path(".claude/worktrees/x", "CLAUDE.md"),
+          ".claude/worktrees/x/CLAUDE.md")
+    # the anti-case, stated so the trap cannot come back unnoticed
+    check("lstrip would have eaten it (this is the bug)",
+          ".claude/worktrees/x/CLAUDE.md".lstrip("./"), "claude/worktrees/x/CLAUDE.md")
+
+    if fails:
+        print(f"FAIL: estate-graph self-test — {len(fails)} assertion(s)")
+        return 1
+    print("OK: estate-graph self-test — pruning and path rules hold")
+    return 0
+
+
+if SELF_TEST:
+    sys.exit(_self_test())
 
 
 ENTRY_RE = re.compile(r"^([a-z0-9][a-z0-9-]*)(?: \(([a-z-]+)\))?$")

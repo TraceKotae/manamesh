@@ -82,6 +82,16 @@ every run, so removals propagate and hand-edits inside the markers heal themselv
   runs check mode — a stale block, dangling slug, missing front door or policy
   mismatch is red — and proves its own teeth against `ci/estate-graph-fixture/` on
   every run.
+- **The walk skips dot-directories as a class**, because that is where tools park
+  working copies of the whole repo — `.claude/worktrees/` holds one per parked
+  session — and a copy's docs declare the same edges as the originals, so walking
+  them turns every real edge into a duplicate. Measured 2026-08-28: six stale
+  worktrees added 2157 `.md` files and 418 problems, not one of them real. ⭐ **A
+  clean CI checkout has no dot-directory at all**, so that rule and the path rule
+  beside it are invisible to the gate as it stands — they are asserted by
+  `estate-graph.py --self-test`, which the gate job runs FIRST for exactly that
+  reason (the `gitlab-preflight --self-test` idiom). Keep no tracked markdown inside
+  a dot-directory, or the rule starts hiding real docs.
 
 Deliberately out of v1, recorded here so the gap stays visible: host-resident
 services (omada-stats, games-control and friends) have no folder front door, so

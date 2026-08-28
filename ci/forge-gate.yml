@@ -189,6 +189,11 @@ estate-graph:
   stage: gate
   timeout: 10m
   script:
+    # The walk's own rules first: a CI checkout is CLEAN, so it contains no
+    # dot-directory for the pruning rule to prune and a regression there would pass
+    # every pipeline and only break on the operator's box (measured 2026-08-28 — a
+    # `.claude/worktrees/` tree crashed the tool locally while CI stayed green).
+    - nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py --self-test
     - nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py
     - |
       if nix shell --inputs-from . nixpkgs#python3 --command python3 tools/estate-graph.py --root ci/estate-graph-fixture; then
