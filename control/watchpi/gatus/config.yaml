@@ -687,6 +687,10 @@ external-endpoints:
   # mechanism): the dead-man is the point of these rows, and the inherited defaults paged a
   # dead host somewhere between ~45 min late and never. A success=false push is a computed
   # host fact (zpool / failed units / disk / tank), not a probe blip — first red pages.
+  # A PULLER's transient is the puller's to absorb, never these rows' to tolerate: since
+  # 2026-08-28 deploy-pull waits out a dark forge 16 × 30 s before it fails by name
+  # (modules/deploy-pull/forge-retry.sh — a forgepi self-reboot is 4:03, an image hop 7:07),
+  # so a forge absence inside that bound reds nothing here ([[forge-away-puller-reds]]).
   - name: msa2
     group: hosts
     token: "${GATUS_PUSH_TOKEN}"

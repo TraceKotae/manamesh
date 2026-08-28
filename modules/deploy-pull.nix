@@ -31,6 +31,14 @@
 # Safety in layers (recovery backstop = physical/USB console — accepted, fork C):
 #   * ls-remote gate  — an idle tick is one cheap `git ls-remote`; no fetch / eval /
 #                       build / switch while `deploy` is unchanged.
+#   * dark-forge wait — clone, ls-remote and fetch retry 16 × 30 s (8 min) before the
+#                       unit fails BY NAME: forgepi reboots itself after every landing
+#                       (the forge dark 4:03) and a gitlab image hop takes it away 7:07;
+#                       an unretried tick turned each into three failed units, three red
+#                       `hosts_*` rows and three pages (measured 2026-08-28 00:30Z). The
+#                       loop is ./deploy-pull/forge-retry.sh, its harness runs at build
+#                       ([[forge-away-puller-reds]]). What this does NOT cover: a forge
+#                       gone longer than 8 min still reds every puller — correctly.
 #   * atomic build    — the toplevel is built BEFORE any activation, so a commit that
 #                       fails to eval/build changes nothing: the running generation is
 #                       untouched. The sha is quarantined so the loop doesn't rebuild it
@@ -251,6 +259,16 @@ let
       "$old_gen/bin/switch-to-configuration" switch || log "rollback returned nonzero"
       echo "$TARGET" > "$STATE/quarantined"; exit 1
     fi
+  '';
+
+  # The dark-forge wait (header) — sourced by the unit script below. Its harness runs
+  # HERE, at build: an edit that breaks the bound or the capture shape fails `nix flake
+  # check` on the gate and the box's own converge, never the next forgepi reboot, which
+  # used to be the first place this code ran (the update-press convention — CLAUDE.md's
+  # "a self-test that runs only when the unit starts is invisible to the gate").
+  forgeRetry = pkgs.runCommand "deploy-pull-forge-retry" { } ''
+    bash ${./deploy-pull/harness.sh} ${./deploy-pull/forge-retry.sh}
+    install -Dm444 ${./deploy-pull/forge-retry.sh} $out/forge-retry.sh
   '';
 
   # Best-effort verdict push (ADR-0033 push pattern, the health-publisher shape): reads the
@@ -532,12 +550,13 @@ in {
         HOST=${config.networking.hostName}
         mkdir -p "$STATE"
         log() { echo "[deploy-pull] $*"; }
+        . ${forgeRetry}/forge-retry.sh   # forge_retry, ls_remote_sha — the dark-forge wait
 
         # --- clone on first run (REPO holds ONLY the git tree; STATE is a sibling) ---
         if [ ! -d "$REPO/.git" ]; then
           log "first run: cloning $BRANCH from ${cfg.repoUrl}"
-          rm -rf "$REPO"
-          if ! git clone --branch "$BRANCH" --single-branch ${cfg.repoUrl} "$REPO"; then
+          clone_repo() { rm -rf "$REPO"; git clone --branch "$BRANCH" --single-branch ${cfg.repoUrl} "$REPO"; }
+          if ! forge_retry clone clone_repo; then
             log "clone failed (does $BRANCH exist yet? is the deploy key present?)"; exit 1
           fi
         fi
@@ -545,14 +564,16 @@ in {
         git -C "$REPO" remote set-url origin ${cfg.repoUrl}
 
         # --- cheap ls-remote gate: nothing else runs while deploy is unchanged ---
-        # `|| true` is load-bearing, not decoration: NixOS prepends `set -e` to every
-        # `script` block (the `set -uo pipefail` above never governed alone), so without it
-        # a failed ls-remote aborts on the ASSIGNMENT and the guard below never runs — the
-        # unit dies 128 with git's bare fatal and NO `[deploy-pull] ls-remote failed` line.
-        # Measured on msa2 2026-08-17T23:30 during a forge outage: the diagnostic was lost
-        # exactly when someone would have been reading for it. Same defect, same night, in
-        # hosts/msa2/nixcache.nix — where it also skipped every remaining build target.
-        remote_sha=$(git -C "$REPO" ls-remote origin "refs/heads/$BRANCH" | cut -f1) || true
+        # The sentinel `|| remote_sha=""` is load-bearing, not decoration: NixOS prepends
+        # `set -e` to every `script` block (the `set -uo pipefail` above never governed
+        # alone), so without it a failed ls-remote aborts on the ASSIGNMENT and the guard
+        # below never runs — the unit dies 128 with git's bare fatal and NO `[deploy-pull]
+        # ls-remote failed` line. Measured on msa2 2026-08-17T23:30 during a forge outage:
+        # the diagnostic was lost exactly when someone would have been reading for it. Same
+        # defect, same night, in hosts/msa2/nixcache.nix — where it also skipped every
+        # remaining build target. Since 2026-08-28 the read waits out a dark forge first
+        # (forge_retry, 8 min, attempt lines in this journal); the guard is the bound's exit.
+        remote_sha=$(forge_retry ls-remote ls_remote_sha "$REPO" "$BRANCH") || remote_sha=""
         [ -n "$remote_sha" ] || { log "ls-remote failed"; exit 1; }
         applied=$(cat "$STATE/applied" 2>/dev/null || echo "")
         quarantined=$(cat "$STATE/quarantined" 2>/dev/null || echo "")
@@ -579,7 +600,7 @@ in {
         ${lib.optionalString (cfg.splaySeconds > 0) "sleep ${toString cfg.splaySeconds}"}
 
         # --- fetch + check out the exact commit (clean tree; STATE lives outside) ---
-        git -C "$REPO" fetch --force origin "$BRANCH" || { log "fetch failed"; exit 1; }
+        forge_retry fetch git -C "$REPO" fetch --force origin "$BRANCH" || { log "fetch failed"; exit 1; }
         git -C "$REPO" checkout --force --detach "$remote_sha" || { log "checkout failed"; exit 1; }
 
         # --- hand the switch + health-check + rollback to a DETACHED transient unit ---
