@@ -113,10 +113,14 @@ it since [[press-pi-round-reboot-stages]]; the boxes fire it from
 landing boots its trial once, tryboot-guarded, marker `/var/lib/tryboot/tried`; the
 per-landing cost is ~1 min of wall, ~40 s of manifest, ~4 min of forge, and every Pi's
 self-update waits a dark forge out for 6 min — then the vendor input joins the press,
-[[pi-vendor-input-on-press]]). Until that last step forgepi's and buildpi's vendor kernels
-still sit at the pin — wallpi tracks the vendor's `main` since 2026-08-28 (session 7: the
-first Pi 5 kernel-path delta, substituted from the vendor cachix, booted through tryboot and
-committed in 37 s); watchpi's mainline kernel takes effect on the press that moves it.
+[[pi-vendor-input-on-press]]). **Since 2026-08-28 that last step is in: the three Pi 5s
+track the vendor's `main` and the press moves `nixos-raspberrypi` with the estate nixpkgs
+(session 7 on wallpi proved the move — the first Pi 5 kernel-path delta, substituted from
+the vendor cachix, booted through tryboot and committed in 37 s; session 8 wired the press).
+The resolve HOLDS a vendor move by name when the vendor's own nixpkgs sits on another
+NixOS release than the estate's (ADR-0078 §Amendment 2026-08-28 — ADR-0074's rule with a
+tooth); the kernel *version* moves when nvmd bumps it on `main`. watchpi's mainline kernel
+takes effect on the press that moves it.
 
 **Tryboot is live on the three Pi 5s — wallpi, buildpi, forgepi (2026-08-25, ADR-0078
 §Amendment "tryboot").** On a box with it, `FIRMWARE:/nixos/default/` is the *committed* generation — the last one that
@@ -196,9 +200,9 @@ wait, no alignment hold.
 - **Kestra server ↔ CLI lockstep by hand** (`app/kestra/compose.yaml` ↔
   `hosts/msa2/services.nix` `kestraImage`) — the declared-pin lint compares the two
   literally, so a *skew* reds; neither side *moves*.
-- **Pi vendor (nixos-raspberrypi) + sops-nix bumps** wait on the reboot-symmetry
-  tree (the Kernels section above): nobody bumps kernels by hand, so the vendor
-  input holds until [[pi-reboot-round]] lets the press move it unattended.
+- **Pi sops-nix bumps** are still deliberate manual MRs (the vendor kernel input moves by
+  press since 2026-08-28 — the Kernels section above; on the three Pi 5s sops-nix
+  `follows` the *vendor's* nixpkgs, so a vendor move carries it along).
 
 ## The coverage checklist — what nothing updates (surveyed 2026-08-23)
 
@@ -428,8 +432,9 @@ The press resolves `nixpkgs` only in the four Pi repos (`update_inputs = [ "nixp
       luck, not coverage: nothing would move it if it advanced, and the ADR-0074 rule returns
       in full at a release-branch change (26.05 → 26.11). *Check:* re-compare to the branch
       tip; this box's value is the re-check, not a bump. **Re-checked 2026-08-28: the
-      branch is a one-day cut and will never advance; wallpi tracks `main` since
-      [[pi-reboot-round]] session 7 (forgepi/buildpi in session 8, then the press moves it).**
+      branch is a one-day cut and will never advance; all three track `main` since
+      [[pi-reboot-round]] sessions 7–8 and the press moves the input, release-guarded
+      (ADR-0078 §Amendment 2026-08-28) — this box is covered.**
 - [ ] **`sops-nix`** — wallpi and forgepi are at 2026-07-04 vs upstream 2026-08-13,
       **40 days behind**. buildpi and watchpi are at tip only because those repos are young;
       the freeze applies to them equally. ⭐ On the three Pi-5 repos sops-nix `follows` the

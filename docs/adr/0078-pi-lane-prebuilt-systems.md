@@ -337,3 +337,33 @@ forgepi carry a byte-identical copy, the per-box job unit set beside the unit vi
   and an image the firmware cannot load (that falls through `BOOT_ORDER`, and on
   wallpi nothing is behind the NVMe). Those stay house calls; every other failure
   class measured in the task's drills is not.
+
+## Amendment (2026-08-28): the vendor kernel input moves by press ([[pi-vendor-input-on-press]])
+
+The three Pi 5s' kernel comes from `nvmd/nixos-raspberrypi`, held out of the press since
+the lane's cutover because a vendor move changes the kernel and nothing rebooted. With every
+landing booting its trial itself (the 2026-08-27 amendment above) that reason is gone, and
+the input joins `update_inputs` for wallpi, forgepi and buildpi (`hosts/msa2/update-press.nix`).
+Two facts decided the shape, both measured 2026-08-28:
+
+- **The input tracks the vendor's `main`** (Daniel's call; supersedes ADR-0062's branch
+  choice). nvmd's `nixos-26.05` is a one-day cut — `16e7150a`, 2026-07-07, no commit since,
+  no release branch kept — and our lock was its tip; `main` moved to nixpkgs 26.05 the same
+  day and is the line their README says to follow. wallpi took the move first: the kernel
+  rehashed (`6i7szy9q…` → `x7p2m64a…`, same 6.18.34 — the vendor's overlay changed), the
+  vendor cachix served it at the *estate's* nixpkgs rev, buildpi built the system in 1:46,
+  the box committed the trial in 37 s. forgepi and buildpi were re-pointed with the rev
+  HELD so the first press-driven move is the goal's proof.
+- **A release-branch guard rides the resolve.** ADR-0074's rule stands: the alignment is
+  branch-local, and at a release change (26.05 → 26.11, which `main` will take when nvmd
+  does) every vendor path rehashes — buildpi would build the Rust chain and the kernel
+  itself, hours-class, and nothing would say why. `vendor_release_mismatch` compares the
+  vendor's own nixpkgs ref in the sibling's freshly updated lock with the estate's; a
+  mismatch, or a ref it cannot read, HOLDS that sibling by name (`held`, no MR, the reason in
+  the press state and ntfy) — [[pi-vendor-trust]]'s alignment hold in its cheapest form.
+  Self-tested at build (the guard's every branch), proven once against the real locks and a
+  synthetic 26.11 vendor lock before landing. The estate's own release move therefore goes
+  first, or waits for nvmd — never a Pi ahead of the vendor.
+- **Not bought, said plainly:** the kernel *version* moves only when nvmd bumps
+  `linux-sources.nix` on `main`; a press moves whatever `main` carries. sops-nix bumps
+  stay deliberate manual MRs. watchpi (mainline) has no vendor input and is untouched.

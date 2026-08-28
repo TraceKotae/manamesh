@@ -938,11 +938,60 @@ def gate_record(repo: dict, iid: int, head: str, title: str) -> dict:
             "project": repo["project"], "token_file": repo["token_file"]}
 
 
+def vendor_release_mismatch(lock: dict) -> str | None:
+    """Pure (self-tested): the release-branch guard for a sibling that carries the
+    vendor kernel input (`nixos-raspberrypi`; [[pi-vendor-input-on-press]] part 2,
+    2026-08-28 — the cheapest form of [[pi-vendor-trust]]'s alignment hold). ADR-0074's
+    rule: a vendor rev move is hash-identical only while the vendor's own nixpkgs and
+    the estate's sit on the SAME release branch; at a release change (26.05 → 26.11)
+    every vendor path rehashes and buildpi would build the Rust chain and the kernel
+    itself — hours-class, and nothing would say why. Compares the two `original.ref`s
+    in the sibling's (freshly updated) lock. None = safe to open the MR; else the reason
+    to HOLD by name. A lock or ref the guard cannot read is a hold, never a pass (what a
+    probe could not look at is not a state it learned)."""
+    try:
+        nodes = lock["nodes"]
+        root = nodes[lock["root"]]["inputs"]
+    except (KeyError, TypeError):
+        return "flake.lock unreadable — held: not comparing is not knowing"
+    vendor = root.get("nixos-raspberrypi")
+    if not isinstance(vendor, str):
+        return None  # no vendor input (watchpi, nixci): nothing to align
+    estate = root.get("nixpkgs")
+    v_np = (nodes.get(vendor) or {}).get("inputs", {}).get("nixpkgs")
+    if not isinstance(v_np, str) or v_np == estate:
+        return None  # the vendor's nixpkgs IS (or follows) the estate's: aligned by construction
+
+    def ref(name):
+        n = nodes.get(name) if isinstance(name, str) else None
+        return ((n or {}).get("original") or {}).get("ref")
+    e_ref, v_ref = ref(estate), ref(v_np)
+    if not e_ref or not v_ref:
+        return ("vendor/estate nixpkgs ref unreadable (vendor %r, estate %r) — held: "
+                "not comparing is not knowing" % (v_ref, e_ref))
+    if e_ref != v_ref:
+        return ("release-branch mismatch: the vendor's nixpkgs is %s, the estate's %s — "
+                "held (ADR-0074: every vendor path rehashes; buildpi would build the Rust "
+                "chain and the kernel itself). Move the estate's release first, or wait "
+                "for nvmd." % (v_ref, e_ref))
+    return None
+
+
+def read_sibling_lock(workdir: str) -> dict:
+    try:
+        with open(os.path.join(workdir, "flake.lock")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
 def resolve_siblings() -> list:
     """Point 2 for the standalone boxes: update each sibling's lock in its own
     workspace and record one outcome per repo — every exit named (the which-exit
-    rule): 'ready' | 'noop'. ('held' died with the alignment probe, 2026-08-22 —
-    the lane builds what the probe used to hold on.)"""
+    rule): 'ready' | 'noop' | 'held'. ('held' died with the alignment probe on
+    2026-08-22 and came back 2026-08-28 as the release-branch guard: a sibling whose
+    vendor kernel input sits on another NixOS release than the estate's nixpkgs opens
+    no MR — `vendor_release_mismatch`.)"""
     for repo in SIBLINGS:
         name = repo["name"]
         write_state("2-resolve", "%s: nix flake update %s"
@@ -955,7 +1004,10 @@ def resolve_siblings() -> list:
                 % (name, p.returncode, (p.stderr or p.stdout)[-400:]))
         repo["summary"] = (p.stderr.strip() or p.stdout.strip())
         repo["extra_paths"] = sibling_recipe_writes(repo)
-        if not lock_moved(repo["workdir"]) and not repo["extra_paths"]:
+        hold = vendor_release_mismatch(read_sibling_lock(repo["workdir"]))
+        if hold:
+            repo["outcome"], repo["detail"] = "held", hold
+        elif not lock_moved(repo["workdir"]) and not repo["extra_paths"]:
             repo["outcome"], repo["detail"] = "noop", "lock already current"
         elif sibling_lane(repo) == "prebuilt":
             repo["outcome"], repo["detail"] = "ready", (
@@ -991,7 +1043,9 @@ def open_sibling_mrs(ready: list) -> list:
             ("Prebuilt lane (ADR-0078): buildpi evals + builds this rev's complete "
              "system natively; harmonia serves it msa2-signed; the box's self-update "
              "downloads and switches when it is served — no on-box eval or build. "
-             "Vendor + sops-nix moves stay deliberate manual MRs.")
+             "The vendor kernel input (`nixos-raspberrypi`, the vendor's `main`) moves "
+             "by press since 2026-08-28, release-guarded ([[pi-vendor-input-on-press]]); "
+             "sops-nix moves stay deliberate manual MRs.")
             if sibling_lane(repo) == "prebuilt" else
             (repo.get("mr_note")
              or "Lock refresh; this repo's own gate and self-update lane land it."),
@@ -2011,6 +2065,28 @@ def _self_test():
     check("title_for(no inputs)", title_for("nothing moved"),
           "press: flake.lock — refresh")
 
+    def vlock(v_ref, e_ref, follows=False, vendor=True):
+        inputs = {"nixpkgs": "nixpkgs_2"}
+        if vendor:
+            inputs["nixos-raspberrypi"] = "nixos-raspberrypi"
+        return {"root": "root", "nodes": {
+            "root": {"inputs": inputs},
+            "nixpkgs_2": {"original": {"ref": e_ref}},
+            "nixos-raspberrypi": {"inputs": {"nixpkgs": ["nixpkgs"] if follows else "nixpkgs"}},
+            "nixpkgs": {"original": {"ref": v_ref} if v_ref else {}}}}
+    check("vendor guard: same release → open the MR",
+          vendor_release_mismatch(vlock("nixos-26.05", "nixos-26.05")), None)
+    check("vendor guard: release mismatch → held by name",
+          "release-branch mismatch" in (vendor_release_mismatch(vlock("nixos-26.11", "nixos-26.05")) or ""), True)
+    check("vendor guard: unreadable ref → held, never a pass",
+          "unreadable" in (vendor_release_mismatch(vlock(None, "nixos-26.05")) or ""), True)
+    check("vendor guard: vendor follows the estate → aligned by construction",
+          vendor_release_mismatch(vlock("x", "nixos-26.05", follows=True)), None)
+    check("vendor guard: no vendor input (watchpi, nixci) → nothing to align",
+          vendor_release_mismatch(vlock("x", "y", vendor=False)), None)
+    check("vendor guard: unreadable lock → held",
+          "unreadable" in (vendor_release_mismatch({}) or ""), True)
+
     class _FakeErr(urllib.error.HTTPError):
         def __init__(self, code=400, body=b"Branch not found"):
             super().__init__("u", code, "err", {}, None)
@@ -2649,7 +2725,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam)" % (ran["n"], ran["n"]))
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass)" % (ran["n"], ran["n"]))
 
 
 # --- main ------------------------------------------------------------------------
