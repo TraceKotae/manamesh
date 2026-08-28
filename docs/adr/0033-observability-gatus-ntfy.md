@@ -9,6 +9,31 @@
 - Amended: 2026-08-10 — **forgepi gets the inside view.** `modules/health-publisher.nix` (in forgepi's own repo) pushes failed-units + root-disk + MemAvailable to `hosts_forgepi` every ~5 min against an 11m heartbeat — the msa2/nas Increment-3 pattern, over the existing `hosts` → rpi5:8080 grant. Until then the only signals on the box that **hosts the origin** were outside-in HTTP (`services_forge` + the two gate probes), which answer "is GitLab answering?" and never "is the host healthy?": a failed `forgepi-self-update` left the box silently not converging while every probe stayed green. This tile's red parks the update train (`app/kestra-flows/update-train.yaml` §1 walks `results`, never `alerts`) — legitimate here rather than collateral, since a sick forgepi means nothing can be merged or deployed anyway. Drilled the day it shipped: planted failed unit → red 22:35:13 → `reset-failed` → green 22:35:50, inside the 2-miss ntfy threshold. Paired with `modules/flight-recorder.nix`, a 60-second sampler that `sync --data`s each line to the NVMe *before* taking the next — journald buffers and dies with the box, which is exactly why that day's hard hang left no tail to read.
 
 - Amended: 2026-08-16 — **kopia gets the inside view; it was the last box without one.** `hosts/kopia/health-publisher.nix` pushes failed-units + `tank` health/capacity + `/tank/kopia` mounted + root-disk to `hosts_kopia` every ~5 min against an 11m heartbeat — the same Increment-3 shape as msa2/nas/githubpi/forgepi. The gap was *documented and never closed*: the Gatus config itself said "kopia's ONLY mesh-level monitor (no service probe, no host-health publisher)". What it cost is the 2026-08-10 forgepi lesson repeating on the backup box — `modules/deploy-pull.nix` exits **before** its verdict push on `ls-remote`/`fetch`/`checkout` failure, so a loop that cannot reach the forge wedges while `deploy_kopia` holds its last GREEN until the 7h dead-man; msa2 and nas surface the identical wedge in ~5 min because their publishers count failed units. Built as [[nixpkgs-lane]] PR 2, whose admission ticket requires that a host silently failing to converge pages by itself. ⚠ **Coupled to ADR-0011 Phase 10**: the 11m dead-man is correct only while the box is up 24/7 (measured 2026-08-16 — 11h51m up, 6d15h before; the idle-shutdown *watcher* is still deferred). A watcher that powers the box off makes it go silent on purpose, which this endpoint cannot distinguish from a wedge — the constraint is recorded in `hosts/kopia/power.nix` where that watcher would be built. Drilled both edges the hour it shipped, the forgepi precedent: planted failed unit 10:02:24 → red 10:06:48 (`1-failed-units,`, 4m24s) → `reset-failed` 10:07:21 → green 10:12:05 — and the **alert dispatch itself** was read from the Pi's journal rather than inferred from the tile (`handleAlertsToTrigger` email + ntfy at 10:06:48, `handleAlertsToResolve` both at 10:12:05), because a tile that flips without a page is the failure this estate keeps meeting.
+- Amended: 2026-08-28 — **msa2's lane-1 inner-failed sweep had never once looked, and the
+  machine list stops being parsed at runtime.** The check added at ADR-0080's first
+  container (2026-08-22) asks each lane-1 container for the failed units the host's own
+  count cannot see. It swept **zero containers for its entire life**, twice over and for
+  two different reasons: v1 passed `machinectl list --plain` — `--plain` is systemctl's
+  flag, not machinectl's — and the usage error went into `2>/dev/null`; v2 (the fix for
+  v1, 2026-08-23) replaced it with `awk`, which was never added to the unit's `path`, so
+  every 5-minute run logged `awk: command not found` (measured live 2026-08-28 19:04Z,
+  still failing). Both times a guarded assignment turned *the tool failed* into *there are
+  no containers* — the silence class CLAUDE.md's sad-path rule names, on the check whose
+  own comment block documents the first occurrence. **The fix is shape, not a package on
+  `path`**: the machine list is now baked at EVAL from `config.containers`
+  (`hosts/msa2/health-publisher.nix`), which is ADR-0073 rule 4 as ADR-0080 revives it and
+  the rule the press's stop list already obeys — *never a runtime glob*
+  (`hosts/msa2/update-press.nix`). A declared list cannot fail to parse and needs no tool
+  at all, so this class of blindness cannot recur here. Two behaviours ride along: only
+  **active** `container@` units are looked into (a stopped one is already in the host
+  failed-count, and the press stops every container for its ~13 min backup window — reding
+  on that would have manufactured a fourth press-time false page), and *could not query an
+  active container* is its own `<machine>-inner-unreadable` verdict rather than a zero,
+  with its stderr left in the journal. Estate-wide sweep the same day — every unit script
+  on all seven boxes, each command word resolved against the PATH that script actually
+  runs with — found **exactly one** instance of the class, this one
+  ([[unit-script-set-e-lint]] Log holds the method and the gate shape it implies).
+
 
 ## Context
 

@@ -28,11 +28,18 @@
 # no `python3`**, so parse that JSON on the workstation and not over ssh; and pushes are ~5 min
 # apart while Gatus pages ntfy at 2 consecutive misses and email at 4 — so a deliberate
 # failure test has roughly one push of slack to be observed and undone without paging anyone.
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 let
   # The rpi5 control node's stable mesh IP — it has no DNS record (control node), so target the IP
   # directly (the whisper-IP precedent). Gatus listens here on :8080 (--network=host).
   pi = "100.94.182.150";
+
+  # The lane-1 containers to look inside, BAKED AT EVAL from `config.containers` —
+  # ADR-0073 rule 4 as ADR-0080 revives it ("everything that enumerates services speaks
+  # both `manamesh-pod-*` and `container@*`"), and the press's stop list is the mold:
+  # baked at eval "never a runtime glob" (hosts/msa2/update-press.nix). NixOS names the
+  # unit `container@<name>.service` and the machine `<name>`, both from this attr name.
+  containers = lib.attrNames config.containers;
 in
 {
   sops.secrets."GATUS_PUSH_TOKEN".sopsFile = ../../secrets/gatus-push.yaml;
@@ -52,18 +59,41 @@ in
       nf=$(systemctl list-units --state=failed --no-legend --plain --no-pager | wc -l)
       [ "''${nf:-0}" -gt 0 ] && err="''${err}''${nf}-failed-units,"
       # Lane-1 containers (ADR-0080): a container@ unit stays ACTIVE while units INSIDE
-      # it fail — the host's failed-count above cannot see them, so ask each running
-      # machine. Best-effort per the ⭐⭐ rule: an empty machine list, a mid-restart
-      # container, or a machinectl error must not kill the push (every substitution
-      # guarded; machinectl's first column is the machine name). NB machinectl has NO
-      # --plain — that flag is systemctl's. The first sweep shipped with it, the 2>
-      # swallowed the usage error, and the push stayed GREEN past a genuinely failed
-      # inner nginx (measured 2026-08-23, dndlog cutover) — the never-executed sad
-      # path, again. awk, not cut: column alignment padding is not a stable delimiter.
-      machines=$(machinectl list --no-legend 2>/dev/null | awk '{print $1}') || machines=""
-      for m in $machines; do
-        cf=$(systemctl -M "$m" list-units --state=failed --no-legend --plain --no-pager 2>/dev/null | wc -l) || cf=0
-        [ "''${cf:-0}" -gt 0 ] && err="''${err}''${m}-inner-''${cf}-failed,"
+      # it fail — the host's failed-count above cannot see them, so ask each machine.
+      #
+      # ⭐⭐ THE MACHINE LIST IS BAKED AT EVAL (see `containers` above), NOT read at
+      # runtime. Two shipped versions parsed `machinectl list` and BOTH silently swept
+      # ZERO containers for the whole life of the check (2026-08-22 → 2026-08-28): the
+      # first passed `--plain`, which is systemctl's flag and not machinectl's, so the
+      # usage error went into `2>/dev/null`; the second replaced it with awk — never
+      # added to `path` above — so every 5-minute run logged `awk: command not found`.
+      # Both times the guarded assignment turned "the tool failed" into "there are no
+      # containers", which reads exactly like "nothing is wrong". A declared list cannot
+      # fail to parse, needs no tool on `path`, and is the same truth the forge gate
+      # builds. Do not replace it with a listing to "see" undeclared machines: on this
+      # estate an undeclared container is not a thing to report, it is a thing to remove.
+      #
+      # Only ACTIVE containers are looked into. A stopped or failed `container@` unit is
+      # already inside the host failed-count above, and the press deliberately stops
+      # every container for its backup window (update-press 5.2, ~13 min) — calling that
+      # a fault would red hosts_msa2 on every press, the false-page class the board
+      # already carries twice ([[forgepi-self-update-round-retry]],
+      # [[pibuilder-fetch-buildpi-reboot]]).
+      #
+      # `unreadable` is its own verdict, not a zero: an ACTIVE container systemd cannot
+      # answer for is a state we learned nothing about, and the rollup rule says what a
+      # probe could not look at must stay visible rather than silently pass. No
+      # `2>/dev/null` here on purpose — that stderr is the diagnostic the last two
+      # versions of this block threw away.
+      for m in ${lib.concatStringsSep " " containers}; do
+        systemctl is-active --quiet "container@$m.service" || continue
+        cf=$(systemctl -M "$m" list-units --state=failed --no-legend --plain --no-pager | wc -l) \
+          || cf="unreadable"
+        case "''${cf}" in
+          0)           ;;
+          ""|*[!0-9]*) err="''${err}''${m}-inner-unreadable," ;;
+          *)           err="''${err}''${m}-inner-''${cf}-failed," ;;
+        esac
       done
       mountpoint -q /tank || err="''${err}tank-not-mounted,"
       if [ -z "$err" ]; then ok=true; else ok=false; fi
