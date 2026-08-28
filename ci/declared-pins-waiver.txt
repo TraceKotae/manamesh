@@ -7,8 +7,11 @@
 # service deletes its lines here, and a waived file that loses its digests reds the
 # lint until its line is removed (stale-waiver rule).
 #
-# pod compose files: main images and/or netbird sidecar pins (the sidecar becomes ONE
-# shared pullImage drv — Daniel 2026-08-18, recorded in service-shape-migrate-rest).
+# pod compose files: main images only. The netbird sidecar pin LEFT this list on
+# 2026-08-28 ([[netbird-sidecar-drv]]) — all 24 pods now read one shared pullImage drv
+# (modules/netbird-sidecar-image.nix), which is why five files came off below. The one
+# exception is app/dnd-worker/compose.yaml: a retired pod with no unit, so no
+# ${NETBIRD_IMAGE} to interpolate — it keeps its literal pin and its line here.
 app/claude/compose.yaml
 app/craig/compose.yaml
 app/dnd-worker/compose.yaml
@@ -16,23 +19,18 @@ app/exit/compose.yaml
 app/factorio/compose.yaml
 app/foundryvtt/compose.yaml
 app/games/compose.yaml
-app/gitlab/compose.yaml
-app/gitlab-runner/compose.yaml
 app/hello/compose.yaml
 app/hub/compose.yaml
 app/jellyfin/compose.yaml
 app/kestra/compose.yaml
 app/livekit/compose.yaml
 app/matrix/compose.yaml
-app/meshcanary/compose.yaml
 app/minecraft/compose.yaml
 app/nextcloud/compose.yaml
 app/ntfy/compose.yaml
 app/obsidianai/compose.yaml
 app/status/compose.yaml
-app/tts/compose.yaml
 app/vaultwarden/compose.yaml
-app/whisper/compose.yaml
 app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml

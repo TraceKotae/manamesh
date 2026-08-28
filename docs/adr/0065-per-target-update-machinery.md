@@ -164,6 +164,17 @@ What ships:
 
 ## Amendment (2026-08-13, second): the netbird fleet promotes — the canary ritual becomes machinery
 
+> **⚠ Superseded 2026-08-28 by [[netbird-sidecar-drv]] — read this section as history.** Its
+> mechanisms (Renovate, the update train, the fleet MR, the `update/t1` label) retired
+> 2026-08-18 with ADR-0073, as the header says. What outlived them on paper was the
+> **canary-ahead rule** below — hello carrying the target ≥ 24 h before the fleet — and that
+> is now *structurally* impossible, not merely unbuilt: all 24 sidecars read one
+> `pullImage` recipe (`modules/netbird-sidecar-image.nix`), so a bump moves the fleet
+> together or not at all. The trade was made deliberately: the 25-file edit that
+> canary-first required is precisely why this pin sat frozen while the host agent moved on
+> every press. The soak did not vanish — it became one reviewed MR watched across the whole
+> fleet, with `estate/hello` and `mesh/handshake-canary` still the probes that red first.
+
 Decider: Daniel — the [[one-press-estate-update]] arc continues; [[netbird-lane]] is the
 executing child. This reverses the fleet rule's own "v1 keeps the fleet human;
 promoting it to train-after-canary is a later, separate decision" — that later decision

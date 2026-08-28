@@ -12,7 +12,13 @@
 
 services:
   sidecar:
-    # Same digest as the hello/nextcloud/whisper sidecars (ADR-0010).
+    # ⚠ THE ONE SIDECAR LEFT ON A LITERAL PIN, and not an oversight. Every other pod reads
+    # modules/netbird-sidecar-image.nix via ${NETBIRD_IMAGE} ([[netbird-sidecar-drv]]) — but
+    # that variable is rendered by the pod's systemd unit, and THIS POD HAS NO UNIT: it was
+    # retired at Phase 8 P3.4 (hosts/msa2/services.nix, ADR-0027) and only its IMAGE lives on
+    # as the recording pipeline's tool. Nothing runs this file, so nothing can interpolate
+    # into it. It therefore keeps its digest and its ci/declared-pins-waiver.txt line, and it
+    # is the reason the sweep says "24 pods" where the grep says 25 compose files.
     image: netbirdio/netbird:0.77.0@sha256:fcf1d37d1a9b8c65e2968193d8762896750cfb4e81b04862b1b464f4eede3b9e
     container_name: dnd-worker-sidecar
     hostname: dnd-worker                 # peer name in the mesh

@@ -267,23 +267,31 @@ list by how badly a thing rots, not by how easy its body is to migrate.**
 The two pins that are not one service's problem but the estate's. Highest leverage on the
 list.
 
-- [ ] **netbird sidecar** — `netbirdio/netbird:0.77.0`, **25** copies in `app/*/compose.yaml`
-      (26 until claude-usage's lane-1 migration 2026-08-26, 27 until vault's 2026-08-23 —
-      every lane-1 service takes one copy
-      off this line permanently, because its mesh client is a nixpkgs unit, not an image),
-      last touched 2026-08-17. Behind: upstream **0.77.1** (2026-08-21). The **host** agent
-      moves every press while the sidecar does not, so agent-vs-sidecar skew is now
-      *structural*, not accidental. The fix is already decided — one shared `pullImage` drv
-      consumed by every pod's `images` (Daniel, 2026-08-18) — now a task and the FIRST
-      scheduled session of [[estate-nix-native]]: [[netbird-sidecar-drv]]. Until it lands a
-      fleet bump is a 25-file edit.
-      *Check:* land the shared drv, or bump 25 lines.
+- [ ] **netbird sidecar** — `netbirdio/netbird:0.77.0`. **The 25-file edit is GONE as of
+      2026-08-28** ([[netbird-sidecar-drv]]): one shared `pullImage` recipe,
+      `modules/netbird-sidecar-image.nix`, appended to every pod by
+      `modules/service-pod.nix`, so a fleet bump is now **one file** and 24 pods converge.
+      The literal pin survives in exactly one place — `app/dnd-worker/compose.yaml`, a
+      retired pod with no unit and therefore no env var to interpolate into.
+      **The box stays OPEN, and the distinction is the point of this list**: the shape
+      changed, the *coverage* did not. `prefetch_pins()` still resolves the gitlab pair and
+      nothing else, so nothing yet PROPOSES a netbird version — the pin is a readable
+      number a human moves, not a stream. Behind: upstream **0.77.1** (2026-08-21);
+      the version was deliberately NOT moved in the migration MR so any behaviour change at
+      cutover was a migration bug, never a version surprise (the gitlab/kokoro precedent).
+      The **host** agent still moves every press via the ADR-0019 overlay, so agent-vs-sidecar
+      skew remains structural until something proposes the sidecar's version — which is
+      session 2 of [[estate-nix-native]], and a real departure: ADR-0075's picker licence
+      today covers only PATH-RULED services, and netbird has no path rules.
+      *Check:* bump one file, or land the press picker that proposes it.
 - [ ] **`nginx:alpine`** — the TLS edge, **14** copies in `app/*/compose.yaml` (15 until
       vault's lane-1 migration, 2026-08-23), last touched
       2026-07-20. Behind: tag re-pushed 2026-08-20, our digest is **not** the current one.
       A floating tag frozen by digest carries no version number, so "behind" is invisible
-      without resolving the tag. *Check:* re-resolve and bump, ideally in the same sweep as
-      the sidecar.
+      without resolving the tag. The sidecar sweep above did **not** take nginx with it
+      (deliberately — one mechanism per MR), but it left the mold proven and one drv away:
+      the identical shape gives `NGINX_IMAGE` to all 14. *Check:* re-resolve and bump, or
+      land the second shared drv on the sidecar's pattern.
 
 ### 2 · Shared datastores — 2 boxes
 

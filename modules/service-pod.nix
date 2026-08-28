@@ -12,6 +12,9 @@
 #     `maxEnabledInstances` asserts the license bound (ADR-0028).
 #   * `images` (ADR-0075): store-built images — dockerTools derivations loaded
 #     into docker at start and handed to compose as <NAME>_IMAGE env vars.
+#   * the netbird SIDECAR rides that same seat, appended to EVERY pod here rather
+#     than declared per pod (modules/netbird-sidecar-image.nix, [[netbird-sidecar-drv]]):
+#     one drv, one bump, every pod — and a new pod cannot forget it.
 #
 # Pod composition lives in the compose file, not here (ADR-0007), so this module
 # is identical whether the pod is app+db+nginx+sidecar or just app+sidecar.
@@ -22,6 +25,14 @@ let
 
   # compose v2 (the `docker-compose` binary in nixpkgs is the v2 Go plugin).
   compose = "${pkgs.docker-compose}/bin/docker-compose";
+
+  # The mesh sidecar every pod runs (ADR-0003 pattern, ADR-0075 mechanism). It is
+  # appended HERE rather than declared 24 times in services.nix, because 24 copies of
+  # one line in nix is the same disease as 25 copies in compose — just relocated. Not
+  # an option and not opt-out-able: every pod in this estate has a sidecar (checked
+  # 2026-08-28, all 24), and an option with no user is scaffolding. The day a
+  # sidecar-less pod exists, THAT is when it earns a flag.
+  sidecarImage = import ./netbird-sidecar-image.nix { inherit pkgs; };
 
   mkPod = name: pod:
     let
@@ -54,11 +65,13 @@ let
       # the previous drv, and `docker load` of an already-present image is a fast no-op.
       # Rendered as <NAME>_IMAGE=name:tag for compose to ''${VAR}-interpolate; a failed
       # load fails the unit loudly, which is the deploy health gate's signal.
+      allImages = pod.images ++ [ sidecarImage ];
+
       imageEnv = lib.listToAttrs (map
         (drv: lib.nameValuePair
           "${lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] drv.imageName)}_IMAGE"
           "${drv.imageName}:${drv.imageTag}")
-        pod.images);
+        allImages);
       loadImages = pkgs.writeShellScript "manamesh-${name}-load-images" ''
         set -euo pipefail
         ${lib.concatMapStrings (drv: ''
@@ -71,7 +84,7 @@ let
           else
             ${pkgs.docker}/bin/docker load -i ${drv}
           fi
-        '') pod.images}
+        '') allImages}
       '';
 
       # One systemd unit running the stack. suffix = "" is the classic
@@ -99,7 +112,9 @@ let
           # covers compose.yaml + everything in config/ → switch does down && up.
           # Store-built images join it belt-and-braces (the unit file already changes
           # with them via ExecStartPre/Environment).
-          restartTriggers = [ src ] ++ pod.images;
+          # The sidecar drv is in here too, so a bump of the ONE recipe file bounces
+          # every pod — which is exactly the fleet move this shape exists to make cheap.
+          restartTriggers = [ src ] ++ allImages;
 
           serviceConfig = {
             Type = "oneshot";
@@ -113,7 +128,9 @@ let
             ExecStart = "${compose} -p ${project}${suffix} -f ${composeFile} up -d --remove-orphans";
             ExecStop = "${compose} -p ${project}${suffix} -f ${composeFile} down";
             TimeoutStartSec = "300";
-          } // lib.optionalAttrs (pod.images != [ ]) {
+            # Unconditional since the sidecar joined (was `optionalAttrs pod.images != []`):
+            # every pod has at least one store image now. `docker load` of an image already
+            # present is a fast no-op, so this costs a podless-pod nothing — there are none.
             ExecStartPre = "${loadImages}";
           };
         }
@@ -197,7 +214,9 @@ in {
           default = [ ];
           description = ''
             Store-built images for this pod (ADR-0075): dockerTools
-            streamLayeredImage/pullImage derivations. Each is docker-load'ed in
+            streamLayeredImage/pullImage derivations. THE POD'S OWN images — the
+            netbird sidecar is appended to every pod by this module and must not be
+            listed here (modules/netbird-sidecar-image.nix). Each is docker-load'ed in
             ExecStartPre and exposed to compose as <NAME>_IMAGE=name:tag
             (imageName uppercased, dashes to underscores) for ''${VAR}
             interpolation. The content-derived tag is the pin; rollback rides

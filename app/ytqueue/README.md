@@ -116,9 +116,12 @@ Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw setup_k
   from the *In-app setup* section above (the kestra precedent — disposable state, DR = redeploy + reconfigure).
 
 ## Image
-Four **upstream** images (digest-pinned, ADR-0010; manual bumps until the one-press update job
-lands — ADR-0073), not pipeline-built — **no DOCKER_CONFIG**:
-`ghcr.io/arabcoders/ytptube`, `brainicism/bgutil-ytdlp-pot-provider`, `netbirdio/netbird`, `nginx:alpine`.
+Four **upstream** images, none pipeline-built — **no DOCKER_CONFIG**. Three are digest-pinned
+in `compose.yaml` (ADR-0010; manual bumps until the one-press update job lands — ADR-0073):
+`ghcr.io/arabcoders/ytptube`, `brainicism/bgutil-ytdlp-pot-provider`, `nginx:alpine`. The
+fourth, `netbirdio/netbird`, left this file on 2026-08-28: the sidecar is one shared
+`pullImage` recipe for every pod (`modules/netbird-sidecar-image.nix`,
+[[netbird-sidecar-drv]]), docker-loaded from the store rather than pulled.
 yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the image pin.
 
 ## Follow-ons (separate PRs)

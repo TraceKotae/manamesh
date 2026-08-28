@@ -116,10 +116,22 @@ let
     # deploy that doesn't need that image. Auth: each pod unit's own DOCKER_CONFIG
     # (the mesh-registry deploy token on pipeline-built images — hosts/msa2/
     # services.nix), read from the rendered unit so this stays host-agnostic.
-    # Image refs are always literal `tag@sha256:` (a repo invariant — hand bumps and
-    # the coming one-press prefetch both write literals), so grepping compose.yaml is
-    # sound. No-op on podless hosts (nas/kopia:
-    # glob matches nothing; kopia has no docker at all).
+    # ⚠ "Image refs are always literal `tag@sha256:`" WAS the invariant this grep relied
+    # on. ADR-0075 ended it: a store-loaded seat writes a compose interpolation, and awk
+    # hands the pull a fragment of the error message instead of a ref. Measured on msa2
+    # 2026-08-28 — 472 `pre-pull` lines in 14 days, every deploy emitting
+    #     pre-pull: FAILED ''${WHISPER_IMAGE:?store-built — continuing…
+    # for all five store-loaded seats. Harmless by construction (best-effort), and that is
+    # exactly the danger: it is a FAILED line that always lies, teaching the reader to skip
+    # the one that means a real registry outage. [[netbird-sidecar-drv]] would have taken it
+    # from 5 seats to 29, so it is fixed here instead. Filter positively — a registry ref
+    # starts alphanumeric, an interpolation starts with a dollar — rather than by matching
+    # the interpolation syntax, which would need nix escaping to say. Store-loaded images
+    # need no pull at all: ExecStartPre docker-loads them from the store. The filter lives
+    # INSIDE awk rather than as a second grep on purpose: this script runs `set -uo pipefail`,
+    # and a grep matching nothing would make the whole pipeline non-zero — harmless today
+    # (nobody reads that status) but a trap primed for whoever adds `set -e` later.
+    # No-op on podless hosts (nas/kopia: glob matches nothing; kopia has no docker at all).
     if command -v docker >/dev/null 2>&1; then
       for unit in "$new"/etc/systemd/system/manamesh-pod-*.service; do
         [ -e "$unit" ] || continue
@@ -127,7 +139,8 @@ let
         [ -n "$compose_file" ] && [ -e "$compose_file" ] || continue
         cfgdir=$(sed -n 's/^Environment="\?DOCKER_CONFIG=\([^"]*\)"\?$/\1/p' "$unit" | head -1)
         ( [ -n "$cfgdir" ] && export DOCKER_CONFIG="$cfgdir"
-          grep -E '^[[:space:]]*image:' "$compose_file" | awk '{print $2}' | sort -u \
+          grep -E '^[[:space:]]*image:' "$compose_file" \
+          | awk '$2 ~ /^[a-zA-Z0-9]/ {print $2}' | sort -u \
           | while read -r img; do
               docker image inspect "$img" >/dev/null 2>&1 && continue
               log "pre-pull: fetching $img (for $(basename "$unit"))"

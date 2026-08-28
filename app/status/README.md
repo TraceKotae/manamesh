@@ -22,5 +22,7 @@ Stateless (a pure reverse-proxy) — **backup-EXEMPT** (onboarding §10; the whi
 precedent). Gatus's own history lives in its `gatus-data` Podman volume on the Pi.
 
 ## Images
-`nginx:alpine` + the netbird sidecar (upstream), pinned by digest — manual bumps until the
-one-press update job lands (ADR-0073).
+`nginx:alpine`, digest-pinned in compose — manual bumps until the one-press update job
+lands (ADR-0073). The **netbird sidecar is no longer pinned here**: since 2026-08-28 it is
+one shared `pullImage` recipe for the whole fleet (`modules/netbird-sidecar-image.nix`,
+[[netbird-sidecar-drv]]), docker-loaded from the store by the pod unit.
