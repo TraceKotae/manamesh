@@ -18,11 +18,34 @@
 # buildpi's downtime would blame the wrong host. A FAILED copy while the manifest
 # answers is a real lane fault and fails this unit loudly (-> failed-units ->
 # hosts_msa2). The 30-min timer is the poke's backstop, not the mechanism.
+#
+# ⭐ THAT POSTURE HAD A HOLE, AND THE PRESS DROVE A TRUCK THROUGH IT
+# ([[pibuilder-fetch-buildpi-reboot]], 2026-08-28). buildpi self-reboots after every
+# landing it takes. A reboot that lands MID-COPY is buildpi's downtime — the case the
+# paragraph above says must not red msa2 — but it arrives as a failed `nix copy` while
+# the manifest HAD answered, which is the case the same paragraph says must red loudly.
+# The two rules met and the wrong one won: measured 13:43:00Z copy start ->
+# `Connection closed by remote host` + `Nix daemon disconnected unexpectedly` 13:43:11Z
+# -> unit failed 13:43:12Z -> `hosts_msa2` `1-failed-units` 13:44:27Z, which pages on the
+# FIRST red. The next tick fetched it fine at 13:49:52Z. Under the always-reboot rule that
+# is a page per press that moves nixpkgs, on a healthy estate.
+#
+# The repair keeps both rules and orders them: a copy is RETRIED across a buildpi reboot
+# (16 x 15 s = 4 min, ~8x the measured ~28 s dark window — the shared bounded-wait lib,
+# `modules/deploy-pull/forge-retry.sh`, whose header carries the measurements), and only
+# once the bound is spent do we ask WHICH rule applies — by re-reading the manifest. Gone
+# => buildpi is down and its own rows own it, exit 0 by name. Answering => the lane is
+# genuinely broken with the builder up, fail loudly as before. The question the old code
+# never asked is "is buildpi still there?", and that question is the whole fix.
 let
   manifestUrl = "http://100.94.82.208:8732/latest.json"; # buildpi wt0 (no mesh DNS on hosts)
   builderStore = "ssh-ng://nixremote@100.94.82.208";
   buildersTopic = "https://ntfy.manamesh.org/manamesh-builders";
   root = "/var/lib/pibuilder-fetch";
+
+  # The estate's bounded wait, harness-proven at BUILD (deploy-pull.nix builds the same
+  # derivation; sourcing it here is the second consumer, not a second copy).
+  forgeRetry = import ../../modules/deploy-pull/retry-lib.nix { inherit pkgs; };
 
   fetchScript = ''
     # `set +e` first — NixOS prepends `set -e`, and this script handles every failure
@@ -33,8 +56,21 @@ let
     mkdir -p ${root}/roots
     log() { echo "[pibuilder-fetch] $*"; }
 
-    manifest=$(curl -fsS --max-time 15 ${manifestUrl}) || {
-      log "manifest unreachable — buildpi's own rows carry that failure; nothing to do"
+    # The bounded wait, and the Pi lane's own wording for it: the reader of these lines at
+    # 03:00 must be sent to buildpi, never to the forge (the lib's seams exist for that).
+    . ${forgeRetry}/forge-retry.sh
+    export FORGE_RETRY_TAG=pibuilder-fetch
+    export FORGE_RETRY_MAX=16 FORGE_RETRY_SLEEP=15
+    export FORGE_RETRY_HINT="buildpi self-reboots after every landing it takes and is dark ~28 s (measured 2026-08-28)"
+    # Deliberately does NOT presume darkness: this same line precedes the FAILED case,
+    # where buildpi is demonstrably answering. It says the bound is spent and points at
+    # the verdict line that follows, which is the one that knows which case this is.
+    export FORGE_RETRY_GAVE_UP="nothing succeeded inside the bound — the verdict line below says which case this is: builder dark (its own rows own it) or builder up and the lane broken"
+
+    # Read the manifest through the same wait: a poke fired just before buildpi's own
+    # reboot arrives while it is going down, and one tick later it is up again.
+    manifest=$(forge_retry manifest curl -fsS --max-time 15 ${manifestUrl}) || {
+      log "manifest unreachable past the bound — buildpi's own rows carry that failure; nothing to do"
       exit 0
     }
 
@@ -43,8 +79,15 @@ let
       '.targets | to_entries[] | select(.value.toplevel) | "\(.key)\t\(.value.toplevel)"') || {
       log "manifest did not parse — refusing to guess"; exit 1; }
 
+    # One place the copy is spelled, so the retry re-runs EXACTLY what failed.
+    copy_one() {
+      NIX_SSHOPTS="-i ${config.sops.secrets.builder_dispatch_key.path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+        nix copy --no-check-sigs --from ${builderStore} "$1"
+    }
+
     fails=""
     fetched=""
+    dark=""
     while IFS=$'\t' read -r name top; do
       [ -n "$name" ] || continue
       if nix-store --check-validity "$top" 2>/dev/null; then
@@ -62,14 +105,21 @@ let
       # the channel — pinned-key ssh-ng to estate hardware — same as the
       # dispatch lane's remote-build outputs; signing happens downstream when
       # harmonia serves from THIS store.
-      if NIX_SSHOPTS="-i ${config.sops.secrets.builder_dispatch_key.path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
-         nix copy --no-check-sigs --from ${builderStore} "$top"; then
+      # nix copy is incremental at path granularity, so a retry after a reboot resumes
+      # rather than restarting: the paths already copied stay valid in msa2's store.
+      if forge_retry "copy:$name" copy_one "$top"; then
         nix-store --realise "$top" --add-root "${root}/roots/$name" >/dev/null \
           || { fails="$fails $name(root)"; continue; }
         log "$name: in store + rooted — harmonia serves it signed from this moment"
         fetched="$fetched $name"
-      else
+      elif curl -fsS --max-time 15 ${manifestUrl} >/dev/null 2>&1; then
+        # The builder is UP and the copy still will not run: a real lane fault.
         fails="$fails $name(copy)"
+      else
+        # The builder went away and stayed away. This is buildpi's downtime, and
+        # hosts_buildpi + the pibuilder row are where it belongs — reding msa2 here
+        # would blame the wrong host, which is this unit's oldest rule.
+        dark="$dark $name"
       fi
     done <<< "$entries"
 
@@ -92,6 +142,14 @@ let
     if [ -n "$fails" ]; then
       log "FAILED:$fails — manifest answered but the copy/root did not; see journal"
       exit 1
+    fi
+    if [ -n "$dark" ]; then
+      # Deliberately exit 0: see the header. Bounding how long this may repeat across RUNS
+      # is [[pi-lane-defer-bound]]'s job for all three consumers of this lane at once — a
+      # counter invented here would be a fourth private one.
+      log "DEFERRED:$dark — buildpi went dark mid-copy and did not come back inside the bound;"
+      log "  hosts_buildpi and the pibuilder Gatus row carry a down builder. Next poke/tick retries."
+      exit 0
     fi
     log "done — $(printf '%s' "$fetched" | wc -w) fetched, rest current"
   '';

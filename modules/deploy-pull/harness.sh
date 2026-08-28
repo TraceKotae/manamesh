@@ -76,6 +76,21 @@ rc=0
 FORGE_RETRY_MAX=0 env -u FORGE_RETRY_SLEEP bash -c '. "$0"; forge_retry t false' "$lib" 2>"$err" || rc=$?
 check "default SLEEP is 30 s (stated, never slept)" grep -q 'giving up after 1 attempts, 0 × 30 s waited' "$err"
 check "  and that is rc 1 too" [ "$rc" = 1 ]
+#    The hint seams. Both log lines carry a "why might this be dark" clause; the DEFAULTS
+#    are watchpi's exact strings (an un-updated watchpi must keep printing byte-identical
+#    output), and a caller waiting on something other than the forge overrides them.
+rc=0; FORGE_RETRY_MAX=1 forge_retry t false 2>"$err" || rc=$?
+check "default HINT is the forge's own reasons" \
+  grep -q 'attempt 1 failed (forge dark? a forgepi reboot darkens it ~4 min, a gitlab image hop ~7)' "$err"
+check "default GAVE_UP is the forge's own reasons" \
+  grep -q 'giving up after 2 attempts, 1 × 0 s waited — forge dark for real? token revoked? mesh down?' "$err"
+rc=0; FORGE_RETRY_MAX=1 FORGE_RETRY_HINT="buildpi reboots after every landing, ~28 s dark" \
+  FORGE_RETRY_GAVE_UP="buildpi down for real?" forge_retry copy false 2>"$err" || rc=$?
+check "HINT overrides the retry line" grep -q 'attempt 1 failed (buildpi reboots after every landing, ~28 s dark)' "$err"
+check "GAVE_UP overrides the giving-up line" grep -q 'waited — buildpi down for real?$' "$err"
+check "  and the forge wording is GONE from both" not_grep 'forge dark' "$err"
+check "  the bound still fires: rc 1" [ "$rc" = 1 ]
+
 #    The journal prefix seam (watchpi's reconcile carries this file byte-identical).
 rc=0; FORGE_RETRY_TAG=reconcile FORGE_RETRY_MAX=1 forge_retry pull false 2>"$err" || rc=$?
 check "FORGE_RETRY_TAG names the caller in both lines" [ "$(grep -c '^\[reconcile\] pull' "$err")" = 2 ]

@@ -23,6 +23,32 @@
   deploy path may not depend on a box it deploys — buildpi deploys no one and no one
   deploys through it; the exception analysis is §Consequences), ADR-0073 (one press,
   one rev everywhere — the goal this lane serves)
+- Amended: 2026-08-28 — **a buildpi self-reboot mid-copy is a bounded WAIT on msa2, not a
+  failed unit** ([[pibuilder-fetch-buildpi-reboot]]). The publish half's failure posture
+  had two rules that this case satisfies at once: *a dark buildpi must not red msa2* (it
+  reds `hosts_buildpi` and the `pibuilder` row) and *a failed copy while the manifest
+  answers is a real lane fault, fail loudly*. Since buildpi self-reboots after every
+  landing it takes, a reboot arriving mid-copy is the FIRST rule's situation wearing the
+  SECOND rule's clothes — and the second one won. Measured 2026-08-28: copy start
+  13:43:00Z → `Connection closed by remote host` + `Nix daemon disconnected unexpectedly`
+  13:43:11Z → `pibuilder-fetch` failed 13:43:12Z → `hosts_msa2` `1-failed-units` 13:44:27Z,
+  which **pages on the first red**; the next tick fetched it cleanly at 13:49:52Z. Under
+  the always-reboot rule that is a page per press that moves nixpkgs, on a healthy estate.
+  The repair keeps both rules and ORDERS them: the manifest read and the copy now run
+  through the estate's shared bounded wait (`modules/deploy-pull/forge-retry.sh`, the
+  deploy-pull lib — second consumer, not a second copy) at 16 × 15 s = 4 min, ~8× buildpi's
+  measured ~28 s dark window (sshd and `nix-daemon.socket` back at 13:43:35Z,
+  network-online 13:43:39Z; its last three reboots show a 13–15 s journal gap each). Only
+  once the bound is spent does the unit ask *which* rule applies, by re-reading the
+  manifest: gone → `DEFERRED:<target>`, exit 0, buildpi's own rows own it; answering →
+  `FAILED:<target>`, exit 1, exactly as before. The lib gained two defaulted seams
+  (`FORGE_RETRY_HINT`, `FORGE_RETRY_GAVE_UP`) so the Pi lane's journal sends a reader to
+  buildpi instead of to the forge; defaults are unchanged, so deploy-pull's and watchpi's
+  output is byte-identical. **Not covered**: how long the DEFERRED verdict may repeat
+  across runs is [[pi-lane-defer-bound]]'s, for all three consumers of this lane at once —
+  a counter invented here would have been a fourth private one; and buildpi's own
+  `self_reboot()` still cannot see msa2's copy in flight (its repo, its MR).
+
 
 ## Context
 

@@ -266,10 +266,7 @@ let
   # check` on the gate and the box's own converge, never the next forgepi reboot, which
   # used to be the first place this code ran (the update-press convention — CLAUDE.md's
   # "a self-test that runs only when the unit starts is invisible to the gate").
-  forgeRetry = pkgs.runCommand "deploy-pull-forge-retry" { } ''
-    bash ${./deploy-pull/harness.sh} ${./deploy-pull/forge-retry.sh}
-    install -Dm444 ${./deploy-pull/forge-retry.sh} $out/forge-retry.sh
-  '';
+  forgeRetry = import ./deploy-pull/retry-lib.nix { inherit pkgs; };
 
   # Best-effort verdict push (ADR-0033 push pattern, the health-publisher shape): reads the
   # state files and POSTs converged/staged as success, quarantined as failure — the state that
