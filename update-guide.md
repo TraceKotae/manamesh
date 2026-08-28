@@ -116,7 +116,9 @@ self-update waits a dark forge out for 6 min — then the vendor input joins the
 [[pi-vendor-input-on-press]]). **Since 2026-08-28 that last step is in: the three Pi 5s
 track the vendor's `main` and the press moves `nixos-raspberrypi` with the estate nixpkgs
 (session 7 on wallpi proved the move — the first Pi 5 kernel-path delta, substituted from
-the vendor cachix, booted through tryboot and committed in 37 s; session 8 wired the press).
+the vendor cachix, booted through tryboot and committed in 37 s; session 8 wired the press, and
+the press of 2026-08-28 12:53Z moved it on forgepi and buildpi: round 2 green with all four Pis
+`committed`, the three Pi 5s booted on the vendor `main` kernel through tryboot).
 The resolve HOLDS a vendor move by name when the vendor's own nixpkgs sits on another
 NixOS release than the estate's (ADR-0078 §Amendment 2026-08-28 — ADR-0074's rule with a
 tooth); the kernel *version* moves when nvmd bumps it on `main`. watchpi's mainline kernel

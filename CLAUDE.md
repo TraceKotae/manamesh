@@ -392,6 +392,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   present — a false negative that would have reboot-laned a landing needing no reboot.
   `systemctl show <unit> -p ExecStart --value` names the file the daemon actually parses.
   The trap is worst exactly when the answer decides a blast-radius question.
+- **`journalctl --since` reads the BOX's timezone, and msa2 runs CEST while the Pis run UTC.**
+  A UTC stamp passed bare to msa2's journalctl lands two hours early and returns nothing —
+  five empty reads in a row on 2026-08-28 looked like "nothing failed" until `TZ=UTC` in
+  front of the command found the failed unit at once. Prefix `TZ=UTC` on every remote
+  journal read, and treat an empty journal window as unread until one line proves the
+  window itself.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
 - **A flake reads the git INDEX, not the worktree — and a gate piped into `tail` cannot
