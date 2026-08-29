@@ -367,6 +367,20 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   file's Log (state, verified facts, exact next step), finish the smallest shippable unit,
   and prefer a fresh session over pushing on. Before a compaction, put the same handover
   in a scratchpad note and re-read it after.
+- **A CURRENT count belongs in a command, not in prose — write how to count, not the
+  number.** A tally is stale the day after it is written and nothing reds when it drifts:
+  [[estate-nix-native]]'s Briefing said "twenty remain" while counting two services the
+  previous session had already resolved, and the number read as authoritative because it was
+  marked `[M]`. Measuring it once does not keep it true. Replace the tally with the grep that
+  produces it, paste that day's output beside it as a *self-check that the reader ran it
+  right* — never as the answer — and **run the command verbatim out of the rendered file
+  before shipping it**, because an escaped-for-the-heredoc grep that no longer copy-pastes is
+  a worse lie than the number. Two corollaries, both measured 2026-08-29: grep the field you
+  mean (`^\s*image:.*@sha256:`, not a bare `@sha256:` — a COMMENT discussing a pin counted
+  tts as unmigrated), and say what the count does NOT mean (image-shape complete is not
+  at-final-shape; three pods were store-fed with a lane-1 session still ahead of them).
+  A PROJECTION is different and safe to write down — an end state derived from decisions
+  cannot drift the way a tally of today does.
 - **A handover marks HOW each fact was established — read, measured, or inferred.**
   Line-number anchors tend to hold while behavioural claims tend to be wrong, and the
   next session's re-checking instinct is exactly backwards; marking the inferred ones as
