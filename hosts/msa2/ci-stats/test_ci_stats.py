@@ -282,6 +282,17 @@ class TestRecent(unittest.TestCase):
         "no laps", never a fabricated empty list from a judgment that never ran."""
         self.assertNotIn("recent", cs.parse_pipelines([pl(9, "success")]))
 
+    def test_manual_is_blocked_not_failed_and_never_ships(self):
+        """⭐ A pipeline whose remaining jobs are manual sits in `manual` — blocked on a
+        human, not finished. The wall paints any non-green lap "failed" (app.js's done
+        laps), so shipping it draws a red lap for a diagnostics door someone opened and
+        did not fully play (measured 2026-08-30: claude:gate's pipelines on the mirror,
+        the gate itself green). `last` may still say manual — the wall's own rule
+        tolerates that — but `recent` must not carry it."""
+        got = cs.parse_pipelines([pl(8, "manual", ref="main", source="api")], NOW)
+        self.assertEqual(got["recent"], [])
+        self.assertEqual(got["last"]["status"], "manual")
+
     def test_canceled_one_l_never_ships(self):
         """parse_gate's spelling lesson holds here too: GitLab spells it `canceled`,
         and a human changing their mind is not news for the wall."""

@@ -290,7 +290,11 @@ def parse_pipelines(payload: list, now: int | None = None,
     collect site's clock); to a reader, an absent key is simply "no laps". Judgments,
     parse_gate's precedents re-applied:
 
-    * `canceled`/`skipped` never ship — a human changing their mind is not news.
+    * `canceled`/`skipped`/`manual` never ship — a human changing their mind, or not
+      having acted yet, is not news. ⭐ `manual` is a pipeline BLOCKED on an unplayed
+      manual job (a diagnostics door someone opened, e.g. `claude:gate`), and the wall
+      paints every non-green lap as "failed": measured 2026-08-30, two such pipelines on
+      the mirror drew red laps under the nixci label for a session that had passed.
     * only the NEWEST finished row per ref ships — two greens on one ref are one fact
       (the page is newest-first, so "newer" == already walked).
     * a NON-green row is additionally buried by a newer pipeline of ANY status on its
@@ -317,7 +321,7 @@ def parse_pipelines(payload: list, now: int | None = None,
         at = _epoch(p.get("updated_at") or p.get("created_at"))
         if (now is not None and at is not None and now - at <= RECENT_WINDOW_S
                 and len(recent) < RECENT_CAP
-                and status not in ("canceled", "skipped")
+                and status not in ("canceled", "skipped", "manual")
                 and ref != exclude_ref
                 and ref not in seen_done
                 and not (status != "success" and ref in seen_any)):

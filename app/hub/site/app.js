@@ -1618,7 +1618,12 @@ function forgeModel(d, mem) {
       if (now - mem.done[r.id] > DONE_LAP_S) continue;
       const ok = r.status === "success";
       const names = mem.pipes[r.id] ?? [];
-      strips.push({ key: `p${r.id}`, host: "nixci", label: `${p.project} · ${refPretty(r)}`,
+      // The lap's host is where that project's runner RUNS: the forge's gate on nixci,
+      // the mirror's and edgewalk's lanes on msa2 (app/gitlab-runner). A blanket
+      // "nixci" here had the mirror's diagnostics pipelines read as nixci reds
+      // (Daniel's sighting, 2026-08-30).
+      strips.push({ key: `p${r.id}`, host: p.project === "forge" ? "nixci" : "msa2",
+        label: `${p.project} · ${refPretty(r)}`,
         cls: ok ? "done" : "bad",
         cells: ok
           ? (names.length ? names : ["done"]).map((n) => (typeof n === "string"
