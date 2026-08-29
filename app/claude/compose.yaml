@@ -1,10 +1,13 @@
 # app/claude — Claude-as-a-service pod (Phase 8 item 2 / P0): NetBird sidecar +
 # the claude-api FastAPI queue sharing one netns (ADR-0003/0016).
 #
-# S2S with a twist: NO inbound mesh policy exists (scar_claude is identity-only)
-# because the consumers are sidecar-less GitLab CI jobs on the LOCAL manamesh-ci
-# docker network — the sidecar joins it with the alias `claude` (the #22 trick,
-# exactly how jobs already reach registry.manamesh.org on the gitlab sidecar).
+# S2S with a twist: the CONSUMERS are sidecar-less GitLab CI jobs on the LOCAL
+# manamesh-ci docker network — the sidecar joins it with the alias `claude` (the
+# #22 trick, exactly how jobs already reach registry.manamesh.org on the gitlab
+# sidecar), so there is no srv_acc_claude for them. scar_claude is NO LONGER
+# identity-only though: srv_acc_monitor_claude_tcp (netbird/policies.tf) lets
+# Gatus probe :8200 over the mesh — the estate's only mesh path in, and proof
+# that one works (netbird/groups.tf:660 is the current statement).
 # Anthropic API traffic is plain egress. Future MESH consumers get a
 # srv_acc_claude policy when they exist (netbird/setup-keys.tf comment).
 #

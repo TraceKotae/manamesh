@@ -380,9 +380,12 @@ resource "netbird_setup_key" "craig" {
 }
 
 # claude — Phase 8 item 2. The Claude AI-service pod (whisper's S2S class, with a twist):
-# scar_claude is identity-only — NO inbound mesh policy targets it and it consumes nothing
+# scar_claude has no CONSUMER policy (srv_acc_claude) and consumes nothing itself
 # over the mesh (Anthropic API is plain egress through the sidecar netns, like craig's
-# Discord traffic). Its consumers are sidecar-less GitLab CI jobs reaching the sidecar's
+# Discord traffic). It is NOT identity-only, though: srv_acc_monitor_claude_tcp
+# (policies.tf) lets Gatus probe :8200 — the estate's only mesh path in, and proof that
+# one works. groups.tf:660 is the current statement of this group's reachability.
+# Its consumers are sidecar-less GitLab CI jobs reaching the sidecar's
 # `claude` alias on the LOCAL manamesh-ci docker network, so no policy can ever grant that
 # path — the network join in app/claude/compose.yaml does. Future mesh consumers get a
 # srv_acc_claude group+policy when they exist. Persistent peer; identity survives pod

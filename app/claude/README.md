@@ -13,7 +13,7 @@ ever holds a credential.
 | `POST /v1/generate` | `{prompt, model?, effort?, timeout?}` → long-poll → `{text, model, duration_s, session_id, usage}`. `model` accepts `opus`/`sonnet` aliases or canonical ids. |
 | `GET /health` | `{status, busy, queue_depth, window, selftest}` — answers during a running generation. `selftest` carries `{status, checked_at, age_s, …}`; see the selftest table below. |
 | `GET /v1/models` | the allowlist with permitted efforts. |
-| Reach | `http://claude:8200` from any CI job (`manamesh-ci` alias — the #22 trick); from msa2 via the sidecar's bridge IP. No mesh policy exists (scar_claude is identity-only) until a real mesh consumer appears. |
+| Reach | `http://claude:8200` from any CI job (`manamesh-ci` alias — the #22 trick); from msa2 via the sidecar's bridge IP. No *consumer* mesh policy exists (srv_acc_claude) until a real mesh consumer appears — but scar_claude is NOT identity-only: `srv_acc_monitor_claude_tcp` lets Gatus probe :8200 over the mesh. |
 
 **Errors:** `400` policy violation (below floor / unknown model / empty
 prompt), `499` client gone while queued, `502` CLI failure, `503` usage window
