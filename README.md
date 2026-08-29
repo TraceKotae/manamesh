@@ -108,6 +108,6 @@ The devShell also brings `age` / `ssh-to-age` / `jq`; system-level `pcscd` must 
 
 - **[`docs/adr/`](docs/adr/)** — the decisions and their rationale ([index](docs/adr/README.md)).
 - **[`implementation-checklist.md`](implementation-checklist.md)** — the phased build plan and gates.
-- **[`new-service-onboarding.md`](new-service-onboarding.md)** — adding a service pod; **[`service-offboarding.md`](service-offboarding.md)** — fully retiring one; **[`new-user-onboarding.md`](new-user-onboarding.md)** — enrolling a friend's devices.
+- **[`new-service-onboarding.md`](new-service-onboarding.md)** — adding a service, in either ADR-0080 lane; **[`service-offboarding.md`](service-offboarding.md)** — fully retiring one; **[`new-user-onboarding.md`](new-user-onboarding.md)** — enrolling a friend's devices.
 - **[`docs/README.md`](docs/README.md)** — the documentation map: where any doc lives, how docs are written, and the index of the central shelf (runbooks, plans, reference).
 - **`update-guide.md`** — the update mechanism: **the press**, live since 2026-08-18 (ADR-0073 retired the old machinery the same day). Services not yet on recipes still take manual pin MRs (docs/tasks/estate-nix-native.md tracks the migration).
