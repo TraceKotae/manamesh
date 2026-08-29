@@ -470,13 +470,24 @@
     ];
   };
 
-  # dnd-worker — Phase 7's drop-folder watcher pod, retired at Phase 8 P3.4 and
-  # fully tidied at P5 (ADR-0027): the recording pipeline supersedes it; the
-  # IMAGE lives on as the pipeline tool (app/dnd-worker, ci/recording-pipeline.yml).
-  # The spent setup key stays in app/dnd-worker/secrets.yaml (history); the mesh
-  # identity (scar_dnd_worker / srv_acc_whisper / the peer) is deliberate future
-  # netbird surgery. /var/lib/dnd-worker (Phase-7 gate artifacts) is unmanaged
-  # now — delete by hand when sentimental value runs out.
+  # dnd-worker — Phase 7's drop-folder watcher pod, retired at Phase 8 P3.4 and fully
+  # tidied at P5 (ADR-0027): the recording pipeline supersedes it. THE POD IS GONE; the
+  # IMAGE is very much alive as the pipeline's tool (app/dnd-worker + its Dockerfile and
+  # CI lane, consumed by ci/recording-{pipeline,transcribe,meetings}.yml). Do not read
+  # "retired" as "unused" — app/dnd-worker is load-bearing, it just runs in CI, not here.
+  #
+  # ⚠ CORRECTED 2026-08-29: this block used to say the mesh identity was "deliberate
+  # future netbird surgery". That surgery ALREADY HAPPENED — the setup key and the peer
+  # were retired together on 2026-06-12 (netbird/setup-keys.tf, ADR-0027), and
+  # srv_acc_whisper was re-taken by obsidianai on 2026-06-13 (netbird/groups.tf). Verified
+  # against the live mesh: no peer, no DNS. The comment had been describing done work as
+  # pending for two and a half months.
+  #
+  # The pod's last artifact, app/dnd-worker/compose.yaml, was deleted 2026-08-29 — it
+  # described a pod with no unit, nothing read it, and it was the estate's last literal
+  # netbird sidecar pin ([[netbird-sidecar-drv]]). The spent setup key still sits in
+  # app/dnd-worker/secrets.yaml as history. /var/lib/dnd-worker (Phase-7 gate artifacts,
+  # untouched since 2026-06-11) is unmanaged — delete by hand when sentiment runs out.
 
   # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked
   # image, + the universal exporter archiving every recording onto /tank/recordings

@@ -3,10 +3,12 @@
 # Included by the ROOT .gitlab-ci.yml of the monorepo mirror (ADR-0025); both
 # jobs gate on app/dnd-worker/** changes.
 #
-# Tag = short commit SHA (deterministic + traceable, never :latest). The pinned digests
-# (ci/recording-pipeline.yml + app/dnd-worker/compose.yaml) stay pinned; bumps are manual
-# until the one-press update job lands (ADR-0073; pin-bot/Renovate/train retired
-# 2026-08-18 — docs/tasks/estate-nix-native.md).
+# Tag = short commit SHA (deterministic + traceable, never :latest). The pinned digest
+# lives in the CI templates that consume this image — ci/recording-pipeline.yml,
+# ci/recording-transcribe.yml, ci/recording-meetings.yml — and bumps are manual until the
+# one-press update job lands (ADR-0073; pin-bot/Renovate/train retired 2026-08-18 —
+# docs/tasks/estate-nix-native.md). The fourth pin site, app/dnd-worker/compose.yaml, was
+# deleted 2026-08-29: it was the retired watcher pod's file and nothing ran it.
 
 # ---- Stage 1: blocking quality gate -----------------------------------------
 # test_transcribe.py is the compatibility ORACLE: the collapse/correction/

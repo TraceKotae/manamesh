@@ -13,11 +13,13 @@ remain here; `transcribe` makes the transcript and `land-enqueue` lands it +
 drops a job-file the portal consumes (see `ci/recording-transcribe.yml` for the
 player `-recordings` repos and `ci/recording-meetings.yml` for meeting-minutes).
 
-It is also still the Phase-7 drop-folder **watcher pod** (`python -m app.main`,
-the image CMD) — the pipeline supersedes it.
+The image CMD is still the Phase-7 drop-folder watcher (`python -m app.main`), but
+**that pod is retired** — it has no unit, no container and no mesh peer (the peer and its
+setup key went together on 2026-06-12, ADR-0027), and its `compose.yaml` was deleted on
+2026-08-29. Nothing runs the watcher; the CLI stages above are what this image is for.
 Image is pipeline-built (pytest gate → rootless BuildKit →
-`registry.manamesh.org/manamesh/manamesh/dnd-worker:<short-sha>`); the digest
-is pinned in the CI templates (stages) and `compose.yaml` (watcher).
+`registry.manamesh.org/manamesh/manamesh/dnd-worker:<short-sha>`); the digest is pinned in
+the three CI templates that consume it, and nowhere else.
 
 ## The stage contract (the repo is the checkpoint store)
 

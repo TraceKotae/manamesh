@@ -10,11 +10,10 @@
 # pod compose files: main images only. The netbird sidecar pin LEFT this list on
 # 2026-08-28 ([[netbird-sidecar-drv]]) — all 24 pods now read one shared pullImage drv
 # (modules/netbird-sidecar-image.nix), which is why five files came off below. The one
-# exception is app/dnd-worker/compose.yaml: a retired pod with no unit, so no
-# ${NETBIRD_IMAGE} to interpolate — it keeps its literal pin and its line here.
+# last holdout, app/dnd-worker/compose.yaml, was DELETED 2026-08-29 — a retired pod's
+# file that nothing read — so no compose file in this repo carries a netbird pin at all.
 app/claude/compose.yaml
 app/craig/compose.yaml
-app/dnd-worker/compose.yaml
 app/exit/compose.yaml
 app/factorio/compose.yaml
 app/foundryvtt/compose.yaml
