@@ -74,7 +74,7 @@ services:
   # Reruns on every pod up; synapse gates on it COMPLETING, so a bad render fails the
   # `up` loudly and the deploy loop rolls back (the app/livekit render precedent).
   config-render:
-    image: alpine:3.24@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+    image: ${BUSYBOX_IMAGE:?store-loaded image (modules/busybox-image.nix -> services.nix images)}
     container_name: matrix-config-render
     restart: "no"                        # one-shot
     environment:
@@ -105,7 +105,7 @@ services:
   # REFUSES non-C collation, hence the explicit initdb args (first boot only; the
   # cluster keeps them). pg18 mounts the PARENT dir (the nextcloud #1259 lesson).
   db:
-    image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
+    image: ${POSTGRES_ALPINE_IMAGE:?store-loaded image (modules/postgres-alpine-image.nix -> services.nix images)}
     container_name: matrix-db
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
@@ -132,7 +132,7 @@ services:
   # bridge gates on it COMPLETING (a failure fails `up` loudly -> rollback).
   # Same image as db so the client always version-matches the server.
   whatsapp-db-init:
-    image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
+    image: ${POSTGRES_ALPINE_IMAGE:?store-loaded image (modules/postgres-alpine-image.nix -> services.nix images)}
     container_name: matrix-whatsapp-db-init
     network_mode: "service:sidecar"
     restart: "no"                        # one-shot
@@ -249,7 +249,7 @@ services:
   # JSON. The admin API (/_synapse/admin) is deliberately NOT routed — it stays
   # loopback-only for the matrix-users unit (docker exec).
   nginx:
-    image: nginx:alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752
+    image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
     container_name: matrix-nginx
     network_mode: "service:sidecar"
     depends_on:

@@ -12,14 +12,15 @@
 # (modules/netbird-sidecar-image.nix), which is why five files came off below. The one
 # last holdout, app/dnd-worker/compose.yaml, was DELETED 2026-08-29 — a retired pod's
 # file that nothing read — so no compose file in this repo carries a netbird pin at all.
+# 2026-08-29, the VENDOR-IMAGE SWEEP ([[nginx-alpine-drv]]): nginx, postgres, redis and
+# the config-render toolbox became shared recipes too, so four more files came off below
+# (games, hello, hub, status) — they carried NO other digest and are now digest-free.
+# The rest keep their line: they still pin their own application image.
 app/claude/compose.yaml
 app/craig/compose.yaml
 app/exit/compose.yaml
 app/factorio/compose.yaml
 app/foundryvtt/compose.yaml
-app/games/compose.yaml
-app/hello/compose.yaml
-app/hub/compose.yaml
 app/jellyfin/compose.yaml
 app/kestra/compose.yaml
 app/livekit/compose.yaml
@@ -28,7 +29,6 @@ app/minecraft/compose.yaml
 app/nextcloud/compose.yaml
 app/ntfy/compose.yaml
 app/obsidianai/compose.yaml
-app/status/compose.yaml
 app/vaultwarden/compose.yaml
 app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.

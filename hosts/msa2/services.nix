@@ -37,6 +37,7 @@
     enable = true; # ON — intentional mesh/TLS canary + the standard-pattern reference
     dir = ../../app/hello;
     netbird.keyFile = config.sops.templates."hello-nb.env".path;
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   # meshcanary — the mesh BROKERING canary (ADR-0072): a scratch sidecar-only pod whose one
@@ -421,6 +422,11 @@
     dir = ../../app/nextcloud;
     netbird.keyFile = config.sops.templates."nextcloud-nb.env".path;
     environmentFiles = [ config.sops.templates."nextcloud-app.env".path ];
+    images = [
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/redis-alpine-image.nix { inherit pkgs; })
+    ];
   };
   # Custom image since ADR-0036 (ffmpeg for video previews): the pod now pulls from
   # registry.manamesh.org, so — like every other pipeline-built pod — it needs the
@@ -541,6 +547,11 @@
     enable = true;
     dir = ../../app/craig;
     netbird.keyFile = config.sops.templates."craig-pod.env".path;
+    images = [
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/postgres-image.nix { inherit pkgs; })
+      (import ../../modules/redis-image.nix { inherit pkgs; })
+    ];
   };
 
   # Deploy-token scoping for the two pipeline-built images (craig, craig-export).
@@ -690,6 +701,10 @@
     dir = ../../app/livekit;
     netbird.keyFile = config.sops.templates."livekit-nb.env".path;
     environmentFiles = [ config.sops.templates."livekit-app.env".path ];
+    images = [
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/busybox-image.nix { inherit pkgs; })
+    ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
@@ -765,6 +780,7 @@
       environment.INSTANCE = "avernus";
       environment.FOUNDRY_WORLD = "descent-into-avernus";
     };
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   # Smoke-start (ADR-0052): autoStart=false means activation never proves a changed
@@ -863,6 +879,11 @@
     dir = ../../app/matrix;
     netbird.keyFile = config.sops.templates."matrix-nb.env".path;
     environmentFiles = [ config.sops.templates."matrix-app.env".path ];
+    images = [
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/busybox-image.nix { inherit pkgs; })
+    ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
@@ -891,6 +912,7 @@
     enable = true;
     dir = ../../app/ntfy;
     netbird.keyFile = config.sops.templates."ntfy-nb.env".path;
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
@@ -925,6 +947,7 @@
     dir = ../../app/vaultwarden;
     netbird.keyFile = config.sops.templates."vaultwarden-nb.env".path;
     environmentFiles = [ config.sops.templates."vaultwarden-app.env".path ];
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
@@ -956,6 +979,7 @@
     enable = true;
     dir = ../../app/jellyfin;
     netbird.keyFile = config.sops.templates."jellyfin-nb.env".path;
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
@@ -986,6 +1010,7 @@
     enable = true;
     dir = ../../app/ytqueue;
     netbird.keyFile = config.sops.templates."ytqueue-nb.env".path;
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
@@ -1221,6 +1246,10 @@
     dir = ../../app/kestra;
     netbird.keyFile = config.sops.templates."kestra-nb.env".path;
     environmentFiles = [ config.sops.templates."kestra-app.env".path ];
+    images = [
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
+    ];
   };
 
   # The exec sandbox's dedicated identity (cycle 2b): a system user that owns NOTHING else on msa2, so a
@@ -1376,6 +1405,7 @@
     enable = true;
     dir = ../../app/status;
     netbird.keyFile = config.sops.templates."status-nb.env".path;
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   systemd.paths.status-cert-reload = {
@@ -1473,6 +1503,7 @@
       "${pkgs.writeText "games-pack.env"
         "MC_PACK_DIR=${../../app/minecraft/pack}"}"
     ];
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern. Kept unconditional
@@ -1514,6 +1545,7 @@
     dir = ../../app/hub;
     netbird.keyFile = config.sops.templates."hub-nb.env".path;
     environmentFiles = [ config.sops.templates."hub-app.env".path ];
+    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
   };
 
   systemd.paths.hub-cert-reload = {

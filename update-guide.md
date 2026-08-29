@@ -290,35 +290,46 @@ list.
       an amendment was needed at all: ADR-0075's picker licence today covers only
       PATH-RULED services, and netbird has no path rules.
       *Check:* bump one file, or land the press picker that proposes it.
-- [ ] **`nginx:alpine`** — the TLS edge, **14** copies in `app/*/compose.yaml` (15 until
-      vault's lane-1 migration, 2026-08-23), last touched
-      2026-07-20. Behind: tag re-pushed 2026-08-20, our digest is **not** the current one.
-      A floating tag frozen by digest carries no version number, so "behind" is invisible
-      without resolving the tag. The sidecar sweep above did **not** take nginx with it
-      (deliberately — one mechanism per MR), but it left the mold proven and one drv away:
-      the identical shape gives `NGINX_IMAGE` to all 14. **DECIDED 2026-08-29 (Daniel): the
-      shared drv, not a hand bump** — [[nginx-alpine-drv]], scheduled as session 3 of
-      [[estate-nix-native]]. `[M]` **7 of the 14 seats are permanent** (craig, foundryvtt,
-      hello, kestra, livekit, nextcloud, ytqueue); the other 7 die with their service's lane-1
-      migration. The version does **not** move in that MR — mechanism first, bump after, per
-      the gitlab/kokoro/sidecar precedent — so this box stays OPEN until something has actually
-      moved the digest. *Check:* the recipe holds the pin, then re-resolve the tag and bump the
-      one file.
+- [ ] **`nginx:alpine`** — the TLS edge. **The 14-file edit is GONE as of 2026-08-29**
+      ([[nginx-alpine-drv]], the vendor-image sweep): one shared `pullImage` recipe,
+      `modules/nginx-alpine-image.nix`, named in the `images = [ … ]` of all 14 pods, so a
+      fleet bump is **one file**. Unlike the sidecar it is NOT appended to every pod — 14
+      seats, not 24 — so each is an explicit `images` line. `[M]` **7 of the 14 seats are
+      permanent** (craig, foundryvtt, hello, kestra, livekit, nextcloud, ytqueue); the
+      other 7 die with their service's lane-1 migration.
+      **The box stays OPEN, and the distinction is the point of this list**: the shape
+      changed, the *coverage* did not. The version deliberately did **not** move in the
+      migration MR (the gitlab/kokoro/sidecar precedent), so the estate still runs the
+      2026-07-20 digest. What the sweep DID buy here is that "behind" is now legible at
+      all: `[M] 2026-08-29` the running version is **nginx 1.31.3** (measured off hello,
+      status and hub — all three agreed), and it is in the recipe's `finalImageTag`, where
+      before a floating tag frozen by digest carried no version number whatsoever. Behind:
+      tag re-pushed 2026-08-20, our digest is **not** the current one.
+      *Check:* re-resolve the tag and bump the one file.
 
 ### 2 · Shared datastores — 2 boxes
 
-- [ ] **postgres** — `postgres:18-alpine` (matrix ×2, kestra, nextcloud) and `postgres:18`
-      (craig), both last touched 2026-08-16. Behind: **current** — our digests *are* the
-      live tags, which is residue of Renovate's last digest refresh, not a mechanism.
-      *Check:* confirm still current; note that a **major** is a dump/restore migration
-      either way — the reusable runbook is
-      [`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §8.
-- [ ] **redis** — `redis:8-alpine` (nextcloud, 2026-08-02) and `redis:8` (craig,
-      2026-08-07). Behind: tag moved 2026-08-20 on both. Both instances are ephemeral
-      (`docs/runbook-backups.md`), so a bump is a container recreate. *Check:* re-resolve
-      and bump.
+- [ ] **postgres** — **store-fed as of 2026-08-29** (the vendor-image sweep):
+      `modules/postgres-alpine-image.nix` (4 seats — matrix ×2, kestra, nextcloud) and
+      `modules/postgres-image.nix` (1 seat — craig). `[M] 2026-08-29` **both are 18.6** —
+      the same upstream release on two libcs (musl / glibc). Behind: **current**.
+      ⚠ **The two recipes must not be merged**, and that is now a recorded constraint
+      rather than an accident: a PGDATA initialised under one libc has silently wrong
+      collation-dependent indexes if served by the other, so converging craig is a
+      dump/restore ([`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §8),
+      never an image swap. A **major** is that same runbook either way.
+      *Check:* confirm still current; bump each recipe on its own.
+- [ ] **redis** — **store-fed as of 2026-08-29**: `modules/redis-alpine-image.nix`
+      (nextcloud) and `modules/redis-image.nix` (craig). `[M] 2026-08-29` **both are
+      8.10.0** — same version, split only by libc, and craig's own compose comment records
+      that estate-consistency was the intent. Behind: tag moved 2026-08-20 on both.
+      ⭐ **Unlike postgres, this split SHOULD close**: both instances are ephemeral
+      (`docs/runbook-backups.md`), so pointing craig at the alpine recipe and deleting
+      `modules/redis-image.nix` loses nothing. Held out of the migration MR only because it
+      is a base change and that MR's discipline was byte-identical digests.
+      *Check:* converge the pair, then re-resolve and bump the survivor.
 
-### 3 · Vendor application images — 15 boxes
+### 3 · Vendor application images — 16 boxes
 
 One per service image. Every unticked box means **nothing moves this**; "behind" is the
 2026-08-23 snapshot.
@@ -369,6 +380,17 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
 - [ ] **factorio** — `factoriotools/factorio:stable-2.0.77` — current. Unlike minecraft,
       factorio *wants* prompt stable-channel bumps (Steam moves friends' clients externally),
       so this box is a real one — it just happens to be green today.
+
+- [x] **config-render toolbox** — **SETTLED 2026-08-29, and it needs no bump mechanism
+      ever.** `app/livekit` and `app/matrix` each ran an `alpine:3.24` container whose
+      entire job was `command: ["sh", "/render.sh"]`. Both are now the store-BUILT
+      `modules/busybox-image.nix`, so their version is nixpkgs' at the flake.lock rev and
+      **moves on every press** with the package set — the only image in this whole list
+      that does. `[M]` the swap was busybox 1.37.0 → busybox 1.37.0 (alpine's core
+      userspace IS busybox at the same version this flake pins), so it changed the build,
+      not the userspace. ⚠ **Recorded because it is the gap this list had**: these two
+      seats appeared in NO box before today — an image the estate ran and nothing tracked.
+      When adding a service, box its toolbox members too, not only its application.
 
 ### 4 · Our own images — the layers under our code — 8 boxes
 

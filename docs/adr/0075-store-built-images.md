@@ -156,6 +156,44 @@ Rejected, with their reasons, so a later session does not silently re-open them:
   weeks: a loud problem that stops the estate, where derivation self-heals. Enforcement is
   the right instinct and the wrong lever here.
 
+## Amendment (2026-08-29): the vendor-image sweep — four fleet pins, and the toolbox rule
+
+[[nginx-alpine-drv]] applied this ADR to every image the estate ran in more than one
+place. `nginx:alpine` (14 seats), `postgres` (5 seats, two variants), `redis` (2 seats,
+two variants) became `pullImage` recipes under `modules/`; the two `alpine:3.24`
+config-render seats became a **store-BUILT** busybox image. Nothing about the decision
+above changed — this is it being spent — but three things are worth recording, because
+the remaining [[estate-nix-native]] sessions will each meet at least one of them.
+
+**A toolbox seat takes the store-BUILT half, not `pullImage`.** Ask what the container
+actually runs. `app/livekit` and `app/matrix` each ran a vendor image whose entire job was
+`command: ["sh", "/render.sh"]` against a script mounted from the pod's own `config/` — no
+application, no port, no state. Both scripts had already written the constraint into their
+own headers ("busybox ip/awk/sed only"). Measured 2026-08-29: alpine's core userspace IS
+busybox 1.37.0, the same version this flake pins, with `sh`/`awk`/`sed`/`ip` all resolving
+to `/bin/busybox` — so the swap was busybox-for-busybox, and it bought the one property no
+`pullImage` recipe has: **the version moves on every press with the package set, needing no
+bump mechanism at all**. Where a seat is genuinely just a shell, `streamLayeredImage` is
+not the harder option, it is the finished one.
+
+**Two recipes for one image can be load-bearing.** `modules/postgres-image.nix` and
+`modules/postgres-alpine-image.nix` carry the SAME upstream release (18.6, measured) and
+must not be merged: glibc and musl order text differently, so a PGDATA initialised under
+one libc has silently wrong collation-dependent indexes when served by the other. craig's
+cluster is glibc, the other four seats are musl. The convergence is a dump/restore
+(`app/craig/update-mechanism.md` §8), never an image swap. By contrast the redis pair
+(also same version, also split by libc) is ephemeral on both sides and *should* converge —
+recorded in those recipes' headers so the difference is not re-derived.
+
+**The sweep's discipline: the version does not move.** Every digest landed byte-identical
+to the one its compose file already carried, so any behaviour change at cutover was a
+migration bug and never a version surprise (the gitlab/kokoro/sidecar precedent). Reading
+the pins is now one file each; *moving* them is the deliberate MR that follows.
+
+⚠ This supersedes the Consequences line below that scopes [[docker-retention-90d]] to
+"the unmigrated residue and the sidecar images": nginx, postgres, redis and the
+config-render toolbox are store-fed too as of this sweep, so the residue is smaller again.
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration
