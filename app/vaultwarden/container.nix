@@ -299,34 +299,21 @@
     '';
   };
 
-  # ONE-TIME migration shim — seeds the container's netbird identity from the pod's
-  # `manamesh-vaultwarden_nb-state` docker volume, the dndlog/vault/claude-usage procedure
-  # verbatim. Removed with the task's close, once the journal line proves it ran; the
-  # identity's live home is then
+  # The one-time migration shim (seeded config.json from the pod volume's default.json —
+  # the dndlog/vault/claude-usage procedure, verbatim) did its job on 2026-08-29 22:28:14
+  # CEST — journal: "seeded netbird identity from manamesh-vaultwarden_nb-state" — and is
+  # removed with the task's close. The identity's live home is
   # /var/lib/nixos-containers/vaultwarden/var/lib/netbird-vaultwarden/config.json.
-  # Keeping the peer means the mesh IP, the DNS record, the ACL and the Gatus row are all
-  # untouched by this migration.
-  systemd.services.vaultwarden-nb-migrate = {
-    description = "One-time: seed vaultwarden's netbird identity from the pod volume";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@vaultwarden.service" ];
-    serviceConfig.Type = "oneshot";
-    serviceConfig.RemainAfterExit = true;
-    script = ''
-      set -uo pipefail
-      dest=/var/lib/nixos-containers/vaultwarden/var/lib/netbird-vaultwarden
-      src=/var/lib/docker/volumes/manamesh-vaultwarden_nb-state/_data
-      if [ -e "$dest/config.json" ]; then
-        echo "netbird identity already present — nothing to seed"
-        exit 0
-      fi
-      if [ ! -e "$src/default.json" ]; then
-        echo "pod volume $src/default.json absent — nothing to seed (fresh enrolment path)"
-        exit 0
-      fi
-      install -d -m 0700 "$dest"
-      install -m 0600 "$src/default.json" "$dest/config.json"
-      echo "seeded netbird identity from manamesh-vaultwarden_nb-state"
-    '';
-  };
+  #
+  # The pod's `manamesh-vaultwarden_nb-state` docker volume is GONE too (Daniel's call,
+  # 2026-08-29). Proven in that order, per the credential-move rule: `cmp` reported the
+  # volume's default.json BYTE-IDENTICAL to the container's config.json (2018 bytes) and
+  # no container had it mounted, then after the delete a full
+  # `systemctl restart container@vaultwarden` brought wt0 back at the SAME
+  # 100.94.242.103 with no fallback copy in existence, all three inner units active and
+  # /alive answering.
+  #
+  # If this dir is ever lost, the fallback is a fresh enrolment (taint the one-off key in
+  # netbird/setup-keys.tf, apply, hand the container the new key once); the A-record
+  # follows the new peer via tofu, and the Gatus row keys on the NAME, so it follows too.
 }

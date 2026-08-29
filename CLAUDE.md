@@ -151,6 +151,24 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   confirm with `ActiveEnterTimestamp` (empty = never ran this boot) rather than the log's
   tone. Same family as "a unit is active is not the work is happening" — the observable is
   real, it is just about a different run.
+- **A bind mount is a NUMBER and a SNAPSHOT — never a name, never a link.** Both halves
+  bit the same migration, and neither reds. *The number:* uids cross a bind mount as raw
+  integers, so a container user declared `isSystemUser` with no uid — a DYNAMIC allocation
+  — writes the host tree as whatever that number means THERE. Measured 2026-08-29:
+  vaultwarden's container took 997/995, which on msa2 is **`sshd`** / `systemd-coredump`,
+  so the password vault's db and JWT key would have sat inside another service's identity,
+  invisibly, with the next rebuild free to move it again. Pin the uid on BOTH sides (the
+  container's `users.users` and the host's tmpfiles) — the jellyfin/kestra lockstep rule,
+  now also vaultwarden's 1300. *The snapshot:* `mount --bind` resolves its source exactly
+  ONCE, at mount time, so a bind of anything sops manages is a stale-forever read —
+  sops swaps a generation symlink (`/run/secrets -> /run/secrets.d/N`) and the container
+  keeps the old inode with nothing to notice; a custom `sops.templates.<n>.path` is itself
+  a symlink into that dir, so it *dangles* inside. Ask of every bind mount: *what does this
+  number mean on the other side, and what happens when the source is replaced rather than
+  written?* Corollary, measured the same day: **`EnvironmentFile` cannot read a systemd
+  credential** (neither `%d/<id>` nor the literal `/run/credentials/<unit>/<id>`), which is
+  why 0 of nixpkgs' 141 `LoadCredential` modules do it — a secret reaches a container as
+  sops-inside-the-container, and the container is a RECIPIENT like any host (ADR-0009).
 - **A poke's health lives at the CONSUMER, and "nothing there" must be proven once against
   a place known to be full.** A GitLab webhook's own `alert_status` stayed green through
   deliveries ntfy had dropped with 429 (measured 2026-08-16), so a Gatus check on it would
