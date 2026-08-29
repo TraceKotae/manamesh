@@ -78,7 +78,7 @@ let
 
   # 5.2's stop list, baked at EVAL in BOTH service dialects (ADR-0080 rule 4: every
   # enumeration of services speaks `manamesh-pod-*` AND `container@*`) from
-  # config.manamesh.pods + config.containers (the backups.nix podUnitsFor idiom) —
+  # config.manamesh.pods + config.containers (the backups.nix serviceUnitsFor idiom) —
   # never a runtime glob: oneshot+RemainAfterExit units report zero `running` on a
   # healthy msa2 (docs/runbook-reboot-round.md). NixOS writes lane-1 containers as
   # CONCRETE units, `nameValuePair "container@${name}"` (read at the pin,

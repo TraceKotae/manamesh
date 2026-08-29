@@ -28,12 +28,26 @@ gitlab-runner, hello, livekit, obsidianai, vault, whisper.
 
 - **Method:** ADR-0011 graceful **stop → snapshot → start**. The msa2 orchestrator
   (`hosts/msa2/backups.nix`) per service: **pre-flight wait** until `kopia-mesh repository status`
-  succeeds (rides out a transient mesh/WAN blip with the pod still UP; bounded ~4 min, else skip
-  the window) → `trap restart-pod EXIT` → stop the pod →
+  succeeds (rides out a transient mesh/WAN blip with the service still UP; bounded ~4 min, else skip
+  the window) → `trap restart EXIT` → stop the service's unit(s) →
   `kopia-mesh snapshot create` the msa2 source(s) → if the service has nas sources, SSH to
-  the NAS forced-command trigger and **wait** (`--wait`, blocks) → the trap restarts the
-  pod. **The pod ALWAYS comes back, even if a snapshot fails** (the unit then exits nonzero
+  the NAS forced-command trigger and **wait** (`--wait`, blocks) → the trap restarts them.
+  **The service ALWAYS comes back, even if a snapshot fails** (the unit then exits nonzero
   so observability alerts).
+- **Which unit gets stopped — BOTH dialects** (ADR-0080 rule 4, `serviceUnitsFor`): a lane-2
+  service is its `manamesh-pod-<svc>`, a lane-1 service is its `container@<svc>`, and
+  foundryvtt maps over its *enabled* instances. This matters because the wrapper deliberately
+  **tolerates a unit that does not exist** and calls it a cold snapshot — right for an
+  off-mode game pod, and a lie for a lane-1 service, whose container is running while its pod
+  unit is gone: the snapshot would run against a live SQLite, exit 0 and stay green. A
+  build-time assertion refuses any msa2-resident job (one with `msa2Paths`) whose service is
+  neither a declared pod nor a declared container, so the next lane-1 migration fails the
+  gate instead of quietly snapshotting live. Jobs with no `msa2Paths` are resident elsewhere
+  (`forge` snapshots forgepi-side and does its own stop/start) and are exempt.
+  ⚠ If a container's NAME differs from its service name (the 11-char veth limit forced
+  `claude-usage` → `claudeusage`), the **job key must match the container name** — the
+  assertion is what turns that mismatch into a build failure rather than a silent live
+  snapshot.
 - **Schedule:** one staggered `kopia-backup-<svc>.timer` per service (03:05–03:55 UTC; plus
   vaultwarden at **03:42**), concurrent, no completion-tracking BETWEEN services (ADR-0011
   amendment). Armed by `manamesh.backups.enable` (msa2). **No `Persistent`** — a missed night

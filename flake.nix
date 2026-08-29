@@ -76,6 +76,78 @@
         nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
         kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
 
+        # The Kopia wrapper's SERVICE-DIALECT resolution (hosts/msa2/backups.nix,
+        # ADR-0080 rule 4 + ADR-0011). The wrapper tolerates a missing unit and calls it a
+        # "cold snapshot" — correct for an off-mode game pod, and a LIE for a lane-1
+        # service whose container is running while its pod unit no longer exists: it would
+        # snapshot a live SQLite mid-write, exit 0 and keep backups_nightly green.
+        #
+        # Both branches are proven here against the REAL module rather than a copy of its
+        # logic, using extendModules to ask the same host the same question in three
+        # shapes — because the container branch has no live caller yet (vaultwarden is
+        # still a pod), and a branch that has never executed is unshipped code. The third
+        # shape forces the GUARD's sad path, which is the half that actually prevents the
+        # next migration from reintroducing this.
+        backups-service-dialect-test =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            base = self.nixosConfigurations.msa2;
+
+            # msa2 with vaultwarden declared lane 1 — the exact shape MR 2 lands.
+            asContainer = base.extendModules {
+              modules = [{
+                containers.vaultwarden = {
+                  autoStart = true;
+                  config = { ... }: { system.stateVersion = "25.11"; };
+                };
+              }];
+            };
+
+            # msa2 with a job naming a service this host does not run in EITHER dialect.
+            stranded = base.extendModules {
+              modules = [{
+                manamesh.backups.jobs.nosuchservice = {
+                  msa2Paths = [ "/var/lib/nosuchservice" ];
+                  at = "03:59";
+                };
+              }];
+            };
+
+            scriptOf = cfg: svc:
+              pkgs.writeText "kopia-backup-${svc}.sh"
+                cfg.config.systemd.services."kopia-backup-${svc}".script;
+
+            # The guard's verdict, reduced to the one bit the test needs.
+            guardFires = builtins.any
+              (a: !a.assertion && builtins.match ".*nosuchservice.*" a.message != null)
+              stranded.config.assertions;
+          in
+          pkgs.runCommand "backups-service-dialect-test"
+            {
+              env.AS_POD = scriptOf base "vaultwarden";
+              env.AS_CONTAINER = scriptOf asContainer "vaultwarden";
+              env.GUARD_FIRES = if guardFires then "yes" else "no";
+            } ''
+            fail() { echo "FAIL: $*" >&2; exit 1; }
+
+            # 1. lane 2 (today): the pod dialect, unchanged.
+            grep -q 'units="manamesh-pod-vaultwarden\.service"' "$AS_POD" \
+              || fail "a pod service did not resolve to manamesh-pod-<svc>: $(grep -o 'units="[^"]*"' "$AS_POD")"
+
+            # 2. lane 1: the container dialect, and NOT a stale pod unit alongside it.
+            grep -q 'units="container@vaultwarden\.service"' "$AS_CONTAINER" \
+              || fail "a container service did not resolve to container@<svc>: $(grep -o 'units="[^"]*"' "$AS_CONTAINER")"
+            grep -q 'manamesh-pod-vaultwarden\.service' "$AS_CONTAINER" \
+              && fail "a container service still names its retired pod unit — the stop would no-op and the snapshot would run LIVE"
+
+            # 3. the guard's sad path: a stranded job must FAIL the build, not snapshot live.
+            [ "$GUARD_FIRES" = yes ] \
+              || fail "a job naming no declared pod or container did not trip the assertion"
+
+            echo "ok: pod -> manamesh-pod-<svc>, container -> container@<svc>, stranded job -> build failure"
+            touch $out
+          '';
+
         # The container->LAN policy (hosts/msa2/container-egress.nix, ADR-0068). Asserted
         # against the RENDERED unit script rather than the .nix source, and by WALKING
         # the rules for a table of destinations rather than checking that any particular

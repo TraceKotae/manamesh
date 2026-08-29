@@ -2,9 +2,11 @@
 # hosts/msa2/backups.nix — the msa2 Kopia backup ORCHESTRATOR (ADR-0011 Phase 9).
 #
 # Per service (manamesh.backups.jobs), generates one oneshot `kopia-backup-<svc>.service`:
-#   capture ACTIVE state -> trap restore-prior-state EXIT -> stop existing pod(s) ->
+#   capture ACTIVE state -> trap restore-prior-state EXIT -> stop the service's unit(s) ->
 #   snapshot msa2Paths -> (if nasPaths) trigger the nas-resident snapshot over SSH and
-#   WAIT -> trap restarts ONLY the previously-active pod(s).
+#   WAIT -> trap restarts ONLY the previously-active unit(s).
+# "The service's unit(s)" is BOTH dialects (ADR-0080 rule 4): `manamesh-pod-<svc>` for a
+# lane-2 pod, `container@<svc>` for a lane-1 container — see serviceUnitsFor below.
 # The trap guarantees a service that was RUNNING always comes back up, even if a snapshot
 # fails (the unit still exits nonzero so observability sees it) — and a deliberately-stopped
 # manual-start pod (ADR-0045: reaped / off-mode) is NEVER resurrected; an absent unit is a
@@ -30,18 +32,56 @@ let
   forgepiMeshIp = "100.94.239.217"; # forgepi wt0 (enrolled 2026-08-07); re-pin if it re-enrolls
   forgepiKeyPath = config.sops.secrets.forgepi_backup_ssh_key.path;
 
-  # The enabled foundry instance(s) own the running pod(s) to stop; every other service is
-  # the classic single pod. Disabled foundry world = cold tree, snapshotted without a stop.
-  podUnitsFor = svc:
+  # Which systemd unit(s) hold <svc> RUNNING on this box, in BOTH service dialects
+  # (ADR-0080 rule 4): a lane-1 service is one `container@<svc>`, a lane-2 service is
+  # its `manamesh-pod-<svc>`, and foundryvtt maps over its ENABLED instances (a disabled
+  # world is a cold tree, snapshotted without a stop).
+  #
+  # ⭐⭐ WHY THIS HAD TO LEARN THE CONTAINER DIALECT — the tolerance below turns into a
+  # LIE the moment a stateful service goes lane 1. The script deliberately tolerates a
+  # missing unit and calls it a "cold snapshot", which is CORRECT for a tree nothing is
+  # writing (an off-mode game pod, a disabled foundry world). But a lane-1 service has no
+  # `manamesh-pod-<svc>` unit at all while its container is very much running: the job
+  # would take the tolerant branch, snapshot a LIVE WAL-mode SQLite mid-write, leave
+  # rc=0, touch the success stamp, and leave backups_nightly green. Nothing reds, and the
+  # damage is only visible at restore — on the password vault, the worst place to find it.
+  #
+  # The press already spoke both dialects (hosts/msa2/update-press.nix, which credits
+  # "the backups.nix serviceUnitsFor idiom" — it EXTENDED the idiom when it learned
+  # containers, and this side never followed). So the gap was the NIGHTLY timer alone:
+  # every night that is not a press night. Two independent enumerators that must agree is
+  # the shape of the bug; the assertion below is what stops them drifting again, and
+  # flake check `backups-service-dialect-test` proves both branches and the assertion.
+  serviceUnitsFor = svc:
     if svc == "foundryvtt"
     then map (i: "manamesh-pod-foundryvtt-${i}.service")
       (lib.attrNames (lib.filterAttrs (_: i: i.enable)
         (config.manamesh.pods.foundryvtt.instances or { })))
+    else if lib.hasAttr svc config.containers
+    then [ "container@${svc}.service" ]
     else [ "manamesh-pod-${svc}.service" ];
+
+  # An msa2-resident job (one with msa2Paths) must name a service THIS host actually
+  # runs, in one dialect or the other — otherwise `serviceUnitsFor` silently resolves to
+  # a pod unit that does not exist and the tolerant branch calls a live tree cold.
+  # Jobs with no msa2Paths are resident elsewhere (`forge` snapshots forgepi-side, which
+  # does its own stop/start — ADR-0070 §10) and are exempt by construction.
+  #
+  # This is the guard, not the comment above it: jellyfin, ntfy and matrix all hold a job
+  # here AND are lane-1 designated, so without it each of those migrations gets its own
+  # chance to reintroduce the silent live snapshot. A container whose NAME differs from
+  # its service name (the claude-usage/claudeusage split, forced by the 11-char veth
+  # limit) lands here as a build failure rather than as a quiet cold snapshot.
+  strandedJobs = lib.attrNames (lib.filterAttrs
+    (svc: job:
+      job.msa2Paths != [ ]
+      && !(lib.hasAttr svc config.containers)
+      && !(lib.hasAttr svc config.manamesh.pods))
+    jobs);
 
   mkService = svc: job:
     let
-      pods = lib.concatStringsSep " " (podUnitsFor svc);
+      units = lib.concatStringsSep " " (serviceUnitsFor svc);
       msa2Paths = lib.concatStringsSep " " job.msa2Paths;
       nasTrigger = lib.optionalString (job.nasPaths != [ ]) ''
         echo "==> triggering nas-resident snapshot for ${svc}"
@@ -80,7 +120,7 @@ let
       };
       script = ''
         set -uo pipefail
-        pods="${pods}"
+        units="${units}"
 
         # Pre-flight (pod still UP): ride out a transient WAN/mesh blip BEFORE stopping anything.
         # The home WAN drops for ~1-2 min at fixed times (observed daily ~04:00 UTC — the line/ISP,
@@ -106,29 +146,29 @@ let
         # unchanged. A unit that does not EXIST (off-mode removed it; a disabled world) is
         # tolerated: the frozen tree still snapshots, and backups_nightly stays green.
         was_active=""
-        for p in $pods; do
+        for p in $units; do
           if systemctl is-active --quiet "$p" 2>/dev/null; then was_active="$was_active $p"; fi
         done
 
         restart_pods() {
           if [ -n "$was_active" ]; then
-            echo "==> restarting previously-ACTIVE pod unit(s):$was_active"
+            echo "==> restarting previously-ACTIVE service unit(s):$was_active"
             systemctl start $was_active || echo "WARNING: failed to restart$was_active — investigate NOW" >&2
           else
-            echo "==> no pod unit was running before the snapshot — leaving stopped (ADR-0045)"
+            echo "==> no service unit was running before the snapshot — leaving stopped (ADR-0045)"
           fi
         }
         trap restart_pods EXIT
 
         rc=0
-        for p in $pods; do
+        for p in $units; do
           if systemctl cat "$p" >/dev/null 2>&1; then
-            echo "==> stopping pod unit: $p"
+            echo "==> stopping service unit: $p"
             if ! systemctl stop "$p"; then
               echo "ERROR: failed to stop $p — snapshot may be inconsistent" >&2; rc=1
             fi
           else
-            echo "==> pod unit $p does not exist (off-mode / disabled) — cold snapshot"
+            echo "==> service unit $p does not exist (off-mode / disabled / resident elsewhere) — cold snapshot"
           fi
         done
 
@@ -162,6 +202,30 @@ let
     };
 in
 {
+  # The guard that makes the silent live snapshot impossible rather than merely fixed
+  # (CLAUDE.md: enforce > default > document). `strandedJobs` is empty on a healthy tree;
+  # a non-empty one means a job would resolve to a unit nothing declares, i.e. the
+  # tolerant "cold snapshot" branch is about to run against a service that is UP.
+  assertions = [{
+    assertion = strandedJobs == [ ];
+    message = ''
+      manamesh.backups: ${lib.concatStringsSep ", " strandedJobs} declare msa2Paths but are
+      neither a declared pod (manamesh.pods.<svc>) nor a declared container
+      (containers.<svc>) on this host.
+
+      Left alone the nightly job would stop a unit that does not exist, take the
+      "cold snapshot" branch, and snapshot a LIVE tree while reporting success.
+
+      Fix one of:
+        * lane-2 service — declare manamesh.pods.<svc> (app/<svc>/compose.yaml), or
+        * lane-1 service — declare containers.<svc>; if the CONTAINER name differs from
+          the service name (the 11-char veth limit forced claude-usage -> claudeusage),
+          the job key must match the container name, or
+        * resident on another host — drop msa2Paths and trigger it there (the `forge`
+          shape, ADR-0070 §10).
+    '';
+  }];
+
   # Private key for the msa2 -> nas snapshot trigger (forced command on the NAS). Declared
   # unconditionally so hand-runs work too; host_msa2 decrypts unattended.
   sops.secrets.nas_backup_ssh_key = {
