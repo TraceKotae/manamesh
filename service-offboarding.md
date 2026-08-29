@@ -1,5 +1,10 @@
 # Service Offboarding
 
+> ⚠ **This guide describes removing a POD.** A lane-1 nspawn container (ADR-0080) offboards
+> differently — its `container.nix` import, its `manamesh.containerNat.members` line and
+> `/var/lib/nixos-containers/<name>`, with no compose network or docker volume to sweep. The
+> container half is unwritten: [[onboarding-guides-two-lanes]].
+
 **Read this before removing any service.** It is the reverse of `new-service-onboarding.md` — the repeatable recipe for fully retiring a service pod, mesh identity, account, and live state. Worked example + every gotcha below comes from the **n8n** removal (2026-06-28, the estate's first full offboarding; n8n was replaced by Kestra — ADR-0041).
 
 ## 0. Before you start

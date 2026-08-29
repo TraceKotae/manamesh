@@ -281,10 +281,10 @@ list.
       cutover was a migration bug, never a version surprise (the gitlab/kokoro precedent).
       The **host** agent still moves every press via the ADR-0019 overlay, so agent-vs-sidecar
       skew remains structural until something proposes the sidecar's version — which is
-      **scheduled nowhere** — that goal's decomposition scoped version discovery out of it
-      (its 2026-08-28 Log and Done means), leaving the work in this box and no task holding it
-      (`[M] 2026-08-29`; session 1's close had called it "session 2", written hours before the
-      decomposition). It is also a real departure: ADR-0075's picker licence today covers only
+      **[[netbird-sidecar-version-picker]]** (opened 2026-08-29; before that it was scheduled
+      nowhere — [[estate-nix-native]]'s decomposition scoped version discovery out of that goal,
+      and session 1's close had called it "session 2", written hours earlier). It is a real
+      departure and the ADR call comes before the code: ADR-0075's picker licence today covers only
       PATH-RULED services, and netbird has no path rules.
       *Check:* bump one file, or land the press picker that proposes it.
 - [ ] **`nginx:alpine`** — the TLS edge, **14** copies in `app/*/compose.yaml` (15 until

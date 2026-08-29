@@ -2,6 +2,18 @@
 
 **Read this before adding any service.** It is the repeatable recipe that turns the ADRs (`docs/adr/`) into steps. Follow it top to bottom; every rule links to the ADR that owns it.
 
+> ⚠ **This guide predates ADR-0080's two lanes and has not been rewritten yet** —
+> [[onboarding-guides-two-lanes]] is the task. Everything below describes **lane 2** (docker +
+> compose + sidecar), which is a permanent, legitimate destination for roughly half the
+> estate's services — but a service with a first-class nix path should be a **lane-1 nspawn
+> container** instead (ADR-0080; molds: `app/vault/container.nix`, `app/claude-usage/container.nix`),
+> and none of the pod steps below apply to it.
+> **Two instructions here are actively superseded, whichever lane you take**: images are
+> **store-built recipes**, not hand-pinned `tag@sha256:` digests (ADR-0075 — the declared-pin
+> lint fails an unwaived digest), and custom services are **not** built by CI into the registry
+> any more (that machinery is being retired — [[registry-machinery-retire]]). Read ADR-0075 and
+> ADR-0080 before §1.
+
 ## 0. Classify the service — this decides its shape
 | If it is… | Class | Pod | ACL prefix | DNS + TLS? |
 |---|---|---|---|---|
