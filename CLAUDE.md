@@ -258,6 +258,13 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   dead-man beside it (never a slower copy of the probe), and make the summon path itself
   provable. An on-demand signal cannot carry a liveness heartbeat — it has no cadence to
   be late against; size that heartbeat as a rot detector or drop it.
+- **A job's `rules:` are read only if its include is loaded — an include gated to push
+  pipelines hides every manual web/api job inside it.** `claude:gate` (`when: manual` on
+  `web|api`) sat in the claude service's own CI lane file behind the root file's push-only include guard
+  from 2026-08-13 to 2026-08-30 and could not be played at all; its README kept describing
+  the click (measured 2026-08-29: a web pipeline on the mirror listed only the two lane probes).
+  Manual diagnostics live in an always-included file (`ci/diagnostics.yml`), and "can this job
+  be played?" is answered by creating the pipeline once, not by reading the job's rules.
 - **Parser and trigger are one capability.** When a parser learns a new input, whatever
   decides WHEN it runs (a CI `changes:` rule, a dispatch site) learns it in the same
   change — otherwise the gate silently skips exactly the inputs the new shape produces.

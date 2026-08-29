@@ -96,7 +96,7 @@ in
 
       # The pod's mesh identity, now a unit. State dir pinned explicitly so the seed unit on the
       # host and this module can never drift apart on the path. No setup key: the identity is
-      # SEEDED from the pod's volume once (claude-nb-migrate below), which is why
+      # SEEDED from the pod's volume once (the epitaph at the bottom of this file has the receipt), which is why
       # sops.secrets."claude_nb_setup_key" retires with the pod.
       services.netbird.clients.claude = {
         port = 51820;
@@ -204,26 +204,21 @@ in
     '';
   };
 
-  # One-time migration shim (the dndlog/vault/claude-usage/vaultwarden procedure, verbatim): seed
-  # the container's netbird identity from the pod volume's default.json so the peer, its mesh
-  # IP (Gatus + the runner's forwarder hold it by value), its groups and its policies all carry
-  # over without re-enrolment. Both conditions must hold: the container has no config.json yet,
-  # and the pod's volume still exists. Removed in the task's close-out MR once the receipt is in
-  # the journal ("seeded netbird identity from manamesh-claude_nb-state").
-  systemd.services.claude-nb-migrate = {
-    description = "one-time: seed claude container netbird identity from the docker pod volume";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@claude.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/claude/var/lib/netbird-claude/config.json"
-      "/var/lib/docker/volumes/manamesh-claude_nb-state/_data/default.json"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      install -D -m 0600 \
-        /var/lib/docker/volumes/manamesh-claude_nb-state/_data/default.json \
-        /var/lib/nixos-containers/claude/var/lib/netbird-claude/config.json
-      echo "seeded netbird identity from manamesh-claude_nb-state"
-    '';
-  };
+  # The one-time migration shim (seeded config.json from the pod volume's default.json —
+  # the dndlog/vault/claude-usage/vaultwarden procedure, verbatim) did its job on 2026-08-29 23:38:01 UTC
+  # — journal: "seeded netbird identity from manamesh-claude_nb-state" — and is removed with the
+  # task's close. The identity's live home is
+  # /var/lib/nixos-containers/claude/var/lib/netbird-claude/config.json.
+  #
+  # The pod's manamesh-claude_nb-state and manamesh-claude_claude-state docker volumes are GONE
+  # too (Daniel's call, 2026-08-30). Proven in that order, per the credential-move rule: cmp
+  # reported the volume's default.json BYTE-IDENTICAL to the container's config.json (2002 B)
+  # and no container had either volume mounted; then, after the delete, a full systemctl restart
+  # container@claude brought wt0 back at the SAME 100.94.54.159 within 4 s with no fallback copy
+  # in existence, all three inner units active and the seed shim's condition false.
+  #
+  # If that dir is ever lost, the fallback is a fresh enrolment (taint the one-off key in
+  # netbird/setup-keys.tf, apply, hand the container the new key once); the peer's NEW mesh IP
+  # must then be re-pinned by hand in the two places that hold it by value —
+  # control/watchpi/gatus/config.yaml and app/gitlab-runner/config/ci-forward.conf.
 }

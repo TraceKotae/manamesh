@@ -39,7 +39,11 @@ lane:pipeline-probe:
 # from a real CI job, over the real path (the runner's forwarder -> the mesh ->
 # scar_claude:8200), that the LIVE service answers with the pinned model and rejects a
 # below-floor request. Manual-only on web/api pipelines; "is claude-from-CI healthy?" = one
-# click, or one pipeline-trigger API call + job play.
+# click, or one pipeline-trigger API call + job play (Maintainer on the mirror: `main` is
+# protected). ⚠ It lives HERE and not in a service lane on purpose: from 2026-08-13 (the
+# push-only include guard above) to 2026-08-30 it sat inside the claude service's own CI lane and
+# could not appear on any web/api pipeline — a job's own `rules:` are read only if its
+# include is loaded at all.
 claude:gate:
   stage: build
   needs: []

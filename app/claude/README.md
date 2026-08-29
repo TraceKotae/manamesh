@@ -100,7 +100,13 @@ BOTH files (`docs/runbook-sops.md`), deploy.
   once) and a re-pin of the mesh IP in the two places that hold it by value.
 - **Diagnostics**: `journalctl -M claude -u claude-api`; GitLab (mirror) → Pipelines →
   Run pipeline (main) → play `claude:gate`: health + a real opus-4-8 generation +
-  below-floor rejection, from inside a CI job over the real path.
+  below-floor rejection, from inside a CI job over the real path. ⚠ `main` on the mirror is
+  a protected branch, so running a pipeline there needs **Maintainer** on
+  `manamesh/manamesh` (a Reporter gets 403, a Developer *"insufficient permission to run a
+  pipeline on 'main'"* — measured 2026-08-29); raise the role for the run and drop it after.
+  History: the job sat behind the service's own CI lane (deleted with this migration) and its push-only include from 2026-08-13
+  to 2026-08-30 and could not be played at all — a manual diagnostic must live in an
+  always-included file, which `ci/diagnostics.yml` is.
 - **Restarts kill in-flight long-polls** (any edit under `app/claude/` rebuilds the inner
   system at the next switch) — merge such changes when `/health` shows `busy:false,
   queue_depth:0`; clients retry.
