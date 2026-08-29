@@ -6,7 +6,9 @@
 # ~2 min while lane:build-probe runs UNBLOCKED on the build lane — proving
 # concurrent=2 + limit=1 (a 20h transcribe can never block an image build).
 # The pipeline probe also proves the three substrate facts every recording
-# pipeline job will rely on: whisper + claude reachable by docker-DNS alias,
+# pipeline job will rely on: whisper + claude reachable by docker-DNS alias
+# (claude's alias lives on the runner's OWN sidecar since 2026-08-30 and the
+# probe therefore proves the forwarder + the mesh hop too — [[ci-reach-via-runner]]),
 # and /var/lib/sites writable through the runner mount.
 
 lane:pipeline-probe:

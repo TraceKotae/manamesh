@@ -400,7 +400,8 @@ endpoints:
   # while the only Claude-shaped alert reachable was the usage-meter credential above. That
   # inversion is precisely why a meter expiry read as "the Claude pod is down". Probed by the
   # sidecar's mesh IP on :8200 (S2S, no DNS — the claude-usage pattern) via the dedicated
-  # srv_acc_monitor -> scar_claude:8200 grant (#509, the first inbound policy on scar_claude).
+  # srv_acc_monitor -> scar_claude:8200 grant (#509, the first inbound policy on scar_claude;
+  # srv_acc_claude_tcp — the CI runner's forwarder — is the second, since 2026-08-30).
   #
   # Condition is `selftest.status != fail`, NOT `== pass`, on purpose:
   #   - `limited` (usage window exhausted) must stay GREEN — a limit error proves the credential

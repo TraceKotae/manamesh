@@ -1,5 +1,5 @@
 ---
-consumes: [gitlab]
+consumes: [gitlab, claude]
 ---
 
 # app/gitlab-runner/ — GitLab CI runner (three lanes: image builds + the recording pipeline + edgewalk)
@@ -13,8 +13,9 @@ serialization note; the edgewalk lane since 2026-07-15):
   (ADR-0017, amended by ADR-0020).
 - **`manamesh-pipeline` lane** (`tags: [pipeline]`, `run_untagged = false` so it can never steal build
   jobs, 72h max timeout): runs the recording pipeline's jobs (`ci/recording-pipeline.yml`) — these
-  reach whisper/claude by docker-DNS alias on `manamesh-ci` and mount **`/var/lib/sites` rw** (the
-  publish path; the dndlog/vault containers serve the same trees RO).
+  reach whisper by docker-DNS alias on `manamesh-ci` and claude through **this pod's forwarder**
+  (below), and mount **`/var/lib/sites` rw** (the publish path; the dndlog/vault containers serve
+  the same trees RO).
 - **`edgewalk-ci` lane** (`tags: [edgewalk]`, PROJECT-scoped to edgewalk/edgewalk + locked,
   `run_untagged = false`, runner id 3): the edgewalk game's flake jobs on a **persistent `/nix`**
   (named volume `edgewalk-nix` — the ~2.5GB toolchain closure pulls once, not per job; edgewalk #491
@@ -32,8 +33,19 @@ and the published site trees.
 registers to `gitlab.manamesh.org` over the mesh (`scar_gitlab_runner → scar_gitlab:443`) and uses the
 **docker executor** (`privileged = false`). It mounts the host docker socket to spawn job containers
 **— control plane only; the jobs never get the socket** (ADR-0017 as amended: no socket *in jobs*,
-the runner's control-plane socket is accepted). Jobs reach GitLab/registry/whisper/claude over the
-local `manamesh-ci` docker network (host-owned oneshot; aliases on the service sidecars).
+the runner's control-plane socket is accepted). Jobs reach GitLab/registry/whisper over the local
+`manamesh-ci` docker network (host-owned oneshot; aliases on those service sidecars).
+
+**The forwarder (`ci-forward`, since 2026-08-30 — [[ci-reach-via-runner]], ADR-0068 #2).** CI jobs
+have no mesh identity on purpose, and the estate's rule is *policy = reachability*: two workloads
+talk only through a NetBird policy that names them both. So the jobs' reach to claude is carried by
+**this pod's identity**: the sidecar holds the `claude` alias on `manamesh-ci`, an nginx `stream`
+member (`config/ci-forward.conf`) answers `:8200` in the pod's netns and proxies to claude's mesh
+address under `srv_acc_claude → scar_claude:8200` — the runner's second and last mesh grant. Jobs
+keep `http://claude:8200`; `claude:gate` proves the whole path. whisper's `:8000` and the
+registry/gitlab `:443` aliases are expected to move onto the same forwarder later, after which
+this pod is the street's only resident. ⚠ claude's mesh IP sits by value in that config — re-pin if
+the peer re-enrols.
 
 ## Secrets (`secrets.yaml`, sops)
 - `gitlab_runner_nb_setup_key` — the sidecar's NetBird one-off setup key.

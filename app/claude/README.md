@@ -13,7 +13,7 @@ ever holds a credential.
 | `POST /v1/generate` | `{prompt, model?, effort?, timeout?}` → long-poll → `{text, model, duration_s, session_id, usage}`. `model` accepts `opus`/`sonnet` aliases or canonical ids. |
 | `GET /health` | `{status, busy, queue_depth, window, selftest}` — answers during a running generation. `selftest` carries `{status, checked_at, age_s, …}`; see the selftest table below. |
 | `GET /v1/models` | the allowlist with permitted efforts. |
-| Reach | `http://claude:8200` from any CI job (`manamesh-ci` alias — the #22 trick); from msa2 via the sidecar's bridge IP. No *consumer* mesh policy exists (srv_acc_claude) until a real mesh consumer appears — but scar_claude is NOT identity-only: `srv_acc_monitor_claude_tcp` lets Gatus probe :8200 over the mesh. |
+| Reach | `http://claude:8200` from any CI job — the name resolves to the **runner's forwarder** on `manamesh-ci` (`app/gitlab-runner/config/ci-forward.conf`), which carries the request here **over the mesh** under `srv_acc_claude → scar_claude:8200` ([[ci-reach-via-runner]], 2026-08-30). Gatus probes `:8200` via `srv_acc_monitor_claude_tcp`. Those two grants are the whole access list: the pod joins no docker street and has no local door (ADR-0068 #2). ⚠ The mesh IP is held by value in the forwarder's config and in `control/watchpi/gatus/config.yaml` — re-pin both if the peer re-enrols. |
 
 **Errors:** `400` policy violation (below floor / unknown model / empty
 prompt), `499` client gone while queued, `502` CLI failure, `503` usage window
@@ -91,3 +91,9 @@ variable, never in git, never in the Nix store. Renewal: mint a fresh token
 - **Pod restarts kill in-flight long-polls** (any edit under app/claude/
   restart-triggers the pod at the next switch) — merge such changes when
   `/health` shows `busy:false, queue_depth:0`; clients retry.
+
+<!-- graph:begin -->
+## Estate graph
+
+- Consumed by: [gitlab-runner](../gitlab-runner/README.md)
+<!-- graph:end -->

@@ -510,6 +510,23 @@ resource "netbird_group" "srv_acc_claude_usage" {
   lifecycle { create_before_destroy = true }
 }
 
+# srv_acc_claude -> scar_claude:8200 — consumers of the LLM door. PEERS-MANAGED (the
+# srv_acc_claude_usage pattern): the gitlab-runner peer is long enrolled, so its membership is
+# declared here. The v1 consumer is the CI runner's FORWARDER ([[ci-reach-via-runner]],
+# 2026-08-30): sidecar-less CI jobs call `claude:8200` on the manamesh-ci street, the runner pod
+# answers there and carries the request here over the mesh — so what a job may reach is exactly
+# this grant, and claude's compose no longer joins any docker street (ADR-0068 #2: policy =
+# reachability). Machine-to-machine; humans never here (ADR-0013).
+data "netbird_peer" "gitlab_runner" { name = "gitlab-runner" }
+
+resource "netbird_group" "srv_acc_claude" {
+  name = "srv_acc_claude"
+  peers = sort([
+    data.netbird_peer.gitlab_runner.id, # the CI forwarder (app/gitlab-runner ci-forward) -> claude:8200
+  ])
+  lifecycle { create_before_destroy = true }
+}
+
 # srv_acc_tts -> scar_tts:8000 (ADR-0043) — SERVER-side reach for the TTS job portal. PEERS-MANAGED (the
 # srv_acc_matrix/srv_acc_claude_usage pattern): the v1 consumer is the already-enrolled kestra worker, and
 # auto_groups only seed at registration, so its membership is declared HERE — NOT seeded by the kestra key
@@ -657,7 +674,7 @@ resource "netbird_group" "scar_craig" { # Craig pod (Phase 8) — nginx terminat
   name = "scar_craig"
   lifecycle { create_before_destroy = true }
 }
-resource "netbird_group" "scar_claude" { # Claude AI-service pod (Phase 8 item 2) — its CONSUMERS are still sidecar-less CI jobs on the local manamesh-ci docker network (the #22 trick), so there is no srv_acc_claude; but it is NO LONGER identity-only — srv_acc_monitor_claude_tcp (policies.tf) lets Gatus probe /health, the estate's only mesh path in. Anthropic API traffic is plain egress.
+resource "netbird_group" "scar_claude" { # Claude AI-service pod (Phase 8 item 2). Two inbound grants and nothing else: srv_acc_monitor_claude_tcp (Gatus, /health) and — since 2026-08-30 — srv_acc_claude_tcp (the CI runner's forwarder, [[ci-reach-via-runner]]): CI jobs call `claude:8200` on the manamesh-ci street and the RUNNER carries it here over the mesh, so the pod joins no docker street any more. Anthropic API traffic is plain egress.
   name = "scar_claude"
   lifecycle { create_before_destroy = true }
 }

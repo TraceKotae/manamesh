@@ -31,7 +31,9 @@ services:
       default: {}                        # keep existing connectivity (mgmt egress to api.netbird.io)
       ci:                                # + the CI network (Phase 8 item 2 / P1): sidecar-less
         aliases:                         #   pipeline jobs POST audio to http://whisper:8000 here —
-          - whisper                      #   the same #22 trick as the gitlab/claude sidecars.
+          - whisper                      #   the same #22 trick as the gitlab sidecar (claude's
+                                         #   alias moved to the runner's forwarder 2026-08-30,
+                                         #   [[ci-reach-via-runner]]; this one is expected to follow).
                                          #   Mesh consumers (srv_acc_whisper) are unaffected.
 
   whisper:

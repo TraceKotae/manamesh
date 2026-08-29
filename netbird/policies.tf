@@ -222,8 +222,9 @@ resource "netbird_policy" "acc_gitlab_tcp" {
 
 # scar_gitlab_runner -> scar_gitlab:443 — the CI runner agent reaches the GitLab coordinator
 # over the mesh (register + poll jobs). Machine-to-machine, so NO posture check. The runner is
-# image-build ONLY (ADR-0020): this is its ONLY mesh grant — no hosts:22, no deploy key. Build
-# JOBS get no sidecar and reach the registry via LOCAL docker networking, never a mesh policy.
+# image-build ONLY (ADR-0020): no hosts:22, no deploy key. Its other grant is srv_acc_claude
+# (below, 2026-08-30): the runner's forwarder carries its JOBS' claude calls over the mesh —
+# jobs themselves get no sidecar, and reach the registry via LOCAL docker networking.
 resource "netbird_policy" "gitlab_runner_tcp" {
   name    = "gitlab_runner_tcp"
   enabled = true
@@ -291,6 +292,27 @@ resource "netbird_policy" "srv_acc_claude_usage_tcp" {
     bidirectional = false
     sources       = [netbird_group.srv_acc_claude_usage.id]
     destinations  = [netbird_group.scar_claude_usage.id]
+  }
+}
+
+# srv_acc_claude -> scar_claude:8200 — the CI runner's forwarder reaches the LLM door
+# ([[ci-reach-via-runner]], 2026-08-30). Until then claude's consumers were sidecar-less CI jobs on
+# the manamesh-ci docker street — a local path no policy named; ADR-0068 #2 closed that class and
+# this grant is its replacement: a job calls `claude:8200`, the runner pod answers on the street and
+# carries the request here over the mesh. Machine-to-machine, NO posture check, one-way. The door
+# is unauthenticated above L4 (the claude pod's own posture), so THIS is the whole access list for
+# /v1/generate — keep it to the runner.
+resource "netbird_policy" "srv_acc_claude_tcp" {
+  name    = "srv_acc_claude_tcp"
+  enabled = true
+  rule {
+    name          = "claude-s2s"
+    action        = "accept"
+    protocol      = "tcp"
+    ports         = ["8200"]
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_claude.id]
+    destinations  = [netbird_group.scar_claude.id]
   }
 }
 
@@ -735,9 +757,9 @@ resource "netbird_policy" "srv_acc_monitor_claude_usage_tcp" {
 # The claude-usage precedent verbatim: a DEDICATED policy, not a widening of the shared :443
 # srv_acc_monitor_tcp — claude-api is S2S on :8200 (the app listens 0.0.0.0:8200 inside the sidecar
 # netns; nothing is published on the host). Machine-to-machine, so NO posture check; one-way.
-# This is the FIRST inbound mesh grant to scar_claude — its consumers remain sidecar-less CI jobs on
-# the manamesh-ci docker network, so there is still no srv_acc_claude source group. Read-only: /health
-# takes no input and returns no prompt content.
+# This was the FIRST inbound mesh grant to scar_claude (2026-07-19); srv_acc_claude_tcp — the CI
+# runner's forwarder — is the second, since 2026-08-30, and the two together are the door's whole
+# access list. Read-only: /health takes no input and returns no prompt content.
 resource "netbird_policy" "srv_acc_monitor_claude_tcp" {
   name    = "srv_acc_monitor_claude_tcp"
   enabled = true

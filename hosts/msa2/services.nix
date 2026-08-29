@@ -94,12 +94,14 @@
 
   # The manamesh-ci docker network — HOST-owned (Phase 8 item 2 / P0.2). The gitlab pod's
   # compose created it until now; that breaks the moment OTHER pods join permanently
-  # (whisper/claude sidecars carry CI-facing aliases so sidecar-less jobs can reach them):
+  # (the whisper sidecar carries a CI-facing alias so sidecar-less jobs can reach it; the
+  # gitlab-runner sidecar carries `claude` for its own forwarder — [[ci-reach-via-runner]]):
   # docker refuses to remove a network with active endpoints, so gitlab's own `compose down`
   # would fail on every restart — and a joining pod started before gitlab would find no
   # network. This oneshot creates it idempotently; every compose file references it
   # `external: true`; nothing ever removes it (an idle bridge is free). Every pod that JOINS
-  # the network must order after/want this unit (gitlab below; whisper and claude follow).
+  # the network must order after/want this unit (gitlab below; whisper and gitlab-runner
+  # follow — claude left the street 2026-08-30, [[ci-reach-via-runner]]).
   systemd.services.docker-network-manamesh-ci = {
     description = "Ensure the manamesh-ci docker network exists (CI jobs <-> pod sidecars)";
     after = [ "docker.service" ];
@@ -406,9 +408,20 @@
     enable = true;
     dir = ../../app/gitlab-runner;
     netbird.keyFile = config.sops.templates."gitlab-runner-nb.env".path;
-    # Store-loaded, paired with the gitlab pod's image (same major, ≤2 minors behind —
-    # ci/gitlab-upgrade-ticket.sh enforces the pair on every MR).
-    images = [ (import ../../app/gitlab-runner/image.nix { inherit pkgs; }) ];
+    images = [
+      # Store-loaded, paired with the gitlab pod's image (same major, ≤2 minors behind —
+      # ci/gitlab-upgrade-ticket.sh enforces the pair on every MR).
+      (import ../../app/gitlab-runner/image.nix { inherit pkgs; })
+      # ci-forward: the CI jobs' door to claude, carried over the mesh under the runner's own
+      # identity — the estate's nginx recipe, stream module ([[ci-reach-via-runner]]).
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+    ];
+  };
+  # Join-ordering on the host-owned CI street (P0.2: every joiner orders after the oneshot) —
+  # the sidecar carries the `claude` alias there since 2026-08-30.
+  systemd.services.manamesh-pod-gitlab-runner = {
+    after = [ "docker-network-manamesh-ci.service" ];
+    wants = [ "docker-network-manamesh-ci.service" ];
   };
 
   # nextcloud — Phase 6: the FIRST service deployed entirely through the loop, and the first
@@ -575,13 +588,15 @@
   systemd.services.manamesh-pod-craig.environment.DOCKER_CONFIG =
     "/run/secrets/rendered/docker";
 
-  # claude — Phase 8 item 2: Claude-as-a-service (app/claude/). whisper's S2S class
-  # with the manamesh-ci twist: consumers are sidecar-less CI JOBS reaching the
-  # sidecar's `claude` alias on the host-owned docker network — no mesh policy
-  # exists, scar_claude is identity-only. The 1-year CLAUDE_CODE_OAUTH_TOKEN enters
-  # the estate HERE and only here (never a GitLab CI variable). FIFO queue = the
-  # usage gate; the pod self-verifies an opus-4-8 round-trip at startup
-  # (/health.selftest — the P0 gate and the manual claude:gate CI job read it).
+  # claude — Phase 8 item 2: Claude-as-a-service (app/claude/). whisper's S2S class:
+  # its consumers are sidecar-less CI JOBS, which since 2026-08-30 reach it THROUGH THEIR
+  # RUNNER — the gitlab-runner pod's forwarder answers `claude:8200` on the manamesh-ci
+  # street and carries the request here over the mesh under srv_acc_claude ->
+  # scar_claude:8200 ([[ci-reach-via-runner]], ADR-0068 #2). This pod joins no docker
+  # street any more. The 1-year CLAUDE_CODE_OAUTH_TOKEN enters the estate HERE and only
+  # here (never a GitLab CI variable). FIFO queue = the usage gate; the pod self-verifies
+  # an opus-4-8 round-trip at startup (/health.selftest — the P0 gate and the manual
+  # claude:gate CI job read it).
   sops.secrets."claude_nb_setup_key".sopsFile = ../../app/claude/secrets.yaml;
   sops.secrets."claude_code_oauth_token".sopsFile = ../../app/claude/secrets.yaml;
   sops.templates."claude-pod.env".content = ''
@@ -595,13 +610,9 @@
     netbird.keyFile = config.sops.templates."claude-pod.env".path;
   };
 
-  # Deploy-token scoping for the pipeline-built image (ADR-0025) + join-ordering
-  # on the host-owned CI network (P0.2: every joiner orders after the oneshot).
-  systemd.services.manamesh-pod-claude = {
-    environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
-    after = [ "docker-network-manamesh-ci.service" ];
-    wants = [ "docker-network-manamesh-ci.service" ];
-  };
+  # Deploy-token scoping for the pipeline-built image (ADR-0025). No CI-network ordering
+  # any more: the pod left the street 2026-08-30 ([[ci-reach-via-runner]]).
+  systemd.services.manamesh-pod-claude.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
 
   # obsidianai — the agentic Matrix->Claude-Code vault assistant (ADR-0030). Pure
   # mesh CLIENT pod (sidecar + the app, no inbound). Its dedicated secrets live in

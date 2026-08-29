@@ -3,11 +3,22 @@
 # *consumer*, never in the deploy path: its only output into the estate is a registry push. No hook,
 # webhook, or pipeline stage advances `deploy`, rebuilds a host, or pokes the Pi reconcile.
 #
-# Shape: gitlab-runner agent + netbird sidecar (peer `gitlab-runner`). The agent registers to
-# gitlab.manamesh.org over the mesh (scar_gitlab_runner -> scar_gitlab:443) and uses the DOCKER
-# executor — it mounts the host docker socket to spawn job containers (CONTROL PLANE only; the build
-# JOBS never receive the socket). Jobs build with moby/buildkit:rootless (no privileged, no dind)
+# Shape: gitlab-runner agent + netbird sidecar (peer `gitlab-runner`) + the CI FORWARDER. The agent
+# registers to gitlab.manamesh.org over the mesh (scar_gitlab_runner -> scar_gitlab:443) and uses the
+# DOCKER executor — it mounts the host docker socket to spawn job containers (CONTROL PLANE only; the
+# build JOBS never receive the socket). Jobs build with moby/buildkit:rootless (no privileged, no dind)
 # and reach the registry over the LOCAL `manamesh-ci` docker network, not the mesh (see app/gitlab).
+#
+# ⭐ THE FORWARDER ([[ci-reach-via-runner]], 2026-08-30; ADR-0068 #2 — policy = reachability). CI jobs
+# have no mesh identity on purpose, so they used to reach claude by a docker-DNS alias on the CLAUDE
+# sidecar — a local path no NetBird policy named, and the claude container that follows has no docker
+# street at all. Every job belongs to THIS runner, and the runner IS a peer: so the sidecar carries the
+# `claude` alias on manamesh-ci now, and `ci-forward` (the estate's nginx recipe, stream module,
+# ./config/ci-forward.conf) answers :8200 in this netns and carries the bytes to claude OVER THE MESH
+# under srv_acc_claude -> scar_claude:8200 (netbird/policies.tf). Jobs keep http://claude:8200
+# byte-for-byte; what they may reach is exactly what scar_gitlab_runner is granted. whisper's :8000
+# and the registry/gitlab :443 aliases follow the same road later, after which this pod is the
+# street's only resident.
 #
 # Secrets: NB_SETUP_KEY (sidecar) + the runner config.toml (carrying the glrt- auth token) arrive at
 # runtime from sops via the systemd unit (hosts/msa2/services.nix) — never in git or the Nix store.
@@ -34,6 +45,11 @@ services:
     volumes:
       - nb-state:/var/lib/netbird        # persist the peer identity across down/up
     restart: unless-stopped
+    networks:
+      default: {}                        # mgmt egress to api.netbird.io (unchanged)
+      ci:                                # the CI street: jobs resolve `claude` HERE now, and the
+        aliases:                         #   ci-forward member below answers :8200 in this netns
+          - claude
 
   runner:
     # Store-loaded (ADR-0075, [[gitlab-update-path]]): the pin lives in ./image.nix;
@@ -57,5 +73,25 @@ services:
     # NO ports: — a netns guest can't publish; the agent only makes OUTBOUND calls to the coordinator
     # over the mesh. Job containers (with the socket-free rootless build) live on `manamesh-ci`.
 
+  # The forwarder — see the header. nginx `stream` (TCP): no http, no TLS, no content. It listens
+  # on :8200 in this netns (reachable from the street by the sidecar's `claude` alias) and proxies
+  # to claude's mesh address; the mesh ACL is the boundary, exactly as for every S2S pod.
+  ci-forward:
+    image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
+    container_name: gitlab-runner-ci-forward
+    network_mode: "service:sidecar"
+    depends_on:
+      - sidecar
+    volumes:
+      - ./config/ci-forward.conf:/etc/nginx/nginx.conf:ro
+    restart: unless-stopped
+
 volumes:
   nb-state:
+
+networks:
+  # HOST-owned (hosts/msa2/services.nix `docker-network-manamesh-ci`); every joiner references it
+  # external — compose must never own it (see app/gitlab/compose.yaml for the why).
+  ci:
+    external: true
+    name: manamesh-ci

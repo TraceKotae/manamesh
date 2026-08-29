@@ -379,18 +379,16 @@ resource "netbird_setup_key" "craig" {
   ]
 }
 
-# claude — Phase 8 item 2. The Claude AI-service pod (whisper's S2S class, with a twist):
-# scar_claude has no CONSUMER policy (srv_acc_claude) and consumes nothing itself
-# over the mesh (Anthropic API is plain egress through the sidecar netns, like craig's
-# Discord traffic). It is NOT identity-only, though: srv_acc_monitor_claude_tcp
-# (policies.tf) lets Gatus probe :8200 — the estate's only mesh path in, and proof that
-# one works. groups.tf:660 is the current statement of this group's reachability.
-# Its consumers are sidecar-less GitLab CI jobs reaching the sidecar's
-# `claude` alias on the LOCAL manamesh-ci docker network, so no policy can ever grant that
-# path — the network join in app/claude/compose.yaml does. Future mesh consumers get a
-# srv_acc_claude group+policy when they exist. Persistent peer; identity survives pod
-# down/up via the nb-state volume. Source-of-truth for NB_SETUP_KEY -> sops
-# app/claude/secrets.yaml.
+# claude — Phase 8 item 2. The Claude AI-service pod (whisper's S2S class). It consumes
+# nothing itself over the mesh (Anthropic API is plain egress through the sidecar netns,
+# like craig's Discord traffic). Inbound, exactly two grants (policies.tf):
+# srv_acc_monitor_claude_tcp (Gatus, /health, since 2026-07-19) and srv_acc_claude_tcp (the
+# CI runner's forwarder, since 2026-08-30 — [[ci-reach-via-runner]]). Its consumers are
+# sidecar-less GitLab CI jobs, which call `claude:8200` on the LOCAL manamesh-ci street and
+# are carried here by THEIR RUNNER over the mesh; the pod itself joins no docker street
+# (ADR-0068 #2). groups.tf's scar_claude comment is the current statement of this group's
+# reachability. Persistent peer; identity survives pod down/up via the nb-state volume.
+# Source-of-truth for NB_SETUP_KEY -> sops app/claude/secrets.yaml.
 resource "netbird_setup_key" "claude" {
   name           = "scar-claude"
   type           = "one-off"

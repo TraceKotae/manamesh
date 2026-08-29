@@ -73,7 +73,8 @@ check_interval = 3
     privileged = false
     security_opt = ["seccomp=unconfined", "apparmor=unconfined"]
     devices = ["/dev/fuse"]
-    # Pipeline jobs reach whisper:8000 + claude:8200 (pod-sidecar aliases) and
+    # Pipeline jobs reach whisper:8000 (the whisper sidecar's alias), claude:8200 (THIS pod's
+    # sidecar alias -> the ci-forward member -> the mesh, [[ci-reach-via-runner]]) and
     # gitlab/registry.manamesh.org the same way build jobs do.
     network_mode = "manamesh-ci"
     volumes = ["/var/lib/sites:/var/lib/sites:rw"]
