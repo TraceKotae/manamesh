@@ -18,8 +18,11 @@ box's own `pihealth` (never Gatus): landed and rebooted (`committed`), or deferr
 forge and Gatus are never being updated while they certify, and `6-done` means what it
 says. The mechanism is [[update-one-press]] (its Log holds every press's receipt); the arc
 is [[estate-nix-native]]; the machinery it replaced (Renovate, the train, the
-pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is the
-accepted state.
+pin-bot) retired 2026-08-18 per ADR-0073. Being days behind between presses is a
+**tradeoff the estate is paying down, not the state it wants**: the goal is that
+**everything autoupdates** (Daniel, 2026-08-29 — ADR-0075's posture amendment), with
+gitlab-class path-ruled services needing more care rather than less, and **minecraft the
+one exception**. Read every "days behind" number below as a gap, not as a settled choice.
 
 ## GitLab — both instances update by press ([[gitlab-update-path]], ADR-0075 amendment)
 
@@ -211,8 +214,9 @@ wait, no alignment hold.
 Plain version: **the press moves the NixOS half of the estate and the two GitLabs.**
 Everything that arrives as a vendor container image, and everything that lives outside a
 nix derivation, is a version somebody typed once and nothing has offered to change since.
-That is the accepted state (ADR-0073 — "days behind" is not a defect), but it was never
-written down as one list. This is that list, as a checklist, so the estate's update
+Closing that is the GOAL (ADR-0075's 2026-08-29 posture amendment: everything autoupdates,
+minecraft excepted) — this list is the work, not a description of a settled arrangement.
+It had never been written down as one list. This is that list, as a checklist, so the estate's update
 surface can be *walked* rather than remembered.
 
 **How to use it.** One box per surface, grouped by the thing it belongs to. Walk a box,
@@ -305,7 +309,8 @@ list.
       status and hub — all three agreed), and it is in the recipe's `finalImageTag`, where
       before a floating tag frozen by digest carried no version number whatsoever. Behind:
       tag re-pushed 2026-08-20, our digest is **not** the current one.
-      *Check:* re-resolve the tag and bump the one file.
+      *Check:* re-resolve the tag and bump the one file — or land
+      [[press-recipe-versions]], which makes the run offer it.
 
 ### 2 · Shared datastores — 2 boxes
 
@@ -318,7 +323,8 @@ list.
       collation-dependent indexes if served by the other, so converging craig is a
       dump/restore ([`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §8),
       never an image swap. A **major** is that same runbook either way.
-      *Check:* confirm still current; bump each recipe on its own.
+      *Check:* confirm still current; bump each recipe on its own — [[press-recipe-versions]]
+      is the task that stops this being a hand bump.
 - [ ] **redis** — **store-fed as of 2026-08-29**: `modules/redis-alpine-image.nix`
       (nextcloud) and `modules/redis-image.nix` (craig). `[M] 2026-08-29` **both are
       8.10.0** — same version, split only by libc, and craig's own compose comment records
@@ -327,7 +333,8 @@ list.
       (`docs/runbook-backups.md`), so pointing craig at the alpine recipe and deleting
       `modules/redis-image.nix` loses nothing. Held out of the migration MR only because it
       is a base change and that MR's discipline was byte-identical digests.
-      *Check:* converge the pair, then re-resolve and bump the survivor.
+      *Check:* converge the pair, then re-resolve and bump the survivor —
+      [[press-recipe-versions]] covers the resolving half.
 
 ### 3 · Vendor application images — 16 boxes
 

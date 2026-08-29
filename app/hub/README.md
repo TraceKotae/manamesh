@@ -37,8 +37,9 @@ on you at the left. The rule that falls out of it, and the reason the update con
 page. Two-tap to fire (arm 5 s, then run), `tap:false` while a run is live because the
 press band above is that run's narration, and it ages out loud: **yellow at 7 days, red at
 14** since the last run, read from `/var/lib/manamesh-update/state.json`, which survives
-deploys and reboots. Nothing pages on that ageing — days behind is the accepted state
-(ADR-0073) — it is the wall saying how many. A red verdict shows here too, with the run's
+deploys and reboots. Nothing pages on that ageing — not because being behind is
+wanted (the goal is that everything autoupdates, ADR-0075's 2026-08-29 amendment) but
+because it is a slow maintenance signal, not an incident: the wall says how many. A red verdict shows here too, with the run's
 own reason, and `.chip.bad` grows the tile in place the way any hurting subsystem does.
 There is no colour affordance for tappability, because hue is severity on this panel: the
 chip says `tap twice to run` in its note line instead.

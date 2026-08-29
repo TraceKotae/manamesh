@@ -94,6 +94,10 @@ the generation switch it already was for host config. Registry pull credentials
 
 ## Amendment (2026-08-21): path-ruled version discovery — the picker
 
+⚠ **Its SCOPE line is superseded by the 2026-08-29 posture amendment below** — ordinary
+services get their versions moved too. The picker MECHANISM described here is unchanged and
+still correct; only "that stays the rule for ordinary services" no longer holds.
+
 [[update-one-press]] deliberately deferred version discovery: prefetch answers "what
 digest is this tag now", never "does a newer version exist". That stays the rule for
 ordinary services — with ONE scoped exception, decided in the [[gitlab-update-path]]
@@ -193,6 +197,48 @@ the pins is now one file each; *moving* them is the deliberate MR that follows.
 ⚠ This supersedes the Consequences line below that scopes [[docker-retention-90d]] to
 "the unmigrated residue and the sidecar images": nginx, postgres, redis and the
 config-render toolbox are store-fed too as of this sweep, so the residue is smaller again.
+
+## Amendment (2026-08-29): everything autoupdates — the target posture, and what it supersedes
+
+**Decided by Daniel, 2026-08-29:** *"I want everything to autoupdate. Some apps like gitlab
+might need some more care, but that's the goal. The one exception for this is the minecraft
+server."*
+
+**What this corrects is how the estate had WRITTEN ITSELF DOWN, not what it wanted.** Several
+places recorded "days behind is the accepted state, not a defect" in a voice that reads as a
+preference — CLAUDE.md, `update-guide.md` twice, this ADR's picker amendment. Daniel's
+clarification: *"accepted is not the 'i want to be there', it was an accepted tradeoff."* It
+was the price of a deliberate rebuild window (ADR-0073 retired Renovate and the train before
+building the press), and a price paid is not a destination. Every one of those sentences has
+been corrected in the same change as this amendment.
+
+**The 2026-08-21 picker amendment's scope line is SUPERSEDED.** It said version discovery
+"stays the rule for ordinary services — with ONE scoped exception" for path-ruled services.
+That exception is now the general case: **ordinary services get their versions moved too.**
+Path rules did not become less important — gitlab and nextcloud still have hops that must be
+*chosen lawfully*, which is MORE care than an ordinary service needs, not less. What changes
+is the default: an ordinary service's version moving on its own is the goal, not a violation.
+
+**The cheapest form needs no discovery at all, and that matters for sequencing.** Four of the
+five recipes this sweep created pin a MAJOR-pinned floating vendor tag (`postgres:18-alpine`,
+`postgres:18`, `redis:8-alpine`, `redis:8`), and nginx pins `alpine`. For a floating tag,
+"what digest is this tag now" — the operation the original rule always permitted — *is* the
+version move, because upstream does the choosing and the estate only follows. No registry
+version-listing, no comparison, no ladder. `[M] 2026-08-29` the version needed to compose
+`finalImageTag` is readable straight from the image config (`NGINX_VERSION=1.31.3`,
+`PG_VERSION=18.6`, `REDIS_VERSION=8.10.0` — each matching what a running container reported),
+so the whole bump is mechanical without executing anything.
+
+⚠ **nginx's tag is the one to look at twice.** `postgres:18-alpine` and `redis:8` float
+within a major; `nginx:alpine` tracks nginx **mainline** and crosses minors freely
+(1.31 → 1.32 → …). Daniel's call, asked and answered 2026-08-29: **take it — automated
+updates, not a stable-branch pin.** Recorded because the risk profile genuinely differs from
+its four siblings and a later session should not "fix" it by pinning a branch.
+
+**The single exception is minecraft**, and it predates this amendment: that server takes no
+automated bumps of any kind by Daniel's decision, recorded in `app/minecraft/README.md` and
+carried by [[service-shape-migrate-minecraft]]. It is an exception to the posture, not an
+oversight in it — and the reason lives with the service, not here.
 
 ## Consequences
 

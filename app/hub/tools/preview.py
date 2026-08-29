@@ -553,8 +553,9 @@ def scenario_updatestale(fx):
 
 
 def scenario_updateoverdue(fx):
-    """The update press fifteen days old: the RED one. Nothing pages on this —
-    days behind is the accepted state (ADR-0073) — it is the wall saying how many."""
+    """The update press fifteen days old: the RED one. Nothing pages on this — not
+    because being behind is wanted (everything autoupdates is the goal, ADR-0075
+    2026-08-29) but because it is a slow maintenance signal: the wall says how many."""
     return _age_press(fx, 15)
 
 
