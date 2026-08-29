@@ -127,6 +127,17 @@ runtime), ytqueue, foundryvtt + minecraft (third-party-flake bodies plus the
 instances/license/manual-start machinery, which is pod-mold-shaped — ADR-0016/0028/
 0045/0052). The shared netbird-sidecar `pullImage` drv serves lane 2 indefinitely.
 
+**Amended 2026-08-29 (Daniel) — the two canaries join the list, for a different reason than
+the rest.** `hello` and `meshcanary` stay lane-2 pods permanently *because lane 2 is
+permanent*: with every remaining service's lane designated, the arc ends at 13 lane-1
+containers and **14 pods**, so something has to keep proving the pod runtime healthy. Every
+other pod also reds on a pod-layer breakage — with its own application's health mixed into the
+verdict; hello is the trivial-200 **clean red** that never churns on deploys, and meshcanary
+is the same argument for the brokering half (ADR-0072). They are named here rather than
+argued per body because neither has a nix-path objection to lane 1 — they are canaries **of
+the lane-2 runtime itself**, and migrating one would remove a signal rather than move a
+service. Reasons and receipts: [[hello-shape-decision]], [[meshcanary-shape-exemption]].
+
 ### The spike gate ([[nspawn-first-container]])
 
 The spike **is** the first lane-1 migration — the smallest real one: **dndlog**

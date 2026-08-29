@@ -82,6 +82,14 @@ the verdict out-of-band:
 - The canary's own sidecar rides the netbird **fleet** update lane (`update/t2`); hello
   remains the version canary (ADR-0065). When [[netbird-lane]] builds, canary-ahead
   applies to hello, and *this* tile is the fleet landing's function-grade probe.
+  - **Amended 2026-08-29** ([[meshcanary-shape-exemption]]): everything after the semicolon is
+    dead. hello was never made a version canary by any live mechanism — the Renovate/train
+    construct behind it retired 2026-08-18 (ADR-0065's header) — and canary-ahead became
+    *structurally impossible* on 2026-08-28, when one shared `pullImage` recipe replaced 25
+    compose pins: a bump now moves every pod together or none. The first clause still holds,
+    and the tile is still the fleet landing's function-grade probe. What the two canaries are
+    is now recorded in ADR-0080's residents list: hello proves the mesh SERVES, this proves it
+    still CONNECTS.
 - The replacement-signal rule applies: the tile must fire once on purpose before the
   task closes — drill: `docker network disconnect` the sidecar's bridge (persists across
   the reporter's restarts), watch red + page naming the class, reconnect, watch green.

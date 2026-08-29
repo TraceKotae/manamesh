@@ -281,8 +281,11 @@ list.
       cutover was a migration bug, never a version surprise (the gitlab/kokoro precedent).
       The **host** agent still moves every press via the ADR-0019 overlay, so agent-vs-sidecar
       skew remains structural until something proposes the sidecar's version — which is
-      session 2 of [[estate-nix-native]], and a real departure: ADR-0075's picker licence
-      today covers only PATH-RULED services, and netbird has no path rules.
+      **scheduled nowhere** — that goal's decomposition scoped version discovery out of it
+      (its 2026-08-28 Log and Done means), leaving the work in this box and no task holding it
+      (`[M] 2026-08-29`; session 1's close had called it "session 2", written hours before the
+      decomposition). It is also a real departure: ADR-0075's picker licence today covers only
+      PATH-RULED services, and netbird has no path rules.
       *Check:* bump one file, or land the press picker that proposes it.
 - [ ] **`nginx:alpine`** — the TLS edge, **14** copies in `app/*/compose.yaml` (15 until
       vault's lane-1 migration, 2026-08-23), last touched
@@ -290,8 +293,14 @@ list.
       A floating tag frozen by digest carries no version number, so "behind" is invisible
       without resolving the tag. The sidecar sweep above did **not** take nginx with it
       (deliberately — one mechanism per MR), but it left the mold proven and one drv away:
-      the identical shape gives `NGINX_IMAGE` to all 14. *Check:* re-resolve and bump, or
-      land the second shared drv on the sidecar's pattern.
+      the identical shape gives `NGINX_IMAGE` to all 14. **DECIDED 2026-08-29 (Daniel): the
+      shared drv, not a hand bump** — [[nginx-alpine-drv]], scheduled as session 3 of
+      [[estate-nix-native]]. `[M]` **7 of the 14 seats are permanent** (craig, foundryvtt,
+      hello, kestra, livekit, nextcloud, ytqueue); the other 7 die with their service's lane-1
+      migration. The version does **not** move in that MR — mechanism first, bump after, per
+      the gitlab/kokoro/sidecar precedent — so this box stays OPEN until something has actually
+      moved the digest. *Check:* the recipe holds the pin, then re-resolve the tag and bump the
+      one file.
 
 ### 2 · Shared datastores — 2 boxes
 

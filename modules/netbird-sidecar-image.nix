@@ -23,8 +23,11 @@
 # ⚠ WHAT THIS FILE DOES NOT YET BUY. `prefetch_pins()` resolves the gitlab pair and
 # nothing else (hosts/msa2/update-press/update-press.py:823-828), so today a bump is still
 # a deliberate MR — against ONE file instead of 25, which is this session's whole gain.
-# Teaching the press to propose the version is session 2 of the goal, and it is a real
-# departure needing an ADR-0075 amendment: the picker's licence today covers only
+# Teaching the press to propose the version is scheduled NOWHERE (re-checked 2026-08-29):
+# [[estate-nix-native]]'s decomposition scoped version discovery out of that goal, so the work
+# sits as an open box in `update-guide.md` §1 with no task holding it — the line that used to
+# stand here, "session 2 of the goal", was written hours before that decomposition. It is also
+# a real departure needing an ADR-0075 amendment: the picker's licence today covers only
 # PATH-RULED services, and netbird has no path rules. Until that lands, this file is a
 # readable version with a one-line bump — visibility, not automation.
 #
@@ -32,7 +35,7 @@
 # `rewrite_recipe` (and both upgrade tickets) parse recipes pure-regex: ONE attr per line,
 # literal double-quoted strings, each of imageName / imageDigest / finalImageTag / hash
 # appearing EXACTLY once. Nothing parses this file yet — it is written to the contract now
-# so session 2 adds a picker rather than a rewrite. `finalImageTag` = vendor tag + the
+# so whoever teaches the press this pin adds a picker rather than a rewrite. `finalImageTag` = vendor tag + the
 # digest's first 12 hex (`_pin_tag`): the tag IS the pin, so even a same-tag digest refresh
 # moves the ref.
 #

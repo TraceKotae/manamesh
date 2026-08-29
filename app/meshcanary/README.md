@@ -11,8 +11,15 @@ every established tunnel stayed green and every ordinary probe with it.
 - **The verdict travels over msa2's own established tunnel**, which survives a brokering
   outage — so a red arrives as `success=false` on the `mesh_handshake-canary` tile, not
   merely a missed heartbeat.
-- **Nothing depends on this pod.** No inbound policy, no DNS record, no data. It rides the
-  netbird *fleet* update lane; `hello` remains the version canary (ADR-0065).
+- **Nothing depends on this pod.** No inbound policy, no DNS record, no data. Its sidecar is
+  the shared `pullImage` recipe every pod reads (`modules/netbird-sidecar-image.nix`), so it
+  moves with the whole fleet or not at all. ⚠ **hello is not a version canary** — that role
+  died with Renovate on 2026-08-18 (ADR-0065's header) and became structurally impossible on
+  2026-08-28, when one recipe replaced 25 pins. hello's live role is the pod layer's own
+  canary ([[hello-shape-decision]]).
+- **This pod is lane 2 and finished** ([[meshcanary-shape-exemption]], 2026-08-29): its only
+  image is that shared recipe, so it carries no hand-typed pin and there is nothing to
+  migrate. It stays a pod deliberately — the probe *is* `docker restart` + `docker exec`.
 - **When this tile is red: do NOT restart mesh-facing pods.** A restart trades a working
   established tunnel for an unbrokerable fresh one — the outage's operational lesson.
 

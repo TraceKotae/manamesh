@@ -15,6 +15,20 @@
   # isolating "mesh + split-DNS + wildcard-TLS + pod layer healthy" from any heavy app's
   # health — and is a stable Phase-9 synthetic-probe target that never churns on deploys.
   # Kept ON deliberately; reachable by admin via admin_hello_tcp (netbird/policies.tf).
+  #
+  # ⭐ DECIDED 2026-08-29 (Daniel, [[hello-shape-decision]]): **hello stays a pod, permanently**
+  # — it is the canary for the shape that cannot go nix-native. What settled it was the count:
+  # with every remaining service's lane designated, [[estate-nix-native]] ends at 13 lane-1
+  # containers and **14 pods**, so the pod mold is half the estate, not a shrinking residue,
+  # and something has to keep proving it healthy. Every other pod would also red on a
+  # pod-layer breakage — with its own application's health mixed in. hello is the CLEAN red:
+  # a trivial 200 with no app to blame, on a probe that never churns on deploys.
+  # ⚠ A second thing rides its Gatus row: msa2's ONLY *.manamesh.org expiry condition
+  # (control/watchpi/gatus/config.yaml:85-91 — the file's other CERTIFICATE_EXPIRATION at :162
+  # is forgepi's own issuer). Anything that ever moves hello re-homes that check in the same MR.
+  # Staying a pod is not the same as being FINISHED: a complete lane-2 resident's images are
+  # store artifacts (ADR-0075), and hello still carries one hand-typed nginx:alpine digest.
+  # Its body closes with the shared nginx recipe — [[nginx-alpine-drv]].
   sops.secrets."hello_setup_key".sopsFile = ../../secrets/hello.yaml;
   sops.templates."hello-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."hello_setup_key"}";
@@ -30,6 +44,16 @@
   # still brokers (established-tunnels-green was blind to the 2026-08-11/12 signal outage —
   # hello above proves the mesh SERVES; this proves it still CONNECTS). Nothing depends on it,
   # nothing reaches it inbound; its entire mesh reach is Gatus /health on the Pi.
+  #
+  # ⭐ DECIDED 2026-08-29 (Daniel, [[meshcanary-shape-exemption]]): **lane 2 and COMPLETE — not
+  # an exemption.** Its one member reads the shared sidecar recipe, so it carries no
+  # hand-typed pin at all (no sha256 in its compose; absent from ci/declared-pins-waiver.txt,
+  # both verified 2026-08-29) — lane 2 IS store-built images under the pod mold, and this pod
+  # is already exactly that. Recording a debt it does not have would have been the error.
+  # Lane 1 was never the question: there is no application here, and meshcanary-reporter.nix
+  # drives the pod by `docker restart` + `docker exec` — a port rewrites the brokering canary
+  # (ADR-0072), it does not migrate a service. Like hello above, it is a canary OF the pod
+  # layer's own runtime: hello proves the mesh SERVES, this proves it still CONNECTS.
   sops.secrets."meshcanary_nb_setup_key".sopsFile = ../../app/meshcanary/secrets.yaml;
   sops.templates."meshcanary-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."meshcanary_nb_setup_key"}";
