@@ -253,7 +253,10 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
 - **claude-usage** — lane 1 since 2026-08-26, the first container running ESTATE code
   (`app/claude-usage/container.nix`): its Python and deps are nixpkgs' at the lock rev
   and its `claude` CLI is **unstable's** `claude-code` via the ADR-0019 overlay — both
-  move on every press. The two remaining Claude-CLI pods still carry the npm pin (§4).
+  move on every press.
+- **claude** — lane 1 since 2026-08-30 (`app/claude/container.nix`), the same shape: the
+  LLM door's CLI and Python env move on every press. One Claude-CLI pod (obsidianai) still
+  carries the npm pin (§4).
 - **gitlab / gitlab-runner / forge** — `pullImage` recipes moved by the path-ruled picker.
 - **yt-dlp inside ytptube** — the one thing that updates *itself*
   (`YTP_YTDLP_AUTO_UPDATE: "true"`), outside the repo and outside any gate.
@@ -404,13 +407,14 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
 Our code moves on merge (CI rebuilds, digest re-pinned by hand since the pin-bot retired).
 What does **not** move is everything the code is built *on*.
 
-- [ ] **claude / claude-usage / obsidianai** — base `python:3.14-alpine` (current). Baked:
-      `@anthropic-ai/claude-code@2.1.232` → npm **2.1.241**. ⊘ A custom regex covered this
-      pin precisely because no manager could see a `RUN npm install -g` line; it went with
-      Renovate. **claude-usage LEFT this box 2026-08-26** ([[service-shape-migrate-claude-usage]]):
-      no Dockerfile, its CLI is unstable's `claude-code` (2.1.238 at that lock, moved by the
-      press) — so the two remaining Dockerfiles move together, and the pin dies for good
-      when claude and obsidianai follow onto the same container mold.
+- [ ] **obsidianai** (was claude / claude-usage / obsidianai) — base `python:3.14-alpine`
+      (current). Baked: `@anthropic-ai/claude-code@2.1.232` → npm **2.1.241**. ⊘ A custom
+      regex covered this pin precisely because no manager could see a `RUN npm install -g`
+      line; it went with Renovate. **claude-usage LEFT this box 2026-08-26**
+      ([[service-shape-migrate-claude-usage]]) and **claude 2026-08-30**
+      ([[service-shape-migrate-claude]]): no Dockerfile, their CLI is unstable's `claude-code`
+      (2.1.245 at the 2026-08-29 lock, moved by the press). One Dockerfile remains, and the
+      pin dies for good when obsidianai follows onto the same container mold.
 - [ ] **dnd-worker** — base `python:3.14-slim` (current). *Check:* confirm and tick.
       (tts-app left this box 2026-08-23: its Dockerfile is gone, and its interpreter and deps
       are now nixpkgs' at the flake pin, so it moves with `nix flake update` like whisper.)
@@ -426,13 +430,13 @@ What does **not** move is everything the code is built *on*.
       even though the *version* is not. Majors are never skipped (one NC major at a time).
 - [ ] **quartz-builder** — base `node:24-bookworm` (current); ⊘ `ARG QUARTZ_REF=v5.0.0` —
       currently the newest tag, but read from a `git clone -b`, which no manager sees.
-- [ ] **the Python app pins** — **four** `requirements.txt` files now (exact in claude,
-      ranges elsewhere), nothing refreshes any of them. `app/tts/app/requirements.txt` was
-      DELETED 2026-08-23 at tts's migration, `app/claude-usage/app/requirements.txt` 2026-08-26 at
-      claude-usage's — the confirmation that a migration retires this box's entries rather
-      than fixing their comments. `app/claude/app/requirements.txt` still
-      carries the false *"Renovate's pip_requirements manager bumps these"* line (untrue since
-      2026-08-18). *Check:* correct that comment, or let claude's migration delete it too.
+- [ ] **the Python app pins** — **three** `requirements.txt` files now (ranges), nothing
+      refreshes any of them. `app/tts/app/requirements.txt` was DELETED 2026-08-23 at tts's
+      migration, `app/claude-usage/app/requirements.txt` 2026-08-26 at claude-usage's, and
+      `app/claude/app/requirements.txt` 2026-08-30 at claude's — the confirmation that a
+      migration retires this box's entries rather than fixing their comments (claude's carried
+      the false *"Renovate's pip_requirements manager bumps these"* line to the end).
+      *Check:* `ls app/*/app/requirements.txt` — count, do not trust the number here.
 
 ### 5 · The CI lanes that build everything — ⊘ never covered — 6 boxes
 
@@ -443,14 +447,15 @@ the estate. All of them die with the per-service CI lanes that
 coverage win, not only a tidy-up. The five services carrying them are scheduled as sessions
 4, 5, 6, 13 and 14, and [[registry-machinery-retire]] (session 15) removes what is left.
 
-- [ ] **`moby/buildkit:rootless`** — 13 lines: `app/gitlab-runner/config.toml` (all three
-      lanes), **7** service CI files (tts's lane deleted 2026-08-23, claude-usage's 2026-08-26), `ci/gitlab-canary.yml`,
+- [ ] **`moby/buildkit:rootless`** — 12 lines: `app/gitlab-runner/config.toml` (all three
+      lanes), **6** service CI files (tts's lane deleted 2026-08-23, claude-usage's 2026-08-26, claude's 2026-08-30), `ci/gitlab-canary.yml`,
       the lint fixture. Last touched
       **2026-06-09**; tag moved 2026-08-04. ⭐ **Every custom image in the estate is built by
       a buildkit from 2026-06-09.**
 - [ ] **`python:3.11-slim`** — **3** CI files (dnd-worker, obsidianai, the fixture — tts's
       lane deleted 2026-08-23, claude-usage's 2026-08-26), 2026-06-13; tag moved 2026-08-16.
-- [ ] **`python:3.12-alpine`** — claude CI, `ci/diagnostics.yml`, `sites/landing` CI,
+- [ ] **`python:3.12-alpine`** — `ci/diagnostics.yml` (which now also carries `claude:gate`,
+      moved there 2026-08-30 when claude's CI lane died), `sites/landing` CI,
       2026-06-11; tag moved 2026-08-16.
 - [ ] **`node:22-bookworm`** — `ci/recording-{pipeline,publish,meetings}.yml`, 2026-06-12;
       tag moved 2026-08-05.

@@ -26,6 +26,11 @@ keys:
   # secrets/hosts/msa2-vaultwarden-ctr.yaml, staged into the container by
   # `vaultwarden-age-seed`. ⚠ NOT an admin key and NOT a host key — never widen its rules.
   - &ctr_vaultwarden age1qc8ujlqwkm6p58qygf5hah7ahwgw5kdjucej97qsx8sq58r00dgs55y772
+  # claude's container identity ([[service-shape-migrate-claude]], 2026-08-30) — the same
+  # shape: decrypts exactly ONE file (app/claude/secrets-container.yaml, the OAuth token);
+  # private half in secrets/hosts/msa2-claude-ctr.yaml, staged by `claude-age-seed`.
+  # ⚠ NOT an admin key and NOT a host key — never widen its rules.
+  - &ctr_claude age1lqfa8mycjgcjaa4uxstdmvwq2mdl78y83meg3497qkhycadxzggsjzck0v
 
 creation_rules:
   # Host-specific secrets -> that host + the full admin set.
@@ -180,6 +185,17 @@ creation_rules:
   # admin set recovers. ⚠ This is a long-lived KEY, not a rotating secret — which is why a
   # file copy is right for it and wrong for the SMTP password it protects.
   - path_regex: secrets/hosts/msa2-vaultwarden-ctr\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # claude's container-side secret (the OAuth token): the CONTAINER key decrypts unattended,
+  # msa2 is not a recipient. The host-side copy of the same token stays in
+  # app/claude/secrets.yaml for obsidianai's pod template until its own migration.
+  - path_regex: app/claude/secrets-container\.yaml$
+    key_groups:
+      - age: [*ctr_claude, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The PRIVATE half of that container identity, staged into the container tree by
+  # `claude-age-seed` (app/claude/container.nix). msa2 decrypts unattended; the admin set recovers.
+  - path_regex: secrets/hosts/msa2-claude-ctr\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /

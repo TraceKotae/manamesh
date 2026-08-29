@@ -259,3 +259,15 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   - Still unpaid by this one, because it needed none of them: secrets into a container
     (its only sops key was a spent setup key), kopia continuity (exempt), and the
     backups orchestrator's `container@` dialect — vaultwarden's to pay.
+- **claude was fifth** (2026-08-30, [[service-shape-migrate-claude]]) — the application
+  mold plus vaultwarden's secret shape, and the first lane-1 service whose consumers have
+  no mesh identity of their own. What it settled, as rules:
+  - **A lane-1 door opens on `wt0` only**, and a consumer with no identity borrows one:
+    CI jobs reach claude through their runner's forwarder over the mesh
+    ([[ci-reach-via-runner]]) under a declared `srv_acc_claude` grant — the door's access
+    list is exactly the two policies `netbird/` names. The docker-street alias, the one
+    local path the pod era needed, is gone with the pod.
+  - **Not every migration has state to carry.** `~/.claude` is session leftovers, so the
+    container's own tree holds it and no bind mount — hence no uid lockstep — exists.
+  - **A pin retired is a version that moves**: the CLI went 2.1.232 → 2.1.245 at cutover
+    on the overlay alone; the startup selftest and `claude:gate` are the contract's proof.

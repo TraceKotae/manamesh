@@ -392,6 +392,80 @@
             touch $out
           '';
 
+        # claude-api unit tests (ADR-0080, lane 1 — [[service-shape-migrate-claude]]): the
+        # suite that gated the retired claude:test CI job, run against the SAME nixpkgs env the
+        # container's unit runs (app/claude/app.nix — one definition, two consumers) plus
+        # pytest. Hermetic: the CLI subprocess and the usage endpoint are faked — no network,
+        # no token, no model. What it pins: the floor policy, the CLI invocation shape (prompt
+        # on stdin), result parsing, the FIFO queue, the usage gate's hold/fail-open.
+        claude-tests =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            app = import ./app/claude/app.nix { inherit pkgs; };
+          in pkgs.runCommand "claude-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              nativeBuildInputs = [ app.testEnv ];
+            } ''
+            cd ${./app/claude}
+            python3 -m pytest -q -p no:cacheprovider app/
+            touch $out
+          '';
+
+        # claude's lane-1 invariants, by pure evaluation (the vaultwarden-invariants shape —
+        # the cheap half of what a VM test would prove; tests/README.md says why VM tests are
+        # not gates). Each line is a way the migration could silently regress:
+        #   * the pod declared again would mean two things own one peer identity;
+        #   * the token read from anywhere but the container's own sops store would mean the
+        #     plaintext exists on msa2, or a bind of /run/secrets pinning a generation forever;
+        #   * :8200 on the all-interfaces list would reopen the cable door the host rule
+        #     closed (ADR-0068 #2) — wt0 only, belt and braces;
+        #   * the CLI from anywhere but the overlay's package would be a typed pin again;
+        #   * a second worker would break the FIFO queue that IS the usage gate;
+        #   * a missing NAT member is a container with no way to the control plane.
+        claude-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            host = self.nixosConfigurations.msa2.config;
+            ctr = host.containers.claude.config;
+            unit = ctr.systemd.services.claude-api;
+            envFile = toString unit.serviceConfig.EnvironmentFile;
+            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            # The CLI the CONTAINER carries (host pkgs + the ADR-0019 overlay, under the host's
+            # unfree predicate) — never stable nixpkgs' own claude-code, which is overlay-less,
+            # unfree-refused at eval, and a different version.
+            claudePkg = nixpkgs.lib.findFirst (q: nixpkgs.lib.getName q == "claude-code") null
+              ctr.environment.systemPackages;
+            problems =
+              nixpkgs.lib.optional (host.manamesh.pods ? claude)
+                "the claude POD is still declared — pod and container would share one peer"
+              ++ nixpkgs.lib.optional (!(nixpkgs.lib.hasPrefix "/run/secrets/" envFile))
+                "claude-api reads its token from outside the container's own sops store"
+              ++ nixpkgs.lib.optional (!(builtins.elem 8200 (ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ])))
+                ":8200 is not open on wt0 — Gatus and the runner's forwarder would be refused"
+              ++ nixpkgs.lib.optional (builtins.elem 8200 ctr.networking.firewall.allowedTCPPorts)
+                ":8200 is open on EVERY interface — the cable door ADR-0068 #2 closed, reopened from inside"
+              ++ nixpkgs.lib.optional (claudePkg == null)
+                "claude-code is not on the container's systemPackages — the CLI is not nixpkgs'"
+              ++ nixpkgs.lib.optional (claudePkg != null
+                   && (unit.environment.CLAUDE_CLI or "") != "${claudePkg}/bin/claude")
+                "CLAUDE_CLI does not point at the container's own claude-code — a typed pin is back"
+              ++ nixpkgs.lib.optional (!(nixpkgs.lib.hasInfix "--workers 1" unit.serviceConfig.ExecStart))
+                "claude-api is not a single worker — the FIFO queue (the usage gate) would race"
+              ++ nixpkgs.lib.optional (!(builtins.elem "claude" natNames))
+                "claude is not a manamesh.containerNat member — no egress to the control plane";
+          in
+          pkgs.runCommand "claude-invariants"
+            { env.PROBLEMS = nixpkgs.lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "claude lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: pod retired, token from in-container sops, :8200 on wt0 only, CLI from nixpkgs, one worker, NAT member"
+            touch $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule

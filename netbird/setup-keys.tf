@@ -387,8 +387,12 @@ resource "netbird_setup_key" "craig" {
 # sidecar-less GitLab CI jobs, which call `claude:8200` on the LOCAL manamesh-ci street and
 # are carried here by THEIR RUNNER over the mesh; the pod itself joins no docker street
 # (ADR-0068 #2). groups.tf's scar_claude comment is the current statement of this group's
-# reachability. Persistent peer; identity survives pod down/up via the nb-state volume.
-# Source-of-truth for NB_SETUP_KEY -> sops app/claude/secrets.yaml.
+# reachability. SPENT, kept as the enrolment record (2026-08-30,
+# [[service-shape-migrate-claude]]): claude is a lane-1 nspawn container now, and its
+# identity was SEEDED from the pod's nb-state volume into
+# /var/lib/nixos-containers/claude/var/lib/netbird-claude/ — no key is consumed on a
+# restart. If that dir is ever lost: taint this key, apply, hand the container the new key
+# once, then re-pin the mesh IP in the Gatus row and the runner's forwarder.
 resource "netbird_setup_key" "claude" {
   name           = "scar-claude"
   type           = "one-off"

@@ -34,6 +34,55 @@ lane:pipeline-probe:
     - sleep 120
     - echo "lane:pipeline-probe PASS"
 
+# claude:gate — the P0 gate, runnable forever (moved here 2026-08-30 from app/claude's CI
+# lane, which died with claude's lane-1 migration — [[service-shape-migrate-claude]]). Proves
+# from a real CI job, over the real path (the runner's forwarder -> the mesh ->
+# scar_claude:8200), that the LIVE service answers with the pinned model and rejects a
+# below-floor request. Manual-only on web/api pipelines; "is claude-from-CI healthy?" = one
+# click, or one pipeline-trigger API call + job play.
+claude:gate:
+  stage: build
+  needs: []
+  rules:
+    - if: '$CI_PIPELINE_SOURCE =~ /^(web|api)$/'
+      when: manual
+  image: python:3.12-alpine@sha256:236173eb74001afe2f60862de935b74fcbd00adfca247b2c27051a70a6a39a2d
+  script:
+    - |
+      python3 - <<'PY'
+      import json, urllib.request, urllib.error
+
+      BASE = "http://claude:8200"
+
+      h = json.load(urllib.request.urlopen(f"{BASE}/health", timeout=30))
+      print("health:", json.dumps(h, indent=2))
+      assert h["status"] == "ok", h
+      assert h["selftest"]["status"] == "pass", f"selftest not passing: {h['selftest']}"
+
+      req = urllib.request.Request(
+          f"{BASE}/v1/generate",
+          data=json.dumps({"prompt": "Reply with exactly: ok",
+                           "model": "opus", "effort": "high"}).encode(),
+          headers={"Content-Type": "application/json"},
+      )
+      r = json.load(urllib.request.urlopen(req, timeout=900))
+      print("generate:", json.dumps({k: r.get(k) for k in ("model", "duration_s", "text")}, indent=2))
+      assert r["model"].startswith("claude-opus-4-8"), f"wrong model: {r['model']}"
+
+      try:
+          urllib.request.urlopen(urllib.request.Request(
+              f"{BASE}/v1/generate",
+              data=json.dumps({"prompt": "x", "model": "sonnet", "effort": "low"}).encode(),
+              headers={"Content-Type": "application/json"},
+          ), timeout=30)
+          raise SystemExit("FAIL: below-floor request was NOT rejected")
+      except urllib.error.HTTPError as e:
+          assert e.code == 400, f"expected 400, got {e.code}"
+          print("below-floor rejected: 400")
+
+      print("claude:gate PASS")
+      PY
+
 lane:build-probe:
   stage: test
   needs: []

@@ -441,6 +441,11 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
 
 ## Repo cautions
 
+- **`git checkout -- <file>` restores from the INDEX, not from HEAD.** Forcing a sad path is
+  `sed`, `git add` (the flake reads the index), build, restore — and that restore silently
+  keeps the sad-path edit if it was `git add`-ed (measured 2026-08-30: a toplevel was built
+  and dry-activated with the forced firewall line still in, and the "restored" check stayed
+  red). Restore with `git checkout HEAD -- <file>` and read the line back before the next build.
 - **`git fetch` before you branch.** `origin/main` is a local ref, only as fresh as your
   last fetch — cut from a stale one and the branch silently omits merges already on the
   forge, including your own from earlier in the session.

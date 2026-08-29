@@ -16,7 +16,6 @@
 # the config-render toolbox became shared recipes too, so four more files came off below
 # (games, hello, hub, status) — they carried NO other digest and are now digest-free.
 # The rest keep their line: they still pin their own application image.
-app/claude/compose.yaml
 app/craig/compose.yaml
 app/exit/compose.yaml
 app/factorio/compose.yaml
@@ -33,7 +32,6 @@ app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
 # Dockerfile FROM pins — each dies with its service's migration (ADR-0075).
-app/claude/Dockerfile
 app/craig/Dockerfile
 app/craig/exporter/Dockerfile
 app/dnd-worker/Dockerfile
@@ -42,7 +40,6 @@ app/nextcloud/Dockerfile
 app/obsidianai/Dockerfile
 app/quartz-builder/Dockerfile
 # per-service CI build lanes (registry-built images; retire with their migrations).
-app/claude/.gitlab-ci.yml
 app/craig/.gitlab-ci.yml
 app/dnd-worker/.gitlab-ci.yml
 app/exit/.gitlab-ci.yml

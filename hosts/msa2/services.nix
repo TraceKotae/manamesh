@@ -353,11 +353,11 @@
   # registry.manamesh.org with a PROJECT DEPLOY TOKEN (read_registry on manamesh/manamesh
   # only — minted + documented in app/gitlab/README.md; registry-only identity, no GitLab
   # login). Rendered as a docker config DIR so that exactly the units which pull custom
-  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (claude,
-  # craig, nextcloud; whisper left the roster when its image became store-built —
-  # ADR-0075, tts followed it out 2026-08-23 when BOTH its images became store-fed —
-  # [[service-shape-migrate-tts]] — and claude-usage left 2026-08-26 as a lane-1 container
-  # with no image at all). Root's ~/.docker stays untouched.
+  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (craig,
+  # nextcloud; whisper left the roster when its image became store-built — ADR-0075, tts
+  # followed it out 2026-08-23 when BOTH its images became store-fed —
+  # [[service-shape-migrate-tts]] — claude-usage left 2026-08-26 and claude 2026-08-30 as
+  # lane-1 containers with no image at all). Root's ~/.docker stays untouched.
   sops.secrets."gitlab_registry_pull_user".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.secrets."gitlab_registry_pull_token".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.templates."docker-registry-config.json" = {
@@ -588,31 +588,18 @@
   systemd.services.manamesh-pod-craig.environment.DOCKER_CONFIG =
     "/run/secrets/rendered/docker";
 
-  # claude — Phase 8 item 2: Claude-as-a-service (app/claude/). whisper's S2S class:
-  # its consumers are sidecar-less CI JOBS, which since 2026-08-30 reach it THROUGH THEIR
-  # RUNNER — the gitlab-runner pod's forwarder answers `claude:8200` on the manamesh-ci
-  # street and carries the request here over the mesh under srv_acc_claude ->
-  # scar_claude:8200 ([[ci-reach-via-runner]], ADR-0068 #2). This pod joins no docker
-  # street any more. The 1-year CLAUDE_CODE_OAUTH_TOKEN enters the estate HERE and only
-  # here (never a GitLab CI variable). FIFO queue = the usage gate; the pod self-verifies
-  # an opus-4-8 round-trip at startup (/health.selftest — the P0 gate and the manual
-  # claude:gate CI job read it).
-  sops.secrets."claude_nb_setup_key".sopsFile = ../../app/claude/secrets.yaml;
+  # claude — Phase 8 item 2: Claude-as-a-service — is a LANE-1 CONTAINER since 2026-08-30
+  # (app/claude/container.nix, imported by configuration.nix): no pod, no registry pull, no
+  # npm pin, no docker street. Its consumers are sidecar-less CI JOBS reaching it THROUGH
+  # THEIR RUNNER's forwarder over the mesh (srv_acc_claude -> scar_claude:8200,
+  # [[ci-reach-via-runner]]), and Gatus (/health.selftest). The 1-year
+  # CLAUDE_CODE_OAUTH_TOKEN reaches the CONTAINER by sops-inside-the-container
+  # (app/claude/secrets-container.yaml, the vaultwarden shape) — the declaration below is
+  # the HOST-side copy of the SAME token, kept only because obsidianai's pod template
+  # (further down) still renders it; it retires with obsidianai's own migration. The pod's
+  # one-off setup key is spent and its declaration retired with the pod
+  # ([[service-shape-migrate-claude]]).
   sops.secrets."claude_code_oauth_token".sopsFile = ../../app/claude/secrets.yaml;
-  sops.templates."claude-pod.env".content = ''
-    NB_SETUP_KEY=${config.sops.placeholder."claude_nb_setup_key"}
-    CLAUDE_CODE_OAUTH_TOKEN=${config.sops.placeholder."claude_code_oauth_token"}
-  '';
-
-  manamesh.pods.claude = {
-    enable = true;
-    dir = ../../app/claude;
-    netbird.keyFile = config.sops.templates."claude-pod.env".path;
-  };
-
-  # Deploy-token scoping for the pipeline-built image (ADR-0025). No CI-network ordering
-  # any more: the pod left the street 2026-08-30 ([[ci-reach-via-runner]]).
-  systemd.services.manamesh-pod-claude.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
 
   # obsidianai — the agentic Matrix->Claude-Code vault assistant (ADR-0030). Pure
   # mesh CLIENT pod (sidecar + the app, no inbound). Its dedicated secrets live in

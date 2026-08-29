@@ -8,6 +8,7 @@
     ../../app/vault/container.nix # SECOND lane-1 service: dndlog's twin, the static-site mold extracted — [[service-shape-migrate-vault]]
     ../../app/claude-usage/container.nix # THIRD lane-1 service, the first running estate code: the application mold — [[service-shape-migrate-claude-usage]]
     ../../app/vaultwarden/container.nix # FOURTH lane-1 service, the first STATEFUL one and the first with a secret inside — [[service-shape-migrate-vaultwarden]]
+    ../../app/claude/container.nix # FIFTH lane-1 service: the LLM door, the npm pin retired, no local door at all — [[service-shape-migrate-claude]]
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)
@@ -51,8 +52,9 @@
   # Unfree packages, by NAME and nothing else — the first in any host closure
   # (2026-08-26, [[service-shape-migrate-claude-usage]]). `claude-code` is the official
   # Claude CLI, a binary Anthropic ships under its own terms; the claude-usage container
-  # runs it for OAuth refresh (the same binary the docker pod installed from npm, so the
-  # posture is unchanged — only the eval gate is new). Widen this list, never replace it
+  # runs it for OAuth refresh and the claude container for every generation (the same
+  # binary the docker pods installed from npm, so the posture is unchanged — only the eval
+  # gate is new). Widen this list, never replace it
   # with allowUnfree = true: an unfree package arriving by transitive dependency should
   # fail eval and be named here on purpose.
   nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "claude-code" ];
