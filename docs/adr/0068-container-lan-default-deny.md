@@ -167,3 +167,32 @@ floor where it owns the host; the fabric's segmentation is the vendor's, and tha
 known, recorded dependency rather than an assumed safety. Making the fabric declarative was considered and
 rejected for now — it fights the triangle's nature, which is deliberately sealed and
 manual; `docs/tasks/triangle-known-good-backup.md` is the piece that pays off first.)*
+
+*(Amended 2026-08-29 #2 — **the same rule, one hop inward: no local path between two
+workloads on one box, either.** Lane 1 (ADR-0080) put a second kind of workload on msa2 —
+nspawn containers on veth "cables" (`ve-<name>`, `172.31.25x.0/24`) beside the docker
+streets — and nobody asked the cable side. Measured 2026-08-29 with transient probes:
+pod→pod across streets is closed (docker's own `DOCKER` chain, `! -i br-X -o br-X -j DROP`)
+and cable→pod is closed by the same rule, but **pod→cable was open** — claude-usage `:8080`
+and vaultwarden `:443` both answered a container on the CI street — and **cable→cable was
+open** (claudeusage reached vaultwarden's `:443`). Two consequences: obsidianai ↔
+claude-usage had gone **P2P host/host** over that path, so the "containers get no P2P"
+decision above was silently untrue; and vaultwarden's `acc_vaultwarden` ("Daniel's devices
+only") was bypassed on the cable side. Daniel, 2026-08-29: *every workload-to-workload path
+is declarative NetBird policy; relayed traffic between two containers on one machine is the
+posture, not a cost.* So the fence grows a second chain, `MANAMESH-VETH`, beside
+`MANAMESH-LAN` in `DOCKER-USER` (which FORWARD jumps to for every forwarded packet,
+cable-to-cable included): nothing from container-land (`172.16/12`) may enter a cable
+(`-o ve-+`), and nothing from a cable may reach container-land (`-i ve-+`) — keyed on the
+interface prefix so a container that does not exist yet is covered the day it does, with
+the same sampled log (`manamesh-veth-deny:`) and the same rule-walking test. Untouched by
+construction: the internet and the WireGuard/relay return path (public sources), the host's
+own lanes (OUTPUT and INPUT never traverse FORWARD), and docker's streets among themselves.
+Expected new background: `DPT=51820` denials as pod and container peers retry their host
+candidates and settle on the relay — the policy's receipt, as the githubpi trickle is for
+the LAN. **Still open, recorded rather than implied:** workloads reach the host's own doors
+locally (`:22` answered on a cable) and hosts keep their LAN lanes — the host-side half of
+"policy = reachability" stays parked behind amendment (a) and is measured first when picked
+up. The CI street (`manamesh-ci`) is the one deliberate local path left; its disposition is
+[[ci-reach-via-runner]] — the jobs' reach moves behind their runner's mesh identity.
+Task: [[container-local-path-deny]].)*

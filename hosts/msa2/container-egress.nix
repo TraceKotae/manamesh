@@ -79,6 +79,37 @@
 # route on msa2), which is exactly why it costs nothing to deny it before one exists.
 # That is the same reasoning as the deny itself — cover the space, not the inventory.
 #
+# ⭐⭐ THE SECOND CHAIN — THE SAME RULE, ONE HOP INWARD (amended 2026-08-29, ADR-0068 #2).
+# Lane 1 (ADR-0080) put a second kind of workload on this box: nspawn containers on veth
+# "cables" (`ve-<name>`, 172.31.25x.0/24) beside the docker streets. Every one of them was
+# proven over the mesh; nobody asked the cable side. Measured 2026-08-29 with a throwaway
+# container on the CI street and a transient unit inside claudeusage:
+#
+#     pod   -> pod on another street   closed   (docker's own DOCKER chain: ! -i br-X -o br-X DROP)
+#     cable -> pod                     closed   (the same rule)
+#     pod   -> cable                   OPEN     claude-usage :8080 and vaultwarden :443 answered
+#     cable -> cable                   OPEN     claudeusage reached vaultwarden :443
+#
+# Two consequences of the two open rows: obsidianai <-> claude-usage had gone P2P host/host
+# over that path (the "no container P2P" decision above, silently untrue), and
+# vaultwarden's acc_vaultwarden — Daniel's devices ONLY — was bypassed on the cable side.
+# Daniel, 2026-08-29: every workload-to-workload path is declarative NetBird policy, and
+# relayed traffic between two containers on one machine is the posture, not a cost.
+#
+# So MANAMESH-VETH sits beside MANAMESH-LAN in DOCKER-USER (which FORWARD jumps to for
+# EVERY forwarded packet, cable-to-cable included — measured in the live chain order):
+# nothing from container-land (172.16/12) may enter a cable (-o ve-+), and nothing from a
+# cable may reach container-land (-i ve-+). Keyed on the INTERFACE PREFIX, not a member
+# list — the same lesson as the gear above: a container that does not exist yet is
+# covered the day it does. Untouched by construction: the internet and the WireGuard /
+# relay return path (public sources), the host's own lanes (OUTPUT and INPUT never traverse
+# FORWARD), and docker's streets among themselves (no ve- on either side). Expect
+# `manamesh-veth-deny:` lines for DPT=51820 as pod and container peers retry their host
+# candidates and settle on the relay — the policy's receipt, like the githubpi trickle.
+# A service's inbound consumers are therefore exactly the peers netbird/ grants; a
+# host-side consumer with no identity of its own (a CI job) borrows its runner's
+# ([[ci-reach-via-runner]]).
+#
 # LIMITS, stated rather than implied.
 #   * FORWARD-path only. `network_mode: host` containers bypass it, as does the host
 #     itself: omada-stats is a host timer and is deliberately unaffected — it still
@@ -97,7 +128,9 @@
 #
 # OPS.
 #   iptables -S MANAMESH-LAN                              # the live policy, in order
+#   iptables -S MANAMESH-VETH                             # the cable half (ADR-0068 #2)
 #   journalctl -k --since -24h | grep manamesh-lan-deny   # what was denied (sampled)
+#   journalctl -k --since -24h | grep manamesh-veth-deny  # local paths denied (sampled)
 #   docker exec hub-sidecar netbird status -d             # every peer Relayed or bridge-
 #                                                         # local: no container P2P is
 #                                                         # the intended steady state
@@ -106,6 +139,7 @@ let
   cfg = config.manamesh.containerEgress;
 
   chain = "MANAMESH-LAN";
+  vethChain = "MANAMESH-VETH";
 
   declaredPools =
     map (p: p.base)
@@ -128,6 +162,25 @@ let
       ''iptables -A ${chain} -s ${src} -d ${space} \
           -m comment --comment "manamesh: private space off-limits to containers" -j DROP''
     ) cfg.privateSpaces);
+
+  # The second chain (header: THE SECOND CHAIN). Two matches per container-land space,
+  # one per direction, keyed on the veth prefix; a sampled LOG ahead of each DROP, exactly
+  # the LAN chain's shape. No port, no protocol, no member list.
+  vethMatches = lib.concatMap (space: [
+    { m = "-o ve-+ -s ${space}"; why = "container-land may not enter a lane-1 cable"; }
+    { m = "-i ve-+ -d ${space}"; why = "a lane-1 cable may not reach container-land"; }
+  ]) cfg.containerSources;
+  vethRules =
+    lib.optionals cfg.logDenied (map (x:
+      ''iptables -A ${vethChain} ${x.m} \
+          -m limit --limit 6/hour --limit-burst 3 \
+          -m comment --comment "manamesh: sampled record of a denied local path" \
+          -j LOG --log-prefix "manamesh-veth-deny: " --log-level 4''
+    ) vethMatches)
+    ++ map (x:
+      ''iptables -A ${vethChain} ${x.m} \
+          -m comment --comment "manamesh: ${x.why}" -j DROP''
+    ) vethMatches;
 in
 {
   options.manamesh.containerEgress = {
@@ -161,6 +214,17 @@ in
         ⭐ `172.16.0.0/12` is deliberately absent even though it is RFC1918: it is the
         container pool itself, and same-bridge traffic traverses FORWARD, so denying it
         would cut every pod's app-to-database link. See the header.
+      '';
+    };
+
+    vethIsolation = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Deny every local path between container-land and a lane-1 container's veth cable,
+        in both directions (the MANAMESH-VETH chain; header: THE SECOND CHAIN). A lane-1
+        service is then reachable over the mesh only, so its inbound consumers are exactly
+        the peers `netbird/` grants. Off is the rollback lever, not a mode.
       '';
     };
 
@@ -241,6 +305,21 @@ in
         # docker restart would stack a second jump every time.
         iptables -C DOCKER-USER -j ${chain} 2>/dev/null \
           || iptables -I DOCKER-USER 1 -j ${chain}
+
+        # The second chain, rebuilt the same way and hooked right behind the first. Both
+        # chains only ever DROP, so their order decides nothing but the log line's name.
+        ${lib.optionalString cfg.vethIsolation ''
+          iptables -N ${vethChain} 2>/dev/null || iptables -F ${vethChain}
+          ${lib.concatStringsSep "\n" vethRules}
+          iptables -C DOCKER-USER -j ${vethChain} 2>/dev/null \
+            || iptables -I DOCKER-USER 2 -j ${vethChain}
+        ''}
+        ${lib.optionalString (!cfg.vethIsolation) ''
+          # vethIsolation is off: leave no stale copy of the chain behind.
+          iptables -D DOCKER-USER -j ${vethChain} 2>/dev/null || true
+          iptables -F ${vethChain} 2>/dev/null || true
+          iptables -X ${vethChain} 2>/dev/null || true
+        ''}
       '';
       # Leaving the rules in place on stop would make a `systemctl stop` look like it did
       # nothing; unhooking makes the switch honest and keeps a rollback clean.
@@ -248,6 +327,9 @@ in
         iptables -D DOCKER-USER -j ${chain} 2>/dev/null || true
         iptables -F ${chain} 2>/dev/null || true
         iptables -X ${chain} 2>/dev/null || true
+        iptables -D DOCKER-USER -j ${vethChain} 2>/dev/null || true
+        iptables -F ${vethChain} 2>/dev/null || true
+        iptables -X ${vethChain} 2>/dev/null || true
       '';
     };
   };

@@ -363,6 +363,19 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
     only the gitlab pair, so those bumps stay manual. A migration that quietly implies
     coverage it did not deliver is the same silence class as a green unit that never looked.
 
+- **A new shape's doors are reachable from sides nobody drew — measure reachability from
+  the OTHER side, not only from the consumer you built it for.** Four lane-1 containers were
+  each proven over the mesh; nobody asked their cable. Measured 2026-08-29 with one throwaway
+  container on a docker street: every pod on msa2 could reach every container's veth address
+  (claude-usage `:8080`; vaultwarden `:443`, whose ACL says Daniel's devices only), containers
+  could reach each other, and obsidianai ↔ claude-usage had quietly gone P2P over that path.
+  Docker's own isolation had hidden the class — pod→pod was closed, so "same box, no path"
+  felt proven. The posture is **policy = reachability**: every workload-to-workload path is a
+  NetBird policy, relayed on one machine if need be — enforced as a class (`MANAMESH-VETH`,
+  ADR-0068 #2). Ask of every new runtime, interface or mount: *who can reach this that
+  `netbird/` does not name?* — and answer it with a probe from that side before the second
+  instance ships.
+
 ## Sessions & the task queue
 
 - **The live queue is `docs/tasks/`** — one file per task, slug = identity, board via

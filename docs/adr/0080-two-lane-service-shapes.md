@@ -182,6 +182,14 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   member names a real container, so the next lane-1 service cannot reintroduce the
   collision). Veth /24s are allocated DOWNWARD from the top of ADR-0063's 172.16/12,
   away from docker's upward-growing pool.
+- **A cable is not a local door** (added 2026-08-29 — ADR-0068 amendment #2). A lane-1
+  container is reachable over the mesh ONLY: `MANAMESH-VETH` denies container-land into
+  any `ve-+` and any `ve-+` into container-land, so a service's inbound consumers are
+  exactly the peers `netbird/` grants. Measured before the rule: pod→cable and cable→cable
+  were open for all four containers, and obsidianai ↔ claude-usage had gone P2P over it.
+  Open service ports on `wt0` (`networking.firewall.interfaces.wt0.allowedTCPPorts`), never
+  on every interface; a host-side consumer with no identity of its own (a CI job) borrows
+  its runner's — [[ci-reach-via-runner]].
 - **In a shared-netns pod, the lane is set by its LEAST nix-native member** (added
   2026-08-23 at tts's migration). One netns is one runtime: pod members cannot split
   lanes, so a single vendor-only member puts the WHOLE pod in lane 2, however

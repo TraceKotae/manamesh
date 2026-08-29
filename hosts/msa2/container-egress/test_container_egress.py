@@ -29,8 +29,19 @@ import re
 import unittest
 
 CHAIN = "MANAMESH-LAN"
+# The second chain (ADR-0068 amendment #2, 2026-08-29): the same rule one hop inward —
+# no local path between container-land and a lane-1 container's veth cable.
+VETH_CHAIN = "MANAMESH-VETH"
 # A container: some pod's bridge address inside ADR-0063's pool.
 CONTAINER = "172.16.18.2"
+# A docker street (any bridge): the interface the LAN-chain packets arrive on and leave by.
+BRIDGE = "br-f01ea7289621"
+# Two lane-1 cables, as measured 2026-08-29 (hosts/msa2 `ip route`): claude-usage and
+# vaultwarden. The addresses are what the probes used; the names are what the rules key on.
+CABLE = "172.31.253.2"
+CABLE_IF = "ve-claudeusage"
+VAULT_CABLE = "172.31.252.2"
+VAULT_CABLE_IF = "ve-vaultwarden"
 
 
 def _script():
@@ -45,41 +56,57 @@ def _script():
         return re.sub(r"\\\n\s*", " ", fh.read())
 
 
-def _rules():
-    """The `-A CHAIN` rules the unit installs, in order, parsed into match dicts."""
+def _rules(chain=CHAIN):
+    """The `-A <chain>` rules the unit installs, in order, parsed into match dicts."""
     parsed = []
     for line in _script().splitlines():
         line = re.sub(r"\s+", " ", line).strip()
-        if not line.startswith(f"iptables -A {CHAIN} "):
+        if not line.startswith(f"iptables -A {chain} "):
             continue
-        src = re.search(r"-s (\S+)", line)
-        dst = re.search(r"-d (\S+)", line)
-        proto = re.search(r"-p (\S+)", line)
-        dport = re.search(r"--dport (\S+)", line)
-        target = re.search(r"-j (\S+)", line)
+        src = re.search(r" -s (\S+)", line)
+        dst = re.search(r" -d (\S+)", line)
+        proto = re.search(r" -p (\S+)", line)
+        dport = re.search(r" --dport (\S+)", line)
+        iface_in = re.search(r" -i (\S+)", line)
+        iface_out = re.search(r" -o (\S+)", line)
+        target = re.search(r" -j (\S+)", line)
         parsed.append({
             "raw": line,
             "src": src.group(1) if src else None,
             "dst": dst.group(1) if dst else None,
             "proto": proto.group(1) if proto else None,
             "dport": int(dport.group(1)) if dport else None,
+            "iface_in": iface_in.group(1) if iface_in else None,
+            "iface_out": iface_out.group(1) if iface_out else None,
             "target": target.group(1) if target else None,
             "sampled": " -m limit " in line,
         })
     if not parsed:
-        raise AssertionError(f"no `-A {CHAIN}` rules found in the rendered script")
+        raise AssertionError(f"no `-A {chain}` rules found in the rendered script")
     return parsed
 
 
-def verdict(dst, proto="tcp", dport=None, src=CONTAINER):
-    """Walk the chain the way the kernel would: first terminating match wins.
+def _iface_matches(pattern, name):
+    """iptables interface matching: a trailing `+` is a prefix wildcard, else exact."""
+    if name is None:
+        return False
+    if pattern.endswith("+"):
+        return name.startswith(pattern[:-1])
+    return name == pattern
 
-    Returns (verdict, logged). "FALLTHROUGH" means the chain did not match at all — the
-    packet returns to DOCKER-USER and is handled as it would have been without us, which
-    is the correct answer for the internet, the mesh, and container-to-container.
+
+def verdict(dst, proto="tcp", dport=None, src=CONTAINER, iface_in=BRIDGE, iface_out=BRIDGE):
+    """Walk DOCKER-USER the way the kernel would: the LAN chain, then the veth chain,
+    first terminating match wins.
+
+    Returns (verdict, logged). "FALLTHROUGH" means neither chain matched — the packet
+    returns to DOCKER-USER and is handled as it would have been without us, which is the
+    correct answer for the internet, the mesh, and a docker street among itself. The
+    default interfaces are a docker bridge on both sides, i.e. a pod's packet; the veth
+    rows pass the cable they mean.
     """
     logged = False
-    for rule in _rules():
+    for rule in _rules(CHAIN) + _rules(VETH_CHAIN):
         if rule["src"] and ipaddress.ip_address(src) not in ipaddress.ip_network(rule["src"]):
             continue
         if rule["dst"] and ipaddress.ip_address(dst) not in ipaddress.ip_network(rule["dst"]):
@@ -87,6 +114,10 @@ def verdict(dst, proto="tcp", dport=None, src=CONTAINER):
         if rule["proto"] and rule["proto"] != proto:
             continue
         if rule["dport"] is not None and rule["dport"] != dport:
+            continue
+        if rule["iface_in"] and not _iface_matches(rule["iface_in"], iface_in):
+            continue
+        if rule["iface_out"] and not _iface_matches(rule["iface_out"], iface_out):
             continue
         if rule["target"] == "LOG":
             logged = True
@@ -243,3 +274,124 @@ class TestItIsActuallyHookedUp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestALaneOneCableIsNotALocalDoor(unittest.TestCase):
+    """ADR-0068 amendment #2 (2026-08-29). Lane 1 put containers on veth cables beside the
+    docker streets, and the cable side was never asked. Measured with a throwaway container
+    on the CI street: claude-usage :8080 and vaultwarden :443 answered it — every pod on the
+    box could reach every lane-1 door, and containers could reach each other. Docker's own
+    isolation had hidden the class (pod->pod across streets was closed, cable->pod too)."""
+
+    def test_a_pod_cannot_enter_a_cable(self):
+        # The measured drift, pinned: the two doors that answered a CI-street container.
+        self.assertEqual(verdict(CABLE, "tcp", 8080, src="172.16.0.5",
+                                 iface_out=CABLE_IF)[0], "DROP")
+        self.assertEqual(verdict(VAULT_CABLE, "tcp", 443, src="172.16.0.5",
+                                 iface_out=VAULT_CABLE_IF)[0], "DROP")
+
+    def test_from_any_street_not_just_the_ci_one(self):
+        for src in ("172.16.4.2", "172.16.18.2", "172.16.21.2", "172.17.0.2"):
+            self.assertEqual(verdict(CABLE, "tcp", 8080, src=src, iface_out=CABLE_IF)[0],
+                             "DROP", src)
+
+    def test_the_mesh_underlay_between_a_pod_and_a_container_is_denied(self):
+        # obsidianai <-> claude-usage had gone P2P host/host over the open path (measured
+        # 2026-08-29 in `netbird status -d`). Denying the underlay demotes the pair to the
+        # relay on purpose — the "containers get no P2P" decision, restored.
+        result, logged = verdict(CABLE, "udp", 51820, src="172.16.16.2", iface_out=CABLE_IF)
+        self.assertEqual(result, "DROP")
+        self.assertTrue(logged, "the denied underlay must be visible — see logDenied")
+
+    def test_a_cable_cannot_reach_another_cable(self):
+        # claudeusage reached vaultwarden :443 (measured from inside the container).
+        self.assertEqual(verdict(VAULT_CABLE, "tcp", 443, src=CABLE,
+                                 iface_in=CABLE_IF, iface_out=VAULT_CABLE_IF)[0], "DROP")
+
+    def test_a_cable_cannot_reach_a_pod(self):
+        # Closed by docker's own DOCKER chain today (measured); pinned here as well so the
+        # property does not depend on another runtime's daemon flag (the ip_forward rule).
+        for dst in ("172.16.0.2", "172.16.4.2", "172.16.2.2"):
+            self.assertEqual(verdict(dst, "tcp", 8200, src=CABLE,
+                                     iface_in=CABLE_IF, iface_out=BRIDGE)[0], "DROP", dst)
+
+    def test_a_container_that_does_not_exist_yet_is_covered(self):
+        # Keyed on the interface prefix, not a member list — the gear lesson again.
+        self.assertEqual(verdict("172.31.250.2", "tcp", 8096, src="172.16.6.2",
+                                 iface_out="ve-jellyfin")[0], "DROP")
+        self.assertEqual(verdict("172.16.6.2", "tcp", 80, src="172.31.250.2",
+                                 iface_in="ve-ntfy", iface_out=BRIDGE)[0], "DROP")
+
+    def test_the_denied_path_is_logged(self):
+        for kwargs in (dict(src="172.16.0.5", iface_out=CABLE_IF),
+                       dict(src=CABLE, iface_in=CABLE_IF, iface_out=VAULT_CABLE_IF)):
+            result, logged = verdict(VAULT_CABLE, "tcp", 443, **kwargs)
+            self.assertEqual(result, "DROP")
+            self.assertTrue(logged)
+
+
+class TestWhatACableKeeps(unittest.TestCase):
+    """The paths a lane-1 container legitimately has: the internet (NetBird's control
+    plane, the relays, Anthropic), and the WireGuard/relay packets coming back. Everything
+    else it does — every consumer, every peer — arrives INSIDE that tunnel."""
+
+    def test_the_internet_out(self):
+        self.assertEqual(verdict("1.1.1.1", "udp", 53, src=CABLE,
+                                 iface_in=CABLE_IF, iface_out="enp3s0")[0], "FALLTHROUGH")
+        self.assertEqual(verdict("104.16.0.1", "tcp", 443, src=CABLE,
+                                 iface_in=CABLE_IF, iface_out="enp3s0")[0], "FALLTHROUGH")
+
+    def test_the_internet_back_in(self):
+        # The relay / a remote peer's public address: the only way traffic reaches a
+        # cable from outside the host, and it must never be touched.
+        self.assertEqual(verdict(CABLE, "udp", 51820, src="35.190.0.1",
+                                 iface_in="enp3s0", iface_out=CABLE_IF)[0], "FALLTHROUGH")
+        self.assertEqual(verdict(CABLE, "tcp", 443, src="203.0.113.7",
+                                 iface_in="enp3s0", iface_out=CABLE_IF)[0], "FALLTHROUGH")
+
+    def test_docker_streets_among_themselves_are_not_this_chains_business(self):
+        # Same-bridge traffic traverses FORWARD (bridge-nf-call-iptables); the veth chain
+        # must not match it — that is the LAN chain's test_container_to_container, kept true
+        # with the second chain in place.
+        self.assertEqual(verdict("172.16.18.3", "tcp", 5432)[0], "FALLTHROUGH")
+        self.assertEqual(verdict("172.16.0.2", "tcp", 8200, src="172.16.0.5")[0], "FALLTHROUGH")
+
+    def test_the_lan_deny_still_applies_to_a_cable(self):
+        # A container's LAN reach was already covered by MANAMESH-LAN (source 172.16/12);
+        # the second chain adds to that, it does not replace it.
+        self.assertEqual(verdict("192.168.0.2", "tcp", 443, src=CABLE,
+                                 iface_in=CABLE_IF, iface_out="enp3s0")[0], "DROP")
+
+
+class TestTheVethChainShape(unittest.TestCase):
+    """Structure of the second chain, asserted directly — the verdicts depend on it."""
+
+    def test_every_deny_names_a_cable_and_nothing_else_narrows_it(self):
+        rules = _rules(VETH_CHAIN)
+        self.assertEqual(rules[-1]["target"], "DROP")
+        denies = [r for r in rules if r["target"] == "DROP"]
+        self.assertTrue(denies)
+        for rule in denies:
+            names_a_cable = any(str(rule[k] or "").startswith("ve-") for k in ("iface_in", "iface_out"))
+            self.assertTrue(names_a_cable, f"deny that names no cable: {rule['raw']}")
+            self.assertTrue(rule["src"] or rule["dst"], f"deny with no address space: {rule['raw']}")
+            for narrowing in (" -p ", "--dport", "--sport", "-m u32", "-m limit", "-m state"):
+                self.assertNotIn(narrowing, rule["raw"],
+                                 f"deny narrowed by {narrowing!r}: {rule['raw']}")
+
+    def test_both_directions_are_present(self):
+        rules = [r for r in _rules(VETH_CHAIN) if r["target"] == "DROP"]
+        self.assertTrue(any(r["iface_out"] == "ve-+" for r in rules), "no into-a-cable deny")
+        self.assertTrue(any(r["iface_in"] == "ve-+" for r in rules), "no out-of-a-cable deny")
+
+    def test_nothing_is_ever_permitted(self):
+        # The same invariant as the LAN chain's: a RETURN or ACCEPT here would be a local
+        # path into a container that netbird/ does not name.
+        for rule in _rules(VETH_CHAIN):
+            self.assertNotIn(rule["target"], ("ACCEPT", "RETURN"), rule["raw"])
+
+    def test_every_deny_is_logged_first(self):
+        for rule in [r for r in _rules(VETH_CHAIN) if r["target"] == "DROP"]:
+            self.assertTrue(rule["src"] or rule["dst"])
+        self.assertTrue(any(r["target"] == "LOG" and r["sampled"] for r in _rules(VETH_CHAIN)),
+                        "the denied local paths must be visible — see logDenied")
