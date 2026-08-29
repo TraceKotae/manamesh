@@ -113,6 +113,49 @@ replacement. gitlab is the first path-ruled service (required stops + runner pai
 both instances moved to the same version); nextcloud's no-major-skip rule is the
 known second customer and joins as a rule function + recipes, not a redesign.
 
+## Amendment (2026-08-29): the netbird sidecar's version is DERIVED, not discovered
+
+Decided by Daniel (*"A — lets keep it simple"*); implementation queued as
+[[netbird-sidecar-version-picker]].
+
+**The problem.** The netbird **host agent** moves on every press through the ADR-0019
+unstable overlay, while the pod fleet's **sidecar** is a digest nothing proposes — so the
+two drift apart by construction, not by neglect (measured 2026-08-29: host
+`pkgs.netbird.version` = 0.77.1, the shared recipe = 0.77.0). Closing that gap needs a
+version for the sidecar, and the 2026-08-21 amendment above gives the press licence to
+*choose* versions only for PATH-RULED services. netbird has no path rules.
+
+**The decision does not spend that licence.** The sidecar's target is **derived from
+`pkgs.netbird.version`** — the number nixpkgs already chose for the host agent — so the
+press performs no discovery for netbird at all. *"Prefetch answers what digest is this tag
+now, never does a newer version exist"* therefore stays the rule for ordinary services,
+unamended: netbird's version is not an answer the press looks up, it is a value it reads
+out of the lock it has just moved. Mechanically this is the pairing half of the gitlab
+picker (both instances to one version), not a new capability.
+
+Two consequences, both accepted knowingly:
+
+- **The pod fleet's mesh client moves at nixpkgs' pace** — the same bargain lane 1 makes
+  for every module service. A release nixpkgs has not packaged does not reach the pods, and
+  that is the intended ceiling, not a defect to route around.
+- **Pairing is not a protocol requirement.** Mesh peers routinely differ in version — every
+  phone and laptop on this mesh does. What this buys is *one number moved by one mechanism*
+  instead of two numbers drifting; it is a maintenance property, not a correctness one, and
+  the amendment says so rather than implying the stronger claim.
+
+Rejected, with their reasons, so a later session does not silently re-open them:
+
+- **Upstream discovery scoped to netbird** (ask the registry for the newest tag) — a second
+  discovery mechanism to own, and it would pick "newest" with no path rules to say which
+  versions are safe. Path-ruled services have that guidance; netbird does not, which is
+  precisely why it is not in this ADR's exception class.
+- **Generic lane-2 version discovery** — [[update-one-press]]'s ⭐, deliberately unbuilt,
+  and explicitly outside [[estate-nix-native]]'s Done means. An arc, not a session.
+- **A build-time assertion that the recipe matches the agent** (no press work at all) — it
+  converts a silent drift into a *deploy-blocking* one on an input that moves every few
+  weeks: a loud problem that stops the estate, where derivation self-heals. Enforcement is
+  the right instinct and the wrong lever here.
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

@@ -281,10 +281,13 @@ list.
       cutover was a migration bug, never a version surprise (the gitlab/kokoro precedent).
       The **host** agent still moves every press via the ADR-0019 overlay, so agent-vs-sidecar
       skew remains structural until something proposes the sidecar's version — which is
-      **[[netbird-sidecar-version-picker]]** (opened 2026-08-29; before that it was scheduled
-      nowhere — [[estate-nix-native]]'s decomposition scoped version discovery out of that goal,
-      and session 1's close had called it "session 2", written hours earlier). It is a real
-      departure and the ADR call comes before the code: ADR-0075's picker licence today covers only
+      **[[netbird-sidecar-version-picker]]**, and the shape is now DECIDED (Daniel,
+      2026-08-29): the sidecar's version is **derived from `pkgs.netbird.version`** — the
+      number nixpkgs already chose for the host agent — so the press discovers nothing and
+      this box closes by *pairing*, not by a version stream. ADR-0075 carries the amendment
+      and the rejected alternatives. Measured the same day: host **0.77.1**, recipe
+      **0.77.0** — the skew this closes, live. The older reading below stands as the reason
+      an amendment was needed at all: ADR-0075's picker licence today covers only
       PATH-RULED services, and netbird has no path rules.
       *Check:* bump one file, or land the press picker that proposes it.
 - [ ] **`nginx:alpine`** — the TLS edge, **14** copies in `app/*/compose.yaml` (15 until

@@ -23,13 +23,16 @@
 # ⚠ WHAT THIS FILE DOES NOT YET BUY. `prefetch_pins()` resolves the gitlab pair and
 # nothing else (hosts/msa2/update-press/update-press.py:823-828), so today a bump is still
 # a deliberate MR — against ONE file instead of 25, which is this session's whole gain.
-# Teaching the press to propose the version is [[netbird-sidecar-version-picker]] (opened
-# 2026-08-29; [[estate-nix-native]]'s decomposition scoped version discovery out of that goal,
-# so this is not one of its sessions — the line that used to stand here, "session 2 of the
-# goal", was written hours before that decomposition). It is a real departure needing an
-# ADR-0075 amendment, and the call comes before the code: the picker's licence today covers only
-# PATH-RULED services, and netbird has no path rules. Until that lands, this file is a
-# readable version with a one-line bump — visibility, not automation.
+# Teaching the press to move this pin is [[netbird-sidecar-version-picker]], and its shape is
+# DECIDED (Daniel 2026-08-29, ADR-0075's 2026-08-29 amendment): the target below will be
+# DERIVED from `pkgs.netbird.version` — the version nixpkgs already chose for the HOST agent
+# through the ADR-0019 overlay — so the press discovers nothing and the agent-vs-sidecar skew
+# stops being representable. That is why this is not an exception to ADR-0075's "no discovery
+# for ordinary services" rule: netbird's version is read out of the lock the press just moved,
+# never looked up. ⚠ Whoever builds it: the target must be read AFTER `nix flake update`
+# (main() already orders it so), or this pin trails the agent by exactly one press forever.
+# Until it lands, this file is a readable version with a one-line bump — visibility, not
+# automation.
 #
 # THE LAYOUT BELOW IS A CONTRACT, not a style. update-press.py's `parse_recipe` /
 # `rewrite_recipe` (and both upgrade tickets) parse recipes pure-regex: ONE attr per line,
