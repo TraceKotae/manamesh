@@ -43,6 +43,12 @@
       };
       mkHost = name: nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
+        # sops-nix reaches host modules as an ARGUMENT, not only as an import, because a
+        # lane-1 container evaluates its own NixOS system and cannot see this module list:
+        # app/vaultwarden/container.nix imports sops-nix.nixosModules.sops INSIDE the
+        # container so the vault decrypts its own secret with its own age identity
+        # ([[service-shape-migrate-vaultwarden]]).
+        specialArgs = { inherit sops-nix; };
         modules = [
           { nixpkgs.overlays = [ fromUnstable ]; }
           disko.nixosModules.disko
@@ -61,6 +67,23 @@
         ];
       };
     in {
+      # NixOS VM tests. Deliberately NOT `checks` — the forge runner is a docker executor
+      # with a 3 GiB per-job cap and no /dev/kvm, so building these in the gate would OOM
+      # or fall back to software emulation, and a red gate pauses every estate deploy.
+      # `nix flake check` skips unknown outputs, so this costs the gate nothing.
+      #   nix build .#vmTests.x86_64-linux.vw-state-ownership
+      # See tests/README.md; the pure-eval half runs in checks.vaultwarden-invariants.
+      vmTests.x86_64-linux =
+        let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        in {
+          vw-state-ownership =
+            pkgs.testers.runNixOSTest (import ./tests/vw-state-ownership.nix);
+          sops-in-container =
+            pkgs.testers.runNixOSTest (import ./tests/sops-in-container.nix {
+              sopsNix = sops-nix;
+            });
+        };
+
       nixosConfigurations = {
         msa2  = mkHost "msa2";
         nas   = mkHost "nas";
@@ -75,6 +98,64 @@
         msa2  = self.nixosConfigurations.msa2.config.system.build.toplevel;
         nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
         kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
+
+        # vaultwarden's lane-1 INVARIANTS ([[service-shape-migrate-vaultwarden]]) — the
+        # cheap half of tests/, asked by pure evaluation so the forge gate can actually run
+        # it. The VM tests prove the BEHAVIOUR and cannot run here (docker executor, 3 GiB
+        # cap, no /dev/kvm — tests/README.md); this pins the DECLARATION, which is the half
+        # that rots silently.
+        #
+        # Each assertion is a way the vault could break without anything going red:
+        #   * an unpinned uid lands the vault's db and JWT key under whatever host user
+        #     holds the number the container allocated — measured 2026-08-29: 997, which on
+        #     msa2 is `sshd`.
+        #   * host tmpfiles and the container's user drifting apart is the same fault from
+        #     the other side (the jellyfin/kestra lockstep rule).
+        #   * a secret read from a HOST path would mean the plaintext exists on msa2 and,
+        #     worse, that a bind mount is pinning one sops generation forever.
+        #   * a surviving pod declaration would mean two things own one state tree.
+        #   * and the backup job must resolve the CONTAINER dialect — the live proof of
+        #     what !501 built, which until this migration had no caller.
+        vaultwarden-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            host = self.nixosConfigurations.msa2.config;
+            ctr = host.containers.vaultwarden.config;
+            tmpfiles = host.systemd.tmpfiles.rules;
+            envFiles = ctr.services.vaultwarden.environmentFile;
+            backupScript = host.systemd.services."kopia-backup-vaultwarden".script;
+            problems =
+              nixpkgs.lib.optional (ctr.users.users.vaultwarden.uid or null != 1300)
+                "the container's vaultwarden uid is not the pinned 1300"
+              ++ nixpkgs.lib.optional (ctr.users.groups.vaultwarden.gid or null != 1300)
+                "the container's vaultwarden gid is not the pinned 1300"
+              ++ nixpkgs.lib.optional
+                (!(builtins.elem "d /var/lib/vaultwarden 0700 1300 1300 -" tmpfiles))
+                "hosts/msa2/services.nix does not pre-own /var/lib/vaultwarden to 1300:1300"
+              ++ nixpkgs.lib.optional
+                (!(builtins.elem "Z /var/lib/vaultwarden - 1300 1300 -" tmpfiles))
+                "the one-time root->1300 re-own (Z) line is missing"
+              ++ nixpkgs.lib.optional (envFiles == [ ])
+                "services.vaultwarden.environmentFile is empty — SMTP would be unset"
+              ++ nixpkgs.lib.optional
+                (!(nixpkgs.lib.all (f: nixpkgs.lib.hasPrefix "/run/secrets/" (toString f)) envFiles))
+                "vaultwarden reads a secret from outside the container's own sops store"
+              ++ nixpkgs.lib.optional (host.manamesh.pods ? vaultwarden)
+                "the vaultwarden POD is still declared — pod and container would share state"
+              ++ nixpkgs.lib.optional
+                (!(nixpkgs.lib.hasInfix ''units="container@vaultwarden.service"'' backupScript))
+                "the kopia job does not stop the CONTAINER — it would snapshot a live vault";
+          in
+          pkgs.runCommand "vaultwarden-invariants"
+            { env.PROBLEMS = nixpkgs.lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "vaultwarden lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: uid/gid 1300 pinned host+container, secret is in-container sops, pod retired, backup stops the container"
+            touch $out
+          '';
 
         # The Kopia wrapper's SERVICE-DIALECT resolution (hosts/msa2/backups.nix,
         # ADR-0080 rule 4 + ADR-0011). The wrapper tolerates a missing unit and calls it a
@@ -92,16 +173,6 @@
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
             base = self.nixosConfigurations.msa2;
-
-            # msa2 with vaultwarden declared lane 1 — the exact shape MR 2 lands.
-            asContainer = base.extendModules {
-              modules = [{
-                containers.vaultwarden = {
-                  autoStart = true;
-                  config = { ... }: { system.stateVersion = "25.11"; };
-                };
-              }];
-            };
 
             # msa2 with a job naming a service this host does not run in EITHER dialect.
             stranded = base.extendModules {
@@ -124,14 +195,19 @@
           in
           pkgs.runCommand "backups-service-dialect-test"
             {
-              env.AS_POD = scriptOf base "vaultwarden";
-              env.AS_CONTAINER = scriptOf asContainer "vaultwarden";
+              # craig is lane-2 DESIGNATED, so it stays a pod for the life of the arc —
+              # a stable stand-in. (vaultwarden was this example until it migrated, and
+              # this gate correctly reddened the moment it did.)
+              env.AS_POD = scriptOf base "craig";
+              # vaultwarden is the real lane-1 caller now, so the container branch is
+              # asserted against the SHIPPING config rather than a synthetic one.
+              env.AS_CONTAINER = scriptOf base "vaultwarden";
               env.GUARD_FIRES = if guardFires then "yes" else "no";
             } ''
             fail() { echo "FAIL: $*" >&2; exit 1; }
 
-            # 1. lane 2 (today): the pod dialect, unchanged.
-            grep -q 'units="manamesh-pod-vaultwarden\.service"' "$AS_POD" \
+            # 1. lane 2: the pod dialect, unchanged.
+            grep -q 'units="manamesh-pod-craig\.service"' "$AS_POD" \
               || fail "a pod service did not resolve to manamesh-pod-<svc>: $(grep -o 'units="[^"]*"' "$AS_POD")"
 
             # 2. lane 1: the container dialect, and NOT a stale pod unit alongside it.

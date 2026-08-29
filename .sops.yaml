@@ -17,6 +17,15 @@ keys:
   # Gatus host; host-key-derived age identity (ADR-0009). Sole Pi recipient since the
   # rpi5 retire (2026-08-20).
   - &watchpi    age1kgmwtv5l52gqjv6w96zv6v377rwmpmtu72g6rl5aju67gnp87ems88ajyn
+  # --- container keys (a lane-1 container decrypting its OWN secret, ADR-0080) ---
+  # vaultwarden's container identity ([[service-shape-migrate-vaultwarden]]). The estate
+  # convention is that a thing needing a secret unattended becomes a RECIPIENT, and an
+  # nspawn container is a NixOS system like any other — so sops-nix runs INSIDE it and the
+  # SMTP password is never rendered on msa2 at all. This key decrypts exactly ONE file
+  # (app/vaultwarden/secrets-container.yaml); its private half lives in
+  # secrets/hosts/msa2-vaultwarden-ctr.yaml, staged into the container by
+  # `vaultwarden-age-seed`. ⚠ NOT an admin key and NOT a host key — never widen its rules.
+  - &ctr_vaultwarden age1qc8ujlqwkm6p58qygf5hah7ahwgw5kdjucej97qsx8sq58r00dgs55y772
 
 creation_rules:
   # Host-specific secrets -> that host + the full admin set.
@@ -157,6 +166,22 @@ creation_rules:
   - path_regex: secrets/cloudflare-tofu\.yaml$
     key_groups:
       - age: [*watchpi, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # vaultwarden's container-side secret: decrypted INSIDE the lane-1 container by its own
+  # age identity, so the CONTAINER key is the unattended decryptor here and msa2's is not a
+  # recipient at all — the point of the shape is that the plaintext never exists on the host.
+  # The admin set recovers, as everywhere. Its own file (rather than a key inside
+  # app/vaultwarden/secrets.yaml) by the separate-file precedent below: a NEW file is a pure
+  # encrypt, needing only public keys.
+  - path_regex: app/vaultwarden/secrets-container\.yaml$
+    key_groups:
+      - age: [*ctr_vaultwarden, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The PRIVATE half of that container identity, staged into the container tree by
+  # `vaultwarden-age-seed` (app/vaultwarden/container.nix). msa2 decrypts unattended; the
+  # admin set recovers. ⚠ This is a long-lived KEY, not a rotating secret — which is why a
+  # file copy is right for it and wrong for the SMTP password it protects.
+  - path_regex: secrets/hosts/msa2-vaultwarden-ctr\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /
   # onboarding §4). Every service pod runs on msa2, so msa2 is the unattended decryptor;
   # the admin set recovers. NOT the watch-tower — the Pi has no business with app secrets.

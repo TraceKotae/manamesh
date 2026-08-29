@@ -29,7 +29,6 @@ app/minecraft/compose.yaml
 app/nextcloud/compose.yaml
 app/ntfy/compose.yaml
 app/obsidianai/compose.yaml
-app/vaultwarden/compose.yaml
 app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml

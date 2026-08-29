@@ -201,10 +201,27 @@
     # as root (image default), so root 0700 agrees with what it writes. Backup-exempt (rolling
     # message cache — app/ntfy/README.md). NVMe (ADR-0014).
     "d /var/lib/ntfy 0700 root root -"
-    # vaultwarden (the password manager): SQLite db + attachments + the JWT rsa_key under /data.
-    # Vaultwarden runs as root (image default), so root 0700 agrees with what it writes — and 0700
-    # keeps the vault tree private. Backed up nightly (modules/backup-jobs.nix). NVMe (ADR-0014).
-    "d /var/lib/vaultwarden 0700 root root -"
+    # vaultwarden (the password manager): SQLite db + attachments + the JWT rsa_key, bind-mounted
+    # into the lane-1 container at the SAME path (app/vaultwarden/container.nix), so this tree is
+    # both the host's and the container's. Backed up nightly (modules/backup-jobs.nix). NVMe
+    # (ADR-0014).
+    #
+    # ⭐ uid 1300 is PINNED, and these two lines are half of that pin — keep them in lockstep with
+    # `users.users.vaultwarden.uid` in the container (the jellyfin/kestra rule). The pod ran
+    # vaultwarden as ROOT; the nixpkgs module declares the user `isSystemUser` with NO uid, i.e. a
+    # DYNAMIC allocation, and a bind mount carries raw NUMBERS across the boundary — measured
+    # 2026-08-29, the container grabbed 997/995, which on msa2 is **sshd** and systemd-coredump.
+    # The vault's db and JWT key would have sat inside another service's uid, invisibly. 1300
+    # continues the estate's 100-step convention (reaper 1000, kestra-exec 1100, jellyfin 1200) and
+    # was verified free here.
+    #
+    # The Z line is the one-time root -> 1300 re-own of the LIVE tree (d only fixes the top dir) —
+    # the kestra/jellyfin precedent, mode `-` so it re-owns without rewriting file modes. It stays:
+    # it self-heals a restore of a pod-era (root-owned) snapshot. Rollback is unaffected — root
+    # reads a 1300-owned tree (measured), so the pod generation reads exactly what the container
+    # wrote.
+    "d /var/lib/vaultwarden 0700 1300 1300 -"
+    "Z /var/lib/vaultwarden - 1300 1300 -"
     # jellyfin (the media server): SQLite library DB + metadata + cache under /config + /cache. The app
     # runs NON-root as uid 1200 (ADR-0040 amended 2026-07-23; compose pins `user: "1200:1200"` — keep the
     # two in lockstep, the kestra rule above). 1200 is estate-assigned (the image ships no fixed uid to
@@ -928,42 +945,8 @@
     '';
   };
 
-  # vaultwarden — the password manager (app/vaultwarden/), replacing web-only bitwarden.com. H2S pod
-  # (the ntfy shape: sidecar + app + nginx). SQLite backend, so NO db container + NO db secret —
-  # the ONLY secret is the NB setup key. State (db.sqlite3 + attachments + the JWT rsa_key) on msa2
-  # NVMe at /var/lib/vaultwarden (tmpfiles above), backed up nightly (modules/backup-jobs.nix).
-  # Daniel-only inbound (acc_vaultwarden -> :443); /admin disabled + push OFF. SMTP via Mailgun (a
-  # dedicated vaultwarden@mg credential) for new-device alerts + Emergency Access — app/vaultwarden/README.md.
-  # Upstream image (digest-pinned, manual bumps — ADR-0073), not pipeline-built, so no DOCKER_CONFIG.
-  sops.secrets."vaultwarden_nb_setup_key".sopsFile = ../../app/vaultwarden/secrets.yaml;
-  sops.secrets."vaultwarden_smtp_password".sopsFile = ../../app/vaultwarden/secrets.yaml;
-  sops.templates."vaultwarden-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."vaultwarden_nb_setup_key"}";
-  sops.templates."vaultwarden-app.env".content =
-    "SMTP_PASSWORD=${config.sops.placeholder."vaultwarden_smtp_password"}";
 
-  manamesh.pods.vaultwarden = {
-    enable = true;
-    dir = ../../app/vaultwarden;
-    netbird.keyFile = config.sops.templates."vaultwarden-nb.env".path;
-    environmentFiles = [ config.sops.templates."vaultwarden-app.env".path ];
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
-  };
-
-  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
-  systemd.paths.vaultwarden-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.vaultwarden-cert-reload = {
-    description = "Reload vaultwarden's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec vaultwarden-nginx nginx -s reload || true
-    '';
-  };
-
-  # jellyfin — the media server (app/jellyfin/), mesh-only. H2S pod (the vaultwarden/ntfy shape: sidecar
+  # jellyfin — the media server (app/jellyfin/), mesh-only. H2S pod (the ntfy shape: sidecar
   # + app + nginx). SQLite backend, so NO db container + NO db secret — the ONLY secret is the NB setup
   # key. Config/metadata on msa2 NVMe at /var/lib/jellyfin (tmpfiles above, owner 1200); the media library
   # is the NAS tank/media dataset, bind-mounted READ-ONLY (app/jellyfin/compose.yaml). Daniel-only inbound
@@ -996,7 +979,7 @@
   };
 
   # ytqueue — the YouTube download-job portal (app/ytqueue/, ADR-0042), mesh-only. H2S pod (the jellyfin/
-  # vaultwarden shape: sidecar + app + nginx) PLUS a 4th internal container, the bgutil POT provider. SQLite
+  # ntfy shape: sidecar + app + nginx) PLUS a 4th internal container, the bgutil POT provider. SQLite
   # backend, so NO db container + NO db secret — the ONLY secret is the NB setup key. Config on msa2 NVMe at
   # /var/lib/ytqueue/config (tmpfiles above, 33:33 — the app runs as 33:33); the download tree is the NAS
   # tank/media subtree, bind-mounted rw (app/ytqueue/compose.yaml), gid-33 group-uniform with the rest of the
