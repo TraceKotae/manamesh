@@ -397,30 +397,17 @@ in
     '';
   };
 
-  # ONE-TIME migration shim (the dndlog/vault/claude-usage/vaultwarden/claude/obsidianai/
-  # exit/status/games procedure, verbatim): seed the container's netbird identity from the
-  # docker pod's nb-state volume so the peer keeps its key, its mesh IP, its Gatus row and
-  # its seats on the two -ctl groups — a fresh enrolment would be a different peer, the
-  # A-record would follow it only at the next reconcile, and both wall buttons would be
-  # dead to the daemons until then. Both conditions must hold: the container has no
-  # config.json yet, and the pod's volume still exists. Removed in the task's close-out MR
-  # once the receipt is in the journal ("seeded netbird identity from
-  # manamesh-hub_nb-state"); the volume is deleted only after the same-IP restart proof
-  # (the credential-move rule).
-  systemd.services.hub-nb-migrate = {
-    description = "one-time: seed hub container netbird identity from the docker pod volume";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@hub.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/hub/var/lib/netbird-hub/config.json"
-      "/var/lib/docker/volumes/manamesh-hub_nb-state/_data/default.json"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      install -D -m 0600 \
-        /var/lib/docker/volumes/manamesh-hub_nb-state/_data/default.json \
-        /var/lib/nixos-containers/hub/var/lib/netbird-hub/config.json
-      echo "seeded netbird identity from manamesh-hub_nb-state"
-    '';
-  };
+  # The one-time migration shim (seeded config.json from the pod volume's default.json —
+  # the dndlog/…/games procedure, verbatim) did its job at the cutover on 2026-08-30
+  # 20:08:49 UTC and was removed in the task's close-out MR — journal: "seeded netbird
+  # identity from manamesh-hub_nb-state"; the volume's default.json and the container's
+  # config.json compared byte-identical (2014 B), and the peer came up at the SAME
+  # 100.94.76.1, so the A-record, the Gatus row and the seats on srv_acc_agendactl /
+  # srv_acc_updatectl never moved. A full `systemctl restart container@hub` then brought
+  # wt0 back at that address in ~5 s (one 5-second front-door tick, the games number).
+  # The identity's live home is /var/lib/nixos-containers/hub/var/lib/netbird-hub/config.json;
+  # the pod's `manamesh-hub_nb-state` docker volume still exists as a byte-identical
+  # duplicate — its deletion is Daniel's call (the credential-move rule: it may go now
+  # that the same-IP restart proof is in). If the identity is ever lost, the fallback is
+  # a fresh enrolment (README).
 }
