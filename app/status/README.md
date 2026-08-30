@@ -37,8 +37,11 @@ job; you don't need a dashboard to learn msa2 is down when your inbox already to
 
 ## Access
 
-`acc_status` (Daniel's devices only — the ops audience, posture-floored) → `scar_status:443`.
-Browser: **`https://status.manamesh.org`**. Every workstation watcher that reads Gatus does so
+`acc_status` (Daniel's devices only — the ops audience, posture-floored) → `scar_status:443`:
+nixmain, the phone, and since 2026-08-30 **the wall panel** (`wallpi`) — the hub's `status.html`
+frames this page for the kiosk (the app/games pairing), and the frame could only load once the
+wall was a member; the `frame-ancestors` header was the other half. Browser:
+**`https://status.manamesh.org`**. Every workstation watcher that reads Gatus does so
 through this front door (`https://status.manamesh.org/api/v1/…` — CLAUDE.md's rule; the Pi's
 own `:8080` is policy-blocked from workstations).
 

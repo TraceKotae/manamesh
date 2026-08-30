@@ -601,14 +601,20 @@ resource "netbird_group" "acc_ntfy" {
 }
 
 # acc_status -> scar_status:443 (Phase 9, ADR-0033, Increment 4) — the status DASHBOARD
-# (status.manamesh.org, a thin nginx reverse-proxy to Gatus on the Pi). Daniel's devices ONLY
-# (the ops audience, like acc_ntfy): the page exposes estate health, never friend-facing.
-# Declarative membership (both peers enrolled long ago; auto_groups can't retag them).
+# (status.manamesh.org, a thin nginx reverse-proxy to Gatus on the Pi — a lane-1 container since
+# 2026-08-30). Daniel's devices ONLY (the ops audience, like acc_ntfy): the page exposes estate
+# health, never friend-facing. The wall panel joined 2026-08-30 (Daniel's call): the hub's
+# status.html frames this page for the kiosk (the app/games pairing, ADR-0062), and without this
+# membership the frame could never load — the policy, not the CSP, was the missing half. The
+# wall is Daniel's own display, so the audience is unchanged; it already passes acc_baseline as
+# a member of acc_hub and acc_games. Declarative membership (all three enrolled long ago;
+# auto_groups can't retag them).
 resource "netbird_group" "acc_status" {
   name = "acc_status"
   peers = sort([
     data.netbird_peer.nixmain.id,
     data.netbird_peer.daniel_pixel6.id,
+    data.netbird_peer.wallpi.id, # the wall panel (ADR-0062) — renders status.manamesh.org in the hub's iframe
   ])
   lifecycle { create_before_destroy = true }
 }

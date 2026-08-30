@@ -195,9 +195,11 @@
   # with the shim's conditions false. The identity's live home is
   # /var/lib/nixos-containers/status/var/lib/netbird-status/config.json.
   #
-  # The pod's `manamesh-status_nb-state` docker volume was UNTOUCHED at the task's close — a
-  # byte-identical duplicate of that key that nothing reads; deleting it is Daniel's call, in the
-  # credential-move order every earlier container used: `cmp` immediately before, delete, then a
-  # full restart at the same IP with no fallback copy in existence. If the identity is ever lost,
-  # the fallback is a fresh enrolment (README).
+  # The pod's `manamesh-status_nb-state` docker volume is GONE too (Daniel's call, 2026-08-30) —
+  # it held a byte-identical duplicate of that key and nothing read it. Proven in the
+  # credential-move order every earlier container used: `cmp` IDENTICAL (2002 B) immediately
+  # before, no container mounting it, deleted 17:54:30 UTC, then a full
+  # `systemctl restart container@status` brought wt0 back at the SAME 100.94.179.6 with no
+  # fallback copy in existence (three inner units active, 0 failed, the front door 200). If the
+  # identity is ever lost, the fallback is a fresh enrolment (README).
 }
