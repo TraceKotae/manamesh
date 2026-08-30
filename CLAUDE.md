@@ -332,6 +332,17 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   system switch had completed, the unit reddened the `hosts_buildpi` row for 11 min). Watch a
   landing from a side that needs no login — the hub's `/api/host` relay, Gatus — and
   log in once, afterwards.
+  ⚠ **Status 4 is the SWITCH's failure code, not this race's signature — read the switch
+  unit before believing the story you know.** `switch-to-configuration` exits 4 for an
+  ordinary unit that would not start, too: measured 2026-08-30, msa2 quarantined a sha on
+  `status=4/NOPERMISSION` with `user@*.service` showing **no entries at all** in the
+  window, because `nixos-rebuild-switch-to-configuration` had logged
+  `Failed to start container@obsidianai.service`. "Status 4 with nothing else wrong" is
+  only half a diagnosis; the other half is checking that nothing else IS wrong. And look
+  in the right unit: the reason lives in the DETACHED transient
+  `manamesh-deploy-apply.service` (systemd-run, so the switch cannot kill it mid-verdict —
+  `modules/deploy-pull.nix`), while `manamesh-deploy-pull.service`'s own journal shows the
+  failure with **no explanation at all** — a silence that reads like a missing log.
 - **When a property cannot be observed deterministically, change the QUESTION — do
   not accept a flaky gate.** Headless Chromium's `--virtual-time-budget` does not
   drive the animation clock, so "did it move" is answered by machine load: the same
