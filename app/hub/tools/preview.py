@@ -15,8 +15,8 @@ same reason: **the local preview did not behave like the pod.**
     left edge on the wall while looking perfect locally.
 
 So the rule this file implements: **verify the way production runs it.** The CSP below
-is not a copy — it is LIFTED OUT OF `config/nginx.conf` at start-up, so it cannot drift
-from what the pod sends. It is also committed rather than rebuilt from memory each
+is not a copy — it is LIFTED OUT OF `container.nix` at start-up (the lane-1 home of the
+vhost since 2026-08-30), so it cannot drift from what the container sends. It is also committed rather than rebuilt from memory each
 time, which is what happened after #745 and again after #769.
 
 Fixtures are whatever `/api/*` JSON you captured from the live pod. They are read ONCE
@@ -44,12 +44,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.join(HERE, "..", "site")
-NGINX_CONF = os.path.join(HERE, "..", "config", "nginx.conf")
+NGINX_CONF = os.path.join(HERE, "..", "container.nix")
 ROUTES = ("host", "omada", "estate", "agenda")
 
 
 def production_csp(path: str = NGINX_CONF) -> str:
-    """The pod's Content-Security-Policy, read out of the real nginx config.
+    """The container's Content-Security-Policy, read out of the real vhost config.
 
     Parsed rather than pasted on purpose: a pasted copy is a second source of truth
     and the whole point of this harness is that there is only one.
@@ -1062,7 +1062,7 @@ def main(argv=None) -> int:
 
     csp = production_csp()
     print(f"scenario={args.scenario}  routes={sorted(fixtures)}")
-    print(f"CSP (lifted from config/nginx.conf): {csp[:96]}…")
+    print(f"CSP (lifted from container.nix): {csp[:96]}…")
     print(f"serving {os.path.abspath(SITE)} on http://127.0.0.1:{args.port}/")
     ThreadingHTTPServer(("127.0.0.1", args.port),
                         build_handler(fixtures, csp)).serve_forever()

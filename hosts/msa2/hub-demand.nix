@@ -6,10 +6,10 @@
 # the homescreen is active… the same is true for the other stats."
 #
 # ⭐⭐ THE MECHANISM IS THE PAGE'S OWN POLL. No beacon, no endpoint, no daemon: the hub
-# pod's nginx writes a one-byte line to `<feed>.log` in this directory on every
+# container's nginx writes a one-byte line to `<feed>.log` in this directory on every
 # `/api/*` request, and the FILE'S MTIME is the signal. Data leaves the host through a
-# bind mount; demand arrives through one. The pod gains exactly one writable mount,
-# holding bytes nothing ever parses.
+# bind mount; demand arrives through one. The container gains exactly one writable
+# mount, holding bytes nothing ever parses.
 #
 # Each collector then carries an `ExecCondition` — chosen over ExecStartPre precisely
 # because systemd records a failed ExecCondition as a clean SKIP rather than a failure,
@@ -46,8 +46,8 @@ in
       type = lib.types.str;
       default = "/var/lib/hub-demand";
       description = ''
-        Where the hub pod's nginx records who asked for what. Bind-mounted into that
-        pod READ-WRITE (app/hub/compose.yaml) — its only writable mount.
+        Where the hub container's nginx records who asked for what. Bind-mounted into
+        that container READ-WRITE (app/hub/container.nix) — its only writable mount.
       '';
     };
 
@@ -72,10 +72,25 @@ in
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
 
-    # 0755, and root-owned: the pod's nginx master runs as uid 0 inside the container,
-    # which is uid 0 here — msa2 runs docker without userns remapping. If that ever
-    # changes, this mode is the thing that breaks and the symptom is every collector
-    # idling forever.
-    systemd.tmpfiles.rules = [ "d ${cfg.directory} 0755 root root -" ];
+    # ⭐ Owned by the CONTAINER's nginx uid, on both sides of the bind. The pod era ran
+    # this dir 0755 root:root because the vendor image's nginx master was uid 0; the
+    # lane-1 nginx (app/hub/container.nix, 2026-08-30) runs master, `-t` AND reload as
+    # `nginx` — uid 60, static in nixpkgs (ids.nix; the tls.nix group precedent) — and a
+    # bind mount carries raw numbers, so the dir and every log it must open are owned 60
+    # here. The three logs are PRE-CREATED (one `f` per declared feed) so a root-side
+    # creator — `hub-demand poke` on a fresh box — can never hand nginx a root-owned file
+    # it fails to open at the next start (`nginx: [emerg]`, the whole container red); the
+    # `Z` line fixed the pod era's root-owned files once and keeps sweeping strays.
+    # Root-side readers and writers (the collectors' mtime reads, poke's utime, the
+    # truncate) bypass DAC and never cared. If the inner web server's uid ever moves,
+    # THIS is the block that breaks — and the symptom is nginx refusing to start, not the
+    # pod era's silent idle.
+    systemd.tmpfiles.rules =
+      let nginxUid = toString config.ids.uids.nginx;
+      in [
+        "d ${cfg.directory} 0755 ${nginxUid} ${nginxUid} -"
+        "Z ${cfg.directory} - ${nginxUid} ${nginxUid} -"
+      ] ++ map (feed: "f ${cfg.directory}/${feed}.log 0644 ${nginxUid} ${nginxUid} -")
+        (lib.attrNames cfg.ttl);
   };
 }

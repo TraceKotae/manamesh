@@ -787,6 +787,128 @@
             touch $out
           '';
 
+        # hub's lane-1 invariants ([[service-shape-migrate-hub]], ADR-0080). What the migration
+        # had to carry VERBATIM and what its two mechanisms rest on, pinned by pure eval (the
+        # "assert the configuration exists" rule): both bearers reach nginx as `include`s of
+        # in-container sops templates owned by nginx's user — never as strings in the vhost —
+        # so no token is in any store path; the six-route allowlist survives with its named
+        # capture, POST-only guards and literal daemon/Pi IPs (nginx's own variables are never
+        # substituted by anything, asked deterministically); the demand mechanism has BOTH
+        # halves — the per-location access_log in the demand format inside, and the
+        # uid-60-owned dir + pre-created logs on the host (hub-demand.nix), because the pod's
+        # root-master assumption died with the pod; the three feeds and the wildcard are
+        # read-only binds and demand is the ONE writable one; the site is served from the
+        # store; the CSP keeps its frame-src pair and admits no framer but itself; the door is
+        # wt0-only; the pod, its setup key and both env templates are retired while the
+        # daemons' host-side tokens STAY (agenda-control.nix / update-control.nix read them).
+        hub-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            host = self.nixosConfigurations.msa2.config;
+            ctr = host.containers.hub.config;
+            vh = ctr.services.nginx.virtualHosts;
+            hub = vh."hub.manamesh.org";
+            redirect = vh."http-redirect";
+            closeName = "~ \"^/api/tasks/(?<ac_task>[A-Za-z0-9_-]{4,48})/close$\"";
+            closeLoc = hub.locations.${closeName};
+            pressLoc = hub.locations."= /api/update/press";
+            estateLoc = hub.locations."= /api/estate";
+            tplA = ctr.sops.templates."agenda-token.part";
+            tplU = ctr.sops.templates."update-token.part";
+            wt0Ports = ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ];
+            binds = host.containers.hub.bindMounts;
+            bindOk = path: src: (binds.${path}.hostPath or "") == src && (binds.${path}.isReadOnly or false);
+            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            inStore = p: lib.hasPrefix builtins.storeDir p;
+            demandDir = host.manamesh.hubDemand.directory;
+            nginxUid = toString host.ids.uids.nginx;
+            feeds = [ "host" "omada" "agenda" ];
+            feedLoc = f: hub.locations."= /api/${f}".extraConfig or "";
+            tokenTplOk = tpl: tpl.owner == "nginx" && tpl.mode == "0400"
+              && builtins.elem "nginx.service" tpl.reloadUnits
+              && lib.hasPrefix "/run/secrets/" tpl.path && !(inStore tpl.path);
+            problems =
+              lib.optional (host.manamesh.pods ? hub)
+                "the hub POD is still declared — pod and container would share one peer"
+              ++ lib.optional (host.sops.secrets ? hub_nb_setup_key
+                  || host.sops.templates ? "hub-nb.env" || host.sops.templates ? "hub-app.env")
+                "a pod-era secret or env template is still declared on the host — the identity is seeded and the bearers render inside"
+              ++ lib.optional (!(host.sops.secrets ? agenda_control_token && host.sops.secrets ? update_control_token))
+                "a daemon's host-side token is gone — agenda-control.nix and update-control.nix read them as token_file; the container's copies are SECOND encryptions, not moves"
+              ++ lib.optional (ctr.networking.hostName != "hub" || ctr.services.netbird.clients.hub.interface != "wt0")
+                "the peer name or the mesh interface moved — the A-record, the Gatus row and the -ctl group seats key on the old ones"
+              ++ lib.optional (closeLoc.proxyPass or "" != "http://100.94.12.253:8721/v1/tasks/$ac_task/close")
+                "the task-close route lost its named capture or its upstream — the id must reach agenda-control on msa2's wt0 :8721 unsubstituted"
+              ++ lib.optional (pressLoc.proxyPass or "" != "http://100.94.12.253:8722/v1/press")
+                "the press route no longer aims at update-control on msa2's wt0 :8722"
+              ++ lib.optional (estateLoc.proxyPass or "" != "http://100.94.182.150:8080/api/v1/endpoints/statuses$is_args$args")
+                "the estate rollup no longer proxies the Pi's Gatus statuses with the query passed through"
+              ++ lib.optional (!(lib.hasInfix "$request_method" (closeLoc.extraConfig or "")
+                  && lib.hasInfix "$request_method" (pressLoc.extraConfig or "")))
+                "a write route lost its POST-only guard — GET would reach the daemon"
+              ++ lib.optional (!(lib.hasInfix "$uri" (hub.locations."/".extraConfig or "")
+                  && lib.hasInfix "$host$request_uri" (redirect.locations."/".extraConfig or "")))
+                "an nginx runtime variable ($uri / $host$request_uri) vanished from the rendered config"
+              ++ lib.optional (!(lib.hasInfix "include ${tplA.path};" (closeLoc.extraConfig or "")
+                  && lib.hasInfix "include ${tplU.path};" (pressLoc.extraConfig or "")))
+                "a write route does not include its rendered token line — that request would reach the daemon without the bearer (401)"
+              ++ lib.optional (!(tokenTplOk tplA && tokenTplOk tplU))
+                "a token template is not an nginx-owned 0400 in-container sops path with an nginx reload — its `-t` pre-start runs as nginx, a rotation must reload, and the bearer must sit in no store path"
+              ++ lib.optional (lib.hasInfix "Bearer" ((closeLoc.extraConfig or "") + (pressLoc.extraConfig or "") + hub.extraConfig))
+                "a bearer string is written into the vhost config itself — it would land in the nix store"
+              ++ lib.optional (ctr.sops.age.keyFile != "/var/lib/sops-age/keys.txt" || !(bindOk "/var/lib/sops-age" "/var/lib/hub-age"))
+                "the container's age identity is not the read-only bind of /var/lib/hub-age that hub-age-seed stages"
+              ++ lib.optional (!(host.sops.secrets ? hub_ctr_age_key) || !(builtins.elem "container@hub.service" (host.systemd.services.hub-age-seed.before or [ ])))
+                "hub-age-seed is missing or not ordered before the container — the key would not be staged before sops-nix runs inside"
+              ++ lib.optional (!(lib.hasInfix "log_format demand" ctr.services.nginx.commonHttpConfig))
+                "the empty demand log_format is gone — every access_log line below would fail nginx's config parse"
+              ++ lib.optional (!(lib.all (f: lib.hasInfix "access_log /srv/demand/${f}.log demand;" (feedLoc f)) feeds))
+                "a read feed lost its demand access_log — its collector would idle forever while the page polls (the silent half of hub-demand)"
+              ++ lib.optional (!(lib.all (f: lib.hasInfix "alias /srv/data/${f}/latest.json;" (feedLoc f)) feeds))
+                "a read feed no longer serves its bind-mounted latest.json"
+              ++ lib.optional (!(lib.all (f: builtins.hasAttr f host.manamesh.hubDemand.ttl) feeds))
+                "a feed nginx logs demand for is not declared in hubDemand.ttl — its log is not pre-created and its collector has no gate"
+              ++ lib.optional (!(builtins.elem "d ${demandDir} 0755 ${nginxUid} ${nginxUid} -" host.systemd.tmpfiles.rules))
+                "the demand dir is not owned by the container's nginx uid on the host — the uid-60 master cannot open its logs and the container reds at start (hub-demand.nix)"
+              ++ lib.optional (!(lib.all (f: builtins.elem "f ${demandDir}/${f}.log 0644 ${nginxUid} ${nginxUid} -" host.systemd.tmpfiles.rules) feeds))
+                "a demand log is not pre-created nginx-owned — a root-side poke could hand nginx a file it cannot open"
+              ++ lib.optional ((binds."/srv/demand".hostPath or "") != demandDir || (binds."/srv/demand".isReadOnly or true))
+                "the demand dir is not the container's ONE writable bind of ${demandDir}"
+              ++ lib.optional (!(bindOk "/srv/data/host" "/var/lib/hoststats"
+                  && bindOk "/srv/data/omada" "/var/lib/omada-stats"
+                  && bindOk "/srv/data/agenda" "/var/lib/agenda-stats"))
+                "a file-contract feed is not the read-only bind the pod carried"
+              ++ lib.optional (!(lib.hasInfix "frame-src https://games.manamesh.org https://status.manamesh.org" hub.extraConfig))
+                "the frame-src pair is missing — the wall's games/status tiles go blank silently"
+              ++ lib.optional (!(lib.hasInfix "frame-ancestors 'self'\"" hub.extraConfig))
+                "frame-ancestors is not exactly 'self' — the home screen frames others, nothing frames it"
+              ++ lib.optional (!(lib.hasInfix "font-src 'self'" hub.extraConfig))
+                "font-src 'self' is missing — the Plex subsets are blocked silently and the wall falls back to DejaVu"
+              ++ lib.optional (!(inStore hub.root))
+                "the home screen is not served from the store — a bind crept back in"
+              ++ lib.optional (hub.sslCertificate != "/etc/tls/fullchain.pem" || !(bindOk "/etc/tls" "/var/lib/acme/manamesh.org"))
+                "the wildcard is not the host's ACME store, bind-mounted read-only"
+              ++ lib.optional (!(builtins.elem 443 wt0Ports && builtins.elem 80 wt0Ports))
+                "the door is not open on wt0 — nothing on the mesh could reach the page"
+              ++ lib.optional (ctr.networking.firewall.allowedTCPPorts != [ ])
+                "ports are open on EVERY interface — the cable would answer too (ADR-0080's cable rule)"
+              ++ lib.optional (!(builtins.elem "hub" natNames))
+                "hub is not a manamesh.containerNat member — no egress to the control plane"
+              ++ lib.optional (!(lib.hasInfix "-M hub reload nginx" (host.systemd.services.hub-cert-reload.script or "")))
+                "the wildcard renewal reload does not reach the container's nginx";
+          in
+          pkgs.runCommand "hub-invariants"
+            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "hub lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, six routes with captures/POST guards/literal IPs, both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
+            touch $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule

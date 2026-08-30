@@ -1421,44 +1421,18 @@
   # feeds kestra's reaper — so app/games/secrets.yaml keeps serving those two, while the
   # container decrypts its own copy: encrypted twice, for good ([[service-shape-migrate-games]]).
 
-  # hub — the wall/desk dashboard, hub.manamesh.org (ADR-0062 context; app/hub/). The
-  # sidecar + nginx-only mold (games and status used it until their lane-1 migrations,
-  # 2026-08-30; hub is its last static resident), serving the hand-rolled estate home screen
-  # over host FILE-contracts (/var/lib/{hoststats,omada-stats}/latest.json, RO bind
-  # mounts in the compose) plus a Gatus reverse-proxy — no app container. As of ADR-0067
-  # it holds ONE credential, and not a SaaS one: a bearer opening a single verb on
-  # agenda-control (close a task), so the Todoist token stays on the host. Auth =
-  # acc_hub (nixmain + wallpi). Backup-exempt (git-reconstructible).
-  sops.secrets."hub_nb_setup_key".sopsFile = ../../app/hub/secrets.yaml;
-  sops.templates."hub-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."hub_nb_setup_key"}";
-  # ADR-0067 — a bearer that opens a single verb on agenda-control (close a task); the
-  # Todoist token and the Kestra password stay on the host. (ADR-0069's second
-  # capability — the train-start webhook key — retired 2026-08-18 with the update
-  # train.) The games-token precedent (pod era) needs BOTH halves — this render AND the compose
-  # `environment:` passthrough — or the envsubst finds nothing.
-  sops.templates."hub-app.env".content = ''
-    AGENDA_CTL_TOKEN=${config.sops.placeholder."agenda_control_token"}
-    UPDATE_CTL_TOKEN=${config.sops.placeholder."update_control_token"}
-  '';
-
-  manamesh.pods.hub = {
-    enable = true;
-    dir = ../../app/hub;
-    netbird.keyFile = config.sops.templates."hub-nb.env".path;
-    environmentFiles = [ config.sops.templates."hub-app.env".path ];
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
-  };
-
-  systemd.paths.hub-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.hub-cert-reload = {
-    description = "Reload the hub dashboard's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec hub-nginx nginx -s reload || true
-    '';
-  };
+  # hub — the wall/desk dashboard, hub.manamesh.org (ADR-0062 context) — is the TENTH
+  # lane-1 container, app/hub/container.nix (ADR-0080, [[service-shape-migrate-hub]],
+  # 2026-08-30): nginx serves the home screen from the store, the three file-contract
+  # feeds stay read-only binds, the demand contract (the pod's one WRITABLE mount) changed
+  # hands to the inner nginx uid (hub-demand.nix owns that), and both wall bearers are sops
+  # templates rendered INSIDE the container, `include`d by their routes — the games
+  # mechanism, twice. The identity was seeded from the pod's nb-state volume (same peer,
+  # same IP — the Gatus row, the A-record and the seats on srv_acc_agendactl /
+  # srv_acc_updatectl / srv_acc_gatus_tcp never noticed). The setup key, both env
+  # templates and the docker-era cert-reload unit retired with the pod; the cert reload
+  # path unit moved into container.nix. ⚠ `agenda_control_token` and `update_control_token`
+  # stay declared on the HOST — agenda-control.nix and update-control.nix read them as the
+  # daemons' token_file — so the container's copies are SECOND encryptions, not moves:
+  # a rotation edits both envelopes ([[service-shape-migrate-hub]]).
 }

@@ -1,0 +1,416 @@
+# app/hub — hub.manamesh.org, the wall/desk dashboard (ADR-0062), as the estate's TENTH
+# lane-1 service (ADR-0080, [[service-shape-migrate-hub]]): an nspawn NixOS container — no
+# image, no sidecar container, no state of its own. Inside ONE netns live three ordinary
+# systemd units — nginx (the wildcard terminator serving the hand-rolled home screen from
+# the store, three host file-contract JSON feeds, the Pi-Gatus estate rollup, and the page's
+# two WRITE routes with their bearers stapled on server-side, exactly as the pod's
+# config/nginx.conf did), the NetBird client (the SAME mesh peer `hub` the pod carried —
+# identity seeded once from the pod's nb-state volume, so the A-record, the Gatus row and
+# the peer's seats on srv_acc_agendactl/srv_acc_updatectl/srv_acc_gatus_tcp never noticed),
+# and resolved. Inbound stays acc_hub -> scar_hub:443 (netbird/policies.tf) — the ACL is
+# the boundary, unchanged: Daniel's seats and the wall panel.
+#
+# WHAT THIS MEMBER ADDS TO THE LANE-1 MOLD — two things:
+#
+#   ⭐ THE GAMES INCLUDE-TEMPLATE, TWICE. Each bearer (agenda-control's close verb,
+#   update-control's press verb) is a sops template rendered INSIDE the container by its own
+#   age identity, owned by nginx's user (uid 60 — master, `-t` pre-start and reload all run
+#   as it), `include`d by exactly one location. Two independent routes, two templates — the
+#   games mechanism generalises by count with no new machinery. The store holds two paths
+#   and never a token; nginx's own $variables are substituted by nothing; a rotation
+#   re-renders and RELOADS nginx (sops-nix reloadUnits) — the pod needed a hand restart.
+#   ⚠ Neither token may contain a literal `$` (nginx expands variables in a
+#   proxy_set_header value); both are url-safe random — keep that at rotation.
+#   ⚠ ENCRYPTED TWICE, FOR GOOD: both tokens stay host-decrypted too — agenda-control.nix
+#   and update-control.nix read them as the daemons' token_file — so a rotation edits the
+#   container envelope AND the host one (the games/obsidianai precedent; headers say so).
+#
+#   ⭐ THE FIRST WRITABLE HOST CONTRACT TO CROSS THE BOUNDARY. Every page view appends one
+#   byte to /srv/demand/<feed>.log and the host collectors read the file's MTIME as "someone
+#   is watching" (hosts/msa2/hub-demand.nix). The pod's nginx master wrote those files as
+#   root; the NixOS nginx runs as uid 60, and hub-demand.nix's pod-era comment predicted
+#   this exact breakage ("if that ever changes, this mode is the thing that breaks"). So the
+#   contract changes hands in the same MR: dir + logs owned by the static nginx uid on BOTH
+#   sides (config.ids.uids.nginx — the tls.nix group precedent), the three logs pre-created
+#   by tmpfiles so no root-side creator (`hub-demand poke` on a fresh box) can ever hand
+#   nginx a file it cannot open. Ownership lives with the gate in hub-demand.nix; the
+#   bind and the access_log lines live here; checks.hub-invariants pins both halves.
+#
+# What ELSE changed shape, none of it new mechanism:
+#   * The home screen (./site) is served STRAIGHT FROM THE STORE — a container sees the
+#     host's /nix/store read-only, no bind. The page's self-reload keys on a CONTENT hash
+#     (site/app.js pageHash, adapted 2026-08-22 precisely because store mtimes flatten
+#     ETags), so wall delivery of a merged PR is unchanged by the move.
+#   * The three read feeds stay read-only directory binds of the host file-contracts
+#     (hoststats / omada-stats / agenda-stats — dir binds, never file binds: the writers
+#     replace latest.json by atomic rename). Their trees were measured world-readable for a
+#     uid-60 reader before this shipped (0644 under 0755, 2026-08-30 — the games map rule).
+#   * The /api surface stays the pod's explicit allowlist verbatim: three static JSON
+#     reads, one Gatus proxy, two POST-only writes — /v1/* on the daemons stays unreachable
+#     from browsers, the close route's id regex stays QUOTED (nginx eats `{4,48}` outside
+#     quotes) and belt-and-braces beside the daemon's own check.
+#   * NO Gatus config change: hub's row (200 on / + cert-expiry) probes the same door of
+#     the same peer. Gatus probes `/`, never /api/* — a probe on an /api route would
+#     manufacture phantom demand and pin the collectors on (README §demand).
+#
+# Lane-1 mold notes (the rules; [[nspawn-first-container]] holds the measurements):
+#   * veth 172.31.246.0/24 — allocated DOWNWARD from the top of ADR-0063's 172.16/12
+#     (dndlog .255 … games .247), while docker's pool grows UP from 172.16.0.0. The shared
+#     NAT masquerades it out the uplink for the NetBird control plane and relays; the
+#     proxies' own hops (both daemons on msa2's wt0, Gatus on the Pi) ride wt0, never the
+#     cable.
+#   * container name == peer name: `hub` is 3 characters.
+#   * the door is open on wt0 ONLY (ADR-0080's cable rule) — the host's MANAMESH-VETH
+#     denies the cable anyway; this keeps the container honest on its own.
+#   * an ORDINARY live-switch landing (vault measured it): still read
+#     `switch-to-configuration dry-activate`'s would-restart list before merging — dhcpcd
+#     or udevd there means stop and redesign.
+#   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark
+#     sysctl mirror the docker sidecar's requirements 1:1.
+#   * nixpkgs.pkgs = host pkgs — mandatory (the nested-eval RAM tax); per-container
+#     stateVersion is mandatory (nixpkgs data-loss trap).
+#   * TLS: the host wildcard bind-mounted RO, read by the NON-root inner nginx via the
+#     acme `group = "nginx"` pattern (hosts/msa2/tls.nix; uid/gid 60 is static in
+#     nixpkgs); in-place renewal is picked up by the path unit at the bottom of this file
+#     (ADR-0080 rule 3).
+#
+# OPS, from msa2:
+#   systemctl -M hub list-units --state=failed        # what hosts_msa2 reads
+#   journalctl -M hub -u nginx -n 20                  # the dashboard's own log
+#   systemctl -M hub reload nginx                     # what the cert path unit runs
+#   machinectl shell hub /run/current-system/sw/bin/ls -l /run/secrets/rendered
+{ config, pkgs, sops-nix, ... }:
+
+let
+  # The home screen: index.html + app.css + app.js + the framed pages + the Plex subsets —
+  # a store path (ADR-0058: no build step, no upstream, no update lane). tools/ lives
+  # beside it in app/hub and is dev-only, never served.
+  site = ./site;
+
+  # The two write daemons on msa2's OWN stable wt0 mesh IP — host services with no scar_
+  # peer and no DNS name, reached over the mesh under srv_acc_agendactl / srv_acc_updatectl,
+  # where the peer `hub` is a peers-managed member (netbird/groups.tf). Literal IPs: no
+  # resolver, no DNS (the games /api precedent).
+  agendaControl = "100.94.12.253:8721";
+  updateControl = "100.94.12.253:8722";
+
+  # The estate rollup's upstream: Gatus on the watch-tower, plain HTTP over the mesh
+  # (scar_hub is source-listed on srv_acc_gatus_tcp; the app/status precedent).
+  gatusPi = "100.94.182.150:8080";
+
+  # Defense-in-depth even inside WireGuard (ADR-0006) — the pod's header set, verbatim.
+  headers = ''
+    add_header Strict-Transport-Security "max-age=15768000; includeSubDomains" always;
+    add_header X-Content-Type-Options            "nosniff"     always;
+    add_header X-Frame-Options                    "SAMEORIGIN"  always;
+    add_header X-Robots-Tag                       "noindex, nofollow" always;
+    add_header X-Manamesh-Pod                     "hub"         always;
+  '';
+in
+{
+  containers.hub = {
+    autoStart = true;
+    privateNetwork = true;
+    hostAddress = "172.31.246.1";
+    localAddress = "172.31.246.2";
+    enableTun = true; # /dev/net/tun + CAP_NET_ADMIN for the in-container netbird client
+
+    bindMounts = {
+      "/etc/tls" = { hostPath = "/var/lib/acme/manamesh.org"; isReadOnly = true; };
+      # The data cards' file-contracts — host timers write them, this container only
+      # reads. Directory mounts (not file mounts): all three writers replace latest.json
+      # by atomic tmp+rename, and a bind-mounted FILE would pin the replaced inode
+      # forever. Same /srv/data/* paths as the pod, so the vhost config carries over 1:1.
+      "/srv/data/host" = { hostPath = "/var/lib/hoststats"; isReadOnly = true; };
+      "/srv/data/omada" = { hostPath = "/var/lib/omada-stats"; isReadOnly = true; };
+      "/srv/data/agenda" = { hostPath = "/var/lib/agenda-stats"; isReadOnly = true; };
+      # ⭐ The ONE writable mount, and the only one this container will ever need: nginx
+      # appends a byte per /api/* request and the host collectors read the mtimes
+      # (hosts/msa2/hub-demand.nix — which also owns the dir+logs for the inner uid 60).
+      # Nothing in it is ever parsed, executed, or served.
+      "/srv/demand" = { hostPath = "/var/lib/hub-demand"; isReadOnly = false; };
+      # The container's own age identity (hub-age-seed below). A long-lived KEY, not a
+      # rotating secret — which is why a file bind is right here and wrong for the tokens.
+      "/var/lib/sops-age" = { hostPath = "/var/lib/hub-age"; isReadOnly = true; };
+    };
+
+    # netbird enrollment/connect happens after start (the unit doesn't wait on it), but
+    # first boot of the inner system is more than the 1-min nspawn default.
+    timeoutStartSec = "3min";
+
+    config = { config, lib, ... }: {
+      imports = [ sops-nix.nixosModules.sops ];
+
+      # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per
+      # naive container). Captured from the OUTER module scope on purpose.
+      nixpkgs.pkgs = pkgs;
+      # Matches the other nine containers and the host (modules/base.nix): this container
+      # inherits the pod's netbird identity, written in the 25.11 era. Never change it
+      # after first boot.
+      system.stateVersion = "25.11";
+
+      # The peer name — the netbird client reports the system hostname, so the peer, its
+      # DNS label (hub.), its mesh IP, its Gatus row and its seats on the two -ctl groups
+      # keep their names.
+      networking.hostName = "hub";
+
+      # nspawn copies the HOST's resolv.conf in — garbage inside a privateNetwork netns
+      # (nixpkgs #162686). resolved inside solves that AND is what netbird's DNS
+      # integration wants.
+      networking.useHostResolvConf = lib.mkForce false;
+      services.resolved.enable = true;
+
+      # Kernel WG fwmark routing — netns-scoped, mirrors the sidecar's compose sysctl.
+      boot.kernel.sysctl."net.ipv4.conf.all.src_valid_mark" = 1;
+
+      # The pod's mesh identity, now a unit. State dir pinned explicitly so the seed unit
+      # on the host and this module can never drift apart on the path. No setup key: the
+      # identity is SEEDED from the pod's volume once (hub-nb-migrate below), which is why
+      # sops.secrets."hub_nb_setup_key" retired with the pod.
+      services.netbird.clients.hub = {
+        port = 51820;
+        interface = "wt0";
+        dir.baseName = "netbird-hub";
+      };
+
+      # ⭐ sops INSIDE the container, with the container's own age identity — the games
+      # mechanism, twice. `owner = "nginx"` because the NixOS nginx unit — master, `-t`
+      # pre-start and reload alike — runs as that user; reloadUnits is sops-nix's own
+      # content-change trigger, so a rotated token reloads nginx with no watcher of ours.
+      sops = {
+        age.keyFile = "/var/lib/sops-age/keys.txt";
+        defaultSopsFile = ./secrets-container.yaml;
+        secrets.agenda_control_token = { };
+        secrets.update_control_token = { };
+        templates."agenda-token.part" = {
+          content = ''proxy_set_header Authorization "Bearer ${config.sops.placeholder.agenda_control_token}";'';
+          owner = "nginx";
+          mode = "0400";
+          reloadUnits = [ "nginx.service" ];
+        };
+        templates."update-token.part" = {
+          content = ''proxy_set_header Authorization "Bearer ${config.sops.placeholder.update_control_token}";'';
+          owner = "nginx";
+          mode = "0400";
+          reloadUnits = [ "nginx.service" ];
+        };
+      };
+
+      # Mirror of the retired app/hub/config/nginx.conf, 1:1 — the six-route allowlist and
+      # the plaintext bounce. No recommendedProxySettings: the pod set no proxy headers
+      # and neither daemon nor Gatus wants any.
+      services.nginx = {
+        enable = true;
+
+        # ── demand ─────────────────────────────────────────────────────────────────
+        # The collectors run only while someone is looking (hosts/msa2/hub-demand.nix):
+        # each /api/* location appends to its own file under /srv/demand and the host
+        # reads the MTIME. The format is deliberately EMPTY — one newline per request: a
+        # byte is all mtime needs, and it keeps request lines (paths, user agents) out of
+        # a directory the host reads. hub-demand truncates past 64 kB in place — never
+        # deletes, or nginx would write to an unlinked inode and every collector would
+        # conclude forever that nobody is watching.
+        commonHttpConfig = ''log_format demand "";'';
+
+        virtualHosts."hub.manamesh.org" = {
+          onlySSL = true;
+          http2 = true;
+          sslCertificate = "/etc/tls/fullchain.pem";
+          sslCertificateKey = "/etc/tls/key.pem";
+          root = "${site}";
+          extraConfig = ''
+            ${headers}
+            # Strict same-origin CSP: the page is ours and written to match — separate
+            # .css/.js, no inline handlers, no externals. frame-src admits exactly the two
+            # framed estate surfaces (/games.html and /status.html render them under hub
+            # chrome — the kiosk-has-no-back-button answer); each page's own CSP
+            # reciprocally frame-ancestors-allows this origin. `font-src 'self'` admits
+            # site/fonts/*.woff2 only — without the word the browser never even requests
+            # them and the wall silently drops to DejaVu.
+            add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src https://games.manamesh.org https://status.manamesh.org; base-uri 'none'; form-action 'none'; frame-ancestors 'self'" always;
+            index index.html;
+          '';
+
+          # The msa2 vitals/job board — /var/lib/hoststats/latest.json (demand-gated host
+          # timer). `expires -1` (NOT add_header — a location-level add_header would drop
+          # ALL inherited security headers) = revalidate every poll.
+          locations."= /api/host".extraConfig = ''
+            access_log /srv/demand/host.log demand;
+            alias /srv/data/host/latest.json;
+            types { } default_type application/json;
+            expires -1;
+          '';
+
+          # The Omada network card — /var/lib/omada-stats/latest.json.
+          locations."= /api/omada".extraConfig = ''
+            access_log /srv/demand/omada.log demand;
+            alias /srv/data/omada/latest.json;
+            types { } default_type application/json;
+            expires -1;
+          '';
+
+          # The agenda page's feed — /var/lib/agenda-stats/latest.json. Its access_log
+          # also fires a .path unit on the host, so opening the agenda page fetches the
+          # day in about a second rather than waiting out a timer.
+          locations."= /api/agenda".extraConfig = ''
+            access_log /srv/demand/agenda.log demand;
+            alias /srv/data/agenda/latest.json;
+            types { } default_type application/json;
+            expires -1;
+          '';
+
+          # ── the ONE task-close write route (ADR-0067) ─────────────────────────────
+          # Close a task from the wall -> agenda-control on msa2's wt0, which closes it
+          # in Todoist and then rings taskmesh-sync. The rendered agenda-token.part
+          # injects the bearer SERVER-SIDE: the browser never holds a credential, and
+          # this container holds no SaaS token — the Todoist token lives only on msa2.
+          # POST-only and shape-constrained here as well as in the daemon: the id regex
+          # is the nginx half of a belt-and-braces pair — a crafted id must never be
+          # interpolated into the upstream path. The daemon re-checks and is the
+          # authority (it rejects, never sanitizes).
+          # ⭐ QUOTED regex, and it must stay quoted: nginx treats `{`/`}` as block
+          # delimiters, so an unquoted `{4,48}` quantifier fails the config parse.
+          locations."~ \"^/api/tasks/(?<ac_task>[A-Za-z0-9_-]{4,48})/close$\"" = {
+            proxyPass = "http://${agendaControl}/v1/tasks/$ac_task/close";
+            extraConfig = ''
+              if ($request_method != POST) { return 405; }
+              include ${config.sops.templates."agenda-token.part".path};
+              proxy_connect_timeout 5s;
+              proxy_read_timeout    20s;
+            '';
+          };
+
+          # ── the second write route: the update press ──────────────────────────────
+          # One fixed path, no interpolation — update-control on msa2 is `systemctl
+          # start manamesh-update` behind a bearer, 409 while a run is in flight. The
+          # rendered update-token.part injects the bearer server-side, agenda's twin.
+          locations."= /api/update/press" = {
+            proxyPass = "http://${updateControl}/v1/press";
+            extraConfig = ''
+              if ($request_method != POST) { return 405; }
+              include ${config.sops.templates."update-token.part".path};
+              proxy_connect_timeout 5s;
+              proxy_read_timeout    20s;
+            '';
+          };
+
+          # The estate rollup — Gatus on the Pi, plain HTTP over the mesh. Statuses
+          # only: the full Gatus UI stays status.manamesh.org's job.
+          locations."= /api/estate" = {
+            proxyPass = "http://${gatusPi}/api/v1/endpoints/statuses$is_args$args";
+            extraConfig = ''
+              proxy_connect_timeout 5s;
+              proxy_read_timeout    10s;
+              expires -1;
+            '';
+          };
+
+          # The home screen itself, plus the framed pages. `expires -1` = revalidate
+          # every load; delivery of a merged PR rides app.js's content-hash self-reload.
+          locations."/".extraConfig = ''
+            try_files $uri $uri/ =404;
+            expires -1;
+          '';
+        };
+
+        # Mesh-only; no ACME http-01 here (the wildcard is DNS-01 on msa2). Bounce
+        # plaintext to https.
+        virtualHosts."http-redirect" = {
+          serverName = "_";
+          default = true;
+          listen = [
+            { addr = "0.0.0.0"; port = 80; }
+            { addr = "[::]"; port = 80; }
+          ];
+          locations."/".extraConfig = ''
+            return 301 https://$host$request_uri;
+          '';
+        };
+      };
+
+      # The mesh ACL is the real boundary (ADR-0004/0013); this is the inner firewall not
+      # getting in the way of wt0 inbound — and ONLY wt0 (ADR-0080's cable rule).
+      networking.firewall.interfaces.wt0.allowedTCPPorts = [ 80 443 ];
+    };
+  };
+
+  # This service's whole claim on the shared egress unit — see hosts/msa2/container-nat.nix.
+  manamesh.containerNat.members = [{ name = "hub"; subnet = "172.31.246.0/24"; }];
+
+  # The container's age identity, staged from msa2's sops into the tree the container
+  # bind-mounts. IDEMPOTENT and permanent rather than a one-shot shim: if this key is ever
+  # lost the container cannot decrypt, nginx's `-t` fails on the missing includes and the
+  # dashboard will not start — so it self-heals on every boot instead of needing a human
+  # to remember a procedure.
+  #
+  # This is a copy of a LONG-LIVED KEY, not of a rotating secret — the distinction that
+  # makes it acceptable here and unacceptable for the tokens. The key's home of record is
+  # secrets/hosts/msa2-hub-ctr.yaml; it decrypts exactly ONE file
+  # (app/hub/secrets-container.yaml), so its blast radius is those two bearers.
+  sops.secrets."hub_ctr_age_key" = {
+    sopsFile = ../../secrets/hosts/msa2-hub-ctr.yaml;
+    key = "age_key";
+    mode = "0400";
+  };
+  systemd.services.hub-age-seed = {
+    description = "Stage hub's container age identity (sops -> container tree)";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "container@hub.service" ];
+    serviceConfig.Type = "oneshot";
+    serviceConfig.RemainAfterExit = true;
+    script = ''
+      set -euo pipefail
+      install -d -m 0700 -o root -g root /var/lib/hub-age
+      install -m 0400 -o root -g root \
+        ${config.sops.secrets."hub_ctr_age_key".path} \
+        /var/lib/hub-age/keys.txt.new
+      mv -f /var/lib/hub-age/keys.txt.new /var/lib/hub-age/keys.txt
+    '';
+  };
+
+  # Reload the container's nginx when the wildcard renews in place (~day 60) — the games
+  # pattern, verbatim: the acme renew service runs as the unprivileged `acme` user, so a
+  # ROOT path-watcher fires the reload, and `systemctl -M` replaces the pod era's
+  # `docker exec hub-nginx nginx -s reload` (ADR-0080 rule 3). Moved here from
+  # hosts/msa2/services.nix with the migration: the reload path ships with the shape.
+  # ⚠ The unit NAME predates the migration — a journal read must scope -b (the reused-name
+  # lesson: the docker-era runs show as this unit's history).
+  systemd.paths.hub-cert-reload = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
+  };
+  systemd.services.hub-cert-reload = {
+    description = "Reload the hub dashboard's nginx on *.manamesh.org renewal";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      ${pkgs.systemd}/bin/systemctl -M hub reload nginx || true
+    '';
+  };
+
+  # ONE-TIME migration shim (the dndlog/vault/claude-usage/vaultwarden/claude/obsidianai/
+  # exit/status/games procedure, verbatim): seed the container's netbird identity from the
+  # docker pod's nb-state volume so the peer keeps its key, its mesh IP, its Gatus row and
+  # its seats on the two -ctl groups — a fresh enrolment would be a different peer, the
+  # A-record would follow it only at the next reconcile, and both wall buttons would be
+  # dead to the daemons until then. Both conditions must hold: the container has no
+  # config.json yet, and the pod's volume still exists. Removed in the task's close-out MR
+  # once the receipt is in the journal ("seeded netbird identity from
+  # manamesh-hub_nb-state"); the volume is deleted only after the same-IP restart proof
+  # (the credential-move rule).
+  systemd.services.hub-nb-migrate = {
+    description = "one-time: seed hub container netbird identity from the docker pod volume";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "container@hub.service" ];
+    unitConfig.ConditionPathExists = [
+      "!/var/lib/nixos-containers/hub/var/lib/netbird-hub/config.json"
+      "/var/lib/docker/volumes/manamesh-hub_nb-state/_data/default.json"
+    ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      install -D -m 0600 \
+        /var/lib/docker/volumes/manamesh-hub_nb-state/_data/default.json \
+        /var/lib/nixos-containers/hub/var/lib/netbird-hub/config.json
+      echo "seeded netbird identity from manamesh-hub_nb-state"
+    '';
+  };
+}

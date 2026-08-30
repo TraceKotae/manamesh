@@ -362,3 +362,30 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     off-mode shape when the switch is false rather than failing on an absent container.
   - **A pod whose nginx read as ROOT must have its host trees measured before a uid-60 nginx
     reads them** (the BlueMap dir: 154,888 entries, all world-readable — no group trick needed).
+
+- **Amendment (2026-08-30, [[service-shape-migrate-hub]]): hub is the TENTH lane-1 service**
+  (`app/hub/container.nix`) — the wall dashboard itself, the sidecar+nginx mold's last static
+  resident. Games' include-template mechanism was applied twice over (two bearers, two sops
+  templates, two `include`ing routes) and generalised by count with no new machinery. What it
+  settled, as rules:
+  - **A WRITABLE host contract crossing into lane 1 changes hands, in the same change.** The
+    demand mechanism (README §demand) has nginx appending to host files whose mtimes the
+    collectors read; the pod's vendor nginx wrote them as root and `hub-demand.nix`'s own
+    comment predicted the breakage ("if that ever changes, this mode is the thing that
+    breaks"). The lane-1 nginx is uid 60, and a bind mount carries raw numbers (the
+    vaultwarden rule, now measured on the WRITE side) — so the dir and every log are owned by
+    the static nginx uid on BOTH sides (`config.ids.uids.nginx`, the tls.nix precedent), and
+    each declared feed's log is PRE-CREATED by tmpfiles so no root-side creator (`hub-demand
+    poke` on a fresh box) can hand nginx a file it fails to open at start. Ask of every
+    migration: *which of this pod's mounts does the service WRITE, and what uid does the
+    replacement write as?* — the read-side measurement rule above is only half the question.
+  - **A dev harness that lifts config from the shape's old home moves with the shape.**
+    `tools/preview.py` parsed the CSP out of `config/nginx.conf` precisely so preview could
+    not drift from production; the migration deleted that file, so the lifter now reads
+    `container.nix` — same regex, one source of truth kept. Grep the service's tools for its
+    config paths before calling the file deletion done.
+  - **A store-served page that must notice its own change cannot key on ETag** — nginx derives
+    ETags from mtime+size and store mtimes are constant, so an edit preserving byte count
+    would never trigger. Hub's `app.js` already hashes the CONTENT of the files it is made of
+    (adapted 2026-08-22, when the pod first served from a store copy) — checked at pickup, not
+    rebuilt. A future lane-1 page with a self-reload inherits that question.

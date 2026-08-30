@@ -47,6 +47,11 @@ keys:
   # dashboard nginx's copy); private half in secrets/hosts/msa2-games-ctr.yaml, staged by
   # `games-age-seed`. ⚠ NOT an admin key and NOT a host key — never widen its rules.
   - &ctr_games age1awyfv8e2kgvqw9ykdvuh7sl20wg7keupgftrtq78vwjvxzlc8fxs2far3s
+  # hub's container identity ([[service-shape-migrate-hub]], 2026-08-30) — the same shape:
+  # decrypts exactly ONE file (app/hub/secrets-container.yaml — the wall's two bearers, the
+  # dashboard nginx's copies); private half in secrets/hosts/msa2-hub-ctr.yaml, staged by
+  # `hub-age-seed`. ⚠ NOT an admin key and NOT a host key — never widen its rules.
+  - &ctr_hub age19au3kk307a5s5sjhxjh7rdr357ga7f2sgvyzgzegsl73fzglks4qnugw3e
 
 creation_rules:
   # Host-specific secrets -> that host + the full admin set.
@@ -250,6 +255,21 @@ creation_rules:
   # The PRIVATE half of that container identity, staged into the container tree by
   # `games-age-seed` (app/games/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-games-ctr\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # hub's container-side secrets — the wall's two bearers (agenda-control's close verb,
+  # update-control's press verb), each rendered as one nginx include line INSIDE the
+  # container: the CONTAINER key decrypts unattended, msa2 is not a recipient of THIS file.
+  # ⚠ BOTH tokens stay host-decrypted too, for good: agenda-control.nix reads
+  # agenda_control_token (app/hub/secrets.yaml) and update-control.nix reads
+  # update_control_token as the daemons' token_file — so a rotation edits the container
+  # envelope AND the host one (the games precedent).
+  - path_regex: app/hub/secrets-container\.yaml$
+    key_groups:
+      - age: [*ctr_hub, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The PRIVATE half of that container identity, staged into the container tree by
+  # `hub-age-seed` (app/hub/container.nix). msa2 decrypts unattended; the admin set recovers.
+  - path_regex: secrets/hosts/msa2-hub-ctr\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /

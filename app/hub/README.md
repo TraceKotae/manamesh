@@ -3,6 +3,14 @@
 The estate's home screen, built for the wall-mounted touchscreen (`wallpi`) and equally
 usable from any `acc_hub` browser.
 
+**Shape: a lane-1 nspawn NixOS container** (`container.nix` — ADR-0080,
+[[service-shape-migrate-hub]], 2026-08-30; the pod's `compose.yaml`/`config/` retired with
+it). nginx, the NetBird client and resolved in one netns — same peer `hub`, same mesh IP,
+no image, no sidecar. The page is served straight from the store; nixpkgs' nginx is the
+STABLE branch (1.30.x at the 2026-08-29 pin) where the pod's vendor `alpine` tag was
+mainline (1.31.x) — a branch change, not a downgrade, and from here the version moves with
+every press. `checks.hub-invariants` pins the shape.
+
 ⭐ **Two things never move; everything else is ordered under them** ([[hub-wall-layout]],
 2026-08-22). The **band** (clock + nine rings: the line's down · up · lan · ping · jitter,
 and msa2's cpu · memory · temp · storage) and the **spine** (one tooth per Gatus check,
@@ -62,18 +70,22 @@ switch. That has paid off twice — the Kestra feed and then the CI feed each la
 **collector-side only**, because the renderer had been written to their shape in
 advance.
 
-- **No app container, and one capability — not a credential (ADR-0067).** The panel stopped
-  being read-only when the agenda page gained a *close this task* button. What the pod holds
-  is a bearer opening exactly ONE verb on `agenda-control` (msa2 wt0:8721, the games-control
-  shape); the Todoist token and the Kestra password never leave the host, so nothing the pod
-  holds can be replayed against a third party. nginx injects the bearer server-side, so the
-  browser never sees it either. The daemon closes the task in Todoist and then rings
+- **No app process, and two capabilities — not credentials (ADR-0067).** The panel stopped
+  being read-only when the agenda page gained a *close this task* button; the shelf's update
+  chip added the second verb. What the container holds is a bearer opening exactly ONE verb
+  on `agenda-control` (msa2 wt0:8721, the games-control shape) and a second opening ONE verb
+  on `update-control` (wt0:8722, the press); the Todoist token and the Kestra password never
+  leave the host, so nothing this container holds can be replayed against a third party.
+  nginx injects each bearer server-side — since the lane-1 move as a sops template rendered
+  INSIDE the container, owned by nginx's user and `include`d by its route (the games
+  mechanism, twice), so the browser never sees a token and neither does any store path.
+  The agenda daemon closes the task in Todoist and then rings
   `taskmesh-sync` after a minute of quiet — writing to a **spoke**, never the taskmesh hub
   repo, because ADR-0044 says humans edit in the spokes and the hub-file editing ladder is
   deliberately unbuilt. Ordering is the safety property: the close is durable in Todoist
   *before* the bell rings, so a failed or cancelled ring costs latency, never the tap.
   A dead daemon would otherwise be an invisible failure (the staleness marker covers only
-  the read feed), so Gatus probes its tokenless `/healthz` by name.
+  the read feed), so Gatus probes both daemons' tokenless `/healthz` by name.
 - **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (~5 s timer,
   `hosts/msa2/hoststats.nix`, schema `hoststats/v5` — two lanes since v4: vitals every tick,
@@ -111,7 +123,8 @@ advance.
   state file, nas's and kopia's embedded in the hubstats blobs above — rendered
   as the ledger card's fixed cleanup rows (freed + age; held/overdue red; a host
   without a receipt reads "no run yet").
-  The `/api/*` surface is an explicit four-route allowlist; auth is the mesh ACL
+  The `/api/*` surface is an explicit six-route allowlist — three static JSON reads, the
+  Gatus proxy, and the two POST-only writes above; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
 - **Built for an always-on kiosk**: cards grey themselves when their source goes stale
@@ -125,11 +138,16 @@ advance.
   froze the zone on its last good frame while the CSS glides kept it looking alive
   (hub-wall-render-freeze, 2026-08-12) — `--scenario renderfault` fires the class on
   purpose.
-- **Secrets**: `app/hub/secrets.yaml` holds two, and neither is a third-party
-  credential — `hub_nb_setup_key` (the sidecar's one-off enrollment key, spent after
-  first use) and `agenda_control_token` (ADR-0067's capability: one bearer opening one
-  verb on `agenda-control`, injected by nginx server-side so the browser never sees it).
-  Every token that could be replayed against a SaaS or the estate lives on msa2.
+- **Secrets**: none is a third-party credential, and the two live bearers are
+  **encrypted twice, for good**. `app/hub/secrets-container.yaml` (recipient: the
+  container's own age identity, seeded by `hub-age-seed`) holds the copies nginx renders
+  inside — `agenda_control_token` and `update_control_token`, each one `include`d config
+  line. The HOST-side copies stay because the daemons verify with them:
+  `agenda_control_token` in `app/hub/secrets.yaml` (read by `agenda-control.nix`) and
+  `update_control_token` in `app/hub/secrets-update.yaml` (read by `update-control.nix`) —
+  a rotation edits the container envelope AND the host one. `hub_nb_setup_key` in
+  secrets.yaml is the pod era's one-off enrollment key, spent (the identity was seeded);
+  every token that could be replayed against a SaaS lives only on msa2.
 - Backup-exempt: fully git-reconstructible (config-only, no state).
 
 ## §demand — the collectors run only while someone is looking
@@ -140,17 +158,25 @@ not a browser existed anywhere on the mesh.
 
 ⭐⭐ **The page's existing poll IS the demand signal.** No beacon, no extra endpoint, no
 daemon. Each `/api/*` location appends one byte to its own file under `/srv/demand`, the
-pod's single writable mount, and the collector on msa2 reads that file's **mtime**. Data
-leaves the host through a bind mount; demand arrives through one.
+container's single writable mount, and the collector on msa2 reads that file's **mtime**.
+Data leaves the host through a bind mount; demand arrives through one.
 
 | piece | where |
 | --- | --- |
-| the byte | `config/nginx.conf` — `log_format demand ''` + a per-location `access_log` |
-| the mount | `compose.yaml` — `/var/lib/hub-demand:/srv/demand` (the only RW mount) |
+| the byte | `container.nix` — `log_format demand ""` + a per-location `access_log` |
+| the mount | `container.nix` — `/var/lib/hub-demand` at `/srv/demand` (the only RW bind) |
+| the ownership | `hosts/msa2/hub-demand.nix` — dir + logs owned by the inner nginx uid (60), logs pre-created |
 | the gate | `hosts/msa2/hub-demand.nix` + each collector's `ExecCondition` |
 | the page half | `site/app.js` — pauses on `document.hidden`, and nothing else |
 
 Notes that are easy to get wrong, all of them silent when wrong:
+
+- **The writer is uid 60, on both sides of the bind.** The pod's vendor nginx wrote these
+  logs as root; the lane-1 nginx master runs as `nginx` (static uid 60) and a bind mount
+  carries raw numbers, so `hub-demand.nix` owns the dir and pre-creates every declared
+  feed's log for that uid — otherwise a root-created file (a `poke` on a fresh box) makes
+  nginx fail its next start on `open() … failed (13: Permission denied)`. That failure is
+  at least loud; the pod-era comment predicted the silent version.
 
 - **`ExecCondition`, not `ExecStartPre`.** systemd records a failed condition as a clean
   SKIP, so a gated-off collector never appears in `systemctl --failed` and never pages
@@ -1212,7 +1238,7 @@ This page has now shipped visibly broken to the wall twice for the same reason �
 local preview did not behave like the pod (#767 decoded the sops secrets on the way in;
 #769 sent no CSP, hiding that `style-src 'self'` **drops parsed inline `style="…"`
 attributes**). So the harness is committed rather than rebuilt from memory each time,
-and it lifts the CSP **out of `config/nginx.conf`** instead of copying it:
+and it lifts the CSP **out of `container.nix`** instead of copying it:
 
 ```sh
 for r in host omada estate agenda; do
