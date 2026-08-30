@@ -708,7 +708,7 @@ back button and a cross-site link is a one-way door. `games.html` always did; `s
 joined it after the plain `status` navlink turned out to strand the wall on
 status.manamesh.org until someone rebooted it — the status pod sent `X-Frame-Options:
 SAMEORIGIN` and no `frame-ancestors`, so it simply could not be framed. It now adds a
-**frame-ancestors-only** CSP (`app/status/config/nginx.conf`): Gatus is an upstream SPA
+**frame-ancestors-only** CSP (`app/status/container.nix`, the pod era's `config/nginx.conf`): Gatus is an upstream SPA
 that sends no CSP of its own, so a full strict policy would risk its assets for nothing.
 **`games.html` now frames a page that speaks this language too.** app/games was restyled
 into the same instrument (its own `site/`, its own copy of these tokens and of the dial —

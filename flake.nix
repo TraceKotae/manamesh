@@ -635,6 +635,62 @@
             touch $out
           '';
 
+        # status's lane-1 invariants, by pure evaluation (the vaultwarden/claude/obsidianai/exit
+        # shape — [[service-shape-migrate-status]]). No VM test for this one: the doorman has no
+        # behaviour the live cutover does not prove better, so the gate pins what must be
+        # DECLARED — the three things the migration had to carry verbatim (the frame-ancestors
+        # CSP the wall's frame depends on, the websocket upgrade Gatus's page rides, the Pi
+        # upstream by IP), the door on wt0 only, the pod retired with its setup key, the NAT
+        # member, and the cert reload reaching the container. No ExecStartPre clause: this
+        # container authors no unit of its own (nginx's own pre-start is a config check that
+        # waits for nothing — the unit exit's check had to exclude, for the same reason).
+        status-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            host = self.nixosConfigurations.msa2.config;
+            ctr = host.containers.status.config;
+            vhost = ctr.services.nginx.virtualHosts."status.manamesh.org";
+            wt0Ports = ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ];
+            tls = host.containers.status.bindMounts."/etc/tls" or { };
+            upstream = ctr.services.nginx.upstreams.gatus_pi.servers or { };
+            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            problems =
+              lib.optional (host.manamesh.pods ? status)
+                "the status POD is still declared — pod and container would share one peer"
+              ++ lib.optional (host.sops.secrets ? status_nb_setup_key)
+                "the pod's setup key is still declared on the host — the identity is seeded and the key is spent"
+              ++ lib.optional (ctr.networking.hostName != "status" || ctr.services.netbird.clients.status.interface != "wt0")
+                "the peer name or the mesh interface moved — srv_acc_gatus_tcp, the A-record and the hub's frame key on the old ones"
+              ++ lib.optional (!(upstream ? "100.94.182.150:8080"))
+                "the upstream is not the Pi's Gatus at 100.94.182.150:8080 — the page would show something else, or nothing"
+              ++ lib.optional (!(lib.hasInfix "frame-ancestors 'self' https://hub.manamesh.org" vhost.extraConfig))
+                "the frame-ancestors CSP is missing — the wall's status tile becomes a one-way door again"
+              ++ lib.optional (!(vhost.locations."/".proxyWebsockets or false))
+                "the websocket upgrade is off — Gatus's auto-refreshing page would stall"
+              ++ lib.optional (vhost.sslCertificate != "/etc/tls/fullchain.pem"
+                  || (tls.hostPath or "") != "/var/lib/acme/manamesh.org" || !(tls.isReadOnly or false))
+                "the wildcard is not the host's ACME store, bind-mounted read-only"
+              ++ lib.optional (!(builtins.elem 443 wt0Ports && builtins.elem 80 wt0Ports))
+                "the door is not open on wt0 — nothing on the mesh could reach the page"
+              ++ lib.optional (ctr.networking.firewall.allowedTCPPorts != [ ])
+                "ports are open on EVERY interface — the cable would answer too (ADR-0080's cable rule)"
+              ++ lib.optional (!(builtins.elem "status" natNames))
+                "status is not a manamesh.containerNat member — no egress to the control plane"
+              ++ lib.optional (!(lib.hasInfix "-M status reload nginx" (host.systemd.services.status-cert-reload.script or "")))
+                "the wildcard renewal reload does not reach the container's nginx";
+          in
+          pkgs.runCommand "status-invariants"
+            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "status lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: pod and setup key retired, same peer on wt0, Pi upstream, frame-ancestors + websockets declared, wildcard RO, door on wt0 only, NAT member, cert reload reaches the container"
+            touch $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule

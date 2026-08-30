@@ -1337,31 +1337,15 @@
     };
   };
 
-  # status — the estate health dashboard (ADR-0033, Increment 4). H2S pod: sidecar + nginx-only,
-  # reverse-proxying Gatus on the Pi. Stateless (no DB / data dir, so no tmpfiles) — backup-exempt
-  # (app/status/README.md). Upstream images, not pipeline-built.
-  sops.secrets."status_nb_setup_key".sopsFile = ../../app/status/secrets.yaml;
-  sops.templates."status-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."status_nb_setup_key"}";
-
-  manamesh.pods.status = {
-    enable = true;
-    dir = ../../app/status;
-    netbird.keyFile = config.sops.templates."status-nb.env".path;
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
-  };
-
-  systemd.paths.status-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.status-cert-reload = {
-    description = "Reload status's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec status-nginx nginx -s reload || true
-    '';
-  };
+  # status — status.manamesh.org, the health dashboard's doorman (ADR-0033, Increment 4) — is a
+  # LANE-1 CONTAINER since 2026-08-30 (app/status/container.nix, imported by configuration.nix):
+  # no pod, no image, no state, no secret. nginx inside the container terminates the wildcard
+  # and passes everything through to Gatus on the Pi exactly as the pod's did; the identity was
+  # seeded from the pod's nb-state volume (same peer, same IP — srv_acc_gatus_tcp and the hub's
+  # frame never noticed). The setup key, its template and app/status/secrets.yaml retired with
+  # the pod; the cert-reload path unit moved into container.nix (`systemctl -M status reload
+  # nginx` in place of `docker exec`). No Gatus row for the page, by decision — a failed inner
+  # unit reds hosts_msa2 through the lane-1 sweep — [[service-shape-migrate-status]].
 
   # ---- games platform (ADR-0045) — factorio + minecraft + the games dashboard ----------------
   # BOTH pods hang off the `manamesh.games.enable` master switch (games-control.nix): flipping it

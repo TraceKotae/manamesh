@@ -316,3 +316,20 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   - **A container can forward IPv6 where the pod could not** — docker's read-only `/proc/sys`
     had silently kept devices' v6 dropped at the exit; enabled by Daniel's call, the `inet` kill
     switch covering both families.
+- **status was eighth** (2026-08-30, [[service-shape-migrate-status]]) — the doorman in front of
+  the estate's health dashboard (ADR-0033): nginx passing everything through to Gatus on the Pi,
+  no content, no state, no secret — the vault mold minus its content plus one `proxyPass`, and
+  the first container since claude-usage with no age identity at all. What it settled, as rules:
+  - **A service that IS the window onto the monitor gets no row — the receipt is a read through
+    the front door, the permanent signal is the inner-unit sweep.** A row cannot fire when Gatus
+    is down (Gatus is what would fire it), only duplicates `hosts_msa2` when msa2 is down, and
+    would have probed under the *monitor* grant, a door nobody uses. The doorman broken with
+    Gatus fine is what the lane-1 sweep catches (`status-inner-N-failed`) — more than the pod
+    ever had; the cutover is proven by the session's own workstation reading the statuses API
+    through the front door at every tick across the switch. Known limit, shared by every
+    container: the sweep sees a unit that STAYS failed, not one restarting forever.
+  - **What a proxy must carry verbatim is DECLARED and pinned, not re-measured**: the
+    frame-ancestors CSP the wall's frame depends on, the websocket upgrade Gatus's page rides,
+    and the Pi upstream by IP — `checks.status-invariants` reads them back off the container
+    config (the "assert the configuration exists" rule), which is why this migration needs no
+    VM test: nothing here behaves in a way the live cutover does not prove better.
