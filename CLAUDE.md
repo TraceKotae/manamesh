@@ -193,15 +193,20 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   every tolerant guard: *what does it print when the input was never its business?* — and
   when an ADR retires an invariant, grep for the code whose COMMENTS still cite it, because
   that code is not failing, it is lying.
-- **A lane-1 container gets its cable AFTER its inner boot says READY — an inner unit that
-  waits for the network at boot deadlocks the container.** `container@` is `Type=notify`, and
-  NixOS adds the host side of the veth (address + route) in `ExecStartPost`, i.e. only once
-  the inner systemd has reached its default target. So a unit wanted by `multi-user.target`
-  whose `ExecStartPre` waits for the mesh holds the boot, which holds the veth, which holds the
-  mesh — measured 2026-08-30 (obsidianai's worker): 90 s of netbird `dial context deadline
-  exceeded` until the start-pre timed out and everything came up at once. Units that wait for
-  the network are pulled by a sibling's `Wants`, never by the default target — and any wait's
-  worst case must be shorter than the unit's `TimeoutStartSec`, or the wait kills the unit.
+- **A lane-1 container gets its cable AFTER its inner boot says READY, and READY means "no
+  jobs left" — so a start-pre that waits for the network deadlocks the container.**
+  `container@` is `Type=notify`, and NixOS adds the host side of the veth (address + route) in
+  `ExecStartPost`, i.e. only once the inner systemd has signalled READY — which it does when
+  its boot JOB QUEUE is empty, not when a target is reached. Any `ExecStartPre` in that
+  transaction that waits for the mesh (whoever wants the unit — a sibling's `Wants` pulls it in
+  just the same) holds READY, which holds the veth, which holds the mesh. Measured twice on
+  2026-08-30 (obsidianai's worker): 90 s of netbird `dial context deadline exceeded` until the
+  start-pre timed out; then, when a longer `TimeoutStartSec` removed that escape hatch, a full
+  container start timeout and a deploy-pull **quarantine** — the gate caught what the VM test
+  could not, because the test asserted the target, not the queue. A wait for the network runs
+  INSIDE `ExecStart` (a `Type=simple` job ends at fork — no job, no deadlock), bounded by wall
+  clock (a `curl -m 3` plus a `sleep 1` is not one second per iteration), and the VM test pins
+  `systemctl list-jobs` empty while the wait is still running.
 - **`raise X(sanitized) from e` logs `e` RAW — a chained exception is an unscrubbed log line.**
   obsidianai's `git_ops` scrubbed every GitError message it raised, and `logger.exception`
   still printed the GitLab write token: the CHAINED `subprocess.TimeoutExpired` carries the

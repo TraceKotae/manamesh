@@ -255,14 +255,20 @@ in
       # and push, transcribe voice via whisper, and speak the briefing via tts. The CLI is named
       # by CLAUDE_CODE_PATH (worker/config.py) and its Bash tool finds git, safe-curl, todoist and
       # friends on THIS unit's PATH (the runner passes PATH through — worker/claude/runner.py).
-      # ⚠ NOT wantedBy multi-user.target — the api's Wants (units-tie.nix) is the worker's only
-      # pull at boot, on purpose. container@ is Type=notify and NixOS adds the HOST side of the
-      # veth (address + route) in its ExecStartPost, i.e. only after the inner boot signals READY
-      # — so an inner unit that waits for the NETWORK and is wanted by the default target holds
-      # the boot, which holds the veth, which holds the network: a deadlock. Measured at the
-      # 2026-08-30 close-out landing — 90 s of netbird "dial context deadline exceeded" until the
-      # start-pre timed out and the boot completed. A unit the default target does not wait for
-      # may wait for the mesh all it likes.
+      # ⚠ The worker's waits are INSIDE ExecStart, never an ExecStartPre — and the reason is the
+      # lane's sharpest trap so far. container@ is Type=notify and NixOS adds the HOST side of
+      # the veth (address + route) in its ExecStartPost, i.e. only after the inner systemd says
+      # READY — and systemd says READY when its boot JOB QUEUE is empty, not when a target is
+      # reached. So any job in the boot transaction that waits for the network (an ExecStartPre,
+      # whoever wants the unit — the api's Wants pulls this one in) holds READY, which holds the
+      # veth, which holds the network: a deadlock. Measured twice on 2026-08-30: 90 s of netbird
+      # "dial context deadline exceeded" until the start-pre timed out (the close-out landing),
+      # then a full container start timeout and a deploy-pull QUARANTINE when a longer unit
+      # timeout removed that escape hatch (the first "fix"). A Type=simple job ends at fork, so
+      # a wait that runs inside the main process is no job at all: the container is READY in
+      # seconds, the veth appears, the mesh comes up, and the wrapper's loop then sees it.
+      # checks.obsidianai-invariants refuses any ExecStartPre on this unit;
+      # tests/obsidianai-unit-tie.nix T0 pins the empty job queue.
       systemd.services.obsidianai-worker = tie.worker // {
         description = "obsidianai-worker — the two serial job lanes driving the claude CLI over the vaults";
         path = [
@@ -286,33 +292,29 @@ in
           Slice = "obsidianai.slice";
           WorkingDirectory = "${app.appRoot}/worker";
           EnvironmentFile = config.sops.templates."obsidianai-app.env".path;
-          # The entrypoint's "Waiting for backend health" loop, verbatim in spirit: After= only
-          # orders the unit dispatch and a Type=simple api is active the instant it forks
-          # (measured in tests/obsidianai-unit-tie.nix), so the worker waits up to 30 s for
-          # /api/health before polling — and starts anyway after that, as the entrypoint did.
-          # Then the MESH: /api/health answers before netbird has peered, and the worker's first
-          # act is a git pull over the mesh — at the 2026-08-30 cutover that pull hit its 60 s
-          # timeout ("will retry on first job") because wt0 had no peers yet (the pod had the same
-          # race; the api side waits for its first Matrix sync). A reply of any kind from gitlab
-          # through the hosts pin is the mesh being up; give up after 60 s and start anyway.
-          ExecStartPre = pkgs.writeShellScript "obsidianai-worker-wait-api" ''
-            for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
-              ${pkgs.curl}/bin/curl -fsS -o /dev/null http://localhost:8100/api/health && break
+          # The entrypoint's "Waiting for backend health" loop, then the MESH — both INSIDE the
+          # main process (see the note above the unit), each bounded by WALL CLOCK (a curl's
+          # own timeout plus a sleep is not one iteration per second), and each ending in
+          # "starting anyway", as the entrypoint did: /api/health answers before netbird has
+          # peered, and the worker's first act is a git pull over the mesh — at the 2026-08-30
+          # cutover that pull hit its 60 s timeout ("will retry on first job") because wt0 had
+          # no peers yet (the pod had the same race; the api side waits for its first Matrix
+          # sync). Any reply from gitlab through the hosts pin is the mesh being up.
+          ExecStart = pkgs.writeShellScript "obsidianai-worker" ''
+            t0=$SECONDS
+            while [ $((SECONDS - t0)) -lt 30 ]; do
+              ${pkgs.curl}/bin/curl -fsS -m 2 -o /dev/null http://localhost:8100/api/health && break
               ${pkgs.coreutils}/bin/sleep 1
             done
-            for _ in $(${pkgs.coreutils}/bin/seq 1 60); do
-              code=$(${pkgs.curl}/bin/curl -s -m 3 -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/ || true)
-              [ "$code" != 000 ] && [ -n "$code" ] && exit 0
+            t0=$SECONDS; up=
+            while [ $((SECONDS - t0)) -lt 60 ]; do
+              code=$(${pkgs.curl}/bin/curl -s -m 2 -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/ || true)
+              if [ -n "$code" ] && [ "$code" != 000 ]; then up=1; break; fi
               ${pkgs.coreutils}/bin/sleep 1
             done
-            echo "mesh not up after 60 s — starting the worker anyway (its pulls retry on the first job)"
+            [ -n "$up" ] || echo "mesh not up after 60 s — starting the worker anyway (its pulls retry on the first job)"
+            exec ${app.pyEnv}/bin/python ${app.appRoot}/worker/main.py
           '';
-          ExecStart = "${app.pyEnv}/bin/python ${app.appRoot}/worker/main.py";
-          # The two waits above can take 30 + 60 s by design, and systemd's default start
-          # timeout is 90 s — at the 2026-08-30 close-out landing the start-pre was killed at
-          # exactly that mark and the unit came up on its auto-restart. The wait must never be
-          # the thing that kills the unit: its worst case ends in "starting anyway".
-          TimeoutStartSec = "3min";
           Restart = "always";
           RestartSec = "5s";
         };

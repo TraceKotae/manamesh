@@ -10,9 +10,16 @@
   Two STUB units carry the tie (imported from the same file the container imports — one
   definition, two consumers) and log every start with a timestamp; the test reads those logs:
 
+    T0  boot: the job queue is EMPTY the moment multi-user.target is active, while the worker's
+        wrapper is still waiting — i.e. the worker's wait is no job. This is the property that
+        broke twice on 2026-08-30: systemd signals READY when its boot job queue is empty, and
+        NixOS configures a container's veth only after READY, so a start-pre that waits for the
+        network deadlocks the container (a 90 s stall, then a quarantine). The stub worker
+        waits 15 s INSIDE ExecStart, as the real one does; with the same wait in ExecStartPre
+        this assertion fails.
     T1  boot: both active, the worker started AFTER the api (systemd's ActiveEnter stamps —
-        After= orders unit dispatch, so the real worker also waits for /api/health in its
-        ExecStartPre, the entrypoint's 30 s loop, before it polls).
+        After= orders unit dispatch; the real worker's own health/mesh waits run inside its
+        main process, never before it).
     T2  the api is SIGKILLed: both start again, the worker after the api.
     T3  the worker is SIGKILLed: BOTH start again (the api's start count grows — that is the
         sweep running), the worker after the api.
@@ -26,7 +33,11 @@
 { pkgs, lib, ... }:
 let
   tie = import ../app/obsidianai/units-tie.nix;
+  # The api stub logs and sleeps. The worker stub first WAITS 15 s inside ExecStart — the shape
+  # of the real worker's health/mesh loops — then logs its start: T0 reads the empty job queue
+  # during that window, and every later scenario counts the log line as before.
   stub = name: pkgs.writeShellScript "stub-${name}" ''
+    ${if name == "worker" then "${pkgs.coreutils}/bin/sleep 15" else ""}
     echo "${name}-start $(${pkgs.coreutils}/bin/date +%s%N)" >> /var/lib/tie/${name}.log
     exec ${pkgs.coreutils}/bin/sleep infinity
   '';
@@ -88,6 +99,16 @@ in
         print(f"=== {what}: api starts={counts()[0]} worker starts={counts()[1]} ===")
 
     machine.wait_for_unit("multi-user.target")
+
+    with subtest("T0 boot: the worker's wait is no job — the queue is empty while it waits"):
+        jobs = machine.succeed("systemctl list-jobs --no-legend").strip()
+        print(f"=== T0 jobs right after multi-user: {jobs!r} ===")
+        assert jobs == "", f"the boot transaction still has jobs — a container would not be READY:\n{jobs}"
+        st = machine.succeed("systemctl is-active obsidianai-worker.service").strip()
+        assert st == "active", f"worker is {st}, not active — its wait is running as a job"
+        logged = machine.execute("test -s /var/lib/tie/worker.log")[0] == 0
+        print(f"=== T0 worker active={st}, start logged yet={logged} (expect False: still waiting) ===")
+        assert not logged, "the worker's wait finished before T0 looked — shorten the check, the property was not observed"
 
     with subtest("T1 boot: both active, worker after api"):
         wait_counts(1, 1, "T1")

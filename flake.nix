@@ -503,6 +503,10 @@
         #     with the container's uid, is the bind-mount-is-a-number trap;
         #   * the tie's edges missing on the real units means a half can come back alone —
         #     exactly what the VM test proved the tie prevents;
+        #   * an ExecStartPre on the worker is a JOB in the inner boot transaction; a job that
+        #     waits for the network holds READY, and the host configures the veth only after
+        #     READY — measured 2026-08-30 as a 90 s deadlock, then a quarantine. Waits live
+        #     inside ExecStart, where a Type=simple job ends at fork;
         #   * a missing NAT member is a container with no way to the control plane.
         obsidianai-invariants =
           let
@@ -548,6 +552,8 @@
                 "the worker does not carry the tie units-tie.nix declares (Requires/After/BindsTo/PartOf the api)"
               ++ nixpkgs.lib.optional (!(hasAll api.wants tie.api.wants && hasAll api.partOf tie.api.partOf))
                 "the api does not carry the tie units-tie.nix declares (Wants/PartOf the worker)"
+              ++ nixpkgs.lib.optional (worker.serviceConfig ? ExecStartPre)
+                "the worker has an ExecStartPre — a start-pre that waits for the network deadlocks the container's boot (READY waits for an empty job queue; the veth comes after READY)"
               ++ nixpkgs.lib.optional (!(builtins.elem "obsidianai" natNames))
                 "obsidianai is not a manamesh.containerNat member — no egress to the control plane";
           in
