@@ -11,12 +11,14 @@ Code CLI over his Obsidian vaults (read/write `[[wikilinked]]` notes, guarded
 web research, plan mode, Todoist), commits, and the existing Quartz pipeline
 publishes the result.
 
-## Class — a pure mesh-CLIENT pod (the app/dnd-worker shape)
+## Class — a mesh-CLIENT pod with one probe door (the app/dnd-worker shape)
 
 A NetBird `sidecar` (peer `obsidianai`) + a `worker` sharing its netns
-(`network_mode: service:sidecar`). **No nginx, no DNS record, no TLS, no inbound
-policy** — `scar_obsidianai` is identity-only (the gitlab-runner / dnd-worker
-precedent). Nothing reaches the bot; the bot reaches out: to `scar_matrix:443`
+(`network_mode: service:sidecar`). **No nginx, no DNS record, no TLS.** Exactly ONE
+inbound grant exists — `srv_acc_monitor -> scar_obsidianai:8100` (`netbird/policies.tf`,
+`srv_acc_monitor_obsidianai_tcp`): Gatus probes `/api/health` on the sidecar's mesh IP
+since the 2026-07-22 hygiene round. (This file said "identity-only, no inbound policy"
+until 2026-08-30 — stale from that day.) Everything else is outbound — the bot reaches out: to `scar_matrix:443`
 (client API + media + admin API), `scar_whisper:8000`, `scar_gitlab:443` — and,
 since 2026-08-27, `scar_ntfy:443` via `srv_acc_ntfy`, for the recording scanner's
 subscription on the `obsidianai-scan` topic ([[recording-pipeline-pokes]]:

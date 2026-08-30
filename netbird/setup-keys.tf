@@ -511,8 +511,9 @@ resource "netbird_setup_key" "matrix" {
 }
 
 # obsidianai — Phase 8 (ADR-0030): the agentic Matrix->Claude-Code vault assistant bot.
-# Pure mesh CLIENT pod (the dnd-worker shape): scar_obsidianai is identity-only (nothing
-# reaches it) and it CONSUMES three pods. TWO grants are attribute-less srv_acc groups
+# A mesh-CLIENT pod (the dnd-worker shape) with ONE inbound grant since 2026-07-22 — Gatus's
+# srv_acc_monitor -> scar_obsidianai:8100 probe (policies.tf); "identity-only" stood here,
+# stale, until 2026-08-30. It CONSUMES three pods. TWO grants are attribute-less srv_acc groups
 # seeded right here (the matrix-key precedent — key-seeded membership is the codified path):
 # srv_acc_matrix (synapse client+admin API) + srv_acc_whisper (voice transcription). The
 # THIRD, srv_acc_gitlab (vault-repo clone/push), is peers-MANAGED, so it is NOT seeded here

@@ -61,7 +61,7 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 
 | Thing | Where |
 |---|---|
-| Pod | `app/obsidianai/compose.yaml` — sidecar + one app container (FastAPI `:8100` **in-pod only** + the worker's two serial lanes (ADR-0055), entrypoint `wait -n`), `network_mode: service:sidecar`, no inbound. msa2. |
+| Pod | `app/obsidianai/compose.yaml` — sidecar + one app container (FastAPI `:8100` — the worker's loopback AND Gatus's mesh probe — + the worker's two serial lanes (ADR-0055), entrypoint `wait -n`), `network_mode: service:sidecar`; inbound = the `:8100` probe grant only (`srv_acc_monitor_obsidianai_tcp`). msa2. |
 | Host wiring | `hosts/msa2/services.nix` (`manamesh.pods.obsidianai`, the `obsidianai-pod.env` sops template, `DOCKER_CONFIG`, `/var/lib/obsidianai` tmpfiles uid 1000). |
 | Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, `infra`→**manamesh-vault** (writable notes; + manamesh/manamesh ro at `_config/`, ADR-0034). |
 | Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |

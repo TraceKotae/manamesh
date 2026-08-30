@@ -601,8 +601,9 @@
   # ([[service-shape-migrate-claude]]).
   sops.secrets."claude_code_oauth_token".sopsFile = ../../app/claude/secrets.yaml;
 
-  # obsidianai — the agentic Matrix->Claude-Code vault assistant (ADR-0030). Pure
-  # mesh CLIENT pod (sidecar + the app, no inbound). Its dedicated secrets live in
+  # obsidianai — the agentic Matrix->Claude-Code vault assistant (ADR-0030). Mesh
+  # CLIENT pod (sidecar + the app) whose ONE inbound door is Gatus's :8100 probe
+  # (srv_acc_monitor_obsidianai_tcp, netbird/policies.tf). Its dedicated secrets live in
   # app/obsidianai/secrets.yaml; the SHARED claude_code_oauth_token is REUSED from
   # the claude pod's declaration above (one token, two AI pods — never a 2nd
   # credential, ADR-0030 exception #2; a single sops.secret, referenced by both

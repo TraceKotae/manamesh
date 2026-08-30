@@ -704,10 +704,12 @@ resource "netbird_group" "scar_foundryvtt" {
   name = "scar_foundryvtt"
   lifecycle { create_before_destroy = true }
 }
-# obsidianai bot pod (Phase 8, ADR-0030) — IDENTITY-ONLY, no inbound mesh policy targets it
-# (the dnd-worker / gitlab-runner precedent): nothing reaches the bot. It is a pure mesh
-# CLIENT (srv_acc_matrix -> scar_matrix:443, srv_acc_whisper -> scar_whisper:8000, and
-# srv_acc_gitlab -> scar_gitlab:443 appended to that group's peers post-enrollment).
+# obsidianai bot pod (Phase 8, ADR-0030) — the policy DESTINATION of exactly ONE inbound grant:
+# srv_acc_monitor -> scar_obsidianai:8100 (policies.tf srv_acc_monitor_obsidianai_tcp, Gatus's
+# /api/health probe, 2026-07-22). Everything else is the bot reaching OUT (srv_acc_matrix ->
+# scar_matrix:443, srv_acc_whisper -> scar_whisper:8000, srv_acc_gitlab -> scar_gitlab:443
+# appended to that group's peers post-enrollment, and claude-usage / tts / ntfy by peers-managed
+# membership). "Identity-only" was true until the probe landed and stale here until 2026-08-30.
 # Anthropic API + web egress is plain through the sidecar netns. Persistent peer.
 resource "netbird_group" "scar_obsidianai" {
   name = "scar_obsidianai"
