@@ -61,7 +61,8 @@ closes a task in Todoist and then rings `taskmesh-sync`.**
   estate — is the point: the pattern gets exercised before anything powers a machine off.
 - **The pod gains a capability, not a credential.** hub's nginx holds one bearer that opens
   exactly one verb, injected server-side by envsubst (the app/games `games-token.part`
-  precedent) so the browser never sees it. **The Todoist token and the Kestra password never
+  precedent — pod era; since 2026-08-30 games renders that line as an in-container sops
+  template, the shape hub takes at its own migration) so the browser never sees it. **The Todoist token and the Kestra password never
   leave msa2.** This is the distinction that keeps "no tokens in the pod" substantially true:
   what the pod holds cannot be replayed against any third party.
 - **Least privilege, unlike its precedent.** games-control runs as root because its job *is*

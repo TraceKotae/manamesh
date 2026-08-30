@@ -102,9 +102,11 @@ in
   };
 
   config = {
-    # Shared secrets of the platform (both consumers are msa2-side, so the app/<svc>
-    # sops rule covers them): the daemon token also goes to the dashboard pod's env
-    # (services.nix) and to kestra in cycle 3; the RCON password is ALSO bind-mounted
+    # Shared secrets of the platform (the app/<svc> sops rule covers the host-side readers):
+    # the daemon token is read HERE as token_file and by kestra (cycle 3, base64 copy); the
+    # games dashboard — a lane-1 container since 2026-08-30 — decrypts ITS OWN copy inside
+    # (app/games/secrets-container.yaml), so the token is encrypted twice for good and a
+    # rotation edits both envelopes (app/games/container.nix); the RCON password is ALSO bind-mounted
     # into the factorio pod as the image's /factorio/config/rconpw (services.nix), where
     # the game reads it as the non-root factorio user (uid 845) — hence gid-845
     # group-read (root 0400 would be unreadable after the container's privilege drop).

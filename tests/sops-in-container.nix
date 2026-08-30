@@ -23,6 +23,11 @@
   source exactly once, so bind-mounting anything under /run/secrets makes a container read a
   rotated-away credential forever, with nothing red.
 
+  S5 (added 2026-08-30, [[service-shape-migrate-games]]) pins the second consumption shape a
+  container needs: a template OWNED BY A NON-ROOT USER, read by that user — the games
+  dashboard's nginx (uid 60, whose `-t` pre-start and reload run as that user too) `include`s
+  the rendered bearer line by path. Root-only would fail at `nginx -t`, silently for the gate.
+
   This test generates its own throwaway age identity and its own encrypted fixture AT
   RUNTIME INSIDE THE VM — no key material is ever committed to this repo (the pre-commit
   hook would refuse it, correctly).
@@ -66,6 +71,29 @@
           secrets.vaultwarden_smtp_password = { };
           templates."vaultwarden-app.env".content =
             "SMTP_PASSWORD=${config.sops.placeholder.vaultwarden_smtp_password}";
+        };
+
+        # S5: the games shape — one line of nginx config rendered for a NON-ROOT reader.
+        users.groups.sopsreader = { };
+        users.users.sopsreader = { isSystemUser = true; group = "sopsreader"; };
+        sops.templates."owned.part" = {
+          content = ''proxy_set_header Authorization "Bearer ${config.sops.placeholder.vaultwarden_smtp_password}";'';
+          owner = "sopsreader";
+          mode = "0400";
+        };
+        systemd.tmpfiles.rules = [ "d /var/probe-owner 0750 sopsreader sopsreader -" ];
+        systemd.services.sops-owner-probe = {
+          description = "read an owner-set in-container sops template AS its owner";
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            User = "sopsreader";
+            Group = "sopsreader";
+            ExecStart = pkgs.writeShellScript "sops-owner-probe" ''
+              printf 'uid=%s\n' "$(${pkgs.coreutils}/bin/id -un)" > /var/probe-owner/result
+              ${pkgs.coreutils}/bin/cat ${config.sops.templates."owned.part".path} >> /var/probe-owner/result
+            '';
+          };
         };
 
         # EXACTLY the consumption shape services.vaultwarden uses: a plain path, read as
@@ -138,6 +166,26 @@
         print(f"=== S3 result: {body} ===")
         assert SECRET in body, f"the secret did not reach the unit's environment: {body}"
         print("=== S3 VERDICT: in-container sops -> EnvironmentFile WORKS ===")
+
+    with subtest("S5: a template OWNED by a non-root user is readable by that user (the nginx-include shape)"):
+        rc, _ = machine.execute("systemctl -M sopstest start sops-owner-probe.service")
+        if rc != 0:
+            print(machine.execute(
+                "journalctl -M sopstest -u sops-owner-probe.service --no-pager -b"
+            )[1])
+            raise Exception("an owner-set in-container template is NOT readable by its owner")
+        body = machine.succeed(
+            "cat /var/lib/nixos-containers/sopstest/var/probe-owner/result"
+        ).strip()
+        print(f"=== S5 result: {body} ===")
+        assert "uid=sopsreader" in body, f"the probe did not run as the owner: {body}"
+        assert f'Authorization "Bearer {SECRET}";' in body, f"the owned line did not render for its owner: {body}"
+        st = machine.succeed(
+            "nixos-container run sopstest -- stat -c '%U %a' /run/secrets/rendered/owned.part"
+        ).strip()
+        print(f"=== S5 owner/mode: {st} ===")
+        assert st == "sopsreader 400", f"unexpected owner/mode on the rendered line: {st}"
+        print("=== S5 VERDICT: an owner-set template is readable by its owner, root-free ===")
 
     with subtest("S4: the plaintext never appears on the HOST"):
         rc, out = machine.execute(

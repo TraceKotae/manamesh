@@ -691,6 +691,102 @@
             touch $out
           '';
 
+        # games lane-1 invariants ([[service-shape-migrate-games]], ADR-0080). What the migration
+        # had to carry VERBATIM and what its one new mechanism rests on, pinned by pure eval (the
+        # "assert the configuration exists" rule): the bearer reaches nginx as an `include` of an
+        # IN-CONTAINER sops template owned by nginx's user, and never as a string in the vhost —
+        # so the token is in no store path; the two /api routes aim at the daemon by IP with their
+        # named captures intact (nginx's own variables are never substituted by anything — the
+        # exit item of session 9, asked deterministically); the strict CSP with frame-ancestors
+        # and font-src; the map's #446 rules (gzip_static, no try_files, the empty-204 tiles);
+        # the site and the pack served from the store with no bind; the map and the wildcard as
+        # read-only binds; the door on wt0 only; the NAT member; the cert reload reaching the
+        # container; the pod and its setup key retired while the daemon's host-side token STAYS
+        # (games-control.nix reads it). Everything sits under `manamesh.games.enable`: with the
+        # switch off, the check asserts the off-mode shape instead — nothing games-shaped declared.
+        games-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            host = self.nixosConfigurations.msa2.config;
+            on = host.manamesh.games.enable;
+            ctr = host.containers.games.config;
+            vh = ctr.services.nginx.virtualHosts;
+            games = vh."games.manamesh.org";
+            mapVh = vh."map.manamesh.org";
+            redirect = vh."http-redirect";
+            apiList = games.locations."= /api/servers";
+            apiVerbName = "~ ^/api/servers/(?<gc_name>[a-z0-9-]+)/(?<gc_verb>start|stop)$";
+            apiVerb = games.locations.${apiVerbName};
+            tpl = ctr.sops.templates."games-token.part";
+            wt0Ports = ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ];
+            binds = host.containers.games.bindMounts;
+            bindOk = path: src: (binds.${path}.hostPath or "") == src && (binds.${path}.isReadOnly or false);
+            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            inStore = p: lib.hasPrefix builtins.storeDir p;
+            problems =
+              if !on then
+                lib.optional (host.containers ? games || host.manamesh.pods ? games || host.systemd.services ? games-age-seed)
+                  "manamesh.games.enable is false but something games-shaped is still declared — the reclaim flip must remove the dashboard with the game pods"
+              else
+                lib.optional (host.manamesh.pods ? games)
+                  "the games POD is still declared — pod and container would share one peer"
+                ++ lib.optional (host.sops.secrets ? games_nb_setup_key)
+                  "the pod's setup key is still declared on the host — the identity is seeded and the key is spent"
+                ++ lib.optional (!(host.sops.secrets ? games_control_token))
+                  "the daemon's host-side token is gone — games-control.nix reads games_control_token as its token_file; the container's copy is a SECOND encryption, not a move"
+                ++ lib.optional (ctr.networking.hostName != "games" || ctr.services.netbird.clients.games.interface != "wt0")
+                  "the peer name or the mesh interface moved — srv_acc_gamesctl and the games./map. A-records key on the old ones"
+                ++ lib.optional (apiList.proxyPass != "http://100.94.12.253:8720/v1/servers")
+                  "the status-list route no longer aims at games-control on msa2's wt0 :8720"
+                ++ lib.optional (apiVerb.proxyPass != "http://100.94.12.253:8720/v1/servers/$gc_name/$gc_verb")
+                  "the start/stop route lost its named captures or its upstream — nginx's own variables must reach the daemon unsubstituted"
+                ++ lib.optional (!(lib.hasInfix "$request_method" apiVerb.extraConfig && lib.hasInfix "$uri" games.locations."/".extraConfig && lib.hasInfix "$host$request_uri" redirect.locations."/".extraConfig))
+                  "an nginx runtime variable ($request_method / $uri / $host$request_uri) vanished from the rendered config"
+                ++ lib.optional (!(lib.hasInfix "include ${tpl.path};" apiList.extraConfig && lib.hasInfix "include ${tpl.path};" apiVerb.extraConfig))
+                  "an /api route does not include the rendered games-token.part — that request would reach the daemon without the bearer (403)"
+                ++ lib.optional (!(lib.hasPrefix "/run/secrets/" tpl.path) || inStore tpl.path)
+                  "the token include is not an in-container sops path — the bearer would sit in the store or on the host"
+                ++ lib.optional (lib.hasInfix "Bearer" (apiList.extraConfig + apiVerb.extraConfig + games.extraConfig))
+                  "a bearer string is written into the vhost config itself — it would land in the nix store"
+                ++ lib.optional (tpl.owner != "nginx" || tpl.mode != "0400" || !(builtins.elem "nginx.service" tpl.reloadUnits))
+                  "games-token.part is not nginx-owned 0400 with an nginx reload — its `-t` pre-start runs as nginx and a rotation must reload"
+                ++ lib.optional (ctr.sops.age.keyFile != "/var/lib/sops-age/keys.txt" || !(bindOk "/var/lib/sops-age" "/var/lib/games-age"))
+                  "the container's age identity is not the read-only bind of /var/lib/games-age that games-age-seed stages"
+                ++ lib.optional (!(host.sops.secrets ? games_ctr_age_key) || !(builtins.elem "container@games.service" (host.systemd.services.games-age-seed.before or [ ])))
+                  "games-age-seed is missing or not ordered before the container — the key would not be staged before sops-nix runs inside"
+                ++ lib.optional (!(lib.hasInfix "frame-ancestors 'self' https://hub.manamesh.org" games.extraConfig))
+                  "the frame-ancestors CSP is missing — the wall's games tile becomes a one-way door"
+                ++ lib.optional (!(lib.hasInfix "font-src 'self'" games.extraConfig))
+                  "font-src 'self' is missing — the five Plex subsets are blocked silently and the page falls back to DejaVu (#745)"
+                ++ lib.optional (!(inStore games.root) || !(inStore (games.locations."/pack/".alias or "")))
+                  "the dashboard or the pack is not served from the store — a bind or an env-file hop crept back in"
+                ++ lib.optional (mapVh.root != "/srv/mc-map" || !(bindOk "/srv/mc-map" "/var/lib/games/minecraft-map"))
+                  "the map is not the read-only bind of /var/lib/games/minecraft-map at /srv/mc-map"
+                ++ lib.optional (!(lib.hasInfix "gzip_static always" mapVh.extraConfig) || lib.hasInfix "try_files" (mapVh.locations."/".extraConfig or "") || !(lib.hasInfix "return 204" (mapVh.locations."@empty".extraConfig or "")))
+                  "the map's #446 rules drifted — gzip_static always, NO try_files on the map host, and the empty-204 tiles location are load-bearing"
+                ++ lib.optional (games.sslCertificate != "/etc/tls/fullchain.pem" || !(bindOk "/etc/tls" "/var/lib/acme/manamesh.org"))
+                  "the wildcard is not the host's ACME store, bind-mounted read-only"
+                ++ lib.optional (!(builtins.elem 443 wt0Ports && builtins.elem 80 wt0Ports))
+                  "the door is not open on wt0 — nothing on the mesh could reach the page"
+                ++ lib.optional (ctr.networking.firewall.allowedTCPPorts != [ ])
+                  "ports are open on EVERY interface — the cable would answer too (ADR-0080's cable rule)"
+                ++ lib.optional (!(builtins.elem "games" natNames))
+                  "games is not a manamesh.containerNat member — no egress to the control plane"
+                ++ lib.optional (!(lib.hasInfix "-M games reload nginx" (host.systemd.services.games-cert-reload.script or "")))
+                  "the wildcard renewal reload does not reach the container's nginx";
+          in
+          pkgs.runCommand "games-invariants"
+            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "games lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: ${if on then "pod and setup key retired, the daemon's token kept host-side, same peer on wt0, both /api routes with their captures aimed at the daemon and including the in-container nginx-owned token line (none of it in the store), CSP + font-src, site and pack from the store, map and wildcard RO with the #446 rules, door on wt0 only, NAT member, cert reload reaches the container" else "games switched off and nothing games-shaped declared"}"
+            touch $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule

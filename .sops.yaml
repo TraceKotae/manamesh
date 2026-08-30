@@ -42,6 +42,11 @@ keys:
   # key); private half in secrets/hosts/msa2-exit-ctr.yaml, staged by `exit-age-seed`.
   # ⚠ NOT an admin key and NOT a host key — never widen its rules.
   - &ctr_exit age1s95dgmt0ahhgcs4n6saphf2g5wmfrk37lrea6zrpzclvpj9n7deqz86eyk
+  # games' container identity ([[service-shape-migrate-games]], 2026-08-30) — the same shape:
+  # decrypts exactly ONE file (app/games/secrets-container.yaml — the games-control bearer, the
+  # dashboard nginx's copy); private half in secrets/hosts/msa2-games-ctr.yaml, staged by
+  # `games-age-seed`. ⚠ NOT an admin key and NOT a host key — never widen its rules.
+  - &ctr_games age1awyfv8e2kgvqw9ykdvuh7sl20wg7keupgftrtq78vwjvxzlc8fxs2far3s
 
 creation_rules:
   # Host-specific secrets -> that host + the full admin set.
@@ -231,6 +236,20 @@ creation_rules:
   # The PRIVATE half of that container identity, staged into the container tree by
   # `exit-age-seed` (app/exit/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-exit-ctr\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # games' container-side secret — the games-control bearer the dashboard's nginx staples onto
+  # its /api proxy (rendered INSIDE the container as one nginx include line): the CONTAINER key
+  # decrypts unattended, msa2 is not a recipient of THIS file. ⚠ The SAME token stays in
+  # app/games/secrets.yaml, host-decrypted, for good: games-control.nix reads it as the daemon's
+  # token_file and kestra's reaper holds its base64 copy — both permanent consumers — so a
+  # rotation edits BOTH envelopes (the obsidianai/kestra Google-pair precedent).
+  - path_regex: app/games/secrets-container\.yaml$
+    key_groups:
+      - age: [*ctr_games, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The PRIVATE half of that container identity, staged into the container tree by
+  # `games-age-seed` (app/games/container.nix). msa2 decrypts unattended; the admin set recovers.
+  - path_regex: secrets/hosts/msa2-games-ctr\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /

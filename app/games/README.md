@@ -3,15 +3,59 @@
 A hand-rolled static page behind nginx at [games.manamesh.org](https://games.manamesh.org) —
 the friend-facing self-serve surface of the games platform: live per-server status, player
 names, per-pod load, Start/Stop buttons. OliveTin was retired by ADR-0058 (`site/` is the
-whole UI: a handful of static files, no build step, no upstream, no update lane).
+whole UI: a handful of static files, no build step, no upstream, no update lane). A **lane-1
+nspawn container** on msa2 since 2026-08-30 (ADR-0080, [[service-shape-migrate-games]]; a
+docker pod — sidecar + nginx — before that).
 
-- **Zero privileges here**: the page's `/api/*` calls hit an explicit two-route nginx
-  allowlist that proxies to the games-control daemon (msa2 wt0 `:8720`) — the status list
-  and the start/stop verbs, nothing else (`/v1/reap` is unreachable from browsers). nginx
-  injects the bearer `GAMES_TOKEN` server-side (`config/games-token.part.template`,
-  envsubst-rendered by the stock image entrypoint), so the browser never holds a
-  credential. No docker socket, no host mounts; the pod's sidecar carries
-  `srv_acc_gamesctl` for that one hop.
+## Shape
+
+One container, one netns, three units — `container.nix` is the whole definition:
+
+- **`nginx`** — `:443` terminates the wildcard (bind-mounted read-only from msa2's ACME store,
+  read by a non-root inner nginx via the acme `group = "nginx"` pattern) and serves three
+  things: the dashboard (`site/`, **straight from the nix store**), the BlueMap world map at
+  `map.manamesh.org` (a read-only bind of `/var/lib/games/minecraft-map`, which the Minecraft
+  pod writes as uid 846 — world-readable, measured), and the Minecraft pack manifest at
+  `/pack/` (`../minecraft/pack`, **straight from the store** — see *Versions* below for what
+  that does NOT mean). Its `/api/*` is an explicit two-route allow-list proxied to the
+  games-control daemon (msa2 wt0 `:8720`) — the status list and the start/stop verbs, nothing
+  else (`/v1/reap` is unreachable from browsers) — with the bearer stapled on server-side.
+  `:80` redirects. The door is open on `wt0` only.
+- **`netbird-games`** — the mesh peer `games`, the SAME identity the pod carried (seeded once
+  from the pod's `nb-state` volume at the migration), so the mesh IP `100.94.12.149`, the
+  `games.`/`map.` A-records and the peer's seat on `srv_acc_gamesctl` never moved.
+- **`systemd-resolved`** — nspawn's host-resolv.conf gotcha, and what netbird's DNS wants.
+
+Everything hangs off **`manamesh.games.enable`** (`hosts/msa2/games-control.nix`), exactly as
+the game pods do: the one-line reclaim flip removes the dashboard with them and leaves only the
+daemon's `/healthz` up. The container's tree (and the identity in it) survives an off flip.
+
+`checks.games-invariants` (flake.nix) pins what must not drift: the pod and its setup key
+retired while the daemon's host-side token stays; the same peer on `wt0`; both `/api` routes
+aimed at the daemon by IP **with their named captures intact**; the bearer reaching nginx as an
+`include` of an in-container sops path owned by nginx's user and never as a string in the
+vhost; the strict CSP with `frame-ancestors` and `font-src`; the site and the pack served from
+the store with no bind; the map's #446 rules; the wildcard read-only; the door on `wt0` only;
+the NAT member; the cert reload reaching the container. Its sad path was forced once at the
+migration (an nginx-owned line made root-owned → VIOLATED, by name).
+
+### The one piece of real design — the bearer
+
+The pod stapled `GAMES_TOKEN` onto its `/api` proxy by a feature of the vendor image's
+entrypoint: `envsubst` over ONE template file, deliberately never over the main config, so
+nginx's own `$variables` could not be eaten. `services.nginx` has no such trick and needs none.
+The same one line — `proxy_set_header Authorization "Bearer …";` — is a **sops template
+rendered inside the container** (the container decrypts `secrets-container.yaml` with its own
+age identity, vaultwarden's shape), chowned to `nginx` (the NixOS unit's master, its `-t`
+pre-start and its reload all run as uid 60), and the two `/api` locations `include` it by
+path. The store holds the path and nothing else; nothing substitutes anything into nginx's
+config, so the variables cannot be mangled; a rotated token re-renders the line and **reloads
+nginx** through sops-nix's `reloadUnits` (the pod needed a hand restart). `tests/sops-in-container.nix`
+S5 pins that an owner-set template is readable by its owner.
+
+- **Zero privileges here**, still: no docker socket, no host state written; the browser never
+  holds a credential; the daemon stays the sole authority on allowlist, license exclusivity
+  (409) and the 60 s cooldown (429). The peer carries `srv_acc_gamesctl` for that one hop.
 - **Auth = the mesh** (`acc_games`, posture-checked): no app-level users. Anyone in the group
   can start *and* stop — stops are always graceful saves; misuse is a social problem in a
   five-person friend group (ADR-0045).
@@ -26,12 +70,63 @@ whole UI: a handful of static files, no build step, no upstream, no update lane)
   `HostConfig` limits, sampled by a background thread in the daemon so the 6 s poll never
   pays the ~2 s that `docker stats --no-stream` costs). See §design for why the ceiling is
   the denominator and what `uncapped` means.
-- **Deliberately unprobed by Gatus** (the daemon is probed instead): keeps the off-mode flip
-  (`manamesh.games.enable = false`) a one-line PR with zero alert churn (ADR-0045).
-- **Secrets**: `app/games/secrets.yaml` — `games_nb_setup_key` (sidecar) + `games_control_token`
-  raw (daemon + the nginx header render) and `games_control_token_b64` (the reaper flow's
-  Kestra copy). The token must stay free of literal `$` (nginx would expand it).
-- Backup-exempt: fully git-reconstructible (config-only, no state).
+
+## Secrets
+
+Three envelopes, and the token is in two of them **for good**:
+
+- `secrets-container.yaml` — `games_control_token`, decrypted INSIDE the container by its own
+  age identity (public half in `.sops.yaml` as `ctr_games`; private half in
+  `secrets/hosts/msa2-games-ctr.yaml`, staged by `games-age-seed`). The dashboard's copy.
+- `secrets.yaml` — the same `games_control_token`, host-decrypted for the **daemon**
+  (`games-control.nix` reads it as `token_file`), plus `games_control_token_b64` for kestra's
+  reaper flow. Both are permanent consumers, which is why this is a second encryption and
+  not a move: **a rotation edits both files** (the obsidianai/kestra Google-pair precedent).
+  The pod's `games_nb_setup_key` is spent — the identity is seeded — and retired.
+- The token must stay free of literal `$` (nginx expands variables in a `proxy_set_header`
+  value, rendered or not); ours is url-safe random.
+
+## Signal
+
+**Deliberately unprobed by Gatus** (the daemon's `/healthz` is probed instead): keeps the
+off-mode flip a one-line PR with zero alert churn (ADR-0045). The lane-1 inner-unit sweep adds
+what the pod never had: a failed inner `nginx` or `netbird-games` unit reds `hosts_msa2` with
+`games-inner-N-failed`. Known limit, shared by every container: the sweep sees a unit that
+STAYS failed, not one restarting forever. The cutover receipt was a read through the front
+door from the session's workstation at every tick across the switch — `/api/servers`
+answering `200` IS the token proof, since the daemon 403s a call without the bearer.
+
+## Data & backup
+
+Backup-exempt: fully git-reconstructible (config-only, no state). The map dir is the
+Minecraft pod's regenerable cache, deliberately outside the backed-up minecraft tree.
+
+## Versions
+
+nginx and the mesh client are nixpkgs' at the flake pin and move with the press — no image,
+no digest; the `nginx:alpine` seat and the netbird sidecar seat left the roster with the pod.
+
+⚠ **The Minecraft pack served at `/pack/` does NOT move with the press.** It is served from
+the store because a container sees `/nix/store`, but the path changes only when a deliberate
+pack PR merges — **minecraft takes no automated updates, mods included, by decision**
+(CLAUDE.md's one exception; `app/minecraft/README.md`). This migration changed where the
+manifest is served from, never how it moves: a merged pack PR changes the path, nginx inside
+restarts at the converge, and friends' launchers see the new manifest on the next launch —
+exactly as before, minus the env-file hop the pod needed to see a path outside its own app dir.
+
+## Ops (from msa2)
+
+```
+systemctl -M games list-units --state=failed    # what hosts_msa2 reads
+journalctl -M games -u nginx -n 20               # the dashboard's own log
+systemctl -M games reload nginx                  # what the cert path unit runs on renewal
+```
+
+If the identity is ever lost (`/var/lib/nixos-containers/games/var/lib/netbird-games/config.json`),
+the fallback is a fresh enrolment: taint the one-off key in `netbird/setup-keys.tf`, apply, hand
+the container the new key once via `services.netbird.clients.games.login.setupKeyFile`. The
+A-records follow the new peer via tofu; `srv_acc_gamesctl` is peers-managed on the peer's NAME
+(`data.netbird_peer.games`), so it follows too.
 
 ## §design — the same instrument as the wall panel
 
@@ -81,9 +176,9 @@ automatically, with no change here.
 subsets as the hub (~86 KB, OFL 1.1 — `fonts/LICENSE.txt`), and `site/app.css` its own copy
 of the tokens and the dial. The ADR-0058 mold has no build step and no shared asset
 pipeline, so these are *siblings to keep in step by hand*, not one file included twice.
-⭐ The pod CSP must carry **`font-src 'self'`** or `default-src 'none'` blocks all five
+⭐ The vhost's CSP must carry **`font-src 'self'`** or `default-src 'none'` blocks all five
 silently and the page falls back to DejaVu — it still renders, it just stops looking like
-the instrument it belongs to.
+the instrument it belongs to (`checks.games-invariants` pins it).
 
 ⭐ The page runs its own **ETag self-reload**. The wall renders it in an iframe nobody ever
 reloads, and the hub only reloads itself when *its* `index.html` changes — which a
@@ -94,7 +189,7 @@ reason: an iframe is a separate document and the hub's rule cannot reach into it
 
 Verify the way production runs it — real API shapes, real CSP. A tiny python server over
 `site/` with fixture `/api/servers` payloads and the CSP **lifted verbatim out of
-`config/nginx.conf`** (never retyped: a preview more permissive than the pod is how the hub
+`container.nix`** (never retyped: a preview more permissive than the container is how the hub
 shipped two broken pages), then headless `brave --headless=new --screenshot` at 1770×930
 (the wall's framed viewport) and at phone width. Scenarios worth keeping: *quiet* (the
 normal state), *live*, and *stress* — a pod over its quota, one near its memory limit, a

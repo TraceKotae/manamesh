@@ -24,8 +24,8 @@ If not, it is an ordinary NixOS host service and none of this applies (ADR-0080 
 
 | unproven | what it blocks | owner |
 |---|---|---|
-| a **secret** reaching the inner units | any service with an API token, DB password or its own setup key | session 6 (obsidianai) |
-| **kopia continuity** — `podUnitsFor` (`hosts/msa2/backups.nix:35-40`) is pod-only | a stateful service: it would be snapshotted **live** until the orchestrator learns `container@<svc>` | session 4 (vaultwarden) |
+| ~~a **secret** reaching the inner units~~ **PAID** — sops-nix runs INSIDE the container with its own age identity (`app/vaultwarden/container.nix`, session 4; an nginx-owned include line: `app/games/container.nix`, session 9) | — | done |
+| ~~**kopia continuity**~~ **PAID** — `serviceUnitsFor` (`hosts/msa2/backups.nix`) speaks both dialects and a build-time assertion refuses a job whose service is neither a pod nor a container (session 4) | — | done |
 | `/tank`'s **automount** bind, and `/dev/dri` | anything NAS-resident or transcoding | session 10 (jellyfin's spikes) |
 
 So **lane 1 today is safe for**: static sites, stateless estate code, and module services whose state is a plain read-write bind on msa2's NVMe.
@@ -85,7 +85,7 @@ msa2 renews the wildcard *in place* (~day 60), and an nginx started before the r
 - Put **this service's** secrets (DB passwords, API tokens, license keys) in **`app/<svc>/secrets.yaml`** (sops-nix, age) — co-located with the service. (Host/shared-infra secrets go centrally instead.)
 - Recipients come from the central root **`.sops.yaml`**; `sops updatekeys` after changes, and follow `docs/runbook-sops.md` for any edit. **Never commit a plaintext secret** — a pre-commit/CI guard enforces it; raw `.env` for local testing is gitignored.
 - **[lane 2]** the host decrypts to a `sops.templates."<svc>-nb.env"` and the pod reads it as its `EnvironmentFile`; compose expands `${VAR}` per container.
-- **[lane 1]** ⚠ **no precedent exists.** ADR-0073 rule 2 says the host decrypts and the container mounts, and nothing has built it — the three running containers needed no secret. Session 6 of [[estate-nix-native]] pays this; until it lands, a service with secrets is a lane-2 service or a deliberate trail-blazing.
+- **[lane 1]** the container becomes a sops RECIPIENT of its own: a fresh age identity whose private half lives in `secrets/hosts/msa2-<svc>-ctr.yaml` (staged by a `<svc>-age-seed` unit), a `.sops.yaml` rule granting it exactly ONE file (`app/<svc>/secrets-container.yaml`), and sops-nix INSIDE the container rendering templates the units read as plain paths (`app/vaultwarden/container.nix`; a non-root reader such as nginx takes `owner =` on the template — `app/games/container.nix`). ⚠ Never bind-mount anything under the host's `/run/secrets` (a stale-forever snapshot), and never `--load-credential` into an `EnvironmentFile` (measured: cannot be read). A value another PERMANENT consumer also reads stays encrypted twice, both headers naming the other. (Historically: ADR-0073 rule 2 stated this and nothing had built it until session 4 of [[estate-nix-native]]; until it lands, a service with secrets is a lane-2 service or a deliberate trail-blazing.
 
 ## 5. Mesh identity + access (ADR-0013; Terraform in `netbird/`) **[both — identical]**
 - Identity group `scar_<svc>` (the peer) — the **destination** of policies.

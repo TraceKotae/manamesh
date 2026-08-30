@@ -309,8 +309,9 @@
     "d /var/lib/games/minecraft 0755 846 846 -"
     # BlueMap (ADR-0045 cycle 2): the config-override mount parents must be pre-owned (docker
     # root-creates missing bind-mount parents INSIDE 846's config tree otherwise — the factorio
-    # config/ lesson), and the shared tile/webapp dir (MC pod writes as 846, games-nginx reads
-    # RO) sits DELIBERATELY outside the backed-up minecraft tree: regenerable cache, open-ended
+    # config/ lesson), and the shared tile/webapp dir (MC pod writes as 846; the games
+    # container's nginx reads it RO as uid 60 — world-readable, measured 2026-08-30) sits
+    # DELIBERATELY outside the backed-up minecraft tree: regenerable cache, open-ended
     # growth with exploration/pregen.
     "d /var/lib/games/minecraft/config 0755 846 846 -"
     "d /var/lib/games/minecraft/config/bluemap 0755 846 846 -"
@@ -1076,7 +1077,8 @@
   # games (ADR-0045 cycle 3): a base64 COPY of the games-control token for the reaper flow
   # ({{ secret('GAMES_CONTROL_TOKEN') }} — the SECRET_* base64 convention, the gatus-push-copy
   # precedent); the raw original in the same app/games/secrets.yaml keeps serving the daemon
-  # and the dashboard.
+  # (games-control.nix). The dashboard container decrypts ITS OWN copy inside
+  # (app/games/secrets-container.yaml) — the token is encrypted twice for good; rotate both.
   sops.secrets."games_control_token_b64".sopsFile = ../../app/games/secrets.yaml;
   # mailmesh (ADR-0046): the gmail-sort flow's Google OAuth credential — client id+secret
   # and the gmail.modify refresh token (all base64; own sops file, created encrypt-only — no
@@ -1348,7 +1350,8 @@
   # unit reds hosts_msa2 through the lane-1 sweep — [[service-shape-migrate-status]].
 
   # ---- games platform (ADR-0045) — factorio + minecraft + the games dashboard ----------------
-  # BOTH pods hang off the `manamesh.games.enable` master switch (games-control.nix): flipping it
+  # The game pods AND the dashboard container (app/games/container.nix) hang off the
+  # `manamesh.games.enable` master switch (games-control.nix): flipping it
   # false is the one-line "I need the resources" reclaim — the units leave the config, the switch
   # downs the stacks, and only the games-control daemon's /healthz stays up (zero Gatus churn).
   # DRILLED LIVE 2026-07-03 (#425): off = pods gone, daemon green + empty list, reaper no-ops,
@@ -1382,7 +1385,7 @@
   # pack, mesh-only raw TCP (acc_games -> scar_minecraft:25565 — NO nginx). MANUAL-START
   # (autoStart=false) like factorio. The pack manifest (app/minecraft/pack, packwiz) is the mod
   # truth: itzg re-syncs at every start, friends' launchers pull the SAME manifest via the games
-  # pod's /pack/. RCON password: group-read gid 846 (games-control.nix), mounted at /run/rconpw
+  # container's /pack/ (served from the store — still moved ONLY by a deliberate pack PR). RCON password: group-read gid 846 (games-control.nix), mounted at /run/rconpw
   # (RCON_PASSWORD_FILE) AND read host-side by games-control; RCON is in no mesh policy. The
   # MC/NeoForge/pack/image pins move by deliberate PR only — the server and every friend's
   # client must move together (ADR-0045).
@@ -1403,52 +1406,24 @@
     ];
   };
 
-  # games — the dashboard (app/games/): a hand-rolled static page + nginx + sidecar at
-  # games.manamesh.org (acc_games -> :443) — ADR-0058 (OliveTin retired). nginx injects the
-  # games-control bearer token server-side into the page's /api/* proxy (sops -> template env
-  # -> compose `environment:` passthrough — BOTH halves, the obsidianai lesson; the browser
-  # never sees a credential). Normal always-on pod (autoStart default): the dashboard must be
-  # up for anyone to start a game. Deliberately NOT Gatus-probed (the daemon is) so off-mode
-  # stays alert-silent — ADR-0045. Backup-exempt (git-reconstructible).
-  sops.secrets."games_nb_setup_key".sopsFile = ../../app/games/secrets.yaml;
-  sops.templates."games-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."games_nb_setup_key"}";
-  sops.templates."games-app.env".content =
-    "GAMES_TOKEN=${config.sops.placeholder."games_control_token"}";
-
-  manamesh.pods.games = {
-    enable = config.manamesh.games.enable;
-    dir = ../../app/games;
-    netbird.keyFile = config.sops.templates."games-nb.env".path;
-    environmentFiles = [
-      config.sops.templates."games-app.env".path
-      # The MC pack manifest as its OWN store path (ADR-0045 cycle 2): pods are store-copies of
-      # their own app dir, so app/games/compose.yaml cannot reach ../minecraft by relative path
-      # (the #431 quarantine). Interpolating the nix path here copies JUST the pack; the env
-      # file's hash changes with the pack, so pack PRs bounce the dashboard pod (~10s) and
-      # nginx serves the fresh manifest at /pack/.
-      "${pkgs.writeText "games-pack.env"
-        "MC_PACK_DIR=${../../app/minecraft/pack}"}"
-    ];
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
-  };
-
-  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern. Kept unconditional
-  # (off-mode: the exec no-ops on the absent container via `|| true`).
-  systemd.paths.games-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.games-cert-reload = {
-    description = "Reload the games dashboard's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec games-nginx nginx -s reload || true
-    '';
-  };
+  # games — games.manamesh.org + map.manamesh.org, the games dashboard (ADR-0045/0058) — is a
+  # LANE-1 CONTAINER since 2026-08-30 (app/games/container.nix, imported by configuration.nix,
+  # under the same `manamesh.games.enable` switch as the game pods): no pod, no image, no state.
+  # nginx inside terminates the wildcard, serves the dashboard and the Minecraft pack STRAIGHT
+  # FROM THE STORE (the `MC_PACK_DIR` env-file hop the pod needed is gone — and the pack still
+  # moves only by deliberate PR, never by the press: minecraft's exception), serves the BlueMap
+  # dir over a read-only bind, and staples the games-control bearer onto the page's /api proxy
+  # from a sops template rendered INSIDE the container. The identity was seeded from the pod's
+  # nb-state volume (same peer, same IP — srv_acc_gamesctl and both A-records never noticed).
+  # The setup key, its template and the docker-era reload unit retired with the pod; the cert
+  # reload path unit moved into container.nix. ⚠ `games_control_token` stays declared on the
+  # HOST — games-control.nix reads it as the daemon's token_file, and the base64 copy above
+  # feeds kestra's reaper — so app/games/secrets.yaml keeps serving those two, while the
+  # container decrypts its own copy: encrypted twice, for good ([[service-shape-migrate-games]]).
 
   # hub — the wall/desk dashboard, hub.manamesh.org (ADR-0062 context; app/hub/). The
-  # games/status mold: sidecar + nginx only, serving the hand-rolled estate home screen
+  # sidecar + nginx-only mold (games and status used it until their lane-1 migrations,
+  # 2026-08-30; hub is its last static resident), serving the hand-rolled estate home screen
   # over host FILE-contracts (/var/lib/{hoststats,omada-stats}/latest.json, RO bind
   # mounts in the compose) plus a Gatus reverse-proxy — no app container. As of ADR-0067
   # it holds ONE credential, and not a SaaS one: a bearer opening a single verb on
@@ -1460,7 +1435,7 @@
   # ADR-0067 — a bearer that opens a single verb on agenda-control (close a task); the
   # Todoist token and the Kestra password stay on the host. (ADR-0069's second
   # capability — the train-start webhook key — retired 2026-08-18 with the update
-  # train.) The games-token precedent needs BOTH halves — this render AND the compose
+  # train.) The games-token precedent (pod era) needs BOTH halves — this render AND the compose
   # `environment:` passthrough — or the envsubst finds nothing.
   sops.templates."hub-app.env".content = ''
     AGENDA_CTL_TOKEN=${config.sops.placeholder."agenda_control_token"}

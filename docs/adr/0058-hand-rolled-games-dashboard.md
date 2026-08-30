@@ -1,6 +1,11 @@
 # 58. Hand-rolled games dashboard: OliveTin retired
 
 - Status: Accepted
+- Amended: 2026-08-30 — the pod became a lane-1 container ([[service-shape-migrate-games]], ADR-0080):
+  `site/` is unchanged and now served straight from the store; the envsubst-rendered
+  `games-token.part.template` below is history — the same one line is a sops template rendered inside
+  the container and `include`d by `app/games/container.nix`, owned by nginx's user, with no substitution
+  ever touching the main config.
 - Date: 2026-07-28
 - Deciders: Daniel
 - Anchors: 0045 (the platform whose dashboard this replaces; amended), 0052 (the Foundry

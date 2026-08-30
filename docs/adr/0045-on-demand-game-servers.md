@@ -11,6 +11,15 @@
   `idle_minutes` overrides in the daemon allowlist (the flow body stays the platform default),
   and runtime start-exclusion (`exclusive_with` → 409; the wake-on-connect alternative note
   gains its Foundry analogue there).
+- Amended: 2026-08-30 — **the dashboard pod becomes a lane-1 container** ([[service-shape-migrate-games]],
+  ADR-0080): the same peer (identity seeded from the pod's volume), the same door (`acc_games` →
+  `scar_games:443`), the same two-route `/api` allow-list to games-control — nginx as `services.nginx`
+  inside an nspawn netns instead of an image beside a sidecar. The container hangs off
+  `manamesh.games.enable` exactly as the pods do, so the off-mode reclaim keeps its one-line shape
+  and its zero-alert property (the dashboard stays unprobed; the daemon's `/healthz` is the probed
+  surface). The bearer reaches nginx as a sops template rendered *inside* the container; the daemon
+  and the reaper keep their host-side copy — encrypted twice, for good. The pack is served from the
+  store and still moves only by deliberate PR.
 - Deciders: Daniel
 - Anchors: 0003/0007 (the pod + whole-stack lifecycle this leans on), 0016 (whose
   declarative-only-toggles stance and pod-variant table this amends), 0013 (the grants, with one

@@ -333,3 +333,32 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     and the Pi upstream by IP — `checks.status-invariants` reads them back off the container
     config (the "assert the configuration exists" rule), which is why this migration needs no
     VM test: nothing here behaves in a way the live cutover does not prove better.
+- **games was ninth** (2026-08-30, [[service-shape-migrate-games]]) — the friends' games dashboard
+  (ADR-0045/0058): nginx serving a hand-rolled page, the BlueMap world map and the Minecraft pack,
+  proxying two `/api` routes to games-control with a bearer stapled on server-side. Chosen on the
+  merits against staying a pod (the docker lane was weighed and recorded in the task's Log — the
+  pod was already image-complete): nginx moves with the press instead of by a hand-typed digest,
+  the inner-unit sweep replaces no signal at all, and two docker-only tricks die. What it settled,
+  as rules:
+  - **A vendor entrypoint's substitution trick becomes a sops template rendered to an nginx
+    `include`, owned by the web server's user.** `services.nginx` has no envsubst and needs none:
+    the one secret line is rendered INSIDE the container (vaultwarden's shape), chowned to `nginx`
+    (uid 60 — the NixOS unit's master, its `-t` pre-start and its reload all run as that user;
+    `tests/sops-in-container.nix` S5 pins that an owner-set template is readable by its owner),
+    and the vhost includes it by path, so the store holds the path and never the token, nginx's own
+    `$variables` are substituted by nothing, and a rotation reloads nginx through sops-nix's
+    `reloadUnits`. Build-time validation is gixy, not `nginx -t`, so a runtime-only include passes
+    the gate (measured). hub inherits this verbatim for its two lines.
+  - **Repo-held content and store paths are served straight from the store — a container sees
+    `/nix/store`.** No bind for the site, no env-file hop for the pack (the pod needed one to reach
+    a path outside its own app dir). ⚠ Served from the store is not moved by the press: minecraft's
+    pack changes only by deliberate PR (CLAUDE.md's one exception), and the container file says so.
+  - **A secret two permanent readers hold stays encrypted twice** — the daemon (host-side) and
+    kestra keep `app/games/secrets.yaml`, the container gets its own envelope; both headers name
+    the other (the obsidianai/kestra rule, applied to a value the HOST itself still reads).
+  - **A container may hang off a master switch.** The whole `app/games/container.nix` config sits
+    under `manamesh.games.enable`, like the game pods — the first conditional container; its tree
+    (and the identity in it) survives an off flip, and `checks.games-invariants` asserts the
+    off-mode shape when the switch is false rather than failing on an absent container.
+  - **A pod whose nginx read as ROOT must have its host trees measured before a uid-60 nginx
+    reads them** (the BlueMap dir: 154,888 entries, all world-readable — no group trick needed).
