@@ -1133,6 +1133,21 @@ python3 app/hub/tools/check.py --fixtures /tmp/fx           # every scenario
 python3 app/hub/tools/check.py --fixtures /tmp/fx --scenario storm
 ```
 
+Two passes run only on `--scenario all`, because both ask about the whole page rather
+than one tile, and both dump the DOM instead of reading the probe:
+
+- **`pressclose`** — the one pass with motion LEFT ON. Everything else forces reduced
+  motion, which sends `setArea` down a direct `classList.toggle` with no gesture and no
+  timer; this asserts the band is actually `.hidden` once a run ends (see the fold
+  section above for the stall that earned it). Assert the SETTLED state, never the
+  frames.
+- **`no-nan`** — no scenario may render the string `NaN` anywhere. A class assertion, not
+  a tile's: `NaN` on the glass means a number went through a path that could not tell
+  *absent* from *wrong*. `agoStr` guarded `s == null`, which is false for NaN, so seconds
+  handed to a function wanting an ISO string printed `NaNd ago` on the cleanup chip for
+  as long as it existed. `ageSeconds` now returns `null` for unparseable as well as
+  absent — the same answer, *no answer*, which every caller already handles.
+
 It asserts what the head is FOR, at every scenario: the teeth keep two thirds of the
 spine row, the verdict stays inside its plate and level with the greens, the spine stays
 a strip rather than becoming a paragraph, the minute rule is clock-wide, the nine rings

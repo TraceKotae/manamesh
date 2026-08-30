@@ -40,8 +40,17 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 
 // Clamped at zero: msa2 stamps collected_at from its own clock, so a second or two of
 // NTP skew against the browser would otherwise render an age of "-2s".
+// ⭐ `null` means "no answer" — and UNPARSEABLE is no answer, exactly like absent.
+// This used to return NaN for anything `Date.parse` could not read, and NaN is the worst
+// of the three: every caller guards `== null`, which is FALSE for NaN, and every
+// comparison against it (`>= UPDATE_BAD_S`, `> 20`) is also false — so a bad timestamp
+// read as "fresh" everywhere and printed `NaNd ago` where it reached the glass (the
+// cleanup chip did exactly that, for as long as it had existed). Absent and wrong are
+// the same answer here — *no answer* — and the callers already know how to say it.
 function ageSeconds(iso) {
-  return iso ? Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)) : null;
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 1000)) : null;
 }
 
 // ⭐ Days past 48h, added 2026-08-23 with the update tile: a threshold stated in DAYS
@@ -3236,7 +3245,11 @@ function renderHostShelf(d, m) {
   const dep = d.deploy ?? {};
   const up = d.update_press;
   const gc = d.gc ?? {};
-  const gcAges = Object.values(gc).map((g) => ageSeconds(g?.at)).filter((x) => x != null);
+  // The OLDEST receipt, kept as its ISO stamp: `agoStr` takes an ISO, and handing it
+  // seconds converted it twice (`Date.parse(<number>)`), which is where the NaN came in.
+  const gcAts = Object.values(gc).map((g) => g?.at).filter((t) => ageSeconds(t) != null);
+  const gcOldest = gcAts.length
+    ? gcAts.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a)) : null;
   const jobs = d.backups?.jobs ?? {};
   const stamped = Object.entries(jobs).filter(([, t]) => t != null);
   const hostAge = agoStr(d.collected_at);
@@ -3326,7 +3339,7 @@ function renderHostShelf(d, m) {
   const freed = Object.values(gc).reduce((a, g) => a + (g?.freed_b ?? 0), 0);
   const held = Object.entries(gc).filter(([, g]) => g && g.status !== "ok").map(([h2]) => h2);
   shelfSet("cleanup", { name: "cleanup",
-    age: gcAges.length ? agoStr(Math.min(...gcAges)) : "?",
+    age: gcOldest ? agoStr(gcOldest) : "?",
     val: held.length ? `held · ${held.join(", ")}` : `${gib(freed)} GB`,
     note: `${Object.keys(gc).length} hosts reporting`,
     cls: held.length ? "bad" : "" });

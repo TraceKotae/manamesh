@@ -1374,30 +1374,61 @@ def run_motion(fixtures_dir, chromium) -> int:
 # transition for eyes, which is what the flicker class continues to need.
 
 
-def render_dom(chromium: str, url: str) -> str:
-    """The raw serialized DOM, with motion LEFT ON.
+def render_dom(chromium: str, url: str, motion: bool = False) -> str:
+    """The raw serialized DOM.
 
-    `render()` forces reduced motion, which sends `setArea` down its first branch — a
-    direct `classList.toggle`, no gesture and no timer. Every assertion in this file
-    therefore runs on the one path where a fold cannot strand, which is why the wall
-    could stand hollow all morning with the suite green.
+    `motion=True` LEAVES MOTION ON, which `render()` never does: it forces reduced
+    motion, sending `setArea` down its first branch — a direct `classList.toggle`, no
+    gesture and no timer. Every assertion built on `render()` therefore runs on the one
+    path where a fold cannot strand, which is why the wall could stand hollow all
+    morning with the suite green. Leave it False for anything asking about SETTLED
+    content rather than about the gesture machinery.
     """
-    argv = [chromium, "--headless", "--no-sandbox", "--disable-gpu",
-            "--window-size=1920,1080", "--virtual-time-budget=30000", "--dump-dom", url]
+    argv = [chromium, "--headless", "--no-sandbox", "--disable-gpu"]
+    if not motion:
+        argv.append("--force-prefers-reduced-motion")
+    argv += ["--window-size=1920,1080", "--virtual-time-budget=30000", "--dump-dom", url]
     return subprocess.run(argv, capture_output=True, text=True, timeout=180).stdout
 
 
-def run_press_close(fixtures_dir, chromium) -> int:
-    """Does the band actually CLOSE when a run ends? (the settled state, not the frames)"""
-    fixtures = load_fixtures("pressclose", fixtures_dir)
+def dom_of(name, fixtures_dir, chromium, motion=False) -> str:
+    """One scenario, served the way the pod serves it, dumped once."""
+    fixtures = load_fixtures(name, fixtures_dir)
     port = free_port()
     srv = ThreadingHTTPServer(("127.0.0.1", port),
                               build_handler(fixtures, preview.production_csp()))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        dom = render_dom(chromium, f"http://127.0.0.1:{port}/")
+        return render_dom(chromium, f"http://127.0.0.1:{port}/", motion=motion)
     finally:
         srv.shutdown()
+
+
+# ⭐ A CLASS ASSERTION, not a fix for one tile. `NaN` reaching the glass means a number
+# was formatted through a path that could not tell "absent" from "wrong" — `agoStr`
+# guarded `s == null`, which is FALSE for NaN, so a seconds value handed to a function
+# expecting an ISO string fell past every threshold and printed `NaNd ago` on the wall
+# for as long as the cleanup chip has existed (measured 2026-08-30, both before and
+# after that morning's deploy). Naming the tile would have fixed the instance; this
+# names the symptom, so the next component to make the same mistake reds instead of
+# shipping.
+NAN_SCENARIOS = ("live", "gc")
+
+
+def run_no_nan(fixtures_dir, chromium) -> int:
+    r = Result()
+    for name in NAN_SCENARIOS:
+        dom = dom_of(name, fixtures_dir, chromium)
+        hits = sorted({m.group(0).strip()
+                       for m in re.finditer(r"[^<>]{0,20}NaN[^<>]{0,10}", dom)})
+        r.check(f"no-nan: {name} renders no NaN anywhere",
+                not hits, "; ".join(hits[:3]) if hits else "clean")
+    return r.failed
+
+
+def run_press_close(fixtures_dir, chromium) -> int:
+    """Does the band actually CLOSE when a run ends? (the settled state, not the frames)"""
+    dom = dom_of("pressclose", fixtures_dir, chromium, motion=True)
 
     print("  motion   pressclose  (prefers-reduced-motion NOT forced)")
     r = Result()
@@ -1434,6 +1465,7 @@ def main(argv=None) -> int:
     if args.scenario == "all":
         failed += run_motion(args.fixtures, chromium)
         failed += run_press_close(args.fixtures, chromium)
+        failed += run_no_nan(args.fixtures, chromium)
 
     print()
     if failed:
