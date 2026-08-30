@@ -921,6 +921,27 @@ resource "netbird_policy" "acc_exit_icmp" {
   }
 }
 
+# srv_acc_monitor -> scar_exit (ICMP) — Gatus on the watch-tower pings the exit's routing peer: the
+# exit's FIRST signal of any kind (2026-08-30, session 7 of estate-nix-native). The peer has no port
+# to GET — it forwards other devices' traffic — so a dead pod, a dropped peer or a stopped msa2 were
+# invisible until an opted-in device had no internet, and nothing read the pod's own tunnel
+# healthcheck. A dedicated policy, not a widening of the :443 srv_acc_monitor_tcp (that rule is
+# tcp; this is icmp, the acc_exit_icmp shape). LIVENESS only — the Mullvad tunnel's state is the
+# container's own watchdog, landing with the lane-1 migration. Machine-to-machine, so NO posture
+# check; one-way.
+resource "netbird_policy" "srv_acc_monitor_exit_icmp" {
+  name    = "srv_acc_monitor_exit_icmp"
+  enabled = true
+  rule {
+    name          = "monitor-probe-exit"
+    action        = "accept"
+    protocol      = "icmp"
+    bidirectional = false
+    sources       = [netbird_group.srv_acc_monitor.id]
+    destinations  = [netbird_group.scar_exit.id]
+  }
+}
+
 # ---- games platform (ADR-0045) ----
 
 # acc_games -> scar_games:443 + scar_minecraft:25565 — the games dashboard (ADR-0058 static page behind nginx)

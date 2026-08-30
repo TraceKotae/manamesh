@@ -747,13 +747,15 @@ resource "netbird_group" "scar_jellyfin" {
   name = "scar_jellyfin"
   lifecycle { create_before_destroy = true }
 }
-# exit — the Mullvad exit-node pod (ADR-0037). scar_exit is IDENTITY-ONLY but plays a role no other
-# scar_ does: it is the ROUTING PEER (routes.tf names it as the 0.0.0.0/0 + ::/0 route `peer`) and
-# the policy DESTINATION of the ICMP routing-peer reachability grant (acc_exit -> scar_exit). NO
-# inbound service surface, and the pod consumes nothing over the mesh — the egress sidecar runs a
-# Mullvad WireGuard tunnel and forwards opted-in devices' traffic out, all inside the pod netns (the
-# isolation boundary, ADR-0003). Attribute-less, seeded solely by the exit key's auto_groups (the
-# scar_* convention). Persistent peer; identity survives pod down/up via the nb-state volume.
+# exit — the Mullvad exit-node pod (ADR-0037). scar_exit has NO SERVICE PORT but plays a role no
+# other scar_ does: it is the ROUTING PEER (routes.tf names it as the 0.0.0.0/0 + ::/0 route
+# `peer`) and the DESTINATION of two ICMP grants — the routing-peer reachability grant
+# (acc_exit -> scar_exit) and, since 2026-08-30, Gatus's liveness ping (srv_acc_monitor ->
+# scar_exit, the exit's first signal). Nothing else reaches it, and the pod consumes nothing over
+# the mesh — the egress sidecar runs a Mullvad WireGuard tunnel and forwards opted-in devices'
+# traffic out, all inside the pod netns (the isolation boundary, ADR-0003). Attribute-less, seeded
+# solely by the exit key's auto_groups (the scar_* convention). Persistent peer; identity survives
+# pod down/up via the nb-state volume.
 resource "netbird_group" "scar_exit" {
   name = "scar_exit"
   lifecycle { create_before_destroy = true }

@@ -666,6 +666,26 @@ endpoints:
       - type: email
       - type: ntfy
 
+  # exit — the Mullvad exit node (ADR-0037): the estate's FIRST icmp:// row, and the exit's first
+  # signal of any kind (2026-08-30, session 7 of estate-nix-native). The routing peer has no port to
+  # GET — it forwards other devices' traffic — so a dead pod, a dropped peer or a stopped msa2 were
+  # invisible until an opted-in device had no internet, and nothing read the pod's own tunnel
+  # healthcheck. ICMP over the mesh under srv_acc_monitor_exit_icmp (its own grant; the shared :443
+  # policy is tcp). LIVENESS only: it proves the peer answers, not that the Mullvad tunnel behind it
+  # is up — that half is the lane-1 container's handshake watchdog (an inner unit that fails, so
+  # hosts_msa2 reds `exit-inner-1-failed`), landing with the migration. IP by value (S2S, no DNS
+  # record) — re-pin only after a re-enrolment. Gatus pings privileged: watchpi's gatus unit runs
+  # as root (architecture/watchpi, modules/gatus.nix). Reds during a press like every pod row.
+  - name: exit
+    group: services
+    url: "icmp://100.94.252.105"
+    interval: 2m
+    conditions:
+      - "[CONNECTED] == true"
+    alerts:
+      - type: email
+      - type: ntfy
+
 # --- Host-health PUSH (Increment 3): msa2 + nas compute what only they can see (zpool / disk %
 #     / failed units / the /tank mount) and POST success|failure here every ~5 min. The host
 #     computes; the Pi only RECEIVES. Two ways to alert: a success=false push (a real host

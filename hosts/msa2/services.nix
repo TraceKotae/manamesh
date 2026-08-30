@@ -617,8 +617,9 @@
   # exit — the Mullvad exit-node pod (ADR-0037): a NetBird sidecar (the ROUTING PEER, advertising
   # 0.0.0.0/0 + ::/0 via netbird/routes.tf) + a Mullvad raw-WireGuard egress container, sharing one
   # netns (app/exit/). The forwarding/SNAT/kill-switch live INSIDE the pod netns — never on msa2's
-  # host (ADR-0037). S2S-shaped (no nginx/DNS/TLS), exposes nothing inbound (scar_exit is identity-
-  # only; the sole policy is acc_exit -> scar_exit ICMP) and consumes nothing over the mesh. TWO sops
+  # host (ADR-0037). S2S-shaped (no nginx/DNS/TLS), no service port — ICMP only: acc_exit's routing-
+  # peer reachability and Gatus's liveness ping (row `exit`, 2026-08-30) — and consumes nothing over
+  # the mesh. TWO sops
   # secrets: the sidecar's NB_SETUP_KEY + the lone Mullvad WireGuard private key (the non-secret server
   # selection is git-visible in app/exit/compose.yaml). Pipeline-built egress image, so the unit needs
   # the registry deploy token (DOCKER_CONFIG, the claude-usage/whisper pattern).

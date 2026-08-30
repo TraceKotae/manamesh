@@ -427,10 +427,10 @@ resource "netbird_setup_key" "claude_usage" {
 }
 
 # exit — the Mullvad exit-node pod (ADR-0037). The sidecar is the ROUTING PEER; scar_exit is its only
-# group (identity-only — nothing reaches it inbound, and it consumes nothing over the mesh: the egress
-# sidecar's Mullvad WireGuard handshake + the forwarded devices' traffic are plain egress through the
-# netns). Persistent peer; identity survives pod down/up via the nb-state volume. Source-of-truth for
-# NB_SETUP_KEY -> sops app/exit/secrets.yaml.
+# group (no service port — ICMP reaches it from acc_exit's devices and from Gatus, nothing else; it
+# consumes nothing over the mesh: the egress sidecar's Mullvad WireGuard handshake + the forwarded
+# devices' traffic are plain egress through the netns). Persistent peer; identity survives pod
+# down/up via the nb-state volume. Source-of-truth for NB_SETUP_KEY -> sops app/exit/secrets.yaml.
 resource "netbird_setup_key" "exit" {
   name           = "scar-exit"
   type           = "one-off"

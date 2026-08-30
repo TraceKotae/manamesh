@@ -119,7 +119,7 @@ Lane 1 has no image at all: the service is built into the host's toplevel, and t
 3. DB reachable; NAS data dir mounted.
 4. A peer **in** the capability group reaches it; a peer **not** in it is **denied** (test both — ADR-0013).
 5. (stateful) a **distinct, isolated** Kopia source is declared per §10 (or a justified exclusion is recorded).
-6. (H2S) **monitored** — add the service to `control/watchpi/gatus/config.yaml` (a probe endpoint with its real status code) and to the `srv_acc_monitor_tcp` destinations in `netbird/policies.tf`, so it appears on `status.manamesh.org` (ADR-0033).
+6. (H2S) **monitored** — add the service to `control/watchpi/gatus/config.yaml` (a probe endpoint with its real status code) and to the `srv_acc_monitor_tcp` destinations in `netbird/policies.tf`, so it appears on `status.manamesh.org` (ADR-0033). An S2S service with no port at all takes an `icmp://` row (`[CONNECTED] == true`) under its own ICMP grant — the exit's `srv_acc_monitor_exit_icmp` (2026-08-30) is the mold; Gatus on watchpi pings as root, so no capability work is needed on the Pi.
 7. **[lane 1]** fire a failure on purpose once: break an inner unit and watch `hosts_msa2` red through the health publisher's machine sweep. A failure branch that has never executed is unshipped code.
 
 ## 10. Backup (ADR-0011) — backup-by-default **[both — with a live gap in lane 1]**

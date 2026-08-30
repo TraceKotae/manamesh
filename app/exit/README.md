@@ -108,9 +108,22 @@ The phone pilot is safe because using the exit is **opt-in and occasional**: if 
 don't enable it. Before any device *relies* on the exit continuously, add HA (a second routing peer
 on another box) and/or move the exit off msa2.
 
+## Monitoring
+
+Row **`exit`** on `status.manamesh.org` (`control/watchpi/gatus/config.yaml`; since 2026-08-30 —
+the exit had no row before, and nothing read the egress image's own healthcheck): Gatus pings the
+peer's mesh IP every 2 min (`icmp://100.94.252.105`, the estate's first ICMP row) under
+`srv_acc_monitor_exit_icmp`, and pages by email + ntfy when it stops answering. **Liveness only** —
+it proves the routing peer is up on the mesh (pod running, peer enrolled, msa2 up), not that the
+Mullvad tunnel behind it is: a dead tunnel still shows only as an opted-in device with no internet.
+Until the lane-1 migration lands its handshake watchdog ([[service-shape-migrate-exit]]), the
+tunnel's state is read by hand on msa2: `docker inspect exit-egress --format '{{.State.Health.Status}}'`.
+
 ## Notes
 
 - IPv6 is routed best-effort; if the pod netns lacks IPv6, v6 fails **closed** (kill-switch), never
   leaks. The `::/0` route still points devices' v6 at the exit.
-- The pod has **no inbound mesh surface** (`scar_exit` is identity-only); nothing reaches it.
+- The pod has **no service port**: ICMP is the only thing that reaches it — the devices'
+  routing-peer reachability grant, and Gatus's liveness ping (`srv_acc_monitor_exit_icmp`,
+  2026-08-30 — see **Monitoring**).
 - Whole-stack lifecycle only (ADR-0003): restart the pod, never one container.
