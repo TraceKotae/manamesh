@@ -255,9 +255,16 @@ in
       # and push, transcribe voice via whisper, and speak the briefing via tts. The CLI is named
       # by CLAUDE_CODE_PATH (worker/config.py) and its Bash tool finds git, safe-curl, todoist and
       # friends on THIS unit's PATH (the runner passes PATH through — worker/claude/runner.py).
+      # ⚠ NOT wantedBy multi-user.target — the api's Wants (units-tie.nix) is the worker's only
+      # pull at boot, on purpose. container@ is Type=notify and NixOS adds the HOST side of the
+      # veth (address + route) in its ExecStartPost, i.e. only after the inner boot signals READY
+      # — so an inner unit that waits for the NETWORK and is wanted by the default target holds
+      # the boot, which holds the veth, which holds the network: a deadlock. Measured at the
+      # 2026-08-30 close-out landing — 90 s of netbird "dial context deadline exceeded" until the
+      # start-pre timed out and the boot completed. A unit the default target does not wait for
+      # may wait for the mesh all it likes.
       systemd.services.obsidianai-worker = tie.worker // {
         description = "obsidianai-worker — the two serial job lanes driving the claude CLI over the vaults";
-        wantedBy = [ "multi-user.target" ];
         path = [
           claudeCode app.tools
           pkgs.git pkgs.git-lfs # vault clone/pull/push, LFS for the writable vaults
@@ -301,6 +308,11 @@ in
             echo "mesh not up after 60 s — starting the worker anyway (its pulls retry on the first job)"
           '';
           ExecStart = "${app.pyEnv}/bin/python ${app.appRoot}/worker/main.py";
+          # The two waits above can take 30 + 60 s by design, and systemd's default start
+          # timeout is 90 s — at the 2026-08-30 close-out landing the start-pre was killed at
+          # exactly that mark and the unit came up on its auto-restart. The wait must never be
+          # the thing that kills the unit: its worst case ends in "starting anyway".
+          TimeoutStartSec = "3min";
           Restart = "always";
           RestartSec = "5s";
         };

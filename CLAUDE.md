@@ -193,6 +193,15 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   every tolerant guard: *what does it print when the input was never its business?* — and
   when an ADR retires an invariant, grep for the code whose COMMENTS still cite it, because
   that code is not failing, it is lying.
+- **A lane-1 container gets its cable AFTER its inner boot says READY — an inner unit that
+  waits for the network at boot deadlocks the container.** `container@` is `Type=notify`, and
+  NixOS adds the host side of the veth (address + route) in `ExecStartPost`, i.e. only once
+  the inner systemd has reached its default target. So a unit wanted by `multi-user.target`
+  whose `ExecStartPre` waits for the mesh holds the boot, which holds the veth, which holds the
+  mesh — measured 2026-08-30 (obsidianai's worker): 90 s of netbird `dial context deadline
+  exceeded` until the start-pre timed out and everything came up at once. Units that wait for
+  the network are pulled by a sibling's `Wants`, never by the default target — and any wait's
+  worst case must be shorter than the unit's `TimeoutStartSec`, or the wait kills the unit.
 - **`raise X(sanitized) from e` logs `e` RAW — a chained exception is an unscrubbed log line.**
   obsidianai's `git_ops` scrubbed every GitError message it raised, and `logger.exception`
   still printed the GitLab write token: the CHAINED `subprocess.TimeoutExpired` carries the

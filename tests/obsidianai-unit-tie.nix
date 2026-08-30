@@ -46,8 +46,9 @@ in
         RestartSec = "1s";
       };
     };
+    # NOT wantedBy multi-user — the api's Wants is the worker's only pull at boot (container.nix
+    # says why: the container's veth is configured after the inner boot signals READY).
     systemd.services.obsidianai-worker = tie.worker // {
-      wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         Slice = "obsidianai.slice";
         ExecStart = stub "worker";

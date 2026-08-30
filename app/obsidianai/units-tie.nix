@@ -15,6 +15,8 @@
 {
   # The API pulls the worker up whenever IT starts (Wants — boot, restart, auto-restart), and a
   # worker restart drags the API along (PartOf on this side), so the sweep runs either way.
+  # This Wants is the worker's ONLY pull at boot: the worker is deliberately not wantedBy
+  # multi-user.target, so its network wait can never hold the inner boot (container.nix).
   api = {
     wants = [ "obsidianai-worker.service" ];
     partOf = [ "obsidianai-worker.service" ];
