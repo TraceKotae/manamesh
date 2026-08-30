@@ -563,7 +563,14 @@ def _run_git(cwd: str | None, *args: str, timeout: int = GIT_TIMEOUT,
             env={**os.environ, **env_extra} if env_extra else None,
         )
     except subprocess.TimeoutExpired as e:
-        raise GitError(sanitize_git_error(f"git {' '.join(args)} timed out")) from e
+        # `from None`, deliberately: the chained TimeoutExpired carries the RAW command —
+        # token-in-URL and all — and logger.exception prints the whole chain. Measured
+        # 2026-08-30 at the container cutover: a scrubbed GitError message followed by the
+        # unscrubbed cause in the same journal entry. Scrub what we keep, drop the rest
+        # (test_git_ops: test_timeout_does_not_chain_the_raw_command).
+        raise GitError(
+            sanitize_git_error(f"git {' '.join(args)} timed out after {e.timeout:g}s")
+        ) from None
 
     if result.returncode != 0:
         raise GitError(

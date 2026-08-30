@@ -61,6 +61,28 @@ def test_noop_without_token(monkeypatch):
     assert sanitize_git_error(msg) == msg
 
 
+def test_timeout_does_not_chain_the_raw_command(monkeypatch):
+    # 2026-08-30 (the container cutover): every GitError MESSAGE was scrubbed, and the token
+    # still reached msa2's journal — through the CHAINED subprocess.TimeoutExpired, whose repr
+    # is the raw command, token-in-URL and all, and which logger.exception prints after the
+    # scrubbed message. The property that matters is the FORMATTED traceback, not str(exc).
+    import traceback
+
+    monkeypatch.setenv("OBSIDIANAI_GITLAB_TOKEN", _TOK)
+    url = f"https://oauth2:{_TOK}@gitlab.manamesh.org/campaigns/x.git"
+
+    def fake_run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=60)
+
+    monkeypatch.setattr(git_ops.subprocess, "run", fake_run)
+    with pytest.raises(git_ops.GitError) as ei:
+        git_ops._run_git("/tmp/nowhere", "pull", "--ff-only", url, "main")
+    rendered = "".join(traceback.format_exception(ei.value))
+    assert _TOK not in rendered, rendered
+    assert "***" in str(ei.value)
+    assert ei.value.__cause__ is None and ei.value.__suppress_context__
+
+
 # --- per-profile token selection ---------------------------------------------
 
 _URL = "https://gitlab.manamesh.org/manamesh/manamesh.git"

@@ -193,6 +193,14 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   every tolerant guard: *what does it print when the input was never its business?* — and
   when an ADR retires an invariant, grep for the code whose COMMENTS still cite it, because
   that code is not failing, it is lying.
+- **`raise X(sanitized) from e` logs `e` RAW — a chained exception is an unscrubbed log line.**
+  obsidianai's `git_ops` scrubbed every GitError message it raised, and `logger.exception`
+  still printed the GitLab write token: the CHAINED `subprocess.TimeoutExpired` carries the
+  whole command — token-in-URL and all — and the traceback printer walks the chain (measured
+  2026-08-30 at the container cutover, in msa2's journal; the pod era had the same path). The
+  same is true of an implicit chain (`raise` inside `except` without `from`). Scrub the cause or
+  drop it (`from None`), and test the FORMATTED traceback (`traceback.format_exception`), never
+  just `str(exc)` — the message is the one part that was already clean.
 - **A replacement ships its failure signal in the same change** — the smarter mechanism
   usually fails more quietly than the thing it replaced (a red unit becomes an unread API
   field; a stuck-detector reset by the very thing it watches). Say plainly when the

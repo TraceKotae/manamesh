@@ -283,12 +283,22 @@ in
           # orders the unit dispatch and a Type=simple api is active the instant it forks
           # (measured in tests/obsidianai-unit-tie.nix), so the worker waits up to 30 s for
           # /api/health before polling — and starts anyway after that, as the entrypoint did.
+          # Then the MESH: /api/health answers before netbird has peered, and the worker's first
+          # act is a git pull over the mesh — at the 2026-08-30 cutover that pull hit its 60 s
+          # timeout ("will retry on first job") because wt0 had no peers yet (the pod had the same
+          # race; the api side waits for its first Matrix sync). A reply of any kind from gitlab
+          # through the hosts pin is the mesh being up; give up after 60 s and start anyway.
           ExecStartPre = pkgs.writeShellScript "obsidianai-worker-wait-api" ''
             for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
-              ${pkgs.curl}/bin/curl -fsS -o /dev/null http://localhost:8100/api/health && exit 0
+              ${pkgs.curl}/bin/curl -fsS -o /dev/null http://localhost:8100/api/health && break
               ${pkgs.coreutils}/bin/sleep 1
             done
-            echo "backend not ready after 30 s — starting the worker anyway (the entrypoint's behaviour)"
+            for _ in $(${pkgs.coreutils}/bin/seq 1 60); do
+              code=$(${pkgs.curl}/bin/curl -s -m 3 -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/ || true)
+              [ "$code" != 000 ] && [ -n "$code" ] && exit 0
+              ${pkgs.coreutils}/bin/sleep 1
+            done
+            echo "mesh not up after 60 s — starting the worker anyway (its pulls retry on the first job)"
           '';
           ExecStart = "${app.pyEnv}/bin/python ${app.appRoot}/worker/main.py";
           Restart = "always";
@@ -333,53 +343,19 @@ in
     '';
   };
 
-  # ONE-TIME migration shims (the dndlog/vault/claude-usage/vaultwarden/claude procedure) — seed
-  # the container tree from the pod's two docker volumes before the container's first start.
-  # Both conditions must hold for each: the container has no copy yet, and the pod's volume still
-  # exists. Removed in the task's close-out MR once the receipts are in the journal; the volumes
-  # themselves are deleted only after `cmp` + a full container restart at the same IP (the
-  # credential-move rule — Daniel's call at the time).
+  # The two one-time migration shims (the dndlog/vault/claude-usage/vaultwarden/claude procedure)
+  # did their job at the cutover on 2026-08-30 10:01:27 UTC and were removed in the task's
+  # close-out MR — journal: "seeded netbird identity from manamesh-obsidianai_nb-state" (the
+  # volume's default.json and the container's config.json compared byte-identical, 2002 B; the
+  # peer came up at the SAME 100.94.253.88) and "seeded ~/.claude (260 files) from
+  # manamesh-obsidianai_claude-state" (the open rooms' --resume sessions, 1000:1000). The
+  # identity's live home is /var/lib/nixos-containers/obsidianai/var/lib/netbird-obsidianai/
+  # config.json; ~/.claude's is /var/lib/nixos-containers/obsidianai/home/claude/.claude.
   #
-  # The netbird identity: the peer's WG key + config.json. Its mesh IP is held by VALUE in
-  # control/watchpi/gatus/config.yaml, and six groups in netbird/groups.tf hold the peer by NAME
-  # (srv_acc_matrix/claude_usage/gitlab/tts/ntfy + the auto_groups-seeded srv_acc_whisper) — a
-  # fresh enrolment would be a different peer under the same name.
-  systemd.services.obsidianai-nb-migrate = {
-    description = "one-time: seed obsidianai container netbird identity from the docker pod volume";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@obsidianai.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/obsidianai/var/lib/netbird-obsidianai/config.json"
-      "/var/lib/docker/volumes/manamesh-obsidianai_nb-state/_data/default.json"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      install -D -m 0600 \
-        /var/lib/docker/volumes/manamesh-obsidianai_nb-state/_data/default.json \
-        /var/lib/nixos-containers/obsidianai/var/lib/netbird-obsidianai/config.json
-      echo "seeded netbird identity from manamesh-obsidianai_nb-state"
-    '';
-  };
-  # ~/.claude: the CLI's --resume sessions for the OPEN rooms (27 MB, uid 1000 measured
-  # 2026-08-30), carried so no conversation forgets where it was. The home is pre-owned 1000:1000
-  # so the container's user activation finds it already right.
-  systemd.services.obsidianai-claude-state-migrate = {
-    description = "one-time: seed obsidianai container ~/.claude (resume sessions) from the docker pod volume";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@obsidianai.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/obsidianai/home/claude/.claude"
-      "/var/lib/docker/volumes/manamesh-obsidianai_claude-state/_data"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      set -euo pipefail
-      install -d -m 0700 -o 1000 -g 1000 /var/lib/nixos-containers/obsidianai/home/claude
-      cp -a /var/lib/docker/volumes/manamesh-obsidianai_claude-state/_data \
-        /var/lib/nixos-containers/obsidianai/home/claude/.claude
-      chown -R 1000:1000 /var/lib/nixos-containers/obsidianai/home/claude/.claude
-      n=$(find /var/lib/nixos-containers/obsidianai/home/claude/.claude -type f | wc -l)
-      echo "seeded ~/.claude ($n files) from manamesh-obsidianai_claude-state"
-    '';
-  };
+  # If the identity is ever lost, the fallback is a fresh enrolment (taint the one-off key in
+  # netbird/setup-keys.tf, apply, hand the container the new key once via
+  # services.netbird.clients); the NEW peer must then be re-pinned by hand where the old one is
+  # held by value — control/watchpi/gatus/config.yaml — and the six netbird/groups.tf
+  # memberships that hold it by name re-applied. The pod's two docker volumes are deleted only
+  # after that proof (Daniel's call; the credential-move rule).
 }
