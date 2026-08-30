@@ -850,15 +850,27 @@ const areaWanted = new WeakMap();
 
 function setArea(el, show, ms) {
   const hidden = el.classList.contains("hidden");
-  clearTimeout(areaTimer.get(el));
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    clearTimeout(areaTimer.get(el));
     areaWanted.delete(el);
     el.classList.toggle("hidden", !show);
     return;
   }
   // Compare against where it is GOING, falling back to where it is.
   const pending = areaWanted.get(el);
+  // ⭐ THE GUARD MUST RETURN WITHOUT DISARMING THE CLOSE. `areaNow` adds `.hidden` on a
+  // timer as the LAST beat of a fold, and the content is held invisible by `fill:
+  // forwards` until it lands. This function used to `clearTimeout` on entry, ABOVE this
+  // line — harmless while the guard was unreachable during a close, and fatal the moment
+  // it was not: the fix that made `areaWanted` outlive the gesture's start is exactly
+  // what made "agree, and return" the normal path, so every render inside the fold window
+  // cancelled the pending `.hidden` and then bailed without re-arming it. The band then
+  // stood open forever with every child at opacity 0 — measured on the wall 2026-08-30,
+  // 07:34Z, the first press band close after that change, and reproduced deterministically
+  // by tools/press-close-probe. A 780 ms window (LEAVE_FRAME[0] x PRESS_FOLD_MS) against a
+  // 1 s view clock is ~78% of closes. Disarm only where a NEW gesture is actually starting.
   if (show === (pending === undefined ? !hidden : pending)) return;
+  clearTimeout(areaTimer.get(el));
   // ⭐ Before its AREA has arrived, an inner box has no gesture of its own — the press
   // band lives inside `#zone`, and letting it queue separately would put two jobs on
   // one area and reintroduce the empty-box trickle. Toggle the class and let the area's

@@ -1350,17 +1350,67 @@ def run_motion(fixtures_dir, chromium) -> int:
     return r.failed
 
 
-# ⛔ NOT GATED, and the attempt is recorded so nobody repeats it. The despawn
-# re-enqueue ([[hub-area-despawn-reenqueue]]) has no assertion here. A `pressclose`
-# motion pass was written, wired and then REMOVED: with the bug deliberately
-# reintroduced it still reported "every assertion held". `--virtual-time-budget`
-# fast-forwards the fold's `setTimeout`, so `.hidden` lands instantly and the window
-# in which the guard could re-enqueue never exists in this harness — the same reason
-# `render()`'s docstring gives for forcing reduced motion everywhere else. A check
-# that passes on broken code is worse than no check, so it is gone rather than green.
-# `preview.py --scenario pressclose` reproduces the transition for EYES; the
-# regression signal is a human watching a press, and that is stated rather than
-# implied.
+# ⚠ THE FLICKER IS STILL NOT GATED — but the STALL now is, and the difference is the
+# whole of why the earlier attempt was removed. Read both before touching this.
+#
+# The removed pass targeted the despawn re-enqueue ([[hub-area-despawn-reenqueue]]),
+# whose failure is a TRANSIENT mid-fold state: the close re-enqueues, the content snaps
+# back to opacity 1, and it folds again — but it does eventually land `.hidden`.
+# `--virtual-time-budget` fast-forwards the fold's `setTimeout`, collapsing the window in
+# which that can be seen, so the pass reported green on deliberately broken code and was
+# rightly deleted. That reasoning stands, and the flicker class remains ungated.
+#
+# It does NOT generalise to a close that never completes. On 2026-08-30 the press band
+# stood open and hollow on the wall for the whole morning after `6-done`: `setArea`
+# cleared the pending `.hidden` timer ABOVE its early-return guard, so every render inside
+# the 780 ms fold window disarmed the close and then bailed without re-arming it. That
+# leaves the END STATE permanently wrong, and an end state is exactly what a dump can see
+# — virtual time makes it MORE reliable, not less. Measured A/B on the same harness and
+# fixtures: with the fix reverted `#pressband` dumps as `"pressband"`, with it in place
+# `"pressband hidden"`.
+#
+# So the rule is not "pressclose cannot be gated", it is: assert the SETTLED state, never
+# the frames on the way there. `preview.py --scenario pressclose` still reproduces the
+# transition for eyes, which is what the flicker class continues to need.
+
+
+def render_dom(chromium: str, url: str) -> str:
+    """The raw serialized DOM, with motion LEFT ON.
+
+    `render()` forces reduced motion, which sends `setArea` down its first branch — a
+    direct `classList.toggle`, no gesture and no timer. Every assertion in this file
+    therefore runs on the one path where a fold cannot strand, which is why the wall
+    could stand hollow all morning with the suite green.
+    """
+    argv = [chromium, "--headless", "--no-sandbox", "--disable-gpu",
+            "--window-size=1920,1080", "--virtual-time-budget=30000", "--dump-dom", url]
+    return subprocess.run(argv, capture_output=True, text=True, timeout=180).stdout
+
+
+def run_press_close(fixtures_dir, chromium) -> int:
+    """Does the band actually CLOSE when a run ends? (the settled state, not the frames)"""
+    fixtures = load_fixtures("pressclose", fixtures_dir)
+    port = free_port()
+    srv = ThreadingHTTPServer(("127.0.0.1", port),
+                              build_handler(fixtures, preview.production_csp()))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        dom = render_dom(chromium, f"http://127.0.0.1:{port}/")
+    finally:
+        srv.shutdown()
+
+    print("  motion   pressclose  (prefers-reduced-motion NOT forced)")
+    r = Result()
+    m = re.search(r'<div class="([^"]*)" id="pressband"', dom) \
+        or re.search(r'<div id="pressband" class="([^"]*)"', dom)
+    cls = m.group(1) if m else None
+    r.check("pressclose: #pressband survives the transition", cls is not None,
+            f'class="{cls}"' if cls is not None
+            else "absent from the dump — is the page throwing?")
+    if cls is not None:
+        r.check("pressclose: the band is closed once the run ends",
+                "hidden" in cls.split(), f'class="{cls}"')
+    return r.failed
 
 
 def main(argv=None) -> int:
@@ -1383,6 +1433,7 @@ def main(argv=None) -> int:
         failed += run_scenario(n, args.fixtures, chromium, PLAN[n][1])
     if args.scenario == "all":
         failed += run_motion(args.fixtures, chromium)
+        failed += run_press_close(args.fixtures, chromium)
 
     print()
     if failed:

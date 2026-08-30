@@ -486,16 +486,30 @@ the content back to full opacity before folding again. It never converged, becau
 data had already stopped changing and the view clock had not. **Spawn was immune by luck,
 which is exactly why only the despawn was ever seen.**
 
-⛔ **This one is NOT gated, and the failed attempt is worth more than the gap.** A
-`pressclose` motion pass was written and wired, then removed: with the bug deliberately
-reintroduced it still reported *every assertion held*. `--virtual-time-budget`
-fast-forwards the fold's `setTimeout`, so `.hidden` lands instantly and the window the
-guard could re-enqueue in does not exist in the harness — the same property `render()`'s
-docstring cites for forcing reduced motion everywhere else. A check that passes on broken
-code is worse than no check. `preview.py --scenario pressclose` reproduces the transition
-(busy on poll 1, the same run green from poll 3, via the `_host2` mechanism) so a human
-can watch it; the regression signal is a person at a press, and that is said out loud
-rather than implied by a green suite.
+⚠ **The FLICKER above is still not gated; the STALL below it now is** — and the boundary
+between them is the useful part. A `pressclose` motion pass was once written, wired and
+removed: with the flicker deliberately reintroduced it still reported *every assertion
+held*, because `--virtual-time-budget` fast-forwards the fold's `setTimeout` and collapses
+the window the re-enqueue lives in. That reasoning stands for any TRANSIENT mid-fold state,
+and `preview.py --scenario pressclose` (busy on poll 1, the same run green from poll 3, via
+the `_host2` mechanism) remains how a human watches for it.
+
+⭐ **It does not generalise to a close that never finishes, and on 2026-08-30 one did.**
+The fix for the flicker made `areaWanted` outlive the gesture's start, which made
+`setArea`'s early return the normal path during a close — and that return sat BELOW an
+unconditional `clearTimeout`. So every 1 Hz view-clock render inside the 780 ms fold window
+(`LEAVE_FRAME[0]` × `PRESS_FOLD_MS`) disarmed the pending `.hidden` and bailed without
+re-arming it, leaving the band open with every child pinned at `opacity: 0` by
+`fill: forwards`. Measured on the wall the morning after the first press to follow that
+change; the phase labels and the interloper dot kept painting because pseudo-elements are
+not in the animated bands, which is the signature to recognise it by. A loud,
+self-correcting flicker had been traded for a silent permanent stall.
+
+The rule that falls out: **assert the SETTLED state, never the frames on the way there.**
+An end state is exactly what a DOM dump can see, and virtual time makes it more reliable
+rather than less. `check.py`'s `pressclose` motion pass now asserts `#pressband` carries
+`.hidden` once the run ends, and it was proven by A/B on the same fixtures — reverted,
+`class="pressband"` and the pass FAILS; fixed, `class="pressband hidden"`.
 
 ### the status node and the rail
 
