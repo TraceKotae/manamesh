@@ -371,30 +371,20 @@ in
       '';
     };
 
-    # ONE-TIME migration shim (the dndlog/vault/claude-usage/vaultwarden/claude/obsidianai/exit/
-    # status procedure, verbatim): seed the container's netbird identity from the docker pod's
-    # nb-state volume so the peer keeps its key, its mesh IP and its seat on srv_acc_gamesctl —
-    # a fresh enrolment would be a different peer, the A-records would follow it only at the
-    # next reconcile, and the daemon would be deaf to the dashboard until then. Both conditions
-    # must hold: the container has no config.json yet, and the pod's volume still exists.
-    # Removed in the task's close-out MR once the receipt is in the journal ("seeded netbird
-    # identity from manamesh-games_nb-state"); the volume is deleted only after the same-IP
-    # restart proof (the credential-move rule).
-    systemd.services.games-nb-migrate = {
-      description = "one-time: seed games container netbird identity from the docker pod volume";
-      wantedBy = [ "multi-user.target" ];
-      before = [ "container@games.service" ];
-      unitConfig.ConditionPathExists = [
-        "!/var/lib/nixos-containers/games/var/lib/netbird-games/config.json"
-        "/var/lib/docker/volumes/manamesh-games_nb-state/_data/default.json"
-      ];
-      serviceConfig.Type = "oneshot";
-      script = ''
-        install -D -m 0600 \
-          /var/lib/docker/volumes/manamesh-games_nb-state/_data/default.json \
-          /var/lib/nixos-containers/games/var/lib/netbird-games/config.json
-        echo "seeded netbird identity from manamesh-games_nb-state"
-      '';
-    };
+    # The one-time migration shim (seeded config.json from the pod volume's default.json — the
+    # dndlog/vault/claude-usage/vaultwarden/claude/obsidianai/exit/status procedure, verbatim) did
+    # its job at the cutover on 2026-08-30 18:56:50 UTC and was removed in the task's close-out MR
+    # — journal: "seeded netbird identity from manamesh-games_nb-state"; the volume's default.json
+    # and the container's config.json compared byte-identical (2018 B), and the peer came up at the
+    # SAME 100.94.12.149, so both A-records and the peer's seat on srv_acc_gamesctl never moved. A
+    # full `systemctl restart container@games` then brought wt0 back at that address in ~3 s with
+    # the shim's conditions false. The identity's live home is
+    # /var/lib/nixos-containers/games/var/lib/netbird-games/config.json.
+    #
+    # The pod's `manamesh-games_nb-state` docker volume was UNTOUCHED at the task's close — a
+    # byte-identical duplicate of that key that nothing reads; deleting it is Daniel's call, in the
+    # credential-move order every earlier container used: `cmp` immediately before, delete, then a
+    # full restart at the same IP with no fallback copy in existence. If the identity is ever lost,
+    # the fallback is a fresh enrolment (README).
   };
 }

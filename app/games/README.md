@@ -20,7 +20,9 @@ One container, one netns, three units — `container.nix` is the whole definitio
   that does NOT mean). Its `/api/*` is an explicit two-route allow-list proxied to the
   games-control daemon (msa2 wt0 `:8720`) — the status list and the start/stop verbs, nothing
   else (`/v1/reap` is unreachable from browsers) — with the bearer stapled on server-side.
-  `:80` redirects. The door is open on `wt0` only.
+  `:80` redirects — but note `acc_games` grants `:443` only (`netbird/policies.tf`), so plaintext
+  never reaches this door over the mesh; the redirect is parity with the pod, not reach. The door
+  is open on `wt0` only.
 - **`netbird-games`** — the mesh peer `games`, the SAME identity the pod carried (seeded once
   from the pod's `nb-state` volume at the migration), so the mesh IP `100.94.12.149`, the
   `games.`/`map.` A-records and the peer's seat on `srv_acc_gamesctl` never moved.
@@ -105,6 +107,9 @@ Minecraft pod's regenerable cache, deliberately outside the backed-up minecraft 
 
 nginx and the mesh client are nixpkgs' at the flake pin and move with the press — no image,
 no digest; the `nginx:alpine` seat and the netbird sidecar seat left the roster with the pod.
+At the cutover that meant nginx **stable 1.30.4** where the vendor `alpine` tag had tracked
+**mainline 1.31.3** — a branch change, not a regression (both current in their branch), recorded
+so nobody reads the lower number as a downgrade.
 
 ⚠ **The Minecraft pack served at `/pack/` does NOT move with the press.** It is served from
 the store because a container sees `/nix/store`, but the path changes only when a deliberate
