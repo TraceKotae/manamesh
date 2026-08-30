@@ -82,6 +82,8 @@
             pkgs.testers.runNixOSTest (import ./tests/sops-in-container.nix {
               sopsNix = sops-nix;
             });
+          obsidianai-unit-tie =
+            pkgs.testers.runNixOSTest (import ./tests/obsidianai-unit-tie.nix);
         };
 
       nixosConfigurations = {
@@ -463,6 +465,100 @@
               exit 1
             fi
             echo "ok: pod retired, token from in-container sops, :8200 on wt0 only, CLI from nixpkgs, one worker, NAT member"
+            touch $out
+          '';
+
+        # obsidianai unit tests (ADR-0080, lane 1 — [[service-shape-migrate-obsidianai]]): the
+        # suite that gated the retired obsidianai:test CI job, run against the SAME nixpkgs env
+        # the container's two units run (app/obsidianai/app.nix — one definition, two consumers)
+        # plus pytest. The CI lane ran it on python:3.11 while the image ran 3.14; this runs it
+        # on the interpreter the box runs. Hermetic: NO network, NO subprocess, NO Claude — the
+        # whisper anti-hallucination filter, safe-curl's SSRF predicate (the 100.64.0.0/10 mesh
+        # block is load-bearing), vault-profile validation, prompt assembly, the usage-gate
+        # verdicts, the lanes, the recording queue. Invocation as the retired lane's, verbatim.
+        obsidianai-tests =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            app = import ./app/obsidianai/app.nix { inherit pkgs; };
+          in pkgs.runCommand "obsidianai-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              nativeBuildInputs = [ app.testEnv ];
+            } ''
+            cd ${./app/obsidianai/src}
+            PYTHONPATH=.:worker python3 -m pytest -q -p no:cacheprovider tests/
+            touch $out
+          '';
+
+        # obsidianai's lane-1 invariants, by pure evaluation (the vaultwarden/claude shape — the
+        # cheap half; tests/obsidianai-unit-tie.nix proves the tie's BEHAVIOUR and cannot run in
+        # the gate). Each line is a way the migration could silently regress:
+        #   * the pod declared again would mean two things own one peer and one state tree;
+        #   * a secret read from anywhere but the container's own sops store would mean the
+        #     plaintext exists on msa2, or a bind of /run/secrets pinning a generation forever;
+        #   * :8100 on the all-interfaces list would reopen the cable door ADR-0068 #2 closed;
+        #     :8100 NOT on wt0 would refuse Gatus — the row reds and the migration looks broken;
+        #   * the CLI from anywhere but the overlay's package would be a typed pin again;
+        #   * the /data bind moving off /var/lib/obsidianai, or the tmpfiles owner disagreeing
+        #     with the container's uid, is the bind-mount-is-a-number trap;
+        #   * the tie's edges missing on the real units means a half can come back alone —
+        #     exactly what the VM test proved the tie prevents;
+        #   * a missing NAT member is a container with no way to the control plane.
+        obsidianai-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            host = self.nixosConfigurations.msa2.config;
+            ctr = host.containers.obsidianai.config;
+            api = ctr.systemd.services.obsidianai-api;
+            worker = ctr.systemd.services.obsidianai-worker;
+            tie = import ./app/obsidianai/units-tie.nix;
+            envFileOf = u: toString u.serviceConfig.EnvironmentFile;
+            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            dataBind = host.containers.obsidianai.bindMounts."/data".hostPath or "";
+            claudePkg = nixpkgs.lib.findFirst (q: nixpkgs.lib.getName q == "claude-code") null
+              ctr.environment.systemPackages;
+            hasAll = xs: ys: nixpkgs.lib.all (y: builtins.elem y xs) ys;
+            problems =
+              nixpkgs.lib.optional (host.manamesh.pods ? obsidianai)
+                "the obsidianai POD is still declared — pod and container would share one peer and one state tree"
+              ++ nixpkgs.lib.optional (!(nixpkgs.lib.hasPrefix "/run/secrets/" (envFileOf api)))
+                "obsidianai-api reads its secrets from outside the container's own sops store"
+              ++ nixpkgs.lib.optional (!(nixpkgs.lib.hasPrefix "/run/secrets/" (envFileOf worker)))
+                "obsidianai-worker reads its secrets from outside the container's own sops store"
+              ++ nixpkgs.lib.optional (!(builtins.elem 8100 (ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ])))
+                ":8100 is not open on wt0 — Gatus's probe would be refused"
+              ++ nixpkgs.lib.optional (builtins.elem 8100 ctr.networking.firewall.allowedTCPPorts)
+                ":8100 is open on EVERY interface — the cable door ADR-0068 #2 closed, reopened from inside"
+              ++ nixpkgs.lib.optional (claudePkg == null)
+                "claude-code is not on the container's systemPackages — the CLI is not nixpkgs'"
+              ++ nixpkgs.lib.optional (claudePkg != null
+                   && (worker.environment.CLAUDE_CODE_PATH or "") != "${claudePkg}/bin/claude")
+                "CLAUDE_CODE_PATH does not point at the container's own claude-code — a typed pin is back"
+              ++ nixpkgs.lib.optional (dataBind != "/var/lib/obsidianai")
+                "the /data bind is not the host's /var/lib/obsidianai — the pod-era state would be orphaned"
+              ++ nixpkgs.lib.optional (ctr.users.users.claude.uid or null != 1000)
+                "the container's claude uid is not 1000 — the bind carries the NUMBER"
+              ++ nixpkgs.lib.optional
+                (!(builtins.elem "d /var/lib/obsidianai 0700 1000 1000 -" host.systemd.tmpfiles.rules))
+                "hosts/msa2/services.nix does not pre-own /var/lib/obsidianai to 1000:1000"
+              ++ nixpkgs.lib.optional (!(hasAll worker.requires tie.worker.requires
+                   && hasAll worker.after tie.worker.after
+                   && hasAll worker.bindsTo tie.worker.bindsTo
+                   && hasAll worker.partOf tie.worker.partOf))
+                "the worker does not carry the tie units-tie.nix declares (Requires/After/BindsTo/PartOf the api)"
+              ++ nixpkgs.lib.optional (!(hasAll api.wants tie.api.wants && hasAll api.partOf tie.api.partOf))
+                "the api does not carry the tie units-tie.nix declares (Wants/PartOf the worker)"
+              ++ nixpkgs.lib.optional (!(builtins.elem "obsidianai" natNames))
+                "obsidianai is not a manamesh.containerNat member — no egress to the control plane";
+          in
+          pkgs.runCommand "obsidianai-invariants"
+            { env.PROBLEMS = nixpkgs.lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "obsidianai lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, NAT member"
             touch $out
           '';
 

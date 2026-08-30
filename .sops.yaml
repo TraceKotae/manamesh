@@ -31,6 +31,12 @@ keys:
   # private half in secrets/hosts/msa2-claude-ctr.yaml, staged by `claude-age-seed`.
   # ⚠ NOT an admin key and NOT a host key — never widen its rules.
   - &ctr_claude age1lqfa8mycjgcjaa4uxstdmvwq2mdl78y83meg3497qkhycadxzggsjzck0v
+  # obsidianai's container identity ([[service-shape-migrate-obsidianai]], 2026-08-30) — the
+  # same shape: decrypts exactly ONE file (app/obsidianai/secrets-container.yaml — its eight
+  # secrets, three of them the mailmesh Google trio); private half in
+  # secrets/hosts/msa2-obsidianai-ctr.yaml, staged by `obsidianai-age-seed`.
+  # ⚠ NOT an admin key and NOT a host key — never widen its rules.
+  - &ctr_obsidianai age17qmesnt2746je30nfmng4837uzg7nyyyevppudnh44n8q50nkvmq485td4
 
 creation_rules:
   # Host-specific secrets -> that host + the full admin set.
@@ -196,6 +202,19 @@ creation_rules:
   # The PRIVATE half of that container identity, staged into the container tree by
   # `claude-age-seed` (app/claude/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-claude-ctr\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # obsidianai's container-side secrets — eight keys from what used to be three envelopes
+  # (its own, claude's shared OAuth token, mailmesh's Google trio): the CONTAINER key decrypts
+  # unattended, msa2 is not a recipient. ⚠ mailmesh_google_client_id/_secret live here AND in
+  # app/mailmesh/secrets.yaml (kestra, a permanent pod) — encrypted twice for good (Daniel,
+  # 2026-08-30); a rotation edits both files.
+  - path_regex: app/obsidianai/secrets-container\.yaml$
+    key_groups:
+      - age: [*ctr_obsidianai, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The PRIVATE half of that container identity, staged into the container tree by
+  # `obsidianai-age-seed` (app/obsidianai/container.nix). msa2 decrypts unattended; the admin set recovers.
+  - path_regex: secrets/hosts/msa2-obsidianai-ctr\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /

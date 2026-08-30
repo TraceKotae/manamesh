@@ -407,14 +407,14 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
 Our code moves on merge (CI rebuilds, digest re-pinned by hand since the pin-bot retired).
 What does **not** move is everything the code is built *on*.
 
-- [ ] **obsidianai** (was claude / claude-usage / obsidianai) — base `python:3.14-alpine`
-      (current). Baked: `@anthropic-ai/claude-code@2.1.232` → npm **2.1.241**. ⊘ A custom
-      regex covered this pin precisely because no manager could see a `RUN npm install -g`
-      line; it went with Renovate. **claude-usage LEFT this box 2026-08-26**
-      ([[service-shape-migrate-claude-usage]]) and **claude 2026-08-30**
-      ([[service-shape-migrate-claude]]): no Dockerfile, their CLI is unstable's `claude-code`
-      (2.1.245 at the 2026-08-29 lock, moved by the press). One Dockerfile remains, and the
-      pin dies for good when obsidianai follows onto the same container mold.
+- [x] **~~obsidianai~~ (was claude / claude-usage / obsidianai) — this box is CLOSED
+      2026-08-30.** ⊘ A custom regex once covered the `RUN npm install -g
+      @anthropic-ai/claude-code@x.y.z` pin precisely because no manager could see it; it went
+      with Renovate. claude-usage left the box 2026-08-26 ([[service-shape-migrate-claude-usage]]),
+      claude 2026-08-30 ([[service-shape-migrate-claude]]) and obsidianai — the last Dockerfile
+      — 2026-08-30 ([[service-shape-migrate-obsidianai]]): no Dockerfile anywhere bakes the CLI,
+      all three run unstable's `claude-code` (2.1.245 at the 2026-08-29 lock), moved by the
+      press. *Check:* `grep -l "claude-code@" app/*/Dockerfile` → nothing.
 - [ ] **dnd-worker** — base `python:3.14-slim` (current). *Check:* confirm and tick.
       (tts-app left this box 2026-08-23: its Dockerfile is gone, and its interpreter and deps
       are now nixpkgs' at the flake pin, so it moves with `nix flake update` like whisper.)
@@ -430,13 +430,16 @@ What does **not** move is everything the code is built *on*.
       even though the *version* is not. Majors are never skipped (one NC major at a time).
 - [ ] **quartz-builder** — base `node:24-bookworm` (current); ⊘ `ARG QUARTZ_REF=v5.0.0` —
       currently the newest tag, but read from a `git clone -b`, which no manager sees.
-- [ ] **the Python app pins** — **three** `requirements.txt` files now (ranges), nothing
-      refreshes any of them. `app/tts/app/requirements.txt` was DELETED 2026-08-23 at tts's
-      migration, `app/claude-usage/app/requirements.txt` 2026-08-26 at claude-usage's, and
-      `app/claude/app/requirements.txt` 2026-08-30 at claude's — the confirmation that a
-      migration retires this box's entries rather than fixing their comments (claude's carried
-      the false *"Renovate's pip_requirements manager bumps these"* line to the end).
-      *Check:* `ls app/*/app/requirements.txt` — count, do not trust the number here.
+- [ ] **the Python app pins** — `requirements.txt` files (ranges) nothing refreshes.
+      `app/tts/app/requirements.txt` was DELETED 2026-08-23 at tts's migration,
+      `app/claude-usage/app/requirements.txt` 2026-08-26 at claude-usage's,
+      `app/claude/app/requirements.txt` 2026-08-30 at claude's, and obsidianai's TWO
+      (`src/requirements.txt`, `src/worker/requirements.txt` — which the old check command
+      below never saw) 2026-08-30 at obsidianai's — the confirmation that a migration retires
+      this box's entries rather than fixing their comments (claude's carried the false
+      *"Renovate's pip_requirements manager bumps these"* line to the end).
+      *Check:* `find app -name 'requirements*.txt' -not -path '*/node_modules/*'` — count,
+      do not trust a number here.
 
 ### 5 · The CI lanes that build everything — ⊘ never covered — 6 boxes
 

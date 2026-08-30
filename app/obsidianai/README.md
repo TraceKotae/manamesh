@@ -11,21 +11,27 @@ Code CLI over his Obsidian vaults (read/write `[[wikilinked]]` notes, guarded
 web research, plan mode, Todoist), commits, and the existing Quartz pipeline
 publishes the result.
 
-## Class — a mesh-CLIENT pod with one probe door (the app/dnd-worker shape)
+## Class — a lane-1 container, a mesh CLIENT with one probe door
 
-A NetBird `sidecar` (peer `obsidianai`) + a `worker` sharing its netns
-(`network_mode: service:sidecar`). **No nginx, no DNS record, no TLS.** Exactly ONE
-inbound grant exists — `srv_acc_monitor -> scar_obsidianai:8100` (`netbird/policies.tf`,
-`srv_acc_monitor_obsidianai_tcp`): Gatus probes `/api/health` on the sidecar's mesh IP
-since the 2026-07-22 hygiene round. (This file said "identity-only, no inbound policy"
-until 2026-08-30 — stale from that day.) Everything else is outbound — the bot reaches out: to `scar_matrix:443`
-(client API + media + admin API), `scar_whisper:8000`, `scar_gitlab:443` — and,
-since 2026-08-27, `scar_ntfy:443` via `srv_acc_ntfy`, for the recording scanner's
-subscription on the `obsidianai-scan` topic ([[recording-pipeline-pokes]]:
-a push to a content repo's `main` wakes the scan instead of the next full hour).
-The pod `extra_hosts`-pins `matrix.manamesh.org` / `gitlab.manamesh.org` /
-`ntfy.manamesh.org` to their sidecars' mesh IPs (pods have no mesh DNS, ADR-0025);
-TLS still verifies the public names against the wildcard.
+Since 2026-08-30 an **nspawn NixOS container** (`container.nix`, ADR-0080,
+[[service-shape-migrate-obsidianai]]) — no image, no sidecar container, no registry, no
+CI lane, no npm pin. Inside one netns: `obsidianai-api` (FastAPI + the Matrix bot, `:8100`),
+`obsidianai-worker` (the two serial job lanes driving the `claude` CLI), the NetBird client
+(the SAME peer `obsidianai` the pod carried — identity seeded from its volume, never
+re-enrolled) and resolved. **No nginx, no DNS record, no TLS.** Exactly ONE inbound grant —
+`srv_acc_monitor -> scar_obsidianai:8100` (`netbird/policies.tf`,
+`srv_acc_monitor_obsidianai_tcp`): Gatus probes `/api/health` on the peer's mesh IP, and
+`:8100` is open on `wt0` only (ADR-0068 #2 — no cable door). Everything else is outbound —
+the bot reaches out: to `scar_matrix:443` (client API + media + admin API),
+`scar_whisper:8000`, `scar_gitlab:443` — and, since 2026-08-27, `scar_ntfy:443` via
+`srv_acc_ntfy`, for the recording scanner's subscription on the `obsidianai-scan` topic
+([[recording-pipeline-pokes]]: a push to a content repo's `main` wakes the scan instead of
+the next full hour). `matrix.manamesh.org` / `gitlab.manamesh.org` / `ntfy.manamesh.org`
+are `networking.hosts` entries in the container (no mesh DNS for the public names,
+ADR-0025 — the pod's `extra_hosts`, moved); TLS still verifies the names against the
+wildcard. The two units are TIED (`units-tie.nix`, proven by `tests/obsidianai-unit-tie.nix`):
+if either dies, both restart, worker after api — the api's startup sweep is what requeues a
+job the worker died inside.
 
 **The enqueue poke** (`worker/recording_scan.py`, ADR-0038 amendment 2026-08-27):
 the git-as-queue scanner no longer sleeps to the next full hour — it holds a
@@ -109,10 +115,16 @@ already covers it, and that subtree is disjoint from obsidianai's prep subtrees.
 4. **Bot rooms are unencrypted** (the bot has no olm) — exactly the use
    ADR-0029's E2EE-default-off protects.
 
-## Secrets it needs (sops → pod env)
+## Secrets it needs (sops INSIDE the container — `secrets-container.yaml`)
 
-- `CLAUDE_CODE_OAUTH_TOKEN` — the SHARED subscription token (also app/claude);
-  passed through to the `claude` subprocess. Renewal ~2027-06.
+Eight values, decrypted inside the container by its own age identity (the vaultwarden
+shape; `container.nix` has the why) and rendered as one env file both units read. The
+plaintext never exists on msa2. Rotation = re-encrypt this file (`docs/runbook-sops.md`);
+`restartUnits` restarts both units by itself.
+
+- `CLAUDE_CODE_OAUTH_TOKEN` — the SHARED subscription token (also app/claude — its own
+  container envelope holds its own copy); passed through to the `claude` subprocess.
+  Renewal ~2027-06: re-encrypt BOTH containers' files.
 - `OBSIDIANAI_GITLAB_TOKEN` — the vault **write** token. Injected into the git
   remote URL **at call time** (`worker/vault/git_ops.py`), never embedded in the
   YAML `git_url` and never persisted into a clone's `.git/config`; scrubbed from
@@ -121,27 +133,38 @@ already covers it, and that subtree is disjoint from obsidianai's prep subtrees.
   profile (`read_repository` + Reporter on `manamesh/manamesh`); selected
   per-profile via `git_token_env` and injected at call time exactly like the
   write token (ADR-0034). Cannot push; the agent subprocess never sees it.
-- the Matrix bot password (`m.login.password` → access token) and the NetBird
-  setup key.
-- `OBSIDIANAI_TODOIST_TOKEN` (optional) — the `todoist` wrapper.
+- `MATRIX_ACCESS_TOKEN` — the bot's static Matrix login, minted out-of-band from the
+  `@obsidianai` admin account (runbook §Secrets); never password login.
+- `TODOIST_API_TOKEN` (optional) — the `todoist` wrapper.
+- `MAILMESH_CLIENT_ID_B64` / `MAILMESH_CLIENT_SECRET_B64` / `MAILMESH_DIGEST_REFRESH_TOKEN_B64`
+  (optional, base64) — the `email_digest` handler's gmail.readonly credential (ADR-0046).
+  ⚠ The client id+secret are ALSO kestra's (`app/mailmesh/secrets.yaml`, a permanent pod):
+  encrypted twice for good — a rotation edits both files. The digest refresh token lives
+  ONLY here.
+- No setup key any more: the mesh identity was seeded from the pod's volume once and lives
+  in the container tree (`container.nix`'s epitaph has the fallback).
 
-The web-research SSRF guard is **`safe-curl`** (root-owned, the `claude` user
-runs but cannot modify it): a domain allowlist + an IP denylist that refuses the
+The web-research SSRF guard is **`safe-curl`** (a read-only store program on the worker's
+PATH, `app.nix` — the `claude` user runs but cannot modify it): a domain allowlist + an IP denylist that refuses the
 private / loopback / link-local / **`100.64.0.0/10` (the NetBird mesh / CGNAT)**
 ranges — so the agent's fetches can never reach estate services. That mesh block
 is load-bearing; the hermetic test suite gates it.
 
 ## Build & ops
 
-- **Image**: pipeline-built (pytest gate → rootless BuildKit →
-  `registry.manamesh.org/manamesh/manamesh/obsidianai:<short-sha>`,
-  `.gitlab-ci.yml`); digest pinned in `compose.yaml` (two-PR cadence). The CLI
-  version is pinned in the Dockerfile (its print-mode flags are the contract).
-  The pytest gate runs `cd app/obsidianai/src && PYTHONPATH=.:worker python -m
-  pytest tests/ -q`.
-- **State**: the SQLite job/conversation/FTS5 DB + the CLI `--resume` session
-  files on `/var/lib/obsidianai` (msa2 NVMe, uid 1000, never NFS — ADR-0014);
-  the `claude-state` volume + the netbird identity in `nb-state`.
+- **No image.** `app.nix` is the one definition of the Python env, the app root and the two
+  guard scripts; `container.nix` runs it and `flake.nix`'s `obsidianai-tests` check runs the
+  hermetic suite against that SAME env in the forge gate (`cd src && PYTHONPATH=.:worker
+  pytest tests/`). The CLI is `pkgs.claude-code` from the unstable overlay (ADR-0019) — its
+  print-mode flags are the contract, and it moves on every press; `machinectl shell
+  claude@obsidianai` + `claude --version` is the drift check. `obsidianai-invariants` pins
+  the declaration (pod retired, secrets in-container, `:8100` on wt0 only, the tie, uid 1000
+  lockstep).
+- **State**: the SQLite job/conversation/FTS5 DB, audio/attachments and the vault clones on
+  `/var/lib/obsidianai` (msa2 NVMe, uid 1000 on both sides of the bind, never NFS —
+  ADR-0014), mounted as `/data` exactly as the pod had it; the CLI `--resume` session files
+  in the container's own `/home/claude/.claude` (carried over from the pod's volume once);
+  the netbird identity in the container tree (`/var/lib/netbird-obsidianai`).
 - **Backup**: state is **Kopia-exempt** — it is reconstructible (the vaults are
   the durable record, in git; CLI sessions are ephemeral by design). The vault
   *content* is backed up as the `campaigns/*` repos already are

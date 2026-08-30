@@ -5,6 +5,7 @@ not `checks`**, and that is deliberate:
 
     nix build .#vmTests.x86_64-linux.vw-state-ownership   # ~1 min on a KVM box
     nix build .#vmTests.x86_64-linux.sops-in-container
+    nix build .#vmTests.x86_64-linux.obsidianai-unit-tie
 
 ## Why they are not in `nix flake check`
 
@@ -36,4 +37,15 @@ than a host one. The VM tests prove the behaviour; the eval check pins the decla
   never appears on the host. It generates its own throwaway identity and fixture **at
   runtime inside the VM**, so no key material is ever committed here.
 
-Both encode measurements taken 2026-08-29; the receipts are in the task's Log.
+- **`obsidianai-unit-tie.nix`** — the two-unit tie for obsidianai's lane-1 migration
+  ([[service-shape-migrate-obsidianai]]). The pod's entrypoint promised "if either process
+  dies, both restart, worker after api", and the api's startup sweep is the only thing that
+  requeues a job the worker died inside. Two stub units import the SAME
+  `app/obsidianai/units-tie.nix` the container does; the test SIGKILLs each half, stops and
+  restarts each, and asserts the pair's behaviour and systemd's own start ordering. Pins that
+  an auto-restart propagates through `PartOf` (so no hook script is needed) and that `After=`
+  alone does not make a `Type=simple` api ready before the worker runs (hence the worker's
+  `ExecStartPre` health wait). The eval half is `checks.obsidianai-invariants`.
+
+The first two encode measurements taken 2026-08-29, the third 2026-08-30; the receipts are in
+the tasks' Logs.

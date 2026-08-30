@@ -188,9 +188,10 @@
     "d /var/lib/matrix/synapse 0700 991 991 -"
     # obsidianai: the agent's state — SQLite job queue + FTS5 index + audio /
     # attachments + the vault clones (under /data/vaults — config/vault-profiles.yaml).
-    # uid 1000 = the `claude` user the image runs as; interiors container-owned (the
-    # GitLab 0750-EACCES lesson). Backup-exempt (vaults live in git — the
-    # whisper/claude precedent). NVMe (ADR-0014).
+    # uid 1000 = the container's `claude` user (app/obsidianai/container.nix, bind-mounted
+    # rw as /data — a bind carries the NUMBER, keep the two in lockstep); interiors
+    # container-owned (the GitLab 0750-EACCES lesson). Backup-exempt (vaults live in git —
+    # the whisper/claude precedent). NVMe (ADR-0014).
     "d /var/lib/obsidianai 0700 1000 1000 -"
     # claude-usage (the usage meter): the user:profile OAuth login lives here
     # (CLAUDE_CONFIG_DIR=/data/usage-claude), seeded once + rotated in place by the CLI. uid 1000 =
@@ -594,47 +595,18 @@
   # THEIR RUNNER's forwarder over the mesh (srv_acc_claude -> scar_claude:8200,
   # [[ci-reach-via-runner]]), and Gatus (/health.selftest). The 1-year
   # CLAUDE_CODE_OAUTH_TOKEN reaches the CONTAINER by sops-inside-the-container
-  # (app/claude/secrets-container.yaml, the vaultwarden shape) — the declaration below is
-  # the HOST-side copy of the SAME token, kept only because obsidianai's pod template
-  # (further down) still renders it; it retires with obsidianai's own migration. The pod's
-  # one-off setup key is spent and its declaration retired with the pod
-  # ([[service-shape-migrate-claude]]).
-  sops.secrets."claude_code_oauth_token".sopsFile = ../../app/claude/secrets.yaml;
+  # (app/claude/secrets-container.yaml, the vaultwarden shape). The HOST-side copy of that
+  # token (app/claude/secrets.yaml) retired 2026-08-30 with obsidianai's migration — nothing on
+  # msa2 renders it any more ([[service-shape-migrate-claude]], [[service-shape-migrate-obsidianai]]).
 
-  # obsidianai — the agentic Matrix->Claude-Code vault assistant (ADR-0030). Mesh
-  # CLIENT pod (sidecar + the app) whose ONE inbound door is Gatus's :8100 probe
-  # (srv_acc_monitor_obsidianai_tcp, netbird/policies.tf). Its dedicated secrets live in
-  # app/obsidianai/secrets.yaml; the SHARED claude_code_oauth_token is REUSED from
-  # the claude pod's declaration above (one token, two AI pods — never a 2nd
-  # credential, ADR-0030 exception #2; a single sops.secret, referenced by both
-  # templates). MATRIX_ACCESS_TOKEN is minted out-of-band from the @obsidianai
-  # admin account (hosts/msa2/matrix-users.nix) into sops.
-  sops.secrets."obsidianai_nb_setup_key".sopsFile = ../../app/obsidianai/secrets.yaml;
-  sops.secrets."obsidianai_matrix_access_token".sopsFile = ../../app/obsidianai/secrets.yaml;
-  sops.secrets."obsidianai_gitlab_token".sopsFile = ../../app/obsidianai/secrets.yaml;
-  sops.secrets."obsidianai_infra_read_token".sopsFile = ../../app/obsidianai/secrets.yaml;  # read-only infra profile (ADR-0034)
-  sops.secrets."obsidianai_todoist_token".sopsFile = ../../app/obsidianai/secrets.yaml;
-  sops.templates."obsidianai-pod.env".content = ''
-    NB_SETUP_KEY=${config.sops.placeholder."obsidianai_nb_setup_key"}
-    MATRIX_ACCESS_TOKEN=${config.sops.placeholder."obsidianai_matrix_access_token"}
-    CLAUDE_CODE_OAUTH_TOKEN=${config.sops.placeholder."claude_code_oauth_token"}
-    OBSIDIANAI_GITLAB_TOKEN=${config.sops.placeholder."obsidianai_gitlab_token"}
-    OBSIDIANAI_INFRA_GITLAB_TOKEN=${config.sops.placeholder."obsidianai_infra_read_token"}
-    TODOIST_API_TOKEN=${config.sops.placeholder."obsidianai_todoist_token"}
-    MAILMESH_CLIENT_ID_B64=${config.sops.placeholder."mailmesh_google_client_id"}
-    MAILMESH_CLIENT_SECRET_B64=${config.sops.placeholder."mailmesh_google_client_secret"}
-    MAILMESH_DIGEST_REFRESH_TOKEN_B64=${config.sops.placeholder."mailmesh_digest_refresh_token"}
-  '';
-
-  manamesh.pods.obsidianai = {
-    enable = true;
-    dir = ../../app/obsidianai;
-    netbird.keyFile = config.sops.templates."obsidianai-pod.env".path;
-  };
-
-  # Pipeline-built image -> msa2's dockerd pulls via the deploy token (the craig
-  # precedent). No manamesh-ci join: obsidianai has no CI consumers (unlike claude).
-  systemd.services.manamesh-pod-obsidianai.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
+  # obsidianai — the agentic Matrix->Claude-Code vault assistant (ADR-0030) — is a LANE-1
+  # CONTAINER since 2026-08-30 (app/obsidianai/container.nix, imported by configuration.nix):
+  # no pod, no registry pull, no npm pin. Its EIGHT secrets — its own four, the OAuth token it
+  # shares with claude, and mailmesh's Google trio — decrypt INSIDE the container
+  # (app/obsidianai/secrets-container.yaml); the pod-era host template, its five declarations,
+  # the setup key and app/obsidianai/secrets.yaml all retired with the pod. Gatus keeps probing
+  # :8100 on the same peer (srv_acc_monitor_obsidianai_tcp). The tmpfiles line above still
+  # pre-owns /var/lib/obsidianai (bound as /data, uid 1000 both sides).
 
   # claude-usage — the Claude subscription-usage meter — is a LANE-1 CONTAINER since
   # 2026-08-26 (app/claude-usage/container.nix, imported by configuration.nix): no pod, no
@@ -1124,14 +1096,16 @@
   # YubiKey). Rendered into the kestra pod env below as SECRET_MAILMESH_* and read by the flow as
   # {{ secret('MAILMESH_…') }}, which passes them ONLY into the exec-sandbox task env (networkMode
   # bridge, public egress — the ADR-0044 privilege split; the worker JVM never uses them).
-  # Cycle 3 wires the remaining two: the gmail.readonly DIGEST token goes to the obsidianai pod
-  # (the email_digest handler refetches the briefing ids read-only — never the modify token), and
-  # the mailmesh-bot GitLab PAT goes to kestra (the daily tier commits the ids-only job file to
-  # campaigns/obsidianbuddy via the commits API).
+  # Cycle 3 wired the remaining two: the gmail.readonly DIGEST token went to obsidianai (the
+  # email_digest handler refetches the briefing ids read-only — never the modify token) — since
+  # 2026-08-30 it lives ONLY in obsidianai's container envelope (app/obsidianai/secrets-
+  # container.yaml, decrypted inside the container), so it has no host-side declaration any
+  # more; the client id+secret below are ALSO in that envelope (kestra + obsidianai, encrypted
+  # twice for good). The mailmesh-bot GitLab PAT goes to kestra (the daily tier commits the
+  # ids-only job file to campaigns/obsidianbuddy via the commits API).
   sops.secrets."mailmesh_google_client_id".sopsFile = ../../app/mailmesh/secrets.yaml;
   sops.secrets."mailmesh_google_client_secret".sopsFile = ../../app/mailmesh/secrets.yaml;
   sops.secrets."mailmesh_sort_refresh_token".sopsFile = ../../app/mailmesh/secrets.yaml;
-  sops.secrets."mailmesh_digest_refresh_token".sopsFile = ../../app/mailmesh/secrets.yaml;
   sops.secrets."mailmesh_obsidianbuddy_token".sopsFile = ../../app/mailmesh/secrets.yaml;
   # calendar.READONLY (briefing source #2, the calendar-agenda flow — same Google client).
   sops.secrets."mailmesh_calendar_refresh_token".sopsFile = ../../app/mailmesh/secrets.yaml;

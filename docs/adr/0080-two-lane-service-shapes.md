@@ -271,3 +271,23 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     container's own tree holds it and no bind mount — hence no uid lockstep — exists.
   - **A pin retired is a version that moves**: the CLI went 2.1.232 → 2.1.245 at cutover
     on the overlay alone; the startup selftest and `claude:gate` are the contract's proof.
+- **obsidianai was sixth** (2026-08-30, [[service-shape-migrate-obsidianai]]) — the fullest
+  copy of the mold so far, and the LAST `@anthropic-ai/claude-code` npm pin in the estate. What
+  it settled, as rules:
+  - **Count a pod's inbound grants and its secrets AT THE POD, never from prose.** Six files
+    called obsidianai "identity-only" against a live Gatus grant (`:8100`, 2026-07-22), and
+    the task said six secrets where the pod's template rendered nine values from three
+    envelopes. A Gatus row IS an inbound door; the sops TEMPLATE is the secrets inventory.
+  - **A value another PERMANENT pod also renders stays encrypted twice for good** (the mailmesh
+    Google client pair: kestra + obsidianai) — said in both files' headers so a rotation edits
+    both; a value only the migrating service reads MOVES (the digest refresh token).
+  - **Two processes under one entrypoint become two units TIED both ways** — `Requires`/
+    `After`/`BindsTo`/`PartOf` on the worker, `Wants`/`PartOf` on the api — because the api's
+    startup sweep is what requeues a job the worker died inside. Measured in a VM test that
+    kills each half: an auto-restart PROPAGATES through `PartOf`, so no hook script is needed;
+    `After=` only orders the dispatch of a `Type=simple` unit, so the worker keeps the
+    entrypoint's 30 s health wait as `ExecStartPre`.
+  - **Carry `~/.claude` when it holds open work** (27 MB of resumable room sessions here, where
+    claude's was leftovers) — a second one-shot beside the identity seed; Daniel's call.
+  - **A guard script the agent may run but must not modify is a store program**, not a
+    root-owned file: `safe-curl`/`todoist` moved onto the worker's PATH from `app.nix`.

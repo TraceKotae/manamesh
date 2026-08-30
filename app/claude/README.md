@@ -79,11 +79,12 @@ surfaces as the CLI's own limit error, forwarded as 503 **with the reset time**.
 **sops inside the container** (`secrets-container.yaml`, decrypted with the container's
 own age identity — the vaultwarden shape; `container.nix` has the why): the plaintext
 never exists on msa2, and a re-encrypted token restarts `claude-api` by itself
-(`restartUnits`). The SAME token is still decrypted on the host from `secrets.yaml` for
-obsidianai's pod template until obsidianai's own migration — one token, two
-encryptions, deliberately. It is never a GitLab CI variable, never in git, never in the
-Nix store. Renewal (~2027-06): mint a fresh token (`claude setup-token`), re-encrypt
-BOTH files (`docs/runbook-sops.md`), deploy.
+(`restartUnits`). The SAME token is obsidianai's too, in ITS container envelope
+(`app/obsidianai/secrets-container.yaml`, since 2026-08-30) — one token, two container
+encryptions; the host-side copy (`app/claude/secrets.yaml`) retired with obsidianai's pod.
+It is never a GitLab CI variable, never in git, never in the Nix store. Renewal (~2027-06):
+mint a fresh token (`claude setup-token`), re-encrypt BOTH containers' files
+(`docs/runbook-sops.md`), deploy.
 
 ## Operations
 

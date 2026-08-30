@@ -1,0 +1,385 @@
+# app/obsidianai — the agentic Matrix->Claude-Code vault assistant, as the estate's SIXTH lane-1
+# service and the third one running estate code (ADR-0080, [[service-shape-migrate-obsidianai]]):
+# an nspawn NixOS container — no image, no sidecar container, no registry, no CI lane, and the
+# LAST `@anthropic-ai/claude-code@x.y.z` npm pin in the estate gone with the Dockerfile. Inside
+# ONE netns live four ordinary systemd units: obsidianai-api (the FastAPI backend + Matrix bot,
+# :8100), obsidianai-worker (the two serial job lanes that drive the official `claude` CLI from
+# nixpkgs-unstable over the vault clones), the NetBird client (the SAME mesh peer `obsidianai`
+# the pod carried — identity seeded once from the pod's nb-state volume, because six mesh groups
+# hold it by NAME and Gatus holds its IP by VALUE), and resolved. Inbound is EXACTLY one grant:
+# srv_acc_monitor -> scar_obsidianai:8100 (Gatus's /api/health probe, netbird/policies.tf) —
+# open on wt0 ONLY (ADR-0068 #2: no cable door). Everything else is the bot reaching OUT.
+#
+# WHAT THIS MEMBER ADDS TO THE LANE-1 MOLD (claude-usage/claude are the application mold,
+# vaultwarden the secret's — all copied, not re-derived):
+#   ⭐ 1. EIGHT SECRETS FROM THREE ENVELOPES, in one in-container file. The pod's host-side
+#      template rendered nine values from app/obsidianai/secrets.yaml, app/claude/secrets.yaml
+#      (the shared OAuth token) and app/mailmesh/secrets.yaml (the Google trio); now ONE
+#      secrets-container.yaml, decrypted INSIDE by the container's own age identity
+#      (obsidianai-age-seed below), rendered as one env file both units read. host_msa2 is NOT a
+#      recipient. The setup key retired (identity seeded), and the host-side copies of the OAuth
+#      token and the digest refresh token retired with the pod. ⚠ The Google client id+secret are
+#      ALSO kestra's (hosts/msa2/services.nix, a permanent pod) — that pair is encrypted twice for
+#      good, by Daniel's call 2026-08-30; a rotation edits BOTH app/mailmesh/secrets.yaml and
+#      this container's file.
+#   ⭐ 2. TWO UNITS, TIED (units-tie.nix — one definition, proven in tests/obsidianai-unit-tie.nix
+#      by killing each half). The pod's entrypoint promised "if either dies, both restart, worker
+#      after api"; the API's startup sweep is the only thing that requeues a job the worker died
+#      inside, so that promise is load-bearing. One slice caps both at the pod's mem_limit (4 GiB —
+#      the claude CLI is a node process chewing large prompts).
+#   ⭐ 3. THE STATE BIND KEEPS THE POD'S INNER PATH. /var/lib/obsidianai (1.1 GB measured
+#      2026-08-30: the SQLite queue + FTS5 index, audio, attachments, the vault clones) is bound
+#      at /data — the path the code defaults to, the DB stores, and the `_player`/`_infra`/
+#      `_config` symlinks point at ABSOLUTELY — and uid 1000 inside == uid 1000 outside (the
+#      tmpfiles line in services.nix), so the migration is chown-free and a rollback to the pod
+#      generation reads what this wrote. Host-side readers (recording-stats, hoststats) read the
+#      HOST path and never notice.
+#   ⭐ 4. ~/.claude IS CARRIED, not dropped. Unlike claude's (1.5 MB of leftovers), obsidianai's
+#      docker volume held 27 MB of --resume sessions for the OPEN rooms; obsidianai-claude-state-
+#      migrate below copies it into the container tree once (Daniel: "carry over; discard if the
+#      copy misbehaves — nothing critical in it").
+#   ⭐ 5. THE TWO GUARD SCRIPTS ARE STORE PROGRAMS. safe-curl (the SSRF guard) and todoist were
+#      root-owned 0755 files the `claude` user could run but not modify; app.nix's `tools` puts
+#      them on the worker's PATH from the read-only store — the same boundary, stronger.
+#
+# Lane-1 mold notes (the rules; [[nspawn-first-container]] holds the measurements):
+#   * veth 172.31.250.0/24 — allocated DOWNWARD from the top of ADR-0063's 172.16/12 (dndlog
+#     .255, vault .254, claudeusage .253, vaultwarden .252, claude .251); the shared NAT
+#     masquerades it out the uplink for the NetBird control plane, the relays, the Anthropic API,
+#     Todoist, Google and the agent's allow-listed web fetches.
+#   * container name == peer name: `obsidianai` is 10 characters, so no split.
+#   * an ORDINARY live-switch landing — still read `switch-to-configuration dry-activate`'s
+#     would-restart list before merging; dhcpcd or udevd there means stop and redesign.
+#   * kernel-mode WireGuard inside the container netns: enableTun + the src_valid_mark sysctl.
+#   * nixpkgs.pkgs = host pkgs — mandatory (the nested-eval RAM tax); per-container stateVersion.
+#   * no mesh DNS for the public names: the three the pod pinned via extra_hosts are
+#     networking.hosts here — matrix, gitlab, and ntfy (one of [[service-shape-migrate-ntfy]]'s
+#     five sites; it moved here, it did not disappear). TLS still verifies the names.
+#   * the other mesh peers the pod addressed by IP (whisper, claude-usage, tts) stay by IP —
+#     S2S, no DNS record, stable via each target's identity; re-resolve only on a re-enrolment.
+#   * hand-run commands inside: `systemd-run -M obsidianai --collect …` with ABSOLUTE paths, or the
+#     failed transient unit pages hosts_msa2 ([[health-publisher-transient-units]]).
+{ config, lib, pkgs, sops-nix, ... }:
+let
+  app = import ./app.nix { inherit pkgs; };
+  tie = import ./units-tie.nix;
+  # From the unstable overlay in flake.nix (ADR-0019); a bun-compiled binary nixpkgs wraps with
+  # DISABLE_AUTOUPDATER=1 and its runtime PATH — no node, no npm. Moves on every press.
+  claudeCode = pkgs.claude-code;
+
+  # The vault profiles — the single source of truth both units read; a store path, so an edit
+  # is a new path and a unit restart (the pod mounted the same file read-only).
+  vaultProfiles = ./config/vault-profiles.yaml;
+
+  # Mesh addresses held by VALUE (compose.yaml carried the same, retired): S2S consumers with no
+  # DNS record. Stable via each target's persisted identity — re-resolve only after that service
+  # re-enrols (`getent hosts <peer>` from an admin workstation).
+  whisperUrl = "http://100.94.144.18:8000";       # scar_whisper — voice transcription
+  claudeUsageUrl = "http://100.94.234.125:8080";  # scar_claude_usage — the usage gate + !usage
+  ttsUrl = "http://100.94.23.126:8000";           # scar_tts — the spoken morning briefing
+
+  # Environment both units share, 1:1 with the pod's compose `environment:` block.
+  commonEnv = {
+    HOME = "/home/claude";
+    LANG = "C.UTF-8";
+    LC_ALL = "C.UTF-8";
+    PYTHONDONTWRITEBYTECODE = "1";
+    # Python block-buffers stdout when it is a pipe — under the journal that meant log lines
+    # arriving late or lost on a kill; line-by-line is what a reader of `journalctl -M` needs.
+    PYTHONUNBUFFERED = "1";
+    VAULT_PROFILES_PATH = "${vaultProfiles}";
+    QUARTZ_BASE_URL = "https://vault.manamesh.org";
+    CLAUDE_USAGE_URL = claudeUsageUrl;
+  };
+in
+{
+  containers.obsidianai = {
+    autoStart = true;
+    privateNetwork = true;
+    hostAddress = "172.31.250.1";
+    localAddress = "172.31.250.2";
+    enableTun = true; # /dev/net/tun + CAP_NET_ADMIN for the in-container netbird client
+
+    bindMounts = {
+      # The agent's state, on msa2's NVMe hot tier — the pod's `/var/lib/obsidianai:/data` line
+      # verbatim: the SQLite job queue + FTS5 index, audio/attachments, the vault clones and the
+      # recording-scan state. The ONLY writable mount. uid 1000 on both sides (see the header).
+      "/data" = { hostPath = "/var/lib/obsidianai"; isReadOnly = false; };
+      # The container's own age identity (obsidianai-age-seed below). A long-lived KEY, not a
+      # rotating secret — which is why a file bind is right here and wrong for the secrets.
+      "/var/lib/sops-age" = { hostPath = "/var/lib/obsidianai-age"; isReadOnly = true; };
+    };
+
+    # netbird enrollment/connect happens after start (the units don't wait on it), but first boot
+    # of the inner system is more than the 1-min nspawn default.
+    timeoutStartSec = "3min";
+
+    config = { config, lib, ... }: {
+      imports = [ sops-nix.nixosModules.sops ];
+
+      # Host pkgs, not a fresh nixpkgs eval (measured elsewhere: ~700 MB eval RAM per naive
+      # container). Captured from the OUTER module scope on purpose.
+      nixpkgs.pkgs = pkgs;
+      # Matches the other five containers and the host (modules/base.nix): this container
+      # inherits the pod's netbird identity and state, written in the 25.11 era. Never change
+      # it after first boot.
+      system.stateVersion = "25.11";
+
+      # The peer name — the netbird client reports the system hostname, so the peer, its mesh
+      # IP, its six group memberships and the Gatus row all keep the address they had.
+      networking.hostName = "obsidianai";
+
+      # nspawn copies the HOST's resolv.conf in — garbage inside a privateNetwork netns
+      # (nixpkgs #162686). resolved inside solves that AND is what netbird's DNS integration
+      # wants.
+      networking.useHostResolvConf = lib.mkForce false;
+      services.resolved.enable = true;
+
+      # The three public names the pod pinned via extra_hosts (no mesh DNS for them — ADR-0025):
+      # matrix + gitlab (the bot's two server-side reaches, ADR-0030) and ntfy (the recording
+      # scanner's poke subscription, [[recording-pipeline-pokes]]). TLS still verifies the names
+      # against the *.manamesh.org wildcard. IPs stable via the targets' persisted identities.
+      networking.hosts = {
+        "100.94.188.76" = [ "matrix.manamesh.org" ];
+        "100.94.197.53" = [ "gitlab.manamesh.org" ];
+        "100.94.40.26" = [ "ntfy.manamesh.org" ];
+      };
+
+      # Kernel WG fwmark routing — netns-scoped, mirrors the sidecar's compose sysctl.
+      boot.kernel.sysctl."net.ipv4.conf.all.src_valid_mark" = 1;
+
+      # The pod's mesh identity, now a unit. State dir pinned explicitly so the seed unit on the
+      # host and this module can never drift apart on the path. No setup key: the identity is
+      # SEEDED from the pod's volume once (obsidianai-nb-migrate below) — which is why
+      # sops.secrets."obsidianai_nb_setup_key" retired with the pod.
+      services.netbird.clients.obsidianai = {
+        port = 51820;
+        interface = "wt0";
+        dir.baseName = "netbird-obsidianai";
+      };
+
+      # uid 1000 — the host dir's owner (hosts/msa2/services.nix tmpfiles) and the Dockerfile's
+      # `adduser -D -u 1000 claude`. A bind mount carries the NUMBER, so this must never move
+      # without the tmpfiles line (the vaultwarden lesson). A real home: the CLI writes
+      # ~/.claude (--resume sessions) on every job; the seed below fills it from the pod's volume.
+      users.groups.claude.gid = 1000;
+      users.users.claude = {
+        isNormalUser = true;
+        uid = 1000;
+        group = "claude";
+        home = "/home/claude";
+        description = "obsidianai (the api, the worker, and every claude the worker spawns)";
+      };
+
+      # The CLI and the two guard scripts on the container's PATH as well as the units':
+      # `machinectl shell claude@obsidianai` + `claude --version` is the one-line drift check.
+      environment.systemPackages = [ claudeCode app.tools ];
+      # git for the hand-run probes, and LFS filters system-wide: writable vaults keep LFS
+      # (obsidianbuddy attachments); git_ops also runs `git lfs install --local` per clone.
+      programs.git = { enable = true; lfs.enable = true; };
+
+      # ⭐ sops INSIDE the container, with the container's own age identity. The rendered
+      # template never exists on msa2. restartUnits is sops-nix's own content-change trigger, so
+      # a re-minted token restarts both units with no watcher of our own. Eight keys, three
+      # provenances — see the header.
+      sops = {
+        age.keyFile = "/var/lib/sops-age/keys.txt";
+        defaultSopsFile = ./secrets-container.yaml;
+        secrets = {
+          obsidianai_matrix_access_token = { }; # the bot's static Matrix login (minted, never password)
+          claude_code_oauth_token = { };        # the agent credential — SHARED with app/claude (its own copy)
+          obsidianai_gitlab_token = { };        # vault clone/pull/push — the dedicated obsidianai-bot
+          obsidianai_infra_read_token = { };    # read-only manamesh/manamesh mirror (ADR-0034)
+          obsidianai_todoist_token = { };       # the todoist wrapper (daily vault)
+          mailmesh_google_client_id = { };      # the Google OAuth client (ALSO kestra's — twice-encrypted)
+          mailmesh_google_client_secret = { };  # ditto
+          mailmesh_digest_refresh_token = { };  # gmail.readonly, the email_digest handler — obsidianai-only
+        };
+        templates."obsidianai-app.env" = {
+          # Names and optionality as the pod's compose declared them: the Matrix token, the OAuth
+          # token and the write token are required by the code (pydantic refuses to start without
+          # the first); the infra/todoist/mailmesh values are OPTIONAL by contract — a missing one
+          # degrades a job, never the service — which is why the count of rendered lines, not the
+          # unit's start, is their proof (the task's Log).
+          content = ''
+            MATRIX_ACCESS_TOKEN=${config.sops.placeholder.obsidianai_matrix_access_token}
+            CLAUDE_CODE_OAUTH_TOKEN=${config.sops.placeholder.claude_code_oauth_token}
+            OBSIDIANAI_GITLAB_TOKEN=${config.sops.placeholder.obsidianai_gitlab_token}
+            OBSIDIANAI_INFRA_GITLAB_TOKEN=${config.sops.placeholder.obsidianai_infra_read_token}
+            TODOIST_API_TOKEN=${config.sops.placeholder.obsidianai_todoist_token}
+            MAILMESH_CLIENT_ID_B64=${config.sops.placeholder.mailmesh_google_client_id}
+            MAILMESH_CLIENT_SECRET_B64=${config.sops.placeholder.mailmesh_google_client_secret}
+            MAILMESH_DIGEST_REFRESH_TOKEN_B64=${config.sops.placeholder.mailmesh_digest_refresh_token}
+          '';
+          restartUnits = [ "obsidianai-api.service" "obsidianai-worker.service" ];
+        };
+      };
+
+      # ⭐ One slice = the pod's `mem_limit: 4g`, over both units and every claude subprocess.
+      systemd.slices.obsidianai = {
+        description = "obsidianai — the api, the worker and the claude CLIs it spawns (the pod's 4 GiB)";
+        sliceConfig.MemoryMax = "4G";
+      };
+
+      # The pod's backend half, 1:1 with the entrypoint's `cd /app && python main.py`: FastAPI on
+      # :8100 (the worker's loopback AND Gatus's mesh probe) + the Matrix bot + the FTS indexer
+      # (which clones with git). Its startup sweep requeues stale 'processing' jobs — the reason
+      # the tie below exists.
+      systemd.services.obsidianai-api = tie.api // {
+        description = "obsidianai-api — FastAPI backend + Matrix bot (:8100, mesh probe + worker loopback)";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network-online.target" ];
+        wants = tie.api.wants ++ [ "network-online.target" ];
+        path = [ pkgs.git pkgs.git-lfs ];
+        environment = commonEnv // {
+          MATRIX_HOMESERVER = "https://matrix.manamesh.org";
+          MATRIX_USER_ID = "@obsidianai:matrix.manamesh.org";
+          MATRIX_OWNER_ID = "@daniel:matrix.manamesh.org"; # invited to the bot's rooms at PL 100
+        };
+        serviceConfig = {
+          User = "claude";
+          Group = "claude";
+          Slice = "obsidianai.slice";
+          WorkingDirectory = "${app.appRoot}";
+          # The eight secrets, decrypted in-container. A plain path — the whole reason the
+          # systemd-credential route was rejected (EnvironmentFile cannot read one).
+          EnvironmentFile = config.sops.templates."obsidianai-app.env".path;
+          ExecStart = "${app.pyEnv}/bin/python ${app.appRoot}/main.py";
+          Restart = "always";
+          RestartSec = "5s";
+        };
+      };
+
+      # The pod's worker half, 1:1 with `cd /app/worker && PYTHONPATH=/app/worker:/app python
+      # main.py`: the two serial lanes (ADR-0055) that run the CLI over the vault clones, commit
+      # and push, transcribe voice via whisper, and speak the briefing via tts. The CLI is named
+      # by CLAUDE_CODE_PATH (worker/config.py) and its Bash tool finds git, safe-curl, todoist and
+      # friends on THIS unit's PATH (the runner passes PATH through — worker/claude/runner.py).
+      systemd.services.obsidianai-worker = tie.worker // {
+        description = "obsidianai-worker — the two serial job lanes driving the claude CLI over the vaults";
+        wantedBy = [ "multi-user.target" ];
+        path = [
+          claudeCode app.tools
+          pkgs.git pkgs.git-lfs # vault clone/pull/push, LFS for the writable vaults
+          pkgs.ffmpeg           # voice messages: ogg -> wav for whisper (handlers/transcribe.py)
+          pkgs.curl             # safe-curl execs `curl`
+          pkgs.bash pkgs.ripgrep pkgs.coreutils pkgs.gnugrep # the CLI's Bash tool: cat/ls/grep/rg/mkdir/mv/cp
+        ];
+        environment = commonEnv // {
+          PYTHONPATH = "${app.appRoot}/worker:${app.appRoot}";
+          CLAUDE_CODE_PATH = "${claudeCode}/bin/claude";
+          BEE1_API_URL = "http://localhost:8100/api"; # the backend, in-netns loopback; /api = the router prefix
+          WHISPER_URL = whisperUrl;
+          TTS_URL = ttsUrl;
+          WHISPER_REQUEST_TIMEOUT = "86400"; # long sessions; the live pipeline's value
+        };
+        serviceConfig = {
+          User = "claude";
+          Group = "claude";
+          Slice = "obsidianai.slice";
+          WorkingDirectory = "${app.appRoot}/worker";
+          EnvironmentFile = config.sops.templates."obsidianai-app.env".path;
+          # The entrypoint's "Waiting for backend health" loop, verbatim in spirit: After= only
+          # orders the unit dispatch and a Type=simple api is active the instant it forks
+          # (measured in tests/obsidianai-unit-tie.nix), so the worker waits up to 30 s for
+          # /api/health before polling — and starts anyway after that, as the entrypoint did.
+          ExecStartPre = pkgs.writeShellScript "obsidianai-worker-wait-api" ''
+            for _ in $(${pkgs.coreutils}/bin/seq 1 30); do
+              ${pkgs.curl}/bin/curl -fsS -o /dev/null http://localhost:8100/api/health && exit 0
+              ${pkgs.coreutils}/bin/sleep 1
+            done
+            echo "backend not ready after 30 s — starting the worker anyway (the entrypoint's behaviour)"
+          '';
+          ExecStart = "${app.pyEnv}/bin/python ${app.appRoot}/worker/main.py";
+          Restart = "always";
+          RestartSec = "5s";
+        };
+      };
+
+      # ⭐ wt0 ONLY. The mesh ACL is the real boundary (ADR-0004/0013) and MANAMESH-VETH on the
+      # host already denies the cable to container-land; this keeps the container's own firewall
+      # from ever answering :8100 on eth0 even if that host rule were gone.
+      networking.firewall.interfaces.wt0.allowedTCPPorts = [ 8100 ];
+    };
+  };
+
+  # This service's whole claim on the shared egress unit — see hosts/msa2/container-nat.nix.
+  manamesh.containerNat.members = [{ name = "obsidianai"; subnet = "172.31.250.0/24"; }];
+
+  # The container's age identity, staged from msa2's sops into the tree the container
+  # bind-mounts. IDEMPOTENT and permanent rather than a one-shot shim: if this key is ever lost
+  # the container cannot decrypt and the units will not start, so it self-heals on every boot
+  # instead of needing a human to remember a procedure. A copy of a LONG-LIVED KEY, not of a
+  # rotating secret. Home of record: secrets/hosts/msa2-obsidianai-ctr.yaml; it decrypts exactly
+  # ONE file (app/obsidianai/secrets-container.yaml), so its blast radius is that file alone.
+  sops.secrets."obsidianai_ctr_age_key" = {
+    sopsFile = ../../secrets/hosts/msa2-obsidianai-ctr.yaml;
+    key = "age_key";
+    mode = "0400";
+  };
+  systemd.services.obsidianai-age-seed = {
+    description = "Stage obsidianai's container age identity (sops -> container tree)";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "container@obsidianai.service" ];
+    serviceConfig.Type = "oneshot";
+    serviceConfig.RemainAfterExit = true;
+    script = ''
+      set -euo pipefail
+      install -d -m 0700 -o root -g root /var/lib/obsidianai-age
+      install -m 0400 -o root -g root \
+        ${config.sops.secrets."obsidianai_ctr_age_key".path} \
+        /var/lib/obsidianai-age/keys.txt.new
+      mv -f /var/lib/obsidianai-age/keys.txt.new /var/lib/obsidianai-age/keys.txt
+    '';
+  };
+
+  # ONE-TIME migration shims (the dndlog/vault/claude-usage/vaultwarden/claude procedure) — seed
+  # the container tree from the pod's two docker volumes before the container's first start.
+  # Both conditions must hold for each: the container has no copy yet, and the pod's volume still
+  # exists. Removed in the task's close-out MR once the receipts are in the journal; the volumes
+  # themselves are deleted only after `cmp` + a full container restart at the same IP (the
+  # credential-move rule — Daniel's call at the time).
+  #
+  # The netbird identity: the peer's WG key + config.json. Its mesh IP is held by VALUE in
+  # control/watchpi/gatus/config.yaml, and six groups in netbird/groups.tf hold the peer by NAME
+  # (srv_acc_matrix/claude_usage/gitlab/tts/ntfy + the auto_groups-seeded srv_acc_whisper) — a
+  # fresh enrolment would be a different peer under the same name.
+  systemd.services.obsidianai-nb-migrate = {
+    description = "one-time: seed obsidianai container netbird identity from the docker pod volume";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "container@obsidianai.service" ];
+    unitConfig.ConditionPathExists = [
+      "!/var/lib/nixos-containers/obsidianai/var/lib/netbird-obsidianai/config.json"
+      "/var/lib/docker/volumes/manamesh-obsidianai_nb-state/_data/default.json"
+    ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      install -D -m 0600 \
+        /var/lib/docker/volumes/manamesh-obsidianai_nb-state/_data/default.json \
+        /var/lib/nixos-containers/obsidianai/var/lib/netbird-obsidianai/config.json
+      echo "seeded netbird identity from manamesh-obsidianai_nb-state"
+    '';
+  };
+  # ~/.claude: the CLI's --resume sessions for the OPEN rooms (27 MB, uid 1000 measured
+  # 2026-08-30), carried so no conversation forgets where it was. The home is pre-owned 1000:1000
+  # so the container's user activation finds it already right.
+  systemd.services.obsidianai-claude-state-migrate = {
+    description = "one-time: seed obsidianai container ~/.claude (resume sessions) from the docker pod volume";
+    wantedBy = [ "multi-user.target" ];
+    before = [ "container@obsidianai.service" ];
+    unitConfig.ConditionPathExists = [
+      "!/var/lib/nixos-containers/obsidianai/home/claude/.claude"
+      "/var/lib/docker/volumes/manamesh-obsidianai_claude-state/_data"
+    ];
+    serviceConfig.Type = "oneshot";
+    script = ''
+      set -euo pipefail
+      install -d -m 0700 -o 1000 -g 1000 /var/lib/nixos-containers/obsidianai/home/claude
+      cp -a /var/lib/docker/volumes/manamesh-obsidianai_claude-state/_data \
+        /var/lib/nixos-containers/obsidianai/home/claude/.claude
+      chown -R 1000:1000 /var/lib/nixos-containers/obsidianai/home/claude/.claude
+      n=$(find /var/lib/nixos-containers/obsidianai/home/claude/.claude -type f | wc -l)
+      echo "seeded ~/.claude ($n files) from manamesh-obsidianai_claude-state"
+    '';
+  };
+}

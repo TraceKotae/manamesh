@@ -61,25 +61,36 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 
 | Thing | Where |
 |---|---|
-| Pod | `app/obsidianai/compose.yaml` — sidecar + one app container (FastAPI `:8100` — the worker's loopback AND Gatus's mesh probe — + the worker's two serial lanes (ADR-0055), entrypoint `wait -n`), `network_mode: service:sidecar`; inbound = the `:8100` probe grant only (`srv_acc_monitor_obsidianai_tcp`). msa2. |
-| Host wiring | `hosts/msa2/services.nix` (`manamesh.pods.obsidianai`, the `obsidianai-pod.env` sops template, `DOCKER_CONFIG`, `/var/lib/obsidianai` tmpfiles uid 1000). |
+| Container | `app/obsidianai/container.nix` — an nspawn NixOS container (ADR-0080, since 2026-08-30): `obsidianai-api` (FastAPI `:8100` — the worker's loopback AND Gatus's mesh probe) + `obsidianai-worker` (the two serial lanes, ADR-0055) tied by `units-tie.nix`, the NetBird client inside, resolved; inbound = the `:8100` probe grant only (`srv_acc_monitor_obsidianai_tcp`), on `wt0` only. msa2. |
+| Host wiring | `hosts/msa2/configuration.nix` imports the container; `hosts/msa2/services.nix` keeps the `/var/lib/obsidianai` tmpfiles line (uid 1000, bound as `/data`). The seed units (age identity, netbird identity, `~/.claude`) live in `container.nix`. |
 | Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, `infra`→**manamesh-vault** (writable notes; + manamesh/manamesh ro at `_config/`, ADR-0034). |
 | Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |
-| Mesh | `scar_obsidianai` (identity) + `srv_acc_matrix` (→matrix:443) + `srv_acc_whisper` (→whisper:8000), seeded by the one-off setup key; **`srv_acc_gitlab`** (→gitlab:443) is a **post-enrollment `.peers` append** in `netbird/groups.tf` (peers-managed group — the key can't seed it). |
-| State | `/var/lib/obsidianai` (msa2 NVMe, uid 1000): SQLite job queue, FTS5 index, audio/attachments, the vault clones under `vaults/<id>/`. Backup-exempt (vaults live in git). |
+| Mesh | `scar_obsidianai` (identity) + `srv_acc_matrix` (→matrix:443) + `srv_acc_whisper` (→whisper:8000), seeded by the pod-era one-off setup key — the identity was CARRIED into the container (never re-enrolled), so those memberships survive; **`srv_acc_gitlab`** (→gitlab:443), `srv_acc_claude_usage`, `srv_acc_tts`, `srv_acc_ntfy` are **`.peers` entries** in `netbird/groups.tf` holding the peer by NAME. |
+| State | `/var/lib/obsidianai` (msa2 NVMe, uid 1000 both sides of the bind, `/data` inside): SQLite job queue, FTS5 index, audio/attachments, the vault clones under `vaults/<id>/`. Backup-exempt (vaults live in git). `~/.claude` (resume sessions) and the netbird identity in the container tree `/var/lib/nixos-containers/obsidianai/`. |
 
-## Secrets (`app/obsidianai/secrets.yaml`, sops; rendered into `obsidianai-pod.env`)
+## Secrets (`app/obsidianai/secrets-container.yaml`, sops INSIDE the container; rendered as `/run/secrets/rendered/obsidianai-app.env` in the container, never on msa2)
+
+Edit with `docs/runbook-sops.md`'s procedure (the file's recipients are the container key +
+the admin set — NOT msa2; verify after every write). A re-encrypt restarts both units by
+itself (`restartUnits`). `sops set app/obsidianai/secrets-container.yaml '["<key>"]' '"<v>"'`.
 
 | Key | Use | Rotate |
 |---|---|---|
-| `obsidianai_nb_setup_key` | sidecar mesh enrollment | one-off; spent at first enrollment, sidecar reuses `nb-state` after. DR only: `manamesh-tofu taint`+apply on the Pi, refresh sops. |
 | `obsidianai_matrix_access_token` | the bot's Matrix login (static token) | re-mint via the **synapse admin "login as user"** API as `svc-admin` (see below), `sops set`. |
 | `obsidianai_gitlab_token` | git clone/pull/push the vaults | **dedicated `obsidianai-bot` group-9 token** (read+write_repository). `glab api --method POST groups/9/access_tokens/<id>/rotate`, `sops set`. |
 | `obsidianai_infra_read_token` | clone/pull the `manamesh/manamesh` config mirror for the read-only `_config`/`_infra` mounts (the infra + daily vaults, ADR-0034) | **project** access token on `manamesh/manamesh`, `read_repository` + Reporter (access_level 20) — the read sibling of `gitlab_mirror_token`. Re-mint per §Infra vault + read-only config mount, `sops set`. Expires ~2027-06. |
 | `obsidianai_todoist_token` | the `todoist` CLI (daily vault) | Todoist UI → `sops set`. |
-| `claude_code_oauth_token` | the agent credential — **SHARED**, declared from `app/claude/secrets.yaml`, NOT duplicated here | renew once for both AI pods (~2027-06). |
+| `claude_code_oauth_token` | the agent credential — **SHARED** with app/claude, which holds its OWN copy in `app/claude/secrets-container.yaml` | renew once (~2027-06), re-encrypt BOTH containers' files. |
+| `mailmesh_google_client_id`, `mailmesh_google_client_secret` | the Google OAuth client for the email digest (base64) | **also in `app/mailmesh/secrets.yaml` for kestra** — rotate in both files. |
+| `mailmesh_digest_refresh_token` | gmail.readonly for the `email_digest` handler (base64) | `app/mailmesh/README.md` §2 mints it; lives ONLY here since 2026-08-30. |
 
-**Mint/re-mint the matrix access token (no YubiKey — runs on msa2):**
+No setup key: the mesh identity lives in the container tree. If it is ever lost, the
+fallback is a fresh enrolment (taint `netbird_setup_key.obsidianai` in `netbird/setup-keys.tf`,
+apply, hand the container the new key once via `services.netbird.clients`), after which the
+NEW peer must be re-pinned by hand where the old one is held by value — `control/watchpi/gatus/config.yaml`
+— and tofu's six `data.netbird_peer.obsidianai` memberships re-applied.
+
+**Mint/re-mint the matrix access token** (the mint itself runs on msa2 with no YubiKey; writing it into the container envelope needs one):
 ```
 ssh root@msa2 'docker exec -i -e SVC_PASS="$(cat /run/secrets/matrix_svc_admin_password)" matrix-synapse python3 -' <<'PY'
 import json,os,urllib.request
@@ -94,7 +105,7 @@ tok=r("POST","/_matrix/client/v3/login",b={"type":"m.login.password","identifier
 print(r("POST","/_synapse/admin/v1/users/"+mx+"/login",tok,{})["access_token"])
 PY
 ```
-Capture stdout → `nix develop -c sops set app/obsidianai/secrets.yaml '["obsidianai_matrix_access_token"]' '"<token>"'`. (Each re-mint leaves an orphan device; prune with the admin `delete_devices` API when they pile up.)
+Capture stdout → `nix develop -c sops set app/obsidianai/secrets-container.yaml '["obsidianai_matrix_access_token"]' '"<token>"'` (the container envelope; the YubiKey opens it). (Each re-mint leaves an orphan device; prune with the admin `delete_devices` API when they pile up.)
 
 ## Infra vault + read-only config mount (ADR-0034)
 
@@ -111,51 +122,59 @@ RB
 TOKEN=$(curl -s --header "PRIVATE-TOKEN: $PAT" \
   --data "name=obsidianai-infra-ro&scopes[]=read_repository&access_level=20&expires_at=2027-06-01" \
   "https://gitlab.manamesh.org/api/v4/projects/manamesh%2Fmanamesh/access_tokens" | jq -r .token)
-nix develop -c sops set app/obsidianai/secrets.yaml '["obsidianai_infra_read_token"]' "\"$TOKEN\""
+nix develop -c sops set app/obsidianai/secrets-container.yaml '["obsidianai_infra_read_token"]' "\"$TOKEN\""
 ssh root@msa2 'docker exec -i gitlab gitlab-rails runner -' <<'RB'
 User.find_by(username:"root").personal_access_tokens.find_by(name:"infra-ro-mint")&.revoke!
 RB
 ```
 
-**Verify after deploy** (the profile flip wipes + re-clones `/data/vaults/infra/work`):
-- `ssh root@msa2 'docker logs obsidianai'` | `grep -E 'infra|read-only mount|rooms=\[None'` — the manamesh-vault clone + the `_config` mount set up, `#obsidianai-infra` provisioned, no `None` room IDs.
-- `ssh root@msa2 'docker exec obsidianai sh -lc "ls -d /data/vaults/infra/work/vault /data/vaults/infra/work/_config && ! find /data/vaults/infra/ro/manamesh-config -path \"*/.git\" -prune -o \( -name \"*secrets.yaml\" -o -name .sops.yaml \) -print | grep . && grep -qx /_config /data/vaults/infra/work/.git/info/exclude"'` — the notes `vault/` + the `_config` mount present, **no secret files** in the config mount, `_config` git-excluded.
+**Verify after deploy** (the profile flip wipes + re-clones `/data/vaults/infra/work`; `/data` is the host's `/var/lib/obsidianai`, so every file probe runs host-side):
+- `ssh root@msa2 'journalctl -M obsidianai -u obsidianai-api -u obsidianai-worker -b'` | `grep -E 'infra|read-only mount|rooms=\[None'` — the manamesh-vault clone + the `_config` mount set up, `#obsidianai-infra` provisioned, no `None` room IDs.
+- `ssh root@msa2 'D=/var/lib/obsidianai; ls -d $D/vaults/infra/work/vault $D/vaults/infra/work/_config && ! find $D/vaults/infra/ro/manamesh-config -path "*/.git" -prune -o \( -name "*secrets.yaml" -o -name .sops.yaml \) -print | grep . && grep -qx /_config $D/vaults/infra/work/.git/info/exclude'` — the notes `vault/` + the `_config` mount present, **no secret files** in the config mount, `_config` git-excluded.
 - In `#obsidianai-infra`: ask "how is the backup system structured?" → cited from `_config/docs/runbook-backups.md` + `_config/hosts/kopia/`; ask it to jot a note → it writes under `vault/` and publishes to `vault.manamesh.org/infra`.
 
 ### Read-only config mount in the daily vault
 
 `daily` also mounts the **same** secret-free config view read-only at `_infra/` (a `read_only_mounts` entry on the daily profile), so the daily assistant can **proactively cross-reference** how the estate is configured while working on notes. It reuses `obsidianai_infra_read_token` (no new secret), `ensure_vault` clones/refreshes it with the same sparse-exclusion + scrub, and the worker adds `_infra` to the daily clone's `.git/info/exclude` so the config tree is **never committed, pushed, or Quartz-published** (daily stays a normal writable + published vault for the user's own notes; the backend FTS indexer clones `index_path` separately so it isn't indexed either).
 
-**Verify after deploy:**
-- `ssh root@msa2 'docker exec obsidianai sh -lc "ls -ld /data/vaults/daily/work/_infra && ! find /data/vaults/daily/ro/manamesh-config -path \"*/.git\" -prune -o \( -name \"*secrets.yaml\" -o -name .sops.yaml \) -print | grep . && ! test -e /data/vaults/daily/ro/manamesh-config/secrets"'` — `_infra` symlink present, **no secret files** in the mount.
-- `ssh root@msa2 'docker exec obsidianai sh -lc "grep -qx /_infra /data/vaults/daily/work/.git/info/exclude && echo git-excluded"'` — the symlink is excluded from the daily repo (never committed/pushed/published).
+**Verify after deploy** (host-side, over `/var/lib/obsidianai` — the container's `/data`):
+- `ssh root@msa2 'D=/var/lib/obsidianai; ls -ld $D/vaults/daily/work/_infra && ! find $D/vaults/daily/ro/manamesh-config -path "*/.git" -prune -o \( -name "*secrets.yaml" -o -name .sops.yaml \) -print | grep . && ! test -e $D/vaults/daily/ro/manamesh-config/secrets'` — `_infra` symlink present, **no secret files** in the mount.
+- `ssh root@msa2 'grep -qx /_infra /var/lib/obsidianai/vaults/daily/work/.git/info/exclude && echo git-excluded'` — the symlink is excluded from the daily repo (never committed/pushed/published).
 - In `#obsidianai-daily`, ask something that touches infra (e.g. "how is my backup system set up?") → it cross-references `_infra/…` and cites it; it never edits `_infra/`.
 
-## Image cadence (two-PR, ADR-0025)
+## Versions (no image, no cadence)
 
-Pipeline-built (GitLab CI: pytest gate → rootless BuildKit → `registry.manamesh.org/manamesh/manamesh/obsidianai:<short-sha>`). Renovate can't reach the mesh registry, so the digest is **pinned by hand**:
-1. Merge the code change → the mirror builds `obsidianai:<sha>`.
-2. Get the digest: `glab api projects/manamesh%2Fmanamesh/registry/repositories/8/tags/<sha>` → `.digest`.
-3. Re-pin `app/obsidianai/compose.yaml` `image:` → merge → msa2 redeploys.
+Since 2026-08-30 nothing is pinned by hand: the Python env is nixpkgs' at the flake pin and
+the `claude` CLI is unstable's `claude-code` (ADR-0019) — both move with `nix flake update`
+on every press (`update-guide.md`). A code change under `src/` merges and lands like any
+host change (the forge gate runs the hermetic suite against the env the box runs —
+`obsidianai-tests`). Drift check inside: `machinectl shell claude@obsidianai` →
+`claude --version`.
 
 ## Ops
 
-- **Logs:** `ssh root@msa2 'docker logs obsidianai'`. Healthy startup: `Indexed N notes for vault daily/dnd`, `Bootstrapped profile …`, `Initial sync complete, now listening`.
+- **Logs:** `ssh root@msa2 'journalctl -M obsidianai -u obsidianai-api -u obsidianai-worker -b'`
+  (`-b` — a reused unit name would otherwise show an older boot's tidy tail). Healthy startup:
+  `Indexed N notes for vault daily/dnd`, `Bootstrapped profile …`, `Initial sync complete, now
+  listening`, and the worker's `Worker started, polling …`.
 - **Off-host monitor (since 2026-07-22):** Gatus on the Pi probes `http://100.94.253.88:8100/api/health` every 2m (`services/obsidianai`; grant `srv_acc_monitor_obsidianai_tcp`) and asserts `status == ok` **and `worker_online == true`** — a dead/wedged agentic worker (jobs queueing silently) pages within ~10 min, not on the next unanswered Matrix message.
-- **Restart (re-index, recover stale clones):** `ssh root@msa2 systemctl restart manamesh-pod-obsidianai.service`.
+- **Restart (re-index, recover stale clones):** `ssh root@msa2 systemctl restart container@obsidianai.service`
+  (the whole container — the pod-era `down && up`), or inside it `systemctl -M obsidianai restart obsidianai-api`
+  (the tie restarts the worker with it). A one-off command inside is `systemd-run -M obsidianai --collect -p User=claude <absolute path> …`
+  — never a bare `systemctl -M … start` of an ad-hoc unit ([[health-publisher-transient-units]]).
 - **Enqueue poke ([[recording-pipeline-pokes]]):** `ssh root@msa2 cat /var/lib/obsidianai/recording-scan/poke.json`
   — `connected: true` with a fresh `updated` is the fast path alive; `last_poke` is the last
   message heard. Fire one by hand: `curl -d poke https://ntfy.manamesh.org/obsidianai-scan`
-  from a mesh peer → `docker logs obsidianai` shows `Recording scanner: poked — scanning
+  from a mesh peer → the worker's journal shows `Recording scanner: poked — scanning
   now` within a second. A GitLab test delivery does the same end to end: `glab api
   --hostname gitlab.manamesh.org -X POST projects/campaigns%2Fmeeting-minutes/hooks/<id>/test/push_events`.
   Down/stale/missed all surface as `recordings: …` notes on the hub's degraded list.
-- **VERIFY AFTER EVERY DEPLOY** (the deploy-loop lesson — rollback covers *activation* failures, not post-start breakage): check `docker logs` for room creation, the worker polling `/api/jobs/pending` (→ `204`, never `404`), git pushes landing as `ObsidianAI`-authored commits, and `grep -ciE 'error|traceback|glpat-|syt_'` → 0.
-- **Reach checks from the pod:** `docker exec obsidianai curl -sk -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/` (expect `302`); whisper `http://<whisper-ip>:8000/health` (`200`); matrix `https://matrix.manamesh.org/` (`404` is fine — a response).
+- **VERIFY AFTER EVERY DEPLOY** (the deploy-loop lesson — rollback covers *activation* failures, not post-start breakage): check the two units' journal for room creation, the worker polling `/api/jobs/pending` (→ `204`, never `404`), git pushes landing as `ObsidianAI`-authored commits, and `grep -ciE 'error|traceback|glpat-|syt_'` → 0. `systemctl -M obsidianai --failed` must be empty (msa2's health publisher reads it the same way).
+- **Reach checks from inside the container** (absolute paths, `--collect`): `ssh root@msa2 "systemd-run -M obsidianai --collect --wait -P /run/current-system/sw/bin/curl -sk -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/"` (expect `302`); whisper `http://<whisper-ip>:8000/health` (`200`); matrix `https://matrix.manamesh.org/` (`404` is fine — a response). `netbird status -d` the same way shows the peers (same-host peers show as Relayed since ADR-0068 #2 — expected).
 
 ## DR
 
-The vaults live in GitLab; `/var/lib/obsidianai` is reconstructible (re-clone + reindex on next start). A full rebuild needs: the setup key re-minted (one-off), the matrix token re-minted, the gitlab token present, the shared claude token. `@obsidianai` + its rooms self-heal on boot (the bootstrap resolves the stable aliases; rooms reused).
+The vaults live in GitLab; `/var/lib/obsidianai` is reconstructible (re-clone + reindex on next start). A full rebuild needs: the container's age identity (`secrets/hosts/msa2-obsidianai-ctr.yaml`, staged by `obsidianai-age-seed`), the netbird identity (or a fresh enrolment — §Secrets above), and the eight secrets in `secrets-container.yaml`. `@obsidianai` + its rooms self-heal on boot (the bootstrap resolves the stable aliases; rooms reused).
 
 ## Field lessons (2026-06-13 bring-up)
 
@@ -166,4 +185,4 @@ The vaults live in GitLab; `/var/lib/obsidianai` is reconstructible (re-clone + 
 
 ## Field lessons (2026-06-20)
 
-- **"Healthy" pod, silently deaf in the orchestrator rooms (text AND voice).** A broad restart brought the app up *before* its NetBird sidecar had finished peering. Orchestrator-room provisioning was a **one-shot best-effort call in `main.lifespan` that ran before any mesh connectivity** — the gitlab clone failed `after 1 ms`, and matrix `room_resolve`/`sync` returned unvalidatable responses (`'room_id' is a required property`, `SyncError`). So `ensure_orchestrator_rooms` left **every `profile.matrix_room_id == None`** for the container's whole life. The sync loop then retried and succeeded (`now listening`), the FastAPI healthcheck passed, and the pod read **`Up (healthy)`** — but `_profile_for()` matched nothing, so `_on_room_message*` hit the silent `return` on every orchestrator-room event (the audio handler never even reached `client.download`). Two voice messages into `#obsidianai-daily` went unanswered with zero error logs. **Fix:** provisioning moved into `sync_forever` **after the first successful sync** (proven reachability) and **retried until every profile resolves** (`MatrixBot._provision_orchestrator_rooms`); a not-yet-peered sidecar — or a matrix restart mid-backup-window — can no longer strand the bot. **Tell:** `docker logs obsidianai | grep -E 'rooms=\[None|room=None'` — `None` room IDs mean the bot is deaf in the orchestrator rooms no matter what "healthy" says. The startup race also staled the FTS index (same failed clone); since 2026-07-22 that sibling is fixed the same way — the clone+reindex waits on the bot's first successful sync (`main.index_vaults_after_first_sync`, bounded retries for gitlab itself still starting), so a pod (re)start no longer logs the two `clone_or_pull` tracebacks and the index refreshes every boot. Tell for the fix working: `Vault index refreshed for profile <id>` once per chat profile after `now listening`.
+- **"Healthy" pod, silently deaf in the orchestrator rooms (text AND voice).** A broad restart brought the app up *before* its NetBird sidecar had finished peering. Orchestrator-room provisioning was a **one-shot best-effort call in `main.lifespan` that ran before any mesh connectivity** — the gitlab clone failed `after 1 ms`, and matrix `room_resolve`/`sync` returned unvalidatable responses (`'room_id' is a required property`, `SyncError`). So `ensure_orchestrator_rooms` left **every `profile.matrix_room_id == None`** for the container's whole life. The sync loop then retried and succeeded (`now listening`), the FastAPI healthcheck passed, and the pod read **`Up (healthy)`** — but `_profile_for()` matched nothing, so `_on_room_message*` hit the silent `return` on every orchestrator-room event (the audio handler never even reached `client.download`). Two voice messages into `#obsidianai-daily` went unanswered with zero error logs. **Fix:** provisioning moved into `sync_forever` **after the first successful sync** (proven reachability) and **retried until every profile resolves** (`MatrixBot._provision_orchestrator_rooms`); a not-yet-peered sidecar — or a matrix restart mid-backup-window — can no longer strand the bot. **Tell:** the api unit's journal, `grep -E 'rooms=\[None|room=None'` — `None` room IDs mean the bot is deaf in the orchestrator rooms no matter what "healthy" says. The startup race also staled the FTS index (same failed clone); since 2026-07-22 that sibling is fixed the same way — the clone+reindex waits on the bot's first successful sync (`main.index_vaults_after_first_sync`, bounded retries for gitlab itself still starting), so a pod (re)start no longer logs the two `clone_or_pull` tracebacks and the index refreshes every boot. Tell for the fix working: `Vault index refreshed for profile <id>` once per chat profile after `now listening`.

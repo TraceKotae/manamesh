@@ -108,8 +108,13 @@ refresh tokens, and (cycle 3) the `campaigns/obsidianbuddy` Maintainer project t
 enqueue. They land **base64-encoded** in `app/mailmesh/secrets.yaml` as `mailmesh_google_client_id`,
 `mailmesh_google_client_secret`, `mailmesh_sort_refresh_token`, `mailmesh_digest_refresh_token`,
 `mailmesh_obsidianbuddy_token` (Kestra decodes `SECRET_*` natively; the obsidianai handler decodes its
-own — one storage convention, ADR-0046). Consumer wiring is PR-2/PR-4 territory
-(`hosts/msa2/services.nix` + the two compose files).
+own — one storage convention, ADR-0046). Consumer wiring: kestra's pod env in
+`hosts/msa2/services.nix`; obsidianai reads its three from **its own container envelope**
+(`app/obsidianai/secrets-container.yaml`, decrypted inside the lane-1 container, since
+2026-08-30) — ⚠ so `mailmesh_google_client_id` + `_secret` are encrypted TWICE for good
+(kestra here, obsidianai there): a rotation edits both files. `mailmesh_digest_refresh_token`
+lives ONLY in obsidianai's envelope now (its key here is a stale copy nothing reads — drop it at
+the next attended sops session).
 
 ## 4. Keeping it alive / killing it
 

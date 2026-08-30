@@ -30,8 +30,6 @@ include:
       - if: '$CI_PIPELINE_SOURCE == "push"'
   - local: app/craig/.gitlab-ci.yml
     rules: *push_only
-  - local: app/obsidianai/.gitlab-ci.yml
-    rules: *push_only
   - local: app/nextcloud/.gitlab-ci.yml
     rules: *push_only
   - local: app/exit/.gitlab-ci.yml

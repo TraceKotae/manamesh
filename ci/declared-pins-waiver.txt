@@ -27,7 +27,6 @@ app/matrix/compose.yaml
 app/minecraft/compose.yaml
 app/nextcloud/compose.yaml
 app/ntfy/compose.yaml
-app/obsidianai/compose.yaml
 app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
@@ -37,14 +36,12 @@ app/craig/exporter/Dockerfile
 app/dnd-worker/Dockerfile
 app/exit/Dockerfile
 app/nextcloud/Dockerfile
-app/obsidianai/Dockerfile
 app/quartz-builder/Dockerfile
 # per-service CI build lanes (registry-built images; retire with their migrations).
 app/craig/.gitlab-ci.yml
 app/dnd-worker/.gitlab-ci.yml
 app/exit/.gitlab-ci.yml
 app/nextcloud/.gitlab-ci.yml
-app/obsidianai/.gitlab-ci.yml
 app/quartz-builder/.gitlab-ci.yml
 sites/landing/.gitlab-ci.yml
 # kestra flow task images (containerImage: pins — neither compose nor nix; the class
