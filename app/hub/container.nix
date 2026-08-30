@@ -328,6 +328,16 @@ in
         };
       };
 
+      # ⭐ The demand dir must be writable FOR THE NGINX UNIT, not merely mounted writable:
+      # nixpkgs' nginx runs under ProtectSystem=strict, which presents the entire tree
+      # read-only to the service except its whitelisted paths — so the writable bind alone
+      # got `open() "/srv/demand/agenda.log" failed (30: Read-only file system)` at the
+      # cutover (measured 2026-08-30 20:08Z: ~35 min dark, the first failed lane-1 landing;
+      # the uid-60 ownership half was right and the mount half was right — the sandbox was
+      # the third half nobody asked). ReadWritePaths lines are additive in systemd, so this
+      # composes with whatever the module sets. checks.hub-invariants pins it.
+      systemd.services.nginx.serviceConfig.ReadWritePaths = [ "/srv/demand" ];
+
       # The mesh ACL is the real boundary (ADR-0004/0013); this is the inner firewall not
       # getting in the way of wt0 inbound — and ONLY wt0 (ADR-0080's cable rule).
       networking.firewall.interfaces.wt0.allowedTCPPorts = [ 80 443 ];

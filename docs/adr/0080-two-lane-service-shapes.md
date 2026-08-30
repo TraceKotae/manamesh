@@ -379,6 +379,15 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     poke` on a fresh box) can hand nginx a file it fails to open at start. Ask of every
     migration: *which of this pod's mounts does the service WRITE, and what uid does the
     replacement write as?* — the read-side measurement rule above is only half the question.
+    **And the third half, measured the hard way at this cutover (2026-08-30, ~35 min dark —
+    the arc's first failed landing): the write path must also be whitelisted in the INNER
+    UNIT's sandbox.** nixpkgs units ship `ProtectSystem=strict`, which presents the whole
+    tree read-only to exactly the service the bind exists for — ownership right, mount
+    right, and nginx still red-looped on `open() … (30: Read-only file system)`. The fix is
+    one additive `serviceConfig.ReadWritePaths` line, the invariant now pins it, and the
+    question generalises: *a NixOS module's service is sandboxed by default where a vendor
+    image's process was not — every path the pod's process touched needs an answer from the
+    unit's sandbox, not just from the filesystem.*
   - **A dev harness that lifts config from the shape's old home moves with the shape.**
     `tools/preview.py` parsed the CSP out of `config/nginx.conf` precisely so preview could
     not drift from production; the migration deleted that file, so the lifter now reads

@@ -875,6 +875,8 @@
                 "a demand log is not pre-created nginx-owned — a root-side poke could hand nginx a file it cannot open"
               ++ lib.optional ((binds."/srv/demand".hostPath or "") != demandDir || (binds."/srv/demand".isReadOnly or true))
                 "the demand dir is not the container's ONE writable bind of ${demandDir}"
+              ++ lib.optional (!(builtins.elem "/srv/demand" (lib.toList (ctr.systemd.services.nginx.serviceConfig.ReadWritePaths or [ ]))))
+                "/srv/demand is not in the nginx unit's ReadWritePaths — ProtectSystem=strict presents it read-only to exactly the service the bind exists for (the 2026-08-30 cutover failure)"
               ++ lib.optional (!(bindOk "/srv/data/host" "/var/lib/hoststats"
                   && bindOk "/srv/data/omada" "/var/lib/omada-stats"
                   && bindOk "/srv/data/agenda" "/var/lib/agenda-stats"))
