@@ -42,10 +42,13 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # The pod-side half of this token is rendered into the hub pod's env in services.nix
-    # (the agenda-control lesson: a rendered secret that nothing passes through reaches
-    # nothing). Its own sops file by the separate-file precedent (.sops.yaml).
-    sops.secrets."update_control_token".sopsFile = ../../app/hub/secrets-update.yaml;
+    # The hub-side half of this token renders INSIDE the hub container as an nginx
+    # include line (app/hub/container.nix — its own envelope, its own age identity), so
+    # this host copy and that one are ENCRYPTED TWICE, FOR GOOD: a rotation edits both.
+    # Folded into app/hub/secrets.yaml at an attended sops session 2026-08-30 (the
+    # separate-file precedent's standing note in .sops.yaml — a new file needs only
+    # public keys; the fold needed the YubiKey and got one).
+    sops.secrets."update_control_token".sopsFile = ../../app/hub/secrets.yaml;
 
     # Mesh-side reachability is the NetBird policy; host-side the firewall opens the
     # port on wt0 ONLY (the games-control idiom).

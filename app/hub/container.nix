@@ -405,9 +405,12 @@ in
   # 100.94.76.1, so the A-record, the Gatus row and the seats on srv_acc_agendactl /
   # srv_acc_updatectl never moved. A full `systemctl restart container@hub` then brought
   # wt0 back at that address in ~5 s (one 5-second front-door tick, the games number).
-  # The identity's live home is /var/lib/nixos-containers/hub/var/lib/netbird-hub/config.json;
-  # the pod's `manamesh-hub_nb-state` docker volume still exists as a byte-identical
-  # duplicate — its deletion is Daniel's call (the credential-move rule: it may go now
-  # that the same-IP restart proof is in). If the identity is ever lost, the fallback is
-  # a fresh enrolment (README).
+  # The identity's live home is /var/lib/nixos-containers/hub/var/lib/netbird-hub/config.json.
+  # The pod's `manamesh-hub_nb-state` docker volume is GONE too (Daniel's call, 2026-08-30) —
+  # proven in the credential-move order every earlier container used: `cmp` IDENTICAL
+  # (2014 B) immediately before, no container mounting it, deleted 21:10:12 UTC, then a full
+  # `systemctl restart container@hub` brought wt0 back at the SAME 100.94.76.1 with the
+  # front door answering 200 one second after the restart returned, no fallback copy in
+  # existence and 0 failed inner units. If the identity is ever lost, the fallback is a
+  # fresh enrolment (README).
 }

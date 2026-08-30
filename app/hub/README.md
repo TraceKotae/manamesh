@@ -142,9 +142,9 @@ advance.
   **encrypted twice, for good**. `app/hub/secrets-container.yaml` (recipient: the
   container's own age identity, seeded by `hub-age-seed`) holds the copies nginx renders
   inside — `agenda_control_token` and `update_control_token`, each one `include`d config
-  line. The HOST-side copies stay because the daemons verify with them:
-  `agenda_control_token` in `app/hub/secrets.yaml` (read by `agenda-control.nix`) and
-  `update_control_token` in `app/hub/secrets-update.yaml` (read by `update-control.nix`) —
+  line. The HOST-side copies stay because the daemons verify with them: both live in
+  `app/hub/secrets.yaml` (read by `agenda-control.nix` and `update-control.nix`;
+  `secrets-update.yaml` was folded in at an attended sops session 2026-08-30) —
   a rotation edits the container envelope AND the host one. `hub_nb_setup_key` in
   secrets.yaml is the pod era's one-off enrollment key, spent (the identity was seeded);
   every token that could be replayed against a SaaS lives only on msa2.

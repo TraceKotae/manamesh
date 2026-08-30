@@ -278,13 +278,6 @@ creation_rules:
   - path_regex: app/.*/secrets\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
-  # The hub's update-button bearer ([[update-one-press]] MR 3): opens exactly one verb
-  # (POST /v1/press on msa2's update-control daemon). Both consumers are msa2-side (the
-  # daemon + the hub pod's env render). Its own file by the separate-file precedent
-  # below — fold into app/hub/secrets.yaml at the next attended sops session.
-  - path_regex: app/hub/secrets-update\.yaml$
-    key_groups:
-      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # (The separate-file precedent, kept for reference: a session without the YubiKey can
   # CREATE a sops file — public keys suffice to encrypt — but cannot EDIT an existing one,
   # which needs a data-key decrypt. Give a new secret its own file + rule here when no
