@@ -291,3 +291,28 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     claude's was leftovers) — a second one-shot beside the identity seed; Daniel's call.
   - **A guard script the agent may run but must not modify is a store program**, not a
     root-owned file: `safe-curl`/`todoist` moved onto the worker's PATH from `app.nix`.
+- **exit was seventh** (2026-08-30, [[service-shape-migrate-exit]]) — the Mullvad exit node
+  (ADR-0037), the estate's only FORWARDING peer, and the first lane-1 service whose task card had
+  described a different service. What it settled, as rules:
+  - **A card's shape sentence is a hypothesis until `app/<svc>/` and the service's ADR have been
+    read.** "Nothing unusual — no state, one secret, no consumers, no new mechanism" stood against
+    a second WireGuard tunnel, a kill switch, a second secret, two devices as consumers, and a
+    Gatus row that did not exist (the goal's Briefing carries the corollary).
+  - **A routing peer owns forwarding and a LOOSE reverse-path filter, explicitly.** NixOS's
+    strict default walks the `iif wt0` steering rule into the tunnel's table and drops both
+    directions — a check a docker netns never had. `services.netbird.useRoutingFeatures` sets the
+    same pair but couples v4 and v6 forwarding into one switch; `egress.nix` owns both so the v6
+    half is a visible decision.
+  - **The egress is ONE module with two consumers.** `app/exit/egress.nix` — the tunnel
+    (`networking.wireguard`, key from a sops file, routes confined to table 100), steering (an
+    `ip rule` unit that waits for nothing), SNAT + the kill switch (`networking.nftables.tables`,
+    the first lane-1 guest on the nftables backend), the watchdog (a timer that FAILS a unit) — is
+    imported by the container and by `tests/exit-egress.nix`, which proves all of it on real
+    WireGuard links across three VMs, the kill switch's leak detector included (proven by removing
+    the kill switch once).
+  - **A replacement's failure signal is an inner unit that fails.** The image's HEALTHCHECK had
+    answered to nobody; `exit-tunnel-watch` reds `hosts_msa2` (`exit-inner-1-failed`), and the
+    `exit` Gatus row (icmp, the estate's first) covers the peer being up at all.
+  - **A container can forward IPv6 where the pod could not** — docker's read-only `/proc/sys`
+    had silently kept devices' v6 dropped at the exit; enabled by Daniel's call, the `inet` kill
+    switch covering both families.

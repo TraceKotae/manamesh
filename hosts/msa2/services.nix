@@ -614,29 +614,15 @@
   # nb-state volume), no registry pull. Its host-side state is the tmpfiles line above
   # (/var/lib/claude-usage) — [[service-shape-migrate-claude-usage]].
 
-  # exit — the Mullvad exit-node pod (ADR-0037): a NetBird sidecar (the ROUTING PEER, advertising
-  # 0.0.0.0/0 + ::/0 via netbird/routes.tf) + a Mullvad raw-WireGuard egress container, sharing one
-  # netns (app/exit/). The forwarding/SNAT/kill-switch live INSIDE the pod netns — never on msa2's
-  # host (ADR-0037). S2S-shaped (no nginx/DNS/TLS), no service port — ICMP only: acc_exit's routing-
-  # peer reachability and Gatus's liveness ping (row `exit`, 2026-08-30) — and consumes nothing over
-  # the mesh. TWO sops
-  # secrets: the sidecar's NB_SETUP_KEY + the lone Mullvad WireGuard private key (the non-secret server
-  # selection is git-visible in app/exit/compose.yaml). Pipeline-built egress image, so the unit needs
-  # the registry deploy token (DOCKER_CONFIG, the claude-usage/whisper pattern).
-  sops.secrets."exit_nb_setup_key".sopsFile = ../../app/exit/secrets.yaml;
-  sops.secrets."exit_mullvad_private_key".sopsFile = ../../app/exit/secrets.yaml;
-  sops.templates."exit-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."exit_nb_setup_key"}";
-  sops.templates."exit-mullvad.env".content =
-    "MULLVAD_PRIVATE_KEY=${config.sops.placeholder."exit_mullvad_private_key"}";
-
-  manamesh.pods.exit = {
-    enable = true;
-    dir = ../../app/exit;
-    netbird.keyFile = config.sops.templates."exit-nb.env".path;
-    environmentFiles = [ config.sops.templates."exit-mullvad.env".path ];
-  };
-  systemd.services.manamesh-pod-exit.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
+  # exit — the Mullvad exit node (ADR-0037) — is a LANE-1 CONTAINER since 2026-08-30
+  # (app/exit/container.nix, imported by configuration.nix): no pod, no registry pull, no
+  # Dockerfile. The ROUTING PEER's identity was seeded from the pod's nb-state volume (the
+  # default routes in netbird/routes.tf bind to it by name and never re-bound); its ONE secret,
+  # the Mullvad WireGuard private key, decrypts INSIDE the container
+  # (app/exit/secrets-container.yaml). The setup key, the two host-side declarations, the two
+  # templates, the DOCKER_CONFIG line and app/exit/secrets.yaml retired with the pod. Gatus keeps
+  # pinging the same peer (srv_acc_monitor_exit_icmp); a dead Mullvad tunnel now reds hosts_msa2
+  # through the container's own watchdog — [[service-shape-migrate-exit]].
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
   systemd.paths.craig-cert-reload = {

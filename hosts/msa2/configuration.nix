@@ -10,6 +10,7 @@
     ../../app/vaultwarden/container.nix # FOURTH lane-1 service, the first STATEFUL one and the first with a secret inside — [[service-shape-migrate-vaultwarden]]
     ../../app/claude/container.nix # FIFTH lane-1 service: the LLM door, the npm pin retired, no local door at all — [[service-shape-migrate-claude]]
     ../../app/obsidianai/container.nix # SIXTH lane-1 service: the vault assistant — eight secrets in-container, two tied units, the LAST npm pin gone — [[service-shape-migrate-obsidianai]]
+    ../../app/exit/container.nix # SEVENTH lane-1 service: the Mullvad exit node — a routing peer, a second tunnel, a kill switch, and the tunnel's first failure signal — [[service-shape-migrate-exit]]
     ./storage.nix       # NFS mount of the NAS tank over the mesh (ADR-0014)
     ./tls.nix           # *.manamesh.org wildcard via ACME Cloudflare DNS-01 (ADR-0006)
     ./igpu.nix          # AMD iGPU (Radeon 610M) render node + VAAPI — shared host capability (ADR-0039)

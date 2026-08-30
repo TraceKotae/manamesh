@@ -32,8 +32,6 @@ include:
     rules: *push_only
   - local: app/nextcloud/.gitlab-ci.yml
     rules: *push_only
-  - local: app/exit/.gitlab-ci.yml
-    rules: *push_only
   - local: app/quartz-builder/.gitlab-ci.yml
     rules: *push_only
   - local: sites/landing/.gitlab-ci.yml

@@ -37,6 +37,11 @@ keys:
   # secrets/hosts/msa2-obsidianai-ctr.yaml, staged by `obsidianai-age-seed`.
   # ⚠ NOT an admin key and NOT a host key — never widen its rules.
   - &ctr_obsidianai age17qmesnt2746je30nfmng4837uzg7nyyyevppudnh44n8q50nkvmq485td4
+  # exit's container identity ([[service-shape-migrate-exit]], 2026-08-30) — the same shape:
+  # decrypts exactly ONE file (app/exit/secrets-container.yaml — the Mullvad WireGuard private
+  # key); private half in secrets/hosts/msa2-exit-ctr.yaml, staged by `exit-age-seed`.
+  # ⚠ NOT an admin key and NOT a host key — never widen its rules.
+  - &ctr_exit age1s95dgmt0ahhgcs4n6saphf2g5wmfrk37lrea6zrpzclvpj9n7deqz86eyk
 
 creation_rules:
   # Host-specific secrets -> that host + the full admin set.
@@ -215,6 +220,17 @@ creation_rules:
   # The PRIVATE half of that container identity, staged into the container tree by
   # `obsidianai-age-seed` (app/obsidianai/container.nix). msa2 decrypts unattended; the admin set recovers.
   - path_regex: secrets/hosts/msa2-obsidianai-ctr\.yaml$
+    key_groups:
+      - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # exit's container-side secret — the Mullvad WireGuard private key, the exit node's one secret
+  # now that the setup key is spent: the CONTAINER key decrypts unattended, msa2 is not a
+  # recipient. Read as a FILE by the tunnel unit (networking.wireguard's privateKeyFile).
+  - path_regex: app/exit/secrets-container\.yaml$
+    key_groups:
+      - age: [*ctr_exit, *nixmain, *yubikey1, *yubikey2, *breakglass]
+  # The PRIVATE half of that container identity, staged into the container tree by
+  # `exit-age-seed` (app/exit/container.nix). msa2 decrypts unattended; the admin set recovers.
+  - path_regex: secrets/hosts/msa2-exit-ctr\.yaml$
     key_groups:
       - age: [*host_msa2, *nixmain, *yubikey1, *yubikey2, *breakglass]
   # Per-service pod secrets co-located in app/<svc>/secrets.yaml (ADR-0009-amended /

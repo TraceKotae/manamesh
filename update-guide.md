@@ -418,7 +418,10 @@ What does **not** move is everything the code is built *on*.
 - [ ] **dnd-worker** — base `python:3.14-slim` (current). *Check:* confirm and tick.
       (tts-app left this box 2026-08-23: its Dockerfile is gone, and its interpreter and deps
       are now nixpkgs' at the flake pin, so it moves with `nix flake update` like whisper.)
-- [ ] **exit** — base `alpine:3.24` (current). *Check:* confirm and tick.
+- [x] **~~exit~~ — this box is CLOSED 2026-08-30.** The Dockerfile is gone: exit is a lane-1
+      container ([[service-shape-migrate-exit]]) — wireguard-tools, iproute2 and nftables are
+      nixpkgs' at the flake pin and move with `nix flake update`. *Check:* `ls app/exit/Dockerfile`
+      → nothing.
 - [ ] **craig** — base `ubuntu:24.04` ×2, **tag moved 2026-08-19**. Plus ⊘ never-covered
       build inputs: upstream Craig git SHA `b03e1f51` → HEAD **1bad4848** (2026-08-03), and
       Node **18.18.2** / yarn 1.22.22 / pm2 5.4.3 (locked to upstream's `install.config`,
@@ -462,8 +465,9 @@ coverage win, not only a tidy-up. The five services carrying them are scheduled 
       2026-06-11; tag moved 2026-08-16.
 - [ ] **`node:22-bookworm`** — `ci/recording-{pipeline,publish,meetings}.yml`, 2026-06-12;
       tag moved 2026-08-05.
-- [ ] **`alpine:3.21`** — `app/exit/.gitlab-ci.yml`, 2026-06-23. The service's own Dockerfile
-      is on **3.24**: the CI lane is three minors behind its own product.
+- [x] **~~`alpine:3.21`~~ — `app/exit/.gitlab-ci.yml` — CLOSED 2026-08-30**: the lane died with
+      exit's lane-1 migration ([[service-shape-migrate-exit]]); it was three minors behind its own
+      product and was deleted rather than fixed. *Check:* `ls app/exit/.gitlab-ci.yml` → nothing.
 - [ ] **`nixos/nix:2.34.8`** — `ci/forge-gate.yml`, 2026-08-08 → **2.35.2** (2026-08-12). The
       gate's own nix. (The gate's kestra pin rides the kestra box in §3.)
 

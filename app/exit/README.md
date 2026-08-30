@@ -1,56 +1,69 @@
 # app/exit — Mullvad exit node (ADR-0037)
 
 Lets Daniel's devices **opt in** to route their internet traffic out through **Mullvad** for
-obfuscation. A per-service pod on msa2 (ADR-0003) — nothing host-installed; the routing layer is
-contained to the pod's network namespace.
+obfuscation. A **lane-1 nspawn container** on msa2 since 2026-08-30 (ADR-0080,
+[[service-shape-migrate-exit]]; a docker pod before that) — nothing host-installed; the routing
+layer is contained to the container's network namespace, exactly as it was to the pod's.
 
 ## Shape
 
-Two containers sharing one netns:
+One container, one netns, five units beside resolved — all of them declared, none scripted:
 
 ```
-  phone --mesh(wt0)--> [ forward + SNAT + kill-switch ] --> mlv0 --> Mullvad --> internet
-         NetBird routing peer                               Mullvad WireGuard (egress)
+  phone --mesh(wt0)--> [ steer + SNAT + kill-switch ] --> mlv0 --> Mullvad --> internet
+        NetBird client = the ROUTING PEER               Mullvad WireGuard (the tunnel)
 ```
 
-- **`sidecar`** — stock `netbird` image (the pod's mesh peer + the **routing peer**). Advertises
-  `0.0.0.0/0` + `::/0` (`netbird/routes.tf`, cycle C). IPv4 forwarding is on via compose sysctls.
-- **`egress`** — custom image (`Dockerfile`: alpine + wireguard-tools + iproute2 + nftables). Its
-  `entrypoint.sh`, in the shared netns: waits for `wt0`, brings up Mullvad as a raw WireGuard
-  interface `mlv0`, routes **only** `iif wt0` forwarded traffic into a dedicated table → `mlv0`,
-  SNATs it, and installs a **kill-switch** (forwarded traffic may leave only via `mlv0`; a dead
-  tunnel fails closed — no WAN leak). The sidecar's own NetBird underlay + Mullvad's handshake keep
-  the netns default route (→ msa2 WAN), so devices still hole-punch **Direct**.
+- **`netbird-exit`** — the mesh peer `exit` AND the **routing peer**: it advertises `0.0.0.0/0` +
+  `::/0` (`netbird/routes.tf`, bound to this peer BY NAME). Its identity was seeded once from the
+  pod's `nb-state` volume, so the routes never re-bound and the mesh IP (`100.94.252.105`) never
+  moved.
+- **`wireguard-mlv0`** (+ `wireguard-mlv0-peer-egress`) — the Mullvad tunnel as
+  `networking.wireguard`: the private key read from a sops path decrypted **inside** the
+  container, the peer's default routes written into routing table **100 only** — the main table
+  keeps the real uplink, so the NetBird underlay and Mullvad's own handshake never ride the tunnel
+  and devices still hole-punch **Direct** to this peer.
+- **`exit-steer`** — `ip rule: iif wt0 lookup 100` (v4 + v6): only traffic that ARRIVED on the
+  mesh is steered into the tunnel. A oneshot that waits for nothing (the kernel attaches the rule
+  when `wt0` appears).
+- **`nftables`** — `table inet exit`: SNAT onto `mlv0`'s Mullvad address, and the **kill switch**:
+  anything from `wt0` that would leave by any interface but `mlv0` is **dropped** (counted). A dead
+  tunnel fails **closed** — no internet for the device, never a leak out msa2's uplink.
+- **`exit-tunnel-watch`** (timer, every minute) — **fails** when `mlv0` has had no handshake in
+  180 s. msa2's health publisher counts failed units inside containers, so a dead tunnel reds
+  `hosts_msa2` with `exit-inner-1-failed` — the signal the pod never had (its image's HEALTHCHECK
+  answered to nobody).
 
-## Secrets (`app/exit/secrets.yaml`, sops)
+`egress.nix` holds the five as ONE module — imported by `container.nix` and by
+`tests/exit-egress.nix`, which proves them on real WireGuard links in three VMs (`tests/README.md`).
+`container.nix` adds the netbird client, the sops envelope, the veth (`172.31.249.0/24`, a
+`manamesh.containerNat` member) and the host-side seeds.
 
-- `exit_nb_setup_key` — the sidecar's NetBird setup key (from `netbird/`, cycle A; read on the Pi:
-  `sudo manamesh-tofu output -raw setup_key_exit`).
-- `exit_mullvad_private_key` — the Mullvad WireGuard **private key** (the lone app secret). The
-  non-secret server selection (`MULLVAD_ADDRESS` / `_PEER_PUBLIC_KEY` / `_ENDPOINT`) is git-visible
-  in `compose.yaml`. Rotatable any time by regenerating a key on mullvad.net.
+## Secrets
 
-Current server: **Gothenburg `se-got-wg-001`** (`185.213.154.66:51819`). Swap by editing the three
-`MULLVAD_*` values in `compose.yaml` (and the key in sops if you regenerate) and redeploying.
+- **`app/exit/secrets-container.yaml`** — `exit_mullvad_private_key`, the Mullvad WireGuard
+  **private key**: the exit's one secret, decrypted INSIDE the container by its own age identity
+  (`&ctr_exit` in `.sops.yaml`; the private half is `secrets/hosts/msa2-exit-ctr.yaml`, staged by
+  `exit-age-seed`). msa2 is not a recipient. **Rotate**: generate a new key on mullvad.net, write
+  it with `sops` (`docs/runbook-sops.md`), merge — sops-nix restarts the tunnel unit on the new
+  content; verify with the watchdog's next line (`journalctl -M exit -u exit-tunnel-watch -n 1`).
+- The NetBird setup key is **spent** (the identity was seeded, never re-enrolled);
+  `app/exit/secrets.yaml` retired with the pod.
 
-## Deploy order (custom image → pin → enable)
+The non-secret server selection is git-visible in `container.nix` (`manamesh.exit.peer.*` and
+`addresses`). Current server: **Gothenburg `se-got-wg-001`** (`185.213.154.66:51819`). Swap by
+editing the three values and merging — the tunnel unit restarts with the new peer.
 
-1. **B-code** (this folder + root CI include): merge → the mirror builds the `exit` image.
-2. **Pin the digest**: write the built image's `:tag@sha256` into `compose.yaml` by hand
-   (from the registry / build-job log) — manual until the one-press update job lands
-   (ADR-0073; pin-bot retired 2026-08-18).
-3. **B-enable**: `hosts/msa2/services.nix` wires the sops secrets + `manamesh.pods.exit.enable =
-   true` + `DOCKER_CONFIG`; create `app/exit/secrets.yaml`. Merge → the pod deploys, the sidecar
-   enrolls as peer `exit`.
-4. **Cycle C** (`netbird/`): the `0.0.0.0/0` + `::/0` routes. (The mesh pushes **no** resolver — see **DNS** below; ADR-0037 amended 2026-07-14.)
+## Verify (from an opted-in device)
 
-## Verify (on the phone)
-
-Enable the `exit` exit node in the NetBird app (Android: reconnect once — the DNS-at-establishment
-race). Then: `am.i.mullvad.net` shows the Mullvad IP (`mullvad_exit_ip: true`); a DNS-leak test
-shows Mullvad's resolver **only if you've set Mullvad DoT client-side** (see **DNS** below);
-toggling the exit off restores the real IP;
-`docker exec exit-egress ip link set mlv0 down` must make traffic **fail**, never show msa2's home IP.
+nixsurfer and the phone are in `acc_exit`. Enable the `exit` exit node in the NetBird client
+(Android: reconnect once — the DNS-at-establishment race). Then: `am.i.mullvad.net` shows the
+Mullvad IP (`mullvad_exit_ip: true`; `curl -6` for the IPv6 half — forwarded since the container,
+see **IPv6**); toggling the exit off restores the real IP; and the kill switch, on msa2:
+`systemd-run -M exit --collect -qP /run/current-system/sw/bin/ip link set mlv0 down` must make
+traffic **fail**, never show msa2's home IP — restore with `systemctl -M exit restart
+wireguard-mlv0.service`. A DNS-leak test shows Mullvad's resolver **only if you've set Mullvad DoT
+client-side** (see **DNS**).
 
 ## Enable / disable for a device
 
@@ -59,7 +72,7 @@ toggle on the device):
 
 **Make it available to a device** (one-line PR — the approval gate, ADR-0002):
 - Append the device's enrolled peer to `acc_exit.peers` in `netbird/groups.tf` (it must already be a
-  mesh peer). After the next Pi reconcile (~5 min) it receives the `0.0.0.0/0` + `::/0` route as a
+  mesh peer). After the next Pi reconcile (~30 min) it receives the `0.0.0.0/0` + `::/0` route as a
   *selectable* exit node.
 - Revoke: remove it from `acc_exit.peers` — the route drops on the next reconcile.
 
@@ -84,25 +97,35 @@ whenever the exit is OFF — it broke `nixsurfer` on systemd-resolved (Android h
 back to its own resolver). See the ADR-0037 2026-07-14 amendment.
 
 **Want guaranteed no-log Mullvad DNS regardless of exit state?** Set it on the DEVICE as **DoT** —
-publicly reachable, works on and off exit, no dependency on this pod:
+publicly reachable, works on and off exit, no dependency on this container:
 - NixOS (systemd-resolved): `DNS=194.242.2.2#dns.mullvad.net` + `DNSOverTLS=opportunistic`; confirm
   `manamesh.org` names still resolve on the `netbird` link before switching to strict.
 - Android: Settings → Private DNS → `dns.mullvad.net`.
 
+## IPv6
+
+Forwarded through the tunnel **since the container**. The docker pod never could: its netns had
+`net.ipv6.conf.all.forwarding=0` because docker mounts `/proc/sys` read-only and the entrypoint's
+write failed — devices' v6 was dropped at the exit ("fails closed", as this README used to say, but
+by accident). A lane-1 guest's `/proc/sys/net` is writable; `egress.nix` turns v6 forwarding on
+(`manamesh.exit.ipv6Forwarding`, Daniel's call 2026-08-30), and the kill switch is an `inet` table,
+so v6 that cannot go through `mlv0` is dropped, never leaked — both proven in the VM test (T3, T5).
+
 ## Availability — do NOT put the admin machine (nixmain) on it
 
-The exit is a **single routing peer** (no HA) and the pod runs **on msa2**, so it is *down* whenever
-the pod crashes/redeploys, the Mullvad tunnel drops, a deploy quarantines, **or msa2 itself is down**.
+The exit is a **single routing peer** (no HA) and the container runs **on msa2**, so it is *down*
+whenever the container restarts, the Mullvad tunnel drops, a deploy quarantines, a press runs (every
+container stops for the backup window), **or msa2 itself is down**.
 
 A device with the exit *enabled* when it goes down loses general internet until it recovers or you
-toggle the exit off: the `0.0.0.0/0` route points at a dead peer and the kill-switch fails **closed**
+toggle the exit off: the `0.0.0.0/0` route points at a dead peer and the kill switch fails **closed**
 (no leak, but no internet either). Mesh traffic (`100.x`) and DNS still work — DNS no longer rides the
 exit at all (the device uses its own resolver, or client-side Mullvad DoT) — but web/egress is gone.
 
 ⚠️ **`nixmain` (the admin workstation) must NOT be in `acc_exit` for now.** It is the machine you
-would use to diagnose and fix the estate, and because the pod lives on msa2 a *msa2-down* incident
-takes the exit down at the same moment — so an exit-dependent nixmain could lose internet exactly
-when you need it to fix things. Keep the admin machine's egress independent and reliable.
+would use to diagnose and fix the estate, and because the container lives on msa2 a *msa2-down*
+incident takes the exit down at the same moment — so an exit-dependent nixmain could lose internet
+exactly when you need it to fix things. Keep the admin machine's egress independent and reliable.
 
 The phone pilot is safe because using the exit is **opt-in and occasional**: if it's down you simply
 don't enable it. Before any device *relies* on the exit continuously, add HA (a second routing peer
@@ -110,20 +133,33 @@ on another box) and/or move the exit off msa2.
 
 ## Monitoring
 
-Row **`exit`** on `status.manamesh.org` (`control/watchpi/gatus/config.yaml`; since 2026-08-30 —
-the exit had no row before, and nothing read the egress image's own healthcheck): Gatus pings the
-peer's mesh IP every 2 min (`icmp://100.94.252.105`, the estate's first ICMP row) under
-`srv_acc_monitor_exit_icmp`, and pages by email + ntfy when it stops answering. **Liveness only** —
-it proves the routing peer is up on the mesh (pod running, peer enrolled, msa2 up), not that the
-Mullvad tunnel behind it is: a dead tunnel still shows only as an opted-in device with no internet.
-Until the lane-1 migration lands its handshake watchdog ([[service-shape-migrate-exit]]), the
-tunnel's state is read by hand on msa2: `docker inspect exit-egress --format '{{.State.Health.Status}}'`.
+Two signals, each for one half of "is the exit working":
+
+- **Row `exit`** on `status.manamesh.org` (`control/watchpi/gatus/config.yaml`; since 2026-08-30,
+  the estate's first `icmp://` row) — Gatus pings the peer's mesh IP every 2 min under
+  `srv_acc_monitor_exit_icmp` and pages by email + ntfy when it stops answering. **The peer is up**:
+  container running, enrolled, msa2 up. It reds during a press like every service row.
+- **`exit-tunnel-watch`** inside the container → **`hosts_msa2`** (`exit-inner-1-failed`) — **the
+  tunnel is alive**: a handshake with Mullvad in the last 180 s. Fired once on purpose at the
+  migration (the task's Log). Signal only — WireGuard re-handshakes on its own; nothing restarts
+  the tunnel.
+
+Ops, from msa2:
+
+```
+systemctl -M exit list-units --state=failed                                  # what hosts_msa2 reads
+journalctl -M exit -u exit-tunnel-watch -n 5                                 # the watchdog's verdicts
+systemd-run -M exit --collect -qP /run/current-system/sw/bin/wg show mlv0    # handshake, transfer
+systemd-run -M exit --collect -qP /run/current-system/sw/bin/nft list table inet exit   # the drop counter
+systemd-run -M exit --collect -qP /run/current-system/sw/bin/ip rule         # the steering rules
+```
 
 ## Notes
 
-- IPv6 is routed best-effort; if the pod netns lacks IPv6, v6 fails **closed** (kill-switch), never
-  leaks. The `::/0` route still points devices' v6 at the exit.
-- The pod has **no service port**: ICMP is the only thing that reaches it — the devices'
-  routing-peer reachability grant, and Gatus's liveness ping (`srv_acc_monitor_exit_icmp`,
-  2026-08-30 — see **Monitoring**).
-- Whole-stack lifecycle only (ADR-0003): restart the pod, never one container.
+- The container has **no service port**: ICMP is the only thing that reaches it — the devices'
+  routing-peer reachability grant and Gatus's liveness ping. Nothing to open on `wt0`.
+- Rollback is one generation switch; the pod's `nb-state` volume stays on msa2 until the task's
+  close-out MR deletes it (the credential-move rule), so the previous generation's pod would come
+  back with the same identity meanwhile.
+- Hand-run commands inside go through `systemd-run -M exit --collect` with absolute paths — a
+  failed transient unit pages `hosts_msa2` ([[health-publisher-transient-units]]).

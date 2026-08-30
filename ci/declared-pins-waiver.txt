@@ -17,7 +17,6 @@
 # (games, hello, hub, status) — they carried NO other digest and are now digest-free.
 # The rest keep their line: they still pin their own application image.
 app/craig/compose.yaml
-app/exit/compose.yaml
 app/factorio/compose.yaml
 app/foundryvtt/compose.yaml
 app/jellyfin/compose.yaml
@@ -34,13 +33,11 @@ app/gitlab-runner/config.toml
 app/craig/Dockerfile
 app/craig/exporter/Dockerfile
 app/dnd-worker/Dockerfile
-app/exit/Dockerfile
 app/nextcloud/Dockerfile
 app/quartz-builder/Dockerfile
 # per-service CI build lanes (registry-built images; retire with their migrations).
 app/craig/.gitlab-ci.yml
 app/dnd-worker/.gitlab-ci.yml
-app/exit/.gitlab-ci.yml
 app/nextcloud/.gitlab-ci.yml
 app/quartz-builder/.gitlab-ci.yml
 sites/landing/.gitlab-ci.yml

@@ -6,6 +6,7 @@ not `checks`**, and that is deliberate:
     nix build .#vmTests.x86_64-linux.vw-state-ownership   # ~1 min on a KVM box
     nix build .#vmTests.x86_64-linux.sops-in-container
     nix build .#vmTests.x86_64-linux.obsidianai-unit-tie
+    nix build .#vmTests.x86_64-linux.exit-egress            # three VMs, ~3 min
 
 ## Why they are not in `nix flake check`
 
@@ -47,5 +48,18 @@ than a host one. The VM tests prove the behaviour; the eval check pins the decla
   alone does not make a `Type=simple` api ready before the worker runs (hence the worker's
   `ExecStartPre` health wait). The eval half is `checks.obsidianai-invariants`.
 
-The first two encode measurements taken 2026-08-29, the third 2026-08-30; the receipts are in
-the tasks' Logs.
+- **`exit-egress.nix`** — the exit node's egress ([[service-shape-migrate-exit]]): three VMs
+  on real WireGuard links — a "phone" on a mesh stub, the exit importing the SAME
+  `app/exit/egress.nix` the container does, and a "mullvad" that is both the tunnel's far end
+  and the exit's ISP, so a packet that leaks around the tunnel arrives there in plaintext where
+  tcpdump can see it. Pins: the boot job queue is empty (no unit waits), the tunnel's routes live
+  in table 100 only, v4 and v6 forward THROUGH the tunnel with nothing in plaintext at the ISP,
+  the kill switch drops and counts with the tunnel down — and the leak detector is proven by
+  removing the kill switch once — the tunnel unit restarts cleanly, the watchdog fails with a
+  named reason past `handshakeMaxAge` and lands in the failed list msa2's publisher reads, and
+  the `iif wt0` steering rule outlives the mesh interface. Snakeoil keys in
+  `exit-egress-snakeoil.nix` (nixpkgs' own wireguard tests commit theirs the same way). The eval
+  half is `checks.exit-invariants`.
+
+The first two encode measurements taken 2026-08-29, the third and fourth 2026-08-30; the
+receipts are in the tasks' Logs.

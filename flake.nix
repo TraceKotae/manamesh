@@ -84,6 +84,10 @@
             });
           obsidianai-unit-tie =
             pkgs.testers.runNixOSTest (import ./tests/obsidianai-unit-tie.nix);
+          # Three VMs on real WireGuard links: the exit node's tunnel, steering, SNAT, kill
+          # switch and watchdog (app/exit/egress.nix) — [[service-shape-migrate-exit]].
+          exit-egress =
+            pkgs.testers.runNixOSTest (import ./tests/exit-egress.nix);
         };
 
       nixosConfigurations = {
@@ -565,6 +569,69 @@
               exit 1
             fi
             echo "ok: pod retired, secrets from in-container sops, :8100 on wt0 only, CLI from nixpkgs, /data bind + uid 1000 lockstep, the tie on both units, NAT member"
+            touch $out
+          '';
+
+        # exit lane-1 invariants (ADR-0080/0037 — [[service-shape-migrate-exit]]): the pure-eval
+        # half of tests/exit-egress.nix, read back off the REAL container. The VM test proves the
+        # egress BEHAVES; this pins that the container DECLARES it — the routing peer's
+        # forwarding and loose rpfilter, the tunnel's routes confined to table 100, both halves
+        # of `table inet exit` (SNAT + the kill switch), the watchdog's 180 s, the key from the
+        # container's own sops store, no start-pre in the boot job queue, the NAT member, and the
+        # HOST's wireguard module (a guest cannot modprobe).
+        exit-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            host = self.nixosConfigurations.msa2.config;
+            ctr = host.containers.exit.config;
+            ex = ctr.manamesh.exit;
+            tun = ctr.networking.wireguard.interfaces.mlv0;
+            tbl = ctr.networking.nftables.tables.exit.content or "";
+            units = ctr.systemd.services;
+            # The four egress units only: nixpkgs' netbird client unit carries a preStart of its
+            # own (the config.json merge) that waits for nothing — six containers boot through
+            # it; the check first flagged it (2026-08-30) and the list was narrowed, not the rule.
+            withPre = lib.filter (n: (units.${n}.serviceConfig or { }) ? ExecStartPre)
+              (lib.filter (n: units ? ${n})
+                [ "exit-steer" "exit-tunnel-watch" "wireguard-mlv0" "wireguard-mlv0-peer-egress" ]);
+            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            problems =
+              lib.optional (host.manamesh.pods ? exit)
+                "the exit POD is still declared — pod and container would share one peer"
+              ++ lib.optional (!(lib.hasPrefix "/run/secrets/" ex.privateKeyFile))
+                "the Mullvad key is read from outside the container's own sops store"
+              ++ lib.optional (tun.table != "100" || !(builtins.elem "0.0.0.0/0" (lib.head tun.peers).allowedIPs))
+                "mlv0's default routes are not confined to table 100 — the main table would learn the tunnel and the underlay would ride it"
+              ++ lib.optional (!(ctr.boot.kernel.sysctl."net.ipv4.conf.all.forwarding" or false))
+                "IPv4 forwarding is off — the routing peer cannot forward"
+              ++ lib.optional (ctr.networking.firewall.checkReversePath != "loose")
+                "reverse-path filtering is not loose — strict drops the mesh's traffic into the tunnel and Mullvad's return"
+              ++ lib.optional (!(lib.hasInfix "iifname \"wt0\" oifname != \"mlv0\" counter drop" tbl))
+                "the kill switch is missing from table inet exit"
+              ++ lib.optional (!(lib.hasInfix "oifname \"mlv0\" masquerade" tbl))
+                "SNAT onto mlv0 is missing from table inet exit"
+              ++ lib.optional ctr.networking.firewall.filterForward
+                "filterForward is on — the NixOS firewall would police FORWARD on top of the kill switch"
+              ++ lib.optional (ex.handshakeMaxAge != 180)
+                "the watchdog's limit is not the retired healthcheck's 180 s"
+              ++ lib.optional (ex.meshInterface != "wt0" || ctr.services.netbird.clients.exit.interface != "wt0")
+                "the steering interface and the netbird client's interface differ — forwarded traffic would miss the tunnel"
+              ++ lib.optional (withPre != [ ])
+                "ExecStartPre on ${lib.concatStringsSep ", " withPre} — a start-pre in the boot job queue holds the container's READY"
+              ++ lib.optional (!(builtins.elem "exit" natNames))
+                "exit is not a manamesh.containerNat member — no egress to the control plane or to Mullvad"
+              ++ lib.optional (!(builtins.elem "wireguard" host.boot.kernelModules))
+                "msa2 does not declare the wireguard kernel module — the guest cannot modprobe it for mlv0";
+          in
+          pkgs.runCommand "exit-invariants"
+            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "exit lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: pod retired, key from in-container sops, routes in table 100, forwarding + loose rpfilter, SNAT + kill switch declared, watchdog at 180 s, no start-pre, NAT member, wireguard on the host"
             touch $out
           '';
 
