@@ -180,29 +180,18 @@
     '';
   };
 
-  # ONE-TIME migration shim (the dndlog/vault/claude-usage/vaultwarden/claude/obsidianai
-  # procedure): seed the container's netbird identity from the pod's nb-state volume, so the
-  # peer carries over without re-enrolment — which here is not merely convenient: the exit's
-  # two default routes are bound to THIS peer (netbird/routes.tf's by-name lookup would re-bind
-  # a fresh peer only at the next reconcile, and devices would have no internet in between).
-  # Both conditions must hold: the container has no config.json yet, and the pod's volume
-  # still exists. Removed in the task's close-out MR once the receipt is in the journal
-  # ("seeded netbird identity from manamesh-exit_nb-state"); the volume is deleted only after
-  # the same-IP proof (the credential-move rule).
-  systemd.services.exit-nb-migrate = {
-    description = "one-time: seed exit container netbird identity from the docker pod volume";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@exit.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/exit/var/lib/netbird-exit/config.json"
-      "/var/lib/docker/volumes/manamesh-exit_nb-state/_data/default.json"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      install -D -m 0600 \
-        /var/lib/docker/volumes/manamesh-exit_nb-state/_data/default.json \
-        /var/lib/nixos-containers/exit/var/lib/netbird-exit/config.json
-      echo "seeded netbird identity from manamesh-exit_nb-state"
-    '';
-  };
+  # The one-time migration shim (the dndlog/vault/claude-usage/vaultwarden/claude/obsidianai
+  # procedure — seed the container's netbird identity from the pod's nb-state volume) did its
+  # job at the cutover on 2026-08-30 15:40:21 UTC and was removed in the task's close-out MR —
+  # journal: "seeded netbird identity from manamesh-exit_nb-state"; the volume's default.json
+  # and the container's config.json compared byte-identical, and the peer came up at the SAME
+  # 100.94.252.105, so netbird/routes.tf's by-name binding of the two default routes never
+  # moved. The identity's live home is
+  # /var/lib/nixos-containers/exit/var/lib/netbird-exit/config.json.
+  #
+  # If the identity is ever lost, the fallback is a fresh enrolment (taint the one-off key in
+  # netbird/setup-keys.tf, apply, hand the container the new key once via
+  # services.netbird.clients.exit.login.setupKeyFile); the routes re-bind to the NEW peer by
+  # name at the next reconcile (devices have no exit until then), and the Gatus row's IP —
+  # held by value in control/watchpi/gatus/config.yaml — must be re-pinned by hand.
 }

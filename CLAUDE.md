@@ -517,7 +517,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   Run watchers in bash: zsh does not word-split unquoted `$var`, so `set -- $line`
   matching spins silently past a green gate. Merge race-safe and sha-pinned:
   `glab api -X PUT "projects/…/merge_requests/N/merge" -f squash=true -f sha=<head sha>`
-  (`glab mr merge` fails wanting a SHA) — and match verdicts on the right commit: a
+  (`glab mr merge` fails wanting a SHA) — **and title the MR yourself**: `glab mr create
+  --fill` on a branch with MORE THAN ONE commit titles it after the BRANCH, and the squash
+  commit on `main` inherits that title as its whole message (measured 2026-08-30: `2f76e16`
+  reads "exit lane1"; the narrative survived only in the MR body and the deleted branch's
+  commits). Pass `--title` and `--description` explicitly whenever the branch carries two
+  commits — and match verdicts on the right commit: a
   squash lands on main wrapped in a merge commit, so the squash sha never tips main —
   and the merge API HANDS you `squash_commit_sha`, the most convenient value and the
   wrong one (measured 2026-08-25: three sibling watchers read "waiting" while all three
