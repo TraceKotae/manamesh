@@ -308,9 +308,14 @@
   # The one-time migration shim (jellyfin-nb-migrate, the dndlog…hub procedure) did its
   # job on 2026-08-31 20:01:31Z — journal: "seeded netbird identity from
   # manamesh-jellyfin_nb-state" — and was removed with the task's close. The identity's
-  # live home is /var/lib/nixos-containers/jellyfin/var/lib/netbird-jellyfin/config.json;
-  # the same-IP restart proof is in (wt0 back at 100.94.209.4 in ~4 s). The pod's
-  # `manamesh-jellyfin_nb-state` docker volume is UNTOUCHED — its deletion is Daniel's
-  # call (the status/games precedent). If the identity is ever lost, the recovery path is
-  # in the README's Secrets section.
+  # live home is /var/lib/nixos-containers/jellyfin/var/lib/netbird-jellyfin/config.json.
+  #
+  # The pod's `manamesh-jellyfin_nb-state` docker volume is GONE too (Daniel's call,
+  # 2026-08-31). Proven in that order, per the credential-move rule: `cmp` reported the
+  # volume's default.json BYTE-IDENTICAL to the container's config.json (2018 bytes) and
+  # no container referenced the volume; then, after the delete (20:45:29Z), a full
+  # `systemctl restart container@jellyfin` brought wt0 back at the SAME 100.94.209.4
+  # with no fallback copy in existence, all four inner units active and /health
+  # answering through the front door. If the identity is ever lost, the recovery path is
+  # in the README's Secrets section (taint the one-off key in netbird/setup-keys.tf).
 }
