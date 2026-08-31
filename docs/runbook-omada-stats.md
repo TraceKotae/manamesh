@@ -198,7 +198,28 @@ Exit codes: `0` ok · `1` API/SNMP error · `2` config missing · `3` controller
 unreachable · `4` **cert pin mismatch**.
 
 `degraded` in the snapshot is a list — empty means everything resolved. It names what
-failed rather than silently omitting it.
+failed rather than silently omitting it — and since 2026-08-31 it is READ, twice
+([[omada-wan-failure-signal]]; before that, the 12 h blank-dial incident's reason sat
+unrendered in the JSON):
+
+- **the wall** renders the first entry on the network shelf chip (amber `warn`; a
+  down device still outranks it) while the dials show "–";
+- **Gatus pages on it**: `omada-reporter` on msa2 (30 min, round the clock) pushes
+  the snapshot's sticky verdict to the `services_omada-stats` external endpoint —
+  success=false the moment `degraded` is non-empty or `wan` is null, first false
+  push pages (ntfy + email). Staleness is deliberately not asserted (demand-gated
+  collector; the 2 h heartbeat watches the reporter, not the collector). ⚠ Never
+  replace the push with a Gatus pull of `/api/omada` — every GET there feeds the
+  demand contract and would keep the OC200 polled around the clock.
+
+```sh
+# fire the whole failure path on purpose (degraded snapshot -> amber chip -> red row -> page):
+sudo OMADA_SNMP_WAN_IFNAME=nonexistent omada-stats --env-file "$ENV" \
+  --snapshot --output /var/lib/omada-stats/latest.json
+sudo systemctl start omada-reporter          # row services_omada-stats goes red, pages
+sudo hub-demand poke omada && sudo systemctl start omada-stats   # normal run heals the file
+sudo systemctl start omada-reporter          # row green, resolved notice
+```
 
 ## ⭐ After a controller firmware upgrade
 

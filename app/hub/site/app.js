@@ -2553,18 +2553,25 @@ async function pollOmada() {
     const invAge = ageSeconds(d.inventory_at ?? d.collected_at);
     const top = (d.clients?.top_talkers ?? [])[0];
     const down = (d.devices ?? []).filter((dev) => !dev.connected);
+    // The snapshot's own fault list, finally READ (hoststats' "feeds" pattern): on
+    // 2026-08-31 the WAN dials showed "–" for 12 h while the reason sat unrendered
+    // in this very payload. A down device still outranks it — reality before
+    // telemetry health.
+    const deg = d.degraded ?? [];
     shelfSet("network", {
       name: "network",
       age: agoStr(d.inventory_at ?? d.collected_at),
       val: `${o.clients_total ?? "–"} clients`,
       note: down.length
         ? `${down.length} device${down.length === 1 ? "" : "s"} down: ${down.map((x) => x.name ?? x.model ?? "?").join(", ")}`
+        : deg.length ? String(deg[0]).slice(0, 34)
         : top ? `top: ${top.name ?? top.ip} · ${mbps((top.activity_bps ?? 0) * 8)} Mbps`
               : "quiet",
       // The controller half has its OWN clock — it is refetched far less often than
       // the WAN rate, because the OC200 is a small ARM box. One timestamp over both
       // would have quietly claimed these rows were as fresh as the dials.
-      cls: down.length ? "bad" : (invAge == null || invAge > 900) ? "stale" : "",
+      cls: down.length ? "bad" : deg.length ? "warn"
+        : (invAge == null || invAge > 900) ? "stale" : "",
     });
   } catch (err) {
     renderFault(err, [["set-internet"], "net-age"]);

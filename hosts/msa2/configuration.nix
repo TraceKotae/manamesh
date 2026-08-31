@@ -37,6 +37,7 @@
     ./nixcache.nix # estate nix build + binary cache: msa2 builds fleet closures on summon, harmonia serves them (ADR-0060)
     ./pibuilder-fetch.nix # Pi lane, publish half: pull buildpi's finished Pi systems, root, serve via harmonia (ADR-0078)
     ./nixcache-reporter.nix # push the BUILDER's per-target verdict to Gatus — serving was probed, building was not (ADR-0074)
+    ./omada-reporter.nix # push the omada snapshot's degraded verdict to Gatus — the WAN dials sat blank 12 h with the reason unread (2026-08-31)
     ./nixcache-poke.nix # mesh-triggered builder summon: ntfy manamesh-builders topic → nixcache-summon (ADR-0060 rev 2026-08-18)
     ./hub-demand.nix # the gate: hub collectors run only while someone is looking at their feed
     ./omada-stats.nix # Omada network stats export (OC200 Open API + gateway SNMP) for the hub dashboard card

@@ -1208,6 +1208,35 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
+  # omada-stats snapshot health ([[omada-wan-failure-signal]], 2026-08-31): msa2's
+  # omada-reporter pushes the snapshot's STICKY verdict every 30m round the clock —
+  # success=false when `degraded` is non-empty (the error carries it) or wan is null,
+  # i.e. "the last demanded run left the WAN reading broken and nobody has fixed it".
+  # The incident this exists for: the gateway self-upgraded its firmware at ~04:05 and
+  # renumbered its SNMP table — 12 h of blank WAN dials, every unit green. Renumbering
+  # now self-heals ([[omada-wan-ifindex-by-name]]); what still reds here is what stays
+  # loud by design: SNMP dead, the WAN interface name gone (gateway replaced), the
+  # snapshot unreadable. Staleness deliberately NOT asserted — the demand-gated
+  # collector has no cadence to be late against, and stale-while-watched is the wall's
+  # own age chip. The 2h heartbeat watches the REPORTER (30m cadence), never the
+  # collector. Push key = services_omada-stats. ⚠ Never turn this into a PULL of
+  # /api/omada: every GET there feeds the demand contract and would keep the OC200
+  # polled around the clock (app/hub/container.nix — "Gatus probes /, never /api/*").
+  - name: omada-stats
+    group: services
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 2h           # reporter pushes every 30m; >2h = msa2 down / reporter wedged
+    alerts:
+      - type: email
+        failure-threshold: 1
+        success-threshold: 1
+        description: "The Omada snapshot's last demanded run left the WAN reading broken and no later run has cleared it — the error names it: SNMP dead, the WAN interface name gone (gateway replaced?), or the snapshot unreadable. The wall's WAN dials are blank/amber meanwhile. Triage: docs/runbook-omada-stats.md — and exit 4 right after a boot is the pool-squat regression, never the cert."
+      - type: ntfy
+        failure-threshold: 1
+        success-threshold: 1
+        description: "omada-stats: WAN reading broken (error names it) — wall dials blank. docs/runbook-omada-stats.md."
+
   # Deploy-loop verdict (2026-07-21, the landing signal): each host's pull tick / apply verdict
   # POSTs success (converged on the deploy tip, or ADR-0021-staged awaiting a reboot) or failure
   # (QUARANTINED — previously invisible off-host; the error names the sha + the journal to read:
