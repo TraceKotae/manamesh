@@ -104,6 +104,8 @@ nix develop --command sops updatekeys app/<svc>/secrets.yaml          # re-key a
 
 The devShell also brings `age` / `ssh-to-age` / `jq`; system-level `pcscd` must be up for the YubiKey (see `flake.nix`).
 
+⚠️ **On a fresh clone, run `nix develop` once before your first commit.** That shellHook is what points `core.hooksPath` at `.githooks/`, so until it has run the ADR-0009 pre-commit guard is not armed and a new clone has no local secret guard at all (measured 2026-08-31 at the re-clone). Landing is guarded either way: the forge gate's `sops-guard` and `private-key-guard` jobs enforce the same two rules — ciphertext at sops-managed paths, no raw key material anywhere — for every merge, and neither depends on a local step.
+
 ## Where to look next
 
 - **[`docs/adr/`](docs/adr/)** — the decisions and their rationale ([index](docs/adr/README.md)).

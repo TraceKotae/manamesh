@@ -945,14 +945,21 @@
         in pkgs.mkShell {
           packages = with pkgs; [ sops age ssh-to-age age-plugin-yubikey jq ];
           shellHook = ''
+            # ADR-0009's pre-commit guard is INERT until this line runs, so a FRESH CLONE
+            # carries no local guard until someone enters this shell — and `--no-verify`
+            # skips it even when they have. What does not depend on a local step is the
+            # gate: `sops-guard` (ciphertext at sops-managed paths) and `private-key-guard`
+            # (raw key material anywhere) in ci/forge-gate.yml.
             git config --local core.hooksPath .githooks 2>/dev/null || true
             # The estate runs TWO GitLabs — forgepi's forge.manamesh.org (this repo's origin,
-            # ADR-0070) and msa2's gitlab.manamesh.org (which hosts manamesh/forgepi). glab
-            # does NOT infer the host from the git remote; it uses its configured default, so
-            # a bare `glab api projects/1/...` here answered from msa2 (2026-08-10). It failed
-            # loudly only because project 1 does not exist there — a matching id would have
-            # answered from the wrong instance, and `glab mr merge` would have merged on it.
-            export GITLAB_HOST=forge.manamesh.org
+            # ADR-0070) and msa2's gitlab.manamesh.org (which hosts manamesh/forgepi). This
+            # shell exported GITLAB_HOST=forge.manamesh.org from 2026-08-10 to 2026-08-31,
+            # when glab ignored the git remote. It no longer does — glab 1.99 resolves the
+            # host from the CURRENT REPO's remote — and the export OVERRODE that resolution:
+            # inside this shell, a bare `glab api projects/1` run from the forgepi clone
+            # answered from the FORGE (measured 2026-08-31; ADR-0070's amendment carries all
+            # three cases). Exporting nothing is what lets each clone reach its own instance;
+            # pass GITLAB_HOST inline for a one-off call against the other one.
           '';
         };
     };

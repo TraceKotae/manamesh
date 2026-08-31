@@ -5,6 +5,12 @@
 # After editing recipients here, re-key existing files:  sops updatekeys <file>
 keys:
   # --- admin set ---
+  # ⚠ `nixmain` is the WORKSTATION'S SSH HOST KEY through ssh-to-age (ADR-0009's host-key
+  # shape) — NOT an identity in anyone's ~/.config/sops/age/keys.txt, and readable only by
+  # root. As `daniel` you therefore never decrypt with it: sops falls through to the
+  # YubiKeys and waits for a touch. Verified 2026-08-31 by comparing this value against
+  # `ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub` on NixMain — they match. This is what
+  # README means by "the local keys.txt is not a recipient of the service files".
   - &nixmain    age19h5awa5wvc85f6umxdqzrq6vaah0xu2qw5f5n8g95qkwmk4035psfup3pe
   - &yubikey1   age1yubikey1qv08ychwt0rsjwqpdke26dv0k4mwxnrrmfp8mmkxd5kt62sjc378sf7yza2
   - &yubikey2   age1yubikey1q2fku27rd49ywqyyh7ec28fms4lx5we8wzjhp9hr4er4mhgtnfgxua9j6dr

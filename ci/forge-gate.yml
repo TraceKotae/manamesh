@@ -349,6 +349,32 @@ sops-guard:
       [ "$fail" = 0 ] && echo "all sops-managed files are ciphertext"
       exit "$fail"
 
+# The OTHER half of `.githooks/pre-commit` (ADR-0009): no raw private-key material
+# anywhere in the tree. `sops-guard` above only asks whether files at sops-managed PATHS
+# are ciphertext; a key pasted into a README or a nix file is a different question, and
+# until 2026-08-31 the hook was its only asker. A hook cannot be that asker: it is
+# activated by the devShell shellHook, so a FRESH CLONE does not run it until someone
+# enters that shell (measured 2026-08-31 — `core.hooksPath` unset on a new clone), and
+# `--no-verify` skips it even when it is armed. Same skip-list idiom as the hook: the
+# files that legitimately CARRY the detection patterns are never scanned.
+private-key-guard:
+  extends: .gate-job
+  stage: gate
+  timeout: 10m
+  script:
+    - |
+      fail=0
+      for f in $(git ls-files | sort -u); do
+        case "$f" in .githooks/*|ci/forge-gate.yml) continue ;; esac
+        [ -f "$f" ] || continue
+        if grep -qaE 'AGE-SECRET-KEY-1[0-9A-Z]{30}|-----BEGIN [A-Z ]*PRIVATE KEY-----' "$f" 2>/dev/null; then
+          echo "ERROR: $f — contains raw private-key material"
+          fail=1
+        fi
+      done
+      [ "$fail" = 0 ] && echo "no raw private-key material in the tree"
+      exit "$fail"
+
 # The #714 lesson: gatus config deploys by file copy (no nix eval validates it), and
 # a probe appended under external-endpoints crash-loops the alerting plane on a green
 # merge. Shape check, secret-less — env placeholders are opaque strings to yq.

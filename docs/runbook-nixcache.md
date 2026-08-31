@@ -159,9 +159,9 @@ nixci). A machine can be a consumer without being a target.
 
 1. **Mint a per-repo read-only credential.** GitHub-hosted repo (deploy keys are
    strictly one-repo): `ssh-keygen -t ed25519 -N "" -C msa2-nixcache-ro-<name> -f
-   <scratchpad>/deploy_<name>` — plaintext only in a scratchpad, never the
-   (Nextcloud-synced) repo dir. Register the `.pub` on the GitHub repo (Settings →
-   Deploy keys, read-only), e.g.
+   <scratchpad>/deploy_<name>` — plaintext only in a scratchpad, never the repo
+   working tree ([the sops runbook](runbook-sops.md) says why). Register the `.pub` on
+   the GitHub repo (Settings → Deploy keys, read-only), e.g.
    `gh api repos/TraceKotae/<repo>/keys -f title="msa2 nixcache builder (read-only, ADR-0060)" -f key="$(cat …pub)" -F read_only=true`.
    Repo on **msa2's own GitLab** (nixci, forgepi) or on **the forge**
    (`forge.manamesh.org`, wallpi): mint a project **deploy token** instead

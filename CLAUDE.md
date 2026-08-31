@@ -86,12 +86,13 @@ ADR. Investigation is sized to the task at hand — and it is never the thing to
   posture or does not ship.
 - Container/pod networks live in `172.16.0.0/12`. Never a `192.168.*` docker subnet
   (ADR-0063).
-- Secrets are sops-managed (`nix develop --command sops`). This repo directory is
-  Nextcloud-synced: secret plaintext belongs only in the session scratchpad — never here,
-  not even transiently. Editing is full of silent traps (CWD picks the `.sops.yaml`,
-  flag position decides whether a flag works at all, a failed encrypt can truncate the
-  target) — **follow `docs/runbook-sops.md` for any sops edit** and always verify the
-  recipient set after writing: no gate can see a wrong-recipient encryption, the box only
+- Secrets are sops-managed (`nix develop --command sops`). Secret plaintext belongs only
+  in the session scratchpad — never in the repo working tree, not even transiently; the
+  reason does not depend on where the checkout sits (`docs/runbook-sops.md`). Editing is
+  full of silent traps (CWD picks the `.sops.yaml`, flag position decides whether a flag
+  works at all, a failed encrypt can truncate the target) — **follow
+  `docs/runbook-sops.md` for any sops edit** and always verify the recipient set after
+  writing: no gate can see a wrong-recipient encryption, the box only
   fails at activation. An editing wrapper that makes the traps impossible is queued
   (sops-edit-wrapper).
 - Estate hosts have no mesh DNS — from a host, reach mesh services via `curl --resolve` to

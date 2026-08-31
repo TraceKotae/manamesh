@@ -31,7 +31,7 @@ The flow authenticates to the edgewalk project API with a **project access token
    scope **`read_api`**, a long expiry (renew before it lapses — the flow will start failing loudly via
    matrix-notify if it does).
 2. Base64 it and put it in sops under `edgewalk_gitlab_token` (plaintext goes to the session scratchpad,
-   **never the repo** — the repo dir is Nextcloud-synced):
+   **never the repo working tree** — [the sops runbook](../../docs/runbook-sops.md) says why):
 
    ```sh
    printf '%s' '<the-token>' | base64 -w0        # copy the output

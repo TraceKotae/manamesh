@@ -10,8 +10,9 @@ ever sees the results via sops (`app/mailmesh/secrets.yaml`).
 > The **morning briefing** the digest token feeds (sections, assembler, TTS delivery, and the
 > add-a-source recipe) has its own runbook: `docs/runbook-briefing.md`.
 
-⭐ **Secret handling:** the repo working dir is Nextcloud-synced, so plaintext must never touch it —
-not even gitignored (`.gitignore` is not the sync boundary). Run the helper anywhere non-synced
+⭐ **Secret handling:** plaintext must never touch the repo working tree — not even gitignored
+(`.gitignore` is a boundary for neither a commit nor a cloud sync); see
+[the sops runbook](../../docs/runbook-sops.md). Run the helper somewhere else
 (`/tmp`, the Claude session scratchpad) and hand the values to the estate session for sops-encryption
 (a NEW sops file is encrypt-only → no YubiKey touch needed).
 

@@ -59,6 +59,27 @@
   converging from the forge (the forge-fleet-repos task). The amendment notes on
   0018/0020/0024/0025/0057 landed with acceptance; from here the ADR is immutable and
   later refinements arrive as dated amendment bullets.
+- Amended 2026-08-31 — **the `glab` host trap inverted, and this ADR's own "not yet
+  declarative" note closes** (measured at a fresh clone on NixMain). Trap (b) above rests
+  on two claims that no longer hold. *glab resolves the host from the current repo's
+  remote*: with `GITLAB_HOST` unset, `glab api projects/1` answered from the forge in
+  `repos/forge/manamesh`, from msa2's instance in `repos/gitlab/forgepi` (404 for id 1 —
+  and `projects/manamesh%2Fforgepi` returned that instance's `web_url`), and from a
+  non-repo cwd fell back to gitlab.com and failed *Unauthenticated* — loud, not wrong.
+  *And there is no configured default to fall back to*: `~/.config/glab-cli/config.yml`
+  sets no top-level `host:`. Per-repo glab config is supported now (1.99 writes the
+  repo's `.git/glab-cli/config.yml` unless `--global`), but it lives inside `.git/`, so
+  it dies on every re-clone — not a mechanism to rely on. The trap therefore reversed
+  direction: **the devShell's `export GITLAB_HOST=forge.manamesh.org` had become the
+  thing sending cross-repo calls to the wrong instance** — inside that shell, `glab api
+  projects/1` from the forgepi clone answered from the FORGE. The export is removed
+  (`flake.nix`); resolution-by-remote is the mechanism, and a one-off against the other
+  instance passes `GITLAB_HOST` inline. Separately, the 2026-08-09 amendment's
+  "**Not yet declarative**" note is now **closed**: the URL-scoped helpers for both
+  manamesh forges and github — each with the empty-first entry that resets the chain —
+  live in NixMain's home-manager `~/.config/git/config`, which is why this clone reached
+  both instances with no local config at all (`git fetch` against the forge, `git
+  ls-remote` against msa2's instance, both clean).
 
 ## Context
 

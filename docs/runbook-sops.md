@@ -9,9 +9,13 @@ that makes the traps impossible is queued (sops-edit-wrapper), and a CI recipien
 check is queued separately (sops-recipient-guard).
 
 Baseline: run sops from the repo's devShell (`nix develop --command sops`) — it holds
-`age-plugin-yubikey`. Secret **plaintext belongs only in the session scratchpad**:
-this repo directory is Nextcloud-synced, so plaintext must never touch it, not even
-transiently.
+`age-plugin-yubikey`. Secret **plaintext belongs only in the session scratchpad** —
+never in the repo working tree, not even transiently. Two reasons, and neither depends
+on where the checkout happens to sit: this is a git tree, so a stray `git add -A`
+commits it (and the guards only catch the shapes they know), and a checkout may live
+inside a cloud-synced directory — this repo's did until it moved out on 2026-08-31 —
+where plaintext leaves the machine before you can delete it. `.gitignore` is a boundary
+for neither.
 
 ## The traps, and the moves that avoid them
 
