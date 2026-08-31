@@ -3,6 +3,15 @@
 - Status: Accepted
 - Date: 2026-06-26
 - Deciders: Daniel
+- Amended 2026-08-31 ([[service-shape-migrate-jellyfin]], ADR-0080): the per-consumer
+  opt-in contract gains its **lane-1 form** — an nspawn container opts in with
+  `allowedDevices` (renderD128) + a `/dev/dri` bind on the container (the `container@`
+  unit is `DevicePolicy=closed`), `hardware.graphics.enable` INSIDE (the Mesa/VAAPI
+  userspace — a bare node gives "no VA display", measured), and `render`-group membership
+  (gid 303, the static id on both sides of the boundary). The pod form (compose
+  `devices:` + `group_add: 303`) remains for lane-2 consumers. First lane-1 consumer:
+  jellyfin (`app/jellyfin/container.nix`), proven by a real VAAPI encode in the jfspike
+  spike before the service moved.
 
 ## Context
 

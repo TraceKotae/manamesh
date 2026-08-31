@@ -8,6 +8,17 @@
   (dedicated uid 1200 + host `render`-group membership via `group_add: 303`, ADR-0039's per-pod opt-in
   contract; `/var/lib/jellyfin` tmpfiles-owned 1200 with a `Z` re-own of the pre-hardening tree). The
   "runs as root" statements below record the launch state.
+- Amended: 2026-08-31 ([[service-shape-migrate-jellyfin]], ADR-0080) — **lane 1**: the pod,
+  its sidecar, its nginx seat and its setup-key secret retired for an nspawn container
+  (`app/jellyfin/container.nix`, same peer, same tree, same uid 1200); the version is now
+  `pkgs.jellyfin` and moves with the press. Two corrections of record: **"VAAPI is enabled
+  in the admin UI" never happened** — the live `encoding.xml` read
+  `HardwareAccelerationType=none` at pickup, so the pod software-transcoded its whole
+  life — and the transcode config is now **declared and forced** in nix
+  (`forceEncodingConfig`; capability set per VCN 3.1.2, no AV1 encode, tone-mapping off
+  pending an OpenCL proof). The `/media` bind is now a unit-level relationship
+  (`Requires=tank.mount`, both directions measured): nas maintenance stops jellyfin with
+  the mount, and starting jellyfin mounts the tank.
 
 ## Context
 

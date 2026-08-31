@@ -398,3 +398,36 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     would never trigger. Hub's `app.js` already hashes the CONTENT of the files it is made of
     (adapted 2026-08-22, when the pod first served from a store copy) — checked at pickup, not
     rebuilt. A future lane-1 page with a self-reload inherits that question.
+
+- **jellyfin was ELEVENTH** (2026-08-31, [[service-shape-migrate-jellyfin]]) — the media
+  server: the first network mount and the first device across the lane-1 boundary, both
+  proven by a landed throwaway spike (`jfspike`) before the service was written — the task's
+  own precondition, honored as an MR of its own. What it settled, as rules:
+  - **A bind mount of a network filesystem is a UNIT relationship, not a namespace trick.**
+    The containers module turns every bindMount source into `RequiresMountsFor`, so a
+    `/tank/media` bind generates `Requires=tank.mount` + `After=tank.mount`. Measured both
+    ways on the spike: a container start with the mount inactive PULLS IT UP (~3 s); a
+    `tank.mount` stop takes the container down CLEANLY — so `Restart=on-failure` correctly
+    does nothing, a converge starts only new/changed units, and the container stays down
+    until started. The docker pod's namespace-held-superblock behavior does not exist in
+    lane 1 — and the dependency is kept, because it enforces the storage-reboot rule
+    ("storage reboots only under stopped consumers") by construction. Corollary, applied in
+    the same MR: **an automount idle-expiry above a Required mount is a scheduled outage** —
+    it never fired in production (measured), and its only possible effect had become a
+    permanent quiet stop of the media server, so `storage.nix` dropped it; and the
+    mount-timeout grew 30→120 s because a start job killed by a failed dependency does NOT
+    retry (the mesh-warm-up boot race, measured 2026-08-30, killed the mount's own NFS retry
+    loop at 30 s).
+  - **A device door has two declared halves.** `container@` runs `DevicePolicy=closed`, so
+    the host side is `allowedDevices` (the render node) + the `/dev/dri` bind — and the
+    inner side is `hardware.graphics.enable`, because a node without the Mesa/VAAPI
+    userspace behind `/run/opengl-driver` gives "no VA display" (measured). The render gid
+    is the SAME static 303 on both sides (nixpkgs declares the group unconditionally), so
+    group membership is the entire grant — ADR-0039's opt-in contract, lane-1 form.
+  - **Config that was "enabled in the admin UI" is a hypothesis — read the live file.** The
+    pod's `encoding.xml` said `HardwareAccelerationType=none`: the click was never made and
+    the pod software-transcoded its whole life, invisibly (streams still played). The lane-1
+    form declares the transcode config and FORCES it (`forceEncodingConfig`), capability-
+    honest per the silicon (no AV1 encode; tone-mapping off until the OpenCL stack is proven
+    — a follow-up, never a cutover rider). The class: every "set once in the UI" step a
+    migration inherits gets its live artifact READ, not trusted.

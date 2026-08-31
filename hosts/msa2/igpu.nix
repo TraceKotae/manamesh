@@ -18,8 +18,11 @@
 # only because the driver currently holds zero devices). See ADR-0039 for the bring-up procedure and
 # the Granite-Ridge boot-hang caveat.
 #
-# HOST-ONLY: this grants nothing to containers by itself. A pod that wants the iGPU additionally
-# needs `devices: [ /dev/dri:/dev/dri ]` + membership of the `render` group in its own compose.
+# HOST-ONLY: this grants nothing to containers by itself. The opt-in contract (ADR-0039) has a
+# form per lane: a POD needs `devices: [ /dev/dri:/dev/dri ]` + `group_add` of the render gid in
+# its own compose; a LANE-1 CONTAINER needs `allowedDevices` (renderD128) + a `/dev/dri` bind on
+# the container, `hardware.graphics.enable` INSIDE (the Mesa/VAAPI userspace), and render-group
+# membership for its service user — app/jellyfin/container.nix is the exemplar.
 {
   hardware.enableRedistributableFirmware = true;
   hardware.graphics.enable = true;

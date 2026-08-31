@@ -225,15 +225,17 @@
     # wrote.
     "d /var/lib/vaultwarden 0700 1300 1300 -"
     "Z /var/lib/vaultwarden - 1300 1300 -"
-    # jellyfin (the media server): SQLite library DB + metadata + cache under /config + /cache. The app
-    # runs NON-root as uid 1200 (ADR-0040 amended 2026-07-23; compose pins `user: "1200:1200"` — keep the
-    # two in lockstep, the kestra rule above). 1200 is estate-assigned (the image ships no fixed uid to
-    # inherit — its default is root), clear of reaper (1000) and kestra-exec (1100). The d lines pre-own
-    # the subdirs docker would otherwise create as root; the Z line was the one-time root->1200 migration
-    # of the live tree and STAYS (the kestra precedent): it self-heals a restore of a pre-hardening
-    # (root-owned) snapshot and any root-created stray, mode `-` so it re-owns without rewriting modes.
-    # Config is backed up nightly (modules/backup-jobs.nix); cache is exempt. The media library is the
-    # NAS tank/media (READ-ONLY mount, world-read bits), never here. NVMe (ADR-0014).
+    # jellyfin (the media server): SQLite library DB + metadata + cache, bind-mounted into the
+    # lane-1 container at the SAME path (app/jellyfin/container.nix), so this tree is both the
+    # host's and the container's. uid 1200 is PINNED and pre-dates the container — the pod already
+    # ran as estate-assigned 1200 (ADR-0040 amended 2026-07-23), so the lane-1 cutover moved no
+    # ownership at all; keep these lines in lockstep with `users.users.jellyfin.uid` in the
+    # container (the kestra rule above). The Z line was the one-time root->1200 migration of the
+    # live tree and STAYS (the kestra precedent): it self-heals a restore of a pre-hardening
+    # (root-owned) snapshot, mode `-` so it re-owns without rewriting modes. Config is backed up
+    # nightly (modules/backup-jobs.nix — backups.nix speaks the container@ dialect); cache is
+    # exempt. The media library is the NAS tank/media (READ-ONLY mount, world-read bits), never
+    # here. NVMe (ADR-0014).
     "d /var/lib/jellyfin 0700 1200 1200 -"
     "d /var/lib/jellyfin/config 0700 1200 1200 -"
     "d /var/lib/jellyfin/cache 0700 1200 1200 -"
@@ -905,37 +907,10 @@
   };
 
 
-  # jellyfin — the media server (app/jellyfin/), mesh-only. H2S pod (the ntfy shape: sidecar
-  # + app + nginx). SQLite backend, so NO db container + NO db secret — the ONLY secret is the NB setup
-  # key. Config/metadata on msa2 NVMe at /var/lib/jellyfin (tmpfiles above, owner 1200); the media library
-  # is the NAS tank/media dataset, bind-mounted READ-ONLY (app/jellyfin/compose.yaml). Daniel-only inbound
-  # (acc_jellyfin -> :443). Hardware transcode rides the host iGPU (ADR-0039) — the app container gets
-  # /dev/dri passthrough + render-group membership in compose, NON-root as uid 1200 (ADR-0040 amended
-  # 2026-07-23). Config backed up nightly (modules/backup-jobs.nix). Upstream image (digest-pinned, manual bumps — ADR-0073),
-  # not pipeline-built, so no DOCKER_CONFIG.
-  sops.secrets."jellyfin_nb_setup_key".sopsFile = ../../app/jellyfin/secrets.yaml;
-  sops.templates."jellyfin-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."jellyfin_nb_setup_key"}";
-
-  manamesh.pods.jellyfin = {
-    enable = true;
-    dir = ../../app/jellyfin;
-    netbird.keyFile = config.sops.templates."jellyfin-nb.env".path;
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
-  };
-
-  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
-  systemd.paths.jellyfin-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.jellyfin-cert-reload = {
-    description = "Reload jellyfin's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec jellyfin-nginx nginx -s reload || true
-    '';
-  };
+  # jellyfin — the media server, LANE 1 since 2026-08-31 (ADR-0080): the pod, its sidecar,
+  # its nginx seat, its setup-key secret and its cert-reload pair all retired together —
+  # app/jellyfin/container.nix is the service now (imported from configuration.nix); the
+  # tmpfiles ownership above stays, shared with the container.
 
   # ytqueue — the YouTube download-job portal (app/ytqueue/, ADR-0042), mesh-only. H2S pod (the jellyfin/
   # ntfy shape: sidecar + app + nginx) PLUS a 4th internal container, the bgutil POT provider. SQLite

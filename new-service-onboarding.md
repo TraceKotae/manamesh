@@ -26,9 +26,9 @@ If not, it is an ordinary NixOS host service and none of this applies (ADR-0080 
 |---|---|---|
 | ~~a **secret** reaching the inner units~~ **PAID** — sops-nix runs INSIDE the container with its own age identity (`app/vaultwarden/container.nix`, session 4; an nginx-owned include line: `app/games/container.nix`, session 9) | — | done |
 | ~~**kopia continuity**~~ **PAID** — `serviceUnitsFor` (`hosts/msa2/backups.nix`) speaks both dialects and a build-time assertion refuses a job whose service is neither a pod nor a container (session 4) | — | done |
-| `/tank`'s **automount** bind, and `/dev/dri` | anything NAS-resident or transcoding | session 10 (jellyfin's spikes) |
+| ~~`/tank`'s **automount** bind, and `/dev/dri`~~ **PAID** — the jfspike spike, session 11 (`app/jellyfin/container.nix`; ADR-0080's jellyfin entry). ⚠ Know what you're getting: a `/tank` bind is a **unit-level** relationship (`Requires=tank.mount` auto-generated — a tank stop stops the container, nothing restarts it), and a device needs BOTH halves (`allowedDevices` + bind on the container, Mesa + render membership inside). | — | done |
 
-So **lane 1 today is safe for**: static sites, stateless estate code, and module services whose state is a plain read-write bind on msa2's NVMe.
+So **lane 1 today is safe for**: static sites, stateless estate code, module services whose state is a plain read-write bind on msa2's NVMe — and, since session 11, NAS-resident reads and iGPU transcode on the jellyfin pattern.
 
 ⚠ **A brand-new lane-1 peer has never been enrolled.** All three existing containers *inherited* a peer identity from the pod they replaced (seeded `config.json`). The nixpkgs module does support enrolling — `services.netbird.clients.<n>.login.setupKeyFile`, delivered via `LoadCredential` — but the estate half, getting a host-decrypted sops file *into* the container (ADR-0073 rule 2), is the unproven secrets path above. Budget for it.
 
@@ -76,7 +76,7 @@ msa2 renews the wildcard *in place* (~day 60), and an nginx started before the r
 - **Bulk/blobs/media → a `tank/<svc>` dataset on the NAS**, surfaced to msa2 over NFS. To add one:
   1. `zfs create -o recordsize=1M tank/<svc>` on nas (1M suits bulk; override only for an unusual pattern), then declare it in `hosts/nas/tank.nix` (`zpool.tank.datasets.<svc>`) so a rebuild reproduces it.
   2. **No NFS export or msa2 mount change** — `/tank` is exported `crossmnt`, so msa2 auto-traverses into `/tank/<svc>` under the existing automount (verified).
-  3. Surface it: **[lane 2]** a plain volume in `compose.yaml`. **[lane 1]** a `bindMounts` entry — ⚠ but binding an **autofs trigger** into nspawn is unproven (see §0b); until jellyfin's spike, a NAS-resident service belongs in lane 2.
+  3. Surface it: **[lane 2]** a plain volume in `compose.yaml`. **[lane 1]** a `bindMounts` entry — proven on jellyfin (session 11). ⚠ The bind auto-generates `Requires=tank.mount` on the container: starting it mounts the tank, a deliberate tank stop stops it too, and nothing restarts it afterward (see §0b's table and `app/jellyfin/container.nix`'s header).
   - Live pool/dataset mechanics (scoped, version-matched disko): ADR-0014 → *Implementation notes*.
 - DB + hot/latency-sensitive → msa2 NVMe. **Never a DB on NFS** (breaks locking/fsync — ADR-0014).
 - **[lane 1] a read-write state bind keeps the host path.** `/var/lib/<svc>` on the host (declared as a tmpfiles rule in `hosts/msa2/services.nix`) is bound into the container; the inner user takes the host dir's uid explicitly — no `privateUsers` shift — so a generation rollback reads what the container wrote.

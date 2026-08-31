@@ -911,6 +911,91 @@
             touch $out
           '';
 
+        # jellyfin's lane-1 invariants, by pure evaluation (the status/hub shape —
+        # ADR-0080's "assert the configuration exists" rule). The three mechanisms this
+        # migration added are pinned where they are DECLARED: the tank bind that carries
+        # the unit-level mount relationship, the two-halves device door, and the forced
+        # transcode config — plus the mold floor every container asserts. One sad path
+        # was forced once before landing (tone-mapping flipped true → the check redded).
+        jellyfin-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            host = self.nixosConfigurations.msa2.config;
+            c = host.containers.jellyfin;
+            ctr = c.config;
+            jf = ctr.services.jellyfin;
+            vhost = ctr.services.nginx.virtualHosts."jellyfin.manamesh.org";
+            wt0Ports = ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ];
+            media = c.bindMounts."/media" or { };
+            state = c.bindMounts."/var/lib/jellyfin" or { };
+            tls = c.bindMounts."/etc/tls" or { };
+            dri = c.bindMounts."/dev/dri" or { };
+            devices = map (d: d.node) c.allowedDevices;
+            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            problems =
+              lib.optional (host.manamesh.pods ? jellyfin)
+                "the jellyfin POD is still declared — pod and container would share one peer"
+              ++ lib.optional (host.sops.secrets ? jellyfin_nb_setup_key)
+                "the pod's setup key is still declared on the host — the identity is seeded and the key is spent"
+              ++ lib.optional (ctr.networking.hostName != "jellyfin" || ctr.services.netbird.clients.jellyfin.interface != "wt0")
+                "the peer name or the mesh interface moved — the A-record, the Gatus row and all three grants key on the old ones"
+              ++ lib.optional ((media.hostPath or "") != "/tank/media" || !(media.isReadOnly or false))
+                "the library is not the tank's media dataset read-only — jellyfin could write the library, or read nothing"
+              ++ lib.optional ((state.hostPath or "") != "/var/lib/jellyfin" || (state.isReadOnly or true))
+                "the state tree is not the host's /var/lib/jellyfin read-write — the pod's DB would be orphaned"
+              ++ lib.optional (jf.dataDir != "/var/lib/jellyfin/config" || jf.cacheDir != "/var/lib/jellyfin/cache")
+                "the data/cache dirs moved off the pod's byte-identical layout — the migration becomes a copy"
+              ++ lib.optional (ctr.users.users.jellyfin.uid or null != 1200 || ctr.users.groups.jellyfin.gid or null != 1200)
+                "the uid is not pinned 1200 — a dynamic allocation lands foreign numbers on the host tree (the vaultwarden trap)"
+              ++ lib.optional (!(builtins.elem "render" (ctr.users.users.jellyfin.extraGroups or [ ])))
+                "jellyfin is not in render — the declared device grant is gone (0666 luck is not a contract)"
+              ++ lib.optional (!(builtins.elem "/dev/dri/renderD128" devices) || (dri.hostPath or "") != "/dev/dri")
+                "the device door lost a half — DeviceAllow and the /dev/dri bind must both hold (DevicePolicy=closed)"
+              ++ lib.optional (!(ctr.hardware.graphics.enable or false))
+                "no Mesa inside — a device node without the VAAPI userspace gives 'no VA display' (measured on the spike)"
+              ++ lib.optional (!jf.hardwareAcceleration.enable
+                  || jf.hardwareAcceleration.type != "vaapi"
+                  || jf.hardwareAcceleration.device != "/dev/dri/renderD128"
+                  || !jf.forceEncodingConfig)
+                "the transcode config is not declared-and-forced VAAPI on renderD128 — the pod era's never-clicked UI step returns"
+              ++ lib.optional (!jf.transcoding.enableHardwareEncoding || !jf.transcoding.hardwareEncodingCodecs.hevc)
+                "hardware encoding (H.264 + HEVC) is off — the capability ADR-0039 bought"
+              ++ lib.optional (jf.transcoding.hardwareEncodingCodecs.av1 or false)
+                "AV1 encode is declared — VCN 3.1.2 has none; jellyfin would hand ffmpeg an impossible job"
+              ++ lib.optional (jf.transcoding.enableToneMapping)
+                "tone-mapping is on — that needs the unproven OpenCL stack proven first (its own task, never a rider)"
+              ++ lib.optional ((ctr.systemd.services.jellyfin.environment.XDG_CACHE_HOME or "") != "/var/lib/jellyfin/cache")
+                "XDG_CACHE_HOME is off the cache tree — mesa's shader cache dies against HOME=/var/empty (measured)"
+              ++ lib.optional (!(lib.hasInfix "proxy_set_header Upgrade" vhost.extraConfig)
+                  || !(lib.hasInfix "proxy_read_timeout      3600s" vhost.extraConfig)
+                  || !(lib.hasInfix "client_max_body_size 100M" vhost.extraConfig))
+                "the proxy contract thinned — websocket upgrade, hour-long streams and dashboard uploads are declared verbatim or not at all"
+              ++ lib.optional (!(lib.hasInfix ''X-Manamesh-Pod                    "jellyfin"'' vhost.extraConfig))
+                "the estate headers thinned — X-Manamesh-Pod names the terminator"
+              ++ lib.optional (vhost.sslCertificate != "/etc/tls/fullchain.pem"
+                  || (tls.hostPath or "") != "/var/lib/acme/manamesh.org" || !(tls.isReadOnly or false))
+                "the wildcard is not the host's ACME store, bind-mounted read-only"
+              ++ lib.optional (!(builtins.elem 443 wt0Ports && builtins.elem 80 wt0Ports))
+                "the door is not open on wt0 — nothing on the mesh could reach the server"
+              ++ lib.optional (ctr.networking.firewall.allowedTCPPorts != [ ])
+                "ports are open on EVERY interface — the cable would answer too (ADR-0080's cable rule)"
+              ++ lib.optional (!(builtins.elem "jellyfin" natNames))
+                "jellyfin is not a manamesh.containerNat member — no egress to the control plane"
+              ++ lib.optional (!(lib.hasInfix "-M jellyfin reload nginx" (host.systemd.services.jellyfin-cert-reload.script or "")))
+                "the wildcard renewal reload does not reach the container's nginx";
+          in
+          pkgs.runCommand "jellyfin-invariants"
+            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "jellyfin lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: pod and setup key retired, same peer on wt0, library RO off the tank, state RW byte-identical, uid 1200 + render pinned, device door whole (DeviceAllow + bind + Mesa inside), VAAPI declared-and-forced with honest codec set (no AV1 encode, tone-mapping off), cache home routed, proxy contract verbatim, wildcard RO, door on wt0 only, NAT member, cert reload reaches the container"
+            touch $out
+          '';
+
         # agenda-control unit tests (ADR-0067): the hub's first WRITE path. The verb
         # allowlist, the bearer check, task-id rejection (a crafted id would otherwise
         # aim the POST at a different Todoist endpoint), ring coalescing, and the rule

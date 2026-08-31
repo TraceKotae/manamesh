@@ -19,7 +19,6 @@
 app/craig/compose.yaml
 app/factorio/compose.yaml
 app/foundryvtt/compose.yaml
-app/jellyfin/compose.yaml
 app/kestra/compose.yaml
 app/livekit/compose.yaml
 app/matrix/compose.yaml

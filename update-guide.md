@@ -384,7 +384,11 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       checked and is false), and the press does **not** refresh it (`prefetch_pins()`
       resolves the gitlab pair only), so bumps stay deliberate MRs — against a readable
       number. The recipe carries the exact prefetch command.
-- [ ] **jellyfin** — `jellyfin/jellyfin:10.11.11` — current. *Check:* confirm and tick.
+- [x] **jellyfin** — **SETTLED 2026-08-31 by the lane-1 migration**
+      ([[service-shape-migrate-jellyfin]]): the vendor image and its digest are gone —
+      jellyfin is `pkgs.jellyfin` in an nspawn container and **moves with the press**
+      (the flake bump), like every lane-1 service. The migration itself was a zero-delta
+      cutover (the pin's 10.11.11 = the pod's exact tag, re-verified that day).
 - [ ] **ntfy** — `binwiederhier/ntfy:v2.27.0` — current. *Check:* confirm and tick.
 - [ ] **livekit** — `livekit/livekit-server:v1.13.5` — current. *Check:* confirm and tick.
 - [ ] **factorio** — `factoriotools/factorio:stable-2.0.77` — current. Unlike minecraft,
