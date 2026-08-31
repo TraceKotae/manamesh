@@ -12,7 +12,7 @@ Module: `hosts/msa2/omada-stats.nix` · collector: `hosts/msa2/omada-stats/omada
 | Role | Device | Address |
 |---|---|---|
 | Controller | OC200 **v1.0**, controller `6.2.14.11`, firmware `1.41.11` | `192.168.0.2` |
-| Gateway | ER7412-M2 v1.20 | `.1` on **every** subnet it serves |
+| Gateway | ER7412-M2 v1.20, firmware `1.2.1 Build 20260811` (self-upgrades unattended) | `.1` on **every** subnet it serves |
 | Switch | SG2008P v3.20 | `192.168.0.3` |
 | AP | EAP650(EU) v1.0 | `192.168.0.4` |
 
@@ -108,17 +108,36 @@ since 2026-08-23, so expect a different container name, not a different mechanis
 stop→start its pod). A *genuine* re-pin case (controller upgrade) presents with the
 controller reachable and `ip route get` showing `via 192.168.28.1 dev enp4s0`.
 
-## The WAN interface: `eth0`, ifIndex `1026`
+## The WAN interface: `eth0` — ifIndex `2` on firmware 1.2.1
 
-Established empirically, and the obvious-looking candidate is **wrong**:
+⭐ **The ifIndex is firmware-coupled, and the gateway takes firmware unattended.** The
+2026-08-31 upgrade to `1.2.1 Build 20260811` (installed and rebooted ~04:05 UTC with no
+hand on the estate) renumbered the whole SNMP table: the old firmware offset every
+IF-MIB index by **+1024** relative to IP-MIB's `ipAdEntIfIndex` (eth0 = 1026); 1.2.1
+aligned the two (eth0 = **2**; `pe-wan1_poe` = 35, now equal to its IP-MIB row).
+Symptom of the next renumbering: every run appends `SNMP WAN rate unavailable (… No
+Such Instance currently exists at this OID)` to `degraded`, `wan` goes null, and the
+wall's up/down dials show "–" — the unit stays green throughout (a degradation, not a
+failure). Re-derive below; the pin lives in the env template in
+`hosts/msa2/omada-stats.nix`, in `WAN_IFINDEX` + its guard test in the collector, and
+in this section — all move together.
 
-- `pe-wan1_poe` (ifIndex `1062`) is the interface that actually holds the public IP —
-  and its counters are bypassed by hardware flow offload. It logged **1 MiB of a 49 MiB
-  transfer**, a ~50× undercount. Same for `inf.7` (the PPPoE VLAN).
-- `eth0` (ifIndex `1026`) is the truthful counter. Under a rate-capped download its
-  `ifHCInOctets` went **237 → 1718 KB/s** while `eth1`'s `ifHCOutOctets` mirrored it
-  (the router forwarding to the LAN). Download traffic *enters* on eth0, which is what
-  makes eth0 the WAN side and eth1 the LAN side.
+Established empirically 2026-08-02, re-proven by load 2026-08-31 on 1.2.1 — and the
+obvious-looking candidate is **wrong**:
+
+- `pe-wan1_poe` (ifIndex `35`) is the interface that actually holds the public IP —
+  and its counters are bypassed by hardware flow offload. 2026-08-02: **1 MiB of a
+  49 MiB transfer**; 2026-08-31, new firmware, same disease: **2.0 MB of a 119 MB**
+  cfspeedtest run (~57×). Same for `inf.7` (the PPPoE VLAN, `34`).
+- `eth0` (ifIndex `2`) is the truthful counter, both directions: on a quiet-line
+  99.5/38.8 Mbit run that moved 119 MB down / 120 MB up (ground truth: msa2's own NIC
+  byte counters), eth0 logged 123 MB in / 121 MB out — +3 % / +1 %, PPPoE+ethernet
+  overhead. Download traffic *enters* on eth0, which is what makes eth0 the WAN side
+  and eth1 the LAN side.
+- ⭐ **A low-rate passive sample cannot tell these apart.** Offload engages per-flow
+  under load, so below ~3 Mbit `pe-wan1_poe`/`inf.7` track reality convincingly —
+  they fooled exactly this comparison on 2026-08-31, right up until the load test.
+  Only confirm-by-load votes.
 
 `ifHCInOctets` = download, `ifHCOutOctets` = upload.
 
@@ -127,16 +146,22 @@ therefore return a delta of zero, indistinguishable from an idle link. `wan_rate
 polls until the counters actually move (minimum `OMADA_SNMP_INTERVAL`, hard cap 60 s) and
 reports `counters_static: true` only when they genuinely never moved. A run takes ~35 s.
 
-### Re-deriving the WAN interface (if the gateway is replaced)
+### Re-deriving the WAN interface (gateway replaced, or firmware renumbered it)
 
 ```sh
 # 1. which index holds the public (ISP) address?
 snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.0.1 IP-MIB::ipAdEntAddr
 snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.0.1 IP-MIB::ipAdEntIfIndex
-# 2. map to IF-MIB. NOTE: on the ER7412-M2, IF-MIB ifIndex = ipAdEntIfIndex + 1024
+# 2. map to IF-MIB by NAME, never by offset — the offset is firmware-dependent
+#    (+1024 before 1.2.1, 0 on 1.2.1):
 snmpwalk -v3 -l authNoPriv -u wallpi -a MD5 -A "$PW" 192.168.0.1 IF-MIB::ifDescr
-# 3. CONFIRM by load, don't trust the mapping: run a rate-capped download and see which
-#    interface's ifHCInOctets actually rises. The PPPoE iface will not.
+# 3. CONFIRM by load, never by a passive sample (offload hides only under load — the
+#    ⭐ note above). Generate the load with the cfspeedtest BINARY directly (path:
+#    systemctl show speedtest -p Environment — NOT `systemctl start speedtest`, which
+#    appends the run to the 14-day baseline history), and check each candidate's
+#    ifHC delta against msa2's own NIC bytes (/sys/class/net/<nic>/statistics/):
+#    the truthful counter lands within a few % both directions; the PPPoE-side
+#    counters miss ~98 % of it.
 ```
 
 ## Operations
@@ -184,6 +209,10 @@ failed rather than silently omitting it.
 3. **Re-probe the surface** — `omada-stats --discover`. Note "not found" changed form
    between versions: HTTP 404 on 5.14, `errorCode -1600 "Unsupported request path."` on
    6.2. Any probe classifier needs to handle both.
+
+The **gateway's** firmware moves on its own schedule too (unattended — measured
+2026-08-31, a ~04:05 UTC self-upgrade + reboot), and when it does, the SNMP ifIndex
+table can renumber wholesale. Symptom and procedure: "The WAN interface" above.
 
 ### Upgrading the OC200 itself
 

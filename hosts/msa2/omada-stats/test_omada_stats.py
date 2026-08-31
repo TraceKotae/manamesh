@@ -124,9 +124,11 @@ class TestWanRate(unittest.TestCase):
         self.assertGreaterEqual(res["down_bytes_per_s"], 0)
 
     def test_wan_ifindex_default_is_eth0_not_the_pppoe_interface(self):
-        # 1062 (pe-wan1_poe) holds the public IP but is bypassed by flow offload and
-        # undercounts ~50x. Guard against a well-meaning "fix" to the wrong index.
-        self.assertEqual(om.WAN_IFINDEX, 1026)
+        # pe-wan1_poe (35 on fw 1.2.1) holds the public IP but is bypassed by flow
+        # offload and undercounts ~50-57x (re-measured 2026-08-31 after the firmware
+        # renumbered eth0 1026 -> 2). Guard against a well-meaning "fix" to the
+        # wrong index; a renumbering is re-derived by load, never re-mapped by eye.
+        self.assertEqual(om.WAN_IFINDEX, 2)
 
 
 class TestSnmpErrors(unittest.TestCase):

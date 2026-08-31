@@ -11,6 +11,11 @@
 #      on controller 5.14.26.23 AND 6.2.14.11 (the `dashboard/isp-load` series returns
 #      points containing only `time`; gateway detail is config-only). SNMP is the only
 #      route to "how much traffic right now".
+#      ⭐ The WAN ifIndex below is FIRMWARE-COUPLED: the gateway renumbered its whole
+#      SNMP table on the unattended 2026-08-31 firmware upgrade to 1.2.1 (eth0
+#      1026 -> 2, the old +1024 offset gone). Symptom: "No Such Instance" in
+#      `degraded`, wan: null, blank wall dials. Re-derive per the runbook (the load
+#      test is mandatory — offload hides from passive samples) before touching it.
 #
 # ⭐ ADDRESSING (post ADR-0063 — the docker pools no longer squat the LAN):
 #
@@ -145,7 +150,7 @@ in
       OMADA_SNMP_HOST=${cfg.gatewaySnmp}
       OMADA_SNMP_USER=wallpi
       OMADA_SNMP_AUTH_PASS=${config.sops.placeholder."omada_snmp_auth_pass"}
-      OMADA_SNMP_WAN_IFINDEX=1026
+      OMADA_SNMP_WAN_IFINDEX=2
       OMADA_SNMP_INTERVAL=30
     '';
 

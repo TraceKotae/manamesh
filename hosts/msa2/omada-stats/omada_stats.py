@@ -54,7 +54,8 @@ Config comes from the environment (or an --env-file of KEY=VALUE lines):
                          fallback. Reachable from msa2 since ADR-0063.
   OMADA_SNMP_USER        SNMPv3 user (authNoPriv, MD5)
   OMADA_SNMP_AUTH_PASS   SNMPv3 auth passphrase
-  OMADA_SNMP_WAN_IFINDEX WAN ifIndex (default 1026 = eth0)
+  OMADA_SNMP_WAN_IFINDEX WAN ifIndex (default 2 = eth0 on gateway fw 1.2.1; the
+                         gateway RENUMBERS these on firmware upgrades — see WAN_IFINDEX)
   OMADA_SNMP_INTERVAL    minimum sampling window in seconds (default 30)
 """
 
@@ -381,19 +382,28 @@ class Controller:
 # The Open API exposes NO live throughput on any controller version tested (5.14.26.23
 # and 6.2.14.11), so the WAN rate comes from the gateway's SNMP interface counters.
 #
-# WAN interface = eth0, ifIndex 1026, established empirically:
-#   * a rate-capped download raised eth0 ifHCInOctets from 237 -> 1718 KB/s while
-#     eth1 ifHCOutOctets mirrored it (the router forwarding to the LAN);
-#   * download traffic ENTERS on eth0, which is what makes eth0 the WAN side.
-# `pe-wan1_poe` (ifIndex 1062) is the interface that actually holds the public IP, but
-# its counters are bypassed by hardware flow offload — it logged 1 MiB of a 49 MiB
-# transfer. Do NOT switch to it because it "looks like" the WAN; it undercounts ~50x.
+# WAN interface = eth0, established empirically and RE-PROVEN per firmware:
+#   * download traffic ENTERS on eth0, which is what makes eth0 the WAN side
+#     (eth1 mirrors it toward the LAN);
+#   * confirm-by-load 2026-08-31 (fw 1.2.1): a ~100/39 Mbit cfspeedtest moved 119 MB
+#     each way by msa2's own NIC counters; eth0 logged 123 in / 121 MB out (+3%/+1%,
+#     PPPoE+ethernet overhead).
+# `pe-wan1_poe` is the interface that actually holds the public IP, but its counters
+# are bypassed by hardware flow offload: 2 MB of that same 119 MB transfer (~57x
+# under; ~50x measured 2026-08-02 on the previous firmware). Do NOT switch to it
+# because it "looks like" the WAN — and do NOT trust a low-rate passive sample to
+# vouch for it: offload only engages on fast flows, so below ~3 Mbit its counters
+# track reality convincingly (they fooled exactly that comparison on 2026-08-31,
+# until the load test).
 #
-# This device offsets IF-MIB indices by 1024 relative to the index used in IP-MIB's
-# ipAdEntIfIndex, which is why the public IP appears against 38 but the counters live
-# at 1062. If the gateway is ever replaced, re-derive the ifIndex with the procedure in
-# docs/runbook-omada-stats.md ("Re-deriving the WAN interface") rather than assuming.
-WAN_IFINDEX = 1026
+# ⭐ The ifIndex is FIRMWARE-COUPLED, and the gateway takes firmware unattended: the
+# 2026-08-31 upgrade to 1.2.1 renumbered the whole table. The old firmware offset
+# IF-MIB indices by +1024 relative to IP-MIB's ipAdEntIfIndex (eth0 = 1026); 1.2.1
+# aligned the two (eth0 = 2). Symptom of the next renumbering: every run degrades
+# with "No Such Instance currently exists at this OID" and `wan` goes null. Re-derive
+# with docs/runbook-omada-stats.md ("Re-deriving the WAN interface") — the load test
+# is the only valid assay, per the offload note above.
+WAN_IFINDEX = 2
 SNMP_OIDS = {"in": "IF-MIB::ifHCInOctets", "out": "IF-MIB::ifHCOutOctets"}
 COUNTER64 = 1 << 64
 
