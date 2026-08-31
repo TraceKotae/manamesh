@@ -54,14 +54,27 @@ static-site precedent, ADR-0004/0013; the invariants check pins it). Three grant
   reverse dead-man, the forge's deploy webhook, and msa2/nas/kopia's deploy-poke
   subscriptions.
 
-## Subscribing (Daniel, Android) — LIVE since 2026-06-18
+## Subscribing (Daniel, Android) — LIVE since 2026-06-18, re-set-up 2026-09-01
 
-ntfy Android app → add server `https://ntfy.manamesh.org` (over the mesh) → subscribe to
-topic `manamesh-alerts`, **no login** (mesh-gated). Instant delivery is direct from this
-server (Android foreground service); **no `upstream-base-url`** is set, so nothing leaves
-to ntfy.sh and attachments stay off (an iOS subscriber would need the upstream relay — add
-it then, deliberately). Push works only while NetBird is up (the server is mesh-only);
-**email is the backup**.
+ntfy Android app → add server `https://ntfy.manamesh.org` (over the mesh; the **name**,
+not the IP — the wildcard cert is for the name) → subscribe to **`manamesh-alerts`**
+(Gatus down/resolved + the games reaper's stop announcements) and, since 2026-09-01,
+**`manamesh-update`** (the press's run verdicts). **No login** (mesh-gated). Every other
+topic (`manamesh-deploy`, `manamesh-builders`, `manamesh-ci-poke`, `manamesh-pibuilder`,
+`obsidianai-scan`, `<pi>-deploy`) is machine-to-machine — not for the phone. Instant
+delivery is direct from this server (Android foreground service); **no
+`upstream-base-url`** is set, so nothing leaves to ntfy.sh and attachments stay off (an
+iOS subscriber would need the upstream relay — add it then, deliberately).
+
+⚠ **A device reset silently unsubscribes, and nothing on the estate can red on it** —
+publish is fire-and-forget, so a vanished subscriber looks identical to a delivered push
+(measured 2026-09-01: the lane-1 cutover's proof alert published clean to a phone that
+had recently been factory-reset, and only Daniel's own memory found the gap).
+**Email is the deliberate mitigation** (the companion channel, ADR-0033) and it was doing
+its job the whole time; subscriber-visibility machinery was considered and declined
+(Daniel, 2026-09-01 — device-side gap, not the estate's). After any phone reset:
+re-add the server and both topics above, then fire a test publish and see it arrive.
+Push works only while NetBird is up (the server is mesh-only); **email is the backup**.
 
 ## Config that must not drift
 

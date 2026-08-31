@@ -324,28 +324,20 @@
     '';
   };
 
-  # The one-time migration shim (the dndlog…jellyfin procedure, verbatim): seed the
-  # container's netbird identity from the pod volume's default.json, so the peer `ntfy`
-  # keeps its id, its mesh IP 100.94.40.26 (five files pin it — the header) and its three
-  # inbound grants without re-enrollment. Both conditions must hold: the container has no
-  # config.json yet, and the pod's volume still exists. Removed in the task's close-out MR
-  # once the receipt is in the journal ("seeded netbird identity from
-  # manamesh-ntfy_nb-state"); the volume is deleted only after the same-IP restart proof
-  # (the credential-move rule), Daniel's call.
-  systemd.services.ntfy-nb-migrate = {
-    description = "one-time: seed ntfy container netbird identity from the docker pod volume";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@ntfy.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/ntfy/var/lib/netbird-ntfy/config.json"
-      "/var/lib/docker/volumes/manamesh-ntfy_nb-state/_data/default.json"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      install -D -m 0600 \
-        /var/lib/docker/volumes/manamesh-ntfy_nb-state/_data/default.json \
-        /var/lib/nixos-containers/ntfy/var/lib/netbird-ntfy/config.json
-      echo "seeded netbird identity from manamesh-ntfy_nb-state"
-    '';
-  };
+  # The one-time migration shim (ntfy-nb-migrate, the dndlog…jellyfin procedure) did its
+  # job on 2026-08-31 21:36:37Z — journal: "seeded netbird identity from
+  # manamesh-ntfy_nb-state" — and was removed with the task's close. The identity's live
+  # home is /var/lib/nixos-containers/ntfy/var/lib/netbird-ntfy/config.json; the peer
+  # came back at the SAME 100.94.40.26 (witnessed from nixmain at every 5 s tick across
+  # the switch), so the five pinned sites and every DNS-name consumer never noticed, and
+  # a deliberate restart drill (4.1 s) proved the identity durable with the shim's
+  # condition already false.
+  #
+  # The pod's `manamesh-ntfy_nb-state` docker volume STILL EXISTS and nothing reads it;
+  # its deletion is Daniel's call, in the credential-move order every earlier container
+  # used: cmp the volume's default.json against the live config.json (byte-identical
+  # expected), delete, then a full `systemctl restart container@ntfy` proving wt0 back at
+  # the same IP with no fallback copy in existence. If the identity is ever lost, the
+  # recovery path is in the README's identity section (fresh enrolment — and the five
+  # pinned sites move in the same MR if the IP comes back different).
 }
