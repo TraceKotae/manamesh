@@ -54,8 +54,14 @@ Config comes from the environment (or an --env-file of KEY=VALUE lines):
                          fallback. Reachable from msa2 since ADR-0063.
   OMADA_SNMP_USER        SNMPv3 user (authNoPriv, MD5)
   OMADA_SNMP_AUTH_PASS   SNMPv3 auth passphrase
-  OMADA_SNMP_WAN_IFINDEX WAN ifIndex (default 2 = eth0 on gateway fw 1.2.1; the
-                         gateway RENUMBERS these on firmware upgrades — see WAN_IFINDEX)
+  OMADA_SNMP_WAN_IFNAME  the WAN interface's NAME (default eth0) — the IDENTITY.
+                         Verified against ifDescr on every run; on mismatch the
+                         table is re-walked and the index re-resolved in the same
+                         run (the gateway renumbers ifIndexes on firmware upgrades
+                         it installs unattended — see resolve_wan_ifindex)
+  OMADA_SNMP_WAN_IFINDEX seed ifIndex used before a previous snapshot exists
+                         (default 2 = eth0 on gateway fw 1.2.1); a hint, never
+                         the identity
   OMADA_SNMP_INTERVAL    minimum sampling window in seconds (default 30)
 """
 
@@ -399,10 +405,13 @@ class Controller:
 # ⭐ The ifIndex is FIRMWARE-COUPLED, and the gateway takes firmware unattended: the
 # 2026-08-31 upgrade to 1.2.1 renumbered the whole table. The old firmware offset
 # IF-MIB indices by +1024 relative to IP-MIB's ipAdEntIfIndex (eth0 = 1026); 1.2.1
-# aligned the two (eth0 = 2). Symptom of the next renumbering: every run degrades
-# with "No Such Instance currently exists at this OID" and `wan` goes null. Re-derive
-# with docs/runbook-omada-stats.md ("Re-deriving the WAN interface") — the load test
-# is the only valid assay, per the offload note above.
+# aligned the two (eth0 = 2). That is why the NAME is the identity here and the
+# number only a seed: resolve_wan_ifindex() verifies the name every run and
+# re-resolves the index when the table moves. A renumbering that removes the name
+# entirely (gateway replaced) still degrades loudly — and the LOAD TEST in
+# docs/runbook-omada-stats.md ("Re-deriving the WAN interface") stays the only
+# valid assay of WHICH name to trust, per the offload note above.
+WAN_IFNAME = "eth0"
 WAN_IFINDEX = 2
 SNMP_OIDS = {"in": "IF-MIB::ifHCInOctets", "out": "IF-MIB::ifHCOutOctets"}
 COUNTER64 = 1 << 64
@@ -425,8 +434,12 @@ def _snmp_get(host: str, user: str, auth_pass: str, oid: str) -> int:
            "-A", auth_pass, "-Oqv", "-t", "3", "-r", "1", host, oid]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-    except subprocess.TimeoutExpired as exc:
-        raise SnmpError(f"SNMP timeout querying {host}") from exc
+    except subprocess.TimeoutExpired:
+        # `from None`, deliberately: TimeoutExpired carries the full argv —
+        # passphrase included — and a chained cause prints RAW in any traceback
+        # (the obsidianai git_ops lesson, 2026-08-30). A test pins the formatted
+        # traceback clean.
+        raise SnmpError(f"SNMP timeout querying {host}") from None
     text = (out.stdout or out.stderr).strip()
     if out.returncode != 0 or not text.isdigit():
         # Never echo the command: it carries the auth passphrase.
@@ -434,8 +447,96 @@ def _snmp_get(host: str, user: str, auth_pass: str, oid: str) -> int:
     return int(text)
 
 
+def _snmp_get_str(host: str, user: str, auth_pass: str, oid: str) -> str | None:
+    """One string-valued GET. Returns None when the instance does not exist.
+
+    The gateway reports a missing instance as ORDINARY OUTPUT ("No Such Instance
+    currently exists at this OID", exit 0), never as an error — treated as a value,
+    a stale ifIndex would masquerade as an interface name.
+    """
+    if not shutil.which("snmpget"):
+        raise SnmpError("snmpget not found — net-snmp must be on PATH")
+    cmd = ["snmpget", "-v3", "-l", "authNoPriv", "-u", user, "-a", "MD5",
+           "-A", auth_pass, "-Oqv", "-t", "3", "-r", "1", host, oid]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+    except subprocess.TimeoutExpired:
+        raise SnmpError(f"SNMP timeout querying {host}") from None  # argv carries the passphrase
+    text = (out.stdout or out.stderr).strip().strip('"')
+    if out.returncode != 0:
+        raise SnmpError(f"SNMP query for {oid} failed: {text[:160]}")
+    if text.startswith("No Such Instance") or text.startswith("No Such Object"):
+        return None
+    return text
+
+
+def _snmp_walk_descr(host: str, user: str, auth_pass: str) -> dict[int, str]:
+    """ifIndex -> ifDescr for the whole table. Only called to (re-)resolve."""
+    if not shutil.which("snmpwalk"):
+        raise SnmpError("snmpwalk not found — net-snmp must be on PATH")
+    cmd = ["snmpwalk", "-v3", "-l", "authNoPriv", "-u", user, "-a", "MD5",
+           "-A", auth_pass, "-t", "3", "-r", "1", host, "IF-MIB::ifDescr"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise SnmpError(f"SNMP timeout walking ifDescr on {host}") from None
+    if out.returncode != 0:
+        raise SnmpError(f"ifDescr walk failed: {(out.stderr or out.stdout).strip()[:160]}")
+    table: dict[int, str] = {}
+    for line in out.stdout.splitlines():
+        m = re.match(r"\S+\.(\d+) = (?:STRING: )?(.+)$", line.strip())
+        if m:
+            table[int(m.group(1))] = m.group(2).strip().strip('"')
+    if not table:
+        raise SnmpError("ifDescr walk returned no rows")
+    return table
+
+
+def _wan_name_matches(descr: str, name: str) -> bool:
+    """The identity rule: exact, or the last path component — fw 1.2.1 prefixes a
+    VRF-style 'default/' that a future firmware may drop or rename."""
+    return descr == name or descr.endswith(f"/{name}")
+
+
+def resolve_wan_ifindex(host: str, user: str, auth_pass: str, name: str,
+                        hint: int) -> tuple[int, str, int | None]:
+    """(ifindex, ifDescr, resolved_from) for the interface NAMED `name`.
+
+    ⭐ The NAME is the identity; any pinned NUMBER is only a hint. The gateway
+    reassigns ifIndexes on firmware upgrades it installs unattended (measured
+    2026-08-31: the whole table renumbered, eth0 1026 -> 2), which gives a bare
+    number two failure modes: the LOUD one (the OID vanishes — 12 h of blank wall
+    dials that day) and the QUIET one — a renumbering that seats a DIFFERENT
+    interface at the pinned number, turning the WAN dials into plausible garbage
+    with nothing red anywhere. So every run spends one GET verifying
+    ifDescr.<hint> against the name, and walks the table to re-resolve only on
+    disagreement. `resolved_from` is None when the hint verified, else the hint
+    it replaced — callers surface it, because a SILENT self-heal would hide the
+    very event (a firmware move) it exists to survive.
+
+    Absent name (gateway replaced) and ambiguous name both raise: picking an
+    interface by guesswork is how the wrong counter gets trusted. The runbook's
+    load test remains the only assay of WHICH name deserves trust.
+    """
+    descr = _snmp_get_str(host, user, auth_pass, f"IF-MIB::ifDescr.{hint}")
+    if descr is not None and _wan_name_matches(descr, name):
+        return hint, descr, None
+    table = _snmp_walk_descr(host, user, auth_pass)
+    matches = [(i, d) for i, d in sorted(table.items()) if _wan_name_matches(d, name)]
+    if len(matches) == 1:
+        idx, d = matches[0]
+        return idx, d, hint
+    if not matches:
+        raise SnmpError(
+            f"WAN interface {name!r} is not in the gateway's ifDescr table "
+            f"(gateway replaced?) — re-derive per the runbook. Table: "
+            + ", ".join(sorted(table.values()))[:300])
+    raise SnmpError(f"WAN interface name {name!r} is ambiguous on this gateway: "
+                    + ", ".join(f"{i}={d}" for i, d in matches))
+
+
 def wan_rate(host: str, user: str, auth_pass: str, ifindex: int,
-             interval: float) -> dict[str, Any]:
+             interval: float, descr: str = "eth0") -> dict[str, Any]:
     """Sample the WAN counters and return the throughput over the sampled window.
 
     The gateway refreshes these counters only every ~10-17s (measured), so a short
@@ -481,7 +582,9 @@ def wan_rate(host: str, user: str, auth_pass: str, ifindex: int,
 
     return {
         "source": "snmp",
-        "interface": "eth0",
+        # The ifDescr string as READ from the gateway this run (resolve_wan_ifindex),
+        # not a constant — so the snapshot always names the counter it measured.
+        "interface": descr,
         "ifindex": ifindex,
         "sample_seconds": round(dt, 2),
         # True only if the counters never moved: the link really was idle for the
@@ -693,6 +796,16 @@ def _age_seconds(stamp: Any) -> float | None:
     return (datetime.now(timezone.utc) - when).total_seconds()
 
 
+def _wan_ifindex_hint(prev: dict | None) -> int:
+    """The last run's resolved index — the number most likely still right — else
+    the configured seed. Only ever a HINT: resolve_wan_ifindex verifies it by name
+    before a single counter is read."""
+    wan = (prev or {}).get("wan")
+    if isinstance(wan, dict) and isinstance(wan.get("ifindex"), int):
+        return wan["ifindex"]
+    return int(os.environ.get("OMADA_SNMP_WAN_IFINDEX", WAN_IFINDEX))
+
+
 def _reusable_inventory(prev: dict | None, max_age: float) -> dict | None:
     """The previous run's controller half, if it is young enough to serve again.
 
@@ -715,11 +828,13 @@ def _reusable_inventory(prev: dict | None, max_age: float) -> dict | None:
     return {key: prev[key] for key in INVENTORY_KEYS if key in prev}
 
 
-def _finish_snapshot(ctrl: Controller, snap: dict[str, Any], output: str | None) -> int:
+def _finish_snapshot(ctrl: Controller, snap: dict[str, Any], output: str | None,
+                     prev: dict | None = None) -> int:
     """The half of a snapshot that runs on EVERY beat, reused inventory or not.
 
     None of this touches the controller: the WAN rate is the gateway's SNMP counters
-    and the capacity baseline is a file the speedtest unit writes.
+    and the capacity baseline is a file the speedtest unit writes. `prev` (our own
+    previous output) seeds the WAN ifIndex hint that resolve_wan_ifindex verifies.
 
     NB: there is no `inventory_notes` merge here any more. It existed because ONE
     inventory call (`/gateways/{mac}`) was allowed to fail without failing the run, and
@@ -734,9 +849,19 @@ def _finish_snapshot(ctrl: Controller, snap: dict[str, Any], output: str | None)
     snmp_started = time.monotonic()
     if snmp_host and snmp_user and snmp_pass:
         try:
-            snap["wan"] = wan_rate(snmp_host, snmp_user, snmp_pass,
-                                   int(os.environ.get("OMADA_SNMP_WAN_IFINDEX", WAN_IFINDEX)),
-                                   float(os.environ.get("OMADA_SNMP_INTERVAL", 30)))
+            name = os.environ.get("OMADA_SNMP_WAN_IFNAME", WAN_IFNAME)
+            idx, descr, resolved_from = resolve_wan_ifindex(
+                snmp_host, snmp_user, snmp_pass, name, _wan_ifindex_hint(prev))
+            snap["wan"] = wan_rate(snmp_host, snmp_user, snmp_pass, idx,
+                                   float(os.environ.get("OMADA_SNMP_INTERVAL", 30)),
+                                   descr=descr)
+            if resolved_from is not None:
+                # Self-heal happened (the gateway renumbered, or the seed was wrong).
+                # Recorded in the snapshot AND the journal — a silent self-heal would
+                # hide the very event it exists to survive.
+                snap["wan"]["ifindex_resolved_from"] = resolved_from
+                print(f"WAN ifindex re-resolved {resolved_from} -> {idx} ({descr})",
+                      file=sys.stderr)
         except SnmpError as exc:
             snap["degraded"].append(f"SNMP WAN rate unavailable ({exc})")
     else:
@@ -801,7 +926,7 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
         snap["inventory_reused"] = True
         # Not one byte to the controller on this run — no connection, no token, no
         # query. The rest of the snapshot is the gateway's SNMP counters.
-        return _finish_snapshot(ctrl, snap, output)
+        return _finish_snapshot(ctrl, snap, output, prev=prev)
 
     snap["inventory_reused"] = False
     sites = _rows(ctrl.get(f"{ctrl.api_base()}/sites", page=1, pageSize=100))
@@ -882,7 +1007,7 @@ def mode_snapshot(ctrl: Controller, site_filter: str | None,
     # Stamped where the controller calls END, so the age the page shows against these
     # rows is the age of the data and not of the file.
     snap["inventory_at"] = _now()
-    return _finish_snapshot(ctrl, snap, output)
+    return _finish_snapshot(ctrl, snap, output, prev=prev)
 
 
 # ---------------------------------------------------------------- entry
@@ -938,11 +1063,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"missing SNMP config: {', '.join(missing)}", file=sys.stderr)
             return 2
         try:
-            print(json.dumps(wan_rate(
-                os.environ["OMADA_SNMP_HOST"], os.environ["OMADA_SNMP_USER"],
-                os.environ["OMADA_SNMP_AUTH_PASS"],
-                int(os.environ.get("OMADA_SNMP_WAN_IFINDEX", WAN_IFINDEX)),
-                args.interval), indent=2))
+            s_host = os.environ["OMADA_SNMP_HOST"]
+            s_user = os.environ["OMADA_SNMP_USER"]
+            s_pass = os.environ["OMADA_SNMP_AUTH_PASS"]
+            # Same resolve-by-name path as the snapshot, seeded from the env alone
+            # (no previous snapshot here) — which also makes this mode the way to
+            # FIRE the re-resolve branch on purpose: run with a wrong
+            # OMADA_SNMP_WAN_IFINDEX and expect ifindex_resolved_from in the output.
+            idx, descr, resolved_from = resolve_wan_ifindex(
+                s_host, s_user, s_pass,
+                os.environ.get("OMADA_SNMP_WAN_IFNAME", WAN_IFNAME),
+                int(os.environ.get("OMADA_SNMP_WAN_IFINDEX", WAN_IFINDEX)))
+            res = wan_rate(s_host, s_user, s_pass, idx, args.interval, descr=descr)
+            if resolved_from is not None:
+                res["ifindex_resolved_from"] = resolved_from
+            print(json.dumps(res, indent=2))
             return 0
         except SnmpError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)

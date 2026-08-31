@@ -17,7 +17,9 @@ during development and would fail silently in production:
 import json
 import os
 import sys
+import tempfile
 import time
+import traceback
 import unittest
 from unittest import mock
 
@@ -130,6 +132,10 @@ class TestWanRate(unittest.TestCase):
         # wrong index; a renumbering is re-derived by load, never re-mapped by eye.
         self.assertEqual(om.WAN_IFINDEX, 2)
 
+    def test_wan_identity_is_the_name_not_the_number(self):
+        # The number above is only a seed; resolve_wan_ifindex follows this name.
+        self.assertEqual(om.WAN_IFNAME, "eth0")
+
 
 class TestSnmpErrors(unittest.TestCase):
     def test_missing_snmpget_is_reported_clearly(self):
@@ -152,6 +158,133 @@ class TestSnmpErrors(unittest.TestCase):
             with self.assertRaises(om.SnmpError) as cm:
                 om._snmp_get("h", "u", "hunter2-the-passphrase", "OID")
         self.assertNotIn("hunter2", str(cm.exception))
+
+    def test_timeout_traceback_never_carries_the_passphrase(self):
+        # TimeoutExpired.cmd is the full argv, passphrase included, and a chained
+        # cause prints RAW in a formatted traceback (the obsidianai git_ops lesson,
+        # 2026-08-30) — `raise … from None` in _snmp_get is what this pins. The
+        # FORMATTED traceback is asserted, not str(exc): the message was already
+        # clean when the leak was live.
+        # The passphrase rides a VARIABLE, as in production (env) — as a literal
+        # argument it would appear in the traceback's own SOURCE line for the call
+        # frame and fail the assert for a reason that cannot happen live.
+        pw = "hunter2" + "-the-passphrase"
+        boom = om.subprocess.TimeoutExpired(
+            cmd=["snmpget", "-A", pw, "host", "OID"], timeout=15)
+        with mock.patch.object(om.shutil, "which", return_value="/usr/bin/snmpget"), \
+             mock.patch.object(om.subprocess, "run", side_effect=boom):
+            try:
+                om._snmp_get("h", "u", pw, "OID")
+                self.fail("expected SnmpError")
+            except om.SnmpError:
+                tb = "".join(traceback.format_exception(*sys.exc_info()))
+        self.assertNotIn("hunter2", tb)
+
+
+class TestWanResolve(unittest.TestCase):
+    """resolve_wan_ifindex: the NAME is the identity, the number only a hint.
+
+    Pins both failure modes of a raw-number pin (2026-08-31 renumbering): the LOUD
+    one (the OID vanishes — 12 h of blank wall dials) and the QUIET one (a
+    renumbering seats a DIFFERENT interface at the pinned number — plausible
+    garbage on the wall, nothing red anywhere).
+    """
+
+    def test_match_rule_is_exact_or_last_path_component(self):
+        self.assertTrue(om._wan_name_matches("eth0", "eth0"))
+        self.assertTrue(om._wan_name_matches("default/eth0", "eth0"))
+        self.assertTrue(om._wan_name_matches("default/inf.7", "inf.7"))
+        self.assertFalse(om._wan_name_matches("default/eth1", "eth0"))
+        self.assertFalse(om._wan_name_matches("xeth0", "eth0"))
+
+    def test_verified_hint_never_walks(self):
+        # The steady-state path: one GET, zero walks — the 2-min beat must not
+        # pay a table walk for a number that has not moved.
+        with mock.patch.object(om, "_snmp_get_str", return_value="default/eth0"), \
+             mock.patch.object(om, "_snmp_walk_descr",
+                               side_effect=AssertionError("walked on a verified hint")):
+            self.assertEqual(om.resolve_wan_ifindex("h", "u", "p", "eth0", 2),
+                             (2, "default/eth0", None))
+
+    def test_vanished_index_walks_and_resolves(self):
+        # The 2026-08-31 incident, replayed: the pinned OID stopped existing.
+        table = {1: "default/lo", 2: "default/eth0", 3: "default/eth1"}
+        with mock.patch.object(om, "_snmp_get_str", return_value=None), \
+             mock.patch.object(om, "_snmp_walk_descr", return_value=table):
+            self.assertEqual(om.resolve_wan_ifindex("h", "u", "p", "eth0", 1026),
+                             (2, "default/eth0", 1026))
+
+    def test_reused_index_is_caught_not_trusted(self):
+        # The QUIET failure mode: the pinned number now belongs to eth1. Reading it
+        # would put eth1's mirror numbers on the WAN dials with nothing red.
+        table = {2: "default/eth1", 5: "default/eth0"}
+        with mock.patch.object(om, "_snmp_get_str", return_value="default/eth1"), \
+             mock.patch.object(om, "_snmp_walk_descr", return_value=table):
+            self.assertEqual(om.resolve_wan_ifindex("h", "u", "p", "eth0", 2),
+                             (5, "default/eth0", 2))
+
+    def test_absent_name_raises_and_lists_the_table(self):
+        # Gateway replaced: no guessing — degrade loudly, and hand the operator the
+        # table plus the runbook pointer in the same message.
+        table = {2: "default/eth1", 35: "default/pe-wan1_poe"}
+        with mock.patch.object(om, "_snmp_get_str", return_value=None), \
+             mock.patch.object(om, "_snmp_walk_descr", return_value=table):
+            with self.assertRaises(om.SnmpError) as cm:
+                om.resolve_wan_ifindex("h", "u", "p", "eth0", 2)
+        self.assertIn("pe-wan1_poe", str(cm.exception))
+        self.assertIn("re-derive", str(cm.exception))
+
+    def test_ambiguous_name_refuses_to_guess(self):
+        table = {2: "default/eth0", 9: "vrf1/eth0"}
+        with mock.patch.object(om, "_snmp_get_str", return_value=None), \
+             mock.patch.object(om, "_snmp_walk_descr", return_value=table):
+            with self.assertRaises(om.SnmpError) as cm:
+                om.resolve_wan_ifindex("h", "u", "p", "eth0", 2)
+        self.assertIn("ambiguous", str(cm.exception))
+
+    def test_no_such_instance_is_none_not_a_name(self):
+        # The gateway reports a missing instance as ordinary output with exit 0 —
+        # exactly how the 2026-08-31 fault surfaced.
+        completed = mock.Mock(
+            returncode=0,
+            stdout="No Such Instance currently exists at this OID\n", stderr="")
+        with mock.patch.object(om.shutil, "which", return_value="/usr/bin/snmpget"), \
+             mock.patch.object(om.subprocess, "run", return_value=completed):
+            self.assertIsNone(om._snmp_get_str("h", "u", "p", "IF-MIB::ifDescr.999"))
+
+    def test_hint_prefers_previous_snapshot_then_env_then_seed(self):
+        self.assertEqual(om._wan_ifindex_hint({"wan": {"ifindex": 7}}), 7)
+        with mock.patch.dict(os.environ, {"OMADA_SNMP_WAN_IFINDEX": "9"}):
+            self.assertEqual(om._wan_ifindex_hint(None), 9)
+            self.assertEqual(om._wan_ifindex_hint({"wan": None}), 9)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(om._wan_ifindex_hint({}), om.WAN_IFINDEX)
+
+
+class TestFinishSnapshotWan(unittest.TestCase):
+    def test_snapshot_carries_the_resolution_event(self):
+        # A self-heal must never be silent: the run that re-resolved says so in the
+        # emitted snapshot, and samples the RESOLVED index, not the hint.
+        ctrl = om.Controller("h", "id", "cid", "sec", cert_sha256=None)
+        env = {"OMADA_SNMP_HOST": "gw", "OMADA_SNMP_USER": "u",
+               "OMADA_SNMP_AUTH_PASS": "p"}
+        with tempfile.TemporaryDirectory() as td:
+            out_path = os.path.join(td, "latest.json")
+            with mock.patch.dict(os.environ, env), \
+                 mock.patch.object(om, "resolve_wan_ifindex",
+                                   return_value=(2, "default/eth0", 1026)) as res, \
+                 mock.patch.object(om, "wan_rate",
+                                   return_value={"source": "snmp",
+                                                 "interface": "default/eth0",
+                                                 "ifindex": 2, "down_bps": 1}) as wr:
+                rc = om._finish_snapshot(ctrl, {"degraded": []}, out_path,
+                                         prev={"wan": {"ifindex": 1026}})
+            self.assertEqual(rc, 0)
+            with open(out_path) as fh:
+                snap = json.load(fh)
+        self.assertEqual(snap["wan"]["ifindex_resolved_from"], 1026)
+        res.assert_called_once_with("gw", "u", "p", "eth0", 1026)
+        self.assertEqual(wr.call_args.args[3], 2)
 
 
 class TestTalkerName(unittest.TestCase):

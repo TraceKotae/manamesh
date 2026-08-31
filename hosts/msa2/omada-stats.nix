@@ -11,11 +11,13 @@
 #      on controller 5.14.26.23 AND 6.2.14.11 (the `dashboard/isp-load` series returns
 #      points containing only `time`; gateway detail is config-only). SNMP is the only
 #      route to "how much traffic right now".
-#      ⭐ The WAN ifIndex below is FIRMWARE-COUPLED: the gateway renumbered its whole
-#      SNMP table on the unattended 2026-08-31 firmware upgrade to 1.2.1 (eth0
-#      1026 -> 2, the old +1024 offset gone). Symptom: "No Such Instance" in
-#      `degraded`, wan: null, blank wall dials. Re-derive per the runbook (the load
-#      test is mandatory — offload hides from passive samples) before touching it.
+#      ⭐ The IDENTITY is the interface NAME (OMADA_SNMP_WAN_IFNAME=eth0); the
+#      ifIndex is only a seed. The gateway renumbered its whole SNMP table on the
+#      unattended 2026-08-31 firmware upgrade to 1.2.1 (eth0 1026 -> 2, the old
+#      +1024 offset gone), so the collector verifies the name every run and
+#      re-resolves the index itself when the table moves (resolve_wan_ifindex).
+#      Changing WHICH name to trust still takes the runbook's load test — offload
+#      hides from passive samples.
 #
 # ⭐ ADDRESSING (post ADR-0063 — the docker pools no longer squat the LAN):
 #
@@ -60,8 +62,15 @@ let
 
   src = ./omada-stats;
 
-  # python3 + net-snmp on PATH: the collector shells out to `snmpget` for the WAN
-  # counters (implementing SNMPv3 USM in stdlib Python is not worth it).
+  # python3 + net-snmp on PATH: the collector shells out to `snmpget`/`snmpwalk`
+  # for the WAN counters (implementing SNMPv3 USM in stdlib Python is not worth it).
+  #
+  # No checkPhase here on purpose: the suite is gated by `checks.hub-collector-tests`
+  # in flake.nix — which also copies THIS FILE in beside it (TestTokenCacheLocation
+  # asserts facts about the unit, not the code). Running it again on every msa2 build
+  # buys nothing — and running it from ${src} alone FAILS that test. Same claim was
+  # wrongly re-derived twice from a ci/-only grep (2026-08-28 hoststats, 2026-08-31
+  # here): the estate keeps its Python suites in the flake's `checks`.
   omada-stats = pkgs.runCommand "omada-stats"
     { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
       install -Dm755 ${src}/omada_stats.py $out/bin/omada-stats
@@ -150,6 +159,7 @@ in
       OMADA_SNMP_HOST=${cfg.gatewaySnmp}
       OMADA_SNMP_USER=wallpi
       OMADA_SNMP_AUTH_PASS=${config.sops.placeholder."omada_snmp_auth_pass"}
+      OMADA_SNMP_WAN_IFNAME=eth0
       OMADA_SNMP_WAN_IFINDEX=2
       OMADA_SNMP_INTERVAL=30
     '';

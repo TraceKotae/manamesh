@@ -115,12 +115,18 @@ controller reachable and `ip route get` showing `via 192.168.28.1 dev enp4s0`.
 hand on the estate) renumbered the whole SNMP table: the old firmware offset every
 IF-MIB index by **+1024** relative to IP-MIB's `ipAdEntIfIndex` (eth0 = 1026); 1.2.1
 aligned the two (eth0 = **2**; `pe-wan1_poe` = 35, now equal to its IP-MIB row).
-Symptom of the next renumbering: every run appends `SNMP WAN rate unavailable (… No
-Such Instance currently exists at this OID)` to `degraded`, `wan` goes null, and the
-wall's up/down dials show "–" — the unit stays green throughout (a degradation, not a
-failure). Re-derive below; the pin lives in the env template in
-`hosts/msa2/omada-stats.nix`, in `WAN_IFINDEX` + its guard test in the collector, and
-in this section — all move together.
+That incident cost 12 h of blank dials (the unit green throughout — a degradation,
+not a failure), so since 2026-08-31 the collector treats the **NAME as the identity**
+(`OMADA_SNMP_WAN_IFNAME=eth0`): every run spends one GET verifying
+`ifDescr.<last-known-index>` against the name — which also kills the QUIET failure
+mode, a renumbering seating a *different* interface at the pinned number — and on
+disagreement walks the table and re-resolves **in the same run**. A renumbering is
+now one journal line (`WAN ifindex re-resolved 2 -> N`) plus `ifindex_resolved_from`
+in that snapshot; the dials never blank. Still loud, by design: the name absent from
+the table (gateway replaced — the degraded message lists what it found), an
+ambiguous name, and SNMP itself dead. `OMADA_SNMP_WAN_IFINDEX` is only the seed used
+before a first snapshot exists. What automation never does: decide **which name to
+trust** — that is the load test below, after any gateway firmware move.
 
 Established empirically 2026-08-02, re-proven by load 2026-08-31 on 1.2.1 — and the
 obvious-looking candidate is **wrong**:
@@ -172,6 +178,9 @@ Attended runs need the config the unit gets from its sops-rendered env file — 
 ```sh
 ENV=$(systemctl cat omada-stats | grep -oP -- '--env-file \K\S+')
 sudo omada-stats --env-file "$ENV" --wan        # throughput right now (SNMP only)
+# fire the re-resolve branch on purpose (a real env var beats the file's — setdefault):
+sudo OMADA_SNMP_WAN_IFINDEX=999 omada-stats --env-file "$ENV" --wan
+#   -> expect "ifindex": 2 plus "ifindex_resolved_from": 999
 sudo omada-stats --env-file "$ENV" --snapshot   # full JSON to stdout (always fetches:
                                                 #   inventory reuse needs --output)
 sudo omada-stats --env-file "$ENV" --discover   # what THIS firmware serves (re-probe after upgrades)
@@ -285,7 +294,9 @@ Only the **gateway** answers SNMP — the OC200 and the switch do not.
 python3 -m unittest discover -s hosts/msa2/omada-stats -v
 ```
 
-No network required. They pin the behaviours that were wrong at some point and would
+Gated on every PR by `checks.hub-collector-tests` (flake.nix), which copies
+`omada-stats.nix` in beside the suite — one test asserts facts about the UNIT
+(token cache on tmpfs), not the code. No network required. They pin the behaviours that were wrong at some point and would
 fail *silently* in production: a bad-credentials run reporting an empty result instead of
 erroring, a too-short SNMP window reporting a false 0 bps, a gateway reboot producing a
 negative rate, and secrets leaking into error text.
