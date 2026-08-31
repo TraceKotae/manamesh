@@ -1,45 +1,107 @@
-# app/ntfy — self-hosted push notifications (ADR-0033, Phase 9 observability)
+# app/ntfy — self-hosted push notifications, the estate's pager (ADR-0033, Phase 9)
 
-The estate's **push channel** for alerts. [Gatus](../../control/watchpi/) on the Pi POSTs alerts
-to a topic here; Daniel's devices subscribe with the ntfy app. Email (Mailgun, sent by the Pi)
-is the independent companion channel that survives msa2 being down — ntfy is the nicer push for
-the common case (see ADR-0033).
+The estate's **push channel** for alerts. [Gatus](../../control/watchpi/) on the Pi POSTs
+alerts to a topic here; Daniel's devices subscribe with the ntfy app; a dozen estate
+machines publish pokes and subscribe to them (deploy-poke, the press, CI). Email (Mailgun,
+sent by the Pi) is the independent companion channel that survives msa2 being down — ntfy
+is the nicer push for the common case (ADR-0033).
 
-## Shape (H2S — the hello/n8n pattern)
-`sidecar + ntfy + nginx`, one shared netns (ADR-0003). ntfy binds `127.0.0.1:2586`; nginx
-terminates the `*.manamesh.org` wildcard on `wt0:443` and reverse-proxies it (ADR-0006/0012).
-`ntfy.manamesh.org` resolves split-horizon for `acc_ntfy` (ADR-0005).
+Since 2026-08-31 a **lane-1 nspawn container** (`container.nix`, ADR-0080,
+[[service-shape-migrate-ntfy]]; a docker pod — sidecar + ntfy + nginx — before that): ntfy
+(`services.ntfy-sh`), nginx, the NetBird client and resolved as four ordinary systemd units
+in one netns; no image, no sidecar, no digest. Only nginx is inbound on `wt0:443`; ntfy
+binds `127.0.0.1:2586`, loopback only.
+
+## Version — parity via the unstable input
+
+`pkgs.ntfy-sh` comes **from `nixpkgs-unstable`** (`fromUnstable` in flake.nix — the
+netbird/claude-code pattern, ADR-0019): the frozen 26.05 release carries 2.26.0 while the
+pod ran v2.27.0, and a stable-sourced cutover would have been a minor *downgrade* of the
+pager against DBs the newer version wrote. From unstable the container landed at **exact
+parity (2.27.0)** and the server now moves at lockfile cadence with the press — as does the
+`ntfy` subscribe CLI on msa2/nas/kopia (deploy-poke, pibuilder-fetch, ci-stats): matched
+client and server, always. `checks.ntfy-invariants` floors the version at 2.27.0, so losing
+the overlay line reds the gate instead of silently downgrading.
+
+The inner nginx is nixpkgs' **stable branch** (1.30.x) where the pod's `nginx:alpine` tag
+was mainline (1.31.x) — a branch change at the cutover, not a regression; every lane-1
+member makes the same move.
+
+## The mesh identity is load-bearing
+
+The container carries the **same peer `ntfy` and mesh IP `100.94.40.26`** the pod held
+(identity seeded once from the pod's `nb-state` volume at the migration). That is the
+design, not a nicety: the IP is hard-pinned in five files (`hosts/nas/configuration.nix`,
+`hosts/kopia/configuration.nix`, `hosts/nas/pi-watchdog.nix`, `app/kestra/compose.yaml`,
+`app/obsidianai/container.nix` — the task file's table), and every DNS-name consumer keys
+on the peer. If the identity is ever lost, recovery is a fresh enrolment: mint a one-off
+setup key (`netbird/setup-keys.tf`, then taint it), place a `config.json`-less container
+in enrolment via `NB_SETUP_KEY` — and **update all five pinned sites in the same MR** if
+the IP comes back different, or the estate loses alerting from the boxes that need it most.
 
 ## Access — the mesh is the only gate
-There is **no app-level auth** (`auth-default-access: read-write`). The `acc_ntfy` NetBird
-policy (`acc_ntfy → scar_ntfy:443`, posture-floored) is the sole boundary — the whisper /
-static-site precedent (ADR-0004/0013). `acc_ntfy` is **Daniel's devices only** (`nixmain`,
-`daniel-pixel6`) plus the Pi publisher (which reaches `:443` via `srv_acc_monitor`,
-Increment 2). Friends are never added here — it is Daniel's ops channel. If that ever
-changes, the empty `user.db` makes per-topic auth a purely additive tightening.
+
+There is **no app-level auth** (`auth-default-access: read-write` — the whisper /
+static-site precedent, ADR-0004/0013; the invariants check pins it). Three grants, all
+`scar_ntfy:443` (`netbird/policies.tf`):
+
+- `acc_ntfy` — Daniel's devices only (`nixmain`, `daniel-pixel6`): his ops channel,
+  never friend-facing. The empty `user.db` keeps per-topic auth a purely additive
+  tightening if that ever changes.
+- `srv_acc_monitor` — the Pi: Gatus's `/v1/health` probe and its alert publishes.
+- `srv_acc_ntfy` — machine publishers *and* subscribers (one rule covers both — subscribe
+  is an outbound GET to the same `:443`): kestra's games reaper, nas's pi-watchdog
+  reverse dead-man, the forge's deploy webhook, and msa2/nas/kopia's deploy-poke
+  subscriptions.
 
 ## Subscribing (Daniel, Android) — LIVE since 2026-06-18
-ntfy Android app → add server `https://ntfy.manamesh.org` (over the mesh) → subscribe to topic
-`manamesh-alerts`, **no login** (mesh-gated). Instant delivery is direct from this server (Android
-foreground service); **no `upstream-base-url`** is set, so nothing leaves to ntfy.sh. (An iOS
-subscriber would need the upstream relay — add it then.) **First live subscriber set up + proven
-2026-06-18** via the stop-a-pod drill — both the *down* alert and the *resolved* push landed on the
-Pixel 6. Push works only while NetBird is up (the server is mesh-only); **email is the backup**.
+
+ntfy Android app → add server `https://ntfy.manamesh.org` (over the mesh) → subscribe to
+topic `manamesh-alerts`, **no login** (mesh-gated). Instant delivery is direct from this
+server (Android foreground service); **no `upstream-base-url`** is set, so nothing leaves
+to ntfy.sh and attachments stay off (an iOS subscriber would need the upstream relay — add
+it then, deliberately). Push works only while NetBird is up (the server is mesh-only);
+**email is the backup**.
+
+## Config that must not drift
+
+The retired `config/server.yml` lives on as `services.ntfy-sh.settings` in
+`container.nix`, comments and all. Two values are contracts, pinned by
+`checks.ntfy-invariants` and proven live by `vmTests.…ntfy-state-ownership`:
+
+- **`message-size-limit: 128K`** — sized against two measured boundaries (GitLab webhooks
+  POST whole payloads and an over-limit 400 feeds the webhook auto-disable; past ~64K the
+  CLI subscriber drops silently anyway). The reasoning block travels with the setting.
+- **attachments OFF** — the pod never set a cache dir; the nixpkgs module *would* default
+  one in (which enables the feature), so the container overrides it to the empty string.
 
 ## Data & backup
-State on msa2 NVMe at `/var/lib/ntfy` (`cache.db` + an empty `user.db`). The cache is a
-**rolling 12h buffer** of recently-published messages (delivery retry / brief history).
-This pod was backup-EXEMPT until 2026-08-18: the one-press design round
-([[update-one-press]] point 5.3, Daniel's call) gave it a Kopia job
-(`modules/backup-jobs.nix`, 03:24 UTC) — not because the buffer is precious, but because
-the press's backup window stops every pod and needs a unit that captures ntfy then
-**restarts it first**, so pages flow for the rest of the run. The nightly slot rides along
-(seconds, tiny tree).
 
-## Image
-`binwiederhier/ntfy` (upstream, digest-pinned — manual bumps until the one-press update job
-lands, ADR-0073; not pipeline-built, so no `DOCKER_CONFIG`),
-pinned by digest in `compose.yaml`.
+State on msa2 NVMe at `/var/lib/ntfy` (`cache.db` — a **rolling 12h buffer** of
+recently-published messages — plus the empty `user.db`), bind-mounted at the SAME path,
+owner uid **1400** on both sides (pinned in `container.nix` and `hosts/msa2/services.nix`
+tmpfiles — the lockstep rule; the pod ran as root, and the tmpfiles `Z` line re-owned the
+live tree at the cutover switch). Kopia-jobbed since 2026-08-18 (03:24 UTC) — not because
+the buffer is precious, but because the press's backup window stops every service and
+needs a unit that captures ntfy then **restarts it first**, so pages flow for the rest of
+the run (`update-press.py` point 5.3; the press's keep-up list names ntfy in either
+dialect). The nightly slot rides along (seconds, tiny tree).
+
+## Signal
+
+`services_ntfy` on Gatus probes `https://ntfy.manamesh.org/v1/health` through the front
+door every 2 min (`[BODY].healthy == true`), alerting via email — the channel that does
+not depend on this service. The lane-1 inner-unit sweep adds what the pod never had: a
+failed inner `ntfy-sh`, `nginx` or `netbird-ntfy` reds `hosts_msa2` as
+`ntfy-inner-N-failed`.
+
+## Ops, from msa2
+
+```
+systemctl -M ntfy list-units --state=failed   # what hosts_msa2's sweep reads
+journalctl -M ntfy -u ntfy-sh -n 20           # the pager's own log
+systemctl -M ntfy reload nginx                # what the cert path unit runs
+```
 
 <!-- graph:begin -->
 ## Estate graph

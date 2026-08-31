@@ -200,10 +200,24 @@
     # 0700 (an OAuth credential, like obsidianai). Backup-exempt (re-seedable via `claude auth
     # login`). NVMe (ADR-0014).
     "d /var/lib/claude-usage 0700 1000 1000 -"
-    # ntfy (Phase 9, ADR-0033): the push server's SQLite cache + (empty) auth db. ntfy runs
-    # as root (image default), so root 0700 agrees with what it writes. Backup-exempt (rolling
-    # message cache — app/ntfy/README.md). NVMe (ADR-0014).
-    "d /var/lib/ntfy 0700 root root -"
+    # ntfy (Phase 9, ADR-0033): the pager's SQLite cache + (empty) auth db, bind-mounted into
+    # the lane-1 container at the SAME path (app/ntfy/container.nix), so this tree is both the
+    # host's and the container's. Kopia-jobbed since 2026-08-18 (modules/backup-jobs.nix, 03:24
+    # — the press's stop -> backup -> start-first window; a stale "backup-exempt" note here
+    # outlived that decision by 13 days). NVMe (ADR-0014).
+    #
+    # ⭐ uid 1400 is PINNED, and these two lines are half of that pin — keep them in lockstep
+    # with `users.users.ntfy-sh.uid` in the container (the jellyfin/kestra rule; 1400 continues
+    # reaper 1000, kestra-exec 1100, jellyfin 1200, vaultwarden 1300 — verified free on msa2
+    # 2026-08-31). The pod ran ntfy as ROOT; the module's user is uid-less under a
+    # DynamicUser=true unit, where the pinned static number wins (systemd.exec(5)); and unlike
+    # vaultwarden its StateDirectory points elsewhere, so the Z line below is the ONE mechanism
+    # that re-owns the pod's live tree at the cutover switch (tests/ntfy-state-ownership.nix
+    # proves the pair). It STAYS after the cutover: it self-heals a restore of a pod-era
+    # (root-owned) snapshot, mode `-` so it re-owns without rewriting file modes. Rollback is
+    # unaffected — root reads a 1400-owned tree (the vw measurement, re-proven for ntfy).
+    "d /var/lib/ntfy 0700 1400 1400 -"
+    "Z /var/lib/ntfy - 1400 1400 -"
     # vaultwarden (the password manager): SQLite db + attachments + the JWT rsa_key, bind-mounted
     # into the lane-1 container at the SAME path (app/vaultwarden/container.nix), so this tree is
     # both the host's and the container's. Backed up nightly (modules/backup-jobs.nix). NVMe
@@ -877,34 +891,10 @@
     '';
   };
 
-  # ntfy — self-hosted push notification server (ADR-0033, Phase 9 observability). H2S pod:
-  # sidecar + ntfy + nginx. Gatus (on the Pi) publishes alerts here; Daniel's devices subscribe
-  # via the ntfy app. NO app-level auth — the acc_ntfy mesh policy is the SOLE gate (the whisper
-  # / static-site precedent). Upstream image (digest-pinned, manual bumps — ADR-0073), not pipeline-built, so no
-  # DOCKER_CONFIG. Backup-EXEMPT: state is a rolling message cache only (app/ntfy/README.md).
-  sops.secrets."ntfy_nb_setup_key".sopsFile = ../../app/ntfy/secrets.yaml;
-  sops.templates."ntfy-nb.env".content =
-    "NB_SETUP_KEY=${config.sops.placeholder."ntfy_nb_setup_key"}";
-
-  manamesh.pods.ntfy = {
-    enable = true;
-    dir = ../../app/ntfy;
-    netbird.keyFile = config.sops.templates."ntfy-nb.env".path;
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
-  };
-
-  # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.
-  systemd.paths.ntfy-cert-reload = {
-    wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "/var/lib/acme/manamesh.org/fullchain.pem";
-  };
-  systemd.services.ntfy-cert-reload = {
-    description = "Reload ntfy's nginx on *.manamesh.org renewal";
-    serviceConfig.Type = "oneshot";
-    script = ''
-      ${pkgs.docker}/bin/docker exec ntfy-nginx nginx -s reload || true
-    '';
-  };
+  # ntfy — the pager, LANE 1 since 2026-08-31 (ADR-0080): the pod, its sidecar, its nginx
+  # seat, its setup-key secret (identity seeded instead) and its cert-reload pair all
+  # retired together — app/ntfy/container.nix is the service now (imported from
+  # configuration.nix); the tmpfiles pair above moved to the pinned 1400 with it.
 
 
   # jellyfin — the media server, LANE 1 since 2026-08-31 (ADR-0080): the pod, its sidecar,

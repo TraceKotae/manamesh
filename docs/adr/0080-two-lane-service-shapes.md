@@ -431,3 +431,40 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     honest per the silicon (no AV1 encode; tone-mapping off until the OpenCL stack is proven
     — a follow-up, never a cutover rider). The class: every "set once in the UI" step a
     migration inherits gets its live artifact READ, not trusted.
+
+- **ntfy was TWELFTH** (2026-08-31, [[service-shape-migrate-ntfy]]) — the pager, whose peer
+  identity is load-bearing (its mesh IP is hard-pinned in five files, so "same peer, same
+  IP" was the design, not a nicety) and whose cutover window is push-blind by construction
+  (email stays; the watch ran workstation-side against Gatus's API). What it settled, as
+  rules:
+  - **A frozen release channel can make lane 1 a DOWNGRADE — the unstable overlay is the
+    parity lane.** 26.05 froze `ntfy-sh` at 2.26.0 while the pod ran v2.27.0 (with
+    schema-touching migrations between them), so "lane 1 from stable" meant downgrading the
+    estate's pager against DBs the newer version wrote, and "wait for stable parity" meant
+    ~26.11. The existing `fromUnstable` input (ADR-0019's permanent pattern) is the third
+    answer: exact parity at the cutover, upstream cadence after it — and the subscribe CLI
+    on every flake host moves in lockstep, so client and server stay matched. The check that
+    makes it durable: `checks.ntfy-invariants` FLOORS the version at the pod's 2.27.0, so a
+    lost overlay line reds the gate instead of silently downgrading. Ask of every remaining
+    migration: *what does the pin's channel carry, and in which direction is the move?*
+  - **`DynamicUser=true` meets the pinned-uid rule through systemd's static-user override —
+    but the uid is only ONE of its effects, and the others don't yield.** The module's unit
+    is DynamicUser with a uid-less user; per systemd.exec(5) a statically allocated user of
+    that name wins, so pinning 1400 on both sides works unchanged (proven in
+    `vmTests.…ntfy-state-ownership`, with the unit's full hardening, inside nspawn). Two
+    non-uid effects re-route the migration: its **strict filesystem wall held even against
+    the module's own explicit `ProtectSystem=full`** — measured on the test's first run,
+    the unit dead in 184 ms with "attempt to write a readonly database" — so the
+    bind-mounted state path needs an explicit `ReadWritePaths` door (hub's session-10 fix
+    class, caught by the VM test this time, pre-merge; the invariants check now pins the
+    line). And its `StateDirectory` points at `/var/lib/private/<name>`, which the
+    migration ignores — so unlike vaultwarden, nothing unit-side re-owns the bind-mounted
+    tree, and the host tmpfiles `Z` line is the ONE chown mechanism, firing in the cutover
+    switch's activation between pod-stop and container-start. First migration whose tree
+    actually changed owner at the switch.
+  - **A module's `mkDefault` can silently ENABLE a feature the pod had OFF.** Upstream ntfy
+    treats "attachment cache dir is set" as the attachments on-switch; the pod never set it;
+    the nixpkgs module defaults one in. Parity therefore needed an explicit empty-string
+    override — pinned by the invariants check, proven by a refused upload in the VM test.
+    The class, for every settings-translation migration: diff the module's defaulted
+    settings against the pod's config for what the module ADDS, not only what it renames.

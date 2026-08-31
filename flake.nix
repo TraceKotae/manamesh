@@ -10,9 +10,11 @@
     # Its consumer is fromUnstable below, so moving it moves the netbird HOST AGENT on
     # every host — and the fleet's canary-ahead precondition cannot see that, because it
     # reads `app/*/compose.yaml` image lines and a lockfile has none. Since 2026-08-26 it
-    # also moves `claude-code` (msa2's claude-usage container — ADR-0019 amended); that
-    # second consumer changes nothing about the mesh coupling below, it only means "this
-    # input moved" no longer implies "only netbird moved".
+    # also moves `claude-code` (msa2's claude-usage container — ADR-0019 amended), and
+    # since 2026-08-31 `ntfy-sh` (the pager server in the ntfy container AND the subscribe
+    # CLI on msa2/nas/kopia — [[service-shape-migrate-ntfy]]); the extra consumers change
+    # nothing about the mesh coupling below, they only mean "this input moved" no longer
+    # implies "only netbird moved".
     # The update train handles this at the LANDING, not at admission: when a lockfile moves
     # this input it sets the `netbird-fleet` probe key, so the landing demands fresh
     # `mesh_handshake-canary` greens — the mesh must still broker NEW connections (ADR-0072),
@@ -36,10 +38,18 @@
       # lockfile 26.05 shipped 2.1.223 against unstable's 2.1.238 — and the three
       # Claude-CLI services (claude-usage now; claude, obsidianai next) need the current
       # CLI, so they take unstable's cadence on every press rather than a typed npm pin.
+      # And, since 2026-08-31, `ntfy-sh` ([[service-shape-migrate-ntfy]], Daniel's call):
+      # 26.05 froze it at 2.26.0 while the pod ran v2.27.0, so the lane-1 cutover from
+      # stable would have been a minor DOWNGRADE of the estate's pager against DBs the
+      # newer version wrote — from unstable the container lands at exact parity and the
+      # pager (plus the subscribe CLI on every flake host: deploy-poke, pibuilder-fetch,
+      # ci-stats — matched client and server) then tracks upstream at lockfile cadence.
+      # checks.ntfy-invariants floors the version at 2.27.0, so losing this line reds
+      # the gate instead of silently downgrading.
       # `config` is inherited from the host's nixpkgs.config, so msa2's allowUnfreePredicate
       # (claude-code is unfree) applies to this import too.
       fromUnstable = _final: prev: {
-        inherit (import nixpkgs-unstable { inherit (prev) system config; }) netbird claude-code;
+        inherit (import nixpkgs-unstable { inherit (prev) system config; }) netbird claude-code ntfy-sh;
       };
       mkHost = name: nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
@@ -84,6 +94,14 @@
             });
           obsidianai-unit-tie =
             pkgs.testers.runNixOSTest (import ./tests/obsidianai-unit-tie.nix);
+          # The vw questions re-asked for ntfy's two new variables — the module unit's
+          # DynamicUser=true vs the pinned static 1400, and the tmpfiles Z as the ONE
+          # chown mechanism — plus the pod-config parity probes (128K live, attachments
+          # refused). Runs the UNSTABLE ntfy-sh, the same 2.27.0 the estate ships.
+          ntfy-state-ownership =
+            pkgs.testers.runNixOSTest (import ./tests/ntfy-state-ownership.nix {
+              ntfySh = nixpkgs-unstable.legacyPackages.x86_64-linux.ntfy-sh;
+            });
           # Three VMs on real WireGuard links: the exit node's tunnel, steering, SNAT, kill
           # switch and watchdog (app/exit/egress.nix) — [[service-shape-migrate-exit]].
           exit-egress =
@@ -993,6 +1011,86 @@
               exit 1
             fi
             echo "ok: pod and setup key retired, same peer on wt0, library RO off the tank, state RW byte-identical, uid 1200 + render pinned, device door whole (DeviceAllow + bind + Mesa inside), VAAPI declared-and-forced with honest codec set (no AV1 encode, tone-mapping off), cache home routed, proxy contract verbatim, wildcard RO, door on wt0 only, NAT member, cert reload reaches the container"
+            touch $out
+          '';
+
+        # ntfy's lane-1 invariants, by pure evaluation (the jellyfin shape — ADR-0080's
+        # "assert the configuration exists" rule). Pinned where they are DECLARED: the
+        # pod-config translation (the pod's file paths, the measured 128K cap, attachments
+        # OFF against the module's enabling mkDefault, the loopback port nginx upstreams),
+        # the pinned 1400 (the vaultwarden number trap, under a DynamicUser=true unit),
+        # the VERSION FLOOR at the pod's 2.27.0 (losing the fromUnstable line would
+        # silently downgrade the pager to stable's 2.26.0) — plus the mold floor every
+        # container asserts. The behavioural half is vmTests.ntfy-state-ownership.
+        ntfy-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            host = self.nixosConfigurations.msa2.config;
+            c = host.containers.ntfy;
+            ctr = c.config;
+            s = ctr.services.ntfy-sh.settings;
+            ver = ctr.services.ntfy-sh.package.version;
+            vhost = ctr.services.nginx.virtualHosts."ntfy.manamesh.org";
+            wt0Ports = ctr.networking.firewall.interfaces.wt0.allowedTCPPorts or [ ];
+            state = c.bindMounts."/var/lib/ntfy" or { };
+            tls = c.bindMounts."/etc/tls" or { };
+            natNames = map (m: m.name) host.manamesh.containerNat.members;
+            problems =
+              lib.optional (host.manamesh.pods ? ntfy)
+                "the ntfy POD is still declared — pod and container would share one peer"
+              ++ lib.optional (host.sops.secrets ? ntfy_nb_setup_key)
+                "the pod's setup key is still declared on the host — the identity is seeded and the key is spent"
+              ++ lib.optional (ctr.networking.hostName != "ntfy" || ctr.services.netbird.clients.ntfy.interface != "wt0")
+                "the peer name or the mesh interface moved — five files pin 100.94.40.26 and every consumer keys on the peer"
+              ++ lib.optional ((state.hostPath or "") != "/var/lib/ntfy" || (state.isReadOnly or true))
+                "the state tree is not the host's /var/lib/ntfy read-write — the pod's cache and auth db would be orphaned"
+              ++ lib.optional (s."cache-file" or "" != "/var/lib/ntfy/cache.db" || s."auth-file" or "" != "/var/lib/ntfy/user.db")
+                "the db paths moved off the pod's byte-identical layout — the migration becomes a copy"
+              ++ lib.optional (ctr.users.users.ntfy-sh.uid or null != 1400 || ctr.users.groups.ntfy-sh.gid or null != 1400)
+                "the uid is not pinned 1400 — the module's user is uid-less under a DynamicUser unit; unpinned, an allocation lands foreign numbers on the host tree (the vaultwarden trap)"
+              ++ lib.optional (!(lib.versionAtLeast ver "2.27.0"))
+                "ntfy-sh is ${ver}, below the pod's 2.27.0 — the fromUnstable line was lost and stable would DOWNGRADE the pager against DBs the newer version wrote"
+              ++ lib.optional (s."base-url" or "" != "https://ntfy.manamesh.org")
+                "base-url is not the front door — download links and the web app would point elsewhere"
+              ++ lib.optional (s."listen-http" or "" != "127.0.0.1:2586" || !(ctr.services.nginx.upstreams.ntfy_app.servers ? "127.0.0.1:2586"))
+                "ntfy's bind and nginx's upstream disagree — the proxy would answer 502 with both units green"
+              ++ lib.optional (s."behind-proxy" or false != true)
+                "behind-proxy is off — every client would rate-limit as nginx's loopback address"
+              ++ lib.optional (s."auth-default-access" or "" != "read-write")
+                "auth-default-access moved off read-write — the mesh is the SOLE gate by design (ADR-0004/0013), and every tokenless publisher and subscriber would 403"
+              ++ lib.optional (s."message-size-limit" or "" != "128K")
+                "message-size-limit is not the measured 128K — GitLab webhooks POST whole payloads, and an over-limit 400 feeds the webhook AUTO-DISABLE the pokes exist to remove"
+              ++ lib.optional (s."attachment-cache-dir" or "unset" != "")
+                "attachment-cache-dir is not the empty-string override — the module's mkDefault would silently turn attachments ON (the pod had them off)"
+              ++ lib.optional (!(builtins.elem "/var/lib/ntfy" (ctr.systemd.services.ntfy-sh.serviceConfig.ReadWritePaths or [ ])))
+                "the sandbox door is missing — DynamicUser's strict wall beat the module's explicit ProtectSystem=full (measured: dead in 184 ms, readonly database); without ReadWritePaths the pager dies at start"
+              ++ lib.optional (!(lib.hasInfix "proxy_set_header Upgrade" vhost.extraConfig)
+                  || !(lib.hasInfix "proxy_read_timeout      3600s" vhost.extraConfig)
+                  || !(lib.hasInfix "proxy_buffering         off" vhost.extraConfig))
+                "the proxy contract thinned — a subscription is a LONG-LIVED stream: websocket upgrade, hour-long timeouts and buffering off are declared verbatim or not at all"
+              ++ lib.optional (!(lib.hasInfix ''X-Manamesh-Pod                    "ntfy"'' vhost.extraConfig))
+                "the estate headers thinned — X-Manamesh-Pod names the terminator"
+              ++ lib.optional (vhost.sslCertificate != "/etc/tls/fullchain.pem"
+                  || (tls.hostPath or "") != "/var/lib/acme/manamesh.org" || !(tls.isReadOnly or false))
+                "the wildcard is not the host's ACME store, bind-mounted read-only"
+              ++ lib.optional (!(builtins.elem 443 wt0Ports && builtins.elem 80 wt0Ports))
+                "the door is not open on wt0 — nothing on the mesh could reach the pager"
+              ++ lib.optional (ctr.networking.firewall.allowedTCPPorts != [ ])
+                "ports are open on EVERY interface — the cable would answer too (ADR-0080's cable rule)"
+              ++ lib.optional (!(builtins.elem "ntfy" natNames))
+                "ntfy is not a manamesh.containerNat member — no egress to the control plane"
+              ++ lib.optional (!(lib.hasInfix "-M ntfy reload nginx" (host.systemd.services.ntfy-cert-reload.script or "")))
+                "the wildcard renewal reload does not reach the container's nginx";
+          in
+          pkgs.runCommand "ntfy-invariants"
+            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "ntfy lane-1 invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: pod and setup key retired, same peer on wt0, state RW byte-identical, uid 1400 pinned under the DynamicUser unit, version floored at the pod's 2.27.0, pod config translated whole (128K cap, read-write access, behind-proxy, attachments off), bind and upstream agree on 2586, proxy contract verbatim, wildcard RO, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
 
