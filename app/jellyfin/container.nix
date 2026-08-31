@@ -305,27 +305,12 @@
     '';
   };
 
-  # The one-time migration shim (the dndlog/vault/claude-usage procedure, verbatim from
-  # hub): seed the container's netbird identity from the pod volume's default.json, so
-  # the peer `jellyfin` keeps its id, its mesh IP and its three inbound grants without
-  # re-enrollment. Both conditions must hold: the container has no config.json yet, and
-  # the pod's volume still exists. Removed in the task's close-out MR once the receipt is
-  # in the journal ("seeded netbird identity from manamesh-jellyfin_nb-state"); the
-  # volume is deleted only after the same-IP restart proof (the credential-move rule).
-  systemd.services.jellyfin-nb-migrate = {
-    description = "one-time: seed jellyfin container netbird identity from the docker pod volume";
-    wantedBy = [ "multi-user.target" ];
-    before = [ "container@jellyfin.service" ];
-    unitConfig.ConditionPathExists = [
-      "!/var/lib/nixos-containers/jellyfin/var/lib/netbird-jellyfin/config.json"
-      "/var/lib/docker/volumes/manamesh-jellyfin_nb-state/_data/default.json"
-    ];
-    serviceConfig.Type = "oneshot";
-    script = ''
-      install -D -m 0600 \
-        /var/lib/docker/volumes/manamesh-jellyfin_nb-state/_data/default.json \
-        /var/lib/nixos-containers/jellyfin/var/lib/netbird-jellyfin/config.json
-      echo "seeded netbird identity from manamesh-jellyfin_nb-state"
-    '';
-  };
+  # The one-time migration shim (jellyfin-nb-migrate, the dndlog…hub procedure) did its
+  # job on 2026-08-31 20:01:31Z — journal: "seeded netbird identity from
+  # manamesh-jellyfin_nb-state" — and was removed with the task's close. The identity's
+  # live home is /var/lib/nixos-containers/jellyfin/var/lib/netbird-jellyfin/config.json;
+  # the same-IP restart proof is in (wt0 back at 100.94.209.4 in ~4 s). The pod's
+  # `manamesh-jellyfin_nb-state` docker volume is UNTOUCHED — its deletion is Daniel's
+  # call (the status/games precedent). If the identity is ever lost, the recovery path is
+  # in the README's Secrets section.
 }
