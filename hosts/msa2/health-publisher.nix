@@ -110,6 +110,18 @@ in
         esac
       done
       mountpoint -q /tank || err="''${err}tank-not-mounted,"
+      # ⭐ systemd breaks a boot ordering cycle by DELETING an arbitrary start job —
+      # silently: the victim's unit ends inactive, never failed, so the failed-units
+      # sweep above cannot see it (measured 2026-09-01: netbird-mesh's start deleted,
+      # tank.mount dropped with it, container@jellyfin + recording-ingest.path down
+      # with nothing red but jellyfin's own Gatus row). Scoped to lines NEWER than the
+      # running generation, so a cycle logged by an OLDER config stops alarming once a
+      # fix has switched in; the price is that a still-broken config reds only from
+      # boot until its first converge (~<=30 min) — a bounded, repeating red each
+      # boot, where a whole-boot scan would be an unclearable one.
+      gen=$(stat -c %Y /run/current-system 2>/dev/null) || gen=0
+      journalctl -q -b --grep "ordering cycle" --since "@''${gen}" 2>/dev/null | grep -q . \
+        && err="''${err}boot-ordering-cycle,"
       if [ -z "$err" ]; then ok=true; else ok=false; fi
       # Best-effort: a FAILED push (curl error / Pi unreachable) is itself caught by Gatus's
       # heartbeat (the dead-man's-switch), so swallow curl errors here.

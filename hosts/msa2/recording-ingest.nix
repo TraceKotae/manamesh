@@ -176,8 +176,30 @@
   # `active (waiting)` forever — the never-fires-and-looks-healthy shape.
   systemd.paths.recording-ingest = {
     description = "Ingest the moment the exporter finishes a cook (share-root flag)";
-    wantedBy = [ "paths.target" ];
-    unitConfig.RequiresMountsFor = "/tank/recordings/craig";
+    # ⭐⭐ NOT paths.target (2026-09-01). An early-activation path unit carries an
+    # implicit Before=paths.target, and this one is ordered after a MESH-GATED mount —
+    # which closes a boot ordering cycle: this unit → tank.mount → netbird-mesh →
+    # basic.target → paths.target → this unit. systemd breaks a cycle by DELETING an
+    # arbitrary job, a different victim each transaction, silently: the 2026-08-30 boot
+    # deleted THIS unit's start (a later transaction happened to re-pull it); the
+    # 2026-09-01 boot deleted NETBIRD-MESH's start instead, which dropped tank.mount and
+    # both of its Requires-consumers — container@jellyfin red on its Gatus row, this
+    # watch dark with nothing watching it, and not one journal line for any of them. The
+    # same loop's stop side deleted both tank umount jobs at the 08-30 shutdown.
+    # DefaultDependencies=false removes the Before=paths.target edge (the loop's close);
+    # multi-user.target pulls the same start, late, behind the mount chain it Requires.
+    wantedBy = [ "multi-user.target" ];
+    unitConfig = {
+      DefaultDependencies = false;
+      # Stays — see above: without the mount ordering, a boot arms the watch on the bare
+      # /tank autofs dir and sits active-waiting forever (the never-fires shape).
+      RequiresMountsFor = "/tank/recordings/craig";
+      # DefaultDependencies=false also dropped the standard shutdown behavior; put back
+      # exactly the two edges that stop this watch BEFORE the mounts unwind.
+      Conflicts = [ "shutdown.target" ];
+      Before = [ "shutdown.target" ];
+      After = [ "sysinit.target" ];
+    };
     pathConfig = {
       PathChanged = "/tank/recordings/craig/.poke";
       Unit = "recording-ingest.service";

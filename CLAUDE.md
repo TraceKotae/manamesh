@@ -143,6 +143,23 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   multi-user.target` + `Type=oneshot` is started by **every** `switch-to-configuration`
   (the lesson above, where that same behaviour was the trap). Watch a file something
   WRITES, or hang the work off the switch itself — and prove it by firing it once.
+- **systemd breaks an ordering cycle by DELETING an arbitrary job — a different victim
+  each boot, and a deleted start leaves its unit `inactive`, never `failed`, invisible to
+  every failed-unit sweep.** Measured across two msa2 boots: an early-activation path unit
+  (implicit `Before=paths.target`) ordered after the mesh-gated tank mount closed a loop
+  through `basic.target`; the 08-30 boot deleted the path unit's own start (a later
+  transaction happened to re-pull it), the 09-01 boot deleted **netbird-mesh's** instead —
+  which dropped `tank.mount` and both its Requires-consumers with it, so the media server
+  sat down behind a green `hosts_msa2` (its own Gatus row was the only alarm) and the
+  ingest watch went dark with NOTHING watching it. One journal line names the event
+  (`deleted to break ordering cycle`); the canceled dependents get none, and
+  `systemd-analyze verify` does not reproduce the cycle. The rules: an early-activation
+  unit (path/timer/socket — each carries an implicit `Before=<its>.target`) must never
+  order after a network/mesh mount — activate it from `multi-user.target` with
+  `DefaultDependencies=false` instead (`hosts/msa2/recording-ingest.nix` is the exemplar);
+  the tell for a silently-canceled unit is an EMPTY `ActiveEnterTimestamp` beside
+  `WantedBy`; and msa2's health publisher reds `boot-ordering-cycle` on any cycle line
+  newer than the running generation (fired once for real before it shipped).
 - **A reused unit name makes the journal lie about work that never happened.**
   `journalctl -u <unit>` is persistent across boots, so a newly-landed unit whose name
   existed before shows its PREDECESSOR's tidy "Finished … Deactivated successfully" lines
