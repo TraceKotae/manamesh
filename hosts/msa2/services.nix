@@ -916,8 +916,12 @@
   # backend, so NO db container + NO db secret — the ONLY secret is the NB setup key. Config on msa2 NVMe at
   # /var/lib/ytqueue/config (tmpfiles above, 33:33 — the app runs as 33:33); the download tree is the NAS
   # tank/media subtree, bind-mounted rw (app/ytqueue/compose.yaml), gid-33 group-uniform with the rest of the
-  # library. Daniel-only inbound (acc_ytqueue -> :443). yt-dlp refreshes itself at runtime (YTP_YTDLP_AUTO_UPDATE); the images are pinned. Backup-EXEMPT (tank/media mirror-protected, /config re-creatable
-  # — app/ytqueue/README.md). Upstream images (digest-pinned, manual bumps — ADR-0073), not pipeline-built, so no DOCKER_CONFIG.
+  # library. Daniel-only inbound (acc_ytqueue -> :443). yt-dlp refreshes itself at runtime (YTP_YTDLP_AUTO_UPDATE,
+  # kept by decision at the lane-2 migration); the images are pinned. Backup-EXEMPT
+  # (tank/media mirror-protected, /config re-creatable — app/ytqueue/README.md). Images store-loaded (ADR-0075,
+  # lane 2 per ADR-0080): ytptube + bgutil from app/ytqueue/image.nix — ONE file for the pair, because the
+  # provider must major-match the bundled bgutil plugin — plus the shared nginx/sidecar recipes; not
+  # pipeline-built, so no DOCKER_CONFIG.
   sops.secrets."ytqueue_nb_setup_key".sopsFile = ../../app/ytqueue/secrets.yaml;
   sops.templates."ytqueue-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."ytqueue_nb_setup_key"}";
@@ -926,7 +930,14 @@
     enable = true;
     dir = ../../app/ytqueue;
     netbird.keyFile = config.sops.templates."ytqueue-nb.env".path;
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
+    images =
+      let ytq = import ../../app/ytqueue/image.nix { inherit pkgs; };
+      in [
+        # The major-match pair, one recipe file (see its header for the bump procedure).
+        ytq.ytptube
+        ytq.bgutil
+        (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+      ];
   };
 
   # H2S cert-reload on wildcard renewal — the nextcloud-cert-reload pattern.

@@ -381,11 +381,18 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       2026-05-31); `stable` was **5.8.4** (2026-08-21). `stable` floats, so under
       [[press-recipe-versions]] this joins the cheapest class: re-resolving the digest IS
       the version move.
-- [ ] **ytqueue / ytptube** — `ghcr.io/arabcoders/ytptube:v2.6.7` → **v2.7.0** (2026-08-20).
-      (Its bundled yt-dlp self-updates; the app around it does not.)
-- [ ] **ytqueue / PO-token provider** — `brainicism/bgutil-ytdlp-pot-provider:1.3.1` →
-      **1.3.2** (2026-08-21). ⭐ Must **major-match** ytptube's bundled bgutil plugin — bump
-      the pair, then re-check the live log for the mismatch warning.
+- [ ] **ytqueue / ytptube** — **recipe-fed as of 2026-09-01**
+      ([[service-shape-migrate-ytqueue]]): `app/ytqueue/image.nix` (the `ytptube` attr),
+      tag `v2.6.7-148f0231445f`. Behind: **v2.7.2** (2026-09-01 snapshot; re-measure).
+      Its bundled yt-dlp self-updates (`YTP_YTDLP_AUTO_UPDATE`, kept by decision at the
+      migration); the app around it does not. Coverage unchanged until
+      [[press-recipe-versions]] (a named exact-tag customer).
+- [ ] **ytqueue / PO-token provider** — **recipe-fed as of 2026-09-01**:
+      `app/ytqueue/image.nix` (the `bgutil` attr), tag `1.3.1-1aaa43a0ca72`. Behind:
+      **1.3.2** (2026-09-01 snapshot). ⭐ Must **major-match** ytptube's bundled bgutil
+      plugin — the PAIR lives in ONE recipe file for exactly this reason: bump both there
+      together, then re-check the live log for the mismatch warning (it fails nothing —
+      the file's header carries the procedure).
 - [ ] **foundryvtt** — **recipe-fed as of 2026-09-01** ([[service-shape-migrate-foundryvtt]]):
       `app/foundryvtt/image.nix`, tag `14.365.0-bb8402d7098d`. Held to the 14.x stream on
       purpose (a core major is a one-way world migration — the hold now sits in the recipe

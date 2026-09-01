@@ -12,8 +12,11 @@
 # config on msa2 NVMe. The target registry + the age-prune are documented in README.md (the prune lands in a
 # follow-up). NOT backed up — tank/media is mirror-protected + re-acquirable, /config is re-creatable (README).
 #
-# Upstream images (digest-pinned; manual bumps until the one-press update job lands —
-# ADR-0073) — no pipeline build, no DOCKER_CONFIG.
+# Upstream images, all store-loaded (ADR-0075; lane 2 per ADR-0080) — no pipeline build,
+# no DOCKER_CONFIG: ytptube + bgutil from app/ytqueue/image.nix (ONE file for the pair —
+# the provider must major-match the bundled bgutil plugin; the header there carries the
+# invariant and the pair-bump procedure), nginx + sidecar from the shared estate recipes.
+# Bumps stay deliberate manual MRs until press-recipe-versions lands.
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `ytqueue`). Kernel-mode WireGuard is MANDATORY to
@@ -46,7 +49,7 @@ services:
   # the download tree is the NAS tank/media, bind-mounted rw. Temp + final share the SAME fs so completion is
   # an atomic rename (no cross-fs copy of a multi-GB file).
   app:
-    image: ghcr.io/arabcoders/ytptube:v2.6.7@sha256:148f0231445f961997cc0e04bdabfc37b724cbf0a0694bbb59a58049aa8bcfb9
+    image: ${YTPTUBE_IMAGE:?store-loaded image (app/ytqueue/image.nix -> services.nix images)}
     container_name: ytqueue-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
@@ -57,24 +60,25 @@ services:
       YTP_MAX_WORKERS: "1"               # ⭐ SEQUENTIAL
       YTP_DOWNLOAD_PATH: /media          # -> /tank/media; the per-job `folder` is the target subfolder
       YTP_TEMP_PATH: /media/.ytptube-tmp # SAME fs as the final tree -> completion is an atomic rename
-      YTP_YTDLP_AUTO_UPDATE: "true"      # ⭐ yt-dlp freshness (ADR-0028 felddy precedent); persists in /config
+      YTP_YTDLP_AUTO_UPDATE: "true"      # ⭐ yt-dlp freshness (ADR-0028 felddy precedent); persists in /config.
+                                         #   Weighed at the lane-2 migration and KEPT (Daniel 2026-09-01) — the recipes pin everything else.
     volumes:
       - /var/lib/ytqueue/config:/config  # NVMe — SQLite history + presets + the auto-updated yt-dlp binary
       - /tank/media:/media               # NAS, rw — writes <target>/ as gid 33 (jellyfin reads :ro, nextcloud rw)
     restart: unless-stopped
 
   # bgutil-pot — the PO-token PROVIDER. ⭐ MUST version-match YTPTube's bundled bgutil PLUGIN (the Brainicism
-  # plugin, currently v1.3.1): a MAJOR-version mismatch makes the plugin refuse the provider (the live log
-  # warns "plugin and HTTP server major versions are mismatched ... to proceed"). So this is Brainicism's OWN
-  # provider pinned to 1.3.1 — NOT the jim60105 Rust port (v0.8.x, a separate version lineage that major-
-  # mismatches the 1.x plugin; downloads still succeed via the tv-default that needs no token, but the BACKSTOP
-  # silently fails when one IS required). When bumping YTPTube or this image, keep BOTH on the same bgutil
-  # version (independent bumps can drift them — re-check the live log for the mismatch warning). The reliability
+  # plugin): a MAJOR-version mismatch makes the plugin refuse the provider (the live log warns "plugin and
+  # HTTP server major versions are mismatched ... to proceed"). So this is Brainicism's OWN provider — NOT
+  # the jim60105 Rust port (v0.8.x, a separate version lineage that major-mismatches the 1.x plugin;
+  # downloads still succeed via the tv-default that needs no token, but the BACKSTOP silently fails when one
+  # IS required). ⭐ The PAIR's pins live together in app/ytqueue/image.nix — bump both there, then re-check
+  # the live log for the mismatch warning (its header carries the procedure). The reliability
   # BACKSTOP: tv-default usually needs no PO token, but a YTPTube preset points the
   # plugin here (--extractor-args "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"; README). Listens
   # :4416 in the shared netns; egress (the BotGuard attestation to google) is plain through the sidecar netns.
   bgutil:
-    image: brainicism/bgutil-ytdlp-pot-provider:1.3.1@sha256:1aaa43a0ca72dfca6a6d2129a0fb4a23465c25adb1b043f8aff829a20825646b
+    image: ${BGUTIL_IMAGE:?store-loaded image (app/ytqueue/image.nix -> services.nix images)}
     container_name: ytqueue-bgutil
     network_mode: "service:sidecar"      # ⭐ same netns -> yt-dlp reaches it on 127.0.0.1:4416
     depends_on:

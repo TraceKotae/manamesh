@@ -32,10 +32,12 @@
 # app/foundryvtt/image.nix at the byte-identical digest, the 14.x hold stated where the
 # pin lives ([[service-shape-migrate-foundryvtt]]); sidecar and nginx already rode the
 # shared recipes.
+# 2026-09-01 (evening, later): ytqueue came off — both application pins became pullImage
+# recipes in ONE file, app/ytqueue/image.nix (the major-match pair — provider ↔ the
+# bundled bgutil plugin; [[service-shape-migrate-ytqueue]]).
 # The rest keep their line: they still pin their own application image.
 app/factorio/compose.yaml
 app/minecraft/compose.yaml
-app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
 # Dockerfile FROM pins — each dies with its service's migration (ADR-0075).

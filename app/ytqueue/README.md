@@ -90,7 +90,8 @@ recorded here. They agree with the registry above **by convention**.
   token-free. **bgutil is the BACKSTOP** — wired by the preset above. Provider = `brainicism/bgutil-ytdlp-pot-provider` pinned to **the same
   version as YTPTube's bundled bgutil plugin** (currently `1.3.1`): a major-version mismatch makes the plugin
   refuse the provider (caught live — the jim60105 Rust port `v0.8.x` major-mismatched the `1.x` plugin). Keep
-  both on the same bgutil version when bumping either.
+  both on the same bgutil version when bumping either — **the pair's pins live together in `image.nix`**,
+  whose header carries the bump procedure and the live-log mismatch check.
 - **yt-dlp
   freshness**: `YTP_YTDLP_AUTO_UPDATE=true` refreshes yt-dlp at runtime (the felddy/Foundry
   auto-download precedent, ADR-0028) — a documented exception to strict image-pinning. Monitor monthly.
@@ -116,13 +117,19 @@ Source-of-truth is `netbird/` (cycle 1): `sudo manamesh-tofu output -raw setup_k
   from the *In-app setup* section above (the kestra precedent — disposable state, DR = redeploy + reconfigure).
 
 ## Image
-Four **upstream** images, none pipeline-built — **no DOCKER_CONFIG**. Three are digest-pinned
-in `compose.yaml` (ADR-0010; manual bumps until the one-press update job lands — ADR-0073):
-`ghcr.io/arabcoders/ytptube`, `brainicism/bgutil-ytdlp-pot-provider`, `nginx:alpine`. The
-fourth, `netbirdio/netbird`, left this file on 2026-08-28: the sidecar is one shared
-`pullImage` recipe for every pod (`modules/netbird-sidecar-image.nix`,
-[[netbird-sidecar-drv]]), docker-loaded from the store rather than pulled.
-yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the image pin.
+Four **upstream** images, none pipeline-built — **no DOCKER_CONFIG** — and all four
+store-loaded `pullImage` recipes since 2026-09 (ADR-0075; lane 2 per ADR-0080, re-verified
+at migration: nixpkgs packages neither YTPTube nor the provider *server* — its
+`bgutil-ytdlp-pot-provider` attr is the yt-dlp *plugin* half of that repo). The two
+application images live in **`image.nix` — ONE file for the pair**, because the provider's
+major must match YTPTube's bundled bgutil plugin (*Reliability* above; the file's header
+carries the invariant, the pair-bump procedure and the live-log mismatch check). nginx and
+the netbird sidecar ride the shared estate recipes (`modules/nginx-alpine-image.nix`,
+`modules/netbird-sidecar-image.nix`). Versions are readable in the repo; bumps stay
+deliberate manual MRs until the press-recipe-versions work lands.
+yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the
+image pins — weighed at the migration and **kept** (2026-09-01): the
+estate's one deliberately self-updating thing.
 
 ## Follow-ons (separate PRs)
 - **Stuck-job alarm** — a queue-depth / oldest-running-age check → ntfy (the no-per-job-timeout compensator).

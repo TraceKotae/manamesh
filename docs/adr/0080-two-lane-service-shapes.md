@@ -648,3 +648,25 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   a preference. The recipe joined [[press-recipe-versions]]' customers in the CHEAP
   class (felddy publishes a floating major tag `14`, making the hold the resolver's own
   bound; OCI version label `14.365.0` measured present).
+
+- **ytqueue was NINETEENTH, in LANE 2 as designated** (2026-09-01,
+  [[service-shape-migrate-ytqueue]]) — the download portal (ADR-0042): the pod unchanged,
+  its two remaining hand-typed pins now `pullImage` recipes at byte-identical digests.
+  The residency re-measured at pickup, not inherited: nixpkgs at this pin has NO ytptube
+  at all — package or module — and its `bgutil-ytdlp-pot-provider` attr builds the repo's
+  `plugin/` sourceRoot: the yt-dlp PLUGIN, not the Node provider SERVER the pod's fourth
+  container runs (the tts corollary proven on a second service — a same-named attr is not
+  a nix path to the thing the pod runs). What it settled, as rules:
+  - **A version-locked image pair takes ONE recipe file** (`app/ytqueue/image.nix`, the
+    estate's first): the provider's major must match the bgutil plugin BUNDLED INSIDE the
+    ytptube image, or the PO-token backstop silently degrades behind a live-log warning
+    that fails nothing. The match is plugin↔provider — not version↔version, and the
+    plugin's version is not readable at build time — so it cannot be asserted by the
+    gate; the enforcement is the shared file, whose header carries the invariant and a
+    pair-bump procedure ending in the live-log check (expect no mismatch line). A future
+    pair whose contract IS build-time-readable should assert it instead of copying this.
+  - **The estate's one self-updating thing stays self-updating, now as a recorded
+    decision**: `YTP_YTDLP_AUTO_UPDATE=true` (yt-dlp inside the running container — ADR-0028's felddy precedent) was weighed at the migration and KEPT
+    (Daniel 2026-09-01): downloader freshness is the service's functional core, and the
+    recipes pin everything else. Recorded in the recipe header, compose, and the README —
+    a reader of any pin home meets the exception beside it.

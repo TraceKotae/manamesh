@@ -1,0 +1,81 @@
+# app/ytqueue/image.nix — BOTH ytqueue application images as pullImage recipes in ONE file
+# (ADR-0075; lane 2 per ADR-0080 and [[service-shape-migrate-ytqueue]]): the vendor images,
+# VERBATIM, as fixed-output derivations the pod docker-loads from the store
+# (modules/service-pod.nix `images`). The pod's other seats (sidecar, nginx) ride the
+# shared estate recipes.
+#
+# ⭐ WHY THIS SERVICE IS LANE 2 — re-measured at pickup, not inherited (source sweep of the
+# 2026-09-01 flake pin, nixpkgs c5c4a43b): nixpkgs has NO ytptube at all — no package, no
+# module, zero grep hits — and its `python3Packages.bgutil-ytdlp-pot-provider` builds
+# `sourceRoot = "plugin/"`: the yt-dlp PLUGIN half of the Brainicism repo, NOT the Node
+# provider server this pod's bgutil container runs (the tts lesson proven on a second
+# service: a same-named attr is not a nix path to the thing the pod runs). One of the
+# estate's two genuinely vendor-only services in ADR-0080's audit (with kestra), still true.
+#
+# ⭐ WHY ONE FILE HOLDS TWO RECIPES (the estate's first pair file — Daniel 2026-09-01):
+# the provider's MAJOR must match the bgutil PLUGIN bundled inside the ytptube image, or
+# the plugin refuses the provider and the PO-token backstop silently degrades — the live
+# log's "plugin and HTTP server major versions are mismatched" warning is the ONLY signal,
+# and it fails nothing (downloads keep working via the token-free tv default, so nothing
+# reds). The match is plugin↔provider — NOT ytptube's own version, which lives on a
+# different line — so it cannot be asserted at build time; the enforcement is this shared
+# file plus the bump procedure below. jim60105's Rust port (v0.8.x) is a separate version
+# lineage that major-mismatches the 1.x plugin: always Brainicism's own provider here.
+#
+# THE VERSION DID NOT MOVE IN THE MIGRATION MR. Both digests are byte-identical to the
+# ones compose carried before, so the cutover changed the MECHANISM only and any behaviour
+# change at the switch is a migration bug, never a version surprise.
+#
+# ⚠ What the recipes do NOT buy: the press does not refresh them. `prefetch_pins()`
+# resolves the gitlab pair and nothing else, so bumping this pair stays a deliberate
+# manual MR until [[press-recipe-versions]] lands (both recipes are its named exact-tag
+# customers).
+# ⚠ yt-dlp INSIDE the ytptube image still updates ITSELF at runtime
+# (YTP_YTDLP_AUTO_UPDATE in compose — ADR-0028's felddy precedent;
+# weighed at the migration and KEPT, Daniel 2026-09-01). The recipes pin everything else.
+#
+# TO BUMP — the PAIR, together, never one side alone:
+#   1. Pick the new ytptube tag; read its release notes / image for the bundled bgutil
+#      plugin version, and pick the provider tag with the SAME MAJOR.
+#   2. Prefetch each WITH the final name and tag you intend to use here — they are not
+#      cosmetic: `finalImageName`/`finalImageTag` land in the tarball's manifest RepoTags,
+#      so they change the fixed-output hash (the kokoro lesson).
+#
+#   nix run nixpkgs#nix-prefetch-docker -- --image-name ghcr.io/arabcoders/ytptube \
+#     --image-digest sha256:<new> --arch amd64 --os linux --json \
+#     --final-image-name ytptube --final-image-tag v<X.Y.Z>-<first 12 hex of the digest>
+#
+#   nix run nixpkgs#nix-prefetch-docker -- --image-name brainicism/bgutil-ytdlp-pot-provider \
+#     --image-digest sha256:<new> --arch amd64 --os linux --json \
+#     --final-image-name bgutil --final-image-tag <X.Y.Z>-<first 12 hex of the digest>
+#
+#   3. Paste imageDigest + hash below, move each finalImageTag to match. If tag and hash
+#      ever disagree, nix's own `got:` line on the failed build is the authority.
+#   4. AFTER the landing, re-check the live log — the warning's absence is the pairing
+#      proof and nothing else checks it:
+#        docker logs ytqueue-app 2>&1 | grep -i mismatch     # expect NOTHING
+{ pkgs }:
+{
+  # YTPTube — the queue + REST API + status UI + yt-dlp (compose service `app`).
+  ytptube = pkgs.dockerTools.pullImage {
+    imageName = "ghcr.io/arabcoders/ytptube";
+    imageDigest = "sha256:148f0231445f961997cc0e04bdabfc37b724cbf0a0694bbb59a58049aa8bcfb9";
+    hash = "sha256-qPsh5vAocEoSf8OuHlQHQxNUppF75vt/R6Ddk/wXN+I=";
+    finalImageName = "ytptube";
+    finalImageTag = "v2.6.7-148f0231445f";
+    os = "linux";
+    arch = "amd64";
+  };
+
+  # bgutil — the PO-token PROVIDER server (compose service `bgutil`); major-matches the
+  # plugin bundled in the ytptube image above — see the pair rule in the header.
+  bgutil = pkgs.dockerTools.pullImage {
+    imageName = "brainicism/bgutil-ytdlp-pot-provider";
+    imageDigest = "sha256:1aaa43a0ca72dfca6a6d2129a0fb4a23465c25adb1b043f8aff829a20825646b";
+    hash = "sha256-O3Xill7czN6eP5IYVY878yg3Hl+x1dKurtcc2OQKT/E=";
+    finalImageName = "bgutil";
+    finalImageTag = "1.3.1-1aaa43a0ca72";
+    os = "linux";
+    arch = "amd64";
+  };
+}
