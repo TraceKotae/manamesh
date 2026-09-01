@@ -471,17 +471,15 @@
     netbird.keyFile = config.sops.templates."nextcloud-nb.env".path;
     environmentFiles = [ config.sops.templates."nextcloud-app.env".path ];
     images = [
+      (import ../../app/nextcloud/image.nix { inherit pkgs; })
       (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
       (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
       (import ../../modules/redis-alpine-image.nix { inherit pkgs; })
     ];
   };
-  # Custom image since ADR-0036 (ffmpeg for video previews): the pod now pulls from
-  # registry.manamesh.org, so — like every other pipeline-built pod — it needs the
-  # deploy-token docker creds. nextcloud was an UPSTREAM image before, so this opt-in is
-  # newly required; without it the pull is "access forbidden" and the switch quarantines
-  # (observed on the #287 deploy). The rendered creds are the host-global secret above.
-  systemd.services.manamesh-pod-nextcloud.environment.DOCKER_CONFIG = "/run/secrets/rendered/docker";
+  # No DOCKER_CONFIG: since 2026-09-01 every image this pod runs is store-fed (the app/cron
+  # image became app/nextcloud/image.nix — ADR-0075), so the pod pulls nothing from any
+  # registry and the deploy-token opt-in left with the registry reference (ADR-0036 addendum).
 
   # Reload the pod's nginx when the wildcard renews in place (~day 60) or when the 26.05 minica
   # placeholder is replaced by the real lego cert. A root systemd.path watcher fires the reload —

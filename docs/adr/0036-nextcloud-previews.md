@@ -91,3 +91,18 @@ commit.
 
 **Conversion checklist (amends the sequence above):** PR-2 of a running upstream→custom conversion must
 add the `DOCKER_CONFIG` opt-in **alongside** the compose digest flip.
+
+## Addendum (2026-09-01): the build mechanism moves to a store-built image (ADR-0075)
+
+The *decisions* of this ADR — ffmpeg only, on-demand previews, the provider list — are unchanged.
+The *mechanism* that delivers the binary is not: the Dockerfile, its CI build lane and the registry
+reference are retired by [[service-shape-migrate-nextcloud]] (lane 2 per ADR-0080). The image is now
+**`app/nextcloud/image.nix`** — the vendor `nextcloud:34-fpm` base at a pinned digest plus a nix
+customisation layer carrying nixpkgs **`ffmpeg-headless`** (frame extraction needs no playback
+surface; the binary now moves with the package set on every press) and the ADR-0064 hook. Two
+consequences reverse earlier addenda mechanically: the pod pulls nothing from any registry, so the
+2026-06-22 `DOCKER_CONFIG` opt-in is **removed** (ADR-0075: registry credentials leave the unit with
+the registry reference), and the two-PR "conversion sequence" is obsolete for this service — a store
+image cannot fail a pull, so a bad recipe fails at nixci's gate with the estate untouched. This ADR's
+pin-bot/Renovate references were already historical (retired by ADR-0073); the update seam is now the
+recipe's base digest (README §Image pinning).

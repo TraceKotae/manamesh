@@ -17,6 +17,9 @@
 # (games, hello, hub, status) — they carried NO other digest and are now digest-free.
 # 2026-09-01: matrix came off — its three application images became per-service pullImage
 # recipes (lane 2 by decision, ADR-0080 / [[service-shape-migrate-matrix]]).
+# 2026-09-01: nextcloud came off — compose line AND both Dockerfile/CI-lane lines: the
+# custom image became app/nextcloud/image.nix, the first vendor-base + nix-layer body
+# (ADR-0075 / [[service-shape-migrate-nextcloud]]).
 # The rest keep their line: they still pin their own application image.
 app/craig/compose.yaml
 app/factorio/compose.yaml
@@ -24,7 +27,6 @@ app/foundryvtt/compose.yaml
 app/kestra/compose.yaml
 app/livekit/compose.yaml
 app/minecraft/compose.yaml
-app/nextcloud/compose.yaml
 app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
@@ -32,12 +34,10 @@ app/gitlab-runner/config.toml
 app/craig/Dockerfile
 app/craig/exporter/Dockerfile
 app/dnd-worker/Dockerfile
-app/nextcloud/Dockerfile
 app/quartz-builder/Dockerfile
 # per-service CI build lanes (registry-built images; retire with their migrations).
 app/craig/.gitlab-ci.yml
 app/dnd-worker/.gitlab-ci.yml
-app/nextcloud/.gitlab-ci.yml
 app/quartz-builder/.gitlab-ci.yml
 sites/landing/.gitlab-ci.yml
 # kestra flow task images (containerImage: pins — neither compose nor nix; the class

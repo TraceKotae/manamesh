@@ -34,26 +34,30 @@ this, so the systemd switch stays fast; nginx may return 5xx for ~1–3 min on t
 only** (self-heals once php-fpm serves). Later boots find `version.php` and skip straight to serving.
 Watch with `docker logs -f nextcloud-app`.
 
-## Image pinning (ADR-0010) — CUSTOM image since ADR-0036
+## Image pinning (ADR-0010) — STORE-BUILT since 2026-09-01 (ADR-0075)
 
-`app`/`cron` no longer run upstream `nextcloud:fpm` directly: they run an in-house
-`registry.manamesh.org/manamesh/manamesh/nextcloud:<sha>@sha256:…` built from `app/nextcloud/Dockerfile`
-(a thin `FROM nextcloud:34-fpm` + **ffmpeg**, for video previews — ADR-0036). Consequences for upgrades:
+`app`/`cron` run a store-built image: the vendor `nextcloud:34-fpm` base at a pinned digest plus a
+nix customisation layer adding **ffmpeg** (video previews — ADR-0036) and the ADR-0064 hook. The
+recipe is **`app/nextcloud/image.nix`** — the estate's first vendor-base + nix-layer body — loaded
+by the pod unit and interpolated into compose as `${NEXTCLOUD_IMAGE}`. The Dockerfile, its CI build
+lane and the pod's registry credentials (`DOCKER_CONFIG`) are gone with it ([[service-shape-migrate-nextcloud]]).
+Consequences for upgrades:
 
-- **The Nextcloud VERSION now lives in the Dockerfile `FROM` digest**, not in `compose.yaml`. Bump
-  that `FROM` one major at a time — **the lowest major first** (the entrypoint hard-refuses a >1-major
-  jump on a data-ful upgrade, e.g. 33 → 34 → 35). *(A fresh install with no data can target any major
-  directly — the step rule is only for data-preserving upgrades.)* Bumps are manual until the
-  one-press update job lands (ADR-0073; pin-bot/Renovate retired 2026-08-18).
-- **The compose digests move in lockstep with a rebuild**: a `FROM` bump rebuilds the image; write
-  the new digest into **both** the `app` and `cron` image lines in one pass — they must always share
-  the **same** digest (a version skew between them re-triggers the upgrade path). Never edit one line.
-- ffmpeg is the ONLY package addition — deliberately **no** ghostscript (no PDF previews) and **no**
-  libreoffice (no office previews). Preview *config* (providers incl. video, on-demand) lives in
-  `hosts/msa2/nextcloud-previews.nix`. See ADR-0036.
-- The image also ships **one entrypoint hook** (`hooks/before-starting/`) — see below.
-- **Both** the Dockerfile and `hooks/**` are image inputs, so `.gitlab-ci.yml` gates the build on
-  either changing. Adding another COPYed asset means adding its path to both `changes:` blocks.
+- **The Nextcloud VERSION lives in the recipe's base digest** (tracked tag `34-fpm`; the recipe
+  header carries the exact prefetch command). Bump one major at a time — **the lowest major first**
+  (the entrypoint hard-refuses a >1-major jump on a data-ful upgrade, e.g. 33 → 34 → 35). *(A fresh
+  install with no data can target any major directly — the step rule is only for data-preserving
+  upgrades.)* ⚠ The press does not refresh this recipe yet ([[press-recipe-versions]]): within-major
+  bumps stay deliberate MRs against a readable digest, and the major walk is the ADR-0075 picker's
+  known second customer.
+- **`app` and `cron` share one variable by construction** — the old keep-both-digests-in-lockstep
+  rule (a skew re-triggers the upgrade path) is structural now; there is no second line to forget.
+- ffmpeg is the ONLY package addition (nixpkgs **`ffmpeg-headless`**, which moves with every press) —
+  deliberately **no** ghostscript (no PDF previews) and **no** libreoffice (no office previews).
+  Preview *config* (providers incl. video, on-demand) lives in `hosts/msa2/nextcloud-previews.nix`.
+  See ADR-0036.
+- The image also ships **one entrypoint hook** (`hooks/before-starting/`, an input of `image.nix`;
+  the store file mode carries the exec bit, so `run_path` can never silently skip it) — see below.
 
 ## The webhook mesh-delivery hook (ADR-0064)
 

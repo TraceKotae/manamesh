@@ -442,9 +442,14 @@ What does **not** move is everything the code is built *on*.
       moving only when the SHA moves). The deepest per-service stack on the list — the
       layer-by-layer policy is [`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §5.
 - [ ] **craig-export** — base `debian:bookworm-slim` (current). *Check:* confirm and tick.
-- [ ] **nextcloud** — base `nextcloud:34-fpm`. Live version **34.0.3** = current (measured
-      on msa2), but the tag has been re-pushed since our digest, so the *build* is behind
-      even though the *version* is not. Majors are never skipped (one NC major at a time).
+- [x] **nextcloud** — **SETTLED 2026-09-01 by the lane-2 migration**
+      ([[service-shape-migrate-nextcloud]]): the Dockerfile + CI lane are gone; the image is
+      `app/nextcloud/image.nix` — vendor `nextcloud:34-fpm` base (pinned digest, tracked tag
+      in the recipe) + a nix layer whose ffmpeg (`ffmpeg-headless`) now moves with every
+      press. Live version **34.0.3** = current; the base tag has been re-pushed since our
+      digest (same release, newer build) — that gap is now a one-line recipe bump, a
+      follow-up MR. ⚠ The press does not refresh the recipe yet ([[press-recipe-versions]]);
+      majors stay one-hop-at-a-time (the ADR-0075 picker's known second customer).
 - [ ] **quartz-builder** — base `node:24-bookworm` (current); ⊘ `ARG QUARTZ_REF=v5.0.0` —
       currently the newest tag, but read from a `git clone -b`, which no manager sees.
 - [ ] **the Python app pins** — `requirements.txt` files (ranges) nothing refreshes.

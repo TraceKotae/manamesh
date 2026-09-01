@@ -96,11 +96,11 @@ services:
   # systemd switch stays fast; nginx may 5xx for ~1-3 min on the FIRST deploy only (self-heals — see
   # README). On later boots version.php exists and the entrypoint skips straight to serving.
   app:
-    # Custom image: upstream nextcloud:34-fpm + ffmpeg (video previews — app/nextcloud/Dockerfile,
-    # ADR-0036). Pipeline-built; this digest and cron's move in lockstep — always bump BOTH
-    # lines to the same digest, never one (manual until the one-press update job lands;
-    # ADR-0073). The NC VERSION lives in the FROM.
-    image: registry.manamesh.org/manamesh/manamesh/nextcloud:87a9f0bf@sha256:f90990bcfa878c61e4e96e529a381bbec8e1433613b7668ceb82272b75e95b1f
+    # Store-built image (ADR-0075): vendor nextcloud:34-fpm base + a nix customisation layer
+    # adding ffmpeg (video previews — ADR-0036) and the ADR-0064 webhook hook. The recipe —
+    # and the NC VERSION, via the base digest — is app/nextcloud/image.nix; app and cron
+    # share this ONE variable, so the old both-lines-lockstep rule is structural now.
+    image: ${NEXTCLOUD_IMAGE:?store-built image (app/nextcloud/image.nix -> services.nix images)}
     container_name: nextcloud-app
     network_mode: "service:sidecar"
     depends_on:
@@ -192,10 +192,10 @@ services:
 
   # Background jobs — the recommended "cron" mode (vs AJAX, which the admin UI nags about). Runs
   # /cron.sh (busybox crond -> php cron.php every 5 min). Needs the DB + the data dir; shares the
-  # same html + /data as the app. Same custom image + DIGEST as app — keep both lines
-  # equal (a version skew between them re-triggers the upgrade path).
+  # same html + /data as the app. Same image as app BY CONSTRUCTION — one variable, so the
+  # version skew that would re-trigger the upgrade path cannot be typed any more.
   cron:
-    image: registry.manamesh.org/manamesh/manamesh/nextcloud:87a9f0bf@sha256:f90990bcfa878c61e4e96e529a381bbec8e1433613b7668ceb82272b75e95b1f
+    image: ${NEXTCLOUD_IMAGE:?store-built image (app/nextcloud/image.nix -> services.nix images)}
     container_name: nextcloud-cron
     network_mode: "service:sidecar"
     depends_on:

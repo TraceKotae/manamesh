@@ -65,7 +65,9 @@ obsidianai, claude/claude-usage, dnd-worker, exit, craig-hard, foundry/minecraft
 third-party flakes), and **only 2 are vendor-only: kestra and ytqueue**. A
 container-free shape is blocked by no irreplaceable service. Caveats found: the
 nixpkgs nextcloud tops out at 32 vs the running 34 (majors can't skip — lane 1 waits
-for a channel that ships 34); nixpkgs `gitlab-ee` exists with aarch64 platforms but
+for a channel that ships 34) *(this caveat EXPIRED 2026-09-01 — the pin moved to ship
+34.0.3, the running release exactly; nextcloud stayed lane 2 as a choice at parity, see
+the residents amendment below)*; nixpkgs `gitlab-ee` exists with aarch64 platforms but
 GitLab's official ARM support is doubtful — moot, gitlab stays lane 2 by decision.
 
 **nspawn mechanics — verified in module source.** `containers.<name>` has first-class
@@ -151,6 +153,26 @@ weighing, including what lane 2 forgoes (gate-checked config, per-unit reds, two
 secrets) and the module fights a future lane-1 revisit would meet (the nixpkgs
 mautrix-whatsapp module's `apply`-merged `permissions."*" = "relay"` default and its
 runtime-minted registration tokens), is in [[service-shape-migrate-matrix]].
+
+**Amended 2026-09-01 (Daniel) — nextcloud's designation is CONFIRMED at parity, and the
+grounds on record are replaced.** The designation rested on a version blocker ("nixpkgs
+tops out at 32; majors can't skip") that expired before the migration ran: at pickup the
+pin shipped `nextcloud34 = 34.0.3` — exactly the running release (live `status.php`:
+34.0.3.2) — with the first-class module present. Lane 2 was chosen anyway, on the matrix
+grounds: a lane-1 move meant a musl→glibc postgres dump/restore (the two-recipes/libc
+rule) plus a vendor-rsync-tree → module-store-layout translation — config.php with the
+instance secrets, the apps split, the data-dir remap, three `occ files_external` mounts —
+on the estate's heaviest and most user-visible state (every friend's sync client), buying
+nothing the posture requires, because the update axis is not a lane property
+([[press-recipe-versions]]; majors are path-ruled deliberate in BOTH lanes — a package-attr
+edit vs a tag edit, with the ADR-0075 picker as nextcloud's known second customer either
+way). What lane 2 forgoes stays named for a future revisit: gate-checked config, per-unit
+reds, and store-served code — which would structurally end the entrypoint-rsync dance the
+ADR-0064 runtime hook exists for (in lane 1 that patch becomes a build-time package
+override). One correction a future reader needs: nixpkgs channels DROP old majors
+(nextcloud31 is already a throw at this pin), so a lane-1 estate that lags >1 major must
+walk intermediate hops via older nixpkgs revisions — the vendor registry keeps every major
+forever. Weighing and receipts: [[service-shape-migrate-nextcloud]].
 
 ### The spike gate ([[nspawn-first-container]])
 

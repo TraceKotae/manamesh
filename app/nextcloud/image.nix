@@ -1,0 +1,82 @@
+# app/nextcloud/image.nix — the Nextcloud app+cron image as a store artifact (ADR-0075;
+# lane 2 per ADR-0080 and [[service-shape-migrate-nextcloud]]): the vendor's 34-fpm image
+# as a pullImage base plus a nix customisation layer for the two things the estate adds —
+# ffmpeg (video previews, ADR-0036) and the ADR-0064 webhook mesh-delivery hook. This is
+# the FIRST vendor-base + nix-layer body (ADR-0075 names three derivation bodies; whisper
+# proved streamLayeredImage, the sweep proved pullImage, this one proves the third).
+#
+# ⭐ WHY LANE 2 WITH A NIX PATH PRESENT (Daniel, 2026-09-01 — the matrix grounds, third
+# designation decided against a live nix path). At pickup the pin had MOVED: stable
+# nixpkgs ships nextcloud34 = 34.0.3, exactly the running release, module first-class —
+# the task's recorded blocker ("nixpkgs tops out at 32") had expired. Lane 2 is therefore
+# a choice at parity, not a forced move: lane 1 meant a musl→glibc postgres dump/restore
+# (the collation rule) plus a vendor-rsync-tree → module-store-layout translation on the
+# estate's heaviest, most user-visible state, and the update axis is not a lane property
+# ([[press-recipe-versions]]). The weighing is ADR-0080's residents amendment 2026-09-01.
+#
+# THE VERSION DOES NOT MOVE IN THIS MR. The base digest below is byte-identical to the
+# retired Dockerfile's FROM (the gitlab/kokoro/sidecar precedent), so the cutover changes
+# the MECHANISM only; the one deliberate delta is ffmpeg's provenance — Debian's apt build
+# becomes nixpkgs' ffmpeg-headless, proven by a real video preview at cutover. Known at
+# introduction: upstream has re-pushed 34-fpm since this digest (same 34.0.3 release,
+# newer base build — update-guide.md §3); the bump is a follow-up MR, never a cutover rider.
+#
+# Entrypoint/Cmd are RESTATED because a derived image inherits only Env from its base
+# (ADR-0075 §Config overlay is Env-only). Both values re-verified against this very tar
+# at recipe-writing time (2026-09-01), as was the Env merge (15 vendor vars, PATH intact).
+#
+# ⚠ The layer lands in /usr/local/bin (FIRST on the vendor PATH) and must NEVER create a
+# top-level /bin: the base is usr-merged Debian, whose /bin is a SYMLINK to usr/bin, and a
+# real /bin directory in an upper layer would replace the symlink and hide /bin/sh from
+# every shebang in the image — the entrypoint's and the hook's included.
+#
+# ffmpeg-headless, not pkgs.ffmpeg — the whisper precedent: full ffmpeg drags gtk/
+# gstreamer/pipewire for playback surfaces OC\Preview\Movie never touches; frame
+# extraction is decode-only. Its version moves with the package set on every press.
+#
+# TO BUMP the base (within major 34 — majors walk one hop at a time, README §Image
+# pinning; the picker's known second customer, ADR-0075 2026-08-21 amendment):
+#
+#   nix run nixpkgs#nix-prefetch-docker -- --image-name nextcloud \
+#     --image-digest sha256:<new> --arch amd64 --os linux --json \
+#     --final-image-name nextcloud-base --final-image-tag <major>-fpm-<first 12 hex>
+#
+# The final name/tag are not cosmetic: they land in the tarball's RepoTags and change the
+# fixed-output hash (measured at the kokoro recipe, 2026-08-23). Tracked tag: `34-fpm`
+# (major-pinned floating — the postgres/redis class); the exact version is readable from
+# the image's own NEXTCLOUD_VERSION env, no execution needed. ⚠ The press does not
+# refresh this yet — `prefetch_pins()` resolves the gitlab pair only; this recipe is a
+# named [[press-recipe-versions]] customer.
+{ pkgs }:
+let
+  base = pkgs.dockerTools.pullImage {
+    imageName = "nextcloud";
+    imageDigest = "sha256:decd2851a30d8b94df6ee70e605a296080312674dde2337512cd02779a9e9902";
+    hash = "sha256-A4nMr4z/C4fVt/lJFC04PtUy2PyEvjS+zRQg2J85+nQ=";
+    finalImageName = "nextcloud-base";
+    finalImageTag = "34-fpm-decd2851a30d";
+    os = "linux";
+    arch = "amd64";
+  };
+
+  # What the estate adds, as one tree the image overlays at /: ffmpeg+ffprobe on the
+  # vendor PATH, and the hook where run_path looks. The store mode IS the exec bit
+  # (r-xr-xr-x), so the Dockerfile's chmod-or-silently-skipped hazard (run_path SKIPS a
+  # non-executable hook with only a log line) is structurally gone.
+  layer = pkgs.runCommand "nextcloud-manamesh-layer" { } ''
+    mkdir -p $out/usr/local/bin $out/docker-entrypoint-hooks.d/before-starting
+    ln -s ${pkgs.ffmpeg-headless}/bin/ffmpeg  $out/usr/local/bin/ffmpeg
+    ln -s ${pkgs.ffmpeg-headless}/bin/ffprobe $out/usr/local/bin/ffprobe
+    install -m 0755 ${./hooks/before-starting/10-webhook-local-address.sh} \
+      $out/docker-entrypoint-hooks.d/before-starting/10-webhook-local-address.sh
+  '';
+in
+pkgs.dockerTools.streamLayeredImage {
+  name = "nextcloud";
+  fromImage = base;
+  contents = [ layer ];
+  config = {
+    Entrypoint = [ "/entrypoint.sh" ];
+    Cmd = [ "php-fpm" ];
+  };
+}

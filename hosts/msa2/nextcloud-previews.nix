@@ -3,8 +3,9 @@
 # (ADR-0036). The fleet (nixsurfer; later meglaptop) mounts Nextcloud on-demand over rclone
 # and shows GNOME thumbnails from the SERVER's rendered previews instead of downloading
 # originals. This unit is the declarative half: it turns previews on and enumerates the
-# providers we want. The ffmpeg BINARY the video provider needs is baked into the custom
-# image (app/nextcloud/Dockerfile); image previews use the bundled imagick.
+# providers we want. The ffmpeg BINARY the video provider needs ships in the store-built
+# image (nixpkgs ffmpeg-headless — app/nextcloud/image.nix, ADR-0075); image previews use
+# the bundled imagick.
 #
 # ON-DEMAND, deliberately: NO previewgenerator app, NO scheduled pre-generation. Nextcloud
 # renders a preview the first time the preview endpoint is requested (the laptop browsing a
