@@ -594,3 +594,16 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     Not for a migration (it moves the version and upstream's config contract mid-cutover,
     and the flock patches would target built artifacts) — but the next deliberate SHA
     bump weighs it against the nix build (`update-mechanism.md` §0).
+
+- **livekit was SIXTEENTH, in LANE 2 as designated** (2026-09-01,
+  [[service-shape-migrate-livekit]]) — the smallest lane-2 landing the arc has: the pod
+  unchanged, its one remaining hand-typed pin now `app/livekit/image.nix` at the
+  byte-identical digest (the kokoro/matrix `pullImage` mold; sidecar, config-render and
+  nginx already rode the shared recipes). The designation ground was RE-MEASURED at
+  pickup rather than inherited, and held: nixpkgs at this pin ships livekit **1.11.0**
+  against the running **v1.13.5** — the arc's one case where lane 1 is a two-minor
+  DOWNGRADE of a vendor-moving service (the task's 2026-08-26 audit line, still true at
+  landing). Nothing new settled; one fact recorded where its consumer looks: the image
+  carries `org.opencontainers.image.version: v1.13.5` (measured on the store tarball),
+  so the recipe joined [[press-recipe-versions]]' exact-tag customer list with the
+  OCI-label extraction route already proven for it.

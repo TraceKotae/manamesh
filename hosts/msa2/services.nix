@@ -667,7 +667,8 @@
   # DIRECT to the sidecar mesh IP (udp 7882 mux + tcp 7881 fallback) — the pod's
   # config-render one-shot injects the wt0 IP as rtc.node_ip at every start, no
   # STUN/TURN (mesh-only by construction). Stateless: backup-exempt by declaration
-  # (app/livekit/README.md §10). Upstream image, NOT pipeline-built — no DOCKER_CONFIG.
+  # (app/livekit/README.md §10). Server image = store-loaded pullImage recipe
+  # (app/livekit/image.nix, ADR-0075); never pipeline-built — no DOCKER_CONFIG.
   sops.secrets."livekit_nb_setup_key".sopsFile = ../../app/livekit/secrets.yaml;
   sops.secrets."livekit_api_key".sopsFile = ../../app/livekit/secrets.yaml;
   sops.secrets."livekit_api_secret".sopsFile = ../../app/livekit/secrets.yaml;
@@ -692,6 +693,7 @@
     netbird.keyFile = config.sops.templates."livekit-nb.env".path;
     environmentFiles = [ config.sops.templates."livekit-app.env".path ];
     images = [
+      (import ../../app/livekit/image.nix { inherit pkgs; })
       (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
       (import ../../modules/busybox-image.nix { inherit pkgs; })
     ];

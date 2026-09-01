@@ -23,6 +23,16 @@ two concurrently running worlds could not collide on one server + one API keypai
   A future Synapse consumer gets its OWN line appended to LIVEKIT_KEYS (newline-
   separated pairs) — revocable per consumer.
 
+## Image & updates
+
+The pod is the shape (ADR-0003); the server image is a store-loaded `pullImage`
+recipe — `image.nix` in this folder, loaded by the pod unit at start
+(modules/service-pod.nix `images`); the sidecar/config-render/nginx seats ride the
+shared estate recipes. The recipe header carries the lane-2 grounds (nixpkgs runs
+behind the vendor here) and the exact bump command. The press does not move this
+pin yet — [[press-recipe-versions]] is the task that will, and this recipe is one
+of its named exact-tag customers.
+
 ## Backup decision (onboarding §10)
 
 **Backup-exempt by declaration**: LiveKit is stateless — rooms are ephemeral

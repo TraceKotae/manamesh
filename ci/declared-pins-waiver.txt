@@ -27,7 +27,6 @@
 app/factorio/compose.yaml
 app/foundryvtt/compose.yaml
 app/kestra/compose.yaml
-app/livekit/compose.yaml
 app/minecraft/compose.yaml
 app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
