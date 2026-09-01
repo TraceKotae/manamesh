@@ -21,6 +21,19 @@
 #     retry loop gets room to ride out mesh warm-up instead. A genuinely dead nas
 #     now holds a tank consumer's start for 120 s before failing it — same failure
 #     shape as before, later and rarer.
+#   * ⭐ mount-timeout 120 -> 600 s AND retry=10, TOGETHER (2026-09-01, the proof
+#     boot for the ordering-cycle fix). 120 s lost the same race one layer deeper:
+#     netbird-mesh was ACTIVE at boot+30 s but the mesh path to nas kept settling,
+#     and the mount completed THE SAME SECOND the 120 s deadline killed the job —
+#     both Requires-consumers (container@jellyfin, recording-ingest.path) canceled,
+#     this time with honest "Dependency failed" journal lines (the cycle fix's
+#     dividend). And systemd's patience alone is HALF a knob: mount.nfs gives up on
+#     its own at `retry=` minutes — foreground DEFAULT 2 min (nfs(5)) — so any
+#     mount-timeout past ~120 s is dead letter without retry= raised beside it.
+#     Now every boot where the mesh settles inside 10 min mounts on attempt #1; a
+#     nas dead longer than that cancels the consumers loudly (named journal lines,
+#     the jellyfin Gatus row) and they are started by hand after storage returns —
+#     the same runbook step as any deliberate tank stop.
 # Deliberate tank.mount stops (nas maintenance) still stop container@jellyfin with
 # the mount — the storage-reboot rule enforced by systemd; the runbook's
 # start-consumers step (or the Gatus red) is what brings it back.
@@ -32,10 +45,12 @@
       "nfsvers=4.2"
       "nconnect=8"        # parallel TCP flows across crypto cores (ADR-0014)
       "hard"              # never silently drop writes; retry until the server returns
+      "retry=10"          # mount.nfs's OWN horizon (fg default 2 min) — the half of the
+                          # timeout knob nfs(5) hides; see the ⭐ note above
       "noatime"
       "_netdev"
       "x-systemd.automount"
-      "x-systemd.mount-timeout=120"
+      "x-systemd.mount-timeout=600"
       "x-systemd.requires=netbird-mesh.service"
       "x-systemd.after=netbird-mesh.service"
     ];
