@@ -143,6 +143,16 @@ Debug snippets:
     docker logs matrix-whatsapp --tail 50
     docker exec matrix-db psql -U synapse -d mautrix_whatsapp -c '\dt' | head
 
+## Updates (ADR-0080 — lane 2 by decision, 2026-09-01)
+
+The pod is the shape; the three service images are store-loaded `pullImage` recipes —
+`synapse-image.nix`, `whatsapp-image.nix`, `lk-jwt-image.nix` in this folder (the other
+members ride the shared estate recipes). Each recipe header carries its exact bump
+command; bumps are deliberate MRs against readable versions until
+[[press-recipe-versions]] lands (the three recipes are its named customers). The lane
+decision and its evidence: `docs/tasks/service-shape-migrate-matrix.md` and ADR-0080's
+matrix entry.
+
 ## Backup decision (onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 
 Stateful — **two isolated Kopia sources** (never reuse another service's path):

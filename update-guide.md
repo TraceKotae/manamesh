@@ -345,14 +345,24 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
 2026-08-23 snapshot.
 
 - [ ] **vaultwarden** — `vaultwarden/server:1.37.1` → **1.37.2** (2026-08-22).
-- [ ] **matrix / synapse** — `ghcr.io/element-hq/synapse:v1.158.0` → **v1.159.0**
-      (2026-08-18).
-- [ ] **matrix / whatsapp bridge** — `dock.mau.dev/mautrix/whatsapp:v0.2608.0` — current.
-- [ ] **matrix / call auth** — `ghcr.io/element-hq/lk-jwt-service:`**`latest`**`@sha256:…`,
-      pinned 2026-06-12 → upstream **v0.6.0** (2026-08-19). ⭐ One of the two worst shapes
-      on the list: a `:latest` frozen by digest has **no version in the reference**, so
-      neither a human reading compose nor any tag-diffing tool can see the gap. *Check:*
-      move it to a real version tag.
+- [ ] **matrix / synapse** — **recipe-fed as of 2026-09-01** (lane 2 by decision, ADR-0080 /
+      [[service-shape-migrate-matrix]]): `app/matrix/synapse-image.nix`, tag
+      `v1.158.0-5f868df1f577`. **The box stays OPEN — the shape changed, the coverage did
+      not** (the nginx-box distinction): the digest moved into a recipe byte-identical, so
+      the estate still runs v1.158.0 against upstream **v1.159.0** (2026-08-18). *Check:*
+      bump the one recipe — or land [[press-recipe-versions]], whose customer list now
+      names all three matrix recipes (tracked tag `latest`, version from the OCI label).
+- [ ] **matrix / whatsapp bridge** — **recipe-fed as of 2026-09-01**:
+      `app/matrix/whatsapp-image.nix`, tag `v0.2608.0-86237c4d0d33` — current (mautrix
+      calver = 2026-08). Coverage unchanged: nothing proposes the next calver until
+      [[press-recipe-versions]]; the bridge chases WhatsApp's protocol, so this is the
+      matrix box where "behind" eventually means broken.
+- [ ] **matrix / call auth** — **recipe-fed as of 2026-09-01, and the ⭐ worst-shape
+      complaint is CLOSED**: `app/matrix/lk-jwt-image.nix`, tag `v0.5.0-29918567e6b7` —
+      the version entered the reference for the first time, resolved from the running
+      image's own OCI label (the kokoro precedent; the `latest@sha256:` pin of 2026-06-12
+      carried no version at all). Still behind: upstream **v0.6.0** (2026-08-19), now
+      readable as such. Coverage unchanged until [[press-recipe-versions]].
 - [ ] **kestra** — `kestra/kestra:v1.3.33` → **v1.3.34** (2026-08-18), in **three** homes
       that must move together: `app/kestra/compose.yaml`, `hosts/msa2/services.nix`
       (`kestraImage`, the CLI) and `ci/forge-gate.yml` (the gate job). The declared-pin lint

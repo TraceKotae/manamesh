@@ -829,7 +829,10 @@
   # SFU's key list gains in the wiring PR (ADR-0028's reserved hook). Secrets flow
   # sops -> EnvironmentFiles -> the pod's config-render one-shot (synapse cannot read
   # env vars); the SIGNING KEY lives in sops, so homeserver-identity DR is a secrets
-  # restore, never a file rescue. Upstream images, NOT pipeline-built — no DOCKER_CONFIG.
+  # restore, never a file rescue. Upstream images, NOT pipeline-built — no DOCKER_CONFIG;
+  # LANE 2 since 2026-09-01 (ADR-0080, [[service-shape-migrate-matrix]]): all three
+  # service images are store-loaded pullImage recipes (app/matrix/*-image.nix), so the
+  # pins live in recipes, not here and not in compose.
   sops.secrets."matrix_nb_setup_key".sopsFile = ../../app/matrix/secrets.yaml;
   sops.secrets."matrix_postgres_password".sopsFile = ../../app/matrix/secrets.yaml;
   sops.secrets."matrix_signing_key".sopsFile = ../../app/matrix/secrets.yaml;
@@ -875,6 +878,9 @@
       (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
       (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
       (import ../../modules/busybox-image.nix { inherit pkgs; })
+      (import ../../app/matrix/synapse-image.nix { inherit pkgs; })
+      (import ../../app/matrix/whatsapp-image.nix { inherit pkgs; })
+      (import ../../app/matrix/lk-jwt-image.nix { inherit pkgs; })
     ];
   };
 

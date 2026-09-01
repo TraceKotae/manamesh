@@ -158,7 +158,7 @@ services:
   # 991:991; /data (NVMe) holds residual state, /media (NFS) the media store. First
   # boot runs the full schema migration (~1 min); `up -d` does not wait for health.
   synapse:
-    image: ghcr.io/element-hq/synapse:v1.158.0@sha256:5f868df1f5772907c6dbe973a9b69ab530a5d6bb317c011a3788f7ad78eb1292
+    image: ${SYNAPSE_IMAGE:?store-loaded image (app/matrix/synapse-image.nix -> services.nix images)}
     container_name: matrix-synapse
     network_mode: "service:sidecar"
     depends_on:
@@ -193,7 +193,7 @@ services:
   # nginx (same netns) is the only intended caller. No healthcheck — the image is
   # a bare Go binary, no shell to probe with.
   lk-jwt:
-    image: ghcr.io/element-hq/lk-jwt-service:latest@sha256:29918567e6b7cd920e2853b4cd6848ce01b79947c3d19a9f1ed5b74f0a2a88bf
+    image: ${LK_JWT_SERVICE_IMAGE:?store-loaded image (app/matrix/lk-jwt-image.nix -> services.nix images)}
     container_name: matrix-lk-jwt
     network_mode: "service:sidecar"
     depends_on:
@@ -218,7 +218,7 @@ services:
   # image's VOLUME declaration. WhatsApp egress goes out the pod's normal
   # internet path; nothing inbound beyond nginx's /_matrix/mau/ health route.
   whatsapp:
-    image: dock.mau.dev/mautrix/whatsapp:v0.2608.0@sha256:86237c4d0d33a1e08910b1f820e6c561f9b8e21dc26943caf266e01021087002
+    image: ${MAUTRIX_WHATSAPP_IMAGE:?store-loaded image (app/matrix/whatsapp-image.nix -> services.nix images)}
     container_name: matrix-whatsapp
     network_mode: "service:sidecar"
     user: "1337:1337"

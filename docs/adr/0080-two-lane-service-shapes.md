@@ -138,6 +138,20 @@ argued per body because neither has a nix-path objection to lane 1 — they are 
 the lane-2 runtime itself**, and migrating one would remove a signal rather than move a
 service. Reasons and receipts: [[hello-shape-decision]], [[meshcanary-shape-exemption]].
 
+**Amended 2026-09-01 (Daniel) — matrix joins the list, and it is the second designation
+reversal, on new grounds.** tts flipped because its nix path did not exist; matrix flipped
+with a first-class nix path PRESENT and measured (synapse module at 1.159.0 — ahead of the
+pod; mautrix-whatsapp at exact calver parity; lk-jwt-service packaged, though at 0.4.4
+against upstream 0.6.0). The grounds: migration risk on the estate's most user-visible,
+most subtly-tuned pod (a musl→glibc postgres restore plus a ~470-line settings translation)
+bought nothing the estate's posture requires, because the update axis is NOT a lane
+property — once [[press-recipe-versions]] lands, a recipe tracks the vendor directly where
+lane 1 waits on nixpkgs packaging (the lk-jwt lag above is the measured example). The full
+weighing, including what lane 2 forgoes (gate-checked config, per-unit reds, two retirable
+secrets) and the module fights a future lane-1 revisit would meet (the nixpkgs
+mautrix-whatsapp module's `apply`-merged `permissions."*" = "relay"` default and its
+runtime-minted registration tokens), is in [[service-shape-migrate-matrix]].
+
 ### The spike gate ([[nspawn-first-container]])
 
 The spike **is** the first lane-1 migration — the smallest real one: **dndlog**
@@ -468,3 +482,24 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     override — pinned by the invariants check, proven by a refused upload in the VM test.
     The class, for every settings-translation migration: diff the module's defaulted
     settings against the pod's config for what the module ADDS, not only what it renames.
+
+- **matrix was THIRTEENTH and landed in LANE 2** (2026-09-01,
+  [[service-shape-migrate-matrix]]) — the second designation reversal, with a nix path
+  present (see the residents amendment above for the grounds). The shape: the pod
+  unchanged, its three hand-typed pins now `pullImage` recipes
+  (`app/matrix/{synapse,whatsapp,lk-jwt}-image.nix`) at byte-identical digests. What it
+  settled, as rules:
+  - **A lane flip is an update-machinery claim, and the claim must be checked against the
+    press, not assumed.** "Lane 2 = frozen" is the TODAY state (`prefetch_pins()` resolves
+    the gitlab pair only), not the lane's structure; [[press-recipe-versions]] makes a
+    recipe track its vendor tag directly. The matrix recipes are its named customers
+    (tracked tag `latest`, version read from the OCI label — the extension its scope note
+    now carries).
+  - **A `:latest`-frozen digest resolves through the image's own OCI label** —
+    `org.opencontainers.image.version` on the running image named 0.5.0 where the
+    reference named nothing (the kokoro precedent, now proven on a second registry); the
+    recipe's tag carries the resolved version, so the pin is readable from the repo.
+  - **A module rejected on shape is recorded where the next reader will look**: the
+    mautrix-whatsapp module's `apply`-merged wildcard-relay default and registration-token
+    minting are in the residents amendment, so a future lane-1 revisit starts at the
+    evidence instead of rediscovering it at translation time.
