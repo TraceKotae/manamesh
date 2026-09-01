@@ -83,6 +83,18 @@ inherits **only `Env`** from a base image. A vendor-base derivation must restate
 `["/entrypoint.sh"]` / `["php-fpm"]`). This is a rule every vendor-base migration follows,
 recorded here so it is not rediscovered per service.
 
+**Sharpened 2026-09-01, by the first vendor-base landing:** restating the two fields the
+pilot named is NOT the rule — **restate the base's ENTIRE non-Env config, verbatim**, and
+verify it by comparing the final image's `.config | del(.Env)` to the base tar's until they
+are EQUAL. nextcloud's first landing restated only Entrypoint/Cmd; the dropped
+`WorkingDir=/var/www/html` broke every `docker exec … php occ` reconciler on the host
+(relative `occ`, cwd `/`), the webhooks oneshot red-lined activation after its 600 s wait —
+while the front door served green throughout — and deploy-pull rolled back and quarantined
+`093d015`. The other silently-droppable fields are just as real: `StopSignal` (php-fpm's
+graceful stop is SIGQUIT; docker's default TERM is its immediate one), `ExposedPorts`,
+`Volumes`, `User`, `Healthcheck`. A Dockerfile `FROM` inherited all of them invisibly,
+which is exactly why the gap wore green until activation.
+
 ### What dissolves for a migrated service
 
 Rebuild detection, registry push, digest pins and pin-writing — **content-addressing is the

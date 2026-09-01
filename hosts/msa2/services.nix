@@ -371,8 +371,10 @@
   # registry.manamesh.org with a PROJECT DEPLOY TOKEN (read_registry on manamesh/manamesh
   # only — minted + documented in app/gitlab/README.md; registry-only identity, no GitLab
   # login). Rendered as a docker config DIR so that exactly the units which pull custom
-  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (craig,
-  # nextcloud; whisper left the roster when its image became store-built — ADR-0075, tts
+  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (craig —
+  # the LAST consumer: nextcloud left 2026-09-01 with its store-built image
+  # ([[service-shape-migrate-nextcloud]]);
+  # whisper left the roster when its image became store-built — ADR-0075, tts
   # followed it out 2026-08-23 when BOTH its images became store-fed —
   # [[service-shape-migrate-tts]] — claude-usage left 2026-08-26 and claude 2026-08-30 as
   # lane-1 containers with no image at all). Root's ~/.docker stays untouched.

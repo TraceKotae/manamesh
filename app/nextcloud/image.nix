@@ -21,9 +21,19 @@
 # introduction: upstream has re-pushed 34-fpm since this digest (same 34.0.3 release,
 # newer base build — update-guide.md §3); the bump is a follow-up MR, never a cutover rider.
 #
-# Entrypoint/Cmd are RESTATED because a derived image inherits only Env from its base
-# (ADR-0075 §Config overlay is Env-only). Both values re-verified against this very tar
-# at recipe-writing time (2026-09-01), as was the Env merge (15 vendor vars, PATH intact).
+# ⚠ THE WHOLE NON-ENV CONFIG IS RESTATED, not just Entrypoint/Cmd — a derived image
+# inherits ONLY Env from its base (ADR-0075 §Config overlay is Env-only), and the first
+# landing proved the fuller rule the hard way: the config below originally restated the
+# two fields the pilot named, the base's `WorkingDir=/var/www/html` was silently dropped,
+# and every host reconciler that runs `docker exec … php occ` (a RELATIVE path — previews,
+# webhooks, users) died with "Could not open input file: occ" for its full 600 s wait
+# while the front door served green — activation failed, deploy-pull rolled back and
+# quarantined `093d015` (2026-09-01, the arc's second quarantine). Every field below is
+# read from this very tar (2026-09-01), and the build is only correct when the final
+# image's `.config | del(.Env)` equals the base's — verify that on any base bump.
+# StopSignal matters too: SIGQUIT is php-fpm's graceful stop; docker's SIGTERM default
+# is its immediate one. (The Env merge itself was verified the same way: 15 vendor vars
+# merge through, PATH intact.)
 #
 # ⚠ The layer lands in /usr/local/bin (FIRST on the vendor PATH) and must NEVER create a
 # top-level /bin: the base is usr-merged Debian, whose /bin is a SYMLINK to usr/bin, and a
@@ -78,5 +88,9 @@ pkgs.dockerTools.streamLayeredImage {
   config = {
     Entrypoint = [ "/entrypoint.sh" ];
     Cmd = [ "php-fpm" ];
+    WorkingDir = "/var/www/html";        # occ's home — `docker exec … php occ` is relative
+    StopSignal = "SIGQUIT";              # php-fpm graceful stop (SIGTERM = immediate)
+    ExposedPorts = { "9000/tcp" = { }; };
+    Volumes = { "/var/www/html" = { }; }; # masked by the bind in this pod; restated for parity
   };
 }
