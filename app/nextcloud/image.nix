@@ -84,6 +84,9 @@ in
 pkgs.dockerTools.streamLayeredImage {
   name = "nextcloud";
   fromImage = base;
+  # Exposed for checks.nextcloud-image-config-parity (flake.nix), which diffs the final
+  # image's non-Env config against this very tar — the gate tooth for the rule above.
+  passthru = { inherit base; };
   contents = [ layer ];
   config = {
     Entrypoint = [ "/entrypoint.sh" ];

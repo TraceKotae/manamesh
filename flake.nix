@@ -123,6 +123,39 @@
         nas   = self.nixosConfigurations.nas.config.system.build.toplevel;
         kopia = self.nixosConfigurations.kopia.config.system.build.toplevel;
 
+        # The Env-only overlay's gate tooth ([[service-shape-migrate-nextcloud]], the
+        # quarantined 093d015 landing): a derived image inherits ONLY Env from its base
+        # (ADR-0075 §Config overlay is Env-only, sharpened 2026-09-01), so a vendor-base
+        # recipe restates the base's ENTIRE non-Env config — and a dropped field fails
+        # HERE instead of as a 600 s activation timeout on the estate (WorkingDir was the
+        # measured one: every `docker exec … php occ` reconciler died in cwd `/` while the
+        # front door served green). The check streams the built image once to disk and
+        # demands `.config | del(.Env)` EQUAL to the base tar's. A DELIBERATE divergence
+        # (say, overriding Cmd on purpose someday) edits this check in the same MR — the
+        # point is that divergence is a visible decision, never an accident. craig's
+        # migration (two vendor-base images) is the intended second customer; generalize
+        # to a helper at that second use, not before.
+        nextcloud-image-config-parity =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            stream = import ./app/nextcloud/image.nix { inherit pkgs; };
+          in
+          pkgs.runCommand "nextcloud-image-config-parity"
+            { nativeBuildInputs = [ pkgs.jq ]; } ''
+            bcfg=$(tar -xOf ${stream.base} manifest.json | jq -r '.[0].Config')
+            tar -xOf ${stream.base} "$bcfg" | jq -S '.config | del(.Env)' > base.json
+            ${stream} > img.tar
+            fcfg=$(tar -xOf img.tar manifest.json | jq -r '.[0].Config')
+            tar -xOf img.tar "$fcfg" | jq -S '.config | del(.Env)' > final.json
+            diff -u base.json final.json || {
+              echo "nextcloud image config DIVERGES from its base (fields above):" >&2
+              echo "restate the base's non-Env config in app/nextcloud/image.nix" >&2
+              echo "(or, for a deliberate divergence, edit this check in the same MR)" >&2
+              exit 1
+            }
+            touch $out
+          '';
+
         # vaultwarden's lane-1 INVARIANTS ([[service-shape-migrate-vaultwarden]]) — the
         # cheap half of tests/, asked by pure evaluation so the forge gate can actually run
         # it. The VM tests prove the BEHAVIOUR and cannot run here (docker executor, 3 GiB

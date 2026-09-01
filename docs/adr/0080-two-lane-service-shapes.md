@@ -525,3 +525,30 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     mautrix-whatsapp module's `apply`-merged wildcard-relay default and registration-token
     minting are in the residents amendment, so a future lane-1 revisit starts at the
     evidence instead of rediscovering it at translation time.
+
+- **nextcloud was FOURTEENTH and landed in LANE 2** (2026-09-01,
+  [[service-shape-migrate-nextcloud]]) — the designation CONFIRMED at parity after its
+  recorded version blocker expired (the residents amendment above carries the weighing).
+  The shape: the pod unchanged, the registry-built custom image now
+  `app/nextcloud/image.nix` — ADR-0075's FIRST vendor-base + nix-layer body: the vendor
+  `34-fpm` base at the byte-identical digest plus one customisation layer (ffmpeg-headless
+  + the ADR-0064 hook), app and cron on ONE compose variable so the digest-lockstep rule
+  is structural. What it settled, as rules:
+  - **"Restate Entrypoint/Cmd" was HALF the Env-only-overlay rule — restate the base's
+    ENTIRE non-Env config, and gate the equality.** The first landing dropped the base's
+    `WorkingDir`; every host reconciler execs a relative `php occ`, so activation
+    red-lined after a 600 s wait while the front door served green, and deploy-pull rolled
+    back + quarantined `093d015` — the mold's failure signal end to end, fixed forward by
+    MR. The sharpened rule is ADR-0075 §Config overlay is Env-only; the machinery is
+    `checks.nextcloud-image-config-parity` (final `.config | del(.Env)` EQUAL to the base
+    tar's — sad path forced once; a deliberate divergence edits the check in the same MR).
+    craig's two vendor-base images are the intended second customer; generalize the check
+    to a helper at that second use.
+  - **A customisation layer must respect the base's usr-merge**: `/bin` is a SYMLINK to
+    `usr/bin` in Debian bases, and a real `/bin` directory in an upper layer replaces it —
+    hiding `/bin/sh` from every shebang. The layer lands in `/usr/local/bin` (first on the
+    vendor PATH); measured from the base's layer 0 before the first build.
+  - **A vantage needs a policy, not just a route**: the preview proof could not run from
+    msa2's host identity (no grant to the pod's `:443` — exit 7); it ran from a
+    workstation inside `acc_nextcloud`. "curl --resolve from the host" is a pattern that
+    exists per-policy (kestra-stats), not a property of hosts.
