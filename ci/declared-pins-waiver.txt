@@ -23,10 +23,14 @@
 # 2026-09-01 (later): craig came off — all four lines (compose, both Dockerfiles, CI
 # lane): both images are store-built (app/craig/image.nix + exporter/image.nix,
 # [[service-shape-migrate-craig]]) — the LAST registry-built pod images.
+# 2026-09-01 (later still): kestra came off — compose AND hosts/msa2/services.nix (the
+# flows-sync CLI pin, the only digest that file carried): both images are pullImage
+# recipes (app/kestra/{image,exec-image}.nix), the CLI ref is DERIVED from the engine
+# recipe, and the gate job's registry copy is lint-enforced against it
+# ([[service-shape-migrate-kestra]]).
 # The rest keep their line: they still pin their own application image.
 app/factorio/compose.yaml
 app/foundryvtt/compose.yaml
-app/kestra/compose.yaml
 app/minecraft/compose.yaml
 app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
@@ -57,6 +61,3 @@ ci/recording-meetings.yml
 ci/recording-pipeline.yml
 ci/recording-publish.yml
 ci/recording-transcribe.yml
-# the kestra CLI pin (lockstep pair with app/kestra/compose.yaml — the lint compares
-# the two literally; this waiver covers the digest's presence, not its drift).
-hosts/msa2/services.nix

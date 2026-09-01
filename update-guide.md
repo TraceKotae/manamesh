@@ -202,9 +202,12 @@ wait, no alignment hold.
   with a nix path become nspawn NixOS containers — no pin at all, `nix flake update`
   moves them (lane 1 opened 2026-08-23 with `dndlog`); vendor-image services keep the
   `pullImage` recipe lane described throughout this guide.
-- **Kestra server ↔ CLI lockstep by hand** (`app/kestra/compose.yaml` ↔
-  `hosts/msa2/services.nix` `kestraImage`) — the declared-pin lint compares the two
-  literally, so a *skew* reds; neither side *moves*.
+- **Kestra's engine pin, in its one source + one copy** (recipe-fed 2026-09-01,
+  [[service-shape-migrate-kestra]]): `app/kestra/image.nix` is the source — compose
+  interpolates it and the flows-sync CLI derives from the same import, so the old
+  server↔CLI hand-lockstep is structural now — and `ci/forge-gate.yml`'s
+  kestra-validate image is the one registry copy the runner needs, lint-enforced
+  against the recipe. A bump is two files in one MR; still nothing *moves* them.
 - **Pi sops-nix bumps** are still deliberate manual MRs (the vendor kernel input moves by
   press since 2026-08-28 — the Kernels section above; on the three Pi 5s sops-nix
   `follows` the *vendor's* nixpkgs, so a vendor move carries it along).
@@ -363,12 +366,21 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       image's own OCI label (the kokoro precedent; the `latest@sha256:` pin of 2026-06-12
       carried no version at all). Still behind: upstream **v0.6.0** (2026-08-19), now
       readable as such. Coverage unchanged until [[press-recipe-versions]].
-- [ ] **kestra** — `kestra/kestra:v1.3.33` → **v1.3.34** (2026-08-18), in **three** homes
-      that must move together: `app/kestra/compose.yaml`, `hosts/msa2/services.nix`
-      (`kestraImage`, the CLI) and `ci/forge-gate.yml` (the gate job). The declared-pin lint
-      reds on a *skew*; nothing moves any of the three.
-- [ ] **kestra / exec sandbox** — `quay.io/podman/stable@sha256:…`, pinned 2026-06-27;
-      `stable` is now **v5.8.4** (2026-08-21). The runtime every sandboxed flow task runs in.
+- [ ] **kestra** — **recipe-fed as of 2026-09-01** ([[service-shape-migrate-kestra]]):
+      `app/kestra/image.nix`, tag `v1.3.33-293f7f788509`. The three homes are now **one
+      source + one copy** — compose and the flows-sync CLI read the recipe; the gate job's
+      registry ref is lint-enforced against it — so a bump is two files in one MR instead of
+      three hand-synced literals. Behind: **v1.3.34** (2026-08-18 snapshot; re-measure).
+      Coverage unchanged until [[press-recipe-versions]] (a named exact-tag customer) — and
+      a kestra landing stays **attended** either way (ADR-0065's standing policy).
+- [ ] **kestra / exec sandbox** — **recipe-fed as of 2026-09-01**:
+      `app/kestra/exec-image.nix`, tag `5.8.2-663e0dbf4079` — the version entered the
+      reference for the first time, resolved from the image's OCI label (the lk-jwt
+      precedent; the digest-only pin of 2026-06-27 carried no version at all). The runtime
+      every sandboxed flow task runs in. Behind, now legibly: pinned **5.8.2** (built
+      2026-05-31); `stable` was **5.8.4** (2026-08-21). `stable` floats, so under
+      [[press-recipe-versions]] this joins the cheapest class: re-resolving the digest IS
+      the version move.
 - [ ] **ytqueue / ytptube** — `ghcr.io/arabcoders/ytptube:v2.6.7` → **v2.7.0** (2026-08-20).
       (Its bundled yt-dlp self-updates; the app around it does not.)
 - [ ] **ytqueue / PO-token provider** — `brainicism/bgutil-ytdlp-pot-provider:1.3.1` →

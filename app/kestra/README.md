@@ -144,12 +144,25 @@ On the first `up`, Kestra connects to the empty Postgres, runs its migrations, a
 basic-auth at `https://kestra.manamesh.org`. `docker compose up -d` does not block on the JVM boot; nginx
 may briefly 5xx until Kestra is listening (self-heals). Watch with `docker logs -f kestra-app`.
 
-## Image pinning (ADR-0010)
+## Images (ADR-0075; lane 2 per ADR-0080)
 
-All images pinned by digest. Kestra is `v1.3.25@sha256:2289a0cd…` — the default (all-plugins) image
-(`-no-plugins` is the lean variant). Renovate bumps it forward; Kestra migrations are forward-only and run
-automatically on a version bump. Postgres, nginx and the NetBird sidecar share the estate-wide pinned
-digests.
+All five members run store artifacts the pod unit `docker load`s: the shared estate recipes (sidecar,
+postgres, nginx) plus two per-service `pullImage` recipes — **`image.nix`** (the engine,
+`kestra/kestra` all-plugins; `-no-plugins` is the lean variant upstream) and **`exec-image.nix`**
+(the podman sandbox — whose version is readable in the ref for the first time, via its OCI label).
+
+**The engine pin has one source: `image.nix`.** Compose interpolates `${KESTRA_IMAGE}`, and the
+flows-sync CLI (`hosts/msa2/services.nix`) derives its `docker run` ref from the same import — that
+pairing cannot skew. The one deliberate **copy** is `ci/forge-gate.yml`'s kestra-validate job image
+(the runner must pull from the registry, so it cannot read the store); the declared-pin lint and the
+job's own first step both hold it to the recipe. A bump therefore moves **two files** — `image.nix`
+and the gate job line — in one MR.
+
+**What the shape does not change:** kestra stays **attended** (ADR-0065's standing policy — Kestra
+migrations are forward-only and run automatically on a version bump, which is exactly why the landing
+is watched), and nothing proposes versions yet: both recipes are named [[press-recipe-versions]]
+customers (engine exact-tag; exec floating-tag `stable`) and stay deliberate manual MRs until that
+lands.
 
 ## No backup — state is disposable (ADR-0041)
 

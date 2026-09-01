@@ -14,10 +14,16 @@ surface no machinery covers. This lint makes that state loud:
   * `pullImage` argument sets never trip it: they carry imageName/imageDigest as
     separate attrs, not the `@sha256:` reference form (measured, ADR-0075).
 
-Plus the one live unenforced lockstep, checked directly (missed once before —
-2026-08-02, server v1.3.29 / CLI v1.3.28): app/kestra/compose.yaml's server image must
-equal hosts/msa2/services.nix's `kestraImage` (CLI). Unparsable = violation, fail
-closed (the upgrade-ticket discipline: unknown parks).
+Plus the one live pin COPY, checked directly: the kestra engine's single source is
+app/kestra/image.nix ([[service-shape-migrate-kestra]] — compose interpolates it and
+the flows-sync CLI derives from the same import, so those cannot skew), but
+ci/forge-gate.yml's kestra-validate job must carry a literal registry ref (the runner
+pulls `image:` before any repo code runs — it cannot read the store). This check holds
+that copy to the recipe: gate ref == kestra/kestra:<version>@<imageDigest>, version =
+finalImageTag minus its -<digest12> suffix. Unparsable = violation, fail closed (the
+upgrade-ticket discipline: unknown parks). Predecessor pairing, retired 2026-09-01:
+compose ↔ services.nix literals (missed once by hand before it was checked —
+2026-08-02, server v1.3.29 / CLI v1.3.28).
 
 The forge gate runs this on the repo (must be green) AND on ci/declared-pin-fixture
 (must be RED — teeth proven every run, the needs-lint idiom).
@@ -64,27 +70,31 @@ def load_waivers(root: str) -> list[str]:
 
 
 def kestra_lockstep(root: str) -> list[str]:
-    """The server<->CLI pair, compared as full literal strings. Only runs where both
+    """The recipe<->gate-job pair: the source (app/kestra/image.nix) against its one
+    deliberate copy (ci/forge-gate.yml's kestra-validate image). Only runs where both
     files exist (the fixture root has neither)."""
-    compose = os.path.join(root, "app/kestra/compose.yaml")
-    services = os.path.join(root, "hosts/msa2/services.nix")
-    if not (os.path.exists(compose) and os.path.exists(services)):
+    recipe = os.path.join(root, "app/kestra/image.nix")
+    gate = os.path.join(root, "ci/forge-gate.yml")
+    if not (os.path.exists(recipe) and os.path.exists(gate)):
         return []
     try:
-        server = re.search(r'image:\s*["\']?(kestra/kestra:[^\s"\']+)',
-                           open(compose).read())
-        cli = re.search(r'kestraImage\s*=\s*"([^"]+)"', open(services).read())
+        body = open(recipe).read()
+        digest = re.search(r'imageDigest\s*=\s*"(sha256:[0-9a-f]{64})"', body)
+        tag = re.search(r'finalImageTag\s*=\s*"([^"]+)-[0-9a-f]{12}"', body)
+        job = re.search(r'name:\s*["\']?(kestra/kestra:[^\s"\']+)', open(gate).read())
     except OSError as e:
         return ["kestra lockstep: unreadable input (%s) — fail closed" % e]
-    if not server or not cli:
+    if not digest or not tag or not job:
         return ["kestra lockstep: pin not found where expected "
-                "(app/kestra/compose.yaml image / services.nix kestraImage) — "
-                "fail closed; re-point this check in the MR that moved it"]
-    if server.group(1) != cli.group(1):
-        return ["kestra server<->CLI lockstep BROKEN: compose has %s, "
-                "services.nix kestraImage has %s — bump both in one MR "
-                "(missed once before: v1.3.29/v1.3.28, 2026-08-02)"
-                % (server.group(1), cli.group(1))]
+                "(app/kestra/image.nix imageDigest/finalImageTag / forge-gate.yml "
+                "kestra-validate image) — fail closed; re-point this check in the "
+                "MR that moved it"]
+    want = "kestra/kestra:%s@%s" % (tag.group(1), digest.group(1))
+    if job.group(1) != want:
+        return ["kestra recipe<->gate-job lockstep BROKEN: app/kestra/image.nix "
+                "says %s, the kestra-validate job image is %s — bump both files "
+                "in one MR (the recipe is the source; the job carries the one "
+                "registry copy the runner can pull)" % (want, job.group(1))]
     return []
 
 

@@ -607,3 +607,25 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   carries `org.opencontainers.image.version: v1.13.5` (measured on the store tarball),
   so the recipe joined [[press-recipe-versions]]' exact-tag customer list with the
   OCI-label extraction route already proven for it.
+
+- **kestra was SEVENTEENTH, in LANE 2 as designated** (2026-09-01,
+  [[service-shape-migrate-kestra]]) — the residency this ADR decided at the start ("its
+  exec sandbox *is* a container runtime"), re-verified at pickup: nixpkgs at this pin
+  has **no kestra attribute at all** — one of the two genuinely vendor-only services of
+  the 2026-08-22 audit, still true. Two recipes at byte-identical digests:
+  `app/kestra/image.nix` (the engine) and `app/kestra/exec-image.nix` (the podman
+  sandbox — digest-only since 2026-06-27, its version now readable for the first time:
+  **podman 5.8.2** via the OCI label). The toolbox rule's question was asked for the
+  exec seat and answered `pullImage` (Daniel): the seat runs a full rootless
+  container-runtime daemon, not a shell — upstream's packaging (setuid uidmap shims,
+  storage/policy defaults, the spike-proven seccomp posture) is the value; the rejected
+  store-built lane was measured first (nixpkgs podman **5.8.6**, ahead of quay's
+  `stable`) and declined for re-deriving that packaging inside the estate's security
+  boundary with no byte-parity proof possible. What this landing SETTLED beyond the
+  shape: the engine pin's **three hand-synced homes became one source + one copy** —
+  compose and the flows-sync CLI now read the recipe itself (that pairing was
+  comment-only once and missed once, v1.3.29/v1.3.28), and the gate job's registry ref
+  is the single deliberate copy, held to the recipe by the re-pointed declared-pin
+  lockstep (a runner pulls `image:` before repo code runs — a platform limit, so the
+  copy is irreducible). kestra stays **attended** (ADR-0065) — the shape changed,
+  the policy did not.

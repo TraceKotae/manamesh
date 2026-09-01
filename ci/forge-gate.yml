@@ -444,15 +444,19 @@ needs-lint:
 # decisions (forge-manamesh-gate log): job-runs-IN-the-image — the Actions twin
 # (the retired .github/workflows/kestra-flows.yml) only `docker run`s because that runner
 # executes on the host shell; this runner is docker-executor with no socket, so
-# `image:` IS the container. Two Actions properties translate, not transfer:
-#   * the pin cannot be READ from compose.yaml (image: is static YAML) — the job
-#     carries a COPY and its first step asserts lockstep against
-#     app/kestra/compose.yaml, red on drift until both move together (since the
-#     2026-08-18 update-machinery retire nothing bumps either side automatically;
-#     this assert is what keeps a manual bump honest until the press job lands);
+# `image:` IS the container. Two properties of that shape:
+#   * this job's image is the ONE deliberate copy of the engine pin, whose single
+#     source is app/kestra/image.nix ([[service-shape-migrate-kestra]], 2026-09-01 —
+#     compose interpolates the recipe, the flows-sync CLI derives from it). The
+#     runner pulls `image:` from the registry before any repo code runs, so it
+#     cannot read the store — hence a copy, guarded twice: the first script step
+#     asserts it against image.nix, and the declared-pin lint's kestra_lockstep
+#     does the same at every gate run (red on drift; bump both files in one MR);
 #   * the path filter becomes rules:changes, including THIS file (a gate edit
 #     re-proves the gate — the Actions on: block's own-file trigger, and what makes
-#     this job's landing push its own maiden run).
+#     this job's landing push its own maiden run). The pin home rides in the list:
+#     a recipe bump re-proves every flow against the new engine (parser and
+#     trigger are one capability).
 # entrypoint [""] because the image's docker-entrypoint.sh would swallow the
 # runner's script shell; the script calls it explicitly instead. KESTRA_CONFIGURATION
 # pins the in-memory H2 backend — without it any input-bearing flow false-fails on
@@ -480,20 +484,26 @@ kestra-validate:
       changes:
         paths:
           - app/kestra-flows/**/*
-          - app/kestra/compose.yaml
+          - app/kestra/image.nix
           - ci/forge-gate.yml
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
       changes:
         paths:
           - app/kestra-flows/**/*
-          - app/kestra/compose.yaml
+          - app/kestra/image.nix
           - ci/forge-gate.yml
   script:
-    - pin=$(grep -oE 'kestra/kestra:[^ ]+' app/kestra/compose.yaml | head -1)
+    # Lockstep with the pin's single source (app/kestra/image.nix): rebuild the registry
+    # ref from the recipe's fields — version is finalImageTag minus its -<digest12>
+    # suffix — and demand it equals this job's image. Empty greps make $expected
+    # malformed, so an unparsable recipe fails here too (fail closed).
+    - tag=$(grep -oE 'finalImageTag = "[^"]+"' app/kestra/image.nix | cut -d'"' -f2)
+    - digest=$(grep -oE 'imageDigest = "sha256:[0-9a-f]{64}"' app/kestra/image.nix | cut -d'"' -f2)
+    - expected="kestra/kestra:${tag%-*}@${digest}"
     - |
-      if [ "$pin" != "$CI_JOB_IMAGE" ]; then
-        echo "ERROR: job image and compose pin have drifted — bump them together:"
-        echo "  compose.yaml:   $pin"
+      if [ "$expected" != "$CI_JOB_IMAGE" ]; then
+        echo "ERROR: job image and app/kestra/image.nix have drifted — bump them together:"
+        echo "  image.nix says: $expected"
         echo "  this job image: $CI_JOB_IMAGE"
         exit 1
       fi

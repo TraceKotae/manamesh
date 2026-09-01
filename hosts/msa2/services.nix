@@ -1163,6 +1163,8 @@
     netbird.keyFile = config.sops.templates."kestra-nb.env".path;
     environmentFiles = [ config.sops.templates."kestra-app.env".path ];
     images = [
+      (import ../../app/kestra/image.nix { inherit pkgs; })
+      (import ../../app/kestra/exec-image.nix { inherit pkgs; })
       (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
       (import ../../modules/postgres-alpine-image.nix { inherit pkgs; })
     ];
@@ -1208,14 +1210,15 @@
   systemd.services.manamesh-kestra-flows =
     let
       kestraFlows = ../../app/kestra-flows;
-      # ⚠ KEEP IN LOCKSTEP with app/kestra/compose.yaml's `app` image — UNENFORCED since
-      # the 2026-08-18 update-machinery retire (a renovate.json custom manager used to fold
-      # both into one PR; ADR-0065 roadmap 2). The coupling was comment-only once before
-      # and was missed exactly once — the v1.3.29 server bump left this CLI at v1.3.28
-      # (found + fixed 2026-08-02). Until the one-press job re-enforces it, a manual kestra
-      # bump MUST move both lines together — nothing machine-checks THIS pairing anymore
-      # (kestra-validate's assert covers the CI-job-copy ↔ compose pair, not this one).
-      kestraImage = "kestra/kestra:v1.3.33@sha256:293f7f7885099202b9f37142b313f7fd0ac991542bfcdb4321b9146daa481ebd";
+      # The CLI ref is DERIVED from the pod's own engine recipe — the same import the pod's
+      # `images` list loads — so the server↔CLI pairing cannot skew, by construction
+      # ([[service-shape-migrate-kestra]], 2026-09-01; it was comment-only once and missed
+      # exactly once: the v1.3.29 server bump left this CLI at v1.3.28, found 2026-08-02).
+      # The ref is the LOCAL store-loaded name:tag, not a registry ref: docker cannot pull
+      # it, and does not need to — this unit wants/after the pod, whose ExecStartPre loads
+      # the image before anything here runs.
+      kestraImageDrv = import ../../app/kestra/image.nix { inherit pkgs; };
+      kestraImage = "${kestraImageDrv.imageName}:${kestraImageDrv.imageTag}";
     in
     {
       description = "Sync app/kestra-flows -> Kestra `manamesh` namespace (GitOps push)";

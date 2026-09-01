@@ -94,7 +94,7 @@ services:
   # (sops -> EnvironmentFile). Local internal storage on NVMe. Script tasks default to the rootless-podman
   # exec sandbox via a prefix-matched plugin default (KESTRA_CONFIGURATION kestra.plugins.defaults, below).
   app:
-    image: kestra/kestra:v1.3.33@sha256:293f7f7885099202b9f37142b313f7fd0ac991542bfcdb4321b9146daa481ebd
+    image: ${KESTRA_IMAGE:?store-loaded image (app/kestra/image.nix -> services.nix images; the pin's single source)}
     container_name: kestra-app
     network_mode: "service:sidecar"
     depends_on:
@@ -286,7 +286,7 @@ services:
   # while task containers stay network-isolated. The image only ships its own `podman` user, so the
   # dedicated user's passwd/group/subuid/subgid are injected (config/exec/*). No host docker socket.
   exec:
-    image: quay.io/podman/stable@sha256:663e0dbf407987b7db3f20d3588c283a8228db17b282d2029a482d4d47e36964
+    image: ${KESTRA_EXEC_IMAGE:?store-loaded image (app/kestra/exec-image.nix -> services.nix images)}
     container_name: kestra-exec
     user: "1100:1100"                      # kestra-exec — the dedicated unprivileged breakout uid
     security_opt:
