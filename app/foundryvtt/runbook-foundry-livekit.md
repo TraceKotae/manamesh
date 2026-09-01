@@ -76,19 +76,22 @@ HOST's wt0 is a different peer and sees nothing (gate lesson).
 
 ## Foundry version bumps (within v14) — ADR-0028 amended 2026-06-19
 
-1. Merge the Renovate PR that bumps the image tag+digest in
-   `app/foundryvtt/compose.yaml`. felddy **auto-downloads** the matching zip on
-   the next boot using the sopsed foundry.com creds (`foundryvtt_username/_password`,
+1. Merge an MR that moves `app/foundryvtt/image.nix` (the `pullImage` recipe —
+   its header carries the exact prefetch command; manual until
+   [[press-recipe-versions]] lands). felddy **auto-downloads** the matching zip on
+   the next start using the sopsed foundry.com creds (`foundryvtt_username/_password`,
    rendered via the `foundryvtt-shared.env` template) — no manual cache step — then
    caches it. Prerequisite: those creds are populated in sops (empty ⇒ the pod
    refuses to start, the `${FOUNDRY_USERNAME:?}` guard).
 2. **Verify after deploy** (the loop can't see post-start breakage — the standing
-   lesson): open `https://<inst>.manamesh.org` and confirm the world launches. A
-   download failure shows as a felddy "Unable to install" restart loop → Gatus red;
-   the fallback is to revert the tag (the 14.364 #237→#241 case, 2026-06-19).
-3. Core MAJORS (v15+) are blocked from Renovate (renovate.json): one-way world
-   migration — take a Kopia snapshot first, audit module compat (avclient-
-   livekit!), bump deliberately, launch each world once to migrate.
+   lesson): open `https://foundryvtt.manamesh.org` and confirm the world launches.
+   A download failure shows as a felddy "Unable to install" restart loop on the
+   games dashboard tile — game worlds carry no Gatus row (expected-down class,
+   ADR-0052), so look; the fallback is to revert the recipe (the 14.364
+   #237→#241 case, 2026-06-19).
+3. Core MAJORS (v15+) are a one-way world migration and never ride an ordinary
+   bump — take a Kopia snapshot first, audit module compat (avclient-livekit!),
+   move the recipe deliberately, launch each world once to migrate.
 
 ## Provisioning record (2026-06-12)
 

@@ -629,3 +629,22 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   lockstep (a runner pulls `image:` before repo code runs — a platform limit, so the
   copy is irreducible). kestra stays **attended** (ADR-0065) — the shape changed,
   the policy did not.
+
+- **foundryvtt was EIGHTEENTH, in LANE 2 as designated** (2026-09-01,
+  [[service-shape-migrate-foundryvtt]]) — the residency this ADR decided at the start
+  ("third-party-flake bodies plus the instances/license/manual-start machinery"),
+  re-verified at pickup: nixpkgs at this pin has **no foundryvtt attribute at all**
+  (both spellings), and what the pod runs is felddy's LAUNCHER — the vendor's
+  download-with-creds mechanism itself, which no package set can carry. One recipe at
+  the byte-identical digest: `app/foundryvtt/image.nix` (the pod's ONLY hand-typed pin;
+  sidecar and nginx already rode the shared recipes). What this landing made legible:
+  the **14.x hold now sits where the pin lives** — a core major is a one-way world
+  migration, said in the recipe header a bump MR must scroll past — and the version
+  felddy installs was proven to ride the image CONFIG (`FOUNDRY_VERSION=14.365` in
+  Config.Env, measured on the store tarball), so the local retag cannot move it. The
+  estate's only multi-instance pod crossed with its machinery untouched: `podUnitsFor`,
+  games-control's bridge-IP `/api/status`, `exclusiveInstances` — the pod contract held
+  through the shape change, which is exactly why lane 2 was structural here rather than
+  a preference. The recipe joined [[press-recipe-versions]]' customers in the CHEAP
+  class (felddy publishes a floating major tag `14`, making the hold the resolver's own
+  bound; OCI version label `14.365.0` measured present).

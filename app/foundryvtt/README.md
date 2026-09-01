@@ -2,9 +2,12 @@
 
 The first user of the service-pod `instances` mechanism (ADR-0016): instances
 `avernus` + `pirates`, each its own systemd unit (`manamesh-pod-foundryvtt-<inst>`),
-compose project, sidecar peer (`foundry-<inst>`), vhost (`<inst>.manamesh.org`)
-and NVMe data dir (`/var/lib/foundry/<inst>`) — parametrised entirely by the
-per-instance `INSTANCE` env var through ONE compose.yaml.
+compose project and NVMe data dir (`/var/lib/foundry/<inst>`) — parametrised
+entirely by the per-instance `INSTANCE` env var through ONE compose.yaml. Since
+the single-vhost cutover (ADR-0052 amendment, 2026-07-23) both instances share
+ONE mesh identity — the persistent peer `foundryvtt` — and ONE vhost,
+`foundryvtt.manamesh.org` (the legacy `<inst>.manamesh.org` names hard-redirect
+to it); sound because at most one instance ever runs (below).
 
 ## The license rule
 
@@ -40,20 +43,26 @@ matching the image tag (`FOUNDRY_VERSION` defaults to the image's version) and
 boots re-use the cache and never re-fetch. `CONTAINER_CACHE_SIZE=3` bounds the
 cache (keeps the 3 newest zips).
 
-The image tag IS the Foundry version pin (tag+digest, ADR-0010 — *not* a floating
-`:14`); stay on the **14.x stream** because a core major is a one-way world
-migration (backup + module-compat audit, e.g. avclient-livekit) — always a
-deliberate move, never casual.
+**The pin lives in `image.nix`** since 2026-09-01 ([[service-shape-migrate-foundryvtt]],
+ADR-0075/0080): the vendor image is a `pullImage` recipe the pod docker-loads from
+the store, and the version felddy installs is baked into the image's own config
+(`FOUNDRY_VERSION` in Config.Env — measured on the store tarball; the store tag is a
+label, never the mechanism, so nothing but the digest decides what runs). Stay on
+the **14.x stream** because a core major is a one-way world migration (backup +
+module-compat audit, e.g. avclient-livekit) — always a deliberate move, never casual.
 
-**Version bump within v14:** just bump the image tag+digest in `compose.yaml`
-(a normal PR — manual until the one-press update job lands, ADR-0073) and merge
-— felddy auto-downloads the new zip on the next
-boot; no manual cache step. Prerequisite: the creds are populated in sops (empty
-⇒ the pod refuses to start, by compose's `${FOUNDRY_USERNAME:?}` guard — the
-fail-safe). Then **verify after deploy** (the loop can't see post-start breakage):
-open `https://<inst>.manamesh.org` and confirm the world launches. A download
-failure shows as a felddy "Unable to install" restart loop → Gatus red; the
-fallback is to revert the tag (the 14.364 #237→#241 case, 2026-06-19).
+**Version bump within v14:** move `app/foundryvtt/image.nix` in a normal MR — its
+header carries the exact prefetch command; the press does not refresh this recipe
+([[press-recipe-versions]] is the queued generalisation) — and merge; felddy
+auto-downloads the new zip on the next start; no manual cache step. Prerequisite:
+the creds are populated in sops (empty ⇒ the pod refuses to start, by compose's
+`${FOUNDRY_USERNAME:?}` guard — the fail-safe). Then **verify after deploy** (the
+loop can't see post-start breakage): open `https://foundryvtt.manamesh.org` and
+confirm the world launches. A download failure shows as a felddy "Unable to
+install" restart loop on the games dashboard tile — game worlds carry no Gatus row
+(expected-down class, ADR-0052), so LOOK, don't wait for a page; the fallback is to
+revert the recipe (the 14.364 #237→#241 case, 2026-06-19, when a Gatus row still
+existed to red).
 
 > Historical: through 2026-06-18 the pod booted **offline** from a pre-seeded
 > `/data/container_cache` zip with NO runtime creds (the original ADR-0028

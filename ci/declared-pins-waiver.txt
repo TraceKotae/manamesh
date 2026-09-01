@@ -28,9 +28,12 @@
 # recipes (app/kestra/{image,exec-image}.nix), the CLI ref is DERIVED from the engine
 # recipe, and the gate job's registry copy is lint-enforced against it
 # ([[service-shape-migrate-kestra]]).
+# 2026-09-01 (evening): foundryvtt came off — its one hand-typed pin became
+# app/foundryvtt/image.nix at the byte-identical digest, the 14.x hold stated where the
+# pin lives ([[service-shape-migrate-foundryvtt]]); sidecar and nginx already rode the
+# shared recipes.
 # The rest keep their line: they still pin their own application image.
 app/factorio/compose.yaml
-app/foundryvtt/compose.yaml
 app/minecraft/compose.yaml
 app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.

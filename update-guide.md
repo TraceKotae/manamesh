@@ -386,9 +386,13 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
 - [ ] **ytqueue / PO-token provider** — `brainicism/bgutil-ytdlp-pot-provider:1.3.1` →
       **1.3.2** (2026-08-21). ⭐ Must **major-match** ytptube's bundled bgutil plugin — bump
       the pair, then re-check the live log for the mismatch warning.
-- [ ] **foundryvtt** — `ghcr.io/felddy/foundryvtt:14.365.0` → **v14.367.0** (2026-08-19).
-      Held to the 14.x stream on purpose (a core major is a one-way world migration); the
-      *patch* stream is what nothing moves.
+- [ ] **foundryvtt** — **recipe-fed as of 2026-09-01** ([[service-shape-migrate-foundryvtt]]):
+      `app/foundryvtt/image.nix`, tag `14.365.0-bb8402d7098d`. Held to the 14.x stream on
+      purpose (a core major is a one-way world migration — the hold now sits in the recipe
+      header, where a bump edits); the *patch* stream is what nothing moves. Behind:
+      **v14.367.0** (2026-08-19 snapshot; re-measure). Coverage unchanged until
+      [[press-recipe-versions]] — where this joins the cheapest class: felddy publishes a
+      floating major tag `14`, so tracking it makes the hold the resolver's own bound.
 - [x] **minecraft** — `itzg/minecraft-server:2026.6.1-java21`. **SETTLED: this one does not
       update, on purpose.** `itzg/minecraft-server` gets **no automated bumps of any kind**
       — no tag moves, no digest refreshes — decided 2026-07-05, recorded in

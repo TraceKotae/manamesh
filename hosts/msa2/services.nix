@@ -772,7 +772,10 @@
       environment.INSTANCE = "avernus";
       environment.FOUNDRY_WORLD = "descent-into-avernus";
     };
-    images = [ (import ../../modules/nginx-alpine-image.nix { inherit pkgs; }) ];
+    images = [
+      (import ../../app/foundryvtt/image.nix { inherit pkgs; })
+      (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
+    ];
   };
 
   # Smoke-start (ADR-0052): autoStart=false means activation never proves a changed
