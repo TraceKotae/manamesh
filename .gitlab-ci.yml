@@ -28,8 +28,6 @@ include:
   - local: app/dnd-worker/.gitlab-ci.yml
     rules: &push_only
       - if: '$CI_PIPELINE_SOURCE == "push"'
-  - local: app/craig/.gitlab-ci.yml
-    rules: *push_only
   - local: app/quartz-builder/.gitlab-ci.yml
     rules: *push_only
   - local: sites/landing/.gitlab-ci.yml

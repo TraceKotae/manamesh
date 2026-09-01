@@ -371,13 +371,13 @@
   # registry.manamesh.org with a PROJECT DEPLOY TOKEN (read_registry on manamesh/manamesh
   # only — minted + documented in app/gitlab/README.md; registry-only identity, no GitLab
   # login). Rendered as a docker config DIR so that exactly the units which pull custom
-  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker (craig —
-  # the LAST consumer: nextcloud left 2026-09-01 with its store-built image
-  # ([[service-shape-migrate-nextcloud]]);
-  # whisper left the roster when its image became store-built — ADR-0075, tts
-  # followed it out 2026-08-23 when BOTH its images became store-fed —
-  # [[service-shape-migrate-tts]] — claude-usage left 2026-08-26 and claude 2026-08-30 as
-  # lane-1 containers with no image at all). Root's ~/.docker stays untouched.
+  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker —
+  # ⚠ ZERO consumers remain: craig, the last, left 2026-09-01 with both its images
+  # store-built ([[service-shape-migrate-craig]]; nextcloud left the same day, whisper/tts
+  # went with ADR-0075, claude-usage/claude as lane-1 containers). The template and the
+  # token itself are retired by [[registry-machinery-retire]], which proves a full
+  # pipeline + press green with the token revoked BEFORE deleting the declaration —
+  # do not delete them here. Root's ~/.docker stays untouched.
   sops.secrets."gitlab_registry_pull_user".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.secrets."gitlab_registry_pull_token".sopsFile = ../../app/gitlab/secrets.yaml;
   sops.templates."docker-registry-config.json" = {
@@ -599,12 +599,10 @@
       (import ../../modules/nginx-alpine-image.nix { inherit pkgs; })
       (import ../../modules/postgres-image.nix { inherit pkgs; })
       (import ../../modules/redis-image.nix { inherit pkgs; })
+      (import ../../app/craig/image.nix { inherit pkgs; })
+      (import ../../app/craig/exporter/image.nix { inherit pkgs; })
     ];
   };
-
-  # Deploy-token scoping for the two pipeline-built images (craig, craig-export).
-  systemd.services.manamesh-pod-craig.environment.DOCKER_CONFIG =
-    "/run/secrets/rendered/docker";
 
   # claude — Phase 8 item 2: Claude-as-a-service — is a LANE-1 CONTAINER since 2026-08-30
   # (app/claude/container.nix, imported by configuration.nix): no pod, no registry pull, no

@@ -1,18 +1,46 @@
 # craig — build & update mechanism (deepdive)
 
-> ⚠ **2026-08-18:** the update machinery this doc leans on — Renovate, the pin-bot
-> and its `pin/<svc>` PRs, the `:pin` CI jobs — was **retired** (ADR-0073). The
-> *pinning discipline* below (every layer tag+digest, majors held deliberately)
-> stands unchanged; what refreshes the digests is now the one-press update job
-> being built (docs/tasks/estate-nix-native.md — until it lands, bumps are
-> manual). Renovate/pin-bot mentions below are the historical record of how each
-> layer got pinned and are left as written.
+> ⚠ **2026-09-01: both images are STORE-BUILT** (ADR-0075 lane 2, decided per
+> ADR-0080's least-nix-native-member rule — [[service-shape-migrate-craig]]).
+> `app/craig/image.nix` + `app/craig/exporter/image.nix` replace both
+> Dockerfiles, the `:build` CI lane, the registry pull and craig's
+> `DOCKER_CONFIG` line; the forge gate now builds both images **pre-merge**
+> inside msa2's toplevel (the old `:build` ran only on `main`, after). **§0
+> below is the live mechanism; §§1–6 are the registry-era record** — their
+> pinning *discipline* (every input pinned, majors deliberate) carried over
+> intact, their machinery did not. §8 (the pg-major runbook) stays live.
 >
-> **Status:** base-image digest pinning **ACTIONED 2026-06-19** (the deferred
-> 2026-06-18 recommendation is now done — `docker:pinDigests` + the three `FROM`
-> digests). This doc is the standing reference for *how craig is built, how it
-> should have been built from the start, and how every layer updates from here.*
-> It supersedes the original "DEFERRED recommendation" note.
+> Earlier banners, kept for the trail: 2026-08-18 retired Renovate/pin-bot
+> (ADR-0073); 2026-06-19 actioned base digests + both datastore majors;
+> 2026-06-26 actioned ubuntu 24.04 + the pin decouple.
+
+## 0. The mechanism today (store-built, 2026-09-01)
+
+Every build input is a pinned value in `image.nix` (or nixpkgs at the
+flake.lock); the network-touching steps are fixed-output derivations, the build
+itself is offline and sandboxed, and the tag is content-derived — **content
+addressing is the pin**, so there is no digest to refresh and no rebuild
+detection. Per layer:
+
+| Layer | Pinned where | How it updates |
+|---|---|---|
+| **Upstream Craig** (`b03e1f51`) | `image.nix` `craigRev` + src hash | **Deliberate, reviewed MR** — unchanged from §5. The flock-patch grep guards carried over: an idiom drift under a new SHA **fails the build**, now pre-merge. At the next bump, also weigh `ghcr.io/craigchat/craig` — upstream publishes an official image since 2026-06-07 (postdates our Dockerfile); taking it would make craig a `pullImage` recipe ([[press-recipe-versions]] class), at the cost of applying the flock patches to built artifacts. |
+| **Node 18.18.2 / yarn 1.22.22 / pm2 5.4.3** | `image.nix` (official dist tarball; nixpkgs' yarn — equal at this pin; `pm2/yarn.lock`) | **Lockstep with the SHA** (upstream's toolchain pins), unchanged from §5. nixpkgs dropped `nodejs_18` at EOL, so the SAME official binary the Dockerfile fetched is patchelf'd instead. |
+| **prisma engines** (`5.12.0-21.473ed312…`) | `image.nix` `prismaEnginesCommit` | **Lockstep with the SHA**: must equal `@prisma/engines-version` in upstream's `yarn.lock` at the pinned rev — read it there at every bump. |
+| **Audio toolchain** (ffmpeg-headless, flac, vorbis-tools, opus-tools, lame, zip/unzip, curl) + shell/coreutils | nixpkgs at flake.lock | **Moves on every press** with the package set. The apt/ubuntu security-refresh stream this doc once celebrated is replaced by nixpkgs' — ffmpeg went 6.1 → 8.x at the migration (named, and proven by a real cook e2e). |
+| **fdkaac CLI 1.0.6** (nu774, over `pkgs.fdk_aac`) | `image.nix` drv | Manual pin (tiny, stable); the underlying lib moves with nixpkgs. |
+| **Base images** (`ubuntu:24.04` ×2, `debian:bookworm-slim`) | — | **RETIRED** — there is no base image; the closure is nixpkgs'. |
+| **`craig` / `craig-export` digests + pin-bot** | — | **RETIRED** — the drv output IS the artifact; rollback rides generations. |
+| **postgres / redis / nginx / sidecar** | shared recipes under `modules/` | Unchanged (ADR-0075 vendor-image sweep; the version-bump mechanism attaches there). |
+| **Exporter tools** (bash/curl/unzip/jq/psql/tzdata) | nixpkgs via `exporter/image.nix` | **Move on every press** — the toolbox rule: the container runs one estate script over stock tools. |
+
+What this shape deliberately does **not** buy: the upstream SHA still moves only
+by hand (exactly as before — §5's "deliberate, reviewed event"), and the
+post-deploy **bot-ONLINE-in-Discord** check remains manual (the bot has no HTTP
+surface; §6's caveat stands). What it does buy beyond the registry era: the
+whole build gates pre-merge, the toolchain autoupdates with the estate, and the
+two registry-built images — the estate's last — are gone, unblocking
+[[registry-machinery-retire]].
 >
 > **Update 2026-06-19 (later):** craig's datastore majors were actioned too —
 > **redis 7→8** (#253) and **postgres 15→18** (#254, hand-run dump/restore). The
@@ -141,7 +169,7 @@ Short list — craig is otherwise exemplary:
    15→16/17/18 is a `pg_upgrade`/dump-restore migration, not a Renovate merge.
    That expectation should be written down (it now is — §5).
 
-## 5. The way forward — per-layer update policy
+## 5. The way forward — per-layer update policy *(superseded by §0's table, 2026-09-01 — the POLICY per layer carried over, the mechanisms did not)*
 
 | Layer | Pin | How it updates | Cadence / decision |
 |---|---|---|---|
@@ -182,13 +210,18 @@ see Discord-side health. That argues for *building the smoke test*, not for
 
 ## 7. Open follow-ups (not in this change)
 
-1. **craig smoke/test gate** — `shellcheck`/`bash -n` first, boot-smoke later.
-   The highest-value craig improvement; makes the routine base-refresh rebuilds
-   self-verifying.
+1. **craig smoke/test gate** — *largely superseded 2026-09-01*: the store build
+   gates pre-merge (full compile + the grep guards fail `flake check`), and a
+   process-level boot smoke — migrate + pm2 + /health against a throwaway
+   postgres — ran at the migration ([[service-shape-migrate-craig]] Log). Still
+   open: no PERMANENT boot-smoke gate (the forge runner cannot carry VM tests —
+   3 GiB cap), so a boot-only regression still lands before it reds.
 2. **Upstream-Craig SHA drift nudge** — visibility-only check that upstream
    `CraigChat/craig` moved past our built SHA. Was sketched as a Renovate
    custom-regex manager; post-retire (2026-08-18) it belongs to the one-press
    job's optional version-discovery question (docs/tasks/update-one-press.md).
+   Since 2026-09-01 upstream's `ghcr.io/craigchat/craig` tags are a second
+   discovery surface (§0's SHA row).
 3. ~~**postgres-major migration runbook**~~ — **DONE 2026-06-19** (§8): the
    15→18 migration is recorded as the reusable runbook (pause deploy + kopia
    timers, hot dump, out-of-band restore into a fresh pgN volume, verify).

@@ -552,3 +552,45 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     msa2's host identity (no grant to the pod's `:443` — exit 7); it ran from a
     workstation inside `acc_nextcloud`. "curl --resolve from the host" is a pattern that
     exists per-policy (kestra-stats), not a property of hosts.
+
+- **craig was FIFTEENTH, in LANE 2 as designated** (2026-09-01,
+  [[service-shape-migrate-craig]]) — the deepest build stack in the estate (a four-app
+  yarn-workspaces monorepo at a git SHA, Node 18.18.2/yarn/pm2 in upstream lockstep, two
+  grep-guarded NFS patches, gcc-compiled cook helpers) became `app/craig/image.nix` +
+  `exporter/image.nix`, and the LAST two registry-built pod images died with their CI
+  lane. The lane held on the merits: nixpkgs packages neither the bot nor its Node 18
+  (EOL — dropped from the pin), so lane 1 meant the same rung-5 packaging PLUS a full
+  runtime migration on a friends-visible stateful pod. What it settled, as rules:
+  - **Pure `streamLayeredImage` beat the anticipated vendor-base + nix-layer, and the
+    parity-helper's "second customer" never materialized** — a nix build cannot run apt,
+    so an ubuntu base buys only its glibc, and THAT is a trap: native modules compiled in
+    the sandbox link nix's newer glibc and would not load under the base's. A
+    from-scratch image also writes its ENTIRE config explicitly — nothing inherited,
+    nothing droppable, no parity check to need. The restate-everything rule remains
+    vendor-base-only law.
+  - **A toolchain pin the channel dropped is still honorable: fetch the vendor's exact
+    artifact and patchelf it.** Node 18.18.2 is the SAME official dist tarball the
+    Dockerfile fetched, rebound to nix's loader — the §5 lockstep survives nixpkgs' EOL
+    removal, and the native modules it hosts compile against the same glibc they run on.
+    Corollary, same family: prisma engines are pinned to the CLIENT's engine commit
+    (`@prisma/engines-version` in upstream's lock) — nixpkgs' prisma-engines (7.x) can
+    never serve a 5.12 client.
+  - **The estate's first offline yarn-workspaces build, as a mold**: `fetchYarnDeps` +
+    `yarnConfigHook` (1021 registry tarballs + one codeload fork, one hash); the hook
+    patches only the ROOT `node_modules`, so each workspace's nested bins keep
+    `#!/usr/bin/env node` — ENOENT in the sandbox, and **sh reports a missing
+    INTERPRETER as "command not found"**, pointing at the wrong suspect. `patchShebangs
+    apps/*/node_modules` in the build; gyp needs setuptools' distutils shim under
+    python ≥ 3.12.
+  - **A copied layer is reference-scanned, and nix's ld wrapper plants `-rpath $out/lib`
+    in every binary it links — a SELF-reference that ships the whole tree TWICE.**
+    Measured: 7 cook binaries + opus.node carried it, image closure 2.6 GiB;
+    `patchelf --shrink-rpath` on the build products (and deleting gyp's `build-tmp`,
+    which symlinked the build python into the image) took it to 1.69 GiB with the tree
+    in the image exactly once. Ask of every from-source artifact copied into an image:
+    *what did the linker write into it?*
+  - **The vendor-image door OPENED mid-arc and was recorded, not taken**:
+    `ghcr.io/craigchat/craig` exists since 2026-06-07 (after this estate's Dockerfile).
+    Not for a migration (it moves the version and upstream's config contract mid-cutover,
+    and the flock patches would target built artifacts) — but the next deliberate SHA
+    bump weighs it against the nix build (`update-mechanism.md` §0).

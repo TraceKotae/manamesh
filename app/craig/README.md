@@ -3,7 +3,7 @@
 How the image is built and updated lives in [`update-mechanism.md`](update-mechanism.md).
 
 Self-hosted [CraigChat/craig](https://github.com/CraigChat/craig) (pinned
-`b03e1f51`, see Dockerfile) serving any Discord guild the bot is invited to,
+`b03e1f51`, see `image.nix`) serving any Discord guild the bot is invited to,
 plus the estate's **universal recording archiver**. H2S class: the pod's nginx
 terminates the wildcard on **`craig.manamesh.org`** (`acc_craig →
 scar_craig:443`) — dashboard login, the bot's DM download links and manual
@@ -11,9 +11,11 @@ downloads all work for mesh members (mesh-only by design; non-mesh guild
 members get recordings via whatever a mesh member exports/shares).
 
 **Craig is Craig** (Daniel, 2026-06-11): the craig image is bog-standard
-upstream + two substrate patches (NFS flock fds, see Dockerfile) — no campaign
+upstream + two substrate patches (NFS flock fds, see `image.nix`) — no campaign
 logic, no pipeline knowledge. The one estate-specific departure lives in a
-separate pod container, the exporter.
+separate pod container, the exporter. Both images are **store-built** since
+2026-09-01 (ADR-0075, `image.nix` + `exporter/image.nix` — no registry, no CI
+build lane; [[service-shape-migrate-craig]]).
 
 ## The exporter (the Craig → pipelines seam)
 

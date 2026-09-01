@@ -20,8 +20,10 @@
 # 2026-09-01: nextcloud came off — compose line AND both Dockerfile/CI-lane lines: the
 # custom image became app/nextcloud/image.nix, the first vendor-base + nix-layer body
 # (ADR-0075 / [[service-shape-migrate-nextcloud]]).
+# 2026-09-01 (later): craig came off — all four lines (compose, both Dockerfiles, CI
+# lane): both images are store-built (app/craig/image.nix + exporter/image.nix,
+# [[service-shape-migrate-craig]]) — the LAST registry-built pod images.
 # The rest keep their line: they still pin their own application image.
-app/craig/compose.yaml
 app/factorio/compose.yaml
 app/foundryvtt/compose.yaml
 app/kestra/compose.yaml
@@ -31,12 +33,9 @@ app/ytqueue/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
 # Dockerfile FROM pins — each dies with its service's migration (ADR-0075).
-app/craig/Dockerfile
-app/craig/exporter/Dockerfile
 app/dnd-worker/Dockerfile
 app/quartz-builder/Dockerfile
 # per-service CI build lanes (registry-built images; retire with their migrations).
-app/craig/.gitlab-ci.yml
 app/dnd-worker/.gitlab-ci.yml
 app/quartz-builder/.gitlab-ci.yml
 sites/landing/.gitlab-ci.yml

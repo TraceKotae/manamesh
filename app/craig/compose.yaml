@@ -4,10 +4,10 @@
 # acc_craig -> :443 only; Discord is plain egress; postgres/redis/the app
 # ports bind loopback-or-default and nothing else is reachable (default-deny).
 #
-# Both custom images are pipeline-built (ADR-0017/0025) and digest-pinned;
-# msa2's dockerd authenticates via the unit-scoped DOCKER_CONFIG
-# (hosts/msa2/services.nix). Secrets arrive from sops via the unit's
-# EnvironmentFile (craig-pod.env) — never in the Nix store.
+# Both custom images are STORE-BUILT (ADR-0075, [[service-shape-migrate-craig]]):
+# app/craig/image.nix + exporter/image.nix, docker-loaded by the pod unit — no
+# registry, no deploy token, no CI build lane. Secrets arrive from sops via the
+# unit's EnvironmentFile (craig-pod.env) — never in the Nix store.
 #
 # Storage (ADR-0014, README): rec dir on NFS /tank/craig (transient, expiry-
 # managed — the flock patches exist FOR this mount); the cooked archive on
@@ -51,7 +51,7 @@ services:
     # NO `ports:` — reachability is mesh-only on wt0:443 (shared netns).
 
   app:
-    image: registry.manamesh.org/manamesh/manamesh/craig:5abe9b9b@sha256:35a4d11e60b7165dedb9229454b8b145e0cf7e6347c1075a376a75b451ab95ab
+    image: ${CRAIG_IMAGE:?store-built image (app/craig/image.nix -> services.nix images)}
     container_name: craig
     network_mode: "service:sidecar"
     stop_grace_period: 30s               # SIGTERM -> pm2 -> bot finalizes an in-flight recording
@@ -113,7 +113,7 @@ services:
   # recording -> cook -> /tank/recordings/craig/<guild>/<channel>/<date>_<id>/.
   # uid 33 so Nextcloud's php-fpm co-owns the archive (share root 33:33 2775).
   exporter:
-    image: registry.manamesh.org/manamesh/manamesh/craig-export:dfb2e2d0@sha256:b409140bb2184485615acb800f431e4437f193ba2a6d6b34dda57999999ba3e0
+    image: ${CRAIG_EXPORT_IMAGE:?store-built image (app/craig/exporter/image.nix -> services.nix images)}
     container_name: craig-exporter
     network_mode: "service:sidecar"
     user: "33:33"
