@@ -117,6 +117,13 @@ STOP_UNITS = os.environ.get("STOP_UNITS", "").split()
 # the eval side: an independent read-side statement of the same rule catches a broken
 # bake, while a shared constant would only ever agree with itself.
 KEEP_UP = ("hub", "ntfy")
+# The keep-up UNITS in their current dialect, resolved at eval from the declarations
+# (hosts/msa2/update-press.nix keepUpUnits) — never spelled here: the literal
+# `manamesh-pod-hub.service` this file carried outlived the hub's move to lane 1 by
+# three days and red-lined the 2026-09-02 press at 5.2 with 24 units stopped and the
+# hub container UP. KEEP_UP (names) stays for the rule-4 cross-check; this is what 5.2
+# and point 6 assert.
+KEEP_UP_UNITS = os.environ.get("KEEP_UP_UNITS", "").split()
 # Backup job names for 5.4 (everything except ntfy, which is point 5.3's own step).
 BACKUP_JOBS = sorted(os.environ.get("BACKUP_JOBS", "").split())
 REBOOT_KEY_FILE = os.environ.get("REBOOT_KEY_FILE", "/run/secrets/reboot_trigger_key")
@@ -346,6 +353,28 @@ def active_container_units():
     out = _sctl("list-units", "--state=active", "--plain", "--no-legend",
                 "container@*.service").stdout
     return [ln.split()[0] for ln in out.splitlines() if ln.strip()]
+
+
+def active_service_units() -> list:
+    """Every ACTIVE service unit in both dialects (ADR-0080 rule 4) — what 5.2 and
+    point 6 compare KEEP_UP_UNITS against."""
+    return [ln.split()[0]
+            for g in ("manamesh-pod-*.service", "container@*.service")
+            for ln in _sctl("list-units", "--state=active", "--plain", "--no-legend",
+                            g).stdout.splitlines() if ln.strip()]
+
+
+def kept_down(active: list, keep_units=None) -> list:
+    """Pure (self-tested): the keep-up units that are NOT active, whichever dialect
+    eval resolved them to. An EMPTY keep list is a broken bake, not "nothing to keep":
+    it returns a sentinel so the caller refuses instead of passing a check it never
+    made (the 2026-09-02 red, generalised: the check must read the units the bake
+    resolved, never a name spelled in this file)."""
+    keep = KEEP_UP_UNITS if keep_units is None else keep_units
+    if not keep:
+        return ["<KEEP_UP_UNITS unset>"]
+    live = set(active)
+    return [u for u in keep if u not in live]
 
 
 def landing_in_progress(active: list) -> str:
@@ -1373,7 +1402,8 @@ def wait_staged(landed: str, expect_stage: bool = True) -> dict:
 def stop_pods():
     """5.2: stop every service but the hub (the wall) and ntfy (the pager — its stop
     belongs to 5.3's backup unit, whose trap restarts it). One eval-baked list, both
-    dialects (ADR-0080 rule 4): pod units and lane-1 container units. An absent unit
+    dialects (ADR-0080 rule 4): pod units and lane-1 container units — and the
+    kept-up pair asserted afterwards by the units EVAL resolved (KEEP_UP_UNITS). An absent unit
     is off-mode/disabled — a cold tree, fine (ADR-0045). The state KEY stays
     `5.2-stop-pods`: the wall's station table pins it (app/hub/site/app.js)."""
     ctrs = [u for u in STOP_UNITS if u.startswith("container@")]
@@ -1388,9 +1418,10 @@ def stop_pods():
             fails.append(u)
     if fails:
         red("5.2-stop-pods", "failed to stop: %s" % " ".join(fails))
-    if _sctl("is-active", "--quiet", "manamesh-pod-hub.service").returncode != 0:
-        red("5.2-stop-pods", "hub pod not active after the stop pass — the wall "
-            "would go dark for the whole run")
+    down = kept_down(active_service_units())
+    if down:
+        red("5.2-stop-pods", "keep-up unit(s) not active after the stop pass — the "
+            "wall or the pager would go dark for the whole run: %s" % " ".join(down))
 
 
 def ntfy_backup():
@@ -1472,8 +1503,10 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     ntfy at the moments the wall cannot show. after_staged: the sibling merges
     (point 4's second half) — deliberately AFTER the wave hosts hold the manamesh
     landing, so forgepi's forge-restarting convergence cannot race their pull."""
-    for u in ([("manamesh-pod-%s.service" % n) for n in KEEP_UP]
-              + [("container@%s.service" % n) for n in KEEP_UP]):
+    if not KEEP_UP_UNITS:
+        red("5-config", "KEEP_UP_UNITS is empty — the eval-side bake broke; refusing "
+            "to run the ladder")
+    for u in KEEP_UP_UNITS:
         if u in STOP_UNITS:
             red("5-config", "%s is in STOP_UNITS — the eval-side exclusion "
                 "broke; refusing to run the ladder" % u)
@@ -1626,6 +1659,9 @@ def resume():
         red("6-finalize", "msa2 did not finalize %s within %d min (deploy state: %r)"
             % (landed[:8], RESUME_FINALIZE_MAX_S // 60, local_deploy_state()))
     write_state("6-pods", "waiting for pods to autostart (deliberately-off stays off)")
+    if not KEEP_UP_UNITS:
+        red("6-pods", "KEEP_UP_UNITS is empty — the eval-side bake broke; point 6 "
+            "cannot tell the wall and the pager are back")
     deadline = time.monotonic() + RESUME_PODS_MAX_S
     while time.monotonic() < deadline:
         failed = _sctl("list-units", "--state=failed", "--plain", "--no-legend",
@@ -1646,9 +1682,7 @@ def resume():
             _sctl("list-units", "--state=activating", "--plain", "--no-legend",
                   g).stdout.strip()
             for g in ("manamesh-pod-*", "container@*"))
-        hub_up = _sctl("is-active", "--quiet", "manamesh-pod-hub.service").returncode == 0
-        ntfy_up = _sctl("is-active", "--quiet", "manamesh-pod-ntfy.service").returncode == 0
-        if not starting and hub_up and ntfy_up:
+        if not starting and not kept_down(active_service_units()):
             break
         time.sleep(20)
     else:
@@ -2392,6 +2426,18 @@ def _self_test():
     check("rule-4 cross-check: a lane-1 hub/ntfy is excluded, not missing",
           missed_containers(["container@hub.service", "container@ntfy.service"], []),
           [])
+    # The keep-up check reads units RESOLVED AT EVAL (KEEP_UP_UNITS), both dialects —
+    # the 2026-09-02 red: a literal pod name for a service that had become a container.
+    check("keep-up: both kept units active → nothing down",
+          kept_down(["container@hub.service", "container@ntfy.service",
+                     "manamesh-pod-nextcloud.service"],
+                    ["container@hub.service", "container@ntfy.service"]), [])
+    check("keep-up: a kept unit missing is named, whichever dialect",
+          kept_down(["container@hub.service"],
+                    ["container@hub.service", "manamesh-pod-ntfy.service"]),
+          ["manamesh-pod-ntfy.service"])
+    check("keep-up: an empty bake is a refusal, never a pass",
+          kept_down(["container@hub.service"], []), ["<KEEP_UP_UNITS unset>"])
 
     # --- round 2, the Pi round ([[press-arch-round-split]]) ---------------------
     # The split key is ARCHITECTURE, stated per repo — never the lane: buildpi is
@@ -2720,7 +2766,8 @@ def _self_test():
           "status parsing, staged verdicts, resume routing, drill seam (wave-reject "
           "reaches nas only), path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
-          "runner floor), 5.2's two-dialect stop list (ADR-0080 rule 4), the Pi "
+          "runner floor), 5.2's two-dialect stop list + the eval-resolved keep-up "
+          "check (ADR-0080 rule 4), the Pi "
           "round (arch split, gate persistence without the token, the box stage "
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "

@@ -433,6 +433,20 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   ADR-0068 #2). Ask of every new runtime, interface or mount: *who can reach this that
   `netbird/` does not name?* — and answer it with a probe from that side before the second
   instance ships.
+- **A service that changes DIALECT leaves its old unit name behind in every operator
+  that spelled it — and a stale name reds on the day it matters, not the day it goes
+  stale.** The hub became `container@hub.service` in session 10 and ntfy in session 12;
+  the press's stop list is derived from the declarations and never noticed, but two
+  literal `manamesh-pod-hub.service` checks in `update-press.py` (the post-stop assert at
+  5.2, the wall-is-back read at point 6) outlived the moves by three days. Measured
+  2026-09-02 21:49Z: the first press after the migrations stopped 24 units, asserted the
+  retired pod name, and red-lined "hub pod not active" with the estate down and the hub
+  container up; the pods came back by hand. The rule: a name that lives in two dialects
+  is resolved ONCE, at eval, from the declaration (`keepUpUnits` beside `stopUnits`,
+  handed over as `KEEP_UP_UNITS`) and never spelled in a script — and a migration that
+  moves a service between dialects greps the estate for `manamesh-pod-<svc>` and
+  `container@<svc>` literals before it calls itself done (`serviceUnitsFor` in
+  backups.nix already asserts; the press now does too).
 
 ## Sessions & the task queue
 

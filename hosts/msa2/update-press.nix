@@ -76,6 +76,22 @@ let
   # stop/restart, and its trap brings it back so pages flow for the rest of the run).
   keepUp = [ "hub" "ntfy" ];
 
+  # The keepUp names resolved to their CURRENT dialect, from the same declarations as
+  # the stop list below — the ONE place a keep-up unit is ever spelled. Measured
+  # 2026-09-02: the script carried its own literal `manamesh-pod-hub.service` for the
+  # post-stop check, the hub became `container@hub.service` in session 10, and the
+  # first press after it stopped 24 units, asserted the retired name and red-lined
+  # with the estate down while the hub container was UP (point 6 carried the same
+  # literals for hub and ntfy and would have red-lined after the reboot). A name that
+  # lives in two dialects is resolved at eval and handed over as KEEP_UP_UNITS; the
+  # assertion below refuses a keepUp name that is neither a container nor an enabled
+  # pod, so a future move of hub or ntfy cannot leave a stale unit behind.
+  keepUpUnits = map (name:
+    if config.containers ? ${name} then "container@${name}.service"
+    else "manamesh-pod-${name}.service") keepUp;
+  keepUpUnresolved = lib.filter (name:
+    !(config.containers ? ${name}) && !(config.manamesh.pods.${name}.enable or false)) keepUp;
+
   # 5.2's stop list, baked at EVAL in BOTH service dialects (ADR-0080 rule 4: every
   # enumeration of services speaks `manamesh-pod-*` AND `container@*`) from
   # config.manamesh.pods + config.containers (the backups.nix serviceUnitsFor idiom) —
@@ -84,8 +100,8 @@ let
   # CONCRETE units, `nameValuePair "container@${name}"` (read at the pin,
   # nixos-containers.nix:1055), so the instance name is the unit name.
   #
-  # The script re-asserts the keepUp exclusion at runtime before touching anything,
-  # and point 0 cross-checks this bake against the box's ACTIVE containers — a lane-1
+  # The script re-asserts KEEP_UP_UNITS ∩ STOP_UNITS = ∅ at runtime before touching
+  # anything, and point 0 cross-checks this bake against the box's ACTIVE containers — a lane-1
   # service declared without teaching this file refuses the press instead of running
   # live through the backup window (5.2→5.4) with its state snapshotted mid-write.
   stopUnits = lib.concatLists (lib.mapAttrsToList
@@ -123,6 +139,7 @@ let
     # writer (this job's squash message) and the reader cannot drift.
     PRESS_MARKER = config.manamesh.deployPull.pressStageMarker;
     STOP_UNITS = lib.concatStringsSep " " stopUnits;
+    KEEP_UP_UNITS = lib.concatStringsSep " " keepUpUnits;
     BACKUP_JOBS = lib.concatStringsSep " " backupJobs;
     # The reboot lane (points 5.6-5.7): forced-command `status`/`reboot` on nas and
     # kopia (modules/reboot-trigger.nix). nas mesh IP = the backups.nix pin; re-pin
@@ -284,6 +301,11 @@ in
     };
 
     environment.systemPackages = [ update-press ];
+
+    assertions = [{
+      assertion = keepUpUnresolved == [ ];
+      message = "update-press: keepUp service(s) ${toString keepUpUnresolved} are neither a declared container nor an enabled pod — 5.2 could not keep them up";
+    }];
 
     systemd.services.manamesh-update = {
       description = "manamesh one-press update: resolve, gate, merge, ladder (points 0-5.8)";
