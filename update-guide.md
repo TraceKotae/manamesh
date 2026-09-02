@@ -3,8 +3,8 @@
 **Posture (since 2026-08-18, live since the first full press that evening):** the
 estate updates by **the press** — `manamesh-update.service` on msa2, fired by the hub
 wall button (a timer waits on [[boot-counting]]). One press resolves `nix flake
-update` across all six repos (manamesh + nixci/wallpi/forgepi/watchpi/buildpi, the
-Pi repos moving only the estate nixpkgs input — the six-repo section below), plus the **path-ruled picker** (below) over the
+update` across all six repos (manamesh + nixci/wallpi/forgepi/watchpi/buildpi — every
+input in every repo since 2026-09-02, the six-repo section below), plus the **path-ruled picker** (below) over the
 declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-merges
 manamesh under the **stage-only marker** (hosts `boot`, nothing activates), backs up
 everything, then activates by reboot waves nas → kopia → msa2 and drains Gatus green.
@@ -211,9 +211,8 @@ wait, no alignment hold.
   server↔CLI hand-lockstep is structural now — and `ci/forge-gate.yml`'s
   kestra-validate image is the one registry copy the runner needs, lint-enforced
   against the recipe. A bump is two files in one MR; still nothing *moves* them.
-- **Pi sops-nix bumps** are still deliberate manual MRs (the vendor kernel input moves by
-  press since 2026-08-28 — the Kernels section above; on the three Pi 5s sops-nix
-  `follows` the *vendor's* nixpkgs, so a vendor move carries it along).
+- **Pi sops-nix bumps** stopped being manual on 2026-09-02: the press resolves every input
+  of every Pi repo (§7 below, [[pi-repos-resolve-all-inputs]]).
 
 ## The coverage checklist — what nothing updates (surveyed 2026-08-23)
 
@@ -547,9 +546,12 @@ coverage win, not only a tidy-up. The five services carrying them are scheduled 
 
 ### 7 · The sibling repos' non-nixpkgs inputs — 3 boxes
 
-The press resolves `nixpkgs` only in the four Pi repos (`update_inputs = [ "nixpkgs" ]`,
-`hosts/msa2/update-press.nix`); nixci resolves everything. Measured from each repo's
-`flake.lock` on `main`, 2026-08-23.
+Since 2026-09-02 the press resolves EVERY input in the four Pi repos (`update_inputs = [ ]`
+in `hosts/msa2/update-press.nix` — [[pi-repos-resolve-all-inputs]]), as it always did for
+nixci; before that the Pi lists named nixpkgs (and, from 2026-08-28, the vendor input) and
+nothing else moved. Measured from each repo's `flake.lock` on `main`, 2026-08-23;
+re-measured 2026-09-02 with a full `nix flake update` in scratch clones: nixpkgs and
+sops-nix moved on all four repos, nothing else did.
 
 - [ ] **`nixos-raspberrypi`** (wallpi, forgepi, buildpi) — locked 2026-07-07, which **is**
       the `nixos-26.05` branch tip today. Frozen mechanism, zero debt right now — that is
@@ -563,11 +565,14 @@ The press resolves `nixpkgs` only in the four Pi repos (`update_inputs = [ "nixp
       **40 days behind**. buildpi and watchpi are at tip only because those repos are young;
       the freeze applies to them equally. ⭐ On the three Pi-5 repos sops-nix `follows` the
       *vendor's* nixpkgs (2026-07-04) while the system's userland rides a 3-day-old rev — a
-      split worth knowing before debugging a secrets activation.
+      split worth knowing before debugging a secrets activation. **Covered 2026-09-02:**
+      the press resolves it ([[pi-repos-resolve-all-inputs]]); ticks at the first press
+      whose sibling MRs carry it.
 - [ ] **The vendor's transitive inputs** — `argononed` (2024-10-22), `nixos-images`
-      (2025-05-20), `flake-compat` (2025-12-29). They ride the vendor input, so they move
-      only when it does. *Check:* nothing to do independently — tick when the vendor box is
-      walked.
+      (2025-05-20), `flake-compat` (2025-12-29). They are the vendor's OWN lock: a full
+      `nix flake update` in a Pi repo does not move them (measured 2026-09-02), they move
+      exactly when the vendor's `main` re-locks them. *Check:* nothing to do independently —
+      tick with the vendor box.
 
 ### 8 · Kernels, firmware, and the boxes outside nix — 7 boxes
 

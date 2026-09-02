@@ -400,4 +400,7 @@ Two facts decided the shape, both measured 2026-08-28:
   first, or waits for nvmd — never a Pi ahead of the vendor.
 - **Not bought, said plainly:** the kernel *version* moves only when nvmd bumps
   `linux-sources.nix` on `main`; a press moves whatever `main` carries. sops-nix bumps
-  stay deliberate manual MRs. watchpi (mainline) has no vendor input and is untouched.
+  stay deliberate manual MRs *(superseded 2026-09-02: every input of every Pi repo moves
+  by press, sops-nix included — the lists became `[ ]`, the vendor guard is by name and
+  unaffected; [[pi-repos-resolve-all-inputs]])*. watchpi (mainline) has no vendor input
+  and is untouched.

@@ -156,17 +156,20 @@ let
     GIT_CONFIG_VALUE_1 =
       "!f() { echo \"username=update-press\"; echo \"password=$(cat ${config.sops.secrets.forge_update_token.path})\"; }; f";
 
-    # The sibling resolve's contract (six repos with manamesh). Pi repos move the estate
-    # nixpkgs input and — the three vendor Pi 5s, since 2026-08-28 — the vendor kernel
-    # input `nixos-raspberrypi` (the vendor's `main`; [[pi-vendor-input-on-press]]): a
-    # vendor move changes the kernel, round 2 sees the reboot ([[press-pi-round-reboot-stages]])
-    # and the boxes boot their trial themselves ([[pi-self-reboot-on-kernel]]). The
-    # press HOLDS a vendor move by name when the vendor's own nixpkgs sits on another
-    # NixOS release than the estate's (`vendor_release_mismatch` in update-press.py —
-    # ADR-0074's rule). sops-nix bumps stay deliberate manual MRs. Pi repos ride
-    # lane = "prebuilt" (ADR-0078: buildpi builds, the box downloads — the ADR-0074
-    # alignment probe retired 2026-08-22 with the last Pi cutover); nixci is
-    # x86_64/Hydra-cached and takes a full lock refresh. [] means all inputs.
+    # The sibling resolve's contract (six repos with manamesh). Every sibling takes a
+    # FULL lock refresh — `[]` means all inputs — since 2026-09-02
+    # ([[pi-repos-resolve-all-inputs]]): the Pi repos used to name nixpkgs (and, from
+    # 2026-08-28, the vendor kernel input) and nothing else, which left sops-nix frozen
+    # where each repo was created. The vendor input `nixos-raspberrypi` (the vendor's
+    # `main`; [[pi-vendor-input-on-press]]) is guarded by NAME, never by this list: a
+    # vendor move changes the kernel, round 2 sees the reboot
+    # ([[press-pi-round-reboot-stages]]) and the boxes boot their trial themselves
+    # ([[pi-self-reboot-on-kernel]]); the press HOLDS a vendor move when the vendor's own
+    # nixpkgs sits on another NixOS release than the estate's (`vendor_release_mismatch`
+    # in update-press.py — ADR-0074's rule; it reads the input out of the lock, so the
+    # list cannot un-guard it). Pi repos ride lane = "prebuilt" (ADR-0078: buildpi
+    # builds, the box downloads — the ADR-0074 alignment probe retired 2026-08-22 with
+    # the last Pi cutover); nixci is x86_64/Hydra-cached.
     #
     # `arch` is the ROUND key ([[press-arch-round-split]]): aarch64 = round 2 (gated
     # at point 3, merged after 6-done by manamesh-update-pi-round); anything else =
@@ -192,7 +195,7 @@ let
         repo_url = "https://forge.manamesh.org/architecture/wallpi.git";
         token_file = config.sops.secrets.forge_wallpi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/wallpi";
-        update_inputs = [ "nixpkgs" "nixos-raspberrypi" ];
+        update_inputs = [ ];
         arch = "aarch64";
         # Cut over 2026-08-21 (ADR-0078, the lane's first consumer). Release-proven
         # 2026-08-22 03:04Z: landed nixpkgs 5880666 — the rev the probe HELD on —
@@ -206,7 +209,7 @@ let
         repo_url = "https://gitlab.manamesh.org/manamesh/forgepi.git";
         token_file = config.sops.secrets.gitlab_forgepi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/forgepi";
-        update_inputs = [ "nixpkgs" "nixos-raspberrypi" ];
+        update_inputs = [ ];
         arch = "aarch64";
         # Cut over 2026-08-22 (ADR-0078, the last on-box Pi — the alignment probe
         # and its PI_SUBSTITUTERS/PI_TRUSTED_KEYS machinery retired with this flip).
@@ -221,7 +224,7 @@ let
         repo_url = "https://forge.manamesh.org/architecture/watchpi.git";
         token_file = config.sops.secrets.forge_watchpi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/watchpi";
-        update_inputs = [ "nixpkgs" ];
+        update_inputs = [ ];
         arch = "aarch64";
         lane = "prebuilt";
       }
@@ -232,14 +235,14 @@ let
         repo_url = "https://forge.manamesh.org/architecture/buildpi.git";
         token_file = config.sops.secrets.forge_buildpi_update_token.path;
         workdir = "/var/lib/manamesh-update/repos/buildpi";
-        update_inputs = [ "nixpkgs" "nixos-raspberrypi" ];
+        update_inputs = [ ];
         # Round 2 by ARCHITECTURE, on-box by LANE: the two are different questions.
         arch = "aarch64";
         # Deliberately NO lane="prebuilt": the builder must not need the builder
         # (ADR-0078 decision 5) — buildpi keeps its on-box lane, and its
         # self-update's manifest defer-gate keeps the wait visible and un-paged
         # (its own pibuilder warms harmonia with exactly the chain its gate needs).
-        mr_note = "On-box lane (ADR-0078 decision 5 — the builder must not need the builder): buildpi's own substitute-only gate lands this after its pibuilder has built and msa2 serves the rev; until then its self-update DEFERS visibly. The vendor kernel input moves by press (release-guarded); sops-nix moves stay deliberate manual MRs.";
+        mr_note = "On-box lane (ADR-0078 decision 5 — the builder must not need the builder): buildpi's own substitute-only gate lands this after its pibuilder has built and msa2 serves the rev; until then its self-update DEFERS visibly. Every input moves by press — the vendor kernel input release-guarded, sops-nix since 2026-09-02.";
       }
     ];
     # Point 6's estate-wide deploy-pull poke (zero capability; ADR-0049 lane).
