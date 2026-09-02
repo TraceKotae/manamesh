@@ -9,14 +9,13 @@
 #
 # Decisions (Daniel, 2026-07-03): SPACE AGE from day one (DLC_SPACE_AGE=true — players without
 # the DLC cannot join); VANILLA mods to start (mods later by PR into /factorio/mods); Daniel is
-# the solo admin (config/server-adminlist.json). Version pin: the `stable-X.Y.Z` CHANNEL tag —
-# multiplayer needs server == client and friends' Steam clients follow Steam's stable branch, so a
-# stable-channel bump is a merge-promptly PR (ADR-0045; bumps are manual until the one-press
-# update job lands — ADR-0073). factoriotools prefixes `stable-` onto exactly the releases
-# factorio.com has declared stable, while `latest` and bare `2.1.x` are the EXPERIMENTAL
-# channel — pin only `stable-*` tags (an experimental build, e.g. 2.1.11, must never ship;
-# one had to be declined by hand under the old bot). Retagged 2026-07-20 from
-# the equivalent `2.0.77` tag — same digest, byte-identical, no re-pull.
+# the solo admin (config/server-adminlist.json). Version pin: LIVES IN ./image.nix since
+# 2026-09-02 — a pullImage recipe the pod docker-loads from the store (ADR-0075/0080,
+# [[service-shape-migrate-factorio]]); the stable-channel-only rule (ADR-0045: `stable-*` tags,
+# never `latest`/bare `2.1.x` = the EXPERIMENTAL channel) and the bump procedure live in its
+# header. Multiplayer needs server == client and friends' Steam clients follow factorio.com's
+# stable branch, so a stable bump is a merge-promptly MR (the press does not refresh the recipe
+# yet — [[press-recipe-versions]]).
 #
 # RCON (tcp 27015) is bound in the pod netns but appears in NO mesh policy — only games-control
 # on the host reads it (docker-bridge IP) for player counts. The password renders from sops
@@ -51,7 +50,9 @@ services:
   # by tmpfiles so the entrypoint's chown path is never needed), all caps dropped, no privilege
   # re-escalation, bounded pids/memory so a runaway can never starve GitLab/Nextcloud.
   app:
-    image: factoriotools/factorio:stable-2.0.77@sha256:c21d798e75a8333ddca2f7029290325b3f2085841c72ab31cc64f7a916872841
+    # Store-loaded from ./image.nix (pullImage — ADR-0075/0080): the pin, the stable-channel
+    # rule and the bump procedure live THERE now; the press does not refresh it yet.
+    image: ${FACTORIO_IMAGE:?store-loaded image (app/factorio/image.nix -> services.nix images)}
     container_name: factorio-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     depends_on:
@@ -65,7 +66,8 @@ services:
     mem_limit: 4g                        # generous for Space Age + headroom; the estate idiom (whisper/kestra/claude)
     stop_grace_period: 90s               # SIGTERM -> save + clean exit; never let a stop clip the save
     environment:
-      DLC_SPACE_AGE: "true"              # Daniel 2026-07-03: Space Age universe from day one (DLC required to join)
+      DLC_SPACE_AGE: "true"              # Daniel 2026-07-03: Space Age universe from day one (DLC required to join).
+                                         # The free headless build SHIPS the content; this only enables it in mod-list.json.
       UPDATE_MODS_ON_START: "false"      # vanilla; mods (later) update by PR, not at boot — declarative like everything
     volumes:
       - /var/lib/games/factorio:/factorio          # saves/mods/config-state on msa2 NVMe (ADR-0014; ADR-0045 data placement)

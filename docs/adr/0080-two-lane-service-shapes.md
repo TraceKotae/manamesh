@@ -129,6 +129,14 @@ runtime), ytqueue, foundryvtt + minecraft (third-party-flake bodies plus the
 instances/license/manual-start machinery, which is pod-mold-shaped — ADR-0016/0028/
 0045/0052). The shared netbird-sidecar `pullImage` drv serves lane 2 indefinitely.
 
+**Amended 2026-09-02 (Daniel) — factorio joins the residents ON THE MERITS, its recorded
+blocker retired.** The 2026-08-26 audit carried "the Space Age expansion needs a factorio.com
+token in the store"; measured false at pickup — the free headless tarball ships the expansion
+content, and nixpkgs' `factorio-headless` fetches that very tarball at exact parity — so a nix
+path EXISTS and lane 2 is a choice: the games-control pod contract, factorio.com's
+stable-channel cadence, and uniformity across the three game servers ("all games docker").
+The measurements and the rules are in the twentieth entry below.
+
 **Amended 2026-08-29 (Daniel) — the two canaries join the list, for a different reason than
 the rest.** `hello` and `meshcanary` stay lane-2 pods permanently *because lane 2 is
 permanent*: with every remaining service's lane designated, the arc ends at 13 lane-1
@@ -670,3 +678,38 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
     (Daniel 2026-09-01): downloader freshness is the service's functional core, and the
     recipes pin everything else. Recorded in the recipe header, compose, and the README —
     a reader of any pin home meets the exception beside it.
+
+- **factorio was TWENTIETH, in LANE 2 as designated — and the first landing whose recorded
+  blocker was RETIRED by measurement before the lane was chosen** (2026-09-02,
+  [[service-shape-migrate-factorio]]). The task inherited "the Space Age expansion needs a
+  factorio.com token that would land world-readable in the store" from the 2026-08-26 audit,
+  honestly flagged unmeasured. Measured at pickup: the image is built from the FREE headless
+  tarball only, its DLC script edits `mod-list.json` and downloads nothing, the server log
+  reads `Factorio 2.0.77 (…, headless, space-age)`, and nixpkgs' `factorio-headless` at this
+  pin fetches the byte-identical tarball (`needsAuth: false`, the same sha256) at exact
+  version parity. So lane 1 was OPEN, and lane 2 is a choice with three measured grounds:
+  the games-control pod contract (RCON at the sidecar's bridge IP, dials from docker, the
+  unit allowlist by pod name — a second dialect inside the daemon for one member of a family
+  Daniel wants uniform); cadence (friends' Steam clients follow factorio.com's stable within
+  hours; factoriotools re-tagged `stable` the same day upstream published, while nixpkgs
+  carried experimental 2.1.8 / 2.1.12 against upstream's 2.1.17 — and a stable channel can
+  freeze a version, the ntfy precedent); and the module's shape (DynamicUser, mods only as
+  store derivations, RCON only via `extraArgs` — a hand-rolled translation of the pod's
+  file-fed rconpw and `mod-list.json` state, the ntfy settings-drift class). The shape: the
+  pod unchanged, its one hand-typed pin now `app/factorio/image.nix` at the byte-identical
+  digest (7/7 layer diff-IDs and the whole config proven equal against msa2's pulled image
+  before cutover). What it settled, as rules:
+  - **A recorded blocker is a hypothesis with a date on it — measure it at pickup before
+    citing it, because "couldn't" and "chose" are different records.** Cited unmeasured,
+    this one would have written a false impossibility into this ADR; the measurement (a log
+    line, a Dockerfile, a 50-line script) took minutes.
+  - **A vendor tag's DIGEST can move under a version that did not.** Docker Hub re-tagged
+    `stable` / `stable-2.0.77` / `2.0.77` on 2026-08-26 to a rebuild of the same 2.0.77.
+    Byte-identical means the digest compose CARRIED, never what the tag resolves to today;
+    the rebuild is the follow-up bump MR by Daniel's call — exactly the "what digest is this
+    tag now" move [[press-recipe-versions]] makes routine (tracked tag `stable`; version via
+    `VERSION` in Config.Env or the vendor label `factorio.version`; the OCI version label is
+    ABSENT here, a third extraction row).
+  - **The pin rule moves with the pin.** ADR-0045's stable-channel-only rule now lives in
+    the recipe header a bump MR must scroll past, not in a compose comment nothing reads at
+    bump time — the foundryvtt 14.x-hold precedent, applied to a channel instead of a major.

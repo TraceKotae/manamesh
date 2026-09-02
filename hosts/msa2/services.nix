@@ -1350,8 +1350,11 @@
   # (autoStart=false): boot/deploy never start it; friends start it from games.manamesh.org and
   # the cycle-3 reaper stops it when empty. The RCON password mounts into the pod as the image's
   # config/rconpw (group-read gid 845 — games-control.nix) AND is read host-side by games-control
-  # for player counts; RCON is in no mesh policy. Upstream image (digest-pinned, manual bumps — ADR-0073): the pin is
-  # EXACT-stable — server must equal friends' auto-updating Steam clients, so MERGE BUMPS PROMPTLY.
+  # for player counts; RCON is in no mesh policy. The image is store-loaded from
+  # app/factorio/image.nix (pullImage — ADR-0075/0080; lane 2 chosen on the merits 2026-09-02):
+  # the pin, the STABLE-channel rule and the bump procedure live there. Server must equal
+  # friends' auto-updating Steam clients, so MERGE BUMPS PROMPTLY (the press does not refresh
+  # the recipe yet — [[press-recipe-versions]]).
   sops.secrets."factorio_nb_setup_key".sopsFile = ../../app/factorio/secrets.yaml;
   sops.templates."factorio-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."factorio_nb_setup_key"}";
@@ -1361,6 +1364,7 @@
     autoStart = false; # the ADR-0045 runtime tier: exists, but only games-control starts it
     dir = ../../app/factorio;
     netbird.keyFile = config.sops.templates."factorio-nb.env".path;
+    images = [ (import ../../app/factorio/image.nix { inherit pkgs; }) ];
     environmentFiles = [
       # Not a secret — the PATH of the rcon secret, interpolated by compose into the pod's
       # /factorio/config/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/845).

@@ -35,8 +35,11 @@
 # 2026-09-01 (evening, later): ytqueue came off — both application pins became pullImage
 # recipes in ONE file, app/ytqueue/image.nix (the major-match pair — provider ↔ the
 # bundled bgutil plugin; [[service-shape-migrate-ytqueue]]).
-# The rest keep their line: they still pin their own application image.
-app/factorio/compose.yaml
+# 2026-09-02: factorio came off — its one hand-typed pin became app/factorio/image.nix at
+# the byte-identical digest, the stable-channel rule stated where the pin lives
+# ([[service-shape-migrate-factorio]]); the sidecar already rode the shared recipe.
+# The rest keep their line: they still pin their own application image — minecraft is the
+# LAST pod compose here (its own session, [[service-shape-migrate-minecraft]]).
 app/minecraft/compose.yaml
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
