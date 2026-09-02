@@ -612,10 +612,16 @@ watchpi and moves with the press.
 
 - [ ] **`netbirdio/netbird`** — locked **0.0.9** exactly (`netbird/provider.tf` +
       `.terraform.lock.hcl`, 2026-08-09) → **v0.0.10**. The mesh's entire declarative surface
-      rides this provider.
+      rides this provider. **Bumped 2026-09-02** ([[tofu-providers-attended]]): 0.0.10 under
+      the full-object diff rule, the procedure now in `netbird/README.md` §How the provider
+      moves — attended by decision (ADR-0075 §Amendment 2026-09-02), never by the press;
+      ticks when the post-apply diff is in the task Log.
 - [ ] **`cloudflare/cloudflare`** — locked **4.52.7** under constraint `~> 4.0` → upstream
       **v5.23.0** (2026-08-05). The constraint holds a whole major back and nothing revisits
       it. *Check:* decide whether the 4.x line is still where the estate wants to be.
+      **Decided 2026-09-02**: the 4.x line stays (lock → 4.52.9, the line's 2026-09-01 patch);
+      the 5.x hop is a rewrite of the root, held with its reason in `dns/README.md` and its
+      own task, [[cloudflare-provider-v5]].
 
 ### 10 · Application content — mods, worlds, models, apps — 7 boxes
 

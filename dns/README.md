@@ -33,3 +33,19 @@ merge to `main` and the Pi converges; an out-of-band Cloudflare edit to a manage
 drift and self-reverts within ~30 min. The dns step runs AFTER the mesh step, so Cloudflare/API
 trouble can never block mesh reconciliation. Manual runs (break-glass) stay the one-liner above,
 minus the `init` (a provider bump needs a one-off re-`init`, like the netbird root).
+
+## The provider's version — attended, held on the 4.x line ([[tofu-providers-attended]])
+
+`cloudflare/cloudflare` moves by hand MR under the same rule as the netbird root
+(`netbird/README.md` §How the provider moves — the partial-model trap, ADR-0002 §Amendment
+2026-08-24), and the mechanism cannot auto-apply a bump: the reconcile runs `tofu plan` with
+no `init`, so a new lock fails the tick by name until `tofu -chdir=dns init` has run on watchpi.
+Both platforms in the lock (`tofu providers lock -platform=linux_amd64 -platform=linux_arm64`).
+
+**Held on `~> 4.0` — decided 2026-09-02, revisited by [[cloudflare-provider-v5]].** The 5.x
+line is a resource rewrite, not a bump: `cloudflare_record` becomes `cloudflare_dns_record`
+(a `moved` block or `tf-migrate`, state upgraders since 5.19), the `cloudflare_zone` data
+source changes shape, and the four objects it would rewrite are the public mail records
+(SPF, DKIM, DMARC, tracking). That is its own attended session with a plan read on watchpi
+first. Within 4.x the line still receives patches (4.52.9, 2026-09-01) and the lock follows
+them.

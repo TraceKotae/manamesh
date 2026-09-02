@@ -22,7 +22,7 @@
 # of its first friend grant; nixmain already passes).
 resource "netbird_posture_check" "acc_baseline" {
   name        = "acc_baseline"
-  description = "Hygiene floor for human acc_* policies: NetBird >= 0.60.0; Android >= 13, iOS >= 15, macOS >= 13, Linux kernel >= 5.15, Windows >= 10.0.19045 (Win10 22H2)"
+  description = "Hygiene floor for human acc_* policies (machine srv_acc_* policies never carry it, ADR-0013): NetBird >= 0.60.0; Android >= 13, iOS >= 15, macOS >= 13, Linux kernel >= 5.15, Windows >= 10.0.19045 (Win10 22H2)"
 
   netbird_version_check {
     min_version = "0.60.0"

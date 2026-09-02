@@ -7,3 +7,44 @@ with the `netbirdio/netbird` provider.
 
 Authored in **Phase 2** (see `../implementation-checklist.md`). The single manual
 dashboard step is creating the service-user API token Terraform authenticates with.
+
+## How the provider moves — attended, never by the press ([[tofu-providers-attended]])
+
+The `netbirdio/netbird` provider is the one version class on the estate that the press does
+not touch, by decision (ADR-0075 §Amendment 2026-09-02): a provider that models a SUBSET of
+a whole-object API clears every field it does not model, and only when it WRITES — the
+2026-08-24 incident turned mesh IPv6 off with nothing red (ADR-0002 §Amendment 2026-08-24).
+So a bump is a hand MR under the **full-object diff rule**, and the mechanism already refuses
+to auto-apply one: watchpi's reconcile runs `tofu plan` with no `init`, so a lock that names a
+provider the box has not downloaded fails the tick BY NAME until someone runs the init.
+
+1. **Pin + locks on a workstation, no secrets.** Edit `version` in `provider.tf`, delete
+   `.terraform.lock.hcl`, then
+   `nix shell --inputs-from . nixpkgs#opentofu -c tofu -chdir=netbird providers lock -platform=linux_amd64 -platform=linux_arm64`
+   — both platforms, because the gate inits on nixci (amd64) and the applier is watchpi
+   (arm64); `tofu providers lock` refuses to move a version the lock already pins, hence the
+   delete. Diff the provider's resource docs between the two tags for every resource type
+   this root uses (`grep -h -oE '^resource "[a-z_]+"' netbird/*.tf | sort -u`).
+2. **Read the plan before it can apply.** On watchpi, as root, plan from a scratch copy of the
+   applier's state with the MR's `provider.tf` + lock — never from the applier's checkout:
+   `cp -r /var/lib/manamesh/repo/netbird /tmp/nb-plan`, drop the MR files in, then inside
+   `/var/lib/manamesh/repo`: `SOPS_AGE_KEY_FILE=/var/lib/manamesh/age.key sops exec-env secrets/netbird-token.yaml 'tofu -chdir=/tmp/nb-plan init && tofu -chdir=/tmp/nb-plan plan -detailed-exitcode'`.
+   A plan that wants to update resources you did not edit is the trap showing itself — stop
+   and read every attribute; the expected plan is exactly the writes the MR makes on purpose.
+3. **Dump the full objects before** (`/api/groups`, `policies`, `setup-keys`, `routes`,
+   `dns/zones` + each zone's records, `posture-checks`, `accounts`, `networks`, `peers`) with
+   the same `exec-env`; keys sorted, one file per endpoint. Every endpoint must have returned
+   `200` with a count — a `404` is unread, not empty.
+4. **Merge, then init before the next tick:** `sudo manamesh-tofu init` (pulls `deploy`, inits
+   this root); for `dns/`, in the checkout as root, `sops exec-env secrets/cloudflare-tofu.yaml 'tofu -chdir=dns init'`.
+   Then `sudo systemctl start manamesh-reconcile` and read its journal: the apply must be the
+   MR's deliberate writes and nothing else.
+5. **Dump again and diff, field by field, against the API — never against the provider's
+   schema.** Touched objects may differ only in the fields the MR changed; every other object
+   is byte-identical. A field already at its zero value taught you nothing; say which fields
+   were non-zero. The proof is one deliberate write per resource type whose object has nested
+   parts (a policy's rules, the posture check's checks) — a no-op plan proves nothing about
+   the next enforcement. Record the diff in the task Log.
+
+The daily `manamesh-drift-plan` on watchpi is the standing drift signal; [[mesh-drift-gatus]]
+gives it a Gatus row.

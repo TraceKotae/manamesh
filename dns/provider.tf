@@ -10,6 +10,10 @@
 terraform {
   required_version = ">= 1.6"
   required_providers {
+    # Attended, never by the press (ADR-0075 §Amendment 2026-09-02): the lock follows the
+    # 4.x line by hand MR under the full-object diff rule; the 5.x hop is a rewrite, held on
+    # purpose — README §The provider's version. Both platforms in the lock (gate: amd64,
+    # watchpi: arm64).
     cloudflare = {
       source  = "cloudflare/cloudflare"
       version = "~> 4.0"
