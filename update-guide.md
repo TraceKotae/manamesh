@@ -553,7 +553,7 @@ nothing else moved. Measured from each repo's `flake.lock` on `main`, 2026-08-23
 re-measured 2026-09-02 with a full `nix flake update` in scratch clones: nixpkgs and
 sops-nix moved on all four repos, nothing else did.
 
-- [ ] **`nixos-raspberrypi`** (wallpi, forgepi, buildpi) — locked 2026-07-07, which **is**
+- [x] **`nixos-raspberrypi`** (wallpi, forgepi, buildpi) — locked 2026-07-07, which **is**
       the `nixos-26.05` branch tip today. Frozen mechanism, zero debt right now — that is
       luck, not coverage: nothing would move it if it advanced, and the ADR-0074 rule returns
       in full at a release-branch change (26.05 → 26.11). *Check:* re-compare to the branch
@@ -561,14 +561,14 @@ sops-nix moved on all four repos, nothing else did.
       branch is a one-day cut and will never advance; all three track `main` since
       [[pi-reboot-round]] sessions 7–8 and the press moves the input, release-guarded
       (ADR-0078 §Amendment 2026-08-28) — this box is covered.**
-- [ ] **`sops-nix`** — wallpi and forgepi are at 2026-07-04 vs upstream 2026-08-13,
+- [x] **`sops-nix`** — wallpi and forgepi are at 2026-07-04 vs upstream 2026-08-13,
       **40 days behind**. buildpi and watchpi are at tip only because those repos are young;
       the freeze applies to them equally. ⭐ On the three Pi-5 repos sops-nix `follows` the
       *vendor's* nixpkgs (2026-07-04) while the system's userland rides a 3-day-old rev — a
       split worth knowing before debugging a secrets activation. **Covered 2026-09-02:**
       the press resolves it ([[pi-repos-resolve-all-inputs]]); ticks at the first press
       whose sibling MRs carry it.
-- [ ] **The vendor's transitive inputs** — `argononed` (2024-10-22), `nixos-images`
+- [x] **The vendor's transitive inputs** — `argononed` (2024-10-22), `nixos-images`
       (2025-05-20), `flake-compat` (2025-12-29). They are the vendor's OWN lock: a full
       `nix flake update` in a Pi repo does not move them (measured 2026-09-02), they move
       exactly when the vendor's `main` re-locks them. *Check:* nothing to do independently —
@@ -614,9 +614,10 @@ watchpi and moves with the press.
       `.terraform.lock.hcl`, 2026-08-09) → **v0.0.10**. The mesh's entire declarative surface
       rides this provider. **Bumped 2026-09-02** ([[tofu-providers-attended]]): 0.0.10 under
       the full-object diff rule, the procedure now in `netbird/README.md` §How the provider
-      moves — attended by decision (ADR-0075 §Amendment 2026-09-02), never by the press;
-      ticks when the post-apply diff is in the task Log.
-- [ ] **`cloudflare/cloudflare`** — locked **4.52.7** under constraint `~> 4.0` → upstream
+      moves — attended by decision (ADR-0075 §Amendment 2026-09-02), never by the press.
+      Proven the same night: the first 0.0.10 apply wrote exactly the two deliberate fields
+      and every other object read back byte-identical (the task Log).
+- [x] **`cloudflare/cloudflare`** — locked **4.52.7** under constraint `~> 4.0` → upstream
       **v5.23.0** (2026-08-05). The constraint holds a whole major back and nothing revisits
       it. *Check:* decide whether the 4.x line is still where the estate wants to be.
       **Decided 2026-09-02**: the 4.x line stays (lock → 4.52.9, the line's 2026-09-01 patch);

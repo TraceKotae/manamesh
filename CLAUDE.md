@@ -447,6 +447,15 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   moves a service between dialects greps the estate for `manamesh-pod-<svc>` and
   `container@<svc>` literals before it calls itself done (`serviceUnitsFor` in
   backups.nix already asserts; the press now does too).
+- **A tool that rewrites a tracked file on its own leaves the checkout dirty by construction —
+  and a puller that retries every failure as "the forge is dark" hides the refusal for as long
+  as its retry budget.** watchpi's `tofu init` wrote the arm64 `h1:` hash into both tracked lock
+  files on 2026-08-20; the first lock change on main (2026-09-02) made its `pull --ff-only`
+  refuse, and forge-retry spent 8 minutes calling that a dark forge before it would have failed
+  by name — on every tick, until a hand discarded the two files. A checkout something else
+  writes into is reset to the remote before every use (the press's workspace rule), and a
+  retry loop names the class it retries: a local refusal fails at once, with git's own line
+  ([[watchpi-applier-pristine-checkout]]).
 
 ## Sessions & the task queue
 

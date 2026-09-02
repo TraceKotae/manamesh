@@ -37,6 +37,11 @@ provider the box has not downloaded fails the tick BY NAME until someone runs th
    `200` with a count — a `404` is unread, not empty.
 4. **Merge, then init before the next tick:** `sudo manamesh-tofu init` (pulls `deploy`, inits
    this root); for `dns/`, in the checkout as root, `sops exec-env secrets/cloudflare-tofu.yaml 'tofu -chdir=dns init'`.
+   ⚠ Read `git -C /var/lib/manamesh/repo status` FIRST: an earlier init writes the arm64
+   `h1:` hash into the tracked lock files, and a dirty lock makes the pull refuse — which the
+   retry loop reports as a dark forge for 8 minutes (measured 2026-09-02). Discard the two
+   files (`git checkout -- netbird/.terraform.lock.hcl dns/.terraform.lock.hcl`) before the
+   init, until [[watchpi-applier-pristine-checkout]] makes the checkout pristine by itself.
    Then `sudo systemctl start manamesh-reconcile` and read its journal: the apply must be the
    MR's deliberate writes and nothing else.
 5. **Dump again and diff, field by field, against the API — never against the provider's
