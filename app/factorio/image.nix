@@ -30,15 +30,15 @@
 #      rconpw, its mod-list.json state and the tmpfiles-owned 845 tree would be a hand-rolled
 #      translation of the ntfy settings-drift class, for no user-visible gain.
 #
-# THE VERSION DOES NOT MOVE IN THIS MR. The digest below is byte-identical to the one compose
-# carried before the migration — all 7 layer diff-IDs proven equal against msa2's pulled
-# image before cutover, and the config (Env, Labels, Entrypoint, Volumes, ExposedPorts) equal
-# — so the cutover changes the MECHANISM only, and any behaviour change at the first start is
-# a migration bug, never a version surprise. ⚠ Known and deliberately NOT taken here: Docker
-# Hub re-tagged `stable` / `stable-2.0.77` / `2.0.77` on 2026-08-26 to a REBUILD of the same
-# 2.0.77 (amd64 manifest d1de024c…; `factorio.version` still 2.0.77 — a base/toolchain
-# refresh). That digest refresh is the follow-up bump MR (Daniel's call, 2026-09-02) — the
-# same "what digest is this tag now" move [[press-recipe-versions]] will make routine.
+# THE MIGRATION MR (!569, 2026-09-02) LANDED THIS RECIPE AT THE BYTE-IDENTICAL COMPOSE DIGEST
+# (`c21d798e…`, the 2026-08-06 build — 7 layer diff-IDs and the whole config proven equal to
+# msa2's pulled image), so the cutover changed the MECHANISM only. THE FIRST BUMP followed as
+# its own MR the same day, by Daniel's call: Docker Hub had re-tagged `stable` /
+# `stable-2.0.77` / `2.0.77` on 2026-08-26 to a REBUILD of the same 2.0.77 — the digest below.
+# Measured delta between the two tarballs: ONLY the Debian base snapshot
+# (`debian.sh … '@1785715200'` → `'@1787529600'`); same 7 layers, same Env (`VERSION=2.0.77`,
+# `SHA256=c4efc115…` — the identical headless tarball), same Labels and Entrypoint. This is
+# exactly the "what digest is this tag now" move [[press-recipe-versions]] will make routine.
 #
 # ⚠ THE PIN RULE LIVES HERE NOW (ADR-0045; compose used to carry it). Pin only what
 # factorio.com has declared STABLE — factoriotools' `stable` / `stable-X.Y.Z` tags — never
@@ -73,10 +73,10 @@
 { pkgs }:
 pkgs.dockerTools.pullImage {
   imageName = "factoriotools/factorio";
-  imageDigest = "sha256:c21d798e75a8333ddca2f7029290325b3f2085841c72ab31cc64f7a916872841";
-  hash = "sha256-wm5T9F3hajOFTXde+tszz4sJFWfJfQukN5oR75119CE=";
+  imageDigest = "sha256:c6092b912bd142994170a8c430472be4259b57fca4eb3ebaa421fe46885fd5a4";
+  hash = "sha256-kO5UvlV47b3MEbKgL7L8onyWLf0JreDwXLdOpKAj/1o=";
   finalImageName = "factorio";
-  finalImageTag = "2.0.77-stable-c21d798e75a8";
+  finalImageTag = "2.0.77-stable-c6092b912bd1";
   os = "linux";
   arch = "amd64";
 }

@@ -425,15 +425,15 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
 - [ ] **ntfy** — `binwiederhier/ntfy:v2.27.0` — current. *Check:* confirm and tick.
 - [ ] **livekit** — `livekit/livekit-server:v1.13.5` — current. *Check:* confirm and tick.
 - [ ] **factorio** — **recipe-fed as of 2026-09-02** ([[service-shape-migrate-factorio]]):
-      `app/factorio/image.nix`, tag `2.0.77-stable-c21d798e75a8` — the exact release
+      `app/factorio/image.nix`, tag `2.0.77-stable-c6092b912bd1` — the exact release
       factorio.com serves as stable today (re-measured 2026-09-02: stable 2.0.77, experimental
-      2.1.17). Unlike minecraft, factorio *wants* prompt stable-channel bumps (Steam moves
-      friends' clients externally), so this box is a real one. Behind in DIGEST, not version:
-      Docker Hub re-tagged `stable` / `stable-2.0.77` on 2026-08-26 to a rebuild of the same
-      2.0.77 (amd64 `d1de024c…`); that refresh is the queued follow-up bump MR. Coverage
-      unchanged until [[press-recipe-versions]], where this joins the cheapest class: tracked
-      tag `stable` (the channel tag IS the pin rule — never `latest`), version from `VERSION`
-      in Config.Env or the vendor label `factorio.version` (the OCI version label is absent).
+      2.1.17) at Docker Hub's current `stable` digest (the 2026-08-26 rebuild, taken by the
+      first hand bump the same day the recipe landed; delta measured: the Debian base snapshot
+      only). Unlike minecraft, factorio *wants* prompt stable-channel bumps (Steam moves
+      friends' clients externally), so this box is a real one. Coverage unchanged until
+      [[press-recipe-versions]], where this joins the cheapest class: tracked tag `stable`
+      (the channel tag IS the pin rule — never `latest`), version from `VERSION` in Config.Env
+      or the vendor label `factorio.version` (the OCI version label is absent).
 
 - [x] **config-render toolbox** — **SETTLED 2026-08-29, and it needs no bump mechanism
       ever.** `app/livekit` and `app/matrix` each ran an `alpine:3.24` container whose
