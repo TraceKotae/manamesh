@@ -38,9 +38,11 @@
 # 2026-09-02: factorio came off — its one hand-typed pin became app/factorio/image.nix at
 # the byte-identical digest, the stable-channel rule stated where the pin lives
 # ([[service-shape-migrate-factorio]]); the sidecar already rode the shared recipe.
-# The rest keep their line: they still pin their own application image — minecraft is the
-# LAST pod compose here (its own session, [[service-shape-migrate-minecraft]]).
-app/minecraft/compose.yaml
+# 2026-09-02 (later): minecraft came off — the LAST pod compose on this list: its one
+# hand-typed pin became app/minecraft/image.nix at the byte-identical digest, SHAPE only —
+# the no-automated-bumps decision moved into the recipe header with the pin
+# ([[service-shape-migrate-minecraft]]). No app/*/compose.yaml carries a digest any more;
+# what follows is the non-compose residue.
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
 # Dockerfile FROM pins — each dies with its service's migration (ADR-0075).

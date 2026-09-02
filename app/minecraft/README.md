@@ -119,10 +119,23 @@ chosen mods, tiers, pins, and supply-chain rules live in `mod-wishlist.md`
   `nightSpeed=1.0`; `[sleep]` `enableSleepFeature=false` keeps vanilla bed-skip (the mod's own
   sleep system would replace it with acceleration voting). ⭐ NeoForge persists the day-speed in
   level data — if the mod is ever REMOVED, run `/neoforge day speed set default` once.
-- **Version bumps**: the MC/NeoForge/pack trio and the image tag move by deliberate PR only —
+- **Version bumps**: the MC/NeoForge/pack trio and the image move by deliberate PR only —
   server and every friend's client must move together (itzg's `java21` variant matters: MC
   1.21.1 needs Java 21, and the image's `latest` is already Java 25). **`itzg/minecraft-server`
-  gets no automated bumps of any kind** (decided 2026-07-05; the bot machinery itself was
-  retired 2026-08-18 — ADR-0073) — no tag moves, no digest refreshes except by deliberate PR.
-  The sidecar image moves with the estate-wide netbird fleet; factorio, unlike minecraft,
-  wants prompt stable-channel bumps (Steam moves its clients externally; ours are pack-pinned).
+  gets no automated bumps of any kind** (decided 2026-07-05, restated 2026-09-02 — *"minecraft
+  should NOT receive any automatic updates"*; the bot machinery itself was retired 2026-08-18 —
+  ADR-0073) — no tag moves, no digest refreshes except by deliberate PR, and the press's recipe
+  resolver ([[press-recipe-versions]]) lists this server as OUT, never as a customer. The
+  sidecar image moves with the estate-wide netbird fleet; factorio, unlike minecraft, wants
+  prompt stable-channel bumps (Steam moves its clients externally; ours are pack-pinned).
+- **Where the image pin lives — `image.nix` beside this file** (since 2026-09-02,
+  [[service-shape-migrate-minecraft]]; lane 2 as ADR-0080 designated): a `pullImage` recipe
+  the pod docker-loads from the store at every start — compose reads `${MINECRAFT_IMAGE}`,
+  `hosts/msa2/services.nix` puts the recipe on the pod's `images`. The migration changed the
+  SHAPE only: the digest is the byte-identical one compose carried (every layer diff-ID and
+  the whole config proven equal against msa2's pulled image before cutover), so it buys a
+  declared, readable pin — not updates. The recipe header carries the decision above and the
+  attended bump procedure (prefetch WITH the final name/tag, paste digest + hash, start from
+  the dashboard, join with the matching pack — and snapshot the world BEFORE: a world a newer
+  MC has already written does not open on the older one, so the generation rolls back and the
+  world does not).

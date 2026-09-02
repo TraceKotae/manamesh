@@ -48,6 +48,9 @@ services:
 
   # itzg/minecraft-server — NeoForge + the packwiz pack. Binds tcp/25565 on 0.0.0.0 in the
   # shared netns (a listener just waits for the sidecar; the #259 race is a connect-out issue).
+  # IMAGE: store-loaded from ./image.nix (pullImage — ADR-0075/0080, lane 2 as designated,
+  # 2026-09-02): the pin, the NO-AUTOMATED-BUMPS decision (Daniel 2026-07-05 — the estate's one
+  # exception) and the attended bump procedure live there; the recipe is SHAPE only.
   #
   # ADR-0045 hardening profile, MC edition: non-root 846:846 (games-minecraft; compose `user:`
   # makes itzg SKIP its root-side user-switching entirely — /data is tmpfiles-pre-owned 846, the
@@ -56,7 +59,7 @@ services:
   # a runaway JVM can never starve Nextcloud/GitLab. `runtime: runsc` (gVisor, hostinet) is the
   # PR-C decision — pending the ADR-0045 probe gate's bench verdict.
   app:
-    image: itzg/minecraft-server:2026.6.1-java21@sha256:968e3cd018fe2c86537c515ce07ac364beb1a466a628b149277da5c144dad592
+    image: ${MINECRAFT_IMAGE:?store-loaded image (app/minecraft/image.nix -> services.nix images)}
     container_name: minecraft-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns
     runtime: runsc                       # gVisor (hostinet — #432): ADR-0045 probe PASSED 2026-07-03
@@ -77,7 +80,7 @@ services:
     environment:
       EULA: "TRUE"                       # Daniel accepts the Minecraft EULA (required by the image)
       TYPE: NEOFORGE
-      VERSION: "1.21.1"                  # pinned trio: MC / NeoForge / pack — moved together by deliberate PR only
+      VERSION: "1.21.1"                  # pinned trio: MC / NeoForge / pack (+ the image, ./image.nix) — deliberate PR only
       NEOFORGE_VERSION: "21.1.235"       # ≥ 21.1.228 floor (Sable/Aeronautics; 2026-07-03 sweep)
       PACKWIZ_URL: /pack-src/pack.toml   # the bind-mounted git-pinned manifest (see header NOTE)
       MEMORY: 8G

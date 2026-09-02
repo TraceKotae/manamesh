@@ -1377,10 +1377,14 @@
   # pack, mesh-only raw TCP (acc_games -> scar_minecraft:25565 — NO nginx). MANUAL-START
   # (autoStart=false) like factorio. The pack manifest (app/minecraft/pack, packwiz) is the mod
   # truth: itzg re-syncs at every start, friends' launchers pull the SAME manifest via the games
-  # container's /pack/ (served from the store — still moved ONLY by a deliberate pack PR). RCON password: group-read gid 846 (games-control.nix), mounted at /run/rconpw
+  # container's /pack/ (served from the store — still moved ONLY by a deliberate pack PR).
+  # RCON password: group-read gid 846 (games-control.nix), mounted at /run/rconpw
   # (RCON_PASSWORD_FILE) AND read host-side by games-control; RCON is in no mesh policy. The
+  # image is store-loaded from app/minecraft/image.nix (pullImage — ADR-0075/0080; lane 2 as
+  # designated, 2026-09-02): the pin, the NO-AUTOMATED-BUMPS decision (Daniel 2026-07-05, the
+  # estate's one exception — ADR-0075) and the attended bump procedure live there. The
   # MC/NeoForge/pack/image pins move by deliberate PR only — the server and every friend's
-  # client must move together (ADR-0045).
+  # client must move together (ADR-0045); the press never touches this recipe.
   sops.secrets."minecraft_nb_setup_key".sopsFile = ../../app/minecraft/secrets.yaml;
   sops.templates."minecraft-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."minecraft_nb_setup_key"}";
@@ -1390,6 +1394,7 @@
     autoStart = false; # the ADR-0045 runtime tier: exists, but only games-control starts it
     dir = ../../app/minecraft;
     netbird.keyFile = config.sops.templates."minecraft-nb.env".path;
+    images = [ (import ../../app/minecraft/image.nix { inherit pkgs; }) ];
     environmentFiles = [
       # Not a secret — the PATH of the rcon secret, interpolated by compose into the pod's
       # /run/rconpw bind-mount (the secret itself stays in /run/secrets, 0440/846).

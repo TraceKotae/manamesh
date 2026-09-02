@@ -137,6 +137,15 @@ path EXISTS and lane 2 is a choice: the games-control pod contract, factorio.com
 stable-channel cadence, and uniformity across the three game servers ("all games docker").
 The measurements and the rules are in the twentieth entry below.
 
+**Amended 2026-09-02 (Daniel) — minecraft lands as designated, and the residents list gains
+its one NO-UPDATE member.** The lane was never in question (the games-control pod contract and
+"all games docker" carry over from factorio); what this landing records is the OTHER axis:
+minecraft is the single service on the estate that takes no automated bumps of any kind
+(Daniel 2026-07-05, restated at pickup: *"minecraft should NOT receive any automatic
+updates"*; ADR-0075's posture amendment names it the one exception). The recipe is shape only
+— a declared, readable pin at the byte-identical digest — and the decision moved into the
+recipe header with the pin. The twenty-first entry below carries the rules.
+
 **Amended 2026-08-29 (Daniel) — the two canaries join the list, for a different reason than
 the rest.** `hello` and `meshcanary` stay lane-2 pods permanently *because lane 2 is
 permanent*: with every remaining service's lane designated, the arc ends at 13 lane-1
@@ -713,3 +722,32 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   - **The pin rule moves with the pin.** ADR-0045's stable-channel-only rule now lives in
     the recipe header a bump MR must scroll past, not in a compose comment nothing reads at
     bump time — the foundryvtt 14.x-hold precedent, applied to a channel instead of a major.
+
+- **minecraft was TWENTY-FIRST, in LANE 2 as designated — the last pod compose to lose its
+  hand-typed pin, and the one recipe on the estate that must NEVER be moved by a machine**
+  (2026-09-02, [[service-shape-migrate-minecraft]]). The pod unchanged, its one pin now
+  `app/minecraft/image.nix` at the byte-identical manifest-list digest `968e3cd0…` (itzg's
+  2026-06-22 build; 26/26 layer diff-IDs and the whole config — Env with
+  `JAVA_VERSION=jdk-21.0.11+10`, Labels, Entrypoint, Volumes, ExposedPorts, StopSignal —
+  proven equal against msa2's pulled image before cutover). The lane needed no new argument:
+  the games-control pod contract and Daniel's "all games docker" carry over from the
+  twentieth entry. The record here is the UPDATE axis, and what it settled, as rules:
+  - **A recipe is a declared pin, not a promise of movement — and an exception to the
+    posture is written where the PIN is, not only where the posture is.** minecraft takes no
+    automated bumps of any kind (Daniel 2026-07-05, restated 2026-09-02); the recipe header,
+    the compose seat, the services.nix block, the README and the update-guide row all say
+    so, so whoever reads ANY pin home meets the opt-out — a resolver's author included.
+  - **"Out" is recorded with its reason, and the capability is measured anyway.** The OCI
+    label `org.opencontainers.image.version=2026.6.1-java21` on this tarball is a GOOD
+    extraction route; it was measured and written down so the record says "out by
+    decision", never "out because unreadable" — the same discipline as a retired blocker.
+  - **An opt-out survives only the design that honours it.** [[press-recipe-versions]] is
+    opt-in — a recipe DECLARES its tracked tag, and this one declares none, which is the
+    whole opt-out today. If that design ever turns default-on, this recipe is the case that
+    needs an explicit, machine-readable refusal; the header says so, so the flip cannot be
+    made without meeting it.
+  - **A shape migration on a frozen version is witnessed by what did NOT change.** The
+    digest, the gVisor runtime, the 846 seat, the RCON path and the pack manifest all hold
+    by construction; the live witness is the same three dashboard verbs plus a real client
+    on the matching pack, with the boot clock of a modded server (packwiz sync + NeoForge)
+    allowed for.

@@ -400,14 +400,19 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       **v14.367.0** (2026-08-19 snapshot; re-measure). Coverage unchanged until
       [[press-recipe-versions]] — where this joins the cheapest class: felddy publishes a
       floating major tag `14`, so tracking it makes the hold the resolver's own bound.
-- [x] **minecraft** — `itzg/minecraft-server:2026.6.1-java21`. **SETTLED: this one does not
-      update, on purpose.** `itzg/minecraft-server` gets **no automated bumps of any kind**
-      — no tag moves, no digest refreshes — decided 2026-07-05, recorded in
-      [`app/minecraft/README.md`](app/minecraft/README.md) §Operations. The MC/NeoForge/pack
-      trio and the image tag move only by deliberate PR, because the server and every
-      friend's client must move together, and the `java21` variant is load-bearing (MC
-      1.21.1 needs Java 21; the image's `latest` is already Java 25). Renovate's
-      disable-by-name rule was this decision, not an oversight.
+- [x] **minecraft** — **recipe-fed as of 2026-09-02 and STILL settled: this one does not
+      update, on purpose** ([[service-shape-migrate-minecraft]]): `app/minecraft/image.nix`,
+      tag `2026.6.1-java21-968e3cd018fe` — the byte-identical digest compose carried, i.e.
+      shape only. `itzg/minecraft-server` gets **no automated bumps of any kind** — no tag
+      moves, no digest refreshes — decided 2026-07-05, restated 2026-09-02, recorded in
+      [`app/minecraft/README.md`](app/minecraft/README.md) §Operations and in the recipe
+      header a bump PR must scroll past. The MC/NeoForge/pack trio and the image move only
+      by deliberate PR, because the server and every friend's client must move together,
+      and the `java21` variant is load-bearing (MC 1.21.1 needs Java 21; the image's
+      `latest` is already Java 25). Renovate's disable-by-name rule was this decision, not
+      an oversight, and [[press-recipe-versions]] must never list this recipe as a customer
+      — its OCI version label IS readable (measured on the store tarball), so "out" is by
+      decision, not by capability.
 - [x] **tts / kokoro engine** — **SETTLED 2026-08-23** by the lane-2 migration
       ([[service-shape-migrate-tts]]): now a declared `pullImage` recipe
       (`app/tts/kokoro-image.nix`) tagged **`v0.8.0-d32322c61254`** — the version is IN the
