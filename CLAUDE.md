@@ -562,7 +562,7 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
 - Updates: Renovate, the train and the pin-bot are retired (ADR-0073); **the press** is
   the mechanism. **The goal is that EVERYTHING autoupdates** (Daniel, 2026-08-29,
   ADR-0075 amendment) — path-ruled services like gitlab need *more* care, not less, and
-  the **one exception is minecraft** (`app/minecraft/README.md`). Services not yet on
-  recipes still take deliberate manual pin MRs, and "days behind" is a **tradeoff the
+  the **one exception is minecraft** (`app/minecraft/README.md`). Recipes the press does
+  not yet move ([[press-recipe-versions]]) still take deliberate manual pin MRs, and "days behind" is a **tradeoff the
   estate is paying down, not a state it wants** — read it as a gap, never as a settled
   preference. Details: `update-guide.md`.

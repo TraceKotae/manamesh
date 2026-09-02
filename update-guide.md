@@ -196,12 +196,15 @@ wait, no alignment hold.
 
 ## Still manual until their own migrations land
 
-- **Unmigrated services' pins** (`tag@sha256:` in compose) move by deliberate MRs —
-  [[estate-nix-native]] shrinks this set, one scheduled session per service; the declared-pin lint keeps the waiver
-  list honest. Since 2026-08-22 the target shape is **two lanes (ADR-0080)**: services
-  with a nix path become nspawn NixOS containers — no pin at all, `nix flake update`
-  moves them (lane 1 opened 2026-08-23 with `dndlog`); vendor-image services keep the
-  `pullImage` recipe lane described throughout this guide.
+- **Every recipe the press does not yet move** takes a one-file hand MR. Since 2026-09-02 no
+  compose file carries a hand-typed pin — [[estate-nix-native]]'s migration half is
+  complete (count it: the goal's Briefing block — 12 lane-1 containers, 15 pods, 0 pinned
+  compose files that day) — so "unmigrated" is no longer a set; what remains is recipes
+  whose version nothing PROPOSES until the walker lands ([[press-recipe-versions]], the
+  arc's session 27). The two lanes (ADR-0080): services with a nix path are nspawn NixOS
+  containers — no pin at all, `nix flake update` moves them; vendor-image services are
+  `pullImage` recipes, the lane described throughout this guide. The declared-pin lint
+  keeps the non-compose residue honest (`ci/declared-pins-waiver.txt`).
 - **Kestra's engine pin, in its one source + one copy** (recipe-fed 2026-09-01,
   [[service-shape-migrate-kestra]]): `app/kestra/image.nix` is the source — compose
   interpolates it and the flows-sync CLI derives from the same import, so the old
@@ -258,19 +261,21 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
   and its `claude` CLI is **unstable's** `claude-code` via the ADR-0019 overlay — both
   move on every press.
 - **claude** — lane 1 since 2026-08-30 (`app/claude/container.nix`), the same shape: the
-  LLM door's CLI and Python env move on every press. One Claude-CLI pod (obsidianai) still
-  carries the npm pin (§4).
+  LLM door's CLI and Python env move on every press. obsidianai followed the same day —
+  no Claude-CLI npm pin remains anywhere (§4).
 - **gitlab / gitlab-runner / forge** — `pullImage` recipes moved by the path-ruled picker.
 - **yt-dlp inside ytptube** — the one thing that updates *itself*
   (`YTP_YTDLP_AUTO_UPDATE: "true"`), outside the repo and outside any gate.
 
 ⚠ **Lane 2 does not, by itself, buy a service updates.** `prefetch_pins()` in
 `update-press.py` refreshes declared `pullImage` argument sets — "what digest is this tag
-now", the base-security stream — and today the only recipes are gitlab's, so the pass is
-the picker. Version discovery ("does a newer kestra exist?") is the ⭐ in
-[[update-one-press]] and is deliberately unbuilt. A migrated vendor service therefore gains
-a digest stream and stays version-frozen until something proposes the version. **Walk this
-list by how badly a thing rots, not by how easy its body is to migrate.**
+now", the base-security stream — and today it resolves ONLY the gitlab pair (`prefetch_pins`
+calls `resolve_gitlab` and returns), so every other recipe waits for the walker
+([[press-recipe-versions]]). Discovery in the gitlab sense is needed only where a path rule
+exists (nextcloud majors — [[nextcloud-major-picker]]); for everything else re-resolving the
+tracked tag IS the version move. A migrated vendor service therefore gains a readable
+version and stays frozen until the walker lands. **Walk this list by how badly a thing
+rots, not by how easy its body is to migrate.**
 
 ### 1 · The fleet images every pod carries — 2 boxes
 

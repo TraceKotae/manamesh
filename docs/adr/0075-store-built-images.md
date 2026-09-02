@@ -252,6 +252,42 @@ automated bumps of any kind by Daniel's decision, recorded in `app/minecraft/REA
 carried by [[service-shape-migrate-minecraft]]. It is an exception to the posture, not an
 oversight in it — and the reason lives with the service, not here.
 
+## Amendment (2026-09-02): the update half — three homes, pinned CI images, and what is out
+
+**Decided by Daniel, 2026-09-02, at the [[estate-nix-native]] realignment.** The arc's goal
+was always *"I press a button → everything updates"*; the migration (its sessions 1–22) was
+the first half. What this amendment fixes as the second half:
+
+- **Everything but minecraft.** Every surface the repo can drive moves on a press: the vendor
+  recipes — majors included, foundryvtt too (kopia is the net) — the CI job images, the
+  Kestra flow images, the Pi repos' every input, x86 microcode. The 08-29 exception stands and
+  is now a rule about game content: a server and its content move when the group moves —
+  minecraft entirely (compat with the friends' clients and the existing world); factorio's
+  stable channel IS the group's move.
+- **Three homes.** A version lives in `flake.lock` (moved by `nix flake update`), in a
+  `pullImage` recipe with a declared **tracked tag** (moved by the press's walker: resolve the
+  tag's digest, prefetch, rewrite — or hold by name), or behind a **picker** where a path rule
+  exists (gitlab; nextcloud majors). Anything else is residue the declared-pin lint keeps
+  visible; the arc closes with an empty waiver list.
+- **CI images stay pinned — built by nix, loaded without a registry.** Floating tags were
+  weighed (zero machinery, always current) and rejected: a change must happen at a known
+  moment, gated, with a receipt and a revert. Keeping the registry and rebuilding by CI was
+  weighed and rejected on mechanism: the digest exists only after the build (a second commit
+  per press — the pin-bot cycle ADR-0073 retired), the artifact lives outside git (a revert
+  rebuilds, it does not restore), and the press stops the GitLab that would build it. The
+  in-house tool images become `streamLayeredImage` derivations loaded onto msa2's docker
+  daemon — where every mirror job container is created — by a loader unit under a fixed tag,
+  with the pipeline lane's pull policy using the local image; rollback is the previous
+  generation's loader. Vendor job images are digests the walker rewrites in place. With no
+  consumer left, ADR-0017's build lane, canary and deploy token retire as a chore.
+- **Attended, not frozen: the OpenTofu providers** — hand MRs under the full-object diff rule
+  (the partial-model trap, ADR-0002's 2026-08-24 amendment).
+- **A mechanism limit, named:** a postgres major is a dump-and-restore, so its tracked tag
+  stays inside the major and the press reports a newer major as a hold.
+- **Not updated, and that is the whole statement:** the x86 BIOS/UEFI, the Pi bootloader
+  EEPROM, the router. No repo change moves them.
+- **Outside the arc:** the button stays a button; a timer waits for [[boot-counting]].
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

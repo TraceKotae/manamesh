@@ -106,7 +106,7 @@ Lane 1 has no image at all: the service is built into the host's toplevel, and t
 - **Vendor image** → a `pullImage` recipe (`app/<svc>/image.nix`, or a shared module for a fleet-wide one). ⚠ **`finalImageName` is load-bearing**: the compose env var is derived from it (`<NAME>_IMAGE`), and it lands in the tarball's RepoTags, so it also changes the fixed-output hash. Run the prefetch **with** the final name and tag you intend to use — `app/tts/kokoro-image.nix` carries the corrected command.
 - **Our code** → `dockerTools.streamLayeredImage` of repo source (`app/whisper/image.nix`, the tts portal).
 - Name it in the pod's `images = [ … ]`; compose reads `${<NAME>_IMAGE:?…}`. **Never list the sidecar** — every pod gets it appended. nginx becomes the same kind of shared recipe ([[nginx-alpine-drv]]).
-- **No new service uses the registry.** The ADR-0017 build-and-push lane still exists for the five services scheduled to leave it, and it is being retired with them ([[registry-machinery-retire]]) — a new service that adds a `.gitlab-ci.yml` build lane is adding work someone must delete.
+- **No new service uses the registry.** The ADR-0017 build-and-push lane still exists for the two CI tool images scheduled to become nix builds loaded onto msa2's daemon ([[ci-tool-images-nix]], [[ci-image-quartz-builder]]), and it retires with them ([[registry-machinery-retire]]) — a new service that adds a `.gitlab-ci.yml` build lane is adding work someone must delete.
 
 ## 8. Egress
 - **[lane 2]** internet egress is **already available** to every pod — no action.
