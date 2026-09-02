@@ -67,6 +67,13 @@
   # fail eval and be named here on purpose.
   nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "claude-code" ];
 
+  # CPU microcode from the OS ([[microcode-on-press]], 2026-09-02): the AMD blob is
+  # prepended to the initrd and loaded early at every boot, so it moves with the press
+  # like any other package. An initrd change is a reboot-required landing (ADR-0021) —
+  # the press's ladder activates it. The license (`unfreeRedistributableFirmware`)
+  # carries no `free` attribute, so it needs no entry in the unfree list above (measured).
+  hardware.cpu.amd.updateMicrocode = true;
+
   # A pod's paths are the internet and the mesh ports NetBird grants it; the LAN in
   # between is denied, with no exception (ADR-0068). This started as a device list aimed
   # at the OC200 / router / switch web stacks — and that list was incomplete the day it

@@ -16,6 +16,14 @@
   networking.hostName = "nas";
   disko.devices.disk.main.device = "/dev/nvme0n1";
 
+  # CPU microcode from the OS ([[microcode-on-press]], 2026-09-02): Intel's blob (~15 MB —
+  # every Intel CPU in one image) is prepended to the initrd and loaded early at every
+  # boot, so it moves with the press. An initrd change is a reboot-required landing
+  # (ADR-0021) — the press's ladder activates it. systemd-boot keeps one copy per unique
+  # initrd on the 511 MB ESP under the 20-entry limit: read `df /boot` when it grows.
+  # No unfree gate: the license carries no `free` attribute (measured 2026-09-02).
+  hardware.cpu.intel.updateMicrocode = true;
+
   # nas-resident Kopia client (ADR-0011 Phase 9): snapshots the Nextcloud/GitLab/Matrix
   # bulk on /tank DIRECTLY nas -> kopia (too large to hop through msa2). The snapshot
   # units + msa2 forced-command trigger live in ./backups.nix.

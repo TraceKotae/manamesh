@@ -14,6 +14,12 @@
   networking.hostName = "kopia";
   disko.devices.disk.main.device = "/dev/nvme0n1";
 
+  # CPU microcode from the OS ([[microcode-on-press]], 2026-09-02): the AMD blob is
+  # prepended to the initrd and loaded early at every boot, so it moves with the press.
+  # An initrd change is a reboot-required landing (ADR-0021) — the press's ladder
+  # activates it. No unfree gate: the license carries no `free` attribute (measured).
+  hardware.cpu.amd.updateMicrocode = true;
+
   # forge.manamesh.org -> the `forge` peer's mesh IP. LOAD-BEARING as of the flip below;
   # it was landed inert one PR earlier so reachability by NAME could be proven first
   # (2026-08-09: 302 from this host, no -k, so the forgepi wildcard verifies here).

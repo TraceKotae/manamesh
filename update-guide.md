@@ -593,7 +593,10 @@ sops-nix moved on all four repos, nothing else did.
 - [ ] **x86 CPU microcode** — measured: **no microcode derivation in any host's system
       closure**. msa2 `0xb404024`, nas `0x3a`, kopia `0x8701030` — whatever the BIOS carries.
       *Check:* one NixOS option per host would move this into the press; decide whether that
-      is wanted.
+      is wanted. **Decided and landed 2026-09-02** ([[microcode-on-press]]): one option per
+      host, the blob prepended to the initrd, so it rides every press; the landing stages
+      (initrd = reboot-required) and the press's ladder loads it. Ticks when a post-reboot
+      `/proc/cpuinfo` revision has been read on each host.
 - [ ] **BIOS / UEFI** — msa2 **1.02** (2025-06-16), nas **1820** (2025-05-15), kopia **P3.40**
       (2024-01-18). No mechanism, and each is an attended reboot.
 - [x] **rpi3-reaper** — **SETTLED by design (ADR-0026)**: Raspberry Pi OS, `apt` runs on each
