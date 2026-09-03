@@ -87,11 +87,13 @@ recorded here. They agree with the registry above **by convention**.
 
 ## Reliability — PO tokens, freshness
 - **yt-dlp defaults to the `tv` client, which needs no PO token**, so the stock path frequently works
-  token-free. **bgutil is the BACKSTOP** — wired by the preset above. Provider = `brainicism/bgutil-ytdlp-pot-provider` pinned to **the same
-  version as YTPTube's bundled bgutil plugin** (currently `1.3.1`): a major-version mismatch makes the plugin
-  refuse the provider (caught live — the jim60105 Rust port `v0.8.x` major-mismatched the `1.x` plugin). Keep
-  both on the same bgutil version when bumping either — **the pair's pins live together in `image.nix`**,
-  whose header carries the bump procedure and the live-log mismatch check.
+  token-free. **bgutil is the BACKSTOP** — wired by the preset above. Provider = `brainicism/bgutil-ytdlp-pot-provider` at **the same
+  major as YTPTube's bundled bgutil plugin** (`1.3.1` at migration): a major-version mismatch makes the plugin
+  refuse the provider (caught live — the jim60105 Rust port `v0.8.x` major-mismatched the `1.x` plugin).
+  **The pair's pins live together in `image.nix`**; the press moves both to their newest tag on every run
+  ([[press-recipe-versions]] part 2, 2026-09-03), and the day the majors part msa2's health publisher reds
+  `hosts_msa2` with `ytqueue-pair-mismatch` on the plugin's own warning (`hosts/msa2/ytqueue-pair-check.nix`)
+  — the pair's failure signal, since nothing else reds: downloads keep working token-free.
 - **yt-dlp
   freshness**: `YTP_YTDLP_AUTO_UPDATE=true` refreshes yt-dlp at runtime (the felddy/Foundry
   auto-download precedent, ADR-0028) — a documented exception to strict image-pinning. Monitor monthly.
@@ -125,8 +127,8 @@ application images live in **`image.nix` — ONE file for the pair**, because th
 major must match YTPTube's bundled bgutil plugin (*Reliability* above; the file's header
 carries the invariant, the pair-bump procedure and the live-log mismatch check). nginx and
 the netbird sidecar ride the shared estate recipes (`modules/nginx-alpine-image.nix`,
-`modules/netbird-sidecar-image.nix`). Versions are readable in the repo; bumps stay
-deliberate manual MRs until the press-recipe-versions work lands.
+`modules/netbird-sidecar-image.nix`). Versions are readable in the repo and the press moves
+both recipes on every run, as a pair ([[press-recipe-versions]] part 2, 2026-09-03).
 yt-dlp itself is refreshed at runtime by `YTP_YTDLP_AUTO_UPDATE` (above), independent of the
 image pins — weighed at the migration and **kept** (2026-09-01): the
 estate's one deliberately self-updating thing.

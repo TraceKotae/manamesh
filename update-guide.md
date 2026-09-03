@@ -65,33 +65,62 @@ image from the nix store (`modules/service-pod.nix` `images`). The recipe's
 - **A skewed pair has a leash**: `forge-version-watch` on msa2 tolerates
   forge-vs-pin skew for 7 days, then reds — the watchdog for a parked forge hop.
 
-## Vendor recipes — every tracked tag moves by press ([[press-recipe-versions]] part 1, 2026-09-03)
+## Vendor recipes — every recipe but minecraft moves by press ([[press-recipe-versions]] parts 1 and 2, 2026-09-03)
 
 Every `pullImage` recipe that declares a **tracked tag** is moved by the press's **walker**
 (`update-press.py` `resolve_recipes`), in the same MR the press already opens:
 
-- **The contract** is two regex-parsed lines in a `let` above the `pullImage` call (its
-  argument set is closed, so nothing extra fits inside): `trackedTag = "alpine";` names the
-  upstream tag the press follows; `versionFrom = "env:NGINX_VERSION";` (or
-  `label:org.opencontainers.image.version`) names where the image's own config spells the
-  version that composes the label. No `trackedTag` = never touched — minecraft, by decision
-  (`app/minecraft/README.md`), and the exact-tag class until part 2.
+- **The contract** is a few regex-parsed lines in a `let` above the `pullImage` call (its
+  argument set is closed, so nothing extra fits inside), and a file may hold several calls,
+  each with its own `let` (the ytqueue pair — the walker cuts a file at every call).
+  `trackedTag` is either a NAME (`alpine`, `18-alpine`, `stable` — the floating class) with
+  `versionFrom = "env:NGINX_VERSION"` / `"label:org.opencontainers.image.version"` naming
+  where the image's own config spells the version, or a SHAPE (`v*.*.*`, `*.*.*` — the
+  version-tag class, part 2) with `versionFrom = "tag"`: the version IS the tag. Optional,
+  each exactly once: `lockstep = "<file>"` (a literal `image:label@digest` copy moved in the
+  same commit, or the recipe holds — kestra's gate job), `landingBar = "<gatus key>"` (a row
+  that must produce a fresh green after the landing before 6-done — kestra's exec
+  heartbeat), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
+  nextcloud). No `trackedTag` = never touched — minecraft, by decision
+  (`app/minecraft/README.md`).
 - **The walk**: ask the registry which digest the tracked tag points to now (a manifest HEAD
   on the plain OCI API — the index digest, which is what the recipes hold); same digest →
   current; a new one IS the version move: read the version from the config blob, prefetch by
   digest with the final name:tag, rewrite the three pin lines. The new label keeps the old
   label's suffix (`1.31.5-alpine`, `2.0.78-stable`). Anything unreadable **holds that recipe
   by name**; the rest of the press proceeds.
+- **The version-tag walk** (the exact-tag class, part 2): the walker lists the registry's
+  tags — every page of the plain OCI `tags/list`, or it holds — keeps the FULL matches of
+  the shape (one `*` per numeric run: `v2.0.0-rc14`, `v1.3.37-no-plugins`, `v2.7.2-amd64`,
+  `v1.161.0rc1` all fail it by construction), takes the highest by number and HEADs it for
+  the digest; same digest = current. The same list always gives the same answer and page
+  order is irrelevant. The label keeps its prefix too (`v1.3.33` → `v1.3.37`). Zero matches
+  is a hold; a newer-looking tag OUTSIDE the shape with the same number of parts
+  (pre-release words excluded) is a receipt warning — a vendor that dropped the `v` or added
+  a suffix would otherwise read "current" forever; a different arity is a second scheme
+  living beside ours (mautrix's `v26.08` aliases `v0.2608.0`, same digest) and stays quiet.
+  Why not `latest`: measured 2026-09-03, dock.mau.dev's `latest` is a moving commit build
+  with no labels and ghcr's synapse `latest` is a second build of the release with a
+  different digest — a channel tag is the vendor's interpretation; a shape is ours, and it
+  is declared in the file.
 - **The customers today** — count them, never trust a list here:
-  `grep -l '^\s*trackedTag = ' app/*/*.nix modules/*.nix` (2026-09-03: 8). nginx `alpine`
+  `grep -c '^\s*trackedTag = ' app/*/*.nix modules/*.nix | grep -v ':0$'` (2026-09-03: 16
+  files, 17 recipes — the ytqueue file holds two). The floating class: nginx `alpine`
   (mainline, minors cross — Daniel 2026-08-29); postgres `18-alpine` / `18` (bounded by
   MECHANISM — a major is a dump-and-restore — so the walker refreshes inside 18 and REPORTS
   `postgres:19… exists` in the receipt the day it does; never a hold, which would freeze
   patches — Daniel 2026-09-03); redis `alpine` / `latest` (majors too: both instances are
   ephemeral); the kestra sandbox quay `latest`; factorio `stable` (the channel tag IS the pin
   rule, ADR-0045); foundryvtt felddy's `release` (majors too — kopia is the net, Daniel
-  2026-09-02, superseding the 14.x hold). The exact-tag class — matrix ×3, livekit, kestra's
-  engine, the ytqueue pair, kokoro, nextcloud within a major — is part 2 (session 32).
+  2026-09-02, superseding the 14.x hold); nextcloud `34-fpm` (bounded like postgres — the
+  major hop is the picker's, [[nextcloud-major-picker]] — with the `baseConfig` hold). The
+  version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
+  synapse, whatsapp, livekit, kestra, ytptube, kokoro (`v*.*.*`), lk-jwt and bgutil (`*.*.*`
+  — their vendors' tags carry no `v`). kestra adds `lockstep` (the gate job's copy) and
+  `landingBar` (`services_exec-heartbeat`); the ytqueue pair moves both-newest, and its
+  invariant — the provider's major equals the plugin bundled in ytptube, unreadable from
+  image metadata — is watched by msa2's health publisher (`ytqueue-pair-mismatch` reds
+  `hosts_msa2` on the plugin's own log line, `hosts/msa2/ytqueue-pair-check.nix`).
 - **The sidecar is PAIRED, not walked** (`resolve_netbird`,
   [[netbird-sidecar-version-picker]], ADR-0075's 2026-08-29 amendment): its target is
   `pkgs.netbird.version` from the lock the press has just moved — the host agent's version —
@@ -99,9 +128,16 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   sidecar holds; the press never moves it backwards.
 - **The receipt names every surface**: the MR body, the no-op line, the `6-done` state and
   the ntfy receipt each carry a `recipes:` clause — the sidecar and every walked recipe as
-  moved, current, or HELD with its reason, a bounded tag's successor beside it. The MR title
-  names only what moved (`; sidecar 0.77.0 → 0.77.1; recipes: nginx, redis`).
-- **Proof**: the self-test runs in the build against a stubbed registry, every hold fired;
+  moved, current, or HELD with its reason, a bounded tag's successor and a shape's outsider
+  warning beside it, a lockstep file as `+ci/forge-gate.yml`, a landing bar as `pending` in
+  the MR body and `met <stamp>` at 6-done, and a file's two recipes as one
+  `pair(ytqueue): …` clause. The MR title names only what moved (`; sidecar 0.77.0 → 0.77.1;
+  recipes: nginx, redis`).
+- **Proof**: the self-test runs in the build against a stubbed registry, every hold fired —
+  part 2 (260 checks) walks a version-tag customer with a lockstep file across two tag pages,
+  a pair file, a restated base config agreeing and drifted, and the landing bar met, at its
+  bound and with Gatus dark; the pair's health check proves both its verdicts against
+  fixture logs in its own build;
   `update-press --dry-run` resolves and prints every recipe's target or "current" without
   downloading anything (dry never prefetches); the hold branch was fired once for real on
   2026-09-03 with a bogus tag (the task's Log). **First press receipt 2026-09-03 15:47Z**: seven moves
@@ -246,21 +282,23 @@ wait, no alignment hold.
 
 ## Still manual until their own migrations land
 
-- **The exact-tag recipes** — matrix ×3, livekit, kestra's engine, the ytqueue pair,
-  kokoro, nextcloud — take a one-file hand MR until the walker's part 2 (session 32 of
-  [[estate-nix-native]]) gives them a tracked tag; the floating-tag class and the sidecar
-  move by press since 2026-09-03 (§Vendor recipes above). Since 2026-09-02 no compose file
-  carries a hand-typed pin — the migration half is complete (count it: the goal's Briefing
-  block) — so "unmigrated" is no longer a set. The two lanes (ADR-0080): services with a nix
-  path are nspawn NixOS containers — no pin at all, `nix flake update` moves them;
-  vendor-image services are `pullImage` recipes, the lane described throughout this guide.
-  The declared-pin lint keeps the non-compose residue honest (`ci/declared-pins-waiver.txt`).
+- **No vendor recipe** — since 2026-09-03 every recipe but minecraft declares a tracked tag
+  and moves by press (§Vendor recipes above: the floating-tag class and the sidecar with
+  part 1, the exact-tag class with part 2). Since 2026-09-02 no compose file carries a
+  hand-typed pin — the migration half is complete (count it: the goal's Briefing block) — so
+  "unmigrated" is no longer a set. The two lanes (ADR-0080): services with a nix path are
+  nspawn NixOS containers — no pin at all, `nix flake update` moves them; vendor-image
+  services are `pullImage` recipes, the lane described throughout this guide. What the
+  declared-pin lint still keeps honest (`ci/declared-pins-waiver.txt`) is the residue
+  OUTSIDE recipes — the CI job images, the runner config, the Kestra flow images — part 3's
+  homes (session 28 of [[estate-nix-native]]), and craig's upstream rev (session 33).
 - **Kestra's engine pin, in its one source + one copy** (recipe-fed 2026-09-01,
   [[service-shape-migrate-kestra]]): `app/kestra/image.nix` is the source — compose
   interpolates it and the flows-sync CLI derives from the same import, so the old
   server↔CLI hand-lockstep is structural now — and `ci/forge-gate.yml`'s
   kestra-validate image is the one registry copy the runner needs, lint-enforced
-  against the recipe. A bump is two files in one MR; still nothing *moves* them.
+  against the recipe. A hand bump is two files in one MR — and the press moves both
+  (`lockstep`, §Vendor recipes) behind the exec-heartbeat landing bar.
 - **Pi sops-nix bumps** stopped being manual on 2026-09-02: the press resolves every input
   of every Pi repo (§7 below, [[pi-repos-resolve-all-inputs]]).
 
@@ -402,25 +440,25 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
 2026-08-23 snapshot.
 
 - [ ] **vaultwarden** — `vaultwarden/server:1.37.1` → **1.37.2** (2026-08-22).
-- [ ] **matrix / synapse** — **recipe-fed as of 2026-09-01** (lane 2 by decision, ADR-0080 /
+- [x] **matrix / synapse** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` (v1.160.0 rides the next press). History: **recipe-fed as of 2026-09-01** (lane 2 by decision, ADR-0080 /
       [[service-shape-migrate-matrix]]): `app/matrix/synapse-image.nix`, tag
       `v1.158.0-5f868df1f577`. **The box stays OPEN — the shape changed, the coverage did
       not** (the nginx-box distinction): the digest moved into a recipe byte-identical, so
       the estate still runs v1.158.0 against upstream **v1.159.0** (2026-08-18). *Check:*
       bump the one recipe — or land [[press-recipe-versions]], whose customer list now
       names all three matrix recipes (tracked tag `latest`, version from the OCI label).
-- [ ] **matrix / whatsapp bridge** — **recipe-fed as of 2026-09-01**:
+- [x] **matrix / whatsapp bridge** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` — the version tags are dock.mau.dev's only versioned channel (`latest` is a commit build). History: **recipe-fed as of 2026-09-01**:
       `app/matrix/whatsapp-image.nix`, tag `v0.2608.0-86237c4d0d33` — current (mautrix
       calver = 2026-08). Coverage unchanged: nothing proposes the next calver until
       [[press-recipe-versions]]; the bridge chases WhatsApp's protocol, so this is the
       matrix box where "behind" eventually means broken.
-- [ ] **matrix / call auth** — **recipe-fed as of 2026-09-01, and the ⭐ worst-shape
+- [x] **matrix / call auth** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `*.*.*` (0.6.0 rides the next press). History: **recipe-fed as of 2026-09-01, and the ⭐ worst-shape
       complaint is CLOSED**: `app/matrix/lk-jwt-image.nix`, tag `v0.5.0-29918567e6b7` —
       the version entered the reference for the first time, resolved from the running
       image's own OCI label (the kokoro precedent; the `latest@sha256:` pin of 2026-06-12
       carried no version at all). Still behind: upstream **v0.6.0** (2026-08-19), now
       readable as such. Coverage unchanged until [[press-recipe-versions]].
-- [ ] **kestra** — **recipe-fed as of 2026-09-01** ([[service-shape-migrate-kestra]]):
+- [x] **kestra** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` with the gate job's copy in `lockstep` and the exec heartbeat as `landingBar`, majors too (v1.3.37 rides the next press). History: **recipe-fed as of 2026-09-01** ([[service-shape-migrate-kestra]]):
       `app/kestra/image.nix`, tag `v1.3.33-293f7f788509`. The three homes are now **one
       source + one copy** — compose and the flows-sync CLI read the recipe; the gate job's
       registry ref is lint-enforced against it — so a bump is two files in one MR instead of
@@ -435,13 +473,13 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       2026-05-31); `stable` was **5.8.4** (2026-08-21). `stable` floats, so under
       [[press-recipe-versions]] this joins the cheapest class: re-resolving the digest IS
       the version move.
-- [ ] **ytqueue / ytptube** — **recipe-fed as of 2026-09-01**
+- [x] **ytqueue / ytptube** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*`, moved as a pair with bgutil (v2.7.2 rides the next press). History: **recipe-fed as of 2026-09-01**
       ([[service-shape-migrate-ytqueue]]): `app/ytqueue/image.nix` (the `ytptube` attr),
       tag `v2.6.7-148f0231445f`. Behind: **v2.7.2** (2026-09-01 snapshot; re-measure).
       Its bundled yt-dlp self-updates (`YTP_YTDLP_AUTO_UPDATE`, kept by decision at the
       migration); the app around it does not. Coverage unchanged until
       [[press-recipe-versions]] (a named exact-tag customer).
-- [ ] **ytqueue / PO-token provider** — **recipe-fed as of 2026-09-01**:
+- [x] **ytqueue / PO-token provider** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `*.*.*`, moved as a pair with ytptube; the mismatch warning reds `hosts_msa2` (`ytqueue-pair-mismatch`). History: **recipe-fed as of 2026-09-01**:
       `app/ytqueue/image.nix` (the `bgutil` attr), tag `1.3.1-1aaa43a0ca72`. Behind:
       **1.3.2** (2026-09-01 snapshot). ⭐ Must **major-match** ytptube's bundled bgutil
       plugin — the PAIR lives in ONE recipe file for exactly this reason: bump both there
@@ -467,7 +505,7 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       an oversight, and [[press-recipe-versions]] must never list this recipe as a customer
       — its OCI version label IS readable (measured on the store tarball), so "out" is by
       decision, not by capability.
-- [x] **tts / kokoro engine** — **SETTLED 2026-08-23** by the lane-2 migration
+- [x] **tts / kokoro engine** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` (v0.8.1 rides the next press). History: **SETTLED 2026-08-23** by the lane-2 migration
       ([[service-shape-migrate-tts]]): now a declared `pullImage` recipe
       (`app/tts/kokoro-image.nix`) tagged **`v0.8.0-d32322c61254`** — the version is IN the
       reference, which is what the `:latest`-frozen complaint was actually about. ⚠ Two
@@ -482,7 +520,7 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       (the flake bump), like every lane-1 service. The migration itself was a zero-delta
       cutover (the pin's 10.11.11 = the pod's exact tag, re-verified that day).
 - [ ] **ntfy** — `binwiederhier/ntfy:v2.27.0` — current. *Check:* confirm and tick.
-- [ ] **livekit** — `livekit/livekit-server:v1.13.5` — current. *Check:* confirm and tick.
+- [x] **livekit** — **SETTLED 2026-09-03 by the walker (part 2)**: `app/livekit/image.nix`, shape `v*.*.*` (v1.13.6 rides the next press; the v1.13.5 pin measured one patch behind that day).
 - [x] **factorio** — **SETTLED 2026-09-03 by the walker**: tracked `stable`, version from `VERSION` in Config.Env. History: **recipe-fed as of 2026-09-02** ([[service-shape-migrate-factorio]]):
       `app/factorio/image.nix`, tag `2.0.77-stable-c6092b912bd1` — the exact release
       factorio.com serves as stable today (re-measured 2026-09-02: stable 2.0.77, experimental
@@ -537,8 +575,10 @@ What does **not** move is everything the code is built *on*.
       in the recipe) + a nix layer whose ffmpeg (`ffmpeg-headless`) now moves with every
       press. Live version **34.0.3** = current; the base tag has been re-pushed since our
       digest (same release, newer build) — that gap is now a one-line recipe bump, a
-      follow-up MR. ⚠ The press does not refresh the recipe yet ([[press-recipe-versions]]);
-      majors stay one-hop-at-a-time (the ADR-0075 picker's known second customer).
+      follow-up MR — and since 2026-09-03 the walker's (part 2): the press refreshes it
+      WITHIN the major on every run (`34-fpm`, the version from `NEXTCLOUD_VERSION`, a hold by
+      name if the base's non-Env config drifts from the restated one); majors stay
+      one-hop-at-a-time (the ADR-0075 picker's known second customer, [[nextcloud-major-picker]]).
 - [ ] **quartz-builder** — base `node:24-bookworm` (current); ⊘ `ARG QUARTZ_REF=v5.0.0` —
       currently the newest tag, but read from a `git clone -b`, which no manager sees.
 - [ ] **the Python app pins** — `requirements.txt` files (ranges) nothing refreshes.

@@ -62,7 +62,8 @@ in
     description = "Push msa2 host health to Gatus on the Pi (ADR-0033, Increment 3)";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
-    path = [ pkgs.curl pkgs.coreutils pkgs.util-linux pkgs.systemd ];
+    path = [ pkgs.curl pkgs.coreutils pkgs.util-linux pkgs.systemd
+             (import ./ytqueue-pair-check.nix { inherit pkgs; }) ];
     serviceConfig.Type = "oneshot";
     script = ''
       set -uo pipefail
@@ -110,6 +111,14 @@ in
         esac
       done
       mountpoint -q /tank || err="''${err}tank-not-mounted,"
+      # The ytqueue pair's failure signal ([[press-recipe-versions]] part 2, 2026-09-03):
+      # the press moves ytptube and bgutil to their newest tags and cannot read the plugin
+      # bundled in the ytptube image, so the plugin's own "major versions are mismatched"
+      # log line is the invariant's only witness — ./ytqueue-pair-check.nix reads it since
+      # the container's start, prints the red token or nothing, and proves both in its own
+      # build. Nothing else reds on a mismatch: downloads keep working token-free while the
+      # PO-token backstop silently degrades.
+      err="''${err}$(ytqueue-pair-check 2>/dev/null || true)"
       # ⭐ systemd breaks a boot ordering cycle by DELETING an arbitrary start job —
       # silently: the victim's unit ends inactive, never failed, so the failed-units
       # sweep above cannot see it (measured 2026-09-01: netbird-mesh's start deleted,

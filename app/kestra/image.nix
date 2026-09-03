@@ -21,19 +21,23 @@
 #     pulls `image:` from the registry before any repo code runs, so it cannot read the
 #     store. The copy is enforced against this file twice: the job's own first step and the
 #     declared-pin lint's kestra_lockstep (fail closed on any drift or unparsable side).
-# TO BUMP: move this file and the gate job's image line in one MR; nothing else carries
-# the version.
+# TO BUMP BY HAND: move this file and the gate job's image line in one MR; nothing else
+# carries the version. The press does both on every run (`lockstep` below).
 #
 # THE VERSION DOES NOT MOVE IN THIS MR. The digest below is byte-identical to the one
 # compose carried before the migration, so the cutover changes the MECHANISM only and any
 # behaviour change at the switch is a migration bug, never a version surprise.
 #
-# ⚠ What the recipe does NOT buy: the press does not refresh it. `prefetch_pins()`
-# resolves the gitlab pair and nothing else, so bumping the engine stays a deliberate
-# manual MR until [[press-recipe-versions]] lands (this recipe is one of its named
-# exact-tag customers). And a bump stays ATTENDED either way — ADR-0065's standing
-# kestra policy, unchanged by the shape (Kestra migrations are forward-only and run
-# automatically on a version bump, which is exactly why the landing is watched).
+# MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03) — the version-tag
+# class, the `let` below, with two riders no other recipe has: `lockstep` names the gate
+# job's copy, moved in the same commit or this recipe HOLDS (the lint reds any drift);
+# `landingBar` names the Gatus row point 6 waits on — a green `services_exec-heartbeat`
+# stamped AFTER the pods came up, bounded by the row's 25 m interval — so a restarted
+# engine re-proves script tasks, not process-up (ADR-0065's landing bar, now press
+# machinery). Majors auto-land too (Daniel, 2026-09-03: "autoupdate everything but
+# minecraft"; ADR-0065's kestra clause amended) — the gate's flow validation runs against
+# the new engine pre-merge, the landing bar after. The release image's OCI version label
+# reads `nightly` (measured), which is why the version comes from the TAG.
 #
 # TO BUMP: pick the new tag, then run the prefetch WITH the final name and tag you intend
 # to use here — they are not cosmetic. `finalImageName`/`finalImageTag` land in the
@@ -49,6 +53,19 @@
 # holds you to it). If tag and hash ever disagree, nix's own `got:` line on the failed
 # build is the authority.
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment): `trackedTag` is a SHAPE, not a tag — the walker lists the registry's tags,
+  # keeps the FULL matches (one `*` per numeric run; a pre-release, a variant or a platform
+  # suffix never matches), takes the highest and HEADs it for the digest; the version IS the
+  # tag (`versionFrom = "tag"`) and the label keeps its `v`. Zero matches holds this recipe
+  # by name; a newer-looking tag outside the shape is warned in the receipt. The full
+  # contract: update-guide.md §Vendor recipes.
+  trackedTag = "v*.*.*";
+  versionFrom = "tag";
+  lockstep = "ci/forge-gate.yml";
+  landingBar = "services_exec-heartbeat";
+in
 pkgs.dockerTools.pullImage {
   imageName = "kestra/kestra";
   imageDigest = "sha256:293f7f7885099202b9f37142b313f7fd0ac991542bfcdb4321b9146daa481ebd";

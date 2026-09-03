@@ -47,9 +47,11 @@ Consequences for upgrades:
   header carries the exact prefetch command). Bump one major at a time — **the lowest major first**
   (the entrypoint hard-refuses a >1-major jump on a data-ful upgrade, e.g. 33 → 34 → 35). *(A fresh
   install with no data can target any major directly — the step rule is only for data-preserving
-  upgrades.)* ⚠ The press does not refresh this recipe yet ([[press-recipe-versions]]): within-major
-  bumps stay deliberate MRs against a readable digest, and the major walk is the ADR-0075 picker's
-  known second customer.
+  upgrades.)* The press refreshes it WITHIN the major on every run ([[press-recipe-versions]] part 2,
+  2026-09-03: tracked `34-fpm`, the version from the image's `NEXTCLOUD_VERSION`, and a hold by name if
+  the base's non-Env config drifts from what `image.nix` restates) and reports `nextcloud:35-fpm exists`
+  in its receipt the day it does; the major walk is the ADR-0075 picker's known second customer
+  ([[nextcloud-major-picker]]).
 - **`app` and `cron` share one variable by construction** — the old keep-both-digests-in-lockstep
   rule (a skew re-triggers the upgrade path) is structural now; there is no second line to forget.
 - ffmpeg is the ONLY package addition (nixpkgs **`ffmpeg-headless`**, which moves with every press) —

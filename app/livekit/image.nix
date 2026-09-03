@@ -19,11 +19,9 @@
 # gitlab tag convention (vendor version + digest's first 12 hex — a digest-only refresh
 # still moves the ref), and the version readable from the repo.
 #
-# ⚠ What it does NOT buy, so nobody reads this as covered: the press does not refresh it.
-# `prefetch_pins()` resolves the gitlab pair and nothing else. Bumping the SFU stays a
-# deliberate manual MR until [[press-recipe-versions]] lands — this recipe is one of its
-# named exact-tag customers, and the image carries `org.opencontainers.image.version`
-# (measured v1.13.5 on this very tarball), so the label extraction route covers it.
+# MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03) — the version-tag
+# class, the `let` below (`latest` shared `v1.13.6`'s digest when measured, but the shape
+# needs no channel tag; the OCI version label agrees with the tag).
 #
 # TO BUMP: pick the new tag, then run the prefetch WITH the final name and tag you intend
 # to use here — they are not cosmetic. `finalImageName`/`finalImageTag` land in the
@@ -37,6 +35,17 @@
 # Then paste imageDigest + hash below and move finalImageTag to match. If the two ever
 # disagree, nix's own `got:` line on the failed build is the authority.
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment): `trackedTag` is a SHAPE, not a tag — the walker lists the registry's tags,
+  # keeps the FULL matches (one `*` per numeric run; a pre-release, a variant or a platform
+  # suffix never matches), takes the highest and HEADs it for the digest; the version IS the
+  # tag (`versionFrom = "tag"`) and the label keeps its `v`. Zero matches holds this recipe
+  # by name; a newer-looking tag outside the shape is warned in the receipt. The full
+  # contract: update-guide.md §Vendor recipes.
+  trackedTag = "v*.*.*";
+  versionFrom = "tag";
+in
 pkgs.dockerTools.pullImage {
   imageName = "livekit/livekit-server";
   imageDigest = "sha256:3497163e15c48fef6e7830c78716f9e9d5edc28abf7aa90b61c86e93bbc306b1";

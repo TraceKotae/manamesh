@@ -1353,8 +1353,8 @@
   # for player counts; RCON is in no mesh policy. The image is store-loaded from
   # app/factorio/image.nix (pullImage — ADR-0075/0080; lane 2 chosen on the merits 2026-09-02):
   # the pin, the STABLE-channel rule and the bump procedure live there. Server must equal
-  # friends' auto-updating Steam clients, so MERGE BUMPS PROMPTLY (the press does not refresh
-  # the recipe yet — [[press-recipe-versions]]).
+  # friends' auto-updating Steam clients, so a stable bump lands promptly — the press
+  # re-resolves `stable` on every run ([[press-recipe-versions]], 2026-09-03).
   sops.secrets."factorio_nb_setup_key".sopsFile = ../../app/factorio/secrets.yaml;
   sops.templates."factorio-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."factorio_nb_setup_key"}";

@@ -23,10 +23,9 @@
 # complaint. finalImageTag = vendor version + imageDigest's first 12 hex, the gitlab
 # convention: the tag IS the pin, so even a digest-only refresh moves the ref.
 #
-# ⚠ What it does NOT buy, so nobody reads this as covered: the press does not refresh it.
-# `prefetch_pins()` resolves the gitlab pair and nothing else
-# (hosts/msa2/update-press/update-press.py:699). Bumping the engine stays a deliberate
-# manual MR — against a number a human can read, which is the whole gain.
+# MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03) — the version-tag
+# class, the `let` below (`latest` shared `v0.8.1`'s digest when measured; the shape needs
+# no channel tag).
 #
 # TO BUMP: pick the new tag, then run the prefetch WITH the final name and tag you intend
 # to use here — they are not cosmetic. `finalImageName`/`finalImageTag` are written into the
@@ -42,6 +41,17 @@
 # disagree again, nix's own `got:` line on a failed build is the authority — it is computed
 # from exactly the arguments in this file.
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment): `trackedTag` is a SHAPE, not a tag — the walker lists the registry's tags,
+  # keeps the FULL matches (one `*` per numeric run; a pre-release, a variant or a platform
+  # suffix never matches), takes the highest and HEADs it for the digest; the version IS the
+  # tag (`versionFrom = "tag"`) and the label keeps its `v`. Zero matches holds this recipe
+  # by name; a newer-looking tag outside the shape is warned in the receipt. The full
+  # contract: update-guide.md §Vendor recipes.
+  trackedTag = "v*.*.*";
+  versionFrom = "tag";
+in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/remsky/kokoro-fastapi-cpu";
   imageDigest = "sha256:d32322c61254a871e0bc9c38d4e60cd18539cf9b1a2fc8f3ae04409061d0793b";

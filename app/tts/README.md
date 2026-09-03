@@ -127,8 +127,8 @@ as an image. Building it ourselves was measured and would have worked (2.6× rea
 closure, weights loadable straight from the store) — it was rejected because it meant authoring the
 upstream's missing server and moving onto a library dormant since 2025-08-06. That is also what puts
 the whole pod in lane 2: one netns is one runtime, so the least nix-native member decides
-(ADR-0080). **Bumps stay manual** — the press refreshes only the gitlab pair today — but they are
-now bumps against a version you can read. `kokoro-image.nix` carries the exact prefetch command,
+(ADR-0080). **The press moves it** on every run by its version tags ([[press-recipe-versions]]
+part 2, 2026-09-03) — against a version you can read. `kokoro-image.nix` carries the exact prefetch command,
 including the two flags whose absence produces a hash mismatch. CPU-only (msa2's iGPU is video-only, ADR-0039) and fast (~10× real-time).
 Default voice **`af_heart`** (set via `TTS_DEFAULT_VOICE`); ~60 voices ship in the image
 (`GET /v1/audio/voices`).

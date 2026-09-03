@@ -52,8 +52,9 @@ the **14.x stream** because a core major is a one-way world migration (backup +
 module-compat audit, e.g. avclient-livekit) — always a deliberate move, never casual.
 
 **Version bump within v14:** move `app/foundryvtt/image.nix` in a normal MR — its
-header carries the exact prefetch command; the press does not refresh this recipe
-([[press-recipe-versions]] is the queued generalisation) — and merge; felddy
+header carries the exact prefetch command; the press re-resolves felddy's `release` tag on
+every run since 2026-09-03 ([[press-recipe-versions]] part 1), so a hand MR is for a day
+nothing presses — and merge; felddy
 auto-downloads the new zip on the next start; no manual cache step. Prerequisite:
 the creds are populated in sops (empty ⇒ the pod refuses to start, by compose's
 `${FOUNDRY_USERNAME:?}` guard — the fail-safe). Then **verify after deploy** (the

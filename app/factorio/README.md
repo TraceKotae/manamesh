@@ -18,8 +18,8 @@ announced; `acc_games` is the door — no game password, no factorio.com verific
   requires server == client and friends' Steam clients auto-update on factorio.com's STABLE
   channel → **bump the recipe promptly when stable moves** (its header carries the exact prefetch
   command and the channel rule: `stable-*` tags only, never `latest`/bare `2.1.x` = experimental).
-  The press does not refresh this recipe yet ([[press-recipe-versions]] is the queued
-  generalisation; this recipe is a named customer tracking `stable`). Rollback rides the NixOS
+  The press re-resolves `stable` on every run since 2026-09-03 ([[press-recipe-versions]]
+  part 1); a hand MR is for a day nothing presses. Rollback rides the NixOS
   generation. Lane 2 was chosen, not forced: the free headless build ships the Space Age content
   (measured 2026-09-02 — the server log loads `space-age 2.0.77` from the image, and nixpkgs'
   `factorio-headless` fetches the byte-identical tarball), so a nix path exists; games-control's

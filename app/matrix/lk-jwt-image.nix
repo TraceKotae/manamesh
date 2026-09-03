@@ -17,15 +17,27 @@
 # explicitly (compose), and a threat (foreign federated users) that is structurally
 # impossible here (mesh-only, federation off).
 #
-# THE DIGEST DOES NOT MOVE IN THIS MR (the discipline: synapse-image.nix header).
-# ⚠ The press does not refresh it yet — a named [[press-recipe-versions]] customer
-# (tracked tag `latest`, version read from the OCI label).
+# THE DIGEST DID NOT MOVE IN THE MIGRATION MR (the discipline: synapse-image.nix header).
+# MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03) — the version-tag
+# class, the `let` below: the vendor's version tags carry no `v` (`0.6.0`), the label keeps
+# ours.
 #
 # TO BUMP:
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name ghcr.io/element-hq/lk-jwt-service \
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
 #     --final-image-name lk-jwt-service --final-image-tag v<X.Y.Z>-<first 12 hex of digest>
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment): `trackedTag` is a SHAPE, not a tag — the walker lists the registry's tags,
+  # keeps the FULL matches (one `*` per numeric run; a pre-release, a variant or a platform
+  # suffix never matches), takes the highest and HEADs it for the digest; the version IS the
+  # tag (`versionFrom = "tag"`) and the label keeps its `v`. Zero matches holds this recipe
+  # by name; a newer-looking tag outside the shape is warned in the receipt. The full
+  # contract: update-guide.md §Vendor recipes.
+  trackedTag = "*.*.*";
+  versionFrom = "tag";
+in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/element-hq/lk-jwt-service";
   imageDigest = "sha256:29918567e6b7cd920e2853b4cd6848ce01b79947c3d19a9f1ed5b74f0a2a88bf";

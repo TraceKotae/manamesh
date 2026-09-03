@@ -268,9 +268,11 @@ the first half. What this amendment fixes as the second half:
   stable channel IS the group's move.
 - **Three homes.** A version lives in `flake.lock` (moved by `nix flake update`), in a
   `pullImage` recipe with a declared **tracked tag** (moved by the press's walker: resolve the
-  tag's digest, prefetch, rewrite — or hold by name; part 1 live 2026-09-03 for the
-  floating-tag class, the contract being `trackedTag` + `versionFrom` in a `let` above the
-  call — `update-guide.md` §Vendor recipes), or behind a **picker** where a path rule
+  tag's digest, prefetch, rewrite — or hold by name; parts 1 and 2 live 2026-09-03: a NAME
+  tag re-resolved (the floating class) or the highest version tag matching a declared SHAPE
+  (the exact-tag class), the contract being `trackedTag` + `versionFrom` in a `let` above the
+  call with `lockstep`, `landingBar` and `baseConfig` as per-recipe riders —
+  `update-guide.md` §Vendor recipes), or behind a **picker** where a path rule
   exists (gitlab; nextcloud majors). Anything else is residue the declared-pin lint keeps
   visible; the arc closes with an empty waiver list.
 - **CI images stay pinned — built by nix, loaded without a registry.** Floating tags were

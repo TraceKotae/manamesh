@@ -29,9 +29,9 @@ The pod is the shape (ADR-0003); the server image is a store-loaded `pullImage`
 recipe — `image.nix` in this folder, loaded by the pod unit at start
 (modules/service-pod.nix `images`); the sidecar/config-render/nginx seats ride the
 shared estate recipes. The recipe header carries the lane-2 grounds (nixpkgs runs
-behind the vendor here) and the exact bump command. The press does not move this
-pin yet — [[press-recipe-versions]] is the task that will, and this recipe is one
-of its named exact-tag customers.
+behind the vendor here) and the exact hand-bump command. The press moves this pin on
+every run by its version tags ([[press-recipe-versions]] part 2, 2026-09-03;
+`update-guide.md` §Vendor recipes).
 
 ## Backup decision (onboarding §10)
 

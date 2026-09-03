@@ -44,21 +44,32 @@
 # gstreamer/pipewire for playback surfaces OC\Preview\Movie never touches; frame
 # extraction is decode-only. Its version moves with the package set on every press.
 #
-# TO BUMP the base (within major 34 — majors walk one hop at a time, README §Image
+# TO BUMP the base BY HAND (within major 34 — majors walk one hop at a time, README §Image
 # pinning; the picker's known second customer, ADR-0075 2026-08-21 amendment):
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name nextcloud \
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
-#     --final-image-name nextcloud-base --final-image-tag <major>-fpm-<first 12 hex>
+#     --final-image-name nextcloud-base --final-image-tag <X.Y.Z>-fpm-<first 12 hex>
 #
 # The final name/tag are not cosmetic: they land in the tarball's RepoTags and change the
-# fixed-output hash (measured at the kokoro recipe, 2026-08-23). Tracked tag: `34-fpm`
-# (major-pinned floating — the postgres/redis class); the exact version is readable from
-# the image's own NEXTCLOUD_VERSION env, no execution needed. ⚠ The press does not
-# refresh this yet — `prefetch_pins()` resolves the gitlab pair only; this recipe is a
-# named [[press-recipe-versions]] customer.
+# fixed-output hash (measured at the kokoro recipe, 2026-08-23).
+#
+# MOVED BY THE PRESS WITHIN THE MAJOR ([[press-recipe-versions]] part 2, 2026-09-03; the
+# `let` below): tracked tag `34-fpm` is major-pinned floating (the postgres class — the
+# walker refreshes inside 34 and REPORTS `nextcloud:35-fpm exists` in the receipt the day
+# it does; the major hop is the picker's, [[nextcloud-major-picker]]), the version is read
+# from the image's own NEXTCLOUD_VERSION env, and `baseConfig = "restated"` is this file's
+# rider: the walker compares the old and new base config blobs minus Env and HOLDS this
+# recipe by name on any drift — the alternative was the parity check redding the gate on
+# the press's own MR, pausing every deploy for a one-recipe cause. The label gains the
+# version on the first move (`34.0.3-fpm-…`).
 { pkgs }:
 let
+  # The walker's contract lines (the header): a NAME tag, an env route, the drift hold.
+  trackedTag = "34-fpm";
+  versionFrom = "env:NEXTCLOUD_VERSION";
+  baseConfig = "restated";
+
   base = pkgs.dockerTools.pullImage {
     imageName = "nextcloud";
     imageDigest = "sha256:decd2851a30d8b94df6ee70e605a296080312674dde2337512cd02779a9e9902";

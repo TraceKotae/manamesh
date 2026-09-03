@@ -531,10 +531,11 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   - **A lane flip is an update-machinery claim, and the claim must be checked against the
     press, not assumed.** "Lane 2 = frozen" was the state of the day (`prefetch_pins()` resolved
     the gitlab pair only until 2026-09-03), not the lane's structure; [[press-recipe-versions]]
-    makes a recipe track its vendor tag directly (part 1 live 2026-09-03 for the floating-tag
-    class; matrix's exact-tag recipes are part 2). The matrix recipes are its named customers
-    (tracked tag `latest`, version read from the OCI label — the extension its scope note
-    now carries).
+    makes a recipe track its vendor directly (parts 1 and 2 live 2026-09-03). The matrix
+    recipes follow their VERSION TAGS (shape `v*.*.*` / `*.*.*`): `latest` was measured and
+    rejected on this pod's own registries — dock.mau.dev's is a moving commit build with no
+    labels, ghcr's synapse `latest` a second build of the release with a different digest —
+    superseding the `latest` + OCI-label note recorded here on 2026-09-01.
   - **A `:latest`-frozen digest resolves through the image's own OCI label** —
     `org.opencontainers.image.version` on the running image named 0.5.0 where the
     reference named nothing (the kokoro precedent, now proven on a second registry); the

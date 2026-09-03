@@ -158,11 +158,12 @@ pairing cannot skew. The one deliberate **copy** is `ci/forge-gate.yml`'s kestra
 job's own first step both hold it to the recipe. A bump therefore moves **two files** — `image.nix`
 and the gate job line — in one MR.
 
-**What the shape does not change:** kestra stays **attended** (ADR-0065's standing policy — Kestra
-migrations are forward-only and run automatically on a version bump, which is exactly why the landing
-is watched), and nothing proposes versions yet: both recipes are named [[press-recipe-versions]]
-customers (engine exact-tag; exec floating-tag `stable`) and stay deliberate manual MRs until that
-lands.
+**What the press does with it** ([[press-recipe-versions]] parts 1 and 2, 2026-09-03): both recipes
+move on every run — the sandbox by quay's `latest`, the engine by its version tags with the gate job's
+copy moved in the same commit (`lockstep`) — majors included (Daniel, 2026-09-03; ADR-0065's kestra
+clause amended). The landing is still WATCHED, now as machinery: point 6 waits for a green
+`services_exec-heartbeat` stamped after the pods came up before the receipt may say green
+(`landingBar`), because Kestra migrations are forward-only and run automatically on a version bump.
 
 ## No backup — state is disposable (ADR-0041)
 

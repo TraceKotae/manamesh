@@ -147,9 +147,9 @@ Debug snippets:
 
 The pod is the shape; the three service images are store-loaded `pullImage` recipes —
 `synapse-image.nix`, `whatsapp-image.nix`, `lk-jwt-image.nix` in this folder (the other
-members ride the shared estate recipes). Each recipe header carries its exact bump
-command; bumps are deliberate MRs against readable versions until
-[[press-recipe-versions]] lands (the three recipes are its named customers). The lane
+members ride the shared estate recipes). Each recipe header carries its exact hand-bump
+command, and the press moves all three on every run by their version tags
+([[press-recipe-versions]] part 2, 2026-09-03 — `update-guide.md` §Vendor recipes). The lane
 decision and its evidence: `docs/tasks/service-shape-migrate-matrix.md` and ADR-0080's
 matrix entry.
 

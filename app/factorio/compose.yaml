@@ -14,8 +14,8 @@
 # [[service-shape-migrate-factorio]]); the stable-channel-only rule (ADR-0045: `stable-*` tags,
 # never `latest`/bare `2.1.x` = the EXPERIMENTAL channel) and the bump procedure live in its
 # header. Multiplayer needs server == client and friends' Steam clients follow factorio.com's
-# stable branch, so a stable bump is a merge-promptly MR (the press does not refresh the recipe
-# yet — [[press-recipe-versions]]).
+# stable branch, so a stable bump lands promptly — the press re-resolves `stable` on every run
+# ([[press-recipe-versions]], 2026-09-03).
 #
 # RCON (tcp 27015) is bound in the pod netns but appears in NO mesh policy — only games-control
 # on the host reads it (docker-bridge IP) for player counts. The password renders from sops
@@ -51,7 +51,7 @@ services:
   # re-escalation, bounded pids/memory so a runaway can never starve GitLab/Nextcloud.
   app:
     # Store-loaded from ./image.nix (pullImage — ADR-0075/0080): the pin, the stable-channel
-    # rule and the bump procedure live THERE now; the press does not refresh it yet.
+    # rule and the bump procedure live THERE now; the press re-resolves `stable` on every run.
     image: ${FACTORIO_IMAGE:?store-loaded image (app/factorio/image.nix -> services.nix images)}
     container_name: factorio-app
     network_mode: "service:sidecar"      # ⭐ share the sidecar's netns

@@ -1,6 +1,6 @@
 # 65. Per-target update machinery: every manual lane earns automation or detection
 
-- Status: Accepted — but its Renovate/train mechanisms retired 2026-08-18 with [ADR-0073](0073-service-shapes-nix-native.md); the standing per-target policies (games never update a live server; kestra/gitlab attended) carry into the one-press design (amended 2026-08-13: kestra promotes; 2026-08-13 second: the netbird
+- Status: Accepted — but its Renovate/train mechanisms retired 2026-08-18 with [ADR-0073](0073-service-shapes-nix-native.md); the standing per-target policies (games never update a live server; kestra/gitlab attended) carry into the one-press design (amended 2026-08-13: kestra promotes; 2026-09-03: kestra majors auto-land and its landing bar is press machinery; 2026-08-13 second: the netbird
   fleet; 2026-08-15 third: msa2's gitlab pair; 2026-08-16 fourth: flake.lock — see the
   amendments at the end)
 - Date: 2026-08-02
@@ -396,3 +396,26 @@ four cases to seven to cover the label. That is a build-time proof, not a standi
 future regression in `train_ridable`, `train_class` or the rank expression would still ship
 green. Making it standing is a candidate for the conveyor's own machinery, not for this
 lane.
+
+## Amendment (2026-09-03): kestra majors auto-land, and the landing bar becomes press machinery
+
+Decider: Daniel, at [[estate-nix-native]] session 32's alignment — *"autoupdate everything but
+minecraft"* — closing the last per-target carve-out the 2026-08-13 amendment left: "majors
+match no label rule and stay human" no longer holds for kestra. What ships
+([[press-recipe-versions]] part 2; `update-guide.md` §Vendor recipes):
+
+- **The pick**: `app/kestra/image.nix` declares the tag shape `v*.*.*`; the press takes the
+  highest release tag, majors included (Kestra 2.0 stood at rc14 when this was written — its
+  GA lands on the first press after it ships). Pre-releases never match the shape.
+- **The admission**: `lockstep = "ci/forge-gate.yml"` — the walker moves the gate job's copy in
+  the same commit or holds kestra by name; the declared-pin lint stays the tooth. The gate's
+  flow validation runs against the NEW engine before merge (`kestra-validate` lists the recipe
+  in its `changes`), so a flow the new major rejects reds the press MR, never the estate.
+- **The landing bar, now machinery**: `landingBar = "services_exec-heartbeat"` — after msa2's
+  reboot and the pods' return, the press waits for a GREEN heartbeat result stamped after the
+  pods came up (one result per push, every 10 min; the bound is the row's own 25 m interval)
+  before 6-done, and reds `6-bar` naming the work otherwise. The retired train's FUNC_PROBE
+  coupling asked the same question; this is its one-press form.
+- Kopia's backups precede the switch as on every press; kestra holds no kopia source by
+  decision (ADR-0041 — flows are in git, the DB is history), so the net for a bad major stays
+  redeploy + re-push.

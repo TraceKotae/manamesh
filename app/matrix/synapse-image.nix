@@ -21,10 +21,9 @@
 # v1.159.0 (2026-08-18, update-guide.md §3) — the bump is a follow-up against a
 # readable number, never a cutover rider.
 #
-# ⚠ What this does NOT buy, so nobody reads it as covered: the press does not refresh
-# it. `prefetch_pins()` resolves the gitlab pair and nothing else; bumping synapse
-# stays a deliberate manual MR until [[press-recipe-versions]] lands (this recipe is
-# one of its named customers — tracked tag `latest`, version read from the OCI label).
+# MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03) — the version-tag
+# class, the `let` below. ghcr's `latest` was measured and is NOT tracked: it is a second
+# build of the release, created 20 minutes after the `vX.Y.Z` tag with a different digest.
 #
 # TO BUMP: pick the new tag/digest, then run the prefetch WITH the final name and tag
 # below — they are not cosmetic: they land in the tarball's manifest RepoTags and
@@ -34,6 +33,17 @@
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
 #     --final-image-name synapse --final-image-tag v<X.Y.Z>-<first 12 hex of digest>
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 2, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment): `trackedTag` is a SHAPE, not a tag — the walker lists the registry's tags,
+  # keeps the FULL matches (one `*` per numeric run; a pre-release, a variant or a platform
+  # suffix never matches), takes the highest and HEADs it for the digest; the version IS the
+  # tag (`versionFrom = "tag"`) and the label keeps its `v`. Zero matches holds this recipe
+  # by name; a newer-looking tag outside the shape is warned in the receipt. The full
+  # contract: update-guide.md §Vendor recipes.
+  trackedTag = "v*.*.*";
+  versionFrom = "tag";
+in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/element-hq/synapse";
   imageDigest = "sha256:5f868df1f5772907c6dbe973a9b69ab530a5d6bb317c011a3788f7ad78eb1292";

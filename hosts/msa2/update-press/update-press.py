@@ -1032,6 +1032,26 @@ class Registry:
         _, body = self._open("blobs/" + cfg)
         return json.loads(body)
 
+    def tags(self, max_pages: int = 20) -> list:
+        """Every tag the registry lists — ALL pages (the Link header's rel="next"; Docker
+        Hub cuts at 1000 and sorts lexically, so the newest release sits on a later page —
+        measured 2026-09-03 on kestra/kestra: 1081 tags, two pages), or raise: a truncated
+        list would make the highest version tag look absent."""
+        out, query, pages = [], "?n=1000", 0
+        while True:
+            headers, body = self._open("tags/list" + query)
+            pages += 1
+            out += json.loads(body).get("tags") or []
+            link = {k.lower(): v for k, v in headers.items()}.get("link", "")
+            m = re.search(r'<([^>]+)>\s*;\s*rel="next"', link)
+            if not m:
+                return out
+            if pages >= max_pages:
+                raise ValueError("%s lists more than %d pages of tags — not walking further"
+                                 % (self.repo, max_pages))
+            nxt = m.group(1)
+            query = nxt[nxt.index("tags/list") + len("tags/list"):] if "tags/list" in nxt else nxt
+
 
 def image_version(config: dict, route: tuple) -> str:
     """The version string the image's own metadata carries, by the recipe's route —
@@ -1056,21 +1076,69 @@ def image_version(config: dict, route: tuple) -> str:
     return m.group(1)
 
 
+def config_drift(old: dict, new: dict) -> list:
+    """The keys of the image config (everything but Env) whose value changed between two
+    config blobs — the pre-check for a recipe that RESTATES its base's config (nextcloud,
+    ADR-0075 §Config overlay, gate tooth `checks.nextcloud-image-config-parity`): a drift
+    here would red the gate on the press's OWN MR and pause every deploy for a one-recipe
+    cause, so the recipe holds by name instead and the press proceeds. Pure."""
+    o = {k: v for k, v in (old.get("config") or {}).items() if k != "Env"}
+    n = {k: v for k, v in (new.get("config") or {}).items() if k != "Env"}
+    return sorted(k for k in set(o) | set(n) if o.get(k) != n.get(k))
+
+
+CALL_RE = re.compile(r'^[^#\n]*dockerTools\.pullImage\s*\{', re.M)
+
+
+def split_recipes(text: str) -> list:
+    """A recipe file holds ONE OR MORE pullImage calls (the ytqueue pair file holds two —
+    Daniel's call, 2026-09-01: the major-match invariant is the file's reason). Cut the text
+    at every call: parts[0] is everything before the first call, parts[k] runs from call k to
+    the next. Recipe k's PIN lines are in parts[k]; its CONTRACT lines (the `let` above the
+    call) are in parts[k-1]. The two line families share no field name, so each part parses
+    its own. A call named in a comment never cuts (every header names the mold). Pure."""
+    cuts = [m.start() for m in CALL_RE.finditer(text)]
+    if not cuts:
+        raise ValueError("no dockerTools.pullImage call")
+    return [text[:cuts[0]]] + [text[a:b] for a, b in zip(cuts, cuts[1:] + [len(text)])]
+
+
+TRACK_FIELDS = ("trackedTag", "versionFrom", "lockstep", "landingBar", "baseConfig")
+
+
 def parse_tracking(text: str):
-    """The walker's two contract lines, or None when the recipe declares no tracked tag
-    (the opt-out). Both exactly once; `versionFrom` is `env:<NAME>` or `label:<key>`."""
-    tt = re.findall(r'^\s*trackedTag\s*=\s*"([^"]+)"\s*;', text, re.M)
-    if not tt:
+    """The walker's contract lines, or None when the recipe declares no tracked tag (the
+    opt-out — minecraft). `trackedTag` is a NAME (`alpine`, `18-alpine`, `stable` — the
+    floating class, part 1) or a SHAPE with one `*` per numeric run (`v*.*.*`, `*.*.*` — the
+    version-tag class, part 2). `versionFrom` is `env:<NAME>` / `label:<key>` for a name and
+    exactly `tag` for a shape. Optional, exactly once when present: `lockstep = "<path>"`
+    (a file carrying one literal `image:label@digest` copy, moved in the same commit or the
+    recipe holds), `landingBar = "<gatus key>"` (a row that must produce a fresh green after
+    the landing — ADR-0065's landing bar), `baseConfig = "restated"` (hold on any non-Env
+    drift of the base's config)."""
+    f = {}
+    for field in TRACK_FIELDS:
+        m = re.findall(r'^\s*%s\s*=\s*"([^"]+)"\s*;' % field, text, re.M)
+        if len(m) > 1:
+            raise ValueError("recipe %s: %d matches (want at most 1)" % (field, len(m)))
+        f[field] = m[0] if m else None
+    if f["trackedTag"] is None:
         return None
-    if len(tt) != 1:
-        raise ValueError("recipe trackedTag: %d matches (want exactly 1)" % len(tt))
-    vf = re.findall(r'^\s*versionFrom\s*=\s*"([^"]+)"\s*;', text, re.M)
-    if len(vf) != 1:
-        raise ValueError("recipe versionFrom: %d matches (want exactly 1)" % len(vf))
-    kind, _, key = vf[0].partition(":")
-    if kind not in ("env", "label") or not key:
-        raise ValueError("recipe versionFrom %r: want env:<NAME> or label:<key>" % vf[0])
-    return {"tag": tt[0], "route": (kind, key)}
+    if f["versionFrom"] is None:
+        raise ValueError("recipe trackedTag without versionFrom")
+    shape = "*" in f["trackedTag"]
+    kind, _, key = f["versionFrom"].partition(":")
+    if shape and f["versionFrom"] != "tag":
+        raise ValueError('recipe trackedTag %r is a shape — versionFrom must be "tag"'
+                         % f["trackedTag"])
+    if not shape and (kind not in ("env", "label") or not key):
+        raise ValueError("recipe versionFrom %r: want env:<NAME> or label:<key>"
+                         % f["versionFrom"])
+    if f["baseConfig"] not in (None, "restated"):
+        raise ValueError('recipe baseConfig %r: want "restated"' % f["baseConfig"])
+    return {"tag": f["trackedTag"], "route": ("tag", "") if shape else (kind, key),
+            "lockstep": f["lockstep"], "bar": f["landingBar"],
+            "base_config": f["baseConfig"]}
 
 
 def _recipe_attr(text: str, field: str, default: str = None) -> str:
@@ -1092,25 +1160,77 @@ def recipe_label(tag: str) -> str:
 
 
 def next_label(current: str, version: str) -> str:
-    """The new label keeps the old label's suffix, so the shape a recipe chose survives
-    every move without a table: `1.31.3-alpine` + 1.31.5 → `1.31.5-alpine`;
-    `2.0.77-stable` → `2.0.78-stable`; `14.365.0` → `14.367.0`. Pure."""
-    m = re.match(r"v?\d+(?:\.\d+)*", current)
+    """The new label keeps the old label's PREFIX and SUFFIX, so the shape a recipe chose
+    survives every move without a table: `1.31.3-alpine` + 1.31.5 → `1.31.5-alpine`;
+    `2.0.77-stable` → `2.0.78-stable`; `v1.3.33` + 1.3.37 → `v1.3.37` (the `v` is the
+    label's, not the vendor's — lk-jwt's tags carry none, its label does). Pure."""
+    m = re.match(r"(v?)\d+(?:\.\d+)*", current)
     if not m:
         raise ValueError("label %r does not start with a version" % current)
-    return version + current[m.end():]
+    return m.group(1) + version + current[m.end():]
 
 
 def successor_tag(tracked: str):
-    """A major-bounded tag's successor to probe: `18-alpine` → `19-alpine`, `18` → `19`;
-    a floating name (`alpine`, `latest`, `stable`, `release`) has none. Pure."""
+    """A major-bounded tag's successor to probe: `18-alpine` → `19-alpine`, `18` → `19`,
+    `34-fpm` → `35-fpm`; a floating name (`alpine`, `latest`, `stable`, `release`) has
+    none. Pure."""
     m = re.fullmatch(r"(\d+)(-.*)?", tracked)
     return "%d%s" % (int(m.group(1)) + 1, m.group(2) or "") if m else None
 
 
+def shape_re(shape: str):
+    """`v*.*.*` → a regex with one group per numeric run, matched IN FULL. Pure."""
+    if "*" not in shape:
+        raise ValueError("tag shape %r has no *" % shape)
+    return re.compile("".join(r"(\d+)" if c == "*" else re.escape(c) for c in shape))
+
+
+PRERELEASE_RE = re.compile(
+    r"(?<![a-z])(rc|alpha|beta|dev|nightly|snapshot|pre|canary|edge|test)", re.I)
+LOOSE_VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
+
+
+def _loose_tuple(tag: str):
+    m = LOOSE_VERSION_RE.search(tag)
+    return tuple(int(x) for x in m.group().split(".")) if m else None
+
+
+def pick_version_tag(tags: list, shape: str) -> tuple:
+    """The version-tag class's pick: among the tags matching the recipe's shape IN FULL,
+    the highest by numeric tuple — nothing else is read into a tag (a pre-release
+    `v2.0.0-rc14`, a variant `-no-plugins`, a platform `-amd64` all fail the full match by
+    construction; the same list always gives the same answer, page order is irrelevant).
+    Returns (tag, version, outside): `outside` names up to three tags that do NOT match
+    the shape yet carry a NEWER number of the SAME arity (pre-release words excluded) — the
+    receipt's warning for a vendor that changed its tag scheme (a `v` dropped, a suffix
+    added), which would otherwise read "current" forever. A different arity is a different
+    scheme living beside ours, not a newer version: mautrix publishes `v26.08` as an alias of
+    `v0.2608.0` (same digest, measured 2026-09-03) and it must not nag every receipt. Zero
+    matches raises: a scheme change is a hold, never a wrong pick. Pure."""
+    rx = shape_re(shape)
+    hits = [(tuple(int(g) for g in m.groups()), tg) for tg in tags for m in [rx.fullmatch(tg)] if m]
+    if not hits:
+        raise ValueError("no tag matches shape %s (%d tags listed)" % (shape, len(tags)))
+    best, tag = max(hits)
+    outside = [tg for tg in tags if not rx.fullmatch(tg) and not PRERELEASE_RE.search(tg)
+               and len(_loose_tuple(tg) or ()) == len(best) and _loose_tuple(tg) > best]
+    outside = sorted(set(outside), key=_loose_tuple, reverse=True)[:3]
+    return (tag, ".".join(str(x) for x in best), outside)
+
+
+def lockstep_rewrite(text: str, old_ref: str, new_ref: str) -> str:
+    """The one literal copy a lockstep file carries (`image:label@digest`, e.g. the gate
+    job's kestra image) moved to the new pin — exactly one occurrence, or the recipe holds:
+    a copy the lint reds on drift is moved in the same commit or not at all. Pure."""
+    n = text.count(old_ref)
+    if n != 1:
+        raise ValueError("lockstep copy %s found %d times (want exactly 1)" % (old_ref, n))
+    return text.replace(old_ref, new_ref)
+
+
 def find_recipes(root: str) -> list:
-    """Every pullImage recipe under app/ and modules/ (relative paths, sorted) — the same
-    grep the goal's Briefing counts with (`imageDigest = `)."""
+    """Every pullImage recipe FILE under app/ and modules/ (relative paths, sorted) — the
+    same grep the goal's Briefing counts with (`imageDigest = `); a file may hold several."""
     out = []
     for d in RECIPE_DIRS:
         for dirpath, _, files in os.walk(os.path.join(root, d)):
@@ -1127,54 +1247,115 @@ def find_recipes(root: str) -> list:
     return sorted(out)
 
 
+def _write_text(full_path: str, text: str):
+    """temp + rename — a failed write must never leave a truncated file."""
+    tmp = full_path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, full_path)
+
+
+def _write_block(full_path: str, k: int, tag: str, digest: str, hash_: str):
+    """Rewrite recipe k's three pin lines inside a one-or-many recipe file, re-read so an
+    earlier block's write in the same walk is never clobbered."""
+    parts = split_recipes(open(full_path).read())
+    parts[k] = rewrite_recipe(parts[k], tag, digest, hash_)
+    _write_text(full_path, "".join(parts))
+
+
 def resolve_recipes(dry: bool = False) -> list:
-    """The walk. Returns the paths it rewrote; every recipe's exit is recorded in
-    _state['recipes'][path] as moved | current | held | dry (the which-exit rule), and a
-    bounded tag's successor rides beside it."""
-    out = {}
+    """The walk. Returns the paths it rewrote (a lockstep file beside its recipe); every
+    recipe's exit is recorded in _state['recipes'][key] as moved | current | held | dry (the
+    which-exit rule) — key = the path, or `path#name` in a file that holds several recipes
+    (the ytqueue pair) — with a bounded tag's successor, a shape's newer-looking outsiders,
+    its lockstep file and its landing bar beside it."""
+    out, wrote = {}, []
     for path in find_recipes(WORK_DIR):
-        name = os.path.basename(path)
+        full = os.path.join(WORK_DIR, path)
         try:
-            text = open(os.path.join(WORK_DIR, path)).read()
-            track = parse_tracking(text)
-            if track is None:
-                continue  # opt-out by construction
-            rec = parse_recipe(text)
-            name = _recipe_attr(text, "finalImageName")
-            arch = _recipe_attr(text, "arch", "amd64")
-            cur_label = recipe_label(rec["finalImageTag"])
-            reg = Registry(rec["imageName"])
-            digest = reg.tag_digest(track["tag"])
-            row = {"name": name, "tracked": "%s:%s" % (rec["imageName"], track["tag"]),
-                   "current": cur_label}
-            succ = successor_tag(track["tag"])
-            if succ:
-                seen = reg.tag_exists(succ)
-                if seen is True:
-                    row["successor"] = ("%s:%s exists — this tag stays inside its major; "
-                                        "the major hop is a hand job" % (rec["imageName"], succ))
-                elif seen is not False:
-                    row["successor"] = "successor probe %s failed: %s" % (succ, seen)
-            if digest == rec["imageDigest"]:
-                out[path] = {**row, "outcome": "current"}
-                continue
-            version = image_version(reg.config(digest, arch), track["route"])
-            label = next_label(cur_label, version)
-            pin = _pin_tag(label, digest)
-            row.update({"target": label, "digest": digest})
-            if dry:
-                out[path] = {**row, "outcome": "dry"}
-                continue
-            write_state("2-resolve", "recipes: %s %s → %s — prefetching…"
-                        % (name, cur_label, label))
-            h = prefetch_image(rec["imageName"], digest, arch, name, pin)
-            _write_recipe(os.path.join(WORK_DIR, path), pin, digest, h)
-            out[path] = {**row, "outcome": "moved"}
-        except Exception as e:  # noqa: BLE001 — every unreadable input holds THIS recipe by name
-            out[path] = {"name": name, "outcome": "held", "reason": str(e)[:300]}
-            write_state("2-resolve", "recipes: %s HELD — %s" % (name, str(e)[:200]))
+            parts = split_recipes(open(full).read())
+        except Exception as e:  # noqa: BLE001 — an unparsable FILE holds by its name
+            out[path] = {"name": os.path.basename(path), "file": path, "outcome": "held",
+                         "reason": str(e)[:300]}
+            write_state("2-resolve", "recipes: %s HELD — %s" % (path, str(e)[:200]))
+            continue
+        many = len(parts) > 2
+        for k in range(1, len(parts)):
+            name, key = os.path.basename(path), path
+            try:
+                track = parse_tracking(parts[k - 1])
+                if track is None:
+                    continue  # opt-out by construction
+                rec = parse_recipe(parts[k])
+                name = _recipe_attr(parts[k], "finalImageName")
+                key = "%s#%s" % (path, name) if many else path
+                arch = _recipe_attr(parts[k], "arch", "amd64")
+                image, cur_digest = rec["imageName"], rec["imageDigest"]
+                cur_label = recipe_label(rec["finalImageTag"])
+                reg = Registry(image)
+                row = {"name": name, "current": cur_label, "file": path}
+                if track["bar"]:
+                    row["bar"] = track["bar"]
+                if track["route"][0] == "tag":
+                    tag, version, outside = pick_version_tag(reg.tags(), track["tag"])
+                    if outside:
+                        row["outside"] = ("newer-looking tag(s) outside shape %s: %s"
+                                          % (track["tag"], ", ".join(outside)))
+                else:
+                    tag, version = track["tag"], None
+                    succ = successor_tag(tag)
+                    if succ:
+                        seen = reg.tag_exists(succ)
+                        if seen is True:
+                            row["successor"] = ("%s:%s exists — this tag stays inside its "
+                                                "major; the major hop is a hand job"
+                                                % (image, succ))
+                        elif seen is not False:
+                            row["successor"] = "successor probe %s failed: %s" % (succ, seen)
+                row["tracked"] = "%s:%s" % (image, tag)
+                digest = reg.tag_digest(tag)
+                if digest == cur_digest:
+                    out[key] = {**row, "outcome": "current"}
+                    continue
+                cfg = None
+                if version is None:
+                    cfg = reg.config(digest, arch)
+                    version = image_version(cfg, track["route"])
+                if track["base_config"]:
+                    drift = config_drift(reg.config(cur_digest, arch),
+                                         cfg or reg.config(digest, arch))
+                    if drift:
+                        raise ValueError("base config drifted (%s) — restate the config in "
+                                         "%s; the parity check is the tooth"
+                                         % (", ".join(drift), path))
+                label = next_label(cur_label, version)
+                pin = _pin_tag(label, digest)
+                row.update({"target": label, "digest": digest})
+                ls_text = ls_full = None
+                if track["lockstep"]:
+                    ls_full = os.path.join(WORK_DIR, track["lockstep"])
+                    ls_text = lockstep_rewrite(open(ls_full).read(),
+                                               "%s:%s@%s" % (image, cur_label, cur_digest),
+                                               "%s:%s@%s" % (image, label, digest))
+                    row["lockstep"] = track["lockstep"]
+                if dry:
+                    out[key] = {**row, "outcome": "dry"}
+                    continue
+                write_state("2-resolve", "recipes: %s %s → %s — prefetching…"
+                            % (name, cur_label, label))
+                h = prefetch_image(image, digest, arch, name, pin)
+                _write_block(full, k, pin, digest, h)
+                if ls_text is not None:
+                    _write_text(ls_full, ls_text)
+                    wrote.append(track["lockstep"])
+                wrote.append(path)
+                out[key] = {**row, "outcome": "moved"}
+            except Exception as e:  # noqa: BLE001 — every unreadable input holds THIS recipe by name
+                out[key] = {"name": name, "file": path, "outcome": "held",
+                            "reason": str(e)[:300]}
+                write_state("2-resolve", "recipes: %s HELD — %s" % (name, str(e)[:200]))
     _state["recipes"] = out
-    return [p for p, r in out.items() if r["outcome"] == "moved"]
+    return sorted(set(wrote))
 
 
 def host_netbird_version() -> str:
@@ -1263,25 +1444,47 @@ def recipes_summary() -> str:
             parts.append("sidecar current (%s)" % nb.get("current", "?"))
         else:
             parts.append("sidecar HELD (%s)" % nb.get("reason", "?"))
-    for _, r in sorted((rs or {}).items()):
-        o = r.get("outcome")
-        if o in ("moved", "dry"):
-            # A rebuild under the same version (the glibc postgres, 2026-08-26) is a digest
-            # refresh: say so rather than printing `18.6 → 18.6`.
-            if r.get("current") == r.get("target"):
-                s = "%s %s digest refresh%s" % (r["name"], r.get("current"),
-                                                 " (dry)" if o == "dry" else "")
-            else:
-                s = "%s %s → %s%s" % (r["name"], r.get("current"), r.get("target"),
-                                       " (dry)" if o == "dry" else "")
-        elif o == "current":
-            s = "%s current (%s)" % (r["name"], r.get("current"))
+    groups = {}  # file → its recipes' lines: a file holding two recipes IS the pair
+    for key, r in sorted((rs or {}).items()):
+        groups.setdefault(r.get("file") or key, []).append(_recipe_line(r))
+    for f, lines in groups.items():
+        if len(lines) > 1:
+            parts.append("pair(%s): %s" % (os.path.basename(os.path.dirname(f)),
+                                           ", ".join(lines)))
         else:
-            s = "%s HELD (%s)" % (r["name"], r.get("reason", "?"))
-        if r.get("successor"):
-            s += " ⚠ " + r["successor"]
-        parts.append(s)
+            parts.append(lines[0])
     return "recipes: " + ("; ".join(parts) if parts else "none declare a tracked tag")
+
+
+def _recipe_line(r: dict) -> str:
+    """One recipe's clause: its exit, its lockstep file, its landing bar's state, and any
+    warning (a bounded tag's successor, a shape's newer-looking outsiders). Pure."""
+    o = r.get("outcome")
+    if o in ("moved", "dry"):
+        # A rebuild under the same version (the glibc postgres, 2026-08-26) is a digest
+        # refresh: say so rather than printing `18.6 → 18.6`.
+        if r.get("current") == r.get("target"):
+            s = "%s %s digest refresh%s" % (r["name"], r.get("current"),
+                                             " (dry)" if o == "dry" else "")
+        else:
+            s = "%s %s → %s%s" % (r["name"], r.get("current"), r.get("target"),
+                                   " (dry)" if o == "dry" else "")
+        notes = []
+        if r.get("lockstep"):
+            notes.append("+%s" % r["lockstep"])
+        if r.get("bar"):
+            notes.append("bar %s %s" % (r["bar"], "met %s" % r["bar_met"]
+                                        if r.get("bar_met") else "pending"))
+        if notes:
+            s += " (%s)" % ", ".join(notes)
+    elif o == "current":
+        s = "%s current (%s)" % (r["name"], r.get("current"))
+    else:
+        s = "%s HELD (%s)" % (r["name"], r.get("reason", "?"))
+    for w in ("successor", "outside"):
+        if r.get(w):
+            s += " ⚠ " + r[w]
+    return s
 
 
 def recipes_title_suffix() -> str:
@@ -2218,6 +2421,70 @@ def resume_action(st, boot_id: str = "") -> str:
     return "died"
 
 
+# --- point 6's landing bar ([[press-recipe-versions]] part 2; ADR-0065's kestra clause) ------
+# A moved recipe may declare `landingBar = "<gatus key>"`: a row that must produce a FRESH
+# green after the landing before the receipt may say green — for kestra the exec-heartbeat,
+# so a restarted engine re-proves script tasks, not process-up (the 1.3.28 class: /ping green,
+# every script task dead). The row records one result per push, every 10 min (measured
+# 2026-09-03), and a result stamped BEFORE the pods came up is the previous state whatever its
+# colour (the recovery watcher's rule). The bound is the row's own heartbeat interval: past it
+# Gatus inserts the red itself and 6-gatus would catch it, but with the wrong story.
+LANDING_BAR_MAX_S = int(os.environ.get("LANDING_BAR_MAX_S", str(25 * 60)))
+BAR_POLL_S = 30
+
+
+def landing_bars(recipes) -> list:
+    """(key, name, gatus key) for every MOVED recipe that declared a landing bar. Pure."""
+    return [(k, r.get("name", "?"), r["bar"]) for k, r in sorted((recipes or {}).items())
+            if r.get("outcome") == "moved" and r.get("bar")]
+
+
+def bar_result(results: list, since: float):
+    """The timestamp of the newest GREEN result stamped after `since`, or None. Pure."""
+    best = None
+    for r in results or []:
+        ts = _parse_ts(r.get("timestamp"))
+        if ts is not None and ts > since and r.get("success"):
+            if best is None or ts > _parse_ts(best):
+                best = r.get("timestamp")
+    return best
+
+
+def gatus_results(key: str) -> list:
+    with urllib.request.urlopen(urllib.request.Request(
+            "%s/endpoints/%s/statuses?page=1&pageSize=10" % (GATUS_API, key)),
+            timeout=20) as r:
+        return (json.loads(r.read().decode()) or {}).get("results") or []
+
+
+def wait_landing_bars(bars: list, since: float, max_s: int = None):
+    """Hold point 6 until every bar has produced a fresh green — each row records
+    `bar_met` for the receipt — or return the reason for the first bar still unmet at the
+    bound. An unreadable Gatus is retried to the bound and named in the reason."""
+    max_s = LANDING_BAR_MAX_S if max_s is None else max_s
+    deadline = time.monotonic() + max_s
+    pending, last_err = list(bars), ""
+    while True:
+        for key, name, gk in list(pending):
+            try:
+                met = bar_result(gatus_results(gk), since)
+            except Exception as e:  # noqa: BLE001 — retried to the bound, the miss named
+                met, last_err = None, "%s: %s" % (type(e).__name__, e)
+            if met:
+                _state["recipes"][key]["bar_met"] = met
+                pending.remove((key, name, gk))
+                write_state("6-bar", "%s: %s green at %s" % (name, gk, met))
+        if not pending:
+            return None
+        if time.monotonic() >= deadline:
+            _, name, gk = pending[0]
+            return ("%s landed but %s produced no green result since the pods came up "
+                    "(%d min)%s — the work is not proven (the 1.3.28 class)"
+                    % (name, gk, max_s // 60,
+                       "; last read failed: " + last_err if last_err else ""))
+        time.sleep(BAR_POLL_S)
+
+
 def gatus_red_endpoints() -> list:
     with urllib.request.urlopen(urllib.request.Request(
             GATUS_API + "/endpoints/statuses?page=1&pageSize=100"), timeout=20) as r:
@@ -2340,6 +2607,14 @@ def resume():
         time.sleep(20)
     else:
         red("6-pods", "pods still starting after %d min" % (RESUME_PODS_MAX_S // 60))
+    bars = landing_bars(_state.get("recipes"))
+    if bars:
+        since = time.time()
+        write_state("6-bar", "pods up — waiting for a fresh green on %s"
+                    % ", ".join("%s (%s)" % (gk, n) for _, n, gk in bars))
+        problem = wait_landing_bars(bars, since)
+        if problem:
+            red("6-bar", problem)
     write_state("6-gatus", "pods up — waiting for Gatus to drain green")
     deadline = time.monotonic() + RESUME_GATUS_MAX_S
     reds = ["not-yet-queried"]
@@ -3159,7 +3434,8 @@ def _self_test():
                       '  finalImageTag = "1.31.3-alpine-4a73073bd557";\n'
                       '  os = "linux";\n  arch = "amd64";\n}\n')
     check("tracking: parsed", parse_tracking(tracked_recipe),
-          {"tag": "alpine", "route": ("env", "NGINX_VERSION")})
+          {"tag": "alpine", "route": ("env", "NGINX_VERSION"), "lockstep": None,
+           "bar": None, "base_config": None})
     check("tracking: opt-out is None", parse_tracking(seeded_recipe), None)
     try:
         parse_tracking(tracked_recipe.replace('"env:NGINX_VERSION"', '"file:/x"'))
@@ -3182,23 +3458,116 @@ def _self_test():
     # THAT recipe by name while its neighbours still resolve; an unreadable version holds;
     # a failed prefetch holds and leaves the file untouched; the opt-out is skipped.
     import shutil
+    # --- the walker (part 1 + part 2): pure pieces first ---------------------------------
+    check("shape_re: one group per numeric run, matched in full",
+          (bool(shape_re("v*.*.*").fullmatch("v1.3.37")),
+           bool(shape_re("v*.*.*").fullmatch("v1.3.37-no-plugins")),
+           bool(shape_re("*.*.*").fullmatch("1.3.2")),
+           bool(shape_re("v*.*.*").fullmatch("v1.161.0rc1"))),
+          (True, False, True, False))
+    kestra_tags = ["develop", "develop-slim", "v2.0.0-rc14", "v2.0.0-rc14-no-plugins",
+                   "latest", "latest-lts", "v1.3", "v1.3.37", "v1.3.37-no-plugins",
+                   "v1.3.37-slim", "v1.3.19", "v1.3.33"]
+    check("pick: the highest full match — pre-releases, minors and variants fall out",
+          pick_version_tag(kestra_tags, "v*.*.*"), ("v1.3.37", "1.3.37", []))
+    check("pick: bgutil's shape without the v; sha and channel tags ignored",
+          pick_version_tag(["sha-7511309-node", "1.3.2-node", "1.3.2", "node", "latest",
+                            "master-node", "1.3.1", "1.3.0-deno"], "*.*.*"),
+          ("1.3.2", "1.3.2", []))
+    check("pick: calver sorts numerically; commit-hash tags never match",
+          pick_version_tag(["39bc900ac930a060041bb819ecda0ffd8e502189-arm64", "v0.2607.0",
+                            "v0.2608.0", "latest"], "v*.*.*"),
+          ("v0.2608.0", "0.2608.0", []))
+    check("pick: a newer-looking tag OUTSIDE the shape is warned, not picked (the scheme "
+          "change that would otherwise read current forever); a different arity is a "
+          "different scheme (mautrix's v26.08 alias), never a warning",
+          pick_version_tag(["v1.3.37", "1.4", "26.08", "1.4.0-beta", "v2.0.0-rc1",
+                            "1.3.38-node", "2.0.0"], "v*.*.*"),
+          ("v1.3.37", "1.3.37", ["2.0.0", "1.3.38-node"]))
+    try:
+        pick_version_tag(["latest", "sha-abc", "1.2"], "v*.*.*")
+        check("pick: zero matches raises (a hold, never a wrong pick)", "no raise", "raise")
+    except ValueError as e:
+        check("pick: zero matches raises (a hold, never a wrong pick)",
+              "no tag matches shape v*.*.*" in str(e), True)
+    check("next_label keeps the label's v and its suffix",
+          (next_label("v1.3.33", "1.3.37"), next_label("1.31.3-alpine", "1.31.5"),
+           next_label("34-fpm", "34.0.3"), next_label("v0.5.0", "0.6.0")),
+          ("v1.3.37", "1.31.5-alpine", "34.0.3-fpm", "v0.6.0"))
+    check("successor_tag: nextcloud's bounded name", successor_tag("34-fpm"), "35-fpm")
+    check("lockstep_rewrite: exactly one copy moves",
+          lockstep_rewrite("  name: kestra/kestra:v1.3.33@sha256:aa\n", "kestra/kestra:v1.3.33@sha256:aa",
+                           "kestra/kestra:v1.3.37@sha256:bb"),
+          "  name: kestra/kestra:v1.3.37@sha256:bb\n")
+    for txt, n in (("", 0), ("x kestra/kestra:v1@a\ny kestra/kestra:v1@a\n", 2)):
+        try:
+            lockstep_rewrite(txt, "kestra/kestra:v1@a", "z")
+            check("lockstep_rewrite: %d copies refuse" % n, "no raise", "raise")
+        except ValueError as e:
+            check("lockstep_rewrite: %d copies refuse" % n, "found %d times" % n in str(e), True)
+    check("config_drift: Env is the overlay's, everything else must agree",
+          config_drift({"config": {"Env": ["A=1"], "WorkingDir": "/w", "Cmd": ["a"]}},
+                       {"config": {"Env": ["A=2"], "WorkingDir": "/x", "Cmd": ["a"],
+                                   "StopSignal": "SIGQUIT"}}),
+          ["StopSignal", "WorkingDir"])
+    two = ("{ pkgs }:\n# prose naming pkgs.dockerTools.pullImage never cuts\n{\n"
+           "  a = let\n    trackedTag = \"v*.*.*\";\n    versionFrom = \"tag\";\n"
+           "  in pkgs.dockerTools.pullImage {\n    imageName = \"x/a\";\n  };\n"
+           "  b = pkgs.dockerTools.pullImage {\n    imageName = \"x/b\";\n  };\n}\n")
+    parts = split_recipes(two)
+    check("split_recipes: two calls → three parts, contract in the part before its call",
+          (len(parts), parse_tracking(parts[0])["tag"], parse_tracking(parts[1]),
+           _recipe_attr(parts[1], "imageName"), _recipe_attr(parts[2], "imageName")),
+          (3, "v*.*.*", None, "x/a", "x/b"))
+    try:
+        split_recipes("{ pkgs }: 1")
+        check("split_recipes: no call raises", "no raise", "raise")
+    except ValueError:
+        check("split_recipes: no call raises", "raise", "raise")
+    check("parse_tracking: a shape takes versionFrom tag and the optional lines",
+          parse_tracking('let\n  trackedTag = "v*.*.*";\n  versionFrom = "tag";\n'
+                         '  lockstep = "ci/forge-gate.yml";\n'
+                         '  landingBar = "services_exec-heartbeat";\n'
+                         '  baseConfig = "restated";\nin\n'),
+          {"tag": "v*.*.*", "route": ("tag", ""), "lockstep": "ci/forge-gate.yml",
+           "bar": "services_exec-heartbeat", "base_config": "restated"})
+    for bad, why in (('trackedTag = "v*.*.*";\nversionFrom = "env:X";', "shape"),
+                     ('trackedTag = "alpine";\nversionFrom = "tag";', "env:<NAME> or label"),
+                     ('trackedTag = "alpine";\nversionFrom = "env:X";\nbaseConfig = "no";', "restated"),
+                     ('trackedTag = "alpine";', "without versionFrom")):
+        try:
+            parse_tracking(bad)
+            check("parse_tracking refuses: %s" % why, "no raise", "raise")
+        except ValueError as e:
+            check("parse_tracking refuses: %s" % why, why in str(e), True)
+
     import tempfile
     ws = tempfile.mkdtemp(prefix="press-walk-")
     os.makedirs(os.path.join(ws, "modules"))
     os.makedirs(os.path.join(ws, "app", "x"))
+    os.makedirs(os.path.join(ws, "ci"))
     OLD, NEW = "sha256:" + "a" * 64, "sha256:" + "b" * 64
 
-    def seed(rel, image, tag, route, digest, final, label):
-        with open(os.path.join(ws, rel), "w") as f:
-            f.write('{ pkgs }:\nlet\n  trackedTag = "%s";\n  versionFrom = "%s";\nin\n'
-                    'pkgs.dockerTools.pullImage {\n  imageName = "%s";\n'
-                    '  imageDigest = "%s";\n  hash = "sha256-old=";\n'
-                    '  finalImageName = "%s";\n  finalImageTag = "%s-%s";\n'
-                    '  os = "linux";\n  arch = "amd64";\n}\n'
-                    % (tag, route, image, digest, final, label,
-                       digest.removeprefix("sha256:")[:12]))
+    def recipe_text(image, tag, route, digest, final, label, extra="", attr=None):
+        """One recipe: the contract in a `let` above the call (`extra` adds contract
+        lines), the argument set below — as an attribute of a pair file when `attr`."""
+        lead = 'let\n  trackedTag = "%s";\n  versionFrom = "%s";\n%sin\n' % (tag, route, extra)
+        call = ('pkgs.dockerTools.pullImage {\n  imageName = "%s";\n'
+                '  imageDigest = "%s";\n  hash = "sha256-old=";\n'
+                '  finalImageName = "%s";\n  finalImageTag = "%s-%s";\n'
+                '  os = "linux";\n  arch = "amd64";\n}'
+                % (image, digest, final, label, digest.removeprefix("sha256:")[:12]))
+        if attr:
+            return "  %s = %s%s;\n" % (attr, lead.replace("\n", "\n  "), call)
+        return "{ pkgs }:\n" + lead + call + "\n"
 
-    def seed_all():
+    def seed(rel, *a, **k):
+        with open(os.path.join(ws, rel), "w") as f:
+            f.write(recipe_text(*a, **k))
+
+    GATE_LINE = "    name: kestra/kestra:v1.3.33@%s\n" % OLD
+
+    def seed_all(gate=GATE_LINE):
         seed("modules/nginx-alpine-image.nix", "nginx", "alpine", "env:NGINX_VERSION",
              OLD, "nginx", "1.31.3-alpine")
         seed("modules/postgres-alpine-image.nix", "postgres", "18-alpine",
@@ -3209,6 +3578,23 @@ def _self_test():
              OLD, "mute", "1.0.0")
         seed("app/x/gone-image.nix", "gone", "vanished", "env:GONE_VERSION",
              OLD, "gone", "1.0.0")
+        # part 2: a version-tag customer with a lockstep file and a landing bar (kestra)
+        seed("app/x/kes-image.nix", "kestra/kestra", "v*.*.*", "tag", OLD, "kestra",
+             "v1.3.33", extra='  lockstep = "ci/forge-gate.yml";\n'
+                              '  landingBar = "services_exec-heartbeat";\n')
+        with open(os.path.join(ws, "ci/forge-gate.yml"), "w") as f:
+            f.write("kestra-validate:\n  image:\n" + gate + '    entrypoint: [""]\n')
+        # a bounded name tag whose recipe RESTATES the base's config (nextcloud)
+        seed("app/x/nc-image.nix", "nextcloud", "34-fpm", "env:NEXTCLOUD_VERSION", OLD,
+             "nextcloud-base", "34-fpm", extra='  baseConfig = "restated";\n')
+        # the pair: two recipes in ONE file (ytqueue), the second already current
+        with open(os.path.join(ws, "app/x/pair-image.nix"), "w") as f:
+            f.write("{ pkgs }:\n# one file for the pair — pkgs.dockerTools.pullImage twice\n{\n"
+                    + recipe_text("ghcr.io/x/ytp", "v*.*.*", "tag", OLD, "ytptube",
+                                  "v2.6.7", attr="ytptube")
+                    + recipe_text("x/bg", "*.*.*", "tag", NEW, "bgutil", "1.3.2",
+                                  attr="bgutil")
+                    + "}\n")
         with open(os.path.join(ws, "app/x/minecraft-image.nix"), "w") as f:
             f.write(seeded_recipe)  # no trackedTag: the opt-out
         with open(os.path.join(ws, SIDECAR_RECIPE), "w") as f:
@@ -3234,8 +3620,30 @@ def _self_test():
             return b""
 
     PLAT, CFG = "sha256:" + "e" * 64, "sha256:" + "f" * 64
+    PLAT_OLD, CFG_OLD = "sha256:" + "c" * 64, "sha256:" + "0" * 64
     NBD = "sha256:" + "9" * 64
     calls = {"auth": 0}
+    drift = {"on": False}
+    # tags/list per repo, in PAGES: a second page = a Link header on the first (Docker Hub
+    # sorts lexically and cuts at 1000, so the newest release sits on a later page).
+    TAGS = {"kestra/kestra": [["develop", "latest", "latest-lts", "v1.3", "v1.3.33",
+                               "v2.0.0-rc14"],
+                              ["1.4", "1.3.40-full", "v1.3.37", "v1.3.37-no-plugins"]],
+            "x/ytp": [["latest", "master", "sha-abc", "v2.6.7", "v2.7.2", "v2.7.2-amd64"]],
+            "x/bg": [["1.3.1", "1.3.2", "1.3.2-node", "latest", "master-node"]]}
+
+    def _tags_page(url):
+        for repo, pages in TAGS.items():
+            if "/v2/%s/tags/list" % repo in url:
+                m = re.search(r"last=(\d+)", url)
+                idx = int(m.group(1)) if m else 0
+                hdr = ({"Link": '</v2/%s/tags/list?last=%d&n=1000>; rel="next"' % (repo, idx + 1)}
+                       if idx + 1 < len(pages) else {})
+                return _Resp(json.dumps({"tags": pages[idx]}).encode(), hdr)
+        if "/v2/x/loop/tags/list" in url:
+            return _Resp(json.dumps({"tags": ["1.0.0"]}).encode(),
+                         {"Link": '</v2/x/loop/tags/list?last=z&n=1000>; rel="next"'})
+        raise _RegErr(404)
 
     def _registry_stub(req, *a, **k):
         url, m = req.full_url, req.get_method()
@@ -3248,23 +3656,36 @@ def _self_test():
                                 'service="reg",scope="repository:x:pull"'})
         if "/x/dark/" in url:
             raise _RegErr(500)
+        if "/tags/list" in url:
+            return _tags_page(url)
         if url.endswith("/manifests/19-alpine"):
             return _Resp(headers={"Docker-Content-Digest": "sha256:" + "1" * 64})
         if url.endswith("/manifests/18-alpine"):
             return _Resp(headers={"Docker-Content-Digest": NEW})
         if url.endswith("/manifests/0.77.1"):
             return _Resp(headers={"Docker-Content-Digest": NBD})
-        if url.endswith("/manifests/alpine") or url.endswith("/manifests/latest"):
+        if any(url.endswith("/manifests/" + x) for x in
+               ("alpine", "latest", "v1.3.37", "v2.7.2", "1.3.2", "34-fpm")):
             return _Resp(headers={"Docker-Content-Digest": NEW})
         if url.endswith("/manifests/" + NEW):
             return _Resp(json.dumps({"manifests": [
                 {"digest": "sha256:" + "d" * 64, "platform": {"os": "linux", "architecture": "arm64"}},
                 {"digest": PLAT, "platform": {"os": "linux", "architecture": "amd64"}}]}).encode())
+        if url.endswith("/manifests/" + OLD):
+            return _Resp(json.dumps({"manifests": [
+                {"digest": PLAT_OLD, "platform": {"os": "linux", "architecture": "amd64"}}]}).encode())
         if url.endswith("/manifests/" + PLAT):
             return _Resp(json.dumps({"config": {"digest": CFG}}).encode())
+        if url.endswith("/manifests/" + PLAT_OLD):
+            return _Resp(json.dumps({"config": {"digest": CFG_OLD}}).encode())
         if url.endswith("/blobs/" + CFG):
-            return _Resp(json.dumps({"config": {"Env": ["NGINX_VERSION=1.31.5"],
-                                                "Labels": {}}}).encode())
+            return _Resp(json.dumps({"config": {
+                "Env": ["NGINX_VERSION=1.31.5", "NEXTCLOUD_VERSION=34.0.3"],
+                "Labels": {}, "WorkingDir": "/var/www/html"}}).encode())
+        if url.endswith("/blobs/" + CFG_OLD):
+            return _Resp(json.dumps({"config": {
+                "Env": ["NEXTCLOUD_VERSION=34.0.2"], "Labels": {},
+                "WorkingDir": "/elsewhere" if drift["on"] else "/var/www/html"}}).encode())
         raise _RegErr(404)
 
     real_urlopen, real_prefetch, real_host_v = (urllib.request.urlopen, prefetch_image,
@@ -3277,17 +3698,30 @@ def _self_test():
     err = sys.stderr
     sys.stderr = io.StringIO()
     try:
+        check("registry.tags walks every page (the Link header)",
+              Registry("kestra/kestra").tags(),
+              ["develop", "latest", "latest-lts", "v1.3", "v1.3.33", "v2.0.0-rc14",
+               "1.4", "1.3.40-full", "v1.3.37", "v1.3.37-no-plugins"])
+        try:
+            Registry("x/loop").tags(max_pages=2)
+            check("registry.tags: an endless Link hits the page cap", "no raise", "raise")
+        except ValueError as e:
+            check("registry.tags: an endless Link hits the page cap",
+                  "more than 2 pages" in str(e), True)
+        calls["auth"] = 0
         # dry: the decisions, nothing written
         wrote = resolve_recipes(dry=True)
         rs = _state["recipes"]
         check("walk (dry): nothing written", wrote, [])
-        check("walk: the opt-out is skipped, five customers walked",
+        check("walk: the opt-out is skipped; nine customers walked, the pair as two keys",
               sorted(rs), ["app/x/dark-image.nix", "app/x/gone-image.nix",
-                           "app/x/mute-image.nix", "modules/nginx-alpine-image.nix",
+                           "app/x/kes-image.nix", "app/x/mute-image.nix",
+                           "app/x/nc-image.nix", "app/x/pair-image.nix#bgutil",
+                           "app/x/pair-image.nix#ytptube", "modules/nginx-alpine-image.nix",
                            "modules/postgres-alpine-image.nix"])
         check("walk: the token challenge is answered once per image (pull scope is per "
               "repository on the Hub), never repeated inside one image's reads",
-              calls["auth"], 5)
+              calls["auth"], 9)
         check("walk: a vanished tracked tag holds by name and says which tag",
               (rs["app/x/gone-image.nix"]["outcome"],
                "library/gone:vanished not found" in rs["app/x/gone-image.nix"]["reason"]),
@@ -3309,26 +3743,68 @@ def _self_test():
               (rs["app/x/mute-image.nix"]["outcome"],
                "MUTE_VERSION" in rs["app/x/mute-image.nix"]["reason"]),
               ("held", True))
-        # real: prefetch stubbed, the three pin lines rewritten
+        k = rs["app/x/kes-image.nix"]
+        check("walk (dry): the version-tag class picks the highest release tag across pages, "
+              "keeps the v, names its lockstep file and its bar, warns about the outsider",
+              (k["outcome"], k["tracked"], k["target"], k["digest"], k["lockstep"], k["bar"],
+               k["outside"]),
+              ("dry", "kestra/kestra:v1.3.37", "v1.3.37", NEW, "ci/forge-gate.yml",
+               "services_exec-heartbeat", "newer-looking tag(s) outside shape v*.*.*: 1.3.40-full"))
+        check("walk (dry): the pair — one recipe moves, the other is current, both keyed",
+              (rs["app/x/pair-image.nix#ytptube"]["outcome"],
+               rs["app/x/pair-image.nix#ytptube"]["target"],
+               rs["app/x/pair-image.nix#bgutil"]["outcome"],
+               rs["app/x/pair-image.nix#bgutil"]["tracked"]),
+              ("dry", "v2.7.2", "current", "x/bg:1.3.2"))
+        n = rs["app/x/nc-image.nix"]
+        check("walk (dry): a bounded name tag with a restated base config moves when the "
+              "config agrees, the label gaining the version",
+              (n["outcome"], n["target"], n.get("successor")), ("dry", "34.0.3-fpm", None))
+        check("walk: recipes summary names every surface, the pair as one clause",
+              recipes_summary(),
+              "recipes: dark HELD (HTTP Error 500: err); "
+              "gone HELD (library/gone:vanished not found on registry-1.docker.io — tracked tag gone?); "
+              "kestra v1.3.33 → v1.3.37 (dry) (+ci/forge-gate.yml, bar services_exec-heartbeat pending) "
+              "⚠ newer-looking tag(s) outside shape v*.*.*: 1.3.40-full; "
+              "mute HELD (version unreadable via env:MUTE_VERSION (got '')); "
+              "nextcloud-base 34-fpm → 34.0.3-fpm (dry); "
+              "pair(x): bgutil current (1.3.2), ytptube v2.6.7 → v2.7.2 (dry); "
+              "nginx 1.31.3-alpine → 1.31.5-alpine (dry); "
+              "postgres-alpine current (18.6-alpine) ⚠ postgres:19-alpine exists — this tag "
+              "stays inside its major; the major hop is a hand job")
+        # real: prefetch stubbed, the pin lines rewritten, the lockstep copy moved with them
         globals()["prefetch_image"] = lambda *a, **k: "sha256-new="
         wrote = resolve_recipes(dry=False)
-        check("walk: only the moved recipe is returned for the commit",
-              wrote, ["modules/nginx-alpine-image.nix"])
+        check("walk: the moved recipes and the lockstep file are returned for the commit",
+              wrote, ["app/x/kes-image.nix", "app/x/nc-image.nix", "app/x/pair-image.nix",
+                      "ci/forge-gate.yml", "modules/nginx-alpine-image.nix"])
         got = parse_recipe(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())
         check("walk: the recipe's three pin lines are rewritten, the contract lines kept",
               (got["imageDigest"], got["finalImageTag"],
                parse_tracking(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())),
               (NEW, "1.31.5-alpine-bbbbbbbbbbbb",
-               {"tag": "alpine", "route": ("env", "NGINX_VERSION")}))
-        check("walk: recipes summary names every surface",
-              recipes_summary(),
-              "recipes: dark HELD (HTTP Error 500: err); gone HELD (library/gone:vanished not "
-              "found on registry-1.docker.io — tracked tag gone?); mute HELD (version "
-              "unreadable via env:MUTE_VERSION (got '')); nginx 1.31.3-alpine → 1.31.5-alpine; "
-              "postgres-alpine current (18.6-alpine) ⚠ postgres:19-alpine exists — this tag "
-              "stays inside its major; the major hop is a hand job")
+               {"tag": "alpine", "route": ("env", "NGINX_VERSION"), "lockstep": None,
+                "bar": None, "base_config": None}))
+        gate = open(os.path.join(ws, "ci/forge-gate.yml")).read()
+        check("walk: the lockstep file carries the new pin and not the old",
+              (parse_recipe(open(os.path.join(ws, "app/x/kes-image.nix")).read())["finalImageTag"],
+               "kestra/kestra:v1.3.37@%s" % NEW in gate, OLD in gate),
+              ("v1.3.37-bbbbbbbbbbbb", True, False))
+        pp = split_recipes(open(os.path.join(ws, "app/x/pair-image.nix")).read())
+        check("walk: in the pair file only the moved recipe's block changed",
+              (parse_recipe(pp[1])["finalImageTag"], parse_recipe(pp[2])["finalImageTag"],
+               parse_recipe(pp[2])["imageDigest"]),
+              ("v2.7.2-bbbbbbbbbbbb", "1.3.2-bbbbbbbbbbbb", NEW))
+        check("walk: the restated-config recipe moved to the versioned label",
+              parse_recipe(open(os.path.join(ws, "app/x/nc-image.nix")).read())["finalImageTag"],
+              "34.0.3-fpm-bbbbbbbbbbbb")
         check("walk: the title names only what moved", recipes_title_suffix(),
-              "; recipes: nginx")
+              "; recipes: kestra, nextcloud-base, ytptube, nginx")
+        check("walk: the receipt after a landing shows the bar met",
+              _recipe_line({"name": "kestra", "outcome": "moved", "current": "v1.3.33",
+                            "target": "v1.3.37", "lockstep": "ci/forge-gate.yml",
+                            "bar": "services_exec-heartbeat", "bar_met": "16:52Z"}),
+              "kestra v1.3.33 → v1.3.37 (+ci/forge-gate.yml, bar services_exec-heartbeat met 16:52Z)")
         _state["recipes"] = {"m": {"name": "postgres", "outcome": "moved",
                                    "current": "18.6", "target": "18.6"}}
         check("walk: a same-version rebuild reads as a digest refresh",
@@ -3342,8 +3818,59 @@ def _self_test():
         wrote = resolve_recipes(dry=False)
         check("walk: a failed prefetch holds by name and writes nothing",
               (wrote, _state["recipes"]["modules/nginx-alpine-image.nix"]["outcome"],
-               parse_recipe(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())["imageDigest"]),
-              ([], "held", OLD))
+               parse_recipe(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())["imageDigest"],
+               OLD in open(os.path.join(ws, "ci/forge-gate.yml")).read()),
+              ([], "held", OLD, True))
+        # a lockstep file without its copy holds the recipe BEFORE anything is written
+        seed_all(gate="    name: kestra/kestra:v1.3.30@%s\n" % OLD)
+        resolve_recipes(dry=True)
+        check("walk: a missing lockstep copy holds by name, naming the count",
+              (_state["recipes"]["app/x/kes-image.nix"]["outcome"],
+               "found 0 times" in _state["recipes"]["app/x/kes-image.nix"]["reason"]),
+              ("held", True))
+        # a drifted base config holds the restated recipe, naming the field
+        seed_all()
+        drift["on"] = True
+        resolve_recipes(dry=True)
+        check("walk: a drifted base config holds by name and names the field",
+              (_state["recipes"]["app/x/nc-image.nix"]["outcome"],
+               "drifted (WorkingDir)" in _state["recipes"]["app/x/nc-image.nix"]["reason"]),
+              ("held", True))
+        drift["on"] = False
+        # the landing bar: pure verdicts, then the wait with a stubbed Gatus
+        T0 = _parse_ts("2026-09-03T16:00:00Z")
+        res = [{"timestamp": "2026-09-03T15:50:03Z", "success": True},
+               {"timestamp": "2026-09-03T16:05:03Z", "success": False},
+               {"timestamp": "2026-09-03T16:10:03Z", "success": True}]
+        check("bar_result: the newest GREEN stamped after the landing, never an older green",
+              (bar_result(res, T0), bar_result(res[:2], T0), bar_result([], T0)),
+              ("2026-09-03T16:10:03Z", None, None))
+        _state["recipes"] = {"app/x/kes-image.nix": {"name": "kestra", "outcome": "moved",
+                                                     "bar": "services_exec-heartbeat"},
+                             "m": {"name": "nginx", "outcome": "moved"}}
+        check("landing_bars: only moved recipes with a bar",
+              landing_bars(_state["recipes"]),
+              [("app/x/kes-image.nix", "kestra", "services_exec-heartbeat")])
+        real_gatus, real_poll = gatus_results, BAR_POLL_S
+        globals()["BAR_POLL_S"] = 0
+        globals()["gatus_results"] = lambda key: res if key == "services_exec-heartbeat" else []
+        check("wait_landing_bars: a fresh green meets the bar and the row records it",
+              (wait_landing_bars(landing_bars(_state["recipes"]), T0),
+               _state["recipes"]["app/x/kes-image.nix"].get("bar_met")),
+              (None, "2026-09-03T16:10:03Z"))
+        globals()["gatus_results"] = lambda key: res[:1]
+        reason = wait_landing_bars(landing_bars(_state["recipes"]), T0, max_s=0)
+        check("wait_landing_bars: no fresh green by the bound → the reason names the work",
+              ("kestra landed but services_exec-heartbeat produced no green result" in (reason or ""),
+               "1.3.28" in (reason or "")), (True, True))
+
+        def _gatus_dark(key):
+            raise OSError("dark")
+        globals()["gatus_results"] = _gatus_dark
+        reason = wait_landing_bars(landing_bars(_state["recipes"]), T0, max_s=0)
+        check("wait_landing_bars: an unreadable Gatus is named in the reason, never read as met",
+              "last read failed: OSError: dark" in (reason or ""), True)
+        globals()["gatus_results"], globals()["BAR_POLL_S"] = real_gatus, real_poll
         # the sidecar: derived from the host agent, one registry read for the digest
         globals()["host_netbird_version"] = lambda: "0.77.1"
         check("sidecar (dry): host newer → would move to the host's version",
@@ -3954,7 +4481,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition, the successor probe, a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out, the rewrite roundtrip, the receipt clause) and the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) and the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite)"
           % (ran["n"], ran["n"]))
 
 

@@ -611,8 +611,9 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
 - Updates: Renovate, the train and the pin-bot are retired (ADR-0073); **the press** is
   the mechanism. **The goal is that EVERYTHING autoupdates** (Daniel, 2026-08-29,
   ADR-0075 amendment) — path-ruled services like gitlab need *more* care, not less, and
-  the **one exception is minecraft** (`app/minecraft/README.md`). Recipes with a tracked
-  tag move on every press (the walker, 2026-09-03); the exact-tag recipes still take
-  deliberate manual pin MRs until [[press-recipe-versions]] part 2, and "days behind" is a
+  the **one exception is minecraft** (`app/minecraft/README.md`). Every recipe but minecraft
+  declares a tracked tag and moves on every press (the walker, parts 1 and 2, 2026-09-03 —
+  a name tag re-resolved, or the highest version tag matching a declared shape); the CI and
+  Kestra YAML homes are [[press-recipe-versions]] part 3, and "days behind" is a
   **tradeoff the estate is paying down, not a state it wants** — read it as a gap, never as
   a settled preference. Details: `update-guide.md`.

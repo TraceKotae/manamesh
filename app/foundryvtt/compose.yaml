@@ -43,8 +43,9 @@ services:
 
   foundry:
     # Store-loaded from ./image.nix (pullImage — ADR-0075/0080): the pin, the 14.x hold
-    # and the bump procedure live THERE now. A core major stays a one-way world
-    # migration — always a deliberate MR; the press does not refresh this recipe.
+    # and the bump procedure live THERE now. A core major is a one-way world migration —
+    # kopia's pre-press snapshot is the net; the press tracks felddy's `release` tag,
+    # majors too (Daniel 2026-09-02; [[press-recipe-versions]] part 1, 2026-09-03).
     image: ${FOUNDRYVTT_IMAGE:?store-loaded image (app/foundryvtt/image.nix -> services.nix images)}
     container_name: foundryvtt-${INSTANCE}-app
     network_mode: "service:sidecar"

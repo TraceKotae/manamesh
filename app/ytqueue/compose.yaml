@@ -16,7 +16,7 @@
 # no DOCKER_CONFIG: ytptube + bgutil from app/ytqueue/image.nix (ONE file for the pair —
 # the provider must major-match the bundled bgutil plugin; the header there carries the
 # invariant and the pair-bump procedure), nginx + sidecar from the shared estate recipes.
-# Bumps stay deliberate manual MRs until press-recipe-versions lands.
+# The press moves both recipes on every run, as a pair (press-recipe-versions part 2, 2026-09-03).
 
 services:
   # NetBird sidecar — the pod's mesh identity (peer name `ytqueue`). Kernel-mode WireGuard is MANDATORY to
