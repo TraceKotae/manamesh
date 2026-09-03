@@ -137,7 +137,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   part 2 (260 checks) walks a version-tag customer with a lockstep file across two tag pages,
   a pair file, a restated base config agreeing and drifted, and the landing bar met, at its
   bound and with Gatus dark; the pair's health check proves both its verdicts against
-  fixture logs in its own build;
+  fixture logs in its own build; the landed binary's `--dry-run` on msa2 named all 17
+  recipes in 19 s on 2026-09-03 (eight moves, nine current);
   `update-press --dry-run` resolves and prints every recipe's target or "current" without
   downloading anything (dry never prefetches); the hold branch was fired once for real on
   2026-09-03 with a bogus tag (the task's Log). **First press receipt 2026-09-03 15:47Z**: seven moves
