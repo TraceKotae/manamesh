@@ -102,6 +102,24 @@ install and on every version upgrade, which would silently revert a baked patch 
   already migrated — re-pinning the old image would face a newer schema. Serve, and shout.
 - **After an NC major upgrade, check for it:** `docker logs nextcloud-app | grep adr0064` should say
   `applied` or `already applied`. It is also the first thing to check if media rescans go quiet.
+- **On a version move the reconcilers WAIT, and none of them can fail the switch** (2026-09-03,
+  [[nextcloud-webhook-readiness-defer]], from the 2026-08-17 outage recorded in
+  [[nextcloud-upgrade-rollback-door]]). `nextcloud-webhooks` re-runs whenever the pod's declared
+  images change (`manamesh.pods.nextcloud.images` in `hosts/msa2/services.nix` — not a file path;
+  the compose file stopped carrying the version on 2026-09-01), and all three reconcilers
+  (`nextcloud-users`, `nextcloud-previews`, `nextcloud-webhooks`) run ONE shared readiness wait,
+  `hosts/msa2/nextcloud-ready.nix`, which waits up to 600 s for
+  `occ status` to report installed **and** out of maintenance **and** no DB upgrade pending —
+  `installed` alone is true DURING `occ upgrade`, which is how the old check failed the unit
+  mid-upgrade, failed the switch, and had deploy-pull roll back onto already-migrated data.
+  Past the budget it **defers**: a `DEFER:` line in the journal, exit 0, the Gatus tile untouched,
+  and a re-run at the next switch that changes the unit or at boot. A declared event class that
+  the image does not ship still fails the unit — that is a defect, not timing. **Drill** (the
+  defer branch, fired on purpose): `docker exec -u 33 nextcloud-app php occ maintenance:mode --on`;
+  a runtime drop-in `/run/systemd/system/nextcloud-webhooks.service.d/drill.conf` with
+  `[Service]` / `Environment=NC_READY_WAIT_S=10`, `systemctl daemon-reload`,
+  `systemctl restart nextcloud-webhooks`; read the `DEFER:` line and `active (exited)`;
+  `--off`, remove the drop-in, `daemon-reload`, restart once more and read the converged line.
 
 ## Backup (ADR-0011 / onboarding §10) — LIVE 2026-06-14 (#185, `docs/runbook-backups.md`)
 

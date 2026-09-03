@@ -20,6 +20,7 @@
 # guard makes a disabled/booting pod converge on the NEXT switch instead of failing this one.
 let
   occ = "${pkgs.docker}/bin/docker exec -u 33 nextcloud-app php occ";
+  waitReady = import ./nextcloud-ready.nix { inherit pkgs occ; unit = "nextcloud-previews"; };
 
   # enabledPreviewProviders REPLACES Nextcloud's default list, so EVERY wanted provider must
   # be enumerated. Images (imagick/GD) + Movie (ffmpeg) + the harmless text ones. NO PDF
@@ -64,14 +65,12 @@ in
         echo "nextcloud-app not running; skipping (re-runs on next switch/boot)"
         exit 0
       fi
-      # Wait for an INSTALLED Nextcloud — a fresh recreate on the new image runs the entrypoint
-      # briefly; a DR first boot runs maintenance:install for minutes (the nextcloud-users.nix
-      # 600s rationale).
-      for i in $(seq 1 300); do
-        ${occ} status --output=json 2>/dev/null | ${pkgs.jq}/bin/jq -e '.installed == true' >/dev/null && break
-        [ "$i" = 300 ] && { echo "nextcloud not installed/ready after 600s" >&2; exit 1; }
-        sleep 2
-      done
+      # Wait for a READY Nextcloud — the shared predicate + defer posture of every nextcloud
+      # reconciler (hosts/msa2/nextcloud-ready.nix): installed AND out of maintenance AND no DB
+      # upgrade pending, 600 s, and past the budget a DEFER with exit 0 — never a failed unit at
+      # switch time ([[nextcloud-upgrade-rollback-door]]; this unit carried the same
+      # `installed == true` loop that opened the 2026-08-17 door).
+${waitReady}
 
       # Previews on (default true; asserted explicitly so a future global flip is visible here).
       ${occ} config:system:set enable_previews --type=boolean --value=true

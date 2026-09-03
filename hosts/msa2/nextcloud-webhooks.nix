@@ -23,6 +23,7 @@
 let
   docker = "${pkgs.docker}/bin/docker";
   occ = "${docker} exec -u 33 nextcloud-app php occ";
+  waitReady = import ./nextcloud-ready.nix { inherit pkgs occ; unit = "nextcloud-webhooks"; };
 
   # The doorbell flow's webhook path. The KEY is appended at runtime from sops (never in the store).
   hookPath = "/api/v1/executions/webhook/manamesh/media-rescan-hook/";
@@ -75,11 +76,18 @@ in
     wantedBy = [ "multi-user.target" ];
     after = [ "docker.service" "manamesh-pod-nextcloud.service" ];
     path = [ pkgs.jq pkgs.coreutils pkgs.gnugrep pkgs.curl pkgs.gnused ];
-    # ⭐ Re-run whenever the pod's compose file changes — which is exactly what an image bump is.
-    # Without this, `RemainAfterExit = true` means a Nextcloud MAJOR could swap the image underneath
+    # ⭐ Re-run whenever the images the pod RUNS change — which is exactly what a version move is.
+    # Without this, `RemainAfterExit = true` means a Nextcloud move could swap the image underneath
     # us and this unit would never re-run, so a drifted hook would go unnoticed: the one moment the
-    # alarm above exists for is the one it would sleep through.
-    restartTriggers = [ "${../../app/nextcloud/compose.yaml}" ];
+    # alarm above exists for is the one it would sleep through. The trigger is the pod's own
+    # DECLARED image list (the same list modules/service-pod.nix restarts the pod unit on), not a
+    # file path: the compose file was the trigger from 2026-08-02 and quietly stopped carrying
+    # the version on 2026-09-01, when the image became app/nextcloud/image.nix interpolated as
+    # ${NEXTCLOUD_IMAGE} — a path rots, a declaration cannot ([[nextcloud-webhook-readiness-defer]],
+    # defect 3). The compose file stays a trigger beside it: its structure (mounts, the hook dir)
+    # is still this unit's business.
+    restartTriggers = [ "${../../app/nextcloud/compose.yaml}" ]
+      ++ config.manamesh.pods.nextcloud.images;
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true; # changed list => changed unit => re-runs on switch
@@ -114,13 +122,14 @@ in
         echo "nextcloud-app not running; skipping (re-runs on next switch/boot)"
         exit 0
       fi
-      # Wait for an INSTALLED Nextcloud — generous 600s because a DR rebuild's first boot runs
-      # `occ maintenance:install` for minutes and timing that out would roll back a good deploy.
-      for i in $(seq 1 300); do
-        ${occ} status --output=json 2>/dev/null | jq -e '.installed == true' >/dev/null && break
-        [ "$i" = 300 ] && { echo "nextcloud not installed/ready after 600s" >&2; exit 1; }
-        sleep 2
-      done
+      # Wait for a READY Nextcloud — the shared predicate + defer posture of every nextcloud
+      # reconciler (hosts/msa2/nextcloud-ready.nix: installed AND out of maintenance AND no DB
+      # upgrade pending; past 600 s it DEFERS with exit 0 instead of failing the switch). ⚠ This
+      # unit's own copy of the old `installed == true` loop is what opened the 2026-08-17 door:
+      # `installed` is true DURING `occ upgrade`, the loop broke at once, `app:enable` was refused
+      # mid-upgrade, the curls hit fpm's 502, exit 22, switch status 4, rollback onto migrated data
+      # ([[nextcloud-upgrade-rollback-door]]). classProbe below stays FATAL on purpose.
+${waitReady}
 
       # The delivery mechanism itself. Shipped+enabled since NC 30, but assert it: a disabled app
       # accepts registrations through the API and then never fires them.

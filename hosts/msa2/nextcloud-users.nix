@@ -70,6 +70,7 @@ let
   };
 
   occ = "${pkgs.docker}/bin/docker exec -u 33 nextcloud-app php occ";
+  waitReady = import ./nextcloud-ready.nix { inherit pkgs occ; unit = "nextcloud-users"; };
 
   ensureUser = uid: u: ''
     uid=${lib.escapeShellArg uid}
@@ -116,14 +117,13 @@ in
         echo "nextcloud-app not running; skipping (re-runs on next switch/boot)"
         exit 0
       fi
-      # Wait for an INSTALLED Nextcloud: generous 600s bound because a DR rebuild's
-      # first boot runs `occ maintenance:install` for minutes (app/nextcloud/README),
-      # and timing out would fail-and-roll-back that perfectly good first deploy.
-      for i in $(seq 1 300); do
-        ${occ} status --output=json 2>/dev/null | ${pkgs.jq}/bin/jq -e '.installed == true' >/dev/null && break
-        [ "$i" = 300 ] && { echo "nextcloud not installed/ready after 600s" >&2; exit 1; }
-        sleep 2
-      done
+      # Wait for a READY Nextcloud — the shared predicate + defer posture of every nextcloud
+      # reconciler (hosts/msa2/nextcloud-ready.nix): installed AND out of maintenance AND no DB
+      # upgrade pending, 600 s (a DR rebuild's first boot runs `maintenance:install` for
+      # minutes), and past the budget a DEFER with exit 0 — never a failed unit at switch time,
+      # which is what rolled a version move back onto migrated data on 2026-08-17
+      # ([[nextcloud-upgrade-rollback-door]]; this unit carried the same `installed == true` loop).
+${waitReady}
       existing="$(${occ} user:list --output=json)"
       ${lib.concatStrings (lib.mapAttrsToList ensureUser users)}
       echo "declared users converged"
