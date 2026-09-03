@@ -69,10 +69,10 @@
     versionFrom = "tag";
   in pkgs.dockerTools.pullImage {
     imageName = "ghcr.io/arabcoders/ytptube";
-    imageDigest = "sha256:148f0231445f961997cc0e04bdabfc37b724cbf0a0694bbb59a58049aa8bcfb9";
-    hash = "sha256-qPsh5vAocEoSf8OuHlQHQxNUppF75vt/R6Ddk/wXN+I=";
+    imageDigest = "sha256:b7a2e5506b787e03acb4eb57a7d0459de946fe0e10c0a4b15fc123237ae83495";
+    hash = "sha256-9Ug5D0Aya8+2Fls8dxOM0JFpN4qVCj76ytfHmMon8Ag=";
     finalImageName = "ytptube";
-    finalImageTag = "v2.6.7-148f0231445f";
+    finalImageTag = "v2.7.2-b7a2e5506b78";
     os = "linux";
     arch = "amd64";
   };
@@ -86,10 +86,10 @@
     versionFrom = "tag";
   in pkgs.dockerTools.pullImage {
     imageName = "brainicism/bgutil-ytdlp-pot-provider";
-    imageDigest = "sha256:1aaa43a0ca72dfca6a6d2129a0fb4a23465c25adb1b043f8aff829a20825646b";
-    hash = "sha256-O3Xill7czN6eP5IYVY878yg3Hl+x1dKurtcc2OQKT/E=";
+    imageDigest = "sha256:9a96e6385ce1928da87dea07b1cab0413d2cf8c07a3b8a8bd419f53df2c3843c";
+    hash = "sha256-PpbeHqpPEJ50kaFRDP7uy5d67+eMGVyb8oUwnTdadpI=";
     finalImageName = "bgutil";
-    finalImageTag = "1.3.1-1aaa43a0ca72";
+    finalImageTag = "1.3.2-9a96e6385ce1";
     os = "linux";
     arch = "amd64";
   };

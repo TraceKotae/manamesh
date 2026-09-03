@@ -68,10 +68,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "kestra/kestra";
-  imageDigest = "sha256:293f7f7885099202b9f37142b313f7fd0ac991542bfcdb4321b9146daa481ebd";
-  hash = "sha256-xyug6lLN0+LZZbNU4VMCROv5dAbZzFH1a0H//ULx4pg=";
+  imageDigest = "sha256:a49498406ec4433d376196dd00d9211328a1a88089615a100bff9f6e152c02f6";
+  hash = "sha256-3Xk7oaPhRTocpl0es6s4chl8Kxy+8qy3iCYlCgqoCKU=";
   finalImageName = "kestra";
-  finalImageTag = "v1.3.33-293f7f788509";
+  finalImageTag = "v1.3.37-a49498406ec4";
   os = "linux";
   arch = "amd64";
 }
