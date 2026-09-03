@@ -929,6 +929,19 @@ def resolve_gitlab(token: str, dry: bool = False):
 # mechanism) keeps refreshing INSIDE its major and REPORTS its successor in the receipt the
 # moment `19-alpine` exists — never a hold, which would freeze patches for as long as a newer
 # major existed (Daniel, 2026-09-03: the runbook is triggered by a receipt line, not by luck).
+#
+# A major-bounded tag WITH the `majors = "hop"` rider (nextcloud's `<N>-fpm` — the path-ruled
+# picker's second customer, ADR-0075's 2026-08-21 amendment, [[nextcloud-major-picker]],
+# session 26) HOPS instead: the press `<N+1>-fpm` exists, the walk takes it as the tracked
+# tag — the version from the new image's env, the three pin lines AND the `trackedTag` line
+# rewritten in one write, the receipt naming the hop. Nextcloud forbids skipping a major (its
+# entrypoint refuses a two-major jump before it touches data) and the rule holds by
+# construction: `successor_tag` computes exactly N+1, so N+2 takes a second press and is never
+# asked about; an unreadable successor probe HOLDS the recipe by name (the picker's
+# fail-closed-soft rule — the no-rider class only warns, because for postgres the probe decides
+# nothing). The merge backstop is ci/nextcloud-upgrade-ticket.sh (a hand MR cannot skip
+# either); the switch-side door stays unbuilt — a press landing is stage-only, so `occ upgrade`
+# runs at boot with no switch in flight ([[nextcloud-upgrade-rollback-door]]'s answer).
 
 REGISTRY_ACCEPT = ", ".join([
     "application/vnd.oci.image.index.v1+json",
@@ -1112,7 +1125,8 @@ def split_recipes(text: str) -> list:
     return [text[:cuts[0]]] + [text[a:b] for a, b in zip(cuts, cuts[1:] + [len(text)])]
 
 
-TRACK_FIELDS = ("trackedTag", "versionFrom", "lockstep", "landingBar", "baseConfig")
+TRACK_FIELDS = ("trackedTag", "versionFrom", "lockstep", "landingBar", "baseConfig",
+                "majors")
 
 
 def parse_tracking(text: str):
@@ -1124,7 +1138,9 @@ def parse_tracking(text: str):
     (a file carrying one literal `image:label@digest` copy, moved in the same commit or the
     recipe holds), `landingBar = "<gatus key>"` (a row that must produce a fresh green after
     the landing — ADR-0065's landing bar), `baseConfig = "restated"` (hold on any non-Env
-    drift of the base's config)."""
+    drift of the base's config), `majors = "hop"` (a major-bounded NAME tag hops to its
+    successor the press it exists — nextcloud; refused on a shape or a floating name, which
+    have no successor to hop to)."""
     f = {}
     for field in TRACK_FIELDS:
         m = re.findall(r'^\s*%s\s*=\s*"([^"]+)"\s*;' % field, text, re.M)
@@ -1145,9 +1161,14 @@ def parse_tracking(text: str):
                          % f["versionFrom"])
     if f["baseConfig"] not in (None, "restated"):
         raise ValueError('recipe baseConfig %r: want "restated"' % f["baseConfig"])
+    if f["majors"] not in (None, "hop"):
+        raise ValueError('recipe majors %r: want "hop"' % f["majors"])
+    if f["majors"] and (shape or successor_tag(f["trackedTag"]) is None):
+        raise ValueError('recipe majors = "hop" needs a major-bounded name tag (`34-fpm`), '
+                         'got %r' % f["trackedTag"])
     return {"tag": f["trackedTag"], "route": ("tag", "") if shape else (kind, key),
             "lockstep": f["lockstep"], "bar": f["landingBar"],
-            "base_config": f["baseConfig"]}
+            "base_config": f["baseConfig"], "majors": f["majors"]}
 
 
 def _recipe_attr(text: str, field: str, default: str = None) -> str:
@@ -1185,6 +1206,37 @@ def successor_tag(tracked: str):
     none. Pure."""
     m = re.fullmatch(r"(\d+)(-.*)?", tracked)
     return "%d%s" % (int(m.group(1)) + 1, m.group(2) or "") if m else None
+
+
+def pick_major(tracked: str, exists) -> tuple:
+    """The nextcloud path rule, pure ([[nextcloud-major-picker]]): ONE major per press,
+    never a skip. `exists(tag)` is the registry probe (True / False / the error string —
+    `Registry.tag_exists`'s contract). Returns (tag, hop): the successor and `"34 → 35"`
+    when it exists; the tracked tag and None when it does not. N+2 is never asked about —
+    a skip cannot be proposed, only taken twice. An unreadable probe raises: a picker whose
+    input is unknown holds by name (the rollup rule — what it could not look at is not a
+    state it learned)."""
+    succ = successor_tag(tracked)
+    if succ is None:
+        raise ValueError('majors = "hop" on %r, which has no successor' % tracked)
+    seen = exists(succ)
+    if seen is True:
+        return (succ, "%s → %s" % (tracked.split("-")[0], succ.split("-")[0]))
+    if seen is False:
+        return (tracked, None)
+    raise ValueError("successor probe %s failed: %s — the hop decision is unknown"
+                     % (succ, seen))
+
+
+def rewrite_tracked(text: str, old: str, new: str) -> str:
+    """The contract's `trackedTag = "<old>";` line moved to the successor — exactly one
+    line, or refuse (the pin-line rule, applied to the one contract line a major hop
+    moves). Pure."""
+    pat = re.compile(r'^(\s*trackedTag\s*=\s*")%s(";)' % re.escape(old), re.M)
+    text, n = pat.subn(lambda m: m.group(1) + new + m.group(2), text)
+    if n != 1:
+        raise ValueError("trackedTag %r: %d replacements (want exactly 1)" % (old, n))
+    return text
 
 
 def shape_re(shape: str):
@@ -1264,11 +1316,15 @@ def _write_text(full_path: str, text: str):
     os.replace(tmp, full_path)
 
 
-def _write_block(full_path: str, k: int, tag: str, digest: str, hash_: str):
-    """Rewrite recipe k's three pin lines inside a one-or-many recipe file, re-read so an
-    earlier block's write in the same walk is never clobbered."""
+def _write_block(full_path: str, k: int, tag: str, digest: str, hash_: str,
+                 tracked: tuple = None):
+    """Rewrite recipe k's three pin lines inside a one-or-many recipe file — and, on a
+    major hop, its `trackedTag` line in the `let` above the call (parts[k-1]) — re-read so
+    an earlier block's write in the same walk is never clobbered."""
     parts = split_recipes(open(full_path).read())
     parts[k] = rewrite_recipe(parts[k], tag, digest, hash_)
+    if tracked:
+        parts[k - 1] = rewrite_tracked(parts[k - 1], *tracked)
     _write_text(full_path, "".join(parts))
 
 
@@ -1313,12 +1369,16 @@ def resolve_recipes(dry: bool = False) -> list:
                 else:
                     tag, version = track["tag"], None
                     succ = successor_tag(tag)
-                    if succ:
+                    if succ and track["majors"]:
+                        tag, hop = pick_major(tag, reg.tag_exists)  # unreadable → hold
+                        if hop:
+                            row["major_hop"] = hop
+                    elif succ:
                         seen = reg.tag_exists(succ)
                         if seen is True:
                             row["successor"] = ("%s:%s exists — this tag stays inside its "
-                                                "major; the major hop is a hand job"
-                                                % (image, succ))
+                                                "major by mechanism; the major hop is the "
+                                                "runbook's" % (image, succ))
                         elif seen is not False:
                             row["successor"] = "successor probe %s failed: %s" % (succ, seen)
                 row["tracked"] = "%s:%s" % (image, tag)
@@ -1353,7 +1413,8 @@ def resolve_recipes(dry: bool = False) -> list:
                 write_state("2-resolve", "recipes: %s %s → %s — prefetching…"
                             % (name, cur_label, label))
                 h = prefetch_image(image, digest, arch, name, pin)
-                _write_block(full, k, pin, digest, h)
+                _write_block(full, k, pin, digest, h,
+                             tracked=(track["tag"], tag) if row.get("major_hop") else None)
                 if ls_text is not None:
                     _write_text(ls_full, ls_text)
                     wrote.append(track["lockstep"])
@@ -1466,8 +1527,9 @@ def recipes_summary() -> str:
 
 
 def _recipe_line(r: dict) -> str:
-    """One recipe's clause: its exit, its lockstep file, its landing bar's state, and any
-    warning (a bounded tag's successor, a shape's newer-looking outsiders). Pure."""
+    """One recipe's clause: its exit, a major hop, its lockstep file, its landing bar's
+    state, and any warning (a bounded tag's successor, a shape's newer-looking outsiders).
+    Pure."""
     o = r.get("outcome")
     if o in ("moved", "dry"):
         # A rebuild under the same version (the glibc postgres, 2026-08-26) is a digest
@@ -1479,6 +1541,8 @@ def _recipe_line(r: dict) -> str:
             s = "%s %s → %s%s" % (r["name"], r.get("current"), r.get("target"),
                                    " (dry)" if o == "dry" else "")
         notes = []
+        if r.get("major_hop"):
+            notes.append("major hop %s" % r["major_hop"])
         if r.get("lockstep"):
             notes.append("+%s" % r["lockstep"])
         if r.get("bar"):
@@ -3455,7 +3519,7 @@ def _self_test():
                       '  os = "linux";\n  arch = "amd64";\n}\n')
     check("tracking: parsed", parse_tracking(tracked_recipe),
           {"tag": "alpine", "route": ("env", "NGINX_VERSION"), "lockstep": None,
-           "bar": None, "base_config": None})
+           "bar": None, "base_config": None, "majors": None})
     check("tracking: opt-out is None", parse_tracking(seeded_recipe), None)
     try:
         parse_tracking(tracked_recipe.replace('"env:NGINX_VERSION"', '"file:/x"'))
@@ -3515,6 +3579,57 @@ def _self_test():
            next_label("34-fpm", "34.0.3"), next_label("v0.5.0", "0.6.0")),
           ("v1.3.37", "1.31.5-alpine", "34.0.3-fpm", "v0.6.0"))
     check("successor_tag: nextcloud's bounded name", successor_tag("34-fpm"), "35-fpm")
+    # the major-hop rider ([[nextcloud-major-picker]], session 26): the rule is pure
+    asked = []
+
+    def _probe(tag, world=frozenset({"35-fpm", "36-fpm"})):
+        asked.append(tag)
+        return tag in world
+    check("pick_major: the successor is this press's tag, the hop named",
+          pick_major("34-fpm", _probe), ("35-fpm", "34 → 35"))
+    check("pick_major: N+2 is never asked about — a skip cannot be proposed (36-fpm exists)",
+          asked, ["35-fpm"])
+    check("pick_major: no successor yet → the tracked tag, no hop",
+          pick_major("34-fpm", lambda t: False), ("34-fpm", None))
+    for probe, want in ((lambda t: "HTTP 500", "failed: HTTP 500"),
+                        (lambda t: "timed out", "failed: timed out")):
+        try:
+            pick_major("34-fpm", probe)
+            check("pick_major: an unreadable probe raises (a hold)", "no raise", "raise")
+        except ValueError as e:
+            check("pick_major: an unreadable probe raises (a hold)", want in str(e), True)
+    try:
+        pick_major("alpine", lambda t: True)
+        check("pick_major: a floating name has no successor to hop to", "no raise", "raise")
+    except ValueError as e:
+        check("pick_major: a floating name has no successor to hop to",
+              "no successor" in str(e), True)
+    check("rewrite_tracked: the one contract line moves, the rest untouched",
+          rewrite_tracked('let\n  trackedTag = "34-fpm";\n  versionFrom = "env:V";\n',
+                          "34-fpm", "35-fpm"),
+          'let\n  trackedTag = "35-fpm";\n  versionFrom = "env:V";\n')
+    for txt, n in (('  trackedTag = "33-fpm";\n', 0),
+                   ('  trackedTag = "34-fpm";\n  trackedTag = "34-fpm";\n', 2)):
+        try:
+            rewrite_tracked(txt, "34-fpm", "35-fpm")
+            check("rewrite_tracked: %d matching lines refuse" % n, "no raise", "raise")
+        except ValueError as e:
+            check("rewrite_tracked: %d matching lines refuse" % n,
+                  "%d replacements" % n in str(e), True)
+    check("parse_tracking: the majors rider on a bounded name",
+          parse_tracking('let\n  trackedTag = "34-fpm";\n  versionFrom = "env:NEXTCLOUD_VERSION";\n'
+                         '  majors = "hop";\n')["majors"], "hop")
+    for lead, why in (('  trackedTag = "v*.*.*";\n  versionFrom = "tag";\n  majors = "hop";\n',
+                       "a shape"),
+                      ('  trackedTag = "alpine";\n  versionFrom = "env:V";\n  majors = "hop";\n',
+                       "a floating name"),
+                      ('  trackedTag = "34-fpm";\n  versionFrom = "env:V";\n  majors = "walk";\n',
+                       "an unknown value")):
+        try:
+            parse_tracking(lead)
+            check("parse_tracking: majors refused on %s" % why, "no raise", "raise")
+        except ValueError as e:
+            check("parse_tracking: majors refused on %s" % why, "majors" in str(e), True)
     check("lockstep_rewrite: exactly one copy moves",
           lockstep_rewrite("  name: kestra/kestra:v1.3.33@sha256:aa\n", "kestra/kestra:v1.3.33@sha256:aa",
                            "kestra/kestra:v1.3.37@sha256:bb"),
@@ -3550,7 +3665,8 @@ def _self_test():
                          '  landingBar = "services_exec-heartbeat";\n'
                          '  baseConfig = "restated";\nin\n'),
           {"tag": "v*.*.*", "route": ("tag", ""), "lockstep": "ci/forge-gate.yml",
-           "bar": "services_exec-heartbeat", "base_config": "restated"})
+           "bar": "services_exec-heartbeat", "base_config": "restated",
+           "majors": None})
     for bad, why in (('trackedTag = "v*.*.*";\nversionFrom = "env:X";', "shape"),
                      ('trackedTag = "alpine";\nversionFrom = "tag";', "env:<NAME> or label"),
                      ('trackedTag = "alpine";\nversionFrom = "env:X";\nbaseConfig = "no";', "restated"),
@@ -3607,6 +3723,13 @@ def _self_test():
         # a bounded name tag whose recipe RESTATES the base's config (nextcloud)
         seed("app/x/nc-image.nix", "nextcloud", "34-fpm", "env:NEXTCLOUD_VERSION", OLD,
              "nextcloud-base", "34-fpm", extra='  baseConfig = "restated";\n')
+        # session 26: the major-hop rider — the successor exists (and so does N+2, which
+        # must never be proposed), the base config agrees; and a rider whose successor
+        # probe cannot be read: a hold by name, never a guess
+        seed("app/x/nchop-image.nix", "x/nchop", "34-fpm", "env:NEXTCLOUD_VERSION", OLD,
+             "nchop", "34.0.3-fpm", extra='  baseConfig = "restated";\n  majors = "hop";\n')
+        seed("app/x/ncprobe-image.nix", "x/ncprobe", "34-fpm", "env:NEXTCLOUD_VERSION", OLD,
+             "ncprobe", "34.0.3-fpm", extra='  majors = "hop";\n')
         # the pair: two recipes in ONE file (ytqueue), the second already current
         with open(os.path.join(ws, "app/x/pair-image.nix"), "w") as f:
             f.write("{ pkgs }:\n# one file for the pair — pkgs.dockerTools.pullImage twice\n{\n"
@@ -3642,6 +3765,8 @@ def _self_test():
     PLAT, CFG = "sha256:" + "e" * 64, "sha256:" + "f" * 64
     PLAT_OLD, CFG_OLD = "sha256:" + "c" * 64, "sha256:" + "0" * 64
     NBD = "sha256:" + "9" * 64
+    HOP, PLAT_HOP, CFG_HOP = ("sha256:" + "5" * 64, "sha256:" + "7" * 64,
+                              "sha256:" + "8" * 64)  # the 35-fpm hop's index/platform/config
     calls = {"auth": 0}
     drift = {"on": False}
     # tags/list per repo, in PAGES: a second page = a Link header on the first (Docker Hub
@@ -3678,6 +3803,21 @@ def _self_test():
             raise _RegErr(500)
         if "/tags/list" in url:
             return _tags_page(url)
+        if "/x/ncprobe/manifests/35-fpm" in url:
+            raise _RegErr(500)
+        if "/x/nchop/manifests/36-fpm" in url:
+            return _Resp(headers={"Docker-Content-Digest": "sha256:" + "6" * 64})
+        if "/x/nchop/manifests/35-fpm" in url:
+            return _Resp(headers={"Docker-Content-Digest": HOP})
+        if url.endswith("/manifests/" + HOP):
+            return _Resp(json.dumps({"manifests": [
+                {"digest": PLAT_HOP, "platform": {"os": "linux", "architecture": "amd64"}}]}).encode())
+        if url.endswith("/manifests/" + PLAT_HOP):
+            return _Resp(json.dumps({"config": {"digest": CFG_HOP}}).encode())
+        if url.endswith("/blobs/" + CFG_HOP):
+            return _Resp(json.dumps({"config": {
+                "Env": ["NEXTCLOUD_VERSION=35.0.0"], "Labels": {},
+                "WorkingDir": "/var/www/html"}}).encode())
         if url.endswith("/manifests/19-alpine"):
             return _Resp(headers={"Docker-Content-Digest": "sha256:" + "1" * 64})
         if url.endswith("/manifests/18-alpine"):
@@ -3738,15 +3878,16 @@ def _self_test():
         wrote = resolve_recipes(dry=True)
         rs = _state["recipes"]
         check("walk (dry): nothing written", wrote, [])
-        check("walk: the opt-out is skipped; nine customers walked, the pair as two keys",
+        check("walk: the opt-out is skipped; eleven customers walked, the pair as two keys",
               sorted(rs), ["app/x/dark-image.nix", "app/x/gone-image.nix",
                            "app/x/kes-image.nix", "app/x/mute-image.nix",
-                           "app/x/nc-image.nix", "app/x/pair-image.nix#bgutil",
+                           "app/x/nc-image.nix", "app/x/nchop-image.nix",
+                           "app/x/ncprobe-image.nix", "app/x/pair-image.nix#bgutil",
                            "app/x/pair-image.nix#ytptube", "modules/nginx-alpine-image.nix",
                            "modules/postgres-alpine-image.nix"])
         check("walk: the token challenge is answered once per image (pull scope is per "
               "repository on the Hub), never repeated inside one image's reads",
-              calls["auth"], 9)
+              calls["auth"], 11)
         check("walk: a vanished tracked tag holds by name and says which tag",
               (rs["app/x/gone-image.nix"]["outcome"],
                "library/gone:vanished not found" in rs["app/x/gone-image.nix"]["reason"]),
@@ -3785,6 +3926,16 @@ def _self_test():
         check("walk (dry): a bounded name tag with a restated base config moves when the "
               "config agrees, the label gaining the version",
               (n["outcome"], n["target"], n.get("successor")), ("dry", "34.0.3-fpm", None))
+        hp = rs["app/x/nchop-image.nix"]
+        check("walk (dry): the majors rider hops to the successor — never N+2 — the version "
+              "from the new image, the label keeping its suffix, the hop named",
+              (hp["outcome"], hp["tracked"], hp["target"], hp["digest"], hp["major_hop"],
+               hp.get("successor")),
+              ("dry", "x/nchop:35-fpm", "35.0.0-fpm", HOP, "34 → 35", None))
+        check("walk: an unreadable successor probe holds the rider's recipe by name",
+              (rs["app/x/ncprobe-image.nix"]["outcome"],
+               "successor probe 35-fpm failed: HTTP 500" in rs["app/x/ncprobe-image.nix"]["reason"]),
+              ("held", True))
         check("walk: recipes summary names every surface, the pair as one clause",
               recipes_summary(),
               "recipes: dark HELD (HTTP Error 500: err); "
@@ -3793,23 +3944,27 @@ def _self_test():
               "⚠ newer-looking tag(s) outside shape v*.*.*: 1.3.40-full; "
               "mute HELD (version unreadable via env:MUTE_VERSION (got '')); "
               "nextcloud-base 34-fpm → 34.0.3-fpm (dry); "
+              "nchop 34.0.3-fpm → 35.0.0-fpm (dry) (major hop 34 → 35); "
+              "ncprobe HELD (successor probe 35-fpm failed: HTTP 500 — the hop decision is "
+              "unknown); "
               "pair(x): bgutil current (1.3.2), ytptube v2.6.7 → v2.7.2 (dry); "
               "nginx 1.31.3-alpine → 1.31.5-alpine (dry); "
               "postgres-alpine current (18.6-alpine) ⚠ postgres:19-alpine exists — this tag "
-              "stays inside its major; the major hop is a hand job")
+              "stays inside its major by mechanism; the major hop is the runbook's")
         # real: prefetch stubbed, the pin lines rewritten, the lockstep copy moved with them
         globals()["prefetch_image"] = lambda *a, **k: "sha256-new="
         wrote = resolve_recipes(dry=False)
         check("walk: the moved recipes and the lockstep file are returned for the commit",
-              wrote, ["app/x/kes-image.nix", "app/x/nc-image.nix", "app/x/pair-image.nix",
-                      "ci/forge-gate.yml", "modules/nginx-alpine-image.nix"])
+              wrote, ["app/x/kes-image.nix", "app/x/nc-image.nix", "app/x/nchop-image.nix",
+                      "app/x/pair-image.nix", "ci/forge-gate.yml",
+                      "modules/nginx-alpine-image.nix"])
         got = parse_recipe(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())
         check("walk: the recipe's three pin lines are rewritten, the contract lines kept",
               (got["imageDigest"], got["finalImageTag"],
                parse_tracking(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())),
               (NEW, "1.31.5-alpine-bbbbbbbbbbbb",
                {"tag": "alpine", "route": ("env", "NGINX_VERSION"), "lockstep": None,
-                "bar": None, "base_config": None}))
+                "bar": None, "base_config": None, "majors": None}))
         gate = open(os.path.join(ws, "ci/forge-gate.yml")).read()
         check("walk: the lockstep file carries the new pin and not the old",
               (parse_recipe(open(os.path.join(ws, "app/x/kes-image.nix")).read())["finalImageTag"],
@@ -3823,8 +3978,16 @@ def _self_test():
         check("walk: the restated-config recipe moved to the versioned label",
               parse_recipe(open(os.path.join(ws, "app/x/nc-image.nix")).read())["finalImageTag"],
               "34.0.3-fpm-bbbbbbbbbbbb")
+        hop_txt = open(os.path.join(ws, "app/x/nchop-image.nix")).read()
+        check("walk: the hop moved the three pin lines AND the trackedTag line, the other "
+              "contract lines kept — the next press walks inside 35",
+              (parse_recipe(hop_txt)["finalImageTag"], parse_recipe(hop_txt)["imageDigest"],
+               parse_tracking(hop_txt)),
+              ("35.0.0-fpm-555555555555", HOP,
+               {"tag": "35-fpm", "route": ("env", "NEXTCLOUD_VERSION"), "lockstep": None,
+                "bar": None, "base_config": "restated", "majors": "hop"}))
         check("walk: the title names only what moved", recipes_title_suffix(),
-              "; recipes: kestra, nextcloud-base, ytptube, nginx")
+              "; recipes: kestra, nextcloud-base, nchop, ytptube, nginx")
         check("walk: the receipt after a landing shows the bar met",
               _recipe_line({"name": "kestra", "outcome": "moved", "current": "v1.3.33",
                             "target": "v1.3.37", "lockstep": "ci/forge-gate.yml",
@@ -4509,7 +4672,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) and the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), and the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite)"
           % (ran["n"], ran["n"]))
 
 

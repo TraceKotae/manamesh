@@ -129,6 +129,19 @@ replacement. gitlab is the first path-ruled service (required stops + runner pai
 both instances moved to the same version); nextcloud's no-major-skip rule is the
 known second customer and joins as a rule function + recipes, not a redesign.
 
+**Nextcloud joined 2026-09-03 (session 26 of [[estate-nix-native]],
+[[nextcloud-major-picker]]) — as a rule function INSIDE the walker, not a fourth resolver.**
+`pick_major` is the rule (one major per press: the successor tag the moment it exists, N+2
+never asked about, an unreadable probe a hold by name), switched on per recipe by
+`majors = "hop"` beside `trackedTag` in the recipe's `let`; the hop rewrites the three pin
+lines and the `trackedTag` line together, so the next press walks inside the new major.
+The merge backstop is `ci/nextcloud-upgrade-ticket.sh` (no skip, no downgrade, trackedTag
+major = pin major; a seeded matrix on every run) — the walker cannot propose a skip, a
+hand MR could. There is no switch-side door: a press landing is stage-only and the
+reconcilers defer through `occ upgrade` ([[nextcloud-upgrade-rollback-door]]'s answer).
+Daniel's call, 2026-09-03: hop the day the tag exists, no `.0.1` wait — majors auto-land
+like foundryvtt and kestra, the kopia pair taken before the reboot is the net.
+
 ## Amendment (2026-08-29): the netbird sidecar's version is DERIVED, not discovered
 
 Decided by Daniel (*"A — lets keep it simple"*); built 2026-09-03 as `resolve_netbird()` in

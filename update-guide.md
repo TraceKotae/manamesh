@@ -81,7 +81,9 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   same commit, or the recipe holds — kestra's gate job), `landingBar = "<gatus key>"` (a row
   that must produce a fresh green after the landing before 6-done — kestra's exec
   heartbeat), `baseConfig = "restated"` (hold on any non-Env drift of the base's config —
-  nextcloud). No `trackedTag` = never touched — minecraft, by decision
+  nextcloud), `majors = "hop"` (a major-bounded name tag takes `<N+1>-fpm` the press it
+  exists — nextcloud, [[nextcloud-major-picker]], session 26). No `trackedTag` = never
+  touched — minecraft, by decision
   (`app/minecraft/README.md`).
 - **The walk**: ask the registry which digest the tracked tag points to now (a manifest HEAD
   on the plain OCI API — the index digest, which is what the recipes hold); same digest →
@@ -112,8 +114,15 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   patches — Daniel 2026-09-03); redis `alpine` / `latest` (majors too: both instances are
   ephemeral); the kestra sandbox quay `latest`; factorio `stable` (the channel tag IS the pin
   rule, ADR-0045); foundryvtt felddy's `release` (majors too — kopia is the net, Daniel
-  2026-09-02, superseding the 14.x hold); nextcloud `34-fpm` (bounded like postgres — the
-  major hop is the picker's, [[nextcloud-major-picker]] — with the `baseConfig` hold). The
+  2026-09-02, superseding the 14.x hold); nextcloud `<major>-fpm` (bounded like postgres
+  INSIDE the major, and across it by the `majors = "hop"` rider — [[nextcloud-major-picker]],
+  2026-09-03: the press takes the successor tag the moment it exists, one major per press by
+  construction (`pick_major` asks for N+1 only), the trackedTag line moved with the pins, the
+  receipt saying `major hop 34 → 35`; an unreadable successor probe holds by name, and so
+  does the `baseConfig` drift a major often brings — restate by hand, the next press hops;
+  a hand MR's backstop is `ci/nextcloud-upgrade-ticket.sh`, no switch-side door by
+  [[nextcloud-upgrade-rollback-door]]'s answer; Daniel's call: hop the day the tag exists,
+  no `.0.1` wait). The
   version-tag class, majors included (Daniel 2026-09-03, kestra too — ADR-0065 amended):
   synapse, whatsapp, livekit, kestra, ytptube, kokoro (`v*.*.*`), lk-jwt and bgutil (`*.*.*`
   — their vendors' tags carry no `v`). kestra adds `lockstep` (the gate job's copy) and
@@ -129,7 +138,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
 - **The receipt names every surface**: the MR body, the no-op line, the `6-done` state and
   the ntfy receipt each carry a `recipes:` clause — the sidecar and every walked recipe as
   moved, current, or HELD with its reason, a bounded tag's successor and a shape's outsider
-  warning beside it, a lockstep file as `+ci/forge-gate.yml`, a landing bar as `pending` in
+  warning beside it, a major hop as `(major hop 34 → 35)`, a lockstep file as
+  `+ci/forge-gate.yml`, a landing bar as `pending` in
   the MR body and `met <stamp>` at 6-done, and a file's two recipes as one
   `pair(ytqueue): …` clause. The MR title names only what moved (`; sidecar 0.77.0 → 0.77.1;
   recipes: nginx, redis`).
@@ -366,10 +376,10 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
 `update-press.py` runs three resolvers over one seat — the gitlab picker, the sidecar's
 pairing, and (since 2026-09-03) the walker over every recipe that declares `trackedTag`
 (§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
-today that is the exact-tag class (part 2, session 32) and minecraft (by decision).
-Discovery in the gitlab sense is needed only where a path rule exists (nextcloud majors —
-[[nextcloud-major-picker]]); for everything else re-resolving the tracked tag IS the
-version move. **Walk this list by how badly a thing rots, not by how easy its body is to
+today that is minecraft alone (by decision). Discovery in the gitlab sense is needed only
+where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
+`majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else
+re-resolving the tracked tag IS the version move. **Walk this list by how badly a thing rots, not by how easy its body is to
 migrate.**
 
 ### 1 · The fleet images every pod carries — 2 boxes
@@ -579,14 +589,14 @@ What does **not** move is everything the code is built *on*.
 - [ ] **craig-export** — base `debian:bookworm-slim` (current). *Check:* confirm and tick.
 - [x] **nextcloud** — **SETTLED 2026-09-01 by the lane-2 migration**
       ([[service-shape-migrate-nextcloud]]): the Dockerfile + CI lane are gone; the image is
-      `app/nextcloud/image.nix` — vendor `nextcloud:34-fpm` base (pinned digest, tracked tag
-      in the recipe) + a nix layer whose ffmpeg (`ffmpeg-headless`) now moves with every
-      press. Live version **34.0.3** = current; the base tag has been re-pushed since our
-      digest (same release, newer build) — that gap is now a one-line recipe bump, a
-      follow-up MR — and since 2026-09-03 the walker's (part 2): the press refreshes it
-      WITHIN the major on every run (`34-fpm`, the version from `NEXTCLOUD_VERSION`, a hold by
-      name if the base's non-Env config drifts from the restated one); majors stay
-      one-hop-at-a-time (the ADR-0075 picker's known second customer, [[nextcloud-major-picker]]).
+      `app/nextcloud/image.nix` — vendor `nextcloud:<major>-fpm` base (pinned digest, tracked
+      tag in the recipe) + a nix layer whose ffmpeg (`ffmpeg-headless`) moves with every
+      press. Moved by the walker since 2026-09-03 — the first press took the 34.0.3 rebuild
+      (`34-fpm → 34.0.3-fpm`, 18:49Z) — WITHIN the major (the version from
+      `NEXTCLOUD_VERSION`, a hold by name if the base's non-Env config drifts from the
+      restated one) and ACROSS it (`majors = "hop"`: the successor tag the press it exists,
+      one major per press, [[nextcloud-major-picker]]; the ticket parks a hand skip). No `35`
+      tag existed on 2026-09-03; the first real hop is recorded in that task when it lands.
 - [ ] **quartz-builder** — base `node:24-bookworm` (current); ⊘ `ARG QUARTZ_REF=v5.0.0` —
       currently the newest tag, but read from a `git clone -b`, which no manager sees.
 - [ ] **the Python app pins** — `requirements.txt` files (ranges) nothing refreshes.

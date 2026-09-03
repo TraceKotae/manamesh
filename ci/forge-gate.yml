@@ -314,6 +314,24 @@ gitlab-ticket:
   script:
     - nix shell --inputs-from . nixpkgs#bash nixpkgs#curl --command bash ci/gitlab-upgrade-ticket.sh
 
+# nextcloud's ADMISSION TICKET ([[nextcloud-major-picker]], session 26 of
+# [[estate-nix-native]]) — the same wiring as gitlab-ticket's, for the second path-ruled
+# service: MR-event only, `changes:` on the recipe (an MR pipeline has a base to diff
+# against), GIT_DEPTH 0 to read the base's pin, a REAL gate. No curl: the rule is arithmetic
+# on two majors (one hop, no skip, no downgrade, contract == pin), so it fetches nothing.
+# The walker cannot propose a skip by construction; this parks the hand MR that could.
+nextcloud-ticket:
+  stage: gate
+  timeout: 5m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "app/nextcloud/image.nix"
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - nix shell --inputs-from . nixpkgs#bash --command bash ci/nextcloud-upgrade-ticket.sh
+
 # The SWITCH-side half's teeth ([[gitlab-pod-lane]] PR 3). The ticket job above asks "may
 # this merge happen"; hosts/msa2/gitlab-upgrade-preflight.sh asks "may this switch open a
 # one-way door", on the box, at deploy time — where no gate can watch it. So its verdict

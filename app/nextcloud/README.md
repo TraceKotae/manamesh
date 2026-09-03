@@ -43,15 +43,23 @@ by the pod unit and interpolated into compose as `${NEXTCLOUD_IMAGE}`. The Docke
 lane and the pod's registry credentials (`DOCKER_CONFIG`) are gone with it ([[service-shape-migrate-nextcloud]]).
 Consequences for upgrades:
 
-- **The Nextcloud VERSION lives in the recipe's base digest** (tracked tag `34-fpm`; the recipe
-  header carries the exact prefetch command). Bump one major at a time — **the lowest major first**
+- **The Nextcloud VERSION lives in the recipe's base digest** (tracked tag `<major>-fpm`; the recipe
+  header carries the exact prefetch command). Majors walk one at a time — **the lowest major first**
   (the entrypoint hard-refuses a >1-major jump on a data-ful upgrade, e.g. 33 → 34 → 35). *(A fresh
   install with no data can target any major directly — the step rule is only for data-preserving
-  upgrades.)* The press refreshes it WITHIN the major on every run ([[press-recipe-versions]] part 2,
-  2026-09-03: tracked `34-fpm`, the version from the image's `NEXTCLOUD_VERSION`, and a hold by name if
-  the base's non-Env config drifts from what `image.nix` restates) and reports `nextcloud:35-fpm exists`
-  in its receipt the day it does; the major walk is the ADR-0075 picker's known second customer
-  ([[nextcloud-major-picker]]).
+  upgrades.)* **The press moves it, within the major and across it** ([[press-recipe-versions]]
+  part 2 and [[nextcloud-major-picker]], both 2026-09-03): every press re-resolves `<major>-fpm`
+  (the version from the image's `NEXTCLOUD_VERSION`), and the recipe's `majors = "hop"` rider takes
+  `<major+1>-fpm` the press it exists — one hop per press by construction (N+2 is never asked
+  about), the `trackedTag` line moved with the three pin lines, the receipt naming
+  `major hop 34 → 35`. Two holds by name: the base's non-Env config drifting from what `image.nix`
+  restates (a major often changes it — restate by hand, the next press hops) and an unreadable
+  successor probe. A hand MR is gated by `ci/nextcloud-upgrade-ticket.sh` (no skip, no downgrade,
+  trackedTag major = pin major; the seeded matrix proves its teeth every run). **The rollback net is
+  the kopia PAIR** the press's ladder takes before the reboot (§Backup below), never a hand-parked
+  dump: restore the same night's snapshots of both sources and re-pin the previous recipe. The
+  first real hop records its `occ upgrade` duration in [[nextcloud-major-picker]] — the press's
+  Gatus drain is bounded at 30 min, and no major's duration is on record yet.
 - **`app` and `cron` share one variable by construction** — the old keep-both-digests-in-lockstep
   rule (a skew re-triggers the upgrade path) is structural now; there is no second line to forget.
 - ffmpeg is the ONLY package addition (nixpkgs **`ffmpeg-headless`**, which moves with every press) —
@@ -143,15 +151,6 @@ retention can't cross-evict because they're on different hosts):
   reconstructible; nothing to snapshot (deliberate exclusion per ADR-0011).
 - The nas-resident Kopia client and the stop/snapshot/start window itself are **Phase 9**; this pod
   only guarantees the service ships **backup-isolated**.
-
-### Pre-34-upgrade rollback artifacts — TRANSIENT (remove once 34 is proven stable)
-
-Before the **33 → 34** in-place upgrade (2026-06-19, #244) a Kopia-independent rollback pair was
-parked on **`msa2:/root`** (first-line fast restore; Kopia stays the last resort): two
-`nextcloud-pre34-*.sql.gz` DB dumps + `nextcloud-pre34-html-*.tar.gz` (the `html` tree — code +
-`config/config.php` + apps; the DB dump alone can't roll back a major, see above). **Keep ~a few
-days, then delete** once 34 is stable. Restore = re-pin the old digest, untar `html`, then
-`zcat … | psql` with the pg18 client (the dump wraps in pg18 `\restrict`/`\unrestrict`).
 
 ## Mail (outbound) — Mailgun SMTP
 

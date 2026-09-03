@@ -1,5 +1,5 @@
 # app/nextcloud/image.nix — the Nextcloud app+cron image as a store artifact (ADR-0075;
-# lane 2 per ADR-0080 and [[service-shape-migrate-nextcloud]]): the vendor's 34-fpm image
+# lane 2 per ADR-0080 and [[service-shape-migrate-nextcloud]]): the vendor's `<major>-fpm` image
 # as a pullImage base plus a nix customisation layer for the two things the estate adds —
 # ffmpeg (video previews, ADR-0036) and the ADR-0064 webhook mesh-delivery hook. This is
 # the FIRST vendor-base + nix-layer body (ADR-0075 names three derivation bodies; whisper
@@ -44,8 +44,9 @@
 # gstreamer/pipewire for playback surfaces OC\Preview\Movie never touches; frame
 # extraction is decode-only. Its version moves with the package set on every press.
 #
-# TO BUMP the base BY HAND (within major 34 — majors walk one hop at a time, README §Image
-# pinning; the picker's known second customer, ADR-0075 2026-08-21 amendment):
+# TO BUMP the base BY HAND (one major at a time — Nextcloud's rule; ci/nextcloud-upgrade-ticket.sh
+# parks a skip, a downgrade and a trackedTag whose major disagrees with the pin's; README
+# §Image pinning):
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name nextcloud \
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
@@ -54,21 +55,29 @@
 # The final name/tag are not cosmetic: they land in the tarball's RepoTags and change the
 # fixed-output hash (measured at the kokoro recipe, 2026-08-23).
 #
-# MOVED BY THE PRESS WITHIN THE MAJOR ([[press-recipe-versions]] part 2, 2026-09-03; the
-# `let` below): tracked tag `34-fpm` is major-pinned floating (the postgres class — the
-# walker refreshes inside 34 and REPORTS `nextcloud:35-fpm exists` in the receipt the day
-# it does; the major hop is the picker's, [[nextcloud-major-picker]]), the version is read
-# from the image's own NEXTCLOUD_VERSION env, and `baseConfig = "restated"` is this file's
-# rider: the walker compares the old and new base config blobs minus Env and HOLDS this
-# recipe by name on any drift — the alternative was the parity check redding the gate on
-# the press's own MR, pausing every deploy for a one-recipe cause. The label gains the
-# version on the first move (`34.0.3-fpm-…`).
+# MOVED BY THE PRESS — within the major AND across it ([[press-recipe-versions]] part 2 and
+# [[nextcloud-major-picker]], both 2026-09-03; the `let` below). The tracked tag is the
+# major-bounded name `<N>-fpm`: inside the major the walker re-resolves it on every press
+# (the postgres class), the version read from the image's own NEXTCLOUD_VERSION env; and
+# `majors = "hop"` makes the press take `<N+1>-fpm` the moment it exists — the three pin
+# lines and the trackedTag line rewritten together, the receipt naming the hop — so the
+# next press walks inside the new major. One hop per press by construction (`pick_major`
+# asks for N+1 only); an unreadable successor probe holds this recipe by name. The landing
+# is the ladder's: the kopia pair taken before the reboot, `occ upgrade` at boot, the three
+# reconcilers deferring until it is done ([[nextcloud-upgrade-rollback-door]]).
+# `baseConfig = "restated"` is the other rider: the walker compares the old and new base
+# config blobs minus Env and HOLDS on any drift (a major often changes them) — the
+# alternative was the parity check redding the gate on the press's own MR, pausing every
+# deploy for a one-recipe cause; restate the config below by hand and the next press hops.
+# The label carries the version (`35.0.0-fpm-…`).
 { pkgs }:
 let
-  # The walker's contract lines (the header): a NAME tag, an env route, the drift hold.
+  # The walker's contract lines (the header): a NAME tag (moved by a major hop), an env
+  # route, the drift hold, the major-hop rider.
   trackedTag = "34-fpm";
   versionFrom = "env:NEXTCLOUD_VERSION";
   baseConfig = "restated";
+  majors = "hop";
 
   base = pkgs.dockerTools.pullImage {
     imageName = "nextcloud";
