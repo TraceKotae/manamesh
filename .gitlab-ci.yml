@@ -33,8 +33,7 @@ include:
   - local: sites/landing/.gitlab-ci.yml
     rules: &push_only
       - if: '$CI_PIPELINE_SOURCE == "push"'
-  # These two carry their own source gates in the file (diagnostics: `web|api` + manual;
-  # canary: `trigger` + GITLAB_CANARY), so they are included always and select nothing on a
-  # push.
+  # Carries its own source gate in the file (`web|api` + manual), so it is included always
+  # and selects nothing on a push. (ci/gitlab-canary.yml sat beside it until 2026-09-03 —
+  # the build-and-push probe retired with the build role, [[registry-machinery-retire]].)
   - local: ci/diagnostics.yml
-  - local: ci/gitlab-canary.yml

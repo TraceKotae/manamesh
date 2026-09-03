@@ -114,17 +114,18 @@ endpoints:
       - type: email
       - type: ntfy
 
-  # gitlab-registry ([[gitlab-pod-lane]], 2026-08-13) — the in-house registry's OWN liveness,
-  # which nothing watched before: `gitlab` above proves rails serves a login page, and the
-  # registry is a separate service in that pod. A dead registry stops every image build and
-  # every pod pull, and until now it surfaced only when a build happened to fail.
+  # gitlab-registry ([[gitlab-pod-lane]], 2026-08-13) — the in-house registry's OWN liveness:
+  # `gitlab` above proves rails serves a login page, and the registry is a separate service in
+  # that pod. Since 2026-09-03 nothing builds, pushes or pulls through it (every image is a nix
+  # build — ADR-0075; the build role retired, [[registry-machinery-retire]]); the registry stays
+  # live by Daniel's call and this row stays with it — it costs nothing and says the vhost
+  # speaks v2. Drop the row the day the registry itself is switched off.
   # ⭐ CREDENTIAL-FREE BY CONSTRUCTION: an unauthenticated /v2/ answers 401 (measured
   # 2026-08-13) because that is how the OCI dance starts — so the 401 IS the proof that the
   # registry is up and speaking v2. A dead registry gives a connection error or nginx's 502,
   # neither of which is 401. Asserting the 401 rather than "any response" is the point: it
   # distinguishes "registry serving" from "something answered on that vhost".
-  # This is the read-side half of the no-scheduled-CI dead-man — it spends nothing, so it can
-  # run at probe cadence while the real build+push stays on demand.
+  # Read-side by construction — it spends nothing, so it runs at probe cadence.
   - name: gitlab-registry
     group: services
     url: "https://registry.manamesh.org/v2/"
@@ -1483,39 +1484,14 @@ external-endpoints:
         failure-threshold: 1
         success-threshold: 1
 
-  # gitlab-canary ([[gitlab-pod-lane]]) — msa2 GitLab's FUNCTION verdict, the half the
-  # `gitlab` page-load probe above cannot see: a sign-in page renders fine on an instance
-  # whose runner, BuildKit or registry are dead. Pushed by app/kestra-flows/gitlab-canary.yaml
-  # after a real trigger -> build -> registry push.
-  # ⭐ ON DEMAND, NOTHING SCHEDULED (Daniel, 2026-08-13: "no scheduled CI"). The flow is
-  # summoned by a human after a gitlab landing (the retired train used to summon it too) —
-  # there is no clock behind it,
-  # so this heartbeat CANNOT be a liveness dead-man: with no guaranteed push cadence, a 26h
-  # window (the shape shipped hours earlier, with a daily run behind it) would red on a quiet
-  # weekend and mean nothing. Liveness moved to signals that spend nothing —
-  # `services_gitlab-registry` below, the `gitlab` page-load probe above, and (still to build)
-  # the runner-verify check named in [[gitlab-pod-lane]].
-  # 30d is therefore a ROT detector, not a dead-man: it fires only if NOBODY has proven this
-  # instance's build path in a month, which is a real thing to
-  # hear about and impossible to hit while the lane is in use.
-  # Dropping the block entirely was equally available and is NOT what was chosen: `heartbeat`
-  # is optional here (verified 2026-08-13 — msa2, nas, kopia and nextcloud-webhook-patch below
-  # carry none). A rot signal at zero cost beat no signal; revisit if it ever fires for a
-  # reason nobody cares about.
-  # threshold 1: the heartbeat rule (2026-08-13 drill) — on a heartbeat endpoint a threshold
-  # above 1 multiplies the interval and can race the freshness check into never firing.
-  - name: gitlab-canary
-    group: services
-    token: "${GATUS_PUSH_TOKEN}"
-    heartbeat:
-      interval: 720h
-    alerts:
-      - type: email
-        failure-threshold: 1
-        success-threshold: 1
-      - type: ntfy
-        failure-threshold: 1
-        success-threshold: 1
+  # (The `gitlab-canary` heartbeat row sat here 2026-08-13 → 2026-09-03: msa2 GitLab's
+  # build-and-push verdict, pushed by a Kestra summoner. It retired with the build role —
+  # nothing builds or pushes images on that instance any more ([[registry-machinery-retire]]);
+  # a heartbeat whose pusher is deleted is a guaranteed page, so row and flow left together.
+  # What proves the instance's FUNCTION now: `gitlab` above (rails), `gitlab-registry` above
+  # (the vhost speaks v2, kept while the registry stays live), msa2's gitlab-runner-verify
+  # unit (all three lanes registered and reachable, every 15 min, via hosts_msa2), and the
+  # pipeline lane's real work — the recording dead-men and the publish jobs.)
 
   # The update-train and updates-briefing heartbeat endpoints that sat here retired
   # 2026-08-18 with their flows (ADR-0073, docs/tasks/retire-renovate-and-train.md) —

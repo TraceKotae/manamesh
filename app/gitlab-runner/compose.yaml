@@ -1,13 +1,14 @@
-# app/gitlab-runner/ — GitLab CI runner pod: builds custom-service images ROOTLESS and pushes them
-# to the in-house registry (ADR-0017, amended by ADR-0020). Image-build ONLY — a pure GitOps
-# *consumer*, never in the deploy path: its only output into the estate is a registry push. No hook,
-# webhook, or pipeline stage advances `deploy`, rebuilds a host, or pokes the Pi reconcile.
+# app/gitlab-runner/ — GitLab CI runner pod: runs the mirror's CI jobs (ADR-0017 as amended by
+# ADR-0020; its image-BUILD role retired 2026-09-03 — [[registry-machinery-retire]] — the in-house
+# tool images are nix builds). A pure GitOps *consumer*, never in the deploy path: its outputs into
+# the estate are the published site trees under /var/lib/sites. No hook, webhook, or pipeline
+# stage advances `deploy`, rebuilds a host, or pokes the Pi reconcile.
 #
 # Shape: gitlab-runner agent + netbird sidecar (peer `gitlab-runner`) + the CI FORWARDER. The agent
 # registers to gitlab.manamesh.org over the mesh (scar_gitlab_runner -> scar_gitlab:443) and uses the
 # DOCKER executor — it mounts the host docker socket to spawn job containers (CONTROL PLANE only; the
-# build JOBS never receive the socket). Jobs build with moby/buildkit:rootless (no privileged, no dind)
-# and reach the registry over the LOCAL `manamesh-ci` docker network, not the mesh (see app/gitlab).
+# JOBS never receive the socket, and nothing is privileged or dind). Jobs reach gitlab.manamesh.org
+# over the LOCAL `manamesh-ci` docker network, not the mesh (see app/gitlab).
 #
 # ⭐ THE FORWARDER ([[ci-reach-via-runner]], 2026-08-30; ADR-0068 #2 — policy = reachability). CI jobs
 # have no mesh identity on purpose, so they used to reach claude by a docker-DNS alias on the CLAUDE

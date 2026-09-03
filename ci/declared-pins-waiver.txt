@@ -54,6 +54,8 @@
 # (ci/recording-{publish,pipeline,meetings}.yml) came off too — their `node:22` pin was the
 # last digest each carried; the publish jobs run on the loaded image now. No Dockerfile and
 # no registry-building lane is left in this repo.
+# 2026-09-03 (the chore): the gitlab-canary pair came off — ci/gitlab-canary.yml and
+# app/kestra-flows/gitlab-canary.yaml DELETED with the build role ([[registry-machinery-retire]]).
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
 # the one surviving service lane: a plain render job on a vendor image (no registry).
@@ -64,11 +66,9 @@ app/kestra-flows/calendar-agenda.yaml
 app/kestra-flows/edgewalk-archive-one.yaml
 app/kestra-flows/edgewalk-artifacts.yaml
 app/kestra-flows/exec-heartbeat.yaml
-app/kestra-flows/gitlab-canary.yaml
 app/kestra-flows/gmail-sort.yaml
 app/kestra-flows/taskmesh-sync.yaml
 # CI job images (the gate's own runners and lanes).
 ci/diagnostics.yml
 ci/forge-gate.yml
-ci/gitlab-canary.yml
 ci/needs-lint-fixture/app/tts/.gitlab-ci.yml

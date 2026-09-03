@@ -5,17 +5,20 @@
 #
 # Pre-registered runner (GitLab 16+/19): a [[runners]] block with token + url is all that is needed;
 # `gitlab-runner run` bootstraps it. We deliberately do NOT `register` (which would mint a fresh
-# runner on every restart). The runner is image-build ONLY (ADR-0017/0020).
+# runner on every restart). The runner runs the mirror's CI jobs and nothing else — since
+# 2026-09-03 it builds no images (ADR-0017's build role retired, [[registry-machinery-retire]]).
 
 # THREE LANES (two since Phase 8 item 2 / P1, amending the #67 single-lane intent; the
-# edgewalk lane since 2026-07-15): the build lane (untagged jobs, image builds — serial as
-# ever), the pipeline lane (jobs tagged `pipeline`: 20h-class transcribes + publish jobs
-# with the sites mount), and the edgewalk lane (jobs tagged `edgewalk`: the edgewalk
+# edgewalk lane since 2026-07-15): the untagged lane (`manamesh-ci` — plain jobs that set
+# their own image: edgewalk's tasks-lint and golden-smoke, taskmesh's test, ci-smoke, the
+# manual claude:gate and lane:build-probe; it BUILT images until 2026-09-03 and its name
+# still says so), the pipeline lane (jobs tagged `pipeline`: 20h-class transcribes + publish
+# jobs with the sites mount), and the edgewalk lane (jobs tagged `edgewalk`: the edgewalk
 # game's flake jobs on a persistent /nix volume). concurrent=3 + limit=1 per lane means
-# ONE of each may run simultaneously — a multi-hour transcribe can never block an image
-# build, an edgewalk export can never queue behind either, and each lane stays serial
+# ONE of each may run simultaneously — a multi-hour transcribe can never block a smoke
+# job, an edgewalk export can never queue behind either, and each lane stays serial
 # among itself. The pipeline + edgewalk runners were created run_untagged=false
-# (GitLab-side), so they can NEVER steal an untagged build job (which would run it with
+# (GitLab-side), so they can NEVER steal an untagged job (which would run it with
 # the rw sites mount / the warm nix store).
 concurrent = 3
 check_interval = 3
@@ -25,27 +28,25 @@ check_interval = 3
   url = "https://gitlab.manamesh.org"
   token = "__RUNNER_TOKEN__"
   executor = "docker"
-  limit = 1                # the build lane stays serial among itself
+  limit = 1                # the untagged lane stays serial among itself
 
   [runners.docker]
-    # Default image for jobs that omit `image:`. Pinned by digest (ADR-0010); manual bumps
-    # until the one-press update job lands (ADR-0073).
+    # Default image for jobs that omit `image:` — a FLOOR no job relies on (every tenant sets
+    # its own). Still the buildkit image its build era chose; a digest-pinned vendor job image
+    # that session 28's walker moves like any other ([[press-recipe-versions]]).
     image = "moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9"
 
-    # NEVER privileged, and NO docker.sock in jobs — image builds run ROOTLESS via moby/buildkit
-    # (ADR-0017). Rootless buildkit in an unprivileged container needs an unconfined seccomp profile
-    # (paired with BUILDKITD_FLAGS=--oci-worker-no-process-sandbox in the job). AppArmor is OFF
-    # host-wide, so apparmor=unconfined is a harmless no-op kept only for host-portability.
+    # NEVER privileged, and NO docker.sock in jobs. The unconfined seccomp profile dates from
+    # the rootless-buildkit era (ADR-0017); the lane builds nothing since 2026-09-03 and its
+    # tenants are plain debian/alpine/python jobs — tightening it is a deliberate separate
+    # change, not a rider on the retirement. AppArmor is OFF host-wide, so apparmor=unconfined
+    # is a harmless no-op kept only for host-portability.
     privileged = false
     security_opt = ["seccomp=unconfined", "apparmor=unconfined"]
 
-    # /dev/fuse is a snapshotter FALLBACK only — on kernel 6.18 buildkit uses native rootless
-    # overlayfs (>=5.11). Harmless to plumb; needed only if a build forces the fuse-overlayfs driver.
-    devices = ["/dev/fuse"]
-
-    # Build JOBS have no mesh sidecar. They join the GitLab pod's `manamesh-ci` docker network to
-    # resolve registry.manamesh.org + gitlab.manamesh.org via docker DNS (aliases on the gitlab
-    # sidecar — app/gitlab/compose.yaml). Do NOT enable FF_NETWORK_PER_BUILD (conflicts with this).
+    # JOBS have no mesh sidecar. They join the GitLab pod's `manamesh-ci` docker network to
+    # resolve gitlab.manamesh.org (and the registry vhost, unused) via docker DNS (aliases on
+    # the gitlab sidecar — app/gitlab/compose.yaml). Do NOT enable FF_NETWORK_PER_BUILD.
     network_mode = "manamesh-ci"
 
     # Caps so a build can't starve co-resident GitLab on msa2 (32c / 91 GiB).
@@ -55,7 +56,7 @@ check_interval = 3
 # The PIPELINE lane (Phase 8 item 2 / P1): recording-pipeline jobs only — tagged
 # `pipeline`, created with run_untagged=false and a 72h max timeout (a 20h-class
 # transcribe must survive; the work is whisper-bound, this lane mostly waits on
-# HTTP). Same rootless hardening as the build lane. The ONE deliberate extra:
+# HTTP). Same hardening as the untagged lane. The ONE deliberate extra:
 # /var/lib/sites is mounted rw into its jobs — the publish stage writes built
 # Quartz sites + the landing there; the dndlog/vault pods serve them read-only
 # (content updates need no deploy and no pod restart).
@@ -72,10 +73,9 @@ check_interval = 3
     image = "moby/buildkit:rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9"
     privileged = false
     security_opt = ["seccomp=unconfined", "apparmor=unconfined"]
-    devices = ["/dev/fuse"]
     # Pipeline jobs reach whisper:8000 (the whisper sidecar's alias), claude:8200 (THIS pod's
     # sidecar alias -> the ci-forward member -> the mesh, [[ci-reach-via-runner]]) and
-    # gitlab/registry.manamesh.org the same way build jobs do.
+    # gitlab.manamesh.org the same way the untagged lane's jobs do.
     network_mode = "manamesh-ci"
     volumes = ["/var/lib/sites:/var/lib/sites:rw"]
     # The store-loaded CI tool image ([[ci-tool-images-nix]], 2026-09-03): hosts/msa2/ci-images.nix

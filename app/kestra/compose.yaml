@@ -211,14 +211,8 @@ services:
       # (The update train's five SECRET_TRAIN_* credentials were unwired here
       # 2026-08-18 when the train retired — ADR-0073,
       # docs/tasks/retire-renovate-and-train.md.)
-      # msa2 GitLab's function probe ([[gitlab-pod-lane]]; sops secrets-canary.yaml, both
-      # base64): the SPLIT pair gitlab-canary summons with — a pipeline TRIGGER token on
-      # manamesh/manamesh (starts ci/gitlab-canary.yml's one job, zero API rights) and a
-      # read_api/Reporter token that only polls that job's status. `:-` as above; an empty
-      # value makes the canary push RED naming the missing half — a probe that cannot run
-      # has proven nothing, so it must never read green.
-      SECRET_GITLAB_CANARY_TRIGGER: "${SECRET_GITLAB_CANARY_TRIGGER:-}"
-      SECRET_GITLAB_CANARY_READ: "${SECRET_GITLAB_CANARY_READ:-}"
+      # (The gitlab-canary pair — SECRET_GITLAB_CANARY_TRIGGER / _READ — left 2026-09-03 with
+      # the build-and-push probe it summoned, [[registry-machinery-retire]].)
       # games reaper (ADR-0045 cycle 3; sops app/games/secrets.yaml games_control_token_b64):
       # {{ secret('GAMES_CONTROL_TOKEN') }} authorizes the WORKER-side /v1/reap tick against
       # games-control on msa2's wt0 (srv_acc_gamesctl). Same SECRET_* base64 mechanism as above.

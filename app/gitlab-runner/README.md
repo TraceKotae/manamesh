@@ -2,17 +2,21 @@
 consumes: [gitlab, claude]
 ---
 
-# app/gitlab-runner/ — GitLab CI runner (three lanes: image builds + the recording pipeline + edgewalk)
+# app/gitlab-runner/ — GitLab CI runner (three lanes: untagged jobs + the recording pipeline + edgewalk)
 
 The GitLab Runner pod carrying THREE registered runners (`concurrent = 3`, `limit = 1` each — one
 job per lane, lanes never starve each other; Phase 8 item 2 / ADR-0027, amending the #67
 serialization note; the edgewalk lane since 2026-07-15):
 
-- **build lane** (untagged, instance-wide): builds custom-service images **rootless**
-  (`moby/buildkit:rootless`, no privileged / no dind) and pushes them to `registry.manamesh.org`
-  (ADR-0017, amended by ADR-0020).
-- **`manamesh-pipeline` lane** (`tags: [pipeline]`, `run_untagged = false` so it can never steal build
-  jobs, 72h max timeout): runs the recording pipeline's jobs (`ci/recording-pipeline.yml`) — these
+- **untagged lane** (`manamesh-ci`, instance-wide): plain jobs that set their own image —
+  edgewalk's `tasks-lint` and `golden-smoke`, taskmesh's `test`, ci-smoke, the manual
+  `claude:gate` and `lane:build-probe`. It BUILT the in-house images rootless
+  (`moby/buildkit:rootless`) and pushed them to `registry.manamesh.org` until 2026-09-03
+  (ADR-0017, amended by ADR-0020); that role retired with the last such image
+  ([[registry-machinery-retire]] — the tool images are nix builds, `hosts/msa2/ci-images.nix`).
+  Its name still says `manamesh-ci`.
+- **`manamesh-pipeline` lane** (`tags: [pipeline]`, `run_untagged = false` so it can never steal
+  untagged jobs, 72h max timeout): runs the recording pipeline's jobs (`ci/recording-pipeline.yml`) — these
   reach whisper by docker-DNS alias on `manamesh-ci` and claude through **this pod's forwarder**
   (below), and mount **`/var/lib/sites` rw** (the publish path; the dndlog/vault containers serve
   the same trees RO). Since 2026-09-03 the lane also admits `pull_policy: never`
@@ -29,8 +33,8 @@ serialization note; the edgewalk lane since 2026-07-15):
   smoke gate stays player-shaped. Reset lever: `docker volume rm edgewalk-nix` (one cold run
   follows). Edgewalk's `docs/ci.md` "The runner" mirrors this contract.
 
-A pure GitOps *consumer* — never in the deploy path; its outputs into the estate are a registry push
-and the published site trees.
+A pure GitOps *consumer* — never in the deploy path; its output into the estate is the published
+site trees (the registry push ended with the build role).
 
 ## Shape
 `gitlab-runner` agent + netbird sidecar (peer `gitlab-runner`, group `scar_gitlab_runner`). The agent
@@ -65,7 +69,7 @@ The runner holds **no durable state worth backing up**:
 - The registered runner itself is re-creatable via the GitLab API (`POST /api/v4/user/runners`); if its
   GitLab-side record is lost, re-mint the token and refresh sops.
 - `.runner_system_id` (under `/var/lib/gitlab-runner/config`) regenerates on start.
-- Build caches / job workspaces are ephemeral; built images live in the registry (its own backup source).
+- Job workspaces are ephemeral; the registry (unused since 2026-09-03, still live) keeps its own backup source.
 - The `edgewalk-nix` volume (the edgewalk lane's persistent `/nix`) is a **re-seedable substitute
   cache** — `docker volume rm edgewalk-nix` and the next job rebuilds it from the image +
   cache.nixos.org. Cache, not state.

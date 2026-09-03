@@ -390,14 +390,15 @@
     };
   };
 
-  # gitlab-runner — Phase 5.2b CI runner (ADR-0017/0020): builds custom-service images ROOTLESS
-  # (moby/buildkit:rootless; no privileged/dind) and pushes to registry.manamesh.org. Image-build
-  # ONLY — a pure GitOps consumer, never in the deploy path. Pod = gitlab-runner agent + sidecar
-  # (peer `gitlab-runner`). The agent reaches gitlab.manamesh.org over the mesh (scar_gitlab_runner
-  # -> scar_gitlab:443) and uses the docker executor: it mounts the host docker socket to spawn job
-  # containers (CONTROL PLANE only — build jobs never get the socket; they build rootless). See
+  # gitlab-runner — Phase 5.2b CI runner (ADR-0017/0020, the build role retired 2026-09-03 —
+  # [[registry-machinery-retire]]): runs the mirror's CI jobs and nothing else — a pure GitOps
+  # consumer, never in the deploy path; no image is built or pushed here any more (the two
+  # in-house tool images are nix builds, ./ci-images.nix). Pod = gitlab-runner agent + sidecar
+  # (peer `gitlab-runner`) + the forwarder. The agent reaches gitlab.manamesh.org over the mesh
+  # (scar_gitlab_runner -> scar_gitlab:443) and uses the docker executor: it mounts the host
+  # docker socket to spawn job containers (CONTROL PLANE only — jobs never get the socket). See
   # app/gitlab-runner/ + ADR-0017 (amended: no socket *in jobs*; runner control-plane socket accepted).
-  # THREE lanes ride this pod since 2026-07-15 (build / pipeline / edgewalk) — the README is the lane map.
+  # THREE lanes ride this pod since 2026-07-15 (untagged / pipeline / edgewalk) — the README is the lane map.
   sops.secrets."gitlab_runner_nb_setup_key".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
   sops.secrets."gitlab_pipeline_runner_token".sopsFile = ../../app/gitlab-runner/secrets.yaml;
@@ -1124,17 +1125,9 @@
   # (2026-08-09) — architecture/manamesh deliberately carries only
   # IMAGE_IDENT_TOKEN (a Developer-level note-writer; ci/forge-gate.yml's header
   # weighs it). Never park a stronger credential there.
-  # msa2 GitLab's function probe ([[gitlab-pod-lane]]) — the SPLIT pair that summons
-  # ci/gitlab-canary.yml and reads its verdict, both on manamesh/manamesh, both base64:
-  #   * canary_trigger — a pipeline TRIGGER token: starts that one pipeline, zero API rights.
-  #   * canary_read — a `canary-probe` project access token, read_api / Reporter: polls the
-  #     job's status and nothing else (the grade ci-stats already reads this project with).
-  # Neither can push or merge, which is what keeps a probe a probe. Own sops file, recipients
-  # = the msa2 host set + admins, so it seals without a YubiKey session (the separate-file
-  # precedent, .sops.yaml). An empty value is a RED canary that names the missing half, never
-  # a silent green.
-  sops.secrets."kestra_gitlab_canary_trigger".sopsFile = ../../app/kestra/secrets-canary.yaml;
-  sops.secrets."kestra_gitlab_canary_read".sopsFile = ../../app/kestra/secrets-canary.yaml;
+  # (The gitlab-canary pair — kestra_gitlab_canary_{trigger,read} in
+  # app/kestra/secrets-canary.yaml — sat here 2026-08-13 → 2026-09-03 and left with the
+  # build-and-push probe it summoned, [[registry-machinery-retire]].)
 
   sops.templates."kestra-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."kestra_nb_setup_key"}";
@@ -1148,8 +1141,6 @@
     SECRET_TASKMESH_GITLAB_TOKEN=${config.sops.placeholder."taskmesh_gitlab_token"}
     SECRET_TASKMESH_GATUS_PUSH_TOKEN=${config.sops.placeholder."taskmesh_gatus_push_token"}
     SECRET_GAMES_CONTROL_TOKEN=${config.sops.placeholder."games_control_token_b64"}
-    SECRET_GITLAB_CANARY_TRIGGER=${config.sops.placeholder."kestra_gitlab_canary_trigger"}
-    SECRET_GITLAB_CANARY_READ=${config.sops.placeholder."kestra_gitlab_canary_read"}
     SECRET_MAILMESH_GOOGLE_CLIENT_ID=${config.sops.placeholder."mailmesh_google_client_id"}
     SECRET_MAILMESH_GOOGLE_CLIENT_SECRET=${config.sops.placeholder."mailmesh_google_client_secret"}
     SECRET_MAILMESH_SORT_REFRESH_TOKEN=${config.sops.placeholder."mailmesh_sort_refresh_token"}

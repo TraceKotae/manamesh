@@ -1,17 +1,14 @@
-# hosts/msa2/gitlab-runner-verify.nix — the runner half of the gitlab canary's read-side
-# dead-man ([[gitlab-pod-lane]] PR 1b/3).
+# hosts/msa2/gitlab-runner-verify.nix — the RUNNER half of msa2 GitLab's read-side signals
+# ([[gitlab-pod-lane]] PR 1b/3; the on-demand build-and-push canary it once stood beside
+# retired 2026-09-03 with the build role — [[registry-machinery-retire]]).
 #
-# `services_gitlab-canary` proves the build engine end to end (trigger -> rootless BuildKit
-# -> registry push) and runs ON DEMAND, because its cost IS the capacity it tests. An
-# on-demand probe needs cheap read-side signals beside it, or the capability's death is
-# invisible between summons (CLAUDE.md, 2026-08-13). Two exist now:
-#
-#   * `services_gitlab-registry` — an unauthenticated `/v2/` answering 401 (Gatus, zero
-#     credentials): the registry is alive.
-#   * THIS unit — the RUNNER's record is alive and reachable. Nothing else sees it: a
-#     runner that is deregistered, whose token was revoked, or that cannot reach the
-#     coordinator leaves `gitlab` (page-load) and the registry probe both green while every
-#     build silently queues forever.
+# What proves that instance's function now, all read-side and free: `services_gitlab` (rails
+# serves a page), `services_gitlab-registry` (an unauthenticated `/v2/` answering 401 — the
+# registry stays live, unused), THIS unit, and the pipeline lane's real work (the recording
+# dead-men, the publish jobs). This unit's job: the RUNNER's record is alive and reachable.
+# Nothing else sees it — a runner that is deregistered, whose token was revoked, or that
+# cannot reach the coordinator leaves the page-load and registry probes green while every job
+# silently queues forever.
 #
 # Credential-light by construction: `POST /api/v4/runners/verify` takes the runner's OWN
 # auth token — the three `glrt-` tokens already sops-rendered onto this box for the pod —

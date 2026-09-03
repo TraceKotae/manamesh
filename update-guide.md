@@ -634,9 +634,9 @@ same day ([[ci-image-quartz-builder]]), the last one; [[registry-machinery-retir
 chore that follows in session 25.
 
 - [ ] **`moby/buildkit:rootless`** — `app/gitlab-runner/config.toml` (all three lanes),
-      the surviving service CI lane(s), `ci/gitlab-canary.yml`, the lint fixture — COUNT it:
-      `grep -rl moby/buildkit app ci --include='*.yml' --include='*.toml'` (2026-09-03:
-      `app/gitlab-runner/config.toml`, `ci/gitlab-canary.yml`, `ci/needs-lint-fixture/app/tts/.gitlab-ci.yml` — dnd-worker's and quartz-builder's lanes left that day,
+      the lint fixture — COUNT it:
+      `grep -rl moby/buildkit app ci --include='*.yml' --include='*.toml'` (2026-09-03, evening:
+      `app/gitlab-runner/config.toml`, `ci/needs-lint-fixture/app/tts/.gitlab-ci.yml` — dnd-worker's and quartz-builder's lanes AND the canary left that day,
       after tts's 2026-08-23, claude-usage's 2026-08-26, claude's 2026-08-30). Last touched
       **2026-06-09**; tag moved 2026-08-04. ⭐ **Every custom image in the estate is built by
       a buildkit from 2026-06-09.**
