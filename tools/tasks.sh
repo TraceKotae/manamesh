@@ -476,6 +476,19 @@ what_ok() {
     ' "$1"
 }
 
+# the position (1-based, FILE order) of session NUM in GOAL — the schedule is the file
+# order, never the number: numbers keep their identity across a reorder (the taskboard
+# law; measured 2026-09-03 when the walker's session 27 moved ahead of the picker's 26 and
+# the number comparison called the picker "before its blocker" while the file said after)
+session_pos() {
+    local g=$1 want=$2 n i=0
+    for n in ${G_SESS[$g]:-}; do
+        i=$((i + 1))
+        if [[ $n == "$want" ]]; then printf '%s' "$i"; return 0; fi
+    done
+    return 0
+}
+
 # first session number (in file order) of GOAL that lists SLUG, or nothing
 first_session_with() {
     local g=$1 t=$2 n x
@@ -489,13 +502,13 @@ first_session_with() {
 }
 
 lint_sessions() {
-    local g n id x m st running seen b msg k line
+    local g n id x m st running seen b msg k line p
     for line in "${SESS_BAD[@]:-}"; do if [[ -n $line ]]; then err "$line"; fi; done
     for g in "${LIVE_SLUGS[@]}"; do
         if ! is_goal "$g"; then continue; fi
         running=0 seen=" "
         for n in ${G_SESS[$g]:-}; do
-            id="$g#$n" st=${S_STATUS[$id]}
+            id="$g#$n" st=${S_STATUS[$id]} p=$(session_pos "$g" "$n")
             if [[ $seen == *" $n "* ]]; then err "$g#$n: duplicate session number"; fi
             seen+="$n "
             if ! in_list "$st" $SESSION_STATUSES; then err "$id: bad session status '$st' (want: $SESSION_STATUSES)"; fi
@@ -513,7 +526,7 @@ lint_sessions() {
                     m=$(first_session_with "$g" "$x")
                     if [[ -z $m ]]; then
                         if [[ -z $(sessions_of_task "$x") ]]; then warn "$id: after: '$x' is live and scheduled nowhere"; fi
-                    elif ((m >= n)); then err "$id: after: '$x' is scheduled in this goal at #$m — not earlier"; fi
+                    elif (($(session_pos "$g" "$m") >= p)); then err "$id: after: '$x' is scheduled in this goal at #$m — not earlier (file order is the schedule)"; fi
                 fi
             done
             # parked intent rots: a planned/running session whose every task has closed
@@ -526,6 +539,7 @@ lint_sessions() {
             # a live blocker scheduled LATER in the same goal is an error; one scheduled
             # nowhere is a warning (nothing can order it); one in another goal is that
             # goal's order to keep — the cross-goal case is a note, not a verdict.
+            # "Later" is FILE order (session_pos), never the number — see session_pos.
             if [[ $st == dropped ]]; then continue; fi
             for x in ${S_TASKS[$id]}; do
                 if ! exists "$x" || [[ ${F_LIVE[$x]} != yes ]]; then continue; fi
@@ -533,7 +547,7 @@ lint_sessions() {
                     if ! exists "$b" || [[ ${F_LIVE[$b]} != yes ]]; then continue; fi
                     m=$(first_session_with "$g" "$b")
                     if [[ -n $m ]]; then
-                        if ((m > n)); then err "$id schedules '$x' before its blocker '$b' (#$m)"; fi
+                        if (($(session_pos "$g" "$m") > p)); then err "$id schedules '$x' before its blocker '$b' (#$m, later in file order)"; fi
                     elif [[ -z $(sessions_of_task "$b") ]]; then
                         warn "$id: '$x' is blocked by '$b', which is scheduled nowhere"
                     fi
