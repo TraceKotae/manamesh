@@ -705,6 +705,8 @@ merges into are fast-forward-only (`architecture/manamesh`, `manamesh/nixci`,
 behind and GitLab refuses the merge with 405 and `detailed_merge_status: need_rebase`. The
 press rebases server-side, waits for the NEW head's own pipeline, and merges that — twice
 at most, then it stops and says so, leaving the MR open. Cost: one extra gate (~2 min).
+⚠ Read `detailed_merge_status`, never `merge_status`: measured 2026-09-03 on the MR that
+proved this path, the coarse field said `can_be_merged` while the MR was refusing to merge.
 The run's receipt names it: *"Rebased under the gate: manamesh abc12345→def67890 (main
 moved)."* A rebase that CONFLICTS is a red by name at `4-merge`, not a retry — the press
 never resolves someone else's edit to the files it just wrote; the next press re-resolves

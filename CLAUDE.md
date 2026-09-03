@@ -561,6 +561,15 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   window itself.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
+- **A broken CI config is a pipeline that FAILED with no jobs and no `yaml_errors` — the
+  API will not tell you what is wrong, but its CI-lint endpoint will, in one call.** A plain YAML scalar
+  cannot contain `: ` — measured 2026-09-03 on watchpi's gate, where a one-line
+  `if grep …; then echo "reconcile: a composite…"; fi` parsed as a nested map: the MR
+  pipeline came back `status: failed`, `jobs` **empty**, `yaml_errors: null`, which reads
+  exactly like a job that died with its log missing. `POST /projects/:id/ci/lint` with the
+  file's content named it at once (`jobs:flake-check:script config should be a string or a
+  nested array of strings`). Lint a CI edit against `POST …/ci/lint` BEFORE pushing, and write
+  multi-command steps as a literal block (`- |`), which cannot be re-parsed.
 - **A flake reads the git INDEX, not the worktree — and a gate piped into `tail` cannot
   fail.** `nix eval .#…toplevel.drvPath` on a tree with an un-`add`ed new file errors with
   "path … is not tracked by Git", and `… | tail -3` reported exit 0 over it (measured
