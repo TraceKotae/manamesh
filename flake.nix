@@ -436,7 +436,9 @@
           let
             pkgs = nixpkgs.legacyPackages.x86_64-linux;
             image = import ./app/quartz-builder/image.nix { inherit pkgs; };
-          in pkgs.runCommand "quartz-builder-fixture"
+          in assert nixpkgs.lib.assertMsg image.passthru.caDeclared
+            "quartz-builder: the image must ship cacert and declare SSL_CERT_FILE — the stock config's font fetch failed without them (2026-09-03)";
+          pkgs.runCommand "quartz-builder-fixture"
             { nativeBuildInputs = [ image.passthru.nodejs ]; } ''
             cp -a ${image.passthru.quartz}/opt/quartz ./quartz
             chmod -R u+w quartz

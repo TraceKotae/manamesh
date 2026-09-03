@@ -2,7 +2,7 @@
 
 A **CI-only tool image** (no compose, no sidecar, no unit of its own): Quartz's source tree at
 one pinned commit with its `node_modules` baked in at `/opt/quartz`, plus slim node 22, bash,
-coreutils, sed, grep and rsync. The `publish` jobs of `ci/recording-publish.yml`,
+coreutils, sed, grep, rsync and a CA bundle. The `publish` jobs of `ci/recording-publish.yml`,
 `ci/recording-pipeline.yml` and `ci/recording-meetings.yml` run on it: they copy the tree
 (`cp -aL /opt/quartz /tmp/quartz`), overlay the content repo's `quartz.config.ts` /
 `quartz.layout.ts` / `quartz-plugins/` exactly as they always did, and build with
@@ -41,7 +41,9 @@ reference — the v5 failure shape).
 The five repos that ship their own `quartz.config.ts` publish with **no network at all**.
 meeting-minutes builds on the stock config, whose `CustomOgImages` emitter fetches two Google
 fonts at build time (`quartz/util/og.tsx`, cached only within the job) — pre-existing, unchanged
-here, and the same class as every site's `fontOrigin: googleFonts` for readers.
+here, and the same class as every site's `fontOrigin: googleFonts` for readers. That fetch is
+the reason the image carries a CA bundle: the first landing left it out and meeting-minutes'
+publish failed in `fetchTtf` (2026-09-03, before rsync — nothing served changed).
 
 ## Backup — EXEMPT
 No durable state: the image is a pure derivation, rebuildable from git. No Kopia source — a

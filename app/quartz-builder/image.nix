@@ -13,10 +13,13 @@
 # image's /opt/quartz is a symlink farm into the store and Quartz writes its transpile cache
 # (quartz/.quartz-cache/) beside its own real files — overlays the content repo's quartz.config.ts
 # / quartz.layout.ts / quartz-plugins/ exactly as before, and runs `node quartz/bootstrap-cli.mjs
-# build` (upstream's own `quartz` script; slim node has no npx). No git, no npm, no CA bundle.
+# build` (upstream's own `quartz` script; slim node has no npx). No git, no npm.
 # ⚠ "no network" holds for the five repos that ship their own config; meeting-minutes builds on
 # the STOCK config, whose CustomOgImages emitter fetches two Google fonts at build time
-# (quartz/util/og.tsx, cached only within the job) — unchanged by this recipe, named here.
+# (quartz/util/og.tsx, cached only within the job). That ONE fetch is why the CA bundle is here:
+# the first landing shipped without it and meeting-minutes' publish died in `fetchTtf` with
+# `fetch failed` (2026-09-03 21:51Z, measured — the job failed before rsync, the served site
+# untouched); nixpkgs' node uses OpenSSL's default store, so SSL_CERT_FILE names the bundle.
 #
 # THE VERSION RULE (Daniel, 2026-09-03; upstream verified the same day — the task's Log):
 #   * "latest" in Quartz's own practice is the head of the major's BRANCH: `npx quartz update` is
@@ -52,6 +55,8 @@
 #     (patchShebangs resolves `node` through PATH) and disallowedReferences is the tooth.
 #   * root: the publish job writes the root-owned /var/lib/sites mount (the Dockerfile's reason,
 #     kept). No Entrypoint (the runner supplies the command), no Healthcheck (nothing listens).
+#   * cacert + SSL_CERT_FILE: for the stock config's font fetch (above) — the vendor node image
+#     carried Debian's CA store, so this is parity, not a new reach.
 #   At the cutover: 632 MiB as a tar, 62 layers, closure 558 MiB; the tree 335 MiB (node_modules
 #   348 MiB on disk — pixi.js 69, mathjax-full 39, typst 37); a two-page fixture builds in 1.3 s.
 { pkgs }:
@@ -115,10 +120,6 @@ let
     printf 'root:x:0:\n' > $out/etc/group
   '';
 
-in pkgs.dockerTools.streamLayeredImage {
-  name = "quartz-builder";
-  tag = "ci";   # FIXED on purpose — hosts/msa2/ci-images.nix re-points it at every converge
-
   contents = [
     nodejs
     pkgs.bashInteractive   # the runner's job shell
@@ -126,9 +127,27 @@ in pkgs.dockerTools.streamLayeredImage {
     pkgs.gnused            # the baseUrl / pageTitle overlay
     pkgs.gnugrep
     pkgs.rsync             # public/ -> /var/lib/sites/<site>/<slug>/
+    pkgs.cacert            # the stock config's Google-fonts fetch (header) — node reads SSL_CERT_FILE
     quartz
     etc
   ];
+
+  config = {
+    WorkingDir = "/opt/quartz";
+    Env = [
+      "PATH=/bin"
+      "HOME=/root"
+      "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
+      "NIX_SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
+    ];
+    # A bare `docker run` prints Quartz's usage; CI always supplies its own command.
+    Cmd = [ "node" "quartz/bootstrap-cli.mjs" "--help" ];
+  };
+
+in pkgs.dockerTools.streamLayeredImage {
+  name = "quartz-builder";
+  tag = "ci";   # FIXED on purpose — hosts/msa2/ci-images.nix re-points it at every converge
+  inherit contents config;
 
   # /tmp for the job's copy of the tree and root's home — dockerTools images ship neither.
   fakeRootCommands = ''
@@ -136,13 +155,12 @@ in pkgs.dockerTools.streamLayeredImage {
     chmod 1777 tmp
   '';
 
-  config = {
-    WorkingDir = "/opt/quartz";
-    Env = [ "PATH=/bin" "HOME=/root" ];
-    # A bare `docker run` prints Quartz's usage; CI always supplies its own command.
-    Cmd = [ "node" "quartz/bootstrap-cli.mjs" "--help" ];
+  # checks.quartz-builder-fixture builds with the same tree and node (flake.nix), and asserts
+  # the CA declaration below at eval — the sandbox cannot make the fetch, so it checks that the
+  # mechanism is DECLARED (the CLAUDE.md rule: assert existence where effect is unobservable).
+  passthru = {
+    inherit quartz nodejs;
+    caDeclared = builtins.elem pkgs.cacert contents
+      && builtins.elem "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt" config.Env;
   };
-
-  # checks.quartz-builder-fixture builds with the same tree and node (flake.nix).
-  passthru = { inherit quartz nodejs; };
 }
