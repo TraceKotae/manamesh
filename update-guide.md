@@ -6,8 +6,10 @@ wall button (a timer waits on [[boot-counting]]). One press resolves `nix flake
 update` across all six repos (manamesh + nixci/wallpi/forgepi/watchpi/buildpi — every
 input in every repo since 2026-09-02, the six-repo section below), plus the **path-ruled picker** (below) over the
 declared `pullImage` recipes, into one MR per repo that moved; gates them, sha-merges
-manamesh under the **stage-only marker** (hosts `boot`, nothing activates), backs up
-everything, then activates by reboot waves nas → kopia → msa2 and drains Gatus green.
+manamesh under the **stage-only marker** (hosts `boot`, nothing activates) — rebasing and
+re-gating first if a foreign sha landed while the gate ran ([[press-merge-rebase]], the
+rebase paragraph below) — backs up everything, then activates by reboot waves nas → kopia
+→ msa2 and drains Gatus green.
 **That is round 1 — x86.** Since 2026-08-25 the press is **one button, two rounds, split
 by architecture** ([[press-arch-round-split]], ADR-0078 amendment): the four Pi repos'
 MRs are gated alongside everyone's but merge only in **round 2**, after round 1 has
@@ -693,3 +695,24 @@ also the observer, or a faster path for the observer's own updates.
 watchpi downloads its system in round 2, after the press has certified green — so a red
 storm *during* round 1 is the estate, and one during round 2 is the watch-tower updating
 itself, which round 2's own verdict (pihealth, not Gatus) is immune to.
+
+### A rebase in the state file is normal — it means someone else landed ([[press-merge-rebase]])
+
+`4-merge: manamesh: main moved under the gate — rebasing (1/2) and re-gating` is the press
+handling a sha that landed on `main` while its own MR was gating. Three of the six repos it
+merges into are fast-forward-only (`architecture/manamesh`, `manamesh/nixci`,
+`architecture/wallpi` — read 2026-09-03), so a foreign landing leaves the press's branch
+behind and GitLab refuses the merge with 405 and `detailed_merge_status: need_rebase`. The
+press rebases server-side, waits for the NEW head's own pipeline, and merges that — twice
+at most, then it stops and says so, leaving the MR open. Cost: one extra gate (~2 min).
+The run's receipt names it: *"Rebased under the gate: manamesh abc12345→def67890 (main
+moved)."* A rebase that CONFLICTS is a red by name at `4-merge`, not a retry — the press
+never resolves someone else's edit to the files it just wrote; the next press re-resolves
+against the new main.
+
+**Drilling it** (the in-press proof, deliberately a hand action — no seam, because the
+trigger is a human landing something): while a press sits at `3-gate`, merge any small MR
+of your own to `main`. Expect the two `4-merge` lines above, a second pipeline on
+`press/update`, then the ordinary ladder. Out of press, the same path is proven end to end
+in `_self_test` (it runs at build) and was measured once on a real MR on 2026-09-03 — see
+the task's Log.

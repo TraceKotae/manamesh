@@ -19,7 +19,10 @@ The sequence this implements, in the task file's easy words:
                      (ADR-0074 decision 5) — a miss HOLDS that Pi, named, no MR.
     3    gate        poll every MR's pipeline             -> any red: cancel, MRs left open
     4    merge       manamesh first: sha-pinned squash merge (the squash message carries
-                     the stage-only marker) -> deploy advances -> every wave host STAGES
+                     the stage-only marker). A sha that landed on main while the gate ran
+                     leaves the branch behind an ff-only forge: the press REBASES
+                     server-side and re-gates the new head, twice at most, then merges
+                     ([[press-merge-rebase]]) -> deploy advances -> every wave host STAGES
                      via `boot`, nothing activates (modules/deploy-pull.nix reads the
                      marker). The x86 SIBLING (nixci) merges only after the hosts hold
                      the manamesh landing (its landing needs no marker: the box converges
@@ -158,6 +161,21 @@ DEPLOY_POKE_TOPIC = os.environ.get("DEPLOY_POKE_TOPIC",
 
 GATE_POLL_S, GATE_MAX_S = 20, 45 * 60
 DEPLOY_POLL_S, DEPLOY_MAX_S = 15, 20 * 60
+# --- point 4's foreign-landing wall ([[press-merge-rebase]]) ----------------------
+# THREE of the six repos a press merges into are fast-forward-only — architecture/manamesh
+# (point 4), manamesh/nixci (4-siblings) and architecture/wallpi (round 2), each with
+# `only_allow_merge_if_pipeline_succeeds` (read from every project's API 2026-09-03) — so
+# ANY sha landing on that repo's main while the gate runs leaves the press's branch behind
+# and the merge unmergeable. GitLab answers with 405 and says WHY only in
+# `detailed_merge_status`; the press rebases server-side and re-gates on the new head.
+# Bounded: two foreign landings inside one gate is already unusual (a gate is ~2 min, the
+# press's own ladder holds every other lane), and a third says something else is driving
+# the repo — that is a human's question, not a loop's.
+REBASE_MAX = 2
+REBASE_POLL_S, REBASE_WAIT_MAX_S = 5, 5 * 60
+# GitLab's own words for "not right now, ask again" — everything else it says is a state
+# a wait cannot change (the estate's rollup rule: never read "could not" as "not yet").
+MERGE_TRANSIENT = ("checking", "unchecked", "preparing", "ci_still_running")
 STAGE_POLL_S, STAGE_MAX_S = 30, 60 * 60
 BACKUP_POLL_S, BACKUP_MAX_S = 30, 90 * 60
 WAVE_POLL_S, WAVE_MAX_S = 15, 20 * 60
@@ -1129,8 +1147,14 @@ def merge_siblings(gates: list, shas: dict):
             write_state("4-siblings", "%s gated %s — held for the Pi round (round 2, "
                         "after 6-done)" % (g["name"], shas[g["name"]][:8]))
             continue
-        landed = merge(g["token"], g["iid"], shas[g["name"]], g["title"],
-                       base=g["base"], project=g["project"], marker=False)
+        try:
+            landed = merge(g["token"], g["iid"], shas[g["name"]], g["title"],
+                           base=g["base"], project=g["project"], marker=False,
+                           regate=lambda nh, g=g: regate_one(g, nh, "4-siblings"),
+                           point="4-siblings", name=g["name"])
+        except MergeRefused as e:
+            # Same stop as before (an unhandled 405 ended the run here too), now by name.
+            red("4-siblings", str(e))
         sib["landed"] = landed
         sib["outcome"] = "merged"
         write_state("4-siblings", "%s merged %s — converging via its own lane"
@@ -1219,6 +1243,102 @@ def watch_gates(gates: list) -> dict:
                                               - set(shas)))))
 
 
+class MergeRefused(Exception):
+    """A merge GitLab will not perform, with the reason already in the message and the MR
+    left open. RAISED, never `red()`ed, so each call site keeps the shape it had: point 4
+    and 4-siblings turn it into a named red (before [[press-merge-rebase]] a refusal was an
+    unhandled 405 and the state file said only `CRASH`), while round 2 catches it per box
+    and goes on to the next Pi."""
+
+
+def merge_block(mr: dict) -> str:
+    """Pure (self-tested): why a merge was refused -> 'transient' | 'rebase' | GitLab's own
+    word for it. The merge API answers 405 for every not-mergeable-right-now, so the code
+    says nothing; `detailed_merge_status` is the only field that distinguishes a mergeability
+    re-check still running from a branch that fell behind main from a real blocker. An
+    unknown status is returned VERBATIM — the red then carries GitLab's word rather than our
+    guess at it."""
+    st = mr.get("detailed_merge_status") or mr.get("merge_status") or "unknown"
+    if st in MERGE_TRANSIENT:
+        return "transient"
+    if st == "need_rebase":
+        return "rebase"
+    return st
+
+
+def rebase(token: str, iid: int, was: str, base: str | None = None,
+           project: str | None = None, name: str = "manamesh") -> str:
+    """Rebase the MR's source branch onto its target, SERVER-SIDE, and return the new head.
+
+    The verb exists because nothing else does the job on an ff project: auto-merge cannot
+    even be armed while `need_rebase` (measured 2026-08-12, probe !129), and merge trains
+    are Premium — the forge is EE with no licence. A local rebase + force-push would do the
+    same work, but this way the whole path is `_api` calls, which is what lets every branch
+    of it be proven in `_self_test` at build time.
+
+    `was` is the head we tried to merge: the answer is not "the rebase finished" but "the
+    head MOVED", because a poll landing before GitLab starts the job would otherwise read
+    `rebase_in_progress: false` beside the OLD sha and call that success (the estate's
+    "a unit is active is not the work is happening" shape, one API up). A conflict is a
+    refusal, not a retry: the press does not resolve someone else's edit to the files it
+    just wrote — its MR stays open and the next run re-resolves against the new main."""
+    _api("/merge_requests/%d/rebase" % iid, token, data={}, method="PUT",
+         base=base, project=project)
+    deadline = time.monotonic() + REBASE_WAIT_MAX_S
+    while time.monotonic() < deadline:
+        mr = _api("/merge_requests/%d?include_rebase_in_progress=true" % iid, token,
+                  base=base, project=project)
+        if mr.get("rebase_in_progress"):
+            time.sleep(REBASE_POLL_S)
+            continue
+        if mr.get("merge_error"):
+            raise MergeRefused("%s: rebase onto the target FAILED — %s (MR left open: %s)"
+                               % (name, mr["merge_error"], mr.get("web_url") or "?"))
+        if (mr.get("sha") or "") == was:
+            time.sleep(REBASE_POLL_S)
+            continue
+        return mr["sha"]
+    raise MergeRefused("%s: the rebase did not move %s within %d min"
+                       % (name, was[:8], REBASE_WAIT_MAX_S // 60))
+
+
+def regate_one(g: dict, head: str, point: str) -> str:
+    """Wait for ONE rebased MR's new head to gate green, and return the sha it went green
+    on. Its own loop rather than `watch_gates`: this one raises instead of redding, so the
+    caller decides (point 4 reds the run, round 2 fails one box). The staleness rule is
+    watch_gates' verbatim — `gate_verdict` counts a verdict only for the sha we are waiting
+    on, which is what makes the auto-cancelled pre-rebase pipeline a `wait` here and never
+    a red (GitLab spells an auto-cancelled rebase pipeline `failed`; ci_stats.py:301 met the
+    same thing from the other side)."""
+    deadline = time.monotonic() + GATE_MAX_S
+    while time.monotonic() < deadline:
+        mr = _api("/merge_requests/%d" % g["iid"], g["token"], base=g.get("base"),
+                  project=g.get("project"))
+        verdict, info = gate_verdict(mr, head)
+        if verdict == "green":
+            return info
+        if verdict == "red":
+            raise MergeRefused("%s: the rebased head %s gated %s — MR left open: %s"
+                               % (g["name"], head[:8], info, mr.get("web_url") or "?"))
+        write_state(point, "%s re-gating %s: %s" % (g["name"], head[:8], info))
+        time.sleep(GATE_POLL_S)
+    raise MergeRefused("%s: the rebased head %s did not gate within %d min"
+                       % (g["name"], head[:8], GATE_MAX_S // 60))
+
+
+def rebase_note(st: dict) -> str:
+    """Pure (self-tested): the receipt's rebase clause — EMPTY when nothing was rebased, so
+    an ordinary press's receipt reads exactly as it did. The resume tail composes the
+    receipt in a different process after msa2's reboot, so the fact has to survive in the
+    state file; it does, under `rebases`."""
+    rs = (st or {}).get("rebases") or []
+    if not rs:
+        return ""
+    return (" Rebased under the gate: %s."
+            % "; ".join("%s %s→%s (main moved)" % (r.get("repo", "?"), r.get("from", "?"),
+                                                   r.get("to", "?")) for r in rs))
+
+
 def squash_message(title: str) -> str:
     """The squash commit's message carries the stage-only marker as its own line —
     modules/deploy-pull.nix greps for it (grep -qFx) and stages the landing via
@@ -1228,28 +1348,80 @@ def squash_message(title: str) -> str:
 
 def merge(token: str, iid: int, head_sha: str, title: str,
           base: str | None = None, project: str | None = None,
-          marker: bool = True) -> str:
-    """sha-pinned squash merge (race-safe against a moved branch — the CLAUDE.md
-    lesson). Retries ONLY GitLab's not-yet-mergeable 405/406 window. marker=False
-    for sibling repos: their landings live-switch through their own lanes, so a
-    stage-only marker there would be a lie nothing reads. Note msa2's GitLab tips
-    main with a MERGE COMMIT wrapping the squash (merge_method=merge on forgepi;
-    nixci is ff) — the returned sha is squash-first, and nothing downstream keys
-    a sibling tip on it."""
-    payload = {"sha": head_sha, "squash": True, "should_remove_source_branch": True,
-               "squash_commit_message": squash_message(title) if marker
-               else title + "\n"}
-    for attempt in range(5):
-        try:
-            _api("/merge_requests/%d/merge" % iid, token, data=payload, method="PUT",
-                 base=base, project=project)
-            break
-        except urllib.error.HTTPError as e:
-            if e.code not in (405, 406) or attempt == 4:
-                raise
-            time.sleep(10)
-    mr = _api("/merge_requests/%d" % iid, token, base=base, project=project)
-    return mr.get("squash_commit_sha") or mr.get("merge_commit_sha") or ""
+          marker: bool = True, regate=None, point: str = "4-merge",
+          name: str = "manamesh") -> str:
+    """sha-pinned squash merge (race-safe against a moved branch — the CLAUDE.md lesson),
+    which SURVIVES A FOREIGN LANDING ([[press-merge-rebase]]).
+
+    GitLab refuses with 405/406 both while it re-checks mergeability and when the branch
+    has fallen behind an ff-only main, so the code alone cannot tell a wait from a wall:
+    `merge_block` reads the reason off the MR. A transient re-check is retried as before; a
+    branch behind main is REBASED server-side, re-gated through `regate` and merged on the
+    NEW head, at most REBASE_MAX times; every other reason raises `MergeRefused` naming
+    GitLab's own status, with the MR left open.
+
+    `regate(new_head) -> sha` is the caller's own gate wait — merge() never assumes how a
+    repo is gated, and a call site that passes none simply refuses a behind-main merge by
+    name. marker=False for sibling repos: their landings live-switch through their own
+    lanes, so a stage-only marker there would be a lie nothing reads. Note the six repos do
+    not share a merge method — the three ff ones tip main with the squash commit itself,
+    while manamesh/forgepi and architecture/{watchpi,buildpi} wrap it in a merge commit —
+    so the returned sha is squash-first, and nothing downstream keys a sibling tip on it."""
+    rebases = 0
+
+    def attempt(sha: str):
+        """One sha-pinned merge through GitLab's transient window -> (landed, None) |
+        (None, why)."""
+        payload = {"sha": sha, "squash": True, "should_remove_source_branch": True,
+                   "squash_commit_message": squash_message(title) if marker
+                   else title + "\n"}
+        for i in range(5):
+            try:
+                _api("/merge_requests/%d/merge" % iid, token, data=payload, method="PUT",
+                     base=base, project=project)
+                mr = _api("/merge_requests/%d" % iid, token, base=base, project=project)
+                return (mr.get("squash_commit_sha") or mr.get("merge_commit_sha") or ""), None
+            except urllib.error.HTTPError as e:
+                if e.code not in (405, 406):
+                    raise
+                why = merge_block(_api("/merge_requests/%d" % iid, token, base=base,
+                                       project=project))
+                if why != "transient" or i == 4:
+                    return None, why
+                time.sleep(10)
+        return None, "transient"  # unreachable; the loop returns on its last pass
+
+    while True:
+        landed, why = attempt(head_sha)
+        if landed is not None:
+            return landed
+        if why == "transient":
+            raise MergeRefused("%s: GitLab was still re-checking mergeability after 5 "
+                               "attempts — nothing landed (MR !%d, head %s)"
+                               % (name, iid, head_sha[:8]))
+        if why != "rebase":
+            raise MergeRefused("%s: GitLab refuses the merge — %s (MR !%d, head %s)"
+                               % (name, why, iid, head_sha[:8]))
+        if regate is None:
+            raise MergeRefused("%s: the MR fell behind its target and this call site has "
+                               "no re-gate (MR !%d)" % (name, iid))
+        if rebases >= REBASE_MAX:
+            raise MergeRefused("%s: main moved under the gate %d times and the press "
+                               "stopped rebasing (bound REBASE_MAX) — something else is "
+                               "landing; MR !%d left open, gated at %s"
+                               % (name, rebases, iid, head_sha[:8]))
+        rebases += 1
+        write_state(point, "%s: main moved under the gate — rebasing (%d/%d) and re-gating"
+                    % (name, rebases, REBASE_MAX))
+        new_head = rebase(token, iid, head_sha, base=base, project=project, name=name)
+        # Recorded the moment it happens, not at the end: a red during the re-gate must
+        # still say the rebase took place, and the receipt is written by another process.
+        _state.setdefault("rebases", []).append(
+            {"repo": name, "at": _now(), "from": head_sha[:8], "to": new_head[:8]})
+        _flush()
+        write_state(point, "%s rebased onto its target (%s -> %s) — re-gating the new head"
+                    % (name, head_sha[:8], new_head[:8]))
+        head_sha = regate(new_head)
 
 
 def watch_deploy(token: str, landed_sha: str):
@@ -1758,11 +1930,13 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
-    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s"
-                % (gitlab_summary(), sibling_summary()), verdict="green")
+    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s%s"
+                % (gitlab_summary(), sibling_summary(), rebase_note(_state)),
+                verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
-         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s%s"
-         % (landed[:8], gitlab_summary(), sibling_summary(), st.get("mr") or "",
+         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s.%s %s%s"
+         % (landed[:8], gitlab_summary(), sibling_summary(), rebase_note(_state),
+            st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
             if gated_pis() else ""))
     hand_off_pi_round()
@@ -2084,7 +2258,11 @@ def pi_round():
         if not fail:
             try:
                 merge(token, g["iid"], g["head"], g["title"], base=g["api"],
-                      project=g["project"], marker=False)
+                      project=g["project"], marker=False, point="7-pi-merge", name=name,
+                      regate=lambda nh, _g={"iid": g["iid"], "token": token,
+                                            "base": g["api"], "project": g["project"],
+                                            "name": name}: regate_one(_g, nh,
+                                                                      "7-pi-merge"))
                 tip = branch_tip(token, g["api"], g["project"])
             except Exception as e:  # noqa: BLE001 — same: named per box
                 fail = "merge failed: %s" % e
@@ -2852,6 +3030,200 @@ def _self_test():
     check("drill: the ladder's drill does not leak into the round",
           pi_drill_refuses("wave-reject", "wallpi"), False)
 
+    # --- point 4's foreign-landing wall ([[press-merge-rebase]]) ----------------------
+    # The refusal is a real one on this estate: three of the six repos a press merges are
+    # ff-only, so a sha landing while the gate runs makes the MR unmergeable. Every branch
+    # below used to be one unhandled 405.
+    check("block: mergeable is not a block", merge_block({"detailed_merge_status": "mergeable"}),
+          "mergeable")
+    for st in MERGE_TRANSIENT:
+        check("block: %s is transient" % st, merge_block({"detailed_merge_status": st}),
+              "transient")
+    check("block: need_rebase is the wall", merge_block({"detailed_merge_status": "need_rebase"}),
+          "rebase")
+    check("block: a real blocker keeps GitLab's own word",
+          merge_block({"detailed_merge_status": "conflict"}), "conflict")
+    check("block: no detailed field falls back to merge_status",
+          merge_block({"merge_status": "cannot_be_merged"}), "cannot_be_merged")
+    check("block: an MR that says nothing is 'unknown', never 'transient'",
+          merge_block({}), "unknown")
+    check("receipt: no rebase, no clause", rebase_note({"rebases": []}), "")
+    check("receipt: no state at all is still empty", rebase_note(None), "")
+    check("receipt: one rebase is named with both shas",
+          rebase_note({"rebases": [{"repo": "manamesh", "from": "aaaaaaaa", "to": "bbbbbbbb"}]}),
+          " Rebased under the gate: manamesh aaaaaaaa→bbbbbbbb (main moved).")
+
+    # A scripted GitLab. `blocks` is what detailed_merge_status says on each refused merge
+    # (None = that attempt merges); `shas` are the heads the rebases produce.
+    def forge(blocks, shas=(), sha0="a" * 40, merge_error=None, progress=0, stale=0):
+        st = {"sha": sha0, "merges": 0, "rebases": 0, "gets": 0, "payloads": [],
+              "block": "mergeable", "progress": progress, "stale": stale}
+
+        def stub(req, *a, **k):
+            url, method = req.full_url, req.get_method()
+            if method == "PUT" and url.endswith("/merge"):
+                st["payloads"].append(json.loads(req.data.decode()))
+                i = st["merges"]; st["merges"] += 1
+                blk = blocks[i] if i < len(blocks) else None
+                st["block"] = blk or "mergeable"
+                if blk:
+                    raise _FakeErr(405, b"405 Method Not Allowed")
+                st["merged"] = True   # a merged MR carries the squash sha on GET too
+                return _Body({"iid": 7, "squash_commit_sha": "s" * 40})
+            if method == "PUT" and url.endswith("/rebase"):
+                i = st["rebases"]; st["rebases"] += 1
+                st["pending"] = shas[i] if i < len(shas) else st["sha"]
+                return _Body({"rebase_in_progress": True})
+            st["gets"] += 1
+            mr = {"iid": 7, "sha": st["sha"], "web_url": "https://forge/mr/7",
+                  "detailed_merge_status": st["block"], "merge_error": merge_error,
+                  "head_pipeline": {"sha": st["sha"], "status": "success"}}
+            if st.get("merged"):
+                mr["squash_commit_sha"] = "s" * 40
+            if "pending" in st:                      # a rebase is settling
+                if st["progress"] > 0:               # ... still running
+                    st["progress"] -= 1
+                    mr["rebase_in_progress"] = True
+                elif st["stale"] > 0:                # ... finished, sha not updated YET
+                    st["stale"] -= 1                 #     (the race this guard exists for)
+                else:
+                    st["sha"] = st.pop("pending")
+                    mr["sha"] = st["sha"]
+                    mr["head_pipeline"] = {"sha": st["sha"], "status": "success"}
+            return _Body(mr)
+        return st, stub
+
+    real_sleep, real_state_file = time.sleep, STATE_FILE
+    real_bounds = (REBASE_WAIT_MAX_S, GATE_MAX_S)
+    snapshot = json.loads(json.dumps(_state))
+    time.sleep = lambda *_a, **_k: None       # every bound below is proven, not waited out
+    # ... and the bounds shrink to seconds with it: sleep is gone, so a stub scripted wrong
+    # SPINS the real bound (5 min, then 45) and hangs the BUILD this test guards — measured
+    # while writing check 6. A hung gate is worse than a red one: it reads as a slow runner.
+    globals()["REBASE_WAIT_MAX_S"], globals()["GATE_MAX_S"] = 2, 2
+    globals()["STATE_FILE"] = os.path.join(os.environ.get("TMPDIR", "/tmp"),
+                                           "update-press-selftest-state.json")
+    try:
+        # 1. the wall itself: refused as need_rebase -> rebase -> re-gate -> merge the NEW
+        #    head. The sha the merge is pinned to MUST be the rebased one, or the press
+        #    would race exactly the landing it just made room for.
+        _state["rebases"] = []
+        seen = []
+        st, stub = forge(["need_rebase", None], shas=["b" * 40])
+        urllib.request.urlopen = stub
+        landed = merge("tok", 7, "a" * 40, "press: t",
+                       regate=lambda nh: (seen.append(nh), nh)[1])
+        check("wall: the merge lands after one rebase", landed, "s" * 40)
+        check("wall: exactly one rebase was asked for", st["rebases"], 1)
+        check("wall: the re-gate ran on the NEW head", seen, ["b" * 40])
+        check("wall: the second merge is pinned to the new head",
+              st["payloads"][-1]["sha"], "b" * 40)
+        check("wall: the stage-only marker survives the rebase",
+              PRESS_MARKER in st["payloads"][-1]["squash_commit_message"].splitlines(), True)
+        check("wall: the rebase is recorded for the receipt",
+              [(r["repo"], r["from"], r["to"]) for r in _state["rebases"]],
+              [("manamesh", "a" * 8, "b" * 8)])
+        check("wall: and the receipt names it",
+              "manamesh aaaaaaaa→bbbbbbbb" in rebase_note(_state), True)
+
+        # 2. the transient window is UNTOUCHED — a mergeability re-check is not a wall,
+        #    and nothing may rebase over it.
+        _state["rebases"] = []
+        st, stub = forge(["ci_still_running", None])
+        urllib.request.urlopen = stub
+        landed = merge("tok", 7, "a" * 40, "press: t", regate=lambda nh: nh)
+        check("transient: retried, not rebased", (landed, st["rebases"]), ("s" * 40, 0))
+
+        # 3. a real blocker refuses BY NAME, with GitLab's word, and never rebases.
+        _state["rebases"] = []
+        st, stub = forge(["conflict"] * 6)
+        urllib.request.urlopen = stub
+        try:
+            merge("tok", 7, "a" * 40, "press: t", regate=lambda nh: nh)
+            refusal = "no exception"
+        except MergeRefused as e:
+            refusal = str(e)
+        check("blocker: refused by name", "conflict" in refusal and "manamesh" in refusal, True)
+        check("blocker: nothing was rebased", st["rebases"], 0)
+
+        # 4. the bound: main that keeps moving is a human's question, not a loop.
+        _state["rebases"] = []
+        st, stub = forge(["need_rebase"] * 9, shas=["b" * 40, "c" * 40, "d" * 40])
+        urllib.request.urlopen = stub
+        try:
+            merge("tok", 7, "a" * 40, "press: t", regate=lambda nh: nh)
+            refusal = "no exception"
+        except MergeRefused as e:
+            refusal = str(e)
+        check("bound: stops at REBASE_MAX", st["rebases"], REBASE_MAX)
+        check("bound: says so, and leaves the MR open",
+              "stopped rebasing" in refusal and "left open" in refusal, True)
+
+        # 5. a call site with no re-gate refuses instead of merging blind.
+        st, stub = forge(["need_rebase"] * 6)
+        urllib.request.urlopen = stub
+        try:
+            merge("tok", 7, "a" * 40, "press: t")
+            refusal = "no exception"
+        except MergeRefused as e:
+            refusal = str(e)
+        check("no re-gate: refused, not merged", "no re-gate" in refusal, True)
+        check("no re-gate: and no rebase attempted", st["rebases"], 0)
+
+        # 6. rebase(): the answer is "the head MOVED", not "the job says it is done" — a
+        #    poll that lands between the PUT and GitLab starting the work reads the OLD sha
+        #    beside rebase_in_progress:false, and returning that would merge the pre-rebase
+        #    head (the estate's "a unit is active is not the work is happening" shape).
+        st, stub = forge([], shas=["b" * 40], sha0="a" * 40)
+        urllib.request.urlopen = stub
+        st["progress"], st["stale"] = 2, 2
+        got = rebase("tok", 7, "a" * 40)
+        check("rebase: waits through in-progress AND the stale-sha window", got, "b" * 40)
+
+        # 7. a conflict is a refusal, not a retry.
+        st, stub = forge([], merge_error="merge conflict in flake.lock")
+        urllib.request.urlopen = stub
+        try:
+            rebase("tok", 7, "a" * 40, name="manamesh")
+            refusal = "no exception"
+        except MergeRefused as e:
+            refusal = str(e)
+        check("rebase: a conflict names the file and leaves the MR open",
+              "flake.lock" in refusal and "left open" in refusal, True)
+
+        # 8. regate_one: a red pipeline on the rebased head refuses (it never reds the run
+        #    itself — round 2 must be able to fail ONE box), and a pipeline still carrying
+        #    the PRE-rebase sha is a wait, never that box's verdict.
+        gate = {"iid": 7, "token": "tok", "name": "manamesh"}
+        urllib.request.urlopen = lambda req, *a, **k: _Body(
+            {"iid": 7, "sha": "b" * 40, "web_url": "u",
+             "head_pipeline": {"sha": "b" * 40, "status": "failed"}})
+        try:
+            regate_one(gate, "b" * 40, "4-merge")
+            refusal = "no exception"
+        except MergeRefused as e:
+            refusal = str(e)
+        check("re-gate: a red on the rebased head refuses by name",
+              "gated failed" in refusal, True)
+        polls = {"n": 0}
+
+        def _late_green(req, *a, **k):
+            polls["n"] += 1
+            sha = "a" * 40 if polls["n"] < 3 else "b" * 40   # the auto-cancelled old one
+            return _Body({"iid": 7, "sha": "b" * 40, "web_url": "u",
+                          "head_pipeline": {"sha": sha, "status": "failed" if sha == "a" * 40
+                                            else "success"}})
+        urllib.request.urlopen = _late_green
+        check("re-gate: the auto-cancelled pre-rebase pipeline is a WAIT, not a red",
+              regate_one(gate, "b" * 40, "4-merge"), "b" * 40)
+    finally:
+        urllib.request.urlopen = real_urlopen
+        time.sleep = real_sleep
+        globals()["REBASE_WAIT_MAX_S"], globals()["GATE_MAX_S"] = real_bounds
+        globals()["STATE_FILE"] = real_state_file
+        _state.clear()
+        _state.update(snapshot)
+
     if fails:
         print("update-press self-test: FAILED %d of %d" % (len(fails), ran["n"]),
               file=sys.stderr)
@@ -2872,7 +3244,8 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass)" % (ran["n"], ran["n"]))
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause)"
+          % (ran["n"], ran["n"]))
 
 
 # --- main ------------------------------------------------------------------------
@@ -3044,8 +3417,15 @@ def _press():
         return
 
     write_state("4-merge", "gate green — merging %s" % shas["manamesh"][:8])
-    landed = merge(token, next(g["iid"] for g in gates if g["name"] == "manamesh"),
-                   shas["manamesh"], title)
+    mg = next(g for g in gates if g["name"] == "manamesh")
+    try:
+        landed = merge(token, mg["iid"], shas["manamesh"], title,
+                       regate=lambda new_head: regate_one(mg, new_head, "4-merge"))
+    except MergeRefused as e:
+        # The which-exit rule at the one point that used to have no exit line: before
+        # [[press-merge-rebase]] a refused merge was an unhandled 405 and the state file
+        # said `CRASH`, with the MR and every gated Pi MR open and nothing naming why.
+        red("4-merge", str(e))
     _state["landed"] = landed
     watch_deploy(token, landed)
 

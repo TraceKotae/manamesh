@@ -2,16 +2,15 @@
 # forge-retry.sh — the estate's bounded wait. Sourced by modules/deploy-pull.nix's unit
 # script and by hosts/msa2/pibuilder-fetch.nix (the Pi lane's copy, added 2026-08-28).
 #
-# ⚠ THE watchpi PACT, RESTATED. This text also lives in watchpi's manamesh-reconcile, in
-# watchpi's own repo, and the two were kept byte-identical. They are no longer: this copy
-# adds the FORGE_RETRY_HINT / FORGE_RETRY_GAVE_UP seams below so a second caller can say
-# why ITS dependency is dark. BEHAVIOUR IS UNCHANGED — each default is the exact string
-# watchpi already prints, so
-# an un-updated watchpi produces byte-identical OUTPUT. Take this edit into watchpi at its
-# next touch and the files match again; until then the drift is this one defaulted local.
-# Do not "fix" the divergence by reverting the seam: the Pi lane needs it, and a journal
-# that blames the forge for a buildpi reboot is the misleading-signal class this estate
-# spends its sessions removing.
+# ⚠ THE watchpi PACT, HELD AGAIN SINCE 2026-09-03. This text also lives in watchpi's own
+# repo at modules/manamesh-reconcile/forge-retry.sh, and the two are BYTE-IDENTICAL. The
+# 2026-08-28 drift — this copy's FORGE_RETRY_HINT / FORGE_RETRY_GAVE_UP seams, added so a
+# second caller can say why ITS dependency is dark — closed when watchpi took the edit at
+# its next touch ([[watchpi-applier-pristine-checkout]]), exactly as this paragraph then
+# said it would. An edit to either copy is an edit to both, in the same session; a copy
+# that must drift says so HERE, with the reason and the date. Do not "fix" a divergence by
+# reverting the seam: the Pi lane needs it, and a journal that blames the forge for a
+# buildpi reboot is the misleading-signal class this estate spends its sessions removing.
 #
 # ⭐ A DARK FORGE IS A WAIT, NOT A FAILURE — bounded. Every forgepi landing reboots the
 # box (manamesh [[pi-self-reboot-on-kernel]], 2026-08-27) and the forge is dark 4 min 03 s

@@ -37,8 +37,14 @@
 #                       an unretried tick turned each into three failed units, three red
 #                       `hosts_*` rows and three pages (measured 2026-08-28 00:30Z). The
 #                       loop is ./deploy-pull/forge-retry.sh, its harness runs at build
-#                       ([[forge-away-puller-reds]]). What this does NOT cover: a forge
-#                       gone longer than 8 min still reds every puller — correctly.
+#                       — and it may wrap only a command whose failure a REMOTE explains
+#                       (fetch, ls-remote, curl, copy), never a composite: watchpi's
+#                       reconcile wrapped `git pull` (fetch + merge) and a purely local
+#                       refusal wore the dark-forge clause for 2 min 36 s while the forge
+#                       was up (2026-09-02, [[watchpi-applier-pristine-checkout]]); the
+#                       fetch + `checkout --force` split below is the shape that cannot
+#                       hide one ([[forge-away-puller-reds]]). What this does NOT cover: a
+#                       forge gone longer than 8 min still reds every puller — correctly.
 #   * atomic build    — the toplevel is built BEFORE any activation, so a commit that
 #                       fails to eval/build changes nothing: the running generation is
 #                       untouched. The sha is quarantined so the loop doesn't rebuild it
