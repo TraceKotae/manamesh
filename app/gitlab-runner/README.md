@@ -15,7 +15,10 @@ serialization note; the edgewalk lane since 2026-07-15):
   jobs, 72h max timeout): runs the recording pipeline's jobs (`ci/recording-pipeline.yml`) — these
   reach whisper by docker-DNS alias on `manamesh-ci` and claude through **this pod's forwarder**
   (below), and mount **`/var/lib/sites` rw** (the publish path; the dndlog/vault containers serve
-  the same trees RO).
+  the same trees RO). Since 2026-09-03 the lane also admits `pull_policy: never`
+  (`allowed_pull_policies` in `config.toml`) for the store-built tool image `dnd-worker:ci`
+  that `hosts/msa2/ci-images.nix` docker-loads onto msa2's daemon at every converge
+  ([[ci-tool-images-nix]]): never pulled, a missing load fails the job by name.
 - **`edgewalk-ci` lane** (`tags: [edgewalk]`, PROJECT-scoped to edgewalk/edgewalk + locked,
   `run_untagged = false`, runner id 3): the edgewalk game's flake jobs on a **persistent `/nix`**
   (named volume `edgewalk-nix` — the ~2.5GB toolchain closure pulls once, not per job; edgewalk #491

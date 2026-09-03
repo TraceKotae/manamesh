@@ -574,7 +574,13 @@ What does **not** move is everything the code is built *on*.
       — 2026-08-30 ([[service-shape-migrate-obsidianai]]): no Dockerfile anywhere bakes the CLI,
       all three run unstable's `claude-code` (2.1.245 at the 2026-08-29 lock), moved by the
       press. *Check:* `grep -l "claude-code@" app/*/Dockerfile` → nothing.
-- [ ] **dnd-worker** — base `python:3.14-slim` (current). *Check:* confirm and tick.
+- [x] **~~dnd-worker~~ — SETTLED 2026-09-03 by [[ci-tool-images-nix]]**: the Dockerfile is
+      gone; `app/dnd-worker/image.nix` is a `streamLayeredImage` (python, requests, git,
+      git-lfs — nixpkgs' at the flake pin, moved by `nix flake update`), docker-loaded onto
+      msa2's daemon as `dnd-worker:ci` by `hosts/msa2/ci-images.nix` at every converge and
+      named by the three recording templates with `pull_policy: never` — the first CI image
+      with no registry in its path. History: base `python:3.14-slim`, frozen since 2026-08.
+      *Check:* `ls app/dnd-worker/Dockerfile` → nothing.
       (tts-app left this box 2026-08-23: its Dockerfile is gone, and its interpreter and deps
       are now nixpkgs' at the flake pin, so it moves with `nix flake update` like whisper.)
 - [x] **~~exit~~ — this box is CLOSED 2026-08-30.** The Dockerfile is gone: exit is a lane-1
@@ -616,16 +622,22 @@ Renovate's `gitlabci` manager was **not** enabled, and `ci/*.yml` is not a `.git
 path anyway. These pins have had no updater at any point, and they are the oldest cluster in
 the estate. All of them die with the per-service CI lanes that
 [[estate-nix-native]]'s sessions delete — which makes that deletion a
-coverage win, not only a tidy-up. The five services carrying them are scheduled as sessions
-4, 5, 6, 13 and 14, and [[registry-machinery-retire]] (session 15) removes what is left.
+coverage win, not only a tidy-up. The per-service lanes died with their services'
+migrations — dnd-worker's on 2026-09-03 ([[ci-tool-images-nix]]); the last one,
+quartz-builder's, and [[registry-machinery-retire]] are session 25.
 
-- [ ] **`moby/buildkit:rootless`** — 12 lines: `app/gitlab-runner/config.toml` (all three
-      lanes), **6** service CI files (tts's lane deleted 2026-08-23, claude-usage's 2026-08-26, claude's 2026-08-30), `ci/gitlab-canary.yml`,
-      the lint fixture. Last touched
+- [ ] **`moby/buildkit:rootless`** — `app/gitlab-runner/config.toml` (all three lanes),
+      the surviving service CI lane(s), `ci/gitlab-canary.yml`, the lint fixture — COUNT it:
+      `grep -rl moby/buildkit app ci --include='*.yml' --include='*.toml'` (2026-09-03:
+      `app/gitlab-runner/config.toml`, `app/quartz-builder/.gitlab-ci.yml`, `ci/gitlab-canary.yml`, `ci/needs-lint-fixture/app/tts/.gitlab-ci.yml` — dnd-worker's lane left that day,
+      after tts's 2026-08-23, claude-usage's 2026-08-26, claude's 2026-08-30). Last touched
       **2026-06-09**; tag moved 2026-08-04. ⭐ **Every custom image in the estate is built by
       a buildkit from 2026-06-09.**
-- [ ] **`python:3.11-slim`** — **3** CI files (dnd-worker, obsidianai, the fixture — tts's
-      lane deleted 2026-08-23, claude-usage's 2026-08-26), 2026-06-13; tag moved 2026-08-16.
+- [ ] **`python:3.11-slim`** — the lint fixture only, since dnd-worker's lane left on
+      2026-09-03 (its pytest gate is `checks.dnd-worker-tests` now, on the shipped env);
+      obsidianai's lane left 2026-08-30, tts's 2026-08-23, claude-usage's 2026-08-26.
+      *Check:* `grep -rl python:3.11-slim app ci` (2026-09-03:
+      `ci/needs-lint-fixture/app/tts/.gitlab-ci.yml`). 2026-06-13; tag moved 2026-08-16.
 - [ ] **`python:3.12-alpine`** — `ci/diagnostics.yml` (which now also carries `claude:gate`,
       moved there 2026-08-30 when claude's CI lane died), `sites/landing` CI,
       2026-06-11; tag moved 2026-08-16.

@@ -24,12 +24,12 @@ stages:
 #
 # Consequence to keep in mind when adding a service: a new `app/<svc>/.gitlab-ci.yml` needs
 # the same two-line guard, or its jobs come back on every canary summon.
+# (app/dnd-worker's lane left 2026-09-03 — the tool image is a nix build docker-loaded onto
+# msa2's daemon, no registry, [[ci-tool-images-nix]]; the anchor moved to the quartz line.)
 include:
-  - local: app/dnd-worker/.gitlab-ci.yml
+  - local: app/quartz-builder/.gitlab-ci.yml
     rules: &push_only
       - if: '$CI_PIPELINE_SOURCE == "push"'
-  - local: app/quartz-builder/.gitlab-ci.yml
-    rules: *push_only
   - local: sites/landing/.gitlab-ci.yml
     rules: *push_only
   # These two carry their own source gates in the file (diagnostics: `web|api` + manual;

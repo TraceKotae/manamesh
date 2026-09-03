@@ -21,6 +21,12 @@
 # Repository -> Mirroring repositories -> Update now (the old escape hatch,
 # `systemctl start gitlab-mirror.service` on msa2, went with the push unit).
 #
+# ⚠ Read 2026-09-03 ([[ci-tool-images-nix]]): this template is NOT inert — avernus-dm-vault,
+# obsidianbuddy and manamesh-vault still include it for the main-branch `publish` job
+# below — but its session stages are DEAD: ADR-0038 retired notes/wikilink/analyze/finalize
+# from the tool (`python -m app.cli` knows transcribe and land-enqueue only), and no ingest
+# targets those repos. Kept as record; the image line follows the live templates.
+#
 # How a session runs (one job per stage, app/dnd-worker is the tool image —
 # its README documents the stage contract; the repo is the checkpoint store):
 #
@@ -68,8 +74,14 @@ variables:
   CLAUDE_URL: "http://claude:8200/v1/generate"
 
 .recording-stage:
-  # The tool image (app/dnd-worker), digest-pinned; manual bumps until the one-press job (ADR-0073).
-  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:9b2ecc98@sha256:3a2c9053258ee5270cdd722b6872bc50a4ea3a4fd496918c4f2e42f001bf6859
+  # The tool image (app/dnd-worker/image.nix): store-built, docker-loaded onto msa2's daemon
+  # by hosts/msa2/ci-images.nix under this fixed tag at every converge, and NEVER pulled —
+  # the lane admits `never` (app/gitlab-runner/config.toml), so a missing load fails the
+  # job by name rather than reaching for a registry. Moves with the press like every nix
+  # build; nothing here to bump ([[ci-tool-images-nix]], ADR-0075).
+  image:
+    name: dnd-worker:ci
+    pull_policy: never
   tags: [pipeline]
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^session\//'

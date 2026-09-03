@@ -403,6 +403,25 @@
             touch $out
           '';
 
+        # dnd-worker unit tests ([[ci-tool-images-nix]], ADR-0075): the suite that gated
+        # the retired dnd-worker:test CI job — which ran on python:3.11-slim while the
+        # image shipped 3.14 — now against the SAME nixpkgs env app/dnd-worker/image.nix
+        # ships. Hermetic with real git (local bare origins); whisper and GitLab mocked.
+        dnd-worker-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "dnd-worker-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              nativeBuildInputs = [
+                (pkgs.python3.withPackages (ps: [ ps.requests ps.pytest ]))
+                pkgs.git
+              ];
+            } ''
+            cd ${./app/dnd-worker}
+            python3 -m pytest app/ -q -p no:cacheprovider
+            touch $out
+          '';
+
         # tts portal unit tests (ADR-0075/0080): the suite that gated the retired
         # tts-app:test CI job, now run against the SAME nixpkgs env the store-built
         # image ships. This check is the POINT of the version trade, not a formality —

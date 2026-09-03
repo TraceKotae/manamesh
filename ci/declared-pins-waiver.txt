@@ -43,13 +43,16 @@
 # the no-automated-bumps decision moved into the recipe header with the pin
 # ([[service-shape-migrate-minecraft]]). No app/*/compose.yaml carries a digest any more;
 # what follows is the non-compose residue.
+# 2026-09-03: dnd-worker came off — Dockerfile AND CI lane, both DELETED: the tool image is
+# app/dnd-worker/image.nix, store-built and docker-loaded onto msa2's daemon by
+# hosts/msa2/ci-images.nix ([[ci-tool-images-nix]]); ci/recording-transcribe.yml came off
+# with them — that image's digest was its only one (its two sibling templates keep their
+# `node:22` publish pin and stay listed).
 # gitlab-runner's runner config carries its helper-image pin beside the compose one.
 app/gitlab-runner/config.toml
 # Dockerfile FROM pins — each dies with its service's migration (ADR-0075).
-app/dnd-worker/Dockerfile
 app/quartz-builder/Dockerfile
 # per-service CI build lanes (registry-built images; retire with their migrations).
-app/dnd-worker/.gitlab-ci.yml
 app/quartz-builder/.gitlab-ci.yml
 sites/landing/.gitlab-ci.yml
 # kestra flow task images (containerImage: pins — neither compose nor nix; the class
@@ -70,4 +73,3 @@ ci/quartz-publish-v5.yml
 ci/recording-meetings.yml
 ci/recording-pipeline.yml
 ci/recording-publish.yml
-ci/recording-transcribe.yml

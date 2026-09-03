@@ -33,9 +33,8 @@
 #   - GIT_DEPTH=50: stage-done detection reads recent commit subjects (app/gitrepo.py).
 #   - one unified `workflow:` (session/* OR main) — a single repo can carry only one,
 #     which is exactly why meetings needs this merged template, not two includes.
-#   - the image is digest-pinned; bumps are manual until the one-press update job
-#     lands (ADR-0073; pin-bot retired 2026-08-18) — keep THIS file's pin moving with
-#     app/dnd-worker's.
+#   - the tool image is a nix build docker-loaded on msa2 (`dnd-worker:ci`, never pulled —
+#     see the image line); it moves with the press, and there is nothing here to bump.
 
 workflow:
   rules:
@@ -50,8 +49,14 @@ variables:
   WHISPER_URL: "http://whisper:8000/v1/audio/transcriptions"
 
 .recording-job:
-  # The tool image (app/dnd-worker), digest-pinned; manual bumps until the one-press job (ADR-0073).
-  image: registry.manamesh.org/manamesh/manamesh/dnd-worker:9b2ecc98@sha256:3a2c9053258ee5270cdd722b6872bc50a4ea3a4fd496918c4f2e42f001bf6859
+  # The tool image (app/dnd-worker/image.nix): store-built, docker-loaded onto msa2's daemon
+  # by hosts/msa2/ci-images.nix under this fixed tag at every converge, and NEVER pulled —
+  # the lane admits `never` (app/gitlab-runner/config.toml), so a missing load fails the
+  # job by name rather than reaching for a registry. Moves with the press like every nix
+  # build; nothing here to bump ([[ci-tool-images-nix]], ADR-0075).
+  image:
+    name: dnd-worker:ci
+    pull_policy: never
   tags: [pipeline]
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^session\//'

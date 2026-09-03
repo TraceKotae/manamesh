@@ -54,6 +54,7 @@
     ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
     ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
     ./update-control.nix # the hub's update button -> systemctl start manamesh-update (MR 3)
+    ./ci-images.nix # the CI tool images' loader: store-built dnd-worker:ci onto this daemon at every converge, named by CI with pull_policy never — [[ci-tool-images-nix]]
     ./power.nix # amd-pstate EPP posture: stop millisecond background wakeups buying a 5.09 GHz boost (measured −10% idle draw)
   ];
 

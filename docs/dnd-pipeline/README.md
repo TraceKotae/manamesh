@@ -31,7 +31,9 @@ composite-system case, `docs/README.md` "The estate graph").
    docker network with **no mesh sidecar**: they reach whisper at
    `http://whisper:8000` and GitLab by docker-DNS alias, never over the mesh
    (`ci/recording-transcribe.yml`, `ci/recording-meetings.yml` for meetings;
-   stage contract and checkpoint rules: `app/dnd-worker/README.md`).
+   stage contract and checkpoint rules: `app/dnd-worker/README.md`). The tool image is
+   a nix build that `hosts/msa2/ci-images.nix` docker-loads onto msa2 at every converge —
+   no registry in the path (`app/dnd-worker/image.nix`, [[ci-tool-images-nix]]).
 4. **Land + enqueue** *(git)* — the transcript lands on main and a job-file drops
    into the content repo's `recording-jobs/pending/` — git as the queue.
 5. **Agentic notes** *(git + egress)* — the obsidianai portal's scanner polls the
@@ -51,7 +53,9 @@ runner lane itself, egress = plain internet through a pod's own netns.
 
 - The `app/claude` generate pod — retired from this chain by ADR-0038 (its
   `manamesh-ci` alias survives, unused by any live recording template);
-  `ci/recording-pipeline.yml` is the inert pre-0038 template kept as record.
+  `ci/recording-pipeline.yml`, the pre-0038 template, is kept as record — still included
+  by avernus-dm-vault, obsidianbuddy and manamesh-vault for its `publish` job (read
+  2026-09-03), its session stages dead.
 - `app/quartz-builder` — the Quartz **v5** build image; campaign repos still
   publish with the in-job v4 clone until they migrate (`ci/quartz-publish-v5.yml`).
 - kestra and tts — no recording flows, no narration; nothing rides them today.

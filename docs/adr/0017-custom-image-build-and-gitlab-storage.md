@@ -1,6 +1,6 @@
 # 17. Custom-image build & publish, and GitLab storage
 
-- Status: Accepted — **retiring (2026-09-02):** the BuildKit build lane, its push canary and the `msa2-registry-pull` deploy token retire as a chore once the two remaining in-house CI images are nix builds loaded onto msa2's daemon ([[registry-machinery-retire]]; ADR-0075's 2026-09-02 amendment). The GitLab storage layout below stands; the registry may stay live, unused.
+- Status: Accepted — **retiring (2026-09-02):** the BuildKit build lane, its push canary and the `msa2-registry-pull` deploy token retire as a chore once the remaining in-house CI image is a nix build loaded onto msa2's daemon (dnd-worker became one 2026-09-03 — [[ci-tool-images-nix]]; quartz-builder, consumed by nothing, is session 25's decision) ([[registry-machinery-retire]]; ADR-0075's 2026-09-02 amendment). The GitLab storage layout below stands; the registry may stay live, unused.
 - Date: 2026-06-06
 - Deciders: Daniel
 - **Amended by ADR-0020 (2026-06-09):** the runner is **image-build ONLY**. The "Runner topology" below — runner also runs `terraform apply` + fast-forwards `deploy` — is **superseded**: the deploy path is decoupled from the estate (GitHub-hosted Actions gate + FF `deploy`; the Pi runs terraform). Read that section through ADR-0020; the **BuildKit-rootless build mechanism and the storage layout below still stand**.

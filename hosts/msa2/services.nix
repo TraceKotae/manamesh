@@ -550,8 +550,10 @@
 
   # dnd-worker — Phase 7's drop-folder watcher pod, retired at Phase 8 P3.4 and fully
   # tidied at P5 (ADR-0027): the recording pipeline supersedes it. THE POD IS GONE; the
-  # IMAGE is very much alive as the pipeline's tool (app/dnd-worker + its Dockerfile and
-  # CI lane, consumed by ci/recording-{pipeline,transcribe,meetings}.yml). Do not read
+  # IMAGE is very much alive as the pipeline's tool — since 2026-09-03 a nix build
+  # (app/dnd-worker/image.nix, [[ci-tool-images-nix]]) that ./ci-images.nix docker-loads
+  # onto this daemon as `dnd-worker:ci` at every converge, consumed by
+  # ci/recording-{pipeline,transcribe,meetings}.yml with `pull_policy: never`. Do not read
   # "retired" as "unused" — app/dnd-worker is load-bearing, it just runs in CI, not here.
   #
   # ⚠ CORRECTED 2026-08-29: this block used to say the mesh identity was "deliberate
@@ -566,6 +568,9 @@
   # netbird sidecar pin ([[netbird-sidecar-drv]]). The spent setup key still sits in
   # app/dnd-worker/secrets.yaml as history. /var/lib/dnd-worker (Phase-7 gate artifacts,
   # untouched since 2026-06-11) is unmanaged — delete by hand when sentiment runs out.
+  manamesh.ciImages = [
+    (import ../../app/dnd-worker/image.nix { inherit pkgs; })
+  ];
 
   # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked
   # image, + the universal exporter archiving every recording onto /tank/recordings

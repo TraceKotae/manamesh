@@ -17,9 +17,15 @@ The image CMD is still the Phase-7 drop-folder watcher (`python -m app.main`), b
 **that pod is retired** — it has no unit, no container and no mesh peer (the peer and its
 setup key went together on 2026-06-12, ADR-0027), and its `compose.yaml` was deleted on
 2026-08-29. Nothing runs the watcher; the CLI stages above are what this image is for.
-Image is pipeline-built (pytest gate → rootless BuildKit →
-`registry.manamesh.org/manamesh/manamesh/dnd-worker:<short-sha>`); the digest is pinned in
-the three CI templates that consume it, and nowhere else.
+**The image is a nix build** (`image.nix`, ADR-0075 — [[ci-tool-images-nix]], 2026-09-03):
+python, `requests`, git and git-lfs from the package set at the flake pin, the code under
+`app/` at `/app`, uid 1000 with `safe.directory = *` in `/etc/gitconfig` (the runner helper
+clones as root). `hosts/msa2/ci-images.nix` docker-loads it onto msa2's daemon as
+`dnd-worker:ci` at every converge — the daemon the runner creates every job container on —
+and the three templates name it with `pull_policy: never`. No registry, no Dockerfile,
+nothing to bump: it moves with the press like every nix build, and rollback is the previous
+generation's loader. The tests run pre-merge in `checks.dnd-worker-tests` on the same env
+(they were a CI job on python 3.11 while the image shipped 3.14).
 
 ## The stage contract (the repo is the checkpoint store)
 

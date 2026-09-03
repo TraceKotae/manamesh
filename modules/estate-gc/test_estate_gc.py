@@ -72,6 +72,41 @@ class ParsePodUnit(unittest.TestCase):
         self.assertEqual(files, {"/nix/store/bbb-manamesh-pod-hub/compose.yaml"})
 
 
+class CollectKeepRefs(unittest.TestCase):
+    """The walk reads pod units AND the CI images loader (hosts/msa2/ci-images.nix,
+    2026-09-03): a loader-fed image has no container between jobs and a 1970 creation
+    date, so this walk is the only thing between it and the prune — and a stranger
+    unit that happens to carry an `_IMAGE=` line must NOT widen the keep-set."""
+
+    def test_loader_unit_counts_and_strangers_do_not(self):
+        with tempfile.TemporaryDirectory() as root:
+            units = os.path.join(root, "etc", "systemd", "system")
+            os.makedirs(units)
+            compose = os.path.join(root, "compose.yaml")
+            with open(compose, "w") as fh:
+                fh.write("services:\n  x:\n    image: nginx:1.0@sha256:" + "a" * 64 + "\n")
+            with open(os.path.join(units, "manamesh-pod-gitlab.service"), "w") as fh:
+                fh.write('[Service]\nEnvironment="GITLAB_EE_IMAGE=gitlab-ee:19.3.0-ee.0-e7b822c3ffaf"\n'
+                         f"ExecStart=x -f {compose} up\n")
+            with open(os.path.join(units, "manamesh-ci-images.service"), "w") as fh:
+                fh.write('[Service]\nEnvironment="DND_WORKER_IMAGE=dnd-worker:ci"\n'
+                         "ExecStart=/nix/store/x-manamesh-ci-images-load\n")
+            with open(os.path.join(units, "manamesh-hoststats.service"), "w") as fh:
+                fh.write('[Service]\nEnvironment="STRANGER_IMAGE=stranger:1"\n')
+            refs, seen = estate_gc.collect_keep_refs([root])
+        self.assertEqual(seen, 2)
+        self.assertIn("dnd-worker:ci", refs)
+        self.assertIn("gitlab-ee:19.3.0-ee.0-e7b822c3ffaf", refs)
+        self.assertIn("nginx:1.0", refs)
+        self.assertNotIn("stranger:1", refs)
+
+    def test_names(self):
+        self.assertTrue(estate_gc.is_image_unit("manamesh-pod-hub.service"))
+        self.assertTrue(estate_gc.is_image_unit("manamesh-ci-images.service"))
+        self.assertFalse(estate_gc.is_image_unit("manamesh-ci-images.timer"))
+        self.assertFalse(estate_gc.is_image_unit("manamesh-hoststats.service"))
+
+
 class ParseComposeImages(unittest.TestCase):
     def test_literal_pins_only(self):
         # The digest is deliberately SHORT of 64 hex: the declared-pin lint

@@ -78,6 +78,14 @@ check_interval = 3
     # gitlab/registry.manamesh.org the same way build jobs do.
     network_mode = "manamesh-ci"
     volumes = ["/var/lib/sites:/var/lib/sites:rw"]
+    # The store-loaded CI tool image ([[ci-tool-images-nix]], 2026-09-03): hosts/msa2/ci-images.nix
+    # docker-loads `dnd-worker:ci` onto this daemon at every converge, and the recording
+    # templates name it `image: { name: dnd-worker:ci, pull_policy: never }` — never pulled
+    # from anywhere, so a missing load fails the job with "image not found locally" instead
+    # of a Docker Hub pull attempt. The default allowed list is exactly the runner's
+    # pull_policy (`always`, unchanged for every other job — a digest-pinned image already
+    # skips the pull), so `never` has to be admitted here by name.
+    allowed_pull_policies = ["always", "never"]
     # Transcribe/notes jobs are HTTP-bound; publish is a short node build. Modest
     # caps keep the lane from ever contending with GitLab or the whisper pod.
     cpus = "8"
