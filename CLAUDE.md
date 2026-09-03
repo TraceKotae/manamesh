@@ -200,6 +200,16 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   the generation's image?" is answered by comparing `RootFS.Layers` with the tar's
   `rootfs.diff_ids`, never by the ID (measured 2026-09-03 on msa2, docker 29.7.2, driver
   `overlayfs` / `io.containerd.snapshotter.v1`: 56 diff IDs equal, IDs different).
+- **A store-built image ships no CA store, and "the job needs no network" is a claim about
+  EVERY consumer of the image.** nixpkgs' node, curl and git read OpenSSL's default store,
+  which a `streamLayeredImage` carries only if `pkgs.cacert` is in `contents` and
+  `SSL_CERT_FILE` names it. Measured 2026-09-03: quartz-builder's first landing dropped the
+  bundle because five of the six publish configs fetch nothing — the sixth, the stock config's
+  Open-Graph fonts, died in `fetchTtf` with `fetch failed`, and only the job's order (build
+  before rsync) kept the served site whole. The vendor image it replaced carried Debian's CA
+  store; parity with it is the floor. Enumerate an image's consumers and their reach before
+  declaring it network-free, and assert the declaration in the gate where the effect cannot be
+  observed there (`checks.quartz-builder-fixture` does).
 - **A poke's health lives at the CONSUMER, and "nothing there" must be proven once against
   a place known to be full.** A GitLab webhook's own `alert_status` stayed green through
   deliveries ntfy had dropped with 429 (measured 2026-08-16), so a Gatus check on it would

@@ -62,8 +62,8 @@ services:
       - sidecar
     volumes:
       # CONTROL PLANE ONLY: the docker executor spawns job containers on msa2's rootful daemon. The
-      # build JOBS never receive this socket — they build rootless via moby/buildkit (ADR-0017, as
-      # amended this session: no socket *in jobs*; the runner's control-plane socket is accepted).
+      # JOBS never receive this socket (ADR-0017 as amended: no socket *in jobs*; the runner's
+      # control-plane socket is accepted) — and since 2026-09-03 nothing builds an image here at all.
       - /var/run/docker.sock:/var/run/docker.sock
       # Writable runner home — persists .runner_system_id across restarts (no UI "manager" churn).
       - /var/lib/gitlab-runner/config:/etc/gitlab-runner
@@ -72,7 +72,7 @@ services:
       - /run/secrets/rendered/gitlab-runner-config.toml:/etc/gitlab-runner/config.toml:ro
     restart: unless-stopped
     # NO ports: — a netns guest can't publish; the agent only makes OUTBOUND calls to the coordinator
-    # over the mesh. Job containers (with the socket-free rootless build) live on `manamesh-ci`.
+    # over the mesh. Job containers (socket-free, unprivileged) live on `manamesh-ci`.
 
   # The forwarder — see the header. nginx `stream` (TCP): no http, no TLS, no content. It listens
   # on :8200 in this netns (reachable from the street by the sidecar's `claude` alias) and proxies

@@ -45,6 +45,16 @@ here, and the same class as every site's `fontOrigin: googleFonts` for readers. 
 the reason the image carries a CA bundle: the first landing left it out and meeting-minutes'
 publish failed in `fetchTtf` (2026-09-03, before rsync — nothing served changed).
 
+## What "the same site" means
+
+A re-publish of unchanged content does not reproduce the served tree byte for byte, and that
+is Quartz's doing, not the image's: two builds from the same tree and inputs, offline, differ
+in pages where the Explorer component's per-page element ids (`explorer-N`) were numbered in
+a different emit order (measured 2026-09-03: 2 of 124 avernus pages between two runs; 97
+against the June build). Assets, `static/contentIndex.json` and the page bodies are
+identical. So the witness for this image is the job log (the image line, `pull policy
+[never]`, the emit summary) and a served page — never a tree checksum.
+
 ## Backup — EXEMPT
 No durable state: the image is a pure derivation, rebuildable from git. No Kopia source — a
 conscious skip, recorded here.
