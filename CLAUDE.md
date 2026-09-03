@@ -171,7 +171,11 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   the day the old module was deleted). Scope every post-landing journal read to `-b`, and
   confirm with `ActiveEnterTimestamp` (empty = never ran this boot) rather than the log's
   tone. Same family as "a unit is active is not the work is happening" — the observable is
-  real, it is just about a different run.
+  real, it is just about a different run. ⚠ **The tell is for units that REACH `active`:**
+  a plain `Type=oneshot` (no `RemainAfterExit`) goes activating → inactive and never enters
+  it, so its `ActiveEnterTimestamp` is empty on a unit that DID run — read
+  `ExecMainStartTimestamp` + `Result` there (measured 2026-09-03: msa2's CI images loader,
+  `ActiveEnterTimestamp=` empty beside `Result=success` and a 4.4 s run in the journal).
 - **A bind mount is a NUMBER and a SNAPSHOT — never a name, never a link.** Both halves
   bit the same migration, and neither reds. *The number:* uids cross a bind mount as raw
   integers, so a container user declared `isSystemUser` with no uid — a DYNAMIC allocation
@@ -190,6 +194,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   credential** (neither `%d/<id>` nor the literal `/run/credentials/<unit>/<id>`), which is
   why 0 of nixpkgs' 141 `LoadCredential` modules do it — a secret reaches a container as
   sops-inside-the-container, and the container is a RECIPIENT like any host (ADR-0009).
+- **Under docker's containerd image store, `docker image inspect … .Id` is the MANIFEST
+  digest, not the config digest** — so the ID the daemon reports for a `docker load`ed nix
+  stream differs from the tar's config sha256 by construction, and "does the daemon hold
+  the generation's image?" is answered by comparing `RootFS.Layers` with the tar's
+  `rootfs.diff_ids`, never by the ID (measured 2026-09-03 on msa2, docker 29.7.2, driver
+  `overlayfs` / `io.containerd.snapshotter.v1`: 56 diff IDs equal, IDs different).
 - **A poke's health lives at the CONSUMER, and "nothing there" must be proven once against
   a place known to be full.** A GitLab webhook's own `alert_status` stayed green through
   deliveries ntfy had dropped with 429 (measured 2026-08-16), so a Gatus check on it would

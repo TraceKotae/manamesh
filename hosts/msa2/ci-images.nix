@@ -9,7 +9,16 @@
 # name that tag with `pull_policy: never` — never pulled from anywhere, a missing load fails
 # the job by name. The tag is a moving pointer in the daemon; the pin is the deployed
 # generation; rollback is the previous generation's loader (its script is a store path and
-# runs by hand, too — measured once, 2026-09-03).
+# runs by hand, too — measured once, 2026-09-03 20:27Z: the previous generation's loader
+# re-pointed the tag to the older image in 3 s, the current one back in 3 s, both images
+# still in the daemon).
+#
+# Verifying "the daemon holds the generation's image": msa2's docker runs the containerd
+# image store, where `docker image inspect … .Id` is the MANIFEST digest — it will never
+# equal the tar's config sha256. Compare `RootFS.Layers` with the tar's `rootfs.diff_ids`
+# (render the generation's stream locally: `nix eval --raw
+# '.#nixosConfigurations.msa2.config.manamesh.ciImages' --apply 'l: (builtins.head l).drvPath'`,
+# build it, run it into a tar, read the config) — measured equal, 56 layers, 2026-09-03.
 #
 # Why a unit of its own and not the runner pod's `images` list: the pod loader bounces the
 # pod when an image changes, and a runner bounce kills every job in flight (a 20-hour
