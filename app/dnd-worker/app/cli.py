@@ -331,6 +331,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="app.cli", description=__doc__)
     parser.add_argument("stage", choices=sorted(STAGES))
     args = parser.parse_args(argv)
+    # Name the interpreter in every stage's log: the image is a nix build ([[ci-tool-images-nix]]),
+    # so the resolved path is a store path — the job log's own proof of WHICH python ran.
+    logger.info(f"{args.stage}: python {sys.version.split()[0]} at {os.path.realpath(sys.executable)}")
 
     try:
         STAGES[args.stage]()

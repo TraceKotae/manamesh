@@ -24,6 +24,10 @@
 #     converge re-loads — cheap (`docker load` of a present image is a no-op) and
 #     self-healing after a hand `docker rmi` — and a failed load fails the switch, which
 #     deploy-pull rolls back and quarantines, exactly the signal a pod's ExecStartPre has.
+#     Measured at the first landing (2026-09-03 20:14:58Z): it ran INSIDE the switch, 4.4 s,
+#     before the runner pod's restart. A plain oneshot never enters `active`, so read its
+#     fire from `ExecMainStartTimestamp` + `Result` — `ActiveEnterTimestamp` stays empty by
+#     design here (the CLAUDE.md "empty = never ran" tell is for units that reach active).
 #   * ordered before the runner pod (and wanted by it): at boot the tag exists before the
 #     runner takes its first job. Ordering does not propagate restarts — an image change
 #     never touches the runner.
