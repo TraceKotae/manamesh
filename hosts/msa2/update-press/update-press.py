@@ -347,6 +347,15 @@ def title_for(summary: str) -> str:
     return "press: flake.lock — %s" % (named or "refresh")
 
 
+def press_title(lock_moved_: bool, summary: str) -> str:
+    """The MR's base title, honest about what moved: the lock's inputs when it moved, else
+    `press: recipes` — the first walker press (2026-09-03, `1d118ae5`) landed seven recipe
+    moves under a subject reading `flake.lock — refresh` because the lock had not moved at
+    all, and a squash subject is the commit's whole first line on main. The suffixes name
+    gitlab's hop, the sidecar and the moved recipes. Pure."""
+    return title_for(summary) if lock_moved_ else "press: recipes"
+
+
 def _git(*args, cwd=None):
     # cwd resolves at CALL time — a def-time default would freeze WORK_DIR before
     # main()'s dry-run redirect.
@@ -2750,6 +2759,10 @@ def _self_test():
           "press: flake.lock — nixpkgs, sops-nix")
     check("title_for(no inputs)", title_for("nothing moved"),
           "press: flake.lock — refresh")
+    check("press_title: the lock moved → its inputs", press_title(True, seeded),
+          "press: flake.lock — nixpkgs, sops-nix")
+    check("press_title: recipes only → says so, never 'flake.lock — refresh'",
+          press_title(False, "nothing moved"), "press: recipes")
 
     def vlock(v_ref, e_ref, follows=False, vendor=True):
         inputs = {"nixpkgs": "nixpkgs_2"}
@@ -4011,7 +4024,8 @@ def _press():
     pins = prefetch_pins(token, dry=dry)
     print("[update-press] resolve: %s" % gitlab_summary())
     print("[update-press] resolve: %s" % recipes_summary())
-    manamesh_moved = lock_moved() or bool(pins)
+    moved_lock = lock_moved()
+    manamesh_moved = moved_lock or bool(pins)
 
     if dry:
         # Dry run stays manamesh-only: sibling workspaces + credentials live on msa2.
@@ -4062,7 +4076,8 @@ def _press():
     gates = []
     title = ""
     if manamesh_moved:
-        title = title_for(summary) + gitlab_title_suffix() + recipes_title_suffix()
+        title = (press_title(moved_lock, summary) + gitlab_title_suffix()
+                 + recipes_title_suffix())
         body = "\n".join([
             "One-press update, points 2–4 of the sequence ([[update-one-press]] — "
             "every MR in the arc claims its points). Opened by "

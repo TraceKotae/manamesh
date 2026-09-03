@@ -104,7 +104,10 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
 - **Proof**: the self-test runs in the build against a stubbed registry, every hold fired;
   `update-press --dry-run` resolves and prints every recipe's target or "current" without
   downloading anything (dry never prefetches); the hold branch was fired once for real on
-  2026-09-03 with a bogus tag (the task's Log).
+  2026-09-03 with a bogus tag (the task's Log). **First press receipt 2026-09-03 15:47Z**: seven moves
+  landed in one run (the sidecar, nginx, glibc postgres' digest, both redis, the sandbox,
+  foundryvtt), two current, none held — 44 minutes end to end; [[press-recipe-versions]]'s
+  Log has the timeline.
 - **Hand MRs stay first-class**: write any digest into a recipe (each header's `TO BUMP BY
   HAND` block); the walker continues from wherever your hand put it. A moved recipe is gated
   as a derivation by the forge — a digest whose prefetch hash does not build cannot merge —
@@ -328,7 +331,7 @@ migrate.**
 The two pins that are not one service's problem but the estate's. Highest leverage on the
 list.
 
-- [x] **netbird sidecar** — **SETTLED 2026-09-03 by the pairing resolver** ([[netbird-sidecar-version-picker]]; §Vendor recipes above): the press derives the sidecar's target from the host agent's version on every run — the box closes by pairing, its first receipt the next press (0.77.0 → 0.77.1 today). History: `netbirdio/netbird:0.77.0`. **The 25-file edit is GONE as of
+- [x] **netbird sidecar** — **SETTLED 2026-09-03 by the pairing resolver** ([[netbird-sidecar-version-picker]]; §Vendor recipes above): the press derives the sidecar's target from the host agent's version on every run — the box closes by pairing; first receipt 2026-09-03 15:47Z — `sidecar 0.77.0 → 0.77.1 (host agent)`, 13 running sidecars on `netbird:0.77.1-66f408b0c423` after the ladder. History: `netbirdio/netbird:0.77.0`. **The 25-file edit is GONE as of
       2026-08-28** ([[netbird-sidecar-drv]]): one shared `pullImage` recipe,
       `modules/netbird-sidecar-image.nix`, appended to every pod by
       `modules/service-pod.nix`, so a fleet bump is now **one file** and 24 pods converge.
@@ -762,4 +765,7 @@ trigger is a human landing something): while a press sits at `3-gate`, merge any
 of your own to `main`. Expect the two `4-merge` lines above, a second pipeline on
 `press/update`, then the ordinary ladder. Out of press, the same path is proven end to end
 in `_self_test` (it runs at build) and was measured once on a real MR on 2026-09-03 — see
-the task's Log.
+the task's Log. **Proven in press the same day (15:05–15:10Z):** !596 merged at `3-gate`,
+`rebasing (1/2) and re-gating`, the new head 8da4ec82 re-gated and landed as `1d118ae5`,
+the ladder ran green and the receipt read `Rebased under the gate: manamesh
+d501c038→8da4ec82 (main moved)` — one extra gate, two minutes.
