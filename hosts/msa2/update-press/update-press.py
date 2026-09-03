@@ -3690,8 +3690,13 @@ def _self_test():
 
     real_urlopen, real_prefetch, real_host_v = (urllib.request.urlopen, prefetch_image,
                                                 host_netbird_version)
-    saved_wd, saved_rs, saved_nb = WORK_DIR, _state.get("recipes"), _state.get("netbird")
-    saved_sf = STATE_FILE
+    saved_wd, saved_sf = WORK_DIR, STATE_FILE
+    # The WHOLE run state is snapshotted and restored (the rebase block's pattern): this
+    # block's write_state calls land in the in-memory `_state` even though STATE_FILE is
+    # redirected, and a two-key restore let a self-test "6-bar … green" point ride the
+    # real press's first flush onto the wall (measured 2026-09-03 17:22Z, the first press
+    # after part 2 — the hub showed a landing bar met before the resolve had finished).
+    saved_state = json.loads(json.dumps(_state))
     globals()["WORK_DIR"] = ws
     globals()["STATE_FILE"] = os.path.join(ws, "state.json")  # the walk writes state lines
     urllib.request.urlopen = _registry_stub
@@ -3902,8 +3907,11 @@ def _self_test():
         globals()["host_netbird_version"] = real_host_v
         globals()["WORK_DIR"] = saved_wd
         globals()["STATE_FILE"] = saved_sf
-        _state["recipes"], _state["netbird"] = saved_rs, saved_nb
+        _state.clear()
+        _state.update(saved_state)
         shutil.rmtree(ws, ignore_errors=True)
+    check("walker self-test leaves the run state exactly as it found it (no stale point "
+          "reaches the wall)", _state, saved_state)
     check("recipes summary: an unresolved run says so",
           recipes_summary(), "recipes: not resolved this run")
 

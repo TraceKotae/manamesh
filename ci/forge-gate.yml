@@ -464,7 +464,13 @@ needs-lint:
 # allowed_images admits kestra/kestra* (nixci MR !3, same decision session).
 kestra-validate:
   stage: gate
-  timeout: 10m
+  # The budget covers a COLD PULL of the engine image: the first press that moved the pin
+  # (2026-09-03, v1.3.33 → v1.3.37) spent 9 m 42 s pulling the 1.7 GB image onto nixci and
+  # was killed mid-validation at 10 m with every flow it had reached green — the press
+  # red-lined at 3-gate with nothing touched. Every kestra bump is a cold pull here (the
+  # runner caches by digest), so the timeout is sized to the pull, not the validation
+  # (~15 s once the image is local).
+  timeout: 30m
   image:
     name: kestra/kestra:v1.3.33@sha256:293f7f7885099202b9f37142b313f7fd0ac991542bfcdb4321b9146daa481ebd
     entrypoint: [""]
