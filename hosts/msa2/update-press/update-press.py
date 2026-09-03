@@ -223,7 +223,18 @@ MODE = "press"
 
 _state = {"schema": "update-press/v2", "started": None, "updated": None,
           "point": None, "points": {}, "verdict": None, "detail": "", "mr": None,
-          "landed": None, "siblings": {}, "pi_round": None}
+          "landed": None, "siblings": {}, "pi_round": None,
+          # The boot this run started under — what tells the resume tail a parked
+          # run from a live one ([[press-resume-boot-premise]], measured 2026-09-03).
+          "boot_id": None}
+
+
+def current_boot_id() -> str:
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 def _now() -> str:
@@ -1312,7 +1323,7 @@ def parse_status(out: str) -> dict:
 
 def local_deploy_state() -> dict:
     d = {}
-    for k in ("staged", "staged_top", "applied"):
+    for k in ("staged", "staged_top", "applied", "quarantined"):
         try:
             with open(os.path.join(DEPLOY_STATE_DIR, k)) as f:
                 d[k] = f.read().strip()
@@ -1320,12 +1331,27 @@ def local_deploy_state() -> dict:
             d[k] = ""
     d["booted"] = os.path.realpath("/run/booted-system")
     d["profile"] = os.path.realpath("/nix/var/nix/profiles/system")
-    try:
-        with open("/proc/sys/kernel/random/boot_id") as f:
-            d["boot_id"] = f.read().strip()
-    except OSError:
-        d["boot_id"] = ""
+    d["boot_id"] = current_boot_id()
     return d
+
+
+def staged_hosts(states: dict, tip: str) -> list:
+    """Pure (self-tested): the wave hosts holding `tip` STAGED un-activated — a
+    ladder's standing debt. Every wave host, not msa2 alone: a ladder that dies
+    between 4-staged and the reboots leaves nas and kopia staged while msa2 is not
+    (2026-09-03, the resume-premise quarantine), and a press that asked only msa2
+    would declare a hollow green over their debt. A host that could not be read
+    (None) is not counted — and named by the caller, never silently."""
+    return sorted(h for h, st in states.items()
+                  if isinstance(st, dict) and tip and st.get("staged") == tip)
+
+
+def staged_hosts_on(tip: str) -> tuple:
+    """(hosts staged on tip, hosts unreadable) across msa2 (local) + nas + kopia."""
+    states = {"msa2": local_deploy_state(), "nas": host_state(NAS_ADDR),
+              "kopia": host_state(KOPIA_ADDR)}
+    return (staged_hosts(states, tip),
+            sorted(h for h, st in states.items() if st is None))
 
 
 def staged_verdict(st: dict, landed: str) -> tuple:
@@ -1339,7 +1365,13 @@ def staged_verdict(st: dict, landed: str) -> tuple:
                               (ADR-0073: the boot path is exercised every run).
       ('live-switched', None) applied with profile != booted: NEW bits activated
                               before the backups — the real marker failure, red.
+      ('quarantined', None)   deploy-pull rolled the landing back and will skip it
+                              on every tick — red at once, never a 60-min wait
+                              (2026-09-03: a no-op landing on msa2 died on the
+                              resume tail's premise and sat `pending` to the bound).
       ('pending', None)       not there yet."""
+    if st.get("quarantined") == landed:
+        return ("quarantined", None)
     if st.get("staged") == landed and st.get("staged_top"):
         return ("staged", st["staged_top"])
     if st.get("applied") == landed:
@@ -1384,6 +1416,10 @@ def wait_staged(landed: str, expect_stage: bool = True) -> dict:
             if mode == "live-switched":
                 red("4-staged", "%s LIVE-SWITCHED %s — the stage-only marker did not "
                     "hold; stopping before any pod stop or reboot" % (h, landed[:8]))
+            if mode == "quarantined":
+                red("4-staged", "%s QUARANTINED %s — deploy-pull rolled it back and skips "
+                    "it every tick; read `journalctl -u manamesh-deploy-apply` there"
+                    % (h, landed[:8]))
             if mode in ("staged", "noop", "applied") and top:
                 targets[h] = top
                 modes[h] = mode
@@ -1556,18 +1592,28 @@ def load_state():
         return None
 
 
-def resume_action(st) -> str:
-    """Pure routing (self-tested): 'noop' | 'resume' | 'died'. Every boot runs the
-    resume unit; only a run parked at 5.8-reboot is continued, and a run caught
-    mid-flight by an UNPLANNED reboot dies LOUDLY — the press unit itself is taken
-    silently by the reboot, so this is that death's only voice."""
+def resume_action(st, boot_id: str = "") -> str:
+    """Pure routing (self-tested): 'noop' | 'live' | 'resume' | 'died'. Every
+    ACTIVATION runs the resume unit — switch-to-configuration starts every wantedBy
+    oneshot, not only a boot (the CLAUDE.md lesson) — so "a run parked here means msa2
+    rebooted" is a premise, and it was false on 2026-09-03: a press landing that
+    changed nothing on msa2 live-switched at 4-staged, this tail called the LIVE run
+    dead, failed the activation and quarantined the sha. The run records the boot id
+    it started under; only a state from an EARLIER boot can be a reboot's orphan
+    (5.8-reboot → resume; any other point → died, loudly — the press unit itself is
+    taken silently by the reboot, so this is that death's only voice). A run of THIS
+    boot is 'live': alive, or dead by its own unit's failure, which the failed-unit
+    sweep already reds — never this tail's to judge. A legacy state without a boot id
+    keeps the old routing."""
     if not st or st.get("verdict") is not None:
         return "noop"
+    if not st.get("point"):
+        return "noop"
+    if boot_id and st.get("boot_id") == boot_id:
+        return "live"
     if st.get("point") == "5.8-reboot":
         return "resume"
-    if st.get("point"):
-        return "died"
-    return "noop"
+    return "died"
 
 
 def gatus_red_endpoints() -> list:
@@ -1625,7 +1671,12 @@ def hand_off_pi_round():
 
 def resume():
     st = load_state()
-    act = resume_action(st)
+    act = resume_action(st, current_boot_id())
+    if act == "live":
+        print("[update-press] resume: a run of THIS boot sits at %s with no verdict — "
+              "alive, or dead by its own unit (the failed-unit sweep reds that); not "
+              "this tail's to judge" % st.get("point"))
+        return
     if act == "noop":
         if pi_round_pending(st):
             p = _sctl("start", "--no-block", PI_ROUND_UNIT)
@@ -2293,6 +2344,30 @@ def _self_test():
           resume_action({"point": "5.8-reboot", "verdict": None}), "resume")
     check("resume: mid-flight death is loud",
           resume_action({"point": "5.4-backup-all", "verdict": None}), "died")
+    # The boot-id gate ([[press-resume-boot-premise]], the 2026-09-03 quarantine): a run
+    # of THIS boot is never a reboot's orphan, whatever point it sits at.
+    check("resume: a run of THIS boot is live, not dead",
+          resume_action({"point": "4-staged", "verdict": None, "boot_id": "b1"}, "b1"),
+          "live")
+    check("resume: parked at 5.8 in THIS boot is not finalized early",
+          resume_action({"point": "5.8-reboot", "verdict": None, "boot_id": "b1"}, "b1"),
+          "live")
+    check("resume: parked at 5.8 from an EARLIER boot resumes",
+          resume_action({"point": "5.8-reboot", "verdict": None, "boot_id": "b1"}, "b2"),
+          "resume")
+    check("resume: mid-flight from an EARLIER boot is a death",
+          resume_action({"point": "5.4-backup-all", "verdict": None, "boot_id": "b1"},
+                        "b2"), "died")
+    check("resume: a concluded run of this boot stays a no-op",
+          resume_action({"point": "6-done", "verdict": "green", "boot_id": "b1"}, "b1"),
+          "noop")
+    check("staged verdict: a quarantined landing is its own red",
+          staged_verdict({"quarantined": "abc", "staged": "", "applied": "old",
+                          "profile": "/p", "booted": "/p"}, "abc"), ("quarantined", None))
+    check("debt: every wave host holding the tip staged counts, unreadable ones do not",
+          staged_hosts({"msa2": {"staged": "x"}, "nas": {"staged": "t"},
+                        "kopia": None}, "t"), ["nas"])
+    check("debt: no tip, no debt", staged_hosts({"nas": {"staged": ""}}, ""), [])
 
     # The path-ruled picker ([[gitlab-update-path]] MR 4) — every function that
     # decides a version move is pure and proven here; the fetches are the only
@@ -2767,7 +2842,8 @@ def _self_test():
           "reaches nas only), path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
           "runner floor), 5.2's two-dialect stop list + the eval-resolved keep-up "
-          "check (ADR-0080 rule 4), the Pi "
+          "check (ADR-0080 rule 4), the resume tail's boot-id gate + the quarantine "
+          "verdict + the estate-wide debt check, the Pi "
           "round (arch split, gate persistence without the token, the box stage "
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
@@ -2833,6 +2909,7 @@ def _press():
                 cancelled=True)
         preflight(token)
 
+    _state["boot_id"] = current_boot_id()
     write_state("2-resolve", "nix flake update")
     if not dry:
         ensure_workspace()
@@ -2866,10 +2943,13 @@ def _press():
         tip = subprocess.run(["git", "rev-parse", "origin/main"],
                              capture_output=True, text=True,
                              cwd=WORK_DIR).stdout.strip()
-        if tip and local_deploy_state().get("staged") == tip:
+        debt, unread = staged_hosts_on(tip) if tip else ([], [])
+        if debt:
             _state["landed"] = tip
             write_state("2-resolve", "nothing new to update — but %s is staged "
-                        "un-activated; running the ladder to finish it" % tip[:8])
+                        "un-activated on %s%s; running the ladder to finish it"
+                        % (tip[:8], ",".join(debt),
+                           " (unread: %s)" % ",".join(unread) if unread else ""))
             orchestrate(tip, expect_stage=False)
             return
         write_state("2-resolve", "nothing to update — no-op press. %s. %s"
@@ -2918,10 +2998,13 @@ def _press():
         tip = subprocess.run(["git", "rev-parse", "origin/main"],
                              capture_output=True, text=True,
                              cwd=WORK_DIR).stdout.strip()
-        if tip and local_deploy_state().get("staged") == tip:
+        debt, unread = staged_hosts_on(tip) if tip else ([], [])
+        if debt:
             _state["landed"] = tip
             write_state("4-siblings", "sibling MRs merged; %s is also staged "
-                        "un-activated — running the ladder to finish it" % tip[:8])
+                        "un-activated on %s%s — running the ladder to finish it"
+                        % (tip[:8], ",".join(debt),
+                           " (unread: %s)" % ",".join(unread) if unread else ""))
             orchestrate(tip, expect_stage=False)
             return
         write_state("4-siblings", "x86 sibling landings merged — each converges via "

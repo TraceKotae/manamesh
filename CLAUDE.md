@@ -127,9 +127,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   unplanned reboot, so it must run broadly; the CONSUMER was wrong to read a unit as a
   verdict. The press writes `point` on entering a station and `verdict` when it ends, so
   "a point with no verdict" is the run itself, and it stays true through the reboot where
-  no unit is alive at all. Corollary, unfixed and queued: the same false premise sits
-  inside the producer, where the resume tail calls a live run DEAD on the strength of "we
-  must have rebooted" ([[press-resume-boot-premise]]).
+  no unit is alive at all. Corollary, measured 2026-09-03 07:30Z: the same false premise sat
+  inside the producer — a press landing whose msa2 toplevel was byte-identical to the running
+  one live-switched (nothing to stage), the switch started the resume tail, and the tail
+  called the LIVE run dead, failed the activation and quarantined a sha that changed nothing.
+  Fixed the same morning: the run records its boot id and the tail judges only a state from
+  an EARLIER boot ([[press-resume-boot-premise]]).
 - **A path unit on a SYMLINK never fires — and looks perfectly healthy while not
   firing.** `PathChanged` waits for a write-and-close; `switch-to-configuration`
   REPLACES `/run/current-system` with `ln -sfn`, a rename with no write. Measured

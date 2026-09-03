@@ -38,6 +38,9 @@ let
     echo "staged=$(${pkgs.coreutils}/bin/cat ${stateDir}/staged 2>/dev/null || true)"
     echo "staged_top=$(${pkgs.coreutils}/bin/cat ${stateDir}/staged_top 2>/dev/null || true)"
     echo "applied=$(${pkgs.coreutils}/bin/cat ${stateDir}/applied 2>/dev/null || true)"
+    # A landing this host ROLLED BACK: the press reds on it at once instead of waiting
+    # out its stage bound (2026-09-03 — msa2 sat quarantined for an hour as `pending`).
+    echo "quarantined=$(${pkgs.coreutils}/bin/cat ${stateDir}/quarantined 2>/dev/null || true)"
     echo "pool=$(/run/current-system/sw/bin/zpool list -H -o health tank 2>/dev/null || echo none)"
   '';
 
