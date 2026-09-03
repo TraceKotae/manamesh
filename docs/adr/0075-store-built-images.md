@@ -131,8 +131,10 @@ known second customer and joins as a rule function + recipes, not a redesign.
 
 ## Amendment (2026-08-29): the netbird sidecar's version is DERIVED, not discovered
 
-Decided by Daniel (*"A — lets keep it simple"*); implementation queued as
-[[netbird-sidecar-version-picker]].
+Decided by Daniel (*"A — lets keep it simple"*); built 2026-09-03 as `resolve_netbird()` in
+`update-press.py` ([[netbird-sidecar-version-picker]]), beside the walker of the 2026-09-02
+amendment below — a host agent OLDER than the sidecar holds by name rather than moving the
+sidecar backwards.
 
 **The problem.** The netbird **host agent** moves on every press through the ADR-0019
 unstable overlay, while the pod fleet's **sidecar** is a digest nothing proposes — so the
@@ -266,7 +268,9 @@ the first half. What this amendment fixes as the second half:
   stable channel IS the group's move.
 - **Three homes.** A version lives in `flake.lock` (moved by `nix flake update`), in a
   `pullImage` recipe with a declared **tracked tag** (moved by the press's walker: resolve the
-  tag's digest, prefetch, rewrite — or hold by name), or behind a **picker** where a path rule
+  tag's digest, prefetch, rewrite — or hold by name; part 1 live 2026-09-03 for the
+  floating-tag class, the contract being `trackedTag` + `versionFrom` in a `let` above the
+  call — `update-guide.md` §Vendor recipes), or behind a **picker** where a path rule
   exists (gitlab; nextcloud majors). Anything else is residue the declared-pin lint keeps
   visible; the arc closes with an empty waiver list.
 - **CI images stay pinned — built by nix, loaded without a registry.** Floating tags were

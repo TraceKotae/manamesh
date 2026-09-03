@@ -20,33 +20,32 @@
 # and kokoro precedent), so the cutover changes the MECHANISM only: any behaviour change
 # at the switch is a migration bug, never a version surprise.
 #
-# ⚠ WHAT THIS FILE DOES NOT YET BUY. `prefetch_pins()` resolves the gitlab pair and
-# nothing else (hosts/msa2/update-press/update-press.py:823-828), so today a bump is still
-# a deliberate MR — against ONE file instead of 25, which is this session's whole gain.
-# Teaching the press to move this pin is [[netbird-sidecar-version-picker]], and its shape is
-# DECIDED (Daniel 2026-08-29, ADR-0075's 2026-08-29 amendment): the target below will be
-# DERIVED from `pkgs.netbird.version` — the version nixpkgs already chose for the HOST agent
-# through the ADR-0019 overlay — so the press discovers nothing and the agent-vs-sidecar skew
-# stops being representable. That is why this is not an exception to ADR-0075's "no discovery
-# for ordinary services" rule: netbird's version is read out of the lock the press just moved,
-# never looked up. ⚠ Whoever builds it: the target must be read AFTER `nix flake update`
-# (main() already orders it so), or this pin trails the agent by exactly one press forever.
-# Until it lands, this file is a readable version with a one-line bump — visibility, not
-# automation.
+# MOVED BY THE PRESS since 2026-09-03 ([[netbird-sidecar-version-picker]]; the shape Daniel
+# decided 2026-08-29, ADR-0075's amendment of that day): `resolve_netbird()` in
+# update-press.py DERIVES the target from `pkgs.netbird.version` — the version nixpkgs
+# already chose for the HOST agent through the ADR-0019 overlay, read out of the lock the
+# press has just moved — asks Docker Hub for exactly one thing, that version's digest,
+# prefetches and rewrites the three pin lines below. The press discovers nothing, so this is
+# not an exception to ADR-0075's "no discovery for ordinary services" rule, and agent-vs-
+# sidecar skew stops being representable. Every unreadable input holds netbird by name; a
+# host agent OLDER than the sidecar holds too (a machine never moves this backwards).
+# ⚠ The target is read AFTER `nix flake update` (main() orders it so) — inverted, this pin
+# would trail the agent by exactly one press, forever, green at every gate.
+# This file declares NO `trackedTag` on purpose: it is paired, not walked.
 #
 # THE LAYOUT BELOW IS A CONTRACT, not a style. update-press.py's `parse_recipe` /
 # `rewrite_recipe` (and both upgrade tickets) parse recipes pure-regex: ONE attr per line,
 # literal double-quoted strings, each of imageName / imageDigest / finalImageTag / hash
-# appearing EXACTLY once. Nothing parses this file yet — it is written to the contract now
-# so whoever teaches the press this pin adds a picker rather than a rewrite. `finalImageTag` = vendor tag + the
-# digest's first 12 hex (`_pin_tag`): the tag IS the pin, so even a same-tag digest refresh
-# moves the ref.
+# appearing EXACTLY once. `resolve_netbird()` parses this
+# file on every press. `finalImageTag` = vendor tag + the digest's first 12 hex
+# (`_pin_tag`): the tag IS the pin, so even a same-tag digest refresh moves the ref.
 #
 # `finalImageName` is LOAD-BEARING, not cosmetic (ADR-0075's sharp edge): without it the
 # compose env var is derived from the registry path (`NETBIRDIO_NETBIRD_IMAGE`), and it is
 # also written into the tarball's manifest RepoTags, so it changes the fixed-output hash.
 #
-# TO BUMP: run the prefetch WITH the final name and tag you intend to use here — they are
+# TO BUMP BY HAND (the press pairs this to the host agent on every run now): run the
+# prefetch WITH the final name and tag you intend to use here — they are
 # not cosmetic, and omitting them returns a hash this recipe will reject:
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name netbirdio/netbird \

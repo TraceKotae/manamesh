@@ -420,8 +420,9 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
     it (tts's rejected lane 1: 2.6× realtime, 3.25 GiB closure, every path already cached,
     weights loadable straight from the store; rejected on maintenance, not capability).
   - **Name what the chosen shape does NOT buy.** tts's lane 2 bought a readable version in
-    place of `:latest@sha256:` — visibility, not automation: `prefetch_pins()` still resolves
-    only the gitlab pair, so those bumps stay manual. A migration that quietly implies
+    place of `:latest@sha256:` — visibility, not automation: at the time `prefetch_pins()`
+    resolved only the gitlab pair, so those bumps stayed manual until the walker
+    (2026-09-03, `update-guide.md` §Vendor recipes). A migration that quietly implies
     coverage it did not deliver is the same silence class as a green unit that never looked.
 
 - **A new shape's doors are reachable from sides nobody drew — measure reachability from
@@ -610,7 +611,8 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
 - Updates: Renovate, the train and the pin-bot are retired (ADR-0073); **the press** is
   the mechanism. **The goal is that EVERYTHING autoupdates** (Daniel, 2026-08-29,
   ADR-0075 amendment) — path-ruled services like gitlab need *more* care, not less, and
-  the **one exception is minecraft** (`app/minecraft/README.md`). Recipes the press does
-  not yet move ([[press-recipe-versions]]) still take deliberate manual pin MRs, and "days behind" is a **tradeoff the
-  estate is paying down, not a state it wants** — read it as a gap, never as a settled
-  preference. Details: `update-guide.md`.
+  the **one exception is minecraft** (`app/minecraft/README.md`). Recipes with a tracked
+  tag move on every press (the walker, 2026-09-03); the exact-tag recipes still take
+  deliberate manual pin MRs until [[press-recipe-versions]] part 2, and "days behind" is a
+  **tradeoff the estate is paying down, not a state it wants** — read it as a gap, never as
+  a settled preference. Details: `update-guide.md`.

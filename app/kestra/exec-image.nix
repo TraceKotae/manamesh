@@ -22,12 +22,11 @@
 # built 2026-05-31 (org.opencontainers.image.version, read via skopeo 2026-09-01) — so
 # "behind" is now legible in the ref (quay `stable` was 5.8.4 on 2026-08-21).
 #
-# ⚠ What it does NOT buy: nothing refreshes it yet. `quay.io/podman/stable` is a FLOATING
-# tag, so once [[press-recipe-versions]] lands this joins the cheapest class there is
-# (nginx/postgres/redis): re-resolving the digest IS the version move, version via the OCI
-# label. Until then, bumping is a deliberate manual MR.
+# MOVED BY THE PRESS since 2026-09-03 (the `let` below): quay's `latest` is a FLOATING
+# tag, so re-resolving its digest IS the version move — the cheapest class there is
+# (nginx/postgres/redis), version via the OCI label.
 #
-# TO BUMP: re-resolve the tag, then prefetch WITH the final name/tag (they land in the
+# TO BUMP BY HAND (the press does this on every run now): re-resolve the tag, then prefetch WITH the final name/tag (they land in the
 # tarball's RepoTags and change the FOD hash — the kokoro lesson):
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name quay.io/podman/stable \
@@ -38,6 +37,22 @@
 # image's org.opencontainers.image.version label). This file has ONE consumer: compose's
 # ${KESTRA_EXEC_IMAGE} — no CLI, no gate job, no lockstep.
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment). The walker in update-press.py re-resolves `trackedTag`'s digest on every
+  # press — the same digest is "current", a new one IS the version move — reads the version
+  # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
+  # compose the label below, prefetches by digest and rewrites the three pin lines; anything
+  # unreadable holds THIS recipe by name while the rest of the press proceeds. Two contract
+  # lines, regex-parsed like every pin line (one attr per line, a literal double-quoted
+  # string, exactly once); nix never reads them — pullImage's argument set is closed, which
+  # is why they sit above the call.
+  # quay's `latest` (== `v5` == `v5.8.4` on 2026-09-03) — majors too, by the 2026-09-02
+  # policy. The OCI version label measured on the tag's config (`5.8.4`); no version env
+  # exists on this image.
+  trackedTag = "latest";
+  versionFrom = "label:org.opencontainers.image.version";
+in
 pkgs.dockerTools.pullImage {
   imageName = "quay.io/podman/stable";
   imageDigest = "sha256:663e0dbf407987b7db3f20d3588c283a8228db17b282d2029a482d4d47e36964";

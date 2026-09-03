@@ -12,26 +12,26 @@
 # machinery (instances, one-license exclusivity, games-control's bridge-IP /api/status —
 # ADR-0045/0052) is pod-mold-shaped: ADR-0080 names foundryvtt a lane-2 resident.
 #
-# ⚠ THE 14.x HOLD LIVES HERE NOW. A core major is a ONE-WAY world migration (backup +
-# module-compat audit first — README.md §version bumps); the tag below stays on the 14.x
-# stream by decision, and the *patch* stream is what a bump MR moves. The version felddy
-# downloads is baked into the image CONFIG, not read off any tag (measured on this very
-# tarball: Config.Env carries FOUNDRY_VERSION=14.365), so the local finalImageTag rename
-# cannot change what installs — the store tag is a label for humans and compose.
+# THE 14.x HOLD IS SUPERSEDED (Daniel, 2026-09-02, ADR-0075's amendment: everything
+# auto-lands, majors included — kopia is the net). A core major is still a ONE-WAY world
+# migration (README.md §version bumps: back up, audit module compat), so a receipt naming a
+# foundryvtt major is the cue to do that audit AFTER the landing, with kopia's snapshot as
+# the way back. The version felddy downloads is baked into the image CONFIG, not read off
+# any tag (measured on this very tarball: Config.Env carries FOUNDRY_VERSION=14.365), so
+# the local finalImageTag rename cannot change what installs — the store tag is a label
+# for humans and compose.
 #
 # THE VERSION DOES NOT MOVE IN THIS MR. The digest below is byte-identical to the one
 # compose carried before the migration, so the cutover changes the MECHANISM only and any
 # behaviour change at the switch is a migration bug, never a version surprise.
 #
-# ⚠ What the recipe does NOT buy: the press does not refresh it. `prefetch_pins()`
-# resolves the gitlab pair and nothing else, so bumping Foundry stays a deliberate manual
-# MR until [[press-recipe-versions]] lands. This recipe is one of its named customers —
-# in the CHEAP class: felddy publishes a floating major tag `14`, so tracking that tag
-# makes the 14.x hold the resolver's own bound (a major can never cross by construction);
-# `org.opencontainers.image.version: 14.365.0` measured present on this tarball, so the
-# label extraction route covers it.
+# MOVED BY THE PRESS since 2026-09-03 (the `let` below — the CHEAP class): felddy's
+# `release` is a floating tag, so re-resolving its digest IS the version move;
+# `org.opencontainers.image.version` measured present on this tarball (`14.365.0`) and on
+# the tag's current config (`14.367.0`), so the label route covers it.
 #
-# TO BUMP (within 14.x): pick the new tag, then run the prefetch WITH the final name and
+# TO BUMP BY HAND (the press does this on every run now): pick the new tag, then run the
+# prefetch WITH the final name and
 # tag you intend to use here — they are not cosmetic. `finalImageName`/`finalImageTag`
 # land in the tarball's manifest RepoTags, so they change the fixed-output hash (the
 # kokoro lesson: a prefetch without them costs a full refetch).
@@ -46,6 +46,24 @@
 # a download failure is an "Unable to install" restart loop on the games dashboard tile
 # — game worlds carry no Gatus row (expected-down class), so LOOK, don't wait for a page.
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment). The walker in update-press.py re-resolves `trackedTag`'s digest on every
+  # press — the same digest is "current", a new one IS the version move — reads the version
+  # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
+  # compose the label below, prefetches by digest and rewrites the three pin lines; anything
+  # unreadable holds THIS recipe by name while the rest of the press proceeds. Two contract
+  # lines, regex-parsed like every pin line (one attr per line, a literal double-quoted
+  # string, exactly once); nix never reads them — pullImage's argument set is closed, which
+  # is why they sit above the call.
+  # felddy's `release` — the stable channel (== `latest`; == `14` today), MAJORS TOO by
+  # Daniel's 2026-09-02 call (kopia is the net) — which SUPERSEDES the 14.x hold recorded
+  # in the header below; the world-migration audit README.md §version bumps describes is
+  # now a post-landing check, not a gate. The OCI version label measured on the tag's
+  # config (`14.367.0`); FOUNDRY_VERSION in Env carries only two parts.
+  trackedTag = "release";
+  versionFrom = "label:org.opencontainers.image.version";
+in
 pkgs.dockerTools.pullImage {
   imageName = "ghcr.io/felddy/foundryvtt";
   imageDigest = "sha256:bb8402d7098d0dcc136bf47c8932c0a1de5e405e021ca1710691cdd0ebdff730";

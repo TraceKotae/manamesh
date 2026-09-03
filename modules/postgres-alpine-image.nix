@@ -20,19 +20,35 @@
 # THE VERSION DOES NOT MOVE IN THE MR THAT INTRODUCED THIS FILE — byte-identical digest,
 # mechanism only (the gitlab/kokoro/sidecar precedent).
 #
-# ⚠ ON THE TAG. The recipe SHAPE contract (one attr per line, literal double-quoted
-# strings, each key exactly once — update-press.py's `parse_recipe`) is followed here.
-# Its `recipe_version` helper additionally wants X.Y.Z, but postgres versions as
-# major.minor (`18.6`), so that half cannot be satisfied and is not claimed — and it is
-# gitlab-scoped anyway (update-press.py:707,741 parse only app/gitlab and app/forge).
-# A future picker for this pin reads the tag, it does not run gitlab's version ladder.
+# ON THE TAG. postgres versions as major.minor (`18.6`); the walker composes the label as
+# `<version>` + the previous label's suffix (`-alpine`), so gitlab's X.Y.Z `recipe_version`
+# helper is never asked about this recipe (it is picker-scoped).
 #
-# TO BUMP (a MINOR only — a major is the dump/restore runbook above):
+# TO BUMP BY HAND (a MINOR only — a major is the dump/restore runbook above; the press does
+# the minor moves on every run now):
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name postgres \
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
 #     --final-image-name postgres-alpine --final-image-tag <X.Y>-alpine-<12 hex>
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment). The walker in update-press.py re-resolves `trackedTag`'s digest on every
+  # press — the same digest is "current", a new one IS the version move — reads the version
+  # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
+  # compose the label below, prefetches by digest and rewrites the three pin lines; anything
+  # unreadable holds THIS recipe by name while the rest of the press proceeds. Two contract
+  # lines, regex-parsed like every pin line (one attr per line, a literal double-quoted
+  # string, exactly once); nix never reads them — pullImage's argument set is closed, which
+  # is why they sit above the call.
+  # BOUNDED BY MECHANISM: a postgres major is a dump-and-restore (app/craig/update-mechanism.md
+  # §8), so this tag stays inside 18 — the walker keeps refreshing 18.x and REPORTS
+  # `postgres:19-alpine exists` in the press's receipt the moment it does (never a hold:
+  # Daniel, 2026-09-03 — a hold would freeze patches for as long as a newer major existed).
+  # PG_VERSION measured in Config.Env.
+  trackedTag = "18-alpine";
+  versionFrom = "env:PG_VERSION";
+in
 pkgs.dockerTools.pullImage {
   imageName = "postgres";
   imageDigest = "sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2";

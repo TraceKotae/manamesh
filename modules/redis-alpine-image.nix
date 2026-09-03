@@ -19,12 +19,28 @@
 # THE VERSION DOES NOT MOVE IN THE MR THAT INTRODUCED THIS FILE — byte-identical digest,
 # mechanism only.
 #
-# TO BUMP:
+# TO BUMP BY HAND (the press does this on every run now):
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name redis \
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
 #     --final-image-name redis-alpine --final-image-tag <X.Y.Z>-alpine-<12 hex>
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment). The walker in update-press.py re-resolves `trackedTag`'s digest on every
+  # press — the same digest is "current", a new one IS the version move — reads the version
+  # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
+  # compose the label below, prefetches by digest and rewrites the three pin lines; anything
+  # unreadable holds THIS recipe by name while the rest of the press proceeds. Two contract
+  # lines, regex-parsed like every pin line (one attr per line, a literal double-quoted
+  # string, exactly once); nix never reads them — pullImage's argument set is closed, which
+  # is why they sit above the call.
+  # `alpine` — NOT `8-alpine`: redis follows the majors-too policy (Daniel, 2026-09-03;
+  # ADR-0075's 2026-09-02 amendment) because both estate instances are ephemeral — a major
+  # is a recreate that loses nothing. REDIS_VERSION measured in Config.Env.
+  trackedTag = "alpine";
+  versionFrom = "env:REDIS_VERSION";
+in
 pkgs.dockerTools.pullImage {
   imageName = "redis";
   imageDigest = "sha256:978f0e01593e65eed801f2402944efcd936d43b5027e4908a7897baf88ed6241";

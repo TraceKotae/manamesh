@@ -16,14 +16,32 @@
 #
 # THE VERSION DOES NOT MOVE IN THE MR THAT INTRODUCED THIS FILE — byte-identical digest,
 # mechanism only. See the alpine recipe's header for the tag-shape note (postgres is
-# major.minor, so `recipe_version`'s X.Y.Z half is not claimed).
+# major.minor; the walker composes the label from the version alone).
 #
-# TO BUMP (a MINOR only — a major is the dump/restore runbook above):
+# TO BUMP BY HAND (a MINOR only — a major is the dump/restore runbook above; the press does
+# the minor moves on every run now):
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name postgres \
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
 #     --final-image-name postgres --final-image-tag <X.Y>-<12 hex>
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment). The walker in update-press.py re-resolves `trackedTag`'s digest on every
+  # press — the same digest is "current", a new one IS the version move — reads the version
+  # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
+  # compose the label below, prefetches by digest and rewrites the three pin lines; anything
+  # unreadable holds THIS recipe by name while the rest of the press proceeds. Two contract
+  # lines, regex-parsed like every pin line (one attr per line, a literal double-quoted
+  # string, exactly once); nix never reads them — pullImage's argument set is closed, which
+  # is why they sit above the call.
+  # BOUNDED BY MECHANISM, like the alpine recipe: the walker refreshes 18.x and REPORTS
+  # `postgres:19 exists` in the receipt when it does — craig's major is the dump/restore
+  # runbook, by hand. PG_VERSION measured in Config.Env (Debian's `18.6-1.pgdg13+2`; the
+  # walker keeps the leading numeric run, `18.6`).
+  trackedTag = "18";
+  versionFrom = "env:PG_VERSION";
+in
 pkgs.dockerTools.pullImage {
   imageName = "postgres";
   imageDigest = "sha256:06cad38a5d9f5d24b4d83d86def30795d5e4b757fedbf5281172b576dedcd941";

@@ -47,16 +47,13 @@
 # stable bumps: when factorio.com moves stable, friends' clients move with it and the server
 # must follow — merge that bump promptly.
 #
-# ⚠ What the recipe does NOT buy: the press does not refresh it. `prefetch_pins()` resolves
-# the gitlab pair and nothing else, so a bump stays a deliberate MR until
-# [[press-recipe-versions]] lands. This recipe is one of its named customers, in the CHEAP
-# class: the tracked tag is `stable` (a floating channel tag — re-resolving its digest IS the
-# version move; upstream chooses), and the version to compose the tag from is readable
-# without running anything: `VERSION=2.0.77` in Config.Env and the vendor label
-# `factorio.version=2.0.77` (both measured on this tarball). The OCI
-# `org.opencontainers.image.version` label is ABSENT on this image.
+# MOVED BY THE PRESS since 2026-09-03 (the `let` below — the CHEAP class): the tracked tag
+# is `stable`, a floating channel tag, so re-resolving its digest IS the version move
+# (upstream chooses; the label composes from `VERSION=2.0.77` in Config.Env — measured on
+# this tarball; the OCI `org.opencontainers.image.version` label is ABSENT here).
 #
-# TO BUMP: resolve the `stable` tag's digest, then run the prefetch WITH the final name and
+# TO BUMP BY HAND (the press does this on every run now): resolve the `stable` tag's
+# digest, then run the prefetch WITH the final name and
 # tag you intend to use here — they are not cosmetic: `finalImageName`/`finalImageTag` land
 # in the tarball's manifest RepoTags, so they change the fixed-output hash (the kokoro lesson:
 # a prefetch without them costs a full refetch).
@@ -71,6 +68,23 @@
 # so START it from games.manamesh.org, watch the tile go green with dials, and have a client
 # join — LOOK, don't wait for a page. Rollback rides the NixOS generation.
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment). The walker in update-press.py re-resolves `trackedTag`'s digest on every
+  # press — the same digest is "current", a new one IS the version move — reads the version
+  # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
+  # compose the label below, prefetches by digest and rewrites the three pin lines; anything
+  # unreadable holds THIS recipe by name while the rest of the press proceeds. Two contract
+  # lines, regex-parsed like every pin line (one attr per line, a literal double-quoted
+  # string, exactly once); nix never reads them — pullImage's argument set is closed, which
+  # is why they sit above the call.
+  # `stable` — the channel tag IS the pin rule (ADR-0045, the header below): never `latest`
+  # or a bare `2.1.x`, those are the EXPERIMENTAL channel. VERSION measured in Config.Env
+  # (the OCI version label is ABSENT on this image; the vendor label `factorio.version`
+  # would do as well).
+  trackedTag = "stable";
+  versionFrom = "env:VERSION";
+in
 pkgs.dockerTools.pullImage {
   imageName = "factoriotools/factorio";
   imageDigest = "sha256:c6092b912bd142994170a8c430472be4259b57fca4eb3ebaa421fe46885fd5a4";

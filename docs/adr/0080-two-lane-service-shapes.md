@@ -529,9 +529,10 @@ pair, new kokoro-shim code, and stateful media mounts). Five proofs, all require
   (`app/matrix/{synapse,whatsapp,lk-jwt}-image.nix`) at byte-identical digests. What it
   settled, as rules:
   - **A lane flip is an update-machinery claim, and the claim must be checked against the
-    press, not assumed.** "Lane 2 = frozen" is the TODAY state (`prefetch_pins()` resolves
-    the gitlab pair only), not the lane's structure; [[press-recipe-versions]] makes a
-    recipe track its vendor tag directly. The matrix recipes are its named customers
+    press, not assumed.** "Lane 2 = frozen" was the state of the day (`prefetch_pins()` resolved
+    the gitlab pair only until 2026-09-03), not the lane's structure; [[press-recipe-versions]]
+    makes a recipe track its vendor tag directly (part 1 live 2026-09-03 for the floating-tag
+    class; matrix's exact-tag recipes are part 2). The matrix recipes are its named customers
     (tracked tag `latest`, version read from the OCI label — the extension its scope note
     now carries).
   - **A `:latest`-frozen digest resolves through the image's own OCI label** —

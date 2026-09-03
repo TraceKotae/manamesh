@@ -244,7 +244,10 @@ _state = {"schema": "update-press/v2", "started": None, "updated": None,
           "landed": None, "siblings": {}, "pi_round": None,
           # The boot this run started under — what tells the resume tail a parked
           # run from a live one ([[press-resume-boot-premise]], measured 2026-09-03).
-          "boot_id": None}
+          "boot_id": None,
+          # The resolve's other two subjects ([[press-recipe-versions]] part 1):
+          # the sidecar's pairing and every walked recipe, each with its exit.
+          "netbird": None, "recipes": None}
 
 
 def current_boot_id() -> str:
@@ -878,12 +881,425 @@ def resolve_gitlab(token: str, dry: bool = False):
                    runner_target or "unchanged", floor_reason))
 
 
+# --- point 2, the WALKER ([[press-recipe-versions]] part 1) and the sidecar's PAIRING ------
+# ADR-0075's 2026-09-02 amendment names three homes for a version: flake.lock, a pullImage
+# recipe with a declared TRACKED TAG, or a picker where a path rule exists. This is the second
+# home's mover. Every recipe that declares `trackedTag` is a customer: the press asks the
+# registry which digest that tag points to NOW. Same digest as the recipe's = current. A new
+# one IS the version move for a floating tag (upstream chose; the estate follows): read the
+# version from the image's own config — the recipe says where (`versionFrom`) — prefetch by
+# digest with the final name:tag, rewrite the three pin lines. Any unreadable input HOLDS that
+# one recipe by name and the walk continues (the picker's fail-closed-soft rule). Opt-in by
+# construction: a recipe with no `trackedTag` is never touched (minecraft, by decision — its
+# header; the exact-tag class until part 2, session 32).
+#
+# The contract's two extra lines live in a `let` ABOVE the pullImage call — its argument set
+# is closed at this nixpkgs pin (no `...`), so nothing extra fits inside — and nix never reads
+# them: this file and the declared-pin lint do, by the same regex every pin line obeys (one
+# attr per line, a literal double-quoted string, exactly once).
+#
+# The registry read is the plain OCI distribution API: an anonymous bearer token from the
+# WWW-Authenticate challenge, a manifest HEAD for the tag's digest, the platform manifest and
+# its config blob for the version — one client for Docker Hub, ghcr and quay. The digest the
+# recipes hold is the INDEX digest (measured 2026-09-03: postgres:18-alpine's recipe digest ==
+# the tag's Docker-Content-Digest), which is what a HEAD on the tag returns and what pullImage
+# resolves through `--override-arch`. skopeo was weighed and left out: `skopeo inspect`'s
+# Digest is the platform manifest's, not the index's, and a subprocess cannot be stubbed the
+# way every other fetch in this file is.
+#
+# A major-bounded tag (`18-alpine`, `18` — postgres, whose major is a dump-and-restore by
+# mechanism) keeps refreshing INSIDE its major and REPORTS its successor in the receipt the
+# moment `19-alpine` exists — never a hold, which would freeze patches for as long as a newer
+# major existed (Daniel, 2026-09-03: the runbook is triggered by a receipt line, not by luck).
+
+REGISTRY_ACCEPT = ", ".join([
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json"])
+RECIPE_DIRS = ("app", "modules")
+SIDECAR_RECIPE = "modules/netbird-sidecar-image.nix"
+
+
+def registry_split(image: str) -> tuple:
+    """'nginx' → ('registry-1.docker.io', 'library/nginx'); 'factoriotools/factorio' → the
+    Hub too; 'ghcr.io/felddy/foundryvtt' → ('ghcr.io', 'felddy/foundryvtt'); an explicit
+    docker.io prefix → the Hub's registry host. Pure."""
+    parts = image.split("/")
+    if len(parts) > 1 and ("." in parts[0] or ":" in parts[0] or parts[0] == "localhost"):
+        host, repo = parts[0], "/".join(parts[1:])
+        if host in ("docker.io", "index.docker.io"):
+            host = "registry-1.docker.io"
+    else:
+        host, repo = "registry-1.docker.io", image
+    if host == "registry-1.docker.io" and "/" not in repo:
+        repo = "library/" + repo
+    return (host, repo)
+
+
+def parse_challenge(header: str) -> dict:
+    """`Bearer realm="…",service="…",scope="…"` → {realm, service, scope}. Pure."""
+    if not header.lower().startswith("bearer "):
+        raise ValueError("no Bearer challenge in %r" % header[:80])
+    return dict(re.findall(r'(\w+)="([^"]*)"', header))
+
+
+class Registry:
+    """One image's registry, anonymous pull scope. Every read raises on anything but a
+    clean answer — the walker turns that into a hold by name."""
+    def __init__(self, image: str):
+        self.host, self.repo = registry_split(image)
+        self.token = None
+
+    def _open(self, path: str, accept: str = None, head: bool = False):
+        url = "https://%s/v2/%s/%s" % (self.host, self.repo, path)
+        for attempt in (1, 2):
+            req = urllib.request.Request(url, method="HEAD" if head else "GET")
+            if accept:
+                req.add_header("Accept", accept)
+            if self.token:
+                req.add_header("Authorization", "Bearer " + self.token)
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    return dict(r.headers), r.read()
+            except urllib.error.HTTPError as e:
+                if e.code == 401 and attempt == 1 and not self.token:
+                    ch = parse_challenge(e.headers.get("WWW-Authenticate", "") or "")
+                    q = urllib.parse.urlencode(
+                        {k: v for k, v in ch.items() if k != "realm"})
+                    tok = json.loads(_http_get("%s?%s" % (ch["realm"], q)))
+                    self.token = tok.get("token") or tok.get("access_token")
+                    if not self.token:
+                        raise ValueError("token endpoint %s returned no token" % ch["realm"])
+                    continue
+                raise
+        raise ValueError("registry %s: no answer after the token round" % self.host)
+
+    def tag_digest(self, tag: str) -> str:
+        """The digest the tag points to NOW — the index for a multi-arch tag (what the
+        recipes hold) — by HEAD, which Docker Hub does not count as a pull."""
+        try:
+            headers, _ = self._open("manifests/" + tag, REGISTRY_ACCEPT, head=True)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise ValueError("%s:%s not found on %s — tracked tag gone?"
+                                 % (self.repo, tag, self.host)) from None
+            raise
+        d = {k.lower(): v for k, v in headers.items()}.get("docker-content-digest", "")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", d):
+            raise ValueError("no Docker-Content-Digest for %s:%s" % (self.repo, tag))
+        return d
+
+    def tag_exists(self, tag: str):
+        """True / False — or the ERROR STRING when the probe itself failed: a successor
+        check that could not look must say so, never read as 'absent' (the rollup rule)."""
+        try:
+            self._open("manifests/" + tag, REGISTRY_ACCEPT, head=True)
+            return True
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            return "HTTP %d" % e.code
+        except Exception as e:  # noqa: BLE001 — the probe's own failure, named
+            return str(e)[:80]
+
+    def config(self, digest: str, arch: str) -> dict:
+        """The linux/<arch> image's config blob (Env, Labels) behind an index or a plain
+        manifest — the same bytes pullImage will store, by content address."""
+        _, body = self._open("manifests/" + digest, REGISTRY_ACCEPT)
+        man = json.loads(body)
+        if "manifests" in man:  # an index: pick the one platform manifest
+            hits = [m for m in man["manifests"]
+                    if (m.get("platform") or {}).get("os") == "linux"
+                    and (m.get("platform") or {}).get("architecture") == arch]
+            if len(hits) != 1:
+                raise ValueError("index %s has %d linux/%s manifests"
+                                 % (digest[:19], len(hits), arch))
+            _, body = self._open("manifests/" + hits[0]["digest"], REGISTRY_ACCEPT)
+            man = json.loads(body)
+        cfg = (man.get("config") or {}).get("digest")
+        if not cfg:
+            raise ValueError("manifest %s carries no config digest" % digest[:19])
+        _, body = self._open("blobs/" + cfg)
+        return json.loads(body)
+
+
+def image_version(config: dict, route: tuple) -> str:
+    """The version string the image's own metadata carries, by the recipe's route —
+    ('env', 'NGINX_VERSION') from Config.Env or ('label', 'org.opencontainers.image.version')
+    from Config.Labels — reduced to its leading numeric run (Debian's
+    `PG_VERSION=18.6-1.pgdg13+2` → `18.6`; a `v` prefix dropped). Anything else raises and
+    the recipe holds by name: the label is what makes a pin READABLE, and a pin whose
+    version nobody could read is the state lane 2 was migrated out of. Pure."""
+    kind, key = route
+    cfg = config.get("config") or {}
+    if kind == "env":
+        vals = [e.partition("=")[2] for e in (cfg.get("Env") or [])
+                if e.startswith(key + "=")]
+        raw = vals[0] if vals else ""
+    elif kind == "label":
+        raw = (cfg.get("Labels") or {}).get(key) or ""
+    else:
+        raise ValueError("unknown versionFrom route %r" % kind)
+    m = re.match(r"v?(\d+(?:\.\d+)+)", raw)
+    if not m:
+        raise ValueError("version unreadable via %s:%s (got %r)" % (kind, key, raw[:40]))
+    return m.group(1)
+
+
+def parse_tracking(text: str):
+    """The walker's two contract lines, or None when the recipe declares no tracked tag
+    (the opt-out). Both exactly once; `versionFrom` is `env:<NAME>` or `label:<key>`."""
+    tt = re.findall(r'^\s*trackedTag\s*=\s*"([^"]+)"\s*;', text, re.M)
+    if not tt:
+        return None
+    if len(tt) != 1:
+        raise ValueError("recipe trackedTag: %d matches (want exactly 1)" % len(tt))
+    vf = re.findall(r'^\s*versionFrom\s*=\s*"([^"]+)"\s*;', text, re.M)
+    if len(vf) != 1:
+        raise ValueError("recipe versionFrom: %d matches (want exactly 1)" % len(vf))
+    kind, _, key = vf[0].partition(":")
+    if kind not in ("env", "label") or not key:
+        raise ValueError("recipe versionFrom %r: want env:<NAME> or label:<key>" % vf[0])
+    return {"tag": tt[0], "route": (kind, key)}
+
+
+def _recipe_attr(text: str, field: str, default: str = None) -> str:
+    m = re.findall(r'^\s*%s\s*=\s*"([^"]+)"\s*;' % field, text, re.M)
+    if len(m) == 1:
+        return m[0]
+    if not m and default is not None:
+        return default
+    raise ValueError("recipe %s: %d matches (want exactly 1)" % (field, len(m)))
+
+
+def recipe_label(tag: str) -> str:
+    """finalImageTag minus its `-<digest12>` pin suffix: `1.31.3-alpine-4a73073bd557` →
+    `1.31.3-alpine`. Pure."""
+    m = re.fullmatch(r"(.+)-[0-9a-f]{12}", tag)
+    if not m:
+        raise ValueError("finalImageTag %r carries no -<digest12> suffix" % tag)
+    return m.group(1)
+
+
+def next_label(current: str, version: str) -> str:
+    """The new label keeps the old label's suffix, so the shape a recipe chose survives
+    every move without a table: `1.31.3-alpine` + 1.31.5 → `1.31.5-alpine`;
+    `2.0.77-stable` → `2.0.78-stable`; `14.365.0` → `14.367.0`. Pure."""
+    m = re.match(r"v?\d+(?:\.\d+)*", current)
+    if not m:
+        raise ValueError("label %r does not start with a version" % current)
+    return version + current[m.end():]
+
+
+def successor_tag(tracked: str):
+    """A major-bounded tag's successor to probe: `18-alpine` → `19-alpine`, `18` → `19`;
+    a floating name (`alpine`, `latest`, `stable`, `release`) has none. Pure."""
+    m = re.fullmatch(r"(\d+)(-.*)?", tracked)
+    return "%d%s" % (int(m.group(1)) + 1, m.group(2) or "") if m else None
+
+
+def find_recipes(root: str) -> list:
+    """Every pullImage recipe under app/ and modules/ (relative paths, sorted) — the same
+    grep the goal's Briefing counts with (`imageDigest = `)."""
+    out = []
+    for d in RECIPE_DIRS:
+        for dirpath, _, files in os.walk(os.path.join(root, d)):
+            for f in files:
+                if not f.endswith(".nix"):
+                    continue
+                full = os.path.join(dirpath, f)
+                try:
+                    text = open(full).read()
+                except OSError:
+                    continue
+                if re.search(r'^\s*imageDigest\s*=', text, re.M):
+                    out.append(os.path.relpath(full, root))
+    return sorted(out)
+
+
+def resolve_recipes(dry: bool = False) -> list:
+    """The walk. Returns the paths it rewrote; every recipe's exit is recorded in
+    _state['recipes'][path] as moved | current | held | dry (the which-exit rule), and a
+    bounded tag's successor rides beside it."""
+    out = {}
+    for path in find_recipes(WORK_DIR):
+        name = os.path.basename(path)
+        try:
+            text = open(os.path.join(WORK_DIR, path)).read()
+            track = parse_tracking(text)
+            if track is None:
+                continue  # opt-out by construction
+            rec = parse_recipe(text)
+            name = _recipe_attr(text, "finalImageName")
+            arch = _recipe_attr(text, "arch", "amd64")
+            cur_label = recipe_label(rec["finalImageTag"])
+            reg = Registry(rec["imageName"])
+            digest = reg.tag_digest(track["tag"])
+            row = {"name": name, "tracked": "%s:%s" % (rec["imageName"], track["tag"]),
+                   "current": cur_label}
+            succ = successor_tag(track["tag"])
+            if succ:
+                seen = reg.tag_exists(succ)
+                if seen is True:
+                    row["successor"] = ("%s:%s exists — this tag stays inside its major; "
+                                        "the major hop is a hand job" % (rec["imageName"], succ))
+                elif seen is not False:
+                    row["successor"] = "successor probe %s failed: %s" % (succ, seen)
+            if digest == rec["imageDigest"]:
+                out[path] = {**row, "outcome": "current"}
+                continue
+            version = image_version(reg.config(digest, arch), track["route"])
+            label = next_label(cur_label, version)
+            pin = _pin_tag(label, digest)
+            row.update({"target": label, "digest": digest})
+            if dry:
+                out[path] = {**row, "outcome": "dry"}
+                continue
+            write_state("2-resolve", "recipes: %s %s → %s — prefetching…"
+                        % (name, cur_label, label))
+            h = prefetch_image(rec["imageName"], digest, arch, name, pin)
+            _write_recipe(os.path.join(WORK_DIR, path), pin, digest, h)
+            out[path] = {**row, "outcome": "moved"}
+        except Exception as e:  # noqa: BLE001 — every unreadable input holds THIS recipe by name
+            out[path] = {"name": name, "outcome": "held", "reason": str(e)[:300]}
+            write_state("2-resolve", "recipes: %s HELD — %s" % (name, str(e)[:200]))
+    _state["recipes"] = out
+    return [p for p, r in out.items() if r["outcome"] == "moved"]
+
+
+def host_netbird_version() -> str:
+    """`pkgs.netbird.version` from the workspace flake — the version nixpkgs chose for the
+    HOST agent through the ADR-0019 overlay, read AFTER `nix flake update` (main() orders it
+    so) out of the lock the press just moved. Unreadable → raises → hold."""
+    p = subprocess.run(["nix", "eval", "--raw",
+                        ".#nixosConfigurations.msa2.pkgs.netbird.version"],
+                       capture_output=True, text=True, cwd=WORK_DIR, timeout=15 * 60)
+    v = (p.stdout or "").strip()
+    if p.returncode != 0 or not re.fullmatch(r"\d+\.\d+\.\d+", v):
+        raise ValueError("nix eval pkgs.netbird.version rc=%d: %r %s"
+                         % (p.returncode, v[:40], (p.stderr or "")[-200:]))
+    return v
+
+
+def netbird_decision(current: str, target: str) -> tuple:
+    """Pure: (outcome, reason) — equal → current; host newer → hop; host OLDER → held:
+    derived means "the host's number", but a machine never moves a sidecar backwards — a
+    nixpkgs regression is a human's question."""
+    if current == target:
+        return ("current", "sidecar %s == host agent" % current)
+    if _vt(target) > _vt(current):
+        return ("hop", "%s → %s (host agent)" % (current, target))
+    return ("held", "host agent %s is OLDER than the sidecar %s — not moving backwards"
+            % (target, current))
+
+
+def resolve_netbird(dry: bool = False) -> list:
+    """The sidecar's PAIRING resolver ([[netbird-sidecar-version-picker]]; ADR-0075's
+    2026-08-29 amendment): the target is DERIVED from the host agent's version, so the press
+    discovers nothing — the registry is asked for one thing only, the digest of a version
+    already chosen. Every unreadable input holds netbird by name; nothing cancels the press."""
+    def held(reason, **extra):
+        _state["netbird"] = {"outcome": "held", "reason": str(reason)[:300], **extra}
+        write_state("2-resolve", "netbird: HELD — %s" % str(reason)[:200])
+
+    try:
+        text = open(os.path.join(WORK_DIR, SIDECAR_RECIPE)).read()
+        rec = parse_recipe(text)
+        current = recipe_version(rec["finalImageTag"])
+        target = host_netbird_version()
+    except Exception as e:  # noqa: BLE001 — every unreadable input is the same hold
+        held("inputs unreadable: %s" % e)
+        return []
+    outcome, reason = netbird_decision(current, target)
+    if outcome != "hop":
+        _state["netbird"] = {"outcome": outcome, "current": current, "target": target,
+                             "reason": reason}
+        write_state("2-resolve", "netbird: %s — %s" % (outcome, reason))
+        return []
+    try:
+        digest = Registry(rec["imageName"]).tag_digest(target)
+        pin = _pin_tag(target, digest)
+        if dry:
+            _state["netbird"] = {"outcome": "dry", "current": current, "target": target,
+                                 "digest": digest, "reason": reason}
+            write_state("2-resolve", "netbird (dry): would move %s" % reason)
+            return []
+        write_state("2-resolve", "netbird: prefetching %s…" % pin)
+        h = prefetch_image(rec["imageName"], digest, _recipe_attr(text, "arch", "amd64"),
+                           _recipe_attr(text, "finalImageName"), pin)
+        _write_recipe(os.path.join(WORK_DIR, SIDECAR_RECIPE), pin, digest, h)
+    except Exception as e:  # noqa: BLE001 — hold, never cancel the press
+        held(e, current=current, target=target)
+        return []
+    _state["netbird"] = {"outcome": "hop", "current": current, "target": target,
+                         "reason": reason}
+    write_state("2-resolve", "netbird: %s" % reason)
+    return [SIDECAR_RECIPE]
+
+
+def recipes_summary() -> str:
+    """The receipt's clause for the sidecar and every walked recipe — each named as moved,
+    current, dry, or HELD with its reason, a bounded tag's successor beside it (the goal's
+    Done means: a receipt that names every surface). A run that never resolved says so."""
+    nb, rs = _state.get("netbird"), _state.get("recipes")
+    if nb is None and rs is None:
+        return "recipes: not resolved this run"
+    parts = []
+    if nb:
+        o = nb.get("outcome")
+        if o in ("hop", "dry"):
+            parts.append("sidecar %s%s" % (nb.get("reason", "?"), " (dry)" if o == "dry" else ""))
+        elif o == "current":
+            parts.append("sidecar current (%s)" % nb.get("current", "?"))
+        else:
+            parts.append("sidecar HELD (%s)" % nb.get("reason", "?"))
+    for _, r in sorted((rs or {}).items()):
+        o = r.get("outcome")
+        if o in ("moved", "dry"):
+            # A rebuild under the same version (the glibc postgres, 2026-08-26) is a digest
+            # refresh: say so rather than printing `18.6 → 18.6`.
+            if r.get("current") == r.get("target"):
+                s = "%s %s digest refresh%s" % (r["name"], r.get("current"),
+                                                 " (dry)" if o == "dry" else "")
+            else:
+                s = "%s %s → %s%s" % (r["name"], r.get("current"), r.get("target"),
+                                       " (dry)" if o == "dry" else "")
+        elif o == "current":
+            s = "%s current (%s)" % (r["name"], r.get("current"))
+        else:
+            s = "%s HELD (%s)" % (r["name"], r.get("reason", "?"))
+        if r.get("successor"):
+            s += " ⚠ " + r["successor"]
+        parts.append(s)
+    return "recipes: " + ("; ".join(parts) if parts else "none declare a tracked tag")
+
+
+def recipes_title_suffix() -> str:
+    """'; sidecar 0.77.0 → 0.77.1; recipes: nginx, redis' — only what MOVED (the title is
+    a git subject; the body carries every outcome)."""
+    parts = []
+    nb = _state.get("netbird") or {}
+    if nb.get("outcome") == "hop":
+        parts.append("; sidecar %s → %s" % (nb["current"], nb["target"]))
+    moved = [r["name"] for _, r in sorted((_state.get("recipes") or {}).items())
+             if r.get("outcome") == "moved"]
+    if moved:
+        parts.append("; recipes: " + ", ".join(moved))
+    return "".join(parts)
+
+
 def prefetch_pins(token: str, dry: bool = False) -> list:
-    """The ADR-0075 resolve half. Today the only declared `pullImage` recipes are
-    the gitlab pair's, and gitlab is path-ruled — so this IS the picker. Ordinary
-    store-built images ride flake.lock; never writes compose lines (ADR-0075)."""
+    """The ADR-0075 resolve half — three resolvers over one seat, each holding its own
+    subject by name and none writing compose lines: the path-ruled PICKER (gitlab, both
+    instances, one legal hop), the derived PAIRING (the netbird sidecar to the host agent's
+    version) and the WALKER (every recipe that declares a tracked tag). Returns the recipe
+    paths this run rewrote, for the commit."""
     resolve_gitlab(token, dry=dry)
-    return list((_state.get("gitlab") or {}).get("paths") or [])
+    paths = list((_state.get("gitlab") or {}).get("paths") or [])
+    paths += resolve_netbird(dry=dry)
+    paths += resolve_recipes(dry=dry)
+    return paths
 
 
 def lock_moved(cwd: str | None = None) -> bool:
@@ -1930,12 +2346,14 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
-    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s%s"
-                % (gitlab_summary(), sibling_summary(), rebase_note(_state)),
+    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s%s"
+                % (gitlab_summary(), recipes_summary(), sibling_summary(),
+                   rebase_note(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
-         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s.%s %s%s"
-         % (landed[:8], gitlab_summary(), sibling_summary(), rebase_note(_state),
+         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s.%s %s%s"
+         % (landed[:8], gitlab_summary(), recipes_summary(), sibling_summary(),
+            rebase_note(_state),
             st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
             if gated_pis() else ""))
@@ -2670,6 +3088,285 @@ def _self_test():
            "gitlab: forge 19.2.2 → 19.3.0"))
     _state["gitlab"], _state["siblings"] = saved_g, saved_s
 
+    # --- the walker ([[press-recipe-versions]] part 1) + the sidecar's pairing --------
+    # Every decision is pure and proven here; the registry is stubbed the way every other
+    # fetch in this file is, and the walk runs end to end in a scratch workspace.
+    check("registry split: library image", registry_split("nginx"),
+          ("registry-1.docker.io", "library/nginx"))
+    check("registry split: hub user image", registry_split("factoriotools/factorio"),
+          ("registry-1.docker.io", "factoriotools/factorio"))
+    check("registry split: ghcr", registry_split("ghcr.io/felddy/foundryvtt"),
+          ("ghcr.io", "felddy/foundryvtt"))
+    check("registry split: quay", registry_split("quay.io/podman/stable"),
+          ("quay.io", "podman/stable"))
+    check("registry split: explicit docker.io", registry_split("docker.io/library/redis"),
+          ("registry-1.docker.io", "library/redis"))
+    check("challenge parse",
+          parse_challenge('Bearer realm="https://auth.docker.io/token",'
+                          'service="registry.docker.io",scope="repository:library/nginx:pull"'),
+          {"realm": "https://auth.docker.io/token", "service": "registry.docker.io",
+           "scope": "repository:library/nginx:pull"})
+    check("label: strip the pin suffix", recipe_label("1.31.3-alpine-4a73073bd557"),
+          "1.31.3-alpine")
+    try:
+        recipe_label("1.31.3-alpine")
+        check("label: no pin suffix refuses", "no error", "ValueError")
+    except ValueError:
+        pass
+    check("next label keeps the suffix", next_label("1.31.3-alpine", "1.31.5"), "1.31.5-alpine")
+    check("next label: channel suffix", next_label("2.0.77-stable", "2.0.78"), "2.0.78-stable")
+    check("next label: bare", next_label("14.365.0", "14.367.0"), "14.367.0")
+    check("successor: bounded alpine", successor_tag("18-alpine"), "19-alpine")
+    check("successor: bounded bare", successor_tag("8"), "9")
+    check("successor: floating names have none",
+          [successor_tag(t) for t in ("alpine", "latest", "stable", "release", "v5",
+                                      "8.10-alpine")], [None] * 6)
+    cfg = {"config": {"Env": ["PATH=/x", "GOSU_VERSION=1.19", "PG_VERSION=18.6-1.pgdg13+2"],
+                      "Labels": {"org.opencontainers.image.version": "v14.367.0"}}}
+    check("version: env route, Debian suffix stripped",
+          image_version(cfg, ("env", "PG_VERSION")), "18.6")
+    check("version: label route, v dropped",
+          image_version(cfg, ("label", "org.opencontainers.image.version")), "14.367.0")
+    try:
+        image_version(cfg, ("env", "NGINX_VERSION"))
+        check("version: missing env refuses", "no error", "ValueError")
+    except ValueError:
+        pass
+    try:
+        image_version({"config": {"Labels": {"org.opencontainers.image.version": "nightly"}}},
+                      ("label", "org.opencontainers.image.version"))
+        check("version: non-numeric label refuses (kestra's `nightly`)", "no error", "ValueError")
+    except ValueError:
+        pass
+    tracked_recipe = ('{ pkgs }:\nlet\n  trackedTag = "alpine";\n'
+                      '  versionFrom = "env:NGINX_VERSION";\nin\n'
+                      'pkgs.dockerTools.pullImage {\n  imageName = "nginx";\n'
+                      '  imageDigest = "sha256:old";\n  hash = "sha256-old=";\n'
+                      '  finalImageName = "nginx";\n'
+                      '  finalImageTag = "1.31.3-alpine-4a73073bd557";\n'
+                      '  os = "linux";\n  arch = "amd64";\n}\n')
+    check("tracking: parsed", parse_tracking(tracked_recipe),
+          {"tag": "alpine", "route": ("env", "NGINX_VERSION")})
+    check("tracking: opt-out is None", parse_tracking(seeded_recipe), None)
+    try:
+        parse_tracking(tracked_recipe.replace('"env:NGINX_VERSION"', '"file:/x"'))
+        check("tracking: bad route refuses", "no error", "ValueError")
+    except ValueError:
+        pass
+    try:
+        parse_tracking(tracked_recipe.replace("let\n", 'let\n  versionFrom = "env:X";\n'))
+        check("tracking: duplicate versionFrom refuses", "no error", "ValueError")
+    except ValueError:
+        pass
+    check("netbird decision: equal → current", netbird_decision("0.77.1", "0.77.1")[0], "current")
+    check("netbird decision: host newer → hop", netbird_decision("0.77.0", "0.77.1")[0], "hop")
+    check("netbird decision: host older → held", netbird_decision("0.77.1", "0.77.0")[0], "held")
+
+    # The walk end to end against a stubbed registry (token challenge included), in a
+    # scratch workspace: same digest → current (and a bounded tag reports its successor);
+    # a moved tag → the target label from the config blob — dry writes nothing, a real run
+    # prefetches (stubbed) and rewrites the three pin lines; an unreadable manifest holds
+    # THAT recipe by name while its neighbours still resolve; an unreadable version holds;
+    # a failed prefetch holds and leaves the file untouched; the opt-out is skipped.
+    import shutil
+    import tempfile
+    ws = tempfile.mkdtemp(prefix="press-walk-")
+    os.makedirs(os.path.join(ws, "modules"))
+    os.makedirs(os.path.join(ws, "app", "x"))
+    OLD, NEW = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+
+    def seed(rel, image, tag, route, digest, final, label):
+        with open(os.path.join(ws, rel), "w") as f:
+            f.write('{ pkgs }:\nlet\n  trackedTag = "%s";\n  versionFrom = "%s";\nin\n'
+                    'pkgs.dockerTools.pullImage {\n  imageName = "%s";\n'
+                    '  imageDigest = "%s";\n  hash = "sha256-old=";\n'
+                    '  finalImageName = "%s";\n  finalImageTag = "%s-%s";\n'
+                    '  os = "linux";\n  arch = "amd64";\n}\n'
+                    % (tag, route, image, digest, final, label,
+                       digest.removeprefix("sha256:")[:12]))
+
+    def seed_all():
+        seed("modules/nginx-alpine-image.nix", "nginx", "alpine", "env:NGINX_VERSION",
+             OLD, "nginx", "1.31.3-alpine")
+        seed("modules/postgres-alpine-image.nix", "postgres", "18-alpine",
+             "env:PG_VERSION", NEW, "postgres-alpine", "18.6-alpine")
+        seed("app/x/dark-image.nix", "ghcr.io/x/dark", "latest",
+             "label:org.opencontainers.image.version", OLD, "dark", "1.0.0")
+        seed("app/x/mute-image.nix", "quay.io/x/mute", "latest", "env:MUTE_VERSION",
+             OLD, "mute", "1.0.0")
+        seed("app/x/gone-image.nix", "gone", "vanished", "env:GONE_VERSION",
+             OLD, "gone", "1.0.0")
+        with open(os.path.join(ws, "app/x/minecraft-image.nix"), "w") as f:
+            f.write(seeded_recipe)  # no trackedTag: the opt-out
+        with open(os.path.join(ws, SIDECAR_RECIPE), "w") as f:
+            f.write(seeded_recipe.replace("gitlab/gitlab-ee", "netbirdio/netbird")
+                    .replace('"gitlab-ee"', '"netbird"')
+                    .replace("19.2.2-ee.0-aaaa11112222", "0.77.0-aaaa11112222"))
+    seed_all()
+
+    class _Resp:
+        def __init__(self, body=b"", headers=None):
+            self.body, self.headers = body, headers or {}
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def read(self):
+            return self.body
+
+    class _RegErr(urllib.error.HTTPError):
+        def __init__(self, code, hdrs=None):
+            super().__init__("u", code, "err", hdrs or {}, None)
+        def read(self):
+            return b""
+
+    PLAT, CFG = "sha256:" + "e" * 64, "sha256:" + "f" * 64
+    NBD = "sha256:" + "9" * 64
+    calls = {"auth": 0}
+
+    def _registry_stub(req, *a, **k):
+        url, m = req.full_url, req.get_method()
+        if url.startswith("https://auth.example/token?"):
+            calls["auth"] += 1
+            return _Resp(b'{"token": "tok"}')
+        if not req.get_header("Authorization"):
+            raise _RegErr(401, {"WWW-Authenticate":
+                                'Bearer realm="https://auth.example/token",'
+                                'service="reg",scope="repository:x:pull"'})
+        if "/x/dark/" in url:
+            raise _RegErr(500)
+        if url.endswith("/manifests/19-alpine"):
+            return _Resp(headers={"Docker-Content-Digest": "sha256:" + "1" * 64})
+        if url.endswith("/manifests/18-alpine"):
+            return _Resp(headers={"Docker-Content-Digest": NEW})
+        if url.endswith("/manifests/0.77.1"):
+            return _Resp(headers={"Docker-Content-Digest": NBD})
+        if url.endswith("/manifests/alpine") or url.endswith("/manifests/latest"):
+            return _Resp(headers={"Docker-Content-Digest": NEW})
+        if url.endswith("/manifests/" + NEW):
+            return _Resp(json.dumps({"manifests": [
+                {"digest": "sha256:" + "d" * 64, "platform": {"os": "linux", "architecture": "arm64"}},
+                {"digest": PLAT, "platform": {"os": "linux", "architecture": "amd64"}}]}).encode())
+        if url.endswith("/manifests/" + PLAT):
+            return _Resp(json.dumps({"config": {"digest": CFG}}).encode())
+        if url.endswith("/blobs/" + CFG):
+            return _Resp(json.dumps({"config": {"Env": ["NGINX_VERSION=1.31.5"],
+                                                "Labels": {}}}).encode())
+        raise _RegErr(404)
+
+    real_urlopen, real_prefetch, real_host_v = (urllib.request.urlopen, prefetch_image,
+                                                host_netbird_version)
+    saved_wd, saved_rs, saved_nb = WORK_DIR, _state.get("recipes"), _state.get("netbird")
+    saved_sf = STATE_FILE
+    globals()["WORK_DIR"] = ws
+    globals()["STATE_FILE"] = os.path.join(ws, "state.json")  # the walk writes state lines
+    urllib.request.urlopen = _registry_stub
+    err = sys.stderr
+    sys.stderr = io.StringIO()
+    try:
+        # dry: the decisions, nothing written
+        wrote = resolve_recipes(dry=True)
+        rs = _state["recipes"]
+        check("walk (dry): nothing written", wrote, [])
+        check("walk: the opt-out is skipped, five customers walked",
+              sorted(rs), ["app/x/dark-image.nix", "app/x/gone-image.nix",
+                           "app/x/mute-image.nix", "modules/nginx-alpine-image.nix",
+                           "modules/postgres-alpine-image.nix"])
+        check("walk: the token challenge is answered once per image (pull scope is per "
+              "repository on the Hub), never repeated inside one image's reads",
+              calls["auth"], 5)
+        check("walk: a vanished tracked tag holds by name and says which tag",
+              (rs["app/x/gone-image.nix"]["outcome"],
+               "library/gone:vanished not found" in rs["app/x/gone-image.nix"]["reason"]),
+              ("held", True))
+        check("walk (dry): moved tag → target label from the config blob",
+              (rs["modules/nginx-alpine-image.nix"]["outcome"],
+               rs["modules/nginx-alpine-image.nix"]["target"],
+               rs["modules/nginx-alpine-image.nix"]["digest"]),
+              ("dry", "1.31.5-alpine", NEW))
+        check("walk: same digest → current, and the bounded tag names its successor",
+              (rs["modules/postgres-alpine-image.nix"]["outcome"],
+               "postgres:19-alpine exists" in rs["modules/postgres-alpine-image.nix"].get("successor", "")),
+              ("current", True))
+        check("walk: an unreadable manifest holds THAT recipe by name",
+              (rs["app/x/dark-image.nix"]["outcome"], rs["app/x/dark-image.nix"]["name"],
+               "500" in rs["app/x/dark-image.nix"]["reason"]),
+              ("held", "dark", True))
+        check("walk: an unreadable version holds by name",
+              (rs["app/x/mute-image.nix"]["outcome"],
+               "MUTE_VERSION" in rs["app/x/mute-image.nix"]["reason"]),
+              ("held", True))
+        # real: prefetch stubbed, the three pin lines rewritten
+        globals()["prefetch_image"] = lambda *a, **k: "sha256-new="
+        wrote = resolve_recipes(dry=False)
+        check("walk: only the moved recipe is returned for the commit",
+              wrote, ["modules/nginx-alpine-image.nix"])
+        got = parse_recipe(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())
+        check("walk: the recipe's three pin lines are rewritten, the contract lines kept",
+              (got["imageDigest"], got["finalImageTag"],
+               parse_tracking(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())),
+              (NEW, "1.31.5-alpine-bbbbbbbbbbbb",
+               {"tag": "alpine", "route": ("env", "NGINX_VERSION")}))
+        check("walk: recipes summary names every surface",
+              recipes_summary(),
+              "recipes: dark HELD (HTTP Error 500: err); gone HELD (library/gone:vanished not "
+              "found on registry-1.docker.io — tracked tag gone?); mute HELD (version "
+              "unreadable via env:MUTE_VERSION (got '')); nginx 1.31.3-alpine → 1.31.5-alpine; "
+              "postgres-alpine current (18.6-alpine) ⚠ postgres:19-alpine exists — this tag "
+              "stays inside its major; the major hop is a hand job")
+        check("walk: the title names only what moved", recipes_title_suffix(),
+              "; recipes: nginx")
+        _state["recipes"] = {"m": {"name": "postgres", "outcome": "moved",
+                                   "current": "18.6", "target": "18.6"}}
+        check("walk: a same-version rebuild reads as a digest refresh",
+              recipes_summary(), "recipes: postgres 18.6 digest refresh")
+        # a failed prefetch holds and leaves the file untouched
+        seed_all()
+
+        def _boom(*a, **k):
+            raise ValueError("nix-prefetch-docker rc=1: boom")
+        globals()["prefetch_image"] = _boom
+        wrote = resolve_recipes(dry=False)
+        check("walk: a failed prefetch holds by name and writes nothing",
+              (wrote, _state["recipes"]["modules/nginx-alpine-image.nix"]["outcome"],
+               parse_recipe(open(os.path.join(ws, "modules/nginx-alpine-image.nix")).read())["imageDigest"]),
+              ([], "held", OLD))
+        # the sidecar: derived from the host agent, one registry read for the digest
+        globals()["host_netbird_version"] = lambda: "0.77.1"
+        check("sidecar (dry): host newer → would move to the host's version",
+              (resolve_netbird(dry=True), _state["netbird"]["outcome"],
+               _state["netbird"]["target"], _state["netbird"]["digest"]),
+              ([], "dry", "0.77.1", NBD))
+        globals()["prefetch_image"] = lambda *a, **k: "sha256-nb="
+        check("sidecar: hop rewrites the recipe at the host's version",
+              (resolve_netbird(dry=False),
+               parse_recipe(open(os.path.join(ws, SIDECAR_RECIPE)).read())["finalImageTag"]),
+              ([SIDECAR_RECIPE], "0.77.1-999999999999"))
+        check("sidecar title suffix", recipes_title_suffix().startswith("; sidecar 0.77.0 → 0.77.1"), True)
+        check("sidecar: now current",
+              (resolve_netbird(dry=True), _state["netbird"]["outcome"]), ([], "current"))
+        globals()["host_netbird_version"] = lambda: "0.76.0"
+        check("sidecar: an OLDER host holds by name (never backwards)",
+              (resolve_netbird(dry=True), _state["netbird"]["outcome"]), ([], "held"))
+
+        def _no_eval():
+            raise ValueError("nix eval rc=1")
+        globals()["host_netbird_version"] = _no_eval
+        check("sidecar: an unreadable host version holds by name",
+              (resolve_netbird(dry=True), _state["netbird"]["outcome"],
+               "nix eval" in _state["netbird"]["reason"]), ([], "held", True))
+    finally:
+        sys.stderr = err
+        urllib.request.urlopen = real_urlopen
+        globals()["prefetch_image"] = real_prefetch
+        globals()["host_netbird_version"] = real_host_v
+        globals()["WORK_DIR"] = saved_wd
+        globals()["STATE_FILE"] = saved_sf
+        _state["recipes"], _state["netbird"] = saved_rs, saved_nb
+        shutil.rmtree(ws, ignore_errors=True)
+    check("recipes summary: an unresolved run says so",
+          recipes_summary(), "recipes: not resolved this run")
+
     # ADR-0080 rule 4's read side. The dangerous case is the middle one: a lane-1
     # container the eval-side bake never learned about is invisible to both sides
     # alone, and its cost is silent (live through 5.2→5.4, snapshotted mid-write).
@@ -3244,7 +3941,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition, the successor probe, a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out, the rewrite roundtrip, the receipt clause) and the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite)"
           % (ran["n"], ran["n"]))
 
 
@@ -3313,6 +4010,7 @@ def _press():
     summary = flake_update()
     pins = prefetch_pins(token, dry=dry)
     print("[update-press] resolve: %s" % gitlab_summary())
+    print("[update-press] resolve: %s" % recipes_summary())
     manamesh_moved = lock_moved() or bool(pins)
 
     if dry:
@@ -3324,6 +4022,11 @@ def _press():
                             "flake.lock"], cwd=WORK_DIR)
         else:
             print("update-press (dry-run): manamesh lock current, 0 pins")
+        would = [r for r in (_state.get("recipes") or {}).values() if r["outcome"] == "dry"]
+        if (_state.get("netbird") or {}).get("outcome") == "dry":
+            would.append(_state["netbird"])
+        print("update-press (dry-run): %d recipe move(s) would be prefetched + rewritten "
+              "in a real press (dry resolves, never downloads)" % len(would))
         print("update-press (dry-run): %d sibling repo(s) configured — resolved "
               "only in a real run" % len(SIBLINGS))
         return
@@ -3349,16 +4052,17 @@ def _press():
                            " (unread: %s)" % ",".join(unread) if unread else ""))
             orchestrate(tip, expect_stage=False)
             return
-        write_state("2-resolve", "nothing to update — no-op press. %s. %s"
-                    % (gitlab_summary(), sibling_summary()), verdict="green")
-        ntfy("update press: nothing to update (flake inputs current; %s). %s"
-             % (gitlab_summary(), sibling_summary()))
+        write_state("2-resolve", "nothing to update — no-op press. %s. %s. %s"
+                    % (gitlab_summary(), recipes_summary(), sibling_summary()),
+                    verdict="green")
+        ntfy("update press: nothing to update (flake inputs current; %s; %s). %s"
+             % (gitlab_summary(), recipes_summary(), sibling_summary()))
         return
 
     gates = []
     title = ""
     if manamesh_moved:
-        title = title_for(summary) + gitlab_title_suffix()
+        title = title_for(summary) + gitlab_title_suffix() + recipes_title_suffix()
         body = "\n".join([
             "One-press update, points 2–4 of the sequence ([[update-one-press]] — "
             "every MR in the arc claims its points). Opened by "
@@ -3367,7 +4071,11 @@ def _press():
             "Scope: flake inputs + declared `pullImage` recipes (the press never "
             "writes compose lines, ADR-0075). " + gitlab_summary() + " — a moved "
             "gitlab recipe is still gated by the admission ticket and doored by the "
-            "switch preflight ([[gitlab-update-path]]). The squash commit carries "
+            "switch preflight ([[gitlab-update-path]]). " + recipes_summary() + " — "
+            "the sidecar paired to the host agent's version and every recipe with a "
+            "tracked tag re-resolved ([[press-recipe-versions]]); each moved recipe is "
+            "gated as a derivation by the forge and lands under the ladder below. The "
+            "squash commit carries "
             "the stage-only marker: hosts STAGE this landing (`boot`, nothing "
             "activates) and the press's ladder (backups, then reboot waves "
             "nas→kopia→msa2) activates it. " + sibling_summary() + ".",

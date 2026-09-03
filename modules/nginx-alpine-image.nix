@@ -28,13 +28,30 @@
 # MAINLINE branch (odd minor) — which is what the `alpine` tag tracks; that is the
 # stream's shape, not a drift to correct here.
 #
-# TO BUMP: re-resolve the tag, then run the prefetch WITH the final name and tag (they
+# TO BUMP BY HAND (the press does this on every run now — a hand bump is for a day
+# nothing presses): re-resolve the tag, then run the prefetch WITH the final name and tag (they
 # are not cosmetic — they land in the tarball's manifest RepoTags and change the hash):
 #
 #   nix run nixpkgs#nix-prefetch-docker -- --image-name nginx \
 #     --image-digest sha256:<new> --arch amd64 --os linux --json \
 #     --final-image-name nginx --final-image-tag <X.Y.Z>-alpine-<first 12 hex of digest>
 { pkgs }:
+let
+  # MOVED BY THE PRESS ([[press-recipe-versions]] part 1, 2026-09-03; ADR-0075's 2026-09-02
+  # amendment). The walker in update-press.py re-resolves `trackedTag`'s digest on every
+  # press — the same digest is "current", a new one IS the version move — reads the version
+  # through `versionFrom` (`env:<NAME>` in Config.Env or `label:<key>` in Config.Labels) to
+  # compose the label below, prefetches by digest and rewrites the three pin lines; anything
+  # unreadable holds THIS recipe by name while the rest of the press proceeds. Two contract
+  # lines, regex-parsed like every pin line (one attr per line, a literal double-quoted
+  # string, exactly once); nix never reads them — pullImage's argument set is closed, which
+  # is why they sit above the call.
+  # `alpine` is nginx MAINLINE and crosses minors freely (1.31 → 1.32 → …) — Daniel's call,
+  # 2026-08-29: automated updates, not a stable-branch pin. NGINX_VERSION measured in
+  # Config.Env (`1.31.5` on the tag's 2026-09-02 rebuild).
+  trackedTag = "alpine";
+  versionFrom = "env:NGINX_VERSION";
+in
 pkgs.dockerTools.pullImage {
   imageName = "nginx";
   imageDigest = "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752";
