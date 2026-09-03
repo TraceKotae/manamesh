@@ -455,14 +455,23 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   wide as its pattern, so the rule became machinery: the press's self-test scans its own
   source for any quoted keep-up unit and fails the build.
 - **A tool that rewrites a tracked file on its own leaves the checkout dirty by construction —
-  and a puller that retries every failure as "the forge is dark" hides the refusal for as long
-  as its retry budget.** watchpi's `tofu init` wrote the arm64 `h1:` hash into both tracked lock
-  files on 2026-08-20; the first lock change on main (2026-09-02) made its `pull --ff-only`
-  refuse, and forge-retry spent 8 minutes calling that a dark forge before it would have failed
-  by name — on every tick, until a hand discarded the two files. A checkout something else
-  writes into is reset to the remote before every use (the press's workspace rule), and a
-  retry loop names the class it retries: a local refusal fails at once, with git's own line
-  ([[watchpi-applier-pristine-checkout]]).
+  and a bounded wait wrapped around a COMPOSITE command reports the local half's refusal as
+  the remote being dark.** watchpi's `tofu init` wrote the arm64 `h1:` hash into both tracked
+  lock files on 2026-08-20; the first lock change on main (2026-09-02) made its
+  `pull --ff-only` refuse, and git's own message (`Your local changes … would be overwritten`)
+  printed under six `pull attempt N failed (forge dark? …)` lines over 2 min 36 s against an
+  8-minute budget, on every tick, until a hand discarded the two files — the forge was up the
+  whole time. The fix that shipped 2026-09-03 is not a smarter retry, it is a smaller one:
+  **`forge_retry` wraps only a command whose failure a REMOTE can explain** (fetch, ls-remote,
+  curl, copy), and the local half — `reset --hard origin/deploy`, the press's workspace rule,
+  pristine by construction — runs outside the loop and fails at once with git's line. A
+  classifier over error text was considered and rejected: after the split there is nothing
+  left for it to catch, and git's wording is not an API. Enforced in watchpi's own gate (a
+  grep for a composite inside the loop, its sad path fired once). ⚠ And `reset --hard` is
+  safe there precisely because it never touches untracked or ignored files: the applier's
+  OpenTofu state lives INSIDE that checkout on the box (the netbird root's `terraform.tfstate`
+  is 220 KB, measured) —
+  `git clean -x` would delete the estate's mesh state ([[watchpi-applier-pristine-checkout]]).
 
 ## Sessions & the task queue
 
