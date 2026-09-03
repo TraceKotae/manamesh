@@ -353,7 +353,16 @@ def press_title(lock_moved_: bool, summary: str) -> str:
     moves under a subject reading `flake.lock — refresh` because the lock had not moved at
     all, and a squash subject is the commit's whole first line on main. The suffixes name
     gitlab's hop, the sidecar and the moved recipes. Pure."""
-    return title_for(summary) if lock_moved_ else "press: recipes"
+    return title_for(summary) if lock_moved_ else "press"
+
+
+def mr_title(lock_moved_: bool, summary: str) -> str:
+    """The whole subject: base + gitlab + sidecar + recipes — `press: recipes: kestra, …`
+    when only recipes moved (the first part-2 press, `5185cee3`, read `press: recipes;
+    recipes: kestra, …` — the word twice), `press: flake.lock — nixpkgs; recipes: nginx`
+    when the lock moved too. Pure over _state."""
+    title = press_title(lock_moved_, summary) + gitlab_title_suffix() + recipes_title_suffix()
+    return title.replace("press; ", "press: ", 1) if title.startswith("press; ") else title
 
 
 def _git(*args, cwd=None):
@@ -3036,8 +3045,19 @@ def _self_test():
           "press: flake.lock — refresh")
     check("press_title: the lock moved → its inputs", press_title(True, seeded),
           "press: flake.lock — nixpkgs, sops-nix")
-    check("press_title: recipes only → says so, never 'flake.lock — refresh'",
-          press_title(False, "nothing moved"), "press: recipes")
+    check("press_title: recipes only → the bare base, never 'flake.lock — refresh'",
+          press_title(False, "nothing moved"), "press")
+    _saved_title_state = (_state.get("recipes"), _state.get("netbird"), _state.get("gitlab"))
+    _state["recipes"] = {"m": {"name": "nginx", "outcome": "moved"}}
+    _state["netbird"], _state["gitlab"] = None, None
+    check("mr_title: recipes only → 'press: recipes: …', the word once",
+          mr_title(False, "nothing moved"), "press: recipes: nginx")
+    check("mr_title: the lock moved → its inputs, then the recipes",
+          mr_title(True, seeded), "press: flake.lock — nixpkgs, sops-nix; recipes: nginx")
+    _state["netbird"] = {"outcome": "hop", "current": "0.77.0", "target": "0.77.1"}
+    check("mr_title: the sidecar first, then the recipes",
+          mr_title(False, "nothing moved"), "press: sidecar 0.77.0 → 0.77.1; recipes: nginx")
+    _state["recipes"], _state["netbird"], _state["gitlab"] = _saved_title_state
 
     def vlock(v_ref, e_ref, follows=False, vendor=True):
         inputs = {"nixpkgs": "nixpkgs_2"}
@@ -4611,8 +4631,7 @@ def _press():
     gates = []
     title = ""
     if manamesh_moved:
-        title = (press_title(moved_lock, summary) + gitlab_title_suffix()
-                 + recipes_title_suffix())
+        title = mr_title(moved_lock, summary)
         body = "\n".join([
             "One-press update, points 2–4 of the sequence ([[update-one-press]] — "
             "every MR in the arc claims its points). Opened by "
