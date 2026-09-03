@@ -449,7 +449,11 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   handed over as `KEEP_UP_UNITS`) and never spelled in a script — and a migration that
   moves a service between dialects greps the estate for `manamesh-pod-<svc>` and
   `container@<svc>` literals before it calls itself done (`serviceUnitsFor` in
-  backups.nix already asserts; the press now does too).
+  backups.nix already asserts; the press now does too). Addendum, measured the next morning:
+  the grep that found the first literal was `manamesh-pod-hub` only, and a THIRD literal
+  (ntfy, at 5.3) red-lined the next ladder with the estate stopped again — a grep is only as
+  wide as its pattern, so the rule became machinery: the press's self-test scans its own
+  source for any quoted keep-up unit and fails the build.
 - **A tool that rewrites a tracked file on its own leaves the checkout dirty by construction —
   and a puller that retries every failure as "the forge is dark" hides the refusal for as long
   as its retry budget.** watchpi's `tofu init` wrote the arm64 `h1:` hash into both tracked lock

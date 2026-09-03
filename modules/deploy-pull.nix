@@ -222,6 +222,14 @@ let
         echo "$TARGET" > "$STATE/quarantined"; exit 1
       fi
       echo "$TARGET" > "$STATE/staged"; echo "$new" > "$STATE/staged_top"
+      # A quarantine is per-sha and deploy only moves forward: a NEWER sha staged
+      # supersedes an older rolled-back one, so its record goes — or the wall and
+      # tools/estate-sync.sh read "quarantined" over a healthy, staged box for the
+      # whole staged phase (measured 2026-09-03: an hour of a stale c2a78b5).
+      q=$(cat "$STATE/quarantined" 2>/dev/null || echo "")
+      if [ -n "$q" ] && [ "$q" != "$TARGET" ]; then
+        rm -f "$STATE/quarantined"; log "superseded quarantine record $q cleared — $TARGET staged over it"
+      fi
       # First-staged marker (ADR-0021 Increment A): staged/staged_top are rewritten on
       # every RESTAGE (a newer sha carrying the same pending kernel), which would reset
       # any mtime-based age — this file records when the reboot DEBT began and survives

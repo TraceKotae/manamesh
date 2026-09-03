@@ -1469,8 +1469,13 @@ def ntfy_backup():
     if p.returncode != 0:
         red("5.3-ntfy-backup", "kopia-backup-ntfy FAILED (rc=%d) — "
             "journalctl -u kopia-backup-ntfy" % p.returncode)
-    if _sctl("is-active", "--quiet", "manamesh-pod-ntfy.service").returncode != 0:
-        red("5.3-ntfy-backup", "ntfy pod not active after its backup window")
+    # Both keep-up units, by the units EVAL resolved — the third stale literal of this
+    # class (2026-09-03 07:46Z: the pager back as `container@ntfy.service`, this line
+    # asking for the pod). The self-test now refuses any such literal in this file.
+    down = kept_down(active_service_units())
+    if down:
+        red("5.3-ntfy-backup", "keep-up unit(s) not active after ntfy's backup window: %s"
+            % " ".join(down))
 
 
 def backup_all():
@@ -2513,6 +2518,24 @@ def _self_test():
           ["manamesh-pod-ntfy.service"])
     check("keep-up: an empty bake is a refusal, never a pass",
           kept_down(["container@hub.service"], []), ["<KEEP_UP_UNITS unset>"])
+    # Enforce, not document: no keep-up name may be spelled as a unit anywhere in this
+    # file outside the self-test — three such literals outlived the hub's and ntfy's
+    # moves to lane 1 (5.2 on 2026-09-02, 5.3 and point 6 on 2026-09-03), each found by
+    # a press red with the estate stopped. A migration that moves a service between
+    # dialects fails THIS build if it forgets one.
+    try:
+        with open(__file__) as f:
+            own = f.read()
+        body = own[:own.index("def _self_test")]
+        # Quoted, on a code line: prose in comments and docstrings may NAME the units
+        # (this file's own history does); only a string literal can be asserted on.
+        lits = re.compile(r'"(?:manamesh-pod-|container@)(?:%s)\.service"' % "|".join(KEEP_UP))
+        spelled = sorted(set(m.group(0) for line in body.splitlines()
+                             if not line.lstrip().startswith("#")
+                             for m in lits.finditer(line)))
+    except (OSError, ValueError) as e:  # noqa: BLE001 — an unreadable self is a failure
+        spelled = ["<own source unreadable: %s>" % e]
+    check("keep-up names are never spelled as units outside the self-test", spelled, [])
 
     # --- round 2, the Pi round ([[press-arch-round-split]]) ---------------------
     # The split key is ARCHITECTURE, stated per repo — never the lane: buildpi is
@@ -2842,8 +2865,9 @@ def _self_test():
           "reaches nas only), path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
           "runner floor), 5.2's two-dialect stop list + the eval-resolved keep-up "
-          "check (ADR-0080 rule 4), the resume tail's boot-id gate + the quarantine "
-          "verdict + the estate-wide debt check, the Pi "
+          "check + the no-spelled-keep-up-unit scan (ADR-0080 rule 4), the resume "
+          "tail's boot-id gate + the quarantine verdict + the estate-wide debt check, "
+          "the Pi "
           "round (arch split, gate persistence without the token, the box stage "
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
