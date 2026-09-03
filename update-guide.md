@@ -603,8 +603,14 @@ What does **not** move is everything the code is built *on*.
       restated one) and ACROSS it (`majors = "hop"`: the successor tag the press it exists,
       one major per press, [[nextcloud-major-picker]]; the ticket parks a hand skip). No `35`
       tag existed on 2026-09-03; the first real hop is recorded in that task when it lands.
-- [ ] **quartz-builder** — base `node:24-bookworm` (current); ⊘ `ARG QUARTZ_REF=v5.0.0` —
-      currently the newest tag, but read from a `git clone -b`, which no manager sees.
+- [x] **quartz-builder** — **SETTLED 2026-09-03 by the nix build**
+      ([[ci-image-quartz-builder]]): the Dockerfile, its CI lane and the parked v5 template are
+      gone; the image is `app/quartz-builder/image.nix` — Quartz at a pinned `rev` + `hash`
+      with `trackedBranch = "v4"` beside them (the press moves the rev to the v4 branch head
+      once session 33's git-rev class lands; the vendored `package-lock.json` moves with it),
+      node from the package set. The three publish templates' in-job `git clone -b v4.5.2` +
+      `npm ci` (a version nothing saw, fetched by tag name every publish) went with it. A
+      major (v5) is a hold with a reason in the recipe header, not a pending bump.
 - [ ] **the Python app pins** — `requirements.txt` files (ranges) nothing refreshes.
       `app/tts/app/requirements.txt` was DELETED 2026-08-23 at tts's migration,
       `app/claude-usage/app/requirements.txt` 2026-08-26 at claude-usage's,
@@ -623,13 +629,14 @@ path anyway. These pins have had no updater at any point, and they are the oldes
 the estate. All of them die with the per-service CI lanes that
 [[estate-nix-native]]'s sessions delete — which makes that deletion a
 coverage win, not only a tidy-up. The per-service lanes died with their services'
-migrations — dnd-worker's on 2026-09-03 ([[ci-tool-images-nix]]); the last one,
-quartz-builder's, and [[registry-machinery-retire]] are session 25.
+migrations — dnd-worker's on 2026-09-03 ([[ci-tool-images-nix]]) and quartz-builder's the
+same day ([[ci-image-quartz-builder]]), the last one; [[registry-machinery-retire]] is the
+chore that follows in session 25.
 
 - [ ] **`moby/buildkit:rootless`** — `app/gitlab-runner/config.toml` (all three lanes),
       the surviving service CI lane(s), `ci/gitlab-canary.yml`, the lint fixture — COUNT it:
       `grep -rl moby/buildkit app ci --include='*.yml' --include='*.toml'` (2026-09-03:
-      `app/gitlab-runner/config.toml`, `app/quartz-builder/.gitlab-ci.yml`, `ci/gitlab-canary.yml`, `ci/needs-lint-fixture/app/tts/.gitlab-ci.yml` — dnd-worker's lane left that day,
+      `app/gitlab-runner/config.toml`, `ci/gitlab-canary.yml`, `ci/needs-lint-fixture/app/tts/.gitlab-ci.yml` — dnd-worker's and quartz-builder's lanes left that day,
       after tts's 2026-08-23, claude-usage's 2026-08-26, claude's 2026-08-30). Last touched
       **2026-06-09**; tag moved 2026-08-04. ⭐ **Every custom image in the estate is built by
       a buildkit from 2026-06-09.**

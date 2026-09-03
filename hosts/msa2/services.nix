@@ -570,6 +570,10 @@
   # untouched since 2026-06-11) is unmanaged — delete by hand when sentiment runs out.
   manamesh.ciImages = [
     (import ../../app/dnd-worker/image.nix { inherit pkgs; })
+    # quartz-builder — the campaign sites' publish image ([[ci-image-quartz-builder]],
+    # 2026-09-03): Quartz at a pinned rev with its node_modules baked in, loaded as
+    # `quartz-builder:ci` for the publish jobs of ci/recording-{publish,pipeline,meetings}.yml.
+    (import ../../app/quartz-builder/image.nix { inherit pkgs; })
   ];
 
   # craig — Phase 8: Craig-the-Discord-recorder, bog-standard upstream in a baked

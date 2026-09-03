@@ -41,9 +41,11 @@ composite-system case, `docs/README.md` "The estate graph").
    (Anthropic API is plain egress through its sidecar), and pushes notes to
    `vault/` in one commit (ADR-0038; `app/obsidianai/README.md`).
 6. **Publish** *(files)* — the `vault/**` push fires `ci/recording-publish.yml`:
-   the job builds Quartz and rsyncs the site into `/var/lib/sites/<site>/<slug>/`,
-   which the dndlog/vault containers serve read-only — content updates never touch a
-   pod (`app/dndlog/README.md`, `app/vault/README.md`).
+   the job runs on the store-built `quartz-builder:ci` image (`app/quartz-builder`,
+   Quartz + its `node_modules` baked in, docker-loaded onto msa2 by
+   `hosts/msa2/ci-images.nix`), builds the vault and rsyncs the site into
+   `/var/lib/sites/<site>/<slug>/`, which the dndlog/vault containers serve read-only —
+   content updates never touch a pod (`app/dndlog/README.md`, `app/vault/README.md`).
 
 Channels: *(files)* = a shared filesystem hop, *(git)* = a repo push/poll,
 *(local)* = the `manamesh-ci` docker network, *(ci)* = a GitLab CI trigger or the
@@ -56,8 +58,6 @@ runner lane itself, egress = plain internet through a pod's own netns.
   `ci/recording-pipeline.yml`, the pre-0038 template, is kept as record — still included
   by avernus-dm-vault, obsidianbuddy and manamesh-vault for its `publish` job (read
   2026-09-03), its session stages dead.
-- `app/quartz-builder` — the Quartz **v5** build image; campaign repos still
-  publish with the in-job v4 clone until they migrate (`ci/quartz-publish-v5.yml`).
 - kestra and tts — no recording flows, no narration; nothing rides them today.
 
 ## Operating notes

@@ -422,6 +422,42 @@
             touch $out
           '';
 
+        # quartz-builder fixture ([[ci-image-quartz-builder]], ADR-0075): the publish image's
+        # FUNCTION probe — a two-page vault built with the image's own Quartz tree and node
+        # at a subpath baseUrl, inside the sandbox (no network), asserting the site it emits:
+        # the pages exist, links are relative, every absolute URL carries the subpath, and no
+        # emitted file references a root-absolute /static/ path. That last line is the check
+        # the July v5 cut lacked — v5's explorer and search fetch /static/contentIndex.json
+        # absolutely, which 404s under vault.manamesh.org/<slug> — so a Quartz move that
+        # regresses it fails HERE, before any content repo publishes. The stock config's
+        # CustomOgImages emitter is dropped for the fixture only: it fetches two Google fonts at
+        # build time, which the sandbox cannot do (the image header says what that means).
+        quartz-builder-fixture =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            image = import ./app/quartz-builder/image.nix { inherit pkgs; };
+          in pkgs.runCommand "quartz-builder-fixture"
+            { nativeBuildInputs = [ image.passthru.nodejs ]; } ''
+            cp -a ${image.passthru.quartz}/opt/quartz ./quartz
+            chmod -R u+w quartz
+            mkdir vault
+            printf '# Fixture\n\nA note linking to [[Second]].\n' > vault/index.md
+            printf '# Second\n\nBack to [[index]].\n' > vault/Second.md
+            cd quartz
+            sed -i 's|baseUrl:.*|baseUrl: "vault.manamesh.org/fixture",|' quartz.config.ts
+            sed -i '/Plugin.CustomOgImages()/d' quartz.config.ts
+            export HOME=$TMPDIR
+            node quartz/bootstrap-cli.mjs build -d ../vault -o public
+            test -s public/index.html && test -s public/Second.html && test -s public/static/contentIndex.json
+            grep -q 'href="./Second"' public/index.html
+            grep -q 'vault.manamesh.org/fixture/index.xml' public/index.html
+            if grep -rIl '"/static/' public; then
+              echo "quartz-builder-fixture: a root-absolute /static/ reference — this 404s under subpath serving" >&2
+              exit 1
+            fi
+            touch $out
+          '';
+
         # tts portal unit tests (ADR-0075/0080): the suite that gated the retired
         # tts-app:test CI job, now run against the SAME nixpkgs env the store-built
         # image ships. This check is the POINT of the version trade, not a formality —

@@ -5,10 +5,12 @@
 # than after msa2 had already switched to the sha. Both are gate-passed; nothing about the
 # build itself moved. Mirror health is watched by hosts/msa2/gitlab-mirror-watch.nix.
 #
-# Per ADR-0016, each custom service keeps its own CI in app/<svc>/.gitlab-ci.yml
-# and is include:d here; its jobs gate themselves with rules:changes on the
-# service folder, so a push touching no custom service creates no pipeline at
-# all. Builds follow ADR-0017 (rootless BuildKit -> registry, tag = short SHA).
+# Per ADR-0016, a service with CI of its own keeps it in app/<svc>/.gitlab-ci.yml (or
+# sites/<name>/) and is include:d here; its jobs gate themselves with rules:changes on
+# the service folder, so a push touching no such folder creates no pipeline at all.
+# No image is BUILT here any more: ADR-0017's rootless-BuildKit-to-registry lane retired
+# with the last in-house image on 2026-09-03 (the tool images are nix builds —
+# ADR-0075's 2026-09-02 amendment); the one remaining include renders the landing pages.
 stages:
   - test
   - build
@@ -24,14 +26,13 @@ stages:
 #
 # Consequence to keep in mind when adding a service: a new `app/<svc>/.gitlab-ci.yml` needs
 # the same two-line guard, or its jobs come back on every canary summon.
-# (app/dnd-worker's lane left 2026-09-03 — the tool image is a nix build docker-loaded onto
-# msa2's daemon, no registry, [[ci-tool-images-nix]]; the anchor moved to the quartz line.)
+# (app/dnd-worker's lane left 2026-09-03 and app/quartz-builder's the same day — both tool
+# images are nix builds docker-loaded onto msa2's daemon, no registry — [[ci-tool-images-nix]],
+# [[ci-image-quartz-builder]]; the anchor lives on the landing line, the last service include.)
 include:
-  - local: app/quartz-builder/.gitlab-ci.yml
+  - local: sites/landing/.gitlab-ci.yml
     rules: &push_only
       - if: '$CI_PIPELINE_SOURCE == "push"'
-  - local: sites/landing/.gitlab-ci.yml
-    rules: *push_only
   # These two carry their own source gates in the file (diagnostics: `web|api` + manual;
   # canary: `trigger` + GITLAB_CANARY), so they are included always and select nothing on a
   # push.

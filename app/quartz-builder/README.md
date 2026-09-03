@@ -1,26 +1,51 @@
-# app/quartz-builder — Quartz v5 CI build image (no pod)
+# app/quartz-builder — the campaign sites' publish image (no pod)
 
-A **CI-only tool image** (no compose, no sidecar, no `hosts/msa2` entry). It bakes
-**Quartz v5.0.0** + its npm deps + the ~42 default community plugins into `/opt/quartz`,
-so the v5 publish template (`ci/quartz-publish-v5.yml`) can build a site WITHOUT cloning
-Quartz, `npm ci`, or `quartz plugin install` on every run — one pinned image layer instead
-of ~42 per-build github fetches, and a `@sha256:` digest instead of a mutable
-`git clone -b v5.0.0` tag (the one place the estate still pinned a git tag, not a digest).
+A **CI-only tool image** (no compose, no sidecar, no unit of its own): Quartz's source tree at
+one pinned commit with its `node_modules` baked in at `/opt/quartz`, plus slim node 22, bash,
+coreutils, sed, grep and rsync. The `publish` jobs of `ci/recording-publish.yml`,
+`ci/recording-pipeline.yml` and `ci/recording-meetings.yml` run on it: they copy the tree
+(`cp -aL /opt/quartz /tmp/quartz`), overlay the content repo's `quartz.config.ts` /
+`quartz.layout.ts` / `quartz-plugins/` exactly as they always did, and build with
+`node quartz/bootstrap-cli.mjs build`. Nothing is cloned or npm-installed at publish time any
+more (before 2026-09-03 every publish spent ~17 s of its 22 s fetching Quartz from GitHub by
+tag name and 581 packages from npmjs).
 
-- **Built** rootless by the manamesh-ci runner (`app/quartz-builder/.gitlab-ci.yml`, ADR-0017);
-  tag = short SHA, pushed to `registry.manamesh.org/manamesh/manamesh/quartz-builder`.
-- **Pinned** in `ci/quartz-publish-v5.yml` (the `@sha256:` line); after a rebuild, write the
-  new digest there by hand — manual until the one-press update job lands (ADR-0073;
-  pin-bot retired 2026-08-18).
-- **Bump Quartz**: change `ARG QUARTZ_REF` in the Dockerfile (the node base digest is a
-  separate, also-manual bump), then re-pin the consumer from the new build.
+**It is a nix build** (`image.nix`, ADR-0075 — [[ci-image-quartz-builder]], 2026-09-03), on the
+mold `app/dnd-worker/image.nix` proved: `hosts/msa2/ci-images.nix` docker-loads it onto msa2's
+daemon as `quartz-builder:ci` at every converge — the daemon the runner creates every job
+container on — and the templates name it with `pull_policy: never`. No registry, no Dockerfile.
+Rollback is the previous generation's loader. `checks.quartz-builder-fixture` builds a
+two-page vault with the same tree in the gate, at a subpath `baseUrl`, and asserts the site it
+emits (relative links, the subpath in every absolute URL, no root-absolute `/static/`
+reference — the v5 failure shape).
 
-Consumed by `ci/quartz-publish-v5.yml` on the `pipeline` runner lane (the only lane with
-`/var/lib/sites` mounted rw). Part of the estate-wide Quartz v4.5.2 → v5 migration.
+## Versions — what moves, what holds
+
+- **Quartz** is `rev` + `hash` in `image.nix`, with `trackedBranch = "v4"` beside them.
+  "Latest" in Quartz's own practice is the head of the major's branch (upgrading is a branch
+  pull; tags are rare snapshots — v4.5.2 sits 46 commits behind the v4 head), so the press
+  moves the rev to that branch head once the git-rev walker class lands (session 33,
+  [[craig-upstream-on-press]]); until then it is one readable line. `package.json` and
+  `package-lock.json` here are the pinned rev's, byte for byte — the build `cmp`s them against
+  the source and fails on drift, so a rev move refreshes both files with it.
+- **Node** is the package set's `nodejs-slim_22` (upstream's `.node-version` is 22 on every
+  branch) and moves with every press.
+- **A major holds.** v5 is a hold with a reason, not a pending bump: its explorer and search
+  fetch an absolute `/static/contentIndex.json` (404 under `vault.manamesh.org/<slug>` — the
+  2026-07-16 cut was reverted the same day), its config is YAML with a plugin lockfile, and all
+  six content repos are v4-shaped. A major flips by a session that migrates the content repos
+  and passes the fixture check, like a postgres major.
+
+## What the job still reaches
+
+The five repos that ship their own `quartz.config.ts` publish with **no network at all**.
+meeting-minutes builds on the stock config, whose `CustomOgImages` emitter fetches two Google
+fonts at build time (`quartz/util/og.tsx`, cached only within the job) — pre-existing, unchanged
+here, and the same class as every site's `fontOrigin: googleFonts` for readers.
 
 ## Backup — EXEMPT
-No durable state: the image is a pure derivation (this Dockerfile + upstream Quartz),
-rebuildable from git. No Kopia source — a conscious skip, recorded here.
+No durable state: the image is a pure derivation, rebuildable from git. No Kopia source — a
+conscious skip, recorded here.
 
 <!-- graph:begin -->
 ## Estate graph

@@ -1,0 +1,148 @@
+# app/quartz-builder/image.nix — the Quartz publish image as a nix build
+# ([[ci-image-quartz-builder]], ADR-0075's 2026-09-02 amendment): the estate's second CI image
+# on the loader mold. app/dnd-worker/image.nix is the first; hosts/msa2/ci-images.nix docker-loads
+# both onto msa2's daemon at every converge under a FIXED tag, and the publish jobs of
+# ci/recording-{publish,pipeline,meetings}.yml name it as `image: { name: quartz-builder:ci,
+# pull_policy: never }`. It replaced two things at once on 2026-09-03: the in-job
+# `git clone -b v4.5.2` + `npm ci` every publish ran against GitHub and npmjs (a mutable tag name,
+# 17 s of a 22 s job, measured), and the parked Quartz v5 image the registry had built for a July
+# cutover that was reverted the same day (v5 breaks subpath serving) and nothing consumed.
+#
+# What it holds: Quartz's source tree at ONE pinned commit with node_modules installed inside it,
+# at /opt/quartz, and slim node 22. A publish job copies the tree — `cp -aL`, DEREFERENCING: the
+# image's /opt/quartz is a symlink farm into the store and Quartz writes its transpile cache
+# (quartz/.quartz-cache/) beside its own real files — overlays the content repo's quartz.config.ts
+# / quartz.layout.ts / quartz-plugins/ exactly as before, and runs `node quartz/bootstrap-cli.mjs
+# build` (upstream's own `quartz` script; slim node has no npx). No git, no npm, no CA bundle.
+# ⚠ "no network" holds for the five repos that ship their own config; meeting-minutes builds on
+# the STOCK config, whose CustomOgImages emitter fetches two Google fonts at build time
+# (quartz/util/og.tsx, cached only within the job) — unchanged by this recipe, named here.
+#
+# THE VERSION RULE (Daniel, 2026-09-03; upstream verified the same day — the task's Log):
+#   * "latest" in Quartz's own practice is the head of the major's BRANCH: `npx quartz update` is
+#     a branch pull, tags are rare snapshots (v4.5.2 sits 46 commits behind the v4 head) and no
+#     README or doc names a stable version. So `trackedBranch` below is the declaration and the
+#     press moves `rev` + `hash` to that branch's head — the git-rev walker class of session 33
+#     ([[craig-upstream-on-press]]); until it lands, the rev is this one readable line. The
+#     cutover pinned the v4.5.2 tag's commit for byte-parity with the job it replaced.
+#   * A MAJOR is a hold with a re-checked reason, never an autonomous hop: checks.quartz-builder-
+#     fixture must pass on the new major AND the six content repos must speak its config dialect.
+#     v5 is that hold today — its explorer and search fetch an absolute /static/contentIndex.json
+#     (404 under subpath serving; the 2026-07-16 revert), its config is YAML with a plugin
+#     lockfile, and every content repo is v4-shaped. The flip is a session, like a postgres major.
+#
+# THE BUILD, and why each line (measured 2026-09-03 across five scratch iterations):
+#   * ONE derivation: node_modules is installed INSIDE the tree by importNpmLock's npmConfigHook.
+#     A separate node_modules derivation copied in ships TWICE — autoPatchelf's rpaths point back
+#     into the original store path (sharp's .node) and nix follows the reference.
+#   * The npm closure comes from package.json + package-lock.json VENDORED beside this file — the
+#     lockfile's own integrity hashes fetch each package, no npmDepsHash to recompute on a move —
+#     and cmp'd against the source's in postPatch: a rev bump without a lockfile refresh fails
+#     HERE, and the gate never imports from a derivation. (Every tarball in the lockfile is
+#     fetched, all platforms — 553 fixed-output fetches on a cold gate, cached after.)
+#   * npm under the sandbox cannot tell which libc runs and installs BOTH the glibc and the musl
+#     variants of the six native packages; the musl ones never load and autoPatchelf refuses
+#     them, so they go before fixup. esbuild's binary is static; dart-sass, libvips, typst,
+#     lightningcss and simple-git are patched to the store's glibc and gcc-lib.
+#   * npm's hidden node_modules/.package-lock.json names every tarball by its store path — with
+#     it, all 580 tarballs ship in the image (musl ones included). Removed.
+#   * Runtime node is nodejs-slim_22 (upstream's .node-version is 22 on every branch; it moves
+#     with the package set). Full node is a build input only — its npm drags python (200 MiB) in
+#     through a single patched shebang, which is why slim node comes FIRST in nativeBuildInputs
+#     (patchShebangs resolves `node` through PATH) and disallowedReferences is the tooth.
+#   * root: the publish job writes the root-owned /var/lib/sites mount (the Dockerfile's reason,
+#     kept). No Entrypoint (the runner supplies the command), no Healthcheck (nothing listens).
+#   At the cutover: 632 MiB as a tar, 62 layers, closure 558 MiB; the tree 335 MiB (node_modules
+#   348 MiB on disk — pixi.js 69, mathjax-full 39, typst 37); a two-page fixture builds in 1.3 s.
+{ pkgs }:
+
+let
+  # The walker contract, git-rev shape (session 33): the branch the press resolves, the rev
+  # and hash it rewrites. Refresh package.json + package-lock.json beside this file with the rev.
+  trackedBranch = "v4";
+  rev = "v4.5.2";
+  hash = "sha256-A6ePeNmcsbtKVnm7hVFOyjyc7gRYvXuG0XXQ6fvTLEw=";
+  version = "4.5.2";
+
+  nodejs = pkgs.nodejs-slim_22;   # runtime: node only — no npm, no corepack, no python
+  nodejsFull = pkgs.nodejs_22;    # build time: npm for the offline install
+
+  src = pkgs.fetchFromGitHub {
+    owner = "jackyzha0";
+    repo = "quartz";
+    inherit rev hash;
+  };
+
+  quartz = pkgs.stdenv.mkDerivation {
+    pname = "quartz";
+    inherit version src;
+    passthru = { inherit trackedBranch rev; };
+
+    npmDeps = pkgs.importNpmLock { npmRoot = ./.; };   # the vendored pair — never the derivation
+
+    nativeBuildInputs = [ nodejs nodejsFull pkgs.importNpmLock.npmConfigHook pkgs.autoPatchelfHook ];
+    buildInputs = [ pkgs.stdenv.cc.cc.lib ];
+
+    postPatch = ''
+      if ! cmp -s ${./package.json} package.json || ! cmp -s ${./package-lock.json} package-lock.json; then
+        echo "app/quartz-builder: the vendored package.json / package-lock.json differ from ${rev}'s — refresh them with the rev" >&2
+        exit 1
+      fi
+    '';
+
+    dontBuild = true;
+
+    preInstall = ''
+      find node_modules -maxdepth 2 -type d \( -name '*-musl' -o -name '*-musl-*' -o -name '*musl-x64' \) -exec rm -rf {} +
+      rm -f node_modules/.package-lock.json
+      rm -rf docs content   # upstream's own site and sample content; the job supplies the vault
+    '';
+
+    installPhase = ''
+      runHook preInstall
+      mkdir -p $out/opt/quartz
+      cp -a . $out/opt/quartz/
+      runHook postInstall
+    '';
+
+    disallowedReferences = [ nodejsFull pkgs.python3 ];
+  };
+
+  # root only: the job runs as root and nothing else resolves a uid here.
+  etc = pkgs.runCommand "quartz-builder-etc" { } ''
+    mkdir -p $out/etc
+    printf 'root:x:0:0:root:/root:/bin/bash\n' > $out/etc/passwd
+    printf 'root:x:0:\n' > $out/etc/group
+  '';
+
+in pkgs.dockerTools.streamLayeredImage {
+  name = "quartz-builder";
+  tag = "ci";   # FIXED on purpose — hosts/msa2/ci-images.nix re-points it at every converge
+
+  contents = [
+    nodejs
+    pkgs.bashInteractive   # the runner's job shell
+    pkgs.coreutils         # cp/mkdir/case in the publish script
+    pkgs.gnused            # the baseUrl / pageTitle overlay
+    pkgs.gnugrep
+    pkgs.rsync             # public/ -> /var/lib/sites/<site>/<slug>/
+    quartz
+    etc
+  ];
+
+  # /tmp for the job's copy of the tree and root's home — dockerTools images ship neither.
+  fakeRootCommands = ''
+    mkdir -p tmp root
+    chmod 1777 tmp
+  '';
+
+  config = {
+    WorkingDir = "/opt/quartz";
+    Env = [ "PATH=/bin" "HOME=/root" ];
+    # A bare `docker run` prints Quartz's usage; CI always supplies its own command.
+    Cmd = [ "node" "quartz/bootstrap-cli.mjs" "--help" ];
+  };
+
+  # checks.quartz-builder-fixture builds with the same tree and node (flake.nix).
+  passthru = { inherit quartz nodejs; };
+}
