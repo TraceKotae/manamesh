@@ -590,13 +590,15 @@ sops-nix moved on all four repos, nothing else did.
       decide whether the estate wants one at all.
 - [ ] **Pi VideoCore firmware** — ships with `nixos-raspberrypi`, so it rides the frozen
       vendor input. *Check:* tick with the vendor box in §7.
-- [ ] **x86 CPU microcode** — measured: **no microcode derivation in any host's system
+- [x] **x86 CPU microcode** — measured: **no microcode derivation in any host's system
       closure**. msa2 `0xb404024`, nas `0x3a`, kopia `0x8701030` — whatever the BIOS carries.
       *Check:* one NixOS option per host would move this into the press; decide whether that
       is wanted. **Decided and landed 2026-09-02** ([[microcode-on-press]]): one option per
       host, the blob prepended to the initrd, so it rides every press; the landing stages
-      (initrd = reboot-required) and the press's ladder loads it. Ticks when a post-reboot
-      `/proc/cpuinfo` revision has been read on each host.
+      (initrd = reboot-required) and the press's ladder loads it. **Read after the 2026-09-03
+      ladder:** nas `0x3a → 0x3e`, kopia `0x8701030 → 0x8701034` (both "Updated early" in the
+      kernel log), msa2 unchanged at `0xb404024` — the BIOS blob is already the newest AMD
+      ships for family 0x1a. The blob moves with `nix flake update` from here on.
 - [ ] **BIOS / UEFI** — msa2 **1.02** (2025-06-16), nas **1820** (2025-05-15), kopia **P3.40**
       (2024-01-18). No mechanism, and each is an attended reboot.
 - [x] **rpi3-reaper** — **SETTLED by design (ADR-0026)**: Raspberry Pi OS, `apt` runs on each
