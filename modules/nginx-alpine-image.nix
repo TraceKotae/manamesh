@@ -54,10 +54,10 @@ let
 in
 pkgs.dockerTools.pullImage {
   imageName = "nginx";
-  imageDigest = "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752";
-  hash = "sha256-qy+kfvDFi42ec/Lm2i4pVUCiITucH7vS+6PP32veEto=";
+  imageDigest = "sha256:a9ae6f6d078d477e21323310498e5196cb2b7c0aedd9e07b7306612077227d7c";
+  hash = "sha256-RlH76aE7HyHtzyXWx0gg1pS/7mKld2IXwPvRFW9ZF7M=";
   finalImageName = "nginx";
-  finalImageTag = "1.31.3-alpine-4a73073bd557";
+  finalImageTag = "1.31.5-alpine-a9ae6f6d078d";
   os = "linux";
   arch = "amd64";
 }
