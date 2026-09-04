@@ -62,9 +62,9 @@ let
     yarnHashAttr = "craigYarnHash";
     submodules = "true";
   };
-  craigRev = "b03e1f51e8844dda0b236656c3ca0b959da03256";
-  craigHash = "sha256-0ZL2vrQ/1TyuLBJilyidTouz3eAkEiPovLoYnU42lBU=";
-  craigYarnHash = "sha256-sTTbMilTfrmEpXEkbVN0nV3kCBJ0BZWenFmG/3DyMJA=";
+  craigRev = "1bad4848990914f2c6a132900191559a352c25c8";
+  craigHash = "sha256-H/uT9GGWpHw8uzgPWP3BnShJDAVPgMkJ/AQ9ezwbLrI=";
+  craigYarnHash = "sha256-VwyfjVV635wMRlT8EZOngPZEljdPbltaqzUzgz+Fz1M=";
   craigSrc = pkgs.fetchFromGitHub {
     owner = "CraigChat";
     repo = "craig";
