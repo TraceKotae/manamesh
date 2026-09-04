@@ -57,10 +57,19 @@
 #     matches `manamesh-ci-images.service` and `manamesh-pod-*.service` — never this
 #     unit). This image lives in podman's graphroot, which docker's GC does not see and
 #     must not be told about; the prune below is its housekeeping instead.
-#   * the prune: a converge that moves the image leaves the previous one UNTAGGED in the
-#     graphroot, and nothing else in the estate collects podman. `image prune -f` removes
-#     exactly those (a tagged or in-use image is never touched), so the sandbox holds one
-#     generation of one image instead of one per press.
+#   * the prune, in two steps, because the second cannot work without the first. A converge
+#     that moves the image leaves the previous one UNTAGGED in the graphroot, and nothing
+#     else in the estate collects podman — `image prune -f` removes exactly those (a tagged
+#     or in-use image is never touched), so the sandbox holds one generation of one image
+#     rather than one per press. But **a stopped container pins its image**, and Kestra's
+#     auto-remove is not a guarantee: measured 2026-09-04 at this unit's own landing, a task
+#     container that exited TWO WEEKS earlier was still holding `python:3.13-alpine` and
+#     refused its deletion. One orphan is therefore enough to keep an old generation alive
+#     forever, silently, which is the exact growth this prune exists to stop. So stopped
+#     containers older than 24 h go first. The bound is what makes it safe: the longest task
+#     timeout in app/kestra-flows/ is 15 minutes, so a 24-hour-old stopped container cannot
+#     be one whose logs the worker is still streaming, and a RUNNING container is never a
+#     prune candidate at any age.
 { config, lib, pkgs, ... }:
 
 let
@@ -100,7 +109,12 @@ let
       exit 1
     fi
 
-    # Housekeeping, not a verdict: the generation this load replaced is now untagged.
+    # Housekeeping, not a verdict — and orphaned containers FIRST, because a stopped
+    # container pins its image and would keep the untagged generation below uncollectable
+    # (the header's measurement). Bounded at 24 h, far outside any real task's life.
+    if ! docker -H "$host" container prune -f --filter until=24h >/dev/null; then
+      echo "kestra-task-images: prune of stopped task containers failed — not fatal, but an orphan pins its image and blocks the image prune below." >&2
+    fi
     if ! docker -H "$host" image prune -f >/dev/null; then
       echo "kestra-task-images: prune of untagged images failed — the load stands; the graphroot keeps the previous generation." >&2
     fi
