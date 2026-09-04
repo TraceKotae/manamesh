@@ -460,6 +460,62 @@
             touch $out
           '';
 
+        # Kestra task image ([[kestra-task-images-loaded]], ADR-0075): the image every
+        # script task in app/kestra-flows/ runs. Its effect is unobservable here — it
+        # executes in a rootless podman inside a container on msa2 — so this asserts the
+        # things the flows DEPEND ON and nothing would red until a tick failed: the CA
+        # store and fakeNss DECLARATIONS at eval (the quartz-builder idiom — a store image
+        # ships neither for free; three flows do public HTTPS from inside the sandbox, and
+        # the image file records what each of the two actually buys, measured on the real
+        # sandbox rather than assumed), then, in the sandbox, that its own contents really
+        # provide the three binaries Kestra and the probes name — `/bin/sh` (the runner
+        # invokes `/bin/sh -c`, measured 2026-09-04), a bare `python` (its script line is
+        # `"python" "<file>.py"`) and `wget` (exec-isolation-probe's only tool) — that the
+        # declared SSL_CERT_FILE path names a file cacert actually carries at that path,
+        # and that it parses as a real trust store. A nixpkgs rename on any of those is a
+        # green pipeline and a dead morning briefing otherwise.
+        kestra-task-image =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            image = import ./app/kestra/task-images.nix { inherit pkgs; };
+          in
+          assert nixpkgs.lib.assertMsg image.passthru.caDeclared
+            "kestra task image: it must ship cacert AND declare SSL_CERT_FILE at the bundle — python's ssl reads OpenSSL's store, and gmail-sort/calendar-agenda/taskmesh reach public HTTPS from the sandbox";
+          assert nixpkgs.lib.assertMsg image.passthru.nssDeclared
+            "kestra task image: it must ship dockerTools.fakeNss — /etc/passwd and /etc/group are parity with the alpine image it replaced, and without them getpwuid(0) raises for every caller (measured 2026-09-04); it also makes the NSS order declared rather than left to glibc's fallback";
+          pkgs.runCommand "kestra-task-image" { } ''
+            # The image's /bin is the merge of its contents' bin dirs: each name Kestra or a
+            # probe types must come from one of them, not from this build's stdenv.
+            for want in sh python wget; do
+              found=""
+              for p in ${toString image.passthru.contents}; do
+                if [ -x "$p/bin/$want" ]; then found="$p"; break; fi
+              done
+              if [ -z "$found" ]; then
+                echo "kestra-task-image: nothing in contents provides /bin/$want" >&2
+                exit 1
+              fi
+              echo "/bin/$want <- $found"
+            done
+
+            # SSL_CERT_FILE names an absolute path INSIDE the image; it lands there from
+            # cacert's own tree, so the declared path must exist in that package.
+            bundle=${image.passthru.cacert}${image.passthru.caBundle}
+            test -s "$bundle" || { echo "kestra-task-image: no CA bundle at the declared $bundle" >&2; exit 1; }
+
+            ${image.passthru.python}/bin/python - "$bundle" <<'EOF'
+            import ssl, sys
+            # the stdlib the eight flows import — a python without ssl/urllib is not this image
+            import json, os, re, time, pathlib, urllib.request, datetime  # noqa: F401
+            ctx = ssl.create_default_context(cafile=sys.argv[1])
+            n = ctx.cert_store_stats()["x509_ca"]
+            assert n > 100, f"CA bundle parsed as only {n} authorities"
+            print("python", sys.version.split()[0], "· CA authorities", n)
+            EOF
+
+            touch $out
+          '';
+
         # tts portal unit tests (ADR-0075/0080): the suite that gated the retired
         # tts-app:test CI job, now run against the SAME nixpkgs env the store-built
         # image ships. This check is the POINT of the version trade, not a formality —

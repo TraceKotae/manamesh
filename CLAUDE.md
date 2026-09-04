@@ -222,7 +222,21 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   before rsync) kept the served site whole. The vendor image it replaced carried Debian's CA
   store; parity with it is the floor. Enumerate an image's consumers and their reach before
   declaring it network-free, and assert the declaration in the gate where the effect cannot be
-  observed there (`checks.quartz-builder-fixture` does).
+  observed there (`checks.quartz-builder-fixture` does). ⚠ **The CA store is one item on a
+  list, and the item that bites is rarely the one you predict — so BUILD THE IMAGE WITHOUT
+  IT AND LOOK.** Measured 2026-09-04 on the Kestra task image: a variant with no
+  `dockerTools.fakeNss`, loaded into the real sandbox, resolved DNS and completed a TLS
+  handshake perfectly well (glibc falls back to a built-in `files dns` when
+  `/etc/nsswitch.conf` is absent), so the reason that was about to be written into the file
+  and its gate assert — "without nsswitch nothing resolves" — was simply false; what the
+  variant actually lost was `/etc/passwd` and `/etc/group`, i.e. every getpwuid caller
+  (`pwd.getpwuid(0)` → `KeyError`, `getpass.getuser()` → `OSError`), which the vendor image
+  had for free. The second trap sat one step further on: the obvious follow-up probe ran
+  under the sandbox default `--network none`, where podman writes no `/etc/resolv.conf`, and
+  its name-resolution failure would have "confirmed" the discarded cause. **A negative probe
+  that also removes the mechanism under test proves nothing** — hold everything but the one
+  variable, and write down what the missing file actually broke, never what it plausibly
+  would.
 - **A poke's health lives at the CONSUMER, and "nothing there" must be proven once against
   a place known to be full.** A GitLab webhook's own `alert_status` stayed green through
   deliveries ntfy had dropped with 429 (measured 2026-08-16), so a Gatus check on it would

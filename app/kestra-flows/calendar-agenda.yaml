@@ -45,7 +45,7 @@ tasks:
   - id: agenda
     type: io.kestra.plugin.scripts.python.Script
     # same digest-pinned image as gmail-sort / taskmesh (shared cache; bump in lockstep)
-    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23  # held: Kestra's Docker task runner cannot PULL a tag@digest reference (docker-java sends `…@sha256:latest`, measured 2026-09-04 on the first moved digest) — a digest lands only once the sandbox holds it; [[kestra-task-images-loaded]]
+    containerImage: localhost/kestra-task:exec  # loaded: app/kestra/task-images.nix
     taskRunner:
       type: io.kestra.plugin.scripts.runner.docker.Docker
       host: unix:///run/kestra-exec/podman.sock
@@ -58,9 +58,13 @@ tasks:
       MAILMESH_CLIENT_ID: "{{ secret('MAILMESH_GOOGLE_CLIENT_ID') }}"
       MAILMESH_CLIENT_SECRET: "{{ secret('MAILMESH_GOOGLE_CLIENT_SECRET') }}"
       MAILMESH_CALENDAR_REFRESH_TOKEN: "{{ secret('MAILMESH_CALENDAR_REFRESH_TOKEN') }}"
-      # the briefing's calendar date + the Berlin UTC offset AT RUN TIME ("+02:00"/"+01:00");
-      # the sandbox image has no tzdata, so the day window is built from these (a DST-switch
-      # day is off only for its pre-03:00 events — 2 days/year, accepted).
+      # the briefing's calendar date + the Berlin UTC offset AT RUN TIME ("+02:00"/"+01:00"):
+      # the day window is built from these, so the SCHEDULER's timezone is the single source
+      # of the answer (a DST-switch day is off only for its pre-03:00 events — 2 days/year,
+      # accepted). This was forced by the alpine image having no tz database; since
+      # 2026-09-04 the store-built image does carry one (nixpkgs patches python's TZPATH,
+      # app/kestra/task-images.nix), and the flow keeps passing the offset anyway — one
+      # clock beats two, and nothing here needs to change.
       MAILMESH_RUN_DATE: "{{ execution.startDate | date('yyyy-MM-dd', timeZone='Europe/Berlin') }}"
       MAILMESH_TZ_OFFSET: "{{ execution.startDate | date('XXX', timeZone='Europe/Berlin') }}"
       MAILMESH_COMMIT_ACTION: "{{ inputs.action }}"

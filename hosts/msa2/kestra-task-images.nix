@@ -1,0 +1,122 @@
+# hosts/msa2/kestra-task-images.nix — the Kestra EXEC SANDBOX's task image loader
+# ([[kestra-task-images-loaded]], ADR-0075's 2026-09-04 amendment): how a nix-built image
+# reaches a rootless podman running INSIDE a container, with no registry and no pull.
+#
+# The rendezvous is the sandbox's own Docker-compat API socket. `exec` publishes it on a
+# shared host dir (/var/lib/kestra/run, 0750 kestra-exec — app/kestra/compose.yaml), and
+# the HOST's docker CLI drives it directly: `docker -H unix://…/podman.sock load` is the
+# ci-images mold (hosts/msa2/ci-images.nix) at a different socket. Measured 2026-09-04
+# against podman 5.8.4: the load names the image exactly as the derivation declares it
+# (`localhost/kestra-task:exec` — no short-name normalisation to guess at), 3.4 s cold and
+# 1.5 s warm for 240 MB, and a scratch flow then ran python, shell, TLS and DNS tasks on
+# it with NO pull attempted.
+#
+# WHY A LOADER AT ALL — the limit that ended the digest era: Kestra's task runner cannot
+# PULL a `tag@digest` reference (docker-java sends `…@sha256:latest`; app/kestra/task-images.nix
+# has the measurement). So the sandbox must already hold every image a flow names, which
+# it did only by cache accident until this unit. Now it holds it by declaration.
+#
+# THREE VERDICTS, because this runs inside `switch-to-configuration` on a shared host:
+#   * PROCEED — the sandbox answers, the image loads. The tag is a moving pointer in the
+#     sandbox's graphroot; the pin is the deployed generation; rollback is the previous
+#     generation's loader script, which is a store path and runs by hand.
+#   * REFUSE (exit 1, the switch fails, deploy-pull rolls back and quarantines) — the
+#     sandbox ANSWERS and will not take the image. That is a real fault with no benign
+#     reading, and it is exactly the signal a pod's ExecStartPre has.
+#   * DEFER (exit 0, loudly) — the socket never answers inside the bound. A down or slow
+#     sandbox is `manamesh-pod-kestra.service`'s own red, not this unit's; quarantining a
+#     good generation because a JVM pod was slow is the mistake `manamesh-kestra-flows`
+#     already refuses to make. The consumer carries the real signal either way:
+#     `services_exec-heartbeat` runs a script task every 10 minutes behind a 25-minute
+#     dead-man, so an image that is genuinely missing reds within 25 minutes — and the
+#     press's own `landingBar` waits on that row, so a press cannot report green over it.
+#
+# `KESTRA_EXEC_SOCK` is the TEST SEAM, not a knob: both sad paths above are forced through
+# it (a path that never answers = DEFER; a socket that answers and refuses the load =
+# REFUSE), because a failure branch that has never executed is unshipped code.
+#
+# Shape, and why each line — the ci-images header carries the long form; the deltas here:
+#   * Type=oneshot WITHOUT RemainAfterExit + wantedBy multi-user.target: every
+#     switch-to-configuration starts an inactive oneshot, so every converge re-loads
+#     (1.5 s warm) and a hand `podman rmi` self-heals at the next one. A plain oneshot
+#     never enters `active`: read its fire from ExecMainStartTimestamp + Result, never
+#     from an empty ActiveEnterTimestamp.
+#   * after + wants the kestra pod — the OPPOSITE direction from ci-images, which must run
+#     BEFORE the runner. Here the sandbox must be up first, so the unit waits for the
+#     socket rather than racing it, bounded at 180 s. The bound is generous on purpose: a
+#     DEFER means no image until the NEXT converge, which may be hours away, while the
+#     sandbox's own start is seconds — so the cheap fix for the common case (a pod that
+#     restarted moments ago) is to wait, not to give up early. A truly dead sandbox fails
+#     its own pod unit and the switch with it.
+#   * before manamesh-kestra-flows.service — the flows name this image, so the tag exists
+#     before the YAML that references it is pushed into the running server. Ordering only:
+#     a deferred or failed load does not stop the flow sync, which has its own reasons to
+#     run and its own reasons never to fail a generation.
+#   * NO `Environment=<NAME>_IMAGE=` lines. Those exist in ci-images.nix so the estate GC
+#     can derive docker's keep-set (modules/estate-gc/estate_gc.py `is_image_unit`, which
+#     matches `manamesh-ci-images.service` and `manamesh-pod-*.service` — never this
+#     unit). This image lives in podman's graphroot, which docker's GC does not see and
+#     must not be told about; the prune below is its housekeeping instead.
+#   * the prune: a converge that moves the image leaves the previous one UNTAGGED in the
+#     graphroot, and nothing else in the estate collects podman. `image prune -f` removes
+#     exactly those (a tagged or in-use image is never touched), so the sandbox holds one
+#     generation of one image instead of one per press.
+{ config, lib, pkgs, ... }:
+
+let
+  image = import ../../app/kestra/task-images.nix { inherit pkgs; };
+  ref = "${image.imageName}:${image.imageTag}";
+
+  load = pkgs.writeShellScript "manamesh-kestra-task-images-load" ''
+    # No `set -e`: each step below owns its verdict (and NixOS's `script` wrapper, which
+    # would add one behind our back, is deliberately not used — this is an ExecStart).
+    set -uo pipefail
+
+    sock="''${KESTRA_EXEC_SOCK:-/var/lib/kestra/run/podman.sock}"
+    host="unix://$sock"
+
+    # Ready = the daemon ANSWERS, not merely that the socket file exists: `exec`'s
+    # entrypoint creates the socket before podman is serving on it.
+    ready=""
+    for _ in $(seq 1 90); do
+      if docker -H "$host" version --format '{{.Server.Version}}' >/dev/null 2>&1; then
+        ready=yes
+        break
+      fi
+      sleep 2
+    done
+
+    if [ -z "$ready" ]; then
+      echo "kestra-task-images: DEFER — $sock did not answer within 180 s, so ${ref} was NOT loaded."
+      echo "kestra-task-images: a sandbox that is down or slow is manamesh-pod-kestra.service's red, not this unit's."
+      echo "kestra-task-images: if it stays missing, services_exec-heartbeat reds within 25 min (its dead-man)."
+      exit 0
+    fi
+
+    echo "kestra-task-images: loading ${ref} into the exec sandbox ($(docker -H "$host" version --format '{{.Server.Version}}'))"
+    if ! ${image} | docker -H "$host" load; then
+      echo "kestra-task-images: REFUSE — the sandbox answers but would not take ${ref}." >&2
+      echo "kestra-task-images: every Kestra script task runs this image; failing the switch is the point." >&2
+      exit 1
+    fi
+
+    # Housekeeping, not a verdict: the generation this load replaced is now untagged.
+    if ! docker -H "$host" image prune -f >/dev/null; then
+      echo "kestra-task-images: prune of untagged images failed — the load stands; the graphroot keeps the previous generation." >&2
+    fi
+  '';
+in
+{
+  systemd.services.manamesh-kestra-task-images = {
+    description = "manamesh Kestra task image: load ${ref} into the exec sandbox (ADR-0075)";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "manamesh-pod-kestra.service" ];
+    wants = [ "manamesh-pod-kestra.service" ];
+    before = [ "manamesh-kestra-flows.service" ];
+    path = [ pkgs.docker ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = load;
+    };
+  };
+}

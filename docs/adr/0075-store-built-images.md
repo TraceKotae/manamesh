@@ -317,6 +317,47 @@ the first half. What this amendment fixes as the second half:
   EEPROM, the router. No repo change moves them.
 - **Outside the arc:** the button stays a button; a timer waits for [[boot-counting]].
 
+## Amendment (2026-09-04): a second daemon — the loader mold at the Kestra exec sandbox
+
+The 2026-09-02 amendment above put the in-house tool images on **msa2's docker daemon**,
+loaded by a unit under a fixed tag. That sentence named one daemon because there was one.
+There are two now, and the mold — not the daemon — is the decision.
+
+**The forcing limit, measured 2026-09-04 11:11:18Z.** Kestra's Docker task runner cannot
+PULL a `name:tag@sha256:…` reference: docker-java splits the ref and asks for
+`…@sha256:latest`, which podman's compat API rejects. The image-line walk moved the Kestra
+flows' python digest exactly as designed, and every script task on the estate died — the
+old digest had only ever worked because the sandbox already held it. A digest nobody can
+fetch is not a pin, it is a cache with a pin painted on it.
+
+**The decision.** A store-built image reaches a consumer's runtime through a loader unit at
+**that consumer's own daemon socket**, whatever kind of daemon it is. For the Kestra exec
+sandbox that is a rootless podman running *inside* a container, reachable from msa2's root
+over the compat socket the pod already publishes (`/var/lib/kestra/run/podman.sock`), which
+the plain `docker` CLI drives with `-H`. Everything else is the `ci-images.nix` shape:
+`streamLayeredImage`, a DECLARED fixed tag, a oneshot that re-loads at every converge,
+rollback by the previous generation's loader script. Three deltas, each forced by the
+setting and recorded so they are not read as drift:
+
+- **The name is fully qualified as `localhost/…`.** The sandbox's registries.conf is
+  `short-name-mode = "enforcing"`; a qualified name means podman stores what the derivation
+  declares and Kestra asks for what podman holds, with no resolution step to be wrong.
+- **Three verdicts, not two** (the shared-host gate rule): load error → non-zero, the
+  switch fails, deploy-pull quarantines; socket never answers → exit 0 loudly, because a
+  down sandbox is the pod unit's red and the consumer's dead-man
+  (`services_exec-heartbeat`, 25 min) carries the real signal.
+- **No `<NAME>_IMAGE=` Environment lines.** Those exist in `ci-images.nix` so the estate GC
+  can derive *docker's* keep-set; this image lives in podman's graphroot, which that GC
+  does not see and must not be told about. The unit prunes untagged images itself instead,
+  so the sandbox holds one generation rather than one per press.
+
+**Consequence for the marker vocabulary:** `# held:` now has no wearer in the repo. Both
+lines that ever wore it — the gate's own image and these eight — left it by *fixing the
+mechanism limit* within two days, not by tolerating it. A hold is a receipt for a gap, not
+a home for one. And the general lesson the press paid for: **a `# tracked:` line asserts
+that its consumer can FETCH by digest — measure the consumer's pull path before declaring
+it, not only its run path.**
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

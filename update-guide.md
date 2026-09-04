@@ -145,25 +145,30 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   the recipes: a name tag re-resolved, `3.12-alpine`, or the highest full match of a shape,
   `*.*.*` on the gate's `nixos/nix`), `# lockstep: <recipe>` (a recipe's literal copy —
   the gate's kestra job — moved with the recipe), `# loaded: <recipe>` (a store-built
-  image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci` — moves
-  with nixpkgs, never here), `# held: <reason>` (a digest a NAMED mechanism limit stops
-  from moving — never resolved, but named HELD with its reason in every receipt so the gap
-  stays visible; today the Kestra task-image lines, [[kestra-task-images-loaded]]; the
-  gate's own image wore it for one day, [[gate-image-nix-cache]]). Tracked lines are grouped by image and tag (the four
-  `python:3.12-alpine` lines are ONE pin; the seven Kestra `python:3.13-alpine` lines
-  another), each group resolved once and rewritten on every line in one commit, or HELD by
-  name: a bare tag (a marker is not a pin — pin it), lines that disagree (align them by
-  hand), an unreadable registry. The declared-pin lint (`ci/declared-pin-lint.py`) imports
+  image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci`, and the
+  Kestra flows' `localhost/kestra-task:exec` — moves with nixpkgs, never here),
+  `# held: <reason>` (a digest a NAMED mechanism limit stops from moving — never resolved,
+  but named HELD with its reason in every receipt so the gap stays visible). **No line
+  wears `held` today**, and both lines that ever did left it the same way: the mechanism
+  limit was FIXED, not tolerated — the gate's own image after one day
+  ([[gate-image-nix-cache]]), the eight Kestra task-image lines after a day and a half
+  ([[kestra-task-images-loaded]]). A hold is a receipt, not a home. Tracked lines are
+  grouped by image and tag (the four `python:3.12-alpine` lines are ONE pin), each group
+  resolved once and rewritten on every line in one commit, or HELD by name: a bare tag (a
+  marker is not a pin — pin it), lines that disagree (align them by hand), an unreadable
+  registry. The declared-pin lint (`ci/declared-pin-lint.py`) imports
   the walk's own parser and scan set, so "every image line is declared" (the lint reds a
   bare tag and an unmarked digest alike; its waiver list is EMPTY since 2026-09-04) and
   "every declared line moves" (the walk) are one enumeration. **Count the customers**:
   `grep -rhoE '# (tracked|lockstep|loaded): \S+' ci sites app --include='*.yml' --include='*.yaml' --include='*.toml' | sort | uniq -c`
-  (2026-09-04, after session 35: 7 tracked lines in two groups — `3.12-alpine` ×4,
-  `rootless` ×3 — 8 held, the Kestra lines, 1 lockstep, 6 loaded). What the
+  (2026-09-04, after session 36: 7 tracked lines in two groups — `3.12-alpine` ×4,
+  `rootless` ×3 — 1 lockstep, 14 loaded, 0 held). What the
   gate does NOT prove: a floating group's new digest is exercised only by its consumers —
-  the Kestra group within 25 min through `services_exec-heartbeat` (that flow runs the
-  python image), diagnostics when played, the landing render on the next `sites/` change,
-  the buildkit floor never (no job uses it) — the same coverage a hand bump had. **The
+  diagnostics when played, the landing render on the next `sites/` change, the buildkit
+  floor never (no job uses it) — the same coverage a hand bump had. The Kestra lines are
+  no longer in that sentence at all: they are `loaded`, so their bytes move with
+  `flake.lock` and `services_exec-heartbeat` exercises them within 25 min of every
+  converge, not only of a digest bump. **The
   gate's own image is not a line at all since 2026-09-04** ([[gate-image-nix-cache]]):
   every forge gate job runs in nixci's runner default, `forge-gate:nix`, a nix build of
   NIXCI's nixpkgs (static tools outside `/nix`, no store layers) docker-loaded on that box
@@ -725,23 +730,31 @@ chore that follows in session 25.
 
 ### 6 · Kestra flow task images — 2 boxes
 
-- [x] **~~The seven digest-pinned flows~~ — CLOSED 2026-09-04**: `containerImage:
-      docker.io/library/python:3.13-alpine@…  # tracked: 3.13-alpine` on every line, one
-      group of seven (the smoke flow joined its six siblings at the same digest), moved as one by the
-      image-line walk; the exec-heartbeat flow runs it, so `services_exec-heartbeat` is the
-      group's failure signal within 25 min of a landing. ⊘ Never Renovate-visible — the
-      class that was easy to miss is declared line by line now, not named in a waiver.
+- [x] **~~The eight task-image lines~~ — SETTLED 2026-09-04 by the loader**
+      ([[kestra-task-images-loaded]]): all eight name one store-built image,
+      `localhost/kestra-task:exec  # loaded: app/kestra/task-images.nix`, which
+      `manamesh-kestra-task-images.service` streams into the exec sandbox's podman over its
+      compat socket at every converge (1.5 s warm). No digest, no registry, no pull: the
+      version rides `flake.lock` like any nix build, and `services_exec-heartbeat` — a
+      script task every 10 min behind a 25-minute dead-man, and kestra's press
+      `landingBar` — is both the image's and the loader's failure signal. ⊘ Never
+      Renovate-visible; declared line by line now, not named in a waiver.
+      **History, and the limit it hit:** the lines became `# tracked: 3.13-alpine` digests
+      on 2026-09-04 and moved as one group on that morning's press — and every script task
+      died. Kestra's Docker task runner cannot PULL a `tag@digest` reference (docker-java
+      sends `…@sha256:latest`, which podman rejects), so the digests had only ever worked
+      because the sandbox already held them; the seven lines went back to the cached digest,
+      all eight wore `# held:` for a day and a half, and the fix was to stop pulling at all.
+      *A `tracked` line asserts its consumer can FETCH by digest — measure that, not only
+      that it can run.*
 - [x] **~~The two bare-tag flows — and the lint hole under them~~ — CLOSED 2026-09-04**
-      ([[declared-pin-bare-tags]]): both pinned (`alpine:3` at its digest, `# tracked: 3`;
-      the smoke flow into the python group) and the lint reds a bare tag in every home —
-      unmarked or marked ("pin it") — with the fixture proving it on every gate run.
-      `app/kestra-flows/taskmesh-smoke.yaml` (`python:3.13-alpine`) and
-      `app/kestra-flows/exec-isolation-probe.yaml` (`alpine:3`) carry **no digest at all**.
-      `ci/declared-pin-lint.py` matches `@sha256:<64 hex>`, so a bare tag **produces no hit,
-      needs no waiver and passes green** — the lint's own promise has a floor it cannot see.
-      Both are manual-trigger probes, so the blast radius is small and the defect is the
-      guard's, not theirs. Queued as [[declared-pin-bare-tags]]: *fix the class*, don't edit
-      these two files.
+      ([[declared-pin-bare-tags]]): the lint reds a bare tag in every home — unmarked or
+      marked ("pin it") — with the fixture proving it on every gate run. (The two files
+      themselves, `taskmesh-smoke.yaml` and `exec-isolation-probe.yaml`, were pinned that
+      day and are `# loaded:` lines now, with the box above.) The defect was the guard's,
+      not theirs: `ci/declared-pin-lint.py` matched `@sha256:<64 hex>`, so a bare tag
+      **produced no hit, needed no waiver and passed green** — the lint's own promise had a
+      floor it could not see. Fixed as a class, not as two files.
 
 ### 7 · The sibling repos' non-nixpkgs inputs — 3 boxes
 

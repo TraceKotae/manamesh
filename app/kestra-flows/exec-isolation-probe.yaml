@@ -12,7 +12,7 @@ description: |
 tasks:
   - id: assert_isolated
     type: io.kestra.plugin.scripts.shell.Commands
-    containerImage: docker.io/library/alpine:3@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b  # held: Kestra's Docker task runner cannot PULL a tag@digest reference (docker-java sends `…@sha256:latest`, measured 2026-09-04 on the first moved digest) — a digest lands only once the sandbox holds it; [[kestra-task-images-loaded]]
+    containerImage: localhost/kestra-task:exec  # loaded: app/kestra/task-images.nix
     commands:
       - |
         fail=0

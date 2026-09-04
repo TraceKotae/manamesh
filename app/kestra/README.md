@@ -89,10 +89,14 @@ The defence in depth:
   and capability set (`config/exec/containers.conf` clears the per-netns default sysctls a nested daemon
   can't write, and sets `log_driver = k8s-file` so Kestra's log-follow doesn't hang on podman's journald
   default, which the Docker-compat `/logs?follow` endpoint refuses to serve).
-- **Off the mesh.** `exec` joins its own bridge (egress to *pull* images), never the mesh netns; task
-  containers get no network at all. The API socket is a unix socket on a shared host dir
+- **Off the mesh.** `exec` joins its own bridge, never the mesh netns; task containers get no network at
+  all unless a flow overrides `networkMode` (which is what the bridge is still for — public egress, never
+  the mesh). Since 2026-09-04 the sandbox **pulls nothing**: its one task image is loaded from the store
+  (below), so the pull path that bridge once existed for is unused — whether to close it is a separate
+  question nobody has needed to ask yet. The API socket is a unix socket on a shared host dir
   (`/var/lib/kestra/run`), group-gated to `kestra-exec` — kestra-app reaches it via `group_add: 1100`,
-  nothing else can.
+  nothing else can. **msa2's root can drive that socket with the plain `docker` CLI** (`docker -H
+  unix://…/podman.sock`), which is exactly how the task image gets in.
 - **Resource bound.** Per-task cgroup limits need delegation a nested rootless daemon lacks, so the whole
   `exec` container is capped (`mem_limit`) to bound total task memory (per-task limits = follow-up).
 
@@ -150,6 +154,19 @@ All five members run store artifacts the pod unit `docker load`s: the shared est
 postgres, nginx) plus two per-service `pullImage` recipes — **`image.nix`** (the engine,
 `kestra/kestra` all-plugins; `-no-plugins` is the lean variant upstream) and **`exec-image.nix`**
 (the podman sandbox — whose version is readable in the ref for the first time, via its OCI label).
+
+**A sixth image runs inside the fifth: `task-images.nix`** — the image every *script task* executes in
+(`localhost/kestra-task:exec`), and the one image here that is a nix BUILD rather than a vendor pin.
+It is not a pod member, so the pod's loader never sees it: `manamesh-kestra-task-images.service`
+(`hosts/msa2/kestra-task-images.nix`) streams it into the sandbox's own podman over the compat socket
+at every converge — the `ci-images.nix` mold at a different socket. **Why it exists:** Kestra's Docker
+task runner cannot PULL a `tag@digest` reference (docker-java sends `…@sha256:latest`), measured
+2026-09-04 when the press moved the flows' python digest and every script task died; before that, the
+digests worked only because the sandbox happened to hold them. Now the flows name a fixed tag
+(`# loaded:`), the store owns the bytes, the version rides `flake.lock` on every press, and nothing
+pulls. The unit's verdicts, and what reds when: its own header, plus `services_exec-heartbeat` — a
+script task every 10 minutes behind a 25-minute dead-man, which is also this loader's consumer-side
+signal and the press's `landingBar` for kestra.
 
 **The engine pin has one source: `image.nix`.** Compose interpolates `${KESTRA_IMAGE}`, and the
 flows-sync CLI (`hosts/msa2/services.nix`) derives its `docker run` ref from the same import — that
