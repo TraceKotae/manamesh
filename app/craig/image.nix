@@ -185,8 +185,8 @@ let
     versionAttr = "fdkaacVersion";
     hashAttr = "fdkaacHash";
   };
-  fdkaacVersion = "1.0.6";
-  fdkaacHash = "sha256-nVVeYk7t4+n/BsOKs744stsvgJd+zNnbASk3bAgFTpk=";
+  fdkaacVersion = "1.0.9";
+  fdkaacHash = "sha256-JEgjiY0i/c7MWEpc61BUmQsoV3FtvGMjMkRdbMkIpfo=";
   fdkaac = pkgs.stdenv.mkDerivation {
     pname = "fdkaac";
     version = fdkaacVersion;
