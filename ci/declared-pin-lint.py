@@ -32,6 +32,14 @@ undeclared state loud:
     an `${…}` interpolation (compose) is not a reference; an unparsable value fails closed;
   * a `@sha256:<64 hex>` anywhere else in the repo is a VIOLATION unless waived —
     `pullImage` argument sets never trip it (imageName/imageDigest are separate attrs);
+  * every SOURCE hash under `app/` and `modules/` — a `hash =`/`sha256 =` literal that is
+    not part of a `pullImage` recipe, i.e. a build fetching somebody else's source — is
+    either a pin attr some source contract DECLARES (`revAttr`/`hashAttr`/`versionAttr`/
+    `yarnHashAttr`, session 33's git-rev shape) or carries `# lockstep: <what>` naming what
+    it moves with; anything else is a VIOLATION. This is the class craig and quartz-builder
+    were the last members of, and the rule is what stops it growing back: a new
+    `fetchFromGitHub` with a typed rev reds the gate on the day it is written, not at the
+    press that silently skips it;
   * a waived file with no digest and no image line left is a VIOLATION (stale waiver);
   * `ci/*-fixture/` trees are seeded input for the gate's lints, never customers: skipped.
 
@@ -141,6 +149,98 @@ def loaded_check(root: str, ln: dict) -> str:
     return ""
 
 
+SOURCE_HASH_RE = re.compile(
+    r'^\s*(?P<attr>[A-Za-z_][A-Za-z0-9_\'-]*)\s*=\s*"(?P<val>sha256-[A-Za-z0-9+/=]+)"\s*;'
+    r'(?P<rest>.*)$')
+SOURCE_MARKER_RE = re.compile(r"#\s*lockstep:\s*(?P<what>.+)$")
+
+
+def source_pins(root: str, press) -> dict:
+    """Every source contract's declared pin attrs, by file — read with the PRESS's own
+    parser and scan set, so 'every source hash is declared' here and 'every declared source
+    moves' there are one enumeration (the image homes' rule, applied to the fourth shape)."""
+    out = {}
+    for rel in press.find_sources(root):
+        names, bad = set(), []
+        try:
+            parts = press.split_sources(open(os.path.join(root, rel)).read())
+        except OSError as e:
+            out[rel] = (set(), ["%s: unreadable (%s) — fail closed" % (rel, e)])
+            continue
+        for part in parts:
+            try:
+                c = press.parse_source(part)
+            except ValueError as e:
+                bad.append("%s: source contract refused by the press's own parser (%s) — "
+                           "the press would HOLD this pin every run" % (rel, e))
+                continue
+            names |= {c[k] for k in ("rev_attr", "hash_attr", "version_attr", "yarn_attr")
+                      if c[k]}
+        out[rel] = (names, bad)
+    return out
+
+
+def source_check(root: str, press) -> tuple:
+    """(violations, count) over every source hash under app/ and modules/. A hash inside a
+    `pullImage` recipe belongs to the image lint above and is skipped here — the two rules
+    must not both own a line, or a recipe would need two markers."""
+    violations, seen = [], 0
+    pins = source_pins(root, press)
+    for rel, (_, bad) in sorted(pins.items()):
+        violations += bad
+    for d in press.RECIPE_DIRS:
+        for dirpath, dirnames, filenames in os.walk(os.path.join(root, d)):
+            dirnames[:] = [x for x in dirnames if x != ".git"]
+            for name in sorted(filenames):
+                if not name.endswith(".nix"):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root)
+                if FIXTURE_RE.match(rel):
+                    continue
+                try:
+                    text = open(full, errors="ignore").read()
+                except OSError:
+                    continue
+                declared = pins.get(rel, (set(), []))[0]
+                # A recipe file's own pin lines are the image lint's business.
+                recipe_spans = []
+                try:
+                    parts = press.split_recipes(text)
+                    off = len(parts[0])
+                    for part in parts[1:]:
+                        recipe_spans.append((off, off + len(part)))
+                        off += len(part)
+                except ValueError:
+                    pass
+                pos, lineno = 0, 0
+                for line in text.splitlines(keepends=True):
+                    lineno += 1
+                    start, pos = pos, pos + len(line)
+                    m = SOURCE_HASH_RE.match(line.rstrip("\n"))
+                    if not m:
+                        continue
+                    if any(a <= start < b for a, b in recipe_spans):
+                        continue
+                    seen += 1
+                    where = "%s:%d" % (rel, lineno)
+                    mk = SOURCE_MARKER_RE.search(m.group("rest"))
+                    if mk and mk.group("what").strip():
+                        continue
+                    if mk:
+                        violations.append("%s: a lockstep source hash names what it moves "
+                                          "with (`# lockstep: <attr or file>`)" % where)
+                        continue
+                    if m.group("attr") in declared:  # a contract's own pin line
+                        continue
+                    violations.append(
+                        "%s: undeclared source hash %s — give its build a source contract "
+                        "(`trackedSource`/`trackedRef` + the pin attrs the press rewrites, "
+                        "session 33) or mark the line `# lockstep: <what it moves with>`"
+                        % (where, m.group("val")[:24]))
+    return violations, seen
+
+
 def lint(root: str, press) -> tuple:
     """(violations, stats) for one root."""
     violations, seen = [], set()  # seen: image lines — each owns its own verdict below
@@ -213,8 +313,11 @@ def lint(root: str, press) -> tuple:
                 "%s: STALE WAIVER for %s — the file carries no digest and no image line "
                 "any more (migrated or deleted); remove its line so the list stays honest"
                 % (WAIVER, rel))
+    src_violations, src_seen = source_check(root, press)
+    violations += src_violations
     return violations, {**stats, "waived": len(waived),
-                        "lines": len([ln for ln in lines if not ln.get("interp")])}
+                        "lines": len([ln for ln in lines if not ln.get("interp")]),
+                        "sources": src_seen}
 
 
 def self_test(press) -> int:
@@ -260,6 +363,22 @@ def self_test(press) -> int:
     seed("docs/note.md", "pinned at foo@%s once\n" % D1)
     seed("ci/some-fixture/x.yml", "job:\n  image: a:b@%s\n" % D1)
     seed(WAIVER, "# header\ndocs/note.md\ngone/file.yml\n")
+    # session 33's source-pin rule: a declared pin (silent), a lockstep-marked hash
+    # (silent), an empty marker, an undeclared hash, and a contract the PRESS's own parser
+    # refuses — which is a violation here because the press would hold that pin every run.
+    seed("app/src/good.nix", "\n".join([
+        "let", '  s = {', '    trackedSource = "github:o/r";',
+        '    trackedRef = "branch:v1";', '    revAttr = "goodRev";',
+        '    hashAttr = "goodHash";', "  };",
+        '  goodRev = "0123456789abcdef0123456789abcdef01234567";',
+        '  goodHash = "sha256-AAA=";',
+        '  nodeHash = "sha256-BBB="; # lockstep: goodRev (upstream install.config)',
+        "in 1", ""]))
+    seed("app/src/bad.nix", 'let\n  h = "sha256-CCC=";\nin 1\n')
+    seed("app/src/empty.nix", 'let\n  h = "sha256-DDD="; #  lockstep:   \nin 1\n')
+    seed("app/src/refused.nix", "\n".join([
+        "let", "  s = {", '    trackedSource = "github:o/r";',
+        '    trackedRef = "branch:v1";', '    revAttr = "r";', "  };", "in 1", ""]))
 
     def expect(name, got, want):
         if got != want:
@@ -275,12 +394,20 @@ def self_test(press) -> int:
             "ci/a.yml:27: text after the reference: 'junk' — fail closed",
             "ci/a.yml:31: held bare tag nixos/nix:2.34.8 — pin it",
             "ci/a.yml:33: a hold names its reason",
-            "%s: STALE WAIVER for gone/file.yml" % WAIVER]
+            "%s: STALE WAIVER for gone/file.yml" % WAIVER,
+            "app/src/bad.nix:2: undeclared source hash sha256-CCC=",
+            "app/src/empty.nix:2: a lockstep source hash names what it moves with",
+            "app/src/refused.nix: source contract refused by the press's own parser "
+            "(source pin declares no hashAttr)"]
     expect("every rule fires exactly once on the seeded root (%d violations)" % len(v),
            [any(x.startswith(w) for x in v) for w in want] + [len(v)], [True] * len(want) + [len(want)])
     expect("the declared lines are counted by marker",
            (stats["tracked"], stats["lockstep"], stats["loaded"], stats["held"], stats["waived"]),
            (3, 2, 3, 1, 2))
+    # A declared pin line and a `# lockstep:`-marked one are SILENT and still counted — the
+    # rule is "every source hash has a home", not "every source hash moves".
+    expect("source hashes: all four seen, only the undeclared and the empty marker red",
+           stats["sources"], 4)
     seed(WAIVER, "# header\n")
     v2, _ = lint(root, press)
     expect("an unwaived digest in prose reds by file and line",
@@ -289,6 +416,8 @@ def self_test(press) -> int:
            any("some-fixture" in x for x in v + v2), False)
     seed("ci/a.yml", "ok:\n  image: python:3.12-alpine@%s  # tracked: 3.12-alpine\n" % D1)
     seed("docs/note.md", "clean\n")
+    for rel in ("app/src/bad.nix", "app/src/empty.nix", "app/src/refused.nix"):
+        seed(rel, 'let\n  h = "sha256-CCC="; # lockstep: goodRev\nin 1\n')
     v3, s3 = lint(root, press)
     expect("a clean root is green with the arc's floor (0 waived)", (v3, s3["waived"]), ([], 0))
     shutil.rmtree(root, ignore_errors=True)
@@ -316,9 +445,10 @@ def main() -> int:
             print("  - " + v)
         return 1
     print("declared-pin lint: OK — %d image line(s) declared (%d tracked, %d lockstep, "
-          "%d loaded, %d held), %d waived file(s); the arc's floor is 0"
+          "%d loaded, %d held) and %d source hash(es) declared or lockstep, %d waived "
+          "file(s); the arc's floor is 0"
           % (stats["lines"], stats["tracked"], stats["lockstep"], stats["loaded"],
-             stats["held"], stats["waived"]))
+             stats["held"], stats["sources"], stats["waived"]))
     return 0
 
 

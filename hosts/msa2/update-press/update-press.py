@@ -85,11 +85,13 @@ Local dry run (no credentials, no push; DOES rewrite the workspace's flake.lock)
     update-press --dry-run       # or --self-test for just the teeth
 """
 
+import base64
 import glob
 import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -368,7 +370,7 @@ def mr_title(lock_moved_: bool, summary: str) -> str:
     recipes: kestra, …` — the word twice), `press: flake.lock — nixpkgs; recipes: nginx`
     when the lock moved too. Pure over _state."""
     title = (press_title(lock_moved_, summary) + gitlab_title_suffix() + recipes_title_suffix()
-             + images_title_suffix())
+             + images_title_suffix() + sources_title_suffix())
     return title.replace("press; ", "press: ", 1) if title.startswith("press; ") else title
 
 
@@ -1691,6 +1693,444 @@ def images_title_suffix() -> str:
     return "; images: " + ", ".join(moved) if moved else ""
 
 
+# --- point 2, the SOURCE pins ([[craig-upstream-on-press]], session 33) ---------------
+# The fourth shape, and the last hand-typed version class: a build that fetches somebody
+# else's SOURCE at a pinned rev with fixed-output hashes beside it — craig's upstream tree
+# and its fdkaac helper, quartz-builder's Quartz tree. There is no registry to ask and no
+# tag to re-resolve, so each pin declares its own ROUTE, exactly as a recipe declares
+# `versionFrom` because kestra's OCI label reads `nightly` and factorio has none:
+#   trackedRef = "branch:<name>"   the head of that branch IS the target. Upstream practice,
+#                                  not a fallback: quartz's own upgrade path is a branch pull
+#                                  (Daniel, 2026-09-03 — app/quartz-builder/image.nix's
+#                                  version rule), and craig publishes NO version at all —
+#                                  0 releases, 0 tags, `package.json` version `0.0.0` on the
+#                                  live line, no OCI labels on its ghcr image, and images
+#                                  tagged by branch name (measured 2026-09-04). A declared
+#                                  `versionAttr` takes nixpkgs' own shape for this case:
+#                                  `<base>-unstable-<commit date>`.
+#   trackedRef = "tags:<shape>"    the highest tag matching the shape IN FULL — the recipe
+#                                  walker's `pick_version_tag`, unchanged, over the forge's
+#                                  tag list instead of a registry's (fdkaac, whose upstream
+#                                  publishes tags and no releases).
+# `successorRef` is REPORTED in every receipt and NEVER taken — the postgres-major rule at a
+# source pin: craig's `master` is v3 (a migration, [[craig-v3-hop]]) and quartz's `v5` is a
+# hold with named blockers, and a press that silently hopped either would be a service
+# migration nobody asked for.
+#
+# What moves is NAMED, never positional: the contract states the attr holding the rev, the
+# hash, the version and (craig) the yarn-deps hash, and each of those names must appear
+# EXACTLY ONCE in the file as a literal double-quoted line — the same pin-line law every
+# recipe obeys. `coupledFiles` are refreshed FROM THE FETCHED TREE in the same write
+# (quartz vendors upstream's `package.json` + `package-lock.json`, and its build fails when
+# they differ from the rev's — so moving the rev without them is a red gate by construction).
+#
+# ⚠ A source move is a REBUILD, not a pull: its failure mode is a red gate that stops the
+# whole press, where a bad digest would only hold one line. That is why both branch-routed
+# pins track a line whose shape the build is written for, and why the successor is a report.
+SOURCE_FIELDS = ("trackedSource", "trackedRef", "successorRef", "revAttr", "hashAttr",
+                 "versionAttr", "yarnHashAttr", "coupledFiles", "submodules")
+SOURCE_RE = re.compile(r'^\s*trackedSource\s*=\s*"', re.M)
+FORGE_RE = re.compile(r"^github:([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)$")
+ATTR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_'-]*$")
+UNSTABLE_RE = re.compile(r"-unstable-\d{4}-\d{2}-\d{2}$")
+
+
+def split_sources(text: str) -> list:
+    """A file's source-pin CONTRACT blocks: one part per `trackedSource` line, each running
+    to the next (parts[0] is everything before the first). A file with none returns []. The
+    pin ATTRS are looked up in the whole file by name, not in the part — craig's yarn-deps
+    hash sits 130 lines below its contract, inside the tree derivation. Pure."""
+    cuts = [m.start() for m in SOURCE_RE.finditer(text)]
+    if not cuts:
+        return []
+    return [text[a:b] for a, b in zip(cuts, cuts[1:] + [len(text)])]
+
+
+def parse_source(part: str) -> dict:
+    """One contract block → its fields, validated. Raises on anything the writer cannot
+    move safely — an unknown forge, a route that is neither `branch:` nor `tags:`, a missing
+    required attr name, a `tags:` shape with no versionAttr to write the version into (the
+    tag IS the version there, and dropping it would leave the derivation's version lying).
+    Pure."""
+    f = {}
+    for field in SOURCE_FIELDS:
+        m = re.findall(r'^\s*%s\s*=\s*"([^"]*)"\s*;' % field, part, re.M)
+        if len(m) > 1:
+            raise ValueError("source pin %s: %d matches (want at most 1)" % (field, len(m)))
+        f[field] = m[0] if m else None
+    if not FORGE_RE.match(f["trackedSource"] or ""):
+        raise ValueError("trackedSource %r: want github:<owner>/<repo>" % f["trackedSource"])
+    for field in ("trackedRef", "hashAttr"):
+        if not f[field]:
+            raise ValueError("source pin declares no %s" % field)
+    for ref in (f["trackedRef"], f["successorRef"]):
+        if ref is None:
+            continue
+        kind, _, key = ref.partition(":")
+        if kind not in ("branch", "tags") or not key:
+            raise ValueError("ref %r: want branch:<name> or tags:<shape>" % ref)
+        if kind == "tags" and "*" not in key:
+            raise ValueError("tags ref %r is not a shape (no *)" % ref)
+    kind = f["trackedRef"].split(":", 1)[0]
+    if kind == "branch" and not f["revAttr"]:
+        raise ValueError("a branch ref moves a rev — declare revAttr")
+    if kind == "tags" and not f["versionAttr"]:
+        raise ValueError("a tags ref moves a version — declare versionAttr")
+    for field in ("revAttr", "hashAttr", "versionAttr", "yarnHashAttr"):
+        if f[field] is not None and not ATTR_NAME_RE.match(f[field]):
+            raise ValueError("%s %r is not an attr name" % (field, f[field]))
+    if f["submodules"] not in (None, "true"):
+        raise ValueError('submodules %r: want "true" or the line omitted' % f["submodules"])
+    owner, repo = FORGE_RE.match(f["trackedSource"]).groups()
+    return {"source": f["trackedSource"], "owner": owner, "repo": repo,
+            "name": repo, "ref": f["trackedRef"], "successor": f["successorRef"],
+            "rev_attr": f["revAttr"], "hash_attr": f["hashAttr"],
+            "version_attr": f["versionAttr"], "yarn_attr": f["yarnHashAttr"],
+            "coupled": (f["coupledFiles"] or "").split(),
+            "submodules": f["submodules"] == "true"}
+
+
+def read_attr(text: str, attr: str) -> str:
+    """The one literal line an attr name owns. Exactly one, or raise — the pin-line law."""
+    m = re.findall(r'^\s*%s\s*=\s*"([^"]*)"\s*;' % re.escape(attr), text, re.M)
+    if len(m) != 1:
+        raise ValueError("attr %s: %d literal lines (want exactly 1)" % (attr, len(m)))
+    return m[0]
+
+
+def rewrite_attr(text: str, attr: str, new: str) -> str:
+    """That same line, moved. Exactly one replacement, or raise. Pure."""
+    pat = re.compile(r'^(\s*%s\s*=\s*")[^"]*(";)' % re.escape(attr), re.M)
+    text, n = pat.subn(lambda m: m.group(1) + new + m.group(2), text)
+    if n != 1:
+        raise ValueError("attr %s: %d replacements (want exactly 1)" % (attr, n))
+    return text
+
+
+def unstable_version(current: str, date: str) -> str:
+    """nixpkgs' own shape for a branch-tracked pin: `<base>-unstable-<YYYY-MM-DD>`, the base
+    being whatever the version was before any previous `-unstable-` suffix (so the date is
+    replaced, never stacked). A rev-shaped or empty base becomes `0`. Pure."""
+    base = UNSTABLE_RE.sub("", current or "")
+    if not base or re.fullmatch(r"[0-9a-f]{7,40}", base):
+        base = "0"
+    return "%s-unstable-%s" % (base, date[:10])
+
+
+def find_sources(root: str) -> list:
+    """Every file under app/ and modules/ carrying at least one source-pin contract
+    (relative paths, sorted) — the scan set the declared-pin lint imports, so "every source
+    hash is declared" and "every declared source moves" are one enumeration."""
+    out = []
+    for d in RECIPE_DIRS:
+        for dirpath, _, files in os.walk(os.path.join(root, d)):
+            for fn in files:
+                if not fn.endswith(".nix"):
+                    continue
+                full = os.path.join(dirpath, fn)
+                try:
+                    text = open(full).read()
+                except OSError:
+                    continue
+                if SOURCE_RE.search(text):
+                    out.append(os.path.relpath(full, root))
+    return sorted(out)
+
+
+NIX32 = "0123456789abcdfghijklmnpqrsvwxyz"
+
+
+def nix32_to_sri(h: str) -> str:
+    """nix's base32 (what `prefetch-yarn-deps` prints) → the SRI string the recipes hold.
+    Done here rather than by `nix hash convert` because a pure function is provable in the
+    self-test against a measured pair, and the press then owes one fewer subprocess whose
+    CLI surface moves between nix releases. Pure."""
+    n = len(h) * 5 // 8
+    out = bytearray(n)
+    for i, c in enumerate(reversed(h)):
+        d = NIX32.find(c)
+        if d < 0:
+            raise ValueError("nix32 %r: bad character %r" % (h, c))
+        idx, off = (i * 5) // 8, (i * 5) % 8
+        out[idx] |= (d << off) & 0xFF
+        carry = d >> (8 - off) if off else 0
+        if idx + 1 < n:
+            out[idx + 1] |= carry
+        elif carry:
+            raise ValueError("nix32 %r: overflow past the digest" % h)
+    if n != 32:
+        raise ValueError("nix32 %r decodes to %d bytes, want 32" % (h, n))
+    return "sha256-" + base64.b64encode(bytes(out)).decode()
+
+
+class Forge:
+    """One GitHub repo, anonymous. Every read raises on anything but a clean answer — the
+    walk turns that into a hold by name (and the anonymous rate limit, 60/h per IP, is one
+    of the things it can raise about; the press makes ~3 calls per pin)."""
+
+    def __init__(self, owner: str, repo: str):
+        self.owner, self.repo = owner, repo
+
+    def _get(self, path: str):
+        url = "https://api.github.com/repos/%s/%s/%s" % (self.owner, self.repo, path)
+        try:
+            return json.loads(_http_get(url))
+        except urllib.error.HTTPError as e:
+            raise ValueError("%s → HTTP %d %s" % (url, e.code, e.reason)) from None
+
+    def commit(self, ref: str) -> tuple:
+        """(sha, committer date) for a branch, tag or rev."""
+        d = self.commit_raw(ref)
+        return (d["sha"], d["commit"]["committer"]["date"])
+
+    def commit_raw(self, ref: str) -> dict:
+        d = self._get("commits/" + urllib.parse.quote(ref, safe=""))
+        if not d.get("sha") or not (d.get("commit") or {}).get("committer", {}).get("date"):
+            raise ValueError("commit %s: no sha/date in the answer" % ref)
+        return d
+
+    def tags(self, max_pages: int = 5) -> list:
+        out = []
+        for page in range(1, max_pages + 1):
+            got = self._get("tags?per_page=100&page=%d" % page)
+            out += [t["name"] for t in got if t.get("name")]
+            if len(got) < 100:
+                break
+        if not out:
+            raise ValueError("%s/%s lists no tags" % (self.owner, self.repo))
+        return out
+
+    def ahead_by(self, base: str, head: str):
+        """How far `head` is past `base`, or None when the compare cannot be read — a
+        successor's DISTANCE is decoration on a warning, never a reason to hold."""
+        try:
+            return self._get("compare/%s...%s" % (base, head)).get("ahead_by")
+        except Exception:  # noqa: BLE001 — decoration only
+            return None
+
+
+def prefetch_source(owner: str, repo: str, rev: str, submodules: bool) -> tuple:
+    """nix-prefetch-git → (SRI hash, the fetched tree's store path). `rev` is always a
+    full sha — the caller resolves a branch or a tag to one first, so this can assert the
+    echoed rev EXACTLY. `--fetch-submodules`
+    is declared per pin and is load-bearing: craig fetches its `locale/` submodule, and a
+    prefetch without the flag hashes a different tree (fetchFromGitHub with
+    fetchSubmodules = true resolves through fetchgit, so the NAR hashes match by
+    construction only when the flag does)."""
+    cmd = ["nix-prefetch-git", "--url", "https://github.com/%s/%s" % (owner, repo),
+           "--rev", rev, "--quiet"]
+    if submodules:
+        cmd.append("--fetch-submodules")
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=30 * 60)
+    if p.returncode != 0:
+        raise ValueError("nix-prefetch-git %s/%s@%s rc=%d: %s"
+                         % (owner, repo, rev[:12], p.returncode, (p.stderr or "")[-300:]))
+    try:
+        got = json.loads(p.stdout)
+    except ValueError:
+        raise ValueError("nix-prefetch-git output is not JSON: %s"
+                         % (p.stdout or "")[-300:]) from None
+    for field in ("hash", "path", "rev"):
+        if not got.get(field):
+            raise ValueError("prefetch output missing %s: %s" % (field, p.stdout[-300:]))
+    if got["rev"] != rev:
+        raise ValueError("prefetch echoed rev %s for requested %s — refusing"
+                         % (got["rev"], rev))
+    return (got["hash"], got["path"])
+
+
+def prefetch_yarn(tree: str) -> str:
+    """prefetch-yarn-deps over the FETCHED tree's yarn.lock → the offline cache's SRI hash.
+    The lock is read from the tree the rev just produced, never from the workspace: the two
+    hashes are one move (craig's `yarn.lock` changed in +107 −1 lines across its 3-commit v2
+    hop, so a rev written without this is a build that cannot resolve)."""
+    lock = os.path.join(tree, "yarn.lock")
+    if not os.path.exists(lock):
+        raise ValueError("no yarn.lock in the fetched tree (%s)" % tree)
+    p = subprocess.run(["prefetch-yarn-deps", lock], capture_output=True, text=True,
+                       timeout=30 * 60)
+    if p.returncode != 0:
+        raise ValueError("prefetch-yarn-deps rc=%d: %s"
+                         % (p.returncode, (p.stderr or "")[-300:]))
+    out = [ln.strip() for ln in p.stdout.splitlines() if ln.strip()]
+    if not out:
+        raise ValueError("prefetch-yarn-deps printed no hash")
+    return nix32_to_sri(out[-1])
+
+
+def copy_coupled(tree: str, dest_dir: str, rels: list) -> list:
+    """The vendored files a rev owns, refreshed FROM the fetched tree (quartz's
+    `package.json` + `package-lock.json`, whose build fails when they differ from the rev's
+    — so the pair moves with the rev or the gate reds). Returns what it wrote."""
+    done = []
+    for rel in rels:
+        src = os.path.join(tree, rel)
+        if not os.path.exists(src):
+            raise ValueError("coupled file %s is not in the fetched tree" % rel)
+        dst = os.path.join(dest_dir, rel)
+        shutil.copyfile(src, dst)
+        os.chmod(dst, 0o644)  # the store's copy is read-only; the workspace's must not be
+        done.append(rel)
+    return done
+
+
+def source_successor(c: dict, forge: Forge, cur_rev: str) -> str:
+    """The declared successor's line for the receipt — REPORTED, never taken (craig's
+    `master` is v3, quartz's `v5` is a hold with named blockers). A probe that cannot be
+    read WARNS with its reason: a successor decides nothing here, so holding the pin on it
+    would freeze a line that is otherwise perfectly resolvable (the recipe walker's
+    no-rider rule, same reasoning as postgres)."""
+    kind, _, key = c["successor"].partition(":")
+    try:
+        if kind == "branch":
+            sha, date = forge.commit(key)
+            ahead = forge.ahead_by(cur_rev, sha) if cur_rev else None
+            return ("successor %s exists (%s, %s%s) — reported, never taken: the hop is a "
+                    "migration with its own session"
+                    % (c["successor"], sha[:8], date[:10],
+                       ", %d ahead" % ahead if ahead is not None else ""))
+        tag, version, _ = pick_version_tag(forge.tags(), key)
+        return ("successor %s exists (%s) — reported, never taken: the hop is a migration "
+                "with its own session" % (c["successor"], tag))
+    except Exception as e:  # noqa: BLE001 — a successor probe never holds the pin
+        return "successor probe %s failed: %s" % (c["successor"], str(e)[:160])
+
+
+def resolve_sources(dry: bool = False) -> list:
+    """The source-pin walk — the fifth resolver. Returns the paths it rewrote (the coupled
+    files beside their recipe); every pin's exit lands in _state['sources'][key] as
+    moved | current | held | dry, key = the path or `path#name` in a file holding several
+    (craig's tree and its fdkaac helper). Any unreadable input holds THAT pin by name and
+    the walk continues."""
+    out, wrote = {}, []
+    for path in find_sources(WORK_DIR):
+        full = os.path.join(WORK_DIR, path)
+        try:
+            parts = split_sources(open(full).read())
+        except Exception as e:  # noqa: BLE001 — an unreadable FILE holds by its name
+            out[path] = {"name": os.path.basename(path), "file": path, "outcome": "held",
+                         "reason": str(e)[:300]}
+            write_state("2-resolve", "sources: %s HELD — %s" % (path, str(e)[:200]))
+            continue
+        many = len(parts) > 1
+        for part in parts:
+            name, key = os.path.basename(path), path
+            try:
+                c = parse_source(part)
+                name = c["name"]
+                key = "%s#%s" % (path, name) if many else path
+                # Re-read: an earlier pin in the SAME file may have written already.
+                text = open(full).read()
+                # Every declared attr is read BEFORE anything is fetched, so the
+                # exactly-once law holds the pin at once rather than after a 30-minute
+                # prefetch whose write could never land (the self-test forces this branch
+                # by deleting a declared hash line).
+                for role in ("rev_attr", "hash_attr", "version_attr", "yarn_attr"):
+                    if c[role]:
+                        read_attr(text, c[role])
+                cur_rev = read_attr(text, c["rev_attr"]) if c["rev_attr"] else None
+                cur_ver = read_attr(text, c["version_attr"]) if c["version_attr"] else None
+                kind, _, want = c["ref"].partition(":")
+                forge = Forge(c["owner"], c["repo"])
+                row = {"name": name, "file": path, "ref": c["ref"],
+                       "current": cur_ver or (cur_rev or "?")[:8]}
+                # `fetch_rev` is ALWAYS a 40-hex sha, whichever route named it: the
+                # prefetch is then pinned to a commit rather than to a name that can move
+                # between the two reads, and the echo assertion below is exact. The tags
+                # route learned this the hard way — nix-prefetch-git echoes the RESOLVED
+                # sha for a tag, so an echo check against the tag name refused a perfectly
+                # good fdkaac v1.0.9 (measured 2026-09-04, on the walk's first real run).
+                if kind == "branch":
+                    target_rev, date = forge.commit(want)
+                    fetch_rev = target_rev
+                    target_ver = unstable_version(cur_ver, date) if c["version_attr"] else None
+                    label = target_ver or target_rev[:8]
+                    current = (target_rev == cur_rev)
+                else:
+                    tag, target_ver, outside = pick_version_tag(forge.tags(), want)
+                    fetch_rev, _ = forge.commit(tag)
+                    target_rev, label = tag, target_ver
+                    if outside:
+                        row["outside"] = ("newer-looking tag(s) outside shape %s: %s"
+                                          % (want, ", ".join(outside)))
+                    current = (target_ver == cur_ver)
+                if c["successor"]:
+                    row["successor"] = source_successor(c, forge, cur_rev)
+                if current:
+                    out[key] = {**row, "outcome": "current"}
+                    continue
+                row["target"] = label
+                if dry:
+                    out[key] = {**row, "outcome": "dry"}
+                    continue
+                write_state("2-resolve", "sources: %s %s → %s — prefetching…"
+                            % (name, row["current"], label))
+                h, tree = prefetch_source(c["owner"], c["repo"], fetch_rev, c["submodules"])
+                new = text
+                if c["rev_attr"]:
+                    new = rewrite_attr(new, c["rev_attr"], target_rev)
+                new = rewrite_attr(new, c["hash_attr"], h)
+                if c["version_attr"]:
+                    new = rewrite_attr(new, c["version_attr"], target_ver)
+                if c["yarn_attr"]:
+                    new = rewrite_attr(new, c["yarn_attr"], prefetch_yarn(tree))
+                    row["yarn"] = c["yarn_attr"]
+                if c["coupled"]:
+                    got = copy_coupled(tree, os.path.dirname(full), c["coupled"])
+                    wrote += [os.path.join(os.path.dirname(path), r) for r in got]
+                    row["coupled"] = ", ".join(got)
+                _write_text(full, new)
+                wrote.append(path)
+                out[key] = {**row, "outcome": "moved"}
+            except Exception as e:  # noqa: BLE001 — every unreadable input holds THIS pin
+                out[key] = {"name": name, "file": path, "outcome": "held",
+                            "reason": str(e)[:300]}
+                write_state("2-resolve", "sources: %s HELD — %s" % (name, str(e)[:200]))
+    _state["sources"] = out
+    return sorted(set(wrote))
+
+
+def sources_summary() -> str:
+    """The receipt's clause for every source pin — moved, current, dry or HELD with its
+    reason, its declared successor's report beside it. A run that never resolved says so
+    (the goal's Done means: a receipt that names every surface, and 'not resolved' is not
+    the same fact as 'nothing to do')."""
+    ss = _state.get("sources")
+    if ss is None:
+        return "sources: not resolved this run"
+    lines = [_source_line(r) for _, r in sorted(ss.items())]
+    return "sources: " + ("; ".join(lines) if lines else "none declare a tracked ref")
+
+
+def _source_line(r: dict) -> str:
+    """One source pin's clause: its exit, the route it took, the coupled files that moved
+    with it, and any warning. Pure."""
+    o = r.get("outcome")
+    if o in ("moved", "dry"):
+        s = "%s %s → %s%s" % (r["name"], r.get("current"), r.get("target"),
+                              " (dry)" if o == "dry" else "")
+        notes = [r.get("ref")]
+        if r.get("yarn"):
+            notes.append("+%s" % r["yarn"])
+        if r.get("coupled"):
+            notes.append("+%s" % r["coupled"])
+        s += " (%s)" % ", ".join(n for n in notes if n)
+    elif o == "current":
+        s = "%s current (%s, %s)" % (r["name"], r.get("current"), r.get("ref"))
+    else:
+        s = "%s HELD (%s)" % (r["name"], r.get("reason", "?"))
+    for w in ("successor", "outside"):
+        if r.get(w):
+            s += " ⚠ " + r[w]
+    return s
+
+
+def sources_title_suffix() -> str:
+    """'; sources: craig, fdkaac' — only what MOVED, by name."""
+    moved = [r["name"] for _, r in sorted((_state.get("sources") or {}).items())
+             if r.get("outcome") == "moved"]
+    return "; sources: " + ", ".join(moved) if moved else ""
+
 def host_netbird_version() -> str:
     """`pkgs.netbird.version` from the workspace flake — the version nixpkgs chose for the
     HOST agent through the ADR-0019 overlay, read AFTER `nix flake update` (main() orders it
@@ -1838,17 +2278,19 @@ def recipes_title_suffix() -> str:
 
 
 def prefetch_pins(token: str, dry: bool = False) -> list:
-    """The ADR-0075 resolve half — four resolvers over one seat, each holding its own
+    """The ADR-0075 resolve half — five resolvers over one seat, each holding its own
     subject by name and none writing compose lines: the path-ruled PICKER (gitlab, both
     instances, one legal hop), the derived PAIRING (the netbird sidecar to the host agent's
-    version), the WALKER (every recipe that declares a tracked tag) and the image-line walk
-    (every `# tracked:` line in the CI, runner and Kestra homes — part 3). Returns the
-    paths this run rewrote, for the commit."""
+    version), the WALKER (every recipe that declares a tracked tag), the image-line walk
+    (every `# tracked:` line in the CI, runner and Kestra homes — part 3) and the SOURCE-pin
+    walk (every build that fetches upstream source at a declared ref — session 33). Returns
+    the paths this run rewrote, for the commit."""
     resolve_gitlab(token, dry=dry)
     paths = list((_state.get("gitlab") or {}).get("paths") or [])
     paths += resolve_netbird(dry=dry)
     paths += resolve_recipes(dry=dry)
     paths += resolve_images(dry=dry)
+    paths += resolve_sources(dry=dry)
     return paths
 
 
@@ -2968,14 +3410,14 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
-    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s%s"
+    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s. %s%s"
                 % (gitlab_summary(), recipes_summary(), images_summary(),
-                   sibling_summary(), rebase_note(_state)),
+                   sources_summary(), sibling_summary(), rebase_note(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
-         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s.%s %s%s"
+         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s. %s.%s %s%s"
          % (landed[:8], gitlab_summary(), recipes_summary(), images_summary(),
-            sibling_summary(),
+            sources_summary(), sibling_summary(),
             rebase_note(_state),
             st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
@@ -3865,7 +4307,6 @@ def _self_test():
     # prefetches (stubbed) and rewrites the three pin lines; an unreadable manifest holds
     # THAT recipe by name while its neighbours still resolve; an unreadable version holds;
     # a failed prefetch holds and leaves the file untouched; the opt-out is skipped.
-    import shutil
     # --- the walker (part 1 + part 2): pure pieces first ---------------------------------
     check("shape_re: one group per numeric run, matched in full",
           (bool(shape_re("v*.*.*").fullmatch("v1.3.37")),
@@ -4540,6 +4981,281 @@ def _self_test():
     check("recipes summary: an unresolved run says so",
           recipes_summary(), "recipes: not resolved this run")
 
+    # --- the SOURCE-pin walk (session 33) ------------------------------------------------
+    # Pure pieces first, then the walk end to end against a stubbed forge and stubbed
+    # prefetchers: a branch pin at its head stays current (and reports its successor), a
+    # moved branch rewrites rev + hash + the yarn-deps hash together, a tags pin rewrites
+    # version + hash, coupled files are refreshed FROM the fetched tree, a failed prefetch
+    # holds THAT pin with the file untouched while its neighbour still resolves, and dry
+    # writes nothing.
+    check("nix32_to_sri: the measured pair (craig's v2 yarn cache, 2026-09-04)",
+          nix32_to_sri("0lyghlzq6crmmdd5nvjg6yb49xl0ly9i3z2l8q69rpvsan6ry32p"),
+          "sha256-VwyfjVV635wMRlT8EZOngPZEljdPbltaqzUzgz+Fz1M=")
+    for bad, why in (("0lyghlzq6crmmdd5nvjg6yb49xl0ly9i3z2l8q69rpvsan6ry32u", "bad character"),
+                     ("0lygh", "want 32")):
+        try:
+            nix32_to_sri(bad)
+            check("nix32_to_sri refuses: %s" % why, "no raise", "raise")
+        except ValueError as e:
+            check("nix32_to_sri refuses: %s" % why, why in str(e), True)
+    check("unstable_version: nixpkgs' shape, and the date is replaced not stacked",
+          (unstable_version("4.5.2", "2026-04-20T09:37:30Z"),
+           unstable_version("4.5.2-unstable-2026-01-01", "2026-04-20T09:37:30Z"),
+           unstable_version("", "2026-04-20T09:37:30Z"),
+           unstable_version("b03e1f51e8844dda0b236656c3ca0b959da03256", "2026-08-03T18:50:21Z")),
+          ("4.5.2-unstable-2026-04-20", "4.5.2-unstable-2026-04-20",
+           "0-unstable-2026-04-20", "0-unstable-2026-08-03"))
+    SRC_BR = ('  trackedSource = "github:CraigChat/craig";\n  trackedRef = "branch:v2";\n'
+              '  successorRef = "branch:master";\n  revAttr = "craigRev";\n'
+              '  hashAttr = "craigHash";\n  yarnHashAttr = "craigYarnHash";\n'
+              '  submodules = "true";\n')
+    check("parse_source: a branch contract, every optional line read",
+          {k: v for k, v in parse_source(SRC_BR).items()
+           if k in ("owner", "repo", "ref", "successor", "rev_attr", "hash_attr",
+                    "yarn_attr", "submodules", "coupled")},
+          {"owner": "CraigChat", "repo": "craig", "ref": "branch:v2",
+           "successor": "branch:master", "rev_attr": "craigRev", "hash_attr": "craigHash",
+           "yarn_attr": "craigYarnHash", "submodules": True, "coupled": []})
+    check("parse_source: a tags contract with coupled files",
+          {k: v for k, v in parse_source(
+              '  trackedSource = "github:jackyzha0/quartz";\n  trackedRef = "tags:v4.*.*";\n'
+              '  versionAttr = "quartzVersion";\n  hashAttr = "quartzHash";\n'
+              '  coupledFiles = "package.json package-lock.json";\n').items()
+           if k in ("ref", "version_attr", "coupled", "submodules")},
+          {"ref": "tags:v4.*.*", "version_attr": "quartzVersion",
+           "coupled": ["package.json", "package-lock.json"], "submodules": False})
+    for bad, why in (
+            ('  trackedSource = "gitlab:x/y";\n  trackedRef = "branch:v";\n'
+             '  revAttr = "r";\n  hashAttr = "h";\n', "github:<owner>/<repo>"),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "branch:v";\n'
+             '  revAttr = "r";\n', "declares no hashAttr"),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "branch:v";\n'
+             '  hashAttr = "h";\n', "declare revAttr"),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "tags:v*.*.*";\n'
+             '  hashAttr = "h";\n', "declare versionAttr"),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "tags:v4";\n'
+             '  versionAttr = "v";\n  hashAttr = "h";\n', "not a shape"),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "sha:abc";\n'
+             '  hashAttr = "h";\n', "branch:<name> or tags:<shape>"),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "branch:v";\n'
+             '  revAttr = "r";\n  hashAttr = "h";\n  submodules = "yes";\n', 'want "true"'),
+            ('  trackedSource = "github:x/y";\n  trackedRef = "branch:a";\n'
+             '  trackedRef = "branch:b";\n  revAttr = "r";\n  hashAttr = "h";\n',
+             "2 matches")):
+        try:
+            parse_source(bad)
+            check("parse_source refuses: %s" % why, "no raise", "raise")
+        except ValueError as e:
+            check("parse_source refuses: %s" % why, why in str(e), True)
+    check("split_sources: one part per contract, a file with none is empty",
+          (len(split_sources("x\n" + SRC_BR + "y\n" + SRC_BR)), len(split_sources("{ }\n"))),
+          (2, 0))
+    check("read_attr/rewrite_attr: the pin-line law — exactly one literal line",
+          (read_attr('  a = 1;\n  craigRev = "old";\n', "craigRev"),
+           rewrite_attr('  craigRev = "old";\n', "craigRev", "new")),
+          ("old", '  craigRev = "new";\n'))
+    for txt, n in (("", 0), ('  r = "a";\n  r = "b";\n', 2)):
+        for fn, label in ((read_attr, "read_attr"), (lambda t, a: rewrite_attr(t, a, "z"),
+                                                     "rewrite_attr")):
+            try:
+                fn(txt, "r")
+                check("%s: %d lines refuses" % (label, n), "no raise", "raise")
+            except ValueError as e:
+                check("%s: %d lines refuses" % (label, n), "attr r: %d" % n in str(e), True)
+
+    sws = tempfile.mkdtemp(prefix="press-sources-")
+    os.makedirs(os.path.join(sws, "app", "two"))
+    os.makedirs(os.path.join(sws, "app", "quartzish"))
+    os.makedirs(os.path.join(sws, "modules"))
+    tree = tempfile.mkdtemp(prefix="press-tree-")
+    for rel, body in (("yarn.lock", "# a lock\n"), ("package.json", '{"v":"new"}\n'),
+                      ("package-lock.json", '{"lock":"new"}\n')):
+        with open(os.path.join(tree, rel), "w") as f:
+            f.write(body)
+    OLDREV = "b03e1f51e8844dda0b236656c3ca0b959da03256"
+    NEWREV = "1bad4848990914f2c6a132900191559a352c25c8"
+
+    def seed_sources():
+        # one file, TWO pins (craig's shape: a branch tree + a tags helper), the helper's
+        # hash sitting far below its own contract — attrs are found by NAME, never by cut
+        with open(os.path.join(sws, "app/two/image.nix"), "w") as f:
+            f.write("{ pkgs }:\nlet\n" + SRC_BR
+                    + '  craigRev = "%s";\n  craigHash = "sha256-old=";\n' % OLDREV
+                    + '  trackedSource = "github:nu774/fdkaac";\n'
+                      '  trackedRef = "tags:v*.*.*";\n'
+                      '  versionAttr = "fdkaacVersion";\n  hashAttr = "fdkaacHash";\n'
+                      '  fdkaacVersion = "1.0.6";\n  fdkaacHash = "sha256-fdk-old=";\n'
+                    + "  filler = 1;\n" * 40
+                    + '  craigYarnHash = "sha256-yarn-old=";\nin 1\n')
+        with open(os.path.join(sws, "app/quartzish/image.nix"), "w") as f:
+            f.write("{ pkgs }:\nlet\n"
+                    '  trackedSource = "github:jackyzha0/quartz";\n'
+                    '  trackedRef = "branch:v4";\n  successorRef = "branch:v5";\n'
+                    '  revAttr = "quartzRev";\n  hashAttr = "quartzHash";\n'
+                    '  versionAttr = "quartzVersion";\n'
+                    '  coupledFiles = "package.json package-lock.json";\n'
+                    '  quartzRev = "v4.5.2";\n  quartzHash = "sha256-q-old=";\n'
+                    '  quartzVersion = "4.5.2";\nin 1\n')
+        for rel in ("package.json", "package-lock.json"):
+            with open(os.path.join(sws, "app/quartzish", rel), "w") as f:
+                f.write("{}\n")
+        with open(os.path.join(sws, "modules/plain.nix"), "w") as f:
+            f.write("{ pkgs }: pkgs.hello  # no contract: never touched\n")
+
+    class _StubForge:
+        HEADS = {("CraigChat", "craig"): {"v2": (NEWREV, "2026-08-03T18:50:21-04:00"),
+                                          "master": ("729c9f51f2487fc96c658dc757aedcbb57168392",
+                                                     "2026-09-04T03:59:00Z")},
+                 ("jackyzha0", "quartz"): {"v4": ("d25a6eabf9" + "0" * 30,
+                                                  "2026-04-20T09:37:30Z"),
+                                           "v5": ("075afd3f71" + "0" * 30,
+                                                  "2026-08-12T12:27:29Z")}}
+        TAGS = {("nu774", "fdkaac"): ["v1.0.6", "v1.0.9", "v1.0.8", "v0.6.3", "v2.0.0-rc1"]}
+        # a TAG resolves to a sha too — the walk pins the prefetch to a commit, never to a
+        # name (the 2026-09-04 refusal: nix-prefetch-git echoes the resolved sha)
+        FDK_SHA = "1b311f7cda11ddabc11bb0e6230506796a6018c5"
+
+        def __init__(self, owner, repo):
+            self.owner, self.repo = owner, repo
+
+        def commit(self, ref):
+            if (self.owner, self.repo) == ("nu774", "fdkaac"):
+                if ref not in self.TAGS[(self.owner, self.repo)]:
+                    raise ValueError("no such ref %s" % ref)
+                return (self.FDK_SHA, "2026-08-03T12:37:42Z")
+            try:
+                return self.HEADS[(self.owner, self.repo)][ref]
+            except KeyError:
+                raise ValueError("no such ref %s" % ref) from None
+
+        def tags(self, max_pages=5):
+            return self.TAGS[(self.owner, self.repo)]
+
+        def ahead_by(self, base, head):
+            return 40 if base == OLDREV else None
+
+    saved_wd2, saved_sf2 = WORK_DIR, STATE_FILE
+    saved_state2 = dict(_state)
+    real_forge, real_pf, real_py = Forge, prefetch_source, prefetch_yarn
+    globals()["WORK_DIR"] = sws
+    globals()["STATE_FILE"] = os.path.join(sws, "state.json")
+    globals()["Forge"] = _StubForge
+    fetched = []
+    globals()["prefetch_source"] = lambda o, r, rev, sub: (fetched.append((r, rev))
+                                                           or ("sha256-new=", tree))
+    globals()["prefetch_yarn"] = lambda t: "sha256-yarn-new="
+    try:
+        seed_sources()
+        check("find_sources: only files carrying a contract",
+              find_sources(sws), ["app/quartzish/image.nix", "app/two/image.nix"])
+        wrote = resolve_sources(dry=True)
+        two = open(os.path.join(sws, "app/two/image.nix")).read()
+        check("dry: nothing is written and nothing is prefetched",
+              (wrote, OLDREV in two, "sha256-old=" in two), ([], True, True))
+        check("dry: every pin still reports its exit and its successor",
+              sorted((k.split("#")[-1], v["outcome"]) for k, v in _state["sources"].items()),
+              [("app/quartzish/image.nix", "dry"), ("craig", "dry"), ("fdkaac", "dry")])
+        _state.pop("sources", None)
+        wrote = resolve_sources()
+        two = open(os.path.join(sws, "app/two/image.nix")).read()
+        check("branch route: rev, hash AND the yarn-deps hash move together",
+              (read_attr(two, "craigRev"), read_attr(two, "craigHash"),
+               read_attr(two, "craigYarnHash")),
+              (NEWREV, "sha256-new=", "sha256-yarn-new="))
+        check("tags route: the highest full match writes version + hash, pre-release and "
+              "wrong-arity tags ignored",
+              (read_attr(two, "fdkaacVersion"), read_attr(two, "fdkaacHash")),
+              ("1.0.9", "sha256-new="))
+        check("every route hands the prefetch a SHA, never a name — a tag is resolved "
+              "first (the 2026-09-04 refusal)",
+              sorted(fetched),
+              [("craig", NEWREV), ("fdkaac", _StubForge.FDK_SHA),
+               ("quartz", "d25a6eabf9" + "0" * 30)])
+        q = open(os.path.join(sws, "app/quartzish/image.nix")).read()
+        check("branch route: a versionAttr takes nixpkgs' -unstable-<date> shape",
+              (read_attr(q, "quartzRev")[:10], read_attr(q, "quartzVersion")),
+              ("d25a6eabf9", "4.5.2-unstable-2026-04-20"))
+        check("coupled files are refreshed FROM the fetched tree, and are in the commit",
+              (open(os.path.join(sws, "app/quartzish/package.json")).read(),
+               sorted(p for p in wrote if p.startswith("app/quartzish/"))),
+              ('{"v":"new"}\n', ["app/quartzish/image.nix", "app/quartzish/package-lock.json",
+                                 "app/quartzish/package.json"]))
+        check("the successor is REPORTED, never taken",
+              (_state["sources"]["app/quartzish/image.nix"].get("successor", "").split(" —")[0],
+               read_attr(q, "quartzRev")[:10]),
+              ("successor branch:v5 exists (075afd3f, 2026-08-12)", "d25a6eabf9"))
+        check("craig's successor names v3's head and its distance",
+              "successor branch:master exists (729c9f51, 2026-09-04, 40 ahead)"
+              in _state["sources"]["app/two/image.nix#craig"].get("successor", ""), True)
+        _state.pop("sources", None)
+        resolve_sources()
+        check("a pin already at its ref is current, not moved",
+              sorted((k.split("#")[-1], v["outcome"]) for k, v in _state["sources"].items()),
+              [("app/quartzish/image.nix", "current"), ("craig", "current"),
+               ("fdkaac", "current")])
+        # the sad paths, each forced once: an unreadable ref, a failed prefetch, a
+        # contract whose attr is not in the file, a shape nothing matches
+        seed_sources()
+
+        def _boom(o, r, rev, sub):
+            raise ValueError("nix-prefetch-git %s/%s@%s rc=1: boom" % (o, r, rev[:12]))
+        globals()["prefetch_source"] = _boom
+        _state.pop("sources", None)
+        wrote = resolve_sources()
+        two = open(os.path.join(sws, "app/two/image.nix")).read()
+        check("a failed prefetch holds THAT pin, writes nothing, and the file is untouched",
+              (_state["sources"]["app/two/image.nix#craig"]["outcome"],
+               "boom" in _state["sources"]["app/two/image.nix#craig"]["reason"],
+               read_attr(two, "craigRev"), wrote),
+              ("held", True, OLDREV, []))
+        globals()["prefetch_source"] = lambda o, r, rev, sub: ("sha256-new=", tree)
+
+        class _DarkForge(_StubForge):
+            # ONE upstream unreadable, not the whole forge: the point of the hold-by-name
+            # rule is that a neighbour still resolves in the same walk.
+            def commit(self, ref):
+                if self.repo == "craig":
+                    raise ValueError("api.github.com → HTTP 403 rate limit exceeded")
+                return super().commit(ref)
+        globals()["Forge"] = _DarkForge
+        _state.pop("sources", None)
+        resolve_sources()
+        craig = _state["sources"]["app/two/image.nix#craig"]
+        check("an unreadable forge holds by name while its NEIGHBOUR still resolves",
+              (craig["outcome"], "403" in craig["reason"],
+               _state["sources"]["app/two/image.nix#fdkaac"]["outcome"]),
+              ("held", True, "moved"))
+        globals()["Forge"] = _StubForge
+        seed_sources()
+        with open(os.path.join(sws, "app/two/image.nix")) as f:
+            broken = f.read().replace('  craigHash = "sha256-old=";\n', "")
+        with open(os.path.join(sws, "app/two/image.nix"), "w") as f:
+            f.write(broken)
+        _state.pop("sources", None)
+        resolve_sources()
+        check("a contract naming an attr the file does not carry holds by name",
+              ("attr craigHash: 0" in
+               _state["sources"]["app/two/image.nix#craig"].get("reason", "")), True)
+        check("sources summary: every exit and its successor, in one clause",
+              sources_summary().split("; ")[1],
+              "craig HELD (attr craigHash: 0 literal lines (want exactly 1))")
+        check("sources title suffix names only what moved",
+              sources_title_suffix(), "; sources: quartz, fdkaac")
+    finally:
+        globals()["Forge"] = real_forge
+        globals()["prefetch_source"] = real_pf
+        globals()["prefetch_yarn"] = real_py
+        globals()["WORK_DIR"] = saved_wd2
+        globals()["STATE_FILE"] = saved_sf2
+        _state.clear()
+        _state.update(saved_state2)
+        shutil.rmtree(sws, ignore_errors=True)
+        shutil.rmtree(tree, ignore_errors=True)
+    check("source self-test leaves the run state exactly as it found it", _state,
+          saved_state2)
+    check("sources summary: an unresolved run says so", sources_summary(),
+          "sources: not resolved this run")
+
     # ADR-0080 rule 4's read side. The dangerous case is the middle one: a lane-1
     # container the eval-side bake never learned about is invisible to both sides
     # alone, and its cost is silent (live through 5.2→5.4, snapshotted mid-write).
@@ -5114,7 +5830,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), and the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and three sad paths — a failed prefetch, a dark forge whose neighbour still resolves, and a declared attr the file does not carry, held before anything is fetched)"
           % (ran["n"], ran["n"]))
 
 
@@ -5185,6 +5901,7 @@ def _press():
     print("[update-press] resolve: %s" % gitlab_summary())
     print("[update-press] resolve: %s" % recipes_summary())
     print("[update-press] resolve: %s" % images_summary())
+    print("[update-press] resolve: %s" % sources_summary())
     moved_lock = lock_moved()
     manamesh_moved = moved_lock or bool(pins)
 
@@ -5204,6 +5921,10 @@ def _press():
               "in a real press (dry resolves, never downloads)" % len(would))
         print("update-press (dry-run): %d image group(s) would be rewritten in place"
               % len([r for r in (_state.get("images") or {}).values()
+                     if r["outcome"] == "dry"]))
+        print("update-press (dry-run): %d source pin(s) would be prefetched + rewritten "
+              "(dry resolves the ref, never fetches the tree)"
+              % len([r for r in (_state.get("sources") or {}).values()
                      if r["outcome"] == "dry"]))
         print("update-press (dry-run): %d sibling repo(s) configured — resolved "
               "only in a real run" % len(SIBLINGS))
@@ -5230,12 +5951,13 @@ def _press():
                            " (unread: %s)" % ",".join(unread) if unread else ""))
             orchestrate(tip, expect_stage=False)
             return
-        write_state("2-resolve", "nothing to update — no-op press. %s. %s. %s. %s"
+        write_state("2-resolve", "nothing to update — no-op press. %s. %s. %s. %s. %s"
                     % (gitlab_summary(), recipes_summary(), images_summary(),
-                       sibling_summary()),
+                       sources_summary(), sibling_summary()),
                     verdict="green")
-        ntfy("update press: nothing to update (flake inputs current; %s; %s; %s). %s"
-             % (gitlab_summary(), recipes_summary(), images_summary(), sibling_summary()))
+        ntfy("update press: nothing to update (flake inputs current; %s; %s; %s; %s). %s"
+             % (gitlab_summary(), recipes_summary(), images_summary(), sources_summary(),
+                sibling_summary()))
         return
 
     gates = []
@@ -5256,7 +5978,10 @@ def _press():
             "gated as a derivation by the forge and lands under the ladder below. "
             + images_summary() + " — every marked image line in the CI, runner and "
             "Kestra homes re-resolved in place (part 3: the consumers pull by digest, "
-            "nothing is prefetched). The squash commit carries "
+            "nothing is prefetched). " + sources_summary() + " — every build that fetches "
+            "upstream SOURCE re-resolved at its declared ref, rev and hashes rewritten "
+            "together ([[craig-upstream-on-press]]); a moved source pin is a REBUILD the "
+            "forge gates before this MR can merge. The squash commit carries "
             "the stage-only marker: hosts STAGE this landing (`boot`, nothing "
             "activates) and the press's ladder (backups, then reboot waves "
             "nas→kopia→msa2) activates it. " + sibling_summary() + ".",

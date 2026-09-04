@@ -231,13 +231,17 @@ estate-graph:
 # The declared-pin lint ([[update-one-press]], ADR-0075): every image reference outside a
 # recipe is DECLARED — a marker on the line (`# tracked:` / `# lockstep:` / `# loaded:`,
 # the press's image-line walk reads the same lines, [[press-recipe-versions]] part 3) —
-# and a raw `tag@sha256:` anywhere else is an update surface NO machinery refreshes. The
-# waiver list is the residue record, EMPTY since 2026-09-04 and only ever shrinking (stale
-# waivers red). The kestra job's copy is held to its recipe by the `# lockstep:` marker
-# (the coupling missed once by hand: v1.3.29/v1.3.28, 2026-08-02). Three steps: the lint's
-# own self-test (every rule against a seeded root), the repo (green), and the fixture,
-# which must come back RED naming BOTH teeth — the seeded unwaived digest and the seeded
-# bare tag ([[declared-pin-bare-tags]]) — the needs-lint idiom, proven on every run.
+# and a raw `tag@sha256:` anywhere else is an update surface NO machinery refreshes. Since
+# session 33 the same rule covers SOURCE hashes under app/ and modules/: a build that
+# fetches somebody else's source either declares a `trackedSource` contract the press
+# resolves, or marks the line `# lockstep: <what it moves with>`
+# ([[craig-upstream-on-press]]). The waiver list is the residue record, EMPTY since
+# 2026-09-04 and only ever shrinking (stale waivers red). The kestra job's copy is held to
+# its recipe by the `# lockstep:` marker (the coupling missed once by hand: v1.3.29/
+# v1.3.28, 2026-08-02). Three steps: the lint's own self-test (every rule against a seeded
+# root), the repo (green), and the fixture, which must come back RED naming all THREE
+# teeth — the seeded unwaived digest, the seeded bare tag ([[declared-pin-bare-tags]]) and
+# the seeded undeclared source hash — the needs-lint idiom, proven on every run.
 declared-pin:
   extends: .gate-job
   stage: gate
@@ -253,7 +257,8 @@ declared-pin:
       echo "$out"
       echo "$out" | grep -q 'unwaived @sha256: reference' || { echo "ERROR: the seeded digest was not named"; exit 1; }
       echo "$out" | grep -q 'bare tag' || { echo "ERROR: the seeded bare tag was not named"; exit 1; }
-      echo "fixture correctly rejected, both teeth named"
+      echo "$out" | grep -q 'undeclared source hash' || { echo "ERROR: the seeded source hash was not named"; exit 1; }
+      echo "fixture correctly rejected, all three teeth named"
 
 # image-ident (ADR-0065 roadmap 1, ported from .github/workflows/image-ident.yml on
 # 2026-08-10) — say what a digest bump REALLY is, on the MR itself. The scars: netbird

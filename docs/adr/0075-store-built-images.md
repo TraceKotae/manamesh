@@ -358,6 +358,61 @@ a home for one. And the general lesson the press paid for: **a `# tracked:` line
 that its consumer can FETCH by digest — measure the consumer's pull path before declaring
 it, not only its run path.**
 
+## Amendment (2026-09-04): the fourth home — a SOURCE pin with a tracked ref
+
+**Session 33 of [[estate-nix-native]] ([[craig-upstream-on-press]]).** The three homes above
+cover a version that arrives as an *image*. Two of the estate's store-built images are
+compiled from somebody else's **source** at a pinned rev with fixed-output hashes beside it —
+craig's upstream tree and its fdkaac helper, quartz-builder's Quartz tree — and that class had
+no home at all: nothing resolved it, nothing reported it, and the declared-pin lint could not
+see it. It is now the fourth home, with the same shape as the others: a declaration in the
+file, a resolver in the press, a tooth in the lint.
+
+**A source pin declares its own ROUTE, because "the latest release" is not a universal
+signal.** Measured 2026-09-04 across the three pins, and the reason the contract carries a
+route rather than one global rule:
+
+| upstream | releases | tags | what "latest" actually is |
+|---|---|---|---|
+| `CraigChat/craig` | **0** (`releases/latest` → 404) | **0**, ever | a branch: images are tagged by branch name, `package.json` version is `0.0.0` on the live line, the ghcr image carries **no OCI labels**, and the `:latest` its own compose tells self-hosters to run has never been pushed |
+| `jackyzha0/quartz` | 4, newest **v4.0.8 from 2023-08-21** | to v5.0.0 | a branch: `npx quartz update` is a branch pull in both majors (the version rule recorded 2026-09-03) — the releases endpoint would answer with something three years stale |
+| `nu774/fdkaac` | **0** | to v1.0.9 | a tag: `master` is byte-identical to `v1.0.9` |
+
+So the contract is `trackedRef = "branch:<name>"` or `"tags:<shape>"`, the second reusing the
+walker's own `pick_version_tag` unchanged. A branch-routed pin whose file carries a version
+attribute takes nixpkgs' own shape for the case, `<base>-unstable-<commit date>`.
+
+**Three rules this class needs and the image classes did not:**
+
+1. **The prefetch is pinned to a SHA, never to a name.** Both routes resolve their ref
+   through the forge API first, so the tree cannot change between the read and the fetch,
+   and the echo assertion is exact. (The tags route learned this on its first real run: a
+   tag name handed to `nix-prefetch-git` comes back as the resolved sha, which an
+   equality check read as a mismatch and held a perfectly good pin.)
+2. **What moves with the rev moves in the SAME write.** A `yarnHashAttr` is recomputed from
+   the `yarn.lock` *inside the fetched tree* (craig's lock changed +107 −1 across a
+   3-commit hop), and `coupledFiles` are copied out of that tree (quartz vendors upstream's
+   `package.json` + `package-lock.json`, and its build fails when they differ from the
+   rev's). A rev written without them is a red gate by construction.
+3. **A `successorRef` is REPORTED every run and never taken.** This is the postgres-major
+   rule at a source pin: craig's `master` became v3 on 2026-08-30 (a different build system
+   and container contract — [[craig-v3-hop]]) and quartz's `v5` is a recorded hold with
+   named blockers. The receipt names the successor, its head and its distance; a press that
+   hopped either would be performing a service migration nobody asked for.
+
+**And the standing caution, because this class differs from every other one in the press:
+a source move is a REBUILD.** A bad digest still builds and can be held one line at a time;
+a bad rev reds the gate and stops the whole press. That is why both branch-routed pins track
+a line whose SHAPE the build is written for, why the successor is a report, and why the
+session that shipped this built each moved rev before the press ever saw it.
+
+**The lint's third tooth:** every `sha256-…` literal under `app/` and `modules/` that is not
+a `pullImage` recipe's own pin is either an attr some contract declares or carries
+`# lockstep: <what it moves with>` (craig's Node tarball and its two prisma engines ride
+`craigRev` by upstream's `install.config` / `yarn.lock`; the pm2 cache rides the estate's own
+lock). A new `fetchFromGitHub` with a typed rev now reds the gate on the day it is written,
+rather than being silently skipped by every press.
+
 ## Consequences
 
 - **ADR-0073's twelve rules survive with two edits**: rule 4's `container@*` enumeration

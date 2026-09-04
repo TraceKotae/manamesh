@@ -213,6 +213,30 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   HAND` block); the walker continues from wherever your hand put it. A moved recipe is gated
   as a derivation by the forge — a digest whose prefetch hash does not build cannot merge —
   and lands under the ladder like every other pin: backups first, then the reboot waves.
+- **Source pins move too, since 2026-09-04** ([[craig-upstream-on-press]], session 33 — the
+  fifth resolver, `resolve_sources`). Two images are compiled from somebody else's SOURCE at
+  a pinned rev: craig (its upstream tree, plus its fdkaac helper) and quartz-builder. Each
+  declares a contract in its own `let` attrset — `trackedSource = "github:<owner>/<repo>"`,
+  `trackedRef`, the names of the attrs the press rewrites (`revAttr`, `hashAttr`,
+  `versionAttr`, `yarnHashAttr`), optional `coupledFiles`, `successorRef` and `submodules` —
+  and the press resolves the ref, prefetches by SHA (`nix-prefetch-git`; a branch or tag is
+  resolved through the forge API first, so the fetch is pinned to a commit and the echoed rev
+  is asserted exactly), then rewrites the pin lines. **The route is declared per pin because
+  "latest" means three different things here**: craig publishes no release, no tag and no
+  version at all (branch), quartz's own upgrade path is a branch pull and its newest GitHub
+  *release* is from 2023 (branch), fdkaac publishes tags and no releases (tags, using the
+  walker's own shape picker). What rides along in the same write: `yarnHashAttr` recomputed
+  from the `yarn.lock` INSIDE the fetched tree, and `coupledFiles` copied out of it (quartz's
+  vendored `package.json`/`package-lock.json`, whose build refuses to differ from the rev's).
+  A `successorRef` is reported in every receipt and NEVER taken — craig's `master` (v3 since
+  2026-08-30, [[craig-v3-hop]]) and quartz's `v5` (the recorded hold) are migrations with
+  their own sessions. **Count the customers**:
+  `grep -rc 'trackedSource = ' app modules --include='*.nix' | grep -v ':0'`
+  (2026-09-04: `app/quartz-builder/image.nix:1`, `app/craig/image.nix:2`).
+  ⚠ **A source move is a REBUILD, not a pull** — its failure mode is a red gate that stops
+  the whole press, where a bad digest holds one line. Build a moved rev before the press sees
+  it (session 33 built all three), and keep a branch-routed pin on a line whose SHAPE the
+  build is written for.
 
 ## The press moves six repos ([[press-six-repo-resolve]], closed 2026-08-22)
 
@@ -637,12 +661,21 @@ What does **not** move is everything the code is built *on*.
       container ([[service-shape-migrate-exit]]) — wireguard-tools, iproute2 and nftables are
       nixpkgs' at the flake pin and move with `nix flake update`. *Check:* `ls app/exit/Dockerfile`
       → nothing.
-- [ ] **craig** — base `ubuntu:24.04` ×2, **tag moved 2026-08-19**. Plus ⊘ never-covered
-      build inputs: upstream Craig git SHA `b03e1f51` → HEAD **1bad4848** (2026-08-03), and
-      Node **18.18.2** / yarn 1.22.22 / pm2 5.4.3 (locked to upstream's `install.config`,
-      moving only when the SHA moves). The deepest per-service stack on the list — the
-      layer-by-layer policy is [`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §5.
-- [ ] **craig-export** — base `debian:bookworm-slim` (current). *Check:* confirm and tick.
+- [x] **craig** — **SETTLED 2026-09-04 by the source-pin walk** ([[craig-upstream-on-press]],
+      session 33): the ubuntu bases went with the store build, and the two build inputs that
+      nothing moved — the upstream tree and the fdkaac helper — now declare source contracts
+      the press resolves every run (`branch:v2` and `tags:v*.*.*`). Node 18.18.2 / yarn
+      1.22.22 / pm2 5.4.3 and the prisma engines stay LOCKSTEP with the rev by upstream's own
+      `install.config` / `yarn.lock`, and their hash lines say so, so the lint can tell
+      declared from forgotten. The v3 line is a migration with its own task
+      ([[craig-v3-hop]]) and the press REPORTS its drift every run — it is a named surface,
+      not a silent one. *Check:* `grep -c 'trackedSource = ' app/craig/image.nix` → 2, and the
+      receipt's `sources:` clause. Layer policy:
+      [`app/craig/update-mechanism.md`](app/craig/update-mechanism.md) §0.
+- [x] **craig-export** — **SETTLED 2026-09-01 by the store build**: there is no debian base
+      any more (`app/craig/exporter/image.nix` is bash/curl/jq/psql/tzdata from nixpkgs — the
+      toolbox rule), so its tools move on every press with the package set. *Check:*
+      `ls app/craig/exporter/Dockerfile` → nothing.
 - [x] **nextcloud** — **SETTLED 2026-09-01 by the lane-2 migration**
       ([[service-shape-migrate-nextcloud]]): the Dockerfile + CI lane are gone; the image is
       `app/nextcloud/image.nix` — vendor `nextcloud:<major>-fpm` base (pinned digest, tracked

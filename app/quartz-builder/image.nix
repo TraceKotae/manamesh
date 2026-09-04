@@ -24,10 +24,11 @@
 # THE VERSION RULE (Daniel, 2026-09-03; upstream verified the same day — the task's Log):
 #   * "latest" in Quartz's own practice is the head of the major's BRANCH: `npx quartz update` is
 #     a branch pull, tags are rare snapshots (v4.5.2 sits 46 commits behind the v4 head) and no
-#     README or doc names a stable version. So `trackedBranch` below is the declaration and the
-#     press moves `rev` + `hash` to that branch's head — the git-rev walker class of session 33
-#     ([[craig-upstream-on-press]]); until it lands, the rev is this one readable line. The
-#     cutover pinned the v4.5.2 tag's commit for byte-parity with the job it replaced.
+#     README or doc names a stable version. So `quartzSource` below is the declaration and the
+#     press moves `quartzRev` + `quartzHash` (+ the vendored pair) to that branch's head — the
+#     git-rev walker class, LIVE since session 33 ([[craig-upstream-on-press]]). The cutover
+#     pinned the v4.5.2 tag's commit for byte-parity with the job it replaced, and the first
+#     press after session 33 takes the 46 commits between it and the v4 head.
 #   * A MAJOR is a hold with a re-checked reason, never an autonomous hop: checks.quartz-builder-
 #     fixture must pass on the new major AND the six content repos must speak its config dialect.
 #     v5 is that hold today — its explorer and search fetch an absolute /static/contentIndex.json
@@ -62,12 +63,34 @@
 { pkgs }:
 
 let
-  # The walker contract, git-rev shape (session 33): the branch the press resolves, the rev
-  # and hash it rewrites. Refresh package.json + package-lock.json beside this file with the rev.
-  trackedBranch = "v4";
-  rev = "v4.5.2";
-  hash = "sha256-A6ePeNmcsbtKVnm7hVFOyjyc7gRYvXuG0XXQ6fvTLEw=";
-  version = "4.5.2";
+  # The source pin's contract, git-rev shape — live since session 33
+  # ([[craig-upstream-on-press]]): the press resolves `trackedRef`, prefetches the tree and
+  # rewrites `quartzRev` + `quartzHash` + `quartzVersion`, and refreshes the two vendored
+  # `coupledFiles` FROM that tree in the same write (the postPatch below fails the build when
+  # they differ from the rev's, so the trio moves together or not at all).
+  #
+  # `branch:v4` is the version rule above, in machine-readable form: upstream's own upgrade
+  # path is a branch pull, so the branch head IS "latest" and tags are rare snapshots — the
+  # pin has been 46 commits behind the head since 2026-04-20 while looking current.
+  # `quartzVersion` therefore takes nixpkgs' own shape for a branch-tracked package,
+  # `<base>-unstable-<commit date>`; it is a label, and nothing keys on it.
+  #
+  # `successorRef` is REPORTED in every receipt and never taken: v5 is the recorded hold —
+  # its explorer and search fetch an absolute /static/contentIndex.json (404 under subpath
+  # serving, the 2026-07-16 revert), its config is YAML with a plugin lockfile, and all six
+  # content repos are v4-shaped. The flip is a session, like a postgres major.
+  quartzSource = {
+    trackedSource = "github:jackyzha0/quartz";
+    trackedRef = "branch:v4";
+    successorRef = "branch:v5";
+    revAttr = "quartzRev";
+    hashAttr = "quartzHash";
+    versionAttr = "quartzVersion";
+    coupledFiles = "package.json package-lock.json";
+  };
+  quartzRev = "v4.5.2";
+  quartzHash = "sha256-A6ePeNmcsbtKVnm7hVFOyjyc7gRYvXuG0XXQ6fvTLEw=";
+  quartzVersion = "4.5.2";
 
   nodejs = pkgs.nodejs-slim_22;   # runtime: node only — no npm, no corepack, no python
   nodejsFull = pkgs.nodejs_22;    # build time: npm for the offline install
@@ -75,13 +98,15 @@ let
   src = pkgs.fetchFromGitHub {
     owner = "jackyzha0";
     repo = "quartz";
-    inherit rev hash;
+    rev = quartzRev;
+    hash = quartzHash;
   };
 
   quartz = pkgs.stdenv.mkDerivation {
     pname = "quartz";
-    inherit version src;
-    passthru = { inherit trackedBranch rev; };
+    inherit src;
+    version = quartzVersion;
+    passthru = { source = quartzSource; rev = quartzRev; };
 
     npmDeps = pkgs.importNpmLock { npmRoot = ./.; };   # the vendored pair — never the derivation
 
@@ -90,7 +115,7 @@ let
 
     postPatch = ''
       if ! cmp -s ${./package.json} package.json || ! cmp -s ${./package-lock.json} package-lock.json; then
-        echo "app/quartz-builder: the vendored package.json / package-lock.json differ from ${rev}'s — refresh them with the rev" >&2
+        echo "app/quartz-builder: the vendored package.json / package-lock.json differ from ${quartzRev}'s — refresh them with the rev (the press does it in the same write)" >&2
         exit 1
       fi
     '';

@@ -68,6 +68,12 @@ let
           [ pkgs.python3 pkgs.git pkgs.nix pkgs.coreutils pkgs.openssh
             # the path-ruled picker's prefetch ([[gitlab-update-path]] MR 4)
             pkgs.nix-prefetch-docker
+            # the SOURCE-pin walk's two prefetchers (session 33,
+            # [[craig-upstream-on-press]]): the tree's NAR hash, and — for a pin that
+            # declares `yarnHashAttr` — the yarn offline cache's, computed from the
+            # yarn.lock inside the tree the rev just produced.
+            pkgs.nix-prefetch-git
+            pkgs.prefetch-yarn-deps
             config.systemd.package ]}
     '';
 

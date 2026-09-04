@@ -7,36 +7,70 @@
 # deploy token. Replaces app/craig/Dockerfile (registry-built, retired with this
 # file; [[service-shape-migrate-craig]]).
 #
-# THE VERSION DOES NOT MOVE (the ADR-0075 sweep discipline): same upstream rev
-# b03e1f51, same Node 18.18.2 — the SAME official dist tarball the Dockerfile
-# fetched, upstream install.sh's exact artifact (nixpkgs dropped nodejs_18 at EOL,
-# so the binary is patchelf'd against nix's loader instead) — same yarn 1.22.22
-# (nixpkgs carries it exactly), same pm2 5.4.3 (./pm2/yarn.lock, our own lock: the
-# upstream lockfile does not cover the supervisor), same two flock patches under
-# the same grep guards. What CANNOT stay identical: the audio toolchain moves from
-# apt (ubuntu 24.04: ffmpeg 6.1) to nixpkgs (ffmpeg-headless 8.x) — named in the
+# THE MIGRATION was byte-faithful (the ADR-0075 sweep discipline): same upstream
+# rev, same Node 18.18.2 — the SAME official dist tarball the Dockerfile fetched,
+# upstream install.sh's exact artifact (nixpkgs dropped nodejs_18 at EOL, so the
+# binary is patchelf'd against nix's loader instead) — same yarn 1.22.22 (nixpkgs
+# carries it exactly), same pm2 5.4.3 (./pm2/yarn.lock, our own lock: the upstream
+# lockfile does not cover the supervisor), same two flock patches under the same
+# grep guards. What CANNOT stay identical: the audio toolchain moves from apt
+# (ubuntu 24.04: ffmpeg 6.1) to nixpkgs (ffmpeg-headless 8.x) — named in the
 # migration MR and covered by the real-recording e2e, plus fdkaac becomes a local
 # build of nu774's CLI over pkgs.fdk_aac (free at this pin: fraunhofer-fdk).
 #
+# SINCE SESSION 33 THE VERSION MOVES: the two source pins below (this tree, and the
+# fdkaac helper) each declare a tracked ref, and the press resolves them on every
+# run — rev + hash together, plus the yarn offline cache's hash for this one
+# ([[craig-upstream-on-press]]). Node, yarn, pm2 and the prisma engines stay LOCKSTEP
+# with the rev by upstream's own install.config / yarn.lock, and their lines say so.
+#
 # Upstream now publishes ghcr.io/craigchat/craig (first pushed 2026-06-07, AFTER
-# this estate's Dockerfile was written). Deliberately NOT taken: it tracks a newer
-# rev with upstream's docker-era config contract, and our NFS flock patches would
-# have to be applied to built artifacts. Recorded as an option for the next
-# deliberate SHA bump (update-mechanism.md §5).
+# this estate's Dockerfile was written). Deliberately NOT taken, and the reason grew
+# since: those images are built off `master`, which became **v3** on 2026-08-30 — a
+# different build system and a different container contract, with our NFS flock
+# patches having no target left in it. That hop is a migration with its own session
+# ([[craig-v3-hop]]); the press reports the drift at every run.
 { pkgs }:
 
 let
   lib = pkgs.lib;
 
-  # ---- pinned upstream — bumped deliberately, never implicitly (ADR-0010 spirit).
-  # HEAD at first onboarding 2026-05-18; re-verified 2026-06-11 (zero drift).
+  # ---- the source pin's contract (the press's git-rev shape, session 33 —
+  # [[craig-upstream-on-press]]). The press resolves `trackedRef`, prefetches the tree and
+  # rewrites the three lines below it — the rev, the tree's hash, and the yarn offline
+  # cache's hash, which is computed from the yarn.lock INSIDE that tree (they are one move:
+  # craig's lock changed +107 −1 across its 3-commit v2 hop).
+  #
+  # `branch:v2` is not a fallback — it is the only kind of target this upstream has.
+  # Measured 2026-09-04: CraigChat/craig publishes **no version at all** — 0 releases
+  # (`releases/latest` → 404), 0 tags ever, `package.json` version absent here and `0.0.0`
+  # on master, no OCI labels on `ghcr.io/craigchat/craig` (its identity is a build-arg
+  # `CRAIG_VERSION=<sha>`), images tagged by BRANCH NAME, and the `:latest` its own
+  # docker-compose.yml tells self-hosters to run has never been pushed (404).
+  #
+  # `successorRef` is REPORTED in every receipt and never taken: `master` became **v3** on
+  # 2026-08-30 (`feat!: v3` #328 — 650 files, yarn → pnpm+turbo, `cook.sh` and
+  # `apps/download` GONE, which are both flock-patch targets below), so the hop is a service
+  # migration with its own session ([[craig-v3-hop]]), not an update. Upstream froze the v2
+  # branch when it merged v3; this pin therefore reaches its head and stays there.
+  craigSource = {
+    trackedSource = "github:CraigChat/craig";
+    trackedRef = "branch:v2";
+    successorRef = "branch:master";
+    revAttr = "craigRev";
+    hashAttr = "craigHash";
+    yarnHashAttr = "craigYarnHash";
+    submodules = "true";
+  };
   craigRev = "b03e1f51e8844dda0b236656c3ca0b959da03256";
+  craigHash = "sha256-0ZL2vrQ/1TyuLBJilyidTouz3eAkEiPovLoYnU42lBU=";
+  craigYarnHash = "sha256-sTTbMilTfrmEpXEkbVN0nV3kCBJ0BZWenFmG/3DyMJA=";
   craigSrc = pkgs.fetchFromGitHub {
     owner = "CraigChat";
     repo = "craig";
     rev = craigRev;
-    fetchSubmodules = true; # locale/ — the bot's i18n tree, read at runtime
-    hash = "sha256-0ZL2vrQ/1TyuLBJilyidTouz3eAkEiPovLoYnU42lBU=";
+    fetchSubmodules = true; # locale/ — the bot's i18n tree, read at runtime; `submodules`
+    hash = craigHash;       # above keeps the press's prefetch on the same flag
   };
 
   # ---- Node 18.18.2: upstream's toolchain pin, moved only when the SHA moves
@@ -48,7 +82,7 @@ let
     version = "18.18.2";
     src = pkgs.fetchurl {
       url = "https://nodejs.org/dist/v18.18.2/node-v18.18.2-linux-x64.tar.xz";
-      hash = "sha256-dauiWudpmTCfxsWY7+Vs5T+/wiE4GkSoQIZCdiZKuKw=";
+      hash = "sha256-dauiWudpmTCfxsWY7+Vs5T+/wiE4GkSoQIZCdiZKuKw="; # lockstep: craigRev (install.config.example NODE_VERSION)
     };
     nativeBuildInputs = [ pkgs.autoPatchelfHook ];
     buildInputs = [ pkgs.stdenv.cc.cc.lib ]; # libstdc++
@@ -84,7 +118,7 @@ let
     version = "5.12.0-21";
     src = pkgs.fetchurl {
       url = "https://binaries.prisma.sh/all_commits/${prismaEnginesCommit}/debian-openssl-3.0.x/libquery_engine.so.node.gz";
-      hash = "sha256-x+guqB3A1nWzc9Deao7SG99sFlJTT1k94FcRlIgWGYU=";
+      hash = "sha256-x+guqB3A1nWzc9Deao7SG99sFlJTT1k94FcRlIgWGYU="; # lockstep: craigRev (yarn.lock @prisma/engines-version)
     };
     dontUnpack = true;
     nativeBuildInputs = [ pkgs.autoPatchelfHook ];
@@ -102,7 +136,7 @@ let
     version = "5.12.0-21";
     src = pkgs.fetchurl {
       url = "https://binaries.prisma.sh/all_commits/${prismaEnginesCommit}/debian-openssl-3.0.x/schema-engine.gz";
-      hash = "sha256-gLoV0393fhJY39FoF2bycKSC/76SUTB9pLM/zHXx548=";
+      hash = "sha256-gLoV0393fhJY39FoF2bycKSC/76SUTB9pLM/zHXx548="; # lockstep: craigRev (yarn.lock @prisma/engines-version)
     };
     dontUnpack = true;
     nativeBuildInputs = [ pkgs.autoPatchelfHook ];
@@ -125,7 +159,7 @@ let
     src = ./pm2;
     yarnOfflineCache = pkgs.fetchYarnDeps {
       yarnLock = ./pm2/yarn.lock;
-      hash = "sha256-89D4BvQSMy4iaEkKqBbsUlxBatIkc4YcuEDmjh9asCs=";
+      hash = "sha256-89D4BvQSMy4iaEkKqBbsUlxBatIkc4YcuEDmjh9asCs="; # lockstep: ./pm2/yarn.lock (the estate's own lock, not upstream's)
     };
     nativeBuildInputs = [ pkgs.yarnConfigHook pkgs.fixup-yarn-lock node yarn ];
     installPhase = ''
@@ -142,14 +176,25 @@ let
   # ---- fdkaac: nu774's CLI over pkgs.fdk_aac — cook.sh's AAC encoder. Not in
   # nixpkgs at this pin (only the library is); ~the smallest derivation that
   # keeps the download page's AAC option working.
-  fdkaac = pkgs.stdenv.mkDerivation rec {
+  # Its own source pin, and the other route: nu774 publishes TAGS and no releases at all
+  # (measured 2026-09-04 — `master` is byte-identical to `v1.0.9`, 0 ahead), so the press
+  # picks the highest tag matching the shape IN FULL, exactly as a version-tag recipe does.
+  fdkaacSource = {
+    trackedSource = "github:nu774/fdkaac";
+    trackedRef = "tags:v*.*.*";
+    versionAttr = "fdkaacVersion";
+    hashAttr = "fdkaacHash";
+  };
+  fdkaacVersion = "1.0.6";
+  fdkaacHash = "sha256-nVVeYk7t4+n/BsOKs744stsvgJd+zNnbASk3bAgFTpk=";
+  fdkaac = pkgs.stdenv.mkDerivation {
     pname = "fdkaac";
-    version = "1.0.6";
+    version = fdkaacVersion;
     src = pkgs.fetchFromGitHub {
       owner = "nu774";
       repo = "fdkaac";
-      rev = "v${version}";
-      hash = "sha256-nVVeYk7t4+n/BsOKs744stsvgJd+zNnbASk3bAgFTpk=";
+      rev = "v${fdkaacVersion}";
+      hash = fdkaacHash;
     };
     nativeBuildInputs = [ pkgs.autoreconfHook pkgs.pkg-config ];
     buildInputs = [ pkgs.fdk_aac ];
@@ -165,7 +210,7 @@ let
 
     yarnOfflineCache = pkgs.fetchYarnDeps {
       yarnLock = "${craigSrc}/yarn.lock";
-      hash = "sha256-sTTbMilTfrmEpXEkbVN0nV3kCBJ0BZWenFmG/3DyMJA=";
+      hash = craigYarnHash; # declared as `yarnHashAttr` above — moves with the rev
     };
 
     nativeBuildInputs = [
@@ -309,6 +354,10 @@ pkgs.dockerTools.streamLayeredImage {
   name = "craig";
   # tag: omitted on purpose — content-derived (ADR-0075). Renders CRAIG_IMAGE for compose.
 
+  # The two contracts above are read by the press (and the declared-pin lint) out of this
+  # file's text, never by nix — passthru carries them so a rename cannot orphan one silently.
+  passthru = { sources = [ craigSource fdkaacSource ]; };
+
   contents = [
     node # node + npm (the pm2 dashboard entry is `npm start`)
     yarn # entrypoint: `yarn run sync` (slash-command registration)
@@ -326,7 +375,7 @@ pkgs.dockerTools.streamLayeredImage {
     pkgs.ffmpeg-headless
     pkgs.flac
     pkgs.vorbis-tools # oggenc
-    pkgs.opusTools # opusenc
+    pkgs.opus-tools # opusenc
     fdkaac
     pkgs.lame
     pkgs.zip

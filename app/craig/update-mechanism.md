@@ -24,20 +24,20 @@ detection. Per layer:
 
 | Layer | Pinned where | How it updates |
 |---|---|---|
-| **Upstream Craig** (`b03e1f51`) | `image.nix` `craigRev` + src hash | **Deliberate, reviewed MR** — unchanged from §5. The flock-patch grep guards carried over: an idiom drift under a new SHA **fails the build**, now pre-merge. At the next bump, also weigh `ghcr.io/craigchat/craig` — upstream publishes an official image since 2026-06-07 (postdates our Dockerfile); taking it would make craig a `pullImage` recipe ([[press-recipe-versions]] class), at the cost of applying the flock patches to built artifacts. |
+| **Upstream Craig** (`craigRev`) | `image.nix`'s `craigSource` contract + `craigRev` / `craigHash` / `craigYarnHash` | **Moves on every press since 2026-09-04** ([[craig-upstream-on-press]], §10): the source-pin walk resolves `trackedRef = "branch:v2"`, prefetches by sha and rewrites the rev, the tree hash and the yarn offline cache's hash together. The flock-patch grep guards still carry: an idiom drift under a new rev **fails the build**, pre-merge. `successorRef = "branch:master"` is REPORTED in every receipt and never taken — master is **v3** since 2026-08-30 and that hop is a migration with its own session ([[craig-v3-hop]]). |
+| **fdkaac CLI** (`fdkaacVersion`) | `image.nix`'s `fdkaacSource` contract | **Moves on every press since 2026-09-04**: `trackedRef = "tags:v*.*.*"` — nu774 publishes tags and no releases, so the walker's shape picker takes the highest full match (1.0.6 → **1.0.9** at the session that shipped this). |
 | **Node 18.18.2 / yarn 1.22.22 / pm2 5.4.3** | `image.nix` (official dist tarball; nixpkgs' yarn — equal at this pin; `pm2/yarn.lock`) | **Lockstep with the SHA** (upstream's toolchain pins), unchanged from §5. nixpkgs dropped `nodejs_18` at EOL, so the SAME official binary the Dockerfile fetched is patchelf'd instead. |
 | **prisma engines** (`5.12.0-21.473ed312…`) | `image.nix` `prismaEnginesCommit` | **Lockstep with the SHA**: must equal `@prisma/engines-version` in upstream's `yarn.lock` at the pinned rev — read it there at every bump. |
 | **Audio toolchain** (ffmpeg-headless, flac, vorbis-tools, opus-tools, lame, zip/unzip, curl) + shell/coreutils | nixpkgs at flake.lock | **Moves on every press** with the package set. The apt/ubuntu security-refresh stream this doc once celebrated is replaced by nixpkgs' — ffmpeg went 6.1 → 8.x at the migration (named, and proven by a real cook e2e). |
-| **fdkaac CLI 1.0.6** (nu774, over `pkgs.fdk_aac`) | `image.nix` drv | Manual pin (tiny, stable); the underlying lib moves with nixpkgs. |
 | **Base images** (`ubuntu:24.04` ×2, `debian:bookworm-slim`) | — | **RETIRED** — there is no base image; the closure is nixpkgs'. |
 | **`craig` / `craig-export` digests + pin-bot** | — | **RETIRED** — the drv output IS the artifact; rollback rides generations. |
 | **postgres / redis / nginx / sidecar** | shared recipes under `modules/` | Unchanged (ADR-0075 vendor-image sweep; the version-bump mechanism attaches there). |
 | **Exporter tools** (bash/curl/unzip/jq/psql/tzdata) | nixpkgs via `exporter/image.nix` | **Move on every press** — the toolbox rule: the container runs one estate script over stock tools. |
 
-What this shape deliberately does **not** buy: the upstream SHA still moves only
-by hand (exactly as before — §5's "deliberate, reviewed event"), and the
-post-deploy **bot-ONLINE-in-Discord** check remains manual (the bot has no HTTP
-surface; §6's caveat stands). What it does buy beyond the registry era: the
+What this shape deliberately does **not** buy: the post-deploy
+**bot-ONLINE-in-Discord** check remains manual (the bot has no HTTP surface; §6's caveat
+stands). The upstream SHA moving only by hand — the gap this table used to record — closed
+on 2026-09-04 (§10). What it does buy beyond the registry era: the
 whole build gates pre-merge, the toolchain autoupdates with the estate, and the
 two registry-built images — the estate's last — are gone, unblocking
 [[registry-machinery-retire]].
@@ -216,12 +216,9 @@ see Discord-side health. That argues for *building the smoke test*, not for
    postgres — ran at the migration ([[service-shape-migrate-craig]] Log). Still
    open: no PERMANENT boot-smoke gate (the forge runner cannot carry VM tests —
    3 GiB cap), so a boot-only regression still lands before it reds.
-2. **Upstream-Craig SHA drift nudge** — visibility-only check that upstream
-   `CraigChat/craig` moved past our built SHA. Was sketched as a Renovate
-   custom-regex manager; post-retire (2026-08-18) it belongs to the one-press
-   job's optional version-discovery question (docs/tasks/update-one-press.md).
-   Since 2026-09-01 upstream's `ghcr.io/craigchat/craig` tags are a second
-   discovery surface (§0's SHA row).
+2. ~~**Upstream-Craig SHA drift nudge**~~ — **DONE 2026-09-04** (§10). It landed as
+   more than a nudge: the press *moves* the rev on its tracked branch and reports the
+   v3 line's drift in the same receipt clause.
 3. ~~**postgres-major migration runbook**~~ — **DONE 2026-06-19** (§8): the
    15→18 migration is recorded as the reusable runbook (pause deploy + kopia
    timers, hot dump, out-of-band restore into a fresh pgN volume, verify).
@@ -316,3 +313,48 @@ single-image pin PR; a change touching both opens two.
 > **Note:** the exporter image's pending #298 debian-base rebuild was **not** landed here (debian
 > digest unchanged → no trigger). With the glob fixed it's now a trivial one-touch follow-up
 > (edit any `app/craig/exporter/` file → `craig-export:build`+`pin` fire on their own).
+
+## 10. What "the latest version of craig" actually is (surveyed 2026-09-04)
+
+Session 33 of [[estate-nix-native]] set out to make the upstream pin move with the press and
+found the premise it had been carrying was gone. Recorded here because every future bump
+starts by asking this question again, and the answer is not the one anybody expects.
+
+**Upstream publishes no version. Not a stale one — none.** Measured against GitHub and ghcr
+on 2026-09-04:
+
+| signal | what is actually there |
+|---|---|
+| GitHub releases | **0** — `/releases/latest` → 404, none ever published |
+| GitHub tags | **0**, on any line |
+| `package.json` `version` | absent on the v2 line; `0.0.0` on `master` and `next` |
+| image identity | `ghcr.io/craigchat/craig:master`'s config carries **no OCI labels at all**; the only version is the build-arg `CRAIG_VERSION=<github.sha>` |
+| published tags | branch names — `master`, `next`, `next-dockerfiles`, one dependabot branch. `.github/workflows/docker.yml` tags `sanitizeTag(refName)`, reserving `latest` for a manual dispatch and a version tag for a release; **neither has ever fired** (`:latest` → 404) |
+| what upstream tells self-hosters | `docker-compose.yml`: `image: ghcr.io/craigchat/craig:${CRAIG_IMAGE_TAG:-latest}` — a tag that does not exist in their own registry |
+
+So craig's "version" is a commit, and the only question is which line it sits on. The estate
+tracks **`v2`** — the branch our build is written for, frozen by upstream at `1bad4848`
+(2026-08-03) when v3 took `master`. The v2 branch has no docker workflow at all; the ghcr
+images are a v3-line artefact.
+
+**What changed on master, and why it is a migration rather than a bump.** `feat!: v3` (#328)
+merged 2026-08-30: **650 files, +63262 −41306**. yarn → pnpm + turbo + tsdown; new apps
+(`ferret`, `kitchen`, `botctl`, `ennuizel-streamer`); node 24; changed docker mount paths;
+`patches/`; a rewritten `Dockerfile`. **Both** of our grep-guarded flock patches lose their
+target — `cook.sh` and `apps/download/` are gone — so the guards would fail the build, which
+is exactly what they are for. Master's own README is titled `# craig-next` and calls itself
+*"an intermediary repository… eventually this will be moved to the main repo once all apps
+are migrated"*, and the line has been hot-fixed daily since the merge.
+
+**The trigger to revisit is upstream naming a version** — a published release, a tag, or a
+real `:latest` on ghcr. Until then the press reports `master`'s head and its distance in
+every receipt, and the hop is [[craig-v3-hop]].
+
+**The 3-commit v2 hop this session took, as a worked example of the class:**
+`b03e1f51` → `1bad4848` touched `apps/bot/package.json`, `recording.ts` (+39 −4),
+`refreshPatrons.ts` and `yarn.lock` (+107 −1). `@prisma/engines-version`
+(`5.12.0-21.473ed312…`) and `install.config.example`'s `NODE_VERSION=18.18.2` are
+byte-identical at both revs, so the two lockstep layers did not move; the yarn.lock change is
+why `craigYarnHash` must be recomputed **from the fetched tree** in the same write. The rev
+was built before the press ever saw it — a source move is a rebuild, and its failure mode is
+a red gate rather than a held line.
