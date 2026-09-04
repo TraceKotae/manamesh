@@ -160,7 +160,8 @@ def build_vault_context(
     search terms.
 
     The FTS5 search is scoped to the profile's vault_id; filename probes
-    walk the profile's worker_vault_path, not a global one. The folder
+    walk the profile's agent_cwd (the vault inside the clone — the same root
+    the FTS index stores paths relative to), not a global one. The folder
     probe list is currently hardcoded to the daily-vault layout — phase 3
     introduces a per-profile probe list (or taxonomy-aware lookup for
     `dnd` profiles).
@@ -171,7 +172,7 @@ def build_vault_context(
     seen_paths: set[str] = set()
     context: list[dict] = []
     total_chars = 0
-    vault_path = str(profile.worker_vault_path)
+    vault_path = str(profile.agent_cwd)
 
     # 1. Search by keywords via FTS5 (scoped to this profile's vault_id)
     keywords = search_terms.get("keywords", [])

@@ -15,23 +15,36 @@
 # .gitlab-ci.yml SLUG/SITE own which Quartz host the page lands on — this schema
 # has no `site` field). With QUARTZ_BASE_URL=https://vault.manamesh.org the bot's
 # reply footers link the live page.
+#
+# content_subdir is the vault INSIDE the repo: the agent's cwd, where attachments
+# are staged, what the FTS index covers, what reply links are relative to. Every
+# vault repo keeps the publish stub, the Quartz theme and the pipeline queues at
+# the root and the notes under vault/ — the tree the publish job builds — so the
+# chat profiles set `vault`. An agent standing at the clone root wrote a second
+# tree beside it for three months (root hobbies/, attachments/, _plans/;
+# measured 2026-09-04). The headless recording lanes leave it unset: their
+# handlers spell vault/ themselves and read the transcript through a mount at
+# the root. Required whenever quartz_render is true (schema-enforced).
 
 - id: daily
   display_name: Daily
   git_url: "https://gitlab.manamesh.org/campaigns/obsidianbuddy.git"
   worker_vault_path: /data/vaults/daily/work
+  content_subdir: vault         # the agent stands in <work>/vault — what the publish job builds
   index_path: /data/vaults/daily/index
   system_prompt_file: daily.md
   taxonomy: freeform
   read_only_mounts:
     # The manamesh estate config (the SAME secret-free view as #obsidianai-infra,
-    # ADR-0034) mounted READ-ONLY at _infra/ so the daily assistant can
-    # proactively cross-reference how the homelab is configured (daily.md). It is
-    # the deployed-SHA mirror (single-branch main, ≤5 min behind); the dedicated
-    # read token (git_token_env) + sparse_exclude keep it read-only + secret-free,
-    # and the worker adds _infra to the daily clone's .git/info/exclude so it is
-    # NEVER committed, pushed, or Quartz-published (daily stays writable +
-    # published for the user's OWN notes — the mount is reference only).
+    # ADR-0034) mounted READ-ONLY at _infra/ (inside the agent's cwd, i.e.
+    # <work>/vault/_infra) so the daily assistant can proactively cross-reference
+    # how the homelab is configured (daily.md). It is the deployed-SHA mirror
+    # (single-branch main, ≤5 min behind); the dedicated read token
+    # (git_token_env) + sparse_exclude keep it read-only + secret-free, and the
+    # worker adds /vault/_infra to the daily clone's .git/info/exclude so it is
+    # NEVER committed, pushed, or Quartz-published (the publish job builds a
+    # fresh CI clone, which has no symlink; daily stays writable + published for
+    # the user's OWN notes — the mount is reference only).
     - git_url: "https://gitlab.manamesh.org/manamesh/manamesh.git"
       local_path: /data/vaults/daily/ro/manamesh-config
       mount_into: _infra
@@ -45,13 +58,15 @@
   display_name: DM Avernus
   git_url: "https://gitlab.manamesh.org/campaigns/avernus-dm-vault.git"
   worker_vault_path: /data/vaults/dnd/work
+  content_subdir: vault         # content/, plans/, scenes/, brainstorms/ live under vault/
   index_path: /data/vaults/dnd/index
   system_prompt_file: dm_avernus.md
   taxonomy: dnd
   read_only_mounts:
     # The player-facing book, cloned READ-ONLY outside the writable clone and
-    # symlinked to <avernus-dm-vault clone>/_player so the DM assistant reads
-    # player canon without ever writing it (dm_avernus.md expects _player/).
+    # symlinked to <avernus-dm-vault clone>/vault/_player so the DM assistant
+    # reads player canon without ever writing it (dm_avernus.md expects _player/
+    # beside content/).
     - git_url: "https://gitlab.manamesh.org/campaigns/descent-into-avernus.git"
       local_path: /data/vaults/dnd/ro/descent-into-avernus
       mount_into: _player
@@ -68,15 +83,17 @@
   display_name: Manamesh Vault
   git_url: "https://gitlab.manamesh.org/campaigns/manamesh-vault.git"
   worker_vault_path: /data/vaults/infra/work
+  content_subdir: vault         # infra.md: the working directory IS the vault
   index_path: /data/vaults/infra/index
   system_prompt_file: infra.md
   taxonomy: freeform
   read_only_mounts:
     # The live manamesh config mounted READ-ONLY at _config/ (the SAME secret-free
-    # view as the daily _infra mount): the dedicated READ token (git_token_env) +
-    # sparse_exclude keep it read-only + secret-free, and the worker adds _config
-    # to this clone's .git/info/exclude so it is never committed/pushed/published.
-    # It sits OUTSIDE vault/ too, so the Quartz publish (builds vault/) never sees it.
+    # view as the daily _infra mount), inside the agent's cwd (<work>/vault/_config):
+    # the dedicated READ token (git_token_env) + sparse_exclude keep it read-only +
+    # secret-free, and the worker adds /vault/_config to this clone's
+    # .git/info/exclude so it is never committed/pushed/published (the publish
+    # job's fresh CI clone has no symlink to see).
     - git_url: "https://gitlab.manamesh.org/manamesh/manamesh.git"
       local_path: /data/vaults/infra/ro/manamesh-config
       mount_into: _config

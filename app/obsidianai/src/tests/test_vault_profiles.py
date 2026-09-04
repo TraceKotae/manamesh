@@ -5,7 +5,9 @@ the YAML loader's duplicate-id / duplicate-room / duplicate-slug rejection,
 the mandatory-YAML contract (manamesh dropped the legacy env shim), and
 the room/id lookups the bot routes on.
 """
+import os
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -56,10 +58,10 @@ class TestVaultProfileValidation:
 
     def test_rejects_bad_quartz_slug(self):
         with pytest.raises(ValueError):
-            _profile(quartz_render=True, quartz_slug="bad_slug")
+            _profile(quartz_render=True, content_subdir="vault", quartz_slug="bad_slug")
 
     def test_accepts_good_slug(self):
-        p = _profile(quartz_render=True, quartz_slug="buddy")
+        p = _profile(quartz_render=True, content_subdir="vault", quartz_slug="buddy")
         assert p.quartz_slug == "buddy"
 
     def test_read_only_mount_round_trips(self):
@@ -90,6 +92,7 @@ class TestLoadFromYaml:
               index_path: /data/vaults/daily/index
               system_prompt_file: daily.md
               quartz_render: true
+              content_subdir: vault
               quartz_slug: buddy
             - id: dm_avernus
               display_name: DM Avernus
@@ -100,6 +103,7 @@ class TestLoadFromYaml:
               system_prompt_file: dm_avernus.md
               taxonomy: dnd
               quartz_render: true
+              content_subdir: vault
               quartz_slug: avernus-dm
         """)
         profiles = load_profiles(f)
@@ -156,6 +160,7 @@ class TestLoadFromYaml:
               index_path: /i/a
               system_prompt_file: daily.md
               quartz_render: true
+              content_subdir: vault
               quartz_slug: buddy
             - id: two
               display_name: B
@@ -165,6 +170,7 @@ class TestLoadFromYaml:
               index_path: /i/b
               system_prompt_file: daily.md
               quartz_render: true
+              content_subdir: vault
               quartz_slug: buddy
         """)
         with pytest.raises(ValueError, match="duplicate quartz_slug"):
@@ -273,6 +279,7 @@ class TestReadOnlyMountConfigFields:
               index_path: /data/vaults/daily/index
               system_prompt_file: daily.md
               quartz_render: true
+              content_subdir: vault
               quartz_slug: buddy
               read_only_mounts:
                 - git_url: "https://gitlab.manamesh.org/manamesh/manamesh.git"
@@ -290,3 +297,78 @@ class TestReadOnlyMountConfigFields:
         assert m.latest_branch is False
         # the vault is writable + published; the mount carries the read-only view.
         assert profiles[0].quartz_render is True
+
+
+class TestContentSubdir:
+    """The vault INSIDE the repo (2026-09-04): the agent's cwd, what reply links
+    are relative to, where the mounts land — and a rendered profile must name it,
+    because the publish job builds vault/ and an agent at the clone root wrote a
+    second tree beside it."""
+
+    def test_rendered_profile_requires_content_subdir(self):
+        with pytest.raises(ValueError, match="content_subdir"):
+            _profile(quartz_render=True, quartz_slug="buddy")
+
+    def test_unrendered_profile_defaults_to_clone_root(self):
+        p = _profile()
+        assert p.content_subdir == ""
+        assert p.agent_cwd == p.worker_vault_path
+        assert p.content_rel("vault/a.md") == "vault/a.md"   # nothing to strip
+
+    def test_agent_cwd_and_content_rel(self):
+        p = _profile(quartz_render=True, quartz_slug="buddy", content_subdir="/vault/")
+        assert p.content_subdir == "vault"                      # slashes trimmed
+        assert str(p.agent_cwd) == "/data/vaults/daily/work/vault"
+        assert p.content_rel("vault/journal/2026-09-04.md") == "journal/2026-09-04.md"
+        assert p.content_rel("quartz.config.ts") is None        # outside the vault
+        assert p.content_rel("vaultx/a.md") is None             # prefix, not a dir
+
+    def test_rejects_dotdot(self):
+        with pytest.raises(ValueError):
+            _profile(content_subdir="../elsewhere")
+
+    def test_mount_link_lands_in_agent_cwd(self):
+        p = _profile(
+            quartz_render=True, quartz_slug="buddy", content_subdir="vault",
+            read_only_mounts=[{
+                "git_url": "https://gitlab.manamesh.org/manamesh/manamesh.git",
+                "local_path": "/data/vaults/daily/ro/manamesh-config",
+                "mount_into": "_infra",
+            }],
+        )
+        link, exclude = p.mount_link(p.read_only_mounts[0])
+        assert str(link) == "/data/vaults/daily/work/vault/_infra"
+        assert exclude == "vault/_infra"                        # clone-relative, for .git/info/exclude
+
+    def test_mount_link_at_clone_root_without_subdir(self):
+        p = _profile(read_only_mounts=[{
+            "git_url": "https://gitlab.manamesh.org/campaigns/x-recordings.git",
+            "local_path": "/data/vaults/x/ro/recordings",
+            "mount_into": "_recordings",
+        }])
+        link, exclude = p.mount_link(p.read_only_mounts[0])
+        assert str(link) == "/data/vaults/daily/work/_recordings"
+        assert exclude == "_recordings"
+
+    def test_mount_link_absolute_is_nobodys_clone(self):
+        p = _profile(read_only_mounts=[{
+            "git_url": "https://gitlab.manamesh.org/campaigns/x.git",
+            "local_path": "/data/x", "mount_into": "/srv/elsewhere",
+        }])
+        link, exclude = p.mount_link(p.read_only_mounts[0])
+        assert str(link) == "/srv/elsewhere" and exclude is None
+
+
+def test_shipped_profiles_validate_and_rendered_ones_name_their_vault():
+    """The config the container mounts must pass the schema — the gate is the only
+    place that reads it before the box does."""
+    # The flake check runs from the src/ tree alone and hands the config over in
+    # OBSIDIANAI_PROFILES_YAML; a bare `pytest tests/` finds it beside src/.
+    shipped = Path(os.environ.get("OBSIDIANAI_PROFILES_YAML")
+                   or Path(__file__).resolve().parents[2] / "config" / "vault-profiles.yaml")
+    assert shipped.is_file(), f"shipped profiles YAML not found at {shipped}"
+    profiles = load_profiles(shipped)
+    rendered = {p.id: p.content_subdir for p in profiles if p.quartz_render}
+    assert rendered == {"daily": "vault", "dnd": "vault", "infra": "vault"}
+    headless = {p.id for p in profiles if not p.matrix_presence}
+    assert all(p.content_subdir == "" for p in profiles if p.id in headless)

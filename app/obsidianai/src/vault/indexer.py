@@ -59,10 +59,22 @@ class VaultIndexer:
     lifespan creates one VaultIndexer per profile.
     """
 
-    def __init__(self, vault_id: str, git_url: str, local_path: str) -> None:
+    def __init__(
+        self, vault_id: str, git_url: str, local_path: str, content_subdir: str = "",
+    ) -> None:
         self.vault_id = vault_id
         self.git_url = git_url
         self.local_path = local_path
+        # The vault inside the clone (VaultProfile.content_subdir): only it is
+        # indexed, and paths are stored relative to it — the same root the agent
+        # stands in, so a search hit reads straight off the worker's cwd.
+        self.content_subdir = content_subdir.strip("/")
+
+    @property
+    def notes_root(self) -> str:
+        if self.content_subdir:
+            return os.path.join(self.local_path, self.content_subdir)
+        return self.local_path
 
     async def clone_or_pull(self) -> None:
         if os.path.isdir(os.path.join(self.local_path, ".git")):
@@ -103,7 +115,13 @@ class VaultIndexer:
         await db.vault_index_clear(vault_id=self.vault_id)
 
         count = 0
-        for root, _dirs, files in os.walk(self.local_path):
+        notes_root = self.notes_root
+        if not os.path.isdir(notes_root):
+            logger.warning(
+                "Vault %s: notes root %s does not exist — nothing indexed",
+                self.vault_id, notes_root,
+            )
+        for root, _dirs, files in os.walk(notes_root):
             # Skip .git directory
             if ".git" in root.split(os.sep):
                 continue
@@ -111,7 +129,7 @@ class VaultIndexer:
                 if not filename.endswith(".md"):
                     continue
                 filepath = os.path.join(root, filename)
-                rel_path = os.path.relpath(filepath, self.local_path)
+                rel_path = os.path.relpath(filepath, notes_root)
 
                 try:
                     with open(filepath, "r", encoding="utf-8") as f:

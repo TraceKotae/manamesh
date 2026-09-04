@@ -27,10 +27,12 @@ def _profile(**overrides):
 
 
 def test_build_indexers_one_per_profile():
-    profiles = [_profile(id="daily"), _profile(id="dnd"), _profile(id="infra")]
+    profiles = [_profile(id="daily", content_subdir="vault"), _profile(id="dnd"), _profile(id="infra")]
     indexers = main.build_indexers(profiles)
     assert set(indexers) == {"daily", "dnd", "infra"}   # every chat profile gets an indexer
     assert indexers["infra"].vault_id == "infra"
+    assert indexers["daily"].content_subdir == "vault"  # the index covers the vault, not the clone
+    assert indexers["dnd"].content_subdir == ""
 
 
 def test_build_indexers_skips_headless_recording_profiles():

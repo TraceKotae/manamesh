@@ -67,8 +67,8 @@ ephemeral room msg ─▶ ask_claude (resume that room's Claude Code session)
         ├─ voice? download mxc ─▶ whisper ─▶ anti-halluc + Haiku echo "🎤 …"
         ├─ pre-flight `git ls-remote`; `git pull --ff-only`; re-link ro mounts
         ├─ build context (turn 1: search-extract + FTS5 notes; resume: changed paths)
-        ├─ run Claude Code: cwd=vault clone, --allowedTools, --resume, plan mode, opus
-        ├─ worker commits + pushes (ai/conflict-* on race); reindex FTS5
+        ├─ run Claude Code: cwd=the clone's vault/, --allowedTools, --resume, plan mode, opus
+        ├─ worker commits + pushes (GitLab refuses → ai/conflict-*; unreachable → kept, retried); reindex FTS5
         └─ reply with 📝/✏️ [[note]] + 🔗 published-url footers
 ```
 
@@ -86,17 +86,52 @@ worker commits and pushes — Claude is told not to.
 | Room (Space) | Repo | Access | Publishes |
 |---|---|---|---|
 | **daily** | `campaigns/obsidianbuddy` (new, seeded) | rw | `vault.manamesh.org/buddy/` |
-| **daily** | `manamesh/manamesh` (the monorepo mirror) | **ro** mount → `obsidianbuddy/_infra/` — sparse, secret-excluded, never pushes/publishes (ADR-0034) | (none — config cross-reference) |
-| **dnd** | `campaigns/avernus-dm-vault` (live) | rw — `content/`,`plans/`,`scenes/`,`brainstorms/` | `vault.manamesh.org/avernus-dm/` |
-| **dnd** | `campaigns/descent-into-avernus` (live) | **ro** mount → `avernus-dm-vault/_player/` | (players: `dndlog/avernus/`) |
+| **daily** | `manamesh/manamesh` (the monorepo mirror) | **ro** mount → `obsidianbuddy/vault/_infra/` — sparse, secret-excluded, never pushes/publishes (ADR-0034) | (none — config cross-reference) |
+| **dnd** | `campaigns/avernus-dm-vault` (live) | rw — `vault/content/`,`vault/plans/`,`vault/scenes/`,`vault/brainstorms/` | `vault.manamesh.org/avernus-dm/` |
+| **dnd** | `campaigns/descent-into-avernus` (live) | **ro** mount → `avernus-dm-vault/vault/_player/` | (players: `dndlog/avernus/`) |
 | **infra** | `campaigns/manamesh-vault` (new) | rw — infra brainstorms & architecture notes | `vault.manamesh.org/infra/` |
-| **infra** | `manamesh/manamesh` (the monorepo mirror) | **ro** mount → `manamesh-vault/_config/` — sparse, secret-excluded, never pushes/publishes (ADR-0034) | (none — config cross-reference) |
+| **infra** | `manamesh/manamesh` (the monorepo mirror) | **ro** mount → `manamesh-vault/vault/_config/` — sparse, secret-excluded, never pushes/publishes (ADR-0034) | (none — config cross-reference) |
 
 The worker clones/pulls/pushes the vaults itself (faithful to the original; not
 via CI). Each push to a repo's `main` touching `vault/**` triggers the existing
 publish job — obsidianai's edits auto-publish with no new machinery. **Pirates
 is out of scope**: the recording pipeline's `session-analysis/` in the DM vault
 already covers it, and that subtree is disjoint from obsidianai's prep subtrees.
+
+### The vault inside the repo (`content_subdir`, since 2026-09-04)
+
+Every vault repo keeps the publish stub, the Quartz theme and the pipeline queues
+(`recording-jobs/`, `briefing/`) at the root and the notes under **`vault/`** — the
+tree the publish job builds. The chat profiles declare `content_subdir: vault`
+(`config/vault-profiles.yaml`), and that one field is where the agent **stands**
+(Claude Code's cwd), where uploads are staged (`vault/attachments/unprocessed/`),
+what the FTS index covers, what the read-only mounts hang off (`vault/_infra`,
+`vault/_player`, `vault/_config` — `.git/info/exclude`d by their clone-relative
+path), and what the reply footers' `📁 Location` and `🔗` links are relative to.
+A rendered profile without it is rejected at load. Before this the agent stood at
+the clone root while its prompts named vault-root folders, and it grew a second
+tree beside the published one for three months (root `hobbies/`, `attachments/`,
+`_plans/` in obsidianbuddy; root `_plans/` in manamesh-vault — measured 2026-09-04,
+migrated by hand into `vault/` the same day). Anything the agent still writes
+beside the vault shows in the footer as `⚠️ … outside the vault (not published)`.
+The headless recording lanes leave the field unset: their handlers spell `vault/`
+themselves and read the transcript through a mount at the root.
+
+### Two push failures, two answers
+
+`worker/vault/git_ops.py`: a push GitLab **refuses** (`! [rejected]` — someone
+pushed `main` first) parks the work on `ai/conflict-<stamp>` for a human to merge
+and resets local `main` to the forge's; a push that never **reaches** GitLab keeps
+the commit on local `main`, says so in the reply, and the next request — or the
+worker's next start — pushes it (`origin/main..HEAD` is the clone's own record;
+`pull()` fetches into that ref, a successful push moves it). A clone found parked
+on a conflict branch is put back on `main` at the next pull, and stranded commits
+are rebased onto a `main` that moved meanwhile (a conflict aborts the rebase and
+the push branches the work off as before). Measured 2026-09-04: a message that
+arrived as gitlab went down for a press took the conflict-branch path, whose own
+push failed the same way; the job died between `checkout -b` and `checkout main`,
+the next request found the note already written and reported success with
+nothing pushed.
 
 ## Deliberate ADR-0030 exceptions
 

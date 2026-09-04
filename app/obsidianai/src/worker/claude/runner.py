@@ -6,7 +6,7 @@ the stream-json output. The chat assistant (ask_claude) and the agentic
 recording-notes jobs both call `run_claude_code`; they differ only in the
 assembled prompt, the per-profile knobs, and the timeout.
 
-The cwd is `profile.worker_vault_path`, so Claude operates inside that vault
+The cwd is `profile.agent_cwd`, so Claude operates inside that vault
 and its Read/Write/Edit/Glob/Grep tools see the campaign content directly.
 The WHOLE assembled prompt (system prompt + entity index + task) is passed as
 the single `-p` argument — there is no separate --system-prompt.
@@ -100,7 +100,10 @@ def run_claude_code(
 
     Per-profile overrides on `profile` (model, effort, max_turns,
     allowed_tools) take precedence over the global defaults. The cwd is
-    `profile.worker_vault_path`, so Claude operates inside that vault.
+    `profile.agent_cwd` — the vault INSIDE the clone (content_subdir; `vault/`
+    for the chat profiles, the clone root for the headless lanes) — so the
+    prompts' vault-root-relative paths (`journal/`, `content/NPC/`, `_plans/`,
+    `_infra/`) resolve where the publish job reads them.
 
     `timeout` is the per-call subprocess timeout in seconds — chat jobs use
     DEFAULT_CLAUDE_TIMEOUT; the recording jobs pass a multi-hour value.
@@ -172,7 +175,7 @@ def run_claude_code(
             capture_output=True,
             text=True,
             timeout=timeout,
-            cwd=str(profile.worker_vault_path),
+            cwd=str(profile.agent_cwd),
             env=env,
         )
     except subprocess.TimeoutExpired:

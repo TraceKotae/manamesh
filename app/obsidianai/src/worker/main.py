@@ -19,7 +19,7 @@ from handlers.recording import (
 from handlers.transcribe import handle_transcribe
 from recording_scan import recording_scan_loop
 from usage_gate import UsageGate
-from vault.git_ops import TOKEN_ENV, add_local_exclude, ensure_vault
+from vault.git_ops import TOKEN_ENV, add_local_exclude, ensure_vault, push_pending
 from vault_profiles import ReadOnlyMount, VaultProfile, get_profile_by_id
 
 logger = logging.getLogger(__name__)
@@ -58,16 +58,15 @@ def heartbeat_loop(client: Bee1Client, interval: int) -> None:
         _shutdown.wait(interval)
 
 
-def _setup_read_only_mount(
-    writable_vault_path: Path, mount: ReadOnlyMount
-) -> None:
+def _setup_read_only_mount(profile: VaultProfile, mount: ReadOnlyMount) -> None:
     """Clone (or pull) a read-only mirror at mount.local_path and symlink
-    it into the writable vault at mount.mount_into.
+    it into the agent's working directory at mount.mount_into.
 
-    The result is that the writable vault has a directory entry like
-    `_player/` that points at the cloned mirror, so Claude can read it
-    as part of its cwd. The mount.local_path lives outside the writable
-    vault so it survives `git status` and `git clean`.
+    The result is that the agent's cwd (profile.agent_cwd — the clone root, or
+    content_subdir under it) has a directory entry like `_player/` that points
+    at the cloned mirror, so Claude can read it as part of its cwd. The
+    mount.local_path lives outside the writable vault so it survives
+    `git status` and `git clean`.
 
     The symlink is idempotent: if it already exists and points at the
     correct target, no-op. If it points at the wrong target, recreate.
@@ -88,15 +87,19 @@ def _setup_read_only_mount(
         sparse_exclude=tuple(mount.sparse_exclude),
     )
 
-    # 2. Resolve the symlink path inside the writable vault. Relative
-    # mount_into paths are interpreted relative to the writable vault.
-    if mount.mount_into.is_absolute():
-        link_path = mount.mount_into
-    else:
-        link_path = writable_vault_path / mount.mount_into
-        # Keep the symlink out of the writable vault's git (never committed,
-        # pushed, or Quartz-published) regardless of the upstream .gitignore.
-        add_local_exclude(str(writable_vault_path), str(mount.mount_into))
+    # 2. Resolve the symlink path inside the agent's cwd, and keep it out of
+    # the writable vault's git (never committed, pushed, or Quartz-published)
+    # regardless of the upstream .gitignore.
+    link_path, exclude = profile.mount_link(mount)
+    if exclude:
+        add_local_exclude(str(profile.worker_vault_path), exclude)
+        # A link the pre-content_subdir worker left at the clone root (the same
+        # name, one level up) is stale once the cwd moved: drop it so nothing
+        # keeps reading a mirror from the wrong place.
+        legacy = profile.worker_vault_path / mount.mount_into
+        if profile.content_subdir and legacy != link_path and legacy.is_symlink():
+            legacy.unlink()
+            logger.info("Removed stale clone-root mount symlink %s", legacy)
     target = mount.local_path
 
     # 3. Create the parent dir if needed (e.g. for mount_into=foo/_player)
@@ -249,9 +252,18 @@ def main() -> None:
                 profile.id,
             )
 
+        # A push an unreachable GitLab refused earlier left its commit on local
+        # main (vault/git_ops.py); send it now rather than with the next message.
+        try:
+            pushed = push_pending(worker_path, token_env=profile.git_token_env or TOKEN_ENV)
+            if pushed is not None:
+                logger.warning("Vault %s: %s", profile.id, pushed.message)
+        except Exception:
+            logger.exception("Failed to push pending commits for vault %s", profile.id)
+
         for mount in profile.read_only_mounts:
             try:
-                _setup_read_only_mount(profile.worker_vault_path, mount)
+                _setup_read_only_mount(profile, mount)
             except Exception:
                 logger.exception(
                     "Failed to set up read-only mount %s for vault %s",

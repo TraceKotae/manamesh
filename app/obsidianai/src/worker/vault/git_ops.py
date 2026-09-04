@@ -26,13 +26,26 @@ Token injection (the estate's proven approach — app/dnd-worker/app/gitrepo.py)
   - sanitize_git_error() scrubs any `https://user:secret@` that leaks into
     git stderr before it reaches a log line or a Matrix reply — the token
     is never logged.
+
+Two push failures, two answers (measured 2026-09-04, a message that arrived as
+gitlab went down for a press): a push GitLab REFUSES (`! [rejected]` — someone
+pushed main first) branches the work off as `ai/conflict-*` for a human to merge;
+a push that never REACHES GitLab keeps the commit on local main, tells the user,
+and the next job (or the worker's next start) pushes it. Before the split every
+failure took the conflict-branch path, whose own push then failed the same way,
+and the job died between `checkout -b` and `checkout main` — the clone sat on
+the conflict branch, the next job found the note already written, committed
+nothing, and reported success with nothing pushed. The clone keeps
+`refs/remotes/origin/main` as the one record of what the forge holds (pull()
+fetches into it; a successful push moves it by hand — a push to a URL updates no
+tracking ref), so "unpushed work" is a local question: `origin/main..HEAD`.
 """
 import logging
 import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
@@ -57,6 +70,25 @@ class PushResult:
     success: bool
     conflict_branch: str | None = None
     message: str = ""
+    # True when THIS call made a commit (False: only earlier stranded commits, or
+    # nothing at all, were pushed).
+    committed: bool = False
+    # Commits a FAILED push had left on local main that this call pushed along.
+    pushed_pending: int = 0
+    # Repo-relative {action, path} for everything this push carried (the commit
+    # just made plus any stranded ones) — what the reply footers list.
+    changes: list[dict] = field(default_factory=list)
+
+
+# The clone's record of the forge's main. Every network op names the remote by
+# URL (token injected at call time), which leaves git's tracking refs untouched —
+# so pull() fetches into this ref explicitly and a successful push moves it.
+REMOTE_MAIN = "refs/remotes/origin/main"
+_MAIN_REFSPEC = "+refs/heads/main:" + REMOTE_MAIN
+# pull() rebases stranded commits onto a moved origin/main only up to this many;
+# more is not a failed push, it is a diverged history (a force-pushed re-seed),
+# and that keeps the old answer — reset to the forge.
+MAX_STRANDED_REBASE = 20
 
 
 def _authed(url: str, token_env: str = TOKEN_ENV) -> str:
@@ -249,42 +281,110 @@ def _lfs_pull(path: str, token_env: str = TOKEN_ENV) -> None:
         logger.warning("git lfs pull failed (LFS may not be configured yet)")
 
 
+def _fetch_main(path: str, authed: str, env_extra: dict | None = None) -> None:
+    """Fetch the forge's main into REMOTE_MAIN (see the module docstring)."""
+    _run_git(path, "fetch", authed, _MAIN_REFSPEC, env_extra=env_extra)
+
+
+def _has_remote_main(path: str) -> bool:
+    try:
+        _run_git(path, "rev-parse", "--verify", "-q", REMOTE_MAIN + "^{commit}")
+        return True
+    except GitError:
+        return False
+
+
+def unpushed_commits(path: str) -> int:
+    """Commits on HEAD that origin/main lacks — the work a failed push stranded.
+    0 when the clone has no tracking ref yet (only a hand-made clone lacks one)."""
+    if not _has_remote_main(path):
+        return 0
+    out = _run_git(path, "rev-list", "--count", f"{REMOTE_MAIN}..HEAD").strip()
+    return int(out or 0)
+
+
+def has_unpushed_commits(path: str) -> bool:
+    return unpushed_commits(path) > 0
+
+
+def _leave_stranded_branch(path: str) -> None:
+    """Self-heal a clone a dead job left off main. `_create_conflict_branch` used to
+    die between `checkout -b ai/conflict-*` and `checkout main` when the branch push
+    failed too (2026-09-04), and every later job then committed on that branch. Put
+    HEAD back on main; drop the branch if main already holds everything on it."""
+    branch = _run_git(path, "branch", "--show-current").strip()
+    if branch in ("", "main"):
+        return
+    logger.warning("Clone %s was left on branch %s; returning to main", path, branch)
+    _run_git(path, "checkout", "main")
+    try:
+        _run_git(path, "merge-base", "--is-ancestor", branch, "main")
+    except GitError:
+        return  # the branch holds commits main lacks — leave it for a human
+    _run_git(path, "branch", "-D", branch)
+
+
 def pull(path: str, token_env: str = TOKEN_ENV, *, lfs: bool = True) -> None:
-    """Pull latest changes from origin main (token injected at call time).
+    """Bring local main up to the forge's main (token injected at call time).
 
-    When ``lfs`` is False the checkout SKIPS the LFS smudge filter
-    (GIT_LFS_SKIP_SMUDGE) so an LFS-bearing repo keeps its LFS files as pointer
-    text instead of downloading them. This matters for the UNSPLIT
-    meeting-minutes recording vault, which still carries recordings/ audio under
-    a `recordings/** filter=lfs` .gitattributes: the bot injects its token per
-    git command, so LFS's SEPARATE credential request has none and a smudge
-    aborts the whole pull. (The split player content repos have no audio, so
-    only meetings exercised this.)
+    Fetches into REMOTE_MAIN and fast-forwards onto it. When ``lfs`` is False
+    the checkout SKIPS the LFS smudge filter (GIT_LFS_SKIP_SMUDGE) so an
+    LFS-bearing repo keeps its LFS files as pointer text instead of downloading
+    them. This matters for the UNSPLIT meeting-minutes recording vault, which
+    still carries recordings/ audio under a `recordings/** filter=lfs`
+    .gitattributes: the bot injects its token per git command, so LFS's SEPARATE
+    credential request has none and a smudge aborts the whole pull. (The split
+    player content repos have no audio, so only meetings exercised this.)
 
-    On a non-fast-forward, OR a worktree a checkout would clobber (a recording
-    clone left dirty by an earlier failed pull, with the landed transcript /
-    job-file as untracked files), reset HARD to fresh origin/main rather than
-    fail — these vaults hold no local commits worth preserving, and the job that
-    follows needs a clean fresh-main tree for the diff-scope guard to be true.
+    Three things a fast-forward cannot do, three answers:
+      - HEAD off main (a job died mid conflict-branch): back onto main first.
+      - Local commits a failed push stranded AND the forge moved on: rebase them
+        onto origin/main so the push at the end of the job fast-forwards; a
+        rebase conflict is aborted and left to the push, which branches the work
+        off as ai/conflict-* the usual way. Bounded (MAX_STRANDED_REBASE).
+      - A worktree the checkout would clobber (a recording clone left dirty by
+        an earlier failed pull, with the landed transcript / job-file as
+        untracked files), or a diverged history with nothing of ours on it:
+        reset HARD to origin/main rather than fail — the job that follows needs
+        a clean fresh-main tree for the diff-scope guard to be true.
     """
     authed = _authed(_origin_url(path), token_env)
     env_extra = None if lfs else {"GIT_LFS_SKIP_SMUDGE": "1"}
+    _leave_stranded_branch(path)
+    _fetch_main(path, authed, env_extra=env_extra)
     try:
-        _run_git(path, "pull", "--ff-only", authed, "main", env_extra=env_extra)
+        _run_git(path, "merge", "--ff-only", REMOTE_MAIN, env_extra=env_extra)
     except GitError as e:
         msg = str(e)
-        recoverable = (
-            "not something we can merge" in msg
-            or "divergent" in msg
-            or "would be overwritten" in msg     # untracked/local files block the ff
-            or "Your local changes" in msg
-        )
-        if recoverable:
-            logger.warning("Pull --ff-only failed; resetting %s to origin/main", path)
-            _run_git(path, "fetch", authed, "main", env_extra=env_extra)
-            _run_git(path, "reset", "--hard", "FETCH_HEAD", env_extra=env_extra)
+        stranded = unpushed_commits(path)
+        if "Not possible to fast-forward" in msg and 0 < stranded <= MAX_STRANDED_REBASE:
+            logger.warning(
+                "Pull: %s holds %d unpushed commit(s) and origin/main moved; rebasing",
+                path, stranded,
+            )
+            try:
+                _run_git(path, "rebase", REMOTE_MAIN, env_extra=env_extra)
+            except GitError:
+                _run_git(path, "rebase", "--abort", env_extra=env_extra)
+                logger.warning(
+                    "Pull: rebase of the stranded commits in %s conflicted; "
+                    "the push will branch them off as ai/conflict-*", path,
+                )
         else:
-            raise
+            recoverable = (
+                "not something we can merge" in msg
+                or "Not possible to fast-forward" in msg
+                or "divergent" in msg
+                or "would be overwritten" in msg     # untracked/local files block the ff
+                or "Your local changes" in msg
+            )
+            if not recoverable:
+                raise
+            logger.warning(
+                "Pull --ff-only failed; resetting %s to origin/main (dropping %d local commit(s))",
+                path, stranded,
+            )
+            _run_git(path, "reset", "--hard", REMOTE_MAIN, env_extra=env_extra)
     if lfs:
         _lfs_pull(path, token_env=token_env)
 
@@ -334,7 +434,10 @@ def commit_and_push(
     path: str, message: str, token_env: str = TOKEN_ENV,
     force_paths: tuple[str, ...] = (),
 ) -> PushResult:
-    """Stage all changes, commit, and push. Handle conflicts by branching.
+    """Stage all changes, commit, and push — along with any commit an earlier
+    failed push left stranded on local main. A push GitLab REFUSES branches the
+    work off (ai/conflict-*); a push that cannot REACH GitLab keeps it here for
+    the next call (module docstring).
 
     `token_env` names the env var holding the push token (defaults to the
     global OBSIDIANAI_GITLAB_TOKEN). Recording-notes jobs write the campaign
@@ -358,28 +461,84 @@ def commit_and_push(
 
     # Check if there are any changes (now including any force-staged paths)
     status = _run_git(path, "status", "--porcelain")
-    if not status.strip():
+    committed = False
+    if status.strip():
+        _run_git(path, "add", ".")
+        _run_git(path, "commit", "-m", message)
+        committed = True
+
+    stranded = unpushed_commits(path) - (1 if committed else 0)
+    if not committed and stranded <= 0:
         return PushResult(success=True, message="No changes to commit")
-
-    _run_git(path, "add", ".")
-    _run_git(path, "commit", "-m", message)
-
     authed = _authed(_origin_url(path), token_env)
+    return _push_main(path, authed, committed=committed, stranded=max(stranded, 0))
+
+
+def push_pending(path: str, token_env: str = TOKEN_ENV) -> PushResult | None:
+    """Push commits a failed push left on local main (origin/main..HEAD); None when
+    there are none. The worker calls this for every vault at start, so stranded
+    work reaches the forge without waiting for the next message."""
+    stranded = unpushed_commits(path)
+    if stranded == 0:
+        return None
+    logger.warning("%s holds %d unpushed commit(s); pushing", path, stranded)
+    authed = _authed(_origin_url(path), token_env)
+    return _push_main(path, authed, committed=False, stranded=stranded)
+
+
+def _is_rejected(msg: str) -> bool:
+    """GitLab answered and said no: `! [rejected]` (non-fast-forward — someone
+    pushed first) or `! [remote rejected]` (a pre-receive hook). Anything else —
+    connection refused, DNS, TLS, a pre-push hook such as an LFS upload — never
+    reached the forge's verdict and is not a race."""
+    return "[rejected]" in msg or "[remote rejected]" in msg
+
+
+def _short_reason(exc: Exception) -> str:
+    """The last line of a (scrubbed) GitError, for a reply footer."""
+    lines = [ln.strip() for ln in str(exc).splitlines() if ln.strip()]
+    tail = lines[-1] if lines else str(exc)
+    tail = re.sub(r"^git .*? failed \(rc=\d+\): ", "", tail)
+    return tail[:200]
+
+
+def _push_main(path: str, authed: str, *, committed: bool, stranded: int) -> PushResult:
+    changes = _changes_since(path, REMOTE_MAIN if _has_remote_main(path) else "HEAD~1")
     try:
         _run_git(path, "push", authed, "HEAD:refs/heads/main")
-        return PushResult(success=True, message="Pushed to main")
-    except GitError:
-        logger.warning("Push to main failed, creating conflict branch")
-        return _create_conflict_branch(path, authed)
+    except GitError as e:
+        if _is_rejected(str(e)):
+            logger.warning("Push to main rejected (someone else pushed first); creating conflict branch")
+            return _create_conflict_branch(path, authed, changes=changes)
+        logger.warning("Push to main failed without a verdict from GitLab: %s", e)
+        return PushResult(
+            success=False, committed=committed, changes=changes,
+            message=(
+                f"I couldn't reach GitLab to save this ({_short_reason(e)}). "
+                "Your changes are committed here and will be pushed with the "
+                "next request."
+            ),
+        )
+    _run_git(path, "update-ref", REMOTE_MAIN, "HEAD")
+    if stranded:
+        message = (
+            f"Pushed to main, including {stranded} earlier change(s) an "
+            "unreachable GitLab had left behind"
+        )
+    else:
+        message = "Pushed to main"
+    return PushResult(
+        success=True, committed=committed, pushed_pending=stranded,
+        changes=changes, message=message,
+    )
 
 
-def get_changed_files(path: str) -> list[dict]:
-    """Get list of files changed in the last commit."""
+def _changes_since(path: str, base: str) -> list[dict]:
+    """{action, path} for every file that differs between `base` and HEAD."""
     try:
-        output = _run_git(path, "diff", "--name-status", "HEAD~1", "HEAD")
+        output = _run_git(path, "diff", "--name-status", base, "HEAD")
     except GitError:
         return []
-
     changes = []
     for line in output.strip().split("\n"):
         if not line.strip():
@@ -392,6 +551,11 @@ def get_changed_files(path: str) -> list[dict]:
             )
             changes.append({"action": action, "path": filepath})
     return changes
+
+
+def get_changed_files(path: str) -> list[dict]:
+    """Get list of files changed in the last commit."""
+    return _changes_since(path, "HEAD~1")
 
 
 def has_uncommitted_changes(path: str) -> bool:
@@ -466,8 +630,8 @@ def ensure_scan_clone(path: str, url: str, token_env: str = TOKEN_ENV) -> None:
         _run_git(path, "config", "user.name", "ObsidianAI")
         _run_git(path, "config", "user.email", "bot@obsidianai")
         return
-    _run_git(path, "fetch", authed, "main", env_extra=no_smudge)
-    _run_git(path, "reset", "--hard", "FETCH_HEAD", env_extra=no_smudge)
+    _fetch_main(path, authed, env_extra=no_smudge)
+    _run_git(path, "reset", "--hard", REMOTE_MAIN, env_extra=no_smudge)
 
 
 def add_local_exclude(repo_path: str, pattern: str) -> None:
@@ -498,19 +662,40 @@ def add_local_exclude(repo_path: str, pattern: str) -> None:
         logger.warning("Failed to add local git exclude %s to %s", pattern, repo_path)
 
 
-def _create_conflict_branch(path: str, authed_url: str) -> PushResult:
+def _create_conflict_branch(
+    path: str, authed_url: str, changes: list[dict] | None = None,
+) -> PushResult:
+    """GitLab refused main: park the work on ai/conflict-<stamp> for a human and
+    bring local main back to the forge's. If even the branch push fails, GitLab is
+    unreachable, not racing — go back to main WITH the commits (the next push
+    carries them) and drop the branch, so no clone is ever left parked on it."""
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     branch_name = f"ai/conflict-{timestamp}"
+    changes = list(changes or [])
     _run_git(path, "checkout", "-b", branch_name)
-    _run_git(path, "push", authed_url, f"HEAD:refs/heads/{branch_name}")
+    try:
+        _run_git(path, "push", authed_url, f"HEAD:refs/heads/{branch_name}")
+    except GitError as e:
+        _run_git(path, "checkout", "main")
+        _run_git(path, "branch", "-D", branch_name)
+        logger.warning("Conflict-branch push failed too; commits kept on main: %s", e)
+        return PushResult(
+            success=False, changes=changes,
+            message=(
+                f"I couldn't reach GitLab to save this ({_short_reason(e)}). "
+                "Your changes are committed here and will be pushed with the "
+                "next request."
+            ),
+        )
     # Go back to main
     _run_git(path, "checkout", "main")
-    _run_git(path, "fetch", authed_url, "main")
-    _run_git(path, "reset", "--hard", "FETCH_HEAD")
+    _fetch_main(path, authed_url)
+    _run_git(path, "reset", "--hard", REMOTE_MAIN)
 
     return PushResult(
         success=False,
         conflict_branch=branch_name,
+        changes=changes,
         message=(
             f"I couldn't push to main (someone else changed it). "
             f"I've saved my changes to branch `{branch_name}`. "

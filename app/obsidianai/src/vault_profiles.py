@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 VAULT_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 QUARTZ_SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
@@ -74,7 +74,12 @@ class ReadOnlyMount(BaseModel):
 
     git_url: str
     local_path: Path
-    mount_into: Path  # symlink path inside the writable vault clone
+    # Where the symlink lands, relative to the AGENT'S working directory
+    # (VaultProfile.agent_cwd — the clone root, or content_subdir under it), so a
+    # prompt's `_player/` / `_infra/` resolves from where the agent stands. The
+    # worker excludes the link from the clone's git by its clone-relative path
+    # (VaultProfile.mount_link), so it is never committed, pushed or published.
+    mount_into: Path
     # NAMES the env var holding this mirror's git token (not the value); None ->
     # the default OBSIDIANAI_GITLAB_TOKEN. Lets a mount use a separate,
     # least-privilege read token (e.g. OBSIDIANAI_INFRA_GITLAB_TOKEN).
@@ -126,11 +131,19 @@ class VaultProfile(BaseModel):
     - taxonomy: "freeform" (default) keeps the existing daily-bot
       behavior. "dnd" enables phase 3 features (entity-index injection,
       content/<Category>/ structure awareness).
+    - content_subdir: the vault INSIDE the repo — the subdirectory the agent
+      works in (its cwd), stages attachments into, indexes and links from.
+      "" (default) = the clone root. The chat vaults set "vault": their repos
+      keep the publish stub, the Quartz theme and the pipeline queues at the
+      root and the notes under vault/, which is what the publish job builds —
+      an agent standing at the root wrote a second tree beside it (the
+      2026-09-04 double tree). Required whenever quartz_render is true.
     - read_only_mounts: list of read-only mirrors (another repo) symlinked
-      into the writable vault at mount_into, so the agent reads them as part
-      of its cwd without writing them (e.g. the dnd player book at _player/,
-      or the manamesh config at _config/ / _infra/). Each ReadOnlyMount
-      carries its own git_token_env / sparse_exclude / latest_branch.
+      into the agent's working directory at mount_into, so the agent reads
+      them as part of its cwd without writing them (e.g. the dnd player book
+      at _player/, or the manamesh config at _config/ / _infra/). Each
+      ReadOnlyMount carries its own git_token_env / sparse_exclude /
+      latest_branch.
     - allowed_tools / max_turns / model / effort: per-profile overrides
       of the global Claude Code defaults. None means "use the global
       default", which keeps the daily profile on opus / max / 25 turns.
@@ -183,6 +196,59 @@ class VaultProfile(BaseModel):
     # recording-jobs/pending/ queue (the git-as-queue trigger, ADR-0038) and
     # enqueues recording_notes / recording_analysis jobs.
     scan_recording_jobs: bool = False
+    # The vault inside the repo (docstring above): the agent's cwd relative to
+    # worker_vault_path. "" = the clone root (the headless recording lanes, whose
+    # handlers spell vault/ themselves).
+    content_subdir: str = ""
+
+    @field_validator("content_subdir")
+    @classmethod
+    def _validate_content_subdir(cls, v: str) -> str:
+        v = (v or "").strip().strip("/")
+        if v and (".." in v.split("/") or v.startswith("/")):
+            raise ValueError(f"content_subdir {v!r} must be a relative path inside the clone")
+        return v
+
+    @model_validator(mode="after")
+    def _rendered_vault_needs_content_subdir(self):
+        # The publish job builds vault/ (ci/recording-pipeline.yml): a rendered
+        # profile whose agent stands at the clone root writes beside the published
+        # tree, not into it.
+        if self.quartz_render and not self.content_subdir:
+            raise ValueError(
+                f"profile {self.id!r}: quartz_render is true but content_subdir is "
+                "unset — the agent would work at the repo root, beside the vault/ "
+                "tree the publish job builds"
+            )
+        return self
+
+    @property
+    def agent_cwd(self) -> Path:
+        """Where the agent stands: the clone root, or content_subdir under it."""
+        if self.content_subdir:
+            return self.worker_vault_path / self.content_subdir
+        return self.worker_vault_path
+
+    def content_rel(self, repo_rel: str) -> str | None:
+        """A clone-relative path as the agent (and the published site) sees it —
+        relative to content_subdir; None when the path lies outside it."""
+        if not self.content_subdir:
+            return repo_rel
+        prefix = self.content_subdir + "/"
+        if repo_rel.startswith(prefix):
+            return repo_rel[len(prefix):]
+        return None
+
+    def mount_link(self, mount: ReadOnlyMount) -> tuple[Path, str | None]:
+        """(absolute symlink path, clone-relative exclude pattern) for a mount.
+        The link sits in the agent's cwd; the exclude pattern is what keeps it
+        out of `git add .` (None for an absolute mount_into, which is nobody's
+        clone)."""
+        if mount.mount_into.is_absolute():
+            return mount.mount_into, None
+        link = self.agent_cwd / mount.mount_into
+        rel = link.relative_to(self.worker_vault_path)
+        return link, str(rel)
 
     @field_validator("id")
     @classmethod

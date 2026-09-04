@@ -37,6 +37,7 @@ def build_indexers(vault_profiles) -> dict[str, VaultIndexer]:
         indexers[profile.id] = VaultIndexer(
             vault_id=profile.id,
             git_url=profile.git_url,
+            content_subdir=profile.content_subdir,
             local_path=str(profile.index_path),
         )
     return indexers

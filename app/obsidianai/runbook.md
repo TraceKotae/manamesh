@@ -15,10 +15,12 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
    invites you (you **auto-join** — `auto_accept_invites`).
 2. Message in an **ephemeral room** → `ask_claude` job → the worker `git pull`s
    the vault, builds context (FTS5 search + the entity index for dnd), runs the
-   **Claude Code CLI** (vault clone as cwd, full tools, plan mode,
-   fable-first/max — see "Model policy" below, `--resume` per room), then
-   **commits & pushes** (`ai/conflict-*` on a race), reindexes, and replies
-   with footers (`📝/✏️ [[note]]`, `🔗 url`).
+   **Claude Code CLI** (the clone's `vault/` as cwd — `content_subdir`, README
+   §The vault inside the repo — full tools, plan mode, fable-first/max — see
+   "Model policy" below, `--resume` per room), then **commits & pushes**
+   (`ai/conflict-*` when GitLab refuses; a push that cannot reach GitLab keeps
+   the commit and the next request or worker start pushes it — README §Two push
+   failures), reindexes, and replies with footers (`📝/✏️ [[note]]`, `🔗 url`).
 3. Voice → whisper (mesh, by-IP) → app-side anti-hallucination + Haiku
    display-cleanup → same flow.
 4. Ephemeral rooms older than 30 days (`ROOM_STALE_DAYS`) are kicked + purged;
@@ -63,7 +65,7 @@ mode, Todoist), commits, and publishes a Quartz site to `vault.manamesh.org`.
 |---|---|
 | Container | `app/obsidianai/container.nix` — an nspawn NixOS container (ADR-0080, since 2026-08-30): `obsidianai-api` (FastAPI `:8100` — the worker's loopback AND Gatus's mesh probe) + `obsidianai-worker` (the two serial lanes, ADR-0055) tied by `units-tie.nix`, the NetBird client inside, resolved; inbound = the `:8100` probe grant only (`srv_acc_monitor_obsidianai_tcp`), on `wt0` only. msa2. |
 | Host wiring | `hosts/msa2/configuration.nix` imports the container; `hosts/msa2/services.nix` keeps the `/var/lib/obsidianai` tmpfiles line (uid 1000, bound as `/data`). The seed units (age identity, netbird identity, `~/.claude`) live in `container.nix`. |
-| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, `infra`→**manamesh-vault** (writable notes; + manamesh/manamesh ro at `_config/`, ADR-0034). |
+| Vault profiles | `app/obsidianai/config/vault-profiles.yaml` (MOUNTED, not baked) — `daily`→obsidianbuddy (+ manamesh/manamesh ro at `_infra/`, ADR-0034), `dnd`→avernus-dm-vault + descent-into-avernus ro at `_player/`, `infra`→**manamesh-vault** (writable notes; + manamesh/manamesh ro at `_config/`, ADR-0034). The chat profiles carry `content_subdir: vault` — the agent's cwd, where the mounts hang (`<clone>/vault/_infra` …) and what the links are relative to; schema-required on every rendered profile. |
 | Matrix account | `hosts/msa2/matrix-users.nix` — `@obsidianai`, **admin = true**, password unmanaged (uses a minted token). |
 | Mesh | `scar_obsidianai` (identity) + `srv_acc_matrix` (→matrix:443) + `srv_acc_whisper` (→whisper:8000), seeded by the pod-era one-off setup key — the identity was CARRIED into the container (never re-enrolled), so those memberships survive; **`srv_acc_gitlab`** (→gitlab:443), `srv_acc_claude_usage`, `srv_acc_tts`, `srv_acc_ntfy` are **`.peers` entries** in `netbird/groups.tf` holding the peer by NAME. |
 | State | `/var/lib/obsidianai` (msa2 NVMe, uid 1000 both sides of the bind, `/data` inside): SQLite job queue, FTS5 index, audio/attachments, the vault clones under `vaults/<id>/`. Backup-exempt (vaults live in git). `~/.claude` (resume sessions) and the netbird identity in the container tree `/var/lib/nixos-containers/obsidianai/`. |
@@ -130,16 +132,16 @@ RB
 
 **Verify after deploy** (the profile flip wipes + re-clones `/data/vaults/infra/work`; `/data` is the host's `/var/lib/obsidianai`, so every file probe runs host-side):
 - `ssh root@msa2 'journalctl -M obsidianai -u obsidianai-api -u obsidianai-worker -b'` | `grep -E 'infra|read-only mount|rooms=\[None'` — the manamesh-vault clone + the `_config` mount set up, `#obsidianai-infra` provisioned, no `None` room IDs.
-- `ssh root@msa2 'D=/var/lib/obsidianai; ls -d $D/vaults/infra/work/vault $D/vaults/infra/work/_config && ! find $D/vaults/infra/ro/manamesh-config -path "*/.git" -prune -o \( -name "*secrets.yaml" -o -name .sops.yaml \) -print | grep . && grep -qx /_config $D/vaults/infra/work/.git/info/exclude'` — the notes `vault/` + the `_config` mount present, **no secret files** in the config mount, `_config` git-excluded.
-- In `#obsidianai-infra`: ask "how is the backup system structured?" → cited from `_config/docs/runbook-backups.md` + `_config/hosts/kopia/`; ask it to jot a note → it writes under `vault/` and publishes to `vault.manamesh.org/infra`.
+- `ssh root@msa2 'D=/var/lib/obsidianai; ls -d $D/vaults/infra/work/vault $D/vaults/infra/work/vault/_config && ! find $D/vaults/infra/ro/manamesh-config -path "*/.git" -prune -o \( -name "*secrets.yaml" -o -name .sops.yaml \) -print | grep . && grep -qx /vault/_config $D/vaults/infra/work/.git/info/exclude'` — the notes `vault/` + the `_config` mount inside it present, **no secret files** in the config mount, `vault/_config` git-excluded.
+- In `#obsidianai-infra`: ask "how is the backup system structured?" → cited from `_config/docs/runbook-backups.md` + `_config/hosts/kopia/`; ask it to jot a note → it lands under the repo's `vault/` (the agent's cwd) and publishes to `vault.manamesh.org/infra`.
 
 ### Read-only config mount in the daily vault
 
 `daily` also mounts the **same** secret-free config view read-only at `_infra/` (a `read_only_mounts` entry on the daily profile), so the daily assistant can **proactively cross-reference** how the estate is configured while working on notes. It reuses `obsidianai_infra_read_token` (no new secret), `ensure_vault` clones/refreshes it with the same sparse-exclusion + scrub, and the worker adds `_infra` to the daily clone's `.git/info/exclude` so the config tree is **never committed, pushed, or Quartz-published** (daily stays a normal writable + published vault for the user's own notes; the backend FTS indexer clones `index_path` separately so it isn't indexed either).
 
 **Verify after deploy** (host-side, over `/var/lib/obsidianai` — the container's `/data`):
-- `ssh root@msa2 'D=/var/lib/obsidianai; ls -ld $D/vaults/daily/work/_infra && ! find $D/vaults/daily/ro/manamesh-config -path "*/.git" -prune -o \( -name "*secrets.yaml" -o -name .sops.yaml \) -print | grep . && ! test -e $D/vaults/daily/ro/manamesh-config/secrets'` — `_infra` symlink present, **no secret files** in the mount.
-- `ssh root@msa2 'grep -qx /_infra /var/lib/obsidianai/vaults/daily/work/.git/info/exclude && echo git-excluded'` — the symlink is excluded from the daily repo (never committed/pushed/published).
+- `ssh root@msa2 'D=/var/lib/obsidianai; ls -ld $D/vaults/daily/work/vault/_infra && ! find $D/vaults/daily/ro/manamesh-config -path "*/.git" -prune -o \( -name "*secrets.yaml" -o -name .sops.yaml \) -print | grep . && ! test -e $D/vaults/daily/ro/manamesh-config/secrets'` — `vault/_infra` symlink present (inside the agent's cwd), **no secret files** in the mount.
+- `ssh root@msa2 'grep -qx /vault/_infra /var/lib/obsidianai/vaults/daily/work/.git/info/exclude && echo git-excluded'` — the symlink is excluded from the daily repo (never committed/pushed/published).
 - In `#obsidianai-daily`, ask something that touches infra (e.g. "how is my backup system set up?") → it cross-references `_infra/…` and cites it; it never edits `_infra/`.
 
 ## Versions (no image, no cadence)
@@ -169,6 +171,14 @@ host change (the forge gate runs the hermetic suite against the env the box runs
   now` within a second. A GitLab test delivery does the same end to end: `glab api
   --hostname gitlab.manamesh.org -X POST projects/campaigns%2Fmeeting-minutes/hooks/<id>/test/push_events`.
   Down/stale/missed all surface as `recordings: …` notes on the hub's degraded list.
+- **Stranded commits (2026-09-04):** a push that could not reach GitLab leaves its commit on
+  local `main` and the reply says so; the next request or the worker's next start pushes it
+  (`push_pending`, worker journal `holds N unpushed commit(s); pushing`). Read the clone's
+  own record host-side (clones are uid 1000 — override the ownership check for a read):
+  `ssh root@msa2 'cd /var/lib/obsidianai/vaults/daily/work && git -c safe.directory="*" rev-list --count refs/remotes/origin/main..HEAD; git -c safe.directory="*" branch --show-current'`
+  — `0` and `main` is the healthy shape; a non-zero count with GitLab up means the worker has
+  not run since (restart it, or send a message); any branch but `main` is the pre-fix
+  parking state, which the next pull puts back on `main` by itself.
 - **VERIFY AFTER EVERY DEPLOY** (the deploy-loop lesson — rollback covers *activation* failures, not post-start breakage): check the two units' journal for room creation, the worker polling `/api/jobs/pending` (→ `204`, never `404`), git pushes landing as `ObsidianAI`-authored commits, and `grep -ciE 'error|traceback|glpat-|syt_'` → 0. `systemctl -M obsidianai --failed` must be empty (msa2's health publisher reads it the same way).
 - **Reach checks from inside the container** (absolute paths, `--collect`): `ssh root@msa2 "systemd-run -M obsidianai --collect --wait -P /run/current-system/sw/bin/curl -sk -o /dev/null -w '%{http_code}' https://gitlab.manamesh.org/"` (expect `302`); whisper `http://<whisper-ip>:8000/health` (`200`); matrix `https://matrix.manamesh.org/` (`404` is fine — a response). `netbird status -d` the same way shows the peers (same-host peers show as Relayed since ADR-0068 #2 — expected).
 
@@ -186,3 +196,24 @@ The vaults live in GitLab; `/var/lib/obsidianai` is reconstructible (re-clone + 
 ## Field lessons (2026-06-20)
 
 - **"Healthy" pod, silently deaf in the orchestrator rooms (text AND voice).** A broad restart brought the app up *before* its NetBird sidecar had finished peering. Orchestrator-room provisioning was a **one-shot best-effort call in `main.lifespan` that ran before any mesh connectivity** — the gitlab clone failed `after 1 ms`, and matrix `room_resolve`/`sync` returned unvalidatable responses (`'room_id' is a required property`, `SyncError`). So `ensure_orchestrator_rooms` left **every `profile.matrix_room_id == None`** for the container's whole life. The sync loop then retried and succeeded (`now listening`), the FastAPI healthcheck passed, and the pod read **`Up (healthy)`** — but `_profile_for()` matched nothing, so `_on_room_message*` hit the silent `return` on every orchestrator-room event (the audio handler never even reached `client.download`). Two voice messages into `#obsidianai-daily` went unanswered with zero error logs. **Fix:** provisioning moved into `sync_forever` **after the first successful sync** (proven reachability) and **retried until every profile resolves** (`MatrixBot._provision_orchestrator_rooms`); a not-yet-peered sidecar — or a matrix restart mid-backup-window — can no longer strand the bot. **Tell:** the api unit's journal, `grep -E 'rooms=\[None|room=None'` — `None` room IDs mean the bot is deaf in the orchestrator rooms no matter what "healthy" says. The startup race also staled the FTS index (same failed clone); since 2026-07-22 that sibling is fixed the same way — the clone+reindex waits on the bot's first successful sync (`main.index_vaults_after_first_sync`, bounded retries for gitlab itself still starting), so a pod (re)start no longer logs the two `clone_or_pull` tracebacks and the index refreshes every boot. Tell for the fix working: `Vault index refreshed for profile <id>` once per chat profile after `now listening`.
+
+## Field lessons (2026-09-04)
+
+- **A push that cannot reach the forge is not a race, and a recovery path's own failure
+  must land the clone somewhere sane.** A message arrived as gitlab went down for a press;
+  `commit_and_push` read the connection failure as "someone pushed first", branched the
+  work off, the branch push failed the same way, and the job died with HEAD on
+  `ai/conflict-*`. The next request pulled nothing (already up to date from its own
+  point of view), found the note on disk, committed nothing and reported success — the
+  note never reached the forge and the site never rendered it. Fixed by telling the two
+  failures apart (`_is_rejected`), by keeping the commit on `main` when GitLab is
+  unreachable and pushing it later (`push_pending` at worker start, `origin/main..HEAD`
+  at every job), and by a pull that puts a parked clone back on `main`. The real-repo
+  tests for all of it run in the forge gate now — it had been skipping every git-backed
+  test for want of a `git` binary in the sandbox.
+- **The agent stood at the clone root while every prompt named vault-root folders**, so
+  obsidianbuddy grew a second tree beside `vault/` (root `hobbies/`, `attachments/`,
+  `_plans/`; three months, invisible to the publish job, visible in Obsidian as two of
+  everything) and every reply link carried a spurious `vault/` segment. One field
+  (`content_subdir`) now places the cwd, the staging dir, the mounts, the index and the
+  links; a rendered profile without it fails to load.

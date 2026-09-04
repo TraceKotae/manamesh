@@ -48,6 +48,7 @@ _stub(
     ensure_vault=lambda *a, **k: None,
     get_changed_files=lambda *a, **k: [],
     has_uncommitted_changes=lambda *a, **k: False,
+    has_unpushed_commits=lambda *a, **k: False,
     pull=lambda *a, **k: None,
 )
 
@@ -157,12 +158,13 @@ def test_sync_vault_refreshes_config_mount(monkeypatch, tmp_path):
     monkeypatch.setattr(ask_claude, "add_local_exclude",
                         lambda repo, pat: excludes.append((repo, pat)))
 
-    work = tmp_path / "work"; work.mkdir()
+    work = tmp_path / "work"; (work / "vault").mkdir(parents=True)
     ro = tmp_path / "ro" / "manamesh-config"
     prof = _profile(
         id="daily",
         git_url="https://gitlab.manamesh.org/campaigns/obsidianbuddy.git",
         worker_vault_path=str(work),
+        content_subdir="vault",
         read_only_mounts=[{
             "git_url": "https://gitlab.manamesh.org/manamesh/manamesh.git",
             "local_path": str(ro),
@@ -181,6 +183,106 @@ def test_sync_vault_refreshes_config_mount(monkeypatch, tmp_path):
     assert k["token_env"] == "OBSIDIANAI_INFRA_GITLAB_TOKEN"
     assert k["sparse_exclude"] == ("secrets/", ".sops.yaml", "secrets.yaml")
     assert k["latest_branch"] is False
-    # symlink created AND excluded from the writable vault's git.
-    assert (work / "_infra").is_symlink()
-    assert (str(work), "_infra") in excludes
+    # symlink created in the AGENT'S cwd (the vault inside the clone) AND
+    # excluded from the writable vault's git by its clone-relative path.
+    assert (work / "vault" / "_infra").is_symlink()
+    assert not (work / "_infra").exists()
+    assert (str(work), "vault/_infra") in excludes
+
+
+# --- the vault inside the clone (2026-09-04): cwd, staging, reply paths ---------
+
+
+def _vaulted(**overrides):
+    base = dict(
+        id="daily", display_name="Daily",
+        git_url="https://gitlab.manamesh.org/campaigns/obsidianbuddy.git",
+        worker_vault_path="/w", content_subdir="vault",
+        quartz_render=True, quartz_slug="buddy",
+    )
+    base.update(overrides)
+    return _profile(**base)
+
+
+def test_run_claude_code_stands_in_the_vault(monkeypatch):
+    captured = {}
+
+    def fake_run(cmd, **kwargs):
+        captured["cwd"] = kwargs.get("cwd")
+        return types.SimpleNamespace(
+            stdout='{"type":"result","result":"ok"}\n', stderr="", returncode=0,
+        )
+
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+    config = types.SimpleNamespace(claude_code_path="claude")
+    runner.run_claude_code("prompt", config, _vaulted(), "/tmp/fetch.log")
+    assert captured["cwd"] == "/w/vault"           # not the clone root
+    runner.run_claude_code("prompt", config, _writable(), "/tmp/fetch.log")
+    assert captured["cwd"] == "/w"                 # headless shape: unchanged
+
+
+def test_attachments_are_staged_inside_the_vault(monkeypatch, tmp_path):
+    monkeypatch.setattr(ask_claude, "pull", lambda *a, **k: None)
+    work = tmp_path / "work"; (work / "vault").mkdir(parents=True)
+    incoming = tmp_path / "incoming"; incoming.mkdir()
+    (incoming / "stg-1.pdf").write_bytes(b"%PDF")
+    monkeypatch.setattr(ask_claude.os.path, "join",
+                        _join_redirecting("/data/attachments/incoming", str(incoming)))
+    prof = _vaulted(worker_vault_path=str(work))
+    text = ask_claude._sync_vault(prof, str(work), [{
+        "staging_filename": "stg-1.pdf", "original_name": "invoice.pdf",
+        "content_type": "application/pdf",
+    }], "")
+    assert (work / "vault" / "attachments" / "unprocessed" / "invoice.pdf").is_file()
+    assert not (work / "attachments").exists()      # nothing beside the vault
+    assert "attachments/unprocessed/" in text
+
+
+def _join_redirecting(fake_root, real_root):
+    import os as _os
+    real_join = _os.path.join
+
+    def join(*parts):
+        if parts and parts[0] == fake_root:
+            return real_join(real_root, *parts[1:])
+        return real_join(*parts)
+    return join
+
+
+def test_content_change_strips_vault_and_flags_strays():
+    prof = _vaulted()
+    assert ask_claude._content_change(prof, {"action": "create", "path": "vault/journal/x.md"}) == \
+        {"action": "create", "path": "journal/x.md"}
+    stray = ask_claude._content_change(prof, {"action": "modify", "path": "quartz.config.ts"})
+    assert stray["outside_vault"] is True and stray["path"] == "quartz.config.ts"
+
+
+def test_commit_and_push_delivers_stranded_commits(monkeypatch):
+    """No new edits this turn, but an earlier push GitLab never received left a
+    commit behind: the job still pushes, and the reply says what landed."""
+    monkeypatch.setattr(ask_claude, "has_uncommitted_changes", lambda *a, **k: False)
+    monkeypatch.setattr(ask_claude, "has_unpushed_commits", lambda *a, **k: True)
+    monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
+        success=True, pushed_pending=1, committed=False,
+        message="Pushed to main, including 1 earlier change(s) an unreachable GitLab had left behind",
+        changes=[{"action": "create", "path": "vault/test.md"}],
+    ))
+    reindexed = {}
+    api = types.SimpleNamespace(trigger_reindex=lambda **k: reindexed.setdefault("v", k["vault_id"]))
+    changes, note = ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())
+    assert changes == [{"action": "create", "path": "test.md"}]
+    assert "earlier change" in note and reindexed["v"] == "daily"
+
+
+def test_commit_and_push_reports_unreachable_gitlab(monkeypatch):
+    monkeypatch.setattr(ask_claude, "has_uncommitted_changes", lambda *a, **k: True)
+    monkeypatch.setattr(ask_claude, "commit_and_push", lambda *a, **k: types.SimpleNamespace(
+        success=False, pushed_pending=0, committed=True, conflict_branch=None,
+        message="I couldn't reach GitLab to save this (Could not connect to server). "
+                "Your changes are committed here and will be pushed with the next request.",
+        changes=[{"action": "create", "path": "vault/test.md"}],
+    ))
+    api = types.SimpleNamespace(trigger_reindex=lambda **k: pytest.fail("no reindex on a failed push"))
+    changes, note = ask_claude._commit_and_push("/w", "hi", None, api, _vaulted())
+    assert changes == [{"action": "create", "path": "test.md"}]
+    assert note.startswith("I couldn't reach GitLab")

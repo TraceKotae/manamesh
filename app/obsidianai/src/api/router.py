@@ -326,6 +326,15 @@ def _format_ask_claude_message(
         for change in vault_changes:
             action = change.get("action", "modified")
             path = change.get("path", "")
+            if change.get("outside_vault"):
+                # Written beside the vault (the clone root — publish stub, theme,
+                # queues), never published: say so instead of linking a page that
+                # does not exist.
+                message += (
+                    f"\u26a0\ufe0f {action.title()} outside the vault "
+                    f"(not published): {path}\n"
+                )
+                continue
             icon = {"create": "\U0001f4dd", "modify": "\u270f\ufe0f"}.get(
                 action, "\U0001f4c1"
             )

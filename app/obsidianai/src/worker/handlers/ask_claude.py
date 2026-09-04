@@ -17,8 +17,8 @@ from vault.git_ops import (
     check_remote,
     commit_and_push,
     ensure_vault,
-    get_changed_files,
     has_uncommitted_changes,
+    has_unpushed_commits,
     pull,
 )
 from vault_profiles import VaultProfile
@@ -46,6 +46,9 @@ def handle_ask_claude(
     conversation_id = job["conversation_id"]
     attachments = payload.get("attachments", [])
     mode = payload.get("mode")  # None, "plan", or "execute"
+    # The clone root: every git operation runs here. The agent itself stands in
+    # profile.agent_cwd (content_subdir under it — `vault/` for the chat
+    # profiles), which is also where attachments are staged and notes looked up.
     vault_path = str(profile.worker_vault_path)
 
     # Pre-flight: verify GitLab is reachable before spending API credits.
@@ -95,14 +98,14 @@ def handle_ask_claude(
             logger.warning("Failed to clean up fetch log %s", fetch_log_path)
 
     # 5. Commit/push vault changes
-    vault_changes, conflict_message = _commit_and_push(
+    vault_changes, push_note = _commit_and_push(
         vault_path, user_text, mode, api_client, profile,
     )
 
     # 6. Format result (+ the Fable-room footer facts, ADR-0051)
     return _format_result(
         response_text, vault_changes, vault_context,
-        fetched_urls, conflict_message, mode,
+        fetched_urls, push_note, mode,
         model_used=model_used, fable_room=fable_room,
     )
 
@@ -121,10 +124,11 @@ def _sync_vault(
     except Exception:
         logger.exception("Failed to pull vault for profile %s", profile.id)
 
-    # Defensively re-ensure each read-only mount's symlink exists.
-    # A `git pull` can remove it if the upstream .gitignore changed.
+    # Defensively re-ensure each read-only mount's symlink exists (in the
+    # agent's cwd — profile.mount_link). A `git pull` can remove it if the
+    # upstream .gitignore changed.
     for mount in profile.read_only_mounts:
-        link_path = profile.worker_vault_path / mount.mount_into
+        link_path, exclude = profile.mount_link(mount)
         if not link_path.is_symlink():
             try:
                 link_path.parent.mkdir(parents=True, exist_ok=True)
@@ -137,10 +141,9 @@ def _sync_vault(
                     link_path.symlink_to(
                         mount.local_path, target_is_directory=True
                     )
-                    if not mount.mount_into.is_absolute():
+                    if exclude:
                         add_local_exclude(
-                            str(profile.worker_vault_path),
-                            str(mount.mount_into),
+                            str(profile.worker_vault_path), exclude,
                         )
                     logger.info(
                         "Recreated read-only mount symlink %s -> %s",
@@ -169,10 +172,11 @@ def _sync_vault(
                 mount.local_path, profile.id,
             )
 
-    # Move any staged attachments into the vault
+    # Move any staged attachments into the vault — the agent's cwd, where the
+    # prompt's `attachments/unprocessed/` resolves and the publish job looks.
     if attachments:
         unprocessed_dir = os.path.join(
-            vault_path, "attachments", "unprocessed",
+            str(profile.agent_cwd), "attachments", "unprocessed",
         )
         os.makedirs(unprocessed_dir, exist_ok=True)
         moved_names = []
@@ -217,7 +221,8 @@ def _build_prompt(
 
     Returns (prompt_text, vault_context, claude_session_id, is_first_turn, mode).
     """
-    vault_path = str(profile.worker_vault_path)
+    # Notes live in the agent's cwd (content_subdir under the clone root).
+    vault_path = str(profile.agent_cwd)
 
     # Detect first turn vs resume. First turn = no assistant messages yet.
     claude_session_id = (
@@ -270,7 +275,7 @@ def _build_prompt(
         if profile.taxonomy == "dnd":
             extra_roots = [m.local_path for m in profile.read_only_mounts]
             entity_index = build_entity_index_from_vault(
-                profile.worker_vault_path, extra_roots=extra_roots,
+                profile.agent_cwd, extra_roots=extra_roots,
             )
             entity_index_text = format_entity_index(entity_index)
             logger.info(
@@ -307,24 +312,41 @@ def _commit_and_push(
     api_client: Bee1Client,
     profile: VaultProfile,
 ) -> tuple[list[dict], str | None]:
-    """Commit and push vault changes. Returns (vault_changes, conflict_message)."""
-    if not has_uncommitted_changes(vault_path):
+    """Commit and push vault changes — and any commit an earlier push could not
+    deliver (vault/git_ops.py). Returns (vault_changes, push_note): the changes
+    as the agent and the site see them (relative to profile.agent_cwd, with
+    anything written OUTSIDE it flagged `outside_vault`), and a line for the
+    reply when the push did not simply land — a conflict branch, GitLab
+    unreachable, or stranded commits delivered late."""
+    if not has_uncommitted_changes(vault_path) and not has_unpushed_commits(vault_path):
         return [], None
 
     commit_msg = f"AI: plan for {user_text[:50]}" if mode == "plan" else f"AI: {user_text[:50]}"
     push_result = commit_and_push(vault_path, commit_msg)
-    vault_changes = get_changed_files(vault_path)
-    conflict_message = None
+    vault_changes = [_content_change(profile, c) for c in push_result.changes]
+    push_note = None
 
     if not push_result.success:
-        conflict_message = push_result.message
+        push_note = push_result.message
     else:
+        if push_result.pushed_pending:
+            push_note = f"\u2139\ufe0f {push_result.message}."
         try:
             api_client.trigger_reindex(vault_id=profile.id)
         except Exception:
             logger.warning("Failed to trigger reindex")
 
-    return vault_changes, conflict_message
+    return vault_changes, push_note
+
+
+def _content_change(profile: VaultProfile, change: dict) -> dict:
+    """A clone-relative {action, path} as the reply should show it: relative to
+    the agent's cwd (what the Quartz URL is built from), or flagged when the
+    agent wrote outside it — visible in the footer, never a silent stray."""
+    rel = profile.content_rel(change.get("path", ""))
+    if rel is None:
+        return {**change, "outside_vault": True}
+    return {**change, "path": rel}
 
 
 def _format_result(
@@ -332,13 +354,13 @@ def _format_result(
     vault_changes: list[dict],
     vault_context: list[dict],
     fetched_urls: list[str],
-    conflict_message: str | None,
+    push_note: str | None,
     mode: str | None,
     *,
     model_used: str | None = None,
     fable_room: bool = False,
 ) -> dict:
-    """Build the result dict, applying plan-mode prefixes and conflict messages.
+    """Build the result dict, applying plan-mode prefixes and the push note.
 
     A Fable room's result carries the footer facts (ADR-0051): the router
     renders "⚡ Fable week: N%" on every reply there, plus the forced-to-opus
@@ -357,8 +379,8 @@ def _format_result(
         else:
             response_text = f"\U0001f5fa\ufe0f **Planning:**\n\n{response_text}"
 
-    if conflict_message:
-        response_text += f"\n\n{conflict_message}"
+    if push_note:
+        response_text += f"\n\n{push_note}"
 
     result = {
         "response_text": response_text,

@@ -92,3 +92,13 @@ def test_unrecoverable_pull_still_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(idx, "_run_git", fake_run_git)
     with pytest.raises(RuntimeError, match="could not read Username"):
         asyncio.run(idx.clone_or_pull())
+
+
+def test_notes_root_is_the_vault_inside_the_clone(tmp_path):
+    # content_subdir (2026-09-04): only the vault inside the repo is indexed, and
+    # paths are stored relative to it — the root the agent stands in.
+    idx = I.VaultIndexer("daily", "https://gitlab.manamesh.org/campaigns/x.git",
+                         str(tmp_path), content_subdir="/vault/")
+    assert idx.content_subdir == "vault"
+    assert idx.notes_root == str(tmp_path / "vault")
+    assert _idx(tmp_path).notes_root == str(tmp_path)        # unset -> the clone root
