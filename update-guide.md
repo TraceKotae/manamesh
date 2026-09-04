@@ -147,7 +147,7 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   the gate's kestra job — moved with the recipe), `# loaded: <recipe>` (a store-built
   image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci` — moves
   with nixpkgs, never here). Tracked lines are grouped by image and tag (the four
-  `python:3.12-alpine` lines are ONE pin; the eight Kestra `python:3.13-alpine` lines
+  `python:3.12-alpine` lines are ONE pin; the seven Kestra `python:3.13-alpine` lines
   another), each group resolved once and rewritten on every line in one commit, or HELD by
   name: a bare tag (a marker is not a pin — pin it), lines that disagree (align them by
   hand), an unreadable registry. The declared-pin lint (`ci/declared-pin-lint.py`) imports
@@ -702,7 +702,7 @@ chore that follows in session 25.
 
 - [x] **~~The seven digest-pinned flows~~ — CLOSED 2026-09-04**: `containerImage:
       docker.io/library/python:3.13-alpine@…  # tracked: 3.13-alpine` on every line, one
-      group of eight (the smoke flow joined at the same digest), moved as one by the
+      group of seven (the smoke flow joined its six siblings at the same digest), moved as one by the
       image-line walk; the exec-heartbeat flow runs it, so `services_exec-heartbeat` is the
       group's failure signal within 25 min of a landing. ⊘ Never Renovate-visible — the
       class that was easy to miss is declared line by line now, not named in a waiver.
