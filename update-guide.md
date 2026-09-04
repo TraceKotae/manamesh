@@ -148,8 +148,8 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci` — moves
   with nixpkgs, never here), `# held: <reason>` (a digest a NAMED mechanism limit stops
   from moving — never resolved, but named HELD with its reason in every receipt so the gap
-  stays visible; the gate's own image under nixci's image-seeded `/nix` volume,
-  [[gate-image-nix-cache]]). Tracked lines are grouped by image and tag (the four
+  stays visible; today the Kestra task-image lines, [[kestra-task-images-loaded]]; the
+  gate's own image wore it for one day, [[gate-image-nix-cache]]). Tracked lines are grouped by image and tag (the four
   `python:3.12-alpine` lines are ONE pin; the seven Kestra `python:3.13-alpine` lines
   another), each group resolved once and rewritten on every line in one commit, or HELD by
   name: a bare tag (a marker is not a pin — pin it), lines that disagree (align them by
@@ -158,16 +158,22 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   bare tag and an unmarked digest alike; its waiver list is EMPTY since 2026-09-04) and
   "every declared line moves" (the walk) are one enumeration. **Count the customers**:
   `grep -rhoE '# (tracked|lockstep|loaded): \S+' ci sites app --include='*.yml' --include='*.yaml' --include='*.toml' | sort | uniq -c`
-  (2026-09-04: 15 tracked lines in four groups, 1 held, 1 lockstep, 6 loaded). What the
+  (2026-09-04, after session 35: 7 tracked lines in two groups — `3.12-alpine` ×4,
+  `rootless` ×3 — 8 held, the Kestra lines, 1 lockstep, 6 loaded). What the
   gate does NOT prove: a floating group's new digest is exercised only by its consumers —
   the Kestra group within 25 min through `services_exec-heartbeat` (that flow runs the
   python image), diagnostics when played, the landing render on the next `sites/` change,
-  the buildkit floor never (no job uses it) — the same coverage a hand bump had. The gate's
-  own image is the one line the press may NOT move yet: the press MR's pipeline runs on the
-  new image (the right proof), and on 2026-09-04 that proof red-lined eleven jobs with
-  `shell not found` — nixci's persistent `/nix` volume is seeded from the first image that
-  mounts it and hides a moved image's own store, so the line is `# held:` until
-  [[gate-image-nix-cache]] makes the volume a cache and the image a nix build of nixci's.
+  the buildkit floor never (no job uses it) — the same coverage a hand bump had. **The
+  gate's own image is not a line at all since 2026-09-04** ([[gate-image-nix-cache]]):
+  every forge gate job runs in nixci's runner default, `forge-gate:nix`, a nix build of
+  NIXCI's nixpkgs (static tools outside `/nix`, no store layers) docker-loaded on that box
+  at every converge — so its nix version rides nixci's `flake.lock`, moved by the press's
+  sibling resolve and named in the receipt's `siblings:` clause, and the press MR's own
+  pipeline is still the proof (it runs on whatever image nixci serves). The day before,
+  the walk moved the pinned line once and eleven jobs died with `shell not found`: nixci's
+  `/nix` volume was a snapshot of the first image that mounted it and hid the moved image's
+  store; now the volume is a cache the box creates non-empty, roots per pipeline and
+  collects weekly, and an image that keeps nothing under the mount cannot be hidden by it.
 - **The receipt names every surface**: the MR body, the no-op line, the `6-done` state and
   the ntfy receipt each carry a `recipes:` clause and, since 2026-09-04, an `images:`
   clause (each tracked group as moved — `nixos/nix 2.34.8 → 2.35.2 (1 line in
@@ -699,14 +705,23 @@ chore that follows in session 25.
 - [x] **~~`alpine:3.21`~~ — `app/exit/.gitlab-ci.yml` — CLOSED 2026-08-30**: the lane died with
       exit's lane-1 migration ([[service-shape-migrate-exit]]); it was three minors behind its own
       product and was deleted rather than fixed. *Check:* `ls app/exit/.gitlab-ci.yml` → nothing.
-- [ ] **`nixos/nix:2.34.8`** — `ci/forge-gate.yml`, `# held:` since 2026-09-04: the walk
-      moved it to 2.35.2 once and the press MR's own pipeline — the right proof — died on
-      eleven jobs with `shell not found`, because nixci's persistent `/nix` volume is a
-      snapshot of the first image that mounted it and hides a moved image's store. The line
-      stays at 2.34.8, named HELD in every receipt, until [[gate-image-nix-cache]] (session
-      35) makes the image a nix build of nixci's own nixpkgs and the volume a pure cache
-      with a collection — then this line leaves the file. (The gate's kestra pin rides the
-      kestra box in §3, its copy held by `# lockstep: app/kestra/image.nix`.)
+- [x] **~~`nixos/nix:2.34.8`~~ — `ci/forge-gate.yml` — CLOSED 2026-09-04
+      ([[gate-image-nix-cache]], session 35)**: the line left the file. Every forge gate
+      job runs in nixci's runner default `forge-gate:nix`, a nix build of nixci's own
+      nixpkgs loaded on that box at every converge; the nix version's one home is nixci's
+      `flake.lock`, moved by the press's sibling resolve (`siblings: nixci merged …` in the
+      receipt). The same day the three Pi repos' gates (wallpi, watchpi, buildpi — the same
+      `2.34.8` pin, the same volume) and forgepi's dropped their image lines too. The
+      record: `# held:` for one day, after the walk moved the pin once and the press MR's
+      own pipeline died on eleven jobs with `shell not found` — the volume was a snapshot
+      of the first image that mounted it. *Check:*
+      `grep -c 'image:' ci/forge-gate.yml` → 1 (kestra-validate's, `# lockstep:` with the
+      kestra box in §3) and, per sibling repo, `git grep -c nixos/nix -- .gitlab-ci.yml` → 0.
+- [ ] **nixci's OWN gate image** — `nixos/nix:2.35.2@sha256:…` in nixci's `.gitlab-ci.yml`,
+      the last hand-typed nix version in the estate's gates: that repo is gated on msa2's
+      untagged lane (a runner must never gate its own fix), which loads no job image yet.
+      [[nixci-own-gate-loaded-image]] closes it once msa2's loader holds the gate image
+      ([[edgewalk-nix-volume-seed]]). *Check:* `git -C <nixci clone> grep -c nixos/nix -- .gitlab-ci.yml`.
 
 ### 6 · Kestra flow task images — 2 boxes
 

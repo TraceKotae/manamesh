@@ -201,7 +201,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   the new image's own `/bin/sh` (a symlink into its hidden `/nix`) dangled and eleven gate
   jobs died with `shell not found` the first time the press moved that line — with nothing
   wrong in either image. A cache mounted where the image keeps things it needs is a failure
-  mode, not a cache: the image must keep nothing under the mount ([[gate-image-nix-cache]]).
+  mode, not a cache: the image must keep nothing under the mount — and `streamLayeredImage`'s
+  `contents` are SYMLINKS into the store, so a store-free image copies its tree into the
+  root layer instead (`includeStorePaths = false` + `fakeRootCommands`; measured the same
+  day: a 226 KB image whose `/bin/bash` pointed at a path it did not carry). The fix that
+  shipped: nixci's own build with static tools outside `/nix`, the volume created non-empty
+  by the box so docker can never seed it, roots per pipeline ([[gate-image-nix-cache]]).
 - **Under docker's containerd image store, `docker image inspect … .Id` is the MANIFEST
   digest, not the config digest** — so the ID the daemon reports for a `docker load`ed nix
   stream differs from the tar's config sha256 by construction, and "does the daemon hold

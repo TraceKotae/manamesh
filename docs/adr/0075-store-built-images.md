@@ -301,8 +301,11 @@ the first half. What this amendment fixes as the second half:
   2026-09-04 ([[press-recipe-versions]] part 3): a `# tracked: <tag|shape>` marker on the
   line is the declaration, the same two classes as the recipes, with `# lockstep: <recipe>`
   and `# loaded: <recipe>` naming the other two homes an image line can have, and
-  `# held: <reason>` for a line a named mechanism limit stops from moving (the gate's own
-  image, [[gate-image-nix-cache]]); the
+  `# held: <reason>` for a line a named mechanism limit stops from moving (the Kestra task
+  images until [[kestra-task-images-loaded]]; the gate's own image wore it for one day
+  before it left the file — since 2026-09-04 the forge gate runs in nixci's runner
+  default, a nix build of nixci's own nixpkgs loaded on that box, and the nix version's
+  home is nixci's `flake.lock`, [[gate-image-nix-cache]], ADR-0070 §5's amendment); the
   declared-pin lint reads the same lines through the walk's own parser, reds a bare tag,
   and its waiver list is empty. With no
   consumer left, ADR-0017's build lane, canary and deploy token retire as a chore.

@@ -20,6 +20,9 @@
   and §5's parked corner closes: `nixci`'s repo is hosted **and** gated by msa2, the one
   deliberate exception to nixci-gates-all (self-gating circularity; Daniel). Recorded in
   [[github-exit]]'s log.
+- Amended 2026-09-04 — **§5: the gate runner's job image is nixci's own nix build, and
+  its `/nix` volume is a cache the box owns** ([[gate-image-nix-cache]], session 35 of
+  [[estate-nix-native]]). The paragraph under §5 records it.
 - Amended 2026-08-09 — **workstation forge auth is `glab` + the OS keyring** (Daniel's
   call, at the first post-cutover clone). The cutover notes had recorded "no long-lived
   forge PAT exists by design"; that posture is deliberately replaced, because after the
@@ -192,6 +195,28 @@ That corner closed 2026-08-08 (Daniel): `nixci`'s repo is hosted beside `forgepi
 config on msa2's GitLab and gated by msa2's untagged build lane (invariant-clean, the
 #930 precedent). Self-gating was rejected — "a runner gating its own host" is exactly
 the case the invariant names. Execution: [[forge-nixci-repo]].
+
+**Amendment 2026-09-04 — the job image and the volume** ([[gate-image-nix-cache]]). The
+runner's job image was a digest-pinned `nixos/nix` typed in two homes (nixci's runner
+config and every gated repo's CI file) over a persistent `/nix` volume keyed to the pin.
+Measured the first time the press moved the gate file's copy: docker had seeded the volume
+from the first image that mounted it, the volume hid the moved image's own store, and
+eleven gate jobs died at gitlab-runner's shell probe with `shell not found`. Decided
+(Daniel): **the job image is nixci's own nix build** — `forge-gate:nix`, a root layer
+only, static busybox, bash and nix copied outside `/nix`, the official image's nix.conf
+contract kept, no git (a gate job takes every tool from its repo's nixpkgs via `nix shell`)
+— docker-loaded on the box at every converge under a fixed tag, both runner entries
+defaulting to it, so its nix version is nixci's `flake.lock` and moves with every press;
+**the gated repos name no image** (manamesh, wallpi, watchpi, buildpi, forgepi — a job
+that names none gets the runner's default; the fence admits `forge-gate*` and, once every
+repo had dropped its line, no longer admits `nixos/nix*`, so a pinned job is refused by
+name); **the volume is a cache and nothing else** — created non-empty by the box so no
+image can seed it, a root per manamesh pipeline for the toplevels the gate built, the
+newest six kept, `nix-collect-garbage` weekly through the loaded image, deferring behind a
+live job, one receipt; no Gatus row — a failed run is a failed unit on `hosts_nixci`, a
+dead timer a publisher fact. nixci's own gate stays on msa2's lane with its hand pin
+until that lane loads the image ([[nixci-own-gate-loaded-image]]). The same seed premise
+sits under msa2's edgewalk lane volume, its own task ([[edgewalk-nix-volume-seed]]).
 
 ### 6. Gates for aarch64 hosts are eval-only
 

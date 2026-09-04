@@ -41,9 +41,21 @@
 # for whatever was created. advance-deploy runs only after every gate job passed.
 #
 # EXECUTOR REALITY (nixci's forge-gate runner; its repo's forge-runners.nix is the
-# record): docker executor, this digest-pinned nixos/nix image, plain nix against a
-# PERSISTENT pin-keyed /nix volume (the child-7 decision, 2026-08-08 — delta-only
-# substitution; a wiped volume just means one cold run). Jobs must carry tags: [nix]
+# record): docker executor, plain nix against a PERSISTENT /nix volume (the child-7
+# decision, 2026-08-08 — delta-only substitution; a wiped volume just means one cold
+# run). NO `image:` in this file since 2026-09-04 ([[gate-image-nix-cache]]): every job
+# runs in the runner's OWN default image, `forge-gate:nix` — a nix build of nixci's
+# nixpkgs (its modules/gate-image.nix: static busybox, bash and nix copied OUTSIDE /nix,
+# no store layers) docker-loaded on that box at every converge — so the nix version has
+# one home, nixci's flake.lock, moved by every press and named in the receipt's
+# `siblings:` clause. The digest pin this replaced lived in two homes (here and nixci's
+# runner config), drifted 19 days unseen, and the day the press moved it eleven jobs died
+# at gitlab-runner's own shell probe with `shell not found`: the volume is a snapshot of
+# the first image that mounted it and hid the moved image's /nix — an image that keeps
+# nothing under the mount is the fix, and the volume is now a cache the box creates
+# non-empty, roots per pipeline (flake-check below) and collects weekly (nixci's
+# forge-gate-nix-gc). kestra-validate keeps its own image: that one is the pod's image,
+# lockstep with the recipe, and carries no /nix. Jobs must carry tags: [nix]
 # — the runner record is untagged-off. Every job runs under a 5 GiB docker memory
 # cap, 5 slots wide (3g 2026-08-13 at flake-check's ~1.9 GiB warm peak; raised
 # 2026-09-01 when craig's in-gate image build made flake-check's heaviest step a
@@ -89,17 +101,17 @@ workflow:
 stages: [gate, deploy]
 
 default:
-  image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01  # held: nixci's /nix volume is seeded from this image and hides a moved one (measured 2026-09-04: shell not found on 2.35.2) — [[gate-image-nix-cache]]
+  # No image: the runner's default (the header's EXECUTOR REALITY) — a job image typed
+  # here would be a second home for nixci's nix version.
   tags: [nix]
   # A superseding push cancels in-flight jobs (project auto-cancel is on) — the
   # Actions `concurrency: cancel-in-progress` shape, per the drill.
   interruptible: true
-  # A FRESH pin-keyed /nix volume's first-mount seeding races concurrent job starts:
-  # the racing container sees a partially-copied /nix, the image's /bin/sh symlink
-  # dangles, docker reports "system failure" (maiden pipeline 13, 2026-08-08 — two
-  # lint jobs). The seed completes in seconds, so one retry covers it — and every
-  # other runner-side blip. runner_system_failure ONLY: a real gate verdict is
-  # never retried.
+  # One retry for runner-side blips only. (Its first customer, 2026-08-08, was a fresh
+  # volume's first-mount seeding racing concurrent job starts — a partially-copied /nix,
+  # a dangling /bin/sh, docker's "system failure"; that class is gone since 2026-09-04,
+  # the volume is never image-seeded.) runner_system_failure ONLY: a real gate verdict
+  # is never retried.
   retry:
     max: 1
     when: runner_system_failure
@@ -149,6 +161,18 @@ flake-check:
   timeout: 45m
   script:
     - nix flake check --print-build-logs
+    # A root per pipeline for the closures this check just built, so nixci's weekly
+    # collection of the /nix volume keeps recent landings warm ([[gate-image-nix-cache]]):
+    # the three toplevels (flake.nix's checks) linked under gcroots/gate/<sha>/<host>.
+    # `nix build` of an already-built derivation only prints its path; nixci keeps the
+    # newest six dirs by mtime and deletes the rest before it collects.
+    - |
+      d=/nix/var/nix/gcroots/gate/$CI_COMMIT_SHA
+      mkdir -p "$d"
+      for h in msa2 nas kopia; do
+        ln -sfn "$(nix build --no-link --print-out-paths ".#checks.x86_64-linux.$h")" "$d/$h"
+      done
+      echo "gc roots: $(ls "$d" | tr '\n' ' ')under $d"
 
 # The task queue's gate (docs/tasks/, format law in its README) — board state is
 # exactly as true as the checkout only if a stale board cannot merge. gawk via nix:
@@ -588,5 +612,7 @@ advance-deploy:
   rules:
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
   script:
-    - git push "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "${CI_COMMIT_SHA}:refs/heads/deploy"
+    # git from this repo's nixpkgs, like every other tool here (TOOL DISCIPLINE): the job
+    # image carries none — it keeps nothing under /nix and needs no git of its own.
+    - nix shell --inputs-from . nixpkgs#gitMinimal --command git push "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git" "${CI_COMMIT_SHA}:refs/heads/deploy"
 
