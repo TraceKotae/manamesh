@@ -27,7 +27,7 @@ concurrency:
 tasks:
   - id: probe
     type: io.kestra.plugin.scripts.python.Script
-    containerImage: docker.io/library/python:3.13-alpine@sha256:7415fbc3c9e4979cc717d92377ab2bc7b2b4a2af1ac03cc52b5f3f88efedaf3a  # tracked: 3.13-alpine
+    containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23  # held: Kestra's Docker task runner cannot PULL a tag@digest reference (docker-java sends `…@sha256:latest`, measured 2026-09-04 on the first moved digest) — a digest lands only once the sandbox holds it; [[kestra-task-images-loaded]]
     script: |
       print("exec-sandbox alive")
 
