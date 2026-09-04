@@ -135,8 +135,37 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   `pkgs.netbird.version` from the lock the press has just moved — the host agent's version —
   and the registry is asked only for that version's digest. A host agent OLDER than the
   sidecar holds; the press never moves it backwards.
+- **The image-line homes — part 3, live 2026-09-04** (`resolve_images`, the fourth
+  resolver): the CI job images (`ci/*.yml`, `sites/*/.gitlab-ci.yml`), the runner config's
+  floor images (`app/gitlab-runner/config.toml`) and the Kestra flows' task images
+  (`app/kestra-flows/*.yaml`) are digests the walk rewrites IN PLACE — no recipe, no
+  prefetch (nothing is hashed: the runner and the exec sandbox pull by digest). A line opts
+  in with a **marker** in its trailing comment, one of three words, each naming where that
+  line's version lives: `# tracked: <tag|shape>` (the registry — the same two classes as
+  the recipes: a name tag re-resolved, `3.12-alpine`, or the highest full match of a shape,
+  `*.*.*` on the gate's `nixos/nix`), `# lockstep: <recipe>` (a recipe's literal copy —
+  the gate's kestra job — moved with the recipe), `# loaded: <recipe>` (a store-built
+  image's FIXED tag the loader re-points — `dnd-worker:ci`, `quartz-builder:ci` — moves
+  with nixpkgs, never here). Tracked lines are grouped by image and tag (the four
+  `python:3.12-alpine` lines are ONE pin; the eight Kestra `python:3.13-alpine` lines
+  another), each group resolved once and rewritten on every line in one commit, or HELD by
+  name: a bare tag (a marker is not a pin — pin it), lines that disagree (align them by
+  hand), an unreadable registry. The declared-pin lint (`ci/declared-pin-lint.py`) imports
+  the walk's own parser and scan set, so "every image line is declared" (the lint reds a
+  bare tag and an unmarked digest alike; its waiver list is EMPTY since 2026-09-04) and
+  "every declared line moves" (the walk) are one enumeration. **Count the customers**:
+  `grep -rhoE '# (tracked|lockstep|loaded): \S+' ci sites app --include='*.yml' --include='*.yaml' --include='*.toml' | sort | uniq -c`
+  (2026-09-04: 16 tracked lines in five groups, 1 lockstep, 6 loaded). What the gate does
+  NOT prove: a floating group's new digest is exercised only by its consumers — the Kestra
+  group within 25 min through `services_exec-heartbeat` (that flow runs the python image),
+  diagnostics when played, the landing render on the next `sites/` change, the buildkit
+  floor never (no job uses it) — the same coverage a hand bump had; `nixos/nix` is the
+  gate's own image, so the press MR's pipeline runs on the new one before the merge.
 - **The receipt names every surface**: the MR body, the no-op line, the `6-done` state and
-  the ntfy receipt each carry a `recipes:` clause — the sidecar and every walked recipe as
+  the ntfy receipt each carry a `recipes:` clause and, since 2026-09-04, an `images:`
+  clause (each tracked group as moved — `nixos/nix 2.34.8 → 2.35.2 (1 line in
+  ci/forge-gate.yml)`, `python 3.12-alpine digest refresh (4 lines in …)` — current, or
+  HELD with its reason; the title lists the moved groups by name) — the sidecar and every walked recipe as
   moved, current, or HELD with its reason, a bounded tag's successor and a shape's outsider
   warning beside it, a major hop as `(major hop 34 → 35)`, a lockstep file as
   `+ci/forge-gate.yml`, a landing bar as `pending` in
@@ -306,10 +335,12 @@ wait, no alignment hold.
   hand-typed pin — the migration half is complete (count it: the goal's Briefing block) — so
   "unmigrated" is no longer a set. The two lanes (ADR-0080): services with a nix path are
   nspawn NixOS containers — no pin at all, `nix flake update` moves them; vendor-image
-  services are `pullImage` recipes, the lane described throughout this guide. What the
-  declared-pin lint still keeps honest (`ci/declared-pins-waiver.txt`) is the residue
-  OUTSIDE recipes — the CI job images, the runner config, the Kestra flow images — part 3's
-  homes (session 28 of [[estate-nix-native]]), and craig's upstream rev (session 33).
+  services are `pullImage` recipes, the lane described throughout this guide. The residue
+  OUTSIDE recipes — the CI job images, the runner config, the Kestra flow images — moves by
+  the same press since 2026-09-04 (§Vendor recipes, the image-line homes: a marker on every
+  line, the declared-pin lint's waiver list EMPTY). What is left hand-typed is craig's
+  upstream rev, the one version class that is neither a lock entry nor a tag (session 33
+  of [[estate-nix-native]], [[craig-upstream-on-press]]).
 - **Kestra's engine pin, in its one source + one copy** (recipe-fed 2026-09-01,
   [[service-shape-migrate-kestra]]): `app/kestra/image.nix` is the source — compose
   interpolates it and the flows-sync CLI derives from the same import, so the old
@@ -373,9 +404,10 @@ renovate pins in `ci/forge-gate.yml`) — recovered from the retirement commit
   (`YTP_YTDLP_AUTO_UPDATE: "true"`), outside the repo and outside any gate.
 
 ⚠ **Lane 2 buys a service updates only through a TRACKED TAG.** `prefetch_pins()` in
-`update-press.py` runs three resolvers over one seat — the gitlab picker, the sidecar's
-pairing, and (since 2026-09-03) the walker over every recipe that declares `trackedTag`
-(§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
+`update-press.py` runs four resolvers over one seat — the gitlab picker, the sidecar's
+pairing, (since 2026-09-03) the walker over every recipe that declares `trackedTag`, and
+(since 2026-09-04) the image-line walk over every `# tracked:` line in the CI, runner and
+Kestra homes (§Vendor recipes above). A recipe with no tracked tag is a readable version nothing moves:
 today that is minecraft alone (by decision). Discovery in the gitlab sense is needed only
 where a path rule exists — gitlab's picker, and nextcloud majors as the walker's
 `majors = "hop"` rider ([[nextcloud-major-picker]], live 2026-09-03); for everything else
@@ -633,36 +665,51 @@ migrations — dnd-worker's on 2026-09-03 ([[ci-tool-images-nix]]) and quartz-bu
 same day ([[ci-image-quartz-builder]]), the last one; [[registry-machinery-retire]] is the
 chore that follows in session 25.
 
-- [ ] **`moby/buildkit:rootless`** — `app/gitlab-runner/config.toml` (all three lanes),
-      the lint fixture — COUNT it:
+- [x] **~~`moby/buildkit:rootless`~~ — `app/gitlab-runner/config.toml` (all three lanes) —
+      CLOSED 2026-09-04**: the three floor lines carry `# tracked: rootless` and the press's
+      image-line walk re-resolves them (§Vendor recipes); the lint fixture is seeded input
+      the lint skips as a class (`ci/*-fixture/`). The record below stands as history —
+      COUNT it:
       `grep -rl moby/buildkit app ci --include='*.yml' --include='*.toml'` (2026-09-03, evening:
       `app/gitlab-runner/config.toml`, `ci/needs-lint-fixture/app/tts/.gitlab-ci.yml` — dnd-worker's and quartz-builder's lanes AND the canary left that day,
       after tts's 2026-08-23, claude-usage's 2026-08-26, claude's 2026-08-30). Last touched
       **2026-06-09**; tag moved 2026-08-04. ⭐ **Every custom image in the estate is built by
       a buildkit from 2026-06-09.**
-- [ ] **`python:3.11-slim`** — the lint fixture only, since dnd-worker's lane left on
+- [x] **~~`python:3.11-slim`~~ — the lint fixture only — CLOSED 2026-09-04**: a fixture is
+      seeded input, never a customer (the lint skips `ci/*-fixture/` as a class); it was the
+      lint fixture only since dnd-worker's lane left on
       2026-09-03 (its pytest gate is `checks.dnd-worker-tests` now, on the shipped env);
       obsidianai's lane left 2026-08-30, tts's 2026-08-23, claude-usage's 2026-08-26.
       *Check:* `grep -rl python:3.11-slim app ci` (2026-09-03:
       `ci/needs-lint-fixture/app/tts/.gitlab-ci.yml`). 2026-06-13; tag moved 2026-08-16.
-- [ ] **`python:3.12-alpine`** — `ci/diagnostics.yml` (which now also carries `claude:gate`,
-      moved there 2026-08-30 when claude's CI lane died), `sites/landing` CI,
-      2026-06-11; tag moved 2026-08-16.
-- [ ] **`node:22-bookworm`** — `ci/recording-{pipeline,publish,meetings}.yml`, 2026-06-12;
-      tag moved 2026-08-05.
+- [x] **~~`python:3.12-alpine`~~ — `ci/diagnostics.yml` ×3, `sites/landing` CI — CLOSED
+      2026-09-04**: one tracked group (`# tracked: 3.12-alpine`), four lines moved as one by
+      the image-line walk (§Vendor recipes). Was 2026-06-11's digest; the tag had moved
+      2026-08-16 and again to 3.12.14 by the close.
+- [x] **~~`node:22-bookworm`~~ — `ci/recording-{pipeline,publish,meetings}.yml` — CLOSED
+      2026-09-03**: the three publish jobs run on the store-built `quartz-builder:ci`
+      ([[ci-image-quartz-builder]]), `# loaded:` on the line; the pin left with the lane.
 - [x] **~~`alpine:3.21`~~ — `app/exit/.gitlab-ci.yml` — CLOSED 2026-08-30**: the lane died with
       exit's lane-1 migration ([[service-shape-migrate-exit]]); it was three minors behind its own
       product and was deleted rather than fixed. *Check:* `ls app/exit/.gitlab-ci.yml` → nothing.
-- [ ] **`nixos/nix:2.34.8`** — `ci/forge-gate.yml`, 2026-08-08 → **2.35.2** (2026-08-12). The
-      gate's own nix. (The gate's kestra pin rides the kestra box in §3.)
+- [x] **~~`nixos/nix:2.34.8`~~ — `ci/forge-gate.yml` — CLOSED 2026-09-04**: `# tracked:
+      *.*.*`, the version-tag class — the walk takes the highest full match (2.35.2 on the
+      day it landed) and the press MR's own pipeline runs on the new image before the merge,
+      which is the gate's proof. (The gate's kestra pin rides the kestra box in §3, its copy
+      held by `# lockstep: app/kestra/image.nix`.)
 
 ### 6 · Kestra flow task images — 2 boxes
 
-- [ ] **The seven digest-pinned flows** — `containerImage:
-      docker.io/library/python:3.13-alpine`, tag moved 2026-08-11. ⊘ Never Renovate-visible;
-      the waiver file names them individually precisely because they are "neither compose nor
-      nix; the class that is easy to miss".
-- [ ] **The two bare-tag flows — and the lint hole under them.**
+- [x] **~~The seven digest-pinned flows~~ — CLOSED 2026-09-04**: `containerImage:
+      docker.io/library/python:3.13-alpine@…  # tracked: 3.13-alpine` on every line, one
+      group of eight (the smoke flow joined at the same digest), moved as one by the
+      image-line walk; the exec-heartbeat flow runs it, so `services_exec-heartbeat` is the
+      group's failure signal within 25 min of a landing. ⊘ Never Renovate-visible — the
+      class that was easy to miss is declared line by line now, not named in a waiver.
+- [x] **~~The two bare-tag flows — and the lint hole under them~~ — CLOSED 2026-09-04**
+      ([[declared-pin-bare-tags]]): both pinned (`alpine:3` at its digest, `# tracked: 3`;
+      the smoke flow into the python group) and the lint reds a bare tag in every home —
+      unmarked or marked ("pin it") — with the fixture proving it on every gate run.
       `app/kestra-flows/taskmesh-smoke.yaml` (`python:3.13-alpine`) and
       `app/kestra-flows/exec-isolation-probe.yaml` (`alpine:3`) carry **no digest at all**.
       `ci/declared-pin-lint.py` matches `@sha256:<64 hex>`, so a bare tag **produces no hit,

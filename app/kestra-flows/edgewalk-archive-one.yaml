@@ -158,7 +158,7 @@ tasks:
         maxFiles: 100   # a pipeline folder holds <=3 binaries; explicit so the 25 default can never bite (#545)
       - id: verify_assert
         type: io.kestra.plugin.scripts.python.Script
-        containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23
+        containerImage: docker.io/library/python:3.13-alpine@sha256:c25cd44f45df1279a2cba589e67dfcd9db04647ea483b117a7de8b1a99bdfb23  # tracked: 3.13-alpine
         env:
           LISTED: "{% for f in outputs.verify_list.files %}{{ f.parent }}/{{ f.name }}\n{% endfor %}"
           WANT_LINUX: "{% if (outputs.dl_linux.uri ?? '') != '' %}{{ inputs.linux_dest }}{% endif %}"

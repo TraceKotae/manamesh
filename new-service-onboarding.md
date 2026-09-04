@@ -46,7 +46,7 @@ In lane 2 each member is a container in the pod (plus the sidecar); in lane 1 ea
 - `app/<svc>/` is the unit of a service in **both** lanes (ADR-0073 rule 6) — it is the home of the service's definition, its `secrets.yaml` and its README.
 - **[lane 1]** `app/<svc>/container.nix`, imported from `hosts/msa2/configuration.nix`. For estate code, add `app/<svc>/app.nix` returning the package/env — the container's unit **and** the flake check import the same file, so the gate tests what the unit runs.
 - **[lane 2]** `app/<svc>/compose.yaml` — the real, runnable stack; `config/` for nginx/app config.
-- **Never hand-pin an image.** `name:tag@sha256:…` in a compose file is an unwaived violation the declared-pin lint fails on. See §7.
+- **Never hand-pin an image.** `name:tag@sha256:…` in a compose file is an unwaived violation the declared-pin lint fails on. See §7. A CI job image, a runner floor or a Kestra task image is a digest line WITH a marker the press's image-line walk reads (`# tracked: <tag|shape>`; `# loaded: <recipe>` for a store-built tag) — the lint reds a bare tag and an unmarked digest alike (`update-guide.md` §Vendor recipes).
 
 ## 2. Composition
 ### [lane 1] — the container (ADR-0080)
@@ -106,7 +106,7 @@ Lane 1 has no image at all: the service is built into the host's toplevel, and t
 - **Vendor image** → a `pullImage` recipe (`app/<svc>/image.nix`, or a shared module for a fleet-wide one). ⚠ **`finalImageName` is load-bearing**: the compose env var is derived from it (`<NAME>_IMAGE`), and it lands in the tarball's RepoTags, so it also changes the fixed-output hash. Run the prefetch **with** the final name and tag you intend to use — `app/tts/kokoro-image.nix` carries the corrected command.
 - **Our code** → `dockerTools.streamLayeredImage` of repo source (`app/whisper/image.nix`, the tts portal).
 - Name it in the pod's `images = [ … ]`; compose reads `${<NAME>_IMAGE:?…}`. **Never list the sidecar** — every pod gets it appended. nginx becomes the same kind of shared recipe ([[nginx-alpine-drv]]).
-- **No new service uses the registry.** The ADR-0017 build-and-push lane built its last in-house image on 2026-09-03 — the two CI tool images are nix builds now — and its machinery retires as a chore ([[registry-machinery-retire]]); a new service that adds a `.gitlab-ci.yml` build lane is adding work someone must delete. A CI-only image needs no registry at all: the mold is `app/dnd-worker/image.nix` (and `app/quartz-builder/image.nix`, the one with a real dependency closure) — a `streamLayeredImage` with a DECLARED tag, listed in `manamesh.ciImages` (`hosts/msa2/ci-images.nix` docker-loads it at every converge) and named by the job as `image: { name: <name>:<tag>, pull_policy: never }` ([[ci-tool-images-nix]], [[ci-image-quartz-builder]]).
+- **No new service uses the registry.** The ADR-0017 build-and-push lane built its last in-house image on 2026-09-03 — the two CI tool images are nix builds now — and its machinery retires as a chore ([[registry-machinery-retire]]); a new service that adds a `.gitlab-ci.yml` build lane is adding work someone must delete. A CI-only image needs no registry at all: the mold is `app/dnd-worker/image.nix` (and `app/quartz-builder/image.nix`, the one with a real dependency closure) — a `streamLayeredImage` with a DECLARED tag, listed in `manamesh.ciImages` (`hosts/msa2/ci-images.nix` docker-loads it at every converge) and named by the job as `image: { name: <name>:<tag>, pull_policy: never }` with `# loaded: app/<svc>/image.nix` on the `name:` line — the declared-pin lint checks the recipe declares that name and tag ([[ci-tool-images-nix]], [[ci-image-quartz-builder]]).
 
 ## 8. Egress
 - **[lane 2]** internet egress is **already available** to every pod — no action.
@@ -134,7 +134,7 @@ Decide this **before** the service ships:
 - All encryption peer-to-peer; **no third-party TLS termination** — ADR-0002/0006.
 - **nginx** is the only proxy / TLS terminator — ADR-0012.
 - **DB never on NFS**; bulk on NAS, DB on NVMe — ADR-0014.
-- **Images are store artifacts, never hand-pinned digests** — ADR-0075; a raw `tag@sha256:` fails the declared-pin lint unless waived, and the waiver list only shrinks.
+- **Images are store artifacts, never hand-pinned digests** — ADR-0075; a raw `tag@sha256:` fails the declared-pin lint unless waived, an image line in a CI, runner or Kestra home carries a marker the press's walk reads (`# tracked:` / `# lockstep:` / `# loaded:`), and the waiver list is empty.
 - **[lane 2] stack-level restart only** — ADR-0003.
 - **[lane 1] one shared egress unit, never a per-service NAT** — `hosts/msa2/container-nat.nix`.
 - Everything declarative + in git; **no dashboard clicking** (NetBird via Terraform) — ADR-0002/0013.

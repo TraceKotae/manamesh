@@ -47,7 +47,7 @@ variables:
   # job by name rather than reaching for a registry. Moves with the press like every nix
   # build; nothing here to bump ([[ci-tool-images-nix]], ADR-0075).
   image:
-    name: dnd-worker:ci
+    name: dnd-worker:ci   # loaded: app/dnd-worker/image.nix — docker-loaded onto msa2's daemon by hosts/msa2/ci-images.nix
     pull_policy: never
   tags: [pipeline]
   rules:

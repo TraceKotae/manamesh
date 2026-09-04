@@ -42,7 +42,7 @@ publish:
           - quartz.layout.ts
           - quartz-plugins/**/*
   image:
-    name: quartz-builder:ci   # store-built (app/quartz-builder/image.nix), docker-loaded onto msa2's daemon by hosts/msa2/ci-images.nix
+    name: quartz-builder:ci   # loaded: app/quartz-builder/image.nix — docker-loaded onto msa2's daemon by hosts/msa2/ci-images.nix
     pull_policy: never        # never pulled from anywhere — a missing load fails the job by name
   timeout: 1h
   variables:

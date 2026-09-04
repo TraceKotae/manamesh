@@ -1,54 +1,83 @@
 #!/usr/bin/env python3
-"""declared-pin lint ([[update-one-press]]; ADR-0075) — no raw image digest without a home.
+"""declared-pin lint ([[update-one-press]]; ADR-0075) — no image reference without a home.
 
-The red this exists to prevent is Renovate's: SILENCE THAT MEANS "NEVER LOOKED". The
-one-press resolve pass refreshes only what is declared (pullImage argument sets in nix
-— never compose lines), so a raw `tag@sha256:` reference anywhere else is an update
-surface no machinery covers. This lint makes that state loud:
+The red this exists to prevent is Renovate's: SILENCE THAT MEANS "NEVER LOOKED". Every
+version the estate runs lives in one of three homes — `flake.lock`, a `pullImage` recipe
+with a tracked tag, or a picker — and the image lines OUTSIDE a recipe (CI job images, the
+runner config's floor images, the Kestra flows' task images) are the press's fourth
+surface since 2026-09-04 ([[press-recipe-versions]] part 3): digests the walker rewrites
+in place, each line DECLARED by a marker in its trailing comment. This lint makes the
+undeclared state loud:
 
-  * a `@sha256:<64 hex>` occurrence is a VIOLATION unless its file is listed in
-    ci/declared-pins-waiver.txt (today's unmigrated residue — the list only shrinks:
-    each [[service-shape-migrate-rest]] landing deletes its lines);
-  * a waived file with NO digest left in it is a VIOLATION too (stale waiver) — the
-    migration MR that removes the pins removes the waiver line, so the list stays honest;
-  * `pullImage` argument sets never trip it: they carry imageName/imageDigest as
-    separate attrs, not the `@sha256:` reference form (measured, ADR-0075).
+  * every image line in the declared homes (`IMAGE_HOMES` in update-press.py — the SAME
+    scan set and the SAME parser the walker uses, imported from there, so "every line is
+    declared" here and "every declared line moves" there are one enumeration) carries
+    exactly one of three markers, each naming where its version lives:
+      # tracked: <tag|shape>   the registry — the press re-resolves it (a name tag by
+                               manifest HEAD, a shape by the tag list); the line MUST
+                               carry a digest — a marker is not a pin;
+      # lockstep: <recipe>     a recipe's literal copy (the gate's kestra job): the line
+                               must equal the recipe's image:label@digest, or red —
+                               the press moves both in one commit;
+      # loaded: <recipe>       a store-built image's FIXED tag re-pointed by the loader
+                               (hosts/msa2/ci-images.nix): the recipe must declare that
+                               name and tag; no digest belongs on the line;
+    a line with NO marker — bare tag or digest — is a VIOLATION unless its file is waived
+    (ci/declared-pins-waiver.txt, the honest residue list, EMPTY since 2026-09-04);
+    an `${…}` interpolation (compose) is not a reference; an unparsable value fails closed;
+  * a `@sha256:<64 hex>` anywhere else in the repo is a VIOLATION unless waived —
+    `pullImage` argument sets never trip it (imageName/imageDigest are separate attrs);
+  * a waived file with no digest and no image line left is a VIOLATION (stale waiver);
+  * `ci/*-fixture/` trees are seeded input for the gate's lints, never customers: skipped.
 
-Plus the one live pin COPY, checked directly: the kestra engine's single source is
-app/kestra/image.nix ([[service-shape-migrate-kestra]] — compose interpolates it and
-the flows-sync CLI derives from the same import, so those cannot skew), but
-ci/forge-gate.yml's kestra-validate job must carry a literal registry ref (the runner
-pulls `image:` before any repo code runs — it cannot read the store). This check holds
-that copy to the recipe: gate ref == kestra/kestra:<version>@<imageDigest>, version =
-finalImageTag minus its -<digest12> suffix. Unparsable = violation, fail closed (the
-upgrade-ticket discipline: unknown parks). Predecessor pairing, retired 2026-09-01:
-compose ↔ services.nix literals (missed once by hand before it was checked —
-2026-08-02, server v1.3.29 / CLI v1.3.28).
+Widened 2026-09-04 ([[declared-pin-bare-tags]]): before, a bare `name:tag` produced no
+hit at all — neither counted nor waivable — and two Kestra probes sat in exactly that
+state; the hardcoded kestra_lockstep became the `# lockstep:` marker's general check.
 
-The forge gate runs this on the repo (must be green) AND on ci/declared-pin-fixture
-(must be RED — teeth proven every run, the needs-lint idiom).
+The forge gate runs `--self-test` (every rule against a seeded root, teeth proven before
+the repo is read), then the repo (must be green), then ci/declared-pin-fixture (must be
+RED, naming BOTH an unwaived digest and a bare tag — the needs-lint idiom).
 """
 
 import argparse
+import importlib.util
 import os
 import re
+import shutil
 import sys
+import tempfile
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+PRESS_PY = os.path.normpath(os.path.join(HERE, "..", "hosts", "msa2", "update-press",
+                                         "update-press.py"))
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}")
 WAIVER = "ci/declared-pins-waiver.txt"
 SELF_SKIP = {WAIVER, "ci/declared-pin-lint.py"}
-FIXTURE_DIR = "ci/declared-pin-fixture"
+FIXTURE_RE = re.compile(r"^ci/[^/]+-fixture(?:/|$)")
+REMEDY = ("mark it (`# tracked: <tag|shape>` for a registry image the press moves, "
+          "`# lockstep: <recipe>` for a recipe's literal copy, `# loaded: <recipe>` for a "
+          "store-built tag the loader re-points) or waive the file with a reason in %s"
+          % WAIVER)
 
 
-def find_pins(root: str) -> dict[str, list[int]]:
+def load_press():
+    """The walker's parser and scan set, from the press script itself (import is
+    side-effect free: module-level env reads with defaults, measured 2026-09-04)."""
+    spec = importlib.util.spec_from_file_location("update_press", PRESS_PY)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def find_digests(root: str) -> dict:
     """path (relative to root) -> line numbers carrying a full digest reference."""
-    hits: dict[str, list[int]] = {}
+    hits = {}
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d != ".git"]
         for name in filenames:
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, root)
-            if rel in SELF_SKIP or rel.startswith(FIXTURE_DIR + os.sep):
+            if rel in SELF_SKIP or FIXTURE_RE.match(rel):
                 continue
             try:
                 with open(full, errors="ignore") as fh:
@@ -60,7 +89,7 @@ def find_pins(root: str) -> dict[str, list[int]]:
     return hits
 
 
-def load_waivers(root: str) -> list[str]:
+def load_waivers(root: str) -> list:
     try:
         with open(os.path.join(root, WAIVER)) as fh:
             return [ln.strip() for ln in fh
@@ -69,66 +98,205 @@ def load_waivers(root: str) -> list[str]:
         return []
 
 
-def kestra_lockstep(root: str) -> list[str]:
-    """The recipe<->gate-job pair: the source (app/kestra/image.nix) against its one
-    deliberate copy (ci/forge-gate.yml's kestra-validate image). Only runs where both
-    files exist (the fixture root has neither)."""
-    recipe = os.path.join(root, "app/kestra/image.nix")
-    gate = os.path.join(root, "ci/forge-gate.yml")
-    if not (os.path.exists(recipe) and os.path.exists(gate)):
-        return []
+def lockstep_check(root: str, ln: dict, press) -> str:
+    """The line is a recipe's literal copy: image:label@digest must equal the recipe's
+    (label = finalImageTag minus its -<digest12> suffix). Unreadable = fail closed."""
+    where, recipe = "%s:%d" % (ln["path"], ln["line"]), ln["marker"][1]
     try:
-        body = open(recipe).read()
-        digest = re.search(r'imageDigest\s*=\s*"(sha256:[0-9a-f]{64})"', body)
-        tag = re.search(r'finalImageTag\s*=\s*"([^"]+)-[0-9a-f]{12}"', body)
-        job = re.search(r'name:\s*["\']?(kestra/kestra:[^\s"\']+)', open(gate).read())
+        rec = press.parse_recipe(open(os.path.join(root, recipe)).read())
+        want = "%s:%s@%s" % (rec["imageName"], press.recipe_label(rec["finalImageTag"]),
+                             rec["imageDigest"])
+    except Exception as e:  # noqa: BLE001 — any unreadable side is a red
+        return "%s: lockstep recipe %s unreadable (%s) — fail closed" % (where, recipe, e)
+    have = "%s:%s@%s" % (ln["image"], ln["tag"], ln["digest"])
+    if have != want:
+        return ("%s: lockstep copy BROKEN — %s says %s, the line carries %s; bump both in "
+                "one MR (the recipe is the source; the press moves the copy with it)"
+                % (where, recipe, want, have))
+    return ""
+
+
+def loaded_check(root: str, ln: dict) -> str:
+    """The line names a store-built image's fixed tag: the recipe declares that name and
+    tag (dockerTools' `name = "…"; tag = "…";`), and no digest sits on the line."""
+    where, recipe = "%s:%d" % (ln["path"], ln["line"]), ln["marker"][1]
+    if ln["digest"]:
+        return ("%s: a loaded image is a fixed tag the loader re-points — no digest "
+                "belongs on it" % where)
+    try:
+        text = open(os.path.join(root, recipe)).read()
     except OSError as e:
-        return ["kestra lockstep: unreadable input (%s) — fail closed" % e]
-    if not digest or not tag or not job:
-        return ["kestra lockstep: pin not found where expected "
-                "(app/kestra/image.nix imageDigest/finalImageTag / forge-gate.yml "
-                "kestra-validate image) — fail closed; re-point this check in the "
-                "MR that moved it"]
-    want = "kestra/kestra:%s@%s" % (tag.group(1), digest.group(1))
-    if job.group(1) != want:
-        return ["kestra recipe<->gate-job lockstep BROKEN: app/kestra/image.nix "
-                "says %s, the kestra-validate job image is %s — bump both files "
-                "in one MR (the recipe is the source; the job carries the one "
-                "registry copy the runner can pull)" % (want, job.group(1))]
-    return []
+        return "%s: loaded recipe %s unreadable (%s) — fail closed" % (where, recipe, e)
+    name_ok = re.search(r'^\s*name\s*=\s*"%s"\s*;' % re.escape(ln["image"]), text, re.M)
+    tag_ok = re.search(r'^\s*tag\s*=\s*"%s"\s*;' % re.escape(ln["tag"] or ""), text, re.M)
+    if not (name_ok and tag_ok):
+        return ("%s: loaded recipe %s does not declare name = \"%s\" and tag = \"%s\""
+                % (where, recipe, ln["image"], ln["tag"]))
+    return ""
+
+
+def lint(root: str, press) -> tuple:
+    """(violations, stats) for one root."""
+    violations, seen = [], set()  # seen: image lines — each owns its own verdict below
+    stats = {"tracked": 0, "lockstep": 0, "loaded": 0}
+    waived = load_waivers(root)
+    lines = press.find_image_lines(root)
+    for ln in lines:
+        rel, where = ln["path"], "%s:%d" % (ln["path"], ln["line"])
+        if ln.get("interp"):
+            continue
+        seen.add((rel, ln["line"]))
+        if ln.get("error"):
+            violations.append("%s: %s — fail closed" % (where, ln["error"]))
+            continue
+        mk = ln.get("marker")
+        if mk is None:
+            if rel in waived:
+                continue
+            kind = "unmarked @sha256: reference" if ln["digest"] else "bare tag"
+            violations.append("%s: %s %s — %s" % (where, kind, ln["value"], REMEDY))
+            continue
+        word, val = mk
+        if word == "tracked":
+            if not ln["digest"]:
+                violations.append("%s: marked bare tag %s — pin it (a marker is not a "
+                                  "pin; the press moves pins, it does not create them)"
+                                  % (where, ln["value"]))
+                continue
+            if not ln["tag"]:
+                violations.append("%s: a tracked line names its tag (image:tag@digest)" % where)
+                continue
+            stats["tracked"] += 1
+        elif word == "lockstep":
+            if not ln["digest"]:
+                violations.append("%s: a lockstep copy carries the recipe's digest" % where)
+                continue
+            err = lockstep_check(root, ln, press)
+            if err:
+                violations.append(err)
+            stats["lockstep"] += 1
+        else:
+            err = loaded_check(root, ln)
+            if err:
+                violations.append(err)
+            stats["loaded"] += 1
+    pins = find_digests(root)
+    for rel in sorted(pins):
+        if rel in waived:
+            continue
+        stray = [n for n in pins[rel] if (rel, n) not in seen]
+        if stray:
+            violations.append(
+                "%s:%d: unwaived @sha256: reference — declare it as a pullImage recipe "
+                "(ADR-0075) or a marked image line in a CI, runner or Kestra home, or "
+                "waive it with a reason in %s" % (rel, stray[0], WAIVER))
+    homes = {ln["path"] for ln in lines}
+    for rel in waived:
+        if rel not in pins and rel not in homes:
+            violations.append(
+                "%s: STALE WAIVER for %s — the file carries no digest and no image line "
+                "any more (migrated or deleted); remove its line so the list stays honest"
+                % (WAIVER, rel))
+    return violations, {**stats, "waived": len(waived),
+                        "lines": len([ln for ln in lines if not ln.get("interp")])}
+
+
+def self_test(press) -> int:
+    """Every rule against a seeded root — proven before the repo is read."""
+    D1 = "sha256:" + "1" * 64
+    root = tempfile.mkdtemp(prefix="declared-pin-")
+    fails = []
+
+    def seed(rel, text):
+        full = os.path.join(root, rel)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as fh:
+            fh.write(text)
+
+    seed("ci/a.yml", "\n".join([
+        "ok:", "  image: python:3.12-alpine@%s  # tracked: 3.12-alpine" % D1,
+        "unmarked:", "  image: python:3.12-alpine@%s" % D1,
+        "bare:", "  image: node:22",
+        "markedbare:", "  image: node:22  # tracked: 22",
+        "loaded:", "  image:", "    name: dnd-worker:ci  # loaded: app/dnd-worker/image.nix",
+        "    pull_policy: never",
+        "loadedmissing:", "  image:", "    name: ghost:ci  # loaded: app/ghost/image.nix",
+        "loadeddigest:", "  image:", "    name: dnd-worker:ci@%s  # loaded: app/dnd-worker/image.nix" % D1,
+        "lock:", "  image:", "    name: kestra/kestra:v1.3.37@%s  # lockstep: app/kestra/image.nix" % D1,
+        "    entrypoint: [\"\"]",
+        "lockbad:", "  image:", "    name: kestra/kestra:v1.3.36@%s  # lockstep: app/kestra/image.nix" % D1,
+        "junk:", "  image: nginx:alpine junk", ""]))
+    seed("app/dnd-worker/image.nix", 'pkgs.dockerTools.streamLayeredImage {\n  name = "dnd-worker";\n'
+                                     '  tag = "ci";\n}\n')
+    seed("app/kestra/image.nix", 'pkgs.dockerTools.pullImage {\n  imageName = "kestra/kestra";\n'
+                                 '  imageDigest = "%s";\n  hash = "sha256-x=";\n'
+                                 '  finalImageName = "kestra";\n  finalImageTag = "v1.3.37-%s";\n}\n'
+                                 % (D1, "1" * 12))
+    seed("app/kestra-flows/f.yaml",
+         "tasks:\n  - id: x\n    containerImage: docker.io/library/python:3.13-alpine@%s  # tracked: 3.13-alpine\n" % D1)
+    seed("app/gitlab-runner/config.toml",
+         '[[runners]]\n  name = "manamesh-ci"\n  [runners.docker]\n'
+         '    image = "moby/buildkit:rootless@%s"  # tracked: rootless\n' % D1)
+    seed("app/x/compose.yaml", "services:\n  app:\n    image: ${X_IMAGE:?store-loaded}\n")
+    seed("docs/note.md", "pinned at foo@%s once\n" % D1)
+    seed("ci/some-fixture/x.yml", "job:\n  image: a:b@%s\n" % D1)
+    seed(WAIVER, "# header\ndocs/note.md\ngone/file.yml\n")
+
+    def expect(name, got, want):
+        if got != want:
+            fails.append("%s\n      got:  %r\n      want: %r" % (name, got, want))
+
+    v, stats = lint(root, press)
+    want = ["ci/a.yml:4: unmarked @sha256: reference python:3.12-alpine@%s — mark it" % D1,
+            "ci/a.yml:6: bare tag node:22 — mark it",
+            "ci/a.yml:8: marked bare tag node:22 — pin it (a marker is not a pin",
+            "ci/a.yml:15: loaded recipe app/ghost/image.nix unreadable",
+            "ci/a.yml:18: a loaded image is a fixed tag",
+            "ci/a.yml:25: lockstep copy BROKEN — app/kestra/image.nix says kestra/kestra:v1.3.37@%s, the line carries kestra/kestra:v1.3.36@%s" % (D1, D1),
+            "ci/a.yml:27: text after the reference: 'junk' — fail closed",
+            "%s: STALE WAIVER for gone/file.yml" % WAIVER]
+    expect("every rule fires exactly once on the seeded root (%d violations)" % len(v),
+           [any(x.startswith(w) for x in v) for w in want] + [len(v)], [True] * len(want) + [len(want)])
+    expect("the declared lines are counted by marker",
+           (stats["tracked"], stats["lockstep"], stats["loaded"], stats["waived"]), (3, 2, 3, 2))
+    seed(WAIVER, "# header\n")
+    v2, _ = lint(root, press)
+    expect("an unwaived digest in prose reds by file and line",
+           any(x.startswith("docs/note.md:1: unwaived @sha256: reference") for x in v2), True)
+    expect("the fixture tree is skipped as a class",
+           any("some-fixture" in x for x in v + v2), False)
+    seed("ci/a.yml", "ok:\n  image: python:3.12-alpine@%s  # tracked: 3.12-alpine\n" % D1)
+    seed("docs/note.md", "clean\n")
+    v3, s3 = lint(root, press)
+    expect("a clean root is green with the arc's floor (0 waived)", (v3, s3["waived"]), ([], 0))
+    shutil.rmtree(root, ignore_errors=True)
+    if fails:
+        print("declared-pin lint self-test: FAILED %d" % len(fails))
+        for f in fails:
+            print("  - " + f)
+        return 1
+    print("declared-pin lint self-test: OK — every rule fired once on the seeded root")
+    return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
+    ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
-
-    pins = find_pins(args.root)
-    waived = load_waivers(args.root)
-    violations: list[str] = []
-
-    for rel in sorted(pins):
-        if rel not in waived:
-            violations.append(
-                "%s:%d: unwaived @sha256: reference — declare it as a pullImage "
-                "argument set (ADR-0075) or waive it with a reason in %s"
-                % (rel, pins[rel][0], WAIVER))
-    for rel in waived:
-        if rel not in pins:
-            violations.append(
-                "%s: STALE WAIVER for %s — the file carries no digest any more "
-                "(migrated or deleted); remove its line so the list stays honest"
-                % (WAIVER, rel))
-    violations += kestra_lockstep(args.root)
-
+    press = load_press()
+    if args.self_test:
+        return self_test(press)
+    violations, stats = lint(args.root, press)
     if violations:
         print("declared-pin lint: %d violation(s)" % len(violations))
         for v in violations:
             print("  - " + v)
         return 1
-    print("declared-pin lint: OK — %d file(s) with digests, all waived; "
-          "kestra lockstep intact; the waiver list only shrinks from here"
-          % len(pins))
+    print("declared-pin lint: OK — %d image line(s) declared (%d tracked, %d lockstep, "
+          "%d loaded), %d waived file(s); the arc's floor is 0"
+          % (stats["lines"], stats["tracked"], stats["lockstep"], stats["loaded"],
+             stats["waived"]))
     return 0
 
 

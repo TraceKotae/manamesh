@@ -1,74 +1,17 @@
 # ci/declared-pins-waiver.txt — the declared-pin lint's waiver list ([[update-one-press]]).
 #
-# Every file here carries raw `tag@sha256:` references that NO machinery refreshes
-# (the one-press resolve pass writes only pullImage argument sets — ADR-0075). Being
-# listed is not approval; it is the honest record of today's unmigrated residue.
-# THIS LIST ONLY SHRINKS: the [[service-shape-migrate-rest]] MR that migrates a
-# service deletes its lines here, and a waived file that loses its digests reds the
-# lint until its line is removed (stale-waiver rule).
+# EMPTY since 2026-09-04, and the arc's floor is that it stays so ([[estate-nix-native]]).
+# Every image reference in the repo now has a home the press moves: a `pullImage` recipe
+# with a tracked tag (ADR-0075), or an image line in a CI, runner or Kestra home carrying
+# one of three markers in its trailing comment — `# tracked: <tag|shape>` (the registry;
+# the press's image-line walk re-resolves it), `# lockstep: <recipe>` (a recipe's literal
+# copy, moved with the recipe), `# loaded: <recipe>` (a store-built tag the loader
+# re-points; moves with nixpkgs). The lint (ci/declared-pin-lint.py) reds any image line
+# without one — bare tag or digest — and any `@sha256:` reference anywhere else.
 #
-# pod compose files: main images only. The netbird sidecar pin LEFT this list on
-# 2026-08-28 ([[netbird-sidecar-drv]]) — all 24 pods now read one shared pullImage drv
-# (modules/netbird-sidecar-image.nix), which is why five files came off below. The one
-# last holdout, app/dnd-worker/compose.yaml, was DELETED 2026-08-29 — a retired pod's
-# file that nothing read — so no compose file in this repo carries a netbird pin at all.
-# 2026-08-29, the VENDOR-IMAGE SWEEP ([[nginx-alpine-drv]]): nginx, postgres, redis and
-# the config-render toolbox became shared recipes too, so four more files came off below
-# (games, hello, hub, status) — they carried NO other digest and are now digest-free.
-# 2026-09-01: matrix came off — its three application images became per-service pullImage
-# recipes (lane 2 by decision, ADR-0080 / [[service-shape-migrate-matrix]]).
-# 2026-09-01: nextcloud came off — compose line AND both Dockerfile/CI-lane lines: the
-# custom image became app/nextcloud/image.nix, the first vendor-base + nix-layer body
-# (ADR-0075 / [[service-shape-migrate-nextcloud]]).
-# 2026-09-01 (later): craig came off — all four lines (compose, both Dockerfiles, CI
-# lane): both images are store-built (app/craig/image.nix + exporter/image.nix,
-# [[service-shape-migrate-craig]]) — the LAST registry-built pod images.
-# 2026-09-01 (later still): kestra came off — compose AND hosts/msa2/services.nix (the
-# flows-sync CLI pin, the only digest that file carried): both images are pullImage
-# recipes (app/kestra/{image,exec-image}.nix), the CLI ref is DERIVED from the engine
-# recipe, and the gate job's registry copy is lint-enforced against it
-# ([[service-shape-migrate-kestra]]).
-# 2026-09-01 (evening): foundryvtt came off — its one hand-typed pin became
-# app/foundryvtt/image.nix at the byte-identical digest, the 14.x hold stated where the
-# pin lives ([[service-shape-migrate-foundryvtt]]); sidecar and nginx already rode the
-# shared recipes.
-# 2026-09-01 (evening, later): ytqueue came off — both application pins became pullImage
-# recipes in ONE file, app/ytqueue/image.nix (the major-match pair — provider ↔ the
-# bundled bgutil plugin; [[service-shape-migrate-ytqueue]]).
-# 2026-09-02: factorio came off — its one hand-typed pin became app/factorio/image.nix at
-# the byte-identical digest, the stable-channel rule stated where the pin lives
-# ([[service-shape-migrate-factorio]]); the sidecar already rode the shared recipe.
-# 2026-09-02 (later): minecraft came off — the LAST pod compose on this list: its one
-# hand-typed pin became app/minecraft/image.nix at the byte-identical digest, SHAPE only —
-# the no-automated-bumps decision moved into the recipe header with the pin
-# ([[service-shape-migrate-minecraft]]). No app/*/compose.yaml carries a digest any more;
-# what follows is the non-compose residue.
-# 2026-09-03: dnd-worker came off — Dockerfile AND CI lane, both DELETED: the tool image is
-# app/dnd-worker/image.nix, store-built and docker-loaded onto msa2's daemon by
-# hosts/msa2/ci-images.nix ([[ci-tool-images-nix]]); ci/recording-transcribe.yml came off
-# with them — that image's digest was its only one (its two sibling templates keep their
-# `node:22` publish pin and stay listed).
-# 2026-09-03 (later): quartz-builder came off — Dockerfile AND CI lane DELETED, and with them
-# the parked v5 template: the publish image is app/quartz-builder/image.nix, store-built and
-# docker-loaded like dnd-worker's ([[ci-image-quartz-builder]]). The three publish templates
-# (ci/recording-{publish,pipeline,meetings}.yml) came off too — their `node:22` pin was the
-# last digest each carried; the publish jobs run on the loaded image now. No Dockerfile and
-# no registry-building lane is left in this repo.
-# 2026-09-03 (the chore): the gitlab-canary pair came off — ci/gitlab-canary.yml and
-# app/kestra-flows/gitlab-canary.yaml DELETED with the build role ([[registry-machinery-retire]]).
-# gitlab-runner's runner config carries its helper-image pin beside the compose one.
-app/gitlab-runner/config.toml
-# the one surviving service lane: a plain render job on a vendor image (no registry).
-sites/landing/.gitlab-ci.yml
-# kestra flow task images (containerImage: pins — neither compose nor nix; the class
-# that is easy to miss, which is why they are named here rather than pattern-matched).
-app/kestra-flows/calendar-agenda.yaml
-app/kestra-flows/edgewalk-archive-one.yaml
-app/kestra-flows/edgewalk-artifacts.yaml
-app/kestra-flows/exec-heartbeat.yaml
-app/kestra-flows/gmail-sort.yaml
-app/kestra-flows/taskmesh-sync.yaml
-# CI job images (the gate's own runners and lanes).
-ci/diagnostics.yml
-ci/forge-gate.yml
-ci/needs-lint-fixture/app/tts/.gitlab-ci.yml
+# A line here is the honest record of residue nothing refreshes, never approval: a file
+# that carries an undeclared reference for a reason. The list only shrinks — a waived file
+# that loses every digest and image line reds the lint until its line goes (stale-waiver
+# rule). History: 65 files on 2026-08-23; the pod compose files left service by service
+# through the migration sessions (ADR-0080), the CI tool images with [[ci-tool-images-nix]]
+# and [[ci-image-quartz-builder]], the last eleven with the marker rule.

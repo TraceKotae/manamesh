@@ -297,7 +297,12 @@ the first half. What this amendment fixes as the second half:
   in-house tool images become `streamLayeredImage` derivations loaded onto msa2's docker
   daemon — where every mirror job container is created — by a loader unit under a fixed tag,
   with the pipeline lane's pull policy using the local image; rollback is the previous
-  generation's loader. Vendor job images are digests the walker rewrites in place. With no
+  generation's loader. Vendor job images are digests the walker rewrites in place — built
+  2026-09-04 ([[press-recipe-versions]] part 3): a `# tracked: <tag|shape>` marker on the
+  line is the declaration, the same two classes as the recipes, with `# lockstep: <recipe>`
+  and `# loaded: <recipe>` naming the other two homes an image line can have; the
+  declared-pin lint reads the same lines through the walk's own parser, reds a bare tag,
+  and its waiver list is empty. With no
   consumer left, ADR-0017's build lane, canary and deploy token retire as a chore.
 - **Attended, not frozen: the OpenTofu providers** — hand MRs under the full-object diff rule
   (the partial-model trap, ADR-0002's 2026-08-24 amendment).

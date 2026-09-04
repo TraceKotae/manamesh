@@ -1,0 +1,10 @@
+# Seeded fixture for ci/declared-pin-lint.py — a BARE, unmarked task image in a Kestra
+# home ([[declared-pin-bare-tags]]): the gate requires this root to come back RED naming
+# a "bare tag" beside compose.yaml's unwaived digest. Green here means the widened lint
+# lost that tooth.
+id: seeded-probe
+namespace: fixture
+tasks:
+  - id: run
+    type: io.kestra.plugin.scripts.python.Script
+    containerImage: docker.io/library/alpine:3

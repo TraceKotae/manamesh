@@ -89,7 +89,7 @@ workflow:
 stages: [gate, deploy]
 
 default:
-  image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01
+  image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01  # tracked: *.*.*
   tags: [nix]
   # A superseding push cancels in-flight jobs (project auto-cancel is on) — the
   # Actions `concurrency: cancel-in-progress` shape, per the drill.
@@ -204,25 +204,32 @@ estate-graph:
       fi
       echo "fixture correctly rejected"
 
-# The declared-pin lint ([[update-one-press]], ADR-0075): a raw `tag@sha256:` reference
-# outside the waiver list is an update surface NO machinery refreshes — the one-press
-# resolve pass writes only pullImage argument sets. The waiver list is today's
-# unmigrated residue and only shrinks (stale waivers red). Also holds the kestra
-# server<->CLI lockstep, the one live coupling checked by nothing else (missed once:
-# v1.3.29/v1.3.28, 2026-08-02). The fixture inversion is the needs-lint idiom: teeth
-# proven on every run, red-on-seeded.
+# The declared-pin lint ([[update-one-press]], ADR-0075): every image reference outside a
+# recipe is DECLARED — a marker on the line (`# tracked:` / `# lockstep:` / `# loaded:`,
+# the press's image-line walk reads the same lines, [[press-recipe-versions]] part 3) —
+# and a raw `tag@sha256:` anywhere else is an update surface NO machinery refreshes. The
+# waiver list is the residue record, EMPTY since 2026-09-04 and only ever shrinking (stale
+# waivers red). The kestra job's copy is held to its recipe by the `# lockstep:` marker
+# (the coupling missed once by hand: v1.3.29/v1.3.28, 2026-08-02). Three steps: the lint's
+# own self-test (every rule against a seeded root), the repo (green), and the fixture,
+# which must come back RED naming BOTH teeth — the seeded unwaived digest and the seeded
+# bare tag ([[declared-pin-bare-tags]]) — the needs-lint idiom, proven on every run.
 declared-pin:
   extends: .gate-job
   stage: gate
   timeout: 10m
   script:
+    - nix shell --inputs-from . nixpkgs#python3 --command python3 ci/declared-pin-lint.py --self-test
     - nix shell --inputs-from . nixpkgs#python3 --command python3 ci/declared-pin-lint.py
     - |
-      if nix shell --inputs-from . nixpkgs#python3 --command python3 ci/declared-pin-lint.py --root ci/declared-pin-fixture; then
-        echo "ERROR: the seeded unwaived pin PASSED the lint — the gate lost its teeth"
+      if out=$(nix shell --inputs-from . nixpkgs#python3 --command python3 ci/declared-pin-lint.py --root ci/declared-pin-fixture); then
+        echo "ERROR: the seeded pins PASSED the lint — the gate lost its teeth"
         exit 1
       fi
-      echo "fixture correctly rejected"
+      echo "$out"
+      echo "$out" | grep -q 'unwaived @sha256: reference' || { echo "ERROR: the seeded digest was not named"; exit 1; }
+      echo "$out" | grep -q 'bare tag' || { echo "ERROR: the seeded bare tag was not named"; exit 1; }
+      echo "fixture correctly rejected, both teeth named"
 
 # image-ident (ADR-0065 roadmap 1, ported from .github/workflows/image-ident.yml on
 # 2026-08-10) — say what a digest bump REALLY is, on the MR itself. The scars: netbird
@@ -468,8 +475,9 @@ needs-lint:
 #     compose interpolates the recipe, the flows-sync CLI derives from it). The
 #     runner pulls `image:` from the registry before any repo code runs, so it
 #     cannot read the store — hence a copy, guarded twice: the first script step
-#     asserts it against image.nix, and the declared-pin lint's kestra_lockstep
-#     does the same at every gate run (red on drift; bump both files in one MR);
+#     asserts it against image.nix, and the declared-pin lint holds the line to the
+#     recipe its lockstep marker names at every gate run (red on drift; the press
+#     moves both in one commit, a hand bump is both files in one MR);
 #   * the path filter becomes rules:changes, including THIS file (a gate edit
 #     re-proves the gate — the Actions on: block's own-file trigger, and what makes
 #     this job's landing push its own maiden run). The pin home rides in the list:
@@ -490,7 +498,7 @@ kestra-validate:
   # (~15 s once the image is local).
   timeout: 30m
   image:
-    name: kestra/kestra:v1.3.37@sha256:a49498406ec4433d376196dd00d9211328a1a88089615a100bff9f6e152c02f6
+    name: kestra/kestra:v1.3.37@sha256:a49498406ec4433d376196dd00d9211328a1a88089615a100bff9f6e152c02f6  # lockstep: app/kestra/image.nix
     entrypoint: [""]
   variables:
     KESTRA_CONFIGURATION: |

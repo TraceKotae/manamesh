@@ -17,6 +17,10 @@ The sequence this implements, in the task file's easy words:
                      — MR 4) -> one MR per repo that moved. Pi repos move ONLY the
                      estate nixpkgs input and pass the ALIGNMENT PROBE first
                      (ADR-0074 decision 5) — a miss HOLDS that Pi, named, no MR.
+                     The manamesh MR also carries the four pin resolvers' work
+                     (`prefetch_pins`): the gitlab picker, the sidecar's pairing, the
+                     recipe walker and the image-line walk over the CI, runner and
+                     Kestra homes ([[press-recipe-versions]] parts 1–3).
     3    gate        poll every MR's pipeline             -> any red: cancel, MRs left open
     4    merge       manamesh first: sha-pinned squash merge (the squash message carries
                      the stage-only marker). A sha that landed on main while the gate ran
@@ -81,6 +85,7 @@ Local dry run (no credentials, no push; DOES rewrite the workspace's flake.lock)
     update-press --dry-run       # or --self-test for just the teeth
 """
 
+import glob
 import io
 import json
 import os
@@ -245,9 +250,10 @@ _state = {"schema": "update-press/v2", "started": None, "updated": None,
           # The boot this run started under — what tells the resume tail a parked
           # run from a live one ([[press-resume-boot-premise]], measured 2026-09-03).
           "boot_id": None,
-          # The resolve's other two subjects ([[press-recipe-versions]] part 1):
-          # the sidecar's pairing and every walked recipe, each with its exit.
-          "netbird": None, "recipes": None}
+          # The resolve's other three subjects ([[press-recipe-versions]] parts 1–3):
+          # the sidecar's pairing, every walked recipe and every tracked image-line
+          # group in the CI, runner and Kestra homes, each with its exit.
+          "netbird": None, "recipes": None, "images": None}
 
 
 def current_boot_id() -> str:
@@ -361,7 +367,8 @@ def mr_title(lock_moved_: bool, summary: str) -> str:
     when only recipes moved (the first part-2 press, `5185cee3`, read `press: recipes;
     recipes: kestra, …` — the word twice), `press: flake.lock — nixpkgs; recipes: nginx`
     when the lock moved too. Pure over _state."""
-    title = press_title(lock_moved_, summary) + gitlab_title_suffix() + recipes_title_suffix()
+    title = (press_title(lock_moved_, summary) + gitlab_title_suffix() + recipes_title_suffix()
+             + images_title_suffix())
     return title.replace("press; ", "press: ", 1) if title.startswith("press; ") else title
 
 
@@ -1428,6 +1435,249 @@ def resolve_recipes(dry: bool = False) -> list:
     return sorted(set(wrote))
 
 
+# --- point 2, the image-line homes ([[press-recipe-versions]] part 3) ----------------
+# The YAML/TOML homes — CI job images, the runner config's floor images, the Kestra flows'
+# task images — are digests the walker rewrites IN PLACE: no recipe, no prefetch (nothing is
+# hashed; the runner and the exec sandbox pull by digest). A line opts in with a MARKER in its
+# trailing comment, one of three words, each naming where that line's version lives:
+#   # tracked: <tag|shape>   the registry — THIS walk moves it (a name tag re-resolved, or
+#                            the highest full match of a shape, exactly the recipe classes)
+#   # lockstep: <recipe>     a recipe's literal copy — moved WITH the recipe by
+#                            `lockstep_rewrite`; the lint holds the copy to the recipe
+#   # loaded: <recipe>       a store-built image's FIXED tag, re-pointed by the loader
+#                            (hosts/msa2/ci-images.nix) — moves with nixpkgs, never here
+# The declared-pin lint (ci/declared-pin-lint.py) imports THIS parser and THIS scan set, so
+# "every image line is declared" (the lint) and "every declared line moves" (the walk) are
+# one enumeration — parser and trigger are one capability (CLAUDE.md).
+IMAGE_HOMES = ("ci/*.yml", ".gitlab-ci.yml", "sites/*/.gitlab-ci.yml", "app/*/.gitlab-ci.yml",
+               "app/gitlab-runner/config.toml", "app/kestra-flows/*.yaml", "app/*/compose.yaml")
+MARKER_WORDS = ("tracked", "lockstep", "loaded")
+MARKER_RE = re.compile(r"#\s*(%s):\s*(\S+)" % "|".join(MARKER_WORDS))
+IMAGE_REF_RE = re.compile(
+    r"^(?P<image>[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*)"
+    r"(?::(?P<tag>[A-Za-z0-9_][A-Za-z0-9._-]{0,127}))?"
+    r"(?:@(?P<digest>sha256:[0-9a-f]{64}))?$")
+YAML_KEY_RE = re.compile(r"^(?P<indent>\s*)(?P<key>image|containerImage|name):(?P<rest>.*)$")
+TOML_KEY_RE = re.compile(r'^(?P<indent>\s*)image\s*=\s*"(?P<value>[^"]*)"(?P<rest>.*)$')
+
+
+def parse_image_line(line: str, toml: bool = False):
+    """One line of a YAML or TOML home → None when it carries no image key, else a dict:
+    `key`, `indent`, `value` (the raw reference text), `empty` (a valueless `image:` — the
+    block form's opener), `interp` (a `${…}` value — compose's interpolation, never a
+    reference), `image`/`tag`/`digest` (parsed, or `error` naming why not), `marker`
+    ((word, value) or None — two words is an `error`). A comment line never parses; a TOML
+    file reads `image = "…"` alone (a runner's `name = "…"` is a runner, not an image). Pure."""
+    if line.lstrip().startswith("#"):
+        return None
+    if toml:
+        m = TOML_KEY_RE.match(line)
+        if not m:
+            return None
+        key, value, rest = "image", m.group("value"), m.group("rest")
+    else:
+        m = YAML_KEY_RE.match(line)
+        if not m:
+            return None
+        key, rest = m.group("key"), m.group("rest").strip()
+        if not rest or rest.startswith("#"):
+            return {"key": key, "indent": len(m.group("indent")), "value": "", "empty": True,
+                    "interp": False, "marker": None}
+        if rest[0] in "\"'":
+            q = rest[0]
+            end = rest.find(q, 1)
+            if end < 0:
+                return {"key": key, "indent": len(m.group("indent")), "value": rest,
+                        "empty": False, "interp": False, "marker": None,
+                        "error": "unterminated quote"}
+            value, rest = rest[1:end], rest[end + 1:]
+        elif rest.startswith("$"):
+            value, rest = rest, ""  # compose's `${X:?…}` — spaces and all, never a reference
+        else:
+            cut = re.match(r"(\S+)(.*)$", rest)
+            value, rest = cut.group(1), cut.group(2)
+    out = {"key": key, "indent": len(m.group("indent")), "value": value, "empty": False,
+           "interp": value.startswith("$"), "marker": None}
+    rest = rest.strip()
+    if rest and not rest.startswith("#"):
+        out["error"] = "text after the reference: %r" % rest[:40]
+    marks = MARKER_RE.findall(rest)
+    if len(marks) > 1:
+        out["error"] = "two markers on one line (%s)" % ", ".join(w for w, _ in marks)
+    elif marks:
+        out["marker"] = (marks[0][0], marks[0][1])
+    if out["interp"]:
+        return out
+    r = IMAGE_REF_RE.match(value)
+    if not r:
+        out.setdefault("error", "not an image reference: %r" % value[:60])
+        return out
+    out.update({"image": r.group("image"), "tag": r.group("tag"), "digest": r.group("digest")})
+    return out
+
+
+def find_image_lines(root: str) -> list:
+    """Every image line in the declared homes under `root`, by path then line — each
+    `parse_image_line` result plus `path` and `line`. A `name:` counts only inside the block
+    form (directly under a valueless `image:`, more indented); anywhere else it is a name.
+    Files are read as text; an unreadable home is skipped (the lint walks the same set and
+    reds what it cannot read)."""
+    out = []
+    for pat in IMAGE_HOMES:
+        for full in sorted(glob.glob(os.path.join(root, pat))):
+            rel = os.path.relpath(full, root)
+            try:
+                lines = open(full).read().splitlines()
+            except OSError:
+                continue
+            block = None  # the indent of an open valueless `image:`
+            for n, raw in enumerate(lines, 1):
+                p = parse_image_line(raw, toml=rel.endswith(".toml"))
+                if p is None:
+                    if raw.strip() and not raw.lstrip().startswith("#") and block is not None \
+                            and len(raw) - len(raw.lstrip()) <= block:
+                        block = None
+                    continue
+                if p.get("empty"):
+                    block = p["indent"] if p["key"] == "image" else None
+                    continue
+                if p["key"] == "name":
+                    if block is None or p["indent"] <= block:
+                        block = None
+                        continue
+                block = None
+                out.append({**p, "path": rel, "line": n})
+    return sorted(out, key=lambda ln: (ln["path"], ln["line"]))
+
+
+def rewrite_image_lines(text: str, nums: list, old_ref: str, new_ref: str) -> str:
+    """The listed lines (1-based) each carry `old_ref` exactly once and get `new_ref`
+    there — comment, marker, quoting and indentation untouched; every other line is left
+    alone. A listed line without the reference refuses (the pin-line rule). Pure."""
+    lines = text.split("\n")
+    for n in nums:
+        if n < 1 or n > len(lines) or lines[n - 1].count(old_ref) != 1:
+            raise ValueError("line %d does not carry %s exactly once" % (n, old_ref))
+        lines[n - 1] = lines[n - 1].replace(old_ref, new_ref)
+    return "\n".join(lines)
+
+
+def _files_clause(r: dict) -> str:
+    files = r.get("files") or []
+    if len(files) > 2 and len({os.path.dirname(f) for f in files}) == 1:
+        where = "%d files under %s" % (len(files), os.path.dirname(files[0]))
+    else:
+        where = ", ".join(files)
+    return "%d line%s in %s" % (r.get("lines", 0), "" if r.get("lines") == 1 else "s", where)
+
+
+def resolve_images(dry: bool = False) -> list:
+    """The image-line walk: every `# tracked:` line in the homes, grouped by image and
+    tracked tag (the four python:3.12-alpine lines are ONE pin), each group resolved once —
+    a name tag by manifest HEAD, a shape by the tag list — and rewritten on every line of the
+    group in one commit, or HELD by name (a bare tag, lines that disagree, an unreadable
+    registry); `dry` decides and writes nothing. Returns the paths rewritten; every group's
+    exit lands in _state['images'] (the which-exit rule)."""
+    groups, out, wrote = {}, {}, []
+    for ln in find_image_lines(WORK_DIR):
+        mk = ln.get("marker")
+        if ln.get("interp") or not mk or mk[0] != "tracked":
+            continue
+        if ln.get("error") or not ln.get("image"):
+            key = "%s:%d" % (ln["path"], ln["line"])
+            out[key] = {"name": key, "image": ln.get("value", "?"), "files": [ln["path"]],
+                        "lines": 1, "outcome": "held",
+                        "reason": "unparsable marked line — %s" % ln.get("error", "no image")}
+            continue
+        groups.setdefault((ln["image"], mk[1]), []).append(ln)
+    for (image, tracked), ls in sorted(groups.items()):
+        key = "%s:%s" % (image, tracked)
+        files = sorted({ln["path"] for ln in ls})
+        row = {"name": key, "image": image, "files": files, "lines": len(ls)}
+        try:
+            refs = sorted({(ln["tag"] or "", ln["digest"] or "") for ln in ls})
+            if len(refs) != 1:
+                raise ValueError("its %d lines carry %d different references — align them "
+                                 "by hand, then the walk moves them together" % (len(ls), len(refs)))
+            cur_tag, cur_digest = refs[0]
+            if not cur_digest:
+                raise ValueError("bare tag at %s — pin it (a marker is not a pin; the press "
+                                 "moves pins, it does not create them)"
+                                 % ", ".join("%s:%d" % (ln["path"], ln["line"]) for ln in ls))
+            row["current"] = cur_tag
+            reg = Registry(image)
+            if "*" in tracked:
+                tag, _, outside = pick_version_tag(reg.tags(), tracked)
+                if outside:
+                    row["outside"] = ("newer-looking tag(s) outside shape %s: %s"
+                                      % (tracked, ", ".join(outside)))
+            else:
+                tag = tracked
+            row["tracked"] = "%s:%s" % (image, tag)
+            digest = reg.tag_digest(tag)
+            if digest == cur_digest and tag == cur_tag:
+                out[key] = {**row, "outcome": "current"}
+                continue
+            row.update({"target": tag, "digest": digest})
+            if dry:
+                out[key] = {**row, "outcome": "dry"}
+                continue
+            old_ref = "%s:%s@%s" % (image, cur_tag, cur_digest)
+            new_ref = "%s:%s@%s" % (image, tag, digest)
+            for path in files:
+                full = os.path.join(WORK_DIR, path)
+                nums = [ln["line"] for ln in ls if ln["path"] == path]
+                _write_text(full, rewrite_image_lines(open(full).read(), nums, old_ref, new_ref))
+            wrote += files
+            out[key] = {**row, "outcome": "moved"}
+            write_state("2-resolve", "images: " + _image_line(out[key]))
+        except Exception as e:  # noqa: BLE001 — every unreadable input holds THIS group by name
+            out[key] = {**row, "outcome": "held", "reason": str(e)[:300]}
+            write_state("2-resolve", "images: %s HELD — %s" % (key, str(e)[:200]))
+    _state["images"] = out
+    return sorted(set(wrote))
+
+
+def _image_line(r: dict) -> str:
+    """One image group's clause: its exit, where its lines live, and a shape's outsider
+    warning. Pure."""
+    o = r.get("outcome")
+    if o in ("moved", "dry"):
+        if r.get("current") == r.get("target"):
+            s = "%s %s digest refresh%s" % (r["image"], r.get("current"),
+                                             " (dry)" if o == "dry" else "")
+        else:
+            s = "%s %s → %s%s" % (r["image"], r.get("current"), r.get("target"),
+                                   " (dry)" if o == "dry" else "")
+        s += " (%s)" % _files_clause(r)
+    elif o == "current":
+        s = "%s current" % r["name"]
+    else:
+        s = "%s HELD (%s)" % (r["name"], r.get("reason", "?"))
+    if r.get("outside"):
+        s += " ⚠ " + r["outside"]
+    return s
+
+
+def images_summary() -> str:
+    """The receipt's clause for the image-line homes — every tracked group as moved,
+    current, dry, or HELD with its reason (the goal's Done means: a receipt that names
+    every surface). A run that never resolved says so."""
+    im = _state.get("images")
+    if im is None:
+        return "images: not resolved this run"
+    if not im:
+        return "images: no line declares a tracked tag"
+    return "images: " + "; ".join(_image_line(r) for _, r in sorted(im.items()))
+
+
+def images_title_suffix() -> str:
+    """'; images: nixos/nix, python:3.12-alpine' — only what MOVED, by name."""
+    moved = [r["name"] for _, r in sorted((_state.get("images") or {}).items())
+             if r.get("outcome") == "moved"]
+    return "; images: " + ", ".join(moved) if moved else ""
+
+
 def host_netbird_version() -> str:
     """`pkgs.netbird.version` from the workspace flake — the version nixpkgs chose for the
     HOST agent through the ADR-0019 overlay, read AFTER `nix flake update` (main() orders it
@@ -1575,15 +1825,17 @@ def recipes_title_suffix() -> str:
 
 
 def prefetch_pins(token: str, dry: bool = False) -> list:
-    """The ADR-0075 resolve half — three resolvers over one seat, each holding its own
+    """The ADR-0075 resolve half — four resolvers over one seat, each holding its own
     subject by name and none writing compose lines: the path-ruled PICKER (gitlab, both
     instances, one legal hop), the derived PAIRING (the netbird sidecar to the host agent's
-    version) and the WALKER (every recipe that declares a tracked tag). Returns the recipe
+    version), the WALKER (every recipe that declares a tracked tag) and the image-line walk
+    (every `# tracked:` line in the CI, runner and Kestra homes — part 3). Returns the
     paths this run rewrote, for the commit."""
     resolve_gitlab(token, dry=dry)
     paths = list((_state.get("gitlab") or {}).get("paths") or [])
     paths += resolve_netbird(dry=dry)
     paths += resolve_recipes(dry=dry)
+    paths += resolve_images(dry=dry)
     return paths
 
 
@@ -2703,13 +2955,14 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
-    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s%s"
-                % (gitlab_summary(), recipes_summary(), sibling_summary(),
-                   rebase_note(_state)),
+    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s%s"
+                % (gitlab_summary(), recipes_summary(), images_summary(),
+                   sibling_summary(), rebase_note(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
-         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s.%s %s%s"
-         % (landed[:8], gitlab_summary(), recipes_summary(), sibling_summary(),
+         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s.%s %s%s"
+         % (landed[:8], gitlab_summary(), recipes_summary(), images_summary(),
+            sibling_summary(),
             rebase_note(_state),
             st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
@@ -3535,6 +3788,59 @@ def _self_test():
     check("netbird decision: host newer → hop", netbird_decision("0.77.0", "0.77.1")[0], "hop")
     check("netbird decision: host older → held", netbird_decision("0.77.1", "0.77.0")[0], "held")
 
+    # --- the image-line homes ([[press-recipe-versions]] part 3): the parser, pure --------
+    D1, D2 = "sha256:" + "1" * 64, "sha256:" + "2" * 64
+    p = parse_image_line("  image: python:3.12-alpine@%s  # tracked: 3.12-alpine" % D1)
+    check("image line: CI single-line, a tracked marker",
+          (p["key"], p["image"], p["tag"], p["digest"], p["marker"], p.get("error")),
+          ("image", "python", "3.12-alpine", D1, ("tracked", "3.12-alpine"), None))
+    p = parse_image_line("    name: nixos/nix:2.34.8@%s  # tracked: *.*.*" % D1)
+    check("image line: the block form's name: line, a shape",
+          (p["key"], p["image"], p["tag"], p["digest"], p["marker"]),
+          ("name", "nixos/nix", "2.34.8", D1, ("tracked", "*.*.*")))
+    p = parse_image_line('    image = "moby/buildkit:rootless@%s"  # tracked: rootless' % D1,
+                         toml=True)
+    check("image line: TOML image = \"…\", the marker after the quote",
+          (p["key"], p["image"], p["tag"], p["digest"], p["marker"]),
+          ("image", "moby/buildkit", "rootless", D1, ("tracked", "rootless")))
+    check("image line: a TOML name = is a runner, never an image",
+          parse_image_line('    name = "manamesh-ci"', toml=True), None)
+    p = parse_image_line("    containerImage: docker.io/library/alpine:3")
+    check("image line: a bare kestra tag parses with no digest and no marker",
+          (p["key"], p["image"], p["tag"], p["digest"], p["marker"]),
+          ("containerImage", "docker.io/library/alpine", "3", None, None))
+    p = parse_image_line("    name: dnd-worker:ci   # loaded: app/dnd-worker/image.nix — store-built")
+    check("image line: a loaded marker with prose after it",
+          (p["image"], p["tag"], p["digest"], p["marker"]),
+          ("dnd-worker", "ci", None, ("loaded", "app/dnd-worker/image.nix")))
+    p = parse_image_line("    image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix)}")
+    check("image line: compose interpolation is never a reference",
+          (p["interp"], p.get("image"), p.get("error")), (True, None, None))
+    check("image line: a comment line never parses", parse_image_line("# image: nginx:alpine"), None)
+    check("image line: a valueless image: opens the block form",
+          parse_image_line("  image:")["empty"], True)
+    check("image line: a quoted value",
+          parse_image_line('  image: "python:3.12"  # tracked: 3.12')["tag"], "3.12")
+    p = parse_image_line("  image: nginx:alpine  # tracked: alpine  # loaded: x")
+    check("image line: two markers is an error", "two markers" in p.get("error", ""), True)
+    p = parse_image_line("  image: nginx:alpine@sha256:abc  # tracked: alpine")
+    check("image line: a short digest is not a reference",
+          "not an image reference" in p.get("error", ""), True)
+    p = parse_image_line("  image: nginx:alpine junk")
+    check("image line: text after the reference is an error",
+          "text after the reference" in p.get("error", ""), True)
+    check("rewrite_image_lines: only the listed lines move, comment and quotes kept",
+          rewrite_image_lines('a\n  image = "x:1@%s"  # tracked: 1\n  image = "x:1@%s"\n'
+                              % (D1, D1), [2], "x:1@" + D1, "x:2@" + D2),
+          'a\n  image = "x:2@%s"  # tracked: 1\n  image = "x:1@%s"\n' % (D2, D1))
+    try:
+        rewrite_image_lines("a\nb\n", [1], "x", "y")
+        check("rewrite_image_lines: a line without the reference refuses", "no raise", "raise")
+    except ValueError:
+        check("rewrite_image_lines: a line without the reference refuses", "raise", "raise")
+    check("images summary: an unresolved run says so", images_summary(),
+          "images: not resolved this run")
+
     # The walk end to end against a stubbed registry (token challenge included), in a
     # scratch workspace: same digest → current (and a bounded tag reports its successor);
     # a moved tag → the target label from the config blob — dry writes nothing, a real run
@@ -3775,7 +4081,9 @@ def _self_test():
                                "v2.0.0-rc14"],
                               ["1.4", "1.3.40-full", "v1.3.37", "v1.3.37-no-plugins"]],
             "x/ytp": [["latest", "master", "sha-abc", "v2.6.7", "v2.7.2", "v2.7.2-amd64"]],
-            "x/bg": [["1.3.1", "1.3.2", "1.3.2-node", "latest", "master-node"]]}
+            "x/bg": [["1.3.1", "1.3.2", "1.3.2-node", "latest", "master-node"]],
+            "nixos/nix": [["2.34.8", "2.34.8-amd64", "2.35.2", "2.35.2-amd64", "latest",
+                           "master"]]}
 
     def _tags_page(url):
         for repo, pages in TAGS.items():
@@ -3825,7 +4133,8 @@ def _self_test():
         if url.endswith("/manifests/0.77.1"):
             return _Resp(headers={"Docker-Content-Digest": NBD})
         if any(url.endswith("/manifests/" + x) for x in
-               ("alpine", "latest", "v1.3.37", "v2.7.2", "1.3.2", "34-fpm")):
+               ("alpine", "latest", "v1.3.37", "v2.7.2", "1.3.2", "34-fpm",
+                "3.12-alpine", "3.13-alpine", "rootless", "2.35.2")):
             return _Resp(headers={"Docker-Content-Digest": NEW})
         if url.endswith("/manifests/" + NEW):
             return _Resp(json.dumps({"manifests": [
@@ -4083,6 +4392,114 @@ def _self_test():
         check("sidecar: an unreadable host version holds by name",
               (resolve_netbird(dry=True), _state["netbird"]["outcome"],
                "nix eval" in _state["netbird"]["reason"]), ([], "held", True))
+
+        # --- the image-line homes (part 3): the walk, same stub, same workspace ---------
+        os.makedirs(os.path.join(ws, "app", "kestra-flows"), exist_ok=True)
+        os.makedirs(os.path.join(ws, "app", "gitlab-runner"), exist_ok=True)
+
+        def seed_homes(second=OLD):
+            with open(os.path.join(ws, "ci/diagnostics.yml"), "w") as f:
+                f.write("lane:probe:\n  image: python:3.12-alpine@%s  # tracked: 3.12-alpine\n"
+                        "claude:gate:\n  image: python:3.12-alpine@%s  # tracked: 3.12-alpine\n"
+                        "  script:\n    - echo image: not-a-key\n" % (OLD, second))
+            with open(os.path.join(ws, "ci/gate2.yml"), "w") as f:
+                f.write("flake-check:\n  image: nixos/nix:2.34.8@%s  # tracked: *.*.*\n"
+                        "publish:\n  image:\n    name: dnd-worker:ci   # loaded: app/dnd-worker/image.nix\n"
+                        "    pull_policy: never\n  name: foo\n" % OLD)
+            with open(os.path.join(ws, "app/gitlab-runner/config.toml"), "w") as f:
+                f.write('[[runners]]\n  name = "manamesh-ci"\n  [runners.docker]\n'
+                        '    image = "moby/buildkit:rootless@%s"  # tracked: rootless\n'
+                        '[[runners]]\n  name = "manamesh-pipeline"\n  [runners.docker]\n'
+                        '    image = "moby/buildkit:rootless@%s"  # tracked: rootless\n' % (OLD, OLD))
+            with open(os.path.join(ws, "app/kestra-flows/heartbeat.yaml"), "w") as f:
+                f.write("tasks:\n  - id: x\n    containerImage: docker.io/library/python:3.13-alpine@%s"
+                        "  # tracked: 3.13-alpine\n" % NEW)
+            with open(os.path.join(ws, "app/kestra-flows/probe.yaml"), "w") as f:
+                f.write("tasks:\n  - id: x\n    containerImage: docker.io/library/alpine:3  # tracked: 3\n")
+            with open(os.path.join(ws, "app/x/compose.yaml"), "w") as f:
+                f.write("services:\n  app:\n    image: ${NGINX_IMAGE:?store-loaded}\n"
+                        "  dark:\n    image: ghcr.io/x/dark:1@%s  # tracked: 1\n" % OLD)
+        seed_homes()
+        found = find_image_lines(ws)
+        check("find_image_lines: the homes' lines by path and line — the block form's name: "
+              "counted, a top-level name: and the runners' name = not, the kestra copy seen",
+              [(l["path"], l["line"], l["key"], l.get("marker")) for l in found],
+              [("app/gitlab-runner/config.toml", 4, "image", ("tracked", "rootless")),
+               ("app/gitlab-runner/config.toml", 8, "image", ("tracked", "rootless")),
+               ("app/kestra-flows/heartbeat.yaml", 3, "containerImage", ("tracked", "3.13-alpine")),
+               ("app/kestra-flows/probe.yaml", 3, "containerImage", ("tracked", "3")),
+               ("app/x/compose.yaml", 3, "image", None),
+               ("app/x/compose.yaml", 5, "image", ("tracked", "1")),
+               ("ci/diagnostics.yml", 2, "image", ("tracked", "3.12-alpine")),
+               ("ci/diagnostics.yml", 4, "image", ("tracked", "3.12-alpine")),
+               ("ci/forge-gate.yml", 3, "name", None),
+               ("ci/gate2.yml", 2, "image", ("tracked", "*.*.*")),
+               ("ci/gate2.yml", 5, "name", ("loaded", "app/dnd-worker/image.nix"))])
+        wrote = resolve_images(dry=True)
+        im = _state["images"]
+        check("images (dry): nothing written", wrote, [])
+        check("images (dry): every group's exit — grouped by image and tag, the two "
+              "diagnostics lines ONE pin, a shape picked, a current group, a bare tag held "
+              "before any registry read, an unreadable registry held by name",
+              {k: (r["outcome"], r.get("target"), r.get("digest"), r.get("lines"), r.get("files"))
+               for k, r in im.items()},
+              {"python:3.12-alpine": ("dry", "3.12-alpine", NEW, 2, ["ci/diagnostics.yml"]),
+               "nixos/nix:*.*.*": ("dry", "2.35.2", NEW, 1, ["ci/gate2.yml"]),
+               "moby/buildkit:rootless": ("dry", "rootless", NEW, 2, ["app/gitlab-runner/config.toml"]),
+               "docker.io/library/python:3.13-alpine": ("current", None, None, 1,
+                                                        ["app/kestra-flows/heartbeat.yaml"]),
+               "docker.io/library/alpine:3": ("held", None, None, 1, ["app/kestra-flows/probe.yaml"]),
+               "ghcr.io/x/dark:1": ("held", None, None, 1, ["app/x/compose.yaml"])})
+        check("images: the bare tag's hold says pin it and names the line",
+              im["docker.io/library/alpine:3"]["reason"].startswith(
+                  "bare tag at app/kestra-flows/probe.yaml:3 — pin it (a marker is not a pin"), True)
+        check("images summary: every group named, its exit and where its lines live",
+              images_summary(),
+              "images: docker.io/library/alpine:3 HELD (bare tag at app/kestra-flows/probe.yaml:3 "
+              "— pin it (a marker is not a pin; the press moves pins, it does not create them)); "
+              "docker.io/library/python:3.13-alpine current; "
+              "ghcr.io/x/dark:1 HELD (HTTP Error 500: err); "
+              "moby/buildkit rootless digest refresh (dry) (2 lines in app/gitlab-runner/config.toml); "
+              "nixos/nix 2.34.8 → 2.35.2 (dry) (1 line in ci/gate2.yml); "
+              "python 3.12-alpine digest refresh (dry) (2 lines in ci/diagnostics.yml)")
+        wrote = resolve_images(dry=False)
+        check("images: the rewritten files are returned for the commit",
+              wrote, ["app/gitlab-runner/config.toml", "ci/diagnostics.yml", "ci/gate2.yml"])
+        check("images: both diagnostics lines moved, markers kept, the script line untouched",
+              open(os.path.join(ws, "ci/diagnostics.yml")).read(),
+              "lane:probe:\n  image: python:3.12-alpine@%s  # tracked: 3.12-alpine\n"
+              "claude:gate:\n  image: python:3.12-alpine@%s  # tracked: 3.12-alpine\n"
+              "  script:\n    - echo image: not-a-key\n" % (NEW, NEW))
+        check("images: the shape's line moved to the picked tag, the loaded block untouched",
+              open(os.path.join(ws, "ci/gate2.yml")).read(),
+              "flake-check:\n  image: nixos/nix:2.35.2@%s  # tracked: *.*.*\n"
+              "publish:\n  image:\n    name: dnd-worker:ci   # loaded: app/dnd-worker/image.nix\n"
+              "    pull_policy: never\n  name: foo\n" % NEW)
+        check("images: the TOML floors moved inside their quotes, the runners' names kept",
+              open(os.path.join(ws, "app/gitlab-runner/config.toml")).read().count(
+                  '    image = "moby/buildkit:rootless@%s"  # tracked: rootless\n' % NEW), 2)
+        check("images: the title names only what moved", images_title_suffix(),
+              "; images: moby/buildkit:rootless, nixos/nix:*.*.*, python:3.12-alpine")
+        resolve_images(dry=True)
+        check("images: after the move every walked group is current",
+              [r["outcome"] for k, r in sorted(_state["images"].items())
+               if k in ("python:3.12-alpine", "nixos/nix:*.*.*", "moby/buildkit:rootless")],
+              ["current"] * 3)
+        seed_homes(second=NEW)
+        resolve_images(dry=True)
+        check("images: a group whose lines disagree holds by name, writing nothing",
+              (_state["images"]["python:3.12-alpine"]["outcome"],
+               "2 different references" in _state["images"]["python:3.12-alpine"]["reason"]),
+              ("held", True))
+        check("images: a moved line is named in the receipt with where it lives",
+              _image_line({"name": "python:3.12-alpine", "image": "python", "outcome": "moved",
+                           "current": "3.12-alpine", "target": "3.12-alpine", "lines": 4,
+                           "files": ["ci/diagnostics.yml", "sites/landing/.gitlab-ci.yml"]}),
+              "python 3.12-alpine digest refresh (4 lines in ci/diagnostics.yml, "
+              "sites/landing/.gitlab-ci.yml)")
+        check("images: many files under one directory read as a count",
+              _files_clause({"lines": 8, "files": ["app/kestra-flows/%s.yaml" % c for c in "abcdefgh"]}),
+              "8 lines in 8 files under app/kestra-flows")
     finally:
         sys.stderr = err
         urllib.request.urlopen = real_urlopen
@@ -4742,6 +5159,7 @@ def _press():
     pins = prefetch_pins(token, dry=dry)
     print("[update-press] resolve: %s" % gitlab_summary())
     print("[update-press] resolve: %s" % recipes_summary())
+    print("[update-press] resolve: %s" % images_summary())
     moved_lock = lock_moved()
     manamesh_moved = moved_lock or bool(pins)
 
@@ -4759,6 +5177,9 @@ def _press():
             would.append(_state["netbird"])
         print("update-press (dry-run): %d recipe move(s) would be prefetched + rewritten "
               "in a real press (dry resolves, never downloads)" % len(would))
+        print("update-press (dry-run): %d image group(s) would be rewritten in place"
+              % len([r for r in (_state.get("images") or {}).values()
+                     if r["outcome"] == "dry"]))
         print("update-press (dry-run): %d sibling repo(s) configured — resolved "
               "only in a real run" % len(SIBLINGS))
         return
@@ -4784,11 +5205,12 @@ def _press():
                            " (unread: %s)" % ",".join(unread) if unread else ""))
             orchestrate(tip, expect_stage=False)
             return
-        write_state("2-resolve", "nothing to update — no-op press. %s. %s. %s"
-                    % (gitlab_summary(), recipes_summary(), sibling_summary()),
+        write_state("2-resolve", "nothing to update — no-op press. %s. %s. %s. %s"
+                    % (gitlab_summary(), recipes_summary(), images_summary(),
+                       sibling_summary()),
                     verdict="green")
-        ntfy("update press: nothing to update (flake inputs current; %s; %s). %s"
-             % (gitlab_summary(), recipes_summary(), sibling_summary()))
+        ntfy("update press: nothing to update (flake inputs current; %s; %s; %s). %s"
+             % (gitlab_summary(), recipes_summary(), images_summary(), sibling_summary()))
         return
 
     gates = []
@@ -4806,8 +5228,10 @@ def _press():
             "switch preflight ([[gitlab-update-path]]). " + recipes_summary() + " — "
             "the sidecar paired to the host agent's version and every recipe with a "
             "tracked tag re-resolved ([[press-recipe-versions]]); each moved recipe is "
-            "gated as a derivation by the forge and lands under the ladder below. The "
-            "squash commit carries "
+            "gated as a derivation by the forge and lands under the ladder below. "
+            + images_summary() + " — every marked image line in the CI, runner and "
+            "Kestra homes re-resolved in place (part 3: the consumers pull by digest, "
+            "nothing is prefetched). The squash commit carries "
             "the stage-only marker: hosts STAGE this landing (`boot`, nothing "
             "activates) and the press's ladder (backups, then reboot waves "
             "nas→kopia→msa2) activates it. " + sibling_summary() + ".",
