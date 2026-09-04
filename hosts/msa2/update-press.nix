@@ -74,6 +74,18 @@ let
             # yarn.lock inside the tree the rev just produced.
             pkgs.nix-prefetch-git
             pkgs.prefetch-yarn-deps
+            # `prefetch-yarn-deps` is not its own dependency closure: its wrapper
+            # prefixes only nix-prefetch-git + coreutils, so the tools its RARER
+            # branches shell out to come from whatever PATH runs it — `tar` for a
+            # lock entry that resolves to a GIT dep (downloadGit packs the fetched
+            # repo), `nix-hash` for the hashing step (already here via pkgs.nix).
+            # craig's yarn.lock has such an entry and this PATH had no tar, so the
+            # walk's first real run held craig — behind the WRONG error, because the
+            # tool's cleanup masks its own cause (see prefetch_yarn's _yarn_err).
+            # Measured 2026-09-04 on msa2, three runs for three, one variable held:
+            # same lock, same tool store path, tar on PATH → rc=0 and the known-good
+            # hash; tar off it → rc=1 ([[craig-upstream-on-press]]).
+            pkgs.gnutar
             config.systemd.package ]}
     '';
 

@@ -520,6 +520,34 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   OpenTofu state lives INSIDE that checkout on the box (the netbird root's `terraform.tfstate`
   is 220 KB, measured) —
   `git clean -x` would delete the estate's mesh state ([[watchpi-applier-pristine-checkout]]).
+- **A packaged tool's wrapper is not its dependency closure — it inherits from YOUR PATH the
+  binaries its rarer branches shell out to. And a throw inside `finally` REPLACES the pending
+  exception, so the error you are shown is the cleanup, and the cause is gone.** Both halves
+  were the same incident. `prefetch-yarn-deps`' wrapper prefixes only `nix-prefetch-git` and
+  coreutils, but one entry in craig's 1039-line `yarn.lock` (`eris@github:CraigChat/dysnomia`,
+  a `codeload…/tar.gz/` URL) takes its `downloadGit` branch, which packs the fetched repo with
+  **`tar`** — absent from the press's systemd PATH, present in every dev shell, which is why
+  the identical command exited 0 on the workstation and 1 on the box. What the receipt showed
+  was none of that: the tool runs four download workers under one `Promise.all` and cleans up
+  in a `finally`, so when one throws the other three keep writing into the temp dir the
+  `finally` is deleting — `rm: cannot remove '/tmp/tmp.XXXX': Directory not empty` — and that
+  throw destroyed the `spawn tar ENOENT` underneath it. **The masked error pointed at /tmp,
+  which is not where any part of the fault was.** The rules: enumerate a wrapped tool's own
+  subprocesses before putting it in a unit (`grep` its script for `exec`/`spawn` — the branch
+  that bites is the one your input rarely reaches, and one line in a thousand is enough);
+  declare those inherited binaries where the requirement can be READ (`REQUIRED_TOOLS` in
+  `update-press.py`), refuse by name at the cheapest point rather than 30 minutes in; and when
+  a tool reports a failure in its own cleanup, **suspect masking and re-run it in whatever
+  mode has no cleanup** (`--builder` here) before believing one word of what it printed. The
+  same shape as "ask the WORK for its own state": the observable was real, it was about a
+  different event ([[craig-upstream-on-press]], measured 2026-09-04, three runs for three).
+- **When an excerpt is the only thing a reader gets, size it for the sentence, not the
+  screen.** The hold above truncated at 300 chars mid-message — `rm: cannot remove
+  '/tmp/tmp.kMyzVLpQRP': ` and nothing after it — so the receipt named a path and hid the
+  verb, and the diagnosis had to start over on the box. A held pin is rare by construction:
+  its whole text costs nothing and is the entire budget a 2am reader has. Drop the noise
+  instead of the tail (node's deprecation banner and stack frames went; the `Error:` line and
+  the object dump stayed).
 
 ## Sessions & the task queue
 

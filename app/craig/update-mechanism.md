@@ -358,3 +358,48 @@ byte-identical at both revs, so the two lockstep layers did not move; the yarn.l
 why `craigYarnHash` must be recomputed **from the fetched tree** in the same write. The rev
 was built before the press ever saw it — a source move is a rebuild, and its failure mode is
 a red gate rather than a held line.
+
+## 11. The one lock entry that decides the press's PATH (measured 2026-09-04)
+
+The v2 hop above did **not** land on the press that followed it: craig was held at point 2
+with `prefetch-yarn-deps rc=1`, and the reason the receipt printed was a lie of omission —
+`rm: cannot remove '/tmp/tmp.kMyzVLpQRP': Directory not empty`, which points a reader at
+`/tmp` for a fault that has nothing to do with it. The real error, recovered by re-running
+the tool as `prefetch-yarn-deps <lock> --builder` (that mode has no cleanup, so nothing is
+masked):
+
+```
+Error: spawn tar ENOENT
+  cmd: 'tar --owner=0 --group=0 --numeric-owner --format=gnu --sort=name --mtime=@1
+        --mode u+w -C cd792c8e….tmp -cf cd792c8e… .'
+```
+
+**One entry in 1039 sends the prefetcher down a branch that needs `tar`:**
+
+```
+"eris@github:CraigChat/dysnomia#cd792c8ee75970bb44d33baafb6c6ff7123e86f9":
+  resolved "https://codeload.github.com/CraigChat/dysnomia/tar.gz/cd792c8e…"
+```
+
+craig's own fork of its Discord library. Every other line is a registry tarball, which
+`downloadFileHttps` streams straight to disk; a `codeload…/tar.gz/` URL instead takes
+`downloadGit`, which runs `nix-prefetch-git` and then **packs the fetched repo with `tar`** —
+and `prefetch-yarn-deps`' own wrapper prefixes only `nix-prefetch-git` and coreutils, so
+`tar` (and `nix-hash`, for its hashing step) come from whatever PATH invokes it. A developer
+shell has both; the press's systemd unit had neither declared. Measured three runs for three
+on msa2, one variable held — same lock, same tool store path, `tar` on the PATH → rc=0 and
+the known-good `sha256-Vwyfj…Fz1M=`; off it → rc=1.
+
+Two mechanisms shipped with the fix ([[craig-upstream-on-press]]): `pkgs.gnutar` in the
+press's wrapper, and `REQUIRED_TOOLS` in `update-press.py` — every binary the press shells
+out to *plus the two it inherits through this tool* — refused **by name at point 0**, before
+anything is touched. The masking itself is upstream's and is now named in the receipt rather
+than diagnosed from scratch: `prefetch-yarn-deps` runs four download workers under one
+`Promise.all` and cleans up in a `finally`, so when a worker throws the other three keep
+writing into the temp dir the `finally` is deleting (`Directory not empty`) — and a throw
+inside `finally` **replaces** the pending exception, destroying the cause.
+
+**What this means for craig specifically:** the `eris` line is the estate's only lock entry
+on that branch, so craig is the only pin whose prefetch can notice such a gap. If the v3 hop
+([[craig-v3-hop]]) lands, it moves to pnpm and this entire path is replaced — re-ask then
+which binaries the new prefetcher inherits rather than assuming the answer carries over.

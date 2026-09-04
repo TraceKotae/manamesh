@@ -279,6 +279,9 @@ def _flush():
     os.replace(tmp, STATE_FILE)
 
 
+SELF_TEST = False   # set for the always-on self-test's duration; see write_state
+
+
 def write_state(point: str, detail: str = "", verdict=None):
     """Atomic state write — every point transition lands here; hoststats relays it.
     In pi-round MODE the same call addresses `pi_round` (round 2's own object), so
@@ -293,7 +296,14 @@ def write_state(point: str, detail: str = "", verdict=None):
     if verdict is not None:
         _state["verdict"] = verdict
     _flush()
-    print("[update-press] %s%s" % (point, ": " + detail if detail else ""))
+    # The self-test's fixtures are production-SHAPED by design (a real-looking rev, a
+    # real-looking version hop), so its state lines were indistinguishable from a live
+    # run's in msa2's journal — and the always-on test runs immediately before every
+    # press, i.e. its lines sit right where a reader looks for the run's. Measured
+    # 2026-09-04: the walk's first real hold could not be found in the unit journal at
+    # all. One marker covers every resolver's fixtures, not just the source-pin ones.
+    print("[update-press]%s %s%s" % (" [self-test]" if SELF_TEST else "", point,
+                                     ": " + detail if detail else ""))
 
 
 def write_round(point: str, detail: str = "", verdict=None):
@@ -444,8 +454,41 @@ def landing_in_progress(active: list) -> str:
     return " ".join(u for u in (RESUME_UNIT, PI_ROUND_UNIT) if u in active)
 
 
+# Every binary the press shells out to, and — the half that bit — every binary ITS
+# tools shell out to and do not carry themselves. A wrapper is not a dependency
+# closure: `prefetch-yarn-deps` prefixes only nix-prefetch-git + coreutils, so `tar`
+# (its git-dep branch) and `nix-hash` (its hashing step) are inherited from whoever
+# runs it, and a lock whose deps are all registry tarballs never reaches the tar
+# branch at all — the gap is invisible until one lock entry resolves to a git repo.
+# Point 0 is the cheapest home for it: nothing is touched yet, and a missing tool is
+# a config error, never a wait.
+REQUIRED_TOOLS = {
+    "git": "the workspace and every sibling repo",
+    "nix": "flake update and eval",
+    "systemctl": "the pod ladder and the box's own units",
+    "ssh": "the reboot lane (nas, kopia)",
+    "nix-prefetch-docker": "the path-ruled picker's image prefetch",
+    "nix-prefetch-git": "the source walk's tree prefetch",
+    "prefetch-yarn-deps": "a source pin's yarn offline cache",
+    "tar": "prefetch-yarn-deps' git-dep branch — NOT in its own wrapper",
+    "nix-hash": "prefetch-yarn-deps' hashing step — NOT in its own wrapper",
+}
+
+
+def missing_tools(which=shutil.which) -> list:
+    """Pure (self-tested): the REQUIRED_TOOLS absent from PATH, in declaration order."""
+    return [t for t in REQUIRED_TOOLS if which(t) is None]
+
+
 def preflight(token: str):
-    write_state("0-preflight", "checking kopia + forge")
+    write_state("0-preflight", "checking tools, kopia + forge")
+    gone = missing_tools()
+    if gone:
+        red("0-preflight", "tool(s) missing from the press's PATH: %s — teach the "
+            "wrapper in hosts/msa2/update-press.nix (%s)"
+            % (", ".join(gone),
+               "; ".join("%s: %s" % (t, REQUIRED_TOOLS[t]) for t in gone)),
+            cancelled=True)
     busy = landing_in_progress(
         [u for u in (RESUME_UNIT, PI_ROUND_UNIT)
          if _sctl("is-active", "--quiet", u).returncode == 0])
@@ -1939,6 +1982,31 @@ def prefetch_source(owner: str, repo: str, rev: str, submodules: bool) -> tuple:
     return (got["hash"], got["path"])
 
 
+YARN_MASK_RE = re.compile(r"rm: cannot remove '[^']*': Directory not empty")
+
+
+def yarn_err(stderr: str) -> str:
+    """Pure (self-tested): prefetch-yarn-deps' failure text, with its own MASKING named.
+    The tool runs four download workers under one `Promise.all` and cleans up in a
+    `finally`: when a worker throws, Promise.all rejects at once but the other three
+    keep writing into the temp dir, so the finally's `rm -rf` fails ENOTEMPTY — and a
+    throw inside `finally` REPLACES the pending exception, so node prints the CLEANUP
+    error and discards the cause. Measured 2026-09-04: the real error was
+    `spawn tar ENOENT`, and not one byte of it reached stderr; the receipt pointed a
+    reader at /tmp for a missing package. Keep the HEAD of the text (node's `Error:`
+    line leads; the stack and the object dump follow) and drop node's deprecation
+    noise, which would otherwise be the only thing a short excerpt showed."""
+    lines = [ln for ln in (stderr or "").strip().splitlines()
+             if not ln.startswith("(node:") and not ln.startswith("(Use `node")
+             and not re.match(r"\s+at \S", ln)]
+    err = "\n".join(lines).strip()[:1200]
+    if YARN_MASK_RE.search(err):
+        err += ("  [NOTE: this is the tool's cleanup racing its own still-running "
+                "workers — the REAL error was discarded. Re-run "
+                "`prefetch-yarn-deps <lock> --builder` in a scratch dir to see it.]")
+    return err
+
+
 def prefetch_yarn(tree: str) -> str:
     """prefetch-yarn-deps over the FETCHED tree's yarn.lock → the offline cache's SRI hash.
     The lock is read from the tree the rev just produced, never from the workspace: the two
@@ -1951,7 +2019,7 @@ def prefetch_yarn(tree: str) -> str:
                        timeout=30 * 60)
     if p.returncode != 0:
         raise ValueError("prefetch-yarn-deps rc=%d: %s"
-                         % (p.returncode, (p.stderr or "")[-300:]))
+                         % (p.returncode, yarn_err(p.stderr)))
     out = [ln.strip() for ln in p.stdout.splitlines() if ln.strip()]
     if not out:
         raise ValueError("prefetch-yarn-deps printed no hash")
@@ -2089,9 +2157,13 @@ def resolve_sources(dry: bool = False) -> list:
                 wrote.append(path)
                 out[key] = {**row, "outcome": "moved"}
             except Exception as e:  # noqa: BLE001 — every unreadable input holds THIS pin
+                # 800/500, not 300/200: the first real hold cut its own reason off
+                # mid-sentence — `rm: cannot remove '/tmp/tmp.XXXX': ` and nothing
+                # after it, i.e. the receipt named a file and hid the verb. A held
+                # pin is rare and its whole text is the only thing a reader gets.
                 out[key] = {"name": name, "file": path, "outcome": "held",
-                            "reason": str(e)[:300]}
-                write_state("2-resolve", "sources: %s HELD — %s" % (name, str(e)[:200]))
+                            "reason": str(e)[:800]}
+                write_state("2-resolve", "sources: %s HELD — %s" % (name, str(e)[:500]))
     _state["sources"] = out
     return sorted(set(wrote))
 
@@ -3807,6 +3879,7 @@ def _self_test():
     (the flake-lock mold's rule, kept verbatim in spirit)."""
     fails = []
     ran = {"n": 0}  # counted, never hardcoded — a stale total is its own silent lie
+    globals()["SELF_TEST"] = True   # _press's finally clears it, whatever happens
 
     def check(name, got, want):
         ran["n"] += 1
@@ -5281,6 +5354,52 @@ def _self_test():
     check("sources summary: an unresolved run says so", sources_summary(),
           "sources: not resolved this run")
 
+    # The press's PATH. A wrapper is not a dependency closure — the tool that bit was
+    # not one the press names anywhere in this file (`tar`, reached only when a
+    # yarn.lock entry resolves to a git repo), so the table is the only place the
+    # requirement exists and these checks are what keep it honest.
+    check("required tools: a full PATH has nothing missing",
+          missing_tools(which=lambda t: "/run/current-system/sw/bin/" + t), [])
+    check("required tools: the inherited ones are declared, not assumed",
+          [t for t in ("tar", "nix-hash") if t in REQUIRED_TOOLS], ["tar", "nix-hash"])
+    check("required tools: a missing tool is named, in declaration order",
+          missing_tools(which=lambda t: None if t in ("tar", "git") else "/x/" + t),
+          ["git", "tar"])
+    check("required tools: every entry carries a why, for the refusal's own text",
+          [t for t, why in REQUIRED_TOOLS.items() if not why], [])
+
+    # prefetch-yarn-deps' masking. The receipt is the ONLY thing a reader gets for a
+    # held pin, and for one press it pointed at /tmp for a missing package.
+    _masked = ("(node:124723) [DEP0169] DeprecationWarning: `url.parse()` behavior\n"
+               "(Use `node --trace-deprecation ...` to show where it was created)\n"
+               "Error: Command failed: rm -rf /tmp/tmp.kMyzVLpQRP\n"
+               "rm: cannot remove '/tmp/tmp.kMyzVLpQRP': Directory not empty\n\n"
+               "    at genericNodeError (node:internal/errors:985:15)\n"
+               "    at wrappedFn (node:internal/errors:539:14)\n"
+               "{\n  code: 1,\n  cmd: 'rm -rf /tmp/tmp.kMyzVLpQRP',\n}")
+    _m = yarn_err(_masked)
+    check("yarn_err: node's deprecation noise is dropped", "DeprecationWarning" in _m,
+          False)
+    check("yarn_err: the stack frames are dropped", "at wrappedFn" in _m, False)
+    check("yarn_err: the Error line and the object dump survive",
+          _m.startswith("Error: Command failed: rm -rf") and "cmd: 'rm -rf" in _m, True)
+    check("yarn_err: the cleanup race is NAMED as a mask, with the way to see the cause",
+          ("REAL error was discarded" in _m and "--builder" in _m), True)
+    check("yarn_err: an ordinary failure gets no mask note",
+          yarn_err("Error: spawn tar ENOENT\n  syscall: 'spawn tar'"),
+          "Error: spawn tar ENOENT\n  syscall: 'spawn tar'")
+    check("yarn_err: an empty stderr is empty, never a note", yarn_err(""), "")
+    check("yarn_err: the excerpt is bounded", len(yarn_err("Error: " + "x" * 5000)),
+          1200)
+    # The mask's own signature, at the boundary: a DIFFERENT rm failure is not it.
+    check("yarn_err: a permission-denied rm is not the worker race",
+          "REAL error" in yarn_err("rm: cannot remove '/tmp/x': Permission denied"),
+          False)
+
+    # The self-test's own journal marker — cleared by _press's finally, so what this
+    # can prove here is that the flag is ON while the fixtures run.
+    check("self-test: its own state lines are marked while it runs", SELF_TEST, True)
+
     # ADR-0080 rule 4's read side. The dangerous case is the middle one: a lane-1
     # container the eval-side bake never learned about is invisible to both sides
     # alone, and its cost is silent (live through 5.2→5.4, snapshotted mid-write).
@@ -5855,7 +5974,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), and the self-test's own journal marker"
           % (ran["n"], ran["n"]))
 
 
@@ -5891,9 +6010,15 @@ def main():
 
 
 def _press():
+    try:
+        _self_test()  # always-on: prove the teeth before trusting them
+    finally:
+        # The clear lives where no exit can skip it: a check that RAISES would leave
+        # the marker on, and the next state line is main()'s CRASH — the one line that
+        # must never read as a fixture.
+        globals()["SELF_TEST"] = False
     if "--self-test" in sys.argv:
-        return _self_test()
-    _self_test()  # always-on: prove the teeth before trusting them
+        return
     if "--resume" in sys.argv:
         return resume()  # point 6, run by manamesh-update-resume.service at boot
     if "--pi-round" in sys.argv:

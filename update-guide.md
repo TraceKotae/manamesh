@@ -237,6 +237,14 @@ Every `pullImage` recipe that declares a **tracked tag** is moved by the press's
   the whole press, where a bad digest holds one line. Build a moved rev before the press sees
   it (session 33 built all three), and keep a branch-routed pin on a line whose SHAPE the
   build is written for.
+  ⚠ **The walk's prefetchers bring binaries the press never names.** `prefetch-yarn-deps`
+  shells out to `tar` when a `yarn.lock` entry resolves to a git repo (it packs the fetched
+  repo itself) and to `nix-hash` for its hashing step, and its own wrapper carries neither —
+  it inherits both from whatever PATH runs it. craig's lock has such an entry and the press's
+  wrapper had no tar, so the walk's first real run held craig at rc=1 (2026-09-04). The
+  requirement now lives in one place, `REQUIRED_TOOLS` in `update-press.py`, and **point 0
+  refuses by name** if any of it is off the PATH — a config error is a refuse, never a wait.
+  Teach `hosts/msa2/update-press.nix`'s wrapper and the table together.
 
 ## The press moves six repos ([[press-six-repo-resolve]], closed 2026-08-22)
 
