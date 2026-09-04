@@ -300,7 +300,9 @@ the first half. What this amendment fixes as the second half:
   generation's loader. Vendor job images are digests the walker rewrites in place — built
   2026-09-04 ([[press-recipe-versions]] part 3): a `# tracked: <tag|shape>` marker on the
   line is the declaration, the same two classes as the recipes, with `# lockstep: <recipe>`
-  and `# loaded: <recipe>` naming the other two homes an image line can have; the
+  and `# loaded: <recipe>` naming the other two homes an image line can have, and
+  `# held: <reason>` for a line a named mechanism limit stops from moving (the gate's own
+  image, [[gate-image-nix-cache]]); the
   declared-pin lint reads the same lines through the walk's own parser, reds a bare tag,
   and its waiver list is empty. With no
   consumer left, ADR-0017's build lane, canary and deploy token retire as a chore.

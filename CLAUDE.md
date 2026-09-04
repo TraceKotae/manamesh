@@ -194,6 +194,14 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   credential** (neither `%d/<id>` nor the literal `/run/credentials/<unit>/<id>`), which is
   why 0 of nixpkgs' 141 `LoadCredential` modules do it — a secret reaches a container as
   sops-inside-the-container, and the container is a RECIPIENT like any host (ADR-0009).
+  Second corollary, measured 2026-09-04 on nixci: **a named docker volume mounted over a
+  directory the image itself depends on is a SNAPSHOT of the FIRST image that mounted it**
+  — docker seeds an empty volume from that image once, then the volume hides every later
+  image's copy. The gate's `/nix` volume held 2.34.8's store under a 2.35.2 job image, so
+  the new image's own `/bin/sh` (a symlink into its hidden `/nix`) dangled and eleven gate
+  jobs died with `shell not found` the first time the press moved that line — with nothing
+  wrong in either image. A cache mounted where the image keeps things it needs is a failure
+  mode, not a cache: the image must keep nothing under the mount ([[gate-image-nix-cache]]).
 - **Under docker's containerd image store, `docker image inspect … .Id` is the MANIFEST
   digest, not the config digest** — so the ID the daemon reports for a `docker load`ed nix
   stream differs from the tar's config sha256 by construction, and "does the daemon hold

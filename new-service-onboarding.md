@@ -46,7 +46,7 @@ In lane 2 each member is a container in the pod (plus the sidecar); in lane 1 ea
 - `app/<svc>/` is the unit of a service in **both** lanes (ADR-0073 rule 6) — it is the home of the service's definition, its `secrets.yaml` and its README.
 - **[lane 1]** `app/<svc>/container.nix`, imported from `hosts/msa2/configuration.nix`. For estate code, add `app/<svc>/app.nix` returning the package/env — the container's unit **and** the flake check import the same file, so the gate tests what the unit runs.
 - **[lane 2]** `app/<svc>/compose.yaml` — the real, runnable stack; `config/` for nginx/app config.
-- **Never hand-pin an image.** `name:tag@sha256:…` in a compose file is an unwaived violation the declared-pin lint fails on. See §7. A CI job image, a runner floor or a Kestra task image is a digest line WITH a marker the press's image-line walk reads (`# tracked: <tag|shape>`; `# loaded: <recipe>` for a store-built tag) — the lint reds a bare tag and an unmarked digest alike (`update-guide.md` §Vendor recipes).
+- **Never hand-pin an image.** `name:tag@sha256:…` in a compose file is an unwaived violation the declared-pin lint fails on. See §7. A CI job image, a runner floor or a Kestra task image is a digest line WITH a marker the press's image-line walk reads (`# tracked: <tag|shape>`; `# loaded: <recipe>` for a store-built tag; `# held: <reason>` only where a named mechanism limit blocks the move) — the lint reds a bare tag and an unmarked digest alike (`update-guide.md` §Vendor recipes).
 
 ## 2. Composition
 ### [lane 1] — the container (ADR-0080)

@@ -1446,13 +1446,17 @@ def resolve_recipes(dry: bool = False) -> list:
 #                            `lockstep_rewrite`; the lint holds the copy to the recipe
 #   # loaded: <recipe>       a store-built image's FIXED tag, re-pointed by the loader
 #                            (hosts/msa2/ci-images.nix) — moves with nixpkgs, never here
+#   # held: <reason>         a line a NAMED mechanism limit stops from moving — never
+#                            resolved, but named HELD with its reason in every receipt, so
+#                            the gap stays visible (the gate's own image under nixci's
+#                            image-seeded /nix volume, 2026-09-04 — [[gate-image-nix-cache]])
 # The declared-pin lint (ci/declared-pin-lint.py) imports THIS parser and THIS scan set, so
 # "every image line is declared" (the lint) and "every declared line moves" (the walk) are
 # one enumeration — parser and trigger are one capability (CLAUDE.md).
 IMAGE_HOMES = ("ci/*.yml", ".gitlab-ci.yml", "sites/*/.gitlab-ci.yml", "app/*/.gitlab-ci.yml",
                "app/gitlab-runner/config.toml", "app/kestra-flows/*.yaml", "app/*/compose.yaml")
-MARKER_WORDS = ("tracked", "lockstep", "loaded")
-MARKER_RE = re.compile(r"#\s*(%s):\s*(\S+)" % "|".join(MARKER_WORDS))
+MARKER_WORDS = ("tracked", "lockstep", "loaded", "held")
+MARKER_RE = re.compile(r"#\s*(%s):\s*(.*)$" % "|".join(MARKER_WORDS))
 IMAGE_REF_RE = re.compile(
     r"^(?P<image>[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*)"
     r"(?::(?P<tag>[A-Za-z0-9_][A-Za-z0-9._-]{0,127}))?"
@@ -1501,11 +1505,15 @@ def parse_image_line(line: str, toml: bool = False):
     rest = rest.strip()
     if rest and not rest.startswith("#"):
         out["error"] = "text after the reference: %r" % rest[:40]
-    marks = MARKER_RE.findall(rest)
-    if len(marks) > 1:
-        out["error"] = "two markers on one line (%s)" % ", ".join(w for w, _ in marks)
-    elif marks:
-        out["marker"] = (marks[0][0], marks[0][1])
+    words = re.findall(r"#\s*(%s):" % "|".join(MARKER_WORDS), rest)
+    if len(words) > 1:
+        out["error"] = "two markers on one line (%s)" % ", ".join(words)
+    elif words:
+        mk = MARKER_RE.search(rest)
+        mval = mk.group(2).strip()
+        # a hold carries a REASON (free text, to the end of the line); the others a token
+        out["marker"] = (mk.group(1), mval if mk.group(1) == "held" else mval.split()[0]
+                         if mval else "")
     if out["interp"]:
         return out
     r = IMAGE_REF_RE.match(value)
@@ -1581,7 +1589,12 @@ def resolve_images(dry: bool = False) -> list:
     groups, out, wrote = {}, {}, []
     for ln in find_image_lines(WORK_DIR):
         mk = ln.get("marker")
-        if ln.get("interp") or not mk or mk[0] != "tracked":
+        if ln.get("interp") or not mk or mk[0] not in ("tracked", "held"):
+            continue
+        if mk[0] == "held":  # named, never resolved — the receipt carries the reason
+            key = "%s:%s" % (ln.get("image") or ln.get("value", "?"), ln.get("tag") or "?")
+            out[key] = {"name": key, "image": ln.get("image"), "files": [ln["path"]],
+                        "lines": 1, "outcome": "held", "reason": mk[1] or "no reason given"}
             continue
         if ln.get("error") or not ln.get("image"):
             key = "%s:%d" % (ln["path"], ln["line"])
@@ -3823,6 +3836,11 @@ def _self_test():
           parse_image_line('  image: "python:3.12"  # tracked: 3.12')["tag"], "3.12")
     p = parse_image_line("  image: nginx:alpine  # tracked: alpine  # loaded: x")
     check("image line: two markers is an error", "two markers" in p.get("error", ""), True)
+    p = parse_image_line("  image: nixos/nix:2.34.8@%s  # held: the volume is seeded from this image — [[x]]" % D1)
+    check("image line: a hold carries its reason to the end of the line",
+          (p["marker"], p["digest"]), (("held", "the volume is seeded from this image — [[x]]"), D1))
+    check("image line: a marker with no value is empty, not a crash",
+          parse_image_line("  image: a:b  # tracked:")["marker"], ("tracked", ""))
     p = parse_image_line("  image: nginx:alpine@sha256:abc  # tracked: alpine")
     check("image line: a short digest is not a reference",
           "not an image reference" in p.get("error", ""), True)
@@ -4405,7 +4423,8 @@ def _self_test():
             with open(os.path.join(ws, "ci/gate2.yml"), "w") as f:
                 f.write("flake-check:\n  image: nixos/nix:2.34.8@%s  # tracked: *.*.*\n"
                         "publish:\n  image:\n    name: dnd-worker:ci   # loaded: app/dnd-worker/image.nix\n"
-                        "    pull_policy: never\n  name: foo\n" % OLD)
+                        "    pull_policy: never\n  name: foo\n"
+                        "stuck:\n  image: x/stuck:1@%s  # held: its volume hides a moved image\n" % (OLD, OLD))
             with open(os.path.join(ws, "app/gitlab-runner/config.toml"), "w") as f:
                 f.write('[[runners]]\n  name = "manamesh-ci"\n  [runners.docker]\n'
                         '    image = "moby/buildkit:rootless@%s"  # tracked: rootless\n'
@@ -4434,7 +4453,8 @@ def _self_test():
                ("ci/diagnostics.yml", 4, "image", ("tracked", "3.12-alpine")),
                ("ci/forge-gate.yml", 3, "name", None),
                ("ci/gate2.yml", 2, "image", ("tracked", "*.*.*")),
-               ("ci/gate2.yml", 5, "name", ("loaded", "app/dnd-worker/image.nix"))])
+               ("ci/gate2.yml", 5, "name", ("loaded", "app/dnd-worker/image.nix")),
+               ("ci/gate2.yml", 9, "image", ("held", "its volume hides a moved image"))])
         wrote = resolve_images(dry=True)
         im = _state["images"]
         check("images (dry): nothing written", wrote, [])
@@ -4449,7 +4469,10 @@ def _self_test():
                "docker.io/library/python:3.13-alpine": ("current", None, None, 1,
                                                         ["app/kestra-flows/heartbeat.yaml"]),
                "docker.io/library/alpine:3": ("held", None, None, 1, ["app/kestra-flows/probe.yaml"]),
-               "ghcr.io/x/dark:1": ("held", None, None, 1, ["app/x/compose.yaml"])})
+               "ghcr.io/x/dark:1": ("held", None, None, 1, ["app/x/compose.yaml"]),
+               "x/stuck:1": ("held", None, None, 1, ["ci/gate2.yml"])})
+        check("images: a held line carries its declared reason, no registry read",
+              im["x/stuck:1"]["reason"], "its volume hides a moved image")
         check("images: the bare tag's hold says pin it and names the line",
               im["docker.io/library/alpine:3"]["reason"].startswith(
                   "bare tag at app/kestra-flows/probe.yaml:3 — pin it (a marker is not a pin"), True)
@@ -4461,7 +4484,8 @@ def _self_test():
               "ghcr.io/x/dark:1 HELD (HTTP Error 500: err); "
               "moby/buildkit rootless digest refresh (dry) (2 lines in app/gitlab-runner/config.toml); "
               "nixos/nix 2.34.8 → 2.35.2 (dry) (1 line in ci/gate2.yml); "
-              "python 3.12-alpine digest refresh (dry) (2 lines in ci/diagnostics.yml)")
+              "python 3.12-alpine digest refresh (dry) (2 lines in ci/diagnostics.yml); "
+              "x/stuck:1 HELD (its volume hides a moved image)")
         wrote = resolve_images(dry=False)
         check("images: the rewritten files are returned for the commit",
               wrote, ["app/gitlab-runner/config.toml", "ci/diagnostics.yml", "ci/gate2.yml"])
@@ -4474,7 +4498,8 @@ def _self_test():
               open(os.path.join(ws, "ci/gate2.yml")).read(),
               "flake-check:\n  image: nixos/nix:2.35.2@%s  # tracked: *.*.*\n"
               "publish:\n  image:\n    name: dnd-worker:ci   # loaded: app/dnd-worker/image.nix\n"
-              "    pull_policy: never\n  name: foo\n" % NEW)
+              "    pull_policy: never\n  name: foo\n"
+              "stuck:\n  image: x/stuck:1@%s  # held: its volume hides a moved image\n" % (NEW, OLD))
         check("images: the TOML floors moved inside their quotes, the runners' names kept",
               open(os.path.join(ws, "app/gitlab-runner/config.toml")).read().count(
                   '    image = "moby/buildkit:rootless@%s"  # tracked: rootless\n' % NEW), 2)

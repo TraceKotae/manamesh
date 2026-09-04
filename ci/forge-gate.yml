@@ -89,7 +89,7 @@ workflow:
 stages: [gate, deploy]
 
 default:
-  image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01  # tracked: *.*.*
+  image: nixos/nix:2.34.8@sha256:1a711b619c8a713eff32c3f8d8781b3b4d0130cb91c0a57f67e87abfeeb90b01  # held: nixci's /nix volume is seeded from this image and hides a moved one (measured 2026-09-04: shell not found on 2.35.2) — [[gate-image-nix-cache]]
   tags: [nix]
   # A superseding push cancels in-flight jobs (project auto-cancel is on) — the
   # Actions `concurrency: cancel-in-progress` shape, per the drill.

@@ -22,6 +22,11 @@ undeclared state loud:
       # loaded: <recipe>       a store-built image's FIXED tag re-pointed by the loader
                                (hosts/msa2/ci-images.nix): the recipe must declare that
                                name and tag; no digest belongs on the line;
+      # held: <reason>         a digest a NAMED mechanism limit stops from moving — the
+                               press never resolves it but names it HELD with the reason
+                               in every receipt (the gate's own image under nixci's
+                               image-seeded /nix volume, 2026-09-04); the reason is
+                               required and a held bare tag is still "pin it";
     a line with NO marker — bare tag or digest — is a VIOLATION unless its file is waived
     (ci/declared-pins-waiver.txt, the honest residue list, EMPTY since 2026-09-04);
     an `${…}` interpolation (compose) is not a reference; an unparsable value fails closed;
@@ -56,7 +61,8 @@ SELF_SKIP = {WAIVER, "ci/declared-pin-lint.py"}
 FIXTURE_RE = re.compile(r"^ci/[^/]+-fixture(?:/|$)")
 REMEDY = ("mark it (`# tracked: <tag|shape>` for a registry image the press moves, "
           "`# lockstep: <recipe>` for a recipe's literal copy, `# loaded: <recipe>` for a "
-          "store-built tag the loader re-points) or waive the file with a reason in %s"
+          "store-built tag the loader re-points, `# held: <reason>` for a digest a named "
+          "mechanism limit stops from moving) or waive the file with a reason in %s"
           % WAIVER)
 
 
@@ -138,7 +144,7 @@ def loaded_check(root: str, ln: dict) -> str:
 def lint(root: str, press) -> tuple:
     """(violations, stats) for one root."""
     violations, seen = [], set()  # seen: image lines — each owns its own verdict below
-    stats = {"tracked": 0, "lockstep": 0, "loaded": 0}
+    stats = {"tracked": 0, "lockstep": 0, "loaded": 0, "held": 0}
     waived = load_waivers(root)
     lines = press.find_image_lines(root)
     for ln in lines:
@@ -175,6 +181,16 @@ def lint(root: str, press) -> tuple:
             if err:
                 violations.append(err)
             stats["lockstep"] += 1
+        elif word == "held":
+            if not ln["digest"]:
+                violations.append("%s: held bare tag %s — pin it (a hold is not a pin either)"
+                                  % (where, ln["value"]))
+                continue
+            if not val:
+                violations.append("%s: a hold names its reason (`# held: <why, and the "
+                                  "task>`)" % where)
+                continue
+            stats["held"] += 1
         else:
             err = loaded_check(root, ln)
             if err:
@@ -225,7 +241,10 @@ def self_test(press) -> int:
         "lock:", "  image:", "    name: kestra/kestra:v1.3.37@%s  # lockstep: app/kestra/image.nix" % D1,
         "    entrypoint: [\"\"]",
         "lockbad:", "  image:", "    name: kestra/kestra:v1.3.36@%s  # lockstep: app/kestra/image.nix" % D1,
-        "junk:", "  image: nginx:alpine junk", ""]))
+        "junk:", "  image: nginx:alpine junk",
+        "held:", "  image: nixos/nix:2.34.8@%s  # held: the volume is seeded from this image" % D1,
+        "heldbare:", "  image: nixos/nix:2.34.8  # held: no digest here",
+        "heldmute:", "  image: nixos/nix:2.34.8@%s  # held:" % D1, ""]))
     seed("app/dnd-worker/image.nix", 'pkgs.dockerTools.streamLayeredImage {\n  name = "dnd-worker";\n'
                                      '  tag = "ci";\n}\n')
     seed("app/kestra/image.nix", 'pkgs.dockerTools.pullImage {\n  imageName = "kestra/kestra";\n'
@@ -254,11 +273,14 @@ def self_test(press) -> int:
             "ci/a.yml:18: a loaded image is a fixed tag",
             "ci/a.yml:25: lockstep copy BROKEN — app/kestra/image.nix says kestra/kestra:v1.3.37@%s, the line carries kestra/kestra:v1.3.36@%s" % (D1, D1),
             "ci/a.yml:27: text after the reference: 'junk' — fail closed",
+            "ci/a.yml:31: held bare tag nixos/nix:2.34.8 — pin it",
+            "ci/a.yml:33: a hold names its reason",
             "%s: STALE WAIVER for gone/file.yml" % WAIVER]
     expect("every rule fires exactly once on the seeded root (%d violations)" % len(v),
            [any(x.startswith(w) for x in v) for w in want] + [len(v)], [True] * len(want) + [len(want)])
     expect("the declared lines are counted by marker",
-           (stats["tracked"], stats["lockstep"], stats["loaded"], stats["waived"]), (3, 2, 3, 2))
+           (stats["tracked"], stats["lockstep"], stats["loaded"], stats["held"], stats["waived"]),
+           (3, 2, 3, 1, 2))
     seed(WAIVER, "# header\n")
     v2, _ = lint(root, press)
     expect("an unwaived digest in prose reds by file and line",
@@ -294,9 +316,9 @@ def main() -> int:
             print("  - " + v)
         return 1
     print("declared-pin lint: OK — %d image line(s) declared (%d tracked, %d lockstep, "
-          "%d loaded), %d waived file(s); the arc's floor is 0"
+          "%d loaded, %d held), %d waived file(s); the arc's floor is 0"
           % (stats["lines"], stats["tracked"], stats["lockstep"], stats["loaded"],
-             stats["waived"]))
+             stats["held"], stats["waived"]))
     return 0
 
 

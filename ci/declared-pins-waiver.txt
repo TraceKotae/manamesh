@@ -6,7 +6,8 @@
 # one of three markers in its trailing comment — `# tracked: <tag|shape>` (the registry;
 # the press's image-line walk re-resolves it), `# lockstep: <recipe>` (a recipe's literal
 # copy, moved with the recipe), `# loaded: <recipe>` (a store-built tag the loader
-# re-points; moves with nixpkgs). The lint (ci/declared-pin-lint.py) reds any image line
+# re-points; moves with nixpkgs), `# held: <reason>` (a digest a named mechanism limit stops
+# from moving — the receipt names it HELD every press). The lint (ci/declared-pin-lint.py) reds any image line
 # without one — bare tag or digest — and any `@sha256:` reference anywhere else.
 #
 # A line here is the honest record of residue nothing refreshes, never approval: a file
