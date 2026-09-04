@@ -49,11 +49,6 @@
 #                       fails to eval/build changes nothing: the running generation is
 #                       untouched. The sha is quarantined so the loop doesn't rebuild it
 #                       every tick.
-#   * image pre-pull  — the new closure's pod images are pulled BEFORE any activation
-#                       (no unit timeout over the pull), so a big digest bump can't eat
-#                       the pod's 5-min compose-up window and self-quarantine a good
-#                       deploy (kokoro 5.4 GB, #527). Best-effort: a failed pull falls
-#                       through to today's pull-at-start behavior.
 #   * pre-switch hook — the ONE-WAY-DOOR seat (see `preSwitchHook`). Rollback covers a
 #                       switch that goes wrong; it cannot cover a switch that MIGRATES,
 #                       because the old generation's pod would come back to a new schema.
@@ -111,50 +106,14 @@ let
       echo "$TARGET" > "$STATE/quarantined"; exit 1
     fi
 
-    # Pre-pull the new closure's pod images BEFORE any activation (the staged path
-    # included — a staged generation's pods pull at boot inside the same window).
-    # `compose up` otherwise pulls during pod start, inside the pod unit's
-    # TimeoutStartSec=300 — a >~4 GB image (kokoro 5.4 GB, #527) can't finish in time,
-    # so a perfectly good digest bump failed activation and was rolled back +
-    # quarantined. Here the pull runs with no unit timeout over it (this transient
-    # unit is TimeoutStartSec=infinity). Best-effort BY DESIGN: any failure just falls
-    # through to the pull-at-start status quo, so a registry outage can't block a
-    # deploy that doesn't need that image. Auth: each pod unit's own DOCKER_CONFIG
-    # (the mesh-registry deploy token on pipeline-built images — hosts/msa2/
-    # services.nix), read from the rendered unit so this stays host-agnostic.
-    # ⚠ "Image refs are always literal `tag@sha256:`" WAS the invariant this grep relied
-    # on. ADR-0075 ended it: a store-loaded seat writes a compose interpolation, and awk
-    # hands the pull a fragment of the error message instead of a ref. Measured on msa2
-    # 2026-08-28 — 472 `pre-pull` lines in 14 days, every deploy emitting
-    #     pre-pull: FAILED ''${WHISPER_IMAGE:?store-built — continuing…
-    # for all five store-loaded seats. Harmless by construction (best-effort), and that is
-    # exactly the danger: it is a FAILED line that always lies, teaching the reader to skip
-    # the one that means a real registry outage. [[netbird-sidecar-drv]] would have taken it
-    # from 5 seats to 29, so it is fixed here instead. Filter positively — a registry ref
-    # starts alphanumeric, an interpolation starts with a dollar — rather than by matching
-    # the interpolation syntax, which would need nix escaping to say. Store-loaded images
-    # need no pull at all: ExecStartPre docker-loads them from the store. The filter lives
-    # INSIDE awk rather than as a second grep on purpose: this script runs `set -uo pipefail`,
-    # and a grep matching nothing would make the whole pipeline non-zero — harmless today
-    # (nobody reads that status) but a trap primed for whoever adds `set -e` later.
-    # No-op on podless hosts (nas/kopia: glob matches nothing; kopia has no docker at all).
-    if command -v docker >/dev/null 2>&1; then
-      for unit in "$new"/etc/systemd/system/manamesh-pod-*.service; do
-        [ -e "$unit" ] || continue
-        compose_file=$(sed -n 's/^ExecStart=.* -f \([^ ]*\) up .*/\1/p' "$unit" | head -1)
-        [ -n "$compose_file" ] && [ -e "$compose_file" ] || continue
-        cfgdir=$(sed -n 's/^Environment="\?DOCKER_CONFIG=\([^"]*\)"\?$/\1/p' "$unit" | head -1)
-        ( [ -n "$cfgdir" ] && export DOCKER_CONFIG="$cfgdir"
-          grep -E '^[[:space:]]*image:' "$compose_file" \
-          | awk '$2 ~ /^[a-zA-Z0-9]/ {print $2}' | sort -u \
-          | while read -r img; do
-              docker image inspect "$img" >/dev/null 2>&1 && continue
-              log "pre-pull: fetching $img (for $(basename "$unit"))"
-              timeout 1800 docker pull -q "$img" \
-                || log "pre-pull: FAILED $img — continuing; pod start will retry the pull"
-            done )
-      done
-    fi
+    # No image pre-pull any more (retired 2026-09-04, [[registry-machinery-retire]]): every
+    # pod image is a store path docker-loaded by the pod unit's own ExecStartPre (ADR-0075),
+    # so a deploy pulls nothing and carries no registry credential. The 2026-07-22 pre-pull
+    # (ADR-0018's amendment, #582) existed for cold multi-GB pulls inside the pod's 5-min
+    # start window; a store-built image is local before the switch by construction. The step
+    # had been dead by construction since the last compose pin left (2026-09-02) — zero
+    # literal `image:` refs in any compose file, zero units declaring DOCKER_CONFIG — and its
+    # comment still named the retired deploy token as its auth.
 
     # Reboot-required? kernel/initrd/kernel-modules differ from the booted system. NB:
     # a bare dbus-implementation flip is NOT in this triad — it's caught transitively via
@@ -199,8 +158,8 @@ let
     fi
 
     # --- one-way-door preflight (per-host hook, [[gitlab-pod-lane]] PR 3) -------------
-    # Runs AFTER the build and the image pre-pull (so a sha that cannot build never stops
-    # a pod, and the new image is already local when the hook takes its backup window) and
+    # Runs AFTER the build (so a sha that cannot build never stops a pod; every pod image
+    # is a store path inside that closure, local before the hook takes its backup window) and
     # BEFORE any staging or activation — the last point where "not yet" is still free.
     # It sees reboot_required because a door that opens at a REBOOT cannot be covered by a
     # backup bought here. Contract in the option's description.
@@ -470,8 +429,8 @@ in {
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = ''
-        Executable run inside `manamesh-deploy-apply` after the new toplevel is built and
-        its pod images pre-pulled, and before any `nixos-rebuild boot`/`switch` — the seat
+        Executable run inside `manamesh-deploy-apply` after the new toplevel is built (its pod
+        images are store paths inside it) and before any `nixos-rebuild boot`/`switch` — the seat
         for a ONE-WAY DOOR check (a data migration whose revert path is a restore, not a
         git revert). msa2 wires the gitlab-ee preflight here
         (`hosts/msa2/gitlab-preflight.nix`); nas and kopia have no doors and leave it null.

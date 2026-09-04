@@ -11,6 +11,7 @@
   triggers, pin-bot, obsidianai's Reporter read — survive untouched, and the registry
   pull path is unaffected. Receiver-side pipeline triggering was proven 2026-08-08
   (forge-prove-throwaway).
+- Amended: 2026-09-04 — the **deploy-time registry pull path is RETIRED** ([[registry-machinery-retire]]): no pod image is registry-built any more (ADR-0075 — every image is a store path, the two CI tool images nix builds loaded onto msa2's daemon), so the `msa2-registry-pull` deploy token was revoked (2026-09-03 22:28Z), a converge and a full press ran green without it (2026-09-04), and the `docker-registry-config.json` template, its two sops secrets and the per-unit `DOCKER_CONFIG` opt-in are gone. The mirror half of this ADR stands; `srv_acc_gitlab → scar_gitlab:443` stays for the mirror push, and the registry vhost stays live, unused (Daniel, 2026-09-01).
 - Amended: 2026-08-09 — the unit retires as a **pusher** only. Its other job, being the
   estate's sole mirror-health signal, survives as `hosts/msa2/gitlab-mirror-watch.nix`:
   it compares the forge's `main` to the target's and fails loudly on sustained divergence,
@@ -64,7 +65,7 @@ pipeline. Builds follow ADR-0017 (rootless BuildKit → registry, tag = short SH
   resolved, so msa2 runs the host agent unhardened (`manamesh.netbirdHost.hardened = false`)
   — the same posture as nixmain, the long-proven split-DNS reference; nas/kopia keep the
   sandbox. Containers are unaffected (dockerd hands them the real upstreams).
-- **Auth**: a project **deploy token** (`read_registry`, registry-only identity) rendered via
+- **Auth** *(the deploy-token half retired 2026-09-04 — header)*: a project **deploy token** (`read_registry`, registry-only identity) rendered via
   sops template to `/run/secrets/rendered/docker/config.json`; only units that pull custom
   images set `DOCKER_CONFIG` to it. The mirror authenticates with a project **access token**
   (`write_repository`, the project bot user). Both are scoped to the single mirror project;

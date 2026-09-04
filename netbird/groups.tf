@@ -257,11 +257,10 @@ resource "netbird_group" "acc_nextcloud" {
   lifecycle { create_before_destroy = true }
 }
 
-# srv_acc_gitlab -> scar_gitlab:443 (Phase 7 / ADR-0025) — SERVER-only GitLab reach for hosts that
-# consume the build pipeline's outputs. msa2 needs it twice over: `docker pull` of custom images
-# from registry.manamesh.org at pod-deploy time, and the gitlab-mirror unit's `git push` of the
-# monorepo to gitlab.manamesh.org (one sidecar peer serves both names by SNI, so ONE grant covers
-# both). Declarative membership (msa2 enrolled long ago; auto_groups can't retag it) via the
+# srv_acc_gitlab -> scar_gitlab:443 (Phase 7 / ADR-0025) — SERVER-only GitLab reach for msa2: the
+# monorepo mirror's `git push` and API reads against gitlab.manamesh.org (the same sidecar peer
+# serves registry.manamesh.org by SNI; the `docker pull` of custom images at pod-deploy time that
+# was this grant's other job retired 2026-09-04 — [[registry-machinery-retire]]). Declarative membership (msa2 enrolled long ago; auto_groups can't retag it) via the
 # data source declared in dns.tf. Humans stay on acc_gitlab — never conflated (ADR-0013).
 data "netbird_peer" "forgepi" { name = "forgepi" } # host peer; enrolled at commissioning (ADR-0070)
 resource "netbird_group" "srv_acc_gitlab" {

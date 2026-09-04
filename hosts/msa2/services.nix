@@ -367,28 +367,14 @@
     '';
   };
 
-  # Deploy-time registry pulls (Phase 7 / ADR-0025): docker on msa2 authenticates to
-  # registry.manamesh.org with a PROJECT DEPLOY TOKEN (read_registry on manamesh/manamesh
-  # only — minted + documented in app/gitlab/README.md; registry-only identity, no GitLab
-  # login). Rendered as a docker config DIR so that exactly the units which pull custom
-  # images opt in via Environment=DOCKER_CONFIG=/run/secrets/rendered/docker —
-  # ⚠ ZERO consumers remain: craig, the last, left 2026-09-01 with both its images
-  # store-built ([[service-shape-migrate-craig]]; nextcloud left the same day, whisper/tts
-  # went with ADR-0075, claude-usage/claude as lane-1 containers). The template and the
-  # token itself are retired by [[registry-machinery-retire]], which proves a full
-  # pipeline + press green with the token revoked BEFORE deleting the declaration —
-  # do not delete them here. Root's ~/.docker stays untouched.
-  sops.secrets."gitlab_registry_pull_user".sopsFile = ../../app/gitlab/secrets.yaml;
-  sops.secrets."gitlab_registry_pull_token".sopsFile = ../../app/gitlab/secrets.yaml;
-  sops.templates."docker-registry-config.json" = {
-    path = "/run/secrets/rendered/docker/config.json";
-    content = builtins.toJSON {
-      auths."registry.manamesh.org" = {
-        username = config.sops.placeholder."gitlab_registry_pull_user";
-        password = config.sops.placeholder."gitlab_registry_pull_token";
-      };
-    };
-  };
+  # The ADR-0025 deploy-time registry pull path — a project deploy token rendered as a docker
+  # config DIR (`docker-registry-config.json` → /run/secrets/rendered/docker), opted into per
+  # pod unit via Environment=DOCKER_CONFIG — RETIRED 2026-09-04 ([[registry-machinery-retire]]).
+  # Every pod image is store-built and docker-loaded at pod start (ADR-0075), no unit sets
+  # DOCKER_CONFIG, and the proof came before the declaration left: the token was revoked on
+  # the mirror (2026-09-03 22:28Z), then a converge and the 2026-09-04 press ran green without
+  # it. The two dead keys leave app/gitlab/secrets.yaml at the task's close (a YubiKey edit).
+  # The registry vhost stays live, unused (Daniel, 2026-09-01); root's ~/.docker was never touched.
 
   # gitlab-runner — Phase 5.2b CI runner (ADR-0017/0020, the build role retired 2026-09-03 —
   # [[registry-machinery-retire]]): runs the mirror's CI jobs and nothing else — a pure GitOps

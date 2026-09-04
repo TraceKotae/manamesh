@@ -240,11 +240,12 @@ resource "netbird_policy" "gitlab_runner_tcp" {
   }
 }
 
-# srv_acc_gitlab -> scar_gitlab:443 — server-side GitLab reach (Phase 7 / ADR-0025): msa2 pulls
-# custom images from registry.manamesh.org at deploy time and pushes the monorepo mirror to
-# gitlab.manamesh.org (same sidecar, SNI-routed — one policy covers both). Machine-to-machine,
-# so NO posture check; one-way like every grant here. Auth happens above L4 (deploy token for
-# the registry, project access token for the mirror push) — this only opens the path.
+# srv_acc_gitlab -> scar_gitlab:443 — server-side GitLab reach (Phase 7 / ADR-0025): msa2 pushes
+# the monorepo mirror to gitlab.manamesh.org and reads the mirror's API (the same sidecar also
+# serves registry.manamesh.org by SNI — the deploy-time image pull that once rode this grant
+# retired 2026-09-04, [[registry-machinery-retire]]; the vhost stays live, unused). Machine-to-
+# machine, so NO posture check; one-way like every grant here. Auth happens above L4 (project
+# access tokens) — this only opens the path.
 resource "netbird_policy" "srv_acc_gitlab_tcp" {
   name    = "srv_acc_gitlab_tcp"
   enabled = true
