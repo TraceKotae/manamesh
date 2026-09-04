@@ -1961,14 +1961,20 @@ def prefetch_yarn(tree: str) -> str:
 def copy_coupled(tree: str, dest_dir: str, rels: list) -> list:
     """The vendored files a rev owns, refreshed FROM the fetched tree (quartz's
     `package.json` + `package-lock.json`, whose build fails when they differ from the rev's
-    — so the pair moves with the rev or the gate reds). Returns what it wrote."""
+    — so the pair moves with the rev or the gate reds). Returns what it wrote.
+
+    EVERY source is checked before ANY is copied: these files are not the pin file, so a
+    failure half-way through would leave the workspace carrying one refreshed file against
+    an unmoved rev — a skew the press does not commit (it commits only what the walk
+    returns) but that the workspace's own `checkout -B` does not reliably discard either.
+    Validate, then write."""
+    missing = [rel for rel in rels if not os.path.exists(os.path.join(tree, rel))]
+    if missing:
+        raise ValueError("coupled file(s) not in the fetched tree: %s" % ", ".join(missing))
     done = []
     for rel in rels:
-        src = os.path.join(tree, rel)
-        if not os.path.exists(src):
-            raise ValueError("coupled file %s is not in the fetched tree" % rel)
         dst = os.path.join(dest_dir, rel)
-        shutil.copyfile(src, dst)
+        shutil.copyfile(os.path.join(tree, rel), dst)
         os.chmod(dst, 0o644)  # the store's copy is read-only; the workspace's must not be
         done.append(rel)
     return done
@@ -5226,6 +5232,25 @@ def _self_test():
                _state["sources"]["app/two/image.nix#fdkaac"]["outcome"]),
               ("held", True, "moved"))
         globals()["Forge"] = _StubForge
+        # a coupled file the tree does not carry: the pin holds and NOTHING is copied —
+        # the validate-then-write rule, forced once (the file that would have been written
+        # first must not be on disk afterwards)
+        seed_sources()
+        os.rename(os.path.join(tree, "package-lock.json"),
+                  os.path.join(tree, "package-lock.json.away"))
+        before = open(os.path.join(sws, "app/quartzish/package.json")).read()
+        _state.pop("sources", None)
+        wrote = resolve_sources()
+        q = _state["sources"]["app/quartzish/image.nix"]
+        check("a missing coupled file holds the pin and copies NOTHING",
+              (q["outcome"], "package-lock.json" in q.get("reason", ""),
+               open(os.path.join(sws, "app/quartzish/package.json")).read(),
+               read_attr(open(os.path.join(sws, "app/quartzish/image.nix")).read(),
+                         "quartzRev"),
+               [w for w in wrote if w.startswith("app/quartzish/")]),
+              ("held", True, before, "v4.5.2", []))
+        os.rename(os.path.join(tree, "package-lock.json.away"),
+                  os.path.join(tree, "package-lock.json"))
         seed_sources()
         with open(os.path.join(sws, "app/two/image.nix")) as f:
             broken = f.read().replace('  craigHash = "sha256-old=";\n', "")
@@ -5830,7 +5855,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and three sad paths — a failed prefetch, a dark forge whose neighbour still resolves, and a declared attr the file does not carry, held before anything is fetched)"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched)"
           % (ran["n"], ran["n"]))
 
 

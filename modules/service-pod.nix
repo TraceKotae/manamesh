@@ -56,7 +56,21 @@ let
           # bounce a live pod. Until now every preview.py tweak took the WALL down for
           # a restart. Verified before generalising: app/hub is the only `app/*/tools`
           # and no compose.yaml mounts or references such a path.
-          && !(type == "directory" && baseNameOf path == "tools");
+          && !(type == "directory" && baseNameOf path == "tools")
+          # `.nix` is the same rule again (2026-09-04): a pod folder's nix files are
+          # EVAL inputs — image.nix, container.nix — consumed when the system is built,
+          # never by the running stack. They were in `src` only because they live in the
+          # folder, so a COMMENT-ONLY edit rehashed it and cycled the pod: measured that
+          # day, when session 33 rewrote craig's image.nix header and contract (its image
+          # drvPath byte-identical, proven by building all three variants) and the converge
+          # still took the whole craig stack down at 20:05:44Z — one red `services_craig`
+          # tick at 20:05:12Z, green again at 20:07:12Z. Nothing is lost: a nix file that
+          # changes the IMAGE changes the image derivation, and `allImages` below is
+          # already a restart trigger, so a real move still bounces the pod while prose no
+          # longer does. Verified before generalising: no compose.yaml mounts or reads a
+          # `.nix` path, and no pod mounts its own folder wholesale (every bind mount names
+          # a file under ./config/).
+          && (type == "directory" || ! lib.hasSuffix ".nix" (baseNameOf path));
       };
       composeFile = "${src}/compose.yaml";
 
