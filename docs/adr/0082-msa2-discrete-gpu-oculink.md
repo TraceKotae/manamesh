@@ -41,10 +41,18 @@ asymmetry decided it.
    with only bit 14 added) because RDNA4 offers fan control only through that interface, and
    the card's blower is audible at its firmware idle curve. The curve itself is the next
    session's work ([[msa2-gpu-fan-control]]); this ADR only opens the door.
-3. **Runtime power management stays at the driver's default.** The card enters D3cold within
-   seconds of idle and wakes on demand; every wake in the bring-up worked. The research's
-   candidate parameters (`amdgpu.runpm=0`, `pcie_aspm=off`) are recorded as *not applied*, with
-   the measured reason below, and the conditions that would reopen them.
+3. **Runtime power management stays on, and since 2026-09-05 is forced to BACO
+   (`amdgpu.runpm=1`) as an experiment with a hypothesis.** The card suspends within seconds of
+   idle and wakes on demand; every wake in the bring-up worked. What that sleep *is* was
+   corrected the same day: amdgpu logs "Using BOCO" because the BIOS declares `_PR3` on the
+   card's switch, but the platform's D3cold template is switched off in the ACPI tables (the
+   power-resource lists are renamed `XPR*` and the slot method `M241` is undefined), so BOCO
+   degrades to a plain **D3hot** — the SMU keeps running while the card sleeps and the blower
+   holds its 30 % floor. The one quiet fan state ever heard on the card was "SMU not running";
+   BACO ("bus active, chip off", the SMU powers the die down itself) is the only software route
+   left to it, and the kernel offers exactly this override. Verdict at the next boot: dmesg
+   "Forcing BACO for runtime pm", then the fan asleep. The research's other candidates
+   (`amdgpu.runpm=0`, `pcie_aspm=off`) stay *not applied*.
 4. **Consumers bind a GPU by its by-path name, never by `renderD<n>`.** The card's arrival
    flipped the enumeration order and the card numbering differed between two consecutive
    boots (see Consequences).
@@ -62,9 +70,9 @@ asymmetry decided it.
 | ROCm 7.2.3 | `rocminfo`: gfx1201 "AMD Radeon AI PRO R9700", 64 CUs, 2350 MHz, 31.9 GiB |
 | PyTorch 2.11 / HIP 7.2 | matmul vs CPU max diff 1.1e-4; fp32 11.9 TFLOPS, fp16 87.8, bf16 87.3 on 4096³; 24 GiB allocated and filled |
 | VAAPI on the card | H264, HEVC and **AV1** decode + encode — the gap ADR-0039 named is closed on this device |
-| Power | D3cold at idle (BOCO); 10 W package awake-idle; 94 W right after the matmuls; junction 29–36 °C |
+| Power | sleeps in D3hot (amdgpu says BOCO; the platform's D3cold is switched off in ACPI); 10 W package awake-idle; 94 W right after the matmuls; junction 29–36 °C |
 | Fan at awake-idle | 30 % duty, ~1950 rpm (blower) — the reason for decision 2 |
-| PCIe correctable errors | 15 across the first boot's session, **all within 0.2 s of a D3cold wake** (link retrain); 0 at the second boot's init; 0 during a 24 GiB upload and the matmuls; no uncorrectable, no link-down |
+| PCIe correctable errors | 15 across the first boot's session, **all within 0.2 s of a wake** (link retrain); 0 at the second boot's init; 0 during a 24 GiB upload and the matmuls; no uncorrectable, no link-down |
 | Dock | forced mode survives its own mains loss; the card powers up when the host POSTs; no button press needed (Daniel, measured on a plug-pull) |
 
 ## Consequences
@@ -83,8 +91,8 @@ asymmetry decided it.
   `dgpu.nix` (nothing in kernel/initrd/kernel-modules changes), the new command line applies at
   the next reboot, and until then `booted-system` ≠ `current-system`. The fan-control session
   owns that reboot.
-- **Idle cost is small.** The card sleeps in D3cold between uses; the dock's supply and the
-  card's standby are what remain at the wall. Measure it against `power.nix`'s Shelly plug
+- **Idle cost is small.** The card sleeps between uses (D3hot today; BACO under the
+  `runpm=1` experiment); the dock's supply and the card's standby are what remain at the wall. Measure it against `power.nix`'s Shelly plug
   before quoting a number.
 - **One residual unknown about power cuts.** A simultaneous mains loss to dock and host was
   not tested: whether msa2 returns is the BIOS AC Loss setting, and whether the dock is ready
@@ -93,6 +101,19 @@ asymmetry decided it.
   `amdgpu.runpm=0` and `pcie_aspm=off` go in only on evidence: a wake that fails, or
   correctable errors appearing under load rather than at retrain. Both are one-line changes
   to `dgpu.nix` plus a reboot.
+- **A power cut while the card sleeps is survivable; a wake while the dock is unpowered is
+  not.** Measured 2026-09-05: with the card asleep, the dock lost and regained mains and the
+  kernel noticed nothing — the link retrained by itself and the next wake re-posted the card
+  like any other wake (full compute proof after). A wake attempted *while* the dock was
+  unpowered failed cleanly in 5 s (runtime error, nothing else affected) — but every
+  driver-level recovery is worse than the fault: unbind/bind wedged amdgpu in an unkillable
+  probe loop (config space blank, the driver read all-ones and took the card for a virtual
+  function), the following `systemctl reboot` hung in `device_shutdown` behind the wedged
+  device, and the SP5100 watchdog is stopped by the kernel's reboot notifier one step earlier,
+  so only a hard power cycle ended it (17 min estate outage). Rule: nothing wakes the card
+  unless the dock is powered and the link is up; recovery from a violated rule is a reboot,
+  never unbind, rebind, remove or rescan — and a sysfs `remove` followed by a power cycle
+  needs a host POST to bring the card back (measured; the root port has no PERST# control).
 
 ## Alternatives considered
 
