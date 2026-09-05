@@ -1,6 +1,6 @@
 # 82. msa2 gains a discrete GPU: Radeon AI PRO R9700 over OCuLink, the kernel-only host posture
 
-- Status: Accepted — the card was chosen by Daniel on 2026-08-31 (the research and the
+- Status: Accepted (amended 2026-09-05 evening: decision 3 changed from "driver default" to `amdgpu.runpm=1` after measurement — see below; the operating knowledge lives in [`hosts/msa2/dgpu.md`](../../hosts/msa2/dgpu.md)) — the card was chosen by Daniel on 2026-08-31 (the research and the
   reasoning live in his vault, `hobbies/Server/msa2-gpu-selection.md`), installed and
   proven on 2026-09-05. The three decisions this ADR leaves open are named at the end and
   carry their own tasks under the [[msa2-gpu]] goal.
@@ -41,8 +41,8 @@ asymmetry decided it.
    with only bit 14 added) because RDNA4 offers fan control only through that interface, and
    the card's blower is audible at its firmware idle curve. The curve itself is the next
    session's work ([[msa2-gpu-fan-control]]); this ADR only opens the door.
-3. **Runtime power management stays on, and since 2026-09-05 is forced to BACO
-   (`amdgpu.runpm=1`) as an experiment with a hypothesis.** The card suspends within seconds of
+3. **Runtime power management stays on, forced to BACO (`amdgpu.runpm=1`) since
+   2026-09-05 — the decision that made the card quiet.** The card suspends within seconds of
    idle and wakes on demand; every wake in the bring-up worked. What that sleep *is* was
    corrected the same day: amdgpu logs "Using BOCO" because the BIOS declares `_PR3` on the
    card's switch, but the platform's D3cold template is switched off in the ACPI tables (the
@@ -50,8 +50,10 @@ asymmetry decided it.
    degrades to a plain **D3hot** — the SMU keeps running while the card sleeps and the blower
    holds its 30 % floor. The one quiet fan state ever heard on the card was "SMU not running";
    BACO ("bus active, chip off", the SMU powers the die down itself) is the only software route
-   left to it, and the kernel offers exactly this override. Verdict at the next boot: dmesg
-   "Forcing BACO for runtime pm", then the fan asleep. The research's other candidates
+   left to it, and the kernel offers exactly this override. Verdict, measured the same evening:
+   dmesg "Forcing BACO for runtime pm"; asleep, the blower **stops** (0 rpm) and the link idles
+   at Gen1; wakes take milliseconds plus a firmware re-init, with zero PCIe errors; the load
+   curve is unchanged. Daniel, at the rack: "good idle volume". The research's other candidates
    (`amdgpu.runpm=0`, `pcie_aspm=off`) stay *not applied*.
 4. **Consumers bind a GPU by its by-path name, never by `renderD<n>`.** The card's arrival
    flipped the enumeration order and the card numbering differed between two consecutive

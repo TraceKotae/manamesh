@@ -53,7 +53,10 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    hub+ntfy and the reboot). Stopping the visibility pair too, rather than riding them
    into the reboot, is the difference worth knowing; still budget watchers at
    ~12 min — the unprepared worst case is real and ends at the 10-min hardware
-   watchdog.
+   watchdog. ⚠ Not every hang does: a PCI device wedged in a stuck driver probe hangs the
+   reboot in the kernel's device shutdown, and the SP5100 watchdog is stopped one step
+   before that — hard power cycle only (measured 2026-09-05 on the GPU;
+   [`hosts/msa2/dgpu.md`](../hosts/msa2/dgpu.md) rule 4).
 3. **Reboot kopia** (independent): `ssh root@kopia 'sync; systemctl reboot'` — wait
    for ssh back.
 4. **Reboot nas**: `ssh root@nas 'sync; systemctl reboot'` — wait for ssh back and

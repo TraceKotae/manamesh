@@ -1,6 +1,7 @@
 { pkgs, ... }:
 # msa2's DISCRETE GPU — an AMD Radeon AI PRO R9700 (32 GB, RDNA4 / gfx1201) in a Minisforum
-# DEG1 dock, attached over OCuLink through the EOP4A adapter in the box's PCIe slot. ADR-0082.
+# DEG1 dock, attached over OCuLink through the EOP4A adapter in the box's PCIe slot. ADR-0082;
+# the operating knowledge (behaviour asleep and under load, the rules, the tests) is dgpu.md.
 #
 # What the host provides is small, and most of it was already here: the in-tree amdgpu driver
 # and the firmware set (`hardware.enableRedistributableFirmware`, igpu.nix) initialised the card
@@ -44,16 +45,16 @@
 # /dev/dri/by-path/pci-<BDF>-render, never by number ([[jellyfin-gpu-device-pin]]: jellyfin's
 # grant names renderD128 and therefore runs on the R9700 today, by accident of enumeration).
 {
-  # `amdgpu.runpm=1` — an EXPERIMENT with a hypothesis (2026-09-05, [[msa2-gpu-fan-control]]):
-  # force the card's own BACO sleep ("bus active, chip off": the SMU powers the die down itself)
-  # in place of the platform-degraded D3hot above. The one quiet fan state ever heard on this
-  # card was "SMU not running" (a freshly powered card before any driver); BACO is the only
-  # software route left to it — D3cold needs the BIOS method that does not exist, and the
-  # OverDrive floor is 30 %. The kernel picks BOCO over BACO whenever _PR3 is present and offers
-  # exactly this override (amdgpu_device_detect_runtime_pm_mode, `case 1`: "Forcing BACO for
-  # runtime pm", granted only if the card's VBIOS table declares BACO support). Verdict on the
-  # next boot: that dmesg line, then the fan asleep — by ear and hwmon. If BACO does not quiet
-  # the fan, or a wake fails, this line goes again and the report says why.
+  # `amdgpu.runpm=1` — THE fan fix (decided 2026-09-05, [[msa2-gpu-fan-control]]; dgpu.md is
+  # the front door). Forces the card's own BACO sleep ("bus active, chip off": the SMU powers
+  # the die down itself) in place of the platform-degraded D3hot above. Measured the same
+  # evening: dmesg "Forcing BACO for runtime pm"; asleep, the blower STOPS (0 rpm on the next
+  # wake) and the link idles at Gen1 — the zero-RPM idle the vBIOS refuses through OverDrive,
+  # which floors at 30 %. Wakes take milliseconds plus a ~1 s firmware re-init, retrain with
+  # zero AER, and the load curve is unchanged (3500 rpm plateau at the 300 W cap). The kernel
+  # picks BOCO over BACO whenever _PR3 is present and offers exactly this override
+  # (amdgpu_device_detect_runtime_pm_mode, `case 1`, granted because the card's VBIOS table
+  # declares BACO). Revisit only on a failed wake or errors under load (dgpu.md).
   boot.kernelParams = [ "amdgpu.runpm=1" ];
 
   hardware.amdgpu.overdrive = {

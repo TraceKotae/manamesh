@@ -561,6 +561,17 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   instead of the tail (node's deprecation banner and stack frames went; the `Error:` line and
   the object dump stayed).
 
+- **`RebootWatchdogSec` does not cover a hang in the kernel's device shutdown — the watchdog
+  is stopped one step before it.** msa2's `systemctl reboot` with a PCI device wedged in a
+  stuck driver probe (a D-state `bash` holding the device lock) hung in `device_shutdown()`
+  for 17 min until a hand hit the power button, while `systemd-shutdown` had armed the
+  SP5100 TCO for 10 min (measured 2026-09-05; source: `sp5100_tco` sets
+  `watchdog_stop_on_reboot`, and `kernel_restart_prepare` runs the reboot notifiers BEFORE
+  `device_shutdown`). The backstop the runbook counts on ends at the notifier chain. Two
+  rules: a device in a wedged probe is a hard-power-cycle situation, not a reboot — say so
+  before issuing the reboot, with someone at the rack; and a watcher on a reboot budgets
+  for "never comes back" as a distinct outcome, not a long timeout (`hosts/msa2/dgpu.md`).
+
 ## Sessions & the task queue
 
 - **The live queue is `docs/tasks/`** — one file per task, slug = identity, board via

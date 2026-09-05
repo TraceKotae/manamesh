@@ -1,0 +1,130 @@
+# msa2's discrete GPU and its dock — what is there, how it behaves, what never to do
+
+The front door for the Radeon AI PRO R9700 in the OCuLink dock. The *decisions* are ADR-0082;
+the machinery is `dgpu.nix` beside this file; this page holds the operating knowledge: the
+hardware chain, the card's behaviour asleep and under load, the rules that came out of one
+day of measurements (2026-09-05), and the tests that produced them. Everything below was
+measured on msa2 unless marked *inferred*.
+
+## What is there
+
+| Part | Fact |
+|---|---|
+| Card | ASUS Turbo Radeon AI PRO R9700 32 GB, RDNA4 / gfx1201, PCI `1002:7551` (ASUS `1043:0626`), VBIOS 115-G287BP00-100, blower cooler |
+| Dock | Minisforum DEG1 in **forced** power mode, NZXT C750 supply; a generic OCuLink cable (no official one exists to buy) |
+| Host side | Minisforum EOP4A PCIe-to-OCuLink adapter (redriver) in msa2's x16 slot; BIOS: PCIe/GFX lanes x8, Above 4G on, Re-Size BAR on, primary video = the iGPU so the console stays on the box's HDMI |
+| Topology | root port `0000:00:01.1` → the card's own PCIe switch `04:00.0` / `05:00.0` → GPU `06:00.0` (+ HDMI audio `06:00.1`) |
+| Link | Gen4 x4 at the root port when awake; **drops to Gen1 x4 while the card sleeps** (BACO) |
+| VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
+| Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** |
+| Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
+| Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
+
+The root port is hidden by the BIOS when the slot is empty at POST, so **the dock must be
+powered whenever msa2 boots** — a boot with the dock off has no GPU until the next boot.
+
+## How it behaves
+
+**Asleep (the normal state).** `amdgpu.runpm=1` (`dgpu.nix`) forces the card's own BACO
+sleep — "bus active, chip off": the power-management firmware powers the die down itself
+about five seconds after the last user closes the device. In that state the blower is
+**stopped** (the tachometer reads 0 rpm on the next wake), the link idles at Gen1, package
+power is not readable (hwmon returns "Device or resource busy" — that is the sleeping card,
+not a fault), and `power/runtime_status` says `suspended`. This is the quiet the card was
+missing: awake, its OverDrive floor is 30 % duty (~2000 rpm), and the vBIOS does not authorise
+zero-RPM through OverDrive, so no fan curve could have done this.
+
+Why the default was not enough: amdgpu logs "Using BOCO" because the BIOS declares `_PR3` on
+the card's switch, but this BIOS ships AMD's D3cold template *switched off* (the
+power-resource lists are named `XPR0/XPR3/XS0W` instead of `_PR0/_PR3/_S0W`, and the slot
+method `M241` they would call is not defined anywhere in the tables). BOCO therefore
+degrades to a plain D3hot with the firmware still running and the fan held at 30 % — asleep
+sounded exactly like awake. The platform cannot pulse the slot's reset line either; nothing in
+software reaches D3cold on this box.
+
+**Waking.** Any open of `/dev/dri/renderD128` or `/dev/kfd` wakes the card: `runtime_status`
+flips to `active` within milliseconds and the firmware re-initialises (PSP and SMU "resumed
+successfully", about a second). Every wake of the day worked, including from BACO, and the
+link retrains Gen1 → Gen4 without a single correctable PCIe error. A daemon that merely probes
+the device (jellyfin does at start-up) wakes it and lets it sleep again.
+
+**Under load.** At the 300 W power cap the fan ramps from rest to a plateau of exactly
+3500 rpm (60 % duty, the OverDrive `acoustic_target`) in about 70 s while the junction is let
+climb toward the 100 °C `fan_target_temperature`; 96 °C after 101 s of fp16 matmuls, edge
+69 °C, memory 74 °C. That is the card's design point, not a fault. Reproduced twice, from a
+D3hot wake and from a BACO wake, with identical curves; zero PCIe errors under load both
+times. Knobs that shape this if it is ever wanted: `power1_cap` (300 W, range 210–330) and
+the OverDrive `acoustic_target` / `fan_target_temperature`; they do nothing for idle.
+
+**PCIe errors.** Correctable AER events appear only in the fraction of a second around a
+D3hot wake's link retrain (15 in the first afternoon), never under load, and none at all
+under BACO, whose link stays trained. Count them per day; errors under load or a failed wake
+are the only reasons to revisit `pcie_aspm=off` or `runpm=0`.
+
+## Rules
+
+1. **The dock stays powered.** At every boot (see above) and while the card sleeps (see 3).
+   BACO makes the dock's power irrelevant to noise; nothing needs it off.
+2. **Bind by the by-path name**, never `renderD<n>` or `card<n>` ([[jellyfin-gpu-device-pin]]).
+3. **Never wake the card while the dock is unpowered.** The wake fails cleanly in five seconds
+   (runtime error, nothing else affected) — but there is no recovery short of a host reboot,
+   and the obvious recoveries make it worse (rule 4).
+4. **Never unbind/rebind, remove or rescan the card to fix it.** A rebind after a failed wake
+   found the card's configuration space blank, read all-ones from every register, took the
+   card for a virtual function and spun forever in the firmware mailbox loop of
+   `xgpu_nv_mailbox_trans_msg` with the shell in uninterruptible sleep. The reboot after that
+   hung in `device_shutdown` behind the wedged device, **past the hardware watchdog**: the
+   SP5100 TCO driver stops the watchdog on the reboot notifier, one step before the hang. Only
+   a hard power cycle ended it — a 17-minute outage of the whole estate. A `remove` followed by
+   a dock power cycle is the same dead end from the other side: the card never trains again
+   without a host POST (the root port has no hot-plug or PERST# control).
+5. **A stopped card ramps its fan to 100 %.** If amdgpu is ever unbound on purpose, the
+   firmware's failsafe takes the blower to full speed within a minute; power the dock off right
+   after, or do not unbind.
+
+## The tests of 2026-09-05 — the "power off the dock" route, measured and retired
+
+The idle noise was first attacked as an on-demand GPU: cut the dock's mains while idle, bring
+it back for work. Every step was measured with Daniel at the rack; BACO made the whole route
+unnecessary, and the results stay here so nobody repeats them.
+
+| Test | Result |
+|---|---|
+| Sysfs `remove` of the card's switch, card kept powered, `rescan` | works: the card re-enumerates in 1 s with its 32 GiB BAR, driver binds, compute proof passes |
+| `remove`, dock power-cycled, `rescan` | **fails**: the link never trains again (port in Detect, `DLLactive=0`); retrain bit, link-disable toggle, secondary-bus reset, PM reset, Gen1 target speed — nothing; only a host reboot brought the card back |
+| Card asleep (D3hot), dock power-cycled, then woken | **works**: the kernel notices nothing, the link retrains by itself when power returns, the wake re-posts the card like any other wake; compute proof passes |
+| Card asleep, dock unpowered, wake attempted | fails cleanly in 5 s: "Unable to change power state from D3hot to D0, device inaccessible", `runtime_status=error`; nothing else affected |
+| Recovery from the above with the dock back on | resume retry: no; **unbind/bind: wedged the driver** (rule 4); reboot hung past the watchdog; hard power cycle |
+| Load test from a BACO wake vs from a D3hot wake | identical fan and temperature curves (table above) |
+| Card asleep in BACO, dock power-cycled | **not tested** — not needed now |
+
+What the freshly powered, never-driven card taught: its fan controller's hardware default is
+quiet. Every state in which the power-management firmware runs has the 30 % floor; a driver
+unload triggers the 100 % failsafe. BACO is the software state closest to "firmware off",
+which is why it works.
+
+## Reading the card without waking it
+
+```sh
+d=/sys/bus/pci/devices/0000:06:00.0
+cat $d/power/runtime_status                      # suspended = asleep (good), active, or error
+cat /sys/bus/pci/devices/0000:00:01.1/current_link_speed   # 2.5 GT/s asleep, 16 GT/s awake
+journalctl -b -k | grep -c 'Correctable error message received'   # AER count this boot
+journalctl -b -k | grep 'for runtime pm'          # must say "Forcing BACO for runtime pm"
+ls -l /dev/dri/by-path/                           # which renderD<n> is which GPU this boot
+```
+
+hwmon reads (`fan1_input`, `temp2_input`, `power1_average`) return EBUSY while the card
+sleeps and do not wake it; `rocm-smi` and `vainfo` do wake it. The link's true state is the
+Data Link Layer Active bit in the root port's PCIe capability, not the sysfs speed file, which
+keeps a stale value while the link is down.
+
+## Open items
+
+- [[jellyfin-gpu-device-pin]] — jellyfin moves to the iGPU by by-path name (Daniel's call,
+  2026-09-05: the iGPU is enough for its work, and the R9700 should stay asleep unless real
+  work arrives).
+- [[gpu-workload-service]] — the first compute workload; a lease/wake broker in front of the
+  card is optional now that idle costs nothing, wanted only if a workload needs the card
+  guaranteed awake.
+- Daily AER count once, for the record, under BACO.
