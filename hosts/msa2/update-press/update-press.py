@@ -86,6 +86,7 @@ Local dry run (no credentials, no push; DOES rewrite the workspace's flake.lock)
 """
 
 import base64
+import copy
 import glob
 import io
 import json
@@ -246,6 +247,46 @@ RESUME_UNIT = "manamesh-update-resume.service"
 # folds at 6-done exactly as [[pi-lane-progress-visibility]] was told it would.
 MODE = "press"
 
+# --- the drill seam (the done-means proofs — a failure branch that has never
+# executed is unshipped code) ------------------------------------------------------
+# Armed per-drill via a RUNTIME drop-in on the unit that takes it:
+#   systemctl edit --runtime manamesh-update            -> [Service] Environment=PRESS_DRILL=…
+#   systemctl edit --runtime manamesh-update-pi-round   -> the round's own drills
+# A runtime drop-in survives until removed or reboot — tearing it down is part of the
+# drill. The backup-red drill needs no seam here: a runtime drop-in failing one
+# kopia-backup unit executes 5.4's real path.
+#
+# ⚠ The table lives HERE, in the config, and not beside the ladder where it was born,
+# because a drill is no longer a ladder-only thing: `vendor-hold` acts at point 2, and
+# point 0 is where an armed drill is announced and an unknown one refused. Each entry
+# names the point that takes the drilled exit and says WHAT THE RUN DOES there, because
+# the three are not one kind — wave-reject and pi-merge-reject stop with a deliberate
+# red, vendor-hold takes an exit the press is built to WALK PAST (the sibling holds,
+# the ladder runs green). Until 2026-09-05 one blanket line promised every drill "will
+# stop, by name, at the drilled point"; for vendor-hold that would be a false promise,
+# and a drill whose own announcement is wrong proves nothing.
+PRESS_DRILL = os.environ.get("PRESS_DRILL", "")
+KNOWN_DRILLS = {
+    "wave-reject": ("5.6-nas", "nas takes a deliberately-unknown reboot request and the "
+                    "lane's real allowlist rejects it — the LADDER STOPS RED there, "
+                    "nothing reboots"),
+    "pi-merge-reject": ("7-pi-merge", "round 2 refuses wallpi's merge by name — the "
+                        "ROUND ENDS RED, wallpi's MR stays open for the next press"),
+    "vendor-hold": ("2-resolve", "the release guard holds wallpi and opens no MR for it "
+                    "— the other siblings resolve normally and the LADDER RUNS GREEN; "
+                    "the proof is the hold's own reason in the state file, the ntfy line "
+                    "and the receipt, not a red"),
+}
+# Which unit each drill's point belongs to — so the round can say "armed, but not mine"
+# instead of announcing a red it will never produce.
+DRILL_MODE = {"wave-reject": "press", "pi-merge-reject": "pi-round",
+              "vendor-hold": "press"}
+# vendor-hold's one named sibling. wallpi by choice: it carries the vendor input the
+# guard is about, and a press that does not refresh the wall's lock costs the estate
+# nothing (the next press takes it). Never derived from SIBLINGS — a drill names its
+# subject so it cannot wander onto forgepi, which carries the forge.
+VENDOR_DRILL_SIBLING = "wallpi"
+
 _state = {"schema": "update-press/v2", "started": None, "updated": None,
           "point": None, "points": {}, "verdict": None, "detail": "", "mr": None,
           "landed": None, "siblings": {}, "pi_round": None,
@@ -405,6 +446,45 @@ def red(point: str, reason: str, cancelled: bool = False) -> "NoReturn":
 
 # --- point 0 ---------------------------------------------------------------------
 
+def drill_note(drill: str, mode: str) -> str:
+    """Pure (self-tested): what an armed drill's announcement says on THIS unit — the
+    drilled point, what the run does there, and, when the drill's exit belongs to the
+    OTHER unit, that this one proceeds normally. `''` means nothing is armed. Never
+    raises on an unknown name: the refusal is the caller's job and stops the run; a
+    receipt line must not be the thing that crashes it."""
+    if not drill:
+        return ""
+    if drill not in KNOWN_DRILLS:
+        return "%s is not a known drill" % drill
+    point, what = KNOWN_DRILLS[drill]
+    if DRILL_MODE[drill] != mode:
+        return ("%s is armed, but its exit is %s on the %s unit — THIS run takes it "
+                "nowhere and proceeds normally" % (drill, point, DRILL_MODE[drill]))
+    return "%s at %s — %s" % (drill, point, what)
+
+
+def announce_drill():
+    """The press's drill gate, at the point where nothing has been touched yet: refuse
+    an unknown name, announce a known one.
+
+    It lived at `5-config` until 2026-09-05, and that was wrong twice. The sibling
+    resolve is point 2, so `vendor-hold` would have acted a full point BEFORE the run
+    said it was drilling; and a TYPO'd name reddened only after the resolve, the gate
+    and the merge had all happened — the opposite of the estate's own rule, which is to
+    refuse by name where the refusal is free (the red table's `0-3 | zero — nothing
+    touched`, and `REQUIRED_TOOLS` right below). The round keeps its own copy: it is a
+    separate unit with a separate drop-in, and `preflight()` never runs there."""
+    if not PRESS_DRILL:
+        return
+    if PRESS_DRILL not in KNOWN_DRILLS:
+        red("0-preflight", "unknown PRESS_DRILL %r (known: %s) — refusing the press; "
+            "remove the runtime drop-in" % (PRESS_DRILL, ", ".join(sorted(KNOWN_DRILLS))),
+            cancelled=True)
+    note = drill_note(PRESS_DRILL, MODE)
+    write_state("0-preflight", "DRILL ARMED: %s" % note)
+    ntfy("update run: DRILL ARMED — %s. On purpose (the done-means proof)." % note)
+
+
 def missed_containers(live, stop_units, keep=KEEP_UP):
     """ADR-0080 rule 4's read side: lane-1 containers ACTIVE on this box that 5.2's
     eval-baked list does not name. Pure so the self-test can prove it — the drift it
@@ -482,6 +562,7 @@ def missing_tools(which=shutil.which) -> list:
 
 def preflight(token: str):
     write_state("0-preflight", "checking tools, kopia + forge")
+    announce_drill()  # before anything is touched — vendor-hold acts at point 2
     gone = missing_tools()
     if gone:
         red("0-preflight", "tool(s) missing from the press's PATH: %s — teach the "
@@ -2521,6 +2602,48 @@ def vendor_release_mismatch(lock: dict) -> str | None:
     return None
 
 
+def vendor_drill_lock(drill: str, name: str, lock: dict) -> tuple:
+    """Pure (self-tested): the sibling resolve's drill seam ([[press-vendor-hold-drill]]).
+
+    Under `vendor-hold` it hands ONE named sibling's lock to `vendor_release_mismatch`
+    with exactly one variable changed — the VENDOR's own nixpkgs `original.ref`, moved
+    off the estate's release — so the REAL guard produces the hold and writes its own
+    reason. Synthesizing a reason here would have been three lines shorter and would
+    have proven nothing: a negative probe that removes the mechanism under test is not
+    a probe of it. The drill changes the INPUT; the verdict stays the guard's.
+
+    The doctored ref is the real one plus `-drill`, never a literal release. A literal
+    would silently equal the estate's the day the estate moves to it, and the drill
+    would come back green while claiming to hold; `-drill` can never collide, and it
+    puts the word into the hold's own text, so the state file, the ntfy line and the
+    receipt all say on their face that this hold was armed.
+
+    Returns `(lock_to_judge, state)`, three verdicts because the third is the one that
+    matters: `'off'` — no drill here, the lock untouched (also every OTHER sibling, and
+    every other drill: a seam that leaked would turn a proof into an outage);
+    `'applied'` — the doctored copy, the original left alone; `'unavailable'` — armed,
+    but this lock does not carry the shape the seam needs (no vendor input, or a vendor
+    that `follows` the estate's nixpkgs, which the guard answers before it ever compares
+    refs). The caller REDS on that third one rather than run a drill that no-ops and
+    reads as a pass — what a probe could not look at is not a state it learned."""
+    if drill != "vendor-hold" or name != VENDOR_DRILL_SIBLING:
+        return lock, "off"
+    try:
+        nodes = lock["nodes"]
+        root = nodes[lock["root"]]["inputs"]
+        v_np = nodes[root["nixos-raspberrypi"]]["inputs"]["nixpkgs"]
+        ref = nodes[v_np]["original"]["ref"]
+    except (KeyError, TypeError):
+        return lock, "unavailable"
+    # `v_np == root["nixpkgs"]` is the guard's own "aligned by construction" exit, taken
+    # before any ref is read — doctoring the ref could not reach the comparison.
+    if not isinstance(ref, str) or v_np == root.get("nixpkgs"):
+        return lock, "unavailable"
+    doctored = copy.deepcopy(lock)
+    doctored["nodes"][v_np]["original"]["ref"] = ref + "-drill"
+    return doctored, "applied"
+
+
 def read_sibling_lock(workdir: str) -> dict:
     try:
         with open(os.path.join(workdir, "flake.lock")) as f:
@@ -2548,7 +2671,16 @@ def resolve_siblings() -> list:
                 % (name, p.returncode, (p.stderr or p.stdout)[-400:]))
         repo["summary"] = (p.stderr.strip() or p.stdout.strip())
         repo["extra_paths"] = sibling_recipe_writes(repo)
-        hold = vendor_release_mismatch(read_sibling_lock(repo["workdir"]))
+        judged, drill = vendor_drill_lock(PRESS_DRILL, name,
+                                          read_sibling_lock(repo["workdir"]))
+        if drill == "unavailable":
+            red("2-resolve", "drill vendor-hold: %s's lock does not carry the shape the "
+                "seam needs (a vendor input with its own nixpkgs node) — refusing, "
+                "because a drill that silently no-ops reads as a pass and would retire "
+                "the very proof it was armed for" % name)
+        hold = vendor_release_mismatch(judged)
+        if hold and drill == "applied":
+            hold = "DRILL (PRESS_DRILL=vendor-hold) — " + hold
         if hold:
             repo["outcome"], repo["detail"] = "held", hold
         elif not lock_moved(repo["workdir"]) and not repo["extra_paths"]:
@@ -2928,18 +3060,9 @@ def watch_deploy(token: str, landed_sha: str):
 
 # --- the orchestration ladder: points 5.1-5.8 (MR 2) -----------------------------
 
-# The drill seam (the done-means red proofs — a failure branch that has never
-# executed is unshipped code). Armed per-drill via a RUNTIME drop-in:
-#   systemctl edit --runtime manamesh-update   ->  [Service] Environment=PRESS_DRILL=wave-reject
-# A runtime drop-in survives until removed or reboot — tearing it down is part of
-# the drill. An armed drill is announced in state + ntfy before the ladder starts,
-# and an UNKNOWN value refuses the ladder (fail-closed: a typo must never run a
-# normal ladder while claiming to drill). The backup-red drill needs no seam here:
-# a runtime drop-in failing one kopia-backup unit executes 5.4's real path.
-PRESS_DRILL = os.environ.get("PRESS_DRILL", "")
-KNOWN_DRILLS = ("wave-reject", "pi-merge-reject")
-
-
+# The ladder's own drill seam. `PRESS_DRILL`, the drill table and the point-0 gate
+# live in the config block at the top of this file (see the ⚠ there) — a drill is not
+# a ladder-only thing since `vendor-hold` gained a seam at point 2.
 def wave_command(drill: str, host: str) -> str:
     """Pure (self-tested): the reboot-lane request for a wave host. The one drill,
     'wave-reject', sends a deliberately-unknown command to NAS ONLY — the
@@ -3209,14 +3332,9 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
         if u in STOP_UNITS:
             red("5-config", "%s is in STOP_UNITS — the eval-side exclusion "
                 "broke; refusing to run the ladder" % u)
-    if PRESS_DRILL and PRESS_DRILL not in KNOWN_DRILLS:
-        red("5-config", "unknown PRESS_DRILL %r (known: %s) — refusing the ladder; "
-            "remove the runtime drop-in" % (PRESS_DRILL, ", ".join(KNOWN_DRILLS)))
-    if PRESS_DRILL:
-        write_state("5-config", "DRILL ARMED: %s — this run is a deliberate red "
-                    "proof and will stop, by name, at the drilled point" % PRESS_DRILL)
-        ntfy("update run: DRILL ARMED (%s) — the coming red is on purpose "
-             "(the done-means proof)." % PRESS_DRILL)
+    # The drill's refusal and its announcement moved to point 0 on 2026-09-05
+    # (`announce_drill`) — a gate at 5-config is three points too late for a seam that
+    # acts at point 2, and a typo'd name had already opened and merged an MR by here.
     staged_top = wait_staged(landed, expect_stage)
     if after_staged:
         after_staged()
@@ -3769,7 +3887,7 @@ def pi_round():
         return
     if PRESS_DRILL and PRESS_DRILL not in KNOWN_DRILLS:
         red("7-config", "unknown PRESS_DRILL %r (known: %s) — refusing the round; "
-            "remove the runtime drop-in" % (PRESS_DRILL, ", ".join(KNOWN_DRILLS)))
+            "remove the runtime drop-in" % (PRESS_DRILL, ", ".join(sorted(KNOWN_DRILLS))))
     if resumed:
         r.setdefault("points", {})["resumed"] = (
             "unit (re)started %s — continuing the same round" % _now())
@@ -3783,9 +3901,12 @@ def pi_round():
                     % ", ".join(names))
         _state["pi_round"]["boxes"] = boxes
     if PRESS_DRILL:
-        write_round("7-pi-merge", "DRILL ARMED: %s — this round is a deliberate red "
-                    "proof" % PRESS_DRILL)
-        ntfy("Pi round: DRILL ARMED (%s) — the coming red is on purpose." % PRESS_DRILL)
+        # Per-drill wording: only `pi-merge-reject`'s exit is in this unit, and a round
+        # that announces "a deliberate red proof" for a drill it will never take is a
+        # receipt lying about its own run (fixed 2026-09-05 with the vendor-hold seam).
+        note = drill_note(PRESS_DRILL, MODE)
+        write_round("7-pi-merge", "DRILL ARMED: %s" % note)
+        ntfy("Pi round: DRILL ARMED — %s." % note)
 
     for name in names:
         s, b = sib[name], boxes[name]
@@ -3931,6 +4052,59 @@ def _self_test():
           vendor_release_mismatch(vlock("x", "y", vendor=False)), None)
     check("vendor guard: unreadable lock → held",
           "unreadable" in (vendor_release_mismatch({}) or ""), True)
+
+    # The vendor-hold drill seam ([[press-vendor-hold-drill]]): the seam changes the
+    # guard's INPUT and the guard writes the verdict, so these checks assert the pair.
+    # `aligned` is wallpi's real shape, read off the live lock 2026-09-05: the vendor's
+    # own nixpkgs is a distinct node from the estate's and both sit on nixos-26.05.
+    aligned = vlock("nixos-26.05", "nixos-26.05")
+    check("drill: no drill leaves the lock alone",
+          vendor_drill_lock("", "wallpi", aligned), (aligned, "off"))
+    check("drill: vendor-hold does not touch another sibling",
+          vendor_drill_lock("vendor-hold", "forgepi", aligned), (aligned, "off"))
+    check("drill: the ladder's drill does not leak into the resolve",
+          vendor_drill_lock("wave-reject", "wallpi", aligned), (aligned, "off"))
+    _drilled, _st = vendor_drill_lock("vendor-hold", "wallpi", aligned)
+    check("drill: vendor-hold applies to its one named sibling", _st, "applied")
+    check("drill: the REAL guard produces the hold, not the seam",
+          "release-branch mismatch" in (vendor_release_mismatch(_drilled) or ""), True)
+    check("drill: the hold says on its face that it was armed",
+          "-drill" in (vendor_release_mismatch(_drilled) or ""), True)
+    # The pair that makes the drill a proof: the same lock, undrilled, is a PASS. If
+    # this ever failed, the drill would be riding a hold that was already there.
+    check("drill: the same lock without the drill opens the MR",
+          vendor_release_mismatch(aligned), None)
+    check("drill: the caller's lock is never mutated",
+          aligned["nodes"]["nixpkgs"]["original"]["ref"], "nixos-26.05")
+    # The third verdict, and the reason it exists: a drill that cannot apply must be
+    # visible, never a quiet no-op that reads as a pass.
+    check("drill: no vendor input → unavailable, never a silent pass",
+          vendor_drill_lock("vendor-hold", "wallpi", vlock("x", "y", vendor=False))[1],
+          "unavailable")
+    check("drill: a vendor that follows the estate → unavailable (the guard exits first)",
+          vendor_drill_lock("vendor-hold", "wallpi",
+                            vlock("x", "nixos-26.05", follows=True))[1], "unavailable")
+    check("drill: an unreadable lock → unavailable",
+          vendor_drill_lock("vendor-hold", "wallpi", {})[1], "unavailable")
+
+    # The point-0 gate's wording — per drill, and honest about which unit takes it.
+    check("drill_note: nothing armed says nothing", drill_note("", "press"), "")
+    check("drill_note: the press names its own point",
+          drill_note("vendor-hold", "press").startswith("vendor-hold at 2-resolve —"), True)
+    check("drill: vendor-hold's line never promises a red",
+          "RED" in drill_note("vendor-hold", "press"), False)
+    check("drill: wave-reject's line does promise one",
+          "STOPS RED" in drill_note("wave-reject", "press"), True)
+    check("drill_note: a round announcing the press's drill says it takes it nowhere",
+          "proceeds normally" in drill_note("wave-reject", "pi-round"), True)
+    check("drill_note: the round names pi-merge-reject as its own",
+          "proceeds normally" in drill_note("pi-merge-reject", "pi-round"), False)
+    check("drill_note: an unknown name is a line, never a crash",
+          drill_note("typo", "press"), "typo is not a known drill")
+    # Every drill in the table is announceable and routed — a fourth drill added to one
+    # dict and not the other would announce a KeyError at point 0.
+    check("drill: every known drill names the unit that takes it",
+          sorted(DRILL_MODE), sorted(KNOWN_DRILLS))
 
     class _FakeErr(urllib.error.HTTPError):
         def __init__(self, code=400, body=b"Branch not found"):
@@ -5963,8 +6137,10 @@ def _self_test():
     print("update-press self-test: %d/%d — title parsing, error-body surfacing, "
           "no-retry-on-401, sha-pinned squash merge + stage-only marker, sibling "
           "merge (marker-less, own GitLab), sibling lane router (ADR-0078), "
-          "status parsing, staged verdicts, resume routing, drill seam (wave-reject "
-          "reaches nas only), path-ruled picker "
+          "status parsing, staged verdicts, resume routing, drill seams (wave-reject "
+          "reaches nas only; every drill announceable and routed to the unit that "
+          "takes it, per-drill wording so a hold is never announced as a red), "
+          "path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
           "runner floor), 5.2's two-dialect stop list + the eval-resolved keep-up "
           "check + the no-spelled-keep-up-unit scan (ADR-0080 rule 4), the resume "
@@ -5974,7 +6150,7 @@ def _self_test():
           "machine incl. the false-landing trap and the reboot stages — rebooting/"
           "booted/committed/reverted, the per-box window, the loop seam — the "
           "defer-vs-red verdict, the "
-          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), and the self-test's own journal marker"
+          "reboot-boundary routing, the pi-merge-reject seam), the vendor release-branch guard (same release opens, a mismatch or an unreadable ref HOLDS by name, follows/no-vendor pass) and its vendor-hold DRILL (the seam doctors one variable of one named sibling's lock and the REAL guard writes the hold, the same lock undrilled still passes, the caller's lock unmutated, no leak to another sibling or another drill, and a shape the seam cannot use is 'unavailable' rather than a silent pass), and point 4's foreign-landing wall (GitLab's block vocabulary, the transient window untouched, rebase + re-gate + merge on the NEW head, the REBASE_MAX bound, a conflict and a red re-gate refused by name, the rebase's head-MOVED answer through both races, the receipt clause), the walker (registry split + token challenge, the version routes incl. the Debian suffix and a non-numeric label, label composition incl. the kept v, the successor probe, the version-tag class: the shape's full match, the highest pick, the newer-looking outsider warning, every tags/list page + the page cap; a dry and a real walk in a scratch workspace: current / moved / held-by-name ×3 / the opt-out / the pair file as two recipes / the lockstep copy moved with its recipe or held on a missing copy / the restated base config held on drift, the rewrite roundtrip, the receipt clause; point 6's landing bar: a fresh green met, the bound's reason, an unreadable Gatus named) the major-hop rider (the successor taken and N+2 never asked, an unreadable probe held by name, the trackedTag line moved with the pins — session 26), the sidecar's pairing (equal / newer / OLDER host, unreadable eval, the hop's rewrite), and the SOURCE-pin walk (nix32→SRI against a measured pair, the -unstable-<date> version shape, the contract's eight refusals, the exactly-once attr law both ways; a dry and a real walk: a branch route moving rev + hash + the yarn-deps hash together, a tags route moving version + hash, coupled files refreshed from the fetched tree, the successor REPORTED and never taken, current on the second pass, and four sad paths — a failed prefetch, a dark forge whose neighbour still resolves, a missing coupled file that copies NOTHING, and a declared attr the file does not carry, held before anything is fetched), the press's own PATH (every required tool carries its why, a missing one is named in declaration order, and the two INHERITED from prefetch-yarn-deps' branches are declared rather than assumed), that tool's MASKING (node noise and stack frames dropped, the Error line and object dump kept, the worker-race named with the way to see the cause, a different rm failure not mistaken for it, the excerpt bounded), and the self-test's own journal marker"
           % (ran["n"], ran["n"]))
 
 

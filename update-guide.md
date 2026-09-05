@@ -276,7 +276,8 @@ never committed is red. Since [[pi-self-reboot-on-kernel]] (watchpi 2026-08-27, 
 Pi 5s 2026-08-28) every Pi reboots itself seconds after its switch, so a round-2 landing
 reads `downloading → rebooting → committed` on all four boxes; `landed` with no reboot
 seen is now the fault it was designed to be. The round's
-bound is `PI_ROUND_MAX_S` (2 h); the drill seams are `PRESS_DRILL=pi-merge-reject`, a
+bound is `PI_ROUND_MAX_S` (2 h); the drill seams (all three: §Drilling the press, at the
+end of this guide) are `PRESS_DRILL=pi-merge-reject`, a
 short `PI_ROUND_MAX_S` and a short `PI_BOX_WINDOW_S`, armed as a
 runtime drop-in on `manamesh-update-pi-round` — **after msa2 is back from its 5.8 reboot
 and before `6-done`** (a runtime drop-in lives in `/run` and dies with that reboot;
@@ -539,7 +540,14 @@ list.
 One per service image. Every unticked box means **nothing moves this**; "behind" is the
 2026-08-23 snapshot.
 
-- [ ] **vaultwarden** — `vaultwarden/server:1.37.1` → **1.37.2** (2026-08-22).
+- [x] **vaultwarden** — **SETTLED 2026-09-05 by the lane-1 migration** (session 4,
+      [[service-shape-migrate-vaultwarden]]): the vendor image and its digest are gone —
+      vaultwarden is `services.vaultwarden` in an nspawn NixOS container and **moves with
+      the press**, its version the package set's at the lock rev.
+      The box had gone on reading `1.37.1 → 1.37.2` for two weeks after the pin it names
+      stopped existing; re-measured the day it was ticked — `app/vaultwarden/` has no
+      `compose.yaml` at all, and the only `vaultwarden/server` strings left in the repo are
+      this line's own history, the service README's "is gone" sentence and an ADR aside.
 - [x] **matrix / synapse** — **SETTLED 2026-09-03 by the walker (part 2)**: shape `v*.*.*` (v1.160.0 rides the next press). History: **recipe-fed as of 2026-09-01** (lane 2 by decision, ADR-0080 /
       [[service-shape-migrate-matrix]]): `app/matrix/synapse-image.nix`, tag
       `v1.158.0-5f868df1f577`. **The box stays OPEN — the shape changed, the coverage did
@@ -619,7 +627,12 @@ One per service image. Every unticked box means **nothing moves this**; "behind"
       jellyfin is `pkgs.jellyfin` in an nspawn container and **moves with the press**
       (the flake bump), like every lane-1 service. The migration itself was a zero-delta
       cutover (the pin's 10.11.11 = the pod's exact tag, re-verified that day).
-- [ ] **ntfy** — `binwiederhier/ntfy:v2.27.0` — current. *Check:* confirm and tick.
+- [x] **ntfy** — **SETTLED 2026-09-05 by the lane-1 migration** (session 12,
+      [[service-shape-migrate-ntfy]]): `services.ntfy-sh` in an nspawn NixOS container whose
+      `pkgs.ntfy-sh` rides the ADR-0019 unstable overlay (stable froze at 2.26.0 while the pod
+      ran v2.27.0) — the pager moves with the press. Same re-measure as
+      vaultwarden above: no `compose.yaml`, and the only `binwiederhier/ntfy` strings left
+      are this line and the migration's own closed record.
 - [x] **livekit** — **SETTLED 2026-09-03 by the walker (part 2)**: `app/livekit/image.nix`, shape `v*.*.*` (v1.13.6 rides the next press; the v1.13.5 pin measured one patch behind that day).
 - [x] **factorio** — **SETTLED 2026-09-03 by the walker**: tracked `stable`, version from `VERSION` in Config.Env. History: **recipe-fed as of 2026-09-02** ([[service-shape-migrate-factorio]]):
       `app/factorio/image.nix`, tag `2.0.77-stable-c6092b912bd1` — the exact release
@@ -702,7 +715,13 @@ What does **not** move is everything the code is built *on*.
       node from the package set. The three publish templates' in-job `git clone -b v4.5.2` +
       `npm ci` (a version nothing saw, fetched by tag name every publish) went with it. A
       major (v5) is a hold with a reason in the recipe header, not a pending bump.
-- [ ] **the Python app pins** — `requirements.txt` files (ranges) nothing refreshes.
+- [x] **the Python app pins** — **SETTLED 2026-09-05, the box migrated itself away.**
+      Its own check command now returns exactly ONE file, `app/dnd-worker/app/requirements.txt`,
+      and that one is not a pin: `app/dnd-worker/image.nix` deliberately does not ship it
+      ("test_*.py and requirements.txt are deliberately not shipped") — the dependency the
+      image actually installs is `pkgs.python3.withPackages (ps: [ ps.requests ])`, the
+      package set's at the lock rev, moved by every press. The file is a comment naming what
+      the recipe packages. History below, kept because it is the pattern:
       `app/tts/app/requirements.txt` was DELETED 2026-08-23 at tts's migration,
       `app/claude-usage/app/requirements.txt` 2026-08-26 at claude-usage's,
       `app/claude/app/requirements.txt` 2026-08-30 at claude's, and obsidianai's TWO
@@ -972,3 +991,43 @@ the task's Log. **Proven in press the same day (15:05–15:10Z):** !596 merged a
 `rebasing (1/2) and re-gating`, the new head 8da4ec82 re-gated and landed as `1d118ae5`,
 the ladder ran green and the receipt read `Rebased under the gate: manamesh
 d501c038→8da4ec82 (main moved)` — one extra gate, two minutes.
+
+### Drilling the press — the three seams ([[press-vendor-hold-drill]])
+
+A failure branch that has never executed is unshipped code, so the press carries seams that
+make it take a named exit on purpose. `PRESS_DRILL` is read from the environment and armed as
+a **runtime drop-in on the unit that takes the exit** — `/run/systemd/system/<unit>.service.d/override.conf`
+with `[Service] Environment=PRESS_DRILL=<name>`, `daemon-reload`, then read it back with
+`systemctl show -p Environment <unit>` before pressing. `/run` is the only variant: on a NixOS
+box `/etc/systemd/system` is a store symlink, so there is no persistent form.
+
+| drill | arm on | exit at | what the run does |
+|---|---|---|---|
+| `wave-reject` | `manamesh-update` | `5.6-nas` | nas gets a deliberately-unknown reboot request, the lane's real allowlist rejects it — **the ladder stops red**, nothing reboots |
+| `vendor-hold` | `manamesh-update` | `2-resolve` | the release guard holds **wallpi**, opens no MR for it — the other siblings resolve normally and **the ladder runs green** |
+| `pi-merge-reject` | `manamesh-update-pi-round` | `7-pi-merge` | round 2 refuses wallpi's merge by name — **the round ends red**, its MR stays open for the next press |
+
+**The gate is at point 0** (`announce_drill`, moved there 2026-09-05): an unknown name refuses
+the press at `0-preflight` where nothing has been touched, and an armed known one is announced
+in the state file and on ntfy *before* the resolve — which matters because `vendor-hold`'s seam
+acts at point 2, three points before the old `5-config` gate would have said a word. The round
+keeps its own copy of the gate (`7-config`); it is a separate unit with a separate drop-in.
+Each drill's announcement is its own line, so a hold is never announced as a red.
+**When to arm which**: the two press drills go on before the button; the round's goes on
+*mid-press*, inside the window §The Pi lane above defines — which also holds the round's
+two bound drills (`PI_ROUND_MAX_S`, `PI_BOX_WINDOW_S`).
+
+⚠ **`vendor-hold` is not a red drill, and that is the point.** A held sibling is an exit the
+press is *built to walk past* — the proof is the hold's own reason in `state.json`, the ntfy
+line and the receipt's `siblings:` clause, not a failed unit. The seam changes one variable of
+wallpi's lock (the vendor's own nixpkgs `original.ref`, plus `-drill`) and the **real guard**
+writes the verdict, so what lands in the receipt is the ADR-0074 text a genuine release change
+would produce, prefixed `DRILL (PRESS_DRILL=vendor-hold)` and carrying `-drill` in the ref it
+names. A lock the seam cannot doctor is `unavailable` and **reds** at `2-resolve` — a drill that
+silently no-ops reads as a pass and would retire the proof it was armed for.
+
+**Teardown is part of the drill.** A `/run` drop-in on `manamesh-update` dies with msa2's 5.8
+reboot, so a full press cleans up after itself — but a **sibling-only press does not reboot
+msa2**, so remove it by hand there (`rm` the override, `daemon-reload`, confirm `PRESS_DRILL`
+is gone from `systemctl show -p Environment`). A drill that reddened its unit also needs
+`systemctl reset-failed`, or `hosts_*`'s failed-unit row stays red past the heal.
