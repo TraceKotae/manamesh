@@ -1215,6 +1215,13 @@
             tls = c.bindMounts."/etc/tls" or { };
             dri = c.bindMounts."/dev/dri" or { };
             devices = map (d: d.node) c.allowedDevices;
+            # The transcoder, chosen: msa2's iGPU by PCI address ([[jellyfin-gpu-device-pin]],
+            # ADR-0039 + ADR-0082). Spelled ONCE here because the same string has to be both
+            # halves of the grant — the container's allowedDevices and the module's own
+            # DeviceAllow/<VaapiDevice> — and a check that let them differ would be checking
+            # nothing. The generic "never a renderD<n>" rule is gpu-device-by-path below;
+            # this pins WHICH GPU, which is the decision the generic check cannot see.
+            gpuNode = "/dev/dri/by-path/pci-0000:01:00.0-render";
             natNames = map (m: m.name) host.manamesh.containerNat.members;
             problems =
               lib.optional (host.manamesh.pods ? jellyfin)
@@ -1233,15 +1240,15 @@
                 "the uid is not pinned 1200 — a dynamic allocation lands foreign numbers on the host tree (the vaultwarden trap)"
               ++ lib.optional (!(builtins.elem "render" (ctr.users.users.jellyfin.extraGroups or [ ])))
                 "jellyfin is not in render — the declared device grant is gone (0666 luck is not a contract)"
-              ++ lib.optional (!(builtins.elem "/dev/dri/renderD128" devices) || (dri.hostPath or "") != "/dev/dri")
+              ++ lib.optional (!(builtins.elem gpuNode devices) || (dri.hostPath or "") != "/dev/dri")
                 "the device door lost a half — DeviceAllow and the /dev/dri bind must both hold (DevicePolicy=closed)"
               ++ lib.optional (!(ctr.hardware.graphics.enable or false))
                 "no Mesa inside — a device node without the VAAPI userspace gives 'no VA display' (measured on the spike)"
               ++ lib.optional (!jf.hardwareAcceleration.enable
                   || jf.hardwareAcceleration.type != "vaapi"
-                  || jf.hardwareAcceleration.device != "/dev/dri/renderD128"
+                  || jf.hardwareAcceleration.device != gpuNode
                   || !jf.forceEncodingConfig)
-                "the transcode config is not declared-and-forced VAAPI on renderD128 — the pod era's never-clicked UI step returns"
+                "the transcode config is not declared-and-forced VAAPI on the iGPU's by-path node — the pod era's never-clicked UI step returns, or the transcoder moved off the GPU that was chosen"
               ++ lib.optional (!jf.transcoding.enableHardwareEncoding || !jf.transcoding.hardwareEncodingCodecs.hevc)
                 "hardware encoding (H.264 + HEVC) is off — the capability ADR-0039 bought"
               ++ lib.optional (jf.transcoding.hardwareEncodingCodecs.av1 or false)
@@ -1275,9 +1282,103 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod and setup key retired, same peer on wt0, library RO off the tank, state RW byte-identical, uid 1200 + render pinned, device door whole (DeviceAllow + bind + Mesa inside), VAAPI declared-and-forced with honest codec set (no AV1 encode, tone-mapping off), cache home routed, proxy contract verbatim, wildcard RO, door on wt0 only, NAT member, cert reload reaches the container"
+            echo "ok: pod and setup key retired, same peer on wt0, library RO off the tank, state RW byte-identical, uid 1200 + render pinned, device door whole (DeviceAllow + bind + Mesa inside), VAAPI declared-and-forced on the iGPU by PCI address with honest codec set (no AV1 encode, tone-mapping off), cache home routed, proxy contract verbatim, wildcard RO, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
+
+        # ADR-0082 decision 4 — "consumers bind a GPU by its by-path name, never by
+        # renderD<n>" — as machinery instead of prose. The R9700's arrival on 2026-09-05
+        # showed why, in the worst way the rule has: the card took `renderD128` from the
+        # iGPU, and jellyfin's grant — which spelled that number — silently moved a media
+        # server onto a 300 W compute card nobody had chosen ([[jellyfin-gpu-device-pin]]).
+        # NOTHING reds when that happens. Both are valid nodes, both transcode, the unit
+        # stays green, and the only tell is a fan.
+        #
+        # This sweeps every host and every container, not jellyfin alone, because the two
+        # consumers still ahead — nextcloud's preview ffmpeg and the R9700's first compute
+        # workload ([[msa2-gpu]] session 4) — each write a grant of their own, and the
+        # number is the obvious thing to type: it is what `ls /dev/dri` prints and what
+        # every guide on the internet says. WHICH GPU a consumer picks is its own decision
+        # (jellyfin-invariants pins jellyfin's); this check refuses only a name that cannot
+        # survive the next reboot — msa2's card<n> numbering already swapped between two
+        # boots of the same day.
+        #
+        # It reads the RENDERED DeviceAllow of every unit rather than one declaration site,
+        # because a container's grant has more than one author: `allowedDevices` writes the
+        # outer container@ unit, and a service module can write a second DeviceAllow onto
+        # its own unit INSIDE from an option of its own (services.jellyfin's
+        # hardwareAcceleration.device does exactly that). A check reading only
+        # `allowedDevices` would pass a config whose inner half still names a number.
+        #
+        # ⚠ And because "found nothing" is the failure mode a moved attribute path would
+        # produce, the check REFUSES an empty inventory: the estate is known to hold at
+        # least one /dev/dri grant, so zero means this stopped looking, not that the estate
+        # got clean. Its receipt prints what it scanned.
+        gpu-device-by-path =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            # A DeviceAllow value is "<path-or-pattern> <perms>"; the node is the first word.
+            nodeOf =
+              e:
+              let
+                m = builtins.match "([^ ]+).*" e;
+              in
+              if m == null then e else builtins.head m;
+            driGrants =
+              label: services:
+              lib.concatLists (
+                lib.mapAttrsToList (
+                  unit: s:
+                  map (e: {
+                    where = "${label} ${unit}";
+                    node = nodeOf e;
+                  }) (lib.filter (e: lib.hasPrefix "/dev/dri/" (nodeOf e)) (lib.toList (s.serviceConfig.DeviceAllow or [ ])))
+                ) services
+              );
+            hostGrants =
+              hostName: sys:
+              driGrants hostName sys.config.systemd.services
+              ++ lib.concatLists (
+                lib.mapAttrsToList (
+                  ctrName: c: driGrants "${hostName}/${ctrName} (inside)" c.config.systemd.services
+                ) sys.config.containers
+              );
+            grants = lib.concatLists (lib.mapAttrsToList hostGrants self.nixosConfigurations);
+            byNumber = g: builtins.match "/dev/dri/(card|renderD)[0-9]+" g.node != null;
+            offenders = map (g: "${g.where} grants ${g.node}") (lib.filter byNumber grants);
+            inventory = map (g: "${g.where} -> ${g.node}") grants;
+          in
+          pkgs.runCommand "gpu-device-by-path"
+            {
+              env.OFFENDERS = lib.concatStringsSep "\n  - " offenders;
+              env.INVENTORY = lib.concatStringsSep "\n  " inventory;
+              env.SCANNED = toString (builtins.length grants);
+            }
+            ''
+              if [ "$SCANNED" -eq 0 ]; then
+                echo "gpu-device-by-path scanned ZERO /dev/dri grants — it looked at nothing." >&2
+                echo "jellyfin holds one by construction, so this is a broken check, not a clean" >&2
+                echo "estate: the DeviceAllow attribute path moved under it. Fix the check." >&2
+                exit 1
+              fi
+              if [ -n "$OFFENDERS" ]; then
+                echo "a unit binds a GPU by ENUMERATION NUMBER (ADR-0082 decision 4):" >&2
+                echo "  - $OFFENDERS" >&2
+                echo >&2
+                echo "renderD<n> and card<n> are handed out in probe order: they move when a GPU is" >&2
+                echo "added or removed, and msa2's card<n> numbering swapped between two boots of" >&2
+                echo "2026-09-05 on its own. Name the device by PCI address instead —" >&2
+                echo "  /dev/dri/by-path/pci-<BDF>-render   (iGPU 0000:01:00.0, R9700 0000:06:00.0)" >&2
+                echo "systemd stat()s a DeviceAllow path, so it follows that symlink; measured, with" >&2
+                echo "its negative control, in app/jellyfin/container.nix's STAR 2. Rules and the" >&2
+                echo "per-boot lookup: hosts/msa2/dgpu.md." >&2
+                exit 1
+              fi
+              echo "ok: all $SCANNED /dev/dri grant(s) name their GPU by PCI address, not by enumeration number"
+              echo "  $INVENTORY"
+              touch $out
+            '';
 
         # ntfy's lane-1 invariants, by pure evaluation (the jellyfin shape — ADR-0080's
         # "assert the configuration exists" rule). Pinned where they are DECLARED: the

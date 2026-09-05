@@ -1,18 +1,41 @@
 # 39. msa2 integrated GPU (Radeon 610M) as a shared VAAPI host capability
 
-- Status: Accepted (amended by 0082 — the deferred discrete GPU arrived 2026-09-05; the iGPU's
-  retirement and the transcoder choice are that ADR's open decisions)
+- Status: Accepted (amended by 0082 — the deferred discrete GPU arrived 2026-09-05; the
+  transcoder choice it left open is settled below, **for this iGPU**, and the 610M's
+  retirement is therefore off the table)
 - Date: 2026-06-26
 - Deciders: Daniel
 - Amended 2026-08-31 ([[service-shape-migrate-jellyfin]], ADR-0080): the per-consumer
   opt-in contract gains its **lane-1 form** — an nspawn container opts in with
-  `allowedDevices` (renderD128) + a `/dev/dri` bind on the container (the `container@`
+  `allowedDevices` + a `/dev/dri` bind on the container (the `container@`
   unit is `DevicePolicy=closed`), `hardware.graphics.enable` INSIDE (the Mesa/VAAPI
   userspace — a bare node gives "no VA display", measured), and `render`-group membership
   (gid 303, the static id on both sides of the boundary). The pod form (compose
   `devices:` + `group_add: 303`) remains for lane-2 consumers. First lane-1 consumer:
   jellyfin (`app/jellyfin/container.nix`), proven by a real VAAPI encode in the jfspike
   spike before the service moved.
+- **Amended 2026-09-05** ([[jellyfin-gpu-device-pin]], ADR-0082 open decision 2 —
+  Daniel's call): **this iGPU is the estate's video transcoder, and stays.** With a
+  32 GB R9700 in the box the question was live, and the answer is that a 2-CU VCN 3.1.2
+  engine is more than enough for Jellyfin's work — exactly the capability this ADR bought —
+  and a media server has no business waking a 300 W compute card on every restart, which it
+  did. Three consequences the original text did not have:
+  1. **A consumer names its GPU by PCI address, never by number** —
+     `/dev/dri/by-path/pci-0000:01:00.0-render` is this iGPU. The card's arrival took
+     `renderD128` from it and silently moved Jellyfin onto the R9700 for a day, with nothing
+     red: both are valid nodes and both transcode. systemd `stat()`s a `DeviceAllow` path so
+     it follows the symlink (measured, with a negative control) — no udev rule or resolver is
+     needed, and `flake.nix`'s `gpu-device-by-path` check now refuses a number estate-wide.
+  2. **The lane-1 contract has three halves, not two.** Besides `allowedDevices` and the
+     `/dev/dri` bind, a service module may write a *second* `DeviceAllow` onto its own unit
+     inside the container from an option of its own — `services.jellyfin`'s
+     `hardwareAcceleration.device` does. Spell the node once and let both halves read it.
+  3. **The pod form cannot choose a GPU.** `devices: [ /dev/dri:/dev/dri ]` passes the whole
+     directory, so a pod consumer gets both cards. With two GPUs in the box that is a real
+     difference: a pod that wants only the iGPU maps the single by-path node, or moves to
+     lane 1. It matters first for [[nextcloud-previews]].
+  Retiring the 610M in BIOS — which ADR-0082 had left waiting on this choice — is therefore
+  **not happening**: it is the transcoder. See that ADR for what that costs.
 
 ## Context
 
@@ -70,9 +93,11 @@ reason to add a dGPU later.
   at it, `modprobe` the driver, confirm `/dev/dri`), so the reboot is known-safe. If a future
   kernel/firmware bump regresses, boot the previous NixOS generation (firmware-less = the current
   known-good state).
-- **Validation gate.** `vainfo --display drm --device /dev/dri/renderD128` must list the VLD
-  (decode) and EncSlice (encode) entrypoints for H.264/HEVC. That is the gate for declaring the
-  capability live.
+- **Validation gate.** `vainfo --display drm --device /dev/dri/by-path/pci-0000:01:00.0-render`
+  must list the VLD (decode) and EncSlice (encode) entrypoints for H.264/HEVC. That is the gate
+  for declaring the capability live. (Written `renderD128` until 2026-09-05, when that number
+  became the discrete card — the by-path name is the one that keeps meaning this GPU. Re-run
+  with the R9700 present: H264 + HEVC + HEVC10 VLD *and* EncSlice, VP9 + AV1 decode — unchanged.)
 - Adds `linux-firmware` (all redistributable blobs, a few hundred MB) to msa2's closure — inert; the
   only driver that was firmware-starved, and therefore the only one affected, is amdgpu.
 - No mesh, DNS, secret, or backup surface — purely a host hardware-enablement change.

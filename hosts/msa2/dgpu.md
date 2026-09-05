@@ -16,7 +16,8 @@ measured on msa2 unless marked *inferred*.
 | Topology | root port `0000:00:01.1` → the card's own PCIe switch `04:00.0` / `05:00.0` → GPU `06:00.0` (+ HDMI audio `06:00.1`) |
 | Link | Gen4 x4 at the root port when awake; **drops to Gen1 x4 while the card sleeps** (BACO) |
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
-| Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** |
+| Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
+| Who may open it | **Nobody, by design.** No container is granted this card; jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi`. The first workload grants it deliberately ([[msa2-gpu]] session 4) |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
 | Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
 
@@ -34,6 +35,10 @@ not a fault), and `power/runtime_status` says `suspended`. This is the quiet the
 missing: awake, its OverDrive floor is 30 % duty (~2000 rpm), and the vBIOS does not authorise
 zero-RPM through OverDrive, so no fan curve could have done this.
 
+> ⚠ **The card never powers off** (Daniel, 2026-09-05). "Chip off" is the vendor's name for
+> a low-power mode, not an off card. What idle actually is: **fans under 30 %**. Read the
+> paragraph above for the mechanism, not for a claim that the card switches itself off.
+
 Why the default was not enough: amdgpu logs "Using BOCO" because the BIOS declares `_PR3` on
 the card's switch, but this BIOS ships AMD's D3cold template *switched off* (the
 power-resource lists are named `XPR0/XPR3/XS0W` instead of `_PR0/_PR3/_S0W`, and the slot
@@ -42,11 +47,15 @@ degrades to a plain D3hot with the firmware still running and the fan held at 30
 sounded exactly like awake. The platform cannot pulse the slot's reset line either; nothing in
 software reaches D3cold on this box.
 
-**Waking.** Any open of `/dev/dri/renderD128` or `/dev/kfd` wakes the card: `runtime_status`
-flips to `active` within milliseconds and the firmware re-initialises (PSP and SMU "resumed
+**Waking.** Any open of the card's render node or `/dev/kfd` wakes it: `runtime_status` flips
+to `active` within milliseconds and the firmware re-initialises (PSP and SMU "resumed
 successfully", about a second). Every wake of the day worked, including from BACO, and the
 link retrains Gen1 → Gen4 without a single correctable PCIe error. A daemon that merely probes
-the device (jellyfin does at start-up) wakes it and lets it sleep again.
+the device wakes it and lets it sleep again — jellyfin did exactly that on every restart
+(measured 2026-09-05: `Started Jellyfin Media Server` 21:09:49Z, the card's SMU resumed
+21:09:56Z) until it was pinned to the iGPU. **Since then nothing on the estate can open this
+card at all**: no container is granted it, its cgroup deny was measured, and the host carries
+only `rocm-smi`.
 
 **Under load.** At the 300 W power cap the fan ramps from rest to a plateau of exactly
 3500 rpm (60 % duty, the OverDrive `acoustic_target`) in about 70 s while the junction is let
@@ -65,7 +74,18 @@ are the only reasons to revisit `pcie_aspm=off` or `runpm=0`.
 
 1. **The dock stays powered.** At every boot (see above) and while the card sleeps (see 3).
    BACO makes the dock's power irrelevant to noise; nothing needs it off.
-2. **Bind by the by-path name**, never `renderD<n>` or `card<n>` ([[jellyfin-gpu-device-pin]]).
+2. **Bind by the by-path name**, never `renderD<n>` or `card<n>`. `systemd` `stat()`s a
+   `DeviceAllow` path, so it *follows* the symlink and keeps the target's major:minor —
+   measured 2026-09-05 with its negative control (a grant naming the other node denied the
+   open) and through the real unit-file parser, so no udev rule or pre-start resolver is
+   needed. The names are stable because the BDFs are: `0000:01:00.0` is the iGPU with the
+   dock present *and* absent (the pre-card boots show it alone). `gpu-device-by-path` in
+   `flake.nix` refuses a number in any unit, inside a container or out
+   ([[jellyfin-gpu-device-pin]]).
+   ⚠ The failure is silent: a `DeviceAllow` whose path does not exist is skipped with a debug
+   line — no grant, no failed unit, and the consumer quietly falls back to software. udev
+   writes the node and its `by-path` symlink in one rule run (`60-drm.rules`), so the symlink
+   is never the later of the two.
 3. **Never wake the card while the dock is unpowered.** The wake fails cleanly in five seconds
    (runtime error, nothing else affected) — but there is no recovery short of a host reboot,
    and the obvious recoveries make it worse (rule 4).
@@ -121,9 +141,10 @@ keeps a stale value while the link is down.
 
 ## Open items
 
-- [[jellyfin-gpu-device-pin]] — jellyfin moves to the iGPU by by-path name (Daniel's call,
-  2026-09-05: the iGPU is enough for its work, and the R9700 should stay asleep unless real
-  work arrives).
+- ~~[[jellyfin-gpu-device-pin]]~~ **done 2026-09-05** — jellyfin transcodes on the iGPU, bound
+  by PCI address, and this card is denied to it (Daniel's call: the iGPU is enough for its
+  work, and the R9700 should stay asleep unless real work arrives). Rule 2 carries what the
+  session measured.
 - The first compute workload is the [[msa2-gpu]] goal's third done-means item, planned in its
   Briefing (no task until a workload is chosen); a lease/wake broker in front of the card is
   optional now that idle costs nothing, wanted only if a workload needs the card guaranteed

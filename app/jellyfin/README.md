@@ -40,14 +40,27 @@ add.
 
 ## Hardware transcode (ADR-0039, ADR-0040 — declared, not clicked)
 
-The container gets the host render node (`allowedDevices` renderD128 + the `/dev/dri`
-bind — `container@` is DevicePolicy=closed) and the Mesa/VAAPI userspace inside
-(`hardware.graphics.enable`); jellyfin runs non-root as uid 1200 with `render` (gid 303,
-the static id on both sides). **The encoding config is nix-authored and forced**
-(`forceEncodingConfig = true`): VAAPI on `/dev/dri/renderD128`, H.264 + HEVC (+10bit) +
-VP9 + AV1 hardware decode, H.264 + HEVC hardware encode — the RDNA2 / VCN 3.1.2 capability
-set, no AV1 encode (the silicon has none). Dashboard → Playback edits to encoding **do not
-survive a restart** — change `container.nix` instead.
+**Which GPU, and why.** msa2 has two: the Ryzen's integrated Radeon 610M and, since
+2026-09-05, a 32 GB Radeon AI PRO R9700 in an OCuLink dock (ADR-0082). **Jellyfin
+transcodes on the iGPU**, by decision (Daniel, 2026-09-05): a 2-CU VCN 3.1.2 engine is
+more than enough for this library's work — it is exactly the capability ADR-0039 bought —
+and a media server has no business waking a 300 W compute card, which it did on every
+restart. Jellyfin is *denied* the big card rather than merely pointed away from it: an
+unlisted node under `DevicePolicy=closed` cannot be opened. The grant names the device
+**by PCI address**,
+`/dev/dri/by-path/pci-0000:01:00.0-render`, never `renderD<n>` — those numbers are probe
+order, and the card's arrival silently moved this very grant onto the wrong GPU for a day
+([[jellyfin-gpu-device-pin]]). The rule is ADR-0082 decision 4 and `flake.nix`'s
+`gpu-device-by-path` check enforces it estate-wide.
+
+The container gets that render node (`allowedDevices` + the `/dev/dri` bind — `container@`
+is DevicePolicy=closed) and the Mesa/VAAPI userspace inside (`hardware.graphics.enable`);
+jellyfin runs non-root as uid 1200 with `render` (gid 303, the static id on both sides).
+**The encoding config is nix-authored and forced** (`forceEncodingConfig = true`): VAAPI on
+the by-path node, H.264 + HEVC (+10bit) + VP9 + AV1 hardware decode, H.264 + HEVC hardware
+encode — the RDNA2 / VCN 3.1.2 capability set, no AV1 encode (the silicon has none).
+Dashboard → Playback edits to encoding **do not survive a restart** — change
+`container.nix` instead.
 
 ⚠ The pod era's "enable VAAPI in the admin UI" step was measured NEVER DONE (the live
 `encoding.xml` said `HardwareAccelerationType=none` at the 2026-08-31 pickup) — the pod
@@ -56,6 +69,13 @@ software-transcoded its whole life. The declared block closed that class.
 ⚠ Tone-mapping is **off, deliberately** (HDR→SDR transcodes stay washed out, as they
 always were): on AMD VAAPI it needs an OpenCL stack the estate has never proven. Its own
 task when wanted — flip `enableToneMapping` only with that proof.
+
+⚠ The module's "a backup is kept" safety net is **noisier than it reads**. Jellyfin
+re-expands `encoding.xml` with its own defaults on every start, so the module's compare
+never matches, and it backs the file up and rewrites it *every time* — 33 identical
+`encoding.xml.backup-*` files by 2026-09-05, one per start since the cutover. A genuine
+UI edit is preserved, but it is buried among them; sort by size, not by count.
+[[jellyfin-encoding-backup-pile]] is the follow-up.
 
 ## Access
 

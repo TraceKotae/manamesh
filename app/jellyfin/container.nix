@@ -34,16 +34,58 @@
 #   dependency does NOT Restart — only the unit's own process failures do).
 #
 #   ⭐ 2. THE FIRST DEVICE ACROSS THE BOUNDARY (ADR-0039's opt-in contract, lane-1 form).
-#   container@ runs DevicePolicy=closed, so the door has two declared halves: the host
-#   side (allowedDevices renderD128 + the /dev/dri bind below) and the inner side —
-#   hardware.graphics.enable, because a device node without the Mesa/VAAPI userspace
-#   behind /run/opengl-driver gives "no VA display" (all store paths shared with the
-#   host's own igpu.nix stack). The render group is the SAME static gid 303 on both
-#   sides (nixpkgs ids.nix, declared unconditionally), so membership is the whole grant —
-#   declared even though renderD128 sits 0666 today, because the udev default could
-#   tighten (the pod compose's own reasoning, carried over). Spike receipts: vainfo
-#   enumerates H264 + HEVC/HEVC10 decode AND encode entrypoints as uid 1200 + render,
-#   and a real /media-read → h264_vaapi 720p encode completed rc=0.
+#   THE DEVICE IS THE iGPU, BY DECISION — /dev/dri/by-path/pci-0000:01:00.0-render, the
+#   Radeon 610M ADR-0039 bought. It is named by its PCI address because a NUMBER is not a
+#   name: the R9700's arrival on 2026-09-05 took `renderD128` from the iGPU, and this
+#   grant — which said `renderD128` — silently moved a media server onto a 300 W compute
+#   card nobody had chosen ([[jellyfin-gpu-device-pin]]). Daniel's call: the iGPU is more
+#   than enough here, and a media server has no business waking a 300 W compute card at all
+#   — which it did, on every restart (measured: jellyfin Started 21:09:49Z, the card's SMU
+#   resumed 21:09:56Z). The grant below is what stops that: an unlisted node under
+#   DevicePolicy=closed cannot be opened, measured as case C further down.
+#
+#   The door has THREE declared halves, not two — the third is nixpkgs', easy to miss:
+#     * the OUTER DeviceAllow — `allowedDevices` below; container@ is DevicePolicy=closed;
+#     * the /dev/dri BIND below — the node must EXIST inside before it can be opened
+#       (the bind carries `by-path/` and its relative symlinks in with it, verified live);
+#     * the INNER DeviceAllow — services.jellyfin's own module writes
+#       `DeviceAllow=${hardwareAcceleration.device} rw` onto jellyfin.service, so the
+#       option below is BOTH the encoding config and a second cgroup grant. One value,
+#       two fences: they cannot drift, which is why the by-path name is spelled once.
+#   Plus the inner userspace: hardware.graphics.enable, because a device node without the
+#   Mesa/VAAPI stack behind /run/opengl-driver gives "no VA display" (all store paths
+#   shared with the host's own igpu.nix stack). The render group is the SAME static gid
+#   303 on both sides (nixpkgs ids.nix, declared unconditionally), so membership is the
+#   whole grant — declared even though the render nodes sit 0666 today, because the udev
+#   default could tighten (the pod compose's own reasoning, carried over).
+#
+#   WHY A SYMLINK IS SAFE HERE — measured 2026-09-05, not assumed. systemd stat()s a
+#   DeviceAllow path and keeps its major:minor, so it FOLLOWS the symlink; three transient
+#   units on msa2 proved it as a set, because the positive alone proves nothing:
+#     A  grant = by-path/pci-0000:01:00.0-render → open renderD129   → SUCCEEDED
+#     B  grant = renderD128 (literal)            → open renderD129   → DENIED  ← the
+#        negative control: without it, A only shows that something let the open through
+#     C  grant = by-path/pci-0000:01:00.0-render → open renderD128   → DENIED  ← the
+#        grant is SPECIFIC; the R9700 is simply not reachable from in here
+#   Re-proven through the real unit-file parser (systemd-analyze verify + a loaded unit),
+#   not just systemd-run's transient path: systemd keeps the colon path verbatim.
+#   ⚠ The sad path is SILENT: a DeviceAllow whose path does not exist is skipped with a
+#   debug line and no grant — not a failed unit. udev creates the node and its by-path
+#   symlink in ONE rule run (systemd's own 60-drm.rules), so the symlink is never later
+#   than the node, and the risk is exactly the one `renderD128` already carried.
+#   ⚠ The by-path name is stable BECAUSE the BDF is: msa2's persistent journal shows
+#   `amdgpu 0000:01:00.0` alone on the pre-card boots, so a boot with the OCuLink dock
+#   unpowered (dgpu.md rule 1's failure case) does not renumber the iGPU — the two GPUs
+#   hang off different root ports with non-sequential BIOS bus ranges (iGPU behind
+#   00:08.1 → bus 1; the dock behind 00:01.1 → buses 4-6).
+#
+#   Receipts: the jfspike spike enumerated H264 + HEVC/HEVC10 decode AND encode
+#   entrypoints as uid 1200 + render and completed a real /media-read → h264_vaapi 720p
+#   encode rc=0 — both on THIS silicon, since the spike predates the R9700 and
+#   `renderD128` was the iGPU then. Re-read 2026-09-05 with the card present: vainfo on
+#   the iGPU still lists H264/HEVC/HEVC10 VLD + EncSlice and VP9/AV1 decode — exactly the
+#   set ⭐ 3 declares, so the declaration and the device now agree (pointed at the R9700
+#   they did not: that card HAS AV1 encode and this config says it has none).
 #
 #   ⭐ 3. THE TRANSCODE CONFIG IS DECLARED, NOT CLICKED — and the pod era is the reason.
 #   The live encoding.xml read at pickup said HardwareAccelerationType=none: the pod
@@ -51,7 +93,10 @@
 #   step 3) was a click nobody ever made — the exact in-app-setup-is-not-declarative cost
 #   ADR-0040 priced in, now measured. forceEncodingConfig=true makes this file the
 #   truth on every start (the dashboard loses encoding authority — Daniel's call,
-#   2026-08-31; a backup of any UI-edited file is kept by the module). The declared set
+#   2026-08-31; a backup of any UI-edited file is kept by the module — though jellyfin
+#   re-expands the file with its own defaults on every start, so that compare never
+#   matches and the "backup" fires every time: 33 identical ones by 2026-09-05,
+#   [[jellyfin-encoding-backup-pile]]). The declared set
 #   is the RDNA2 / VCN 3.1.2 capability honestly: H.264 + HEVC (+10bit) + VP9 + AV1
 #   decode, H.264 + HEVC encode, NO AV1 encode (the silicon has none). Tone-mapping
 #   stays OFF for now — it matches the measured live state, and tone-mapping on AMD
@@ -104,11 +149,14 @@
       # The render nodes must EXIST inside; access is the DeviceAllow below. See ⭐ 2.
       "/dev/dri" = { hostPath = "/dev/dri"; isReadOnly = false; };
     };
-    # The outer half of the device door: container@ is DevicePolicy=closed. The render
-    # node only — card0 stays out (VAAPI needs the render node alone).
+    # The outer half of the device door: container@ is DevicePolicy=closed. The iGPU's
+    # render node ONLY, by PCI address — never a renderD<n>/card<n> number (⭐ 2; the
+    # rule is ADR-0082's decision 4, and flake.nix's gpu-device-by-path check enforces it
+    # for every container). The render node alone: the card<n> nodes stay out (VAAPI
+    # needs no modesetting node), and so does the R9700 — that deny is the whole point.
     allowedDevices = [
       {
-        node = "/dev/dri/renderD128";
+        node = "/dev/dri/by-path/pci-0000:01:00.0-render";
         modifier = "rw";
       }
     ];
@@ -178,7 +226,11 @@
         hardwareAcceleration = {
           enable = true;
           type = "vaapi";
-          device = "/dev/dri/renderD128";
+          # The SAME by-path name as allowedDevices above, and it must be: the module
+          # spends this value twice — <VaapiDevice> in encoding.xml (which ffmpeg takes
+          # verbatim as `-init_hw_device drm=dr:<path>`) and a second DeviceAllow on
+          # jellyfin.service itself. See ⭐ 2's three halves.
+          device = "/dev/dri/by-path/pci-0000:01:00.0-render";
         };
         forceEncodingConfig = true;
         transcoding = {

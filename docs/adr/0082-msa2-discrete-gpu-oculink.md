@@ -1,6 +1,6 @@
 # 82. msa2 gains a discrete GPU: Radeon AI PRO R9700 over OCuLink, the kernel-only host posture
 
-- Status: Accepted (amended 2026-09-05 evening: decision 3 changed from "driver default" to `amdgpu.runpm=1` after measurement — see below; the operating knowledge lives in [`hosts/msa2/dgpu.md`](../../hosts/msa2/dgpu.md)) — the card was chosen by Daniel on 2026-08-31 (the research and the
+- Status: Accepted (amended twice on 2026-09-05: decision 3 changed from "driver default" to `amdgpu.runpm=1` after measurement, and **open decision 2 settled — the iGPU is the transcoder, the R9700 is denied to Jellyfin, and the 610M is never retired** (see the amendment section); the operating knowledge lives in [`hosts/msa2/dgpu.md`](../../hosts/msa2/dgpu.md)) — the card was chosen by Daniel on 2026-08-31 (the research and the
   reasoning live in his vault, `hobbies/Server/msa2-gpu-selection.md`), installed and
   proven on 2026-09-05. The three decisions this ADR leaves open are named at the end and
   carry their own tasks under the [[msa2-gpu]] goal.
@@ -55,6 +55,8 @@ asymmetry decided it.
    at Gen1; wakes take milliseconds plus a firmware re-init, with zero PCIe errors; the load
    curve is unchanged. Daniel, at the rack: "good idle volume". The research's other candidates
    (`amdgpu.runpm=0`, `pcie_aspm=off`) stay *not applied*.
+   ⚠ Correction, 2026-09-05: **the card never powers off** (Daniel) — "chip off" is a low-power
+   mode. Idle is fans under 30 %.
 4. **Consumers bind a GPU by its by-path name, never by `renderD<n>`.** The card's arrival
    flipped the enumeration order and the card numbering differed between two consecutive
    boots (see Consequences).
@@ -84,11 +86,13 @@ asymmetry decided it.
   boots of the day. Jellyfin's device grant names `renderD128`, so **Jellyfin transcodes on the
   R9700 today by accident** — it works, the card has every entrypoint the iGPU has and AV1
   encode on top, but nobody chose it. Fixing the binding and choosing the transcoder is
-  [[jellyfin-gpu-device-pin]].
+  [[jellyfin-gpu-device-pin]]. *(Resolved the same day — see the amendment below.)*
 - **The iGPU stays for now.** AMD documents that ROCm may crash when an AMD iGPU is
   enumerable beside the compute card; nothing of the sort was observed in the bring-up
   (rocminfo lists both agents, torch used the R9700 by explicit selection). Retiring the 610M
   in BIOS waits until the R9700 is the transcoder on purpose and proven under a real stream.
+  *(Superseded the same day: the R9700 is NOT the transcoder — see the amendment below, which
+  makes "stays" permanent and turns this caveat into a standing condition.)*
 - **A kernel-parameter change waits for a boot.** The deploy loop live-switches
   `dgpu.nix` (nothing in kernel/initrd/kernel-modules changes), the new command line applies at
   the next reboot, and until then `booted-system` ≠ `current-system`. The fan-control session
@@ -137,10 +141,51 @@ asymmetry decided it.
   `power.nix` mold. LACT stays the fallback if the OverDrive knobs prove to need re-applying
   after every runtime resume.
 
+## Amendment 2026-09-05 — the transcoder is the iGPU, and the 610M is never retired
+
+Open decision 2, decided by Daniel and landed by [[jellyfin-gpu-device-pin]]: **Jellyfin
+transcodes on the integrated Radeon 610M**, bound as
+`/dev/dri/by-path/pci-0000:01:00.0-render`, and **the R9700 is denied to it**. The iGPU is more
+than enough for that work (ADR-0039 bought it for exactly this), and a media server has no
+business waking a 300 W compute card — which it did, on every restart (measured: `Started`
+21:09:49Z, SMU resumed 21:09:56Z). A `DevicePolicy=closed` container that is not granted a node
+cannot open it, so that stops.
+
+What this buys is the access fact: a media server no longer wakes a compute card on every
+restart. It does not change what idle costs — the card never powers off either way (fans under
+30 %, decision 3's correction). The choice itself rests on the iGPU being *enough*.
+
+Three consequences that outlive the decision:
+
+- **Nothing on the estate can open this card.** No container is granted it, and the host carries
+  only `rocm-smi`. Decision 3's workload will be the first grant, and it will be a deliberate one
+  — which is the posture this ADR wanted anyway. It also means the card's idle behaviour is now
+  a property of the configuration rather than of what happens not to probe it.
+- **The 610M's BIOS retirement is off the table permanently**, not deferred. It is the
+  transcoder. So AMD's "ROCm may crash when an AMD iGPU is enumerable" caveat becomes a
+  **standing condition** of every compute workload on this box rather than something a BIOS
+  toggle could remove later. Nothing of the sort was seen in bring-up; decision 3 must watch for
+  it under a long workload, and the escape hatch is now per-process (`HIP_VISIBLE_DEVICES` /
+  `ROCR_VISIBLE_DEVICES`), not per-machine.
+- **Decision 4 gained teeth.** "Bind by the by-path name" was prose that nothing enforced; the
+  R9700's arrival broke a live grant precisely because of that. `flake.nix`'s
+  `gpu-device-by-path` check now refuses a `renderD<n>`/`card<n>` in the rendered `DeviceAllow`
+  of any unit, on any host, inside a container or out — and refuses an empty inventory too, so a
+  check that stopped looking reds instead of passing. The mechanism it rests on was measured, not
+  assumed: systemd `stat()`s a `DeviceAllow` path and therefore follows the symlink, proven with
+  a negative control and through the real unit-file parser (`hosts/msa2/dgpu.md` rule 2).
+
+The comparison transcode this decision's task originally wanted was made optional by the call
+itself: with the iGPU chosen on grounds of "enough, and let the card sleep", a benchmark showing
+the R9700 is faster would not have changed it. What *was* re-measured is that the iGPU still
+offers H264 + HEVC + HEVC10 encode with the card present — i.e. the full set jellyfin declares.
+
 ## Open decisions (each a task under [[msa2-gpu]])
 
-1. The fan curve, zero-RPM and whether the card should stay awake for it —
-   [[msa2-gpu-fan-control]].
-2. Which GPU transcodes, and the by-path binding — [[jellyfin-gpu-device-pin]].
-3. The first compute workload's shape (ComfyUI or its successor; lane, image, device grant)
-   — [[gpu-workload-service]].
+1. ~~The fan curve, zero-RPM and whether the card should stay awake for it~~ — **decided
+   2026-09-05**: `amdgpu.runpm=1` (BACO), not a curve ([[msa2-gpu-fan-control]]; see the status
+   line's amendment and `hosts/msa2/dgpu.md`).
+2. ~~Which GPU transcodes, and the by-path binding~~ — **decided 2026-09-05**: the iGPU, bound
+   by PCI address; the amendment above ([[jellyfin-gpu-device-pin]]).
+3. The first compute workload's shape (ComfyUI or its successor; lane, image, device grant) —
+   planned in [[msa2-gpu]]'s Briefing; no task until the workload is chosen.

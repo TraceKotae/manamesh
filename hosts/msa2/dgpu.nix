@@ -40,10 +40,18 @@
 #     Correctable-at-retrain is noise the link fixes itself; errors under load or a failed wake
 #     would be the trigger to revisit both knobs.
 #
-# DEVICE ORDER FLIPPED with the card in: the R9700 is renderD128 and the iGPU is renderD129 on
-# both boots so far, and cardN numbering differed BETWEEN the two boots — bind a GPU by
-# /dev/dri/by-path/pci-<BDF>-render, never by number ([[jellyfin-gpu-device-pin]]: jellyfin's
-# grant names renderD128 and therefore runs on the R9700 today, by accident of enumeration).
+# DEVICE ORDER FLIPPED with the card in: the R9700 took renderD128 and the iGPU moved to
+# renderD129, and cardN numbering differed BETWEEN two boots of the same day — bind a GPU by
+# /dev/dri/by-path/pci-<BDF>-render, never by number. That is not advice, it is the estate's
+# only device-naming rule (ADR-0082 decision 4), and flake.nix's `gpu-device-by-path` check
+# refuses a number in any unit. The one grant that named one has been fixed: jellyfin ran on the
+# R9700 by accident of enumeration from 2026-09-05 until [[jellyfin-gpu-device-pin]] pinned it to
+# the iGPU by PCI address. NOTHING may open this card now — no container grants it and the host
+# keeps only rocm-smi — so nothing on the estate wakes it by accident. The first workload will
+# grant it deliberately ([[msa2-gpu]] session 4).
+#
+# ⚠ That is an ACCESS fact, not a power one: "sleep" / "chip off" below is a low-power mode,
+# and the card never powers off (Daniel, 2026-09-05). Idle is fans under 30 %.
 {
   # `amdgpu.runpm=1` — THE fan fix (decided 2026-09-05, [[msa2-gpu-fan-control]]; dgpu.md is
   # the front door). Forces the card's own BACO sleep ("bus active, chip off": the SMU powers

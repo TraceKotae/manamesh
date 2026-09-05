@@ -5,7 +5,10 @@
 # The hardware: AMD "Granite Ridge" iGPU (Radeon 610M, RDNA2 2-CU, PCI 1002:13c0) built into the
 # Ryzen 9 9955HX. Its VCN 3.1.2 media engine does HEVC + H.264 decode AND encode, plus VP9 + AV1
 # decode — but NO AV1 encode (that needs RDNA3+/a discrete card — since 2026-09-05 the box has one,
-# dgpu.nix / ADR-0082; which GPU transcodes is [[jellyfin-gpu-device-pin]]).
+# dgpu.nix / ADR-0082). THIS is the estate's transcoder, decided 2026-09-05 and not by default:
+# jellyfin binds it by PCI address and the R9700 is denied to it, so a media server can no
+# longer wake the big card ([[jellyfin-gpu-device-pin]]; ADR-0039 §Amendment). The 610M
+# therefore never leaves the box.
 #
 # Why two options is all it takes: amdgpu already auto-loads and matches the device, but a headless
 # msa2 ships NO firmware, so the driver can't initialise the GPU and there is no /dev/dri.
@@ -21,9 +24,19 @@
 #
 # HOST-ONLY: this grants nothing to containers by itself. The opt-in contract (ADR-0039) has a
 # form per lane: a POD needs `devices: [ /dev/dri:/dev/dri ]` + `group_add` of the render gid in
-# its own compose; a LANE-1 CONTAINER needs `allowedDevices` (renderD128) + a `/dev/dri` bind on
-# the container, `hardware.graphics.enable` INSIDE (the Mesa/VAAPI userspace), and render-group
-# membership for its service user — app/jellyfin/container.nix is the exemplar.
+# its own compose; a LANE-1 CONTAINER needs `allowedDevices` + a `/dev/dri` bind on the container,
+# `hardware.graphics.enable` INSIDE (the Mesa/VAAPI userspace), and render-group membership for
+# its service user — app/jellyfin/container.nix is the exemplar.
+#
+# NAME THE DEVICE BY PCI ADDRESS, never by number: `/dev/dri/by-path/pci-0000:01:00.0-render` is
+# this iGPU, `pci-0000:06:00.0-render` the R9700. renderD<n>/card<n> are probe order, and the
+# card's arrival moved them under a live grant (ADR-0082 decision 4; flake.nix's
+# `gpu-device-by-path` check now refuses a number in any unit, inside a container or out).
+# ⚠ THE POD FORM CANNOT DO THIS. `devices: [ /dev/dri:/dev/dri ]` passes the whole directory, so
+# a pod consumer gets BOTH GPUs and cannot pick one — with two cards in the box that is a real
+# difference, not a formality. A pod that wants only the iGPU names the node it wants
+# (`/dev/dri/by-path/…-render:/dev/dri/renderD128`) or moves to lane 1; it matters first for
+# [[nextcloud-previews]].
 {
   hardware.enableRedistributableFirmware = true;
   hardware.graphics.enable = true;
