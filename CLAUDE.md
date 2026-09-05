@@ -176,6 +176,20 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   it, so its `ActiveEnterTimestamp` is empty on a unit that DID run — read
   `ExecMainStartTimestamp` + `Result` there (measured 2026-09-03: msa2's CI images loader,
   `ActiveEnterTimestamp=` empty beside `Result=success` and a 4.4 s run in the journal).
+  ⚠⚠ **And that second read only works INSIDE A WINDOW nobody had named: once the unit is
+  gone from memory, `systemctl show` answers a finished oneshot and a unit that never
+  existed with the SAME BYTES.** systemd garbage-collects an inactive, unreferenced unit,
+  and a later `show` then reports pure defaults. Measured 2026-09-05, minutes after
+  `manamesh-stop-pods` did 40 seconds of real work: `list-units --all` had **0 rows** for
+  it, and `Result=success` sat beside an empty `ActiveEnterTimestamp`, an empty
+  `ExecMainStartTimestamp`, an empty `InactiveEnterTimestamp` and `ExecStart`'s own
+  `start_time=[n/a]` — while `manamesh-nosuchunit.service`, which has never existed,
+  returned **byte-identical** values in the same minute. So `Result=success` on a finished
+  oneshot is not weak evidence of a run, it is *no* evidence; `LoadState` is the only field
+  that differs, and it says nothing about running. The witness that survives is the
+  **journal scoped `-b`**, or a file the work itself wrote — which is why
+  `manamesh-stop-pods` publishes one ([[msa2-stop-pods-unit]]). Ask a unit for its own state
+  only while it still HAS one; otherwise ask the WORK.
 - **A bind mount is a NUMBER and a SNAPSHOT — never a name, never a link.** Both halves
   bit the same migration, and neither reds. *The number:* uids cross a bind mount as raw
   integers, so a container user declared `isSystemUser` with no uid — a DYNAMIC allocation
