@@ -89,50 +89,20 @@ let
             config.systemd.package ]}
     '';
 
-  # The two services 5.2 never stops, in whichever lane they live: the hub (the wall
-  # must survive the run) and ntfy (the pager — 5.3's backup unit owns its
-  # stop/restart, and its trap brings it back so pages flow for the rest of the run).
-  keepUp = [ "hub" "ntfy" ];
-
-  # The keepUp names resolved to their CURRENT dialect, from the same declarations as
-  # the stop list below — the ONE place a keep-up unit is ever spelled. Measured
-  # 2026-09-02: the script carried its own literal `manamesh-pod-hub.service` for the
-  # post-stop check, the hub became `container@hub.service` in session 10, and the
-  # first press after it stopped 24 units, asserted the retired name and red-lined
-  # with the estate down while the hub container was UP (point 6 carried the same
-  # literals for hub and ntfy and would have red-lined after the reboot). A name that
-  # lives in two dialects is resolved at eval and handed over as KEEP_UP_UNITS; the
-  # assertion below refuses a keepUp name that is neither a container nor an enabled
-  # pod, so a future move of hub or ntfy cannot leave a stale unit behind.
-  keepUpUnits = map (name:
-    if config.containers ? ${name} then "container@${name}.service"
-    else "manamesh-pod-${name}.service") keepUp;
-  keepUpUnresolved = lib.filter (name:
-    !(config.containers ? ${name}) && !(config.manamesh.pods.${name}.enable or false)) keepUp;
-
-  # 5.2's stop list, baked at EVAL in BOTH service dialects (ADR-0080 rule 4: every
-  # enumeration of services speaks `manamesh-pod-*` AND `container@*`) from
-  # config.manamesh.pods + config.containers (the backups.nix serviceUnitsFor idiom) —
-  # never a runtime glob: oneshot+RemainAfterExit units report zero `running` on a
-  # healthy msa2 (docs/runbook-reboot-round.md). NixOS writes lane-1 containers as
-  # CONCRETE units, `nameValuePair "container@${name}"` (read at the pin,
-  # nixos-containers.nix:1055), so the instance name is the unit name.
+  # 5.2's stop list and the two services it never stops now live in
+  # modules/stop-pods.nix, with the unit that all three callers share
+  # ([[msa2-stop-pods-unit]]). The press READS them — it does not re-derive them: two
+  # enumerators that must agree is the shape of a bug this repo has had twice, and the
+  # keep-up pair in particular is a name that lives in two dialects (the three literals
+  # that red-lined two presses with the estate stopped — CLAUDE.md). `keepUp` itself is
+  # declared beside the option, below.
   #
-  # The script re-asserts KEEP_UP_UNITS ∩ STOP_UNITS = ∅ at runtime before touching
-  # anything, and point 0 cross-checks this bake against the box's ACTIVE containers — a lane-1
-  # service declared without teaching this file refuses the press instead of running
-  # live through the backup window (5.2→5.4) with its state snapshotted mid-write.
-  stopUnits = lib.concatLists (lib.mapAttrsToList
-    (name: pod:
-      if pod.instances == { }
-      then [ "manamesh-pod-${name}.service" ]
-      else map (i: "manamesh-pod-${name}-${i}.service")
-        (lib.attrNames (lib.filterAttrs (_: i: i.enable) pod.instances)))
-    (lib.filterAttrs (name: pod: pod.enable && !(lib.elem name keepUp))
-      config.manamesh.pods))
-  ++ map (name: "container@${name}.service")
-    (lib.attrNames (lib.filterAttrs (name: _: !(lib.elem name keepUp))
-      config.containers));
+  # Point 0 still cross-checks this bake against the box's ACTIVE containers, and 5-config
+  # still re-asserts KEEP_UP ∩ STOP = ∅ at runtime: a lane-1 service declared without
+  # teaching the module refuses the press instead of running live through the backup
+  # window (5.2→5.4) with its state snapshotted mid-write.
+  stopUnits = config.manamesh.stopPods.units;
+  keepUpUnits = config.manamesh.stopPods.keepUpUnits;
 
   # 5.4's job list: every kopia job except ntfy (point 5.3's own step).
   backupJobs = lib.filter (n: n != "ntfy")
@@ -319,11 +289,6 @@ in
     };
 
     environment.systemPackages = [ update-press ];
-
-    assertions = [{
-      assertion = keepUpUnresolved == [ ];
-      message = "update-press: keepUp service(s) ${toString keepUpUnresolved} are neither a declared container nor an enabled pod — 5.2 could not keep them up";
-    }];
 
     systemd.services.manamesh-update = {
       description = "manamesh one-press update: resolve, gate, merge, ladder (points 0-5.8)";

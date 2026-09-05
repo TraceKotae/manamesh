@@ -66,6 +66,7 @@
           ./modules/base.nix
           ./modules/disko.nix
           ./modules/service-pod.nix
+          ./modules/stop-pods.nix
           ./modules/netbird-host.nix
           ./modules/deploy-pull.nix
           ./modules/deploy-poke.nix
@@ -300,6 +301,22 @@
               env.EGRESS_RULES = rendered;
             } ''
             cd ${./hosts/msa2/container-egress}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # manamesh-stop-pods (session 2 of [[estate-safe-shutdown]]): the unit that
+        # switches every service off, for the press, the reaper and a hand shutdown. Its
+        # failure modes are all silent and all land while the estate is going down — a
+        # keep-up unit swept into the stop list, an absent unit taking the whole
+        # one-transaction stop with it, a unit that never stopped reported as stopped. The
+        # suite also refuses a spelled service-unit name in the source, which is the
+        # literal that cost two press runs with the estate stopped.
+        stop-pods-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "stop-pods-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./modules/stop-pods}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
             touch $out
           '';

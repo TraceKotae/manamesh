@@ -47,14 +47,27 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
 > across four stops that day with no verified cause for the spread, so a pass can take
 > ~40 s. `hosts_msa2` reds `container-force-killed` if docker ever has to force one again.
 
-1. **Stop all pods on msa2** — frees nas's NFS hard mount (nas's shutdown otherwise hangs
-   while msa2 holds it — the reaper-mission ordering lesson). Both service dialects
-   (ADR-0080 rule 4): `ssh root@msa2 'systemctl stop "manamesh-pod-*" "container@*"'`
-   — keep `manamesh-pod-hub`/`-ntfy` up if there's a gap before msa2's own reboot and
-   you want the wall/pager alive for it. **This step binds EVERY deliberate nas
-   reboot, not only full rounds** (CLAUDE.md lesson, measured 2026-08-23: a nas
-   reboot under running pods froze tank-backed I/O for the outage — hard-mount
-   semantics red nothing only because the window stayed short).
+1. **Stop all services on msa2** — frees nas's NFS hard mount (nas's shutdown otherwise
+   hangs while msa2 holds it — the reaper-mission ordering lesson):
+
+   ```
+   ssh root@msa2 'systemctl start --wait manamesh-stop-pods.service'
+   ```
+
+   One unit, both dialects, keeping the wall and the pager up for the whole outage —
+   `modules/stop-pods.nix` ([[msa2-stop-pods-unit]]). Prefer it over the glob: the list
+   is baked at eval so it cannot miss a service a glob's pattern does not reach, it names
+   any unit that would not stop instead of returning one exit code, and it publishes
+   progress at `/run/manamesh-stop-pods.json` while it runs. The receipt is in
+   `journalctl -u manamesh-stop-pods -b`. It only ever stops — bringing services back is
+   `systemctl start` on whatever was up, and note that the on-demand game pods and the
+   idle Foundry world are *supposed* to stay down (ADR-0045).
+   The glob `systemctl stop "manamesh-pod-*" "container@*"` still works and is the
+   fallback if the unit is ever broken; it sweeps hub and ntfy in too.
+
+   **This step binds EVERY deliberate nas reboot, not only full rounds** (CLAUDE.md
+   lesson, measured 2026-08-23: a nas reboot under running pods froze tank-backed I/O for
+   the outage — hard-mount semantics red nothing only because the window stayed short).
 2. **`sync` on msa2** — with pods stopped it completes in milliseconds; skipping the
    pod-stop+sync pair cost a measured ~8.5-min dark window on 2026-08-23 (the 30 s
    shutdown sync TIMED OUT, then ~4.5 min of unjournaled per-unmount flushing).

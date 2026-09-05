@@ -35,9 +35,10 @@
 # under real client load, same container, minutes apart — SIGQUIT **19.3 s**, SIGTERM
 # **0.225 s**, both exit 0. Matrix's `/sync` is a 30 s long poll, so the drain is bounded
 # by what CLIENTS do, not by us: matrix-nginx overran the old 10 s ceiling on 4 of 9 stop
-# passes and would hold the estate's 60 s leash for as long as a client cared to hold a
-# poll open. On a DELIBERATE stop, draining buys nothing — the connections being drained
-# are long polls the client reconnects immediately — so every seat asks for the fast one.
+# passes and would hold the estate's stop leash — 120 s since the floor moved that
+# evening — for as long as a client cared to hold a poll open. On a DELIBERATE stop,
+# draining buys nothing — the connections being drained are long polls the client
+# reconnects immediately — so every seat asks for the fast one.
 # This is NOT set in the image because a `pullImage` recipe cannot carry a config field:
 # overriding it would mean wrapping the vendor image and RESTATING its whole non-env
 # config for 14 seats (the trap app/nextcloud/image.nix's header warns about), to change

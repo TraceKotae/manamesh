@@ -182,6 +182,16 @@
   manamesh.updatePress.enable = true;
   manamesh.updateControl.enable = true;
 
+  # The visibility pair `manamesh-stop-pods.service` never switches off: the hub (the wall
+  # must survive whatever is happening) and ntfy (the pager). Declared HERE and not inside
+  # the press's own block, because the pair is a property of the HOST — the wall and the
+  # pager live on msa2 — and every caller of the stop unit wants them kept: the press's
+  # 5.2, the reaper, and a hand shutdown. Hanging it off `updatePress.enable` would mean
+  # turning the press off silently swept the wall and the pager into every future stop.
+  # Names, not units: modules/stop-pods.nix resolves each to its current dialect at eval
+  # (both have moved lane once already) and fails the build if one no longer resolves.
+  manamesh.stopPods.keepUp = [ "hub" "ntfy" ];
+
   # aarch64 build bench (ADR-0074): the estate's two Pis could only ever use derivations
   # SOMEONE ELSE had already built — no override, no wrapper, no patch, however cheap.
   # This is the one option that removes that ceiling; the module sets
