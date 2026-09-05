@@ -64,7 +64,11 @@ services:
       - no-new-privileges:true
     pids_limit: 256
     mem_limit: 4g                        # generous for Space Age + headroom; the estate idiom (whisper/kestra/claude)
-    stop_grace_period: 90s               # SIGTERM -> save + clean exit; never let a stop clip the save
+    # NO stop_grace_period: the estate's stop leash (120 s, modules/service-pod.nix) is
+    # more than the 90 s this declared, and a number BELOW the floor is refused at eval —
+    # `compose down --timeout` overrides it upward anyway, so the file would be promising a
+    # grace nothing honours. The requirement it recorded is unchanged and still governs:
+    # SIGTERM -> save + clean exit, and a stop must never clip the save.
     environment:
       DLC_SPACE_AGE: "true"              # Daniel 2026-07-03: Space Age universe from day one (DLC required to join).
                                          # The free headless build SHIPS the content; this only enables it in mod-list.json.

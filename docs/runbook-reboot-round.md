@@ -36,6 +36,17 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
 > run a round — the loop is ticking every 5 min and finalizes promptly. Verified against the
 > live timer, which is the authority here: `OnCalendar=00..02,06..23:00/5:00 UTC`.
 
+> **Since 2026-09-05 a stop pass force-kills nothing** ([[msa2-shutdown-no-dataloss]]).
+> Until then every pass SIGKILLed 4–7 containers at compose's undeclared 10 s default —
+> measured on eight consecutive passes, and on three nightly backups. The pod units now
+> carry a stop leash (120 s floor, `modules/service-pod.nix`), the containers that cannot
+> stop on a signal are declared at their seats, and nginx asks for fast shutdown instead of
+> draining. Verified on the live estate the same evening: 25 units stopped, **0
+> force-kills, 0 failed units, 11.6 s wall** — *faster* than the 14.6 s it used to take, on
+> a day gitlab stopped in 7.66 s. ⚠ Budget for more: gitlab alone measured 7.6–36.1 s
+> across four stops that day with no verified cause for the spread, so a pass can take
+> ~40 s. `hosts_msa2` reds `container-force-killed` if docker ever has to force one again.
+
 1. **Stop all pods on msa2** — frees nas's NFS hard mount (nas's shutdown otherwise hangs
    while msa2 holds it — the reaper-mission ordering lesson). Both service dialects
    (ADR-0080 rule 4): `ssh root@msa2 'systemctl stop "manamesh-pod-*" "container@*"'`

@@ -70,9 +70,24 @@ let
   # with the comment "never clip the save (ADR-0045)", while its unit ran on systemd's 90 s
   # default — so the declared 120 s was UNREACHABLE, and systemd would have killed compose
   # mid-save. Deriving both from one expression makes that drift impossible.
-  stopLeashFloor = 60;   # seconds — 6x gitlab's measured need, and below minecraft's 120
+  # ⚠ THE FLOOR WAS 60 s FOR ONE AFTERNOON, ON A NUMBER THAT TURNED OUT TO BE THE FAST
+  # END OF A WIDE RANGE. The first probe put gitlab's clean stop at 7.6 s and a live stop
+  # pass agreed at 7.66 s, so 60 s read as 8x headroom. Two `kopia-backup-gitlab` runs the
+  # same hour measured the SAME container at 33 s and 36.1 s — and it did not track
+  # uptime, since the longest-running instance gave the fastest stop. Four measurements,
+  # 7.6-36.1 s, and no verified cause (sidekiq's drain depth is the suspect; `gitlab-ctl
+  # stop` waits for it, and it took 2.5 s of the 7.6 s run — NOT established). Against a
+  # range like that, 60 s is the same "mostly it does not get killed" posture the 10 s
+  # default had, one scale up. The floor is what a pod gets WITHOUT asking, so it is sized
+  # to the worst measured need with room for the tail nobody has seen yet, not to the
+  # median. Note what it costs elsewhere: TimeoutStopSec becomes 180 s per pod, and
+  # ADR-0021's reaper allows msa2 720 s to go dark — a whole-estate stop is parallel, so
+  # the worst case is one leash, not 25.
+  stopLeashFloor = 120;  # seconds — 3.3x gitlab's worst measured stop (36.1 s, 2026-09-05)
   stopLeashMargin = 60;  # seconds — compose's own network/volume teardown after the last
-                         # container (measured ~4 s for the gitlab pod); generous on purpose
+                         # container (measured 4.0 s for the gitlab pod: last container
+                         # Stopped 20:01:08.85 -> unit Deactivated 20:01:09.07, plus the
+                         # sidecar's own 3.6 s); generous on purpose
 
   # Every `stop_grace_period: <N>s` a pod's compose declares. The declaration count is
   # cross-checked against the PARSED count and a mismatch throws: compose also accepts

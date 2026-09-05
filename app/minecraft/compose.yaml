@@ -76,6 +76,12 @@ services:
     pids_limit: 512                      # JVM: GC + netty + mod worker threads (factorio's 256 would pinch)
     mem_limit: 12g                       # 8G heap + JVM/native headroom (measured free: ~72G)
     cpus: "8.0"                          # half the box — a pathological tick can't starve the estate
+    # KEPT although it now equals the estate floor (modules/service-pod.nix): this is the
+    # pod's OWN requirement, not a restatement of the default. Declaring it pins the world
+    # save against a future session lowering the floor — that would throw at eval instead
+    # of silently clipping this. Until 2026-09-05 the unit ran on systemd's 90 s
+    # DefaultTimeoutStopSec, so the 120 s below was unreachable and the comment was a
+    # promise nothing could keep; TimeoutStopSec is derived from this line now.
     stop_grace_period: 120s              # rcon `stop` -> world save + clean exit; never clip the save (ADR-0045)
     environment:
       EULA: "TRUE"                       # Daniel accepts the Minecraft EULA (required by the image)
