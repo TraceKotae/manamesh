@@ -463,7 +463,30 @@ def run(units, keep_up, progress_path, wait_max, sample_s):
     return (0 if ok else 1), prog.d
 
 
+def configured():
+    """Is there a unit list at all? `[]` and "never told" are different answers.
+
+    ⚠ This command is in `environment.systemPackages`, and its unit list arrives in the
+    UNIT's environment — so a hand run has no list, falls into the "nothing declared"
+    branch below, and prints a GREEN no-op over a fully running box. Measured on msa2
+    2026-09-05: `manamesh-stop-pods` at a root prompt logged "nothing declared to stop on
+    this host", exited 0, and left all 46 containers up. Someone who read that as "the
+    estate is stopped" would then reboot nas under a live hard NFS mount, which is the
+    2026-08-23 incident verbatim (CLAUDE.md's storage lesson).
+
+    An EMPTY list stays legitimate — it is exactly what nas and kopia declare, and it is
+    what lets `manamesh-safe-stop` be one shape on three boxes. What is refused is an
+    UNSET one. Same family as `readlink -f`: a tool that cannot tell "absent" from "fine"
+    turns a sentinel into a lie."""
+    return "STOP_UNITS" in os.environ or bool(os.environ.get("STOP_UNITS_OVERRIDE"))
+
+
 def main():
+    if not configured():
+        log("REFUSING: no STOP_UNITS in the environment. This command's unit list is "
+            "baked into its UNIT, so a hand run would stop NOTHING and report success.")
+        log("  use:  systemctl start --wait manamesh-stop-pods.service")
+        return 2
     rc, _ = run(STOP_UNITS, KEEP_UP_UNITS, PROGRESS_FILE, WAIT_MAX_S, SAMPLE_S)
     return rc
 

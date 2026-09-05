@@ -408,6 +408,14 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   The runbook order (stop msa2's pods → storage boxes → msa2) binds EVERY
   deliberate nas reboot, not only full rounds (measured 2026-08-23: an
   out-of-order debt reboot froze tank I/O ~83 s; caught by Daniel, not a pager).
+  ⭐ **Take a box down with `manamesh-safe-stop <reboot|poweroff>`, never a bare
+  `systemctl reboot`** (Daniel, 2026-08-23; shipped 2026-09-06, `modules/safe-stop.nix`,
+  on all three hosts). It runs the estate's one stop, drops the wall and the pager, and
+  flushes while the box is still up — the same flush inside the shutdown transaction is
+  bounded at 30 s, and blowing that bound cost ~8.5 min dark against a prepared 36–92 s.
+  The ORDER above still binds: msa2's pods go down before *nas* reboots, which is two
+  steps before msa2's own turn, so step 1 stays its own command
+  (`docs/runbook-reboot-round.md`).
 - **A live switch races every transient user manager on the box.**
   `switch-to-configuration` runs USER ACTIVATION for each running `user@<uid>.service`
   and fails the WHOLE switch with **status 4** if one is mid-teardown — which
@@ -575,6 +583,29 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   instead of the tail (node's deprecation banner and stack frames went; the `Error:` line and
   the object dump stayed).
 
+- **A guarantee that has to hold WHEN THE CODE FAILS cannot live in the code.** A trap does
+  not survive SIGKILL, so "this always ends in a poweroff" written as `trap … EXIT` is a
+  promise kept only on the paths that were already fine. Put it where the supervisor keeps
+  it: measured on msa2 2026-09-05 against scratch transient units, `ExecStopPost` fires
+  when `ExecStart` is SIGKILLed by its own `TimeoutStartSec` (`Result=timeout`) **and**
+  when it exits non-zero (`Result=exit-code`) — so `manamesh-safe-stop` carries the verb
+  in the unit and the script never shuts anything down (`modules/safe-stop.nix`; the
+  estate already had the shape in `reaper-mission.service`'s always-ends-powered-off
+  `ExecStopPost`). This matters exactly where the failure is silent: a stop that could
+  block a poweroff makes the reaper's kill *silently not kill*, and its dark-probe then
+  waits out the deadline and takes nas down with msa2 still holding the hard mount.
+  Corollaries, all measured the same session:
+  **a `systemd-run` transient unit gets NO PATH** on NixOS — the first probe died with
+  `sleep: command not found` — so a detached command uses absolute paths or comes from a
+  declared unit that has `path`;
+  **name the thing the forced command starts, not a store path**, so `authorized_keys` and
+  `sudoers` stay byte-stable across rebuilds and a break-glass entry can be eyeballed
+  against yesterday's — with a gate check that the two still agree *exactly*, because a
+  drift makes sudo refuse and any auth do nothing;
+  and ⚠ **an argument you do not understand is a refusal, never something to drop** —
+  `manamesh-safe-stop reboot --dry-run` read `$1`, ignored the rest and **rebooted the
+  machine**, on a command that deliberately has no dry run. Found by its own VM test on the
+  first run it ever made ([[msa2-safe-reboot]]).
 - **`RebootWatchdogSec` does not cover a hang in the kernel's device shutdown — the watchdog
   is stopped one step before it.** msa2's `systemctl reboot` with a PCI device wedged in a
   stuck driver probe (a D-state `bash` holding the device lock) hung in `device_shutdown()`

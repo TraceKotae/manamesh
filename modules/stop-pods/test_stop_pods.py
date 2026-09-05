@@ -441,6 +441,30 @@ class TestEveryReadIsBoundedAndHonest(unittest.TestCase):
                               "a subprocess on the shutdown path has no timeout")
 
 
+class TestAHandRunCannotReportAGreenNoOp(unittest.TestCase):
+    """The command is on $PATH and its unit list is not. Measured on msa2 2026-09-05:
+    `manamesh-stop-pods` at a root prompt printed "nothing declared to stop on this host",
+    exited 0, and left all 46 containers running. Read as "the estate is stopped", the
+    next step is a nas reboot under a live hard NFS mount — the 2026-08-23 incident."""
+
+    def test_an_unset_list_is_refused_not_reported_green(self):
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("STOP_UNITS", "STOP_UNITS_OVERRIDE")}
+        with mock.patch.dict(sp.os.environ, env, clear=True), mock.patch.object(sp, "log"):
+            self.assertFalse(sp.configured())
+            self.assertEqual(sp.main(), 2)
+
+    def test_an_empty_list_stays_legitimate(self):
+        """nas and kopia declare no pods; their green millisecond run is what lets
+        manamesh-safe-stop be ONE shape on three boxes rather than two that drift."""
+        with mock.patch.dict(sp.os.environ, {"STOP_UNITS": ""}), mock.patch.object(sp, "log"):
+            self.assertTrue(sp.configured())
+
+    def test_the_drill_seam_counts_as_configured(self):
+        with mock.patch.dict(sp.os.environ, {"STOP_UNITS_OVERRIDE": "scratch.service"}):
+            self.assertTrue(sp.configured())
+
+
 class TestNoSpelledUnitNames(unittest.TestCase):
     def test_source_quotes_no_service_unit_name(self):
         """The press carried three literal `manamesh-pod-hub` / `-ntfy` spellings across

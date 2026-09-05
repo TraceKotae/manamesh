@@ -7,6 +7,7 @@ not `checks`**, and that is deliberate:
     nix build .#vmTests.x86_64-linux.sops-in-container
     nix build .#vmTests.x86_64-linux.obsidianai-unit-tie
     nix build .#vmTests.x86_64-linux.exit-egress            # three VMs, ~3 min
+    nix build .#vmTests.x86_64-linux.safe-stop             # two VMs, ~4 min (four shutdowns)
 
 ## Why they are not in `nix flake check`
 
@@ -61,5 +62,23 @@ than a host one. The VM tests prove the behaviour; the eval check pins the decla
   `exit-egress-snakeoil.nix` (nixpkgs' own wireguard tests commit theirs the same way). The eval
   half is `checks.exit-invariants`.
 
-The first two encode measurements taken 2026-08-29, the third and fourth 2026-08-30; the
-receipts are in the tasks' Logs.
+- **`safe-stop.nix`** — `manamesh-safe-stop`'s one promise ([[msa2-safe-reboot]]): **the verb
+  is always reached.** That cannot be drilled on the estate, because the failure it guards
+  against is the break-glass kill silently not killing — the reaper's dark-probe waits out
+  msa2's 720 s deadline, logs `proceeding anyway`, and takes nas down with msa2 still holding
+  the hard NFS mount (ADR-0021). So the sad paths are forced here, where a box that will not
+  come back costs a failed check. Pins: both units exist with no `wantedBy` and each carries
+  its own verb in `ExecStopPost`; the happy `reboot` stops the stand-in services, drops the
+  keep-up pair **after** them (the ordering that is the whole reason the two scripts are
+  composed rather than flagged) and times the flush into the journal; a service that ignores
+  SIGTERM is **named** as a survivor and the box powers off anyway; the body SIGKILLed
+  mid-flight still powers the box off; and the empty nas/kopia shape reaches its verb with
+  nothing to stop. ⚠ The stop and keep-up lists are FORCED here, so this says nothing about
+  the eval-side derivation — that half is `checks.safe-stop-invariants`, which also pins that
+  the reaper's forced command and its sudo rule agree byte for byte on all three hosts.
+  It earned its keep on its first run: `manamesh-safe-stop reboot --dry-run` read `$1`,
+  ignored the rest and **rebooted the machine** — a flag a reasonable person would assume
+  exists, on a command that deliberately has no dry run.
+
+The first two encode measurements taken 2026-08-29, the third and fourth 2026-08-30, the
+fifth 2026-09-05/06; the receipts are in the tasks' Logs.

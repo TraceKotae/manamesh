@@ -22,9 +22,21 @@ declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
   unit `ExecStopPost`), success or failure. Idempotent — already-dark hosts are
   skipped; re-powering re-runs it.
 - **Kill mechanism:** SSH as user `reaper` to each host's mesh IP. On the hosts, a
-  forced command + scoped sudo make **any successful auth exactly
-  `systemctl poweroff`** (`modules/reaper-target.nix`). Probes are tcp/22 connects
-  (default-deny mesh: no ICMP).
+  forced command + scoped sudo make **any successful auth exactly ONE command**
+  (`modules/reaper-target.nix`). Probes are tcp/22 connects (default-deny mesh: no
+  ICMP).
+  ⭐ **Since 2026-09-06 that one command is a PREPARED shutdown, not a bare
+  `systemctl poweroff`** ([[msa2-safe-reboot]]): it starts
+  `manamesh-safe-poweroff.service`, which stops every service, drops the wall and the
+  pager, flushes, and only then powers the box off (`modules/safe-stop.nix`). The
+  capability is unchanged — one command, no arguments honored, no shell — only what
+  "poweroff" means on the host. Why it moved: the 2026-09-05 drill hit msa2's 30 s
+  shutdown `sync` timeout and then spent ~4.5 further minutes flushing per unmount with
+  journald already dead. It is `--no-block`, so a dropped ssh session cannot kill the
+  stop, and the unit's `ExecStopPost` carries the poweroff, so a stop that fails, hangs
+  or is SIGKILLed **still powers the box off** — a kill that could be blocked is not a
+  kill switch. The three NixOS hosts (msa2, nas, kopia) carry it; nixci's own repo copy
+  and the raspios twin in `control/rpi5/setup.sh` are unchanged and still bare.
 - **Patch window:** after the shutdowns + self-update, an armed run stays **online for
   1 hour** (mesh-reachable via `admin → reaper:22`) before powering off — time to fix
   the reaper itself, read logs, or disarm while the estate is down.
@@ -43,10 +55,22 @@ declarative — `netbird/*.tf` + `modules/reaper-target.nix`.
 
 ## ⚠ Never auth-test the reaper key
 
-Any successful authentication with `reaper_ed25519` against a host **powers that host
-off** — that is the entire point of the forced command. Verify membership statically
-(`ssh root@<host> cat ~reaper/.ssh/authorized_keys`) and test end-to-end only as a
-deliberate drill.
+Any successful authentication with `reaper_ed25519` against a host **shuts that host
+down** — that is the entire point of the forced command. Verify membership statically
+and test end-to-end only as a deliberate drill:
+
+```
+ssh root@<host> cat /etc/ssh/authorized_keys.d/reaper
+```
+
+⚠ **Not `~reaper/.ssh/authorized_keys`** — that path does not exist and this file said
+otherwise from 2026-06-11 to 2026-09-06 (measured on msa2). NixOS writes
+`openssh.authorizedKeys.keys` to `/etc/ssh/authorized_keys.d/<user>`; both are in sshd's
+`AuthorizedKeysFile`, so the documented read returned `No such file` — a false negative
+on the **only** check this key is allowed to have. The eval-side half is
+`checks.safe-stop-invariants`, which pins that the forced command and the sudo rule
+still agree byte for byte on all three hosts: if they ever drift, sudo refuses, any auth
+does nothing, and a mission logs `poweroff sent` over a host that stays up.
 
 ## Commissioning (one-time)
 

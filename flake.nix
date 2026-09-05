@@ -67,6 +67,7 @@
           ./modules/disko.nix
           ./modules/service-pod.nix
           ./modules/stop-pods.nix
+          ./modules/safe-stop.nix
           ./modules/netbird-host.nix
           ./modules/deploy-pull.nix
           ./modules/deploy-poke.nix
@@ -107,6 +108,12 @@
           # switch and watchdog (app/exit/egress.nix) — [[service-shape-migrate-exit]].
           exit-egress =
             pkgs.testers.runNixOSTest (import ./tests/exit-egress.nix);
+          # manamesh-safe-stop's ONE promise, forced on a machine that may be
+          # destroyed: the verb is reached on the happy path, with a survivor, and
+          # with the body SIGKILLed mid-flight — plus the empty nas/kopia shape.
+          # The declaration half is checks.safe-stop-invariants.
+          safe-stop =
+            pkgs.testers.runNixOSTest (import ./tests/safe-stop.nix);
         };
 
       nixosConfigurations = {
@@ -318,6 +325,95 @@
             { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
             cd ${./modules/stop-pods}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # manamesh-safe-stop's body (session 3 of [[estate-safe-shutdown]]): the four
+        # steps a box takes before its verb. Every pinned behaviour is a way this could be
+        # silently wrong while the box is going down and nobody will read anything after
+        # it — a stop nobody could READ reported as CLEAN, a receipt from an EARLIER run
+        # read as this one's verdict, `unread` folded into `survivors`, or the flush
+        # skipped because something above it raised.
+        safe-stop-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "safe-stop-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./modules/safe-stop}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # The DECLARATION half of manamesh-safe-stop — tests/safe-stop.nix proves the
+        # behaviour on a VM the gate cannot run (no KVM, 3 GiB cap; tests/README.md), and
+        # this pins the shape on all three real hosts by pure evaluation.
+        #
+        # The one that matters most is the LAST pair: the reaper's forced command and its
+        # sudo rule are two strings that must be byte-identical, and if they ever drift,
+        # sudo refuses, ANY auth with the reaper key does nothing, and the break-glass
+        # mission logs `poweroff sent` over a host that stays up — then kills the next one
+        # in the order, which for msa2 is nas, under the hard NFS mount msa2 still holds
+        # (ADR-0021, ADR-0026). Nothing else in the estate would notice.
+        safe-stop-invariants =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            lib = nixpkgs.lib;
+            hosts = {
+              inherit (self.nixosConfigurations) msa2 nas kopia;
+            };
+            forcedCommand = key:
+              let m = builtins.match ''restrict,command="([^"]*)".*'' key;
+              in if m == null then null else builtins.head m;
+            check = name: sys:
+              let
+                cfg = sys.config;
+                stopSvc = cfg.systemd.services.manamesh-stop-pods;
+                pair = lib.concatStringsSep " " cfg.manamesh.stopPods.keepUpUnits;
+                keys = cfg.users.users.reaper.openssh.authorizedKeys.keys;
+                forced = lib.filter (x: x != null) (map forcedCommand keys);
+                sudoCmds = lib.concatMap (r: map (c: c.command) r.commands)
+                  (lib.filter (r: (r.users or [ ]) == [ "reaper" ])
+                    cfg.security.sudo.extraRules);
+                perVerb = verb:
+                  let
+                    svc = cfg.systemd.services."manamesh-safe-${verb}";
+                    post = toString (svc.serviceConfig.ExecStopPost or "");
+                    bound = svc.serviceConfig.TimeoutStartSec or null;
+                  in
+                  lib.optional (svc.wantedBy != [ ])
+                    "${name}: manamesh-safe-${verb} is wantedBy ${toString svc.wantedBy} — a stop of every service pulled into a target is an ordering cycle, and systemd breaks those by DELETING a job"
+                  ++ lib.optional (!(lib.hasInfix "systemctl --no-block ${verb}" post))
+                    "${name}: manamesh-safe-${verb}'s ExecStopPost does not carry `systemctl --no-block ${verb}` — the verb would then depend on the body surviving, which is exactly what may not be assumed"
+                  ++ lib.optional (bound == null)
+                    "${name}: manamesh-safe-${verb} rides systemd's 90 s default start timeout, against a stop that can legitimately run far past it"
+                  ++ lib.optional (bound != null
+                    && lib.toInt bound <= lib.toInt stopSvc.serviceConfig.TimeoutStartSec)
+                    "${name}: manamesh-safe-${verb}'s bound (${toString bound}s) does not exceed the stop unit it waits on (${toString stopSvc.serviceConfig.TimeoutStartSec}s) — it would be SIGKILLed before the stop it is waiting for could finish"
+                  ++ lib.optional (svc.environment.KEEP_UP_UNITS or null != pair)
+                    "${name}: manamesh-safe-${verb}'s KEEP_UP_UNITS is not the eval-resolved pair (${pair}) — a spelled literal is the bug that cost two press runs with the estate stopped"
+                  ++ lib.optional (svc.environment.STOP_UNIT or "" == "")
+                    "${name}: manamesh-safe-${verb} names no stop unit, so its body would refuse and nothing would be stopped";
+              in
+              lib.concatMap perVerb [ "reboot" "poweroff" ]
+              ++ lib.optional (lib.length forced != 1)
+                "${name}: the reaper key does not carry exactly one forced command"
+              ++ lib.optional (forced != [ ] && !(lib.hasInfix "manamesh-safe-poweroff.service" (lib.head forced)))
+                "${name}: the reaper's forced command is not the safe poweroff unit: ${toString forced}"
+              ++ lib.optional (forced != [ ] && !(lib.hasInfix "--no-block" (lib.head forced)))
+                "${name}: the reaper's forced command does not detach — a dropped ssh session would kill the stop mid-way"
+              ++ lib.optional (forced != [ ] && lib.hasInfix "systemctl poweroff" (lib.head forced))
+                "${name}: the reaper's forced command is still a bare `systemctl poweroff`"
+              ++ lib.optional (forced != [ ] && map (c: "sudo ${c}") sudoCmds != forced)
+                "${name}: the reaper's sudo rule ${toString sudoCmds} does not match its forced command ${toString forced} EXACTLY — sudo would refuse, any auth would do nothing, and the mission would move on to the next host with this one still up";
+            problems = lib.concatLists (lib.mapAttrsToList check hosts);
+          in
+          pkgs.runCommand "safe-stop-invariants"
+            { env.PROBLEMS = lib.concatStringsSep "\n  - " problems; } ''
+            if [ -n "$PROBLEMS" ]; then
+              echo "safe-stop invariants VIOLATED:" >&2
+              echo "  - $PROBLEMS" >&2
+              exit 1
+            fi
+            echo "ok: both verbs carry their own ExecStopPost, bounds derive past the stop unit, the keep-up pair comes from eval, and the reaper's forced command and sudo rule agree byte for byte on all three hosts"
             touch $out
           '';
 

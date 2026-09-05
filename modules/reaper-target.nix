@@ -1,14 +1,37 @@
 # Poweroff-only SSH identity for the reaper Pi (ADR-0026). The break-glass kill
 # switch (control/rpi3-reaper/) authenticates as `reaper`; the forced command makes
-# ANY successful auth exactly `systemctl poweroff` — no shell, no pty, no forwarding,
-# nothing else. The matching sudo rule is scoped to that single command.
+# ANY successful auth exactly ONE command — no shell, no pty, no forwarding, nothing
+# else. The matching sudo rule is scoped to that single command.
+#
+# ⭐ 2026-09-05 ([[msa2-safe-reboot]]): that one command is no longer a bare
+# `systemctl poweroff`. It starts `manamesh-safe-poweroff.service`, which stops every
+# service, drops the wall and the pager, flushes, and only then powers the box off
+# (modules/safe-stop.nix). The CAPABILITY is unchanged — still exactly one command,
+# still no arguments honored, still no shell — only what "poweroff" MEANS on the host.
+# The reason it moved: the 2026-09-05 armed drill hit msa2's 30 s shutdown `sync`
+# timeout and then spent ~4.5 further minutes flushing per unmount with journald
+# already dead, against a prepared 36-92 s. `--no-block` so the stop cannot be killed
+# by a dropped ssh session, and the unit's own `ExecStopPost` carries the poweroff, so
+# a stop that fails, hangs or is SIGKILLed still powers the box off — a kill that
+# could be blocked is not a kill switch.
 #
 # NEVER test-authenticate with the reaper key against a live host — any auth IS the
-# poweroff. Verify statically (`cat ~reaper/.ssh/authorized_keys`) or via a drill.
+# shutdown. Verify statically or via a drill:
+#
+#   ssh root@<host> cat /etc/ssh/authorized_keys.d/reaper
+#
+# ⚠ NOT `~reaper/.ssh/authorized_keys` — NixOS writes `openssh.authorizedKeys.keys` to
+# /etc/ssh/authorized_keys.d/<user>, and that home path does not exist (measured on
+# msa2 2026-09-05). Both are in sshd's AuthorizedKeysFile, so the read that was
+# documented for four months returned "No such file" — a false negative on the ONLY
+# check this key is allowed to have.
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.reaperTarget;
-  poweroff = "/run/current-system/sw/bin/systemctl poweroff";
+  # The unit name, not a store path: authorized_keys and sudoers then stay BYTE
+  # STABLE across every rebuild that touches the script behind it. A break-glass
+  # entry that churns is one nobody can eyeball against yesterday.
+  killCmd = "/run/current-system/sw/bin/systemctl start --no-block manamesh-safe-poweroff.service";
 in
 {
   options.manamesh.reaperTarget = {
@@ -25,6 +48,21 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # The forced command names a UNIT. If that unit is not declared on this host, any
+    # auth with the reaper key runs nothing, exits, and leaves the host UP — while the
+    # mission logs `poweroff sent`, waits out the deadline and kills the next host in
+    # the order. Refuse at eval rather than discover it during a mission.
+    assertions = [
+      {
+        assertion = config.systemd.services ? "manamesh-safe-poweroff";
+        message = "reaper-target: the forced command starts "
+          + "manamesh-safe-poweroff.service, which this host does not declare. Import "
+          + "modules/safe-stop.nix, or the break-glass kill would authenticate, do "
+          + "nothing, and let the mission take the NEXT host down under a live one "
+          + "(ADR-0021, ADR-0026).";
+      }
+    ];
+
     users.users.reaper = {
       isNormalUser = true;
       description = "break-glass poweroff-only identity (ADR-0026)";
@@ -32,7 +70,7 @@ in
       openssh.authorizedKeys.keys = [
         # `restrict` = no pty/X11/agent/port-forwarding; `command=` overrides whatever
         # the client asked to run.
-        ''restrict,command="sudo ${poweroff}" ${cfg.publicKey}''
+        ''restrict,command="sudo ${killCmd}" ${cfg.publicKey}''
       ];
     };
 
@@ -41,7 +79,7 @@ in
         users = [ "reaper" ];
         commands = [
           {
-            command = poweroff;
+            command = killCmd;
             options = [ "NOPASSWD" ];
           }
         ];

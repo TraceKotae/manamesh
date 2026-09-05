@@ -68,27 +68,43 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    **This step binds EVERY deliberate nas reboot, not only full rounds** (CLAUDE.md
    lesson, measured 2026-08-23: a nas reboot under running pods froze tank-backed I/O for
    the outage — hard-mount semantics red nothing only because the window stayed short).
-2. **`sync` on msa2** — with pods stopped it completes in milliseconds; skipping the
-   pod-stop+sync pair cost a measured ~8.5-min dark window on 2026-08-23 (the 30 s
-   shutdown sync TIMED OUT, then ~4.5 min of unjournaled per-unmount flushing).
-   Prepared, an msa2 reboot measures **76–92 s dark** — and **36 s** on the fastest run
-   yet (2026-08-23, [[msa2-idle-power]]'s persistence proof: all 23 `manamesh-pod-*`
-   units plus `container@dndlog` stopped first, down in 18 s, `sync` in 14 ms, then
-   hub+ntfy and the reboot). Stopping the visibility pair too, rather than riding them
-   into the reboot, is the difference worth knowing; still budget watchers at
-   ~12 min — the unprepared worst case is real and ends at the 10-min hardware
-   watchdog. ⚠ Not every hang does: a PCI device wedged in a stuck driver probe hangs the
-   reboot in the kernel's device shutdown, and the SP5100 watchdog is stopped one step
-   before that — hard power cycle only (measured 2026-09-05 on the GPU;
-   [`hosts/msa2/dgpu.md`](../hosts/msa2/dgpu.md) rule 4).
-3. **Reboot kopia** (independent): `ssh root@kopia 'sync; systemctl reboot'` — wait
+
+   ⭐ **Steps 2–4 are one command now** ([[msa2-safe-reboot]], 2026-09-06).
+   `manamesh-safe-stop <reboot|poweroff>` (`modules/safe-stop.nix`) is on all three hosts
+   and does the whole procedure: the stop unit above, then the wall and the pager, then
+   `sync`, then the verb. On nas and kopia the stop list is empty by derivation, so it is
+   exactly the `sync; reboot` those steps used to spell — one shape on three boxes rather
+   than a real one and a cheap variant that drifts.
+   - **Step 1 stays separate on purpose**: msa2's pods must be down before *nas* reboots,
+     which is two steps earlier than msa2's own turn. Running the stop twice costs
+     nothing — the second pass buckets everything as already down and returns in
+     milliseconds.
+   - **A dropped ssh session cannot break it.** The command is
+     `systemctl start --wait manamesh-safe-<verb>.service`; the unit runs in the system
+     manager, so killing the client kills the wait, never the shutdown.
+   - **It always reaches its verb**, even when the stop leaves survivors: the verb is the
+     unit's `ExecStopPost`, which fires on a non-zero exit and on a `TimeoutStartSec`
+     SIGKILL alike (measured 2026-09-05; forced again in `tests/safe-stop.nix`). It names
+     survivors, it never refuses. There is deliberately **no dry run** — an off switch on
+     this would be an off switch on the reaper's kill; the drillable half is step 1, which
+     takes nothing down.
+   - Prepared, an msa2 reboot measures **76–92 s dark**, and **36 s** on the fastest run
+     yet (2026-08-23). Skipping the stop+sync cost a measured **~8.5-min** dark window on
+     2026-08-23: the 30 s shutdown sync TIMED OUT, then ~4.5 min of unjournaled
+     per-unmount flushing. ⚠ Budget watchers at ~12 min, and **budget "never comes back"
+     as its own outcome, not as a long timeout**: a PCI device wedged in a stuck driver
+     probe hangs the reboot inside the kernel's device shutdown, and the SP5100 watchdog
+     is stopped one step before that — hard power cycle only (measured 2026-09-05 on the
+     GPU; [`hosts/msa2/dgpu.md`](../hosts/msa2/dgpu.md) rule 4).
+2. **Reboot kopia** (independent): `ssh root@kopia manamesh-safe-stop reboot` — wait
    for ssh back.
-4. **Reboot nas**: `ssh root@nas 'sync; systemctl reboot'` — wait for ssh back and
+3. **Reboot nas**: `ssh root@nas manamesh-safe-stop reboot` — wait for ssh back and
    `zpool list tank` healthy. Storage must be up **before** msa2 boots.
-5. **Reboot msa2**: `ssh root@msa2 systemctl reboot` — pods start on boot with `/tank`
-   available. (If msa2 ever boots while nas is down, tank-backed pods strand with partial
-   stacks: remedy = `ls /tank` to re-trigger the automount, then restart the affected pods.)
-6. **Verify** (merged ≠ landed): on each host the next loop tick logs
+4. **Reboot msa2**: `ssh root@msa2 manamesh-safe-stop reboot` — pods start on boot with
+   `/tank` available. (If msa2 ever boots while nas is down, tank-backed pods strand with
+   partial stacks: remedy = `ls /tank` to re-trigger the automount, then restart the
+   affected pods.)
+5. **Verify** (merged ≠ landed): on each host the next loop tick logs
    `rebooted into staged <sha> — finalizing` then `switched to <sha> and healthy`;
    `deploy` group 3× green; `reboot_*` shows the resolving green; spot-check services
    from a client peer (never a hairpin curl from msa2 itself).
@@ -117,10 +133,13 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   never by counting `running`. This misreads a fully-up estate as a dead one.
 
 **Alternative vehicle — the reaper (drill-proven 2026-07-21):** powering on the reaper Pi
-halts the whole estate in dependency order (msa2 → nas → kopia, ~3 min) and powers itself
-off; then power the hosts back on **storage-first (kopia/nas, then msa2)** and the staged
-generations activate at boot. Use it when a full power cycle is wanted anyway. Never
-auth-test the reaper key (memory: `reaper-pi`).
+halts the whole estate in dependency order (msa2 → nas → kopia, then the independents) and
+powers itself off; then power the hosts back on **storage-first (kopia/nas, then msa2)**
+and the staged generations activate at boot. Use it when a full power cycle is wanted
+anyway. Since 2026-09-06 its forced command is this same prepared shutdown rather than a
+bare `systemctl poweroff` (ADR-0026 amendment, `modules/reaper-target.nix`), so a
+break-glass kill gets the careful path too. Never auth-test the reaper key — verify
+statically at `/etc/ssh/authorized_keys.d/reaper` (memory: `reaper-pi`).
 
 ## Bad-boot caveat (unchanged from ADR-0021)
 
