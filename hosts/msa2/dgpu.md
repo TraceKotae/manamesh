@@ -124,7 +124,8 @@ keeps a stale value while the link is down.
 - [[jellyfin-gpu-device-pin]] — jellyfin moves to the iGPU by by-path name (Daniel's call,
   2026-09-05: the iGPU is enough for its work, and the R9700 should stay asleep unless real
   work arrives).
-- [[gpu-workload-service]] — the first compute workload; a lease/wake broker in front of the
-  card is optional now that idle costs nothing, wanted only if a workload needs the card
-  guaranteed awake.
+- The first compute workload is the [[msa2-gpu]] goal's third done-means item, planned in its
+  Briefing (no task until a workload is chosen); a lease/wake broker in front of the card is
+  optional now that idle costs nothing, wanted only if a workload needs the card guaranteed
+  awake.
 - Daily AER count once, for the record, under BACO.
