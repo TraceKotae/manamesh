@@ -83,6 +83,15 @@ services:
     network_mode: "service:sidecar"      # ⭐ same netns -> yt-dlp reaches it on 127.0.0.1:4416
     depends_on:
       - sidecar
+    # ⚠ AN OFFENDER, DECLARED (2026-09-05, [[msa2-shutdown-no-dataloss]]). This one is
+    # NOT the "PID 1 with no handler" class — node HAS registered a SIGTERM handler
+    # (`SigCgt: 0000000100004602`, bit 15 set) and simply never acts on it: given a 90 s
+    # leash on the live container it waited the entire 90 s and exited 137, exactly as it
+    # had burned all 10 s on eight consecutive stop passes. So a longer leash buys nothing
+    # and costs a minute of every ytqueue stop. The provider is a stateless PO-token
+    # backstop holding no state worth flushing (the pair's state is YTPTube's, next door),
+    # so an immediate kill is free. Revisit if upstream ever closes its shutdown path.
+    stop_signal: SIGKILL
     restart: unless-stopped
 
   # nginx — terminates the *.manamesh.org wildcard (RO mount) and reverse-proxies YTPTube on loopback with
@@ -91,6 +100,8 @@ services:
   nginx:
     image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
     container_name: ytqueue-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
     network_mode: "service:sidecar"
     depends_on:
       app:

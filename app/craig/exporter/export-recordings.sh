@@ -156,12 +156,30 @@ export_one() {
   return 0
 }
 
+# ⭐ WHY THIS SCRIPT TRAPS SIGTERM (2026-09-05, [[msa2-shutdown-no-dataloss]]).
+# This script is the container's PID 1, and a PID 1 only receives a signal it has
+# INSTALLED A HANDLER FOR — the kernel discards the rest. Bash without a trap catches
+# only SIGINT and SIGCHLD (measured: `SigCgt: 0000000000010002` on the running
+# container), so `docker stop`'s SIGTERM was discarded and the exporter was SIGKILLed
+# at the grace period on all nine stop passes in the journal, burning the full wait
+# every time. The trap alone is not enough: bash defers a trap until the FOREGROUND
+# command returns, so the poll below is `sleep & wait` — `wait` is interruptible, a
+# plain `sleep` is not.
+#
+# A kill remains SAFE here by construction and always was: export_one downloads and
+# unpacks into $SHARE_DIR/.tmp/<id> on the same filesystem and lands it with an atomic
+# `mv`, and each attempt starts by `rm -rf`-ing its own tmpdir. So a stop during a cook
+# costs that download, never a half-written recording in the archive — which is why this
+# is a trap and not a longer leash: the right behaviour is to go NOW, not to finish.
+stopping=""
+trap 'stopping=1' TERM INT
+
 main() {
   mkdir -p "$STATE_DIR" "$SHARE_DIR/.tmp"
   touch "$STATE_FILE"
   log "exporter up — share=$SHARE_DIR rec=$REC_DIR poll=${POLL_INTERVAL}s settle=${SETTLE_MINUTES}m"
   local rows id key rec_date
-  while :; do
+  while [[ -z "$stopping" ]]; do
     rows=$(psql -t -A -F '|' -c "
       SELECT id, \"accessKey\",
              to_char(\"endedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD')
@@ -173,11 +191,17 @@ main() {
        LIMIT 25;" 2>&1) || { log "psql sweep failed: $rows"; rows=""; }
     while IFS='|' read -r id key rec_date; do
       [[ -n "$id" ]] || continue
+      [[ -n "$stopping" ]] && break
       is_marked "$id" && continue
       export_one "$id" "$key" "$rec_date" || true
     done <<<"$rows"
-    sleep "$POLL_INTERVAL"
+    [[ -n "$stopping" ]] && break
+    # `sleep & wait` — NOT a bare sleep: bash runs a trap only after the foreground
+    # command returns, so a bare `sleep 120` would hold the stop for up to the poll
+    # interval. `wait` returns as soon as the trapped signal arrives.
+    sleep "$POLL_INTERVAL" & wait $!
   done
+  log "SIGTERM received — exporter stopping"
 }
 
 main

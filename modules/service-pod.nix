@@ -15,6 +15,9 @@
 #   * the netbird SIDECAR rides that same seat, appended to EVERY pod here rather
 #     than declared per pod (modules/netbird-sidecar-image.nix, [[netbird-sidecar-drv]]):
 #     one drv, one bump, every pod — and a new pod cannot forget it.
+#   * the STOP LEASH: how long a container gets to stop before docker forces it.
+#     One number for the estate, raised per pod by its own compose file, and the
+#     unit's TimeoutStopSec derived from it — see `stopLeash` below.
 #
 # Pod composition lives in the compose file, not here (ADR-0007), so this module
 # is identical whether the pod is app+db+nginx+sidecar or just app+sidecar.
@@ -33,6 +36,80 @@ let
   # 2026-08-28, all 24), and an option with no user is scaffolding. The day a
   # sidecar-less pod exists, THAT is when it earns a flag.
   sidecarImage = import ./netbird-sidecar-image.nix { inherit pkgs; };
+
+  # ── the stop leash (2026-09-05, [[msa2-shutdown-no-dataloss]]; ADR-0007 amendment) ──
+  #
+  # WHAT WAS WRONG. Nothing here set a stop timeout, so every container got compose's
+  # UNDECLARED DEFAULT of 10 s and was SIGKILLed at it. Measured across eight consecutive
+  # stop passes: 4–7 containers force-killed EVERY time, without exception — and not only
+  # at shutdown. The nightly backups stop a pod to snapshot it (ADR-0011), so 03:05
+  # nextcloud, 03:20 gitlab and 03:50 craig were killed nightly, which makes "each service
+  # is gracefully stopped -> snapshotted" false for exactly the service you restore from.
+  # gitlab stops cleanly in 7.6 s idle (exit 0, `gitlab-ctl stop` walking gitaly -> nginx
+  # -> postgresql -> redis -> registry -> sidekiq) but takes ~10.5 s under a whole-estate
+  # stop pass: it lost the 10 s race 8 times out of 9.
+  #
+  # THE RULE (Daniel, 2026-09-05): a long leash, not a tight timer. Anything that WANTS to
+  # stop gets to finish; anything that CANNOT is declared at its seat with a reason, and
+  # is loud rather than silently truncated — under this leash an undeclared offender costs
+  # a visible minute instead of an invisible 10 s.
+  #
+  # WHY `--timeout` AND WHY `max`. `docker compose down --timeout N` is a BLUNT override:
+  # measured on this daemon 2026-09-05 with a three-service fixture, it replaces every
+  # service's `stop_grace_period` in BOTH directions — `stop -t 5` stopped a service
+  # declaring 30 s at 5.07 s, and `down --timeout 45` made a service declaring 3 s wait the
+  # full 45.3 s. So the flag can only ever be the MAXIMUM of the floor and whatever this
+  # pod declares, or landing it would silently void a declaration. The assertion below
+  # refuses a declaration BELOW the floor for the same reason: a 5 s grace that the flag
+  # then stretches to 60 s is a lie in the file, and `stop_signal` is the honest lever for
+  # "kill this one now" (docker sends the stop signal to PID 1 only — a PID 1 with no
+  # handler for it never receives it at all, so for those the leash buys nothing).
+  #
+  # WHY THE UNIT'S TimeoutStopSec IS DERIVED. They are two numbers that must agree and
+  # nothing checked them: app/minecraft/compose.yaml declares `stop_grace_period: 120s`
+  # with the comment "never clip the save (ADR-0045)", while its unit ran on systemd's 90 s
+  # default — so the declared 120 s was UNREACHABLE, and systemd would have killed compose
+  # mid-save. Deriving both from one expression makes that drift impossible.
+  stopLeashFloor = 60;   # seconds — 6x gitlab's measured need, and below minecraft's 120
+  stopLeashMargin = 60;  # seconds — compose's own network/volume teardown after the last
+                         # container (measured ~4 s for the gitlab pod); generous on purpose
+
+  # Every `stop_grace_period: <N>s` a pod's compose declares. The declaration count is
+  # cross-checked against the PARSED count and a mismatch throws: compose also accepts
+  # `2m` / `1m30s`, and a form this regex cannot read would silently drop out of the max
+  # and clip exactly the save the declaration exists to protect. Anchored to line start so
+  # a comment mentioning the key cannot trip it.
+  declaredGraces = name: dir:
+    let
+      # `dir + "/compose.yaml"` (path concatenation), NEVER `"${dir}/compose.yaml"`:
+      # interpolating the directory into a string asks Nix to copy the WHOLE pod folder
+      # into the store as a fresh path, which `nix flake check`'s pure eval then rejects
+      # (`error: path '…-craig' is not valid` — measured 2026-09-05). Concatenation reads
+      # the one file out of the flake source that is already there.
+      text = builtins.readFile (dir + "/compose.yaml");
+      declared = builtins.filter (x: builtins.isList x)
+        (builtins.split "\n[[:space:]]*stop_grace_period:" text);
+      parsed = builtins.filter (x: builtins.isList x)
+        (builtins.split "\n[[:space:]]*stop_grace_period:[[:space:]]*([0-9]+)s" text);
+    in
+    if builtins.length declared != builtins.length parsed
+    then throw ("service-pod: app/${name}/compose.yaml declares a stop_grace_period "
+      + "this module cannot parse — write it as plain seconds (`90s`), never `2m` or "
+      + "`1m30s`, or the estate's stop leash silently drops it (modules/service-pod.nix)")
+    else map (m: lib.toInt (builtins.elemAt m 0)) parsed;
+
+  stopLeash = name: dir:
+    let
+      graces = declaredGraces name dir;
+      below = builtins.filter (g: g < stopLeashFloor) graces;
+    in
+    if below != [ ]
+    then throw ("service-pod: app/${name}/compose.yaml declares stop_grace_period "
+      + "${toString (builtins.head below)}s, below the estate floor of "
+      + "${toString stopLeashFloor}s — `docker compose down --timeout` overrides it "
+      + "upward anyway, so the number would be a lie. Drop the line (the floor covers it) "
+      + "or use `stop_signal:` if this container must be killed at once.")
+    else lib.foldl' (a: b: if b > a then b else a) stopLeashFloor graces;
 
   mkPod = name: pod:
     let
@@ -73,6 +150,10 @@ let
           && (type == "directory" || ! lib.hasSuffix ".nix" (baseNameOf path));
       };
       composeFile = "${src}/compose.yaml";
+
+      # Read from pod.dir (the real folder), never from `src`: the store copy is filtered
+      # and the two must not be able to disagree about what this pod declared.
+      leash = stopLeash name pod.dir;
 
       # Store-built images (ADR-0075): each entry is a dockerTools stream script whose
       # name:tag is content-derived — the tag IS the pin, the previous generation carries
@@ -140,8 +221,11 @@ let
               (lib.optional (keyFile != null) keyFile)
               ++ envFiles;
             ExecStart = "${compose} -p ${project}${suffix} -f ${composeFile} up -d --remove-orphans";
-            ExecStop = "${compose} -p ${project}${suffix} -f ${composeFile} down";
+            # `--timeout <leash>` and TimeoutStopSec come from ONE expression (stopLeash,
+            # read from this pod's own compose.yaml) so the two numbers cannot drift.
+            ExecStop = "${compose} -p ${project}${suffix} -f ${composeFile} down --timeout ${toString leash}";
             TimeoutStartSec = "300";
+            TimeoutStopSec = toString (leash + stopLeashMargin);
             # Unconditional since the sidecar joined (was `optionalAttrs pod.images != []`):
             # every pod has at least one store image now. `docker load` of an image already
             # present is a fast no-op, so this costs a podless-pod nothing — there are none.

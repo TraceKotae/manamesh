@@ -103,8 +103,16 @@ guild; portal *Reset Token* if ever lost), `discord_app_id` + `client_id`
 - Boot is seconds (build is baked at image build — config render + prisma
   migrate + pm2; the bee1/talos shape re-ran the whole yarn build each start).
 - A pod stop mid-recording: pm2 forwards SIGTERM, the bot finalizes the
-  recording within the compose grace period; cooks abort and the exporter
-  re-cooks on its next sweep.
+  recording within the estate's stop leash (60 s — `modules/service-pod.nix`;
+  the bot has measured 1.9 s on every stop pass in the journal). Cooks abort
+  and the exporter re-cooks on its next sweep.
+- The **exporter traps SIGTERM** (2026-09-05): as the container's PID 1 it used
+  to be SIGKILLed at every stop, because a PID 1 receives only signals it has
+  installed a handler for and bash installs none for SIGTERM. Nothing was lost
+  then and nothing is now — `export_one` unpacks into `/recordings/.tmp/<id>`
+  and lands it with an atomic `mv`, so a stop mid-cook costs that download and
+  never a half-written folder in the archive — but it now leaves in ~0.1 s
+  instead of burning the whole leash.
 - nas-down classes apply (`/tank` bind-mounts): msa2 booting while nas is
   down leaves this pod failed until `ls /tank` + pod restart; a nas outage
   mid-recording loses that recording's tail — accepted, as on every prior

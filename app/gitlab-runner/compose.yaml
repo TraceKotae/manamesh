@@ -80,6 +80,8 @@ services:
   ci-forward:
     image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
     container_name: gitlab-runner-ci-forward
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
     network_mode: "service:sidecar"
     depends_on:
       - sidecar

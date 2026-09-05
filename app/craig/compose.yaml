@@ -40,6 +40,8 @@ services:
   nginx:
     image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
     container_name: craig-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
     network_mode: "service:sidecar"
     depends_on:
       app:
@@ -54,7 +56,11 @@ services:
     image: ${CRAIG_IMAGE:?store-built image (app/craig/image.nix -> services.nix images)}
     container_name: craig
     network_mode: "service:sidecar"
-    stop_grace_period: 30s               # SIGTERM -> pm2 -> bot finalizes an in-flight recording
+    # NO stop_grace_period: the estate's stop leash (60 s, modules/service-pod.nix) already
+    # covers what the 30 s here used to buy — SIGTERM -> pm2 -> the bot finalizes an
+    # in-flight recording, measured at 1.9 s on every one of nine stop passes. A number
+    # BELOW the floor is refused at eval, because `compose down --timeout` overrides it
+    # upward anyway and the file would then promise a grace nothing honours.
     depends_on:
       db:
         condition: service_healthy       # prisma migrate at boot wants a live DB (entrypoint retries anyway)

@@ -149,6 +149,15 @@ retention can't cross-evict because they're on different hosts):
   under the NAS data source while their metadata lives in the DB).
 - **Redis is backup-exempt** — pure in-memory transactional file-locking + cache, fully
   reconstructible; nothing to snapshot (deliberate exclusion per ADR-0011).
+- ⚠ **The `cron` container is killed, not stopped — a named, accepted risk (2026-09-05).**
+  Its PID 1 is `busybox crond`, which installs no signal handlers, and a PID 1 never
+  receives a signal it has no handler for. So it cannot be stopped gracefully by any
+  mechanism and is declared `stop_signal: SIGKILL` in `compose.yaml` rather than made to
+  wait out a leash it can never satisfy. crond fires `php -f cron.php` every 300 s and a
+  pass measured **508 ms**, so roughly **0.2 %** of stops — including the 03:05 backup —
+  land inside one; Nextcloud re-runs an interrupted background job, so the cost is a
+  repeated job, never a torn write. The `app` and `db` containers, which hold everything
+  the snapshot is *for*, do stop cleanly (php-fpm 0.06 s, postgres 0.08 s, measured).
 - The nas-resident Kopia client and the stop/snapshot/start window itself are **Phase 9**; this pod
   only guarantees the service ships **backup-isolated**.
 

@@ -28,6 +28,23 @@
 # MAINLINE branch (odd minor) — which is what the `alpine` tag tracks; that is the
 # stream's shape, not a drift to correct here.
 #
+# ⭐ EVERY SEAT DECLARES `stop_signal: SIGTERM` — THE REASON LIVES HERE (2026-09-05,
+# [[msa2-shutdown-no-dataloss]]). The vendor image ships `STOPSIGNAL SIGQUIT`, and for
+# nginx SIGQUIT is *graceful shutdown*: the master waits for every ACTIVE request to
+# finish. SIGTERM is *fast shutdown*: close and exit. Measured on the live matrix-nginx
+# under real client load, same container, minutes apart — SIGQUIT **19.3 s**, SIGTERM
+# **0.225 s**, both exit 0. Matrix's `/sync` is a 30 s long poll, so the drain is bounded
+# by what CLIENTS do, not by us: matrix-nginx overran the old 10 s ceiling on 4 of 9 stop
+# passes and would hold the estate's 60 s leash for as long as a client cared to hold a
+# poll open. On a DELIBERATE stop, draining buys nothing — the connections being drained
+# are long polls the client reconnects immediately — so every seat asks for the fast one.
+# This is NOT set in the image because a `pullImage` recipe cannot carry a config field:
+# overriding it would mean wrapping the vendor image and RESTATING its whole non-env
+# config for 14 seats (the trap app/nextcloud/image.nix's header warns about), to change
+# one byte. A one-line declaration at each seat, pointing here, is the cheaper truth.
+# ⚠ Unrelated to reloads: `nginx -s reload` (the cert-reload path units in
+# hosts/msa2/services.nix) sends SIGHUP by its own hand and is untouched by this.
+#
 # TO BUMP BY HAND (the press does this on every run now — a hand bump is for a day
 # nothing presses): re-resolve the tag, then run the prefetch WITH the final name and tag (they
 # are not cosmetic — they land in the tarball's manifest RepoTags and change the hash):

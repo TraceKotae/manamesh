@@ -179,6 +179,8 @@ services:
   nginx:
     image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
     container_name: nextcloud-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
     network_mode: "service:sidecar"
     depends_on:
       app:
@@ -204,6 +206,20 @@ services:
       redis:
         condition: service_healthy
     entrypoint: /cron.sh
+    # ⚠ AN OFFENDER, DECLARED (2026-09-05, [[msa2-shutdown-no-dataloss]]). /cron.sh execs
+    # `busybox crond`, which installs NO signal handlers at all (measured on the running
+    # container: `SigCgt: 0000000000000000`), and a PID 1 never receives a signal it has no
+    # handler for — the kernel discards it. So this container CANNOT be stopped by any
+    # signal but SIGKILL, and the estate's 60 s stop leash would be 60 s of waiting for an
+    # exit that can never come, on every nextcloud stop including the 03:05 backup. Saying
+    # SIGKILL is the honest version of what already happened, without the wait.
+    # THE ACCEPTED RISK, with its number: crond fires `php -f cron.php` every 300 s and a
+    # pass measured 508 ms, so ~0.2% of stops land inside one. Nextcloud re-runs an
+    # interrupted background job (the reservation in oc_jobs clears), so the cost is a
+    # repeated job, never a torn write. Fixing it properly means replacing crond with a
+    # signal-aware loop in app/nextcloud/image.nix — deliberately NOT done: a departure
+    # from the upstream entrypoint to buy 1 stop in 500 is the wrong trade (Daniel, 2026-09-05).
+    stop_signal: SIGKILL
     environment:
       # Background jobs send mail too (activity digests, calendar reminders, share
       # invites) and smtp.config.php reads env PER PROCESS — without this mirror of the

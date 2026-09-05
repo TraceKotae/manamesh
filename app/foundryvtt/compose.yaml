@@ -89,6 +89,8 @@ services:
   nginx:
     image: ${NGINX_IMAGE:?store-loaded image (modules/nginx-alpine-image.nix -> services.nix images)}
     container_name: foundryvtt-${INSTANCE}-nginx
+    # nginx fast shutdown, not SIGQUIT's drain — reason in modules/nginx-alpine-image.nix
+    stop_signal: SIGTERM
     network_mode: "service:sidecar"
     depends_on:
       foundry:

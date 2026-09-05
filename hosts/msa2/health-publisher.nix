@@ -131,6 +131,21 @@ in
       gen=$(stat -c %Y /run/current-system 2>/dev/null) || gen=0
       journalctl -q -b --grep "ordering cycle" --since "@''${gen}" 2>/dev/null | grep -q . \
         && err="''${err}boot-ordering-cycle,"
+      # ⭐ A container docker had to FORCE — the failure signal for the stop leash
+      # (2026-09-05, [[msa2-shutdown-no-dataloss]]). Before the leash, 4–7 containers were
+      # SIGKILLed on every stop pass and on three nightly backups, for eight consecutive
+      # boots, and NOTHING reddened: the pod unit still exits 0, the backup still stamps
+      # success, and the only witness is one dockerd line. This is the read-side that makes
+      # a regression loud — a new service whose PID 1 ignores signals, or a vendor image
+      # that changes its shutdown path under us, now reds instead of quietly burning the
+      # leash. Same generation scoping as the cycle check above and for the same reason: a
+      # fix that has switched in clears it, and the daily backup window re-fires it if not.
+      # ⚠ WHAT IT DOES NOT SEE: a force-kill during the box's OWN shutdown is the last thing
+      # before this boot ends, so it lands in the previous boot's journal and no tick reads
+      # it. The backup windows (03:05/03:20/03:50) and the press's 5.2 are inside a boot and
+      # are the paths that actually recur — which is why this scope is the useful one.
+      journalctl -q -b --grep "using the force" --since "@''${gen}" 2>/dev/null | grep -q . \
+        && err="''${err}container-force-killed,"
       if [ -z "$err" ]; then ok=true; else ok=false; fi
       # Best-effort: a FAILED push (curl error / Pi unreachable) is itself caught by Gatus's
       # heartbeat (the dead-man's-switch), so swallow curl errors here.
