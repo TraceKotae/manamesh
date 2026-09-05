@@ -597,7 +597,12 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   Corollaries, all measured the same session:
   **a `systemd-run` transient unit gets NO PATH** on NixOS — the first probe died with
   `sleep: command not found` — so a detached command uses absolute paths or comes from a
-  declared unit that has `path`;
+  declared unit that has `path`; ⚠ and that absolute path is the **profile symlink**
+  (`/run/current-system/sw/bin/dd`), never `readlink -f` of it — that resolves to the
+  multi-call `coreutils` binary and destroys the `argv[0]` which is the only thing selecting
+  the applet (measured 2026-09-05 on a device-fence probe: the bare-name and the readlink
+  form each failed on BOTH arms of the test, identically, which reads exactly like the
+  "denied" the probe was hunting — only a positive control caught it);
   **name the thing the forced command starts, not a store path**, so `authorized_keys` and
   `sudoers` stay byte-stable across rebuilds and a break-glass entry can be eyeballed
   against yesterday's — with a gate check that the two still agree *exactly*, because a
