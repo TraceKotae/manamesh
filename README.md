@@ -76,7 +76,7 @@ their mesh identity and, for watchpi, the Gatus config):
 
 | Host | Role |
 |------|------|
-| **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab |
+| **msa2** | compute — runs every service pod, terminates TLS, orchestrates backups, mirrors the repo to GitLab; carries the estate's GPU, a Radeon AI PRO R9700 over OCuLink ([ADR-0082](docs/adr/0082-msa2-discrete-gpu-oculink.md)) |
 | **nas** | ZFS mirror + NFS server; serves `/tank` over the mesh |
 | **kopia** | ZFS mirror holding the ECC-protected Kopia backup repo; wakes on a schedule |
 | **wallpi** (own repo: `architecture/wallpi`) | Pi 5 kiosk driving the wall display (ADR-0062); Pi-lane consumer |

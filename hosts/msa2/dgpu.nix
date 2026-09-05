@@ -1,0 +1,50 @@
+{ pkgs, ... }:
+# msa2's DISCRETE GPU — an AMD Radeon AI PRO R9700 (32 GB, RDNA4 / gfx1201) in a Minisforum
+# DEG1 dock, attached over OCuLink through the EOP4A adapter in the box's PCIe slot. ADR-0082.
+#
+# What the host provides is small, and most of it was already here: the in-tree amdgpu driver
+# and the firmware set (`hardware.enableRedistributableFirmware`, igpu.nix) initialised the card
+# on its first boot with no configuration change at all — 32 GB of VRAM, MES firmware 0x91,
+# /dev/kfd, a render node with AV1 encode, ROCm agents visible (measured 2026-09-05, twice:
+# first boot and a cold start from the rack). Every ROCm/HIP/PyTorch userspace lives INSIDE the
+# consumer that needs it (ADR-0080's lane rule, the same way the iGPU's VAAPI userspace is inside
+# jellyfin's container); the host carries only what a kernel needs.
+#
+# The one thing the host adds here is OverDrive: RDNA4 exposes no manual fan duty through hwmon
+# (no pwm1_enable on this generation — measured), fan control lives behind amdgpu's OverDrive
+# interface (`gpu_od/fan_ctrl/`: curve, minimum duty, acoustic targets, zero-RPM), and that
+# interface exists only when bit 14 of `amdgpu.ppfeaturemask` is set. The card idles at 30 %
+# duty / ~1950 rpm on a blower (measured), audible in the rack — [[msa2-gpu-fan-control]] is the
+# session that reads the knobs and lands a curve; this file only opens the door.
+#
+# The mask: the kernel's own default on 6.18 is 0xfff7bfff (read from /sys/module/amdgpu on the
+# running box), and this sets ONLY bit 14 on top of it. The NixOS option's default
+# (0xfffd7fff) is an older kernel's default with the bit added; taking it here would ALSO flip
+# GFXOFF and stutter mode relative to what the box runs today — one variable at a time.
+# A kernel-parameter change takes effect at the next boot (the deploy loop live-switches it;
+# `current` ≠ `booted` until then).
+#
+# What is deliberately NOT set, because it was measured rather than assumed (the vault's
+# research proposed both as candidates):
+#   - `amdgpu.runpm=0` — the card sleeps in D3cold via BOCO within seconds of idle and wakes on
+#     demand; every wake worked (vainfo, rocminfo, torch). Awake-idle is 10 W package.
+#   - `pcie_aspm=off` — the OCuLink link (Gen4 x4 at root port 00:01.1) logged correctable AER
+#     errors ONLY in the fraction of a second around each D3cold→D0 retrain (15 by the end of
+#     the first boot's session, 0 at the second boot's init, 0 during a 24 GiB upload + matmuls).
+#     Correctable-at-retrain is noise the link fixes itself; errors under load or a failed wake
+#     would be the trigger to revisit both knobs.
+#
+# DEVICE ORDER FLIPPED with the card in: the R9700 is renderD128 and the iGPU is renderD129 on
+# both boots so far, and cardN numbering differed BETWEEN the two boots — bind a GPU by
+# /dev/dri/by-path/pci-<BDF>-render, never by number ([[jellyfin-gpu-device-pin]]: jellyfin's
+# grant names renderD128 and therefore runs on the R9700 today, by accident of enumeration).
+{
+  hardware.amdgpu.overdrive = {
+    enable = true;
+    ppfeaturemask = "0xfff7ffff"; # 6.18's default 0xfff7bfff | 0x4000 (PP_OVERDRIVE_MASK)
+  };
+
+  # `rocm-smi` — the card's temps, fan, power and clocks from the host, the way igpu.nix carries
+  # `vainfo`: bring-up validation and future diagnosis. Never a ROCm runtime for workloads.
+  environment.systemPackages = [ pkgs.rocmPackages.rocm-smi ];
+}

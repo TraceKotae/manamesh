@@ -4,7 +4,8 @@
 #
 # The hardware: AMD "Granite Ridge" iGPU (Radeon 610M, RDNA2 2-CU, PCI 1002:13c0) built into the
 # Ryzen 9 9955HX. Its VCN 3.1.2 media engine does HEVC + H.264 decode AND encode, plus VP9 + AV1
-# decode — but NO AV1 encode (that needs RDNA3+/a discrete card).
+# decode — but NO AV1 encode (that needs RDNA3+/a discrete card — since 2026-09-05 the box has one,
+# dgpu.nix / ADR-0082; which GPU transcodes is [[jellyfin-gpu-device-pin]]).
 #
 # Why two options is all it takes: amdgpu already auto-loads and matches the device, but a headless
 # msa2 ships NO firmware, so the driver can't initialise the GPU and there is no /dev/dri.

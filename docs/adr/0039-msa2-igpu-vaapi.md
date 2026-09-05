@@ -1,6 +1,7 @@
 # 39. msa2 integrated GPU (Radeon 610M) as a shared VAAPI host capability
 
-- Status: Accepted
+- Status: Accepted (amended by 0082 — the deferred discrete GPU arrived 2026-09-05; the iGPU's
+  retirement and the transcoder choice are that ADR's open decisions)
 - Date: 2026-06-26
 - Deciders: Daniel
 - Amended 2026-08-31 ([[service-shape-migrate-jellyfin]], ADR-0080): the per-consumer
