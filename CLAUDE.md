@@ -287,6 +287,18 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   usually fails more quietly than the thing it replaced (a red unit becomes an unread API
   field; a stuck-detector reset by the very thing it watches). Say plainly when the
   signal is missing, and prove the new one by firing it once on purpose.
+- **A gate placed late is not merely late — on some shapes of the run it is NEVER, and the
+  question that finds this is "which paths reach this line at all?"** The press announced an
+  armed drill, and refused an unknown one, at `5-config` — inside the ladder. The ladder is not
+  on every path: a SIBLING-ONLY press (manamesh's lock current, a sibling's not) returns at
+  `4-siblings` and never calls `orchestrate()`. Measured 2026-09-05: the run that proved the
+  vendor-hold drill was exactly that shape — green in 81 seconds, no reboot — so under the old
+  placement the drill would have held wallpi with **no announcement anywhere**, and its `/run`
+  drop-in would have sat armed for whoever pressed next (no 5.8 reboot to clear it). A refusal
+  or an announcement belongs at the first point EVERY shape of the run passes through — here
+  point 0, where the red table already says *"nothing touched"* and `REQUIRED_TOOLS` already
+  refuses by name. Same family as "refuse by name at the cheapest point", one step sharper:
+  cheapest is about cost, reachable is about existence, and only the second one can be zero.
 - **A self-test that runs only when the unit starts is invisible to the gate.**
   `update-press.py` proved its teeth at every run (`_self_test()` always-on) and the
   forge gate had never executed it once — the package was a bare `install` (measured

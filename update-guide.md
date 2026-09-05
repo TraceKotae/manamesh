@@ -1004,13 +1004,17 @@ box `/etc/systemd/system` is a store symlink, so there is no persistent form.
 | drill | arm on | exit at | what the run does |
 |---|---|---|---|
 | `wave-reject` | `manamesh-update` | `5.6-nas` | nas gets a deliberately-unknown reboot request, the lane's real allowlist rejects it — **the ladder stops red**, nothing reboots |
-| `vendor-hold` | `manamesh-update` | `2-resolve` | the release guard holds **wallpi**, opens no MR for it — the other siblings resolve normally and **the ladder runs green** |
+| `vendor-hold` | `manamesh-update` | `2-resolve` | the release guard holds **wallpi**, opens no MR for it — the other siblings resolve normally and **the ladder runs green** *(fired 2026-09-05 08:22Z)* |
 | `pi-merge-reject` | `manamesh-update-pi-round` | `7-pi-merge` | round 2 refuses wallpi's merge by name — **the round ends red**, its MR stays open for the next press |
 
 **The gate is at point 0** (`announce_drill`, moved there 2026-09-05): an unknown name refuses
 the press at `0-preflight` where nothing has been touched, and an armed known one is announced
 in the state file and on ntfy *before* the resolve — which matters because `vendor-hold`'s seam
-acts at point 2, three points before the old `5-config` gate would have said a word. The round
+acts at point 2, three points before the old `5-config` gate would have said a word — and on a
+**sibling-only press it would have said none at all**: with manamesh's own lock current the run
+returns at `4-siblings` and never calls `orchestrate()`, which is precisely the shape the
+2026-09-05 drill press took (green in 81 s, no reboot). A late gate is not merely late; on some
+paths it is never. The round
 keeps its own copy of the gate (`7-config`); it is a separate unit with a separate drop-in.
 Each drill's announcement is its own line, so a hold is never announced as a red.
 **When to arm which**: the two press drills go on before the button; the round's goes on
@@ -1026,8 +1030,18 @@ would produce, prefixed `DRILL (PRESS_DRILL=vendor-hold)` and carrying `-drill` 
 names. A lock the seam cannot doctor is `unavailable` and **reds** at `2-resolve` — a drill that
 silently no-ops reads as a pass and would retire the proof it was armed for.
 
-**Teardown is part of the drill.** A `/run` drop-in on `manamesh-update` dies with msa2's 5.8
-reboot, so a full press cleans up after itself — but a **sibling-only press does not reboot
-msa2**, so remove it by hand there (`rm` the override, `daemon-reload`, confirm `PRESS_DRILL`
-is gone from `systemctl show -p Environment`). A drill that reddened its unit also needs
-`systemctl reset-failed`, or `hosts_*`'s failed-unit row stays red past the heal.
+**Teardown is part of the drill, and it is not optional.** A `/run` drop-in on
+`manamesh-update` dies with msa2's 5.8 reboot, so a full press cleans up after itself — but a
+**sibling-only press does not reboot msa2**, and the drop-in survives it armed for whoever
+presses next. Measured 2026-09-05: the vendor-hold drill's own press was sibling-only, and the
+override was still in place when it went green. Remove it by hand there — `rm` the override,
+`daemon-reload`, and confirm `PRESS_DRILL` is gone from `systemctl show -p Environment` (read
+the UNIT, never the file). A drill that reddened its unit also needs `systemctl reset-failed`,
+or `hosts_*`'s failed-unit row stays red past the heal.
+
+**Where a held sibling is READABLE** — not on the wall.
+`hoststats.update_press_state()` relays `point/points/verdict/detail/mr/pi_round` and
+deliberately drops `siblings` (it carries token FILE paths), and `points` is keyed by point, so
+later `2-resolve` writes overwrite the per-sibling lines. What survives is the `siblings:`
+clause inside the `4-siblings` (or `6-done`) state line and the matching ntfy message — plus
+`/var/lib/manamesh-update/state.json`'s own `siblings` object on the box.
