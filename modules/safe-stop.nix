@@ -194,7 +194,23 @@ let
         ;;
     esac
     echo "manamesh-safe-stop: starting manamesh-safe-$verb.service — this box is going down."
-    exec ${pkgs.systemd}/bin/systemctl start --wait "manamesh-safe-$verb.service"
+    ${pkgs.systemd}/bin/systemctl start --wait "manamesh-safe-$verb.service"
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+      # ⚠ ON THE HAPPY PATH THIS IS NON-ZERO, and systemd prints `Job for
+      # manamesh-safe-<verb>.service canceled.` — measured on the live msa2 reboot,
+      # 2026-09-06. The verb our own `ExecStopPost` enqueues is `replace-irreversibly`,
+      # which cancels the start job this client is waiting on; the unit had already run
+      # to completion and logged `clean`. Left unexplained it is an alarming line and a
+      # red exit printed on EVERY successful shutdown, which is precisely how a reader
+      # gets trained to ignore reds (CLAUDE.md's FAILED-lie lesson). The rc is not faked:
+      # the verdict lives in the journal, and a programmatic caller should start the unit
+      # with `--no-block` and read the receipt, exactly as the reaper's forced command does.
+      echo "manamesh-safe-stop: the wait ended rc=$rc — if that was 'Job ... canceled', it is" >&2
+      echo "  EXPECTED: the $verb this unit enqueued cancelled the job the client was on." >&2
+      echo "  The verdict is the receipt: journalctl -b -u manamesh-safe-$verb" >&2
+    fi
+    exit "$rc"
   '';
 in
 {

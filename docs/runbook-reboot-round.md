@@ -82,14 +82,28 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    - **A dropped ssh session cannot break it.** The command is
      `systemctl start --wait manamesh-safe-<verb>.service`; the unit runs in the system
      manager, so killing the client kills the wait, never the shutdown.
+   - ⚠ **It exits NON-ZERO on the happy path**, printing `Job for
+     manamesh-safe-<verb>.service canceled.` — the verb the unit enqueues
+     (`replace-irreversibly`) cancels the start job the client is waiting on, and by then
+     the unit has already run and logged `clean`. Measured on the live reboot 2026-09-06.
+     Read the receipt, never the exit code: `journalctl -b -1 -u manamesh-safe-<verb>`
+     after the box is back. **A programmatic caller** — the press at 5.8 — starts the unit
+     with `--no-block` and reads the receipt, exactly as the reaper's forced command does.
    - **It always reaches its verb**, even when the stop leaves survivors: the verb is the
      unit's `ExecStopPost`, which fires on a non-zero exit and on a `TimeoutStartSec`
      SIGKILL alike (measured 2026-09-05; forced again in `tests/safe-stop.nix`). It names
      survivors, it never refuses. There is deliberately **no dry run** — an off switch on
      this would be an off switch on the reaper's kill; the drillable half is step 1, which
      takes nothing down.
-   - Prepared, an msa2 reboot measures **76–92 s dark**, and **36 s** on the fastest run
-     yet (2026-08-23). Skipping the stop+sync cost a measured **~8.5-min** dark window on
+   - **Measured end to end on 2026-09-06**, the first live run of the command: the stop
+     pass 41.2 s (23/23, verdict green, 0 forced — and 41.0 s of it was gitlab alone), then
+     `manamesh-safe-stop reboot` **prepared in 2.8 s** (`sync: 0.01s`) and msa2 was dark for
+     **48.1 s** by tcp/22 probe, back to `systemctl is-system-running = running` with 0
+     failed units, and the whole estate green on Gatus **5m24s** after the command — gitlab's
+     start is most of that tail. From a fully running estate the command's own span is
+     therefore ~90 s, which is the 76–92 s prepared figure, reached in one command instead
+     of five steps. Earlier prepared runs measured **76–92 s dark**, and **36 s** on the
+     fastest (2026-08-23). Skipping the stop+sync cost a measured **~8.5-min** dark window on
      2026-08-23: the 30 s shutdown sync TIMED OUT, then ~4.5 min of unjournaled
      per-unmount flushing. ⚠ Budget watchers at ~12 min, and **budget "never comes back"
      as its own outcome, not as a long timeout**: a PCI device wedged in a stuck driver
@@ -126,6 +140,15 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   a round — check `deploy_forge-gate-manamesh`, which stays green, before believing deploys
   are paused. Widening that retry budget so the round stops producing a false host fault is
   [[forgepi-self-update-round-retry]] — it ships in forgepi's own repo, not this one.
+- ⚠ **`hosts_nixci` reds the same way, and it has NO retry at all** (found 2026-09-06 on the
+  first live `manamesh-safe-stop poweroff`). `nixci-self-update.service` polls
+  **`gitlab.manamesh.org` — msa2's GitLab** — every 15 minutes, and its 22:29:30Z tick landed
+  14 s into the outage: `Failed to connect to gitlab.manamesh.org:443 after 24 ms`,
+  `status=128`, failed in 73 ms. Where forgepi's unit at least retries 5 × 30 s, nixci's gives
+  up on the first attempt, so it reds on a *shorter* msa2 gap than forgepi does. It cleared on
+  its own at the next tick (22:44:08Z, 14 min) with no intervention — **do not nudge it**.
+  Widening it is the same fix as [[forgepi-self-update-round-retry]] and ships in **nixci's own
+  repo**, not this one.
 - ⚠ **`systemctl list-units "manamesh-pod-*" --state=running` reports ZERO on a perfectly
   healthy msa2.** The pod units are oneshot + `RemainAfterExit`, so their healthy state is
   `active (exited)` and the `running` filter matches none of them. Verify pods with
