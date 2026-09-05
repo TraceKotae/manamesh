@@ -63,6 +63,17 @@ RUNNER_MINOR_LAG_MAX=2
 die()  { echo "TICKET RED: $*" >&2; exit 1; }
 note() { echo "ticket: $*"; }
 
+# ⚠ REFUSE BY NAME, AT THE CHEAPEST POINT. `show_or_empty` below swallows git's stderr on
+# purpose — a file that does not exist at a rev IS an empty blob here — but that tolerance
+# cannot tell "this rev has no such file" from "git is not installed", and on 2026-09-05 it
+# reported the second as `no parsable pin in the compose file or the image.nix recipe`,
+# blaming the pin for a binary that was never there (the gate image lost git on 2026-09-04
+# and this job had not run since). A guard that swallows errors so it can never block must
+# still say which failure it is having; this is that line.
+command -v git >/dev/null 2>&1 || die "git is not on PATH — this script reads the MR base's \
+pins with \`git show\`, and the gate image carries only busybox, bash and nix. Add \
+nixpkgs#git to the job's nix shell (ci/forge-gate.yml). NOTHING about the pins was read."
+
 # stdin: a compose.yaml; $1: the image name → "X.Y.Z", or "UNPARSABLE" (≠1 matching line
 # or an odd shape). Handles both pin shapes: `gitlab-ee:19.2.1-ee.0@sha256:…` and
 # `gitlab-runner:v19.2.1@sha256:…` — digest first, then the -ee suffix, then the `v`.

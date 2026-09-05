@@ -52,6 +52,14 @@
 # runner config), drifted 19 days unseen, and the day the press moved it eleven jobs died
 # at gitlab-runner's own shell probe with `shell not found`: the volume is a snapshot of
 # the first image that mounted it and hid the moved image's /nix — an image that keeps
+# ⚠ THE IMAGE CARRIES busybox, bash AND nix — NOTHING ELSE. Every other binary a job
+# shells out to comes from `nix shell --inputs-from . nixpkgs#<tool>`, and that is a claim
+# about EVERY job, including the ones that rarely run. Two did not obey it and nobody
+# noticed for a day: image-ident and gitlab-ticket both call `git`, are rules-gated on
+# `app/**/compose.yaml`, and nothing touched a compose file between the image landing on
+# 2026-09-04 and 2026-09-05 — so the first MR that did found them broken (127, and a
+# swallowed read that became a wrong verdict). When enumerating what an image must carry,
+# enumerate the DORMANT consumers too; the always-on jobs are the ones that already told you.
 # nothing under the mount is the fix, and the volume is now a cache the box creates
 # non-empty, roots per pipeline (flake-check below) and collects weekly (nixci's
 # forge-gate-nix-gc). kestra-validate keeps its own image: that one is the pod's image,
@@ -303,9 +311,14 @@ image-ident:
         echo "       Nothing was attempted; no verdict was computed or posted."
         exit 1
       fi
+    # ⚠ `git` COMES FROM nixpkgs, NOT THE IMAGE (2026-09-05). This line ran `git` bare
+    # until the gate image became `forge-gate:nix` on 2026-09-04, which carries static
+    # busybox, bash and nix and NOTHING else — so it died `git: command not found`,
+    # exit 127. It stayed invisible for a day because this job is rules-gated on
+    # `app/**/compose.yaml` and nothing touched one; the first MR that did woke it.
     - |
-      git diff "${CI_MERGE_REQUEST_DIFF_BASE_SHA}...HEAD" -- 'app/**/compose.yaml' 'app/**/Dockerfile' \
-        | nix shell --inputs-from . nixpkgs#python3 --command python3 ci/image-ident.py --mr "$CI_MERGE_REQUEST_IID"
+      nix shell --inputs-from . nixpkgs#git nixpkgs#python3 --command \
+        bash -c 'git diff "${CI_MERGE_REQUEST_DIFF_BASE_SHA}...HEAD" -- "app/**/compose.yaml" "app/**/Dockerfile" | python3 ci/image-ident.py --mr "$CI_MERGE_REQUEST_IID"'
 
 # The gitlab-ee/gitlab-runner ADMISSION TICKET ([[gitlab-pod-lane]] PR 2) — the port of
 # forgepi's proven ci/upgrade-ticket.sh to msa2's instance. All the reasoning lives in the
@@ -348,7 +361,12 @@ gitlab-ticket:
   variables:
     GIT_DEPTH: 0
   script:
-    - nix shell --inputs-from . nixpkgs#bash nixpkgs#curl --command bash ci/gitlab-upgrade-ticket.sh
+    # `git` for the same reason as image-ident above — the script reads the MR base's pins
+    # with `git show`, and the gate image carries no git. Here the missing binary did not
+    # even say so: the script's `git show … 2>/dev/null || true` turned it into an empty
+    # blob and the job reported "no parsable pin", a confident wrong verdict about the
+    # thing it had failed to read. The script now refuses by name; this line supplies it.
+    - nix shell --inputs-from . nixpkgs#bash nixpkgs#curl nixpkgs#git --command bash ci/gitlab-upgrade-ticket.sh
 
 # nextcloud's ADMISSION TICKET ([[nextcloud-major-picker]], session 26 of
 # [[estate-nix-native]]) — the same wiring as gitlab-ticket's, for the second path-ruled
