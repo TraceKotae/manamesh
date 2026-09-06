@@ -20,9 +20,12 @@ build lane; [[service-shape-migrate-craig]]).
 ## The exporter (the Craig → pipelines seam)
 
 `exporter/export-recordings.sh` polls Craig's Postgres for ended recordings
-(2-min settle), cooks each via the pod-local download API (per-track FLAC,
-zip, dynaudnorm — the bee1 contract) and unpacks it atomically onto the
-recordings share:
+(2-min settle; every unexpired one, oldest first — the sweep took the 25 oldest
+ended recordings of all time until 2026-09-06, when a burst of recordings filled
+that window with exported ones and seven newer recordings sat invisible for twenty
+minutes, no log line, nothing on the wall: [[craig-exporter-sweep-window]]), cooks
+each via the pod-local download API (per-track FLAC, zip, dynaudnorm — the bee1
+contract) and unpacks it atomically onto the recordings share:
 
     /tank/recordings/craig/<guild>/<channel>/<YYYY-MM-DD>_<id>/
         1-<speaker>.flac ...    one track per speaker

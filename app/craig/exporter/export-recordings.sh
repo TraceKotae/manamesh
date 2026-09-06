@@ -180,6 +180,13 @@ main() {
   log "exporter up — share=$SHARE_DIR rec=$REC_DIR poll=${POLL_INTERVAL}s settle=${SETTLE_MINUTES}m"
   local rows id key rec_date
   while [[ -z "$stopping" ]]; do
+    # The sweep is EVERY unexpired ended recording, oldest first — never a fixed number
+    # of the oldest. `LIMIT 25` (bee1's) worked until the 25 oldest ended recordings of
+    # all time were all exported: from then on a new recording never entered the window
+    # and the loop slept on, logging nothing (measured 2026-09-06 22:34Z–22:57Z: 32
+    # ended, the 25 oldest marked, seven of Daniel's recordings invisible —
+    # [[craig-exporter-sweep-window]]). `expiresAt` bounds it to what Craig still holds
+    # (7 days): an expired recording has no rec files to cook and needs no mark.
     rows=$(psql -t -A -F '|' -c "
       SELECT id, \"accessKey\",
              to_char(\"endedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD')
@@ -187,8 +194,8 @@ main() {
        WHERE \"endedAt\" IS NOT NULL
          AND \"errored\" = false
          AND \"endedAt\" < NOW() - INTERVAL '${SETTLE_MINUTES} minutes'
-       ORDER BY \"endedAt\" ASC
-       LIMIT 25;" 2>&1) || { log "psql sweep failed: $rows"; rows=""; }
+         AND \"expiresAt\" > NOW()
+       ORDER BY \"endedAt\" ASC;" 2>&1) || { log "psql sweep failed: $rows"; rows=""; }
     while IFS='|' read -r id key rec_date; do
       [[ -n "$id" ]] || continue
       [[ -n "$stopping" ]] && break
