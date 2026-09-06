@@ -17,7 +17,8 @@ measured on msa2 unless marked *inferred*.
 | Link | Gen4 x4 at the root port when awake; **drops to Gen1 x4 while the card sleeps** (BACO) |
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
 | Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
-| Who may open it | **Nobody, by design.** No container is granted this card; jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi`. The first workload grants it deliberately ([[msa2-gpu]] session 4) |
+| Who may open it | **Nobody, by design.** No container is granted this card; jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi`. The first workload grants it deliberately — [[whisper-gpu-lane]], [[msa2-gpu]] session 4, chosen 2026-09-06 |
+| HIP enumeration | With both nodes visible, HIP device **0** is the R9700 (gfx1201, 31.9 GiB) and device 1 the iGPU (gfx1036) — measured 2026-09-06 with the pin's `torchWithRocm`; a container granted only the R9700's node sees one device, which is the intended narrowing |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
 | Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
 
@@ -65,6 +66,21 @@ D3hot wake and from a BACO wake, with identical curves; zero PCIe errors under l
 times. Knobs that shape this if it is ever wanted: `power1_cap` (300 W, range 210–330) and
 the OverDrive `acoustic_target` / `fan_target_temperature`; they do nothing for idle.
 
+**Compute numerics (measured 2026-09-06, the whisper planning session).** fp16 inference is
+clean: the reference Whisper large-v3 decoder transcribed two real tracks at 7–11× realtime
+with beam 5, peak 6.4 GiB VRAM, text within 5 % of the CPU lane's output. **fp32 is not**: the
+same model in fp32 emitted NaN logits and language-token garbage on every run (greedy and beam,
+hipBLASLt on or off) on this stack (ROCm 7.2.3, PyTorch 2.11 HIP from the pin), while a single
+encoder+decoder step in fp32 was finite — the fault is in the multi-step decode, not localised
+further. Run fp16 (or bf16) on this card and treat any fp32 path as suspect until measured; the
+repro is a 60 s clip through `openai-whisper` with `fp16=False`.
+
+**Holding the card open.** BACO needs every handle closed: the card read `active` for the whole
+life of a PyTorch process that had touched it once and `suspended` seconds after it exited
+(measured 2026-09-06), and upstream reports a resident PyTorch daemon holding this exact card at
+80–100 W idle (ROCm/ROCm #6298). A consumer that keeps a HIP context alive between jobs keeps the
+card awake and the blower at its 30 % floor — rule 6.
+
 **PCIe errors.** Correctable AER events appear only in the fraction of a second around a
 D3hot wake's link retrain (15 in the first afternoon), never under load, and none at all
 under BACO, whose link stays trained. Count them per day; errors under load or a failed wake
@@ -101,6 +117,10 @@ are the only reasons to revisit `pcie_aspm=off` or `runpm=0`.
 5. **A stopped card ramps its fan to 100 %.** If amdgpu is ever unbound on purpose, the
    firmware's failsafe takes the blower to full speed within a minute; power the dock off right
    after, or do not unbind.
+6. **Open the card per job, never resident.** A workload's GPU process exits (or closes every
+   handle) when its job ends, so BACO can take the card back — a resident server that loaded
+   a model once undoes the fan posture for as long as it lives ("Holding the card open"
+   above). The first workload's shape is a per-job subprocess ([[whisper-gpu-lane]]).
 
 ## The tests of 2026-09-05 — the "power off the dock" route, measured and retired
 
@@ -145,8 +165,8 @@ keeps a stale value while the link is down.
   by PCI address, and this card is denied to it (Daniel's call: the iGPU is enough for its
   work, and the R9700 should stay asleep unless real work arrives). Rule 2 carries what the
   session measured.
-- The first compute workload is the [[msa2-gpu]] goal's third done-means item, planned in its
-  Briefing (no task until a workload is chosen); a lease/wake broker in front of the card is
-  optional now that idle costs nothing, wanted only if a workload needs the card guaranteed
-  awake.
+- The first compute workload is chosen (2026-09-06): whisper's GPU lane, [[whisper-gpu-lane]] —
+  the reference Whisper decoder fp16 as a per-job subprocess in the whisper pod, faster-whisper on
+  CPU kept as the fallback; [[msa2-gpu]] session 4. A lease/wake broker in front of the card stays
+  optional (idle costs nothing; nothing yet needs the card guaranteed awake).
 - Daily AER count once, for the record, under BACO.
