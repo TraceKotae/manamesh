@@ -35,7 +35,9 @@
 # ⚠ THE POD FORM CANNOT DO THIS. `devices: [ /dev/dri:/dev/dri ]` passes the whole directory, so
 # a pod consumer gets BOTH GPUs and cannot pick one — with two cards in the box that is a real
 # difference, not a formality. A pod that wants only the iGPU names the node it wants
-# (`/dev/dri/by-path/…-render:/dev/dri/renderD128`) or moves to lane 1; it matters first for
+# (compose LONG syntax: `- source: /dev/dri/by-path/…-render` + `target:` + `permissions:` —
+# the short `a:b` form cannot carry a source with colons in it, and a BDF is full of them;
+# measured 2026-09-06, ADR-0083 decision 1) or moves to lane 1; it matters first for
 # [[nextcloud-previews]].
 {
   hardware.enableRedistributableFirmware = true;

@@ -1469,14 +1469,78 @@
                   ctrName: c: driGrants "${hostName}/${ctrName} (inside)" c.config.systemd.services
                 ) sys.config.containers
               );
-            grants = lib.concatLists (lib.mapAttrsToList hostGrants self.nixosConfigurations);
+            # ── the LANE-2 dialect, which no rendered DeviceAllow can show (ADR-0083 §1) ──
+            #
+            # A pod passes its compose file verbatim, so its GPU grant is a `devices:` entry
+            # and this check used to be blind to it — the estate's only GPU-naming rule would
+            # have missed the estate's FIRST GPU pod. It reads the compose TEXT, the way
+            # modules/service-pod.nix reads it for stop_grace_period: path concatenation, never
+            # interpolation (which would copy the whole pod folder into the store and fail pure
+            # eval).
+            #
+            # TWO dialects in that file, because docker forced them apart — measured on msa2
+            # 2026-09-06 against the iGPU's node:
+            #   * SHORT (`- /dev/kfd`, `- /dev/a:/dev/b`) splits on ":", so a by-path source is
+            #     unusable: `docker run --device <by-path>` answers "bad mode specified:
+            #     00.0-render" (it reads the BDF's own colons as the mapping's fields) and
+            #     compose answers "confusing device mapping, please use long syntax".
+            #   * LONG (`- source: … / target: … / permissions: …`) carries the colons intact.
+            #     Proven: a container given `source: /dev/dri/by-path/pci-0000:01:00.0-render`
+            #     with `target: /dev/dri/renderD129` saw exactly 226,129 inside.
+            # So a /dev/dri grant that is NOT long syntax cannot be naming its GPU by address,
+            # whatever it says — that is the second offender class below, and it is a measured
+            # impossibility rather than a house preference.
+            composeDeviceLines =
+              hostName: sys:
+              lib.concatLists (
+                lib.mapAttrsToList (
+                  podName: pod:
+                  if !pod.enable then
+                    [ ]
+                  else
+                    let
+                      # `pod.dir + "/compose.yaml"` — concatenation, NEVER interpolation.
+                      lines = lib.splitString "\n" (builtins.readFile (pod.dir + "/compose.yaml"));
+                      # long syntax: the whole token, colons and all.
+                      longOf =
+                        l:
+                        let
+                          m = builtins.match "[[:space:]]*-?[[:space:]]*source:[[:space:]]+(/dev/[^[:space:]#]+).*" l;
+                        in
+                        if m == null then null else { node = builtins.head m; long = true; };
+                      # short syntax: the source is everything before the FIRST colon, because
+                      # that is exactly how docker reads it.
+                      shortOf =
+                        l:
+                        let
+                          m = builtins.match "[[:space:]]*-[[:space:]]+(/dev/[^:[:space:]#]+).*" l;
+                        in
+                        if m == null then null else { node = builtins.head m; long = false; };
+                      hit = l: if longOf l != null then longOf l else shortOf l;
+                    in
+                    map (h: {
+                      where = "${hostName}/${podName} (compose)";
+                      inherit (h) node long;
+                    }) (lib.filter (h: h != null && lib.hasPrefix "/dev/dri/" h.node) (map hit lines))
+                ) sys.config.manamesh.pods
+              );
+            composeGrants = lib.concatLists (
+              lib.mapAttrsToList composeDeviceLines self.nixosConfigurations
+            );
+            unitGrants = lib.concatLists (lib.mapAttrsToList hostGrants self.nixosConfigurations);
+            grants = map (g: g // { long = true; }) unitGrants ++ composeGrants;
             byNumber = g: builtins.match "/dev/dri/(card|renderD)[0-9]+" g.node != null;
             offenders = map (g: "${g.where} grants ${g.node}") (lib.filter byNumber grants);
+            # The node printed here is what DOCKER would read as the source — truncated at
+            # the first colon — which is the whole reason the form is broken.
+            shortDri = map (g: "${g.where}: docker would read the source as ${g.node}")
+              (lib.filter (g: !g.long && !(byNumber g)) grants);
             inventory = map (g: "${g.where} -> ${g.node}") grants;
           in
           pkgs.runCommand "gpu-device-by-path"
             {
               env.OFFENDERS = lib.concatStringsSep "\n  - " offenders;
+              env.SHORTDRI = lib.concatStringsSep "\n  - " shortDri;
               env.INVENTORY = lib.concatStringsSep "\n  " inventory;
               env.SCANNED = toString (builtins.length grants);
             }
@@ -1498,6 +1562,23 @@
                 echo "systemd stat()s a DeviceAllow path, so it follows that symlink; measured, with" >&2
                 echo "its negative control, in app/jellyfin/container.nix's STAR 2. Rules and the" >&2
                 echo "per-boot lookup: hosts/msa2/dgpu.md." >&2
+                exit 1
+              fi
+              if [ -n "$SHORTDRI" ]; then
+                echo "a pod grants a GPU in compose SHORT syntax (ADR-0083 decision 1):" >&2
+                echo "  - $SHORTDRI" >&2
+                echo >&2
+                echo "Short syntax splits the entry on ':', and a by-path source is FULL of colons" >&2
+                echo "(pci-0000:06:00.0-render) — so docker reads the BDF's own colons as the" >&2
+                echo "mapping's fields. Measured on msa2 2026-09-06: \`docker run --device <by-path>\`" >&2
+                echo "answers 'bad mode specified: 00.0-render', and compose answers 'confusing" >&2
+                echo "device mapping, please use long syntax'. A /dev/dri grant here therefore" >&2
+                echo "cannot be naming its GPU by address. Use the long form:" >&2
+                echo "  devices:" >&2
+                echo "    - source: /dev/dri/by-path/pci-0000:06:00.0-render" >&2
+                echo "      target: /dev/dri/renderD128" >&2
+                echo "      permissions: rwm" >&2
+                echo "(/dev/kfd needs no mapping and stays short.) ADR-0083, hosts/msa2/dgpu.md." >&2
                 exit 1
               fi
               echo "ok: all $SCANNED /dev/dri grant(s) name their GPU by PCI address, not by enumeration number"

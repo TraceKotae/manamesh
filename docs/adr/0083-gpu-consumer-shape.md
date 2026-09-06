@@ -46,19 +46,39 @@ lane the consumer lives in; the device cgroup is the fence.
 |---|---|
 | 0 · host unit | `DevicePolicy=closed` + `DeviceAllow=` both nodes |
 | 1 · nspawn container | `allowedDevices` both nodes + the binds + the userspace inside (jellyfin's three halves) |
-| 2 · docker pod | compose `devices:` with the by-path→target remap + `/dev/kfd` |
+| 2 · docker pod | compose `devices:` **long syntax** (`source:` / `target:` / `permissions:`) + `/dev/kfd` |
 
 Lane 0 is named deliberately: a plain host unit is a legitimate GPU consumer for anything
 that needs no mesh identity, and the first one — a measurement rig — is likely to be exactly
 that.
 
-Three refusals, each with a reason:
+**The lane-2 spelling is long syntax, and that is forced, not chosen** (measured 2026-09-06,
+correcting this ADR's first version, which carried the short `a:b` form the repo's briefings had
+used since the day before — untested). Short syntax splits the entry on `:`, and a by-path source
+is full of colons, so docker reads the BDF's own colons as the mapping's fields: `docker run
+--device /dev/dri/by-path/pci-0000:01:00.0-render` answers **"bad mode specified: 00.0-render"**,
+the remapped form answers **"bad format for path"**, and compose answers **"confusing device
+mapping, please use long syntax"**. The long form carries the colons intact — proven on the iGPU:
+a container given `source: /dev/dri/by-path/pci-0000:01:00.0-render` with `target:
+/dev/dri/renderD129` saw exactly `226, 129` inside.
+
+```yaml
+devices:
+  - source: /dev/dri/by-path/pci-0000:06:00.0-render   # the card, by address
+    target: /dev/dri/renderD128
+    permissions: rwm
+  - /dev/kfd                                            # no mapping needed, stays short
+```
+
+Four refusals, each with a reason:
 
 - **Never `/dev/dri` whole.** It passes the directory, so the consumer gets *both* GPUs and
   cannot pick one. With two cards in the box that is a real difference (`hosts/msa2/igpu.nix`).
 - **Never `privileged`.** It dissolves the only fence this decision has.
 - **Never `renderD<n>` or `card<n>`.** ADR-0082 decision 4; `flake.nix`'s `gpu-device-by-path`
   refuses it in any unit, and this ADR extends that check to compose (see Consequences).
+- **Never compose short syntax for a `/dev/dri` node.** It cannot name a GPU by address, so
+  whatever it says, it is naming a number. The same check refuses it.
 
 **Why the cgroup and not permissions:** measured on msa2 2026-09-06 — `/dev/kfd` is
 `crw-rw-rw- root:render` and *both* render nodes are `0666`. Group membership grants nothing
