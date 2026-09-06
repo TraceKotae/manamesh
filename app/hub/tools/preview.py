@@ -22,8 +22,9 @@ time, which is what happened after #745 and again after #769.
 Fixtures are whatever `/api/*` JSON you captured from the live pod. They are read ONCE
 at start-up, so editing one mid-session changes nothing until you restart the server:
 
-    for r in host omada estate agenda; do
+    for r in host omada estate agenda board; do
       curl -fsS https://hub.manamesh.org/api/$r -o fixtures/$r.json; done
+    curl -fsS https://hub.manamesh.org/api/board/closed -o fixtures/board-closed.json
 
 Scenarios mutate those fixtures in memory so states that are rare on a healthy estate
 can be looked at on demand — a red CI run, a quarantined sha, a
@@ -45,7 +46,11 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.join(HERE, "..", "site")
 NGINX_CONF = os.path.join(HERE, "..", "container.nix")
-ROUTES = ("host", "omada", "estate", "agenda")
+ROUTES = ("host", "omada", "estate", "agenda", "board")
+# /api/board/closed is a SECOND route on the board feed (the chronicle the reader
+# follows a [[wiki-link]] into). Its fixture lives beside the others as
+# board-closed.json and is served under the path the container serves it under.
+SUBROUTES = {"board/closed": "board-closed"}
 
 
 def production_csp(path: str = NGINX_CONF) -> str:
@@ -83,7 +88,7 @@ def freshen(fx):
     state. Scenarios that want to look at staleness should blank the field explicitly.
     """
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    for route in ("host", "omada", "agenda"):
+    for route in ("host", "omada", "agenda", "board"):
         if isinstance(fx.get(route), dict) and fx[route].get("collected_at"):
             fx[route]["collected_at"] = stamp
     # hoststats/v4: the heavy lane carries its own clock, and the page greys the
@@ -467,6 +472,42 @@ def scenario_bots(fx):
         {"key": "job:gg77hh88", "kind": "briefing", "vault": "briefing", "room": None, "lane": "claude", "acts": [
             {"name": "briefing", "st": "wait", "since": _now() - 11 * 60}]}]}
     _pull_timer(host)
+    return fx
+
+
+def scenario_boardunread(fx):
+    """The board page with a source it could not read — `unread`, never an empty queue.
+
+    The collector's degraded shape: collected_at null and counts null, which is what a
+    first run against an unreadable checkout writes. The page must NAME this state; an
+    empty board would say "there is no work", which is a different and false claim.
+    """
+    b = fx.get("board")
+    if isinstance(b, dict):
+        b["collected_at"] = None
+        b["counts"] = None
+        b["goals"] = []
+        b["buckets"] = {"front": [], "next": [], "later": []}
+        b["watches"] = []
+        b["bodies"] = {}
+        b["source"] = {"ref": None, "sha": None, "short": None, "committed_at": None,
+                       "error": "/var/lib/manamesh/repo/docs/tasks: No such file or directory"}
+    return fx
+
+
+def scenario_boardstale(fx):
+    """A board read hours ago, from a commit days old — the two clocks, disagreeing.
+
+    The legend's age is the COLLECTOR and the source line is the BOARD'S OWN COMMIT.
+    Here the first is broken (nothing has read the queue in three hours) and the second
+    is fine (nobody has merged in two days, which is not a fault). Conflating them into
+    one number would make this scenario unreadable, which is why there are two.
+    """
+    b = fx.get("board")
+    if isinstance(b, dict):
+        b["collected_at"] = _iso(_now() - 3 * 3600)
+        src = b.setdefault("source", {})
+        src["committed_at"] = _iso(_now() - 2 * 86400)
     return fx
 
 
@@ -976,7 +1017,9 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "pressclose": scenario_pressclose,
              "storm": scenario_storm, "stormgroup": scenario_stormgroup,
              "updatestale": scenario_updatestale,
-             "updateoverdue": scenario_updateoverdue}
+             "updateoverdue": scenario_updateoverdue,
+             "boardunread": scenario_boardunread,
+             "boardstale": scenario_boardstale}
 
 
 # ---------------------------------------------------------------- server
@@ -1058,6 +1101,11 @@ def main(argv=None) -> int:
                 fixtures[route] = json.load(fh)
         else:
             print(f"note: no fixture for /api/{route} — that route will 404", file=sys.stderr)
+    for route, stem in SUBROUTES.items():
+        path = os.path.join(args.fixtures, f"{stem}.json")
+        if os.path.exists(path):
+            with open(path) as fh:
+                fixtures[route] = json.load(fh)
     fixtures = SCENARIOS[args.scenario](freshen(copy.deepcopy(fixtures)))
 
     csp = production_csp()

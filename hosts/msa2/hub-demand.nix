@@ -64,7 +64,7 @@ in
     # "nobody is looking".
     ttl = lib.mkOption {
       type = lib.types.attrsOf lib.types.int;
-      default = { host = 45; omada = 120; agenda = 180; };
+      default = { host = 45; omada = 120; agenda = 180; board = 180; };
       description = "Seconds since a feed was last requested before its collector idles.";
     };
   };

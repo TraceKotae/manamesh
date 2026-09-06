@@ -51,9 +51,11 @@
   <!-- ═══ the rail: chrome, not an instrument ═══
        Duplicated verbatim into every page on purpose — ADR-0058 mold means no build
        step and no templating, and a static rail still draws if app.js dies, which an
-       injected one would not. FOUR files (index/agenda/games/status); keep in step.
-       This comment and app/hub/README.md both said "three" until 2026-08-22; agenda
-       has been in the rail since it was built. -->
+       injected one would not. FIVE files (index/agenda/board/games/status); keep in
+       step. This comment and app/hub/README.md both said "three" until 2026-08-22 and
+       "four" until 2026-09-06 — a count kept by hand drifts every time, so the copies
+       are now COMPARED: check.py's rail assertion reads all five out of the rendered
+       pages and demands they be identical modulo the `current` marker. -->
   <nav class="rail">
     <a class="railitem current" href="/" aria-current="page">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
@@ -62,6 +64,10 @@
     <a class="railitem" href="/agenda.html">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
       <span>agenda</span>
+    </a>
+    <a class="railitem" href="/board.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
+      <span>board</span>
     </a>
     <a class="railitem" href="/games.html">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg>

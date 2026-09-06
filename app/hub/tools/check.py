@@ -3,8 +3,9 @@
 
     python3 app/hub/tools/check.py --fixtures <dir> [--scenario storm] [--chromium PATH]
     # every scenario that carries assertions, against fixtures captured from the pod:
-    for r in host omada estate agenda; do
+    for r in host omada estate agenda board; do
       curl -fsS https://hub.manamesh.org/api/$r -o fixtures/$r.json; done
+    curl -fsS https://hub.manamesh.org/api/board/closed -o fixtures/board-closed.json
 
 `preview.py` serves the page and you LOOK at it. This drives the SAME server and
 measures it, because the two failures that reached the wall on 2026-08-23 were both
@@ -565,23 +566,138 @@ setTimeout(() => {
 """
 
 
-def build_handler(fixtures, csp):
-    """preview.py's handler plus two synthetic routes — nothing touches site/."""
-    base = preview.build_handler(fixtures, csp)
-    site = os.path.abspath(preview.SITE)
-    with open(os.path.join(site, "index.html")) as fh:
+BOARD_PROBE_JS = r"""
+// Served as /_board.js beside an in-memory copy of board.html. External, because the
+// container sends `script-src 'self'` and an inline probe is dropped outright.
+const out = { ok: true };
+const emit = (o) => { document.getElementById("CHECK").textContent = "CHECK " + JSON.stringify(o); };
+const cs = (el, p) => getComputedStyle(el).getPropertyValue(p);
+
+function readBoard() {
+  const o = {};
+  o.hidden = { board: document.getElementById("board-area").classList.contains("hidden"),
+               reader: document.getElementById("reader-area").classList.contains("hidden") };
+  o.age = document.getElementById("board-age").textContent.trim();
+  o.ageBad = document.getElementById("board-age").classList.contains("bad");
+  o.src = document.getElementById("srcline").textContent.trim();
+  o.srcBad = document.getElementById("srcline").classList.contains("bad");
+  o.flight = document.getElementById("flight-read").textContent.trim();
+  o.arcs = document.querySelectorAll("#arcs .barc").length;
+  o.tracks = document.querySelectorAll("#arcs .bwalk").length;
+
+  // The walk's holes. A link is `.walked` only when BOTH its endpoints say so; the
+  // whole point is that a done · planned · done arc draws no green at all.
+  o.links = [...document.querySelectorAll("#arcs .bwalk")].map((w) => {
+    const cells = [...w.children];
+    return cells.map((c, i) => ({
+      st: c.querySelector(".node")?.dataset.st ?? null,
+      prev: i ? cells[i - 1].querySelector(".node")?.dataset.st ?? null : null,
+      walked: c.classList.contains("walked"),
+      nolink: c.classList.contains("nolink"),
+      // The rendered width of the done overlay: `scaleX(0)` vs `scaleX(1)` is the
+      // only thing that separates a traversed link from an untraversed one, and it
+      // lives in a transform, which a class name alone would not prove.
+      doneScale: cs(c.querySelector(".rl-done"), "transform"),
+    }));
+  });
+
+  // ⭐ A QUEUED ROW DRAWS NO MARK. Measured as a ratio, not a count: the assertion
+  // must survive the board changing under it.
+  const rows = [...document.querySelectorAll(".qlist .qrow")];
+  o.rows = rows.length;
+  o.rowsWithNode = rows.filter((r) => r.querySelector(".node")).length;
+  o.nodeStates = {};
+  for (const n of document.querySelectorAll(".node")) {
+    o.nodeStates[n.dataset.st] = (o.nodeStates[n.dataset.st] ?? 0) + 1;
+  }
+  // Nothing may run off the panel: the track's end stations hang half a node past it.
+  const panel = document.querySelector(".panel").getBoundingClientRect();
+  o.overflow = [...document.querySelectorAll("#arcs .cistage .node, .qrow")]
+    .map((e) => e.getBoundingClientRect())
+    .filter((b) => b.right > panel.right + 1 || b.left < panel.left - 1).length;
+  o.docOverflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+  return o;
+}
+
+function readReader() {
+  const o = {};
+  o.hidden = { board: document.getElementById("board-area").classList.contains("hidden"),
+               reader: document.getElementById("reader-area").classList.contains("hidden") };
+  o.slug = document.getElementById("r-slug").textContent.trim();
+  o.title = document.getElementById("r-title").textContent.trim();
+  o.fields = document.querySelectorAll("#r-fields .rf").length;
+  o.headings = document.querySelectorAll("#r-body h2, #r-body h3, #r-body h4").length;
+  o.nav = document.querySelectorAll("#r-nav .rnavi").length;
+  o.wikilinks = document.querySelectorAll("#r-body .wl").length;
+  o.marks = document.querySelectorAll("#r-body svg.mk").length;
+  o.paras = document.querySelectorAll("#r-body p").length;
+  o.lists = document.querySelectorAll("#r-body ul, #r-body ol").length;
+  o.codes = document.querySelectorAll("#r-body code").length;
+  // ⭐ The <pre> blocks MUST resolve to the mono stack — that is the only thing
+  // keeping the queue's ASCII diagrams aligned, and a dropped rule is invisible.
+  const pre = document.querySelector("#r-body pre");
+  o.preFont = pre ? cs(pre, "font-family") : null;
+  o.preCodeFont = pre ? cs(pre.querySelector("code") ?? pre, "font-family") : null;
+  o.pres = document.querySelectorAll("#r-body pre").length;
+  // A document has a MEASURE. 1828 px of 14 px text is ~230 characters a line.
+  const body = document.getElementById("r-body");
+  o.bodyWidth = Math.round(body.getBoundingClientRect().width);
+  o.bodyOverflow = body.scrollWidth > body.clientWidth + 1;
+  return o;
+}
+
+// The board first, then the reader on the same page — the reader is a state of this
+// page, not another one, so measuring it anywhere else would measure a different
+// thing.
+setTimeout(() => {
+  try {
+    out.board = readBoard();
+    const slug = new URLSearchParams(location.search).get("open");
+    if (!slug) { emit(out); return; }
+    location.hash = slug;
+    setTimeout(() => {
+      try {
+        out.reader = readReader();
+      } catch (e) {
+        out.ok = false;
+        out.error = String(e);
+      }
+      emit(out);
+    }, 1200);
+  } catch (e) {
+    out.ok = false;
+    out.error = String(e);
+    emit(out);
+  }
+}, 2200);
+"""
+
+
+def _probed(site, name, script):
+    """A page with the probe stapled on, in memory — site/ is never written to."""
+    with open(os.path.join(site, name)) as fh:
         page = fh.read()
     if "</body>" not in page:
-        sys.exit("index.html has no </body> — the probe has nowhere to go")
-    page = page.replace(
-        "</body>", '<pre id="CHECK"></pre><script src="/_check.js"></script></body>')
+        sys.exit(f"{name} has no </body> — the probe has nowhere to go")
+    return page.replace(
+        "</body>", f'<pre id="CHECK"></pre><script src="{script}"></script></body>')
+
+
+def build_handler(fixtures, csp):
+    """preview.py's handler plus four synthetic routes — nothing touches site/."""
+    base = preview.build_handler(fixtures, csp)
+    site = os.path.abspath(preview.SITE)
+    pages = {"/_check.html": _probed(site, "index.html", "/_check.js"),
+             "/_board.html": _probed(site, "board.html", "/_board.js")}
+    scripts = {"/_check.js": PROBE_JS, "/_board.js": BOARD_PROBE_JS}
 
     class Handler(base):
         def do_GET(self):
             route = self.path.split("?")[0]
-            if route in ("/_check.html", "/_check.js"):
-                body = (page if route.endswith(".html") else PROBE_JS).encode()
-                ctype = "text/html" if route.endswith(".html") else "text/javascript"
+            if route in pages or route in scripts:
+                html = route in pages
+                body = (pages[route] if html else scripts[route]).encode()
+                ctype = "text/html" if html else "text/javascript"
                 self.send_response(200)
                 self.send_header("Content-Type", f"{ctype}; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
@@ -1243,6 +1359,181 @@ PLAN = {
 # ---------------------------------------------------------------- the run
 
 
+# ── the board page ─────────────────────────────────────────────────────────────
+#
+# Everything here is a way the board could be WRONG WHILE LOOKING RIGHT, which is the
+# only kind of failure this file exists for. A rail filled from the left, a mark on
+# every row, an unreadable source drawn as an empty queue and a <pre> that lost its
+# mono stack all render as a perfectly handsome page.
+
+NODE_STATES = {"todo", "wait", "run", "ok", "bad", "skip"}
+
+
+def assert_board(m, r, scenario):
+    b = m["board"]
+    r.check("the board area is the resting state", not b["hidden"]["board"]
+            and b["hidden"]["reader"],
+            f"board hidden={b['hidden']['board']} reader hidden={b['hidden']['reader']}")
+
+    bad = [s for s in b["nodeStates"] if s not in NODE_STATES]
+    r.check("every node resolves to a known state", not bad,
+            f"unknown: {bad}" if bad else f"{b['nodeStates']}")
+
+    # Nothing runs off the panel. The track's END stations hang half a node past the
+    # cells on purpose (that is what pins every walk to the same x), so the container
+    # has to have room for them — at 4px of padding the last node was cut in half and
+    # the first label lost its `#1`, and because the CUT happened at the container the
+    # label's own ellipsis never fired.
+    r.check("nothing overflows the panel", b["overflow"] == 0 and not b["docOverflow"],
+            f"{b['overflow']} elements past the edge, doc overflow={b['docOverflow']}")
+
+    if scenario == "boardunread":
+        # ⚠ "Could not look" is not "nothing there". An unreadable checkout must be
+        # NAMED. An empty queue would say "there is no work", which is a different and
+        # false claim — the estate's rollup lesson, on a wall panel.
+        r.check("an unread board says so", b["age"] == "unread" and b["ageBad"],
+                f"age={b['age']!r} bad={b['ageBad']}")
+        r.check("the reason is shown, not swallowed", b["srcBad"] and "No such file" in b["src"],
+                f"srcline={b['src']!r}")
+        r.check("and it does not pretend to be a board", b["arcs"] == 0 and b["rows"] == 0,
+                f"{b['arcs']} arcs, {b['rows']} rows")
+        return
+
+    r.check("the arcs render", b["arcs"] >= 1 and b["tracks"] >= 1,
+            f"{b['arcs']} arcs, {b['tracks']} tracks")
+
+    # ⭐ A QUEUED ROW DRAWS NO MARK. 78 of 79 live tasks are queued, so a glyph per row
+    # is 98% noise — and the first thing a well-meaning refactor would add back.
+    # ⚠ It lives below the unread return on purpose: at 0 rows `0 < 0` is false and the
+    # first cut of this check FAILED on the empty board, which is the assertion having
+    # an opinion about a page it could not look at.
+    r.check("queued rows draw no mark",
+            b["rows"] > 0 and b["rowsWithNode"] < b["rows"] * 0.15,
+            f"{b['rowsWithNode']} of {b['rows']} rows carry a node")
+    r.check("the source line names a commit", "committed" in b["src"] and not b["srcBad"],
+            f"srcline={b['src']!r}")
+
+    # ⭐ THE WALK IS NOT A PREFIX, and this is the assertion that says so. A link is
+    # traversed only when its own two endpoints agree: the station behind it is settled
+    # (done or dropped) AND this one has been reached. taskboard-schedule is done ·
+    # planned · done today, so a rail filled from the left would draw a green link into
+    # a session nobody has started.
+    wrong = []
+    for track in b["links"]:
+        for i, c in enumerate(track):
+            if c["nolink"]:
+                continue
+            want = (track[i - 1]["st"] in ("ok", "skip")) and c["st"] != "todo"
+            if c["walked"] != want:
+                wrong.append(f"{track[i-1]['st']}->{c['st']} walked={c['walked']}")
+            # and the class must actually reach the transform
+            scaled = "matrix(1," in c["doneScale"].replace(" ", "") or c["doneScale"] == "none"
+            if c["walked"] and not scaled:
+                wrong.append(f"walked link not scaled: {c['doneScale']}")
+    r.check("a link is drawn from its OWN two endpoints", not wrong,
+            "; ".join(wrong[:3]) if wrong else
+            f"{sum(len(x) for x in b['links'])} stations across {len(b['links'])} walks")
+
+
+def assert_reader(m, r, kind):
+    d = m.get("reader")
+    if d is None:
+        r.check("the reader opened", False, "no reader measurement — did the hash apply?")
+        return
+    r.check("a tap swaps the AREA, it does not grow a row",
+            d["hidden"]["board"] and not d["hidden"]["reader"],
+            f"board hidden={d['hidden']['board']} reader hidden={d['hidden']['reader']}")
+    r.check("the file's identity is its header", bool(d["slug"]) and bool(d["title"])
+            and d["fields"] >= 4, f"slug={d['slug']!r} {d['fields']} fields")
+    if kind == "closed":
+        # ⭐ The chronicle is a SECOND route, fetched lazily on the first follow of a
+        # [[wiki-link]] into a closed task — and 76 of the 109 link targets are closed,
+        # so this is the common path, not the rare one. If it silently failed the reader
+        # would show a slug and nothing else, which looks like a slow page rather than a
+        # broken one.
+        r.check("a closed task is read from the chronicle",
+                d["headings"] >= 1 and d["paras"] >= 1,
+                f"{d['headings']} headings, {d['paras']} paragraphs from /api/board/closed")
+        return
+    r.check("the whole file renders", d["headings"] >= 3 and d["paras"] >= 3
+            and d["lists"] >= 1 and d["codes"] >= 1,
+            f"{d['headings']} headings, {d['paras']} paras, {d['lists']} lists, "
+            f"{d['codes']} code spans")
+    r.check("the section index is built from those headings", d["nav"] >= 3,
+            f"{d['nav']} entries")
+    r.check("[[wiki-links]] became controls", d["wikilinks"] >= 1,
+            f"{d['wikilinks']} links")
+    # ⭐ IBM Plex has no emoji, so a pictographic mark left as a character draws tofu
+    # or falls back to whatever the wall Pi happens to have. They are inline SVG.
+    r.check("pictographic marks are SVG, not glyphs", d["marks"] >= 1,
+            f"{d['marks']} substituted marks")
+    # ⭐ The one that keeps the ASCII diagrams aligned. A dropped rule here is
+    # invisible by construction: the page still renders, in the wrong face.
+    # ⚠ `d["pres"] > 0` is REQUIRED, not tolerated. The first cut allowed zero blocks
+    # and went green against a file that has none — an assertion passing because it
+    # could not look, which is the exact shape this repo keeps getting bitten by. The
+    # fixture opens a file with eight fenced blocks so the question can be asked.
+    # ⚠⚠ And it asks for PLEXMONO by name, not for "a family whose name contains
+    # mono". Forcing this red once is what exposed the difference: with the panel's
+    # own --mono gone entirely, a <pre> still computes to the UA default `monospace`,
+    # so the loose test went green on a page that had lost the rule. A check that
+    # cannot fail is worse than no check.
+    fam = ((d["preFont"] or "") + " " + (d["preCodeFont"] or "")).lower().replace(" ", "")
+    r.check("pre blocks resolve to the panel's own mono stack",
+            d["pres"] > 0 and "plexmono" in fam,
+            f"pre={d['preFont']!r} code={d['preCodeFont']!r} across {d['pres']} blocks")
+    # A document has a measure — the panel's "fill the width you are given" law is
+    # about an instrument row, not prose.
+    r.check("the prose keeps a measure", 600 <= d["bodyWidth"] <= 1000
+            and not d["bodyOverflow"],
+            f"{d['bodyWidth']}px, overflow={d['bodyOverflow']}")
+
+
+# ── the rail, and this one needs no browser ────────────────────────────────────
+#
+# ⭐ THE COUNT WAS THE BUG. The rail is duplicated verbatim into every page (ADR-0058:
+# no build step, and a static rail still draws if the JS dies), and the number of
+# copies lived in prose — index.html's comment and app/hub/README.md both said "three"
+# for weeks after agenda shipped, and "four" until board did. A count kept by hand
+# drifts every single time. So the copies are COMPARED instead: whatever pages exist
+# in site/, their rails must be identical modulo the one thing that legitimately
+# differs — which page marks itself current.
+RAIL_RE = re.compile(r'<nav class="rail">(.*?)</nav>', re.S)
+CURRENT_RE = re.compile(r'\s*current|\s*aria-current="page"')
+
+
+def rails():
+    site = os.path.abspath(preview.SITE)
+    out = {}
+    for name in sorted(os.listdir(site)):
+        if not name.endswith(".html"):
+            continue
+        with open(os.path.join(site, name)) as fh:
+            m = RAIL_RE.search(fh.read())
+        if m:
+            out[name] = CURRENT_RE.sub("", m.group(1))
+    return out
+
+
+def assert_rail(r):
+    got = rails()
+    r.check("every page carries the rail", len(got) >= 5,
+            f"{len(got)} pages: {', '.join(got)}")
+    if not got:
+        return
+    ref_name, ref = next(iter(got.items()))
+    drift = [n for n, v in got.items() if v != ref]
+    r.check("all copies of the rail are identical", not drift,
+            f"{', '.join(drift)} differ from {ref_name}" if drift
+            else f"{len(got)} copies, {ref.count('railitem')} items each")
+    # And the pages the rail POINTS at must exist, or the wall gets a 404 it cannot
+    # navigate back from.
+    site = os.path.abspath(preview.SITE)
+    hrefs = re.findall(r'href="/([^"]*)"', ref)
+    missing = [h for h in hrefs if h and not os.path.exists(os.path.join(site, h))]
+    r.check("every rail destination exists", not missing, f"missing: {missing}")
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -1301,6 +1592,11 @@ def load_fixtures(name, fixtures_dir):
     fixtures = {}
     for route in preview.ROUTES:
         path = os.path.join(fixtures_dir, f"{route}.json")
+        if os.path.exists(path):
+            with open(path) as fh:
+                fixtures[route] = json.load(fh)
+    for route, stem in preview.SUBROUTES.items():
+        path = os.path.join(fixtures_dir, f"{stem}.json")
         if os.path.exists(path):
             with open(path) as fh:
                 fixtures[route] = json.load(fh)
@@ -1444,14 +1740,81 @@ def run_press_close(fixtures_dir, chromium) -> int:
     return r.failed
 
 
+# The board page's own passes. Two scenarios, because the second is the one that
+# cannot be reached by looking at a healthy estate: a collector that could not read the
+# checkout. `live` additionally opens the reader on a real file.
+# ⚠ The reader target is chosen for what it CONTAINS, not for what it is about:
+# hub-press-optics carries eight fenced blocks (the mono assertion needs one to look
+# at) and fourteen [[wiki-links]]. A closed task follows, because that is a different
+# route — the 2.4 MB chronicle, fetched lazily — and 76 of the 109 link targets in the
+# live queue are closed, so it is the reader's COMMON path.
+BOARD_SCENARIOS = (("live", "hub-press-optics", "live"),
+                   ("live", "nextcloud-upgrade-rollback-door", "closed"),
+                   ("boardunread", None, "unread"))
+
+
+def run_board(fixtures_dir, chromium) -> int:
+    failed = 0
+    for scenario, open_slug, kind in BOARD_SCENARIOS:
+        fixtures = load_fixtures(scenario, fixtures_dir)
+        if "board" not in fixtures:
+            print(f"  board    {scenario}  SKIPPED — no board.json fixture")
+            continue
+        port = free_port()
+        srv = ThreadingHTTPServer(("127.0.0.1", port),
+                                  build_handler(fixtures, preview.production_csp()))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{port}/_board.html"
+            if open_slug:
+                url += f"?open={open_slug}"
+            m = render(chromium, url)
+        finally:
+            srv.shutdown()
+        print(f"  board    {scenario}"
+              + (f"  (+{kind} reader {open_slug})" if open_slug else ""))
+        r = Result()
+        if not m.get("ok", True):
+            r.check("the probe ran without throwing", False, m.get("error", "?"))
+        assert_board(m, r, scenario)
+        if open_slug:
+            assert_reader(m, r, kind)
+        failed += r.failed
+    return failed
+
+
+def run_static() -> int:
+    """The passes that need no browser — so they can run where chromium cannot.
+
+    Whether chromium belongs in the forge gate is [[hub-render-gate]]'s call to make
+    (it costs nixci's serial slots). The rail comparison has no such cost and catches a
+    class that has already drifted twice, so it runs in the gate today
+    (checks.hub-rail-in-step) and here as part of the suite.
+    """
+    print("  static   (no browser)")
+    r = Result()
+    assert_rail(r)
+    return r.failed
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--fixtures", required=True, metavar="DIR")
+    ap.add_argument("--fixtures", metavar="DIR")
     ap.add_argument("--scenario", default="all",
                     help=f"one of: all, {', '.join(PLAN)}")
     ap.add_argument("--chromium", help="path to a chromium binary")
+    ap.add_argument("--static", action="store_true",
+                    help="only the passes that need no browser (and no fixtures)")
     args = ap.parse_args(argv)
+    if not args.static and not args.fixtures:
+        ap.error("--fixtures is required unless --static")
+
+    if args.static:
+        failed = run_static()
+        print()
+        print(f"{failed} assertion(s) FAILED" if failed else "every static assertion held")
+        return 1 if failed else 0
 
     names = list(PLAN) if args.scenario == "all" else [args.scenario]
     for n in names:
@@ -1466,6 +1829,8 @@ def main(argv=None) -> int:
         failed += run_motion(args.fixtures, chromium)
         failed += run_press_close(args.fixtures, chromium)
         failed += run_no_nan(args.fixtures, chromium)
+        failed += run_board(args.fixtures, chromium)
+        failed += run_static()
 
     print()
     if failed:

@@ -2,7 +2,7 @@
 # lane-1 service (ADR-0080, [[service-shape-migrate-hub]]): an nspawn NixOS container — no
 # image, no sidecar container, no state of its own. Inside ONE netns live three ordinary
 # systemd units — nginx (the wildcard terminator serving the hand-rolled home screen from
-# the store, three host file-contract JSON feeds, the Pi-Gatus estate rollup, and the page's
+# the store, four host file-contract JSON feeds, the Pi-Gatus estate rollup, and the page's
 # two WRITE routes with their bearers stapled on server-side, exactly as the pod's
 # config/nginx.conf did), the NetBird client (the SAME mesh peer `hub` the pod carried —
 # identity seeded once from the pod's nb-state volume, so the A-record, the Gatus row and
@@ -31,7 +31,7 @@
 #   root; the NixOS nginx runs as uid 60, and hub-demand.nix's pod-era comment predicted
 #   this exact breakage ("if that ever changes, this mode is the thing that breaks"). So the
 #   contract changes hands in the same MR: dir + logs owned by the static nginx uid on BOTH
-#   sides (config.ids.uids.nginx — the tls.nix group precedent), the three logs pre-created
+#   sides (config.ids.uids.nginx — the tls.nix group precedent), the logs pre-created
 #   by tmpfiles so no root-side creator (`hub-demand poke` on a fresh box) can ever hand
 #   nginx a file it cannot open. Ownership lives with the gate in hub-demand.nix; the
 #   bind and the access_log lines live here; checks.hub-invariants pins both halves.
@@ -41,14 +41,15 @@
 #     host's /nix/store read-only, no bind. The page's self-reload keys on a CONTENT hash
 #     (site/app.js pageHash, adapted 2026-08-22 precisely because store mtimes flatten
 #     ETags), so wall delivery of a merged PR is unchanged by the move.
-#   * The three read feeds stay read-only directory binds of the host file-contracts
-#     (hoststats / omada-stats / agenda-stats — dir binds, never file binds: the writers
-#     replace latest.json by atomic rename). Their trees were measured world-readable for a
-#     uid-60 reader before this shipped (0644 under 0755, 2026-08-30 — the games map rule).
-#   * The /api surface stays the pod's explicit allowlist verbatim: three static JSON
-#     reads, one Gatus proxy, two POST-only writes — /v1/* on the daemons stays unreachable
-#     from browsers, the close route's id regex stays QUOTED (nginx eats `{4,48}` outside
-#     quotes) and belt-and-braces beside the daemon's own check.
+#   * The read feeds stay read-only directory binds of the host file-contracts
+#     (hoststats / omada-stats / agenda-stats / board-stats — dir binds, never file binds:
+#     the writers replace latest.json by atomic rename). Their trees were measured
+#     world-readable for a uid-60 reader before this shipped (0644 under 0755, 2026-08-30 —
+#     the games map rule).
+#   * The /api surface stays an explicit allowlist: five static JSON reads, one Gatus
+#     proxy, two POST-only writes — /v1/* on the daemons stays unreachable from browsers,
+#     the close route's id regex stays QUOTED (nginx eats `{4,48}` outside quotes) and
+#     belt-and-braces beside the daemon's own check.
 #   * NO Gatus config change: hub's row (200 on / + cert-expiry) probes the same door of
 #     the same peer. Gatus probes `/`, never /api/* — a probe on an /api route would
 #     manufacture phantom demand and pin the collectors on (README §demand).
@@ -124,6 +125,10 @@ in
       "/srv/data/host" = { hostPath = "/var/lib/hoststats"; isReadOnly = true; };
       "/srv/data/omada" = { hostPath = "/var/lib/omada-stats"; isReadOnly = true; };
       "/srv/data/agenda" = { hostPath = "/var/lib/agenda-stats"; isReadOnly = true; };
+      # The board page's two payloads share one directory and one collector
+      # (hosts/msa2/board-stats.nix): latest.json is the board, closed.json the 220-record
+      # chronicle a [[wiki-link]] reaches into.
+      "/srv/data/board" = { hostPath = "/var/lib/board-stats"; isReadOnly = true; };
       # ⭐ The ONE writable mount, and the only one this container will ever need: nginx
       # appends a byte per /api/* request and the host collectors read the mtimes
       # (hosts/msa2/hub-demand.nix — which also owns the dir+logs for the inner uid 60).
@@ -196,7 +201,7 @@ in
         };
       };
 
-      # Mirror of the retired app/hub/config/nginx.conf, 1:1 — the six-route allowlist and
+      # Mirror of the retired app/hub/config/nginx.conf — the eight-route allowlist and
       # the plaintext bounce. No recommendedProxySettings: the pod set no proxy headers
       # and neither daemon nor Gatus wants any.
       services.nginx = {
@@ -255,6 +260,28 @@ in
           locations."= /api/agenda".extraConfig = ''
             access_log /srv/demand/agenda.log demand;
             alias /srv/data/agenda/latest.json;
+            types { } default_type application/json;
+            expires -1;
+          '';
+
+          # The board page's feed — /var/lib/board-stats/latest.json, the estate's own
+          # task queue read out of the deploy checkout every host already keeps.
+          locations."= /api/board".extraConfig = ''
+            access_log /srv/demand/board.log demand;
+            alias /srv/data/board/latest.json;
+            types { } default_type application/json;
+            expires -1;
+          '';
+
+          # The chronicle behind it — 220 closed records, ~2.4 MB, fetched ONCE and only
+          # when a [[wiki-link]] reaches a closed task. It logs demand to the SAME
+          # board.log on purpose: one feed, one TTL, one collector, so following a link
+          # can never find the collector gated off by a board nobody polled recently.
+          # The collector leaves this file untouched when its content has not changed,
+          # so an open reader is not made to re-download it every five minutes.
+          locations."= /api/board/closed".extraConfig = ''
+            access_log /srv/demand/board.log demand;
+            alias /srv/data/board/closed.json;
             types { } default_type application/json;
             expires -1;
           '';

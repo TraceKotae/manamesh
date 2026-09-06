@@ -51,6 +51,7 @@
     ./recording-stats.nix # the recording pipeline's story (cook→ingest→transcribe→notes→publish) for the hub's in-flight zone
     ./netlat.nix # WAN latency + jitter (ICMP, demand-gated) for the hub's third internet dial
     ./agenda-stats.nix # Google Calendar (Reclaim's blocks) + Todoist counts for the hub's agenda page
+    ./board-stats.nix # manamesh's own task board, read out of the deploy checkout, for the hub's board page
     ./agenda-control.nix # the hub's write path: close a task, then ring taskmesh (ADR-0067)
     ./container-egress.nix # pods may not reach private address space (the MASQUERADE gave them the host's LAN reach for free) — ADR-0068
     ./update-press.nix # manamesh-update.service: the one-press update job ([[update-one-press]])
@@ -140,6 +141,13 @@
   # mailmesh calendar.readonly token and the taskmesh Todoist token; no new secrets.
   # Unlike kestraStats it does NOT relay through hoststats — /api/host is a 10 s poll.
   manamesh.agendaStats.enable = true;
+
+  # The estate's own task queue on the wall (docs/tasks/, the board law's grammar). The
+  # source is the deploy checkout this host already converges from — no network, no
+  # credential, no forge — so what the wall shows is the board the estate is RUNNING,
+  # which lags `main` by the fast-forward gap. Two payloads on one demand feed: the board
+  # and the closed-record chronicle a [[wiki-link]] reaches into.
+  manamesh.boardStats.enable = true;
 
   # ADR-0067 — the hub stops being read-only. A one-verb control daemon on wt0:8721
   # (the games-control shape): the wall closes a task in Todoist, then rings

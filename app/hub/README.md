@@ -125,7 +125,8 @@ advance.
   state file, nas's and kopia's embedded in the hubstats blobs above — rendered
   as the ledger card's fixed cleanup rows (freed + age; held/overdue red; a host
   without a receipt reads "no run yet").
-  The `/api/*` surface is an explicit six-route allowlist — three static JSON reads, the
+  The `/api/*` surface is an explicit eight-route allowlist — five static JSON reads
+  (the board page's chronicle is a second route on the board feed), the
   Gatus proxy, and the two POST-only writes above; auth is the mesh ACL
   (`acc_hub` = Daniel's seats + wallpi, posture-checked). Friends' surface stays
   games.manamesh.org — this one shows operator vitals.
@@ -169,7 +170,7 @@ Data leaves the host through a bind mount; demand arrives through one.
 | the mount | `container.nix` — `/var/lib/hub-demand` at `/srv/demand` (the only RW bind) |
 | the ownership | `hosts/msa2/hub-demand.nix` — dir + logs owned by the inner nginx uid (60), logs pre-created |
 | the gate | `hosts/msa2/hub-demand.nix` + each collector's `ExecCondition` |
-| the page half | `site/app.js` — pauses on `document.hidden`, and nothing else |
+| the page half | `site/app.js`, `agenda.js`, `board.js` — each pauses on `document.hidden`, and nothing else |
 
 Notes that are easy to get wrong, all of them silent when wrong:
 
@@ -186,10 +187,15 @@ Notes that are easy to get wrong, all of them silent when wrong:
 - **`OnUnitInactiveSec`, not `OnUnitActiveSec`.** A condition-skipped unit never enters
   `active`, so an `OnUnitActiveSec` timer would keep computing its next elapse from the
   last *real* run — a time already in the past — and re-fire in a tight loop.
-- **`PathModified`, not `PathChanged`,** on the agenda's `.path` unit. `PathChanged`
-  waits for `IN_CLOSE_WRITE` and nginx never closes its log, so the unit would simply
-  never fire and the agenda page would look permanently stale with nothing reporting a
-  fault.
+- **`PathModified`, not `PathChanged`,** on the agenda's and the board's `.path` units.
+  `PathChanged` waits for `IN_CLOSE_WRITE` and nginx never closes its log, so the unit
+  would simply never fire and the page would look permanently stale with nothing
+  reporting a fault.
+- **Two routes may share one feed, and the board's do.** `/api/board` and
+  `/api/board/closed` both `access_log` to `board.log`: one feed, one TTL, one
+  collector. The alternative — a feed of its own for the chronicle — would let the
+  collector be gated off at exactly the moment the reader follows a `[[wiki-link]]`
+  into it, because nobody had polled *that* route in three minutes.
 - **The wall has no idle state: it is on, or it is unplugged.** It used to have one, and
   the reason is worth keeping: wlopm powers the output down without setting
   `document.hidden`, so a blanked kiosk goes on asking, and `app.js` carried a quiet
@@ -721,15 +727,23 @@ mouse nor patience). Left rather than top because it grows down the axis that ha
 vertical space is the scarce one on a 1080p landscape panel, where a top bar would have
 cost the band or the spine. The current page is marked the way a dial names itself — ink
 plus a hairline, never a hue. Rail icons are **inline SVG, never font glyphs**: the
-self-hosted Plex subsets carry latin and about a dozen symbols, so any pictographic
-character silently drops to DejaVu on the wall or draws tofu.
+self-hosted Plex subsets carry latin, maths and — in Mono — box drawing, but no
+pictographs at all, so an emoji-block character silently drops to DejaVu on the wall or
+draws tofu. `tools/glyphs.py` is the declaration and `--audit` names what falls back.
 
 The rail is duplicated verbatim into every page. That is the ADR-0058 mold's honest cost
 (no build step, no templating) and it buys one thing back: a static rail still draws when
-`app.js` fails, which an injected one would not. Keep the copies in step — **FOUR files**
-(`index` · `agenda` · `games` · `status`). This paragraph and `index.html`'s own comment
-both said "three" until 2026-08-22, having never been updated when the agenda page was
-built; a miscount here means a rail edit that silently misses a page.
+`app.js` fails, which an injected one would not. The copies are
+`index` · `agenda` · `board` · `games` · `status`.
+
+⭐ **The COUNT used to live here, and it was wrong twice** — this paragraph and
+`index.html`'s own comment both said "three" until 2026-08-22 (never updated when the
+agenda page was built) and "four" until 2026-09-06. A number kept by hand drifts every
+time it can, and a miscount means a rail edit that silently misses a page. So nothing
+counts any more: `checks.hub-rail-in-step` **compares** whatever pages exist in `site/`,
+modulo the one thing that legitimately differs — which page marks itself `current` — and
+asserts every destination the rail names actually exists. Both branches were forced red
+once (a one-character label change; a deleted page) before it shipped.
 
 Both non-home destinations render **framed under that rail**, because the kiosk has no
 back button and a cross-site link is a one-way door. `games.html` always did; `status.html`
@@ -1145,10 +1159,117 @@ this page does not own — landed in `TraceKotae/wallpi` #6 and is live.
 
 Type scale follows three reading distances: the band at 3 m, the column legends at ~1 m,
 the tables when you walk up and touch it. `site/fonts/` carries five IBM Plex subsets
-(~86 KB, OFL — `fonts/LICENSE.txt`) because the wall Pi has no font past DejaVu and this
+(~88 KB, OFL — `fonts/LICENSE.txt`) because the wall Pi has no font past DejaVu and this
 panel is the product; that is the one thing here that needs `font-src 'self'` in the pod
 CSP — **without it `default-src 'none'` silently drops all five back to DejaVu**
 (verified in both directions). Dark only, on purpose: no light variant to keep honest.
+
+⭐ **The glyph set is declared in `tools/glyphs.py`, and nowhere else.** It used to be a
+`pyftsubset` command pasted into this file, which is a second source of truth that
+nothing checks — and it had drifted: it named `U+25CF` (●), `U+25B8` (▸) and `U+25C2`
+(◂), none of which was in any shipped file and none of which *could* be, because **IBM
+Plex draws none of the three in any face**. Documentation that is authoritative,
+unrunnable and wrong at once. So the declaration is code now,
+`checks.hub-font-subsets` compares it to the actual bytes, and the comparison is
+against *declared ∩ what the source face draws* — pyftsubset silently drops the rest,
+so "the file equals the declaration" is never true and would be the wrong question.
+
+* `python3 tools/glyphs.py --verify <ibm-plex>/share/fonts` — the gate's question.
+* `python3 tools/glyphs.py --audit docs/tasks` — what a corpus uses that the panel
+  cannot draw. Deliberately **not** a gate: `docs/tasks/` changes every session and a
+  new character in a task file must never be able to red the estate's merge gate.
+* `python3 tools/glyphs.py --subset-command` — the commands, generated from the
+  declaration rather than remembered.
+
+The reader's arrival is what made this matter: 416 occurrences of 28 characters in the
+live task files were in none of the subsets. Box-drawing and block elements now ship in
+**Mono only** (that is where they are used — `<pre>` diagrams — and at a proportional
+advance they would not line up anyway), the maths signs ship everywhere, and 16
+occurrences of 7 characters still fall back, named by `--audit` rather than hidden. The
+six pictographic marks (⭐ ⚠ ✅ ⬜ ❓ 📌) can never be subsetted in — IBM Plex has no
+emoji — so `board.js` substitutes each with inline SVG, which is this panel's standing
+rule for pictographs anyway.
+
+### the board page (`board.html`)
+
+The **third** full page: the estate's own task queue, on the wall. One collector,
+`/api/board` (`hosts/msa2/board-stats.nix`, 5 min), and the source is a **local
+checkout** — `/var/lib/manamesh/repo`, the deploy tree every host already converges
+from (`modules/deploy-pull.nix`). No network, no credential, no forge dependency; the
+page therefore shows the board the estate is **running**, which lags `main` by the
+fast-forward gap, and the source line says so rather than implying it is current.
+
+**Read-only, and there is no verb anywhere on it.** The hub's two write routes close a
+task in Todoist and press the update; this board lives in git and changes by merge
+request. A tap opens a task, never edits one.
+
+It adds **no device**. A goal's sessions are an ordered walk, so they draw as the
+**pipe** — the same `.cistage` + `.node` + `.rlink` object the press ladder and the CI
+lanes use, reused verbatim. A priority bucket is *not* a walk (alphabetical inside the
+bucket, no order between rows), so it draws as plain rows with **no rail at all**. One
+idiom, two meanings, and the difference between "a sequence" and "a list" is legible
+without a legend. What it does add is a **reader**: a document, which this panel has
+never had, and the one place on the wall where prose is the point.
+
+Five things the page will not do, each of them a law it would otherwise break:
+
+* **A queued row draws no mark.** 78 of 79 live tasks are queued (measured
+  2026-09-06), so a glyph on every row is 98 % noise carrying no information. Only
+  active, blocked and dropped draw a node — the resting page stays as colourless as the
+  home screen. `check.py`'s board pass asserts the ratio.
+* **The walk is not a prefix.** `taskboard-schedule` is #1 done, #2 planned, #3 done —
+  session 3 was taken out of order once its precondition was met five times over. Each
+  link is coloured from its **own two endpoints** (the station behind it settled, this
+  one reached), never filled from the left, so a hole in the middle stays a visible
+  hole. Forced red once with a prefix fill: it drew a green link into a session nobody
+  had started.
+* **`blocked by …` is `--dim`, never `--warn`.** Hue is severity; a blocked task is a
+  fact about the schedule, not a fault.
+* **A goal with no sessions draws no track.** *Intent before decomposition* is a
+  legitimate state and the absence is the fact; an empty rail would read as stations
+  that failed to load.
+* **Two clocks, kept apart.** The legend's `age` is the **collector** — has anything
+  read the queue recently? The source line is the **board's own commit** — how old is
+  the work state? A board unchanged for three days is fine; a collector silent for
+  three days is broken. Conflating them into one number would make both unreadable.
+
+⚠ **"Could not look" is not "nothing there."** If the checkout cannot be read, the
+collector re-emits its **last good payload** with `source.error` set and `collected_at`
+untouched, so the page's own staleness marker fires. A first run that has never
+succeeded writes `collected_at: null` and `counts: null`, which the page renders as
+`unread` **plus the reason** — never as an empty queue, which would say "there is no
+work" and be a different, false claim. The `boardunread` scenario exists so that state
+can be looked at on a healthy estate.
+
+**The reader is an AREA, not a row that grows.** The longest live file is 428 lines and
+the bodies total 398 KB; no expanding row holds that without pushing the board off the
+panel. So the board area closes and the reader opens — the press band's own gesture.
+The open task lives in the **URL hash**, because this page reloads itself whenever its
+own files change (any merge lands one) and a JS-only state would close the reader
+mid-sentence on somebody else's merge. Prose takes a **measure** (~940 px; 1828 px of
+14 px text is ~230 characters a line, which nobody reads) and the space beside it takes
+a section index built from the file's own `##`/`###` headings — free, because the
+renderer has already parsed them.
+
+`[[wiki-links]]` are the reader's whole navigation: 252 occurrences across 109 distinct
+targets, of which **76 are closed**. So a dead link would be the common case, not the
+rare one — the chronicle rides a second route, `/api/board/closed` (~2.4 MB, 220
+records), fetched **lazily on the first follow and never again**. It logs demand to the
+**same** `board.log` the board's poll does: one feed, one TTL, one collector, so
+following a link can never find the collector gated off by a board nobody polled
+recently. The collector leaves that file untouched when its content has not changed,
+because nginx derives its ETag from mtime+size and a rewrite every five minutes would
+make every open reader re-download it.
+
+**Two parsers, and a machine that keeps them in step.** `tools/tasks.sh` is the board's
+one tool, and the ladder said to reuse it — but this page ships every task file's body,
+398 KB of arbitrary markdown, and JSON-escaping that in POSIX awk is a trap, not reuse,
+inside 789 lines of bash+awk that `tasks-lint` gates `advance-deploy` on. So the
+collector is Python and reads the files itself, and `checks.board-stats-agreement`
+diffs its rendered board against `tools/tasks.sh list` **byte for byte** on the same
+tree. A drift reds the gate rather than showing up as a wall that quietly disagrees
+with the tool about what work exists. It was forced red once, with a `later` default
+that stopped matching: five rows vanished from the page and the check named all five.
 
 ### checking a change (`tools/check.py`)
 
@@ -1322,11 +1443,12 @@ runs it**: real API shapes, real CSP, real secret path. Grep the chromium log fo
 (`magick shot.png -crop 480x1080+110+0 +repage -fuzz 4% -format %@ info:` gives the
 column's real bounding box), not estimated.
 
-Regenerate the subsets (only if the glyph set changes):
+Regenerate the subsets (only if the glyph set changes). The commands come from the
+declaration, so this block can no longer drift out of step with what ships:
 
 ```sh
-nix shell nixpkgs#python3Packages.fonttools -c pyftsubset IBMPlexSans-Light.ttf \
-  --output-file=w.ttf --layout-features='kern,liga,calt,tnum,zero,frac' --notdef-outline \
-  --unicodes='U+0020-007E,U+00A0-00FF,U+0131,U+2013-2014,U+2018-201D,U+2022,U+2026,U+2039-203A,U+2190-2199,U+2212,U+2219,U+25CF,U+25B8,U+25C2,U+2713'
-nix shell nixpkgs#woff2 -c woff2_compress w.ttf     # -> w.woff2
+nix build nixpkgs#ibm-plex          # the source faces
+python3 app/hub/tools/glyphs.py --subset-command
+# run them in a shell with pyftsubset (fonttools + brotli for --flavor=woff2), then:
+python3 app/hub/tools/glyphs.py --verify <ibm-plex>/share/fonts
 ```

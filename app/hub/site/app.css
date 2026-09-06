@@ -1331,3 +1331,233 @@ body { overscroll-behavior-y: contain; }
 @keyframes ndraw  { from { stroke-dashoffset: var(--len, 24); } }
 @keyframes nshock { from { opacity: .5; transform: scale(1); }
                     to   { opacity: 0;  transform: scale(2.4); } }
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   THE BOARD PAGE (2026-09-06, [[hub-taskboard-page]])
+
+   board.html only. Every class below is new to this page — `.barc`, `.bwalk`,
+   `.q*`, `.r*` — because `.arc` and `.track` were already the DIAL's SVG parts
+   (§the dials, above) and a second meaning for either would have inherited a
+   stroke and made the two objects indistinguishable to any selector.
+
+   The page borrows three devices whole and adds none:
+
+     · THE PIPE — a goal's sessions are an ordered walk, so they draw as
+       `.cistage` + `.node` + `.rlink`, the same object the press ladder and the
+       CI lanes use. Nothing here restyles it; the board only supplies stations.
+     · PLAIN ROWS — a priority bucket is alphabetical inside the bucket and has
+       no order between rows, so it draws with NO rail. Same idiom, and the
+       difference between "a sequence" and "a list" is legible without a legend.
+     · THE READER — a document, which the panel has never had. It is the one
+       place on this wall where prose is the point, so it is the one place with a
+       measure and margins instead of "fill the width you are given".
+
+   ⭐ A QUEUED ROW DRAWS NO MARK. 78 of 79 live tasks are queued (measured
+   2026-09-06), so a glyph per row is 98% noise. Only active / blocked / dropped
+   draw a node, which keeps `motion = activity` and `hue = severity` intact: at
+   rest this page is as colourless as the home screen.
+
+   ⭐ `blocked by …` is --dim, NEVER --warn. Hue is severity only, and a blocked
+   task is a FACT about the schedule, not a fault. */
+
+/* The two states of the page. Not a fold and not a shed — the board is still
+   there, the reader is simply in front of it (`order = importance` still holds:
+   what you asked for is what is on screen). */
+.area { display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; }
+
+/* ⭐ The BOARD'S own commit, which is not the collector's clock. The legend's
+   `.age` says when anything last read the queue; this says how old the queue
+   itself is. A board unchanged for three days is fine and a collector silent for
+   three days is broken — one line each, so neither can be mistaken for the other. */
+.srcline { margin-top: 10px; font-family: var(--mono); font-size: 11px;
+           color: var(--dim); }
+.srcline.bad { color: var(--alarm); }
+
+/* ── the arcs ──────────────────────────────────────────────────────────────── */
+.barc { padding: 18px 0 4px; border-top: 1px solid var(--rule); }
+.barc:first-child { border-top: 0; padding-top: 4px; }
+.archead { display: flex; align-items: baseline; gap: 14px; margin-bottom: 16px; }
+.arcname { font-family: var(--mono); font-size: 15px; color: var(--ink);
+           text-decoration: none; flex: 0 0 auto; }
+.arcname:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+/* The one-line what, clamped: a goal's description runs to 398 characters and the
+   whole point of the head is that it reads in one glance from the sofa. */
+.arcwhat { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink-2);
+           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arcmeta { flex: 0 0 auto; font-family: var(--legend); font-weight: 600;
+           font-size: 10px; letter-spacing: .14em; text-transform: uppercase;
+           color: var(--dim); }
+
+/* The stations divide the track between pinned ends — `.cistage`'s own
+   arithmetic, unchanged. `clip` rather than `hidden`, so the half-node that hangs
+   past each end is not turned into a scrollbar. */
+/* ⚠ The padding is not decoration: `.cistage`'s end stations hang HALF A NODE past
+   the track (that is what pins every walk's first and last centre to the same x), and
+   the end LABELS are pulled out by the same half-node. In the CI zone that overhang
+   lands in the zone's own 22px padding; here it needed the same room. At 4px the first
+   label lost its `#1` and the last node was cut down the middle — and because the cut
+   happened at the CONTAINER, the label's own ellipsis never fired, so it read as a
+   sentence that simply stopped. */
+.bwalk { display: flex; align-items: flex-start; padding: 0 26px; overflow: clip; }
+.arcnote { margin-top: 14px; font-size: 12.5px; color: var(--dim); }
+.arcnote b { color: var(--ink-2); font-weight: 600; }
+/* Intent before decomposition draws no rail at all: the ABSENCE is the fact, and
+   an empty track would read as stations that failed to load. */
+.arcnote.intent { font-style: italic; }
+.arckids { margin: 14px 0 0 26px; padding-left: 18px;
+           border-left: 1px solid var(--rule); }
+/* An EPIC — a goal nested under a goal — keeps a goal's whole shape one indent in. */
+.barc .barc { border-top: 0; padding-top: 10px; }
+.barc .barc .arcname { font-size: 13px; }
+
+/* ── the queue: plain rows, no rail ────────────────────────────────────────── */
+.qlist { display: flex; flex-direction: column; }
+.qrow { display: block; padding: 9px 0; border-bottom: 1px solid var(--rule);
+        text-decoration: none; color: inherit;
+        -webkit-tap-highlight-color: transparent; }
+.qlist .qrow:last-child { border-bottom: 0; }
+.qrow:active .qslug { color: var(--ink); }
+.qrow:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+/* Nesting is the parent tree, not priority: a child rides its parent's board slot
+   (docs/tasks/README.md), so its indent is the only thing that says whose it is. */
+.qrow.d1 { padding-left: 20px; }
+.qrow.d2 { padding-left: 40px; }
+.qrow.d3 { padding-left: 60px; }
+.qhead { display: flex; align-items: center; gap: 9px; }
+.qhead .node { --d: 15px; }
+.qslug { font-family: var(--mono); font-size: 13px; color: var(--ink-2);
+         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qarea { margin-left: auto; flex: 0 0 auto; font-family: var(--legend);
+         font-weight: 600; font-size: 9px; letter-spacing: .14em;
+         text-transform: uppercase; color: var(--dim); }
+/* Two lines, then stop. The descriptions run to 398 characters and a row that
+   grows to fit one would reorder the whole column around its longest member. */
+.qdesc { margin-top: 3px; font-size: 12.5px; color: var(--dim); line-height: 1.45;
+         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+         line-clamp: 2; overflow: hidden; }
+.qblock { margin-top: 3px; font-family: var(--mono); font-size: 11px;
+          color: var(--dim); }
+.qnone { padding: 9px 0; font-size: 12.5px; color: var(--dim); font-style: italic; }
+
+/* ── the reader ────────────────────────────────────────────────────────────── */
+.reader { flex: 1; }
+.rhead { display: flex; align-items: flex-start; gap: 20px; }
+/* The rail's register, so "back" reads as navigation rather than as a verb — this
+   page has no verbs. */
+.rback { display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+         padding: 9px 14px 9px 10px; background: var(--well); border: 0;
+         border-radius: 10px; color: var(--dim); font-family: var(--legend);
+         font-weight: 600; font-size: 11px; letter-spacing: .14em;
+         text-transform: uppercase; cursor: pointer;
+         -webkit-tap-highlight-color: transparent; }
+.rback svg { width: 16px; height: 16px; fill: none; stroke: currentColor;
+             stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rback:active, .rback:hover { color: var(--ink); }
+.rback:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.rident { min-width: 0; }
+.rslug { font-family: var(--mono); font-size: 19px; color: var(--ink-2); }
+.rtitle { margin: 6px 0 0; font-weight: 200; font-size: clamp(22px, 2.2vw, 32px);
+          line-height: 1.15; letter-spacing: -.01em; color: var(--ink); }
+/* The frontmatter, as the reader's header — the same fields the board sorts by,
+   so what you tapped and what you are reading are visibly the same object. */
+.rfields { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 18px 0 26px;
+           padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
+.rf { display: flex; flex-direction: column; gap: 3px; }
+.rfk { font-family: var(--legend); font-weight: 600; font-size: 9px;
+       letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.rfv { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+
+/* ⭐ A MEASURE, not the panel's full width. 1828 px of 14 px text is ~230
+   characters a line, which nothing reads. The band's "fill the width you are
+   given" law is about an instrument ROW; a document has margins — and the section
+   index beside it is what keeps that space working instead of reading as dead
+   air. The index is free: it is the file's own ## and ### headings, which the
+   renderer has already parsed. */
+.rcols { display: flex; gap: 46px; align-items: flex-start; }
+.rbody { flex: 0 1 940px; min-width: 0; font-size: 14px; line-height: 1.62;
+         color: var(--ink-2); }
+.rnav { flex: 0 0 260px; display: flex; flex-direction: column; gap: 2px;
+        position: sticky; top: 16px; }
+.rnavl { font-family: var(--legend); font-weight: 600; font-size: 10px;
+         letter-spacing: .18em; text-transform: uppercase; color: var(--dim);
+         display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.rnavl::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.rnavi { font-size: 13px; color: var(--dim); text-decoration: none;
+         padding: 6px 0 6px 13px; border-left: 1px solid var(--rule);
+         display: block; overflow: hidden; text-overflow: ellipsis;
+         white-space: nowrap; }
+.rnavi:hover, .rnavi:active { color: var(--ink-2); }
+.rnavi.sub { padding-left: 26px; font-size: 12.5px; }
+/* Desk only — board.js does not render it on the wall. The kiosk has no back
+   button and no keyboard, so a cross-site link there is a one-way door. */
+.rforge { margin-top: 18px; padding-left: 13px; font-family: var(--mono);
+          font-size: 11px; color: var(--dim); }
+.rwait { color: var(--dim); font-style: italic; }
+
+/* the rendered file */
+.rbody h2 { margin: 30px 0 10px; font-family: var(--legend); font-weight: 600;
+            font-size: 13px; letter-spacing: .18em; text-transform: uppercase;
+            color: var(--dim); display: flex; align-items: center; gap: 10px; }
+.rbody h2::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.rbody h3, .rbody h4 { margin: 22px 0 8px; font-weight: 600; font-size: 14px;
+                       color: var(--ink); }
+.rbody > :first-child { margin-top: 0; }
+.rbody p { margin: 0 0 14px; }
+.rbody ul, .rbody ol { margin: 0 0 14px; padding-left: 22px; }
+.rbody li { margin-bottom: 7px; }
+.rbody li > ul, .rbody li > ol { margin: 7px 0 0; }
+.rbody b { color: var(--ink); font-weight: 600; }
+.rbody i { color: var(--ink-2); }
+.rbody code { font-family: var(--mono); font-size: 12.5px; color: var(--ink);
+              background: var(--well); border-radius: 4px; padding: 1px 5px; }
+/* ⭐ --mono, whose fallback chain ends at DejaVu Sans Mono (which the wall Pi
+   has). That is the only reason the ASCII diagrams in these files stay ALIGNED:
+   in a proportional face their box-drawing characters fall back per-glyph into a
+   diagram-shaped mess that still looks deliberate. */
+.rbody pre { margin: 0 0 16px; padding: 14px 16px; background: var(--well);
+             border-radius: 10px; overflow-x: auto; font-family: var(--mono); }
+.rbody pre code { font-size: 12px; background: none; padding: 0;
+                  line-height: 1.5; color: var(--ink-2); }
+.rbody blockquote { margin: 0 0 14px; padding-left: 16px;
+                    border-left: 2px solid var(--rule); color: var(--dim); }
+.rbody .tw { overflow-x: auto; margin: 0 0 16px; }
+.rbody table { border-collapse: collapse; width: 100%; }
+.rbody th, .rbody td { padding: 7px 14px 7px 0; text-align: left; font-size: 13px;
+                       border-bottom: 1px solid var(--rule); vertical-align: top; }
+.rbody th { font-family: var(--legend); font-weight: 600; font-size: 10px;
+            letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+/* A [[wiki-link]] is the reader's whole navigation: 252 of them across the live
+   queue, 76 of the 109 targets closed. Underlined rather than coloured, because
+   there is no accent hue on this panel and hue means severity. */
+.rbody .wl { color: var(--ink); text-decoration: underline;
+             text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.rbody .wl:hover, .rbody .wl:active { text-decoration-color: var(--dim); }
+.rbody .ext { color: var(--ink-2); text-decoration: underline;
+              text-decoration-color: var(--rule); text-underline-offset: 3px; }
+
+/* ⭐ The pictographic marks are inline SVG, never font glyphs — IBM Plex has no
+   emoji, so ⭐ (34 uses in the live queue) and ⚠ (32) would draw tofu or fall
+   back to whatever the wall Pi happens to have. Same rule the rail's icons
+   follow. `hue = severity` still holds: only the warning mark is coloured. */
+.mk { width: 1em; height: 1em; vertical-align: -.13em; margin-right: .15em;
+      fill: var(--dim); stroke: none; }
+.mk .mkc { fill: none; stroke: var(--ground); stroke-width: 1.6;
+           stroke-linecap: round; }
+.mk.warn { fill: var(--warn); }
+.mk.ok { fill: var(--ok-rest); }
+/* An open question and a not-done box are outlines, not fills. */
+.mk rect, .mk path.mkc { stroke: var(--dim); }
+.mk.warn .mkc { stroke: var(--ground); }
+.mk.ok .mkc { stroke: var(--ground); }
+
+@media (max-width: 1400px) {
+  /* The index goes when the measure would have to shrink to keep it — a narrow
+     column of prose is worth more than a list of headings beside it. */
+  .rnav { display: none; }
+  .rcols { gap: 0; }
+}
+@media (max-width: 900px) {
+  .archead { flex-wrap: wrap; gap: 6px 12px; }
+  .arcwhat { flex: 1 0 100%; white-space: normal; }
+  .rhead { flex-direction: column; gap: 14px; }
+}

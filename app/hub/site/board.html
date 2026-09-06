@@ -1,0 +1,160 @@
+<!doctype html>
+<!-- app/hub/site/board.html — the estate's own task board, on the wall (ADR-0062 context).
+     Fed by ONE source, /api/board (hosts/msa2/board-stats.nix, 5 min), read out of the
+     deploy checkout msa2 already converges from — so this page shows the board the estate
+     is RUNNING, not the forge's tip. The source line says which commit, and how old.
+
+     ⭐ READ-ONLY. There is no verb anywhere on this page. The hub's two write routes
+     (close a task in Todoist, press the update) are about OTHER systems; this board lives
+     in git and changes by merge request. A tap opens a task, never edits one.
+
+     Design (README §design): a goal's sessions are an ORDERED WALK, so they draw as the
+     pipe — the same nodes-on-a-rail device the press ladder and the CI lanes use, reused
+     verbatim (`.cistage`, `.ciname`, `.node`, `.rlink`), because it already says exactly
+     this. A priority bucket is NOT a walk — it is alphabetical inside a bucket, with no
+     order between rows — so it draws as plain rows with no rail at all. Same idiom, two
+     meanings, and the difference is legible without a legend.
+
+     ⭐ A QUEUED ROW DRAWS NO MARK. 78 of 79 live tasks are queued (measured 2026-09-06),
+     so a glyph on every row is 98% noise carrying no information. Only active, blocked
+     and dropped draw a node — which is the same law the dials follow: at rest the panel
+     is almost colourless, and a mark means something is happening.
+
+     ⭐ Two clocks, and conflating them would lie. The legend's `age` is the COLLECTOR
+     (did anything read the board recently?); the source line is the BOARD'S OWN COMMIT
+     (how old is the work state?). A board unchanged for three days is fine; a collector
+     that has not run for three days is broken.
+
+     Like the other pages this one reloads itself when any file it is made of changes —
+     board.js watches the ETags of this file, /board.js and /app.css. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>manamesh hub — board</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/plex-sans-200.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/plex-cond-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/plex-mono-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body class="shell">
+  <div id="offline" class="offline hidden">hub unreachable — showing last known data</div>
+
+  <!-- Kept verbatim in step with index.html, agenda.html, games.html and status.html
+       (no build step). FIVE copies since 2026-09-06 — checks it: app/hub/tools/check.py's
+       rail assertion compares all of them, modulo the `current` marker. -->
+  <nav class="rail">
+    <a class="railitem" href="/">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+      <span>home</span>
+    </a>
+    <a class="railitem" href="/agenda.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+      <span>agenda</span>
+    </a>
+    <a class="railitem current" href="/board.html" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
+      <span>board</span>
+    </a>
+    <a class="railitem" href="/games.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg>
+      <span>games</span>
+    </a>
+    <a class="railitem" href="/status.html">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
+      <span>status</span>
+    </a>
+  </nav>
+
+  <div class="panel">
+
+    <!-- ═══ the read at 3 m: what is in flight, and how much is waiting ═══ -->
+    <header class="band">
+      <div class="now">
+        <div class="clock" id="clock">--:--</div>
+        <div class="minute" aria-hidden="true"><i id="minute-fill"></i></div>
+        <div class="date" id="date">&nbsp;</div>
+      </div>
+      <div class="dialsets">
+        <section class="dialset grow">
+          <h2 class="setname">in flight <span class="age" id="board-age"></span></h2>
+          <div class="readout">
+            <span class="rnow free" id="flight-read">—</span>
+            <span class="rnext" id="flight-next"></span>
+          </div>
+          <!-- The BOARD's own clock, not the collector's. -->
+          <div class="srcline" id="srcline">&nbsp;</div>
+        </section>
+        <section class="dialset">
+          <div class="tallies">
+            <div class="tally"><span class="tallyn" id="n-tasks">–</span><span class="tallyl">tasks</span></div>
+            <div class="tally"><span class="tallyn" id="n-arcs">–</span><span class="tallyl">arcs</span></div>
+            <div class="tally"><span class="tallyn" id="n-front">–</span><span class="tallyl">front</span></div>
+            <div class="tally"><span class="tallyn" id="n-next">–</span><span class="tallyl">next</span></div>
+            <div class="tally"><span class="tallyn" id="n-blocked">–</span><span class="tallyl">blocked</span></div>
+            <div class="tally"><span class="tallyn" id="n-closed">–</span><span class="tallyl">landed</span></div>
+          </div>
+        </section>
+      </div>
+    </header>
+
+    <!-- ═══ the board: the arcs, then the queue ═══════════════════════════════ -->
+    <div id="board-area" class="area">
+
+      <!-- One block per top-level goal. An EPIC (a goal under a goal) nests inside its
+           parent's block with its own track — the board law's shape, drawn. -->
+      <section class="spine" id="arcs-wrap">
+        <h2 class="legend">the arcs <span class="count" id="arcs-count"></span></h2>
+        <div id="arcs"></div>
+      </section>
+
+      <!-- No rail here on purpose: inside a bucket the order is alphabetical and means
+           nothing, so drawing a sequence would be a claim the files do not make. -->
+      <main class="grid two">
+        <section class="card">
+          <h2 class="legend">front <span class="count" id="c-front"></span></h2>
+          <div class="qlist" id="q-front"></div>
+          <h3 class="sublegend">next <span class="count" id="c-next"></span></h3>
+          <div class="qlist" id="q-next"></div>
+        </section>
+        <section class="card">
+          <h2 class="legend">later <span class="count" id="c-later"></span></h2>
+          <div class="qlist" id="q-later"></div>
+          <h3 class="sublegend">watches <span class="count" id="c-watches"></span></h3>
+          <div class="qlist" id="q-watches"></div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ═══ the reader: one task file, whole ═══════════════════════════════════
+         An AREA, not a row that grows: the longest live file is 428 lines, which no
+         expanding row can hold without pushing the rest of the board off the panel.
+         The open task lives in the URL hash, so the page's own ETag reload (any merge
+         lands one) reopens what you were reading instead of closing it mid-sentence. -->
+    <div id="reader-area" class="area hidden">
+      <section class="card reader">
+        <div class="rhead">
+          <button type="button" class="rback" id="rback">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+            <span>the board</span>
+          </button>
+          <div class="rident">
+            <div class="rslug" id="r-slug"></div>
+            <h1 class="rtitle" id="r-title"></h1>
+          </div>
+        </div>
+        <div class="rfields" id="r-fields"></div>
+        <div class="rcols">
+          <article class="rbody" id="r-body"></article>
+          <nav class="rnav" id="r-nav"></nav>
+        </div>
+      </section>
+    </div>
+
+  </div>
+
+  <script src="board.js"></script>
+</body>
+</html>

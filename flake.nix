@@ -444,6 +444,113 @@
             touch $out
           '';
 
+        # board-stats unit tests (the hub's board page). Its agreement with the real tool
+        # is the check below; these pin the shapes docs/tasks/ does not currently hold —
+        # an unreadable checkout, a walk that is not a prefix, a malformed session
+        # heading, a goal with no sessions — because a branch that has never executed is
+        # unshipped code.
+        board-stats-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "board-stats-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/board-stats}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
+        # Every hub page's rail is byte-identical, and every destination it names
+        # exists. `check.py --static` is the browser-free half of the render suite, so
+        # it can run HERE — whether the chromium half joins it stays
+        # [[hub-render-gate]]'s call, because that one costs nixci's serial slots.
+        #
+        # ⭐ THE COUNT WAS THE BUG, twice. The rail is duplicated verbatim into every
+        # page (ADR-0058: no build step, and a static rail still draws if the JS dies),
+        # and how many copies existed lived in PROSE — index.html's comment and
+        # app/hub/README.md both said "three" for weeks after agenda shipped, and
+        # "four" until the board page landed. A count kept by hand drifts every time it
+        # can. So nothing counts any more: whatever pages exist in site/, their rails
+        # are COMPARED, modulo the one thing that legitimately differs (which page
+        # marks itself current). Both branches were forced red once before this
+        # shipped — a one-character label change, and a deleted destination.
+        hub-rail-in-step =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "hub-rail-in-step"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cp -r ${./app/hub} hub
+            chmod -R u+w hub
+            ${pkgs.python3}/bin/python3 hub/tools/check.py --static
+            touch $out
+          '';
+
+        # The wall's five Plex subsets == what app/hub/tools/glyphs.py declares,
+        # intersected with what the IBM Plex source faces actually draw.
+        #
+        # ⭐ The bug this replaces was a PASTED LIST. app/hub/README.md carried the
+        # pyftsubset command, and it named U+25CF (●), U+25B8 (▸) and U+25C2 (◂) — none
+        # of which was in any shipped file and none of which COULD be, because IBM Plex
+        # draws none of the three in any face. So the documentation was authoritative,
+        # unrunnable and wrong at once, and the page silently fell back for characters
+        # somebody believed were covered. A list nothing checks is a list that drifts;
+        # the declaration is now code, and this compares it to the bytes.
+        #
+        # ⚠ The intersection is the point: pyftsubset drops what the source lacks, so
+        # "the file equals the declaration" is never true and would be the wrong
+        # assertion. glyphs.py reports the un-drawable ones as notes and fails only on a
+        # real disagreement.
+        hub-font-subsets =
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            py = pkgs.python3.withPackages (ps: [ ps.fonttools ps.brotli ]);
+          in pkgs.runCommand "hub-font-subsets"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            ${py}/bin/python3 ${./app/hub/tools/glyphs.py} \
+              --verify ${pkgs.ibm-plex}/share/fonts \
+              --fonts ${./app/hub/site/fonts}
+            touch $out
+          '';
+
+        # ⭐ THE AGREEMENT: the board page's collector and `tools/tasks.sh` must render
+        # the SAME BOARD, byte for byte, from this tree.
+        #
+        # The ladder said reuse the tool (rung 2) and the tool could not be reused: the
+        # page ships every task file's BODY — 398 KB of arbitrary markdown, measured
+        # 2026-09-06 — and JSON-escaping that in POSIX awk is a trap, not reuse, inside
+        # 789 lines of bash+awk that `tasks-lint` gates `advance-deploy` on. So there are
+        # two parsers of one grammar, and this is the machine that keeps them in step:
+        # fix the class, not the instance. What it catches is the whole failure mode of a
+        # second implementation — an ordering rule that drifts, a `later` default that
+        # stops matching, an epic that stops nesting under its arc, a session status the
+        # wall reads differently from the tool. A drift reds HERE, rather than as a wall
+        # quietly disagreeing with `tasks.sh list` about what work exists.
+        #
+        # ⚠ Both halves read THIS checkout, so a difference is always code and never two
+        # different trees. The tree is copied because tasks.sh cd's to its own parent and
+        # the store path is read-only.
+        board-stats-agreement =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "board-stats-agreement"
+            { nativeBuildInputs = [ pkgs.bash pkgs.gawk pkgs.coreutils pkgs.findutils
+                                    pkgs.diffutils pkgs.python3 ];
+              env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cp -r ${./.} tree
+            chmod -R u+w tree
+            cd tree
+            patchShebangs tools/tasks.sh
+            LC_ALL=C tools/tasks.sh list > from-tool.txt
+            python3 hosts/msa2/board-stats/board_stats.py --repo . --board > from-collector.txt
+            if ! diff -u from-tool.txt from-collector.txt > board.diff; then
+              echo "the board page's collector DISAGREES with tools/tasks.sh:" >&2
+              cat board.diff >&2
+              echo "" >&2
+              echo "hosts/msa2/board-stats/board_stats.py renders a COPY of board_text()." >&2
+              echo "Whichever half is right, both must say it: fix the copy, or change" >&2
+              echo "both together if the board's grammar itself moved." >&2
+              exit 1
+            fi
+            echo "ok: $(wc -l < from-tool.txt) board lines identical from both parsers"
+            touch $out
+          '';
+
         # The hub's read collectors. Each one decides what a wall panel says about the
         # estate, and every pinned behaviour is a way it could lie quietly: a dead
         # collector leaving ghost jobs pulsing, a re-run-green workflow still showing
@@ -1074,7 +1181,7 @@
         # had to carry VERBATIM and what its two mechanisms rest on, pinned by pure eval (the
         # "assert the configuration exists" rule): both bearers reach nginx as `include`s of
         # in-container sops templates owned by nginx's user — never as strings in the vhost —
-        # so no token is in any store path; the six-route allowlist survives with its named
+        # so no token is in any store path; the eight-route allowlist survives with its named
         # capture, POST-only guards and literal daemon/Pi IPs (nginx's own variables are never
         # substituted by anything, asked deterministically); the demand mechanism has BOTH
         # halves — the per-location access_log in the demand format inside, and the
@@ -1106,8 +1213,9 @@
             inStore = p: lib.hasPrefix builtins.storeDir p;
             demandDir = host.manamesh.hubDemand.directory;
             nginxUid = toString host.ids.uids.nginx;
-            feeds = [ "host" "omada" "agenda" ];
+            feeds = [ "host" "omada" "agenda" "board" ];
             feedLoc = f: hub.locations."= /api/${f}".extraConfig or "";
+            boardClosed = hub.locations."= /api/board/closed".extraConfig or "";
             tokenTplOk = tpl: tpl.owner == "nginx" && tpl.mode == "0400"
               && builtins.elem "nginx.service" tpl.reloadUnits
               && lib.hasPrefix "/run/secrets/" tpl.path && !(inStore tpl.path);
@@ -1162,8 +1270,12 @@
                 "/srv/demand is not in the nginx unit's ReadWritePaths — ProtectSystem=strict presents it read-only to exactly the service the bind exists for (the 2026-08-30 cutover failure)"
               ++ lib.optional (!(bindOk "/srv/data/host" "/var/lib/hoststats"
                   && bindOk "/srv/data/omada" "/var/lib/omada-stats"
-                  && bindOk "/srv/data/agenda" "/var/lib/agenda-stats"))
+                  && bindOk "/srv/data/agenda" "/var/lib/agenda-stats"
+                  && bindOk "/srv/data/board" "/var/lib/board-stats"))
                 "a file-contract feed is not the read-only bind the pod carried"
+              ++ lib.optional (!(lib.hasInfix "alias /srv/data/board/closed.json;" boardClosed
+                  && lib.hasInfix "access_log /srv/demand/board.log demand;" boardClosed))
+                "the chronicle route is gone or logs demand to its own feed — a [[wiki-link]] into a closed task must poke the SAME log the board polls, or the collector can be gated off exactly when the reader follows one"
               ++ lib.optional (!(lib.hasInfix "frame-src https://games.manamesh.org https://status.manamesh.org" hub.extraConfig))
                 "the frame-src pair is missing — the wall's games/status tiles go blank silently"
               ++ lib.optional (!(lib.hasInfix "frame-ancestors 'self'\"" hub.extraConfig))
@@ -1190,7 +1302,7 @@
               echo "  - $PROBLEMS" >&2
               exit 1
             fi
-            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, six routes with captures/POST guards/literal IPs, both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
+            echo "ok: pod, setup key and env templates retired, daemons' tokens kept host-side, same peer on wt0, eight routes with captures/POST guards/literal IPs, both bearers as in-container nginx-owned includes (none in the store), demand logged per feed inside and uid-60-owned + pre-created on the host, feeds and wildcard RO with demand the one RW bind, site from the store, CSP frame pair + 'self'-only ancestors, door on wt0 only, NAT member, cert reload reaches the container"
             touch $out
           '';
 
