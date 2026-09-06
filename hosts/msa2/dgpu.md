@@ -191,6 +191,13 @@ for f in /proc/[0-9]*/fd/*; do
 done
 ```
 
+**You should not usually need any of this.** Since 2026-09-06 the wall carries a **GPU VRAM**
+area (asleep = absent, loaded = a bar naming who holds it, unread = a line saying so) and the
+Gatus row **`hosts_msa2-gpu`** reds on a failed wake or on the card being awake with no DRM
+client at all. Both read one collector — `hoststats`, which gates every driver access on
+`runtime_status` (ADR-0083 §5). The commands here are for when you are asking something the
+wall does not answer.
+
 hwmon reads (`fan1_input`, `temp2_input`, `power1_average`) return EBUSY while the card
 sleeps and do not wake it; `rocm-smi` and `vainfo` do wake it.
 ⚠ **`gpu_busy_percent` and `mem_busy_percent` are NOT in that safe set — reading either WAKES a
