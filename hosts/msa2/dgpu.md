@@ -17,7 +17,7 @@ measured on msa2 unless marked *inferred*.
 | Link | Gen4 x4 at the root port when awake; **drops to Gen1 x4 while the card sleeps** (BACO) |
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
 | Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
-| Who may open it | **Nobody, by design.** No container is granted this card; jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi`. The first workload grants it deliberately, in the shape [[gpu-service-shape]] decides |
+| Who may open it | **Nobody, by design.** No container is granted this card; jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi`. The first workload grants it deliberately, in the shape ADR-0083 decides: the by-path render node + `/dev/kfd`, nothing else |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
 | Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
 
@@ -77,8 +77,11 @@ device, so anything that keeps a handle open keeps the card awake and its blower
 floor — the whole fan posture is a property of nobody holding it. Jellyfin demonstrated the cheap
 version before it was pinned away: a daemon that merely probed the node woke the card on every
 restart. *Read, not measured here:* upstream reports a resident PyTorch daemon holding this exact
-card at 80–100 W idle (ROCm/ROCm #6298). Whether a consumer opens the card per job or holds it is
-[[gpu-service-shape]]'s decision; this paragraph is what it costs.
+card at 80–100 W idle (ROCm/ROCm #6298). **Decided 2026-09-06 (ADR-0083 §2): a consumer HOLDS
+it — a rolling 30 minutes from its last job, uniform across models and sizes — and the expiry
+closes the handles rather than just freeing the model**, because a live HIP context holds
+`/dev/kfd` and would keep the card awake for ever with nothing red. This paragraph is what
+that hold costs.
 
 > ⛔ **A "compute numerics" section stood here until 2026-09-06 and was struck by Daniel** — it
 > came from a 15-minute research pass and a dirty spike, and nothing it claimed about engines,
@@ -100,7 +103,9 @@ them per job from now on (`journalctl -b -k | grep -c 'Correctable error'` befor
 the levers, untested, are a shorter or better cable, `amdgpu.pcie_gen_cap` to hold Gen3 (half
 the bandwidth, more margin), and `pcie_aspm=off`. An uncorrectable error or a failed wake
 is the stop sign; a correctable count is a number to watch, per session, in the workload's
-own receipts ([[gpu-service-shape]] decides the receipt).
+own receipts — **decided 2026-09-06 (ADR-0083 §5): the consumer writes the correctable AER
+delta, the wake count, awake seconds and peak VRAM beside its own state, per job, and a field
+it could not read says `unread` rather than zero**.
 
 > ⚠ **The counts in the paragraph above are the first read of that boot and are superseded** —
 > a re-read on 2026-09-06 at 12:15Z found **111** correctable errors across **six** wakes (100
@@ -176,6 +181,16 @@ cat $d/power/runtime_suspended_time $d/power/runtime_active_time   # ms asleep /
 ls -l /dev/dri/by-path/                           # which renderD<n> is which GPU this boot
 ```
 
+```sh
+# WHO holds VRAM, without touching the card at all (measured 2026-09-06, ADR-0083 §5):
+# any open DRM fd publishes its own accounting in /proc, so walk the fds, not the driver.
+for f in /proc/[0-9]*/fd/*; do
+  [ "$(readlink -f "$f" 2>/dev/null)" = /dev/dri/renderD128 ] || continue
+  p=${f%/fd/*}; p=${p#/proc/}
+  echo "pid $p: $(grep -E '^(drm-memory-vram|amd-requested-vram)' "/proc/$p/fdinfo/${f##*/}" | tr '\n' ' ')"
+done
+```
+
 hwmon reads (`fan1_input`, `temp2_input`, `power1_average`) return EBUSY while the card
 sleeps and do not wake it; `rocm-smi` and `vainfo` do wake it.
 ⚠ **`gpu_busy_percent` and `mem_busy_percent` are NOT in that safe set — reading either WAKES a
@@ -195,8 +210,11 @@ keeps a stale value while the link is down.
   by PCI address, and this card is denied to it (Daniel's call: the iGPU is enough for its
   work, and the R9700 should stay asleep unless real work arrives). Rule 2 carries what the
   session measured.
-- The first compute workload is decided in three epics under [[msa2-gpu]]: the shape every
-  consumer follows ([[gpu-service-shape]]), then transcription ([[transcription-future]]) and
-  speech ([[tts-future]]). A lease/wake broker in front of the card is one of the shape's
-  questions (idle costs nothing; nothing yet needs the card guaranteed awake).
+- ~~The shape every consumer follows~~ **decided 2026-09-06 — ADR-0083**: one grant (the
+  by-path render node + `/dev/kfd`, in one of three lane dialects), a uniform 30-minute
+  residence hold whose expiry closes the handles, a declared fallback instead of silent
+  degradation, no estate-wide lock, one reader that gates on `runtime_status` and never wakes
+  the card, and NVMe for live weights with the tank as an archive. The lease/wake broker this
+  line used to ask about was **rejected** there: residence, not the job, holds the VRAM.
+  Which workload goes first is still open — [[transcription-future]] and [[tts-future]].
 - Daily AER count once, for the record, under BACO.

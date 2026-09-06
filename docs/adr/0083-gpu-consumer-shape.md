@@ -1,0 +1,273 @@
+# 83. How a service uses the GPU — one grant, one hold, one watch that cannot wake the card
+
+- Status: Accepted — decided by Daniel 2026-09-06 across one design session, in two
+  sittings (model residence in the morning, the rest in the afternoon). Nothing has run on
+  this card as a service yet: this ADR is written *before* the first consumer so the first
+  one does not become the pattern by accident, the way jellyfin became the transcoder by
+  enumeration accident a day earlier.
+- Date: 2026-09-06
+- Deciders: Daniel
+- Amends: [0082](0082-msa2-discrete-gpu-oculink.md) (its open decision 3 — "the first
+  compute workload's shape" — is answered here for every workload; which workload comes
+  first is not this ADR's question)
+- Anchors: [0080](0080-two-lane-service-shapes.md) (the three lanes this grant has three
+  dialects for; the GPU userspace lives inside the consumer),
+  [0014](0014-storage-layout.md) (NVMe is the hot tier, the tank is bulk — the measurement
+  below says which one model weights are), [0067](0067-hub-control-plane.md) (hoststats is
+  the one place the card is read), [0033](0033-observability-gatus-ntfy.md) (the hold alarm's
+  row), [0045](0045-on-demand-game-servers.md) / [0052](0052-foundry-on-demand.md) (the
+  reaper mold, considered and rejected here)
+
+## Context
+
+msa2 has had a 32 GB Radeon AI PRO R9700 since 2026-09-05 (ADR-0082). It works, it sleeps
+quietly, and **nothing on the estate may open it**: no container is granted it, the host
+carries only `rocm-smi`, and jellyfin was deliberately pinned to the iGPU so a media server
+could not wake a compute card. That denial bought a clean starting point — the card's idle
+behaviour is now a property of the configuration rather than of what happens not to probe
+it — and it expires the moment the first workload is granted the device.
+
+Two service arcs are waiting on that grant (transcription, speech), and the image and video
+generation the card was bought for is behind them. The first grant sets the pattern the rest
+copy, so the pattern is decided here, once, rather than discovered three times.
+
+What this ADR does **not** decide: which workload goes first, which engine or model it runs,
+or what any of them costs. Those belong to each service's own arc.
+
+## Decision
+
+### 1 · The grant — one rule, three dialects
+
+**A GPU consumer is granted exactly two device nodes — the card's by-path render node and
+`/dev/kfd` — and nothing else.** The name is declared once in Nix and rendered into whichever
+lane the consumer lives in; the device cgroup is the fence.
+
+| lane (ADR-0080) | dialect |
+|---|---|
+| 0 · host unit | `DevicePolicy=closed` + `DeviceAllow=` both nodes |
+| 1 · nspawn container | `allowedDevices` both nodes + the binds + the userspace inside (jellyfin's three halves) |
+| 2 · docker pod | compose `devices:` with the by-path→target remap + `/dev/kfd` |
+
+Lane 0 is named deliberately: a plain host unit is a legitimate GPU consumer for anything
+that needs no mesh identity, and the first one — a measurement rig — is likely to be exactly
+that.
+
+Three refusals, each with a reason:
+
+- **Never `/dev/dri` whole.** It passes the directory, so the consumer gets *both* GPUs and
+  cannot pick one. With two cards in the box that is a real difference (`hosts/msa2/igpu.nix`).
+- **Never `privileged`.** It dissolves the only fence this decision has.
+- **Never `renderD<n>` or `card<n>`.** ADR-0082 decision 4; `flake.nix`'s `gpu-device-by-path`
+  refuses it in any unit, and this ADR extends that check to compose (see Consequences).
+
+**Why the cgroup and not permissions:** measured on msa2 2026-09-06 — `/dev/kfd` is
+`crw-rw-rw- root:render` and *both* render nodes are `0666`. Group membership grants nothing
+that the file mode has not already granted to everyone; the device allowlist is the entire
+boundary. A consumer still joins `render`/`video` where its lane makes that natural, as
+belt-and-braces — jellyfin's rule, "0666 luck is not a contract" — but nothing rests on it.
+
+**Why the name is declared once rather than spelled per consumer:** a `DeviceAllow` naming a
+path that does not exist is *silently skipped* — a debug line, no grant, no failed unit, and
+the consumer quietly falls back to software (`hosts/msa2/dgpu.md` rule 2). A mistyped BDF
+therefore fails invisibly. One value, rendered into every dialect, makes that class of
+failure impossible; the cost, accepted, is that a compose file names its GPU through the
+pod module's env rather than in its own text.
+
+### 2 · The hold — residence is uniform, and expiry closes the handles
+
+**Every model, every size: a rolling 30 minutes from the last job.** No size cutoff — a cold
+start is mostly fixed cost (framework plus HIP init), which size does not predict, and sleep
+is decided estate-wide by the last handle, so a per-service cutoff would pay both costs at
+once.
+
+**The 30 is one declared Nix value**, rendered into every consumer and into the alarm
+threshold below, so they cannot drift. Changing it is a deploy, not a runtime knob.
+
+**Expiry closes the handles, not just the model.** A live HIP context holds `/dev/kfd`:
+freeing tensors leaves the card awake for ever, BACO silently lost and nothing red. The
+honest mechanism is an engine child process that exits — a consumer that cannot prove its
+handles closed has not implemented this.
+
+**Enforcement is the consumer's own, and nothing on this estate kills a GPU job.** The reaper
+mold (ADR-0045/0052) was considered and rejected: it reaps what it cannot read, which is
+benign for a game world and destroys a long render. Only the owner of the work may end it.
+
+### 3 · The fallback — declared, and never silent
+
+**Every GPU consumer declares, in its own file, what it does when the card cannot be opened**,
+and the estate's default is to **refuse the job with a distinguishable error — never to
+degrade silently**.
+
+For the two consumers that exist today the declaration is already made (Daniel, 2026-09-06):
+**both the CPU transcription and the CPU speech paths remain, as fallbacks.**
+
+This rests on a measured failure mode: a wake attempted while the dock is unpowered ends in
+`runtime_status=error` with no recovery short of a host reboot, and every driver-level
+recovery is worse than the fault (`hosts/msa2/dgpu.md` rules 3–4). A consumer that retries
+into that turns one fault into a loop; a consumer that silently drops to software turns a
+300 W asset into a mystery. Both callers already have the semantics for a refusal —
+dnd-worker retries a dropped connection five times and treats 4xx as permanent; obsidianai
+raises on any non-2xx.
+
+### 4 · Contention — no lock; a failed allocation is a normal outcome
+
+**There is no estate-wide GPU lock, and no consumer waits on another.** A consumer that
+cannot open the card or cannot allocate takes its declared fallback (3) and records that it
+did (5).
+
+A job lock was proposed and rejected on the reasoning that killed it: **residence, not the
+job, holds VRAM**. With a 30-minute hold, two consumers keep their weights resident whether
+or not their jobs overlap, so serialising jobs arbitrates the wrong resource. What remains —
+two processes computing at once — is benign: the scheduler time-slices, both finish slower,
+and the 300 W cap is unchanged. And the waiting would have to be built where it cannot be:
+the current speech engine is a vendor image, so any wait would live in the estate portal in
+front of it, holding a lock across a residence window it does not control.
+
+**The trigger for building real admission control is named: the first consumer that has no
+fallback** — image or video generation — and it will be designed then against measured
+footprints rather than guessed ones. Until then the residence expiry is the only coordination
+primitive on the card, and it is enough. Admission control, when it comes, gates *new* jobs;
+it never kills running ones.
+
+### 5 · The watch — one reader, three states, and it cannot wake the card
+
+**The card is read in exactly one place on the estate: `hoststats` on msa2**, which already
+refreshes every ~5 s and publishes `/var/lib/hoststats/latest.json` read-only into the hub
+pod. The wall's meter and the hold alarm both consume that file. The card is never polled
+twice.
+
+**The read is gated on `power/runtime_status`, and nothing else is read while the card
+sleeps.** This is not a nicety: `gpu_busy_percent` and `mem_busy_percent` — the obvious "is
+it working?" files — take a runtime-PM reference when read and **wake a suspended card**. A
+five-second wall widget built the obvious way would hold the card awake permanently and spend
+everything the BACO decision bought.
+
+The gate is also the implementation, because `suspended` *means* no handle is open (BACO
+enters about five seconds after the last close): asleep costs one small sysfs read and stops.
+
+**Per-process VRAM comes from `/proc`, not from the driver.** Measured 2026-09-06: an open
+DRM fd exposes `drm-memory-vram`, the `drm-total/resident/purgeable-vram` family,
+`amd-requested-vram` and `amd-evicted-vram` in `/proc/<pid>/fdinfo/<fd>`. Reading it touches
+the card not at all, and the PID maps through its cgroup to the container that holds the
+memory — so the wall can say *what* is loaded, by name, without a single driver call.
+
+**The wall shows three states, never two:** `asleep` (verified suspended), `loaded` (the bar,
+and who holds it), and `unread` (the collector could not look). An empty bar that also means
+"the collector died" is the failure this estate keeps re-learning.
+
+**The hold alarm** keeps its own Gatus row dispatching ntfy — "a job is holding the GPU
+awake" — fed by continuous awake time and by the journal's wake count (`SMU is resumed
+successfully`, one line per wake, which a poll cannot miss). It is an alert, never a
+job-announce channel: a false red is cheap and a missed hold is not, so nothing needs
+suppressing. A watcher pod with a job-announce webhook was rejected — its countdown starts on
+a "job ended" that a crashed consumer never sends, so it goes silent exactly when the card is
+held. The trigger has to be the card, which cannot be lied to by silence.
+
+**Receipts are per job, written by the consumer** beside its own state, never inferred by a
+poller: the correctable AER delta at the root port, the wake count, awake seconds, and peak
+VRAM. A receipt that could not read a field says so — `unread`, never a zero.
+
+### 6 · The weights — NVMe is the live cache, the tank is the archive
+
+**A service's live model cache lives on msa2's NVMe**, per service, reconstructible, and
+backup-exempt — the shape `app/whisper` already has. **The tank holds an archive** of the
+checkpoints that are genuinely irreplaceable, and no service reads it at runtime.
+
+Both of ADR-0014's rules had a claim here ("bulk → tank", "hot and latency-sensitive →
+NVMe"). The measurement broke the tie, on msa2, 2026-09-06: a single-stream direct read from
+the tank runs at **92 MB/s** against the NVMe's **2.4 GB/s**. Today's 3.1 GB transcription
+weights load in **1.3 s from NVMe and ~34 s from the tank**; a 20 GB model would be ~8 s
+against **~3.6 minutes** — and residence means that cost is paid again after every idle gap,
+not once. The link is the bigger objection: `/tank` is a **hard** NFS mount
+(`hard,timeo=600,retrans=2`), so weights on the tank would make every GPU service a `/tank`
+consumer — blocking in uninterruptible sleep when nas is away, and joining the set that must
+be stopped before nas reboots. Whisper has no `/tank` dependency today.
+
+**Archiving is a human judgement; restoring is machinery.** Deciding that a checkpoint is
+irreplaceable — a version pulled from Hugging Face, a fine-tune of our own — is a call only a
+person makes, so the NVMe→tank direction is manual and stays manual. The tank→NVMe direction
+is not: a file a human copied onto the NVMe is state no rebuild reproduces and no gate can
+see. It is a declarative one-shot — `ConditionPathExists=!<target>`, ordered after the `/tank`
+automount, idempotent — before the service starts.
+
+**Neither is built yet, deliberately.** There is no irreplaceable checkpoint on this estate:
+every weight in play is a download that reconstructs itself. The dataset (`datasets.models` in
+`hosts/nas/tank.nix`, `recordsize = "1M"`, created live then declared, like every `tank/<svc>`)
+and the one-shot arrive with the first artifact that earns them. Space is not the pressure it
+looks like — msa2's NVMe has 1.1 T free against a 2.9 G cache — and when it becomes pressure
+the answer is pruning, because the weights are reconstructible.
+
+## Measurements
+
+All on msa2 unless stated, 2026-09-06, with the R9700 verified `suspended` before and after
+every probe that did not intend to wake it.
+
+| Fact | Value | How |
+|---|---|---|
+| Device permissions | `/dev/kfd` `crw-rw-rw- root:render`; `renderD128` and `renderD129` both `0666` | `ls -l` |
+| Enumeration, this boot | `card0` = R9700, `card1` = iGPU — the numbering that swapped between two boots on 09-05 | `/dev/dri/by-path/` |
+| Per-process VRAM in `/proc` | `drm-memory-vram`, `drm-{total,resident,purgeable}-vram`, `amd-requested-vram`, `amd-evicted-vram` | opened the **iGPU** node and read `/proc/self/fdinfo/<fd>`; the R9700 stayed `suspended` |
+| Tank read | **92 MB/s** (592 MB, `iflag=direct`, single stream, over the mesh) | `dd` from `/tank/media` |
+| NVMe read | **2.4 GB/s** (3.1 GB, `iflag=direct`) | `dd` from the whisper model cache |
+| `/tank` mount | `vers=4.2,hard,timeo=600,retrans=2,nconnect=8` | `findmnt` |
+| Space | msa2 root 1.1 T free; whisper model cache 2.9 G; `/tank/media` 5.6 T free | `df`, `du` |
+| Existing grants | **nothing** on the estate grants `/dev/kfd`; the only `/dev/dri` grant names the iGPU | repo grep |
+| Backup exposure | backup sources are opt-in per service; `/tank/media` is deliberately excluded | `modules/backup-jobs.nix` |
+
+Carried from ADR-0082 and `hosts/msa2/dgpu.md`, not re-measured here: the card is awake
+**3.1 %** of the time (six wakes in one boot); reading `gpu_busy_percent` or
+`mem_busy_percent` **wakes a suspended card**; BACO enters ~5 s after the last handle closes;
+a wake costs milliseconds plus a ~1 s firmware re-init; 111 correctable AER events at the root
+port in the busiest boot, none while idle; a resident PyTorch daemon is reported upstream to
+hold this card at 80–100 W idle.
+
+## Consequences
+
+- **`gpu-device-by-path` must learn compose before the first lane-2 grant lands.** It reads
+  only rendered systemd `DeviceAllow` today, so a compose `devices:` entry is invisible to it
+  — the estate's only GPU-naming check would be blind to the estate's first GPU pod. The
+  obligation belongs to the first consumer's build task, and the nix-reads-compose mold
+  already exists twice (`modules/service-pod.nix`'s `declaredGraces`, the `declared-pin` gate).
+- **`hoststats` gains a GPU block and bumps its schema** (v5 → v6); the hub renders the meter;
+  the hold alarm's push reads that file rather than the card. One reader, two consumers.
+- **Every GPU consumer now has two code paths**, and the sad one is the one that will run at
+  three in the morning. It gets fired on purpose, once, in the build that ships it.
+- **The first grant is the first waker.** The card's 3.1 %-awake baseline and its
+  zero-AER-while-idle record both belong to the era in which nothing could open it; both
+  become series to watch rather than facts to quote.
+- **Two consumers may compute at once.** Expect slower jobs, never failures — and the receipt
+  is where that becomes visible instead of a rumour.
+- **A consumer's engine is now partly chosen for it by this decision**: it must be able to
+  release the card at expiry (2), refuse rather than degrade (3), and report its own receipt
+  (5). An engine that can only run as a resident daemon holding a HIP context does not fit
+  without a child-process wrapper.
+- **Nothing here decides an engine, and one open question is now sharper for the transcription
+  arc:** CTranslate2 4.7.2 in the pin builds with CPU backends and **CUDA/cuDNN only** — there
+  is no ROCm option — so faster-whisper, the engine running today, cannot use this card at all.
+  That makes "transcription on the GPU" an engine change rather than a device flag. It is
+  [[transcription-future]]'s decision, recorded here only because it was found while checking
+  what this shape had to support.
+
+## Alternatives considered
+
+- **A GPU lease/lock in front of the card** (Daniel's own early idea, and this session's S4
+  proposal) — rejected in §4: it arbitrates compute while residence holds the memory, and the
+  waiting would have to live in an estate portal in front of a vendor image. Its shape is on
+  file if the trigger fires: `flock` on one path around the job, released by the kernel when
+  the holder dies, `-w <seconds>` for the timeout, and the timeout branch is §3's fallback.
+- **Polling `gpu_busy_percent` for the meter** — rejected: measured to wake a suspended card.
+  `/proc` fdinfo answers the same question without touching the driver.
+- **Weights on the tank** — rejected in §6 on 92 MB/s versus 2.4 GB/s and the hard mount; the
+  tank keeps the archive role, which is the part of the idea that survives.
+- **Killing a GPU job when it overruns** (the reaper mold) — rejected in §2: it reaps what it
+  cannot read.
+- **A fan babysitter holding the card awake to spare the blower** — rejected 2026-09-06: the
+  recognised wear mechanism is start/stop, and this fan never stops, so a hold would only add
+  revolutions, heat and the 30 % noise BACO removed. It would spend the thing it was meant to
+  protect.
+- **A watcher pod with a job-announce webhook** — rejected in §5: silence is indistinguishable
+  from a held card.
+- **A per-machine escape from AMD's "ROCm may crash when an iGPU is enumerable" caveat** — not
+  available: the iGPU is the transcoder and is never retired (ADR-0082's amendment). The escape
+  is per-process (`HIP_VISIBLE_DEVICES` / `ROCR_VISIBLE_DEVICES`), or simply not granting the
+  iGPU's node — which §1 does by construction.

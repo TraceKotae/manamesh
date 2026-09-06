@@ -1,6 +1,6 @@
 # 82. msa2 gains a discrete GPU: Radeon AI PRO R9700 over OCuLink, the kernel-only host posture
 
-- Status: Accepted (amended twice on 2026-09-05: decision 3 changed from "driver default" to `amdgpu.runpm=1` after measurement, and **open decision 2 settled — the iGPU is the transcoder, the R9700 is denied to Jellyfin, and the 610M is never retired** (see the amendment section); the operating knowledge lives in [`hosts/msa2/dgpu.md`](../../hosts/msa2/dgpu.md)) — the card was chosen by Daniel on 2026-08-31 (the research and the
+- Status: Accepted (amended twice on 2026-09-05: decision 3 changed from "driver default" to `amdgpu.runpm=1` after measurement, and **open decision 2 settled — the iGPU is the transcoder, the R9700 is denied to Jellyfin, and the 610M is never retired** (see the amendment section); the operating knowledge lives in [`hosts/msa2/dgpu.md`](../../hosts/msa2/dgpu.md); **amended 2026-09-06 by [0083](0083-gpu-consumer-shape.md)**, which answers open decision 3 for every workload) — the card was chosen by Daniel on 2026-08-31 (the research and the
   reasoning live in his vault, `hobbies/Server/msa2-gpu-selection.md`), installed and
   proven on 2026-09-05. The three decisions this ADR leaves open are named at the end and
   carry their own tasks under the [[msa2-gpu]] goal.
@@ -190,5 +190,9 @@ offers H264 + HEVC + HEVC10 encode with the card present — i.e. the full set j
    line's amendment and `hosts/msa2/dgpu.md`).
 2. ~~Which GPU transcodes, and the by-path binding~~ — **decided 2026-09-05**: the iGPU, bound
    by PCI address; the amendment above ([[jellyfin-gpu-device-pin]]).
-3. The first compute workload's shape (ComfyUI or its successor; lane, image, device grant) —
-   planned in [[msa2-gpu]]'s Briefing; no task until the workload is chosen.
+3. ~~The first compute workload's shape (lane, image, device grant)~~ — **answered
+   2026-09-06 for every workload by [0083](0083-gpu-consumer-shape.md)**: the grant is the
+   by-path render node plus `/dev/kfd` and nothing else, in one of three lane dialects; the
+   hold, the fallback, the contention rule, the watch and where weights live are decided
+   there. *Which* workload goes first, and what it runs, stays open — it belongs to
+   [[transcription-future]] and [[tts-future]], not here.
