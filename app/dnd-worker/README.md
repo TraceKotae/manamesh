@@ -20,7 +20,13 @@ setup key went together on 2026-06-12, ADR-0027), and its `compose.yaml` was del
 **The image is a nix build** (`image.nix`, ADR-0075 — [[ci-tool-images-nix]], 2026-09-03):
 python, `requests`, git and git-lfs from the package set at the flake pin, the code under
 `app/` at `/app`, uid 1000 with `safe.directory = *` in `/etc/gitconfig` (the runner helper
-clones as root). `hosts/msa2/ci-images.nix` docker-loads it onto msa2's daemon as
+clones as root) **and the `[filter "lfs"]` block `git lfs install` writes** — a store image
+has to spell what apt's post-install did for free, and without it git-lfs 3.x declines every
+`git lfs pull` with one "Skipping object checkout" line and exit 0: from 2026-09-03 to 09-06
+whisper was handed 131-byte pointer files and every transcript came back empty
+([[dnd-worker-lfs-filter]]). `gitrepo.lfs_pull` now refuses to hand on a pointer (the stage
+fails by name), and `checks.dnd-worker-tests` asserts the config against git-lfs, red on an
+empty one. `hosts/msa2/ci-images.nix` docker-loads it onto msa2's daemon as
 `dnd-worker:ci` at every converge — the daemon the runner creates every job container on —
 and the three templates name it with `pull_policy: never`. No registry, no Dockerfile,
 nothing to bump: it moves with the press like every nix build, and rollback is the previous
@@ -38,7 +44,7 @@ one track or LLM call that was in flight.
 
 | Stage | does | skip-when | commit subject |
 |---|---|---|---|
-| `transcribe` | targeted LFS pull (audio, never raw.dat) → one whisper POST per track → per-track JSON checkpoint → merge+corrections+collapse | `transcripts/<s>/transcript.txt` committed; per track: its `tracks/<track>.json` | `transcribe(<s>): …` |
+| `transcribe` | targeted LFS pull (audio, never raw.dat; a track still a pointer afterwards fails the stage) → one whisper POST per track → per-track JSON checkpoint → merge+corrections+collapse | `transcripts/<s>/transcript.txt` committed; per track: its `tracks/<track>.json` | `transcribe(<s>): …` |
 | `land-enqueue` | merge `session/*` → main (lands the transcript), then drop the agentic job-file(s) into the portal's git-as-queue: `recording_notes` (or `recording_meeting` for meetings) into the content repo, and — per `config.ANALYSIS_MODES` — `recording_analysis` into the DM vault | job-file already present (unchanged ⇒ no push) | `enqueue(<s>): <kind> job` |
 
 The LLM work then happens on the obsidianai portal: its scanner polls each

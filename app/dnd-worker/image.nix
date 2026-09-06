@@ -15,7 +15,13 @@
 # generation, and rollback is the previous generation's loader.
 #
 # The Dockerfile it replaced (python:3.14-slim + apt git/git-lfs, 2026-06 → 2026-09-03)
-# documented three semantics this recipe keeps, all measured against the runner:
+# documented three semantics this recipe keeps, all measured against the runner — and a
+# fourth it never had to name, found the hard way ([[dnd-worker-lfs-filter]]):
+#   * `[filter "lfs"]` in /etc/gitconfig — apt's git-lfs post-install ran `git lfs install
+#     --system`; a store image has to write it (see `etc` below). Without it git-lfs 3.x
+#     calls the repository "not installed": `git lfs pull` fetches nothing, prints one
+#     "Skipping object checkout" line and EXITS 0, so from 2026-09-03 to 09-06 whisper was
+#     handed 131-byte pointer text for every track and every transcript came back empty.
 #   * uid 1000, home /home/worker — the runner helper populates /builds as root (umask
 #     0000, so the tree is writable) and the job runs as the image's User; git then refuses
 #     the root-owned checkout as "dubious ownership", hence /etc/gitconfig's
@@ -54,12 +60,21 @@ let
     mkdir -p $out/etc
     printf 'root:x:0:0:root:/root:/bin/bash\nworker:x:1000:1000:pipeline worker:/home/worker:/bin/bash\n' > $out/etc/passwd
     printf 'root:x:0:\nworker:x:1000:\n' > $out/etc/group
-    printf '[safe]\n\tdirectory = *\n' > $out/etc/gitconfig
+    # `[filter "lfs"]` = what `git lfs install --system` writes (header). Measured 2026-09-06
+    # in this image without it: `git lfs env` → `filter.lfs.process = ""`, `git lfs pull`
+    # → "Skipping object checkout, Git LFS is not installed for this repository", exit 0.
+    # app/gitrepo.py lfs_pull refuses a pointer after a pull; checks.dnd-worker-tests
+    # (flake.nix) asserts THIS file against git-lfs, red on an empty config.
+    printf '[safe]\n\tdirectory = *\n[filter "lfs"]\n\tclean = git-lfs clean -- %%f\n\tsmudge = git-lfs smudge -- %%f\n\tprocess = git-lfs filter-process\n\trequired = true\n' > $out/etc/gitconfig
   '';
 
 in pkgs.dockerTools.streamLayeredImage {
   name = "dnd-worker";
   tag = "ci";   # FIXED on purpose — see the header; the loader re-points it at every converge
+
+  # The pre-merge check reads the image's own /etc (flake.nix checks.dnd-worker-tests): the
+  # LFS filter config is asserted against git-lfs, never assumed.
+  passthru = { inherit etc; };
 
   contents = [
     python

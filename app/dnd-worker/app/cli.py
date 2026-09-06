@@ -337,7 +337,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         STAGES[args.stage]()
-    except StageError as e:
+    except (StageError, gitrepo.GitError) as e:
+        # A refused git step (an LFS pull that left pointers, a push that failed) is a
+        # named stage failure, not a traceback: the job log says which exit it took.
         logger.error(f"{args.stage}: {e}")
         return 1
     return 0

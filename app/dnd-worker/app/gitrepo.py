@@ -87,12 +87,56 @@ def head_sha(repo: Path) -> str:
     return run_git(["rev-parse", "HEAD"], cwd=repo).stdout.strip()
 
 
+# The first line git-lfs writes into a pointer file (the spec's version stamp). Every
+# file `lfs_pull` was asked for is read against it AFTER the pull, because git-lfs answers
+# a repository whose filter config is missing with "Skipping object checkout, Git LFS is
+# not installed for this repository" and EXIT 0 — the nix-image incident of 2026-09-03 →
+# 09-06, four days of whisper transcribing 131-byte pointer text as 0.0 s of silence
+# ([[dnd-worker-lfs-filter]]). A pointer handed on as audio is an error nowhere
+# downstream; this is the one place every shape of the run passes through.
+LFS_POINTER_HEADER = b"version https://git-lfs.github.com/spec/v1"
+
+
+def is_lfs_pointer(path: Path) -> bool:
+    """True when `path` holds LFS pointer text rather than the object's content.
+
+    Absent is the caller's question (find_audio_tracks / the info.txt guard), so an
+    unreadable path is not a pointer; pointer-or-content is the only question here.
+    """
+    try:
+        with path.open("rb") as fh:
+            return fh.read(len(LFS_POINTER_HEADER)) == LFS_POINTER_HEADER
+    except OSError:
+        return False
+
+
 def lfs_pull(repo: Path, include: str, exclude: str = "") -> None:
-    """Targeted LFS object fetch (reads via origin = the runner's job-token URL)."""
+    """Targeted LFS object fetch (reads via origin = the runner's job-token URL).
+
+    Post-condition, enforced: no file the include/exclude pair names is still a
+    pointer afterwards (LFS_POINTER_HEADER). The audit asks git-lfs's own `ls-files`
+    with the SAME pair, so it sees exactly what the pull was asked for.
+    """
     args = ["lfs", "pull", "--include", include]
+    audit = ["lfs", "ls-files", "--name-only", "--include", include]
     if exclude:
         args += ["--exclude", exclude]
-    run_git(args, cwd=repo)
+        audit += ["--exclude", exclude]
+    proc = run_git(args, cwd=repo)
+    if proc.stderr.strip():
+        # git-lfs talks on stderr even when it exits 0 ("Skipping object checkout…"):
+        # a run with many exits records which one it took.
+        logger.warning(f"git lfs pull said: {proc.stderr.strip()[:500]}")
+    requested = [
+        line.strip() for line in run_git(audit, cwd=repo).stdout.splitlines() if line.strip()
+    ]
+    still = [name for name in requested if is_lfs_pointer(repo / name)]
+    if still:
+        raise GitError(
+            f"git lfs pull left {len(still)} of {len(requested)} requested file(s) as "
+            f"pointers ({', '.join(still[:3])}) — LFS fetched nothing; is `filter.lfs` "
+            f"configured in this image (`git lfs env`)?"
+        )
 
 
 def commit(repo: Path, message: str, paths: list[str] | None = None,

@@ -641,17 +641,37 @@
         # image shipped 3.14 — now against the SAME nixpkgs env app/dnd-worker/image.nix
         # ships. Hermetic with real git (local bare origins); whisper and GitLab mocked.
         dnd-worker-tests =
-          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          let
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+            image = import ./app/dnd-worker/image.nix { inherit pkgs; };
           in pkgs.runCommand "dnd-worker-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
               nativeBuildInputs = [
                 (pkgs.python3.withPackages (ps: [ ps.requests ps.pytest ]))
                 pkgs.git
+                pkgs.git-lfs
               ];
             } ''
             cd ${./app/dnd-worker}
             python3 -m pytest app/ -q -p no:cacheprovider
+
+            # The image's /etc/gitconfig carries the `[filter "lfs"]` block, asserted against
+            # git-lfs itself ([[dnd-worker-lfs-filter]]): without it `git lfs pull` fetches
+            # nothing and exits 0 — four days of empty transcripts, 2026-09-03 → 09-06. Two
+            # runs, the needs-lint idiom: the image's config must pass and an empty one must
+            # fail, so the teeth are proven on every run.
+            export HOME=$TMPDIR
+            want='git config filter.lfs.process = "git-lfs filter-process"'
+            if ! GIT_CONFIG_SYSTEM=${image.etc}/etc/gitconfig GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -qxF "$want"; then
+              echo "ERROR: the image's /etc/gitconfig does not configure the LFS filter — git lfs pull would no-op with exit 0" >&2
+              GIT_CONFIG_SYSTEM=${image.etc}/etc/gitconfig GIT_CONFIG_GLOBAL=/dev/null git lfs env >&2
+              exit 1
+            fi
+            if GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_GLOBAL=/dev/null git lfs env | grep -qxF "$want"; then
+              echo "ERROR: an empty git config PASSED the LFS filter assertion — the check lost its teeth" >&2
+              exit 1
+            fi
             touch $out
           '';
 
