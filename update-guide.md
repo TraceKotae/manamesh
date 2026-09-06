@@ -966,6 +966,32 @@ watchpi downloads its system in round 2, after the press has certified green —
 storm *during* round 1 is the estate, and one during round 2 is the watch-tower updating
 itself, which round 2's own verdict (pihealth, not Gatus) is immune to.
 
+### 5.2 and 5.8 are the estate's own stop and shutdown ([[press-stop-pods-batch]], 2026-09-06)
+
+The stop station no longer loops `systemctl stop` one unit at a time (2m38s / 2m24s measured
+2026-08-30, silent for its whole span). **5.2** is `systemctl start --wait` on
+`manamesh-stop-pods.service` (`modules/stop-pods.nix`, session 2 of [[estate-safe-shutdown]])
+— one transaction, both dialects, ~40 s and bounded by gitlab alone — and the press reads the
+unit's receipt (`/run/manamesh-stop-pods.json`, schema `stop-pods/v1`) WHILE it runs, so the
+station's line on the wall reads `12/23 stopped · 18 s · still stopping: gitlab, kestra` instead
+of one line on entry and silence. Afterwards it reds BY UNIT on whatever the receipt names —
+survivors with the leash they burned, failed units, units whose state could not be read (its
+own sentence, never "it would not stop"), a keep-up unit down — and keeps its own independent
+read of the pair. A force-kill is named in the line and is not a 5.2 red: `hosts_msa2`'s
+`container-force-killed` row is the alarm, and that red holds `6-gatus`. **5.8** is
+`systemctl start --no-block manamesh-safe-reboot.service` (`modules/safe-stop.nix`, session 3):
+the stop unit again (a no-op there — every backup's trap restarts only what it found active),
+then the wall and the pager, then `sync` while the box is still fully up, then the reboot from
+the unit's own `ExecStopPost`. `--no-block` because the reboot cancels the very job a waiting
+client sits on. The resume tail reads that unit's journal back by boot id at point 6, and the
+receipt gains a `Reboot:` clause — prepared time and sync time when clean, every problem line
+verbatim when not, `UNREAD` when the journal holds nothing (a different sentence from "not
+clean"). A reboot that never comes is a red at 5.8 with the unit named, where a 600 s sleep
+used to run out silently and park the run there with no verdict. The measured numbers are in
+the task's Log. Same landing: every Python unit on every host narrates unbuffered
+(`modules/base.nix`) — until then the press journal lost every line after its last 8 KB flush
+to the 5.8 reboot, which is why no full press's ladder had ever reached `journalctl`.
+
 ### A rebase in the state file is normal — it means someone else landed ([[press-merge-rebase]])
 
 `4-merge: manamesh: main moved under the gate — rebasing (1/2) and re-gating` is the press

@@ -36,14 +36,18 @@ The sequence this implements, in the task file's easy words:
                      stays up through the whole ladder.
     5.1  wallpi      no wave — its MR waits for round 2 (which watches the box's own
                      tryboot-guarded reboot, [[pi-reboot-round]]).
-    5.2  stop pods   everything but the hub and ntfy (the wall + the pager stay up)
+    5.2  stop pods   everything but the hub and ntfy (the wall + the pager stay up) —
+                     a CALLER of manamesh-stop-pods.service since 2026-09-06, reading
+                     its receipt while it runs ([[press-stop-pods-batch]])
     5.3  ntfy        kopia-backup-ntfy: stop -> snapshot -> its own trap restarts it
     5.4  backup all  every other kopia job, 20-s stagger, WAIT for all
     5.5  forgepi     no wave — same as 5.1: its MR waits for round 2, so the forge is NOT
                      restarted mid-ladder any more (it used to be, ~15 min, priced in).
     5.6  nas         reboot -> back on the staged generation, pool ONLINE
     5.7  kopia       reboot -> back on the staged generation, pool ONLINE
-    5.8  msa2        reboots itself; the resume tail picks up at boot
+    5.8  msa2        reboots itself through manamesh-safe-reboot.service (the stop unit,
+                     then the wall and the pager, then sync, then the verb); the resume
+                     tail picks up at boot and reads that unit's receipt
     6    resume      poke deploy-pull estate-wide -> finalize -> pods autostart ->
                      Gatus drains green -> receipt (incl. every sibling's outcome) ->
                      hands the gated aarch64 MRs to round 2 (a separate unit, so this
@@ -78,8 +82,9 @@ commit identity staying the job's own. Its label machinery retired with the trai
 
 Environment contract (set by hosts/msa2/update-press.nix): FORGE_URL, FORGE_PROJECT,
 FORGE_REPO_URL, TOKEN_FILE, STATE_FILE, WORK_DIR, NTFY_TOPIC, KOPIA_SERVER,
-HOSTSTATS_FILE — plus the GIT_CONFIG_* lazy credential helper (the deploy-pull idiom:
-the token never enters argv).
+HOSTSTATS_FILE, STOP_UNIT / STOP_PROGRESS_FILE / STOP_BUDGET and SAFE_REBOOT_UNIT /
+SAFE_REBOOT_BOUND (5.2 and 5.8's callers, [[press-stop-pods-batch]]) — plus the
+GIT_CONFIG_* lazy credential helper (the deploy-pull idiom: the token never enters argv).
 
 Local dry run (no credentials, no push; DOES rewrite the workspace's flake.lock):
     update-press --dry-run       # or --self-test for just the teeth
@@ -96,6 +101,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import urllib.error
@@ -135,6 +141,32 @@ KEEP_UP = ("hub", "ntfy")
 # hub container UP. KEEP_UP (names) stays for the rule-4 cross-check; this is what 5.2
 # and point 6 assert.
 KEEP_UP_UNITS = os.environ.get("KEEP_UP_UNITS", "").split()
+# 5.2 and 5.8 are CALLERS since 2026-09-06 ([[press-stop-pods-batch]], session 4 of
+# [[estate-safe-shutdown]]). Each used to carry its own mechanism: 5.2 looped
+# `systemctl stop` over the list one unit at a time (2m38s / 2m24s measured 2026-08-30,
+# silent for its whole span) and 5.8 was a bare `systemctl reboot` with no flush (the
+# 2026-09-05 drill's 30 s shutdown-sync timeout is what that costs). Now 5.2 starts the
+# estate's ONE stop unit (modules/stop-pods.nix) and 5.8 its ONE shutdown unit
+# (modules/safe-stop.nix) — the same two units the reaper's poweroff and a hand
+# `manamesh-safe-stop` go through — and the press reads the receipt each one publishes.
+# The unit names and every bound arrive from eval: hosts/msa2/update-press.nix reads each
+# unit's OWN TimeoutStartSec, so nothing here is a second copy of a number that exists
+# elsewhere. The receipt's shape is the stop unit's `stop-pods/v1`.
+STOP_UNIT = os.environ.get("STOP_UNIT", "")
+STOP_PROGRESS_FILE = os.environ.get("STOP_PROGRESS_FILE", "")
+STOP_BUDGET_S = int(os.environ.get("STOP_BUDGET") or 0)
+SAFE_REBOOT_UNIT = os.environ.get("SAFE_REBOOT_UNIT", "")
+SAFE_REBOOT_BOUND_S = int(os.environ.get("SAFE_REBOOT_BOUND") or 0)
+STOP_RECEIPT_SCHEMA = "stop-pods/v1"
+# How often 5.2 re-reads the receipt while the stop runs. The unit samples every 0.5 s;
+# the station is rewritten only when what it would say has changed, so this paces the
+# state file's churn, never the resolution of the numbers (which are the unit's own).
+STOP_POLL_S = 2
+# 5.8's allowance past the safe-reboot unit's own bound. Its ExecStopPost enqueues the
+# reboot the moment the body ends — or is SIGKILLed at that bound — and the shutdown
+# transaction then stops this unit within seconds, so "still up" past bound + this is a
+# reboot that did not happen, never a slow one.
+REBOOT_GRACE_S = 60
 # Backup job names for 5.4 (everything except ntfy, which is point 5.3's own step).
 BACKUP_JOBS = sorted(os.environ.get("BACKUP_JOBS", "").split())
 REBOOT_KEY_FILE = os.environ.get("REBOOT_KEY_FILE", "/run/secrets/reboot_trigger_key")
@@ -552,6 +584,8 @@ REQUIRED_TOOLS = {
     "prefetch-yarn-deps": "a source pin's yarn offline cache",
     "tar": "prefetch-yarn-deps' git-dep branch — NOT in its own wrapper",
     "nix-hash": "prefetch-yarn-deps' hashing step — NOT in its own wrapper",
+    "journalctl": "point 6's read of 5.8's receipt — the safe-reboot unit's own lines "
+                  "from the boot the run recorded",
 }
 
 
@@ -585,6 +619,16 @@ def preflight(token: str):
             "list: %s — they would run live through the backup window and be "
             "snapshotted mid-write; teach hosts/msa2/update-press.nix (ADR-0080 "
             "rule 4)" % " ".join(missed), cancelled=True)
+    # The ladder's two callers name units EVAL declared (update-press.nix asserts they
+    # exist at build). A name that no longer resolves on the running generation is a
+    # config error, and it refuses HERE — the one point every shape of the run passes
+    # through, with nothing touched — not at 5.2 with the merge landed, or at 5.8 with
+    # the estate stopped.
+    for u in (STOP_UNIT, SAFE_REBOOT_UNIT):
+        if not u or _sctl("cat", u).returncode != 0:
+            red("0-preflight", "the ladder's unit %r is not declared on this box — 5.2 "
+                "and 5.8 are callers of modules/stop-pods.nix's and modules/safe-stop.nix's "
+                "units (hosts/msa2/update-press.nix names them)" % u, cancelled=True)
     host_port = urllib.parse.urlparse(KOPIA_SERVER)
     try:
         socket.create_connection((host_port.hostname, host_port.port or 443),
@@ -3216,29 +3260,188 @@ def wait_staged(landed: str, expect_stage: bool = True) -> dict:
     return targets
 
 
+def read_json(path: str):
+    """A JSON file, or None — never an exception: a receipt that cannot be read is
+    reported as such by its reader, not crashed on."""
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def short_unit(u: str) -> str:
+    """Pure (self-tested): a service unit's short name in either dialect —
+    `manamesh-pod-gitlab.service` and `container@tts.service` read as `gitlab` and `tts`.
+    For the wall's line only; every red names the unit in full."""
+    u = u.removesuffix(".service")
+    if u.startswith("container@"):
+        return u[len("container@"):]
+    return u.removeprefix("manamesh-pod-")
+
+
+def fresh_receipt(d, not_before: str):
+    """Pure (self-tested): (receipt, None) when `d` is a stop-pods/v1 receipt written by
+    THIS run — finished or still in flight — else (None, why). A consumer of the stop
+    unit's published contract (modules/stop-pods/stop_pods.py, `Progress`), read with
+    the discipline the shutdown wrapper reads it with: the schema must be the one this
+    reader knows, and a receipt STARTED before this point began is a different run's —
+    the stop writes no file at all on its refusal path, so a stale one from earlier in
+    the boot would otherwise be read as this run's verdict (the "key on an observation
+    NEWER than the trigger" rule, CLAUDE.md)."""
+    if not isinstance(d, dict):
+        return None, "no receipt could be read"
+    if d.get("schema") != STOP_RECEIPT_SCHEMA:
+        return None, ("receipt carries schema %r, not %r — this reader will not guess at "
+                      "a shape it does not know" % (d.get("schema"), STOP_RECEIPT_SCHEMA))
+    started = d.get("started") or ""
+    if started < not_before:
+        return None, ("receipt is from an EARLIER run (started %s, this point began %s)"
+                      % (started or "<unset>", not_before))
+    return d, None
+
+
+def stop_progress_line(r: dict, elapsed_s: float) -> str:
+    """Pure (self-tested): the station's live line from an in-flight receipt —
+    `12/23 stopped · 18 s · still stopping: gitlab, kestra` — read off the unit's own
+    per-unit states, so the wall says which units are holding the estate up instead of
+    going quiet for the span (the 2026-08-30 complaint this task opened on)."""
+    units = r.get("units") or {}
+    still = sorted(short_unit(u) for u, rec in units.items()
+                   if (rec or {}).get("state") == "stopping")
+    line = "%d/%d stopped · %d s" % (r.get("stopped") or 0, r.get("total") or 0,
+                                     round(elapsed_s))
+    if still:
+        line += " · still stopping: %s" % ", ".join(still[:8])
+        if len(still) > 8:
+            line += " +%d more" % (len(still) - 8)
+    return line
+
+
+def stop_summary(r: dict):
+    """Pure (self-tested): a finished receipt as (problems, line). `problems` names every
+    reason 5.2 must red — survivors (with the leash each one burned), failed units, units
+    whose state could not be READ (its own sentence: not "it would not stop"), a keep-up
+    unit down inside the stop — by unit, never as one exit code: the per-unit attribution
+    the serial loop had, kept across the unit boundary. The line is the station's final
+    text. Force-kills are NAMED in it and are not a problem here: the pod unit exited 0
+    either way, msa2's health publisher reds `container-force-killed` estate-wide, and
+    that red holds point 6's Gatus drain."""
+    problems = []
+    units = r.get("units") or {}
+    surv = r.get("survivors") or []
+    if surv:
+        problems.append("would NOT stop after %ss: %s" % (
+            r.get("wall_s"), " ".join(
+                "%s (its own leash %s)" % (u, (units.get(u) or {}).get("leash") or "?")
+                for u in surv)))
+    failed = r.get("failed") or []
+    if failed:
+        problems.append("stopped but FAILED: %s" % " ".join(failed))
+    unread = r.get("unread") or []
+    if unread:
+        problems.append("UNKNOWN — the state read failed, which is not 'it would not "
+                        "stop': %s" % " ".join(unread))
+    keep_down = r.get("keep_up_down") or []
+    if keep_down:
+        problems.append("keep-up unit(s) went down inside the stop: %s"
+                        % " ".join(keep_down))
+    if r.get("verdict") != "green" and not problems:
+        problems.append("the stop unit's verdict is %r with nothing named — read its "
+                        "journal" % r.get("verdict"))
+    total = r.get("total") or 0
+    if total == 0:
+        line = "nothing to stop — %d already down, %d absent" % (
+            len(r.get("already_down") or []), len(r.get("absent") or []))
+    else:
+        line = "%d/%d stopped in %ss · %d already down · %d absent" % (
+            r.get("stopped") or 0, total, r.get("wall_s"),
+            len(r.get("already_down") or []), len(r.get("absent") or []))
+        timed = [(rec.get("elapsed"), u) for u, rec in units.items()
+                 if (rec or {}).get("elapsed") is not None]
+        if timed:
+            slow_t, slow_u = max(timed)
+            line += " · slowest %s %ss" % (short_unit(slow_u), slow_t)
+    forced = r.get("forced") or []
+    if forced:
+        line += " · FORCE-KILLED by docker: %s" % ", ".join(
+            "%s (%s)" % (f.get("container"), f.get("grace") or "?") for f in forced)
+    else:
+        line += " · 0 force-killed"
+    return problems, line
+
+
 def stop_pods():
-    """5.2: stop every service but the hub (the wall) and ntfy (the pager — its stop
-    belongs to 5.3's backup unit, whose trap restarts it). One eval-baked list, both
-    dialects (ADR-0080 rule 4): pod units and lane-1 container units — and the
-    kept-up pair asserted afterwards by the units EVAL resolved (KEEP_UP_UNITS). An absent unit
-    is off-mode/disabled — a cold tree, fine (ADR-0045). The state KEY stays
+    """5.2: a CALLER of the estate's one stop — `systemctl start --wait` on
+    modules/stop-pods.nix's unit, the same unit the reaper's poweroff and a hand
+    `manamesh-safe-stop` go through ([[msa2-stop-pods-unit]]). The unit stops every
+    service but the hub (the wall) and ntfy (the pager — its stop belongs to 5.3's
+    backup unit, whose trap restarts it) in ONE transaction, both dialects (ADR-0080
+    rule 4); skips a unit whose file is absent (generation skew — a declared-but-idle
+    pod is stopped as a rc-0 no-op and bucketed `already down`, ADR-0045); and
+    publishes a receipt: per-unit state and time, survivors, force-kills, the keep-up
+    pair. This point reads that receipt WHILE the stop runs — the station says which
+    units are still holding the estate up instead of going quiet for the span — and
+    reds on it afterwards, by unit. Its own read of the kept-up pair (KEEP_UP_UNITS,
+    resolved at eval) stays as an independent check on the same rule. Until 2026-09-06
+    this looped `systemctl stop` one unit at a time: 2m38s / 2m24s measured
+    2026-08-30, against ~40 s for the unit's single transaction. The state KEY stays
     `5.2-stop-pods`: the wall's station table pins it (app/hub/site/app.js)."""
     ctrs = [u for u in STOP_UNITS if u.startswith("container@")]
-    write_state("5.2-stop-pods", "stopping %d units — %d pods + %d lane-1 containers "
-                "(hub + ntfy stay up)"
-                % (len(STOP_UNITS), len(STOP_UNITS) - len(ctrs), len(ctrs)))
-    fails = []
-    for u in STOP_UNITS:
-        if _sctl("cat", u).returncode != 0:
-            continue
-        if _sctl("stop", u).returncode != 0:
-            fails.append(u)
-    if fails:
-        red("5.2-stop-pods", "failed to stop: %s" % " ".join(fails))
+    write_state("5.2-stop-pods", "stopping %d units via %s — %d pods + %d lane-1 "
+                "containers (hub + ntfy stay up)"
+                % (len(STOP_UNITS), STOP_UNIT, len(STOP_UNITS) - len(ctrs), len(ctrs)))
+    began = _now()
+    t0 = time.monotonic()
+    # systemctl's own words go to a FILE, never a pipe nobody drains (the stop unit's
+    # own rule): a refusal names the unit and the reason better than an exit code.
+    said = tempfile.TemporaryFile(mode="w+")
+    proc = subprocess.Popen(["systemctl", "start", "--wait", STOP_UNIT],
+                            stdout=said, stderr=subprocess.STDOUT, text=True)
+    last = None
+    # The unit bounds its own wait a margin inside its TimeoutStartSec and reports; this
+    # client only has to outlast that. Giving up here cancels nothing — the unit and
+    # its stop jobs continue in systemd — it just means the receipt is not this
+    # client's to trust.
+    deadline = t0 + STOP_BUDGET_S + 30
+    while proc.poll() is None and time.monotonic() < deadline:
+        r, _why = fresh_receipt(read_json(STOP_PROGRESS_FILE), began)
+        if r is not None and not r.get("done"):
+            line = stop_progress_line(r, time.monotonic() - t0)
+            if line != last:
+                write_state("5.2-stop-pods", line)
+                last = line
+        time.sleep(STOP_POLL_S)
+    gave_up = proc.poll() is None
+    if gave_up:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+    said.seek(0)
+    words = said.read().strip()
+    said.close()
+    r, why = fresh_receipt(read_json(STOP_PROGRESS_FILE), began)
+    if gave_up or r is None or not r.get("done"):
+        # Not "failed to stop": a stop nobody could READ is a stop nobody knows the result
+        # of (the buildpi `all_ok` rule) — and the journal is where the unit's own
+        # verdict survives.
+        red("5.2-stop-pods", "%s's receipt is UNUSABLE — %s; what the stop did is "
+            "UNKNOWN, not clean: journalctl -b -u %s%s"
+            % (STOP_UNIT,
+               ("the wait ran past the unit's own bound (%ds)" % (STOP_BUDGET_S + 30))
+               if gave_up else (why or "the run never finished — a receipt in flight"),
+               STOP_UNIT.removesuffix(".service"),
+               " (systemctl: %s)" % words if words else ""))
+    problems, line = stop_summary(r)
     down = kept_down(active_service_units())
     if down:
-        red("5.2-stop-pods", "keep-up unit(s) not active after the stop pass — the "
-            "wall or the pager would go dark for the whole run: %s" % " ".join(down))
+        problems.append("keep-up unit(s) not active after the stop pass — the wall or "
+                        "the pager would go dark for the whole run: %s" % " ".join(down))
+    if problems:
+        red("5.2-stop-pods", "%s — %s" % (line, "; ".join(problems)))
+    write_state("5.2-stop-pods", "%s (hub + ntfy up)" % line)
 
 
 def ntfy_backup():
@@ -3355,12 +3558,36 @@ def orchestrate(landed: str, expect_stage: bool = True, after_staged=None):
     if mode == "pending" or (mode == "live-switched" and expect_stage):
         red("5.8-msa2-reboot", "msa2 no longer holds %s as staged/applied (%s) — "
             "refusing to reboot" % (landed[:8], mode))
-    write_state("5.8-reboot", "msa2 rebooting into the staged generation — "
-                "manamesh-update-resume finishes point 6 after boot")
-    ntfy("update run: msa2 rebooting now (the dashboard gaps here) — the resume "
-         "tail reports point 6 when it's back.")
-    subprocess.run(["systemctl", "reboot"], check=False)
-    time.sleep(600)  # the shutdown takes this unit with it; never reached
+    # 5.8 is a CALLER of the estate's one shutdown ([[msa2-safe-reboot]]): the unit
+    # runs the stop unit (a no-op here — 5.2 took the pods down and every backup's trap
+    # restarts only what it found ACTIVE, hosts/msa2/backups.nix), then drops the wall
+    # and the pager, then syncs while the box is still fully up, then its ExecStopPost
+    # reboots — the flush this point never had (a bare `systemctl reboot` until
+    # 2026-09-06; the 2026-09-05 drill's 30 s shutdown-sync timeout is what it costs).
+    # `--no-block`, never `--wait`: the reboot the unit enqueues cancels the very job a
+    # waiting client sits on, so the wait ends non-zero on the HAPPY path (measured
+    # 2026-09-06). Its receipt is the unit's own journal, read by the resume tail.
+    write_state("5.8-reboot", "msa2 rebooting into the staged generation via %s — the "
+                "stop unit, then the wall and the pager, then sync, then the reboot; "
+                "manamesh-update-resume finishes point 6 after boot and reads its receipt"
+                % SAFE_REBOOT_UNIT)
+    ntfy("update run: msa2 rebooting now through the prepared shutdown (the dashboard "
+         "gaps here) — the resume tail reports point 6 when it's back.")
+    p = _sctl("start", "--no-block", SAFE_REBOOT_UNIT)
+    if p.returncode != 0:
+        red("5.8-reboot", "could not start %s (rc=%d: %s) — msa2 did NOT reboot; the run "
+            "stops here with the pods down"
+            % (SAFE_REBOOT_UNIT, p.returncode, (p.stderr or "").strip()))
+    # The shutdown takes this unit with it, so on a run that reboots this sleep never
+    # ends. Bounded by the unit's OWN start timeout plus the shutdown's allowance, so a
+    # reboot that never comes is a red with the unit named — until 2026-09-06 a 600 s
+    # sleep simply ran out here, orchestrate() returned, the unit went green, and the
+    # wall showed a run parked at 5.8 with no verdict for as long as anyone looked.
+    time.sleep(SAFE_REBOOT_BOUND_S + REBOOT_GRACE_S)
+    red("5.8-reboot", "msa2 is still up %d s after %s was started — the reboot did not "
+        "happen; journalctl -b -u %s"
+        % (SAFE_REBOOT_BOUND_S + REBOOT_GRACE_S, SAFE_REBOOT_UNIT,
+           SAFE_REBOOT_UNIT.removesuffix(".service")))
 
 
 # --- the resume tail: point 6 (manamesh-update-resume.service, at boot) -----------
@@ -3371,6 +3598,89 @@ def load_state():
             return json.load(f)
     except (OSError, ValueError):
         return None
+
+
+def parse_safe_reboot(text: str) -> dict:
+    """Pure (self-tested): 5.8's receipt, read back from the safe-reboot unit's own
+    journal lines (modules/safe-stop/safe_stop.py's `[safe-stop]` narration) once the box
+    is back. Three shapes, and they must not share a sentence: CLEAN (`prepared in Ns —
+    clean` and a sync time), NOT CLEAN (survivors named, the pair not stopping, a sync
+    that blew its budget — each line kept verbatim under `problems`), and UNREAD (no
+    `[safe-stop]` line at all, which says nothing about the shutdown — the buildpi
+    `all_ok` rule). A body SIGKILLed at its own bound leaves no `prepared in` line: that
+    is a problem in its own words, never a clean run with a number missing."""
+    lines = [ln.strip() for ln in text.splitlines() if "[safe-stop]" in ln]
+    if not lines:
+        return {"read": False, "why": "no [safe-stop] line in that boot's journal"}
+    d = {"read": True, "clean": None, "prepared_s": None, "sync_s": None, "stop": "",
+         "problems": []}
+    for ln in lines:
+        body = ln.split("[safe-stop]", 1)[1].strip()
+        m = re.search(r"prepared in ([0-9.]+)s \S+ (clean|NOT clean)", body)
+        if m:
+            d["prepared_s"] = float(m.group(1))
+            d["clean"] = m.group(2) == "clean"
+            continue
+        m = re.match(r"sync: ([0-9.]+)s$", body)
+        if m:
+            d["sync_s"] = float(m.group(1))
+            continue
+        if body.startswith("stop: verdict="):
+            d["stop"] = body
+            continue
+        if any(k in body for k in (
+                "would NOT stop", "stopped, but FAILED", "UNKNOWN", "force-killed by docker",
+                "already down before", "did NOT finish", "did not finish", "did not stop within",
+                "UNUSABLE", "UNEXPECTED ERROR", "exited", "going down", "could not run",
+                "REFUSING")):
+            d["problems"].append(body)
+    if d["clean"] is None:
+        d["problems"].append("no 'prepared in' line — the body never reached its last line "
+                             "(killed at its own bound?)")
+    return d
+
+
+def safe_reboot_receipt(boot_id: str) -> dict:
+    """Point 6's read of 5.8's receipt (parse_safe_reboot): `journalctl -b <id>` for the
+    boot this run recorded at point 2 — exactly the boot the shutdown ran in. The id is
+    handed over WITHOUT hyphens: /proc/sys/kernel/random/boot_id prints the hyphenated
+    form and journalctl refuses it (`Failed to add match … Invalid argument`, measured
+    on msa2 2026-09-06). A read that fails is UNREAD with the tool's own words, never an
+    empty record read as 'nothing to report'."""
+    if not SAFE_REBOOT_UNIT:
+        return {"read": False, "why": "no safe-reboot unit configured (SAFE_REBOOT_UNIT)"}
+    if not boot_id:
+        return {"read": False, "why": "the run recorded no boot id"}
+    try:
+        p = subprocess.run(["journalctl", "-q", "--no-pager", "-o", "cat",
+                            "-b", boot_id.replace("-", ""), "-u", SAFE_REBOOT_UNIT],
+                           capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "TZ": "UTC"})
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"read": False, "why": "journalctl: %s" % e}
+    if p.returncode != 0:
+        return {"read": False, "why": "journalctl rc=%d: %s"
+                % (p.returncode, (p.stderr or "").strip()[:200])}
+    return parse_safe_reboot(p.stdout)
+
+
+def reboot_note(st: dict) -> str:
+    """Pure (self-tested): the receipt's 5.8 clause from the state's `reboot` record —
+    one sentence in three shapes: clean with its two numbers, NOT clean with every
+    problem line, or UNREAD with why. Empty only when no record exists at all (a run
+    from before 2026-09-06's caller, whose 5.8 left nothing to read). The rebase_note
+    mold: leading space, trailing period, so an ordinary receipt reads unchanged."""
+    r = (st or {}).get("reboot")
+    if not r:
+        return ""
+    if not r.get("read"):
+        return " Reboot receipt UNREAD: %s." % r.get("why", "?")
+    prep = ("%s s" % r["prepared_s"]) if r.get("prepared_s") is not None else "UNFINISHED"
+    sync = ("%s s" % r["sync_s"]) if r.get("sync_s") is not None else "UNFINISHED"
+    if r.get("clean"):
+        return " Reboot: prepared in %s, sync %s — clean." % (prep, sync)
+    return " Reboot: NOT clean — prepared in %s, sync %s; %s." % (
+        prep, sync, "; ".join(r.get("problems") or ["no problem named"]))
 
 
 def resume_action(st, boot_id: str = "") -> str:
@@ -3535,6 +3845,17 @@ def resume():
         red(st["point"], "msa2 rebooted while the run was at %s — the run is dead; "
             "investigate before pressing again" % st["point"])
     landed = st.get("landed") or ""
+    # 5.8's receipt: the safe-reboot unit's own lines from the boot this run recorded —
+    # the only place they survive, since the stop unit's receipt file lives on tmpfs and
+    # the pair was dropped before the sync. Read by BOOT ID, never `-b -1`: this tail
+    # runs on every activation (CLAUDE.md), and "the previous boot" is this run's only
+    # when nothing booted in between. Recorded on the station it belongs to (the wall
+    # relays `points`) and under `reboot` for the receipt's clause.
+    _state["reboot"] = safe_reboot_receipt(st.get("boot_id") or "")
+    note = reboot_note(_state).strip()
+    _state["points"]["5.8-reboot"] = "%s · %s" % (
+        _state["points"].get("5.8-reboot") or "rebooted", note or "no receipt")
+    print("[update-press] 5.8-reboot receipt: %s" % (note or "none"))
     write_state("6-finalize", "msa2 back — poking deploy-pull to finalize %s" % landed[:8])
     # Estate-wide deploy-pull poke (best-effort, zero capability — subscribers only
     # ever `systemctl start` their own pull): clears any pull unit that 502-failed
@@ -3606,15 +3927,16 @@ def resume():
     if reds:
         red("6-gatus", "estate not green within %d min — still red: %s"
             % (RESUME_GATUS_MAX_S // 60, ", ".join(sorted(map(str, reds))[:12])))
-    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s. %s%s"
+    write_state("6-done", "round 1 green — x86 landed, estate green. %s. %s. %s. %s. %s%s%s"
                 % (gitlab_summary(), recipes_summary(), images_summary(),
-                   sources_summary(), sibling_summary(), rebase_note(_state)),
+                   sources_summary(), sibling_summary(), rebase_note(_state),
+                   reboot_note(_state)),
                 verdict="green")
     ntfy("update round 1 COMPLETE: %s activated on msa2/nas/kopia — backups taken, "
-         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s. %s.%s %s%s"
+         "nas/kopia/msa2 rebooted, pods up, Gatus green. %s. %s. %s. %s. %s.%s%s %s%s"
          % (landed[:8], gitlab_summary(), recipes_summary(), images_summary(),
             sources_summary(), sibling_summary(),
-            rebase_note(_state),
+            rebase_note(_state), reboot_note(_state),
             st.get("mr") or "",
             " Round 2 (the Pi round) starts now: %s." % ", ".join(gated_pis())
             if gated_pis() else ""))
@@ -5619,6 +5941,129 @@ def _self_test():
         spelled = ["<own source unreadable: %s>" % e]
     check("keep-up names are never spelled as units outside the self-test", spelled, [])
 
+    # --- 5.2 and 5.8 as callers ([[press-stop-pods-batch]]) -----------------------
+    # The receipt reader is a CONSUMER of the stop unit's `stop-pods/v1` contract, so
+    # the fixture is that shape verbatim — the same 15 keys the unit's own suite pins.
+    def receipt(**kw):
+        d = {"schema": "stop-pods/v1", "started": "2026-09-06T10:00:05Z",
+             "updated": "2026-09-06T10:00:45Z", "total": 3, "stopped": 3, "absent": [],
+             "already_down": ["manamesh-pod-factorio.service"], "done": True,
+             "verdict": "green",
+             "units": {"manamesh-pod-gitlab.service":
+                       {"state": "stopped", "elapsed": 39.9, "result": "success"},
+                       "manamesh-pod-kestra.service":
+                       {"state": "stopped", "elapsed": 9.7, "result": "success"},
+                       "container@tts.service":
+                       {"state": "stopped", "elapsed": 2.8, "result": "success"}},
+             "survivors": [], "failed": [], "forced": [], "unread": [],
+             "keep_up_down": [], "wall_s": 39.9}
+        d.update(kw)
+        return d
+    check("5.2: short names in both dialects",
+          [short_unit("manamesh-pod-gitlab.service"), short_unit("container@tts.service")],
+          ["gitlab", "tts"])
+    check("5.2: a receipt of THIS run is fresh, finished or not",
+          fresh_receipt(receipt(done=False), "2026-09-06T10:00:00Z")[1], None)
+    check("5.2: a receipt from an EARLIER run is refused by name",
+          fresh_receipt(receipt(), "2026-09-06T10:30:00Z")[0], None)
+    check("5.2: an unknown schema is refused, never guessed at",
+          fresh_receipt(receipt(schema="stop-pods/v2"), "2026-09-06T10:00:00Z")[0], None)
+    check("5.2: nothing readable is not a receipt",
+          fresh_receipt(None, "2026-09-06T10:00:00Z")[1], "no receipt could be read")
+    inflight = receipt(done=False, verdict=None, stopped=1)
+    for u in ("manamesh-pod-gitlab.service", "manamesh-pod-kestra.service"):
+        inflight["units"][u] = {"state": "stopping", "elapsed": None, "result": None}
+    check("5.2: the live line names the units still holding the estate up",
+          stop_progress_line(inflight, 18.4),
+          "1/3 stopped · 18 s · still stopping: gitlab, kestra")
+    check("5.2: a clean receipt has no problems and names the slowest unit",
+          stop_summary(receipt()),
+          ([], "3/3 stopped in 39.9s · 1 already down · 0 absent · slowest gitlab 39.9s"
+               " · 0 force-killed"))
+    surv = receipt(verdict="red", stopped=2, survivors=["manamesh-pod-gitlab.service"],
+                   wall_s=210.0)
+    surv["units"]["manamesh-pod-gitlab.service"] = {"state": "survivor", "elapsed": None,
+                                                    "result": None, "leash": "3min"}
+    check("5.2: a survivor reds by unit, with the leash it burned",
+          stop_summary(surv)[0],
+          ["would NOT stop after 210.0s: manamesh-pod-gitlab.service (its own leash 3min)"])
+    check("5.2: an UNREAD unit is its own sentence, never a survivor",
+          stop_summary(receipt(verdict="red", unread=["container@tts.service"]))[0],
+          ["UNKNOWN — the state read failed, which is not 'it would not stop': "
+           "container@tts.service"])
+    check("5.2: a keep-up unit down inside the stop reds",
+          stop_summary(receipt(verdict="red",
+                               keep_up_down=["container@hub.service"]))[0],
+          ["keep-up unit(s) went down inside the stop: container@hub.service"])
+    check("5.2: a force-kill is NAMED in the line and is not a 5.2 red",
+          stop_summary(receipt(forced=[{"container": "nextcloud-cron", "id": "abc",
+                                        "grace": "10s", "signal": "15"}])),
+          ([], "3/3 stopped in 39.9s · 1 already down · 0 absent · slowest gitlab 39.9s"
+               " · FORCE-KILLED by docker: nextcloud-cron (10s)"))
+    check("5.2: a red verdict with nothing named is still a red",
+          stop_summary(receipt(verdict="red"))[0],
+          ["the stop unit's verdict is 'red' with nothing named — read its journal"])
+    check("5.2: everything already down is the quiet shape, not an error",
+          stop_summary(receipt(total=0, stopped=0, units={}, already_down=["a", "b"])),
+          ([], "nothing to stop — 2 already down, 0 absent · 0 force-killed"))
+    # 5.8's receipt is the safe-reboot unit's narration, verbatim from the live
+    # 2026-09-06 runs (safe_stop.py's own lines) — three shapes, three sentences.
+    clean_txt = (
+        "[safe-stop] preparing to reboot — stop, flush, then the unit's ExecStopPost takes "
+        "the box down\n"
+        "[safe-stop] stopping every service except the keep-up pair via "
+        "manamesh-stop-pods.service\n"
+        "[safe-stop] stop: verdict=green · 0/0 stopped in 0.0s · 0 survivor(s) · 0 failed "
+        "· 0 unread · 0 force-killed\n"
+        "[safe-stop] dropping the keep-up pair (the wall and the pager): "
+        "container@hub.service container@ntfy.service\n"
+        "[safe-stop] sync: 0.01s\n"
+        "[safe-stop] prepared in 2.8s — clean. Handing over to reboot.\n"
+        "manamesh-safe-reboot.service: Deactivated successfully.\n")
+    rr = parse_safe_reboot(clean_txt)
+    check("5.8: a clean receipt parses its two numbers and names no problem",
+          (rr["read"], rr["clean"], rr["prepared_s"], rr["sync_s"], rr["problems"]),
+          (True, True, 2.8, 0.01, []))
+    check("5.8: the clean clause", reboot_note({"reboot": rr}),
+          " Reboot: prepared in 2.8 s, sync 0.01 s — clean.")
+    bad_txt = (
+        "[safe-stop] stop: verdict=red · 2/3 stopped in 210.0s · 1 survivor(s) · 0 failed "
+        "· 0 unread · 0 force-killed\n"
+        "[safe-stop]   would NOT stop: manamesh-pod-gitlab.service\n"
+        "[safe-stop] dropping the keep-up pair (the wall and the pager): "
+        "container@hub.service container@ntfy.service\n"
+        "[safe-stop] sync did NOT finish within 60s — the shutdown's own flush inherits "
+        "the rest, which is the 30 s-bounded one this step exists to avoid\n"
+        "[safe-stop] prepared in 271.2s — NOT clean (see above). Handing over to "
+        "poweroff.\n")
+    rb = parse_safe_reboot(bad_txt)
+    check("5.8: a NOT-clean receipt keeps every problem line verbatim",
+          (rb["clean"], rb["prepared_s"], rb["sync_s"], rb["problems"]),
+          (False, 271.2, None,
+           ["would NOT stop: manamesh-pod-gitlab.service",
+            "sync did NOT finish within 60s — the shutdown's own flush inherits the "
+            "rest, which is the 30 s-bounded one this step exists to avoid"]))
+    check("5.8: the NOT-clean clause names them",
+          reboot_note({"reboot": rb}),
+          " Reboot: NOT clean — prepared in 271.2 s, sync UNFINISHED; would NOT stop: "
+          "manamesh-pod-gitlab.service; sync did NOT finish within 60s — the shutdown's "
+          "own flush inherits the rest, which is the 30 s-bounded one this step exists "
+          "to avoid.")
+    check("5.8: no [safe-stop] line is UNREAD, which is not 'not clean'",
+          parse_safe_reboot("-- No entries --\n"),
+          {"read": False, "why": "no [safe-stop] line in that boot's journal"})
+    check("5.8: the UNREAD clause says so",
+          reboot_note({"reboot": {"read": False,
+                                  "why": "no [safe-stop] line in that boot's journal"}}),
+          " Reboot receipt UNREAD: no [safe-stop] line in that boot's journal.")
+    check("5.8: a body killed at its bound is a problem in its own words",
+          parse_safe_reboot("[safe-stop] stop: verdict=green · 0/0 stopped in 0.0s · "
+                            "0 survivor(s) · 0 failed · 0 unread · 0 force-killed\n")
+          ["problems"],
+          ["no 'prepared in' line — the body never reached its last line (killed at its "
+           "own bound?)"])
+    check("5.8: a run with no record gets no clause", reboot_note({}), "")
+
     # --- round 2, the Pi round ([[press-arch-round-split]]) ---------------------
     # The split key is ARCHITECTURE, stated per repo — never the lane: buildpi is
     # aarch64 on the on-box lane and a lane-keyed split would leave it in round 1.
@@ -6143,7 +6588,12 @@ def _self_test():
           "path-ruled picker "
           "(recipes, stops, one-legal-hop rule incl. the illegal-jump refusal, "
           "runner floor), 5.2's two-dialect stop list + the eval-resolved keep-up "
-          "check + the no-spelled-keep-up-unit scan (ADR-0080 rule 4), the resume "
+          "check + the no-spelled-keep-up-unit scan (ADR-0080 rule 4), 5.2's receipt "
+          "reader (a receipt of this run or refused by name, the live line naming the "
+          "units still up, survivors/failed/UNREAD/keep-up each its own sentence by "
+          "unit, a force-kill named but not a red, the everything-already-down shape) "
+          "+ 5.8's receipt parse (clean with its two numbers, NOT clean with every "
+          "problem line verbatim, UNREAD, a body killed at its bound), the resume "
           "tail's boot-id gate + the quarantine verdict + the estate-wide debt check, "
           "the Pi "
           "round (arch split, gate persistence without the token, the box stage "

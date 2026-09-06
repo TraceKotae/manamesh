@@ -33,6 +33,26 @@
   time.timeZone = "Europe/Berlin";
   system.stateVersion = "25.11";
 
+  # ⭐ Every Python unit narrates unbuffered ([[press-stop-pods-batch]], 2026-09-06). A
+  # Python process whose stdout is the journal (a pipe, never a tty) block-buffers it:
+  # lines land at exit or every 8 KB, all stamped at the flush, and a unit killed before
+  # it exits loses everything since the last one. Measured on msa2: the whole persistent
+  # press journal held ZERO `5.2-stop-pods` lines across every full press, and seven
+  # `4-staged` polls 30 s apart carried one timestamp — the ladder's durable record ended
+  # wherever the buffer happened to fill, because msa2's own 5.8 reboot killed the
+  # narrator with the rest unflushed. Fixed for the CLASS, in the manager's own config,
+  # so no Python unit — present or future, on any host — can inherit the defect.
+  #
+  # ⚠ NOT `systemd.globalEnvironment`, which reads like the option for this: nixpkgs
+  # merges it into EVERY unit's own `Environment=` lines (nixos/lib/systemd-lib.nix,
+  # `env = cfg.globalEnvironment // def.environment`), so the switch that landed it would
+  # have rewritten every unit file on every host and restarted them all — dhcpcd and the
+  # mesh included, the config-knob restart-footprint trap (CLAUDE.md). `DefaultEnvironment`
+  # in system.conf is the manager's, re-read on the daemon-reload every switch already
+  # does, and changes no unit file. Cost: one write syscall per line, on narrators that
+  # write a few hundred lines an hour.
+  systemd.settings.Manager.DefaultEnvironment = "PYTHONUNBUFFERED=1";
+
   # Every host joins the mesh on the infra plane (ADR-0004); each host's own
   # one-off setup key sits at this path (interim — sops in Phase 3).
   manamesh.netbirdHost.enable = true;

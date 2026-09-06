@@ -87,8 +87,12 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
      (`replace-irreversibly`) cancels the start job the client is waiting on, and by then
      the unit has already run and logged `clean`. Measured on the live reboot 2026-09-06.
      Read the receipt, never the exit code: `journalctl -b -1 -u manamesh-safe-<verb>`
-     after the box is back. **A programmatic caller** — the press at 5.8 — starts the unit
-     with `--no-block` and reads the receipt, exactly as the reaper's forced command does.
+     after the box is back. **A programmatic caller** — the press at 5.8 since 2026-09-06
+     ([[press-stop-pods-batch]]) — starts the unit with `--no-block`, exactly as the
+     reaper's forced command detaches, and its resume tail reads the receipt back by BOOT
+     ID once the box returns: `journalctl -b <id>` with the id's hyphens stripped — the
+     form `/proc/sys/kernel/random/boot_id` prints is refused with `Invalid argument`
+     (measured 2026-09-06).
    - **It always reaches its verb**, even when the stop leaves survivors: the verb is the
      unit's `ExecStopPost`, which fires on a non-zero exit and on a `TimeoutStartSec`
      SIGKILL alike (measured 2026-09-05; forced again in `tests/safe-stop.nix`). It names

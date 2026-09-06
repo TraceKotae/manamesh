@@ -47,6 +47,13 @@
 #     manamesh/ was the intended shape and is NOT possible with the current account:
 #     group-token creation needs group OWNER, and the admin identity there is
 #     project-level Maintainer (measured 403, 2026-08-19).
+#
+# Session 4 of [[estate-safe-shutdown]] (2026-09-06, [[press-stop-pods-batch]]): 5.2 and
+# 5.8 stopped carrying mechanisms of their own. 5.2 is `systemctl start --wait` on the
+# estate's ONE stop unit (modules/stop-pods.nix), reading its receipt while it runs;
+# 5.8 is `systemctl start --no-block` on the ONE shutdown unit (modules/safe-stop.nix),
+# whose receipt the resume tail reads back out of the journal by boot id. The unit
+# names and both bounds are in `pressEnv` below, from eval.
 { config, lib, pkgs, ... }:
 let
   cfg = config.manamesh.updatePress;
@@ -104,6 +111,30 @@ let
   stopUnits = config.manamesh.stopPods.units;
   keepUpUnits = config.manamesh.stopPods.keepUpUnits;
 
+  # 5.2 and 5.8 are CALLERS since 2026-09-06 ([[press-stop-pods-batch]], session 4 of
+  # [[estate-safe-shutdown]]): the stop is modules/stop-pods.nix's unit and the reboot is
+  # modules/safe-stop.nix's — the same two units the reaper's poweroff and a hand
+  # `manamesh-safe-stop` go through — and the press reads each one's receipt. The unit
+  # names are spelled HERE, once, guarded the way modules/reaper-target.nix guards its
+  # forced command (the assertion below: a name this generation does not declare fails
+  # the BUILD, never a 5.x red after the merge with the estate half-stopped). Every wait
+  # bound is the unit's OWN TimeoutStartSec, read rather than copied — the number that
+  # would drift is exactly the one the wait rests on (the safe-stop.nix idiom).
+  stopUnit = "manamesh-stop-pods.service";
+  safeRebootUnit = "manamesh-safe-reboot.service";
+  unitBoundSec = u:
+    let
+      svc = config.systemd.services.${lib.removeSuffix ".service" u} or null;
+      v = if svc == null then null else (svc.serviceConfig.TimeoutStartSec or null);
+      s = toString v;
+    in
+    if v == null
+    then throw ("update-press: ${u} is missing or declares no TimeoutStartSec — the press "
+      + "cannot bound a wait on a unit with no bound of its own")
+    else if builtins.match "[0-9]+" s != null then lib.toInt s
+    else throw ("update-press: ${u} declares TimeoutStartSec=${s}, which this module "
+      + "cannot parse — write it as plain seconds");
+
   # 5.4's job list: every kopia job except ntfy (point 5.3's own step).
   backupJobs = lib.filter (n: n != "ntfy")
     (lib.attrNames config.manamesh.backups.jobs);
@@ -128,6 +159,13 @@ let
     PRESS_MARKER = config.manamesh.deployPull.pressStageMarker;
     STOP_UNITS = lib.concatStringsSep " " stopUnits;
     KEEP_UP_UNITS = lib.concatStringsSep " " keepUpUnits;
+    # 5.2's and 5.8's callers (stopUnit / safeRebootUnit above): the units, the stop's
+    # live receipt (the stop module's own path option), and each unit's own bound.
+    STOP_UNIT = stopUnit;
+    STOP_PROGRESS_FILE = config.manamesh.stopPods.progressFile;
+    STOP_BUDGET = toString (unitBoundSec stopUnit);
+    SAFE_REBOOT_UNIT = safeRebootUnit;
+    SAFE_REBOOT_BOUND = toString (unitBoundSec safeRebootUnit);
     BACKUP_JOBS = lib.concatStringsSep " " backupJobs;
     # The reboot lane (points 5.6-5.7): forced-command `status`/`reboot` on nas and
     # kopia (modules/reboot-trigger.nix). nas mesh IP = the backups.nix pin; re-pin
@@ -289,6 +327,17 @@ in
     };
 
     environment.systemPackages = [ update-press ];
+
+    # The ladder's two callers name units. A name this generation does not declare would
+    # only be found at 5.2 or 5.8 — after the merge, with the estate half-stopped — so it
+    # refuses here, at eval (the reaper-target mold). Point 0 re-checks the running
+    # generation with `systemctl cat` for the same reason at the runtime end.
+    assertions = map (u: {
+      assertion = config.systemd.services ? ${lib.removeSuffix ".service" u};
+      message = "update-press: the ladder calls ${u}, which this host does not declare — "
+        + "import modules/stop-pods.nix and modules/safe-stop.nix (5.2 and 5.8 are callers "
+        + "of the estate's one stop and one shutdown, [[press-stop-pods-batch]]).";
+    }) [ stopUnit safeRebootUnit ];
 
     systemd.services.manamesh-update = {
       description = "manamesh one-press update: resolve, gate, merge, ladder (points 0-5.8)";

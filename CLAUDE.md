@@ -190,6 +190,22 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   **journal scoped `-b`**, or a file the work itself wrote — which is why
   `manamesh-stop-pods` publishes one ([[msa2-stop-pods-unit]]). Ask a unit for its own state
   only while it still HAS one; otherwise ask the WORK.
+- **A Python narrator's stdout to the journal is block-buffered — its lines land at exit or
+  every 8 KB, ALL stamped at the flush, and a unit killed mid-run loses everything since the
+  last one.** Measured 2026-09-06: msa2's whole persistent press journal held **zero**
+  `5.2-stop-pods` lines across every full press since 08-30, and seven `4-staged` polls 30 s
+  apart carried one identical timestamp — every line after the last flush died with the 5.8
+  reboot (SIGTERM flushes nothing), so the ladder's durable record ended wherever the buffer
+  happened to fill, and nothing red'd; the 2m38s baseline had come from the state file's
+  stamps, which is why nobody noticed. Two rules: before trusting a journal for TIMING,
+  check that two lines you know were seconds apart carry different stamps; and fix the
+  class — `DefaultEnvironment=PYTHONUNBUFFERED=1` in the manager's own config on every host
+  (`modules/base.nix`, `systemd.settings.Manager`), which no Python unit can inherit around.
+  ⚠ Not `systemd.globalEnvironment`, which reads like the option for exactly this: nixpkgs
+  merges it into EVERY unit's own `Environment=` lines (its nixos/lib/systemd-lib.nix), so the
+  switch that landed it would have rewritten every unit file on every host and restarted them
+  all — dhcpcd included, the config-knob restart-footprint lesson below. Read how an option
+  RENDERS before believing its name ([[press-stop-pods-batch]]).
 - **A bind mount is a NUMBER and a SNAPSHOT — never a name, never a link.** Both halves
   bit the same migration, and neither reds. *The number:* uids cross a bind mount as raw
   integers, so a container user declared `isSystemUser` with no uid — a DYNAMIC allocation
