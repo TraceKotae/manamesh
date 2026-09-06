@@ -1073,7 +1073,13 @@ not live the honest pickup is the next grid hour (`notes · landed 21:02 · scan
 22:00`); live, the pickup is seconds away and no deadline is printed. Since
 [[recording-pipeline-pokes]] both waits last seconds on the normal path — these
 readings are the FALLBACK path's honesty (a hand-dropped folder, a poke down), which
-is exactly when a wall reading matters most.
+is exactly when a wall reading matters most. **A job that ran and closed without
+taking its file out of `pending/` is named** ([[recording-stats-job-errors]],
+2026-09-06): the collector reads obsidianai's closed jobs per pending job-file (`last`
+on the notes act) and the strip prints `notes · failed ×3 · <error>` or `notes ·
+completed as a no-op`; the degraded note says the same instead of suspecting the
+scanner. Four sessions sat on "still not enqueued — scan failing?" for an hour while
+the errors were thirty seconds old in the jobs table.
 
 ⭐ **Every row on that card names a piece of work.** Container CPU rows died of
 that rule on 2026-08-03 (`gitlab · 100% cpu` — "a measurement and not the workload

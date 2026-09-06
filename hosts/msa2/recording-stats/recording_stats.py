@@ -40,7 +40,11 @@ emits ONE row per in-flight session, walking the acts the estate actually perfor
                the DEAD-MAN for the whole hook -> ntfy -> subscriber chain: a job-file
                minutes old that nothing has heard about or enqueued is a named
                `degraded` note, because the hourly fallback would otherwise make a
-               dead fast path look like a slow day.
+               dead fast path look like a slow day. And a job-file whose LAST job
+               FAILED or completed as a no-op is said so on the strip and in the
+               degraded note ([[recording-stats-job-errors]]): on 2026-09-06 four
+               sessions sat on "still not enqueued — scan failing?" for an hour while
+               obsidianai's jobs table held the real errors, thirty seconds each.
   * publish    the quartz pipeline on `main` after the notes land
 
 The ci-stats/kestra-stats file-contract mold: a 60 s demand-gated timer writes
@@ -306,6 +310,60 @@ def obsidianai_jobs(db_path: str, degraded: list[str]) -> list[dict]:
     return rows
 
 
+# A closed job older than this says nothing about a job-file still pending now.
+VERDICT_WINDOW_S = 7 * 24 * 3600
+
+
+def obsidianai_verdicts(db_path: str, now: int, degraded: list[str]) -> dict[str, dict]:
+    """The newest CLOSED recording job per job-file name, from obsidianai's queue:
+    `{name: {"st": "failed"|"noop"|"done", "at": epoch, "n": failures, "error": str}}`.
+
+    A job-file still in `recording-jobs/pending/` with a closed job newer than its
+    landing is the wall's contradiction to name: the job ran and FAILED (the error
+    column; the scanner re-enqueues until it escalates), or it completed as a NO-OP
+    (`result.status == already_done` on a tree that could not see the file — the
+    2026-09-06 stale-clone shape) — either way not "waiting for the scanner".
+    Read-only, the obsidianai_jobs() mold; absent db = silent; unreadable = degraded.
+    """
+    out: dict[str, dict] = {}
+    if not os.path.exists(db_path):
+        return out
+    since = datetime.fromtimestamp(now - VERDICT_WINDOW_S, tz=timezone.utc).isoformat()
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2)
+        try:
+            cur = con.execute(
+                "SELECT status, payload, error, result, completed_at FROM jobs "
+                "WHERE status IN ('failed', 'done') AND type LIKE 'recording_%' "
+                "AND completed_at >= ? ORDER BY completed_at", (since,))
+            for status, payload, error, result, completed in cur:
+                try:
+                    body = json.loads(payload or "{}")
+                except ValueError:
+                    body = {}
+                name = os.path.basename(str(body.get("job_file", "")))
+                if not name:
+                    continue
+                if status == "failed":
+                    st = "failed"
+                else:
+                    try:
+                        st = ("noop" if json.loads(result or "{}").get("status") == "already_done"
+                              else "done")
+                    except ValueError:
+                        st = "done"
+                prev = out.get(name, {})
+                last_line = (error or "").strip().splitlines()[-1][:120] if error else ""
+                out[name] = {"st": st, "at": _epoch(completed),
+                             "n": prev.get("n", 0) + (1 if st == "failed" else 0),
+                             "error": last_line}
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        degraded.append(f"obsidianai queue verdicts unreadable ({str(exc)[:60]})")
+    return out
+
+
 def _speaker(filename: str) -> str:
     """Mirror of app/dnd-worker/app/transcribe.py parse_speaker_from_filename —
     Craig's `{track}-{username}_{segment}.flac` → username (underscores survive)."""
@@ -386,8 +444,18 @@ def scan_poke(path: str, now: int, degraded: list[str]) -> dict | None:
     return data
 
 
+def _verdict_text(v: dict) -> str:
+    """One clause for a job-file's last closed job (poke_misses + the strip note)."""
+    if v["st"] == "failed":
+        return f"job failed x{v['n']} at {_hhmm(v['at'])} — {v['error'] or 'no error text'}"
+    if v["st"] == "noop":
+        return (f"job completed as a no-op at {_hhmm(v['at'])} (a tree that could not "
+                "see the file) — re-enqueued each scan")
+    return f"job done at {_hhmm(v['at'])} yet the file is still pending"
+
+
 def poke_misses(repos: dict[str, dict], jobs: list[dict], poke: dict | None,
-                now: int) -> list[str]:
+                now: int, verdicts: dict[str, dict] | None = None) -> list[str]:
     """The dead-man over the enqueue chain: every pending job-file older than
     POKE_GRACE_S that obsidianai has NOT turned into a queue job is a miss — and the
     text says WHICH leg missed. `last_poke` before the landing = the hook -> ntfy ->
@@ -410,6 +478,12 @@ def poke_misses(repos: dict[str, dict], jobs: list[dict], poke: dict | None,
             m = SESSION_ANY_RE.search(entry["name"])
             if m and m.group(0) in queued:
                 continue    # collected — the queue job exists, whoever noticed it
+            v = (verdicts or {}).get(entry["name"])
+            if v and isinstance(v.get("at"), int) and v["at"] >= since:
+                # The job RAN: the scanner did its part, the failure is the job's.
+                notes.append(f"{label}: {entry['name']} landed {_hhmm(since)}, "
+                             f"{_verdict_text(v)}")
+                continue
             if isinstance(last_poke, int) and last_poke >= since:
                 notes.append(f"{label}: {entry['name']} landed {_hhmm(since)}, poke "
                              f"heard {_hhmm(last_poke)}, still not enqueued — scan "
@@ -651,7 +725,8 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
              repo_rows: list[dict], now: int,
              whisper: dict | None = None, poke: dict | None = None,
              timer_next: int | None = None,
-             ingest_last_start: int | None = None) -> list[dict]:
+             ingest_last_start: int | None = None,
+             verdicts: dict[str, dict] | None = None) -> list[dict]:
     """Merge every source into one row per session, acts in story order.
 
     An act with any live signal is `on` (or `bad`); everything left of the
@@ -749,6 +824,14 @@ def assemble(share: list[dict], repos: dict[str, dict], jobs: list[dict],
                                    and poke["last_poke"] >= entry["since"]))
                 if not live or missed:
                     act["eta"] = next_grid(now)
+                # The last closed job for THIS file, newer than its landing: the strip
+                # prints it ("notes · failed x3 · …") instead of a bare "queued 47m"
+                # ([[recording-stats-job-errors]]).
+                v = (verdicts or {}).get(entry["name"])
+                if v and isinstance(entry.get("since"), int) and isinstance(v.get("at"), int) \
+                        and v["at"] >= entry["since"]:
+                    act["last"] = {"st": v["st"], "at": v["at"], "n": v.get("n", 0),
+                                   "error": v.get("error", "")}
                 r["acts"].setdefault("notes", act)
         for name in cache.get("failed", []):
             m = SESSION_ANY_RE.search(name)
@@ -879,6 +962,8 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
                            now, degraded)
     jobs = obsidianai_jobs(
         os.environ.get("OBSIDIANAI_DB", "/var/lib/obsidianai/assistant.db"), degraded)
+    verdicts = obsidianai_verdicts(
+        os.environ.get("OBSIDIANAI_DB", "/var/lib/obsidianai/assistant.db"), now, degraded)
     whisper = whisper_job(
         os.environ.get("WHISPER_STATE", "/var/lib/whisper/state/job.json"), now, degraded)
     poke = scan_poke(
@@ -910,8 +995,8 @@ def snapshot(output: str | None = None, state_dir: str | None = None) -> dict:
     last_start, running = ingest_unit_state() if any(
         s.get("complete") for s in settling) else (None, False)
     snap["sessions"] = assemble(share, snap["repos"], jobs, repo_rows, now, whisper,
-                                poke, timer_next, last_start)
-    degraded.extend(poke_misses(snap["repos"], jobs, poke, now))
+                                poke, timer_next, last_start, verdicts=verdicts)
+    degraded.extend(poke_misses(snap["repos"], jobs, poke, now, verdicts))
     degraded.extend(ingest_misses(share, last_start, running, now))
     cond.save()
     snap["timing"] = {"requests": cond.fetched + cond.not_modified,

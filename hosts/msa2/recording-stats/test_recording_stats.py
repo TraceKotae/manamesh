@@ -579,3 +579,107 @@ class TestPokeDeadMan(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestJobVerdicts(unittest.TestCase):
+    """[[recording-stats-job-errors]]: a pending job-file whose last job FAILED or
+    no-op'd is named as such — on the strip (`last`) and in the degraded note — never
+    "still not enqueued — scan failing?" (2026-09-06: four sessions, an hour, the
+    errors thirty seconds old in obsidianai's jobs table)."""
+
+    def _db(self, d):
+        db = os.path.join(d, "assistant.db")
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE jobs (id TEXT, type TEXT, status TEXT, payload TEXT, "
+                    "error TEXT, result TEXT, created_at TEXT, picked_up_at TEXT, "
+                    "completed_at TEXT)")
+        pf = json.dumps({"job_file": "recording-jobs/pending/2026-09-06_bPH4__meeting.json"})
+        nf = json.dumps({"job_file": "recording-jobs/pending/2026-09-06_oaR4__meeting.json"})
+        rows = [
+            ("f1", "recording_meeting", "failed", pf,
+             "Traceback...\nRuntimeError: recording agent for session 2026-09-06_bPH4 wrote outside",
+             None, "2026-09-06T21:07:25+00:00", None, "2026-09-06T21:07:50+00:00"),
+            ("f2", "recording_meeting", "failed", pf,
+             "RuntimeError: recording agent for session 2026-09-06_bPH4 wrote outside ('vault',)",
+             None, "2026-09-06T21:09:37+00:00", None, "2026-09-06T21:10:03+00:00"),
+            ("n1", "recording_meeting", "done", nf, None,
+             json.dumps({"status": "already_done", "session": "2026-09-06_oaR4"}),
+             "2026-09-06T21:09:37+00:00", None, "2026-09-06T21:10:36+00:00"),
+            ("old", "recording_meeting", "failed", pf, "ancient", None,
+             "2026-08-01T00:00:00+00:00", None, "2026-08-01T00:00:30+00:00"),
+            ("x", "ask_claude", "failed", "{}", "not a recording job", None,
+             "2026-09-06T21:00:00+00:00", None, "2026-09-06T21:00:01+00:00"),
+        ]
+        con.executemany("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?)", rows)
+        con.commit()
+        con.close()
+        return db
+
+    def test_verdicts_newest_per_file_with_failure_count(self):
+        now = int(datetime(2026, 9, 6, 21, 20, tzinfo=timezone.utc).timestamp())
+        with tempfile.TemporaryDirectory() as d:
+            degraded = []
+            v = rs.obsidianai_verdicts(self._db(d), now, degraded)
+        self.assertEqual(degraded, [])
+        self.assertEqual(set(v), {"2026-09-06_bPH4__meeting.json", "2026-09-06_oaR4__meeting.json"})
+        f = v["2026-09-06_bPH4__meeting.json"]
+        self.assertEqual((f["st"], f["n"]), ("failed", 2))       # the old one is outside the window
+        self.assertEqual(f["at"], rs._epoch("2026-09-06T21:10:03+00:00"))
+        self.assertIn("wrote outside", f["error"])
+        self.assertNotIn("Traceback", f["error"])                 # the last line, not the dump
+        n = v["2026-09-06_oaR4__meeting.json"]
+        self.assertEqual((n["st"], n["n"]), ("noop", 0))
+
+    def test_absent_db_is_silent_and_unreadable_is_degraded(self):
+        degraded = []
+        self.assertEqual(rs.obsidianai_verdicts("/nonexistent/x.db", NOW, degraded), {})
+        self.assertEqual(degraded, [])
+        with tempfile.TemporaryDirectory() as d:
+            bad = os.path.join(d, "assistant.db")
+            with open(bad, "w") as fh:
+                fh.write("not a database")
+            self.assertEqual(rs.obsidianai_verdicts(bad, NOW, degraded), {})
+        self.assertTrue(any("verdicts unreadable" in x for x in degraded))
+
+    def _repos(self, since):
+        return {"meetings": {"pipelines": [], "failed": [],
+                             "pending": [{"name": "2026-09-06_bPH4__meeting.json", "since": since}]}}
+
+    def test_notes_act_carries_the_last_verdict(self):
+        landed = NOW - 3600
+        verdicts = {"2026-09-06_bPH4__meeting.json":
+                    {"st": "failed", "at": landed + 30, "n": 3, "error": "wrote outside ('vault',)"}}
+        poke = {"connected": True, "last_poke": landed + 1}
+        rows = rs.assemble([], self._repos(landed), [], REPO_ROWS, NOW, None, poke, None, None,
+                           verdicts=verdicts)
+        act = next(a for a in rows[0]["acts"] if a["name"] == "notes")
+        self.assertEqual(act["st"], "wait")                       # parked, the strip's shape
+        self.assertEqual(act["last"], {"st": "failed", "at": landed + 30, "n": 3,
+                                       "error": "wrote outside ('vault',)"})
+
+    def test_a_verdict_older_than_the_landing_is_not_this_files(self):
+        landed = NOW - 600
+        verdicts = {"2026-09-06_bPH4__meeting.json":
+                    {"st": "failed", "at": landed - 30, "n": 1, "error": "old"}}
+        rows = rs.assemble([], self._repos(landed), [], REPO_ROWS, NOW, None,
+                           {"connected": True, "last_poke": landed + 1}, None, None,
+                           verdicts=verdicts)
+        act = next(a for a in rows[0]["acts"] if a["name"] == "notes")
+        self.assertNotIn("last", act)
+
+    def test_poke_note_names_the_job_not_the_scanner(self):
+        landed = NOW - 3600
+        poke = {"connected": True, "last_poke": landed + 1}
+        failed = {"2026-09-06_bPH4__meeting.json":
+                  {"st": "failed", "at": landed + 30, "n": 3, "error": "wrote outside ('vault',)"}}
+        notes = rs.poke_misses(self._repos(landed), [], poke, NOW, failed)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("job failed x3", notes[0])
+        self.assertIn("wrote outside", notes[0])
+        self.assertNotIn("scan failing", notes[0])
+        noop = {"2026-09-06_bPH4__meeting.json": {"st": "noop", "at": landed + 30, "n": 0, "error": ""}}
+        notes = rs.poke_misses(self._repos(landed), [], poke, NOW, noop)
+        self.assertIn("no-op", notes[0])
+        # no verdict at all: the old wording stands (the scanner really is the suspect)
+        notes = rs.poke_misses(self._repos(landed), [], poke, NOW, {})
+        self.assertIn("scan failing", notes[0])

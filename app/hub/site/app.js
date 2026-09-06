@@ -1699,6 +1699,14 @@ function forgeModel(d, mem) {
       else bits.push(`ingest · settles ${fmtT(cur.settle_at)} · picked up ${fmtT(cur.eta)}`);
     } else if (cur?.st === "on") {
       bits.push(cur.name + (cur.since != null ? ` ${fmtDur(now - cur.since)}` : ""));
+    } else if (cur?.st === "wait" && cur.name === "notes" && cur.last) {
+      // The job RAN and closed without taking the file out of pending/ — a failure the
+      // scanner retries (then escalates), or a no-op on a tree that could not see the
+      // file ([[recording-stats-job-errors]], 2026-09-06). Name it: "queued 47m" hid an
+      // error that was thirty seconds old in obsidianai's jobs table, for an hour.
+      bits.push(cur.last.st === "failed"
+        ? `notes · failed ×${cur.last.n} · ${cur.last.error || "no error text"}`
+        : "notes · completed as a no-op · re-enqueued each scan");
     } else if (cur?.st === "wait" && cur.name === "notes" && cur.since != null && cur.eta != null) {
       // The poke path is not live: the next grid hour is the honest pickup.
       bits.push(`notes · landed ${fmtT(cur.since)} · scanned ${fmtT(cur.eta)}`);

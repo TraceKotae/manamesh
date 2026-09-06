@@ -17,7 +17,9 @@
 # how far into the CURRENT track the decode is, [[whisper-progress-marker]]), and
 # obsidianai's poke-subscription state (/var/lib/obsidianai/recording-scan/poke.json,
 # [[recording-pipeline-pokes]]): this collector is the dead-man for the enqueue poke
-# chain — a landed job-file nobody heard about or enqueued becomes a named note.
+# chain — a landed job-file nobody heard about or enqueued becomes a named note — and
+# the same db's CLOSED jobs per pending job-file are the verdict the strip names when a
+# job ran and failed or no-op'd ([[recording-stats-job-errors]], 2026-09-06).
 #
 # Read-only by construction: read_api cannot push, the db opens mode=ro, and the
 # snapshot carries session/act metadata only — never a token (pinned by a unit test).
