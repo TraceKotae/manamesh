@@ -241,3 +241,21 @@ separate decision after the fast path is proven on real recordings.
 
 Landed in two parts: the estate half (this amendment — grant, pod address pin, hooks),
 then the subscriber in `app/obsidianai` with its own image and pin cycle.
+
+## Amendment 2026-09-06 — a vault that cannot be synced fails the job
+
+The Stage-3 note above left one sibling unfixed: the conflict-branch return to `main`
+(`_create_conflict_branch`) reset the clone without `GIT_LFS_SKIP_SMUDGE`, so on the
+unsplit meeting-minutes vault a refused push (two sessions landing at once, 2026-09-06)
+ended in a half-done reset — a stranded commit on a dirty tree, which the 2026-09-04
+stranded-commit rebase then refused on every pull. The handler treated the failed sync as
+a log line and ran the job on the stale tree: "already done" for job-files it could not
+see, a scope violation for files the aborted reset had left. Three rules now, in
+`worker/vault/git_ops.py` and `handlers/recording.py` ([[obsidianai-recording-clone-heal]]):
+every bookkeeping move of a vault's worktree skips the smudge; a tree that cannot
+fast-forward is reset hard and cleaned (stranded commits parked on a local
+`ai/stranded-<stamp>`, named in the journal); and a recording job whose vault did not sync
+fails by name — the scanner re-enqueues it, and a false "done" is the one verdict it never
+revisits. The recording handler also sweeps leftover dirt once before the agent runs and
+refuses if it will not go. The "these vaults hold no local commits" assumption of the
+Stage-3 fix was the gap: a refused push leaves one.

@@ -131,7 +131,17 @@ the push branches the work off as before). Measured 2026-09-04: a message that
 arrived as gitlab went down for a press took the conflict-branch path, whose own
 push failed the same way; the job died between `checkout -b` and `checkout main`,
 the next request found the note already written and reported success with
-nothing pushed.
+nothing pushed. Measured again 2026-09-06 ([[obsidianai-recording-clone-heal]]): two
+recordings landing at once had the meetings push refused, the conflict-branch return to
+`main` reset the clone **without** the LFS smudge skip, git-lfs asked for a credential the
+worker has none of and the reset died halfway — a stranded commit on a dirty tree; every
+later pull raised (git refuses to rebase over local changes, and the abort had nothing to
+abort), and the recording handler logged that and ran anyway, reporting "already done" for
+job-files the stale tree could not see and blaming the agent for the debris. Now: the
+return to `main` skips the smudge and cleans; a dirty tree with stranded commits parks them
+on a local `ai/stranded-<stamp>` and resets hard + `clean -fd`; a recording job whose vault
+could not be synced **fails** and says so (the scanner retries), and sweeps leftover dirt
+once before the agent runs.
 
 ## Deliberate ADR-0030 exceptions
 

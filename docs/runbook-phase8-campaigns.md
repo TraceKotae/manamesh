@@ -134,9 +134,16 @@ trigger; branches pushed before the template went live need a manual kick:
   re-pin, create a NEW pipeline (above) — do not retry jobs of a pipeline
   born under the old digest.
 - A cancelled/failed `transcribe` resumes from its per-track checkpoint
-  commits; to force a full re-transcribe of a merged session, delete
-  `transcripts/<session>/` on main and re-ingest (delete the remote branch
-  first). Stage-done markers are windowed by the ingest commit
+  commits; to force a full re-transcribe of a merged session, delete BOTH
+  `transcripts/<session>/` AND `recordings/<session>/` on main (one MR — main is
+  protected), delete the remote `session/<session>` branch, then re-drop the
+  session (unmark its id in the exporter's `exported.txt`, ownership preserved,
+  while Craig still holds the raw files). Measured 2026-09-06 with only the
+  transcripts deleted: the re-ingest commit was EMPTY (the audio's LFS pointers
+  matched main byte for byte), and recording-ingest refused it with its
+  whitelist alarm — "staged NOTHING … its .gitignore ignores recordings/" — which
+  names the wrong cause for this shape; the folder stays on the share until both
+  paths are gone. Stage-done markers are windowed by the ingest commit
   (app/dnd-worker/app/gitrepo.py docstring).
 - **In-job pushes embed the bot token in the URL** — gitlab-runner 19 writes
   a `url.<job-token>.insteadOf=https://<host>` rewrite into every checkout,

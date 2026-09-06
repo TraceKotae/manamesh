@@ -47,6 +47,7 @@ _stub(
     ensure_scan_clone=lambda *a, **k: None,
     get_changed_files=lambda *a, **k: [],
     pull=lambda *a, **k: None,
+    reset_clean=lambda *a, **k: None,
 )
 
 import recording_scan  # noqa: E402

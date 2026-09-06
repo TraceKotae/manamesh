@@ -51,6 +51,7 @@ from vault.git_ops import (
     ensure_vault,
     get_changed_files,
     pull,
+    reset_clean,
 )
 from vault_profiles import VaultProfile
 
@@ -180,6 +181,20 @@ def _run_recording_job(
     #    (the _recordings transcript mirror).
     _sync_recording_vault(profile, vault_path, token_env)
 
+    # 1b. The guard below and the agent both assume a clean fresh-main tree. Debris a died
+    #     job left (uncommitted edits, untracked files) would fail the diff-scope guard as
+    #     if the agent had written it — sweep it once, refuse if it will not go.
+    leftover = changed_paths(vault_path)
+    if leftover:
+        logger.warning("Recording vault %s not clean after sync (%s); resetting to origin/main",
+                       profile.id, leftover[:5])
+        reset_clean(vault_path, lfs=False)
+        leftover = changed_paths(vault_path)
+        if leftover:
+            raise RuntimeError(
+                f"{profile.id} vault still dirty after a reset: {leftover[:5]} — refusing to run"
+            )
+
     # 2. Idempotency guard. On fresh main, if the job-file is no longer in
     #    pending/, a prior run already handled it (duplicate enqueue, scanner
     #    restart, a manual edit) — complete as a no-op rather than re-noting.
@@ -260,10 +275,19 @@ def _sync_recording_vault(
         logger.info("Recording vault %s not yet cloned; cloning", profile.id)
         ensure_vault(profile.git_url, vault_path, token_env=token_env, skip_lfs=True)
     else:
+        # A pull that fails is the job's failure, never a warning to carry on past: run on
+        # a stale tree and the idempotency guard reports "already done" for a job-file it
+        # cannot see, and the diff-scope guard blames the agent for debris — both measured
+        # 2026-09-06 ([[obsidianai-recording-clone-heal]]). The scanner re-enqueues a
+        # failed job; a false "done" it never revisits.
         try:
             pull(vault_path, token_env=token_env, lfs=False)
-        except Exception:
+        except Exception as exc:
             logger.exception("Failed to pull recording vault %s", profile.id)
+            raise RuntimeError(
+                f"could not sync the {profile.id} vault to fresh main "
+                f"({str(exc)[:200]}) — deferring this recording job"
+            ) from None
 
     # Refresh each read-only mount (the _recordings transcript mirror) and
     # re-assert its symlink if a pull removed it.

@@ -89,6 +89,13 @@ _MAIN_REFSPEC = "+refs/heads/main:" + REMOTE_MAIN
 # more is not a failed push, it is a diverged history (a force-pushed re-seed),
 # and that keeps the old answer — reset to the forge.
 MAX_STRANDED_REBASE = 20
+# The LFS smudge skip every worktree move in a vault the worker only ever writes MARKDOWN
+# into runs under: the per-command token is git's, never git-lfs's, so a checkout that
+# tries to smudge (the unsplit meeting-minutes vault carries recordings/** audio) asks for
+# a credential nobody has and dies halfway. pull(lfs=False) has carried it since ADR-0038
+# Stage 3; the conflict-branch return to main did not — the 2026-09-06 wedge
+# ([[obsidianai-recording-clone-heal]]).
+_NO_SMUDGE = {"GIT_LFS_SKIP_SMUDGE": "1"}
 
 
 def _authed(url: str, token_env: str = TOKEN_ENV) -> str:
@@ -357,7 +364,12 @@ def pull(path: str, token_env: str = TOKEN_ENV, *, lfs: bool = True) -> None:
     except GitError as e:
         msg = str(e)
         stranded = unpushed_commits(path)
-        if "Not possible to fast-forward" in msg and 0 < stranded <= MAX_STRANDED_REBASE:
+        dirty = changed_paths(path)
+        # Stranded commits rebase onto the moved main ONLY on a clean tree: git refuses a
+        # rebase over local changes ("cannot rebase: You have unstaged changes"), and the
+        # abort that followed had nothing to abort — the 2026-09-06 wedge, every pull of
+        # the meetings clone raising from here for good ([[obsidianai-recording-clone-heal]]).
+        if "Not possible to fast-forward" in msg and 0 < stranded <= MAX_STRANDED_REBASE and not dirty:
             logger.warning(
                 "Pull: %s holds %d unpushed commit(s) and origin/main moved; rebasing",
                 path, stranded,
@@ -365,7 +377,10 @@ def pull(path: str, token_env: str = TOKEN_ENV, *, lfs: bool = True) -> None:
             try:
                 _run_git(path, "rebase", REMOTE_MAIN, env_extra=env_extra)
             except GitError:
-                _run_git(path, "rebase", "--abort", env_extra=env_extra)
+                try:
+                    _run_git(path, "rebase", "--abort", env_extra=env_extra)
+                except GitError as abort_err:  # nothing in progress: the rebase never started
+                    logger.warning("Pull: rebase --abort in %s: %s", path, _short_reason(abort_err))
                 logger.warning(
                     "Pull: rebase of the stranded commits in %s conflicted; "
                     "the push will branch them off as ai/conflict-*", path,
@@ -380,11 +395,19 @@ def pull(path: str, token_env: str = TOKEN_ENV, *, lfs: bool = True) -> None:
             )
             if not recoverable:
                 raise
+            if stranded and dirty:
+                # A died job's debris on top of commits a push left behind: park the commits
+                # on a local branch (never deleted — _leave_stranded_branch's rule) and say
+                # so. The tree is scratch; the job-file queue on main is the intent.
+                park = f"ai/stranded-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+                _run_git(path, "branch", park, "HEAD")
+                logger.warning("Pull: %s holds %d unpushed commit(s) on a dirty tree; parked on %s",
+                               path, stranded, park)
             logger.warning(
-                "Pull --ff-only failed; resetting %s to origin/main (dropping %d local commit(s))",
-                path, stranded,
+                "Pull --ff-only failed; resetting %s to origin/main (dropping %d local commit(s), "
+                "%d dirty path(s))", path, stranded, len(dirty),
             )
-            _run_git(path, "reset", "--hard", REMOTE_MAIN, env_extra=env_extra)
+            reset_clean(path, lfs=lfs)
     if lfs:
         _lfs_pull(path, token_env=token_env)
 
@@ -564,6 +587,17 @@ def has_uncommitted_changes(path: str) -> bool:
     return bool(status.strip())
 
 
+def reset_clean(path: str, *, lfs: bool = True) -> None:
+    """Make the worktree origin/main exactly: tracked files reset hard, untracked files
+    and directories removed (`clean -fd`; ignored paths — the read-only mount symlinks
+    under .git/info/exclude — stay). Between jobs a vault's tree is scratch: anything
+    uncommitted is a died job's debris, and left in place it blocks the next fast-forward
+    and fails the next recording job's diff-scope guard as if the agent had written it
+    (measured 2026-09-06). `lfs=False` skips the smudge, as pull(lfs=False) does."""
+    _run_git(path, "reset", "--hard", REMOTE_MAIN, env_extra=None if lfs else _NO_SMUDGE)
+    _run_git(path, "clean", "-fd")
+
+
 def changed_paths(path: str) -> list[str]:
     """Repo-relative paths with uncommitted changes (modified, added, deleted,
     untracked, renamed). Used by the recording diff-scope guard to assert the
@@ -687,10 +721,13 @@ def _create_conflict_branch(
                 "next request."
             ),
         )
-    # Go back to main
+    # Go back to main — smudge skipped (_NO_SMUDGE): this return is bookkeeping, never a
+    # content fetch, and a smudge here asked for an LFS credential nobody has and died
+    # halfway through the reset (2026-09-06, the meetings wedge). The next job's own
+    # pull() decides about LFS content.
     _run_git(path, "checkout", "main")
-    _fetch_main(path, authed_url)
-    _run_git(path, "reset", "--hard", REMOTE_MAIN)
+    _fetch_main(path, authed_url, env_extra=_NO_SMUDGE)
+    reset_clean(path, lfs=False)
 
     return PushResult(
         success=False,

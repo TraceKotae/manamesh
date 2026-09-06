@@ -46,6 +46,7 @@ _stub(
     ensure_scan_clone=lambda *a, **k: None,
     get_changed_files=lambda *a, **k: [],
     pull=lambda *a, **k: None,
+    reset_clean=lambda *a, **k: None,
 )
 
 from handlers import recording  # noqa: E402 — must follow the stub injection
@@ -87,6 +88,17 @@ def _seed_job_file(vault_work: Path, payload: dict) -> Path:
     return p
 
 
+
+def _clean_then(edits):
+    """changed_paths as the handler now asks it twice: clean right after the sync (the
+    pre-run sweep, 2026-09-06), then the agent's own edits for the diff-scope guard."""
+    calls = {"n": 0}
+
+    def f(*a, **k):
+        calls["n"] += 1
+        return [] if calls["n"] == 1 else list(edits)
+    return f
+
 def _config():
     return types.SimpleNamespace(
         recording_job_timeout=14400,
@@ -123,8 +135,7 @@ def test_happy_path_archives_and_commits(tmp_path, monkeypatch):
     monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
     monkeypatch.setattr(recording, "run_claude_code", lambda *a, **k: "wrote the note")
-    monkeypatch.setattr(recording, "changed_paths",
-                        lambda *a, **k: ["vault/Sessions/x.md", "vault/NPC/Kazrak.md"])
+    monkeypatch.setattr(recording, "changed_paths", _clean_then(["vault/Sessions/x.md", "vault/NPC/Kazrak.md"]))
     pushes = {}
     monkeypatch.setattr(recording, "commit_and_push",
                         lambda path, msg, **k: pushes.update(msg=msg, token=k.get("token_env")) or _push_ok())
@@ -152,8 +163,7 @@ def test_diff_scope_guard_rejects_out_of_root_write(tmp_path, monkeypatch):
     monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
     monkeypatch.setattr(recording, "run_claude_code", lambda *a, **k: "did stuff")
     # the agent wrote a CI file outside vault/ + recording-jobs/
-    monkeypatch.setattr(recording, "changed_paths",
-                        lambda *a, **k: ["vault/Sessions/x.md", "quartz.config.ts"])
+    monkeypatch.setattr(recording, "changed_paths", _clean_then(["vault/Sessions/x.md", "quartz.config.ts"]))
     committed = {"called": False}
     monkeypatch.setattr(recording, "commit_and_push",
                         lambda *a, **k: committed.__setitem__("called", True) or _push_ok())
@@ -242,10 +252,10 @@ def test_analysis_happy_path_skips_index_and_commits_analysis_message(tmp_path, 
     ran = {}
     monkeypatch.setattr(recording, "run_claude_code",
                         lambda prompt, *a, **k: ran.update(prompt=prompt) or "wrote analysis")
-    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: [
+    monkeypatch.setattr(recording, "changed_paths", _clean_then([
         "vault/session-analysis/descent-into-avernus/2026-03-29_dm-analysis.md",
         "vault/session-analysis/descent-into-avernus/2026-03-29_table-dynamics.md",
-    ])
+    ]))
     pushes = {}
     monkeypatch.setattr(recording, "commit_and_push",
                         lambda path, msg, **k: pushes.update(msg=msg) or _push_ok())
@@ -305,8 +315,7 @@ def test_meeting_happy_path_skips_index_and_commits_meeting_message(tmp_path, mo
     ran = {}
     monkeypatch.setattr(recording, "run_claude_code",
                         lambda prompt, *a, **k: ran.update(prompt=prompt) or "wrote the summary")
-    monkeypatch.setattr(recording, "changed_paths",
-                        lambda *a, **k: ["vault/2026-06-11_Trace.md"])
+    monkeypatch.setattr(recording, "changed_paths", _clean_then(["vault/2026-06-11_Trace.md"]))
     pushes = {}
     monkeypatch.setattr(recording, "commit_and_push",
                         lambda path, msg, **k: pushes.update(msg=msg, token=k.get("token_env")) or _push_ok())
@@ -504,3 +513,68 @@ def test_entity_index_merges_content_and_vault_roots(tmp_path):
 def test_entity_index_empty_for_freeform(tmp_path):
     (tmp_path / "journal").mkdir()
     assert _entities.build_entity_index_from_vault(tmp_path) == {}
+
+
+# --- the vault that cannot be synced fails the job (2026-09-06) ------------------
+
+
+def test_sync_failure_fails_the_job_before_the_agent_runs(tmp_path, monkeypatch):
+    # A pull the handler only LOGGED left every job on a stale tree: false "already done"
+    # for job-files the tree could not see, false scope violations for debris it held.
+    prof = _profile(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / ".git").mkdir()                                   # an existing clone: pull, not clone
+    payload = _payload()
+    _seed_job_file(work, payload)
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+
+    def boom(*a, **k):
+        raise RuntimeError("git merge --ff-only refs/remotes/origin/main failed (rc=128): "
+                           "Not possible to fast-forward")
+    monkeypatch.setattr(recording, "pull", boom)
+    monkeypatch.setattr(recording, "run_claude_code",
+                        lambda *a, **k: pytest.fail("the agent must not run on an unsynced vault"))
+    job = {"id": "j4", "type": "recording_notes", "payload": payload}
+    with pytest.raises(RuntimeError, match="could not sync"):
+        recording.handle_recording_notes(job, object(), _config(), prof)
+    assert (work / payload["job_file"]).exists()               # stays pending: re-enqueued
+
+
+def test_dirty_tree_after_sync_is_swept_before_the_agent_runs(tmp_path, monkeypatch):
+    prof = _profile(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    payload = _payload()
+    _seed_job_file(work, payload)
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
+    # debris after the sync, clean after the sweep, the agent's own edit after the run
+    states = iter([["transcripts/s/transcript.txt"], [], ["vault/Sessions/x.md"]])
+    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: next(states))
+    swept = []
+    monkeypatch.setattr(recording, "reset_clean", lambda path, **k: swept.append((path, k)))
+    monkeypatch.setattr(recording, "run_claude_code", lambda *a, **k: "wrote the note")
+    monkeypatch.setattr(recording, "commit_and_push", lambda *a, **k: _push_ok())
+    monkeypatch.setattr(recording, "get_changed_files", lambda *a, **k: [])
+    job = {"id": "j5", "type": "recording_notes", "payload": payload}
+    out = recording.handle_recording_notes(job, object(), _config(), prof)
+    assert out["status"] == "ok"
+    assert swept == [(str(work), {"lfs": False})]               # one sweep, smudge skipped
+
+
+def test_dirty_tree_that_will_not_sweep_refuses_to_run(tmp_path, monkeypatch):
+    prof = _profile(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    payload = _payload()
+    _seed_job_file(work, payload)
+    monkeypatch.setattr(recording, "check_remote", lambda *a, **k: True)
+    monkeypatch.setattr(recording, "_sync_recording_vault", lambda *a, **k: None)
+    monkeypatch.setattr(recording, "changed_paths", lambda *a, **k: ["vault/2026-09-06_unknown.md"])
+    monkeypatch.setattr(recording, "reset_clean", lambda *a, **k: None)
+    monkeypatch.setattr(recording, "run_claude_code",
+                        lambda *a, **k: pytest.fail("the agent must not run on a dirty tree"))
+    job = {"id": "j6", "type": "recording_notes", "payload": payload}
+    with pytest.raises(RuntimeError, match="still dirty"):
+        recording.handle_recording_notes(job, object(), _config(), prof)

@@ -445,7 +445,8 @@ def test_pull_no_lfs_skips_smudge_and_resets_dirty_tree(monkeypatch):
     tree = [(a, env) for (a, env) in calls if a[0] in _TREE_OPS]
     assert all(env == skip for (_, env) in tree), tree     # every worktree/network op skips smudge
     assert [a[0] for (a, _) in tree] == ["fetch", "merge", "reset"]  # ff failed -> reset
-    assert calls[-1][0][:2] == ("reset", "--hard")
+    # reset_clean: the hard reset, then the untracked debris swept (2026-09-06)
+    assert [a[:2] for (a, _) in calls[-2:]] == [("reset", "--hard"), ("clean", "-fd")]
 
 
 def test_pull_clean_ff_no_reset(monkeypatch):
@@ -672,3 +673,83 @@ def test_pull_leaves_a_stranded_branch_with_commits_main_lacks(cloned_repo):
     branches = subprocess.run(["git", "-C", str(work), "branch", "--format=%(refname:short)"],
                               check=True, capture_output=True, text=True).stdout.split()
     assert "ai/conflict-x" in branches                          # kept for a human, never deleted
+
+
+# --- the 2026-09-06 wedge: a stranded commit on a dirty tree ----------------------
+# A push GitLab refused, then the conflict-branch reset died halfway (an LFS smudge
+# asking for a credential nobody has): local main one commit ahead of a moved origin,
+# the tree dirty. The rebase git refuses; the old code raised from `rebase --abort` on
+# every pull for good, and the recording handler ran on the stale tree regardless.
+
+
+def _branches(repo):
+    return subprocess.run(["git", "-C", str(repo), "branch", "--format=%(refname:short)"],
+                          check=True, capture_output=True, text=True).stdout.split()
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_pull_heals_a_dirty_clone_with_a_stranded_commit(cloned_repo, caplog):
+    work, bare, other = cloned_repo
+    _unreachable(work)
+    (work / "recording-jobs" / "done").mkdir(parents=True)
+    (work / "recording-jobs" / "done" / "s__meeting.json").write_text("{}\n")
+    assert git_ops.commit_and_push(str(work), "meeting: session s").success is False   # stranded
+    _git(work, "remote", "set-url", "origin", str(bare))
+    (other / "vault" / "next.md").write_text("theirs\n")               # origin/main moved on
+    _git(other, "add", "-A"); _git(other, "commit", "-q", "-m", "someone else")
+    _git(other, "push", "-q", "origin", "main")
+    (work / "vault" / "index.md").write_text("# dirtied\n")             # modified
+    (work / "README.md").unlink()                                       # deleted
+    (work / "transcripts" / "s").mkdir(parents=True)
+    (work / "transcripts" / "s" / "transcript.txt").write_text("debris\n")   # untracked
+
+    with caplog.at_level("WARNING"):
+        git_ops.pull(str(work), lfs=False)
+
+    assert git_ops.changed_paths(str(work)) == []                       # clean
+    assert git_ops.unpushed_commits(str(work)) == 0                     # == origin/main
+    assert _current_branch(work) == "main"
+    assert (work / "vault" / "next.md").exists() and (work / "README.md").exists()
+    assert (work / "vault" / "index.md").read_text() == "# home\n"
+    assert not (work / "transcripts").exists()                         # debris swept
+    parked = [b for b in _branches(work) if b.startswith("ai/stranded-")]
+    assert len(parked) == 1                                             # the commit, kept
+    assert "meeting: session s" in subprocess.run(
+        ["git", "-C", str(work), "log", "--format=%s", parked[0]],
+        check=True, capture_output=True, text=True).stdout
+    assert any("parked on ai/stranded-" in r.getMessage() for r in caplog.records)
+    # and the next pull is an ordinary fast-forward: the clone is healed, not just patched
+    git_ops.pull(str(work), lfs=False)
+    assert git_ops.changed_paths(str(work)) == []
+
+
+@pytest.mark.skipif(not _HAS_GIT, reason="git not installed")
+def test_pull_still_rebases_a_stranded_commit_on_a_clean_tree(cloned_repo):
+    # The 2026-09-04 answer stays for the case it was written for.
+    work, bare, other = cloned_repo
+    _unreachable(work)
+    (work / "vault" / "mine.md").write_text("mine\n")
+    git_ops.commit_and_push(str(work), "AI: mine")
+    _git(work, "remote", "set-url", "origin", str(bare))
+    (other / "vault" / "theirs.md").write_text("theirs\n")
+    _git(other, "add", "-A"); _git(other, "commit", "-q", "-m", "theirs")
+    _git(other, "push", "-q", "origin", "main")
+    git_ops.pull(str(work), lfs=False)
+    assert git_ops.unpushed_commits(str(work)) == 1                     # rebased, not dropped
+    assert not [b for b in _branches(work) if b.startswith("ai/stranded-")]
+
+
+def test_conflict_branch_return_to_main_skips_the_lfs_smudge(monkeypatch):
+    # The exact step that wedged the meetings clone: the return to main after parking the
+    # work must never smudge (no LFS credential exists per command) and leaves a clean tree.
+    calls = []
+
+    def fake_run_git(cwd, *args, timeout=None, env_extra=None):
+        calls.append((args, env_extra))
+        return ""
+    monkeypatch.setattr(git_ops, "_run_git", fake_run_git)
+    res = git_ops._create_conflict_branch("/clone", "https://AUTH@host/x.git", changes=[])
+    assert res.success is False and res.conflict_branch.startswith("ai/conflict-")
+    moves = [(a, env) for (a, env) in calls if a[0] in ("fetch", "reset", "clean")]
+    assert [a[0] for (a, _) in moves] == ["fetch", "reset", "clean"]
+    assert all(env == {"GIT_LFS_SKIP_SMUDGE": "1"} for (a, env) in moves if a[0] != "clean"), moves
