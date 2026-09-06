@@ -644,6 +644,16 @@ Short rules, distilled from measured incidents; the stories live in the chronicl
   `tools/tasks.sh list`, format law in `docs/tasks/README.md`. Any branch whose work
   opens, advances or closes a task updates the task file in the same branch (`tasks.sh
   lint` before committing task changes).
+- **In a design session the agent proposes and Daniel settles — nothing else closes a
+  question.** Never write *settled*, *decided*, *agreed* or *done* about a question Daniel has
+  not closed in his own words; keep his positions and the agent's proposals visibly separate,
+  because a recap that merges them is how a proposal quietly becomes state; and a question he
+  asked is not answered by a precedent, an ADR or a measurement — those are inputs to his
+  decision, not the decision. **The session's product is the design in as few words as it
+  survives**, not a record of how it was reached (Daniel, 2026-09-06, after a session that did
+  all three: it folded his calls and its own proposals into one settled-sounding list, answered
+  his open question by citing an ADR as though the precedent decided it, and closed with "does
+  that hold?" — asking in form, finished in substance).
 - **Sessions start at the board: `tasks.sh list --live`, then `tasks.sh next` and
   `tasks.sh brief` for the session you take.** Goals are lanes: at most one session
   `running` per goal (lint), sessions of different goals run in parallel in their own

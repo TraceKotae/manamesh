@@ -102,6 +102,14 @@ the bandwidth, more margin), and `pcie_aspm=off`. An uncorrectable error or a fa
 is the stop sign; a correctable count is a number to watch, per session, in the workload's
 own receipts ([[gpu-service-shape]] decides the receipt).
 
+> ⚠ **The counts in the paragraph above are the first read of that boot and are superseded** —
+> a re-read on 2026-09-06 at 12:15Z found **111** correctable errors across **six** wakes (100
+> while the card was working, 11 in the minute after each of the last three wakes; the first
+> three were clean; ~8 h of idle BACO added none). [[msa2-gpu]]'s Briefing carries the corrected
+> figures. They are deliberately **not** being chased here: Daniel's call (2026-09-06) is to
+> sample this once there are faithful numbers under models the estate actually runs, so a future
+> session finding the two pages disagreeing has the reason rather than a puzzle.
+
 ## Rules
 
 1. **The dock stays powered.** At every boot (see above) and while the card sleeps (see 3).
@@ -163,11 +171,21 @@ cat $d/power/runtime_status                      # suspended = asleep (good), ac
 cat /sys/bus/pci/devices/0000:00:01.1/current_link_speed   # 2.5 GT/s asleep, 16 GT/s awake
 journalctl -b -k | grep -c 'Correctable error message received'   # AER count this boot
 journalctl -b -k | grep 'for runtime pm'          # must say "Forcing BACO for runtime pm"
+journalctl -b -k | grep -c 'SMU is resumed successfully'  # WAKES this boot — one line per wake
+cat $d/power/runtime_suspended_time $d/power/runtime_active_time   # ms asleep / awake, cumulative
 ls -l /dev/dri/by-path/                           # which renderD<n> is which GPU this boot
 ```
 
 hwmon reads (`fan1_input`, `temp2_input`, `power1_average`) return EBUSY while the card
-sleeps and do not wake it; `rocm-smi` and `vainfo` do wake it. The link's true state is the
+sleeps and do not wake it; `rocm-smi` and `vainfo` do wake it.
+⚠ **`gpu_busy_percent` and `mem_busy_percent` are NOT in that safe set — reading either WAKES a
+suspended card**, because amdgpu's sysfs handler takes a runtime-PM reference before answering.
+They are the obvious "is it actually working?" reads and they belong to the awake card only: any
+monitor gates on `runtime_status` first and touches them only when it already says `active`, or
+it wakes the thing it is watching. The two counters above are the cheap way to ask how much the
+card is really used — measured 2026-09-06, **3.1 % awake** (10.9 h suspended against 20.6 min
+active, six wakes) across the boot that contained the most GPU work this card has ever
+done. The link's true state is the
 Data Link Layer Active bit in the root port's PCIe capability, not the sysfs speed file, which
 keeps a stale value while the link is down.
 
