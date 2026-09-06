@@ -404,6 +404,15 @@ wait, no alignment hold.
 
 ## The coverage checklist — what nothing updates (surveyed 2026-08-23)
 
+**Re-measured 2026-09-06 at the proof press** ([[autoupdate-proof-press]], the close of
+[[estate-nix-native]]): that morning's press (MR !672, 00:35Z → `6-done` green 01:47Z) carried
+a receipt naming every surface below as moved, current, or held with a reason; the recipe at
+the end (§Re-measuring this) was run in full and every number it produced is in that task's
+Log, not here. The open boxes — count them, never read a number — are six decided-out
+surfaces and one named follow-up ([[nixci-own-gate-loaded-image]]). From here on "is it
+current" is read from the press's receipt (`update_press.detail` on the hub, the MR body); this
+list stays the walk-list a new service adds its boxes to.
+
 Plain version: **the press moves the NixOS half of the estate and the two GitLabs.**
 Everything that arrives as a vendor container image, and everything that lives outside a
 nix derivation, is a version somebody typed once and nothing has offered to change since.
