@@ -42,6 +42,11 @@ implements the migration is `tasks/done/docs-colocate-drain.md`.)
 - **Docs ship with the change.** An MR that alters behavior updates the front door of
   what it touched, in the same MR — the way ADRs and task files already ride the
   branch. Merged without docs is unfinished the same way merged without verification is.
+- **`CLAUDE.md` is not a doc home.** It holds the working agreements and a few rules of
+  thumb — short, undated, under a line budget `tools/reflint.sh` enforces. A fact about a
+  thing lives with the thing (rules 1–4 above), the story of how it was learned in the
+  chronicle (rule 5), and a lesson machinery already enforces as that machinery's comment
+  (rule 2).
 - **Standard relative markdown links only** — they work in the forge's rendered view,
   in editors, and under grep. Never `[[wikilinks]]` outside `docs/tasks/` board
   notation (GitLab does not render them in repo files). Gate-enforced: the `ref-lint`

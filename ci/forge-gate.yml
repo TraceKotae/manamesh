@@ -196,8 +196,11 @@ tasks-lint:
 # "the repo is the only memory", a renamed file is silent memory corruption — the
 # 2026-08-21 audit found dead `control/rpi5/` paths sitting in LIVE procedure steps.
 # Relative md links resolve; ADR index ↔ directory both ways; task adr: anchors real;
-# CLAUDE.md path mentions exist (waivers: ci/reflint-waivers.txt, stale waivers red).
-# The fixture inversion is the needs-lint idiom: teeth proven on every run.
+# CLAUDE.md path mentions exist (waivers: ci/reflint-waivers.txt, stale waivers red);
+# CLAUDE.md stays under its line budget and carries no date stamp ([[claude-md-plain]]).
+# The fixture inversion is the needs-lint idiom: teeth proven on every run — and each
+# seeded fault must be NAMED in the fixture's output, so one check going blind cannot
+# hide behind another still firing (the fixture runs with a budget of 1 line).
 ref-lint:
   extends: .gate-job
   stage: gate
@@ -205,11 +208,17 @@ ref-lint:
   script:
     - nix shell --inputs-from . nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils --command tools/reflint.sh
     - |
-      if nix shell --inputs-from . nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils --command tools/reflint.sh --root ci/reflint-fixture; then
-        echo "ERROR: the seeded dead references PASSED the lint — the gate lost its teeth"
+      if CLAUDE_MD_LINE_BUDGET=1 nix shell --inputs-from . nixpkgs#gnugrep nixpkgs#gnused nixpkgs#findutils --command tools/reflint.sh --root ci/reflint-fixture > fixture.out 2>&1; then
+        cat fixture.out
+        echo "ERROR: the seeded faults PASSED the lint — the gate lost its teeth"
         exit 1
       fi
-      echo "fixture correctly rejected"
+      cat fixture.out
+      out=$(cat fixture.out)
+      for fault in 'dead link' 'path mention does not exist' 'date stamp' 'over its line budget'; do
+        case $out in *"$fault"*) ;; *) echo "ERROR: seeded fault not named: $fault"; exit 1 ;; esac
+      done
+      echo "fixture correctly rejected, every seeded fault named"
 
 # The estate graph ([[docs-estate-graph]]): docs declare typed edges in frontmatter
 # (law: docs/README.md "The estate graph"); the deriver materializes the reverse

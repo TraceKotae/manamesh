@@ -2,7 +2,7 @@
 # tools/reflint.sh — reference-integrity lint for the repo-as-memory
 # ([[ref-integrity-lint]]). In a repo whose premise is "the repo is the only
 # memory", a renamed file is silent memory corruption: the pointer keeps
-# reading as authoritative while pointing at nothing. Four checks:
+# reading as authoritative while pointing at nothing. Five checks:
 #
 #   1. every relative markdown link in every .md resolves
 #      (skips docs/tasks/done/ and docs/adr/ bodies — historical records keep
@@ -14,8 +14,14 @@
 #      deliberate historical mentions live in ci/reflint-waivers.txt, and a
 #      waiver whose token no longer appears is itself an error — the list
 #      only shrinks, the declared-pin mold)
+#   5. CLAUDE.md stays short and undated ([[claude-md-plain]]): at most
+#      CLAUDE_MD_LINE_BUDGET lines (default below) and no YYYY-MM-DD stamp.
+#      The file every session loads grew 220 → 793 lines in sixteen days
+#      after its last cull, one dated story at a time; the budget makes a
+#      line in cost a line out, and a date is the tell of a story that
+#      belongs in the chronicle. The env override exists for the fixture run.
 #
-#   reflint.sh [--root DIR]   # --root: run checks 1+4 against DIR instead
+#   reflint.sh [--root DIR]   # --root: run checks 1, 4 and 5 against DIR instead
 #                             # (the fixture inversion in ci/forge-gate.yml)
 #
 # Plain bash + grep/sed only — runs anywhere, no flake.
@@ -71,6 +77,18 @@ for cmd_file in "$ROOT/CLAUDE.md"; do
     if [ -f "$WAIVERS" ] && grep -qxF "$span" "$WAIVERS"; then continue; fi
     [ -e "$ROOT/$span" ] || err "CLAUDE.md: path mention does not exist ($span)"
   done < <(grep -o '`[^`]*`' "$cmd_file" | sed 's/^`//; s/`$//' | sort -u)
+done
+
+# ---- 5. CLAUDE.md stays short and undated ------------------------------------
+CLAUDE_MD_LINE_BUDGET=${CLAUDE_MD_LINE_BUDGET:-260}
+for cmd_file in "$ROOT/CLAUDE.md"; do
+  [ -f "$cmd_file" ] || continue
+  lines=$(wc -l < "$cmd_file")
+  [ "$lines" -le "$CLAUDE_MD_LINE_BUDGET" ] \
+    || err "CLAUDE.md is over its line budget ($lines > $CLAUDE_MD_LINE_BUDGET) — a line in costs a line out"
+  while IFS= read -r hit; do
+    err "CLAUDE.md: date stamp at $hit — a story goes to the chronicle, an operating fact to its front door"
+  done < <(grep -noE '\b20[0-9]{2}-[0-9]{2}-[0-9]{2}\b' "$cmd_file")
 done
 
 # stale waivers: a waived token no longer mentioned is residue — remove it

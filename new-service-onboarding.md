@@ -57,6 +57,7 @@ Molds to copy, in order of nearness: **static site** `app/vault/container.nix`; 
 - **resolved inside**, with `networking.useHostResolvConf = lib.mkForce false` — nspawn copies in the host's resolv.conf, which is garbage inside `privateNetwork`, and netbird's DNS integration wants resolved anyway.
 - **The container name is not the peer name.** NixOS asserts ≤ 11 characters under `privateNetwork` (the veth is `ve-<name>`). If the service's name is longer, name the container short and put the real name on the inner `networking.hostName` — the netbird client reports the system hostname, so the peer, its DNS label and the Gatus row keep it (`claudeusage` / `claude-usage`).
 - **`timeoutStartSec`** sized per service — nspawn's default is 1 min and a first inner boot is often more.
+- **The cable comes after READY.** `container@` is `Type=notify` and NixOS adds the host side of the veth in `ExecStartPost` — only once the inner boot's job queue is empty. Nothing in the start transaction (an `ExecStartPre`, a sibling unit's `Wants`) may wait for the mesh, or the container deadlocks into its start timeout; a wait for the network runs inside `ExecStart`, bounded by wall clock (measured on obsidianai's worker, 2026-08-30).
 - **nginx (H2S)** is `services.nginx` inside the container, reading the host wildcard bind-mounted read-only at `/etc/tls`. A **non-root** nginx reads it via the acme `group = "nginx"` pattern (`hosts/msa2/tls.nix`; uid/gid 60 is static in nixpkgs, so the host group is every container's nginx group).
 
 ### [lane 2] — the pod (ADR-0003, 0012)
