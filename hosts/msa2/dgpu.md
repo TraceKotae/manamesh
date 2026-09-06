@@ -81,10 +81,21 @@ life of a PyTorch process that had touched it once and `suspended` seconds after
 80–100 W idle (ROCm/ROCm #6298). A consumer that keeps a HIP context alive between jobs keeps the
 card awake and the blower at its 30 % floor — rule 6.
 
-**PCIe errors.** Correctable AER events appear only in the fraction of a second around a
-D3hot wake's link retrain (15 in the first afternoon), never under load, and none at all
-under BACO, whose link stays trained. Count them per day; errors under load or a failed wake
-are the only reasons to revisit `pcie_aspm=off` or `runpm=0`.
+**PCIe errors.** On 2026-09-05 correctable AER events appeared only in the fraction of a second
+around a D3hot wake's link retrain (15 in the first afternoon), never under the matmul load,
+and none under BACO. **Corrected 2026-09-06, the first real compute traffic:** the root port
+`00:01.1` logged **104 correctable errors in one boot — 80 BadTLP, 14 Replay Timer Timeout,
+10 BadDLLP, all Data Link Layer, Receiver ID = the host side** — clustered in the minutes the
+GPU was decoding (Whisper's bursty host↔card traffic, 10:21–10:27Z, and a 3B TTS model at
+10:37Z), **not at the three wakes** (10:17, 10:17, 10:24 — zero errors there). That is the
+signature of a marginal Gen4 link (the generic OCuLink cable and the redriver are the
+suspects the vault's research named), correctable and retried, so the transcripts were right —
+but it is the "errors under load" condition this paragraph said would be the trigger. Count
+them per job from now on (`journalctl -b -k | grep -c 'Correctable error'` before and after);
+the levers, untested, are a shorter or better cable, `amdgpu.pcie_gen_cap` to hold Gen3 (half
+the bandwidth, more margin), and `pcie_aspm=off`. An uncorrectable error or a failed wake
+is the stop sign; a correctable count is a number to watch, per session, in the workload's
+own receipts ([[whisper-gpu-lane]]).
 
 ## Rules
 
