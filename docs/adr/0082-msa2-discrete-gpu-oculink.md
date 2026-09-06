@@ -51,12 +51,15 @@ asymmetry decided it.
    holds its 30 % floor. The one quiet fan state ever heard on the card was "SMU not running";
    BACO ("bus active, chip off", the SMU powers the die down itself) is the only software route
    left to it, and the kernel offers exactly this override. Verdict, measured the same evening:
-   dmesg "Forcing BACO for runtime pm"; asleep, the blower **stops** (0 rpm) and the link idles
-   at Gen1; wakes take milliseconds plus a firmware re-init, with zero PCIe errors; the load
+   dmesg "Forcing BACO for runtime pm"; asleep, the blower drops **well under its 30 % floor**
+   and the link idles at Gen1; wakes take milliseconds plus a firmware re-init, with zero PCIe errors; the load
    curve is unchanged. Daniel, at the rack: "good idle volume". The research's other candidates
    (`amdgpu.runpm=0`, `pcie_aspm=off`) stay *not applied*.
-   ⚠ Correction, 2026-09-05: **the card never powers off** (Daniel) — "chip off" is a low-power
-   mode. Idle is fans under 30 %.
+   ⚠ Corrections by Daniel: **the card never powers off** (2026-09-05) — "chip off" is a
+   low-power mode; and **the blower never stops** (2026-09-06) — it spins on while the card
+   sleeps, under 30 %, very quiet, at a speed nothing can read (hwmon is EBUSY until it wakes).
+   The "0 rpm" first recorded here was a tachometer read taken on the next wake. See
+   [`hosts/msa2/dgpu.md`](../../hosts/msa2/dgpu.md).
 4. **Consumers bind a GPU by its by-path name, never by `renderD<n>`.** The card's arrival
    flipped the enumeration order and the card numbering differed between two consecutive
    boots (see Consequences).

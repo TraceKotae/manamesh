@@ -18,7 +18,6 @@ measured on msa2 unless marked *inferred*.
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
 | Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
 | Who may open it | **Nobody, by design.** No container is granted this card; jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi`. The first workload grants it deliberately, in the shape [[gpu-service-shape]] decides |
-| HIP enumeration | With both nodes visible, HIP device **0** is the R9700 (gfx1201, 31.9 GiB) and device 1 the iGPU (gfx1036) — measured 2026-09-06 with the pin's `torchWithRocm`; a container granted only the R9700's node sees one device, which is the intended narrowing |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
 | Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
 
@@ -29,16 +28,23 @@ powered whenever msa2 boots** — a boot with the dock off has no GPU until the 
 
 **Asleep (the normal state).** `amdgpu.runpm=1` (`dgpu.nix`) forces the card's own BACO
 sleep — "bus active, chip off": the power-management firmware powers the die down itself
-about five seconds after the last user closes the device. In that state the blower is
-**stopped** (the tachometer reads 0 rpm on the next wake), the link idles at Gen1, package
-power is not readable (hwmon returns "Device or resource busy" — that is the sleeping card,
-not a fault), and `power/runtime_status` says `suspended`. This is the quiet the card was
-missing: awake, its OverDrive floor is 30 % duty (~2000 rpm), and the vBIOS does not authorise
-zero-RPM through OverDrive, so no fan curve could have done this.
+about five seconds after the last user closes the device. In that state the blower **keeps
+spinning, well under its 30 % floor and very quiet** — at a speed nobody can read, because every
+hwmon value (fan, power, temperature) returns "Device or resource busy" while the card sleeps;
+that is the sleeping card, not a fault. The link idles at Gen1 and `power/runtime_status` says
+`suspended`. This is the quiet the card was missing: awake, its OverDrive floor is 30 % duty
+(~2000 rpm), and the vBIOS does not authorise zero-RPM through OverDrive, so no fan curve could
+have done this.
 
-> ⚠ **The card never powers off** (Daniel, 2026-09-05). "Chip off" is the vendor's name for
-> a low-power mode, not an off card. What idle actually is: **fans under 30 %**. Read the
-> paragraph above for the mechanism, not for a claim that the card switches itself off.
+> ⚠ **Two claims corrected by Daniel, both about what "asleep" is not.**
+> **The card never powers off** (2026-09-05): "chip off" is the vendor's name for a low-power
+> mode, not an off card.
+> **The blower never stops** (2026-09-06): the fan is audibly spinning while the card sleeps —
+> quiet, under 30 %, speed unknown. The "0 rpm" that stood here was `fan1_input` read on the
+> NEXT WAKE, across a firmware re-init; a tachometer read after the fact describes nothing about
+> the state before it, and there is no way to read the sleeping card's fan at all.
+> Read the paragraph above for the mechanism, not for a claim that the card switches itself off
+> or that the fan stops.
 
 Why the default was not enough: amdgpu logs "Using BOCO" because the BIOS declares `_PR3` on
 the card's switch, but this BIOS ships AMD's D3cold template *switched off* (the
@@ -66,21 +72,19 @@ D3hot wake and from a BACO wake, with identical curves; zero PCIe errors under l
 times. Knobs that shape this if it is ever wanted: `power1_cap` (300 W, range 210–330) and
 the OverDrive `acoustic_target` / `fan_target_temperature`; they do nothing for idle.
 
-**Compute numerics (measured 2026-09-06, the whisper planning session).** fp16 inference is
-clean: the reference Whisper large-v3 decoder transcribed two real tracks at 7–11× realtime
-with beam 5, peak 6.4 GiB VRAM, text within 5 % of the CPU lane's output. **fp32 is not**: the
-same model in fp32 emitted NaN logits and language-token garbage on every run (greedy and beam,
-hipBLASLt on or off) on this stack (ROCm 7.2.3, PyTorch 2.11 HIP from the pin), while a single
-encoder+decoder step in fp32 was finite — the fault is in the multi-step decode, not localised
-further. Run fp16 (or bf16) on this card and treat any fp32 path as suspect until measured; the
-repro is a 60 s clip through `openai-whisper` with `fp16=False`.
+**Holding the card open.** BACO is entered about five seconds after the **last** user closes the
+device, so anything that keeps a handle open keeps the card awake and its blower at the 30 %
+floor — the whole fan posture is a property of nobody holding it. Jellyfin demonstrated the cheap
+version before it was pinned away: a daemon that merely probed the node woke the card on every
+restart. *Read, not measured here:* upstream reports a resident PyTorch daemon holding this exact
+card at 80–100 W idle (ROCm/ROCm #6298). Whether a consumer opens the card per job or holds it is
+[[gpu-service-shape]]'s decision; this paragraph is what it costs.
 
-**Holding the card open.** BACO needs every handle closed: the card read `active` for the whole
-life of a PyTorch process that had touched it once and `suspended` seconds after it exited
-(measured 2026-09-06), and upstream reports a resident PyTorch daemon holding this exact card at
-80–100 W idle (ROCm/ROCm #6298). A consumer that keeps a HIP context alive between jobs keeps the
-card awake and the blower at its 30 % floor. Whether a consumer opens the card per job or holds
-it is [[gpu-service-shape]]'s decision; this paragraph is what it costs.
+> ⛔ **A "compute numerics" section stood here until 2026-09-06 and was struck by Daniel** — it
+> came from a 15-minute research pass and a dirty spike, and nothing it claimed about engines,
+> models, speeds or numeric precision is part of this estate's record. **No inference workload has
+> been properly measured on this card.** The bring-up's own numbers (the tables above and
+> ADR-0082 §Measurements) stand; anything about a *model* does not.
 
 **PCIe errors.** On 2026-09-05 correctable AER events appeared only in the fraction of a second
 around a D3hot wake's link retrain (15 in the first afternoon), never under the matmul load,

@@ -56,10 +56,13 @@
   # `amdgpu.runpm=1` — THE fan fix (decided 2026-09-05, [[msa2-gpu-fan-control]]; dgpu.md is
   # the front door). Forces the card's own BACO sleep ("bus active, chip off": the SMU powers
   # the die down itself) in place of the platform-degraded D3hot above. Measured the same
-  # evening: dmesg "Forcing BACO for runtime pm"; asleep, the blower STOPS (0 rpm on the next
-  # wake) and the link idles at Gen1 — the zero-RPM idle the vBIOS refuses through OverDrive,
-  # which floors at 30 %. Wakes take milliseconds plus a ~1 s firmware re-init, retrain with
-  # zero AER, and the load curve is unchanged (3500 rpm plateau at the 300 W cap). The kernel
+  # evening: dmesg "Forcing BACO for runtime pm"; asleep, the blower drops WELL UNDER the 30 %
+  # duty OverDrive refuses to go below — quiet at the rack — and the link idles at Gen1. It does
+  # NOT stop (Daniel, 2026-09-06): the fan is audibly spinning while the card sleeps, at a speed
+  # nothing can read, because hwmon is EBUSY until the card wakes. The "0 rpm" this comment used
+  # to claim was a post-wake tachometer read (dgpu.md). Wakes take milliseconds plus a ~1 s
+  # firmware re-init, retrain with zero AER, and the load curve is unchanged (3500 rpm plateau
+  # at the 300 W cap). The kernel
   # picks BOCO over BACO whenever _PR3 is present and offers exactly this override
   # (amdgpu_device_detect_runtime_pm_mode, `case 1`, granted because the card's VBIOS table
   # declares BACO). Revisit only on a failed wake or errors under load (dgpu.md).
