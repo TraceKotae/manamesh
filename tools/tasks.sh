@@ -11,7 +11,7 @@
 #   tasks.sh next [GOAL]     the next session of every active/planned goal (or one goal)
 #   tasks.sh brief GOAL#N|SLUG  the session pack: goal What + Briefing, the session, its tasks,
 #                            earlier sessions' records, closed blockers' closing lines
-#   tasks.sh stats           size estimates vs sessions actually taken (from done/)
+#   tasks.sh stats           size estimates vs sessions actually taken, same-day closes (from done/)
 #   tasks.sh new SLUG [TYPE] scaffold a task (change|bug|chore|verify|watch|investigate|goal)
 #   tasks.sh close SLUG [dropped] [sessions=N]  close a task and move it to done/
 #   tasks.sh board           regenerate the board block in docs/tasks/README.md
@@ -447,6 +447,16 @@ cmd_stats() {
         fi
     done
     echo "closed: $n · with a size estimate: $sized · with size AND sessions recorded: $both"
+    # The law used to quote "55 of the first 133 closed the day they opened" — a tally
+    # that rotted the day it was written. Count it here instead ([[taskboard-size-calibration]]).
+    local same=0 dated=0
+    for s in "${DONE_SLUGS[@]}"; do
+        if [[ -n ${F_OPENED[$s]} && -n ${F_CLOSED[$s]} ]]; then
+            dated=$((dated + 1))
+            if [[ ${F_OPENED[$s]} == "${F_CLOSED[$s]}" ]]; then same=$((same + 1)); fi
+        fi
+    done
+    echo "closed the day they opened: $same of $dated dated"
     if ((both > 0)); then
         echo "estimated $sum_e sessions, took $sum_a — exact $exact · over $over · under $under"
     else
