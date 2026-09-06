@@ -578,6 +578,36 @@ lint_sessions() {
     return 0
 }
 
+# ---- the task form ([[task-format-law]], Daniel 2026-09-06) -------------------
+# A task is a goal you pick up: the route is designed in the session that does the
+# work, so a live task carries What, an optional one-line Done means and its Log — and
+# nothing an agent would have to invent before the work (a route, criteria). A goal
+# adds Briefing and Sessions. Tasks written under the old form keep their text behind
+# an `*Old form:` note (the exemption; docs/tasks/README.md) and drain as they close;
+# a task opened after the change cannot claim the note. done/ is history, unchecked.
+FORM_CHANGED=2026-09-06
+form_ok() { # form_ok SLUG
+    local s=$1 f=$DIR/$1.md h allowed form
+    if awk '/^\*Old form:/ { found = 1; exit } END { exit !found }' "$f"; then
+        if [[ -n ${F_OPENED[$s]} && ${F_OPENED[$s]} > "$FORM_CHANGED" ]]; then
+            err "$s: opened ${F_OPENED[$s]}, after the form changed ($FORM_CHANGED) — it cannot carry the old-form note; write it in the task form"
+        fi
+        return 0
+    fi
+    if is_goal "$s"; then allowed="|What|Done means|Briefing|Sessions|Log|" form="What, Done means, Briefing, Sessions, Log"
+    else allowed="|What|Done means|Log|" form="What, Done means, Log"; fi
+    while IFS= read -r h; do
+        if [[ $allowed != *"|$h|"* ]]; then
+            err "$s: '## $h' is not in the task form ($form) — reasoning goes in the Log (docs/tasks/README.md)"
+        fi
+    done < <(awk 'BEGIN { fm = 0 } fm < 2 { if ($0 == "---") fm++; next } /^## / { print substr($0, 4) }' "$f")
+    # Done means, when present, is one line: the outcome, never a list of criteria
+    if section "$f" "## Done means" | awk '/^[[:space:]]*([-*]|[0-9]+[.)])[[:space:]]/ { found = 1; exit } END { exit !found }'; then
+        err "$s: Done means is one line — the outcome, not a list"
+    fi
+    return 0
+}
+
 cmd_lint() {
     local s v p n deps bt unscheduled
     for s in "${DONE_SLUGS[@]}"; do
@@ -605,6 +635,8 @@ cmd_lint() {
         if [[ ${F_LIVE[$s]} == yes ]] && ! what_ok "$DIR/$s.md"; then
             err "$s: body must open with a non-empty '## What' plain-language section"
         fi
+        # the task form — What, an optional one-line Done means, Log (form_ok above)
+        if [[ ${F_LIVE[$s]} == yes ]]; then form_ok "$s"; fi
 
         # status ↔ location agreement
         if [[ ${F_LIVE[$s]} == yes ]]; then
@@ -704,8 +736,6 @@ opened: $today
 
 ## What
 
-## Done means
-
 ## Briefing
 
 ## Sessions
@@ -713,9 +743,13 @@ opened: $today
 ## Log
 - $today — opened.
 EOF
-        echo "new: $f — a goal: fill What (the whole arc, plain words) and Done means; sessions come when it decomposes"
+        echo "new: $f — a goal: say the whole arc in ## What, plain words, and fill title/description/area. Add ## Done means (one line, the outcome) only if you know it; sessions come when it decomposes. Then: tools/tasks.sh board"
         return 0
     fi
+    # A task is a goal you pick up (the task form, docs/tasks/README.md): the scaffold
+    # asks for the goal in plain words and nothing else — no criteria, no route. Those
+    # are designed in the session that does the work; asked for before it, an agent
+    # invents them ([[task-format-law]]).
     cat > "$f" <<EOF
 ---
 title: $slug
@@ -730,16 +764,10 @@ opened: $today
 
 ## What
 
-## Goal
-
-## Why now
-
-## Done means
-
 ## Log
 - $today — opened.
 EOF
-    echo "new: $f (fill title/description/area, then: tools/tasks.sh board)"
+    echo "new: $f — say the goal in ## What, plain words, and fill title/description/area. Add ## Done means (one line, the outcome) only if you know it; never steps or criteria — the route belongs to the session that does the work. Then: tools/tasks.sh board"
 }
 
 cmd_close() {
