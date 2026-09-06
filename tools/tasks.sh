@@ -241,6 +241,9 @@ emit_children() { # emit_children SLUG PAD DEPTH — the live descendants of SLU
     if ((d >= 32)); then return 0; fi # never hang on a parent cycle — rejecting those is lint's job
     for c in "${LIVE_SLUGS[@]}"; do
         if [[ ${F_PARENT[$c]} == "$s" ]]; then
+            # an EPIC — a goal nested under a goal (2026-09-06, the GPU arc): its own
+            # sessions and its own lane, rendered under its parent at the child indent
+            if is_goal "$c"; then emit_goal "$c" "$pad" $((d + 1)); continue; fi
             task_line "$pad" "$c"
             emit_children "$c" "$pad    " $((d + 1))
         fi
@@ -253,19 +256,22 @@ emit_tree() { # emit_tree SLUG [PAD] — the task and its live descendants
     emit_children "$1" "${2-}    " 1
 }
 
-# one goal on the board: its line, a sessions summary, the sessions, then its task tree
+# one goal on the board: its line, a sessions summary, the sessions, then its task tree.
+# emit_goal SLUG [PAD] [DEPTH] — PAD/DEPTH are set when the goal is an epic nested under
+# another goal; a top-level goal renders at column 0.
 emit_goal() {
-    local g=$1 n id total=0 done_=0 nxt line links x
-    task_line "" "$g"
+    local g=$1 pad=${2-} d=${3:-0} n id total=0 done_=0 nxt line links x
+    if ((d >= 32)); then return 0; fi # a parent cycle through goals — rejecting those is lint's job
+    task_line "$pad" "$g"
     for n in $(sessions_live "$g"); do
         total=$((total + 1))
         if [[ ${S_STATUS[$g#$n]} == done ]]; then done_=$((done_ + 1)); fi
     done
     nxt=$(session_next "$g")
     if ((total == 0)); then
-        line="    sessions: none yet — intent before decomposition"
+        line="$pad    sessions: none yet — intent before decomposition"
     else
-        line="    sessions: $total · $done_ done"
+        line="$pad    sessions: $total · $done_ done"
         if [[ -n $nxt ]]; then
             line+=" · $([[ ${S_STATUS[$g#$nxt]} == running ]] && printf running || printf next) #$nxt ${S_TITLE[$g#$nxt]}"
         fi
@@ -275,9 +281,9 @@ emit_goal() {
         id="$g#$n"
         links=""
         for x in ${S_TASKS[$id]}; do links+="${links:+, }[[$x]]"; done
-        printf '    - %s #%s %s%s\n' "$(sicon "${S_STATUS[$id]}")" "$n" "${S_TITLE[$id]}" "${links:+ → $links}"
+        printf '%s    - %s #%s %s%s\n' "$pad" "$(sicon "${S_STATUS[$id]}")" "$n" "${S_TITLE[$id]}" "${links:+ → $links}"
     done
-    emit_children "$g" "    " 1
+    emit_children "$g" "$pad    " $((d + 1))
 }
 
 board_text() {
@@ -287,6 +293,7 @@ board_text() {
     for grp in active planned intent; do
         for s in "${LIVE_SLUGS[@]}"; do
             if ! is_goal "$s"; then continue; fi
+            if is_child "$s"; then continue; fi # an epic renders under its parent, never at the top
             case $grp in
                 active)  [[ ${F_STATUS[$s]} == active ]] || continue ;;
                 planned) [[ ${F_STATUS[$s]} != active && -n $(sessions_live "$s") ]] || continue ;;
@@ -610,6 +617,8 @@ cmd_lint() {
         # links resolve
         p=${F_PARENT[$s]}
         if [[ -n $p ]] && ! exists "$p"; then err "$s: parent '$p' does not exist"; fi
+        # an epic (a goal with a parent) nests under an ARC, never under a task
+        if [[ -n $p ]] && exists "$p" && is_goal "$s" && ! is_goal "$p"; then err "$s: a goal's parent must be a goal — an epic nests under an arc, not under a task"; fi
         if [[ -n ${F_BLOCK[$s]} ]]; then
             IFS=', ' read -ra deps <<< "${F_BLOCK[$s]}"
             for v in "${deps[@]}"; do
