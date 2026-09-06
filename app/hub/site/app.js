@@ -625,7 +625,7 @@ const OUT_EASE = "cubic-bezier(.22, .68, .24, 1)";
 // enrolled from renderHost instead, which is the first thing that gives it content.
 // Being first in the document it is also first out of the queue, so the build now
 // starts at the very top of the page rather than under the instrument.
-const AREA_SEL = "#band, #spine, #pressband, #zone, #pane-att, #shelf, #pane-mine, #pane-next";
+const AREA_SEL = "#band, #spine, #pressband, #zone, #gpu, #pane-att, #shelf, #pane-mine, #pane-next";
 const arrived = new WeakSet();
 const arriving = new WeakSet();
 const AREA_MS = 7000;
@@ -2450,6 +2450,9 @@ function renderHost(d, tick = false) {
   if (!tick) saveMem(mem);
   setAge(["zone"], "work-age", d.collected_at, 30);
 
+  // The card's own area, directly under the zone it sits beneath on the wall.
+  renderGpu(d);
+
   // The press band first: it owns the top of the zone while a run is live, and the
   // spine verdict below is a function of where that run stands.
   lastPress = renderPressBand(d);
@@ -2596,6 +2599,112 @@ async function pollOmada() {
 // never drop below equality once the shelf is pinned, so a sub-pixel read as
 // "over" forever and it silently shed four of five work lanes.
 // ══════════════════════════════════════════════════════════════════════════════
+
+// ── the gpu vram meter ────────────────────────────────────────────────────────
+// What is in the card's memory and who put it there (ADR-0083 §5, Daniel 2026-09-06).
+//
+// ⭐ ABSENT MEANS ASLEEP. The card sleeps ~97 % of the time and that is the wanted
+// state, so an empty area is the green signal — the same absence law the in-flight
+// zone runs on. The one thing that may NOT be absent is a failed read: `unread` draws
+// a line, because otherwise a dead collector and a quiet card look identical from the
+// sofa. (hoststats also puts that failure in `degraded`, so it reaches `attention`.)
+//
+// Nothing here can wake the card: every number below comes from a payload hoststats
+// built out of power/runtime_status and /proc/<pid>/fdinfo, never the driver's sysfs.
+const GPU_GLIDE_MS = 3000;   // a determinate reading is the slowest thing on the wall
+// Percentage points. A reversal smaller than this is allocator churn between two
+// polls, not a freed model — hold it and let the truth catch up. A real unload is
+// tens of points and is walked like any other move.
+const GPU_HOLD_BACK = 3;
+
+function setSeg(el, pct, glide) {
+  const want = Math.max(0, Math.min(100, pct));
+  const drawn = parseFloat(el.style.width) || 0;
+  if (drawn > want && drawn - want < GPU_HOLD_BACK) return;
+  // Re-aiming mid-flight is what makes this "depart from where the eye last saw it":
+  // changing the target of a running transition restarts it from the CURRENT computed
+  // width, so there is no snap-then-glide and no branch that hard-sets a value.
+  el.style.transition = glide ? `width ${GPU_GLIDE_MS}ms var(--out)` : "none";
+  el.style.width = `${want}%`;
+}
+
+function renderGpu(d) {
+  const g = d.gpu;
+  const sec = $("gpu");
+  if (!sec) return;
+  // A payload from before hoststats/v6 has no `gpu` key at all. Absent is asleep's
+  // shape, and an old collector is not a claim about the card — the staleness of the
+  // whole payload is already `work-age`'s job.
+  const state = g?.state ?? "asleep";
+  sec.classList.toggle("hidden", state === "asleep");
+  if (state === "asleep") { setText($("gpu-count"), ""); return; }
+
+  const glide = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const total = g.vram_total_b ?? 0;
+  const used = g.vram_used_b ?? 0;
+  const holders = Array.isArray(g.holders) ? g.holders : [];
+  const named = holders.reduce((a, h) => a + (h.vram_b ?? 0), 0);
+
+  setText($("gpu-count"), total
+    ? `${gib(used)} / ${gib(total)} GB`
+    : (state === "unread" ? "unread" : ""));
+  const aw = g.awake_s ?? 0;
+  setText($("gpu-age"), aw
+    ? `awake ${aw < 90 ? `${aw}s` : aw < 5400 ? `${Math.round(aw / 60)}m` : `${Math.round(aw / 3600)}h`}`
+    : "");
+
+  // The bar: one segment per holder, then the used-but-unattributed remainder. Keyed
+  // like every other list here — a replaced node can only appear, never move, so it
+  // could never transition.
+  const segs = holders.map((h) => ({ key: `h:${h.pid}`, pct: total ? (h.vram_b / total) * 100 : 0 }));
+  const rest = Math.max(0, used - named);
+  if (total && rest > 0) segs.push({ key: "rest", pct: (rest / total) * 100, rest: true });
+  syncList($("gpu-bar"), segs, {
+    key: (s) => s.key,
+    create: () => {
+      const el = document.createElement("i");
+      el.className = "gseg";
+      return el;
+    },
+    update: (el, s) => {
+      el.className = `gseg${s.rest ? " rest" : ""}`;
+      setSeg(el, s.pct, glide);
+    },
+  });
+
+  syncList($("gpu-holders"), holders.map((h) => ({ ...h, key: `h:${h.pid}` })), {
+    key: (h) => h.key,
+    create: () => {
+      const el = document.createElement("div");
+      el.className = "gwho";
+      el.innerHTML = '<span class="gwhoname"></span><span class="gwhosize"></span>';
+      return el;
+    },
+    update: (el, h) => {
+      setText(el.querySelector(".gwhoname"), h.who ?? `pid ${h.pid}`);
+      setText(el.querySelector(".gwhosize"), `${gib(h.vram_b)} GB`);
+    },
+  });
+
+  // The two states that are NOT a bar. Both are lines rather than silence: an empty
+  // area here means asleep, so a card that is awake with nothing on it, or one that
+  // could not be read at all, has to say so in words.
+  let note = sec.querySelector(".gnote");
+  const text = state === "unread"
+    ? "the card could not be read — this is not 'asleep'"
+    : state === "error"
+      ? "wake failed (runtime_status=error) — see hosts/msa2/dgpu.md rules 3-4"
+      : (!holders.length ? "awake, nothing holding it" : "");
+  if (text && !note) {
+    note = document.createElement("p");
+    note.className = "gnote";
+    $("gpu-holders").after(note);
+  } else if (!text && note) { note.remove(); note = null; }
+  if (note) {
+    note.className = `gnote${state === "unread" || state === "error" ? " bad" : ""}`;
+    setText(note, text);
+  }
+}
 
 // ── the shelf ─────────────────────────────────────────────────────────────────
 // TWO pollers write it (host owns five chips, omada owns `network`), so it is

@@ -202,6 +202,31 @@
       <div class="work" id="work"></div>
     </section>
 
+    <!-- ═══ gpu vram — what is in the card's memory, and who put it there ══════
+         ⭐ ITS OWN AREA, directly under `in flight` and above the shelf (Daniel,
+         2026-09-06): "a new GPU VRAM area above the 7 cards, right underneath the
+         current in flight section". It sits ABOVE `attention` rather than below it,
+         because attention appears and vanishes and a meter you glance at should never
+         move — the same reason the spine never does.
+
+         ⭐ ABSENT MEANS ASLEEP (Daniel): the card sleeping is its normal state — 3.1 %
+         awake across the busiest boot it has had — and the estate's absence law already
+         reads an empty area as the green signal. What may NOT be absent is a failed
+         read: `unread` draws a line saying so, and the collector's own `degraded` note
+         carries the same fact into `attention`. Two states would make a dead collector
+         look exactly like a quiet card.
+
+         The reading itself can never wake the card — hoststats reads
+         power/runtime_status first and takes per-process VRAM from /proc/<pid>/fdinfo,
+         never from the driver's sysfs (ADR-0083 §5, app/hub/README.md). -->
+    <section class="zone hidden" id="gpu">
+      <h2 class="legend">gpu vram <span class="count" id="gpu-count"></span>
+        <span class="age" id="gpu-age"></span></h2>
+
+      <div class="gbar" id="gpu-bar"></div>
+      <div class="gwholist" id="gpu-holders"></div>
+    </section>
+
     <!-- ═══ attention — wrong, and nobody is on it ═════════════════════════════
          ⭐ BELOW `in flight`, not above it (Daniel, 2026-08-23). It sat first for a
          day on the argument that it is the only section meaning something is broken

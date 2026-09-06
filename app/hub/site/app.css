@@ -966,6 +966,33 @@ body { overscroll-behavior-y: contain; }
    only the words dim. Nothing pulses either way — waiting is still a fact. */
 .wrow.parked .whost, .wrow.parked .wjob, .wrow.parked .wnote { color: var(--dim); }
 
+/* ── the gpu vram meter ───────────────────────────────────────────────────────
+   One bar, segmented by HOLDER, plus a dim remainder for the used VRAM no process
+   accounts for (the driver's own allocations). No categorical palette: this wall does
+   not have one, and inventing five colours to name five processes would be the loudest
+   thing on the screen. The names below the bar carry the attribution; the bar carries
+   the quantity. */
+.gbar { display: flex; gap: 2px; height: 30px; background: var(--well);
+        border-radius: 8px; overflow: hidden; box-shadow: var(--edge); }
+/* width is set inline and transitioned by JS (the determinate-reading law), so it
+   starts at 0 and every later value is a walk, never a jump. */
+.gseg { display: block; width: 0; background: var(--ink-2); flex: 0 0 auto; }
+.gseg.rest { background: var(--dim); opacity: .45; }
+.gwholist { display: flex; flex-direction: column; margin-top: 12px; }
+.gwho { display: grid; grid-template-columns: 1fr auto; gap: 18px;
+        align-items: baseline; padding: var(--rowpad) 0;
+        border-bottom: 1px solid var(--rule); }
+.gwholist .gwho:last-child { border-bottom: 0; }
+.gwhoname { font-size: 15px; color: var(--ink-2); overflow: hidden;
+            text-overflow: ellipsis; white-space: nowrap; }
+.gwhosize { font-family: var(--mono); font-size: 13px; color: var(--dim);
+            white-space: nowrap; }
+/* The card is awake and nothing is holding it, or the read failed. Both are lines
+   rather than an empty area, because an empty area here MEANS asleep. */
+.gnote { font-family: var(--mono); font-size: 12.5px; color: var(--dim);
+         padding: var(--rowpad) 0; }
+.gnote.bad { color: var(--alarm); }
+
 /* ── the deck: attention, waiting on you, expected load ───────────────────── */
 /* The dynamic pair. Each pane already hides itself when it has no rows, so flex
    gives all three states with no JS at all: both hidden -> the row collapses, one

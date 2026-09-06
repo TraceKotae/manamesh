@@ -511,6 +511,52 @@ def scenario_boardstale(fx):
     return fx
 
 
+def scenario_gpu(fx):
+    """The GPU meter loaded — the state a healthy estate almost never shows.
+
+    The card is awake ~3 % of the time, so on a live fixture this area is correctly
+    ABSENT and there is nothing to look at. Three states worth seeing, and `--scenario
+    gpuunread` / `gpuidle` carry the other two: a dead read must NOT look like a quiet
+    card, which is the whole reason the meter has three states instead of two.
+    """
+    host = fx["host"]
+    host["gpu"] = {
+        "state": "loaded", "bdf": "0000:06:00.0",
+        "vram_total_b": 34209595392,
+        "vram_used_b": 19_100_000_000,
+        "holders": [
+            {"pid": 4211, "who": "whisper-api", "vram_b": 12_800_000_000},
+            {"pid": 5570, "who": "kokoro", "vram_b": 5_100_000_000},
+        ],
+        "awake_s": 1480, "active_ms": 2_000_000, "suspended_ms": 40_000_000,
+        "active_since": _now() - 1480,
+    }
+    return fx
+
+
+def scenario_gpuidle(fx):
+    """Awake, and nothing is holding it — the state the hold alarm exists for."""
+    host = fx["host"]
+    host["gpu"] = {
+        "state": "loaded", "bdf": "0000:06:00.0",
+        "vram_total_b": 34209595392, "vram_used_b": 21_000_000,
+        "holders": [], "awake_s": 2400,
+        "active_ms": 2_000_000, "suspended_ms": 40_000_000,
+        "active_since": _now() - 2400,
+    }
+    return fx
+
+
+def scenario_gpuunread(fx):
+    """The collector could not look. This must not read as `asleep`."""
+    host = fx["host"]
+    host["gpu"] = {"state": "unread", "bdf": "0000:06:00.0", "holders": [],
+                   "vram_total_b": None, "vram_used_b": None, "awake_s": None,
+                   "active_ms": None, "suspended_ms": None, "active_since": None}
+    host["degraded"] = list(host.get("degraded") or []) + ["gpu runtime_status unreadable"]
+    return fx
+
+
 def scenario_stress(fx):
     """Everything wrong at once — the one view that proves colour still reads:
     red gate (re-run mid-lint), quarantined apply, reboot debt,
@@ -1010,6 +1056,8 @@ SCENARIOS = {"live": scenario_live, "gate": scenario_gate, "ci": scenario_ci,
              "pressstale": scenario_pressstale,
              "renderfault": scenario_renderfault,
              "idle": scenario_idle, "stress": scenario_stress, "dark": scenario_dark,
+             "gpu": scenario_gpu, "gpuidle": scenario_gpuidle,
+             "gpuunread": scenario_gpuunread,
              "landed": scenario_landed, "waiting": scenario_waiting,
              "recording": scenario_recording, "gc": scenario_gc,
              "bots": scenario_bots, "done": scenario_done,
