@@ -416,24 +416,51 @@ def _glapi_env(monkeypatch):
     monkeypatch.setenv("CI_API_V4_URL", "https://gitlab.example/api/v4")
 
 
+
+def _fake_get(tip, merge_base, mrs):
+    """glapi's three GETs by URL: the branch head, the merge-base with main, MR lists.
+    `tip` None = the branch does not exist (404)."""
+    def get(url, headers=None, params=None, timeout=None):
+        if "/repository/branches/" in url:
+            return FakeResponse(200, {"commit": {"id": tip}}) if tip else FakeResponse(404, {})
+        if "/repository/merge_base" in url:
+            assert params == {"refs[]": ["main", tip]}, params
+            return FakeResponse(200, {"id": merge_base})
+        if "/merge_requests" in url:
+            return FakeResponse(200, mrs)
+        raise AssertionError(url)
+    return get
+
 def test_glapi_already_merged_short_circuits(monkeypatch):
+    # The tip is ON main (the merge-base of the two is the tip itself): no MR, no merge.
     _glapi_env(monkeypatch)
-    monkeypatch.setattr(
-        glapi.requests, "get",
-        lambda url, headers=None, params=None, timeout=None: FakeResponse(200, [{"iid": 5}]),
-    )
+    monkeypatch.setattr(glapi.requests, "get", _fake_get("abc123def", "abc123def", [{"iid": 5}]))
     monkeypatch.setattr(
         glapi.requests, "post", lambda *a, **kw: pytest.fail("must not create")
     )
-    assert glapi.ensure_merged(PROJECT, BRANCH, "t") == "already merged (!5)"
+    assert glapi.ensure_merged(PROJECT, BRANCH, "t") == "already merged (abc123de on main)"
+
+
+def test_glapi_recreated_branch_with_a_merged_mr_still_merges(monkeypatch):
+    # 2026-09-06: a re-created session branch carries its FIRST run's merged MR under the
+    # same name; deciding by MR state answered "already merged" and left the real
+    # transcript on the branch. Containment of the tip is the only question.
+    _glapi_env(monkeypatch)
+    monkeypatch.setattr(glapi.requests, "get", _fake_get("def456", "abc123", []))   # tip not on main
+    monkeypatch.setattr(
+        glapi.requests, "post",
+        lambda url, headers=None, data=None, timeout=None: FakeResponse(201, {"iid": 30}),
+    )
+    monkeypatch.setattr(
+        glapi.requests, "put",
+        lambda url, headers=None, timeout=None: FakeResponse(200, {"state": "merged"}),
+    )
+    assert glapi.ensure_merged(PROJECT, BRANCH, "t") == "merged (!30)"
 
 
 def test_glapi_create_then_merge_retries_405_race(monkeypatch):
     _glapi_env(monkeypatch)
-    monkeypatch.setattr(
-        glapi.requests, "get",
-        lambda url, headers=None, params=None, timeout=None: FakeResponse(200, []),
-    )
+    monkeypatch.setattr(glapi.requests, "get", _fake_get("def456", "abc123", []))
     monkeypatch.setattr(
         glapi.requests, "post",
         lambda url, headers=None, data=None, timeout=None: FakeResponse(201, {"iid": 9}),
@@ -453,10 +480,7 @@ def test_glapi_create_then_merge_retries_405_race(monkeypatch):
 
 def test_glapi_conflict_raises_after_retries(monkeypatch):
     _glapi_env(monkeypatch)
-    monkeypatch.setattr(
-        glapi.requests, "get",
-        lambda url, headers=None, params=None, timeout=None: FakeResponse(200, []),
-    )
+    monkeypatch.setattr(glapi.requests, "get", _fake_get("def456", "abc123", []))
     monkeypatch.setattr(
         glapi.requests, "post",
         lambda url, headers=None, data=None, timeout=None: FakeResponse(201, {"iid": 3}),

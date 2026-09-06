@@ -106,17 +106,48 @@ def merge_mr(
     )
 
 
+def branch_tip(project_path: str, branch: str) -> str | None:
+    """The branch's current head sha, or None when the branch does not exist."""
+    r = requests.get(
+        f"{_api()}/projects/{_project(project_path)}/repository/branches/{quote(branch, safe='')}",
+        headers=_headers(),
+        timeout=60,
+    )
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.json()["commit"]["id"]
+
+
+def contained_in_main(project_path: str, sha: str) -> bool:
+    """Is `sha` reachable from main? Exactly when the merge-base of the two is `sha`."""
+    r = requests.get(
+        f"{_api()}/projects/{_project(project_path)}/repository/merge_base",
+        headers=_headers(),
+        params={"refs[]": ["main", sha]},
+        timeout=60,
+    )
+    r.raise_for_status()
+    return r.json().get("id") == sha
+
+
 def ensure_merged(project_path: str, source_branch: str, title: str) -> str:
     """Idempotent finalize: make sure source_branch is merged into main.
 
-    Re-run safe in every state: already merged -> no-op; an open MR (from a
-    previous attempt) is reused; otherwise the MR is created fresh. Returns
-    a short outcome string for the job log.
+    Re-run safe in every state: the branch tip already on main -> no-op; an open
+    MR (from a previous attempt) is reused; otherwise the MR is created fresh.
+    Returns a short outcome string for the job log.
+
+    Decided by CONTAINMENT of the tip, never by an MR's state: a re-created branch
+    (the runbook's re-transcribe route) carries a MERGED MR from its first run under
+    the same name, and answering "already merged" from that left the real transcript
+    on the branch while main kept none — measured 2026-09-06 on the first re-run
+    after [[dnd-worker-lfs-filter]] ([[meetings-retranscribe]]).
     """
-    merged = list_mrs(project_path, source_branch, "merged")
-    if merged:
-        logger.info(f"{source_branch}: already merged via !{merged[0]['iid']}")
-        return f"already merged (!{merged[0]['iid']})"
+    tip = branch_tip(project_path, source_branch)
+    if tip and contained_in_main(project_path, tip):
+        logger.info(f"{source_branch}: tip {tip[:8]} already on main")
+        return f"already merged ({tip[:8]} on main)"
 
     opened = list_mrs(project_path, source_branch, "opened")
     if opened:

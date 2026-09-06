@@ -143,8 +143,11 @@ trigger; branches pushed before the template went live need a manual kick:
   matched main byte for byte), and recording-ingest refused it with its
   whitelist alarm — "staged NOTHING … its .gitignore ignores recordings/" — which
   names the wrong cause for this shape; the folder stays on the share until both
-  paths are gone. Stage-done markers are windowed by the ingest commit
-  (app/dnd-worker/app/gitrepo.py docstring).
+  paths are gone. The re-created branch then carries its first run's MERGED MR
+  under the same name: `land-enqueue` decides "already merged" by the branch tip
+  being on main (since 2026-09-06 — before that it read the MR's state and left
+  the fresh transcript on the branch). Stage-done markers are windowed by the
+  ingest commit (app/dnd-worker/app/gitrepo.py docstring).
 - **In-job pushes embed the bot token in the URL** — gitlab-runner 19 writes
   a `url.<job-token>.insteadOf=https://<host>` rewrite into every checkout,
   so credential helpers are never consulted and clean-URL pushes authenticate
