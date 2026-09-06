@@ -47,6 +47,7 @@ _stub(
     get_changed_files=lambda *a, **k: [],
     pull=lambda *a, **k: None,
     reset_clean=lambda *a, **k: None,
+    file_landed_at=lambda *a, **k: None,
 )
 
 from handlers import recording  # noqa: E402 — must follow the stub injection
@@ -578,3 +579,32 @@ def test_dirty_tree_that_will_not_sweep_refuses_to_run(tmp_path, monkeypatch):
     job = {"id": "j6", "type": "recording_notes", "payload": payload}
     with pytest.raises(RuntimeError, match="still dirty"):
         recording.handle_recording_notes(job, object(), _config(), prof)
+
+
+def test_scan_passes_the_job_files_landing_when_the_clone_is_git(tmp_path, monkeypatch):
+    """The backend scopes escalation to jobs since `landed_at`; the scanner reads it
+    off the file's last commit in its own scan clone (None outside a repository)."""
+    import subprocess
+    scan_root, pend = _scan_layout(tmp_path)
+    repo = scan_root / "avernus"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    (pend / "s1__notes.json").write_text(json.dumps(_payload(session="s1")))
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t", "GIT_AUTHOR_DATE": "2026-09-06T21:07:24+00:00",
+           "GIT_COMMITTER_DATE": "2026-09-06T21:07:24+00:00"}
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "enqueue"], check=True,
+                   env={**__import__("os").environ, **env})
+    monkeypatch.setattr(recording_scan, "ensure_scan_clone", lambda *a, **k: None)
+    # the real helper, not the module stub
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "real_git_ops", Path(__file__).resolve().parents[1] / "worker" / "vault" / "git_ops.py")
+    real = importlib.util.module_from_spec(spec); spec.loader.exec_module(real)
+    monkeypatch.setattr(recording_scan, "file_landed_at", real.file_landed_at)
+    client = _FakeClient({})
+    cfg = types.SimpleNamespace(recording_scan_root=str(scan_root))
+    recording_scan._scan_profile(client, cfg, _profile(tmp_path))
+    (_, _, payload), = client.enqueued
+    assert payload["landed_at"] == 1788728844          # 2026-09-06T21:07:24Z, the commit
+    assert real.file_landed_at(str(tmp_path), "nowhere.json") is None   # not a repo: None

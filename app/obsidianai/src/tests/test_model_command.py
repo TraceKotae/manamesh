@@ -50,6 +50,7 @@ _stub_if_missing(
     has_uncommitted_changes=lambda *a, **k: False,
     pull=lambda *a, **k: None,
     reset_clean=lambda *a, **k: None,
+    file_landed_at=lambda *a, **k: None,
 )
 
 from bot import commands  # noqa: E402

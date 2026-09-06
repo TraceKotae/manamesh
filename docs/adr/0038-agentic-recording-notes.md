@@ -259,3 +259,8 @@ fails by name — the scanner re-enqueues it, and a false "done" is the one verd
 revisits. The recording handler also sweeps leftover dirt once before the agent runs and
 refuses if it will not go. The "these vaults hold no local commits" assumption of the
 Stage-3 fix was the gap: a refused push leaves one.
+
+Same day, one more rule: the backend's escalation cap counts a job-file's failures only
+since the file's current landing (`landed_at`, the scanner's read of the file's last
+commit). A re-ingested session starts a fresh budget — the failures a wedged clone
+charged to two sessions would otherwise have refused their re-runs forever.

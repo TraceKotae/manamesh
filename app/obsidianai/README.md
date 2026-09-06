@@ -142,6 +142,11 @@ return to `main` skips the smudge and cleans; a dirty tree with stranded commits
 on a local `ai/stranded-<stamp>` and resets hard + `clean -fd`; a recording job whose vault
 could not be synced **fails** and says so (the scanner retries), and sweeps leftover dirt
 once before the agent runs.
+Escalation counts a job-file's failures only since its CURRENT landing (the scanner
+passes `landed_at`, the file's last commit in its scan clone; the backend scopes the
+count): a re-ingested session starts a fresh attempt budget — under the all-time count
+the two sessions whose three failures were the wedge's were refused forever
+(2026-09-06, [[meetings-retranscribe]]).
 
 ## Deliberate ADR-0030 exceptions
 

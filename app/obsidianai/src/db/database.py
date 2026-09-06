@@ -110,7 +110,7 @@ class Database:
         return await self.get_conversation(conv_id)
 
     async def count_recording_jobs_by_file(
-        self, vault_id: str, job_type: str, job_file: str
+        self, vault_id: str, job_type: str, job_file: str, since: str | None = None
     ) -> dict:
         """Count jobs for a recording job-file, grouped by lifecycle state.
 
@@ -118,14 +118,17 @@ class Database:
         pending + processing. The job-file path
         (`recording-jobs/pending/<session>__<type>.json`) is unique per
         (session, type) and lives in the payload, so it is the authoritative
-        dedup + escalation key for POST /jobs/recording."""
-        rows = await self.db.execute_fetchall(
-            "SELECT status, COUNT(*) AS c FROM jobs "
-            "WHERE vault_id=? AND type=? "
-            "AND json_extract(payload, '$.job_file')=? "
-            "GROUP BY status",
-            (vault_id, job_type, job_file),
-        )
+        dedup + escalation key for POST /jobs/recording. `since` (an ISO
+        timestamp, the file's current landing) scopes the count to jobs created
+        from then on — a re-landed file starts a fresh attempt budget."""
+        sql = ("SELECT status, COUNT(*) AS c FROM jobs "
+               "WHERE vault_id=? AND type=? "
+               "AND json_extract(payload, '$.job_file')=? ")
+        args: list = [vault_id, job_type, job_file]
+        if since:
+            sql += "AND created_at >= ? "
+            args.append(since)
+        rows = await self.db.execute_fetchall(sql + "GROUP BY status", tuple(args))
         counts = {r["status"]: r["c"] for r in rows}
         return {
             "active": counts.get("pending", 0) + counts.get("processing", 0),

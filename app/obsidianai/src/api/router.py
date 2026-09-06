@@ -439,6 +439,17 @@ async def create_recording_job(
     if counts["active"] > 0:
         return RecordingJobResult(status="exists", failed_attempts=counts["failed"])
 
+    # Escalation counts failures only since the file's CURRENT landing (the scanner
+    # passes `landed_at`, the job-file's last commit): a re-ingested session gets a
+    # fresh budget. Measured 2026-09-06 — three failures that were a wedged clone's
+    # refused two re-runs forever under the all-time count ([[meetings-retranscribe]]).
+    landed_at = body.payload.get("landed_at")
+    if isinstance(landed_at, (int, float)) and not isinstance(landed_at, bool):
+        since = datetime.fromtimestamp(int(landed_at), tz=timezone.utc).isoformat()
+        counts = await db.count_recording_jobs_by_file(
+            body.vault_id, body.job_type, job_file, since=since
+        )
+
     max_attempts = request.app.state.settings.recording_max_attempts
     if counts["failed"] >= max_attempts:
         return RecordingJobResult(

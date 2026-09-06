@@ -598,6 +598,17 @@ def reset_clean(path: str, *, lfs: bool = True) -> None:
     _run_git(path, "clean", "-fd")
 
 
+def file_landed_at(path: str, relpath: str) -> int | None:
+    """Epoch of the commit that last touched `relpath` in the clone at `path` — a
+    job-file's CURRENT landing. None when the clone cannot say (not a repository, a
+    path outside history): the caller then counts all-time, as before."""
+    try:
+        out = _run_git(path, "log", "-1", "--format=%ct", "--", relpath).strip()
+    except GitError:
+        return None
+    return int(out) if out.isdigit() else None
+
+
 def changed_paths(path: str) -> list[str]:
     """Repo-relative paths with uncommitted changes (modified, added, deleted,
     untracked, renamed). Used by the recording diff-scope guard to assert the

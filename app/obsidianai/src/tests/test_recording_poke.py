@@ -26,6 +26,7 @@ sys.modules.setdefault("vault.git_ops", types.SimpleNamespace(
     TOKEN_ENV="OBSIDIANAI_GITLAB_TOKEN",
     commit_and_push=lambda *a, **k: None,
     ensure_scan_clone=lambda *a, **k: None,
+    file_landed_at=lambda *a, **k: None,
 ))
 
 import recording_scan  # noqa: E402

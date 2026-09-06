@@ -94,3 +94,26 @@ def test_done_counts_separately_from_active(tmp_path):
             counts = await db.count_recording_jobs_by_file("avernus", "recording_notes", jf)
             assert counts == {"active": 0, "failed": 0, "done": 1}
     _run(go())
+
+
+def test_count_since_scopes_failures_to_the_current_landing(tmp_path):
+    # 2026-09-06: three failures that were a wedged clone's, not the agent's, refused two
+    # re-runs forever under an all-time count. A re-landed job-file starts a fresh budget.
+    async def go():
+        async with _fresh_db(tmp_path) as db:
+            conv = await db.get_or_create_recording_conversation("meetings")
+            jf = "recording-jobs/pending/2026-09-06_bPH4__meeting.json"
+            for _ in range(3):
+                j = await db.create_job(conv.id, "recording_meeting", {"job_file": jf},
+                                        vault_id="meetings")
+                await db.claim_job(j.id)                 # the lifecycle: claimed, then failed
+                await db.fail_job(j.id, "wrote outside")
+            all_time = await db.count_recording_jobs_by_file("meetings", "recording_meeting", jf)
+            assert all_time["failed"] == 3
+            later = await db.count_recording_jobs_by_file(
+                "meetings", "recording_meeting", jf, since="2999-01-01T00:00:00+00:00")
+            assert later == {"active": 0, "failed": 0, "done": 0}
+            earlier = await db.count_recording_jobs_by_file(
+                "meetings", "recording_meeting", jf, since="2000-01-01T00:00:00+00:00")
+            assert earlier["failed"] == 3
+    _run(go())

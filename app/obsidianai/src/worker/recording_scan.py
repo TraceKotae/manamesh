@@ -35,7 +35,7 @@ import requests
 
 from api_client import Bee1Client
 from config import Settings
-from vault.git_ops import TOKEN_ENV, commit_and_push, ensure_scan_clone
+from vault.git_ops import TOKEN_ENV, commit_and_push, ensure_scan_clone, file_landed_at
 from vault_profiles import VaultProfile
 
 logger = logging.getLogger(__name__)
@@ -297,6 +297,14 @@ def _scan_profile(
         if payload is None:
             continue
         payload["job_file"] = os.path.join(PENDING_DIR, name)
+        # The file's CURRENT landing: the backend counts failures only from here, so a
+        # re-ingested session starts a fresh attempt budget (the transcribe stage's own
+        # ingest-commit window). Measured 2026-09-06: two sessions whose three failures
+        # were a wedged clone's, not the agent's, were refused forever by an all-time
+        # count ([[meetings-retranscribe]]). None = not a repo: all-time, as before.
+        landed = file_landed_at(scan_path, payload["job_file"])
+        if landed:
+            payload["landed_at"] = landed
         resp = client.create_recording_job(profile.id, job_type, payload)
         status = resp.get("status")
         if status == "created":

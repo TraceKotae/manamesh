@@ -51,6 +51,7 @@ _stub(
     has_unpushed_commits=lambda *a, **k: False,
     pull=lambda *a, **k: None,
     reset_clean=lambda *a, **k: None,
+    file_landed_at=lambda *a, **k: None,
 )
 
 from claude import runner  # noqa: E402 — the lifted Claude Code runner
