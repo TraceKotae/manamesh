@@ -1196,3 +1196,139 @@ class TestGcRelay(unittest.TestCase):
                 out = hs.gc_block(degraded, None, None)
         self.assertIsNone(out)
         self.assertEqual(degraded, ["estate-gc receipt unparseable"])
+
+
+class TestGpuFdinfo(unittest.TestCase):
+    """The holder walk's parser — /proc only, so it can never wake the card."""
+
+    AMD = ("drm-driver:\tamdgpu\n"
+           "drm-pdev:\t0000:06:00.0\n"
+           "drm-client-id:\t96\n"
+           "drm-total-vram:\t12 KiB\n"
+           "drm-shared-vram:\t0\n"
+           "drm-resident-vram:\t8 KiB\n")
+
+    def test_kib_suffixed_and_bare_both_parse(self):
+        got = hs.parse_fdinfo_vram(self.AMD)
+        self.assertEqual(got["drm-resident-vram"], 8 * 1024)
+        self.assertEqual(got["drm-total-vram"], 12 * 1024)
+        self.assertEqual(got["drm-pdev"], "0000:06:00.0")
+
+    def test_bare_zero_is_zero_not_unknown(self):
+        # "drm-shared-vram: 0" has no unit; a parser that only read the suffixed form
+        # would call every empty field unknown and the bar would go blank under load.
+        got = hs.parse_fdinfo_vram(self.AMD.replace("drm-resident-vram:\t8 KiB",
+                                                    "drm-resident-vram:\t0"))
+        self.assertEqual(got["drm-resident-vram"], 0)
+
+    def test_non_amdgpu_fd_is_not_a_holder(self):
+        self.assertIsNone(hs.parse_fdinfo_vram("drm-driver:\ti915\ndrm-pdev:\t0000:00:02.0\n"))
+
+    def test_a_plain_pipe_fdinfo_is_not_a_holder(self):
+        self.assertIsNone(hs.parse_fdinfo_vram("pos:\t0\nflags:\t02\n"))
+
+
+class TestGpuState(unittest.TestCase):
+    """ADR-0083 §5: three states, and the read never touches the driver while it sleeps."""
+
+    def _sysfs(self, status: str, with_driver_files: bool = True) -> str:
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "power"))
+        with open(os.path.join(d, "power", "runtime_status"), "w") as fh:
+            fh.write(status + "\n")
+        for name, val in (("runtime_active_time", "1000"), ("runtime_suspended_time", "9000")):
+            with open(os.path.join(d, "power", name), "w") as fh:
+                fh.write(val + "\n")
+        if with_driver_files:
+            for name, val in (("mem_info_vram_total", "34209595392"),
+                              ("mem_info_vram_used", "6300000000")):
+                with open(os.path.join(d, name), "w") as fh:
+                    fh.write(val + "\n")
+        return d
+
+    def test_suspended_reads_NOTHING_from_the_driver(self):
+        """The wake trap, as machinery.
+
+        gpu_busy_percent / mem_busy_percent / mem_info_* take a runtime-PM reference in
+        amdgpu's sysfs handler, so touching one on a 5 s beat holds a suspended card
+        awake for ever. Everything under power/ is PM-core state and safe. This records
+        every path the collector opens and fails if any of them is a driver attribute.
+        """
+        d = self._sysfs("suspended")
+        opened: list[str] = []
+        real_open = open
+
+        def spy(path, *a, **kw):
+            opened.append(str(path))
+            return real_open(path, *a, **kw)
+
+        with mock.patch.object(hs, "GPU_SYS", d), mock.patch.object(hs, "GPU_PM", d + "/power"), \
+             mock.patch("builtins.open", spy):
+            deg: list[str] = []
+            got = hs.gpu(None, deg)
+        self.assertEqual(got["state"], "asleep")
+        self.assertEqual(deg, [])
+        touched_driver = [p for p in opened if p.startswith(d) and "/power/" not in p]
+        self.assertEqual(touched_driver, [],
+                         f"a suspended card's driver attributes were read: {touched_driver}")
+        self.assertIsNone(got["vram_total_b"])
+
+    def test_unreadable_is_unread_not_asleep(self):
+        deg: list[str] = []
+        with mock.patch.object(hs, "GPU_PM", "/nonexistent/power"):
+            got = hs.gpu(None, deg)
+        self.assertEqual(got["state"], "unread")
+        self.assertTrue(deg, "an unreadable card must land in degraded, not pass as fine")
+
+    def test_error_state_is_loud(self):
+        d = self._sysfs("error")
+        deg: list[str] = []
+        with mock.patch.object(hs, "GPU_SYS", d), mock.patch.object(hs, "GPU_PM", d + "/power"):
+            got = hs.gpu(None, deg)
+        self.assertEqual(got["state"], "error")
+        self.assertTrue(any("error" in x for x in deg))
+
+    def test_active_reads_vram_and_starts_the_clock(self):
+        d = self._sysfs("active")
+        with mock.patch.object(hs, "GPU_SYS", d), mock.patch.object(hs, "GPU_PM", d + "/power"), \
+             mock.patch.object(hs, "gpu_holders", return_value=[]):
+            got = hs.gpu(None, [])
+        self.assertEqual(got["state"], "loaded")
+        self.assertEqual(got["vram_total_b"], 34209595392)
+        self.assertEqual(got["awake_s"], 0)
+        self.assertIsNotNone(got["active_since"])
+
+    def test_awake_seconds_are_CONTINUOUS_carried_across_ticks(self):
+        # The alarm asks "held for 40 minutes"; the kernel's cumulative
+        # runtime_active_time cannot answer that, so the first-seen stamp is carried.
+        d = self._sysfs("active")
+        prev = {"gpu": {"state": "loaded", "active_since": time.time() - 300}}
+        with mock.patch.object(hs, "GPU_SYS", d), mock.patch.object(hs, "GPU_PM", d + "/power"), \
+             mock.patch.object(hs, "gpu_holders", return_value=[]):
+            got = hs.gpu(prev, [])
+        self.assertGreaterEqual(got["awake_s"], 299)
+
+    def test_a_sleep_resets_the_clock(self):
+        d = self._sysfs("suspended")
+        prev = {"gpu": {"state": "loaded", "active_since": time.time() - 300}}
+        with mock.patch.object(hs, "GPU_SYS", d), mock.patch.object(hs, "GPU_PM", d + "/power"):
+            got = hs.gpu(prev, [])
+        self.assertEqual(got["awake_s"], 0)
+        self.assertIsNone(got["active_since"])
+
+
+class TestGpuHolderAddress(unittest.TestCase):
+    def test_the_walk_reads_the_constant_at_CALL_time(self):
+        """`bdf: str = GPU_BDF` would freeze the address at import.
+
+        The module constant is the estate's one name for the card. A default argument
+        snapshots it, so moving the card (a new slot, a second GPU) would change every
+        other read and leave the holder walk matching the old address — with no error,
+        just an empty holder list, which reads exactly like "nothing is using it".
+        """
+        with mock.patch.object(hs, "GPU_BDF", "0000:99:00.0"), \
+             mock.patch("os.listdir", return_value=[]):
+            hs.gpu_holders()  # must not raise
+        import inspect
+        default = inspect.signature(hs.gpu_holders).parameters["bdf"].default
+        self.assertIsNone(default, "the address must not be bound as a default argument")

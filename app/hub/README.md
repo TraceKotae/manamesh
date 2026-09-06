@@ -86,9 +86,21 @@ advance.
   *before* the bell rings, so a failed or cancelled ring costs latency, never the tap.
   A dead daemon would otherwise be an invisible failure (the staleness marker covers only
   the read feed), so Gatus probes both daemons' tokenless `/healthz` by name.
+- **`gpu` (v6, ADR-0083 §5) — the discrete card, read so that reading it cannot wake it.**
+  Three states, never two: `asleep` (the card is verifiably suspended), `loaded` (with
+  `holders` — who holds how much VRAM, by container name) and `unread` (the collector could
+  not look, which also lands in `degraded`). An empty bar that ALSO means "the collector
+  died" is indistinguishable from a quiet card, which is why `unread` exists at all.
+  ⚠ The obvious source is forbidden: `gpu_busy_percent`, `mem_busy_percent` and the
+  `mem_info_*` family each take a runtime-PM reference in amdgpu's sysfs handler, so a
+  five-second poll of them holds a suspended card awake for ever. The collector reads
+  `power/runtime_status` first and touches nothing else until it says `active`; per-process
+  VRAM comes from `/proc/<pid>/fdinfo`, which names its GPU by PCI address (`drm-pdev`) and
+  never enters the driver at all. `awake_s` is CONTINUOUS awake time, carried across ticks —
+  the kernel's cumulative `runtime_active_time` cannot answer "held for 40 minutes".
 - **Every data card is still read-only.** Each is a host
   file-contract bind-mounted read-only — `/var/lib/hoststats/latest.json` (~5 s timer,
-  `hosts/msa2/hoststats.nix`, schema `hoststats/v5` — two lanes since v4: vitals every tick,
+  `hosts/msa2/hoststats.nix`, schema `hoststats/v6` — two lanes since v4: vitals every tick,
   the heavy disk/pool/backup probes on a 60 s in-script TTL stamped `heavy_at`; it also relays the other boxes'
   storage truth: `nas_pool` read off the tank NFS mount that nas writes onto, and
   `kopia_box` polled from wt0:8731 with a cached fallback, and `pis` — each Pi's own

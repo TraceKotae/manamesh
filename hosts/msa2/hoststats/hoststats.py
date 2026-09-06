@@ -67,7 +67,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-SCHEMA = "hoststats/v5"
+SCHEMA = "hoststats/v6"
 # How long the heavy lane's answer stays good. Disk and pool numbers move on the
 # scale of backups and downloads, not seconds — and the expensive probes (the kopia
 # box's 2 s timeout when it sleeps, a frozen tank's 2 s child) must not ride a 5 s
@@ -115,6 +115,18 @@ CI_STATS = "/var/lib/ci-stats/latest.json"
 # The recording pipeline's story (hosts/msa2/recording-stats.nix, 1-min timer).
 # Relayed for the same reason and on the same terms as kestra-stats above.
 RECORDING_STATS = "/var/lib/recording-stats/latest.json"
+# The discrete GPU (ADR-0082, ADR-0083 §5). Named by PCI ADDRESS, never by renderD<n>:
+# the numbering swapped between two boots of 2026-09-05 on its own — and fdinfo publishes
+# `drm-pdev`, so the holder walk below filters on the address rather than on a node name.
+GPU_BDF = "0000:06:00.0"
+GPU_SYS = f"/sys/bus/pci/devices/{GPU_BDF}"
+# ⚠ READING THE WRONG FILE WAKES THE CARD. `gpu_busy_percent`, `mem_busy_percent` and the
+# mem_info_* family all take a runtime-PM reference in amdgpu's sysfs handler, so a 5 s poll
+# of them would hold a suspended card awake for ever and spend the whole fan posture ADR-0082
+# bought. Everything under power/ is PM-core state and safe on a sleeping card; the holder
+# walk touches /proc only. So: runtime_status FIRST, and nothing else until it says active.
+GPU_PM = f"{GPU_SYS}/power"
+
 # estate-gc's receipt (modules/estate-gc.nix, ADR-0079) — this host's own copy;
 # nas's and kopia's ride their hubstats blobs, already in the heavy lane.
 GC_RECEIPT = "/var/lib/estate-gc/receipt.json"
@@ -805,6 +817,186 @@ def obsidianai_jobs(degraded: list[str], whisper: dict | None = None) -> dict | 
     return out
 
 
+def parse_fdinfo_vram(text: str) -> dict | None:
+    """The VRAM facts out of one /proc/<pid>/fdinfo/<fd> of a DRM client.
+
+    Values come as "12 KiB" or as a bare "0" — both are KiB (the DRM fdinfo default
+    unit), so a parser that only handled the suffixed form would read every zero-shaped
+    field as unknown. Returns None when the fd is not an amdgpu client at all.
+    """
+    out: dict = {}
+    for line in text.splitlines():
+        key, _, val = line.partition(":")
+        val = val.strip()
+        if key in ("drm-driver", "drm-pdev", "drm-client-id"):
+            out[key] = val
+        elif key in ("drm-resident-vram", "drm-total-vram"):
+            num = val.split()[0] if val else ""
+            try:
+                out[key] = int(num) * 1024
+            except ValueError:
+                out[key] = None
+    if out.get("drm-driver") != "amdgpu" or "drm-pdev" not in out:
+        return None
+    return out
+
+
+def gpu_holders(bdf: str | None = None) -> list[dict]:
+    """Who holds the card, and how much VRAM each one has resident.
+
+    /proc only — no amdgpu sysfs — so this CANNOT wake the card (ADR-0083 §5). Callers
+    run it only when runtime_status already says `active`, which also makes it cheap:
+    `suspended` MEANS no handle is open (BACO enters ~5 s after the last close), so there
+    is nothing to enumerate on the 97 % of ticks that find the card asleep.
+
+    One DRM client can be open on several fds; `drm-client-id` dedupes them, or a process
+    that dup()ed its fd would be counted twice.
+    """
+    # Resolved at CALL time, never as a default argument: python binds a default once, at
+    # def time, so `bdf: str = GPU_BDF` would freeze a copy of the constant and let the two
+    # drift apart in silence — the walk would keep matching the old address while every
+    # other read used the new one. Caught on msa2 while proving this walk against the iGPU.
+    bdf = GPU_BDF if bdf is None else bdf
+    seen: set[tuple[str, str]] = set()
+    by_pid: dict[int, dict] = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        fddir = f"/proc/{pid}/fd"
+        try:
+            fds = os.listdir(fddir)
+        except OSError:
+            continue  # the process exited under us, or is not ours to read
+        for fd in fds:
+            try:
+                target = os.readlink(f"{fddir}/{fd}")
+            except OSError:
+                continue
+            if not target.startswith("/dev/dri/"):
+                continue
+            try:
+                with open(f"/proc/{pid}/fdinfo/{fd}") as fh:
+                    info = parse_fdinfo_vram(fh.read())
+            except OSError:
+                continue
+            if not info or info.get("drm-pdev") != bdf:
+                continue
+            client = (entry, str(info.get("drm-client-id")))
+            if client in seen:
+                continue
+            seen.add(client)
+            rec = by_pid.setdefault(pid, {"pid": pid, "who": _holder_name(pid),
+                                          "vram_b": 0})
+            rec["vram_b"] += info.get("drm-resident-vram") or 0
+    return sorted(by_pid.values(), key=lambda h: -h["vram_b"])
+
+
+def _holder_name(pid: int) -> str:
+    """A name a person can read: the container, else the unit, else the command.
+
+    The cgroup line is the cheap half and needs no subprocess; a docker container id is
+    resolved to its name by the caller of this module's `gpu()` in one `docker ps`, not
+    once per holder.
+    """
+    try:
+        with open(f"/proc/{pid}/cgroup") as fh:
+            cg = fh.read().strip().rsplit(":", 1)[-1]
+    except OSError:
+        cg = ""
+    marker = "docker-"
+    if marker in cg and cg.endswith(".scope"):
+        return "docker:" + cg.rsplit(marker, 1)[-1][: -len(".scope")]
+    for part in reversed(cg.split("/")):
+        if part.endswith(".service"):
+            return part
+    try:
+        with open(f"/proc/{pid}/comm") as fh:
+            return fh.read().strip()
+    except OSError:
+        return f"pid {pid}"
+
+
+def _docker_names() -> dict:
+    """container id -> name, for the holder walk. One call, only when someone holds."""
+    r = _run(["docker", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"], timeout=5)
+    if r.returncode != 0:
+        return {}
+    out = {}
+    for line in r.stdout.splitlines():
+        cid, _, name = line.partition(" ")
+        if cid and name:
+            out[cid] = name
+    return out
+
+
+def _read_int(path: str) -> int | None:
+    try:
+        with open(path) as fh:
+            return int(fh.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def gpu(prev: dict | None, degraded: list[str]) -> dict:
+    """The discrete GPU as the wall reads it — and the read never wakes the card.
+
+    THREE STATES, never two (ADR-0083 §5): `asleep` (verified suspended), `loaded` (the
+    bar, and who holds it), and `unread` (this could not look). An empty bar that also
+    means "the collector died" is indistinguishable from a quiet card, which is the
+    failure this estate keeps re-learning — so an unreadable runtime_status is `unread`
+    and lands in `degraded`, never a zero.
+
+    `awake_s` is CONTINUOUS awake time, carried across ticks (`active_since`): the alarm
+    wants "held for 40 minutes", which the kernel's cumulative runtime_active_time cannot
+    answer. The cumulative pair rides along as the boot's own awake fraction — both are
+    power/ files, safe on a sleeping card.
+    """
+    state = None
+    try:
+        with open(f"{GPU_PM}/runtime_status") as fh:
+            state = fh.read().strip()
+    except OSError:
+        degraded.append("gpu runtime_status unreadable")
+        return {"state": "unread", "bdf": GPU_BDF, "holders": [],
+                "vram_total_b": None, "vram_used_b": None, "awake_s": None,
+                "active_ms": None, "suspended_ms": None, "active_since": None}
+
+    out = {
+        "state": {"suspended": "asleep", "active": "loaded"}.get(state, state),
+        "bdf": GPU_BDF,
+        "holders": [],
+        "vram_total_b": None,
+        "vram_used_b": None,
+        "active_ms": _read_int(f"{GPU_PM}/runtime_active_time"),
+        "suspended_ms": _read_int(f"{GPU_PM}/runtime_suspended_time"),
+    }
+    if state == "error":
+        # The dock-unpowered wedge (hosts/msa2/dgpu.md rule 3): loud, and NOT a hole.
+        degraded.append("gpu runtime_status=error — wake failed; see dgpu.md rules 3-4")
+
+    now = time.time()
+    prev_gpu = (prev or {}).get("gpu") or {}
+    if state == "active":
+        since = prev_gpu.get("active_since") if prev_gpu.get("state") == "loaded" else None
+        out["active_since"] = since or now
+        out["awake_s"] = int(now - out["active_since"])
+        # Only NOW are the driver's own files safe to read.
+        out["vram_total_b"] = _read_int(f"{GPU_SYS}/mem_info_vram_total")
+        out["vram_used_b"] = _read_int(f"{GPU_SYS}/mem_info_vram_used")
+        holders = gpu_holders()
+        if holders:
+            names = _docker_names()
+            for h in holders:
+                if h["who"].startswith("docker:"):
+                    h["who"] = names.get(h["who"][len("docker:"):], h["who"])
+        out["holders"] = holders
+    else:
+        out["active_since"] = None
+        out["awake_s"] = 0
+    return out
+
+
 def netlat(degraded: list[str]) -> dict | None:
     """Relay the WAN latency sample (the home screen's third internet dial).
 
@@ -1364,7 +1556,8 @@ def snapshot(output: str | None = None) -> dict:
     except OSError:
         degraded.append("omada latest.json missing")
 
-    heavy = heavy_lane(read_prev(output), degraded)
+    prev_snapshot = read_prev(output)
+    heavy = heavy_lane(prev_snapshot, degraded)
     # whisper's job, read once; claims are recorded on it by the lanes that own it
     # (obsidianai below; a recording session via recording-stats' own `cur`).
     whisper = whisper_job(degraded)
@@ -1399,6 +1592,9 @@ def snapshot(output: str | None = None) -> dict:
         "recordings": recordings,
         "obsidianai": obsidianai_jobs(degraded, whisper),
         "whisper": whisper,
+        # The card, read so that reading it cannot wake it (ADR-0083 §5). Fast lane: one
+        # sysfs read while it sleeps, which is ~97 % of ticks.
+        "gpu": gpu(prev_snapshot, degraded),
         "netlat": netlat(degraded),
         "deploy": deploy_state(),
         "update_press": press,
