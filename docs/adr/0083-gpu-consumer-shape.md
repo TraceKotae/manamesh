@@ -100,8 +100,12 @@ start is mostly fixed cost (framework plus HIP init), which size does not predic
 is decided estate-wide by the last handle, so a per-service cutoff would pay both costs at
 once.
 
-**The 30 is one declared Nix value**, rendered into every consumer and into the alarm
-threshold below, so they cannot drift. Changing it is a deploy, not a runtime knob.
+**The 30 is one declared Nix value**, rendered into every consumer so they cannot drift.
+Changing it is a deploy, not a runtime knob. ⚠ **Amended 2026-09-06 while building the
+watch:** this originally said "and into the alarm threshold below". It no longer feeds the
+alarm — see §5's amendment — and it has **no consumer at all until the first GPU service
+ships**, so the value is not declared yet. Declaring a number nothing reads would be
+scaffolding; the first consumer's build declares it.
 
 **Expiry closes the handles, not just the model.** A live HIP context holds `/dev/kfd`:
 freeing tensors leaves the card awake for ever, BACO silently lost and nothing red. The
@@ -175,11 +179,31 @@ memory — so the wall can say *what* is loaded, by name, without a single drive
 and who holds it), and `unread` (the collector could not look). An empty bar that also means
 "the collector died" is the failure this estate keeps re-learning.
 
-**The hold alarm** keeps its own Gatus row dispatching ntfy — "a job is holding the GPU
-awake" — fed by continuous awake time and by the journal's wake count (`SMU is resumed
-successfully`, one line per wake, which a poll cannot miss). It is an alert, never a
-job-announce channel: a false red is cheap and a missed hold is not, so nothing needs
-suppressing. A watcher pod with a job-announce webhook was rejected — its countdown starts on
+**The hold alarm** keeps its own Gatus row (`hosts_msa2-gpu`) dispatching ntfy and email.
+It is an alert, never a job-announce channel.
+
+⚠ **Amended 2026-09-06, decided by Daniel while it was being built.** This section first
+said the alarm was "fed by continuous awake time", on the reasoning that a false red is
+cheap. Building it showed that is not a false red but a *nightly* one: a transcription runs
+for hours and is legitimately awake the whole time, so a threshold on awake time alone pages
+on every long job — and this estate has already paid for alarm fatigue once (216 ntfy
+messages in one night). **The alarm therefore reds only on what it can prove:**
+
+- **a wake FAILED** (`runtime_status=error`) — the dock-unpowered wedge, which recovers only
+  by reboot;
+- **the card awake with NO DRM client at all for over five minutes** — BACO enters ~5 s after
+  the last handle closes, so this means something is holding the card that is not a consumer,
+  *including a monitor polling amdgpu sysfs on a timer*, which is precisely the regression
+  this arc must not ship;
+- **the reading could not be taken** — a stale, absent or unparseable snapshot, each named
+  distinctly, because a probe that could not look reports unread and never fine.
+
+**What it cannot see, stated rather than papered over:** a consumer holding its HIP context
+open after its work is done is indistinguishable from one still working. Telling them apart
+needs `gpu_busy_percent`, and reading that takes a runtime-PM reference — poll it and the
+watcher keeps the card awake itself, which is this arc's own trap arriving through a side
+door. Enforcement of the hold therefore stays the consumer's own (§2), and the day a consumer
+proves untrustworthy is the day this re-opens with that consumer's job file as the input. A watcher pod with a job-announce webhook was rejected — its countdown starts on
 a "job ended" that a crashed consumer never sends, so it goes silent exactly when the card is
 held. The trigger has to be the card, which cannot be lied to by silence.
 

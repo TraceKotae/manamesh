@@ -34,6 +34,7 @@
     ./health-publisher.nix # push host health to Gatus on the Pi (ADR-0033 Phase 9, Increment 3)
     ./backup-reporter.nix # push the night's Kopia backup status to Gatus — the ADR-0033 backup seam
     ./tts-lane-reporter.nix # push tts-portal lane health (wedged-job / stalled-worker) to Gatus (ADR-0043)
+    ./gpu-hold-reporter.nix # push the R9700's hold health (failed wake / awake with nobody holding it) to Gatus (ADR-0083 §5)
     ./meshcanary-reporter.nix # bounce the meshcanary sidecar + push fresh-handshake health to Gatus (ADR-0072)
     ./ytqueue-lane-reporter.nix # push ytqueue queue health (wedged serial lane) to Gatus (ADR-0042)
     ./games-control.nix # games platform: master switch + the start/stop/status daemon (ADR-0045)

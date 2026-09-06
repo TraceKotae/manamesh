@@ -1112,6 +1112,34 @@ external-endpoints:
         success-threshold: 1
         description: "Mesh brokering canary red: a freshly restarted peer could not reach Gatus within 120s, so NetBird signal likely cannot broker new connections. Established tunnels stay up — services look green while any restarted or waking peer is cut off. Do NOT restart mesh-facing pods during this condition (a restart trades a working tunnel for an unbrokerable one). ADR-0072."
 
+  # the R9700's hold health (ADR-0083 §5): msa2's `gpu-hold-reporter` reads hoststats' snapshot
+  # every ~5m — never the card, which has exactly ONE reader on this estate — and POSTs
+  # success=false when a wake FAILED (runtime_status=error, dgpu.md rule 3: no recovery but a
+  # reboot) or when the card has been awake with NO DRM client for over five minutes. BACO enters
+  # ~5 s after the last handle closes, so that second one means something is holding the card
+  # that is not a consumer — including a monitor polling amdgpu sysfs on a timer, the precise
+  # regression the meter was built to avoid.
+  # ⚠ It deliberately does NOT red on long awake time: a transcription is legitimately awake for
+  # hours, and a threshold there would page nightly (Daniel, 2026-09-06 — this estate has paid
+  # for alarm fatigue once already). The gap it leaves — a consumer holding its HIP context after
+  # its work is done — is named in the reporter and is the consumer's own to enforce (ADR-0083 §2).
+  # failure-threshold 2, not 1: the condition must survive ~10 min to reach anyone, which is what
+  # makes a single deliberate red a drill rather than a page. Push key = hosts_msa2-gpu.
+  - name: msa2-gpu
+    group: hosts
+    token: "${GATUS_PUSH_TOKEN}"
+    heartbeat:
+      interval: 16m          # reporter pushes every ~5m; >16m gap (3 misses) = msa2 down / reporter wedged
+    alerts:
+      - type: email
+        failure-threshold: 2
+        success-threshold: 1
+        description: "The R9700 is being held awake, or a wake failed. A held card loses the BACO sleep the whole fan posture rests on (ADR-0082 decision 3); a failed wake recovers only by reboot and NEVER by unbind/rebind (hosts/msa2/dgpu.md rules 3-4)."
+      - type: ntfy
+        failure-threshold: 2
+        success-threshold: 1
+        description: "gpu held awake / wake failed — see hosts/msa2/dgpu.md"
+
   # tts portal lane health (ADR-0043 wedged-lane compensator): msa2's `tts-lane-reporter` reads the
   # portal's SQLite queue every ~5m and POSTs success=false if a job is wedged in 'processing' past
   # the ~45m threshold, or the worker has stalled (pending piling up, nothing processing). The tts pod
