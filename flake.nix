@@ -449,10 +449,23 @@
         # an unreadable checkout, a walk that is not a prefix, a malformed session
         # heading, a goal with no sessions — because a branch that has never executed is
         # unshipped code.
+        # ⚠ `git` is in nativeBuildInputs because the DetachedCheckout tests build a real
+        # repository and detach it — the only honest way to ask "what does the collector
+        # report about the tree deploy-pull actually leaves behind?". Their first run in
+        # this sandbox died `FileNotFoundError: 'git'`, which is the gate doing its job:
+        # the tests passed on a workstation where git is simply always there. A
+        # dependency a test only reaches on one path is invisible until that path runs.
+        # HOME and the identity are set for the same reason — `git commit` refuses
+        # without them, and the sandbox has neither.
         board-stats-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "board-stats-tests"
-            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            { nativeBuildInputs = [ pkgs.git ];
+              env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            export HOME=$TMPDIR
+            git config --global user.email "gate@manamesh.invalid"
+            git config --global user.name "gate"
+            git config --global init.defaultBranch main
             cd ${./hosts/msa2/board-stats}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
             touch $out

@@ -196,6 +196,15 @@ Notes that are easy to get wrong, all of them silent when wrong:
   collector. The alternative — a feed of its own for the chronicle — would let the
   collector be gated off at exactly the moment the reader follows a `[[wiki-link]]`
   into it, because nobody had polled *that* route in three minutes.
+- ⚠ **A NEW feed collects once at the switch that introduces it, before any browser
+  asks.** tmpfiles *creates* `<feed>.log`, and creating a file is a `PathModified`, so
+  the path unit fires and the gate sees demand 0 s old. Measured on the board's first
+  landing (2026-09-06 14:44:00 UTC): the collector ran before the first request reached
+  the route. Harmless for a local read — 132 ms CPU, 177 ms wall — and it is why the
+  page had data the instant the route existed. It would not be harmless for a feed that
+  calls an external API: adding one fires a call on every host at the deploy that adds
+  it. Only the first switch does this; afterwards tmpfiles finds the file present and
+  changes nothing.
 - **The wall has no idle state: it is on, or it is unplugged.** It used to have one, and
   the reason is worth keeping: wlopm powers the output down without setting
   `document.hidden`, so a blanked kiosk goes on asking, and `app.js` carried a quiet
@@ -1232,6 +1241,18 @@ Five things the page will not do, each of them a law it would otherwise break:
   read the queue recently? The source line is the **board's own commit** — how old is
   the work state? A board unchanged for three days is fine; a collector silent for
   three days is broken. Conflating them into one number would make both unreadable.
+
+⚠ **The checkout is on NO BRANCH, and asking git for one gets the string `HEAD`.**
+`deploy-pull` pins the tree with `checkout --force --detach <sha>` on purpose, so
+`git rev-parse --abbrev-ref HEAD` is answering correctly — the question was wrong. The
+page shipped with it and the wall's source line read `HEAD 00744ec` for its first
+eleven minutes, on the one line whose whole job is naming where the board came from.
+The branch name now comes from the same declaration that gives the collector its repo
+path (`manamesh.deployPull.branch`) and is **verified** before it is printed: only if
+`origin/<branch>` resolves to the checked-out sha. A tree parked anywhere else reports
+`ref: null` and renders `detached <sha>` — visibly different, and honest. Claiming
+"deploy" for a tree that is not on deploy would be precisely the silent lie this line
+exists to prevent.
 
 ⚠ **"Could not look" is not "nothing there."** If the checkout cannot be read, the
 collector re-emits its **last good payload** with `source.error` set and `collected_at`

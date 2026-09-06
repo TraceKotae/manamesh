@@ -202,6 +202,69 @@ class UnreadableSource(unittest.TestCase):
         self.assertEqual(p["counts"]["tasks"], 1)
 
 
+class DetachedCheckout(unittest.TestCase):
+    """The branch name, on the checkout deploy-pull actually maintains.
+
+    ⚠ This class exists because the first landing SHIPPED THE BUG. deploy-pull pins the
+    tree with `checkout --force --detach` (modules/deploy-pull.nix), so the tree is on
+    no branch and `git rev-parse --abbrev-ref HEAD` answers the literal string "HEAD" —
+    correctly. Nothing here asked, so the wall's source line read `HEAD 00744ec` for its
+    first eleven minutes on the estate, on the one line whose whole job is naming where
+    the board came from. Measured 2026-09-06 against the live hub, not reasoned about.
+    """
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.repo = self.dir.name
+        self.git("init", "-q", "-b", "deploy")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        with open(os.path.join(self.repo, "f"), "w") as fh:
+            fh.write("x")
+        self.git("add", "f")
+        self.git("commit", "-qm", "one")
+        self.sha = self.git("rev-parse", "HEAD")
+
+    def git(self, *args):
+        import subprocess
+        return subprocess.run(("git", "-C", self.repo) + args, capture_output=True,
+                              text=True, check=True).stdout.strip()
+
+    def test_a_named_branch_is_reported_as_itself(self):
+        s = bs.source_of(self.repo, "deploy")
+        self.assertEqual(s["ref"], "deploy")
+        self.assertEqual(s["sha"], self.sha)
+        self.assertIsNone(s["error"])
+
+    def test_a_detached_head_takes_the_declared_branch_when_it_matches(self):
+        # Exactly what deploy-pull leaves behind.
+        self.git("update-ref", "refs/remotes/origin/deploy", self.sha)
+        self.git("checkout", "-q", "--force", "--detach", self.sha)
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "HEAD"), "HEAD")
+        s = bs.source_of(self.repo, "deploy")
+        self.assertEqual(s["ref"], "deploy", "the declared branch, verified against origin/")
+        self.assertEqual(s["short"], self.sha[:7])
+
+    def test_a_detached_head_on_some_other_sha_claims_no_branch(self):
+        """The claim is VERIFIED, never asserted — otherwise it is a silent lie."""
+        with open(os.path.join(self.repo, "f"), "w") as fh:
+            fh.write("y")
+        self.git("commit", "-qam", "two")
+        other = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/deploy", self.sha)  # origin is BEHIND
+        self.git("checkout", "-q", "--force", "--detach", other)
+        s = bs.source_of(self.repo, "deploy")
+        self.assertIsNone(s["ref"], "a tree that is not on deploy must not say 'deploy'")
+        self.assertEqual(s["short"], other[:7], "…but the sha is still reported")
+
+    def test_no_branch_given_is_not_the_string_HEAD(self):
+        self.git("update-ref", "refs/remotes/origin/deploy", self.sha)
+        self.git("checkout", "-q", "--force", "--detach", self.sha)
+        s = bs.source_of(self.repo, None)
+        self.assertIsNone(s["ref"], "'HEAD' is git's answer, not a branch name")
+
+
 class Writing(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()

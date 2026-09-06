@@ -266,10 +266,16 @@ function renderBoard() {
   age.textContent = unread ? "unread" : ago(secs);
   age.classList.toggle("bad", unread || (secs !== null && secs > 1800));
 
+  // ⚠ Keyed on the SHA, never on the ref. The checkout deploy-pull maintains is
+  // deliberately detached, so `ref` is null whenever the tree is parked on a sha that
+  // is not the tracked branch's tip — and the first cut of this line, which required
+  // BOTH, would then have printed nothing at all: a source line that vanishes exactly
+  // when the source is interesting. A sha with no branch name says "detached", which
+  // is the honest reading and visibly different from the normal one.
   const src = snap.source ?? {};
   const parts = [];
-  if (src.ref && src.short) {
-    parts.push(`${src.ref} ${src.short}`);
+  if (src.short) {
+    parts.push(src.ref ? `${src.ref} ${src.short}` : `detached ${src.short}`);
     const ca = ageSeconds(src.committed_at);
     if (ca !== null) parts.push(`committed ${ago(ca)} ago`);
   }

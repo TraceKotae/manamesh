@@ -43,6 +43,13 @@ in
         The checkout to read. Derived from deployPull rather than written out, so the
         two cannot drift: this is the same tree the host converges from, and reading
         any other one would put a board on the wall that no host is running.
+
+        ⭐ Its BRANCH comes from the same place, and for a sharper reason: deploy-pull
+        pins the tree with `checkout --force --detach`, so the checkout is on no branch
+        at all and `git rev-parse --abbrev-ref HEAD` answers the literal string "HEAD".
+        The first live render said `HEAD 00744ec` on the one line whose job is naming
+        where the board came from. The collector takes the name from here and VERIFIES
+        it against `origin/<branch>` before printing it.
       '';
     };
 
@@ -77,7 +84,7 @@ in
         # clean SKIP, so a board nobody is looking at never appears in
         # `systemctl --failed` (agenda-stats.nix carries the same note).
         ExecCondition = "${demand.package}/bin/hub-demand --dir ${demand.directory} due board --demand-ttl ${toString demand.ttl.board} --output /var/lib/board-stats/latest.json --min-interval ${toString (cfg.intervalSeconds - 20)}";
-        ExecStart = "${board-stats}/bin/board-stats --repo ${cfg.repo} --output /var/lib/board-stats/latest.json";
+        ExecStart = "${board-stats}/bin/board-stats --repo ${cfg.repo} --branch ${config.manamesh.deployPull.branch} --output /var/lib/board-stats/latest.json";
       };
     };
 

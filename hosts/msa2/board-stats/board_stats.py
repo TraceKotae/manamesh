@@ -348,27 +348,50 @@ def count_rows(nodes):
     return sum(1 + count_rows(n["children"]) for n in nodes)
 
 
-def source_of(repo):
+def source_of(repo, branch=None):
     """ref / sha / committed_at of the checkout, or an error string.
 
     git is a DECLARED dependency of the wrapper (board-stats.nix) rather than one
     inherited from whatever PATH the caller had — a tool shelling out to a binary
     that merely happens to be around is how prefetch-yarn-deps bit the press.
+
+    ⭐ THE CHECKOUT HAS NO BRANCH, AND ASKING GIT FOR ONE GETS THE STRING "HEAD".
+    deploy-pull pins the tree with `checkout --force --detach <sha>` on purpose
+    (modules/deploy-pull.nix), so `rev-parse --abbrev-ref HEAD` is answering
+    correctly — the question was wrong. Measured on the live estate 2026-09-06,
+    minutes after this page first landed: the wall's source line read `HEAD 00744ec`,
+    which names nothing, on the one line whose whole job is saying WHERE the board
+    came from.
+
+    So the branch name comes from the same declaration that gives us the repo path
+    (`manamesh.deployPull.branch`) — but it is VERIFIED rather than asserted: we only
+    print it when this sha is what `origin/<branch>` actually points at. A checkout
+    parked on some other sha reports `ref: null` and its bare short sha, which is the
+    honest answer and visibly different from the normal one. Claiming "deploy" for a
+    tree that is not on deploy would be exactly the silent-lie shape this page's whole
+    source line exists to prevent.
     """
     def run(*args):
         return subprocess.run(("git", "-C", repo) + args, capture_output=True,
                               text=True, timeout=30, check=True).stdout.strip()
     try:
         sha, committed = run("log", "-1", "--format=%H%x00%cI").split("\0")
-        ref = run("rev-parse", "--abbrev-ref", "HEAD")
+        named = run("rev-parse", "--abbrev-ref", "HEAD")
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         return {"ref": None, "sha": None, "short": None, "committed_at": None,
                 "error": f"git: {exc}"}
+    ref = None if named == "HEAD" else named
+    if ref is None and branch:
+        try:
+            if run("rev-parse", f"refs/remotes/origin/{branch}") == sha:
+                ref = branch
+        except (OSError, subprocess.SubprocessError):
+            pass
     return {"ref": ref, "sha": sha, "short": sha[:7], "committed_at": committed,
             "error": None}
 
 
-def build(repo, tasks_dir):
+def build(repo, tasks_dir, branch=None):
     live = load_tasks(tasks_dir, True)
     done_dir = os.path.join(tasks_dir, "done")
     done = load_tasks(done_dir, False) if os.path.isdir(done_dir) else {}
@@ -399,7 +422,7 @@ def build(repo, tasks_dir):
     payload = {
         "schema": SCHEMA,
         "collected_at": now,
-        "source": source_of(repo),
+        "source": source_of(repo, branch),
         "counts": counts,
         "goals": goals,
         "buckets": buckets,
@@ -482,19 +505,23 @@ def main(argv=None):
     ap.add_argument("--repo", default="/var/lib/manamesh/repo",
                     help="the checkout to read (default: the host's deploy clone)")
     ap.add_argument("--output", help="write latest.json here (closed.json beside it)")
+    ap.add_argument("--branch", default=None,
+                    help="the branch this checkout tracks (deploy-pull detaches, so "
+                         "git cannot be asked); reported only if origin/<branch> "
+                         "resolves to the checked-out sha")
     ap.add_argument("--board", action="store_true",
                     help="print the board as TEXT and exit — the agreement check's half")
     args = ap.parse_args(argv)
 
     tasks_dir = os.path.join(args.repo, "docs", "tasks")
     if args.board:
-        sys.stdout.write(build(args.repo, tasks_dir)[2].text())
+        sys.stdout.write(build(args.repo, tasks_dir, args.branch)[2].text())
         return 0
     if not args.output:
         ap.error("--output is required unless --board")
 
     try:
-        payload, closed, _ = build(args.repo, tasks_dir)
+        payload, closed, _ = build(args.repo, tasks_dir, args.branch)
     except SourceUnreadable as exc:
         write_json(args.output, degraded(args.output, str(exc)))
         print(f"board-stats: source unreadable ({exc}) — last good payload kept",
