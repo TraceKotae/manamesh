@@ -160,6 +160,35 @@ ROCm moves — not on a schedule.
 > remains a number to watch per ADR-0083 §5. It is simply a different question from this one,
 > and reading it as the cause cost a session. Forensics: [[gpu-wrong-answers]].
 
+## PyTorch on this card: use a vendor image, not nixpkgs (2026-09-07)
+
+**`python3Packages.torchWithRocm` does not build at the estate's pin, and a nixpkgs bump does
+not fix it.** PyTorch 2.13.0's `aten/src/ATen/native/transformers/hip/aotriton_adapter.h:143`
+has a broken "AOTriton < 0.12" fallback — it reads a bare `cookie` where the enclosing
+function's parameter is `self` — plus three further v3-flash API mismatches (`deterministic`,
+`StridedVarlen`, `seq_strides_q`/`seq_strides_k`). nixpkgs pins aotriton **0.11.1b on both
+`e5ead30` and `nixpkgs-unstable`**, so the broken branch is the live one. That is also why
+`torchWithRocm` is absent from cache.nixos.org: Hydra fails it too. Measured 2026-09-07 — the
+build dies at ninja target ~2968/3312.
+
+**The escape, if a nix build is ever actually wanted:** `USE_FLASH_ATTENTION=0` and
+`USE_MEM_EFF_ATTENTION=0` in the derivation's `env`. `CMakeLists.txt:988`
+(`if(USE_FLASH_ATTENTION OR USE_MEM_EFF_ATTENTION)`) is the one gate that pulls aotriton in, and
+the derivation already uses the same lever for `USE_FBGEMM_GENAI`. Verified to clear the failing
+target. It costs ROCm flash attention (SDPA falls back to the math backend) and ~45 min, and
+`gpuTargets = [ "gfx1201" ]` is required or the build multiplies by the whole arch list.
+Budget it at **44 GB RAM peak at `--cores 16`** — at the box's full 32 cores that contends with
+the pods on 91 GB.
+
+**Prefer a vendor ROCm PyTorch image.** AMD publishes containers validated for gfx1201, docker
+is already the estate's lane-2 runtime (ADR-0080), and the ecosystem tests that path rather than
+this one. Grant the card the usual way — `/dev/dri/by-path/pci-0000:06:00.0-render` plus
+`/dev/kfd`, never a `renderD<n>` number (rule 2).
+
+**To retire this note:** re-try `python3Packages.torchWithRocm` once nixpkgs carries aotriton
+>= 0.12, or once torch's `< 0.12` fallback is fixed upstream. Not on a schedule.
+
+
 ## Rules
 
 1. **The dock stays powered.** At every boot (see above) and while the card sleeps (see 3).
