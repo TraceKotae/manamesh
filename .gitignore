@@ -27,6 +27,13 @@ crash.log
 
 # Claude Code session artifacts
 .claude/
+# Agent session notes dropped at the repo root. A handover is state in transit:
+# it belongs in the task file's Log, and its durable half in that fact's
+# docs/README.md home — never as a loose file the next session reads as canon.
+/HANDOVER.md
+/HANDOVER-*.md
+/NOTES.md
+/SCRATCH.md
 
 # Python (whisper + future workers): local test runs must never enter the pod src hash
 __pycache__/

@@ -285,12 +285,32 @@ hold this card at 80–100 W idle.
   release the card at expiry (2), refuse rather than degrade (3), and report its own receipt
   (5). An engine that can only run as a resident daemon holding a HIP context does not fit
   without a child-process wrapper.
-- **Nothing here decides an engine, and one open question is now sharper for the transcription
+- ~~**Nothing here decides an engine, and one open question is now sharper for the transcription
   arc:** CTranslate2 4.7.2 in the pin builds with CPU backends and **CUDA/cuDNN only** — there
   is no ROCm option — so faster-whisper, the engine running today, cannot use this card at all.
-  That makes "transcription on the GPU" an engine change rather than a device flag. It is
+  That makes "transcription on the GPU" an engine change rather than a device flag.~~ It is
   [[transcription-future]]'s decision, recorded here only because it was found while checking
   what this shape had to support.
+
+  > ⚠ **Struck 2026-09-07 — the premise was wrong, and it was read off the wrong nixpkgs.**
+  > The estate's `flake.lock` pins `nixpkgs-unstable` rev `e5ead30`, which carries
+  > **`ctranslate2` 4.8.2 with `rocmSupport` → `WITH_HIP`**, and `gfx1201` is inside nixpkgs'
+  > `gfx12` ROCm arch scope. CT2 gained HIP upstream in 4.7.0, *after* `nixos-26.05` branched —
+  > so the 4.7.2 read above is true of the stable channel and false of what this estate
+  > actually pins. **faster-whisper runs on this card** [measured] 2026-09-06 and again
+  > 2026-09-07: byte-identical output to the CPU reference on the same audio, at 13-49x
+  > realtime against CPU's 0.6-3.4x. Transcription on the GPU is therefore a device flag after
+  > all, not an engine change — with one condition, which is the next bullet.
+
+- **A GPU consumer that uses CTranslate2 must set `CT2_CUDA_ALLOCATOR=cub_caching`**
+  (added 2026-09-07). CT2's newer stream-ordered allocator is buggy on gfx1201: unset it
+  page-faults partway through decoding and, when it does not, returns *different text for the
+  same audio* while the CPU is bit-identical — a silent wrong answer on a card whose RAS/ECC is
+  disabled. [measured] 6 runs unset → 6 faults; 12 runs with `cub_caching` → 0 faults, every
+  repeat identical. §1's grant is where this rides, so a consumer cannot be handed the card
+  without it ([[gpu-grant-carries-allocator]]); a consumer **also** asserts it for itself at
+  startup and refuses rather than transcribe, because the failure it prevents is silent. Full
+  forensics and the condition for retiring the pin: `hosts/msa2/dgpu.md`.
 
 ## Alternatives considered
 

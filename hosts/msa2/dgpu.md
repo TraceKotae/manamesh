@@ -115,6 +115,51 @@ it could not read says `unread` rather than zero**.
 > sample this once there are faithful numbers under models the estate actually runs, so a future
 > session finding the two pages disagreeing has the reason rather than a puzzle.
 
+## Wrong answers, 2026-09-07 — it was the allocator, and the AER trail was a red herring
+
+For one evening this card looked broken. It crashed partway through transcribing, and the
+runs that did not crash returned **different text for the same audio** while the processor
+returned the same text every time. The cause turned out to be in software, not in the card
+or the cable: CTranslate2 offers two ways of managing GPU memory, and its newer one is
+buggy on this chip. One environment variable avoids it completely.
+
+**Set `CT2_CUDA_ALLOCATOR=cub_caching` for anything that runs CTranslate2 against this
+card.** [measured] 2026-09-07, same audio, same decoding config, one variable: unset → 6
+runs, 6 memory-access faults; `cuda_malloc_async` → 1 run, 1 fault; `cub_caching` → **12
+runs, 0 faults**, every repeat byte-identical and matching the CPU reference. No crossover
+in either direction. The faults read `Memory access fault by GPU node-1 … Page not present`
+with `[gfxhub] page fault … MAPPING_ERROR: 0x1` in the journal — a page-table walk finding
+no mapping for an address a running shader is reading.
+
+**Why the silent half is the dangerous half.** A crash announces itself. The other mode —
+same input, different output, no error — does not, and this card runs with **RAS/ECC
+disabled** (`ras/features` reads `feature mask: 0x0`, and the journal says `GECC is
+disabled`), so nothing in hardware catches a bad read either.
+
+**⚠ This is not carried by the environment you happen to be in.** A declared consumer gets
+the setting with its device grant ([[gpu-grant-carries-allocator]]). **A python venv you
+made over ssh gets nothing** — which is exactly how this bug was produced, twice, on two
+different evenings. Anyone benchmarking or probing this card from a scratch environment
+sets the variable in the script itself rather than trusting the shell. The same caution
+applies to any *other* library's known-bad path on gfx1201: this is a recent chip, and the
+estate has now been bitten once by a default that is fine on NVIDIA.
+
+**To retire this pin**, which is the only reason it is written down: re-run a decode of
+≥30 VAD segments twice with the variable unset and compare the two outputs. Identical, with
+no fault, means the upstream bug is gone and the pin can go. Do this when CTranslate2 or
+ROCm moves — not on a schedule.
+
+> **Correction to the PCIe paragraph above.** It reads the correctable AER counts as "the
+> signature of a marginal Gen4 link … correctable and retried, **so the transcripts were
+> right**". Both halves are now known to be wrong for this fault. The transcripts were *not*
+> right, and the link is *not* implicated: on a fresh boot on 2026-09-07 **every AER counter
+> read 0** and the journal held **zero** correctable errors, while the card still page-faulted
+> three times out of three. A fault that reproduces at zero PCIe errors is not a link fault,
+> and a host reboot does not fix it. The AER escalation across boots is real and still
+> unexplained — 15 at install, 104/111 on 09-05/06, 273 by the end of a 30 h boot — and it
+> remains a number to watch per ADR-0083 §5. It is simply a different question from this one,
+> and reading it as the cause cost a session. Forensics: [[gpu-wrong-answers]].
+
 ## Rules
 
 1. **The dock stays powered.** At every boot (see above) and while the card sleeps (see 3).

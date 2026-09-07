@@ -26,6 +26,37 @@ image ships.
 - A deploy (`compose down`) **aborts an in-flight job** — workers must treat a dropped
   connection as retryable.
 
+### What the decoding knobs actually do — measured, not assumed
+
+Callers send the decoding parameters; this server only holds the model. Ten configurations
+were run over one 332.68 s German session track and scored against the transcript the
+pipeline committed in April. The production set reproduces that transcript byte for byte
+and is deterministic at `beam_size=5`, so every difference below is caused by its own
+config alone.
+
+- **A biasing word list is harmful.** `hotwords` leaked the list into the transcript and
+  cost 48 % of it. Published German results agree — a biasing list is the weakest context
+  type measured, while dialogue history is the strongest — so this is not a local quirk.
+- **Three quality levers are inert as shipped.** `hallucination_silence_threshold` is
+  nested inside `if options.word_timestamps:` and does nothing without it; `initial_prompt`
+  reaches only the first 30 s window, because `condition_on_previous_text=false` resets
+  `prompt_reset_since` after every window; the temperature ladder never fires — every
+  segment decoded at 0.0.
+- **`condition_on_previous_text` + `word_timestamps` + the prompt** together produced a
+  52-times `äh` repetition cascade that lost real content. Either pair without the third is
+  clean. `hallucination_silence_threshold=2.0` was live in that run and did not stop it.
+- **Invention lands in VAD-removed silence, and carries impossible timestamps.** A run
+  without the prompt emitted `Untertitelung des ZDF, 2020` stamped `[330.06 → 360.04]` on a
+  332.68 s file. With `word_timestamps=False`, `restore_speech_timestamps` resolves a
+  segment's start and end through two independent chunk lookups, which yields nonsense only
+  for a segment sitting inside a cut region. The D&D merge interleaves speakers by exactly
+  these stamps, so a stamp past the end of the audio is a segment that came from nowhere.
+
+### Sizing
+
+One Craig speaker track is ~8255 s (2 h 18 m), so a five-speaker session is ~11.5
+track-hours — about 12.4 h of decoding at the ~1× realtime this CPU config gets.
+
 ## Progress ([[whisper-progress-marker]])
 
 faster-whisper decodes segment by segment with audio timestamps, and `info.duration` is
