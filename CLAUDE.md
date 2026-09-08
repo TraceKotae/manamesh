@@ -229,6 +229,9 @@ the thing it is about (`docs/README.md`), and a rule machinery enforces is not w
   UTC.** Prefix `TZ=UTC` on every remote journal read; an empty window is unread until one
   line proves the window itself. Scope a post-landing read to `-b`: a reused unit name
   shows its predecessor's tidy history.
+- **A Pi has no RTC: after a power cut it boots believing it is the moment power was lost,
+  and `uptime`/`who -b` stay wrong by the length of the outage.** The first NTP sync steps
+  the clock seconds in — read `/proc/uptime`, and that window with `-o short-monotonic`.
 - Run `date -u` before writing any timestamp into docs, PRs or logs — never narrate time
   from memory or a plan.
 - **A broken CI config is a pipeline that FAILED with no jobs and no `yaml_errors`.** Lint

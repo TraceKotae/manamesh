@@ -127,7 +127,7 @@ contains the 03:05–03:55 backup window, so avoiding it covers both.
    `deploy` group 3× green; `reboot_*` shows the resolving green; spot-check services
    from a client peer (never a hairpin curl from msa2 itself).
 
-## Expected collateral, and one measurement trap (2026-08-15)
+## Expected collateral, and the measurement traps (2026-08-15)
 
 Both found running a real round (flake.lock → kernel 6.18.43→6.18.44 on all three hosts;
 reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
@@ -158,6 +158,22 @@ reboots 21:53–21:58 UTC, finalize complete 22:03, ~10 min end to end).
   `active (exited)` and the `running` filter matches none of them. Verify pods with
   `docker ps -q | wc -l` (72 containers on 2026-08-15) or by checking for `--state=failed`,
   never by counting `running`. This misreads a fully-up estate as a dead one.
+- ⚠ **A Pi comes back from a power cycle believing it is the moment power was cut, and
+  `uptime` keeps saying so all session** (found 2026-09-08 after a deliberate overnight
+  power-off). The Pi 5s carry no battery-backed RTC, so systemd restores the clock from
+  `/var/lib/systemd/timesync/clock` — the last stamp written before the outage — and the
+  first NTP sync steps it forward by the whole outage a few seconds later. Measured on that
+  boot: buildpi restored `2026-09-07 23:40:19` at `[5.7]` and synced to `06:24:36` at
+  `[38.4]`. Because utmp and `btime` are stamped with the stale clock, at 08:19Z all three
+  Pis reported `up 8:39` — a boot time 6h44m too early — while `/proc/uptime` said 7290 s
+  (real boot 06:23:58Z). msa2, nas and nixci have RTCs and reported truthfully, which is
+  what makes the split so convincing and so wrong: it reads as "the Pis stayed up through
+  the outage". **Do not date a Pi's boot from `uptime`, `who -b`, or the first ~40 s of its
+  journal after a power event** — read `/proc/uptime`, and read that window with
+  `journalctl -o short-monotonic`, the only view the step cannot distort. The same step
+  used to fail `tryboot-health` outright
+  (pi-cold-boot-health-clock); that budget is
+  monotonic now, but the reading trap is unchanged.
 
 **Alternative vehicle — the reaper (drill-proven 2026-07-21):** powering on the reaper Pi
 halts the whole estate in dependency order (msa2 → nas → kopia, then the independents) and
