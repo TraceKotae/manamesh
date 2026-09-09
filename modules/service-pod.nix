@@ -147,7 +147,12 @@ let
           # and glide-probe.py, both run from a checkout — so editing one should not
           # bounce a live pod. Until now every preview.py tweak took the WALL down for
           # a restart. Verified before generalising: app/hub is the only `app/*/tools`
-          # and no compose.yaml mounts or references such a path.
+          # and no compose.yaml mounts or references such a path. 2026-09-09: the
+          # whisper bake-off harness landed as app/whisper/bakeoff/ (519 files of dev
+          # tooling) and bounced the whisper pod at converge — one red `services_whisper`
+          # tick at 17:53:56Z — because nothing but this list knows what a pod reads.
+          # Moved under app/whisper/tools/ the same evening: a folder of dev tooling in a
+          # pod folder goes under `tools/`, nowhere else, until the src is an allow-list.
           && !(type == "directory" && baseNameOf path == "tools")
           # `.nix` is the same rule again (2026-09-04): a pod folder's nix files are
           # EVAL inputs — image.nix, container.nix — consumed when the system is built,

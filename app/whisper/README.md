@@ -143,7 +143,7 @@ the first time.
 First-ever start with an empty cache downloads ~3 GB from Hugging Face (healthcheck
 `start-period` covers it); it was pre-seeded once from the bee1 backup.
 
-## Judging an engine — the bake-off harness (`bakeoff/`)
+## Judging an engine — the bake-off harness (`tools/bakeoff/`)
 
 The transcription engine search of 2026-09 (ADR-0084; the story in
 `transcription-engine-search`) left a
@@ -151,10 +151,12 @@ harness that can put a number on any candidate engine in an afternoon: the golde
 (six read takes with known text, in `campaigns/meeting-minutes` under LFS), a scorer that
 reports five things WER hides, a runner for transformers-native engines, a docker bench that
 grants the card exactly as ADR-0083 says, and the run records of the seventeen engines
-already judged. It lives in [`bakeoff/`](bakeoff/README.md), laid out as the rig it was —
-copy the folder to `/var/lib/whisper-bakeoff/` on msa2 and every path holds. It is a
-measurement receipt, not a service: nothing on the estate runs it, the press does not move
-its base image, and the card rules in `hosts/msa2/dgpu.md` apply to every run.
+already judged. It lives in [`tools/bakeoff/`](tools/bakeoff/README.md), laid out as the rig
+it was — copy the folder to `/var/lib/whisper-bakeoff/` on msa2 and every path holds. It is
+a measurement receipt, not a service: nothing on the estate runs it, the press does not move
+its base image, and the card rules in `hosts/msa2/dgpu.md` apply to every run. Under `tools/`
+because the pod module keeps that directory out of the pod's source (`modules/service-pod.nix`):
+landed as `bakeoff/` it bounced this pod once at converge (2026-09-09, one red tick).
 
 ## Backup (ADR-0011 / onboarding §10) — EXEMPT, deliberately
 
