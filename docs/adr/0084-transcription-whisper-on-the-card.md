@@ -128,10 +128,12 @@ The measure is the golden record: names-excluded word error rate per track, the 
 hits beside it, and the no-gold diagnostics on real audio (words in VAD-empty stretches,
 omissions, impossible stamps, loops). Its home: the audio and the read scripts are in
 `campaigns/meeting-minutes` (LFS on `/tank/gitlab`, snapshotted nightly) and the scripts
-verbatim in [[transcription-engine-search]]; the scorer, the gold manifests and the run
-records sit on msa2 scratch under `/var/lib/whisper-bakeoff/` until the bake-off's durable
-and teardown tasks decide what of it lives in this repo ([[whisper-bakeoff-durable]],
-[[whisper-bakeoff-teardown]]).
+verbatim in [[transcription-engine-search]]; the scorer, the runners, the docker bench, the
+gold texts and manifest and every golden-record run record live in this repo at
+[`app/whisper/bakeoff/`](../../app/whisper/bakeoff/README.md) — *amended 2026-09-09*: the
+bake-off's durable and teardown tasks moved them there and cleared msa2 scratch of the rest
+([[whisper-bakeoff-durable]], [[whisper-bakeoff-teardown]]); the pre-decoded arrays are
+rebuilt from the campaigns audio, the manifest's checksums the proof.
 
 ### 7 · What the CPU path remains for
 

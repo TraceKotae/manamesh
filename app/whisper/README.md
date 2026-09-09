@@ -143,6 +143,19 @@ the first time.
 First-ever start with an empty cache downloads ~3 GB from Hugging Face (healthcheck
 `start-period` covers it); it was pre-seeded once from the bee1 backup.
 
+## Judging an engine — the bake-off harness (`bakeoff/`)
+
+The transcription engine search of 2026-09 (ADR-0084; the story in
+`transcription-engine-search`) left a
+harness that can put a number on any candidate engine in an afternoon: the golden record
+(six read takes with known text, in `campaigns/meeting-minutes` under LFS), a scorer that
+reports five things WER hides, a runner for transformers-native engines, a docker bench that
+grants the card exactly as ADR-0083 says, and the run records of the seventeen engines
+already judged. It lives in [`bakeoff/`](bakeoff/README.md), laid out as the rig it was —
+copy the folder to `/var/lib/whisper-bakeoff/` on msa2 and every path holds. It is a
+measurement receipt, not a service: nothing on the estate runs it, the press does not move
+its base image, and the card rules in `hosts/msa2/dgpu.md` apply to every run.
+
 ## Backup (ADR-0011 / onboarding §10) — EXEMPT, deliberately
 
 **No Kopia source.** The service is stateless: the image is a nix derivation rebuilt from
