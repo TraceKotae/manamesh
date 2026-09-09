@@ -118,6 +118,10 @@ published in two places, same block:
   the job also carries `device`, `compute_type` and `fallback`, `last` the receipt, and
   the block a top-level `engine` — additive; the readers copy what they know. A card
   child that dies mid-job restarts the counters at zero on the CPU child, honestly.
+  ⚠ `engine.child.idle_s` (and `since`) are as of the file's LAST WRITE — a job event or
+  the hold's expiry — not a live clock: the hub shows `idle_s: 0` for the whole half hour
+  after a job, then `child: null` once the hold has fired. The live witness of the hold is
+  the card itself (`gpu.state` on the hub, `runtime_status` on the box).
 - The job file `/var/lib/whisper/state/job.json` on msa2 (`WHISPER_STATE_FILE`, schema
   `whisper-job/v1`: `{schema, updated, job, last}`), rewritten atomically per segment
   and throttled to one write per 2 s. This is what `hosts/msa2/recording-stats` reads —

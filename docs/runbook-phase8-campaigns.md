@@ -148,6 +148,19 @@ trigger; branches pushed before the template went live need a manual kick:
   being on main (since 2026-09-06 — before that it read the MR's state and left
   the fresh transcript on the branch). Stage-done markers are windowed by the
   ingest commit (app/dnd-worker/app/gitrepo.py docstring).
+  **From the admin workstation** (2026-09-09, the card-lane proofs — four re-ingests in
+  one afternoon): the local clone under `/mnt/games/repos/gitlab/<repo>` pushes with the
+  keyring credential, and the same credential drives the API — it is an **OAuth token**,
+  so send it as `Authorization: Bearer <token>` (`PRIVATE-TOKEN:` answers nulls, not an
+  error); read it with `git credential fill` inline, never into a file. Daniel's user is
+  Owner on the group, so the deletion MR merges by API at once
+  (`PUT /projects/<id>/merge_requests/<iid>/merge` with `sha=`). Then delete the remote
+  session branch, then unmark the id in the exporter's `exported.txt` on msa2 with
+  `sed -i` as root (ownership 33:33 survives) — the exporter re-cooks within its next
+  120 s sweep, ingest pokes at once, and `transcripts/<s>/` is back on main in ~4 min for
+  a two-minute take. A re-run overwrites that day's note for the channel (the meeting
+  handler writes one note per day and channel); check what it holds before re-running
+  anything but a test take.
 - **In-job pushes embed the bot token in the URL** — gitlab-runner 19 writes
   a `url.<job-token>.insteadOf=https://<host>` rewrite into every checkout,
   so credential helpers are never consulted and clean-URL pushes authenticate
