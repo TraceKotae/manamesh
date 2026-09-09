@@ -462,6 +462,20 @@
             touch $out
           '';
 
+        # gpu-hold-check unit tests (the `hosts_msa2-gpu` alarm's verdict, ADR-0083 §5): the
+        # one branch that needs memory — "awake with nobody holding it for five minutes" is
+        # measured from the last holder leaving, never from the wake — and every collector
+        # failure, fired against fixtures because there is no safe way to manufacture a
+        # failed wake or a stuck hold on the card ([[gpu-hold-alarm-release-red]]).
+        gpu-hold-check-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "gpu-hold-check-tests"
+            { env.PYTHONDONTWRITEBYTECODE = "1"; } ''
+            cd ${./hosts/msa2/gpu-hold-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
         # board-stats unit tests (the hub's board page). Its agreement with the real tool
         # is the check below; these pin the shapes docs/tasks/ does not currently hold —
         # an unreadable checkout, a walk that is not a prefix, a malformed session

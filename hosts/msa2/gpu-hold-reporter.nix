@@ -21,6 +21,16 @@
 #                                      that is not a consumer — a stuck runtime-PM reference,
 #                                      or a monitor reading amdgpu sysfs on a timer, which is
 #                                      the precise regression this whole arc must not ship.
+#                                      ⭐ "For more than five minutes" is measured from the
+#                                      last HOLDER leaving, not from the wake, and that needs
+#                                      memory across ticks (StateDirectory below): the first
+#                                      version compared awake time and read a 45-minute
+#                                      residence's normal release — a tick landing in the
+#                                      seconds between the child closing the card and BACO —
+#                                      as a 45-minute stuck hold (2026-09-09 17:11Z,
+#                                      [[gpu-hold-alarm-release-red]]). Two unheld ticks in a
+#                                      row are the verdict; with Gatus's threshold of 2 a
+#                                      stuck card pages ~15 min after its last handle closed.
 #   * the collector cannot be read   — a probe that could not look reports UNREAD, never fine.
 #
 #   ⚠ NOT COVERED, and this is the honest boundary: a consumer that holds its HIP context
@@ -36,64 +46,20 @@
 #
 # Reuses GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2 — NOT
 # redeclared here; sopsFile is single-value).
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent).
 
-  # The check, as a script so every branch can be fired against a fixture rather than
-  # against the card — there is no safe way to manufacture a failed wake on demand.
-  checkPy = pkgs.writeText "gpu-hold-check.py" ''
-    import json, os, sys, time
-
-    SNAP = sys.argv[1] if len(sys.argv) > 1 else "/var/lib/hoststats/latest.json"
-    # hoststats refreshes every ~5 s but rests when nobody is looking (its demand gate),
-    # with a 120 s stale floor that runs it anyway. 15 min is well past that floor, so a
-    # file older than this means the collector is not running at all.
-    STALE_S = 900
-    # BACO enters ~5 s after the last handle closes. Five minutes of `active` with no DRM
-    # client is not a job finishing — it is something holding the card that is not a
-    # consumer. Gatus needs two of these in a row before it pages (config.yaml), so the
-    # condition has to survive ~10 minutes to reach anyone.
-    NOBODY_S = 300
-
-    def fail(msg):
-        print(msg)
-        raise SystemExit(0)
-
-    try:
-        with open(SNAP) as fh:
-            snap = json.load(fh)
-    except (OSError, ValueError) as exc:
-        fail("hoststats-unread-%s" % type(exc).__name__)
-
-    if not isinstance(snap, dict):
-        fail("hoststats-not-an-object")
-
-    age = None
-    try:
-        stamp = str(snap.get("collected_at") or "").replace("Z", "+00:00")
-        age = int(time.time() - __import__("datetime").datetime.fromisoformat(stamp).timestamp())
-    except (TypeError, ValueError):
-        fail("hoststats-unstamped")
-    if age > STALE_S:
-        fail("hoststats-stale-%ds" % age)
-
-    gpu = snap.get("gpu")
-    if not isinstance(gpu, dict):
-        # v6 declares this key. Its absence is a collector that lost it, not a quiet card.
-        fail("no-gpu-block")
-
-    state = gpu.get("state")
-    if state == "error":
-        fail("wake-error-see-dgpu-md-rules-3-4")
-    if state == "unread":
-        fail("gpu-unread")
-    if state == "loaded":
-        awake = gpu.get("awake_s") or 0
-        if not gpu.get("holders") and awake > NOBODY_S:
-            fail("awake-%dm-nobody-holding" % (awake // 60))
-    print("")
-  '';
+  # The check lives in ./gpu-hold-check (stdlib python + its unittest suite, gated by
+  # flake.nix's checks.gpu-hold-check-tests — the agenda-stats mold), so every branch is
+  # fired against a fixture rather than against the card: there is no safe way to
+  # manufacture a failed wake or a stuck hold on demand.
+  gpu-hold-check = pkgs.runCommand "gpu-hold-check"
+    { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+      install -Dm755 ${./gpu-hold-check}/gpu_hold_check.py $out/bin/gpu-hold-check
+      wrapProgram $out/bin/gpu-hold-check \
+        --prefix PATH : ${lib.makeBinPath [ pkgs.python3 ]}
+    '';
 in
 {
   systemd.services.gpu-hold-reporter = {
@@ -101,7 +67,13 @@ in
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     path = [ pkgs.curl pkgs.coreutils ];
-    serviceConfig.Type = "oneshot";
+    serviceConfig = {
+      Type = "oneshot";
+      # /var/lib/gpu-hold-reporter — the checker's memory: `unheld-since`, the first tick
+      # that saw the card loaded with nobody holding it. Root-owned like the unit; the
+      # checker refuses (a verdict, not a pass) when it cannot write here.
+      StateDirectory = "gpu-hold-reporter";
+    };
     script = ''
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
@@ -110,7 +82,7 @@ in
       # green push from a broken watcher, which is the worst state this file can be in
       # (health-publisher.nix's rule: only the push is mandatory, everything it gathers is
       # best-effort AND guarded). Seeded once with a deliberate crash: it pushed red.
-      if err="$(${pkgs.python3}/bin/python3 ${checkPy} 2>/dev/null)"; then
+      if err="$(${gpu-hold-check}/bin/gpu-hold-check /var/lib/hoststats/latest.json "$STATE_DIRECTORY" 2>/dev/null)"; then
         if [ -z "$err" ]; then ok=true; else ok=false; fi
       else
         ok=false; err="checker-crashed"

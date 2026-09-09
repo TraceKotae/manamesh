@@ -293,7 +293,8 @@ done
 **You should not usually need any of this.** Since 2026-09-06 the wall carries a **GPU VRAM**
 area (asleep = absent, loaded = a bar naming who holds it, unread = a line saying so) and the
 Gatus row **`hosts_msa2-gpu`** reds on a failed wake or on the card being awake with no DRM
-client at all. Both read one collector — `hoststats`, which gates every driver access on
+client at all for five minutes — counted from the last holder leaving, not from the wake, so a
+residence's normal release never reds it (`hosts/msa2/gpu-hold-reporter.nix`). Both read one collector — `hoststats`, which gates every driver access on
 `runtime_status` (ADR-0083 §5). The commands here are for when you are asking something the
 wall does not answer.
 
