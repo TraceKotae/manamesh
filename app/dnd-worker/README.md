@@ -69,7 +69,12 @@ routing), `CAMPAIGNS_BOT_TOKEN` (group CI var, masked), `WHISPER_URL`
 - `app/transcribe.py` — the D&D layer: whisper parameter contract,
   corrections, 5-pass repetition collapse, chronological per-speaker merge.
   Pure functions ported **verbatim** from the old worker; `test_transcribe.py`
-  is the old suite, acting as the compatibility oracle.
+  is the old suite, acting as the compatibility oracle. The parameter contract
+  departs from the old worker in one field: `language` is **not sent** since
+  2026-09-09 ([[whisper-language-auto]]) — the token is whisper's OUTPUT language
+  and made English speech come back translated; whisper now detects the language
+  once per file from the first 30 s of speech. The prompt, VAD and the
+  `verbose_json` stamps the merge interleaves by are unchanged.
 - `app/gitrepo.py` / `app/glapi.py` — checkpoint-git plumbing and the MR
   create/merge door. Writes embed the bot token in the URL: the runner's
   `url.<job-token>.insteadOf` rewrite (gitlab-runner 19) silently replaces

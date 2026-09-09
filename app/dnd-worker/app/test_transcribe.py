@@ -211,3 +211,26 @@ class TestParseSpeakerFromFilename(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWhisperParams(unittest.TestCase):
+    """The D&D parameter contract as the pipeline sends it ([[whisper-language-auto]]).
+
+    Not part of the old worker's oracle above: the old set forced `language=de`, and
+    that token is whisper's OUTPUT language — on English speech it made the model
+    translate instead of transcribe (6.7x the errors on the English DM track). The
+    field stays out; the prompt, VAD and the verbose_json stamps the merge needs stay in.
+    """
+
+    def test_language_is_not_sent(self):
+        from app.transcribe import DND_WHISPER_PARAMS, build_whisper_params
+        self.assertNotIn("language", DND_WHISPER_PARAMS)
+        self.assertNotIn("language", build_whisper_params())
+
+    def test_prompt_stamps_and_vad_still_sent(self):
+        from app.transcribe import build_whisper_params
+        data = build_whisper_params()
+        self.assertIn("Counterspell", data["prompt"])
+        self.assertEqual(data["response_format"], "verbose_json")
+        self.assertEqual(data["vad_filter"], "true")
+        self.assertEqual(data["condition_on_previous_text"], "false")

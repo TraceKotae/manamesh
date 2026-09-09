@@ -22,14 +22,24 @@ logger = logging.getLogger(__name__)
 # Path to corrections file
 CORRECTIONS_FILE = Path(__file__).parent / "corrections.json"
 
-# The old worker's EXACT whisper parameter set (server-side oracle-tested):
-# German D&D context prompt + the anti-hallucination thresholds. Sent verbatim;
-# the opt-in levers (hotwords, vad_parameters) are added by build_whisper_params
-# and stay UNSENT by default — parameter-faithful to the old worker.
+# The old worker's whisper parameter set (server-side oracle-tested): the German D&D
+# context prompt + the anti-hallucination thresholds. Sent verbatim; the opt-in levers
+# (hotwords, vad_parameters) are added by build_whisper_params and stay UNSENT by
+# default — parameter-faithful to the old worker with ONE deliberate departure:
+#
+# `language` is NOT sent (dropped 2026-09-09, [[whisper-language-auto]]). The old set
+# carried `"language": "de"`, and that token is whisper's OUTPUT language: on English
+# speech it made the model TRANSLATE rather than transcribe ("dropped to nine hit
+# points. I rolled a Fireball, eight d6" came back as "droppte 9 hits ich habe eine
+# feuerballe 86"; "unrelated" as "unerlässlich"). Measured on the golden record: word
+# for word identical on every German-dominant track, CPU and card alike, and 6.7x fewer
+# errors on the English DM track (0.614 -> 0.092). With the field absent, faster-whisper
+# detects the language once per file from the first 30 s of VAD-filtered speech, so
+# leading silence is not a hazard; whichever language the speaker opens in decides the
+# file. `multilingual=True` (per-segment) was measured worse (0.450) and is not the fix.
 DND_WHISPER_PARAMS = {
     "response_format": "verbose_json",
     "vad_filter": "true",
-    "language": "de",
     "prompt": "Dungeons and Dragons Spielsitzung. Rollenspiel-Abenteuer mit Kampf, Magie und Erkundung. Fireball, Counterspell, Healing Word, advantage, disadvantage, spell slot, nat 20, attack of opportunity, saving throw, Backstory, Session, Party, Hexblade, Warlock, Sorcerer.",
     "temperature": "0.0,0.2,0.4,0.6,0.8,1.0",
     "beam_size": "5",
