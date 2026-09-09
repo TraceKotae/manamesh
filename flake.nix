@@ -48,9 +48,27 @@
       # the gate instead of silently downgrading.
       # `config` is inherited from the host's nixpkgs.config, so msa2's allowUnfreePredicate
       # (claude-code is unfree) applies to this import too.
-      fromUnstable = _final: prev: {
-        inherit (import nixpkgs-unstable { inherit (prev) system config; }) netbird claude-code ntfy-sh;
-      };
+      # And, since 2026-09-09, `ctranslate2` — the whisper pod's decoder, WITH HIP for the
+      # R9700 ([[whisper-card-lane]], ADR-0084): 26.05's 4.7.2 has no `rocmSupport` at all,
+      # unstable's 4.8.2 does, and stable's python binding follows this one attribute because
+      # it inherits pname/version/src from `ctranslate2-cpp = pkgs.ctranslate2`. gfx1201 only:
+      # rocmSupport otherwise multiplies the compile by the whole gfx list. This is exactly
+      # the override the engine search's rig built on msa2 (`fw-rocm.nix`), i.e. the
+      # derivation every card-side measurement in the record ran on. CUDA off explicitly:
+      # the package marks CUDA+ROCm together as broken. ⚠ No public cache carries this
+      # variant — the forge gate compiles it (ci/forge-gate.yml, flake-check's timeout).
+      fromUnstable = _final: prev:
+        let
+          unstable = import nixpkgs-unstable { inherit (prev) system config; };
+        in
+        {
+          inherit (unstable) netbird claude-code ntfy-sh;
+          ctranslate2 = unstable.ctranslate2.override {
+            rocmSupport = true;
+            withCUDA = false;
+            rocmGpuTargets = [ "gfx1201" ];
+          };
+        };
       mkHost = name: nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         # sops-nix reaches host modules as an ARGUMENT, not only as an import, because a

@@ -772,6 +772,35 @@ class TestObsidianaiJobs(unittest.TestCase):
                        "job": job, "last": None}, fh)
         return path
 
+    def test_whisper_engine_block_is_relayed_and_a_card_refusal_is_a_note(self):
+        """[[whisper-card-lane]]: the engine block rides along; a LATCHED card refusal
+        (whisper on the CPU until its next start) is a degraded note — the loud half of
+        ADR-0083 §3 — and an idle engine on the card is silent."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "job.json")
+            engine = {"mode": "card", "hold_min": 30, "card_refused": None,
+                      "child": {"device": "cuda", "alive": True, "idle_s": 12, "jobs": 3}}
+            with open(path, "w") as fh:
+                json.dump({"schema": "whisper-job/v1", "updated": int(time.time()),
+                           "job": None, "last": None, "engine": engine}, fh)
+            deg = []
+            with mock.patch.object(hs, "WHISPER_STATE", path):
+                w = hs.whisper_job(deg)
+            self.assertEqual(w["engine"]["child"]["device"], "cuda")
+            self.assertEqual(deg, [])
+            engine["card_refused"] = {"reason": "load: KFD says the card is renderD129 this boot", "at": 1788900000}
+            engine["child"] = {"device": "cpu", "alive": True, "idle_s": 0, "jobs": 1}
+            with open(path, "w") as fh:
+                json.dump({"schema": "whisper-job/v1", "updated": int(time.time()),
+                           "job": None, "last": None, "engine": engine}, fh)
+            deg = []
+            with mock.patch.object(hs, "WHISPER_STATE", path):
+                w = hs.whisper_job(deg)
+            self.assertEqual(len(deg), 1)
+            self.assertIn("card refused", deg[0])
+            self.assertIn("renderD129", deg[0])
+            self.assertEqual(w["engine"]["card_refused"]["at"], 1788900000)
+
     def test_whisper_job_fills_the_one_running_voice_transcribe(self):
         """[[whisper-progress-any-caller]]: audio.wav + exactly one transcribe on ->
         k/n in seconds on that act, and the job marked claimed."""
@@ -891,7 +920,7 @@ class TestObsidianaiJobs(unittest.TestCase):
             self.assertEqual(deg, [])
             wpath = self._whisper_file(tmp, None)
             with mock.patch.object(hs, "WHISPER_STATE", wpath):
-                self.assertEqual(hs.whisper_job(deg), {"job": None, "last": None})
+                self.assertEqual(hs.whisper_job(deg), {"job": None, "last": None, "engine": None})
             wpath = self._whisper_file(tmp, {"file": "audio.wav", "processed_s": 1.0,
                                              "duration_s": 2.0},
                                        updated=int(time.time()) - hs.WHISPER_STALE_S - 1)

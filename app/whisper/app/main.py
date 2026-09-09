@@ -13,6 +13,13 @@ job. The original consumed the generator on the event loop, which froze /health
 and made the docker healthcheck flap; it also *accidentally* serialized
 concurrent requests — the lock keeps that OOM protection, deliberately.
 Requires --workers 1 (see image.nix Cmd): the queue lives in-process.
+
+Since 2026-09-09 ([[whisper-card-lane]], ADR-0084) the MODEL no longer lives in this
+process: app/whisper/app/engine.py spawns a child per residence — the card first, the
+CPU as the loud fallback — which exits 30 minutes after its last job so the R9700 can
+sleep (ADR-0083 §2). This process keeps the door, the queue, /health and the job file the
+wall reads; the child streams every decoded segment back, so the progress the wall draws
+is the same on either device.
 """
 
 import asyncio
@@ -28,6 +35,8 @@ from typing import Optional
 from fastapi import FastAPI, Form, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
+from app import engine as eng
+
 logger = logging.getLogger("whisper-api")
 logging.basicConfig(
     level=logging.INFO,
@@ -38,11 +47,14 @@ logging.basicConfig(
 # Configuration from environment
 # ---------------------------------------------------------------------------
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large-v3")
-WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "auto")
-WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "auto")
-# 0 = let ctranslate2 decide. Set this to the container's CPU allocation
-# (e.g. cpuset 0-7 -> 8) so the thread pool matches what docker actually grants.
-WHISPER_CPU_THREADS = int(os.getenv("WHISPER_CPU_THREADS", "0"))
+# The engine's device, compute types, hold and grant facts are read by
+# app/whisper/app/engine.py `config_from_env` at startup — WHISPER_DEVICE (cuda|cpu|auto),
+# WHISPER_CARD_COMPUTE_TYPE / WHISPER_CPU_COMPUTE_TYPE, WHISPER_CPU_THREADS, and the
+# grant's GPU_BDF / GPU_ROOT_PORT / GPU_HOLD_MIN / CT2_CUDA_ALLOCATOR (modules/service-pod.nix
+# `gpu`). In card mode the startup REFUSES a wrong allocator rather than transcribe
+# (Daniel, 2026-09-07 — the failure it prevents is silent).
+# How often the hold is checked; the hold itself is GPU_HOLD_MIN, the one declared value.
+HOLD_CHECK_S = float(os.getenv("WHISPER_HOLD_CHECK_S", "30"))
 
 # Default temperature fallback list — Whisper's built-in anti-hallucination
 # mechanism retries with progressively higher temperatures when a segment has
@@ -59,9 +71,9 @@ WHISPER_STATE_FILE = os.getenv("WHISPER_STATE_FILE", "")
 STATE_WRITE_MIN_S = 2.0
 
 # ---------------------------------------------------------------------------
-# Global model — loaded once at startup via lifespan
+# The engine — built at startup; the MODEL loads in its child on the first job
 # ---------------------------------------------------------------------------
-_model = None
+_engine: Optional[eng.Engine] = None
 _model_name = ""
 
 # One job at a time, FIFO. The lock serializes (asyncio.Lock wakes waiters in
@@ -84,9 +96,13 @@ _state_written_at = 0.0
 
 
 def _job_state() -> dict:
+    # Additive since 2026-09-09: `engine` (mode, hold, the child, a latched refusal) and,
+    # on `job`/`last`, device/compute_type/fallback + the receipt (ADR-0083 §5). The
+    # readers copy dicts and ignore what they do not know (hoststats, recording-stats).
     return {"schema": "whisper-job/v1", "updated": int(time.time()),
             "job": dict(_job) if _job else None,
-            "last": dict(_last) if _last else None}
+            "last": dict(_last) if _last else None,
+            "engine": _engine.state() if _engine is not None else None}
 
 
 def _publish_state(force: bool = False) -> None:
@@ -110,45 +126,65 @@ def _publish_state(force: bool = False) -> None:
         fd, tmp = tempfile.mkstemp(prefix=".job-", dir=d)
         with os.fdopen(fd, "w") as fh:
             json.dump(_job_state(), fh)
+        os.chmod(tmp, 0o644)  # mkstemp gives 0600; the host-side readers are not this user
         os.replace(tmp, WHISPER_STATE_FILE)
     except OSError as exc:
         logger.warning("job state not written (%s)", exc)
 
 
-def _finish_job(ok: bool, elapsed: float) -> None:
-    """Retire the running job into `_last` and publish the idle state."""
+def _finish_job(ok: bool, elapsed: float, receipt: Optional[dict] = None) -> None:
+    """Retire the running job into `_last` (+ the engine's receipt) and publish idle."""
     global _job, _last
     job, _job = _job, None
     if job is not None:
         _last = {**job, "finished": int(time.time()),
-                 "elapsed_s": round(elapsed, 1), "ok": ok}
+                 "elapsed_s": round(elapsed, 1), "ok": ok, **(receipt or {})}
+        dur = _last.get("duration_s")
+        _last["rtf"] = round(dur / elapsed, 1) if (dur and elapsed > 0) else None
     _publish_state(force=True)
+
+
+async def _hold_loop() -> None:
+    """The hold (ADR-0083 §2): every HOLD_CHECK_S, on the engine's own thread — the
+    executor serialises this behind a running job, so an expiry can never race one."""
+    loop = asyncio.get_running_loop()
+    while True:
+        await asyncio.sleep(HOLD_CHECK_S)
+        try:
+            expired = await loop.run_in_executor(_transcribe_executor, _engine.expire_if_idle)
+        except Exception as exc:  # noqa: BLE001 — the loop must outlive one bad tick
+            logger.warning("hold check failed (%s)", exc)
+            continue
+        if expired:
+            _publish_state(force=True)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _model, _model_name
+    global _engine, _model_name
+    try:
+        cfg = eng.config_from_env(os.environ)
+    except eng.StartupRefused as exc:
+        logger.critical("REFUSING TO START: %s", exc)
+        raise
+    _engine = eng.Engine(cfg)
+    _model_name = cfg.model
     logger.info(
-        "Loading model=%s device=%s compute_type=%s cpu_threads=%d",
-        WHISPER_MODEL, WHISPER_DEVICE, WHISPER_COMPUTE_TYPE, WHISPER_CPU_THREADS,
+        "engine: model=%s mode=%s card=%s/%s cpu=%s/%d threads hold=%dmin allocator=%s",
+        cfg.model, cfg.mode, cfg.gpu_bdf or "-", cfg.card_compute, cfg.cpu_compute,
+        cfg.cpu_threads, cfg.hold_s // 60, cfg.allocator,
     )
-    t0 = time.monotonic()
-
-    from faster_whisper import WhisperModel
-    _model = WhisperModel(
-        WHISPER_MODEL,
-        device=WHISPER_DEVICE,
-        compute_type=WHISPER_COMPUTE_TYPE,
-        cpu_threads=WHISPER_CPU_THREADS,
-    )
-    _model_name = WHISPER_MODEL
-
-    elapsed = time.monotonic() - t0
-    logger.info("Model loaded in %.1fs", elapsed)
     # Idle, published: clears a job file left behind by a process killed mid-job.
     _publish_state(force=True)
+    hold_task = asyncio.create_task(_hold_loop())
     yield
-    _model = None
+    hold_task.cancel()
+    loop = asyncio.get_running_loop()
+    try:
+        await loop.run_in_executor(_transcribe_executor, lambda: _engine.quit("shutdown"))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("engine quit at shutdown failed (%s)", exc)
+    _engine = None
     _transcribe_executor.shutdown(wait=False, cancel_futures=True)
 
 
@@ -269,45 +305,49 @@ def format_response(
 # The blocking part — runs on the dedicated single-thread executor
 # ---------------------------------------------------------------------------
 
+class _Info:
+    """What format_verbose_json_response reads off faster-whisper's TranscriptionInfo."""
+
+    def __init__(self, duration, language):
+        self.duration = duration if duration is not None else 0.0
+        self.language = language
+
+
 def _do_transcribe(tmp_path: str, transcribe_kwargs: dict, use_word_ts: bool):
-    """Run the model and consume the segment generator. Pure sync; never call
-    on the event loop. Returns (segments, info)."""
-    segments_gen, info = _model.transcribe(tmp_path, **transcribe_kwargs)
+    """Run the job on the engine and consume its events. Pure sync; never call on the
+    event loop. Returns (segments, info, receipt).
 
-    # `info` arrives BEFORE the first segment is decoded: the denominator is known
-    # from the start, and the progress file can say "0 of 3612 s" honestly.
-    if _job is not None:
-        dur = getattr(info, "duration", None)
-        _job["duration_s"] = round(float(dur), 2) if dur is not None else None
-        _job["language"] = getattr(info, "language", None)
-        _publish_state(force=True)
-
-    segments = []
-    for seg in segments_gen:
-        seg_dict = {
-            "id": seg.id,
-            "start": seg.start,
-            "end": seg.end,
-            "text": seg.text,
-            "temperature": seg.temperature,
-            "avg_logprob": seg.avg_logprob,
-            "compression_ratio": seg.compression_ratio,
-            "no_speech_prob": seg.no_speech_prob,
-        }
-        if use_word_ts and seg.words:
-            seg_dict["words"] = [
-                {"start": w.start, "end": w.end, "word": w.word, "probability": w.probability}
-                for w in seg.words
-            ]
-        segments.append(seg_dict)
-        # Seconds of AUDIO reached — the only honest numerator; `segments` is a
-        # count with no total and is never a fraction.
-        if _job is not None:
-            _job["processed_s"] = round(float(seg.end), 2)
-            _job["segments"] = len(segments)
-            _publish_state()
-
-    return segments, info
+    The events are the child's, on whichever device the route chose: ("start") names the
+    device — and fires AGAIN, on the CPU, when the card child fails mid-job, so the job's
+    counters restart from zero; ("info") arrives BEFORE the first segment, so the
+    denominator is known from the start; ("segment") per decoded segment — seconds of
+    AUDIO reached is the only honest numerator, `segments` a count with no total."""
+    segments: list[dict] = []
+    receipt: dict = {}
+    for kind, payload in _engine.transcribe(tmp_path, transcribe_kwargs, use_word_ts):
+        if kind == "start":
+            segments = []
+            if _job is not None:
+                _job.update({"device": payload["device"], "compute_type": payload["compute_type"],
+                             "fallback": payload.get("fallback"), "duration_s": None,
+                             "processed_s": 0.0, "segments": 0, "language": None})
+                _publish_state(force=True)
+        elif kind == "info":
+            if _job is not None:
+                dur = payload.get("duration")
+                _job["duration_s"] = round(float(dur), 2) if dur is not None else None
+                _job["language"] = payload.get("language")
+                _publish_state(force=True)
+            info = _Info(payload.get("duration"), payload.get("language"))
+        elif kind == "segment":
+            segments.append(payload)
+            if _job is not None:
+                _job["processed_s"] = round(float(payload["end"]), 2)
+                _job["segments"] = len(segments)
+                _publish_state()
+        elif kind == "done":
+            receipt = payload
+    return segments, info, receipt
 
 
 # ---------------------------------------------------------------------------
@@ -316,10 +356,13 @@ def _do_transcribe(tmp_path: str, transcribe_kwargs: dict, use_word_ts: bool):
 
 @app.get("/health")
 async def health():
-    if _model is None:
+    if _engine is None:
         return JSONResponse({"status": "loading"}, status_code=503)
     busy = _transcribe_lock.locked()
     return {
+        # `ok` = the door is open. The MODEL is in the engine's child, loaded on the first
+        # job and gone after the hold — an idle pod with no child is healthy by design
+        # (the card is asleep). `engine` says which.
         "status": "ok",
         "busy": busy,
         # Requests waiting behind the running one (the runner itself is `busy`).
@@ -329,6 +372,7 @@ async def health():
         # identity (whisper never knows a session — the consumer attributes it).
         "job": dict(_job) if _job else None,
         "last": dict(_last) if _last else None,
+        "engine": _engine.state(),
     }
 
 
@@ -370,8 +414,8 @@ async def transcribe(
 ):
     global _inflight, _job
 
-    if _model is None:
-        return JSONResponse({"error": "Model not loaded"}, status_code=503)
+    if _engine is None:
+        return JSONResponse({"error": "engine not started"}, status_code=503)
 
     if model != _model_name:
         logger.info(
@@ -442,18 +486,24 @@ async def transcribe(
             t0 = time.monotonic()
             _job = {"file": file.filename, "size_b": size, "started": int(time.time()),
                     "queued_s": round(waited, 1), "duration_s": None,
-                    "processed_s": 0.0, "segments": 0, "language": None}
+                    "processed_s": 0.0, "segments": 0, "language": None,
+                    "device": None, "compute_type": None, "fallback": None}
             _publish_state(force=True)
 
             loop = asyncio.get_running_loop()
             ok = False
+            receipt = None
             try:
-                segments, info = await loop.run_in_executor(
+                segments, info, receipt = await loop.run_in_executor(
                     _transcribe_executor, _do_transcribe, tmp_path, transcribe_kwargs, use_word_ts
                 )
                 ok = True
+            except eng.JobFailed as exc:
+                # This audio, on a working engine: the caller's error, no device blamed.
+                logger.error("job failed on the engine: %s", exc)
+                return JSONResponse({"error": f"transcription failed: {exc}"}, status_code=500)
             finally:
-                _finish_job(ok, time.monotonic() - t0)
+                _finish_job(ok, time.monotonic() - t0, receipt)
 
             elapsed = time.monotonic() - t0
             logger.info(

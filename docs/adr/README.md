@@ -86,6 +86,7 @@ The load-bearing decisions behind manamesh, and why. Start with [ADR-0001](0001-
 | [0080](0080-two-lane-service-shapes.md) | Two service lanes: nspawn NixOS containers where a nix path exists; store-built images for the rest | Accepted, spike-gated on [[nspawn-first-container]] (amends 0073, 0075; anchors 0003, 0013, 0060, 0068) |
 | [0081](0081-estate-job-contract.md) | The estate's job contract — one shape every long-running thing emits | Accepted (anchors 0062, 0067) |
 | [0082](0082-msa2-discrete-gpu-oculink.md) | msa2 gains a discrete GPU: Radeon AI PRO R9700 over OCuLink, the kernel-only host posture | Accepted (amends 0039; anchors 0080; amended by 0083) |
-| [0083](0083-gpu-consumer-shape.md) | How a service uses the GPU — one grant, one hold, one watch that cannot wake the card | Accepted (amends 0082; anchors 0014, 0033, 0067, 0080) |
+| [0083](0083-gpu-consumer-shape.md) | How a service uses the GPU — one grant, one hold, one watch that cannot wake the card | Accepted (amends 0082; anchors 0014, 0033, 0067, 0080; amended by 0084 — the first consumer, the hold declared, the lane-2 grant literal) |
+| [0084](0084-transcription-whisper-on-the-card.md) | Transcription: whisper large-v3 on the card, the CPU as its loud fallback | Accepted (amends 0027, 0083; anchors 0019, 0062, 0068, 0075, 0080, 0082) |
 
 All ADRs are Accepted except ADR-0015/0024 (superseded by ADR-0033/0057) and ADR-0021/0046 (Proposed). New significant decisions are added here as numbered ADRs (ADR-0001 has the process); a decision that revises an earlier one keeps both (the old ADR gets an "amended by" note, the new one an "Amends" header).

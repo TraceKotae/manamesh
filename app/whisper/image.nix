@@ -1,5 +1,9 @@
 # The whisper image as a nix derivation (ADR-0075) — the estate's first store-built
-# image. dockerTools.streamLayeredImage: the store never holds the tar (the drv output
+# image, and since 2026-09-09 its first GPU consumer's ([[whisper-card-lane]], ADR-0084):
+# the python env carries CTranslate2 WITH HIP for gfx1201, pulled by name from the
+# unstable input in flake.nix's `fromUnstable` overlay (stable's 4.7.2 has no ROCm option),
+# so the image is ~4.4 GiB of ROCm userspace heavier and the forge gate compiles the
+# library itself (no public cache has this variant). dockerTools.streamLayeredImage: the store never holds the tar (the drv output
 # is a stream script), the tag is content-derived (the tag IS the pin), and the pod
 # unit docker-loads it in ExecStartPre (modules/service-pod.nix `images`).
 #
@@ -17,11 +21,13 @@ let
     faster-whisper
   ]);
 
-  # /app/app/{__init__,main}.py — the FastAPI wrapper. Tests stay OUT of the image;
-  # they run in the flake check (whisper-tests), against this same python env.
+  # /app/app/{__init__,main,engine}.py — the FastAPI front and the engine child
+  # ([[whisper-card-lane]]). Tests stay OUT of the image; they run in the flake check
+  # (whisper-tests), against this same python env.
   appRoot = pkgs.runCommand "whisper-app" { } ''
     install -Dm444 ${./app/__init__.py} $out/app/app/__init__.py
     install -Dm444 ${./app/main.py}     $out/app/app/main.py
+    install -Dm444 ${./app/engine.py}   $out/app/app/engine.py
   '';
 
 in pkgs.dockerTools.streamLayeredImage {
@@ -37,23 +43,32 @@ in pkgs.dockerTools.streamLayeredImage {
     appRoot
   ];
 
-  # dockerTools images ship no /tmp and no $HOME — both load-bearing here: uploads
-  # stream to NamedTemporaryFile, and the HF model cache resolves via ~ (the compose
-  # bind mounts /var/lib/whisper/model-cache onto /root/.cache/huggingface).
+  # dockerTools images ship no /tmp, no /etc/passwd and no mount points. All three are
+  # load-bearing: uploads stream to NamedTemporaryFile under /tmp (a tmpfs in compose,
+  # the image's /tmp is the mount point), the container runs as the PINNED uid 1500
+  # (compose `user:`; the passwd/group lines make it a name, and give python a home to
+  # resolve — HOME=/tmp), and /models is where compose mounts the HF cache (HF_HOME).
   extraCommands = ''
-    mkdir -p tmp root
+    mkdir -p tmp models etc var/lib/whisper-state
     chmod 1777 tmp
+    echo "root:x:0:0:root:/root:/bin/sh" > etc/passwd
+    echo "whisper:x:1500:1500:whisper:/tmp:/bin/sh" >> etc/passwd
+    echo "root:x:0:" > etc/group
+    echo "whisper:x:1500:" >> etc/group
+    echo "render:x:303:whisper" >> etc/group
   '';
 
   config = {
     WorkingDir = "/app";
     Env = [
       "PATH=/bin"
-      "HOME=/root"
+      "HOME=/tmp"
+      "HF_HOME=/models"
       "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"
       "WHISPER_MODEL=large-v3"
+      # auto = the card if the pod was handed a grant (GPU_BDF), else the CPU
+      # (app/whisper/app/engine.py config_from_env); compose says `cuda` outright.
       "WHISPER_DEVICE=auto"
-      "WHISPER_COMPUTE_TYPE=auto"
     ];
     ExposedPorts."8000/tcp" = { };
     # Single worker is LOAD-BEARING, not a tuning choice: the FIFO queue that

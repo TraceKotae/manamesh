@@ -2,6 +2,10 @@
 # No nginx, no DNS, no TLS: workers hit the sidecar's mesh IP on :8000; WireGuard is the
 # encryption, srv_acc_whisper -> scar_whisper:8000 is the access boundary (onboarding §0).
 #
+# Since 2026-09-09 the pod is the estate's FIRST GPU CONSUMER ([[whisper-card-lane]],
+# ADR-0084): the whisper container is granted the R9700 in ADR-0083's lane-2 dialect and
+# locked down — see the service below.
+#
 # The whisper image is the estate's FIRST STORE-BUILT image (ADR-0075): image.nix is a
 # dockerTools.streamLayeredImage derivation, the pod unit docker-loads it in ExecStartPre
 # and renders WHISPER_IMAGE=name:tag for the interpolation below
@@ -42,30 +46,78 @@ services:
     network_mode: "service:sidecar"      # one mesh identity for the pod
     depends_on:
       - sidecar
+    # ── THE CARD (ADR-0083 §1, the lane-2 dialect; the estate's first GPU consumer,
+    # [[whisper-card-lane]] / ADR-0084). Long syntax is FORCED: the by-path source is
+    # full of colons and short syntax reads them as the mapping's fields. The source is
+    # the declared node — modules/service-pod.nix asserts it equals hosts/msa2/dgpu.nix's,
+    # and flake.nix's gpu-device-by-path refuses a renderD<n> here. The TARGET name is
+    # what ROCr opens (renderD<the host's minor>); it has been 128 on every boot so far,
+    # and the engine checks KFD's minor against it before opening the card, refusing by
+    # name into the CPU fallback if a boot ever hands the card another number.
+    devices:
+      - source: /dev/dri/by-path/pci-0000:06:00.0-render
+        target: /dev/dri/renderD128
+        permissions: rwm
+      - /dev/kfd
+    # ── LOCKED DOWN (Daniel, 2026-09-09: a process that can program the card is a new
+    # class on this box). Non-root at the pinned uid (tmpfiles hand it the cache and state
+    # dirs), zero capabilities, no privilege escalation, a pids ceiling, a read-only root
+    # with one tmpfs for the upload spool (a 2 h 18 m Craig track is ~330 MB of FLAC; the
+    # model is read from /models, the job file written to /var/lib/whisper-state). `render`
+    # (static gid 303, nixpkgs ids.nix) as belt-and-braces: the nodes are 0666 today and
+    # docker's device cgroup is the fence (ADR-0083 §1).
+    user: "1500:1500"
+    group_add:
+      - "303"
+    read_only: true
+    tmpfs:
+      - /tmp:size=4g,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
     environment:
-      # Quality over speed (deliberate, session-directive): float32 large-v3 on CPU.
-      # int8 / turbo stay available behind these envs but are never the default.
       WHISPER_MODEL: large-v3
-      WHISPER_DEVICE: cpu
-      WHISPER_COMPUTE_TYPE: float32
+      # The engine (app/whisper/app/engine.py): the card first, fp16 — byte-identical to
+      # the CPU's float32 on the golden record with the cub allocator — the CPU as the
+      # loud fallback at the quality-maximal float32. `cuda` is the device name HIP
+      # answers to inside CTranslate2.
+      WHISPER_DEVICE: cuda
+      WHISPER_CARD_COMPUTE_TYPE: float16
+      WHISPER_CPU_COMPUTE_TYPE: float32
       # Matches cpuset below — ctranslate2 must not size itself for all 32 threads.
       WHISPER_CPU_THREADS: "8"
       # The running job's progress file ([[whisper-progress-marker]]), read host-side
-      # by msa2's recording-stats over the bind mount below — the obsidianai/tts
-      # direct-read mold, so the msa2 HOST needs no srv_acc_whisper grant.
+      # by msa2's recording-stats and hoststats over the bind mount below — the
+      # obsidianai/tts direct-read mold, so the msa2 HOST needs no srv_acc_whisper grant.
+      # The engine child streams every segment to the front, which writes this on either
+      # device — the wall's lane draws the same file whatever decodes.
       WHISPER_STATE_FILE: /var/lib/whisper-state/job.json
+      # The HF cache root, explicit (the container has no home to resolve ~ through).
+      HF_HOME: /models
+      HOME: /tmp
+      # ── THE GRANT'S FACTS, rendered by the pod unit from hosts/msa2/dgpu.nix (modules/
+      # service-pod.nix `gpu`): the card's address, the root port whose AER counters the
+      # receipt reads, the hold, and the allocator the card is handed WITH — the engine
+      # REFUSES TO START without the right one (dgpu.md, "Wrong answers, 2026-09-07").
+      GPU_BDF: ${GPU_BDF:?rendered by the pod unit — manamesh.pods.whisper.gpu = true}
+      GPU_ROOT_PORT: ${GPU_ROOT_PORT:?rendered by the pod unit — manamesh.pods.whisper.gpu = true}
+      GPU_HOLD_MIN: ${GPU_HOLD_MIN:?rendered by the pod unit — manamesh.gpu.dgpu.holdMinutes}
+      CT2_CUDA_ALLOCATOR: ${CT2_CUDA_ALLOCATOR:?rendered by the pod unit — manamesh.gpu.dgpu.env}
     # 8 PHYSICAL cores, explicitly pinned (msa2 SMT siblings are N/N+16, so 0-7 is one
     # thread on each of 8 distinct cores — verified via lscpu). GitLab/Nextcloud keep
-    # the other 24 threads.
+    # the other 24 threads. The card's child needs few of them; the CPU fallback all 8.
     cpuset: "0-7"
-    # float32 large-v3 ≈ 6-7 GB weights + decode overhead; hard cap well clear of it.
+    # float32 large-v3 on the CPU ≈ 6-7 GB weights + decode overhead; hard cap well clear.
     mem_limit: 16g
     volumes:
-      # Model cache on the NVMe hot tier (ADR-0014/0016) — NOT in the image; survives
-      # deploys, reconstructible from HF (backup-exempt, see README).
-      - /var/lib/whisper/model-cache:/root/.cache/huggingface
+      # Model cache on the NVMe hot tier (ADR-0014/0016, ADR-0083 §6) — NOT in the image;
+      # survives deploys, reconstructible from HF (backup-exempt, see README).
+      - /var/lib/whisper/model-cache:/models
       # Job progress (whisper-job/v1): one small JSON, rewritten atomically per
-      # segment (throttled); root-owned like the cache (hosts/msa2/services.nix tmpfiles).
+      # segment (throttled); owned by the pod's user (hosts/msa2/services.nix tmpfiles).
+      # The operator's `refuse-card` sentinel lives here too (README).
       - /var/lib/whisper/state:/var/lib/whisper-state
     restart: unless-stopped
     # No ports: — inbound is mesh-only via the shared netns (ADR-0016).

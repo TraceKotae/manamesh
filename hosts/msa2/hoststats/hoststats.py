@@ -627,7 +627,17 @@ def whisper_job(degraded: list[str]) -> dict | None:
         else:
             job = {**job, "claimed_by": None}
     last = data.get("last") if isinstance(data.get("last"), dict) else None
-    return {"job": job, "last": last}
+    # The engine block (additive since 2026-09-09, [[whisper-card-lane]]): which lane the
+    # pod is on, the child holding the model, and a LATCHED card refusal — whisper fell
+    # back to the CPU and stays there until its next start. That is the loud half of
+    # ADR-0083 §3's "never degrade silently": a note on the wall, not a silent slowdown.
+    engine = data.get("engine") if isinstance(data.get("engine"), dict) else None
+    refused = (engine or {}).get("card_refused")
+    if isinstance(refused, dict):
+        degraded.append("whisper: card refused, on the CPU since %s — %s"
+                        % (time.strftime("%H:%MZ", time.gmtime(refused.get("at") or 0)),
+                           str(refused.get("reason") or "?")[:160]))
+    return {"job": job, "last": last, "engine": engine}
 
 
 def claim_by_recordings(whisper: dict | None, recordings: dict | None) -> None:

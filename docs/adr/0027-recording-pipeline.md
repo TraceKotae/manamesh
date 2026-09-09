@@ -7,6 +7,8 @@
   records post-build); runbook: `docs/runbook-phase8-campaigns.md`
 - Amended by: 0030 (the Claude-token boundary now spans the estate's AI pods —
   `app/claude` + `app/obsidianai` share the one token; CI still never holds it)
+- Amended by: 0084 (2026-09-09 — the whisper call no longer forces `language=de`, and
+  transcription runs on the R9700 with the CPU as the loud fallback)
 
 ## Context
 

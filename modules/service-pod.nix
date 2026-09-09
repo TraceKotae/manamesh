@@ -251,7 +251,7 @@ let
     in
     if pod.instances == { } then {
       "manamesh-pod-${name}" =
-        mkUnit "" pod.netbird.keyFile pod.environmentFiles { };
+        mkUnit "" pod.netbird.keyFile pod.environmentFiles (gpuEnv pod);
     } else
       # Per-instance units for the ENABLED instances only — a disabled
       # instance has no unit, and the switch stops the removed unit (its
@@ -294,7 +294,35 @@ let
         enabled;
 
   enabledPods = lib.filterAttrs (_: p: p.enable) cfg.pods;
+
+  # The lane-2 GPU grant (ADR-0083 §1, modules/gpu.nix): the facts a granted pod's compose
+  # interpolates. The DEVICE itself is in the compose file, literally — the assertion
+  # below is what makes that one name the declared one.
+  dgpu = config.manamesh.gpu.dgpu;
+  gpuEnv = pod:
+    lib.optionalAttrs pod.gpu (
+      {
+        GPU_BDF = dgpu.bdf;
+        GPU_ROOT_PORT = dgpu.rootPort;
+        GPU_HOLD_MIN = toString dgpu.holdMinutes;
+      }
+      // dgpu.env
+    );
+  composeText = pod: builtins.readFile (pod.dir + "/compose.yaml");
+  # A long-syntax `source:` line naming exactly the declared node, and /dev/kfd granted.
+  namesTheCard = pod:
+    builtins.match ".*[[:space:]]source:[[:space:]]+${lib.escapeRegex dgpu.renderNode}[[:space:]].*" (composeText pod) != null;
+  grantsKfd = pod:
+    builtins.match ".*-[[:space:]]+/dev/kfd[[:space:]].*" (composeText pod) != null;
+  # Any OTHER /dev/dri source in a granted pod's compose is a second GPU or a number.
+  otherDriSources = pod:
+    lib.filter (l:
+      builtins.match "[[:space:]]*-?[[:space:]]*source:[[:space:]]+/dev/dri/.*" l != null
+      && builtins.match ".*${lib.escapeRegex dgpu.renderNode}.*" l == null
+    ) (lib.splitString "\n" (composeText pod));
 in {
+  imports = [ ./gpu.nix ];
+
   options.manamesh.pods = lib.mkOption {
     description = "Per-service container pods (ADR-0003/0016). One enable line per service.";
     default = { };
@@ -334,6 +362,21 @@ in {
             (imageName uppercased, dashes to underscores) for ''${VAR}
             interpolation. The content-derived tag is the pin; rollback rides
             the NixOS generation, which carries the previous derivation.
+          '';
+        };
+
+        gpu = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = ''
+            The pod is a consumer of the host's discrete GPU (ADR-0083; the lane-2
+            dialect). The compose file names the card's by-path render node LITERALLY
+            in long syntax plus /dev/kfd — an assertion refuses a compose that names
+            another node or none, so the name stays declared once (modules/gpu.nix)
+            — and the unit's Environment carries the grant's facts for compose to
+            ''${VAR}-interpolate: GPU_BDF, GPU_ROOT_PORT, GPU_HOLD_MIN and the card's
+            env (CT2_CUDA_ALLOCATOR). Docker's device cgroup is the fence; the pod
+            must add nothing else (never /dev/dri whole, never privileged).
           '';
         };
 
@@ -468,7 +511,35 @@ in {
             license = ONE running world — ADR-0028; a second license bumps the bound).
           '';
         })
-      enabledPods;
+      enabledPods
+    ++ lib.concatLists (lib.mapAttrsToList
+      (name: pod: lib.optionals pod.gpu [
+        {
+          assertion = dgpu != null;
+          message = "manamesh.pods.${name}: gpu = true, but this host declares no manamesh.gpu.dgpu (modules/gpu.nix).";
+        }
+        {
+          assertion = dgpu == null || namesTheCard pod;
+          message = ''
+            manamesh.pods.${name}: gpu = true, but its compose.yaml has no long-syntax
+            `source: ${if dgpu == null then "<renderNode>" else dgpu.renderNode}` line.
+            The card is named by PCI address, literally, in long syntax (ADR-0083 §1 —
+            short syntax cannot carry the colons; a number moves between boots).
+          '';
+        }
+        {
+          assertion = dgpu == null || grantsKfd pod;
+          message = "manamesh.pods.${name}: gpu = true, but its compose.yaml grants no `- /dev/kfd` (ADR-0083 §1: the two nodes, nothing else).";
+        }
+        {
+          assertion = dgpu == null || otherDriSources pod == [ ];
+          message = ''
+            manamesh.pods.${name}: gpu = true, but its compose.yaml names another /dev/dri
+            source than the declared card: ${lib.concatStringsSep " | " (otherDriSources pod)}
+          '';
+        }
+      ])
+      enabledPods);
 
     virtualisation.docker.enable = lib.mkDefault true;
     systemd.services = lib.mkMerge (lib.mapAttrsToList mkPod enabledPods);

@@ -286,6 +286,14 @@ class TestParseVadParameters(unittest.TestCase):
 # Queue semantics (Phase 7 addition): one job at a time, FIFO, /health live
 # ---------------------------------------------------------------------------
 
+class _FakeEngine:
+    """What the endpoints and the job file read off the engine when the blocking call
+    is faked away: a state() dict and nothing else."""
+
+    def state(self):
+        return {"mode": "cpu", "hold_min": 30, "card_refused": None, "child": None}
+
+
 class TestQueueSerialization(unittest.TestCase):
     """Endpoint-level test with the model + blocking call faked: two
     concurrent requests must execute strictly one-after-another while
@@ -302,7 +310,7 @@ class TestQueueSerialization(unittest.TestCase):
         import asyncio
         import app.main as m
         self._m = m
-        self._saved = (m._model, m._do_transcribe, m._transcribe_lock, m._inflight)
+        self._saved = (m._engine, m._do_transcribe, m._transcribe_lock, m._inflight)
         self.events = []
         self.started = threading.Event()
         self.release = threading.Event()
@@ -312,15 +320,15 @@ class TestQueueSerialization(unittest.TestCase):
             self.started.set()
             self.release.wait(timeout=10)
             self.events.append("end")
-            return [], _FakeInfo()
+            return [], _FakeInfo(), {}
 
-        m._model = object()  # pretend loaded; _do_transcribe never touches it
+        m._engine = _FakeEngine()  # the door is open; _do_transcribe never touches it
         m._do_transcribe = fake_do_transcribe
         m._transcribe_lock = asyncio.Lock()  # fresh lock, unbound to any prior loop
         m._inflight = 0
 
     def tearDown(self):
-        (self._m._model, self._m._do_transcribe,
+        (self._m._engine, self._m._do_transcribe,
          self._m._transcribe_lock, self._m._inflight) = self._saved
 
     def test_serialized_with_live_health(self):
@@ -399,7 +407,7 @@ class TestJobProgress(unittest.TestCase):
         import asyncio
         import app.main as m
         self._m = m
-        self._saved = (m._model, m._do_transcribe, m._transcribe_lock, m._inflight,
+        self._saved = (m._engine, m._do_transcribe, m._transcribe_lock, m._inflight,
                        m._job, m._last, m.WHISPER_STATE_FILE, m._state_written_at)
         m._transcribe_lock = asyncio.Lock()
         m._inflight = 0
@@ -410,34 +418,80 @@ class TestJobProgress(unittest.TestCase):
 
     def tearDown(self):
         m = self._m
-        (m._model, m._do_transcribe, m._transcribe_lock, m._inflight,
+        (m._engine, m._do_transcribe, m._transcribe_lock, m._inflight,
          m._job, m._last, m.WHISPER_STATE_FILE, m._state_written_at) = self._saved
 
     def test_real_loop_advances_the_job_per_segment(self):
-        """The REAL _do_transcribe: `info.duration` lands before the first segment,
-        `processed_s` follows each segment's end, `segments` is a plain count."""
+        """The REAL _do_transcribe over the engine's events: ("start") names the device,
+        ("info") lands the duration before the first segment, `processed_s` follows each
+        segment's end, `segments` is a plain count, ("done") hands back the receipt."""
         m = self._m
         seen = []
 
-        class FakeModel:
-            def transcribe(self, path, **kw):
-                def gen():
-                    for seg in (_FakeSeg(0, 0.0, 3.5), _FakeSeg(1, 3.5, 7.2)):
-                        seen.append((m._job["duration_s"], m._job["processed_s"],
-                                     m._job["segments"]))
-                        yield seg
-                return gen(), _FakeInfo(language="de", duration=12.5)
+        class FakeEngine:
+            def state(self):
+                return {}
 
-        m._model = FakeModel()
+            def transcribe(self, path, kwargs, want_words):
+                yield ("start", {"device": "cuda", "compute_type": "float16", "fallback": None})
+                yield ("info", {"duration": 12.5, "language": "de"})
+                for i, (a, b) in enumerate(((0.0, 3.5), (3.5, 7.2))):
+                    seen.append((m._job["duration_s"], m._job["processed_s"], m._job["segments"]))
+                    yield ("segment", {"id": i, "start": a, "end": b, "text": f" seg {i}",
+                                       "temperature": 0.0, "avg_logprob": -0.2,
+                                       "compression_ratio": 1.1, "no_speech_prob": 0.01})
+                yield ("done", {"device": "cuda", "vram_kb": 5056460, "aer_delta": 0})
+
+        m._engine = FakeEngine()
         m._job = {"file": "1-dan_0.flac", "size_b": 1, "started": 0, "queued_s": 0.0,
-                  "duration_s": None, "processed_s": 0.0, "segments": 0, "language": None}
-        segments, info = m._do_transcribe("/nonexistent", {}, False)
+                  "duration_s": None, "processed_s": 0.0, "segments": 0, "language": None,
+                  "device": None, "compute_type": None, "fallback": None}
+        segments, info, receipt = m._do_transcribe("/nonexistent", {}, False)
         self.assertEqual(len(segments), 2)
         # Before segment 1: duration known, nothing processed. Before segment 2: 3.5 s.
         self.assertEqual(seen, [(12.5, 0.0, 0), (12.5, 3.5, 1)])
         self.assertEqual(m._job["processed_s"], 7.2)
         self.assertEqual(m._job["segments"], 2)
         self.assertEqual(m._job["language"], "de")
+        self.assertEqual((m._job["device"], m._job["compute_type"]), ("cuda", "float16"))
+        self.assertEqual((info.duration, info.language), (12.5, "de"))
+        self.assertEqual(receipt["vram_kb"], 5056460)
+
+    def test_fallback_restart_resets_the_counters(self):
+        """A card child dying mid-job re-runs on the CPU: the second ("start") resets
+        processed_s/segments so the wall's bar restarts honestly, and names the reason."""
+        m = self._m
+
+        class FakeEngine:
+            def state(self):
+                return {}
+
+            def transcribe(self, path, kwargs, want_words):
+                yield ("start", {"device": "cuda", "compute_type": "float16", "fallback": None})
+                yield ("info", {"duration": 10.0, "language": "de"})
+                yield ("segment", {"id": 0, "start": 0.0, "end": 4.0, "text": " a"})
+                yield ("start", {"device": "cpu", "compute_type": "float32",
+                                 "fallback": "card refused at 1: job: died"})
+                yield ("info", {"duration": 10.0, "language": "de"})
+                yield ("segment", {"id": 0, "start": 0.0, "end": 4.0, "text": " a"})
+                yield ("segment", {"id": 1, "start": 4.0, "end": 9.0, "text": " b"})
+                yield ("done", {"device": "cpu", "fallback": "card refused at 1: job: died"})
+
+        m._engine = FakeEngine()
+        m._job = {"file": "x.flac", "processed_s": 0.0, "segments": 0}
+        segments, info, receipt = m._do_transcribe("/nonexistent", {}, False)
+        self.assertEqual(len(segments), 2)
+        self.assertEqual(m._job["device"], "cpu")
+        self.assertIn("card refused", m._job["fallback"])
+        self.assertEqual(receipt["fallback"], m._job["fallback"])
+
+    def test_finish_job_merges_the_receipt_and_rtf(self):
+        m = self._m
+        m._job = {"file": "x.flac", "duration_s": 120.0, "processed_s": 120.0}
+        m._finish_job(True, 4.0, {"device": "cuda", "vram_kb": "unread", "aer_delta": 2})
+        self.assertEqual(m._last["device"], "cuda")
+        self.assertEqual(m._last["vram_kb"], "unread")
+        self.assertEqual(m._last["rtf"], 30.0)
 
     def test_health_carries_job_then_last(self):
         """Endpoint-level: /health shows the job mid-run with the caller's filename,
@@ -454,9 +508,9 @@ class TestJobProgress(unittest.TestCase):
             m._job["segments"] = 3
             started.set()
             release.wait(timeout=10)
-            return [], _FakeInfo()
+            return [], _FakeInfo(), {}
 
-        m._model = object()
+        m._engine = _FakeEngine()
         m._do_transcribe = fake_do_transcribe
 
         async def scenario():

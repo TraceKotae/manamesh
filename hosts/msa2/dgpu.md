@@ -17,7 +17,7 @@ measured on msa2 unless marked *inferred*.
 | Link | Gen4 x4 at the root port when awake; **drops to Gen1 x4 while the card sleeps** (BACO) |
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
 | Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
-| Who may open it | **Nobody, by design.** No container is granted this card; jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi`. The first workload grants it deliberately, in the shape ADR-0083 decides: the by-path render node + `/dev/kfd`, nothing else |
+| Who may open it | **The whisper pod, since 2026-09-09** (ADR-0084, [[whisper-card-lane]]) — granted the by-path render node + `/dev/kfd` and nothing else in ADR-0083's lane-2 dialect, from the declaration in `dgpu.nix` (`manamesh.gpu.dgpu`). Its engine child exits 30 min after its last job so the card can sleep. jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi` |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
 | Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
 
@@ -60,9 +60,9 @@ successfully", about a second). Every wake of the day worked, including from BAC
 link retrains Gen1 → Gen4 without a single correctable PCIe error. A daemon that merely probes
 the device wakes it and lets it sleep again — jellyfin did exactly that on every restart
 (measured 2026-09-05: `Started Jellyfin Media Server` 21:09:49Z, the card's SMU resumed
-21:09:56Z) until it was pinned to the iGPU. **Since then nothing on the estate can open this
-card at all**: no container is granted it, its cgroup deny was measured, and the host carries
-only `rocm-smi`.
+21:09:56Z) until it was pinned to the iGPU. **Since then one thing on the estate can open this
+card**: the whisper pod, deliberately (2026-09-09); every other container is denied it, the
+cgroup deny was measured, and the host carries only `rocm-smi`.
 
 **Under load.** At the 300 W power cap the fan ramps from rest to a plateau of exactly
 3500 rpm (60 % duty, the OverDrive `acoustic_target`) in about 70 s while the junction is let
@@ -242,6 +242,31 @@ quiet. Every state in which the power-management firmware runs has the 30 % floo
 unload triggers the 100 % failsafe. BACO is the software state closest to "firmware off",
 which is why it works.
 
+## The first consumer: whisper (2026-09-09, ADR-0084)
+
+What the operator needs, in one place; the mechanism is `app/whisper/README.md`.
+
+- **The kill switch.** `touch /var/lib/whisper/state/refuse-card` on msa2 forces every
+  following transcription onto the CPU (the sentinel is read per job; a card child that is
+  idle is quit and replaced); `rm` it and the next job is back on the card. Use it while the
+  card is suspect — a failed wake, faults in the journal — instead of a bare reboot.
+- **A refusal latches.** Any error or death of the card's engine child puts the pod on the
+  CPU **until its next start**, and says so: `/health.engine.card_refused`, the job file,
+  and a degraded note on the wall (hoststats). Clearing it is a pod restart — after reading
+  why, never before.
+- **The render target is boot-dependent.** The grant maps the by-path source to
+  `/dev/dri/renderD128` inside the container; ROCr opens `renderD<KFD's minor>`, which has
+  been 128 on every boot so far. A boot that hands the R9700 another minor makes the engine
+  refuse the card **by name** ("KFD says the card is renderD129 this boot") into the CPU
+  fallback — the fix is the compose target (`app/whisper/compose.yaml`), one line.
+- **Receipts per job** ride the job file's `last` (ADR-0083 §5): device, compute type,
+  allocator, rtf, VRAM from the child's fdinfo, the root port's correctable AER delta, and
+  whether the card was woken; `unread` where a read failed. `journalctl -b -k | grep -c
+  'Correctable error'` is the host-side cross-check.
+- **The allocator pin travels with the grant** (`dgpu.nix` `env.CT2_CUDA_ALLOCATOR`,
+  rendered into the pod), and the engine refuses to start without it — the removal
+  condition is in "Wrong answers, 2026-09-07" above.
+
 ## Reading the card without waking it
 
 ```sh
@@ -297,5 +322,6 @@ keeps a stale value while the link is down.
   degradation, no estate-wide lock, one reader that gates on `runtime_status` and never wakes
   the card, and NVMe for live weights with the tank as an archive. The lease/wake broker this
   line used to ask about was **rejected** there: residence, not the job, holds the VRAM.
-  Which workload goes first is still open — [[transcription-future]] and [[tts-future]].
+  ~~Which workload goes first is still open~~ **whisper, 2026-09-09** (ADR-0084, the section
+  above); [[tts-future]] may copy the shape.
 - Daily AER count once, for the record, under BACO.

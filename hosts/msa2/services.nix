@@ -147,10 +147,14 @@
     # whisper (Phase 7): HF model cache on the NVMe hot tier; container runs as root and
     # writes the cache itself, so root 0755 agrees with what the entrypoint produces.
     "d /var/lib/whisper 0755 root root -"
-    "d /var/lib/whisper/model-cache 0755 root root -"
+    # uid/gid 1500 = the whisper container's pinned user since 2026-09-09 (it runs non-root,
+    # locked down — [[whisper-card-lane]]); `Z` hands it the files the root-run era wrote.
+    "d /var/lib/whisper/model-cache 0755 1500 1500 -"
+    "Z /var/lib/whisper/model-cache - 1500 1500 -"
     # whisper's running-job progress file, read host-side by recording-stats
     # ([[whisper-progress-marker]]; the obsidianai-db direct-read mold).
-    "d /var/lib/whisper/state 0755 root root -"
+    "d /var/lib/whisper/state 0755 1500 1500 -"
+    "Z /var/lib/whisper/state - 1500 1500 -"
     # craig (Phase 8): parent 0751 so postgres (999) and the exporter (33) traverse to
     # their own subdirs; PGDATA strict 0700/999 (official postgres image uid); exporter
     # state 0750/33. Parent-only beyond that — containers own their interiors (the
@@ -489,8 +493,8 @@
 
   # whisper — Phase 7: the first S2S pod (sidecar + app, NO nginx/DNS/TLS —
   # srv_acc_whisper -> scar_whisper:8000 is the access boundary, WireGuard the
-  # encryption). Quality over speed by directive: float32 large-v3 on 8 pinned physical
-  # cores, one job at a time, FIFO queue. Since 2026-08-18 the FIRST STORE-BUILT image
+  # encryption). large-v3 fp16 on the R9700 since 2026-09-09, float32 on 8 pinned physical
+  # cores as the loud fallback, one job at a time, FIFO queue. Since 2026-08-18 the FIRST STORE-BUILT image
   # (ADR-0075): app/whisper/image.nix is the derivation, `images` below loads it — no
   # registry, no digest pin, no DOCKER_CONFIG.
   sops.secrets."whisper_nb_setup_key".sopsFile = ../../app/whisper/secrets.yaml;
@@ -502,6 +506,10 @@
     dir = ../../app/whisper;
     netbird.keyFile = config.sops.templates."whisper-nb.env".path;
     images = [ (import ../../app/whisper/image.nix { inherit pkgs; }) ];
+    # The R9700, since 2026-09-09 ([[whisper-card-lane]], ADR-0084): the estate's first GPU
+    # consumer, in ADR-0083's lane-2 dialect — the compose names the by-path node + /dev/kfd,
+    # this renders the grant's facts (dgpu.nix) into the unit's environment.
+    gpu = true;
   };
 
   # Since P1 the sidecar also joins the host-owned CI network (alias `whisper` for

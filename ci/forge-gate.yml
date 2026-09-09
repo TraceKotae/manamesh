@@ -163,10 +163,18 @@ variables:
 # that is delta substitution plus the config layer; a fresh volume makes it a full
 # closure download (bounded by the timeout; if the maiden run busts it, the number
 # is the finding).
+# ⚠ Since 2026-09-09 one derivation in msa2's closure is a COMPILE no public cache
+# carries: CTranslate2 with HIP for the R9700 (flake.nix `fromUnstable`, the whisper
+# image — [[whisper-card-lane]]). msa2 builds it in under six minutes at 32 threads; this
+# runner is a 4-core N100 and the estate cache is deliberately not its substituter
+# (nixci's forge-runners.nix, ADR-0060). 45 m was sized for substitution; 120 m gives
+# the maiden run room to MEASURE the compile, and every press that moves the unstable
+# input pays it again — where that build should live long-term is
+# [[gate-heavy-derivations]]'s question, decided on the number this run records.
 flake-check:
   extends: .gate-job
   stage: gate
-  timeout: 45m
+  timeout: 120m
   script:
     - nix flake check --print-build-logs
     # A root per pipeline for the closures this check just built, so nixci's weekly

@@ -46,9 +46,9 @@
 # only device-naming rule (ADR-0082 decision 4), and flake.nix's `gpu-device-by-path` check
 # refuses a number in any unit. The one grant that named one has been fixed: jellyfin ran on the
 # R9700 by accident of enumeration from 2026-09-05 until [[jellyfin-gpu-device-pin]] pinned it to
-# the iGPU by PCI address. NOTHING may open this card now — no container grants it and the host
-# keeps only rocm-smi — so nothing on the estate wakes it by accident. The first workload will
-# grant it deliberately ([[msa2-gpu]] session 4).
+# the iGPU by PCI address. Since 2026-09-09 ONE consumer may open this card — the whisper pod,
+# granted deliberately in ADR-0083's lane-2 dialect ([[whisper-card-lane]], ADR-0084): the
+# declaration below is what its grant is rendered from, and the host still keeps only rocm-smi.
 #
 # ⚠ That is an ACCESS fact, not a power one: "sleep" / "chip off" below is a low-power mode,
 # and the card never powers off (Daniel, 2026-09-05). Idle is fans under 30 %.
@@ -71,6 +71,18 @@
   hardware.amdgpu.overdrive = {
     enable = true;
     ppfeaturemask = "0xfff7ffff"; # 6.18's default 0xfff7bfff | 0x4000 (PP_OVERDRIVE_MASK)
+  };
+
+  # THE CARD, DECLARED ONCE (modules/gpu.nix, ADR-0083 §1/§2). Every consumer's grant renders
+  # from this: the by-path render node (never a renderD<n>), the root port whose AER counters
+  # a receipt reads, the 30-minute hold (ADR-0083 §2 — declared here, with its first consumer,
+  # 2026-09-09), and the environment the card is handed WITH — the CTranslate2 allocator pin,
+  # whose removal condition is in dgpu.md ("Wrong answers, 2026-09-07").
+  manamesh.gpu.dgpu = {
+    bdf = "0000:06:00.0";
+    rootPort = "0000:00:01.1";
+    holdMinutes = 30;
+    env.CT2_CUDA_ALLOCATOR = "cub_caching";
   };
 
   # `rocm-smi` — the card's temps, fan, power and clocks from the host, the way igpu.nix carries

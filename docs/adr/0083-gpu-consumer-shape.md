@@ -7,6 +7,7 @@
   enumeration accident a day earlier.
 - Date: 2026-09-06
 - Deciders: Daniel
+- Amended by: [0084](0084-transcription-whisper-on-the-card.md) (2026-09-09 — the first consumer: whisper on the card; §2's hold is declared in `hosts/msa2/dgpu.nix`; §1's lane-2 grant names the node literally with an eval-time assertion, because the by-path gate reads compose text)
 - Amends: [0082](0082-msa2-discrete-gpu-oculink.md) (its open decision 3 — "the first
   compute workload's shape" — is answered here for every workload; which workload comes
   first is not this ADR's question)
