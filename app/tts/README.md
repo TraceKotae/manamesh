@@ -138,6 +138,15 @@ Orpheus-3B (the LLM frontier) too "synthy" — Kokoro was the cleanest CPU voice
 **Swapping engines is a one-container change** (`compose.yaml` image + the `TTS_*` defaults), clients
 untouched; a multi-engine "fast + quality, routed on the job `model` field" is a noted later option.
 
+## Judging an engine — the bake-off rig (`tools/bakeoff/`)
+
+The speech engine search of September 2026 ([[tts-engine-search]], epic [[tts-future]]) renders one
+listening set with every candidate on msa2's card, screens the renders by numbers and puts them in
+front of Daniel blind. Its rig lives in [`tools/bakeoff/`](tools/bakeoff/README.md) — the
+transcription bake-off's mold with its own scratch (`/var/lib/tts-bakeoff/` on msa2). It is a
+measurement receipt, not part of this pod: nothing here reads it, and it sits under `tools/` so it
+cannot rehash the pod's source.
+
 ## Storage
 
 - `/var/lib/tts/{db,audio}` — queue + ephemeral output (msa2 NVMe hot tier, ADR-0014). `tmpfiles`
