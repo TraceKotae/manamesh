@@ -27,6 +27,14 @@
   users.users.root.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILBnQGQv6COYBStsceXIwuGEFytR/IL8XRC/S0iMISAC daniel@mainpc"
   ];
+  # root LINGERS ([[deploy-switch-session-race]]). Agents log in here all day — msa2's root
+  # manager started 158 times on 2026-09-08 — and every one-shot login starts and tears down
+  # user@0.service; a switch that lands inside a teardown fails its user activation (status
+  # 4) and the apply quarantines a sha that was never at fault (msa2, 2026-09-06: a docs-only
+  # commit, no deploys estate-wide for two hours). A lingering manager never tears down.
+  # Cost, measured on nas's lingering reboottrigger: ~14 MB and one D-Bus broker.
+  # modules/deploy-pull.nix asserts this for every account ssh can log into.
+  users.users.root.linger = true;
 
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   environment.systemPackages = with pkgs; [ git vim ];

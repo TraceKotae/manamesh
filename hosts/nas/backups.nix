@@ -62,6 +62,10 @@ in
     isNormalUser = true;
     description = "msa2-driven Kopia snapshot trigger (ADR-0011 Phase 9)";
     shell = pkgs.bash; # sshd runs the forced command via the login shell
+    # msa2's backups log in here on a schedule (three manager starts a day, measured
+    # 2026-09-10), so it lingers: no login's teardown can race a switch
+    # ([[deploy-switch-session-race]]; modules/deploy-pull.nix asserts it).
+    linger = true;
     openssh.authorizedKeys.keys = [
       # restrict = no pty/X11/agent/port-forwarding; command= overrides the client's request.
       ''restrict,command="${dispatch}" ${msa2BackupPubKey}''

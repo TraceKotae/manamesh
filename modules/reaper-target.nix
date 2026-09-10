@@ -67,6 +67,10 @@ in
       isNormalUser = true;
       description = "break-glass poweroff-only identity (ADR-0026)";
       shell = pkgs.bash; # sshd runs the forced command via the login shell
+      # Lingers because every account ssh can reach does (modules/deploy-pull.nix asserts
+      # it, [[deploy-switch-session-race]]). This one's only login powers the host off, so
+      # its own race is moot; one rule with no exception list is the point.
+      linger = true;
       openssh.authorizedKeys.keys = [
         # `restrict` = no pty/X11/agent/port-forwarding; `command=` overrides whatever
         # the client asked to run.

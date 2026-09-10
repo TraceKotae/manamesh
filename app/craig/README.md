@@ -32,6 +32,11 @@ contract) and unpacks it atomically onto the recordings share:
         info.txt                guild/channel/requester/start time
         raw.dat                 the raw multiplexed ogg
 
+The exporter's history is the host journal — `journalctl CONTAINER_NAME=craig-exporter`
+holds every `[<id>] archived -> …` line with its time. `docker logs craig-exporter`
+starts at the container's last recreate, and a bare `journalctl -g <id>` drowns in
+Craig's own per-packet debug lines for that recording.
+
 **Every** recording, no selection — consumers select: Nextcloud mounts the
 share's `craig/` subdir as external storage at **`/recordings/craig-recordings`**
 (nested mount point; scoped to named users — the human view: browse, manage,

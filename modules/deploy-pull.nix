@@ -481,6 +481,29 @@ in {
           secrets/hosts/<host>-forge.yaml.
         '';
       }
+      (let
+        # Every account ssh can log into LINGERS ([[deploy-switch-session-race]]). The live
+        # switch below runs user activation for every user logind lists, and stc-ng exits 4
+        # when one's manager is mid-teardown ("Failed to open dbus connection" -> "warning:
+        # user activation for <name> failed"); the apply then rolls back and quarantines a
+        # sha that was never at fault. Without linger every login starts and stops
+        # user@<uid>.service, so each one is a window: kopia 2026-08-23 (reboottrigger, the
+        # press's status polls) and msa2 2026-09-06 (root, an agent's one-shot ssh; no
+        # deploys estate-wide for two hours). A lingering manager never tears down. Retrying
+        # a status-4 switch is no substitute: the same code means "units failed".
+        keyedNotLingering = lib.attrNames (lib.filterAttrs
+          (_: u: (u.openssh.authorizedKeys.keys != [ ] || u.openssh.authorizedKeys.keyFiles != [ ])
+            && u.linger != true)
+          config.users.users);
+      in {
+        assertion = keyedNotLingering == [ ];
+        message = ''
+          manamesh.deployPull: ssh logins reach ${lib.concatStringsSep ", " keyedNotLingering}
+          but they do not linger. Set users.users.<name>.linger = true — a login whose
+          teardown lands inside a switch fails it with status 4, and the apply quarantines
+          the sha ([[deploy-switch-session-race]]).
+        '';
+      })
     ];
 
     # Verdict-push credential (only when reporting): the shared Gatus push token — the same
