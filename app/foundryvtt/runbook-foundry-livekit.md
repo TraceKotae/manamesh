@@ -58,10 +58,22 @@ RUNNING world gets bounced at switch.
 
 ## Player access
 
-- `acc_foundryvtt` (game client, per SEAT): nixmain, daniel-pixel6, RobinsPC.
-- `acc_livekit` (A/V, per PERSON — all devices): + Robin's iPad/Pixel6.
-New players: the Robin two-PR onboarding flow; append peers to both groups as
-appropriate (`netbird/groups.tf`).
+Two capabilities, both granted per device in `netbird/groups.tf`:
+**`acc_foundryvtt`** is the game client, per SEAT (the machine someone plays
+on), and **`acc_livekit`** is the media path, per PERSON (every device they
+join A/V from). `acc_foundryvtt` alone is chat-without-A/V, so anyone who
+talks at the table holds both.
+
+Who holds them is declarative, so the repo answers it — never this page, which
+went stale twice by listing names:
+
+```sh
+awk '/resource "netbird_group" "acc_(foundryvtt|livekit)"/,/^}/' netbird/groups.tf
+```
+
+New players: the two-PR flow in `new-user-onboarding.md` — PR-1 mints the
+identity group and a one-off key, PR-2 appends the enrolled peer to both lists
+(that merge is the approval gate). An already-enrolled peer needs PR-2 only (§7).
 
 ## A/V inside a world
 

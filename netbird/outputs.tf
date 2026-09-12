@@ -204,6 +204,13 @@ output "setup_key_me_nixsurfer" {
   sensitive = true
 }
 
+# milo — the fifth friend (2026-09-12, the D&D table audience). Read on the Pi
+# (`sudo manamesh-tofu output -raw setup_key_milo_laptop`), handed over out-of-band.
+output "setup_key_milo_laptop" {
+  value     = netbird_setup_key.milo_laptop.key
+  sensitive = true
+}
+
 # ntfy — Phase 9 (ADR-0033). Read on the Pi (`sudo manamesh-tofu output -raw setup_key_ntfy`)
 # after the identity applies, then placed into app/ntfy/secrets.yaml (sops) for the pod deploy.
 output "setup_key_ntfy" {

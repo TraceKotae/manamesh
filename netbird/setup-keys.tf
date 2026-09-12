@@ -742,6 +742,26 @@ resource "netbird_setup_key" "me_nixsurfer" {
   ]
 }
 
+# milo-* — the FIFTH FRIEND (2026-09-12; new-user-onboarding.md): one laptop, the D&D table
+# audience. Same contract as the robin-/kira-/sven-/mum-* keys: one-off (one key = one device,
+# then spent — ADR-0013) and PERSISTENT (a laptop is frequently asleep/offline; must not
+# auto-remove). auto_groups carry the frd_* identity ONLY — acc_foundryvtt and acc_livekit are
+# peers-managed, so a seed there is un-codified drift the reconcile strips within ~5 min (the
+# srv_acc_whisper lesson). Until the PR-2 merge appends the enrolled peer to those two lists the
+# device is INERT (default-deny + no DNS distribution) — that reviewed merge IS the manual-approval
+# gate (ADR-0002 amendment). Value read on the applier
+# (`sudo manamesh-tofu output -raw setup_key_milo_laptop`) and handed over out-of-band.
+resource "netbird_setup_key" "milo_laptop" {
+  name           = "frd-milo-laptop"
+  type           = "one-off"
+  ephemeral      = false # persistent peer (a laptop is frequently asleep/offline)
+  expiry_seconds = local.key_expiry
+  usage_limit    = 1 # one-off -> 1; set explicitly (provider 0.0.9 mis-plans the computed default)
+  auto_groups = [
+    netbird_group.frd_milo_laptop.id,
+  ]
+}
+
 # games — the games dashboard (app/games/, ADR-0045). H2S pod like vaultwarden; persistent peer so
 # its mesh IP stays stable for the games.manamesh.org DNS record (added once the sidecar enrolls).
 # ALSO a games-control consumer (the dashboard's buttons call the daemon on host_msa2:8720) — but

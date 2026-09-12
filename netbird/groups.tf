@@ -148,6 +148,15 @@ resource "netbird_group" "frd_me_nixsurfer" { # Daniel's NixOS laptop (was archs
   lifecycle { create_before_destroy = true }
 }
 
+# milo-* — the FIFTH FRIEND (2026-09-12; new-user-onboarding.md): one laptop, the D&D
+# table audience (acc_foundryvtt + acc_livekit, ADR-0028). Identity only, like every frd_*
+# group — capability lands declaratively in PR-2 (both acc_* .peers) once the laptop has
+# enrolled and its peer name is known; until then the device is INERT.
+resource "netbird_group" "frd_milo_laptop" { # Milo's laptop
+  name = "frd_milo_laptop"
+  lifecycle { create_before_destroy = true }
+}
+
 # --- Capability groups: what a peer MAY REACH (policy sources; suffix = target) ---
 resource "netbird_group" "srv_acc_nas_nfs" { # -> host_nas:2049
   name = "srv_acc_nas_nfs"
@@ -438,6 +447,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.kira_mainpc.id, # in-Foundry A/V (acc_foundryvtt alone has no media path)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (at-the-table A/V)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (at-the-table A/V from NixOS)
+    data.netbird_peer.sven_mainpc.id, # in-Foundry A/V for the third player (2026-09-12)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -581,6 +591,7 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.robin_mainpc.id,
     data.netbird_peer.kira_mainpc.id, # second player at the table (per-seat: her PC)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM's game client, per-seat)
+    data.netbird_peer.sven_mainpc.id, # third player at the table (2026-09-12; he was minecraft-only until then)
   ])
   lifecycle { create_before_destroy = true }
 }
