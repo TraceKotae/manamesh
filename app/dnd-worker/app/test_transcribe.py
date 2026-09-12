@@ -15,6 +15,8 @@ from app.transcribe import (
     collapse_interleaved_repetitions,
     collapse_interleaved_sentences,
     collapse_repeated_sentences,
+    load_corrections,
+    load_word_endings,
     parse_speaker_from_filename,
 )
 
@@ -166,6 +168,92 @@ class TestApplyCorrections(unittest.TestCase):
         self.assertNotIn("Tokulani", result)
         self.assertNotIn("Zillows", result)
         self.assertNotIn("Vierbolg", result)
+
+
+class TestCorrectionMatching(unittest.TestCase):
+    """The matching rules ([[dnd-corrections-boundaries]], 2026-09-12).
+
+    NOT part of the compatibility oracle above: apply_corrections deliberately
+    departs from the old worker's substring replace, and these are the reasons.
+    """
+
+    def test_does_not_fire_inside_a_longer_word(self):
+        # The defect: `Bael` -> `Bel` turned `Baelfeuer` into `Belfeuer`.
+        table = {"Bael": "Bel"}
+        self.assertEqual(apply_corrections("Baelfeuer brennt", table), "Baelfeuer brennt")
+        self.assertEqual(apply_corrections("Bael brennt", table), "Bel brennt")
+
+    def test_keeps_a_trailing_genitive_or_plural_s(self):
+        # The engine writes `Krakans Kajüte` for `Krakkans Kajüte`; strict word
+        # boundaries would leave it uncorrected.
+        table = {"Krakan": "Krakkan", "Astrea": "Astraea"}
+        self.assertEqual(apply_corrections("Krakans Kajüte", table), "Krakkans Kajüte")
+        self.assertEqual(apply_corrections("Astreas Blick", table), "Astraeas Blick")
+        self.assertEqual(apply_corrections("Astrea's Blick", table), "Astraea's Blick")
+
+    def test_the_order_of_the_map_carries_no_meaning(self):
+        # `Thora` -> `Toran` ahead of `Thoran` -> `Toran` used to make `Torann`.
+        forward = {"Thoran": "Toran", "Thora": "Toran"}
+        reverse = {"Thora": "Toran", "Thoran": "Toran"}
+        for table in (forward, reverse):
+            self.assertEqual(apply_corrections("Thoran und Thora", table), "Toran und Toran")
+
+    def test_the_longest_key_wins_whichever_way_the_map_is_written(self):
+        # The overlap the trailing boundary does NOT resolve on its own: one key
+        # is another key plus the -s the matcher tolerates, so both match the same
+        # word and only the longest-first alternation decides which.
+        forward = {"Krakans": "Krakkan", "Krakan": "Krakkan"}
+        reverse = {"Krakan": "Krakkan", "Krakans": "Krakkan"}
+        for table in (forward, reverse):
+            self.assertEqual(apply_corrections("Krakans Kajüte", table), "Krakkan Kajüte")
+
+    def test_one_pass_only_no_rule_rewrites_another_rules_output(self):
+        # Sequentially applied, `Zilos` -> `Silos` -> `Zilos` would ping-pong.
+        table = {"Silos": "Zilos", "Zilos": "Silos"}
+        self.assertEqual(apply_corrections("Silos und Zilos", table), "Zilos und Silos")
+
+    def test_word_ending_rule_catches_the_family_and_spares_the_name(self):
+        endings = {"kulani": "Hokulani"}
+        for wrong in ("rukulani", "okulani", "hukulani", "bokulani", "kulani"):
+            self.assertEqual(apply_corrections(f"{wrong} war sauer", {}, endings),
+                             "Hokulani war sauer")
+        self.assertEqual(apply_corrections("Hokulani war sauer", {}, endings),
+                         "Hokulani war sauer")
+        # An ordinary word that merely CONTAINS the ending is not a word ending in it.
+        self.assertEqual(apply_corrections("kulanix", {}, endings), "kulanix")
+
+
+class TestShippedCorrectionsMap(unittest.TestCase):
+    """Invariants over the map that actually ships, so a future rule cannot
+    reintroduce the class this change removed."""
+
+    def setUp(self):
+        self.corrections = load_corrections()
+        self.endings = load_word_endings()
+        self.assertTrue(self.corrections, "corrections.json did not load")
+
+    def fix(self, text):
+        return apply_corrections(text, self.corrections, self.endings)
+
+    def test_no_rule_damages_a_canonical_name(self):
+        # The rule that could not be added before: `kulani` -> `Hokulani` used to
+        # turn `Hokulani` into `HoHokulani`. Every canonical name must survive.
+        for name in sorted(set(self.corrections.values()) | set(self.endings.values())):
+            self.assertEqual(self.fix(name), name, f"the map damages {name!r}")
+            self.assertEqual(self.fix(f"Und dann sagte {name} nichts."),
+                             f"Und dann sagte {name} nichts.")
+
+    def test_corrections_are_idempotent(self):
+        for text in ("Krakans Kajüte", "rukulani und Bael", "Thoran und Thora",
+                     "Wandering empfohlen", *self.corrections):
+            once = self.fix(text)
+            self.assertEqual(self.fix(once), once, f"not idempotent: {text!r}")
+
+    def test_no_key_is_an_ordinary_word(self):
+        # Settled 2026-09-12: the two homograph rules (Silos -> Zilos, Polly ->
+        # Holly) came out, because the map cannot tell the name from the word.
+        ordinary = "Die Silos waren leer und Polly lachte über den Kraken im Tempo der Bale."
+        self.assertEqual(self.fix(ordinary), ordinary)
 
 
 class TestParseSpeakerFromFilename(unittest.TestCase):

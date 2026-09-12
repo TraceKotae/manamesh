@@ -74,7 +74,46 @@ routing), `CAMPAIGNS_BOT_TOKEN` (group CI var, masked), `WHISPER_URL`
   2026-09-09 ([[whisper-language-auto]]) — the token is whisper's OUTPUT language
   and made English speech come back translated; whisper now detects the language
   once per file from the first 30 s of speech. The prompt, VAD and the
-  `verbose_json` stamps the merge interleaves by are unchanged.
+  `verbose_json` stamps the merge interleaves by are unchanged. **One pure
+  function departs too — `apply_corrections`** since 2026-09-12
+  ([[dnd-corrections-boundaries]]): see below.
+
+### The corrections map
+
+`app/corrections.json` fixes the campaign's invented names, which whisper
+mangles reliably and in many shapes. It holds two blocks, and the file's own
+`_readme` key says the same thing to whoever opens it to add a rule:
+
+- **`transcription_corrections`** — a misheard form → the canonical name,
+  matched as a **whole word**, with a trailing `-s` / `'s` kept and carried onto
+  the correction (`Krakans Kajüte` → `Krakkans Kajüte`, the genitive the engine
+  writes).
+- **`word_ending_corrections`** — a word *ending* in the key → the canonical
+  name, for a name the engine mangles only at the front. `kulani` → `Hokulani`
+  is the whole family in one line: whisper wrote that name thirteen ways across
+  the bake-off corpus (okulani, hukulani, rukulani, bokulani, …), and an unseen
+  fourteenth is already covered.
+
+All keys are tried in **one pass, longest first**, so no rule can rewrite
+another rule's output and the order of the file carries no meaning. Until
+2026-09-12 the map was applied as a plain substring replace, once per rule:
+`Bael` → `Bel` turned `Baelfeuer` into `Belfeuer`, `kulani` → `Hokulani` could
+not be written at all (it made `HoHokulani`), and `Thora` → `Toran` produced
+`Torann` if it happened to sit above `Thoran` → `Toran` in the file. Measured on
+the golden record, the new matching lifted end-to-end name accuracy from 55 % to
+88 % (99 name occurrences, whisper on the card) and changed no correct text.
+
+**Adding a rule.** Never add a form that is an ordinary word in either language
+or another real name — the map cannot tell *the player said the name* from *the
+player said the word*, and a wrong rule damages correct text everywhere it
+appears. That is why `Silos` → `Zilos` and `Polly` → `Holly` came out
+(2026-09-12, Daniel): between them they rescued one name occurrence in 99 while
+standing to rewrite an ordinary noun and an ordinary name. `kraken`, `bale` and
+`estrella` are observed manglings that stay out of the map for the same reason.
+`test_transcribe.py` holds the invariants — no rule damages a canonical name,
+corrections are idempotent, ordinary words survive — and `checks.dnd-worker-tests`
+runs them on every merge. The measurement is repeatable offline with
+`app/whisper/tools/bakeoff/name-forms.py`, which imports this very function.
 - `app/gitrepo.py` / `app/glapi.py` — checkpoint-git plumbing and the MR
   create/merge door. Writes embed the bot token in the URL: the runner's
   `url.<job-token>.insteadOf` rewrite (gitlab-runner 19) silently replaces

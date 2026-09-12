@@ -1,35 +1,76 @@
 {
+  "_readme": "Misheard form -> canonical campaign name. transcription_corrections match a WHOLE word (a trailing -s or 's is kept); word_ending_corrections match the END of a word, for a name the engine mangles only at the front. Order carries no meaning — all keys are tried in one pass, longest first. Never add a form that is an ordinary word in either language, or another real name: the map cannot tell 'the player said the name' from 'the player said the word', and a wrong rule damages correct text everywhere it appears.",
   "transcription_corrections": {
+    "Azim": "Asim",
+
+    "Astrea": "Astraea",
+
+    "Bael": "Bel",
+
     "Elturiel": "Elturel",
-    "Wandering empfohlen": "Wandering Emporium",
+    "Eltoril": "Elturel",
+    "Eltore": "Elturel",
+    "Eltorel": "Elturel",
+
+    "Vierbeug": "Firbolg",
+    "vier Boys": "Firbolg",
+    "Firbrock": "Firbolg",
+    "Vierbolg": "Firbolg",
+    "Führburg": "Firbolg",
+    "Philbox": "Firbolg",
+    "Firbog": "Firbolg",
+
+    "Rulani": "Hokulani",
+    "Hogolani": "Hokulani",
+    "Mogulani": "Hokulani",
+
+    "Jinbius": "Jinbeos",
+    "Jyn Beos": "Jinbeos",
+    "Jim Beos": "Jinbeos",
+
+    "Kastrak": "Kazrak",
+    "Kasrak": "Kazrak",
+    "Kasrack": "Kazrak",
+    "Kassrak": "Kazrak",
+    "Khazrak": "Kazrak",
+
     "Krakan": "Krakkan",
+    "Khakan": "Krakkan",
+    "Karkin": "Krakkan",
+
+    "LaRocan": "Larroakan",
+    "Laroacan": "Larroakan",
+
+    "Obsidian Void": "Obsidian Vault",
+
     "Thoran": "Toran",
+    "Zoran": "Toran",
+    "Thora": "Toran",
+    "Toron": "Toran",
+
+    "Tukton": "Tukktun",
+    "Tugtun": "Tukktun",
+    "Tuk Tun": "Tukktun",
+    "Tuk Tung": "Tukktun",
+
+    "Umikomahahi": "Umikomakahi",
+    "Umiko Makahi": "Umikomakahi",
+    "Umikumakahi": "Umikomakahi",
+
     "Van Tampur": "Vanthampur",
     "Vantampur": "Vanthampur",
     "Van Thampur": "Vanthampur",
     "Vantempur": "Vanthampur",
-    "Azim": "Asim",
-    "Vierbeug": "Firbolg",
-    "vier Boys": "Firbolg",
-    "Firbrock": "Firbolg",
-    "Tukton": "Tukktun",
-    "Obsidian Void": "Obsidian Vault",
-    "Bael": "Bel",
-    "LaRocan": "Larroakan",
-    "Laroacan": "Larroakan",
-    "Jinbius": "Jinbeos",
-    "Eltoril": "Elturel",
-    "Vierbolg": "Firbolg",
-    "Tokulani": "Hokulani",
+    "Vantampo": "Vanthampur",
+    "Van Tempo": "Vanthampur",
+    "Van Thamper": "Vanthampur",
+
+    "Wandering empfohlen": "Wandering Emporium",
+
     "Zillows": "Zilos",
-    "Silos": "Zilos",
-    "Umikomahahi": "Umikomakahi",
-    "Kukulani": "Hokulani",
-    "Kastrak": "Kazrak",
-    "Astrea": "Astraea",
-    "Zoran": "Toran",
-    "Polly": "Holly",
-    "Thora": "Toran",
-    "Krakan": "Krakkan"
+    "Zelos": "Zilos"
+  },
+  "word_ending_corrections": {
+    "kulani": "Hokulani"
   }
 }

@@ -4,14 +4,18 @@ collapse, per-speaker merge.
 Ported from the old worker (dnddiscordtranscriptionpipeline
 processing-service/transcribe.py @ 921df47). The pure functions are VERBATIM —
 test_transcribe.py is the old suite and acts as the compatibility oracle; the
-only structural change is the transport split: the generic HTTP client lives in
+structural change is the transport split: the generic HTTP client lives in
 app.whisperclient (estate-shared shape), this module owns everything D&D.
+
+apply_corrections is the one pure function that departs from the port
+([[dnd-corrections-boundaries]], 2026-09-12) — see the comment above it.
 """
 
 import json
 import logging
 import re
 from difflib import SequenceMatcher
+from functools import lru_cache
 from pathlib import Path
 
 from app import config
@@ -52,25 +56,90 @@ DND_WHISPER_PARAMS = {
 }
 
 
-def load_corrections() -> dict[str, str]:
-    """Load transcription corrections from JSON file."""
+def _load_corrections_file() -> dict:
+    """The whole corrections document, or {} if it cannot be read."""
     if not CORRECTIONS_FILE.exists():
         return {}
     try:
         with open(CORRECTIONS_FILE) as f:
-            data = json.load(f)
-        return data.get("transcription_corrections", {})
+            return json.load(f)
     except (json.JSONDecodeError, IOError) as e:
         logger.warning(f"Failed to load corrections: {e}")
         return {}
 
 
-def apply_corrections(text: str, corrections: dict[str, str]) -> str:
-    """Apply transcription corrections to text (case-insensitive)."""
-    for wrong, correct in corrections.items():
-        # Case-insensitive replacement
-        pattern = re.compile(re.escape(wrong), re.IGNORECASE)
-        text = pattern.sub(correct, text)
+def load_corrections() -> dict[str, str]:
+    """The whole-word corrections: a misheard form -> the canonical name."""
+    return _load_corrections_file().get("transcription_corrections", {})
+
+
+def load_word_endings() -> dict[str, str]:
+    """The word-ending corrections: a word ENDING in this -> the canonical name.
+
+    For a name the engine mangles at the front but never at the back: whisper
+    writes Hokulani thirteen ways (okulani, hukulani, rukulani, bokulani, …) and
+    `kulani` catches the family, unseen manglings included.
+    """
+    return _load_corrections_file().get("word_ending_corrections", {})
+
+
+# Corrections match on WORD BOUNDARIES, in ONE pass, longest key first — a
+# deliberate departure from the old worker's substring replace, which is the
+# second departure this module carries after the dropped `language` field
+# ([[dnd-corrections-boundaries]], 2026-09-12; the coverage numbers are in that
+# task's Log). The old loop had three defects, all measured on the golden record:
+#
+#   1. No boundaries, so a key fired INSIDE a longer word — `Bael` -> `Bel` made
+#      `Baelfeuer` into `Belfeuer` — and a key that is a whole word could not be
+#      written at all (`kulani` -> `Hokulani` would have made `HoHokulani`).
+#   2. Sequential passes, so a rule rewrote another rule's output and the result
+#      depended on the ORDER of the keys in the JSON file: with `Thora` -> `Toran`
+#      ahead of `Thoran` -> `Toran`, `Thoran` came out as `Torann`. One pass over
+#      one longest-first alternation makes the file's order not matter.
+#   3. Nothing kept the German genitive/plural the engine writes on these names —
+#      hence the optional trailing -s (and the English `'s`), carried over to the
+#      correction: `Krakans` -> `Krakkans`. Strict boundaries alone would have
+#      LOST 8 such occurrences across the 10 golden-record runs, which is why the
+#      suffix is part of the rule and not a later refinement.
+_SUFFIX = r"('s|’s|s)?"
+
+
+@lru_cache(maxsize=8)
+def _whole_word_matcher(items: tuple[tuple[str, str], ...]) -> tuple[re.Pattern, dict]:
+    keys = sorted((k for k, _ in items), key=len, reverse=True)
+    alt = "|".join(re.escape(k) for k in keys)
+    return (re.compile(rf"\b({alt}){_SUFFIX}\b", re.IGNORECASE),
+            {k.casefold(): v for k, v in items})
+
+
+@lru_cache(maxsize=8)
+def _word_ending_matcher(items: tuple[tuple[str, str], ...]) -> tuple[re.Pattern, dict]:
+    keys = sorted((k for k, _ in items), key=len, reverse=True)
+    alt = "|".join(re.escape(k) for k in keys)
+    return (re.compile(rf"\w*({alt}){_SUFFIX}\b", re.IGNORECASE),
+            {k.casefold(): v for k, v in items})
+
+
+def apply_corrections(
+    text: str,
+    corrections: dict[str, str],
+    word_endings: dict[str, str] | None = None,
+) -> str:
+    """Apply transcription corrections to text (case-insensitive, whole words).
+
+    A key matches a whole word — plus a trailing -s / 's, which is kept. All keys
+    are tried in one pass, longest first, so no correction can rewrite another's
+    output and the order of the JSON file carries no meaning. `word_endings` keys
+    match the END of a word instead of the whole of it.
+    """
+    for table, build in ((corrections, _whole_word_matcher),
+                         (word_endings or {}, _word_ending_matcher)):
+        if not table:
+            continue
+        pattern, lookup = build(tuple(sorted(table.items())))
+        text = pattern.sub(
+            lambda m: lookup[m.group(1).casefold()] + (m.group(2) or ""), text
+        )
     return text
 
 
@@ -474,7 +543,8 @@ def build_whisper_params() -> dict[str, str]:
     if hotwords == "auto":
         # Bias decoding toward the CANONICAL spellings — the corrections
         # values; the keys are the misspellings the corrections exist to fix.
-        hotwords = " ".join(sorted(set(load_corrections().values())))
+        canonical = set(load_corrections().values()) | set(load_word_endings().values())
+        hotwords = " ".join(sorted(canonical))
     if hotwords:
         data["hotwords"] = hotwords
 
@@ -511,8 +581,12 @@ def merge_transcripts(results: list[TranscriptionResult]) -> str:
     """
     # Load corrections
     corrections = load_corrections()
-    if corrections:
-        logger.info(f"Loaded {len(corrections)} transcription corrections")
+    word_endings = load_word_endings()
+    if corrections or word_endings:
+        logger.info(
+            f"Loaded {len(corrections)} transcription corrections "
+            f"and {len(word_endings)} word-ending corrections"
+        )
 
     # Collect all segments
     all_segments: list[Segment] = []
@@ -532,8 +606,8 @@ def merge_transcripts(results: list[TranscriptionResult]) -> str:
     for seg in all_segments:
         text = seg.text
         # Apply corrections if any
-        if corrections:
-            text = apply_corrections(text, corrections)
+        if corrections or word_endings:
+            text = apply_corrections(text, corrections, word_endings)
 
         if seg.speaker != current_speaker:
             current_speaker = seg.speaker
