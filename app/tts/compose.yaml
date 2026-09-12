@@ -1,14 +1,22 @@
-# app/tts — S2S pod: NetBird sidecar + tts-app (the portal) + kokoro (the engine), ONE netns
+# app/tts — S2S pod: NetBird sidecar + tts-app (the portal) + TWO engines, ONE netns
 # (ADR-0003/0016/0043). No nginx, no DNS, no TLS: clients hit the sidecar's mesh IP on :8000;
-# WireGuard is the encryption, srv_acc_tts -> scar_tts:8000 the access boundary. The kokoro engine
-# listens on 127.0.0.1:8880 in the SAME netns — pod-internal, never a mesh surface (the ACL opens
-# only :8000). A human WebUI is a named later H2S upgrade (+nginx +DNS +acc_tts).
+# WireGuard is the encryption, srv_acc_tts -> scar_tts:8000 the access boundary. Both engines
+# listen on loopback in the SAME netns — kokoro on :8880, higgs on :8881 — pod-internal, never a
+# mesh surface (the ACL opens only :8000). A human WebUI is a named later H2S upgrade.
+#
+# SINCE 2026-09-12 THIS POD IS A GPU CONSUMER ([[tts-card-lane]], ADR-0085): the `higgs` container
+# is granted the R9700 in ADR-0083's lane-2 dialect and locked down the way whisper's is. It is
+# the estate's SECOND card consumer, and the two coexist by measurement, not by hope — 9.3 + 4.8
+# GiB of a 31.9 GiB card, no penalty (ADR-0085's Consequences).
 #
 # BOTH images are STORE-BUILT (ADR-0075, lane 2 per ADR-0080 — [[service-shape-migrate-tts]],
 # 2026-08-23). The pod unit docker-loads each from the nix store in ExecStartPre and renders the
 # <NAME>_IMAGE vars interpolated below (modules/service-pod.nix `images`):
 #   * tts-app  <- app/tts/image.nix        — streamLayeredImage, content-derived tag = the pin
 #   * kokoro   <- app/tts/kokoro-image.nix — pullImage of the vendor engine, version-visible tag
+#   * higgs    <- app/tts/engine-image.nix — pullImage of AMD's vLLM build, used as a PYTHON
+#                                            ENVIRONMENT: the estate installs nothing into it and
+#                                            binds its own engine source in (see that service)
 # No registry, no CI lane, no deploy token: the DOCKER_CONFIG line this pod used to need is gone
 # from hosts/msa2/services.nix, because neither image is pulled at deploy time any more.
 
@@ -78,6 +86,130 @@ services:
     cpuset: "8-15"
     mem_limit: 4g
     restart: unless-stopped
+    # No ports: — loopback-only inside the netns; never a mesh surface (the ACL opens only :8000).
+
+  higgs:
+    # The speech engine on the card (ADR-0085): Higgs TTS 3 through the community transformers
+    # port, OpenAI /v1/audio/speech on 127.0.0.1:8881 in the SAME netns, so tts-app reaches it on
+    # loopback. The image is AMD's vLLM build VERBATIM (app/tts/engine-image.nix) and the estate's
+    # own engine rides in as a READ-ONLY BIND of this pod's source tree — which is the whole shape:
+    # nothing is installed into a vendor image, and an engine edit moves the pod's src hash rather
+    # than re-loading 89.4 GB through `docker load`.
+    image: ${HIGGS_IMAGE:?store-built image — set by the pod unit (modules/service-pod.nix images, ADR-0075)}
+    container_name: tts-higgs
+    network_mode: "service:sidecar"
+    depends_on:
+      - sidecar
+    # The vendor's Cmd is `/bin/bash` and its WorkingDir is /app (vLLM's own) — so the command is
+    # spelled here in full, and the engine gets its own root. --workers 1 is LOAD-BEARING: the
+    # one-render-at-a-time queue lives in-process (app/tts/engine/main.py), and a second worker
+    # would be a second queue AND a second child on the card.
+    entrypoint: ["python3", "-m", "uvicorn", "engine.main:app",
+                 "--host", "127.0.0.1", "--port", "8881", "--workers", "1"]
+    working_dir: /opt/tts-engine
+    # ── THE CARD (ADR-0083 §1, the lane-2 dialect). Long syntax is FORCED: the by-path source is
+    # full of colons and short syntax reads them as the mapping's fields. The source is the
+    # declared node — modules/service-pod.nix asserts it equals hosts/msa2/dgpu.nix's. The TARGET
+    # name is what ROCr opens (renderD<the host's minor>); the engine checks KFD's minor against
+    # it before opening the card and refuses BY NAME if a boot ever hands the card another number.
+    devices:
+      - source: /dev/dri/by-path/pci-0000:06:00.0-render
+        target: /dev/dri/renderD128
+        permissions: rwm
+      - /dev/kfd
+    # ── LOCKED DOWN — whisper's posture minus the one part this image cannot give (Daniel,
+    # 2026-09-09: a process that can program the card is a new class on this box; and 2026-09-12,
+    # on this exception). uid 0, because the vendor's interpreter lives under /root (0700) and the
+    # image's only other python is 3.12 against 3.14-built extensions [measured 2026-09-12] — a
+    # non-root uid cannot execute it, and making one would mean installing into the image, which
+    # is the property ADR-0085 §3 chose it for. EVERYTHING ELSE IS WHISPER'S, and the result is
+    # stronger than whisper's own pre-2026-09-09 shape (root WITH default caps and a writable
+    # root): all capabilities dropped — measured CapPrm/CapEff/CapBnd = 0, so an empty BOUNDING
+    # set means none can be regained — no privilege escalation, a pids ceiling, a read-only root
+    # with one tmpfs. That this is not nominal is measurable: without CAP_DAC_OVERRIDE this root
+    # cannot write a directory another uid owns, so the tmpfiles below are root's (2026-09-12).
+    # ADR-0083's four refusals do not include the uid — "the device allowlist is the entire
+    # boundary" — and the estate-wide answer to container-root is [[msa2-docker-userns-remap]],
+    # not a per-pod exception. `render` (static gid 303, nixpkgs ids.nix) as belt-and-braces.
+    user: "0:0"
+    group_add:
+      - "303"
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 512
+    environment:
+      # ── THE GRANT'S FACTS, rendered by the pod unit from hosts/msa2/dgpu.nix (modules/
+      # service-pod.nix `gpu`): the card's address, the root port whose AER counters the receipt
+      # reads, and the hold — the ONE declared value (manamesh.gpu.dgpu.holdMinutes), never a
+      # second copy. The engine REFUSES TO START without all three: there is no CPU lane here
+      # (Higgs on the CPU is 0.024x realtime), so a pod that cannot have the card must say so
+      # loudly rather than limp.
+      GPU_BDF: ${GPU_BDF:?rendered by the pod unit — manamesh.pods.tts.gpu = true}
+      GPU_ROOT_PORT: ${GPU_ROOT_PORT:?rendered by the pod unit — manamesh.pods.tts.gpu = true}
+      GPU_HOLD_MIN: ${GPU_HOLD_MIN:?rendered by the pod unit — manamesh.gpu.dgpu.holdMinutes}
+      HIP_VISIBLE_DEVICES: "0"
+      # The weights are SEEDED into the cache below, never downloaded on the first job (ADR-0083
+      # §6) — offline so a missing file fails by name instead of reaching for the network, and
+      # XET off because without it from_pretrained hangs at 15 KB on this box (the whisper rig's
+      # lesson, re-met in the bake-off).
+      HF_HOME: /models
+      # The port is custom code, so transformers COPIES it out of the snapshot into a
+      # module cache and imports it from there — under HF_HOME by default, which is the
+      # read-only weights mount. Pointing it at the tmpfs keeps the weights read-only and
+      # makes the cache per-container, which is what survives the press moving transformers
+      # under us; a cold cache is a few milliseconds at load. Without this the first render
+      # of a freshly seeded pod dies with `Read-only file system: '/models/modules'`
+      # (measured 2026-09-12 — invisible until then, because the bake-off's cache had been
+      # warm since round 1).
+      HF_MODULES_CACHE: /tmp/hf-modules
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_XET: "1"
+      HOME: /tmp                        # the container has no home to resolve ~ through
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"      # the engine source is bound read-only
+      TOKENIZERS_PARALLELISM: "false"
+      TTS_ENGINE_VOICES: /voices
+      # The running render's progress (tts-engine/v1): one small JSON rewritten atomically as each
+      # piece finishes. Read host-side over the bind by the lane reporter — below 1x realtime a
+      # wall-clock ceiling calls every long audiobook wedged, so the alarm keys on THIS moving
+      # (ADR-0085 §7). The obsidianai/whisper direct-read mold: the msa2 host needs no grant.
+      TTS_ENGINE_STATE_FILE: /var/lib/tts-state/engine.json
+    # Shares 8-15 with the portal and kokoro (whisper owns 0-7). The render is the card's work;
+    # what runs here is the codec, the tokenizer and the guard's frame maths.
+    cpuset: "8-15"
+    # 9.4 GB of weights stream through host RAM on their way to the card, and the codec decodes
+    # there. Well clear, and a hard stop long before the box notices (91 GB, other pods resident).
+    mem_limit: 24g
+    volumes:
+      # The engine itself — this pod's own source, read-only. The image supplies python and torch;
+      # the estate supplies the file.
+      - ./engine:/opt/tts-engine/engine:ro
+      # The model cache on the NVMe hot tier (ADR-0014/0016, ADR-0083 §6), read-only: it is seeded
+      # once and nothing at runtime writes it. [measured 2026-09-12] the port loads from a
+      # read-only HF cache without complaint.
+      - /var/lib/tts/model-cache:/models:ro
+      # The voice registry (ADR-0085 §2) — the NAS, read-only, one clip read per render. Higgs
+      # ships NO voice of its own: a voice is a clip plus its exact transcript, and this is the
+      # estate's first artifact no rebuild reproduces.
+      - /tank/tts/voices:/voices:ro
+      # The progress file's home (hosts/msa2/services.nix tmpfiles, owned by this uid).
+      - /var/lib/tts/state:/var/lib/tts-state
+    restart: unless-stopped
+    # The door answers in seconds; the MODEL is not loaded until the first render and is gone
+    # again after the hold, so an idle container with no child is healthy — that is the card
+    # asleep, by design. python3 rather than curl: the vendor image carries no curl.
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8881/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
     # No ports: — loopback-only inside the netns; never a mesh surface (the ACL opens only :8000).
 
 volumes:

@@ -102,8 +102,11 @@ from a vendor and the only question is *which vendor image leaves nothing to add
 anything added by hand is a pin the press does not walk, and Daniel ruled that out. [measured
 2026-09-12, inside the images] AMD's `rocm/pytorch` family carries torch and numpy but **no
 transformers**; the vLLM ROCm images carry transformers, tokenizers, safetensors,
-`huggingface_hub`, accelerate, soundfile, numpy **and** `ffmpeg` — the whole dependency set, so the
-estate's layer is its own engine file and nothing else.
+`huggingface_hub`, accelerate, numpy, fastapi and uvicorn — the whole dependency set, so the
+estate's addition is its own engine file and nothing else. [corrected 2026-09-12, re-measured
+inside the chosen image at the build: this sentence also listed `soundfile` and `ffmpeg`, which
+`vllm-omni-rocm` carries and **`rocm/vllm` does not** — the runner-up's `pip list` had been read
+for both. §5's portal-side transcode already assumed the correct fact; nothing else moves.]
 
 **The image is `rocm/vllm:rocm10.0.0_ubuntu24.04_py3.14_pytorch_2.12.0_vllm_0.27.0`** — AMD's own
 vLLM build, used as a python environment and never as a server. Two candidates carried the whole
@@ -125,11 +128,39 @@ and on nixci's gate volume each time the press moves it. And its tag is compound
 shape carries several numeric runs and will **hold loudly** — never silently — the day AMD moves
 `py3.14` or `ubuntu24.04`. Both are prices for 1.77× on every render the estate makes.
 
-**What the estate adds** is therefore one nix layer over the pulled base
-(`dockerTools.streamLayeredImage { fromImage = pullImage …; }` — `app/nextcloud/image.nix` is the
-mold and ADR-0075 names this its third body): the engine source, its entrypoint, and nothing else.
-The tag is content-derived, so it moves when our code moves and when the base moves, and the press
-walks the base by its tag.
+**What the estate adds is not a layer at all** — the image is the pure-`pullImage` body
+(`app/tts/engine-image.nix`, the kokoro recipe beside it is the mold), and `app/tts/engine/` is
+**bind-mounted into the container read-only from the pod's own source tree**. [amended
+2026-09-12 at the build, Daniel's call; this paragraph first said one nix layer over the base,
+`streamLayeredImage { fromImage = … }`.] Two measurements moved it. First, `docker load` of an
+image docker ALREADY HAS is not the fast no-op the pod machinery assumed: docker reads the whole
+stream to find out, at ~400 MB/s on msa2 — 15.3 s for kokoro's 6.6 GB, **~3.7 minutes for this
+89.4 GB image**, against the pod unit's 300 s `TimeoutStartSec`, on every converge. With a derived
+layer that load repeats on every *engine edit* too, since our code moves the content-derived tag;
+with the bind it happens only when the pin moves. (The machinery now skips an image docker already
+holds — `modules/service-pod.nix` — which is the class fix either way.) Second, a derived image
+inherits only `Env` from its base, so the layered body would have to restate the vendor's
+`Entrypoint`/`Cmd`/`WorkingDir` by hand — the trap that cost Nextcloud a quarantine. The pod's
+`src` is a content-addressed store path with a `restartTrigger` on it, so the bind is no less
+declarative than a layer; the press walks the recipe by its tag exactly as before.
+
+**The container runs as root, and every other lock whisper has stays on.** [added
+2026-09-12 at the build, Daniel's call — measured, then decided.] The vendor image's
+interpreter is a symlink into `/root/.local/share/uv/…` and `/root` is `0700`; the image's only
+other python is 3.12 against extensions built for 3.14. So a non-root uid cannot execute it, and
+giving it one would mean installing into the image — the property this whole section chose the
+image for. ADR-0084's uid 1500 was Daniel's own conditional (*"if it can be containerized/
+isolated it is"*), and ADR-0083's four refusals are about the grant, not the uid: *"the device
+allowlist is the entire boundary"*. What ships is therefore `user: "0:0"` with `cap_drop: ALL`,
+`no-new-privileges`, a read-only root filesystem, one 2 GB tmpfs, a pids ceiling and exactly the
+two device nodes — strictly stronger than whisper's own shape before 2026-09-09, which was root
+with docker's *default* capabilities and a *writable* root. The capability set is measured empty
+including the BOUNDING set, so none can be regained, and the consequence is observable rather
+than asserted: without `CAP_DAC_OVERRIDE` this root could not write a directory owned by another
+uid, which is why the pod's tmpfiles are root's. The residual — no userns-remap, so a kernel
+escape lands as uid 0 on the host — is shared with every other root container on msa2 (gitlab,
+nextcloud, livekit entirely; tts-app and kokoro in this very pod) and its estate-wide answer is
+[[msa2-docker-userns-remap]], not a per-pod exception.
 
 ### 4 · The text is split and guarded in the engine, never in the portal
 
@@ -204,7 +235,8 @@ briefing, `pick_de_prose_04` as the reference clip, `--max-chars 300`, 9 chunks,
 
 | Fact | Value | How |
 |---|---|---|
-| The port runs in a vendor image with **nothing installed** | ✔ — transformers 5.14.1, tokenizers, safetensors, `huggingface_hub`, accelerate, soundfile, numpy and `ffmpeg` all present | `pip list` inside the image |
+| The port runs in a vendor image with **nothing installed** — the runner-up | ✔ — transformers 5.14.1, tokenizers, safetensors, `huggingface_hub`, accelerate, soundfile, numpy and `ffmpeg` | `pip list` inside `vllm-omni-rocm` |
+| …and **the chosen image** | ✔ — transformers 5.16.1, torch 2.12.0+rocm10.0.0 on python 3.14.7, tokenizers, safetensors, `huggingface_hub`, accelerate, numpy, fastapi, uvicorn; **no ffmpeg, no soundfile** | `pip list` inside `rocm/vllm`, 2026-09-12 |
 | AMD's `rocm/pytorch` family | torch + numpy, **no transformers** | same, two tags |
 | Realtime, **the chosen image** (`rocm/vllm`, ROCm 10.0 / torch 2.12), whisper resident | **0.893×** (124.9 s audio in 139.9 s) | the rig's record |
 | Realtime, the runner-up (`vllm-omni-rocm`, ROCm 7.2.3 / torch 2.11) | **0.504×** (120.1 s in 238.2 s) | the rig's record, same command |

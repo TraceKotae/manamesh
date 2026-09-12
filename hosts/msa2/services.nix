@@ -344,11 +344,26 @@
     # tts (the TTS job portal, ADR-0043): the SQLite queue + ephemeral audio (tts-app) on the NVMe
     # hot tier (ADR-0014). tts-app runs as root, so root 0755 agrees with what it writes; the
     # permanent audiobooks live on the NAS tank/media subtree (nas-side perms, gid 33), never here.
-    # The Kokoro engine bundles its model in the image, so no model cache is needed. Backup-EXEMPT:
-    # queue re-submittable, audio re-synthesisable (app/tts/README.md).
+    # The Kokoro engine bundles its model in the image, so IT needs no model cache. What is backed
+    # up is the voice registry on the tank (ADR-0085 §2), never this tree: the queue is
+    # re-submittable and the audio re-synthesisable (app/tts/README.md).
     "d /var/lib/tts 0755 root root -"
     "d /var/lib/tts/db 0755 root root -"
     "d /var/lib/tts/audio 0755 root root -"
+    # The higgs engine's two dirs. ROOT-owned, and that is a measured requirement rather than a
+    # default: the container runs as uid 0 (its vendor image's interpreter lives under /root — the
+    # exception ADR-0085 §3 records) with cap_drop ALL, and without CAP_DAC_OVERRIDE that root
+    # obeys file modes like any user — pointed at a 1501-owned dir it could not write its progress
+    # file at all (2026-09-12, read from the engine's own warning).
+    # The HF cache holds the 9.4 GB of weights, SEEDED once from a local copy and mounted
+    # read-only at runtime (ADR-0083 §6: weights live on the NVMe hot tier, never on the tank, and
+    # are reconstructible — backup-exempt).
+    "d /var/lib/tts/model-cache 0755 root root -"
+    "Z /var/lib/tts/model-cache - root root -"
+    # The engine's running-render progress file (tts-engine/v1), read host-side by the lane
+    # reporter over the bind — whisper's job-file mold, and ADR-0085 §7's evidence.
+    "d /var/lib/tts/state 0755 root root -"
+    "Z /var/lib/tts/state - root root -"
   ];
 
   # Reload the pod's bundled nginx when the wildcard renews in place (~day 60) or when the
@@ -526,8 +541,9 @@
   # pullImage of remsky's vendor server (which ships only as an image — that is what sets the pod's
   # lane, since one netns cannot hold two runtimes). No registry, no CI lane, no DOCKER_CONFIG.
   # Queue SQLite + ephemeral audio on NVMe (/var/lib/tts, tmpfiles above); permanent audiobooks on the
-  # NAS tank/media subtree, bind-mounted rw in compose. Only secret = the NB setup key. Backup-EXEMPT
-  # (app/tts/README.md).
+  # NAS tank/media subtree, bind-mounted rw in compose. Only secret = the NB setup key. Since
+  # 2026-09-12 the pod also runs the `higgs` engine on the card and reads the voice registry from
+  # /tank/tts/voices (ADR-0085) — that registry IS backed up (job `tts`), this host tree is not.
   sops.secrets."tts_nb_setup_key".sopsFile = ../../app/tts/secrets.yaml;
   sops.templates."tts-nb.env".content =
     "NB_SETUP_KEY=${config.sops.placeholder."tts_nb_setup_key"}";
@@ -540,7 +556,14 @@
     images = [
       (import ../../app/tts/image.nix { inherit pkgs; })
       (import ../../app/tts/kokoro-image.nix { inherit pkgs; })
+      (import ../../app/tts/engine-image.nix { inherit pkgs; })
     ];
+    # The R9700, since 2026-09-12 ([[tts-card-lane]], ADR-0085): the estate's SECOND GPU consumer,
+    # in ADR-0083's lane-2 dialect — the compose's `higgs` service names the by-path node +
+    # /dev/kfd, this renders the grant's facts (dgpu.nix) into the unit's environment. Two
+    # consumers on one card is measured, not assumed: 9.3 GiB beside whisper's 4.8 on a 31.9 GiB
+    # card, 0.893x against 0.884x with the card to itself (ADR-0085's Measurements).
+    gpu = true;
   };
 
   # dnd-worker — Phase 7's drop-folder watcher pod, retired at Phase 8 P3.4 and fully

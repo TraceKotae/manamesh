@@ -175,9 +175,12 @@ let
       # and the two must not be able to disagree about what this pod declared.
       leash = stopLeash name pod.dir;
 
-      # Store-built images (ADR-0075): each entry is a dockerTools stream script whose
-      # name:tag is content-derived — the tag IS the pin, the previous generation carries
-      # the previous drv, and `docker load` of an already-present image is a fast no-op.
+      # Store-built images (ADR-0075): each entry is a dockerTools stream script or a
+      # docker-archive tar whose name:tag IS the pin — content-derived for a nix-built
+      # image, vendor-version + the digest's first 12 hex for a pulled one (all 22 recipes,
+      # and the press's own `recipe_label` refuses a tag without that suffix). So docker
+      # already holding the tag means docker already holds that exact image, which is what
+      # makes the skip below correct rather than merely fast.
       # Rendered as <NAME>_IMAGE=name:tag for compose to ''${VAR}-interpolate; a failed
       # load fails the unit loudly, which is the deploy health gate's signal.
       allImages = pod.images ++ [ sidecarImage ];
@@ -190,14 +193,30 @@ let
       loadImages = pkgs.writeShellScript "manamesh-${name}-load-images" ''
         set -euo pipefail
         ${lib.concatMapStrings (drv: ''
-          echo "loading ${drv.imageName}:${drv.imageTag}"
-          # Two drv bodies share this seat (ADR-0075): streamLayeredImage outputs an
-          # executable stream script, pullImage a plain docker-archive tar — the store
-          # mode bit is the discriminator.
-          if [ -x ${drv} ]; then
-            ${drv} | ${pkgs.docker}/bin/docker load
+          # ⚠ SKIP WHAT DOCKER ALREADY HAS. This used to load unconditionally, on the
+          # belief that `docker load` of a present image is a fast no-op. It is not:
+          # docker reads the WHOLE stream to find out, and [measured 2026-09-12 on msa2]
+          # that runs at ~400 MB/s — 15.3 s for kokoro's 6.6 GB, and ~3.7 MINUTES for the
+          # tts engine's 89.4 GB image, against this unit's TimeoutStartSec of 300 s,
+          # every converge and every restart. The tag is the pin (above), so presence is
+          # a sound skip; a moved pin is a new tag and loads. What that load costs when it
+          # DOES run is measured too: 2 m 33 s for the tts engine's 58 GB store tar on msa2
+          # (2026-09-12) — docker already had every layer, so this is the read, not an
+          # unpack. That is the press's cost on a pin move, and it fits the 300 s budget
+          # with the compose up to spare; a future image materially larger than this one
+          # does not, and the number to re-measure is here.
+          if ${pkgs.docker}/bin/docker image inspect -- "${drv.imageName}:${drv.imageTag}" >/dev/null 2>&1; then
+            echo "have ${drv.imageName}:${drv.imageTag}"
           else
-            ${pkgs.docker}/bin/docker load -i ${drv}
+            echo "loading ${drv.imageName}:${drv.imageTag}"
+            # Two drv bodies share this seat (ADR-0075): streamLayeredImage outputs an
+            # executable stream script, pullImage a plain docker-archive tar — the store
+            # mode bit is the discriminator.
+            if [ -x ${drv} ]; then
+              ${drv} | ${pkgs.docker}/bin/docker load
+            else
+              ${pkgs.docker}/bin/docker load -i ${drv}
+            fi
           fi
         '') allImages}
       '';
@@ -247,8 +266,9 @@ let
             TimeoutStartSec = "300";
             TimeoutStopSec = toString (leash + stopLeashMargin);
             # Unconditional since the sidecar joined (was `optionalAttrs pod.images != []`):
-            # every pod has at least one store image now. `docker load` of an image already
-            # present is a fast no-op, so this costs a podless-pod nothing — there are none.
+            # every pod has at least one store image now. The script skips every image
+            # docker already holds (see loadImages), so a converge that moved no pin costs
+            # one `docker image inspect` per image.
             ExecStartPre = "${loadImages}";
           };
         }

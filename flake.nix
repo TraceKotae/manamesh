@@ -821,7 +821,29 @@
               ];
             } ''
             cd ${./app/tts}
-            python3 -m unittest discover -v .
+            python3 -m unittest discover -v -s app -t .
+            touch $out
+          '';
+
+        # The Higgs engine's own suite (ADR-0085, [[tts-card-lane]]). It runs under nixpkgs'
+        # python while the engine ships on the vendor image's 3.14 — deliberately: what is
+        # tested here is the pure logic, which is the part a wrong answer hides in. The
+        # splitter's German-date rule (narrower than the bench's, and the English regression
+        # it fixes), the WAV path the image's missing soundfile made ours, and the guard's
+        # verdict — round 1's "5 seconds of speech then silence to the token cap", which
+        # reads as a fluent render and loses the text. Nothing here imports torch or
+        # transformers: child.py loads them inside the child, after the spawn.
+        # `-s engine -t .` on both this and tts-tests above is load-bearing — a bare
+        # `discover .` from app/tts finds BOTH suites and runs each in the wrong env.
+        tts-engine-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "tts-engine-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.numpy ])) ];
+            } ''
+            cd ${./app/tts}
+            python3 -m unittest discover -v -s engine -t .
             touch $out
           '';
 

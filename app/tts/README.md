@@ -113,21 +113,69 @@ Optional job fields (all default sanely): `voice` (a Kokoro voice id; default `a
 **Worked example:** `app/kestra-flows/tts-smoke.yaml` — the canonical client (submit → poll → done), the
 first thing to copy.
 
-## Engine (swappable; Kokoro today, Higgs on the card next)
+## Engines — two of them, in one netns
 
-> **Decided 2026-09-12, not yet built** — [ADR-0085](../../docs/adr/0085-speech-higgs-on-the-card.md):
-> the estate's speech engine becomes **Higgs TTS 3 on msa2's R9700**, as a second container in this
-> pod from a pulled vendor ROCm image with nothing installed on top, its model in a child process
-> that exits 30 minutes after the last job, reading the voices in [Voices](#voices-the-registry--tanktsvoices)
-> below. The portal will route on the job's `model` field and **Kokoro stays underneath as the loud
-> fallback**. [[tts-card-lane]] is the build; until it lands, everything below is what runs.
+The pod runs **two** OpenAI-`/v1/audio/speech` engines on loopback: `kokoro` on `:8880` and
+`higgs` on `:8881`. Neither is a mesh surface — the ACL opens only the sidecar's `:8000`.
 
+> **Routing is not live yet.** The portal still sends every job to Kokoro. The `model` → engine
+> map, the `higgs`/`boson_mabel` defaults, the loud Kokoro fallback and the portal-side opus
+> transcode are [[tts-card-lane]]'s second change (ADR-0085 §5/§7). What follows describes what
+> *runs*; what it is *for* arrives with that change.
 
-The engine is **Kokoro** — `ghcr.io/remsky/kokoro-fastapi-cpu` (Kokoro-82M, Apache-2.0), an
-OpenAI-`/v1/audio/speech` server on `:8880` in the pod netns. It is the vendor's image verbatim,
-declared as a **`pullImage` recipe** (`kokoro-image.nix`) whose tag names its version —
-`v0.8.0-d32322c61254` — where the old `:latest@sha256:…` line hid it entirely. The model is
-**bundled** in the image (no HF download, no cache mount).
+### `higgs` — Higgs TTS 3 on the R9700 (ADR-0085)
+
+The community transformers port `multimodalart/higgs-audio-v3-tts-4b-transformers` with
+`bosonai/higgs-audio-v2-tokenizer` as its codec, bf16 on the card. It has **no built-in voice at
+all**: every render clones from the registry below.
+
+**The image is AMD's vLLM build, verbatim, used as a python environment** — never as a server
+(`engine-image.nix`). The estate installs **nothing** into it; `app/tts/engine/` is bind-mounted
+in read-only, which is also why an engine edit costs a pod bounce instead of re-loading 89.4 GB
+through `docker load`. Which vendor image was chosen by measurement, not taste: the ROCm
+generation decides the speed (0.893× against 0.504× on identical work), and the full table is in
+ADR-0085. What the image does *not* carry — ffmpeg, soundfile — is why the engine reads and
+writes WAV with the stdlib and the portal will do the transcoding.
+
+**The model lives in a child process that exits** (ADR-0083 §2): spawned on the first render,
+told to quit 30 minutes after its last, and its exit is what closes the HIP handles so the card
+can sleep. An idle container with no child is healthy by design — that *is* the card asleep.
+[measured 2026-09-12] the child's exit drops the card's `runtime_usage` within 5 s, 0 protection
+faults, and a container exit leaves it `suspended` in 20 s when nothing else holds it.
+
+**There is no CPU fallback here, and that is deliberate**: Higgs on msa2's CPU runs at 0.024×
+realtime — an absent service, not a degraded one. So the engine *refuses loudly* instead: no
+grant, no hold, no root port, no registry or no weights and it will not start; a card failure at
+load or mid-render latches for the life of the process and every request answers **503** with the
+reason (`X-TTS-Engine-Refused`), which is the signal the portal turns into a Kokoro render.
+
+**Long text is split and guarded here, not in the portal** (ADR-0085 §4, [[tts-text-splitter]]):
+pieces of ≤300 characters at sentence ends, joined with 0.35 s of silence; each piece gets a token
+cap sized to its text, a spoken-seconds verdict and up to two re-seeded retries, and the trailing
+silence is trimmed. The German ordinal-date rule is **narrower** than the bench's — a number
+before a German month name, so "den 15. September" stays whole while "we leave by 10." splits
+normally. The portal keeps ADR-0043's engine-agnostic whole-text contract, and Kokoro, which
+copes, keeps needing no splitter.
+
+**What it writes:** the answer (WAV, 24 kHz mono) and one small progress file,
+`/var/lib/tts/state/engine.json` (`tts-engine/v1`), rewritten atomically as each piece finishes —
+the evidence the lane alarm will key on, because below 1× realtime a wall-clock ceiling calls
+every long audiobook wedged. `GET /health` carries the same facts plus the last render's receipt
+(ADR-0083 §5: device, realtime factor, VRAM from `/proc` fdinfo, the AER delta, whether the render
+woke the card).
+
+**Measured on the briefing** (2026-09-12, this engine through its own door, whisper's child
+resident beside it): 1 521 characters → 9 pieces → 121 s of audio in 119.8 s, **1.01× realtime**,
+peak VRAM 9.4 GiB, AER delta 0, every piece accepted on its first attempt. A cold first render
+pays ~8 s of model load and the port's first-chunk warmup on top.
+
+### `kokoro` — Kokoro-82M on the CPU
+
+`ghcr.io/remsky/kokoro-fastapi-cpu` (Apache-2.0), the vendor's image verbatim as a `pullImage`
+recipe (`kokoro-image.nix`) whose tag names its version where the old `:latest@sha256:…` line hid
+it. The model is **bundled** in the image (no HF download, no cache mount). CPU-only (msa2's iGPU
+is video-only, ADR-0039) and fast — ~10× realtime. Default voice **`af_heart`**; ~60 voices ship
+in the image (`GET /v1/audio/voices`).
 
 **Why this stays a vendor image, when `python3Packages.kokoro` is right there in the pin:** that
 package is the *library*; what runs here is remsky's FastAPI **server**, which upstream ships only
@@ -135,16 +183,13 @@ as an image. Building it ourselves was measured and would have worked (2.6× rea
 closure, weights loadable straight from the store) — it was rejected because it meant authoring the
 upstream's missing server and moving onto a library dormant since 2025-08-06. That is also what puts
 the whole pod in lane 2: one netns is one runtime, so the least nix-native member decides
-(ADR-0080). **The press moves it** on every run by its version tags ([[press-recipe-versions]]
-part 2, 2026-09-03) — against a version you can read. `kokoro-image.nix` carries the exact prefetch command,
-including the two flags whose absence produces a hash mismatch. CPU-only (msa2's iGPU is video-only, ADR-0039) and fast (~10× real-time).
-Default voice **`af_heart`** (set via `TTS_DEFAULT_VOICE`); ~60 voices ship in the image
-(`GET /v1/audio/voices`).
+(ADR-0080). **The press moves both engine images** on every run by their version tags
+([[press-recipe-versions]] part 2) — against versions you can read. Each recipe carries its exact
+prefetch command, including the flags whose absence produces a hash mismatch.
 
-The engine choice came out of a live A/B (ADR-0043 amendment): Chatterbox was underwhelming and
-Orpheus-3B (the LLM frontier) too "synthy" — Kokoro was the cleanest CPU voice for listen-to audio.
-**Swapping engines is a one-container change** (`compose.yaml` image + the `TTS_*` defaults), clients
-untouched; a multi-engine "fast + quality, routed on the job `model` field" is a noted later option.
+Kokoro's original choice came out of a live A/B (ADR-0043 amendment): Chatterbox was underwhelming
+and Orpheus-3B too "synthy". It keeps two jobs under ADR-0085: the declared fallback, and the fast
+path for anything that wants speed over voice.
 
 ## Voices (the registry — `/tank/tts/voices/`)
 
