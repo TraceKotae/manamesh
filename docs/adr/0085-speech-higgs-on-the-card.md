@@ -188,10 +188,35 @@ WAV (stdlib `wave`, no dependency) and the portal transcodes: ffmpeg comes from 
 portal's own nix-built image, where it autoupdates with the flake, and artifact shaping — filename,
 destination, retention — already lives there. Kokoro's own formats are untouched.
 
-**The fallback is Kokoro, and it is loud** (ADR-0083 §3's declared fallback; Daniel, 2026-09-12:
-*"yes kokoro as fallback"*): a card refusal re-runs the job on Kokoro and the reason lands in
-the job row rather than in a log. There is no CPU-Higgs fallback — [measured 2026-09-12] Higgs
-on msa2's CPU runs at **0.024× realtime**, which is not a degraded service but an absent one.
+**A card refusal FAILS the job. Kokoro is a manual lane, not an automatic catcher.**
+[amended 2026-09-12 at the routing session, Daniel's call; this paragraph first read "the
+fallback is Kokoro, and it is loud… a card refusal re-runs the job on Kokoro", from his
+*"yes kokoro as fallback"* at the shape session that morning.] His words on being asked
+whether a 503 should re-run on Kokoro: *"Failing jobs are accepted. I dont think anything
+but a manual rerun should use the backup/fallback lane. THese are for 'we are wedged and
+need to reprocess or unwedge right now but explicitly'"*.
+
+This is not a departure from ADR-0083 §3 — it is the withdrawal of the exception §5 had
+carved out of it. §3's own default is *"refuse the job with a distinguishable error — never
+to degrade silently"*, and what the exception would have bought is the one thing it cannot:
+Kokoro's answer is a **different voice**, so an automatic re-run means the briefing arrives
+sounding wrong with the reason in a column nobody reads. So: the engine answers 503 with the
+reason, the portal records it and **fails the job**, and a rerun with `model: kokoro` is a
+person deciding they want the fast voice now. The 503 body stops advertising
+`"fallback": "kokoro"` in the same change, because nothing honours it any more.
+
+**The asymmetry with whisper is deliberate and it is one sentence** (Daniel, 2026-09-12:
+*"whispers output is identical. so for whisper we can fallback to cpu"*). Whisper's CPU path
+returns the **same transcript**, so degrading to it costs latency and nothing else; there is
+no equivalent here, because *"Quality > Time"* was the whole point of putting speech on the
+card. There is no CPU-Higgs fallback either — [measured 2026-09-12] Higgs on msa2's CPU runs
+at **0.024× realtime**, which is not a degraded service but an absent one.
+
+**"Failing jobs are accepted" must not mean "failing jobs are silent"**, so the failure gets a
+signal in the same arc (Daniel chose its scope: red on engine-class failures only, never on a
+caller's own mistake). It lands with the routing rather than with the alarm, where it can ask
+the job row's `engine` column instead of pattern-matching the handler's prose:
+`hosts/msa2/tts-lane-check/` carries the note and [[tts-card-lane]] the build item.
 
 ### 6 · The German rule: nothing changes
 
@@ -209,23 +234,48 @@ sized for the first.
   `DEFAULT_WAIT_SECONDS`). A two-minute briefing takes 141 s at the fast image's rate and 238 s at
   the slow one's — the second is *inside* 300 s by 20 %, which is not a margin, it is a coincidence
   waiting for a longer briefing. **The wait becomes 900 s.** It is a ceiling, not a delay: the
-  client polls and returns as soon as the job is done.
+  client polls and returns as soon as the job is done. [done 2026-09-12.]
+  ⚠ **900 was sized for render time, and the queue arrived after this ADR did**: the card is taken
+  one job at a time in arrival order ([[gpu-job-queue]], the same day), so a briefing can wait
+  behind a transcribe before it starts. The ceiling expiring therefore costs the Matrix voice
+  message and **never the file** — the portal keeps rendering and the artifact still lands in
+  `/tank/media/briefings`. Left at 900 rather than inflated to cover an unbounded wait.
+- **The portal's own ceiling was not named here and is the same class**
+  (`app/tts/app/config.py`, `engine_timeout = 3600.0`, found 2026-09-12 at the routing session).
+  httpx applies a bare float to all four of its timeouts and the engine sends no bytes until the
+  render is done, so queue wait + model load + render had to fit in one hour or the **job failed**.
+  Daniel's call: `Timeout(connect=10, read=21600, write=60, pool=10)` — a hung engine still fails
+  loudly, an hours-long wait or a long audiobook survives. [[tts-card-lane]]'s second change.
 - **The lane alarm calls a job wedged after 45 minutes** (`hosts/msa2/tts-lane-reporter.nix`,
   `THRESHOLD = 2700`). Below 1× realtime, *any* text over ~45 minutes of audio trips it while
   working perfectly — an audiobook is exactly that by construction, so raising the constant only
   moves the lie. **The alarm keys on progress instead**: the engine writes its chunk counter beside
   the job (whisper's `job.json` is the mold, and the wall's tts lane can draw the same file), and
-  "no chunk finished in N minutes" is the wedge. Until that ships the threshold is raised to 4 h,
-  which is honest for the briefing and still wrong for a long audiobook — named here so the next
-  session does not rediscover it.
+  "no chunk finished in N minutes" is the wedge. [built 2026-09-12, and the 4 h interim this
+  paragraph proposed was never needed — the re-key shipped first.] What shipped, in
+  `hosts/msa2/tts-lane-check/` with a unittest suite because it is four branches and the inline
+  version was one: `job` non-null in the progress file picks the progress rules (no piece in
+  **10 min** = wedged; **waiting for the card** = healthy, bounded at **2 h** because accepted is
+  not invisible), `job` null keeps the wall clock — still the honest rule for a Kokoro render and
+  for a portal stuck either side of its POST — and a progress file that cannot be read while a job
+  is in flight is **`state-unread`**, never a pass. The reporter now reads the checker's **exit
+  status** as well as its output; the inline version could crash and push green.
 
 Both are [[tts-card-lane]]'s to build, and neither is a gate on the engine.
 
 ### 8 · What Kokoro remains for
 
-The declared fallback (§5), and the fast path for anything that wants speed over voice — its
-container, its image and `af_heart` are untouched by this ADR. ADR-0083 §3's "both CPU paths
-remain" holds.
+The fast path for anything that wants speed over voice, and — since §5's amendment — the
+**explicit** lane for a job that needs an answer now: `model: kokoro` on a resubmit, chosen by a
+person, never reached for by the portal on its own. Its container, its image and `af_heart` are
+untouched by this ADR. ADR-0083 §3's "both CPU paths remain" holds; what changed is that reaching
+this one is a decision rather than a reflex.
+
+Because the two engines answer in **different voices**, the per-engine default voice is what makes
+that resubmit one field: `kokoro` → `af_heart`, `higgs` → `boson_mabel`, so a rerun needs no
+second thought about which voice name the other engine would even recognise. [added 2026-09-12 at
+the routing session, Daniel's call — the portal's single deploy-wide `TTS_DEFAULT_VOICE` cannot
+express it, and `boson_mabel` means nothing to Kokoro.]
 
 ## Measurements
 

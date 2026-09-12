@@ -476,6 +476,28 @@
             touch $out
           '';
 
+        # tts-lane-check unit tests (the `services_tts-lane` verdict — ADR-0043's wedged-lane
+        # compensator, re-keyed by ADR-0085 §7). Nothing here can be manufactured on the
+        # estate: a wedged render, a card that never comes back, an hours-long queue wait.
+        # The old inline version had ONE branch and no suite, and could push green while
+        # crashed.
+        #
+        # ⚠ The fixture DB is built from the PORTAL'S OWN migration, handed in below, and the
+        # suite fails rather than skips without it (the omada-stats rule): this checker names
+        # four columns of a table app/tts/ owns, and a rename there has to red in the gate
+        # instead of at 05:00 on msa2.
+        tts-lane-check-tests =
+          let pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          in pkgs.runCommand "tts-lane-check-tests"
+            {
+              env.PYTHONDONTWRITEBYTECODE = "1";
+              env.TTS_MIGRATION_SQL = "${./app/tts/app/migrations/001_initial.sql}";
+            } ''
+            cd ${./hosts/msa2/tts-lane-check}
+            ${pkgs.python3}/bin/python3 -m unittest discover -v .
+            touch $out
+          '';
+
         # board-stats unit tests (the hub's board page). Its agreement with the real tool
         # is the check below; these pin the shapes docs/tasks/ does not currently hold —
         # an unreadable checkout, a walk that is not a prefix, a malformed session
@@ -835,12 +857,18 @@
         # transformers: child.py loads them inside the child, after the spawn.
         # `-s engine -t .` on both this and tts-tests above is load-bearing — a bare
         # `discover .` from app/tts finds BOTH suites and runs each in the wrong env.
+        # fastapi + httpx joined for test_main.py ([[tts-card-lane]]): the DOOR's refusal
+        # branches are HTTP statuses, and two of them have already reached the portal as a
+        # bare 500 (a latin-1 header, an unwrapped take()) — so they are fired through the
+        # real ASGI app rather than reasoned about. Nothing here imports torch either way.
         tts-engine-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "tts-engine-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
-              nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.numpy ])) ];
+              nativeBuildInputs = [
+                (pkgs.python3.withPackages (ps: [ ps.numpy ps.fastapi ps.httpx ]))
+              ];
             } ''
             cd ${./app/tts}
             python3 -m unittest discover -v -s engine -t .

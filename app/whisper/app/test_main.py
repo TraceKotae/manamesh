@@ -600,5 +600,95 @@ class TestJobProgress(unittest.TestCase):
         m._publish_state(force=True)               # must simply not raise
 
 
+# ---------------------------------------------------------------------------
+# The card queue's runtime half ([[gpu-job-queue]])
+# ---------------------------------------------------------------------------
+
+class TestCardQueueUnavailableAtTheDoor(unittest.TestCase):
+    """A card queue that cannot be reached when a job ARRIVES.
+
+    `gpuqueue.check()` refuses at startup (engine.py), so this is the other half: the
+    directory is a bind mount and a bind resolves its source once, so a queue that goes
+    away is gone until the container restarts. Unwrapped, `take()` raised through FastAPI
+    as a bare 500.
+
+    What must happen is whisper's declared fallback (ADR-0083 §3): the refusal is latched,
+    every job from here runs on the CPU, and NO turn reaches the engine — a card job with
+    no turn is the single thing the queue exists to prevent. It degrades where the speech
+    engine answers 503, and the reason is Daniel's (2026-09-12): *"whisper's output is
+    identical"* — the CPU returns the same transcript, Kokoro would return a different
+    voice.
+
+    Read back from the consumer: what the engine was handed, not what the door logged.
+    """
+
+    def setUp(self):
+        import asyncio
+
+        import app.main as m
+        self._m = m
+        self._saved = (m._engine, m._do_transcribe, m._transcribe_lock, m._inflight,
+                       m.gpuqueue.Turn)
+        self.refusals = []
+        self.turns = []
+        recorder = self
+
+        class _CardEngine(_FakeEngine):
+            """A card-mode engine as the DOOR sees it: it wants the card, so a ticket is
+            taken — which is the precondition for this branch existing at all."""
+
+            cfg = types.SimpleNamespace(queue_dir="/var/lib/gpu-queue")
+
+            def wants_card(self):
+                return True
+
+            def refuse_card(self, reason):
+                recorder.refusals.append(reason)
+
+        class _DeadTurn:
+            def __init__(self, *a, **kw):
+                pass
+
+            def take(self):
+                raise m.gpuqueue.QueueUnavailable(
+                    "/var/lib/gpu-queue/seq: [Errno 2] No such file or directory")
+
+        def fake_do_transcribe(tmp_path, transcribe_kwargs, use_word_ts, turn=None):
+            recorder.turns.append(turn)
+            return [], _FakeInfo(), {}
+
+        m._engine = _CardEngine()
+        m._do_transcribe = fake_do_transcribe
+        m._transcribe_lock = asyncio.Lock()        # fresh: a Lock binds to the loop
+        m._inflight = 0
+        m.gpuqueue.Turn = _DeadTurn
+
+    def tearDown(self):
+        (self._m._engine, self._m._do_transcribe, self._m._transcribe_lock,
+         self._m._inflight, self._m.gpuqueue.Turn) = self._saved
+
+    def test_the_job_runs_and_the_engine_gets_no_turn(self):
+        import asyncio
+
+        import httpx  # CI test dep
+
+        m = self._m
+
+        async def scenario():
+            transport = httpx.ASGITransport(app=m.app)   # no lifespan -> stubs stand
+            async with httpx.AsyncClient(transport=transport,
+                                         base_url="http://whisper") as client:
+                return await client.post("/v1/audio/transcriptions",
+                                         files={"file": ("a.wav", b"RIFFxxxx")})
+
+        r = asyncio.run(scenario())
+        self.assertEqual(r.status_code, 200)         # the transcript still happens
+        self.assertEqual(r.json(), {"text": ""})
+        self.assertEqual(len(self.refusals), 1)      # latched exactly once, by name
+        self.assertIn("card queue unavailable", self.refusals[0])
+        self.assertIn("No such file", self.refusals[0])
+        self.assertEqual(self.turns, [None])         # never a card job without a turn
+
+
 if __name__ == "__main__":
     unittest.main()

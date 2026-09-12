@@ -482,10 +482,21 @@ async def transcribe(
     # arrived and before it queues behind this pod's own jobs. That is what makes the order
     # wall-clock across consumers — a second whisper job arriving while the speech engine is
     # already waiting gets a later number and goes second. A CPU job takes no ticket.
+    # A queue that cannot be reached AT RUNTIME must not become a card job with no turn —
+    # that is the one thing the queue prevents. So it latches the refusal and this job, and
+    # every job after it, takes the CPU: whisper's declared fallback (ADR-0083 §3), because
+    # the CPU returns the SAME transcript (Daniel, 2026-09-12). The speech engine answers 503
+    # to the same fault, and the asymmetry is that sentence: Kokoro would return a different
+    # voice. `check()` already refuses at STARTUP (engine.py); this is the other half, and
+    # unwrapped it raised through FastAPI as a bare 500.
     turn: Optional[gpuqueue.Turn] = None
     if _engine is not None and _engine.cfg.queue_dir and _engine.wants_card():
         turn = gpuqueue.Turn(_engine.cfg.queue_dir, "whisper")
-        turn.take()
+        try:
+            turn.take()
+        except gpuqueue.QueueUnavailable as exc:
+            turn = None                        # take() cleans up after itself; nothing to release
+            _engine.refuse_card(f"card queue unavailable: {exc}")
     try:
         async with _transcribe_lock:
             # The client may have hung up while queued — don't burn hours of

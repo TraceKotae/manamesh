@@ -259,10 +259,24 @@ async def speech(request: Request):
     # arrived and before it queues behind this engine's own renders. That is what makes the
     # order wall-clock across consumers — a second whisper job arriving while this render is
     # already waiting gets a later number and goes second.
+    #
+    # A queue that cannot be reached AT RUNTIME answers 503, not 500. The directory is a bind
+    # and a bind resolves its source once, so this is not a transient: every later request
+    # fails the same way until the container restarts, which is exactly what the caller should
+    # be told. Unwrapped it raised through FastAPI as a bare 500 — the same shape as the
+    # em-dash bug this engine's first change found, a refusal reaching the caller with the
+    # wrong status. `check()` already refuses at STARTUP (supervisor.py); this is the other
+    # half. take() cleans up after itself on any exception, so the Turn is left inert.
     turn: Optional[gpuqueue.Turn] = None
     if _cfg is not None and _cfg.queue_dir:
         turn = gpuqueue.Turn(_cfg.queue_dir, "tts-higgs")
-        turn.take()
+        try:
+            turn.take()
+        except gpuqueue.QueueUnavailable as exc:
+            logger.error("card queue unavailable: %s", exc)
+            return JSONResponse(
+                {"error": f"card queue unavailable: {exc}"}, status_code=503,
+                headers={"X-TTS-Engine-Refused": _header_safe(f"card queue: {exc}")})
 
     _inflight += 1
     try:
@@ -281,10 +295,13 @@ async def speech(request: Request):
                 return JSONResponse({"error": str(exc)}, status_code=400)
             except sup.CardRefused as exc:
                 _finish(False, time.monotonic() - t0, error=str(exc))
-                # 503 + the reason IS the portal's fallback signal (ADR-0085 §5): it re-runs
-                # the job on Kokoro and puts this line in the job row, never in a log alone.
-                return JSONResponse({"error": f"card refused: {exc}", "fallback": "kokoro"},
-                                    status_code=503,
+                # 503 + the reason, and the portal FAILS the job with it (ADR-0085 §5 as
+                # amended 2026-09-12, back onto ADR-0083 §3's own default: refuse with a
+                # distinguishable error, never degrade silently). This body carried
+                # `"fallback": "kokoro"` until that amendment — Daniel withdrew the automatic
+                # re-run, so the field is gone rather than left advertising a promise nothing
+                # keeps. Kokoro is reached by an explicit `model: kokoro` resubmit.
+                return JSONResponse({"error": f"card refused: {exc}"}, status_code=503,
                                     headers={"X-TTS-Engine-Refused": _header_safe(str(exc))})
             except Exception as exc:  # noqa: BLE001
                 _finish(False, time.monotonic() - t0, error=f"{type(exc).__name__}: {exc}")

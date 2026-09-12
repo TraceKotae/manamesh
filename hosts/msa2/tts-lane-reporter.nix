@@ -5,42 +5,40 @@
 # job behind it, and — being S2S (no DNS, so no Gatus PULL probe) — the pod has no other health
 # signal. So msa2 reads the portal's SQLite queue directly (host NVMe path, WAL allows the
 # concurrent read) and POSTs success|false to Gatus's `services_tts-lane` external-endpoint every
-# ~5 min:
-#   * a job 'processing' past THRESHOLD           -> wedged           -> success=false
-#   * pending jobs but NOTHING processing (oldest
-#     pending past THRESHOLD)                      -> worker stalled/dead
-#   * a missed heartbeat (msa2 down / reporter wedged) -> the dead-man's-switch
-# "alert me, I cancel" (ADR-0043): v1 only NOTIFIES — cancel = restart the pod, whose reap-on-startup
-# then requeues/fails the stuck job (the portal has no cancel API yet). Reuses GATUS_PUSH_TOKEN
-# (declared in health-publisher.nix, co-imported on msa2 — NOT redeclared here; sopsFile is single-value).
-{ config, pkgs, ... }:
+# ~5 min.
+#
+# THE VERDICT MOVED OUT OF THIS FILE on 2026-09-12 ([[tts-card-lane]], ADR-0085 §7). It was
+# nine lines of inline python against one constant — `THRESHOLD = 2700`, "processing for more
+# than 45 minutes is wedged" — and the card engine broke that assumption twice over: it renders
+# at ~1x realtime, so a 45-minute audiobook takes 45 minutes while working; and the card is taken
+# one job at a time in arrival order ([[gpu-job-queue]]), so a render can legitimately wait hours
+# behind a transcribe. Raising the constant only moves the lie, so the engine's own progress file
+# is the evidence now and the wall clock keeps the cases it still fits. That is too many branches
+# to leave untested and unfireable, so it lives in ./tts-lane-check with a unittest suite
+# (flake.nix's checks.tts-lane-check-tests — the gpu-hold-check mold) and every verdict is fired
+# against a fixture.
+#
+# "alert me, I cancel" (ADR-0043): v1 only NOTIFIES — cancel = restart the pod, whose
+# reap-on-startup then requeues/fails the stuck job (the portal has no cancel API yet). Reuses
+# GATUS_PUSH_TOKEN (declared in health-publisher.nix, co-imported on msa2 — NOT redeclared here;
+# sopsFile is single-value).
+{ config, lib, pkgs, ... }:
 let
   pi = "100.94.182.150"; # rpi5 control node (Gatus :8080 on wt0); no DNS record -> by IP (the whisper-IP precedent).
-  # The wedged-lane check: read the portal's queue and print a comma-list of problems (empty = healthy).
-  # THRESHOLD 2700s = 45 min: Kokoro is ~10x realtime, so even a multi-hour audiobook synthesises in
-  # minutes; a job running longer than this is treated as wedged (tune the one constant to taste).
-  checkPy = pkgs.writeText "tts-lane-check.py" ''
-    import os, sqlite3
-    from datetime import datetime, timezone
-    DB = "/var/lib/tts/db/tts.db"
-    THRESHOLD = 2700
-    out = []
-    if os.path.exists(DB):
-        try:
-            c = sqlite3.connect(DB)
-            def age(ts):
-                return int((datetime.now(timezone.utc) - datetime.fromisoformat(ts)).total_seconds())
-            proc = c.execute("SELECT id, picked_up_at FROM jobs WHERE status = 'processing' ORDER BY created_at ASC LIMIT 1").fetchone()
-            if proc and proc[1] and age(proc[1]) > THRESHOLD:
-                out.append("wedged-%s-%ds" % (proc[0][:8], age(proc[1])))
-            pend = c.execute("SELECT id, created_at FROM jobs WHERE status = 'pending' ORDER BY created_at ASC LIMIT 1").fetchone()
-            if pend and proc is None and age(pend[1]) > THRESHOLD:
-                out.append("worker-stalled-%ds" % age(pend[1]))
-            c.close()
-        except Exception:
-            out.append("db-read-error")
-    print(",".join(out))
-  '';
+
+  # Both paths are spelled HERE rather than inside the checker (the gpu-hold-reporter mold): the
+  # checker is a pure verdict over two files, which is what makes it testable against fixtures.
+  # The queue DB and the card engine's progress file, host-side — the same tree the pod binds
+  # (app/tts/compose.yaml, tmpfiles in hosts/msa2/services.nix).
+  db = "/var/lib/tts/db/tts.db";
+  stateFile = "/var/lib/tts/state/engine.json";
+
+  tts-lane-check = pkgs.runCommand "tts-lane-check"
+    { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+      install -Dm755 ${./tts-lane-check}/tts_lane_check.py $out/bin/tts-lane-check
+      wrapProgram $out/bin/tts-lane-check \
+        --prefix PATH : ${lib.makeBinPath [ pkgs.python3 ]}
+    '';
 in
 {
   systemd.services.tts-lane-reporter = {
@@ -52,8 +50,16 @@ in
     script = ''
       set -uo pipefail
       tok="$(cat ${config.sops.secrets.GATUS_PUSH_TOKEN.path})"
-      err="$(${pkgs.python3}/bin/python3 ${checkPy})"
-      if [ -z "$err" ]; then ok=true; else ok=false; fi
+      # ⭐ THE EXIT STATUS IS READ, NOT JUST THE OUTPUT — the gpu-hold-reporter rule, which
+      # this file did NOT have until 2026-09-12: a checker that crashes prints nothing on
+      # stdout and `[ -z "$err" ]` read that silence as healthy. A green push from a broken
+      # watcher is the worst state this file can be in, and it was reachable for the whole
+      # life of the inline version.
+      if err="$(${tts-lane-check}/bin/tts-lane-check ${db} ${stateFile} 2>/dev/null)"; then
+        if [ -z "$err" ]; then ok=true; else ok=false; fi
+      else
+        ok=false; err="checker-crashed"
+      fi
       # Best-effort: a failed push (Pi unreachable) is itself caught by Gatus's heartbeat
       # (the dead-man's-switch), so swallow curl errors and NEVER fail this unit.
       curl -fsS -m 10 -X POST -H "Authorization: Bearer $tok" \

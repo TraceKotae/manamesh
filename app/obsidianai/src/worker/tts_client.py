@@ -18,10 +18,20 @@ import requests
 
 logger = logging.getLogger(__name__)
 
-# Kokoro is ~10x realtime on CPU — a multi-minute briefing synthesises in
-# seconds. The generous ceiling covers a queued lane (one serial lane, FIFO:
-# a long audiobook ahead of us blocks the briefing until it finishes).
-DEFAULT_WAIT_SECONDS = 300
+# A CEILING, NOT A DELAY: this client polls and returns the moment the job is done.
+#
+# 300 s until 2026-09-12, sized for Kokoro at ~10x realtime, where a multi-minute briefing
+# synthesised in seconds. ADR-0085 §7 raises it to 900 because the card engine renders at
+# UNDER 1x: a two-minute briefing is ~130 s of work, and 300 s was inside that only by
+# coincidence — one longer briefing and it would have expired while the render was fine.
+#
+# ⚠ What 900 s does NOT cover, named so nobody reads it as a guarantee: since
+# [[gpu-job-queue]] the card is taken one job at a time in arrival order, so a briefing can
+# WAIT behind a transcribe before it starts — hours, by decision. This ceiling expiring
+# therefore costs the Matrix voice message and never the file: the portal keeps rendering
+# and the artifact still lands in /tank/media/briefings for Jellyfin/Nextcloud. The briefing
+# itself is unaffected either way — TTS is best-effort here (the portal README contract).
+DEFAULT_WAIT_SECONDS = 900
 POLL_INTERVAL = 2.0
 
 

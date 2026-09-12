@@ -112,7 +112,10 @@ Optional job fields (all default sanely): `voice` (a Kokoro voice id; default `a
   ([[tts-bakeoff-teardown]] removes it).
 - **One serial lane, FIFO.** Jobs run one at a time; a long job (a whole audiobook) blocks shorter ones
   behind it. Submit short text from interactive clients; expect queueing for batch. A wedged job is
-  caught by the `services_tts-lane` Gatus alarm (ADR-0043 wedged-lane compensator).
+  caught by the `services_tts-lane` Gatus alarm (ADR-0043 wedged-lane compensator) — which since
+  2026-09-12 reads the card engine's **progress file** rather than a wall clock, because at ~1×
+  realtime a long audiobook and a wedged render look identical on a clock, and a job waiting its
+  turn for the card looks like neither (`hosts/msa2/tts-lane-check/`, ADR-0085 §7).
 - **Be best-effort.** A TTS failure must not break the client's primary job (obsidianai still sends its
   text reply if the synth fails).
 - **Lift, don't reinvent.** whisper is the same S2S submit-poll shape — a `tts_client.py` is the mirror
@@ -127,9 +130,16 @@ The pod runs **two** OpenAI-`/v1/audio/speech` engines on loopback: `kokoro` on 
 `higgs` on `:8881`. Neither is a mesh surface — the ACL opens only the sidecar's `:8000`.
 
 > **Routing is not live yet.** The portal still sends every job to Kokoro. The `model` → engine
-> map, the `higgs`/`boson_mabel` defaults, the loud Kokoro fallback and the portal-side opus
-> transcode are [[tts-card-lane]]'s second change (ADR-0085 §5/§7). What follows describes what
-> *runs*; what it is *for* arrives with that change.
+> map, the per-engine default voices, the portal-side opus transcode and the failed-job signal
+> are [[tts-card-lane]]'s second change (ADR-0085 §5/§7). What follows describes what *runs*;
+> what it is *for* arrives with that change.
+>
+> **There is no automatic fallback between the two, and that is a decision** (Daniel,
+> 2026-09-12; ADR-0085 §5 amended back onto ADR-0083 §3's default). A card refusal will **fail
+> the job** with the reason, because Kokoro's answer is a *different voice* — degrading to it
+> silently means a briefing that arrives sounding wrong. Kokoro is reached by an explicit
+> `model: kokoro` on a resubmit: the lane for *"we are wedged and need to reprocess or unwedge
+> right now but explicitly"*.
 
 ### `higgs` — Higgs TTS 3 on the R9700 (ADR-0085)
 
@@ -155,7 +165,15 @@ faults, and a container exit leaves it `suspended` in 20 s when nothing else hol
 realtime — an absent service, not a degraded one. So the engine *refuses loudly* instead: no
 grant, no hold, no root port, no reachable card queue, no registry or no weights and it will not start; a card failure at
 load or mid-render latches for the life of the process and every request answers **503** with the
-reason (`X-TTS-Engine-Refused`), which is the signal the portal turns into a Kokoro render.
+reason (`X-TTS-Engine-Refused`), which the portal will turn into a **failed job** carrying that
+line — never into a quiet Kokoro render (ADR-0085 §5 as amended).
+
+**Every refusal is a status the caller can act on, and two of them were bare 500s** before they
+were fired on purpose: a reason containing an em dash (headers are latin-1, so building the 503
+raised inside the 503) and a card queue that had gone away at runtime (`Turn.take()` unwrapped).
+Both now answer 503 with the reason, and both are pinned by `engine/test_main.py`. A **400** is
+the other half of that contract and means the *caller* asked wrongly — a voice that is not in
+the registry, a `response_format` other than `wav` — so it must never look like a card fault.
 
 **Long text is split and guarded here, not in the portal** (ADR-0085 §4, [[tts-text-splitter]]):
 pieces of ≤300 characters at sentence ends, joined with 0.35 s of silence; each piece gets a token

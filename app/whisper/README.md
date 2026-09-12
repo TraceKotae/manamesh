@@ -47,6 +47,13 @@ segment back — so the wall's progress lane reads the same file on either devic
   kernel's half — and the ticket order makes it FIFO, cooperatively.
   - **A CPU job takes no turn**, and a fallback mid-job gives the turn back before it starts
     decoding: a CPU decode can run for hours and must not hold a card it never touches.
+  - **A queue this pod cannot reach is a card it cannot have**, so it latches the refusal and
+    takes the CPU — for the rest of the container's life, which is exactly the fault's own
+    lifetime: the queue is a bind mount, and a bind resolves its source once. `gpuqueue.check()`
+    refuses at startup; this is the runtime half, and unwrapped it answered a bare 500. The
+    speech engine answers **503** to the same fault instead, and the asymmetry is one sentence
+    of Daniel's (2026-09-12): *"whispers output is identical"* — the CPU returns the same
+    transcript, where Kokoro would return a different voice.
   - ⚠ **The bake-off rigs hold their own grants and do not take turns**
     (`tools/bakeoff/bench/compose.yaml`). Running a bench during a production job breaks the
     guarantee — [[tts-bakeoff-teardown]] removes them.

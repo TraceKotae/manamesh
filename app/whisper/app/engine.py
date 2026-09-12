@@ -502,6 +502,24 @@ class Engine:
         self.card_refused = {"reason": reason[:300], "at": int(time.time())}
         logger.error("CARD REFUSED — falling back to the CPU for the rest of this process's life: %s", reason)
 
+    def refuse_card(self, reason: str) -> None:
+        """Latch a refusal the engine could not have seen itself. The door is the one caller.
+
+        The door takes this job's card ticket before the engine is asked for anything
+        ([[gpu-job-queue]]), so a queue it cannot reach is a card it cannot have — and the
+        engine would otherwise route the job straight onto the card with no turn, which is
+        the single thing the queue exists to prevent.
+
+        The latch's lifetime matches the fault rather than exceeding it: the queue directory
+        is a bind mount, and a bind resolves its source once, so a queue that has gone
+        cannot come back without this container restarting. route() then names the CPU for
+        every job — whisper's declared fallback (ADR-0083 §3), and the reason it degrades
+        here where the speech engine refuses is Daniel's, 2026-09-12: *"whisper's output is
+        identical"*. The CPU gives back the same transcript; Kokoro gives back a different
+        voice.
+        """
+        self._latch(reason)
+
     def wants_card(self) -> bool:
         """Would the next job open the card? The DOOR asks this before taking a ticket: a CPU
         job needs no turn and must not take one, or it would hold a place in a queue for a

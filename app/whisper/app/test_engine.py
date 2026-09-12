@@ -290,6 +290,27 @@ class TestRoute(unittest.TestCase):
         self.assertIn("hipErrorNoDevice", why)
 
 
+class TestRefuseCardFromTheDoor(unittest.TestCase):
+    """`refuse_card` — the door's one way to latch a refusal the engine cannot see itself.
+
+    The door takes the card ticket before the engine is asked for anything
+    ([[gpu-job-queue]]), so an unreachable queue is a card this engine must stop routing
+    to. What is asserted is the CONSEQUENCE, read from the consumer: route() names the
+    CPU, `wants_card()` is false so no later job takes a ticket either, and the reason
+    travels — because that string is what lands in the job's `fallback` field and is the
+    whole of "loud" (ADR-0083 §3).
+    """
+
+    def test_latches_the_cpu_for_every_later_job_with_the_reason(self):
+        e = _engine(_cfg("card"))
+        self.assertTrue(e.wants_card())            # the precondition: it wanted the card
+        e.refuse_card("card queue unavailable: /var/lib/gpu-queue/seq: [Errno 2] ENOENT")
+        self.assertFalse(e.wants_card())           # so the next job takes no ticket
+        device, why = eng.route(e.cfg, e.card_refused)
+        self.assertEqual(device, "cpu")
+        self.assertIn("card queue unavailable", why)
+
+
 class TestCardReads(unittest.TestCase):
     def _sysfs(self, minor="128", location="1536"):
         d = tempfile.mkdtemp()
