@@ -249,6 +249,13 @@ data "netbird_peer" "me_nixsurfer" { name = "nixsurfer" }
 # enrollment (Android 15 / NB 0.71.0; NixOS 26.05 / NB 0.71.4), verified via the peers API.
 data "netbird_peer" "mum_phone" { name = "android-example" }
 data "netbird_peer" "mum_laptop" { name = "meglaptop" }
+# Fifth friend Milo — enrolled 2026-09-12 (PR-2 of his onboarding), the D&D table audience.
+# Peer name is the device-reported hostname, exact case (the GitHubPi lesson): the Windows laptop
+# came up as "MiloLaptop", unique on the mesh by name, case and dns_label, inert at enrollment
+# (All + frd_milo_laptop only) and passing acc_baseline (Win11 10.0.26200.9168 / NB 0.78.1),
+# verified via the peers API. His one-off key read used_times 1 at the same second as the peer's
+# last_login — spent by this enrollment and nobody else's.
+data "netbird_peer" "milo_laptop" { name = "MiloLaptop" }
 
 resource "netbird_group" "acc_nextcloud" {
   name = "acc_nextcloud"
@@ -448,6 +455,7 @@ resource "netbird_group" "acc_livekit" {
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (at-the-table A/V)
     data.netbird_peer.me_nixsurfer.id,  # Daniel's nixsurfer laptop (at-the-table A/V from NixOS)
     data.netbird_peer.sven_mainpc.id, # in-Foundry A/V for the third player (2026-09-12)
+    data.netbird_peer.milo_laptop.id, # in-Foundry A/V for the fourth player (2026-09-12)
   ])
   lifecycle { create_before_destroy = true }
 }
@@ -592,6 +600,7 @@ resource "netbird_group" "acc_foundryvtt" {
     data.netbird_peer.kira_mainpc.id, # second player at the table (per-seat: her PC)
     data.netbird_peer.me_winmain.id,    # Daniel's WinMain (DM's game client, per-seat)
     data.netbird_peer.sven_mainpc.id, # third player at the table (2026-09-12; he was minecraft-only until then)
+    data.netbird_peer.milo_laptop.id, # fourth player at the table (2026-09-12, his only device)
   ])
   lifecycle { create_before_destroy = true }
 }
