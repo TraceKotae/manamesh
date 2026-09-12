@@ -107,6 +107,15 @@
         # tolerates the off-mode-absent unit. 03:16 UTC — beside factorio, clear of the
         # ~03:30/04:00 WAN-drop windows.
         minecraft = { msa2Paths = [ "/var/lib/games/minecraft" ]; at = "03:16"; };
+        # tts (the speech portal, ADR-0085): the VOICE REGISTRY on the tank — a named voice is one
+        # clip plus its exact transcript, and Higgs ships no voice of its own, so the registry is the
+        # service's identity rather than a cache. NOT reconstructible: pick_de_prose_04 is a voice the
+        # model invented on one passage and Daniel's two clone clips are recordings. The pod's own DB
+        # and audio stay backup-EXEMPT (ADR-0043: jobs are re-submittable), so this job has no
+        # msa2Paths — the `forge` shape. The pod is still stopped for the window (the module's mold);
+        # a render in flight is requeued by the portal's reap-on-startup. 03:44 UTC — beside
+        # vaultwarden's proven-good 03:42, clear of the ~03:30/04:00 WAN-drop windows.
+        tts = { nasPaths = [ "/tank/tts" ]; at = "03:44"; };
       };
     };
   };

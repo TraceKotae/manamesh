@@ -108,6 +108,18 @@
       # tank/recordings pattern. Create live first (`zfs create -o recordsize=1M tank/media` +
       # `chown 33:33 /tank/media` + `chmod 2775 /tank/media` on nas), then this declaration reproduces it
       # on a rebuild; /tank is crossmnt so msa2 needs no mount change.
+      # The speech portal's VOICE REGISTRY (ADR-0085) — one `<name>.wav` + `<name>.txt` per named
+      # voice under voices/, the recordings the cuts came from under voices/src/. Small (megabytes)
+      # and read once per residence by the engine, so the 92 MB/s tank read ADR-0083 §6 rejected for
+      # model WEIGHTS is irrelevant here; what made the call is that this is the one part of the
+      # service that no rebuild reproduces. Backed up (modules/backup-jobs.nix `tts`), unlike
+      # tank/media beside it. root:root 0755/0644 — the engine only ever READS it.
+      # Create live first (`zfs create -o recordsize=1M tank/tts` on nas, done 2026-09-12).
+      datasets.tts = {
+        type = "zfs_fs";
+        mountpoint = "/tank/tts";
+        options.recordsize = "1M";
+      };
       datasets.media = {
         type = "zfs_fs";
         mountpoint = "/tank/media";

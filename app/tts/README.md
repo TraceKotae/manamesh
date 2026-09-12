@@ -113,7 +113,15 @@ Optional job fields (all default sanely): `voice` (a Kokoro voice id; default `a
 **Worked example:** `app/kestra-flows/tts-smoke.yaml` — the canonical client (submit → poll → done), the
 first thing to copy.
 
-## Engine (swappable; upstream Kokoro)
+## Engine (swappable; Kokoro today, Higgs on the card next)
+
+> **Decided 2026-09-12, not yet built** — [ADR-0085](../../docs/adr/0085-speech-higgs-on-the-card.md):
+> the estate's speech engine becomes **Higgs TTS 3 on msa2's R9700**, as a second container in this
+> pod from a pulled vendor ROCm image with nothing installed on top, its model in a child process
+> that exits 30 minutes after the last job, reading the voices in [Voices](#voices-the-registry--tanktsvoices)
+> below. The portal will route on the job's `model` field and **Kokoro stays underneath as the loud
+> fallback**. [[tts-card-lane]] is the build; until it lands, everything below is what runs.
+
 
 The engine is **Kokoro** — `ghcr.io/remsky/kokoro-fastapi-cpu` (Kokoro-82M, Apache-2.0), an
 OpenAI-`/v1/audio/speech` server on `:8880` in the pod netns. It is the vendor's image verbatim,
@@ -137,6 +145,28 @@ The engine choice came out of a live A/B (ADR-0043 amendment): Chatterbox was un
 Orpheus-3B (the LLM frontier) too "synthy" — Kokoro was the cleanest CPU voice for listen-to audio.
 **Swapping engines is a one-container change** (`compose.yaml` image + the `TTS_*` defaults), clients
 untouched; a multi-engine "fast + quality, routed on the job `model` field" is a noted later option.
+
+## Voices (the registry — `/tank/tts/voices/`)
+
+A voice is **one clip plus its exact transcript** — `<name>.wav` + `<name>.txt` — because the card
+engine clones rather than selects: it has no built-in voices at all. The registry lives on the NAS
+(dataset `tank/tts`, declared in `hosts/nas/tank.nix`), is read-only to the engine, and is **never
+in this repo** — above all the two clips that are Daniel's own voice. `voices/src/` keeps the full
+recordings the 20-second cuts came from.
+
+| voice | what it is | licence / provenance |
+|---|---|---|
+| `pick_de_prose_04` | **every German text.** A voice Higgs invented with no reference, cut from a round-1 render of a public-domain Kafka passage (13.4 s) | nobody's recording — licence-free by construction |
+| `boson_mabel` | **every English text.** The vendor's published prompt clip (11.0 s) | Boson AI, Apache-2.0 |
+| `daniel_de`, `daniel_en` | Daniel's cloned voice, **only where he asks for it** — neither pipeline's default (his word: *"Overall I dislike my own voice for my briefings etc."*) | his own 2026-09-11 recordings; never leave the NAS and his own Nextcloud folder |
+
+Both stock voices were chosen by ear over three blind sittings, and the audio evidence is
+[`tools/bakeoff/records/`](tools/bakeoff/README.md) — the scores, not the clips.
+
+**Adding one** is a copy, not a deploy: put `<name>.wav` and `<name>.txt` in `/tank/tts/voices/`
+(the transcript must be *exactly* what the clip says, and the clip must never be a piece of the text
+it will later read — a Higgs reference cut from a text parrots that text), then name it as the job's
+`voice`. Record what it is and where it came from in the table above in the same change.
 
 ## Judging an engine — the bake-off rig (`tools/bakeoff/`)
 
@@ -177,13 +207,23 @@ sops app/tts/secrets.yaml                            # add:  tts_nb_setup_key: <
 recipient set changes. The engine is fully local → **no API keys.** (`hosts/msa2/services.nix`
 templates `NB_SETUP_KEY` into the sidecar.)
 
-## Backup (ADR-0011 / onboarding §10) — EXEMPT, deliberately
+## Backup (ADR-0011 / onboarding §10) — one source: the voices
 
-**No Kopia source.** Everything is reconstructible: the queue DB + `ephemeral` audio are
-re-submittable/re-synthesisable jobs (the obsidianai/ytqueue precedent), and the permanent
-`audiobook` audio on `tank/media` is mirror-protected + re-synthesisable (the jellyfin/ytqueue
-`tank/media` stance). Both images rebuild from the repo — the portal from its source, the engine
-from its declared `pullImage` recipe — so neither is a thing to back up.
+**The voice registry is backed up; nothing else here is** (changed 2026-09-12, ADR-0085 §2 — this
+service was fully exempt until then). `modules/backup-jobs.nix` carries `tts = { nasPaths = [
+"/tank/tts" ]; at = "03:44"; }`: a nas-resident snapshot, no msa2 source, the pod stopped for the
+window like every other job's (a render in flight is requeued by reap-on-startup).
+
+Everything else stays reconstructible, for the reasons it always was: the queue DB + `ephemeral`
+audio are re-submittable jobs (the obsidianai/ytqueue precedent), the permanent `audiobook` audio on
+`tank/media` is mirror-protected + re-synthesisable (the jellyfin/ytqueue stance), the model weights
+re-download, and both images rebuild from the repo — the portal from its source, an engine from its
+declared `pullImage` recipe.
+
+**Why the voices are the exception**: Higgs ships no voice of its own, so a named voice *is* the
+service's identity — and `pick_de_prose_04` is a voice the model invented on one passage in
+September 2026, not a thing that re-derives. It is the estate's first artifact to earn ADR-0083 §6's
+tank archive.
 
 ## First deploy / verify
 
