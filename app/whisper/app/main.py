@@ -36,6 +36,7 @@ from fastapi import FastAPI, Form, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
 from app import engine as eng
+from app import gpuqueue
 
 logger = logging.getLogger("whisper-api")
 logging.basicConfig(
@@ -313,7 +314,18 @@ class _Info:
         self.language = language
 
 
-def _do_transcribe(tmp_path: str, transcribe_kwargs: dict, use_word_ts: bool):
+def _on_queue_wait(ahead: int) -> None:
+    """Say, in the job file and the log, that this job is WAITING for the card and not
+    wedged. A wait can be hours by decision (ADR-0083 §4 amended), so a wall that cannot
+    tell waiting from stuck would report the design as a fault every time it worked."""
+    logger.info("card queue: %d job(s) ahead — waiting for the card", ahead)
+    if _job is not None:
+        _job.update({"card_queue_ahead": ahead, "waiting_for_card": True})
+        _publish_state(force=True)
+
+
+def _do_transcribe(tmp_path: str, transcribe_kwargs: dict, use_word_ts: bool,
+                   turn: Optional[gpuqueue.Turn] = None):
     """Run the job on the engine and consume its events. Pure sync; never call on the
     event loop. Returns (segments, info, receipt).
 
@@ -324,13 +336,15 @@ def _do_transcribe(tmp_path: str, transcribe_kwargs: dict, use_word_ts: bool):
     AUDIO reached is the only honest numerator, `segments` a count with no total."""
     segments: list[dict] = []
     receipt: dict = {}
-    for kind, payload in _engine.transcribe(tmp_path, transcribe_kwargs, use_word_ts):
+    for kind, payload in _engine.transcribe(tmp_path, transcribe_kwargs, use_word_ts,
+                                            turn=turn, on_queue_wait=_on_queue_wait):
         if kind == "start":
             segments = []
             if _job is not None:
                 _job.update({"device": payload["device"], "compute_type": payload["compute_type"],
                              "fallback": payload.get("fallback"), "duration_s": None,
-                             "processed_s": 0.0, "segments": 0, "language": None})
+                             "processed_s": 0.0, "segments": 0, "language": None,
+                             "waiting_for_card": False})
                 _publish_state(force=True)
         elif kind == "info":
             if _job is not None:
@@ -464,6 +478,14 @@ async def transcribe(
 
     _inflight += 1
     queued_at = time.monotonic()
+    # THE CARD QUEUE ([[gpu-job-queue]]): the ticket is taken HERE, the moment the job has
+    # arrived and before it queues behind this pod's own jobs. That is what makes the order
+    # wall-clock across consumers — a second whisper job arriving while the speech engine is
+    # already waiting gets a later number and goes second. A CPU job takes no ticket.
+    turn: Optional[gpuqueue.Turn] = None
+    if _engine is not None and _engine.cfg.queue_dir and _engine.wants_card():
+        turn = gpuqueue.Turn(_engine.cfg.queue_dir, "whisper")
+        turn.take()
     try:
         async with _transcribe_lock:
             # The client may have hung up while queued — don't burn hours of
@@ -495,7 +517,8 @@ async def transcribe(
             receipt = None
             try:
                 segments, info, receipt = await loop.run_in_executor(
-                    _transcribe_executor, _do_transcribe, tmp_path, transcribe_kwargs, use_word_ts
+                    _transcribe_executor, _do_transcribe, tmp_path, transcribe_kwargs,
+                    use_word_ts, turn
                 )
                 ok = True
             except eng.JobFailed as exc:
@@ -514,5 +537,10 @@ async def transcribe(
             return format_response(segments, info, response_format)
 
     finally:
+        # After the generator has finished, so after the child was reaped: releasing earlier
+        # would let the next consumer start loading while our model is still on the card
+        # (gpuqueue.py). Idempotent, and it also covers the 499 and the raising paths.
+        if turn is not None:
+            turn.release()
         _inflight -= 1
         os.unlink(tmp_path)

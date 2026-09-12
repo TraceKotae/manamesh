@@ -152,6 +152,11 @@ services:
       GPU_BDF: ${GPU_BDF:?rendered by the pod unit — manamesh.pods.tts.gpu = true}
       GPU_ROOT_PORT: ${GPU_ROOT_PORT:?rendered by the pod unit — manamesh.pods.tts.gpu = true}
       GPU_HOLD_MIN: ${GPU_HOLD_MIN:?rendered by the pod unit — manamesh.gpu.dgpu.holdMinutes}
+      # ONE JOB ON THE CARD AT A TIME, IN ARRIVAL ORDER ([[gpu-job-queue]], ADR-0083 §4 amended).
+      # The engine takes a numbered ticket the moment a job arrives, waits its turn however long
+      # that takes, and holds the card until its child has exited. The directory is bound below —
+      # modules/service-pod.nix REFUSES a granted pod that does not bind it.
+      GPU_QUEUE_DIR: ${GPU_QUEUE_DIR:?rendered by the pod unit — manamesh.gpu.dgpu.queueDir}
       HIP_VISIBLE_DEVICES: "0"
       # The weights are SEEDED into the cache below, never downloaded on the first job (ADR-0083
       # §6) — offline so a missing file fails by name instead of reaching for the network, and
@@ -199,6 +204,11 @@ services:
       - /tank/tts/voices:/voices:ro
       # The progress file's home (hosts/msa2/services.nix tmpfiles, owned by this uid).
       - /var/lib/tts/state:/var/lib/tts-state
+      # The card queue ([[gpu-job-queue]]): the turn lock, the ticket counter and the waiting
+      # tickets, shared with every other consumer of this card. Same path inside as out — one
+      # spelling, which the pod module's assertion pins. Writable: this container creates and
+      # removes its own ticket (the directory is sticky and group `render`, which it joins).
+      - /var/lib/gpu-queue:/var/lib/gpu-queue
     restart: unless-stopped
     # The door answers in seconds; the MODEL is not loaded until the first render and is gone
     # again after the hold, so an idle container with no child is healthy — that is the card

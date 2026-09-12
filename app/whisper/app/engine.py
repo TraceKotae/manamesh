@@ -24,6 +24,19 @@ next start, so it never retries into a wedged card (dgpu.md rule 3: a failed wak
 only by reboot). Never silent: the reason lands in the job file, the receipt and /health.
 A JOB error (bad audio) is the caller's 500 and blames nothing.
 
+ONE JOB ON THE CARD AT A TIME, IN ARRIVAL ORDER (since 2026-09-12, [[gpu-job-queue]],
+ADR-0083 §2/§4 amended). The card is shared with the speech engine and, later, with image
+generation that needs more than half of it — so a card job takes a numbered ticket the moment
+it ARRIVES, waits its turn however long that takes, and holds the card until its child has
+exited. Nothing stays loaded between jobs: at `GPU_HOLD_MIN=0` the child quits at the end of
+its job rather than thirty minutes later, which is what makes the next consumer's turn worth
+waiting for. The queue itself is gpuqueue.py; the hold loop survives as the backstop for a
+child orphaned by a path that never reaches the end-of-job quit.
+
+A CPU job takes no turn and must not hold one — the CPU path is for a card that is not
+working (ADR-0083 §3, Daniel 2026-09-12), never a way to skip the line — so a fallback
+mid-job releases the turn before it starts decoding on the processor.
+
 Nothing here imports faster_whisper at module level: the child does, after spawn, so the
 tests and the parent never load a model.
 """
@@ -37,6 +50,8 @@ import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterator, Optional
+
+from app import gpuqueue
 
 logger = logging.getLogger("whisper-engine")
 
@@ -63,6 +78,7 @@ class EngineConfig:
     dev: str = "/dev"
     proc: str = "/proc"
     allocator: Optional[str] = None
+    queue_dir: str = ""            # the card queue (gpuqueue.py) — card mode only
 
 
 class StartupRefused(RuntimeError):
@@ -87,6 +103,7 @@ def config_from_env(env: dict) -> EngineConfig:
         raise StartupRefused(f"WHISPER_DEVICE={device!r} is not cpu, cuda or auto")
     allocator = env.get("CT2_CUDA_ALLOCATOR")
     hold_min = env.get("GPU_HOLD_MIN", "")
+    queue_dir = env.get("GPU_QUEUE_DIR", "").strip()
     if mode == "card":
         if allocator != REQUIRED_ALLOCATOR:
             raise StartupRefused(
@@ -97,6 +114,14 @@ def config_from_env(env: dict) -> EngineConfig:
             raise StartupRefused(f"card mode needs GPU_HOLD_MIN (minutes, the one declared value), got {hold_min!r}")
         if not env.get("GPU_ROOT_PORT", "").strip():
             raise StartupRefused("card mode needs GPU_ROOT_PORT (the AER counters' home)")
+        if not queue_dir:
+            raise StartupRefused(
+                "card mode needs GPU_QUEUE_DIR — the card queue this consumer takes its turn "
+                "through (manamesh.gpu.dgpu.queueDir; the mount is in app/whisper/compose.yaml "
+                "and modules/service-pod.nix asserts it). Refusing rather than opening the card "
+                "unsequenced: a consumer outside the queue is the second unmanaged model the "
+                "queue exists to prevent")
+        gpuqueue.check(queue_dir)   # raises QueueUnavailable, by name, at startup
     return EngineConfig(
         model=env.get("WHISPER_MODEL", "large-v3"),
         mode=mode,
@@ -108,6 +133,7 @@ def config_from_env(env: dict) -> EngineConfig:
         gpu_bdf=bdf,
         root_port=env.get("GPU_ROOT_PORT", "").strip(),
         allocator=allocator,
+        queue_dir=queue_dir,
     )
 
 
@@ -476,6 +502,12 @@ class Engine:
         self.card_refused = {"reason": reason[:300], "at": int(time.time())}
         logger.error("CARD REFUSED — falling back to the CPU for the rest of this process's life: %s", reason)
 
+    def wants_card(self) -> bool:
+        """Would the next job open the card? The DOOR asks this before taking a ticket: a CPU
+        job needs no turn and must not take one, or it would hold a place in a queue for a
+        resource it never touches."""
+        return route(self.cfg, self.card_refused)[0] == "cuda"
+
     def ensure(self) -> tuple[Residence, str]:
         """The residence for the next job, routed now — spawning, or replacing a child
         whose device the route no longer names (the sentinel appeared)."""
@@ -495,15 +527,34 @@ class Engine:
         return r, why
 
     # ---- the job ----
-    def transcribe(self, path: str, kwargs: dict, want_words: bool) -> Iterator[tuple]:
+    def transcribe(self, path: str, kwargs: dict, want_words: bool,
+                   turn: Optional[gpuqueue.Turn] = None,
+                   on_queue_wait: Optional[Callable[[int], None]] = None) -> Iterator[tuple]:
         """Events for one job: ("start", {device, compute_type, fallback}), ("info", …),
         ("segment", …) …, ("done", receipt). A card-class failure yields ("start", …) again
         on the CPU child and re-runs the job ONCE — the progress the wall reads restarts
-        from zero, honestly. A job-class failure raises JobFailed."""
+        from zero, honestly. A job-class failure raises JobFailed.
+
+        `turn` is this job's place in the card queue, already TAKEN by the door at arrival
+        ([[gpu-job-queue]]). This method waits on it before opening the card and gives it up
+        the moment the job stops needing the card — never the other way round. The caller
+        releases it again in a finally; release is idempotent.
+        """
         attempt = 0
         while True:
             attempt += 1
+            # Wait for the card BEFORE spawning: loading the model is card work, so the turn
+            # has to cover it (gpuqueue.py, "the turn covers the whole residence").
+            if turn is not None and self.wants_card() and not turn.holding:
+                waited = turn.wait(on_wait=on_queue_wait)
+                logger.info("card queue: our turn after %.1fs (ticket %s)", waited, turn.name)
             r, why = self.ensure()
+            # ensure() may have fallen back to the CPU inside itself (a refusal at load). A CPU
+            # job holds no turn: keeping one would block every other consumer for the whole of
+            # a decode that never touches the card.
+            if turn is not None and turn.holding and r.device != "cuda":
+                logger.warning("on the CPU (%s) — giving the card back to the queue", why)
+                turn.release()
             fallback = None if r.device == "cuda" else (why if self.cfg.mode == "card" else None)
             yield ("start", {"device": r.device, "compute_type": r.compute_type, "fallback": fallback})
             aer_before = aer_correctable(self.cfg) if r.device == "cuda" else None
@@ -537,6 +588,15 @@ class Engine:
                     for k in ("vram_kb", "aer_delta", "woke_card"):
                         if r.device == "cuda" and receipt[k] is None:
                             receipt[k] = "unread"
+                    if turn is not None:
+                        receipt["queue_waited_s"] = turn.waited_s
+                        receipt["queue_ticket"] = turn.n
+                    # THE CARD HOLDS NOTHING BETWEEN JOBS (ADR-0083 §2 amended): at hold 0 the
+                    # child exits here, inside the turn, so the next consumer's first act is not
+                    # to find our model still resident. quit() reaps, which is why the caller's
+                    # release() — after this generator finishes — lands after the child is gone.
+                    if self.cfg.hold_s <= 0:
+                        self.quit("job done — the card holds nothing between jobs")
                     yield ("done", receipt)
                     return
                 # error / died / timeout
@@ -554,5 +614,7 @@ class Engine:
                 self._reap(r)
                 if r.device == "cuda" and attempt == 1:
                     self._latch(reason)
+                    if turn is not None and turn.holding:
+                        turn.release()   # the re-run is on the CPU and needs no card
                     break  # re-run once on the CPU
                 raise ChildDied(f"{r.device} engine: {reason}")

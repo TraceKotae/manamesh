@@ -7,7 +7,10 @@
   enumeration accident a day earlier.
 - Date: 2026-09-06
 - Deciders: Daniel
-- Amended by: [0084](0084-transcription-whisper-on-the-card.md) (2026-09-09 — the first consumer: whisper on the card; §2's hold is declared in `hosts/msa2/dgpu.nix`; §1's lane-2 grant names the node literally with an eval-time assertion, because the by-path gate reads compose text)
+- Amended by: **§2 and §4 amended in place 2026-09-12** (Daniel: *"lets amend both in place"*) —
+  [[gpu-job-queue]]: the card holds nothing between jobs and one queue makes it sequential and
+  FIFO. The ⚠ blocks in those two sections are the change; everything else here stands.
+  [0084](0084-transcription-whisper-on-the-card.md) (2026-09-09 — the first consumer: whisper on the card; §2's hold is declared in `hosts/msa2/dgpu.nix`; §1's lane-2 grant names the node literally with an eval-time assertion, because the by-path gate reads compose text)
 - Amends: [0082](0082-msa2-discrete-gpu-oculink.md) (its open decision 3 — "the first
   compute workload's shape" — is answered here for every workload; which workload comes
   first is not this ADR's question)
@@ -113,6 +116,27 @@ freeing tensors leaves the card awake for ever, BACO silently lost and nothing r
 honest mechanism is an engine child process that exits — a consumer that cannot prove its
 handles closed has not implemented this.
 
+> ⚠ **Amended 2026-09-12 (Daniel, [[gpu-job-queue]]): the hold is ZERO. A model unloads when
+> its job ends.** `manamesh.gpu.dgpu.holdMinutes = 0`, and each engine quits its child at the
+> end of its own job rather than waiting for a timer.
+>
+> **What changed is a measurement, not an opinion.** The 30 minutes above was chosen before
+> any consumer existed, on the reasoning that a cold start is mostly fixed cost. It is — and
+> the cost turned out to be 2.8 s (whisper) and 6.1–7.5 s (the speech engine). Against that,
+> the hold was measured paying **67:1**: on 2026-09-12 a render with `elapsed_s 26.9` and
+> `load_s 7.5` was followed by `hold expired (idle 1811s, 1 jobs)`, and no second job came.
+> The card was awake **32.5 %** of that boot against ADR-0082's 3.1 % baseline. The briefing
+> that render serves runs once a day, so its hold could never pay off at all.
+>
+> **The argument for a uniform hold survives; it just never covered VRAM.** "Sleep is decided
+> estate-wide by the last handle" is about *sleep*, and it is still true. It says nothing about
+> the 9.5 GiB a resident model holds while a third consumer cannot load — which is the question
+> [[gpu-job-queue]] was opened to answer.
+>
+> **The hold loop stays, at zero, as the BACKSTOP.** The end-of-job unload is the mechanism; a
+> child orphaned by a path that never reaches it is reaped within a tick instead of living until
+> the pod restarts. A guarantee belongs where the code failing cannot skip it.
+
 **Enforcement is the consumer's own, and nothing on this estate kills a GPU job.** The reaper
 mold (ADR-0045/0052) was considered and rejected: it reaps what it cannot read, which is
 benign for a game world and destroys a long render. Only the owner of the work may end it.
@@ -153,6 +177,47 @@ fallback** — image or video generation — and it will be designed then agains
 footprints rather than guessed ones. Until then the residence expiry is the only coordination
 primitive on the card, and it is enough. Admission control, when it comes, gates *new* jobs;
 it never kills running ones.
+
+> ⚠ **Amended 2026-09-12 (Daniel, [[gpu-job-queue]]): there IS a queue now. One job runs on the
+> card at a time, in the order the jobs arrived.** It shipped *before* the fallback-less consumer
+> this section was waiting for, because the measurement in §2 moved the question: the contention
+> was not something a third consumer would create, it was something the hold was creating already.
+>
+> **This section's core reasoning is upheld, not overturned.** "Residence, not the job, holds
+> VRAM, so serialising jobs arbitrates the wrong resource" was and is correct — which is why the
+> answer removes the residence (§2) rather than scheduling it. A two-slot VRAM design with
+> per-consumer footprints, holds and release-on-request was worked out in the same session and
+> **dropped by Daniel**: every part of it exists to let two models be resident at once, and
+> nothing is resident any more. It returns only if one consumer's reloads are measured to hurt.
+>
+> **What died is the other premise: that the waiting could not be built.** This section was
+> written when the speech side was a vendor image "nothing can teach to wait", so a lock would
+> have had to live in the estate portal in front of it, holding a place across a residence window
+> it did not control. Since 2026-09-12 that engine is the estate's own (ADR-0085), with its own
+> child, its own single executor thread and its own hold loop. Both card consumers are now
+> processes the estate writes.
+>
+> **The shape**: a directory (`manamesh.gpu.dgpu.queueDir`), bound into every granted pod and
+> asserted at eval. `flock` on one file makes it **sequential, kernel-enforced** — a consumer that
+> skips the queue still cannot run beside another. A numbered ticket, taken the moment a job
+> ARRIVES, makes it **FIFO, cooperatively** — skipping that is unfair, never unsafe, and every
+> consumer of this card is estate-written. No daemon: an flock is released by the kernel when its
+> holder dies, so a dead waiter needs no reaper, no timeout and no sweeper. Nothing PID-based
+> would work anyway — no pod here shares a PID namespace.
+>
+> **Two things this amendment keeps deliberately.** A turn is only ever taken, never revoked, so
+> "gates new jobs; never kills running ones" holds by construction. And **a wait is not a
+> fallback**: Daniel, 2026-09-12 — the CPU paths "are meant for when the card is not working at
+> all", never a way to skip the line — so a job waits however long it waits, hours behind a
+> transcribe included, explicitly accepted. A card job that falls back to the CPU for real
+> (§3) gives its turn up first, because a CPU decode holds a card it never touches.
+>
+> **Strict FIFO is also the only starvation-free rule**, which is worth writing down because the
+> optimisation that suggests itself is unsafe: letting a small job take the card while a big one
+> waits ("backfill") lets a stream of small jobs starve the big one for ever.
+>
+> The receipt (§5) gains `queue_waited_s` and `queue_ticket`, so the wait is a number in the job
+> row rather than a rumour.
 
 ### 5 · The watch — one reader, three states, and it cannot wake the card
 

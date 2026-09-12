@@ -102,6 +102,14 @@ Optional job fields (all default sanely): `voice` (a Kokoro voice id; default `a
 `format` (`wav` default; `opus`/`mp3` native), `model` (`kokoro`).
 
 **Design around these:**
+- **One job on the card at a time, estate-wide, in arrival order** ([[gpu-job-queue]], ADR-0083 §4
+  amended). The card is shared with whisper, so the Higgs engine takes a numbered ticket from
+  `/var/lib/gpu-queue` the moment a request **arrives**, waits its turn — hours behind a transcribe
+  is accepted (Daniel), and is **not** what the Kokoro fallback is for — and holds the card until its
+  child has exited. The progress file says `waiting_for_card` with `card_queue_ahead` while it waits,
+  so the lane alarm and the wall can tell waiting from wedged; the receipt carries `queue_waited_s`
+  and `queue_ticket`. ⚠ The bake-off rig holds its own grant and does not take turns
+  ([[tts-bakeoff-teardown]] removes it).
 - **One serial lane, FIFO.** Jobs run one at a time; a long job (a whole audiobook) blocks shorter ones
   behind it. Submit short text from interactive clients; expect queueing for batch. A wedged job is
   caught by the `services_tts-lane` Gatus alarm (ADR-0043 wedged-lane compensator).
@@ -138,14 +146,14 @@ ADR-0085. What the image does *not* carry — ffmpeg, soundfile — is why the e
 writes WAV with the stdlib and the portal will do the transcoding.
 
 **The model lives in a child process that exits** (ADR-0083 §2): spawned on the first render,
-told to quit 30 minutes after its last, and its exit is what closes the HIP handles so the card
-can sleep. An idle container with no child is healthy by design — that *is* the card asleep.
+told to quit **at the end of that render** (`GPU_HOLD_MIN=0`, ADR-0083 §2 amended — nothing stays
+loaded between jobs), and its exit is what closes the HIP handles so the card can sleep. An idle container with no child is healthy by design — that *is* the card asleep.
 [measured 2026-09-12] the child's exit drops the card's `runtime_usage` within 5 s, 0 protection
 faults, and a container exit leaves it `suspended` in 20 s when nothing else holds it.
 
 **There is no CPU fallback here, and that is deliberate**: Higgs on msa2's CPU runs at 0.024×
 realtime — an absent service, not a degraded one. So the engine *refuses loudly* instead: no
-grant, no hold, no root port, no registry or no weights and it will not start; a card failure at
+grant, no hold, no root port, no reachable card queue, no registry or no weights and it will not start; a card failure at
 load or mid-render latches for the life of the process and every request answers **503** with the
 reason (`X-TTS-Engine-Refused`), which is the signal the portal turns into a Kokoro render.
 

@@ -11,6 +11,7 @@ plain json); the Phase-7 additions cover the new queue semantics and params.
 import json
 import threading
 import time
+import types
 import unittest
 
 from app.main import (
@@ -287,11 +288,20 @@ class TestParseVadParameters(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class _FakeEngine:
-    """What the endpoints and the job file read off the engine when the blocking call
-    is faked away: a state() dict and nothing else."""
+    """What the endpoints and the job file read off the engine when the blocking call is
+    faked away: a state() dict, and — since [[gpu-job-queue]] — the two things the door asks
+    before taking a card-queue ticket. `queue_dir` empty means "no queue configured", so
+    these tests exercise the CPU-shaped door and take no tickets, which is what they are
+    about; the queue itself has its own suite (test_gpuqueue.py) and the engine's use of it
+    is covered in test_engine.py."""
+
+    cfg = types.SimpleNamespace(queue_dir="")
 
     def state(self):
-        return {"mode": "cpu", "hold_min": 30, "card_refused": None, "child": None}
+        return {"mode": "cpu", "hold_min": 0, "card_refused": None, "child": None}
+
+    def wants_card(self):
+        return False
 
 
 class TestQueueSerialization(unittest.TestCase):
@@ -315,7 +325,7 @@ class TestQueueSerialization(unittest.TestCase):
         self.started = threading.Event()
         self.release = threading.Event()
 
-        def fake_do_transcribe(tmp_path, transcribe_kwargs, use_word_ts):
+        def fake_do_transcribe(tmp_path, transcribe_kwargs, use_word_ts, turn=None):
             self.events.append("start")
             self.started.set()
             self.release.wait(timeout=10)
@@ -432,7 +442,9 @@ class TestJobProgress(unittest.TestCase):
             def state(self):
                 return {}
 
-            def transcribe(self, path, kwargs, want_words):
+            # `turn`/`on_queue_wait` since [[gpu-job-queue]]: this stub is the events, not
+            # the queue — the card queue has its own suite and its own engine tests.
+            def transcribe(self, path, kwargs, want_words, turn=None, on_queue_wait=None):
                 yield ("start", {"device": "cuda", "compute_type": "float16", "fallback": None})
                 yield ("info", {"duration": 12.5, "language": "de"})
                 for i, (a, b) in enumerate(((0.0, 3.5), (3.5, 7.2))):
@@ -466,7 +478,9 @@ class TestJobProgress(unittest.TestCase):
             def state(self):
                 return {}
 
-            def transcribe(self, path, kwargs, want_words):
+            # `turn`/`on_queue_wait` since [[gpu-job-queue]]: this stub is the events, not
+            # the queue — the card queue has its own suite and its own engine tests.
+            def transcribe(self, path, kwargs, want_words, turn=None, on_queue_wait=None):
                 yield ("start", {"device": "cuda", "compute_type": "float16", "fallback": None})
                 yield ("info", {"duration": 10.0, "language": "de"})
                 yield ("segment", {"id": 0, "start": 0.0, "end": 4.0, "text": " a"})
@@ -502,7 +516,7 @@ class TestJobProgress(unittest.TestCase):
         m = self._m
         started, release = threading.Event(), threading.Event()
 
-        def fake_do_transcribe(tmp_path, transcribe_kwargs, use_word_ts):
+        def fake_do_transcribe(tmp_path, transcribe_kwargs, use_word_ts, turn=None):
             m._job["duration_s"] = 100.0
             m._job["processed_s"] = 25.0
             m._job["segments"] = 3

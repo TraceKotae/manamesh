@@ -104,6 +104,11 @@ services:
       GPU_BDF: ${GPU_BDF:?rendered by the pod unit — manamesh.pods.whisper.gpu = true}
       GPU_ROOT_PORT: ${GPU_ROOT_PORT:?rendered by the pod unit — manamesh.pods.whisper.gpu = true}
       GPU_HOLD_MIN: ${GPU_HOLD_MIN:?rendered by the pod unit — manamesh.gpu.dgpu.holdMinutes}
+      # ONE JOB ON THE CARD AT A TIME, IN ARRIVAL ORDER ([[gpu-job-queue]], ADR-0083 §4 amended).
+      # The engine takes a numbered ticket the moment a job arrives, waits its turn however long
+      # that takes, and holds the card until its child has exited. The directory is bound below —
+      # modules/service-pod.nix REFUSES a granted pod that does not bind it.
+      GPU_QUEUE_DIR: ${GPU_QUEUE_DIR:?rendered by the pod unit — manamesh.gpu.dgpu.queueDir}
       CT2_CUDA_ALLOCATOR: ${CT2_CUDA_ALLOCATOR:?rendered by the pod unit — manamesh.gpu.dgpu.env}
     # 8 PHYSICAL cores, explicitly pinned (msa2 SMT siblings are N/N+16, so 0-7 is one
     # thread on each of 8 distinct cores — verified via lscpu). GitLab/Nextcloud keep
@@ -119,6 +124,11 @@ services:
       # segment (throttled); owned by the pod's user (hosts/msa2/services.nix tmpfiles).
       # The operator's `refuse-card` sentinel lives here too (README).
       - /var/lib/whisper/state:/var/lib/whisper-state
+      # The card queue ([[gpu-job-queue]]): the turn lock, the ticket counter and the waiting
+      # tickets, shared with every other consumer of this card. Same path inside as out — one
+      # spelling, which the pod module's assertion pins. Writable: this container creates and
+      # removes its own ticket (the directory is sticky and group `render`, which it joins).
+      - /var/lib/gpu-queue:/var/lib/gpu-queue
     restart: unless-stopped
     # No ports: — inbound is mesh-only via the shared netns (ADR-0016).
 

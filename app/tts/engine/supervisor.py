@@ -8,6 +8,16 @@ LATCHES for the life of the process (hosts/msa2/dgpu.md rule 3: a failed wake re
 only by reboot, so retrying into a wedged card buys nothing), and every request after it
 is a 503 naming the reason — which is the signal the portal turns into a Kokoro render
 and a line in the job row.
+
+ONE JOB ON THE CARD AT A TIME, IN ARRIVAL ORDER (since 2026-09-12, [[gpu-job-queue]],
+ADR-0083 §2/§4 amended). The card is shared with whisper and, later, with image generation
+that needs more than half of it, so a render takes a numbered ticket the moment the request
+ARRIVES, waits its turn however long that takes — hours behind a transcribe is accepted
+(Daniel) and is NOT what the Kokoro fallback is for — and holds the card until its child has
+exited. At `GPU_HOLD_MIN=0` that child quits at the end of the render rather than thirty
+minutes later: nothing stays loaded between jobs, which is what makes the next consumer's
+turn worth waiting for. The queue is gpuqueue.py; the hold loop stays as the backstop for a
+child orphaned by a path that never reaches the end-of-job quit.
 """
 from __future__ import annotations
 
@@ -20,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterator, Optional
 
 from . import card
+from . import gpuqueue
 from .child import CPS, MIN_RATIO, RETRIES, child_main, snapshot
 
 logger = logging.getLogger("tts-engine")
@@ -36,6 +47,7 @@ class EngineConfig:
     out_dir: str = "/tmp"
     state_file: str = ""
     hold_s: float = 30 * 60
+    queue_dir: str = ""            # the card queue (gpuqueue.py)
     gpu_bdf: str = ""
     root_port: str = ""
     sysfs: str = "/sys"
@@ -78,6 +90,15 @@ def config_from_env(env: dict) -> EngineConfig:
                              f"(manamesh.gpu.dgpu.holdMinutes), got {hold_min!r}")
     if not env.get("GPU_ROOT_PORT", "").strip():
         raise StartupRefused("no GPU_ROOT_PORT — the AER counters' home, which the receipt reads")
+    queue_dir = env.get("GPU_QUEUE_DIR", "").strip()
+    if not queue_dir:
+        raise StartupRefused(
+            "no GPU_QUEUE_DIR — the card queue this engine takes its turn through "
+            "(manamesh.gpu.dgpu.queueDir; the mount is in app/tts/compose.yaml and "
+            "modules/service-pod.nix asserts it). Refusing rather than opening the card "
+            "unsequenced: one job runs on this card at a time, and a consumer outside the "
+            "queue is the second unmanaged model that rule exists to prevent")
+    gpuqueue.check(queue_dir)       # raises QueueUnavailable, by name, at startup
 
     voices = env.get("TTS_ENGINE_VOICES", "/voices")
     if not os.path.isdir(voices):
@@ -104,6 +125,7 @@ def config_from_env(env: dict) -> EngineConfig:
         out_dir=env.get("TTS_ENGINE_OUT_DIR", "/tmp"),
         state_file=state_file,
         hold_s=int(hold_min) * 60.0,
+        queue_dir=queue_dir,
         gpu_bdf=bdf,
         root_port=env.get("GPU_ROOT_PORT", "").strip(),
         max_chars=int(env.get("TTS_ENGINE_MAX_CHARS", "300")),
@@ -306,11 +328,22 @@ class Engine:
         return r
 
     # ---- the request ----
-    def speak(self, req_text: str, voice: str, out_path: str) -> Iterator[tuple]:
+    def speak(self, req_text: str, voice: str, out_path: str,
+              turn: Optional[gpuqueue.Turn] = None,
+              on_queue_wait: Optional[Callable[[int], None]] = None) -> Iterator[tuple]:
         """Events for one request: ("start", {...}), ("chunks", {...}), ("chunk", {...}) …,
         ("done", receipt). A card-class failure raises CardRefused and latches — there is
-        no second attempt here, because the only other device is 40x too slow to be one."""
+        no second attempt here, because the only other device is 40x too slow to be one.
+
+        `turn` is this render's place in the card queue, already TAKEN by the door at arrival
+        ([[gpu-job-queue]]). The voice is resolved BEFORE the wait: a request naming a voice
+        that does not exist should fail in milliseconds, not after an hour in a queue.
+        """
         wav_path, ref_text = resolve_voice(self.cfg, voice)
+        # Wait for the card BEFORE spawning: the model load is card work, so the turn covers it.
+        if turn is not None and not turn.holding:
+            waited = turn.wait(on_wait=on_queue_wait)
+            logger.info("card queue: our turn after %.1fs (ticket %s)", waited, turn.name)
         r = self.ensure()
         yield ("start", {"voice": voice, "pid": r.pid, "residence_jobs": r.jobs})
         # The clip's own rate is read by the CHILD, which is the process that hands it to the
@@ -351,6 +384,15 @@ class Engine:
                 for k in ("vram_kb", "aer_delta", "woke_card"):
                     if receipt[k] is None:
                         receipt[k] = "unread"
+                if turn is not None:
+                    receipt["queue_waited_s"] = turn.waited_s
+                    receipt["queue_ticket"] = turn.n
+                # THE CARD HOLDS NOTHING BETWEEN JOBS (ADR-0083 §2 amended): at hold 0 the child
+                # exits here, inside the turn, so the next consumer does not find our 9.5 GiB
+                # still resident. quit() reaps, which is why the door's release() — after this
+                # generator finishes — lands after the child is gone.
+                if self.cfg.hold_s <= 0:
+                    self.quit("render done — the card holds nothing between jobs")
                 yield ("done", {**receipt, "path": payload.get("path")})
                 return
             if kind == "error":

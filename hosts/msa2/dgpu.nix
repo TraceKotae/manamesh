@@ -46,9 +46,16 @@
 # only device-naming rule (ADR-0082 decision 4), and flake.nix's `gpu-device-by-path` check
 # refuses a number in any unit. The one grant that named one has been fixed: jellyfin ran on the
 # R9700 by accident of enumeration from 2026-09-05 until [[jellyfin-gpu-device-pin]] pinned it to
-# the iGPU by PCI address. Since 2026-09-09 ONE consumer may open this card — the whisper pod,
-# granted deliberately in ADR-0083's lane-2 dialect ([[whisper-card-lane]], ADR-0084): the
-# declaration below is what its grant is rendered from, and the host still keeps only rocm-smi.
+# the iGPU by PCI address. TWO consumers may open this card, both lane-2 pods granted deliberately:
+# whisper since 2026-09-09 ([[whisper-card-lane]], ADR-0084) and the tts pod's speech engine since
+# 2026-09-12 ([[tts-card-lane]], ADR-0085). The declaration below is what both grants are rendered
+# from, and the host still keeps only rocm-smi.
+#
+# SINCE 2026-09-12 THEY TAKE TURNS ([[gpu-job-queue]], ADR-0083 §2/§4 amended). One job runs on the
+# card at a time, in the order the jobs arrived, and nothing stays loaded between them — because
+# three consumers do not fit in 31.86 GiB and the third needs more than half the card alone. The
+# hold that used to insure a warm model was measured paying 67:1 (a 26.9 s render held the card
+# 1811 s afterwards for nothing), so it is zero and the queue does the coordinating instead.
 #
 # ⚠ That is an ACCESS fact, not a power one: "sleep" / "chip off" below is a low-power mode,
 # and the card never powers off (Daniel, 2026-09-05). Idle is fans under 30 %.
@@ -73,15 +80,22 @@
     ppfeaturemask = "0xfff7ffff"; # 6.18's default 0xfff7bfff | 0x4000 (PP_OVERDRIVE_MASK)
   };
 
-  # THE CARD, DECLARED ONCE (modules/gpu.nix, ADR-0083 §1/§2). Every consumer's grant renders
+  # THE CARD, DECLARED ONCE (modules/gpu.nix, ADR-0083 §1/§2/§4). Every consumer's grant renders
   # from this: the by-path render node (never a renderD<n>), the root port whose AER counters
-  # a receipt reads, the 30-minute hold (ADR-0083 §2 — declared here, with its first consumer,
-  # 2026-09-09), and the environment the card is handed WITH — the CTranslate2 allocator pin,
-  # whose removal condition is in dgpu.md ("Wrong answers, 2026-09-07").
+  # a receipt reads, the hold, the queue every consumer takes its turn through, and the
+  # environment the card is handed WITH — the CTranslate2 allocator pin, whose removal
+  # condition is in dgpu.md ("Wrong answers, 2026-09-07").
+  #
+  # `holdMinutes = 0` is spelled out rather than left to the option's default, because it is a
+  # REVERSAL of what this file said from 2026-09-09 to 2026-09-12 and the number is the point:
+  # the model unloads when its job ends. The hold loop still runs at 0 as the backstop for a
+  # child orphaned by a path that never reaches the unload. `queueDir` is the default and is
+  # named here anyway, so `grep dgpu.nix` shows the whole contract a consumer is handed.
   manamesh.gpu.dgpu = {
     bdf = "0000:06:00.0";
     rootPort = "0000:00:01.1";
-    holdMinutes = 30;
+    holdMinutes = 0;
+    queueDir = "/var/lib/gpu-queue";
     env.CT2_CUDA_ALLOCATOR = "cub_caching";
   };
 

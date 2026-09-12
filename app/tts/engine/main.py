@@ -35,6 +35,7 @@ from typing import Optional
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
+from . import gpuqueue
 from . import supervisor as sup
 
 logging.basicConfig(level=os.environ.get("TTS_ENGINE_LOG_LEVEL", "INFO").upper(),
@@ -135,12 +136,25 @@ async def _guarded(awaitable, t0: float):
         raise
 
 
-def _do_speak(text: str, voice: str, out_path: str) -> dict:
+def _on_queue_wait(ahead: int) -> None:
+    """Say, in the progress file and the log, that this render is WAITING for the card and is
+    not wedged. The wait can be hours by decision (ADR-0083 §4 amended), and the lane alarm
+    keys on `job.chunk` moving (ADR-0085 §7) — so a wait that looked like a stall would page
+    Daniel every time the design worked."""
+    logger.info("card queue: %d job(s) ahead — waiting for the card", ahead)
+    if _job is not None:
+        _job.update({"card_queue_ahead": ahead, "waiting_for_card": True})
+        _publish_state(force=True)
+
+
+def _do_speak(text: str, voice: str, out_path: str,
+              turn: Optional[gpuqueue.Turn] = None) -> dict:
     """The blocking render, on the executor thread. Advances `_job` as pieces finish."""
     receipt = {}
-    for kind, payload in _engine.speak(text, voice, out_path):
+    for kind, payload in _engine.speak(text, voice, out_path, turn=turn,
+                                       on_queue_wait=_on_queue_wait):
         if kind == "start":
-            _job.update(pid=payload.get("pid"))
+            _job.update(pid=payload.get("pid"), waiting_for_card=False)
         elif kind == "chunks":
             _job.update(chunks=payload["n"])
             _publish_state(force=True)
@@ -241,6 +255,15 @@ async def speech(request: Request):
             status_code=400)
     voice = body.get("voice") or ""
 
+    # THE CARD QUEUE ([[gpu-job-queue]]): the ticket is taken HERE, the moment the request has
+    # arrived and before it queues behind this engine's own renders. That is what makes the
+    # order wall-clock across consumers — a second whisper job arriving while this render is
+    # already waiting gets a later number and goes second.
+    turn: Optional[gpuqueue.Turn] = None
+    if _cfg is not None and _cfg.queue_dir:
+        turn = gpuqueue.Turn(_cfg.queue_dir, "tts-higgs")
+        turn.take()
+
     _inflight += 1
     try:
         async with _lock:
@@ -251,7 +274,8 @@ async def speech(request: Request):
             t0 = time.monotonic()
             loop = asyncio.get_running_loop()
             try:
-                receipt = await _guarded(loop.run_in_executor(_executor, _do_speak, text, voice, out_path), t0)
+                receipt = await _guarded(
+                    loop.run_in_executor(_executor, _do_speak, text, voice, out_path, turn), t0)
             except sup.JobFailed as exc:
                 _finish(False, time.monotonic() - t0, error=str(exc))
                 return JSONResponse({"error": str(exc)}, status_code=400)
@@ -282,4 +306,9 @@ async def speech(request: Request):
                             headers={"X-TTS-Engine-Rtf": str(receipt.get("rtf")),
                                      "X-TTS-Engine-Chunks": str(receipt.get("chunks"))})
     finally:
+        # After the render generator has finished, so after the child was reaped: releasing
+        # earlier would let the next consumer start loading while our model is still on the
+        # card (gpuqueue.py). Idempotent, and it covers every refusal path above.
+        if turn is not None:
+            turn.release()
         _inflight -= 1

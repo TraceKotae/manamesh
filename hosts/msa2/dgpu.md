@@ -17,7 +17,8 @@ measured on msa2 unless marked *inferred*.
 | Link | Gen4 x4 at the root port when awake; **drops to Gen1 x4 while the card sleeps** (BACO) |
 | VRAM / BAR | 32624 MiB; a 32 GiB BAR (Re-Size BAR effective) |
 | Render nodes | R9700 = `/dev/dri/by-path/pci-0000:06:00.0-render` (`renderD128` on every boot so far), iGPU = `pci-0000:01:00.0-render` (`renderD129`); `cardN` numbering changes between boots — **bind by the by-path name** (rule 2) |
-| Who may open it | **The whisper pod, since 2026-09-09** (ADR-0084, [[whisper-card-lane]]) — granted the by-path render node + `/dev/kfd` and nothing else in ADR-0083's lane-2 dialect, from the declaration in `dgpu.nix` (`manamesh.gpu.dgpu`). Its engine child exits 30 min after its last job so the card can sleep. jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi` |
+| Who may open it | **The whisper pod since 2026-09-09** (ADR-0084, [[whisper-card-lane]]) and **the tts pod's Higgs engine since 2026-09-12** (ADR-0085, [[tts-card-lane]]) — each granted the by-path render node + `/dev/kfd` and nothing else in ADR-0083's lane-2 dialect, from the declaration in `dgpu.nix` (`manamesh.gpu.dgpu`). jellyfin transcodes on the iGPU ([[jellyfin-gpu-device-pin]]) and the host holds only `rocm-smi` |
+| How they share it | **One job at a time, in the order the jobs arrived, and nothing loaded in between** (2026-09-12, ADR-0083 §2/§4 amended, [[gpu-job-queue]]). A job takes a numbered ticket from `/var/lib/gpu-queue`, waits its turn however long that takes, and its model unloads when its job ends. `flock` on `turn.lock` is the kernel's half; the ticket order is the cooperative half. ⚠ The bake-off rigs hold their own grants and do **not** take turns ([[tts-bakeoff-teardown]]) |
 | Compute | ROCm 7.2.3 sees gfx1201 with 64 CUs; PyTorch 2.11 (HIP 7.2) from the estate pin: fp16 ≈ 116 TFLOPS sustained on 8192³, 126 TFLOPS on 4096³; 24 GiB allocations fine |
 | Video | VAAPI H264, HEVC and AV1 decode + encode on the card (the iGPU has no AV1 encode) |
 
@@ -77,8 +78,12 @@ device, so anything that keeps a handle open keeps the card awake and its blower
 floor — the whole fan posture is a property of nobody holding it. Jellyfin demonstrated the cheap
 version before it was pinned away: a daemon that merely probed the node woke the card on every
 restart. *Read, not measured here:* upstream reports a resident PyTorch daemon holding this exact
-card at 80–100 W idle (ROCm/ROCm #6298). **Decided 2026-09-06 (ADR-0083 §2): a consumer HOLDS
-it — a rolling 30 minutes from its last job, uniform across models and sizes — and the expiry
+card at 80–100 W idle (ROCm/ROCm #6298). ~~**Decided 2026-09-06 (ADR-0083 §2): a consumer HOLDS
+it — a rolling 30 minutes from its last job, uniform across models and sizes**~~ — **reversed
+2026-09-12 (Daniel, [[gpu-job-queue]]): the hold is ZERO and a model unloads when its job ends.**
+[measured 2026-09-12] the 30 minutes was paying 67:1 — a 26.9 s render whose model loaded in 7.5 s
+held the card for 1811 s afterwards and no second job came, with the card awake 32.5 % of that
+boot against the 3.1 % baseline below. What survives untouched is **the expiry
 closes the handles rather than just freeing the model**, because a live HIP context holds
 `/dev/kfd` and would keep the card awake for ever with nothing red. This paragraph is what
 that hold costs.

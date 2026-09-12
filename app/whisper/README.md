@@ -20,8 +20,8 @@ image ships.
 Since 2026-09-09 the model no longer lives in the server process. `app/engine.py` spawns
 a **child process per residence** — large-v3 **fp16 on the R9700** with
 `CT2_CUDA_ALLOCATOR=cub_caching`, or **float32 on the CPU** — on the first job, and tells
-it to quit **30 minutes after its last job** (`GPU_HOLD_MIN`, declared once in
-`hosts/msa2/dgpu.nix`, ADR-0083 §2). The child's exit closes every handle and the card
+it to quit **at the end of that job** (`GPU_HOLD_MIN=0`, declared once in
+`hosts/msa2/dgpu.nix`, ADR-0083 §2 amended). The child's exit closes every handle and the card
 sleeps ~5 s later; a child whose parent dies exits on the closed pipe. The front keeps the
 door, the FIFO queue, `/health` and the job file, and the child streams every decoded
 segment back — so the wall's progress lane reads the same file on either device.
@@ -37,8 +37,21 @@ segment back — so the wall's progress lane reads the same file on either devic
   a wedged card, dgpu.md rule 3). Never silent: `job.device`/`job.fallback`, `last.*`,
   `/health.engine.card_refused`, and hoststats turns it into a degraded note on the wall.
   A job failing for its own reasons (bad audio) is the caller's 500 and blames nothing.
+- **One job on the card at a time, in arrival order** ([[gpu-job-queue]], ADR-0083 §4
+  amended). The card is shared with the speech engine, so a card job takes a numbered ticket
+  from `/var/lib/gpu-queue` the moment it **arrives**, waits its turn, and holds the card until
+  its child has exited — nothing is loaded between jobs. A wait can be long and that is
+  accepted (Daniel): a transcribe ahead of you is not a reason to fall back, and the job file
+  says `waiting_for_card` with `card_queue_ahead` so a wall can tell waiting from wedged. The
+  receipt carries `queue_waited_s` and `queue_ticket`. `flock` makes it sequential — the
+  kernel's half — and the ticket order makes it FIFO, cooperatively.
+  - **A CPU job takes no turn**, and a fallback mid-job gives the turn back before it starts
+    decoding: a CPU decode can run for hours and must not hold a card it never touches.
+  - ⚠ **The bake-off rigs hold their own grants and do not take turns**
+    (`tools/bakeoff/bench/compose.yaml`). Running a bench during a production job breaks the
+    guarantee — [[tts-bakeoff-teardown]] removes them.
 - **Startup refuses** card mode without `CT2_CUDA_ALLOCATOR=cub_caching`, `GPU_BDF`,
-  `GPU_ROOT_PORT` or `GPU_HOLD_MIN` — the pod unit renders them from the grant
+  `GPU_ROOT_PORT`, a reachable `GPU_QUEUE_DIR` or `GPU_HOLD_MIN` — the pod unit renders them from the grant
   (`modules/service-pod.nix` `gpu`); a missing allocator would mean silently wrong text.
 - **The receipt** (ADR-0083 §5) rides on `last`: `device`, `compute_type`, `allocator`,
   `rtf`, `vram_kb` (the child's own fdinfo), `aer_delta` (the root port's correctable

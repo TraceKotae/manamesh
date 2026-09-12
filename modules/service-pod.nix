@@ -330,6 +330,7 @@ let
         GPU_BDF = dgpu.bdf;
         GPU_ROOT_PORT = dgpu.rootPort;
         GPU_HOLD_MIN = toString dgpu.holdMinutes;
+        GPU_QUEUE_DIR = dgpu.queueDir;
       }
       // dgpu.env
     );
@@ -339,6 +340,11 @@ let
     builtins.match ".*[[:space:]]source:[[:space:]]+${lib.escapeRegex dgpu.renderNode}[[:space:]].*" (composeText pod) != null;
   grantsKfd = pod:
     builtins.match ".*-[[:space:]]+/dev/kfd[[:space:]].*" (composeText pod) != null;
+  # The card queue's directory, bound at the SAME path inside ([[gpu-job-queue]], ADR-0083 §4
+  # amended). One spelling only, `<dir>:<dir>` and nothing after it — which also refuses a
+  # `:ro` mount, because a consumer writes its ticket there.
+  mountsQueue = pod:
+    builtins.match ".*-[[:space:]]+${lib.escapeRegex dgpu.queueDir}:${lib.escapeRegex dgpu.queueDir}[[:space:]].*" (composeText pod) != null;
   # Any OTHER /dev/dri source in a granted pod's compose is a second GPU or a number.
   otherDriSources = pod:
     lib.filter (l:
@@ -555,6 +561,20 @@ in {
         {
           assertion = dgpu == null || grantsKfd pod;
           message = "manamesh.pods.${name}: gpu = true, but its compose.yaml grants no `- /dev/kfd` (ADR-0083 §1: the two nodes, nothing else).";
+        }
+        {
+          assertion = dgpu == null || mountsQueue pod;
+          message = ''
+            manamesh.pods.${name}: gpu = true, but its compose.yaml does not bind the card
+            queue. Add, to the granted container's volumes, exactly:
+
+                - ${if dgpu == null then "<queueDir>" else "${dgpu.queueDir}:${dgpu.queueDir}"}
+
+            One job runs on this card at a time, in arrival order, and a consumer takes its
+            turn through that directory ([[gpu-job-queue]], ADR-0083 §4 amended). A granted
+            pod that cannot reach it is the second unmanaged model on the card that the queue
+            exists to prevent — so this is an eval error rather than a runtime surprise.
+          '';
         }
         {
           assertion = dgpu == null || otherDriSources pod == [ ];
