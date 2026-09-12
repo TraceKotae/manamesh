@@ -21,13 +21,37 @@ let
     faster-whisper
   ]);
 
-  # /app/app/{__init__,main,engine}.py — the FastAPI front and the engine child
-  # ([[whisper-card-lane]]). Tests stay OUT of the image; they run in the flake check
-  # (whisper-tests), against this same python env.
+  # /app/app/*.py — EVERY non-test module in app/, by glob rather than by name.
+  #
+  # ⚠ It was a three-name list until 2026-09-12, and that list is a class of failure the gate
+  # cannot see: `whisper-tests` runs against ${./app} — the SOURCE tree — so a new module
+  # imported by main.py passes every check and is then missing from the image. Adding
+  # gpuqueue.py ([[gpu-job-queue]]) did exactly that: green gate, green main, and the container
+  # crash-looped on `ImportError: cannot import name 'gpuqueue' from 'app'` the moment it
+  # landed. A glob cannot be forgotten; the cost, accepted, is that a stray .py in this
+  # directory would ship as dead weight.
+  #
+  # Tests still stay OUT of the image — they run in the flake check, against this same python
+  # env — and that is now the only thing the filter decides.
+  # The source, with the tests filtered OUT of the store path itself rather than out of the
+  # copy loop. Two reasons, and the second is not obvious: filtering here means a test-only
+  # edit does not move this derivation's hash, so it does not rebuild a 4.96 GB image or make
+  # the gate re-push one. Filtering in the loop would have shipped the same files and churned
+  # the image on every test change.
+  appSrc = pkgs.lib.cleanSourceWith {
+    src = ./app;
+    name = "whisper-app-src";
+    filter = path: _type: !(pkgs.lib.hasPrefix "test_" (baseNameOf path));
+  };
   appRoot = pkgs.runCommand "whisper-app" { } ''
-    install -Dm444 ${./app/__init__.py} $out/app/app/__init__.py
-    install -Dm444 ${./app/main.py}     $out/app/app/main.py
-    install -Dm444 ${./app/engine.py}   $out/app/app/engine.py
+    for f in ${appSrc}/*.py; do
+      install -Dm444 "$f" "$out/app/app/$(basename "$f")"
+    done
+    # The image is useless without these two, and a silently empty app root would present as
+    # a uvicorn import error at 3 a.m. rather than as a failed build here.
+    for required in __init__.py main.py engine.py; do
+      test -f "$out/app/app/$required" || { echo "whisper image: $required missing from the app root"; exit 1; }
+    done
   '';
 
 in pkgs.dockerTools.streamLayeredImage {
