@@ -64,7 +64,17 @@ and the registry is not a cache but the service's identity:
 ```
 /tank/tts/voices/<name>.wav + <name>.txt     the named voice the job asks for
 /tank/tts/voices/src/<name>_source.wav       the recording a cut came from
+/tank/tts/voices/src/<name>_source.txt       its exact transcription
+/tank/tts/voices/pool/<id>.wav + <id>.txt    a reference voice the bake-off built — no job can name it
 ```
+
+[amended 2026-09-12 at the bake-off's teardown, Daniel's calls: the last two lines. The rig's
+62 reference voices live on in `pool/` rather than going with the scratch (*"we delete everything
+but the higgs voice samples"*, the NAS pool folder his pick), their provenance in
+`app/tts/tools/bakeoff/records/pool/`; the engine reads only the top level, so a pool voice becomes
+a voice by being copied up. And his two clean recordings keep their transcriptions beside them
+(*"lets save only those and their transcriptions"*) — the passage he read, byte-identical to
+`app/tts/tools/bakeoff/texts/<lang>/reference.txt`.]
 
 - **On the tank, and backed up** (`modules/backup-jobs.nix` `tts`, 03:44, `nasPaths`). This is
   the estate's first artifact that no rebuild reproduces: `pick_de_prose_04` is a voice the

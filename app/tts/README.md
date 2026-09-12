@@ -113,8 +113,9 @@ on kokoro, by portal transcode on higgs).
   is accepted (Daniel), and is **not** what the Kokoro fallback is for — and holds the card until its
   child has exited. The progress file says `waiting_for_card` with `card_queue_ahead` while it waits,
   so the lane alarm and the wall can tell waiting from wedged; the receipt carries `queue_waited_s`
-  and `queue_ticket`. ⚠ The bake-off rig holds its own grant and does not take turns
-  ([[tts-bakeoff-teardown]] removes it).
+  and `queue_ticket`. The bake-off rig took no turn, so its card grant is out of its compose since
+  the teardown ([[tts-bakeoff-teardown]]); a future round puts it back only together with a turn
+  (`tools/bakeoff/README.md`).
 - **One serial lane, FIFO.** Jobs run one at a time; a long job (a whole audiobook) blocks shorter ones
   behind it. Submit short text from interactive clients; expect queueing for batch. A wedged job is
   caught by the `services_tts-lane` Gatus alarm (ADR-0043 wedged-lane compensator) — which since
@@ -261,7 +262,11 @@ A voice is **one clip plus its exact transcript** — `<name>.wav` + `<name>.txt
 engine clones rather than selects: it has no built-in voices at all. The registry lives on the NAS
 (dataset `tank/tts`, declared in `hosts/nas/tank.nix`), is read-only to the engine, and is **never
 in this repo** — above all the two clips that are Daniel's own voice. `voices/src/` keeps the full
-recordings the 20-second cuts came from.
+recordings the 20-second cuts came from, each with its exact transcription beside it
+(`<name>_source.txt` — the passage he read). `voices/pool/` keeps the bake-off's 62 reference voices,
+a clip and a transcript each, kept at Daniel's word when the rig was torn down; their provenance is
+[`tools/bakeoff/records/pool/`](tools/bakeoff/records/pool/README.md). Neither folder is a voice a
+job can name: the engine reads only the top level.
 
 | voice | what it is | licence / provenance |
 |---|---|---|
@@ -275,27 +280,30 @@ Both stock voices were chosen by ear over three blind sittings, and the audio ev
 **Adding one** is a copy, not a deploy: put `<name>.wav` and `<name>.txt` in `/tank/tts/voices/`
 (the transcript must be *exactly* what the clip says, and the clip must never be a piece of the text
 it will later read — a Higgs reference cut from a text parrots that text), then name it as the job's
-`voice`. Record what it is and where it came from in the table above in the same change.
+`voice`. Record what it is and where it came from in the table above in the same change. A pool
+voice is promoted the same way — its pair copied up from `pool/`, and its transcript checked against
+what the clip really says first (a `pick_*` or `cast_*` transcript is the text Higgs was *asked* to say).
 
 ## Judging an engine — the bake-off rig (`tools/bakeoff/`)
 
 The speech engine search of September 2026 ([[tts-engine-search]], epic [[tts-future]]) renders one
 listening set with every candidate on msa2's card, screens the renders by numbers and puts them in
-front of Daniel blind. Its rig lives in [`tools/bakeoff/`](tools/bakeoff/README.md) — the
-transcription bake-off's mold with its own scratch (`/var/lib/tts-bakeoff/` on msa2). It is a
-measurement receipt, not part of this pod: nothing here reads it, and it sits under `tools/` so it
-cannot rehash the pod's source.
+front of Daniel blind. Its rig and every round's records live in
+[`tools/bakeoff/`](tools/bakeoff/README.md) — the transcription bake-off's mold; its scratch on
+msa2, its images and its weights went when the epic closed ([[tts-bakeoff-teardown]]), so a new
+round starts from nothing. It is a measurement receipt, not part of this pod: nothing here reads it,
+and it sits under `tools/` so it cannot rehash the pod's source.
 
 ## Storage
 
 - `/var/lib/tts/{db,audio}` — queue + ephemeral output (msa2 NVMe hot tier, ADR-0014). `tmpfiles`
   in `hosts/msa2/services.nix`. (Kokoro bundles its model in the image — no weight cache.)
-  **There is deliberately no `model-cache` here.** One existed until 2026-08-23, holding 9.8 GB of
-  ResembleAI Chatterbox weights left by the ADR-0043 engine A/B: nothing mounted it, nothing
-  declared it, and it survived the switch to Kokoro unnoticed for seven weeks precisely because the
-  engine that replaced Chatterbox needs no cache. It was deleted by hand at the lane-2 migration
-  (nothing declarative can remove an undeclared path). If a future engine needs a weight cache, give
-  it a `tmpfiles` line and a compose mount so it is visible to both.
+- `/var/lib/tts/model-cache` — the Higgs engine's weights (the port and its codec, ~9.5 GB), seeded
+  once by a local copy and mounted read-only as `/models`; reconstructible by re-download, so
+  backup-exempt (ADR-0083 §6). Declared by a `tmpfiles` line AND mounted by the compose, so both
+  sides can see it — the lesson of the Chatterbox cache that sat here undeclared and unmounted from
+  the ADR-0043 A/B until it was deleted by hand on 2026-08-23. `/var/lib/tts/state` beside it holds
+  the engine's progress file.
 - `/tank/media/audiobooks` — permanent audio (NAS mirror, bind-mounted rw). **Pre-create it before
   the first run** (else the bind is an empty `root:root` dir the pod can't populate cleanly):
   `mkdir /tank/media/audiobooks && chown 33:33 /tank/media/audiobooks && chmod 2775 …` (or add a

@@ -54,9 +54,11 @@ segment back — so the wall's progress lane reads the same file on either devic
     speech engine answers **503** to the same fault instead, and the asymmetry is one sentence
     of Daniel's (2026-09-12): *"whispers output is identical"* — the CPU returns the same
     transcript, where Kokoro would return a different voice.
-  - ⚠ **The bake-off rigs hold their own grants and do not take turns**
-    (`tools/bakeoff/bench/compose.yaml`). Running a bench during a production job breaks the
-    guarantee — [[tts-bakeoff-teardown]] removes them.
+  - **The bake-off rigs take no turn, so their card grants are out** of both
+    `tools/bakeoff/bench/compose.yaml` files since [[tts-bakeoff-teardown]]; a future round puts a
+    grant back only together with a turn. ⚠ This rig's host-run scripts (through the nix
+    environments its teardown dropped) need no grant at all and owe the same turn
+    (`tools/bakeoff/README.md`, step 6).
 - **Startup refuses** card mode without `CT2_CUDA_ALLOCATOR=cub_caching`, `GPU_BDF`,
   `GPU_ROOT_PORT`, a reachable `GPU_QUEUE_DIR` or `GPU_HOLD_MIN` — the pod unit renders them from the grant
   (`modules/service-pod.nix` `gpu`); a missing allocator would mean silently wrong text.
