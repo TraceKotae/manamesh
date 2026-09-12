@@ -110,20 +110,65 @@ HOST's wt0 is a different peer and sees nothing (gate lesson).
 
 ## Recovering a forgotten world-user password
 
-The ADMIN key (sops `foundryvtt_admin_key`) unlocks /setup and /license — it
-is NOT a world user's password. v14 stores user passwords as
-**pbkdf2Sync(password, salt, 1000, 64, "sha512") hex** with a per-user 64-hex
-salt (`resources/app/dist/core/auth.mjs createPassword()`); blanking the
-stored hash can NEVER match (empty ≠ 64-byte digest — learned live), so
-recovery means writing a real hash:
+The ADMIN key (sops `foundryvtt_admin_key`) unlocks /setup and /license — it is
+NOT a world user's password, and **it cannot reset one from the web UI**. The
+native User Management page (`/players` — users, roles, passwords, *Login as
+User*) admits only a session already logged in as a user with `isGM` (role ≥ 3:
+`isGM` is `hasRole(ASSISTANT)`), a world with no role-4 user, or a world just
+created; an admin-only session is redirected to /join. The password-less *Login
+as User* button sits INSIDE that page, so it cannot bootstrap the session that
+opens it — and an admin session can only be minted at all by the join screen's
+*Return to Setup*, which deactivates the world. Net: one Gamemaster, nobody else
+at role ≥ 3, password forgotten ⇒ **no browser path exists**, and the DB edit
+below is the only way in. (Source paths in this section are relative to
+`resources/app/` inside the pod, where two different `user.mjs` live; the gate
+just described is `dist/server/views/players.mjs handleGet`.)
 
-1. `systemctl stop manamesh-pod-foundryvtt-<inst>` (NEVER edit LevelDB under a
-   running world) + tar-backup the world's `data/` to /root first.
-2. One-off node container (uid 1000, `npm i classic-level`) against
+Who may reset whom once someone IS in (`common/documents/user.mjs #canUpdate`):
+a full GM (4) anything; an **Assistant (3) a player's password but never a
+Gamemaster's** (`doc.role === GAMEMASTER` restricts `password`). The insurance
+against ever needing this procedure is therefore a SECOND role-4 account — an
+Assistant is not enough.
+
+**"No password" is the hash of the empty string, not an empty field.** v14
+stores passwords as **pbkdf2Sync(password, salt, 1000, 64, "sha512") hex** with
+a per-user 64-hex salt (`dist/core/auth.mjs createPassword()`), and
+`authenticateUser` always calls `testPassword` — no short-circuit for an unset
+password, so a blanked hash can NEVER match (empty ≠ 64-byte digest — learned
+live). Clearing the box in User Management is not a blank field either: the
+client sends `password: ""` and the server re-hashes it. Writing
+`pbkdf2("", freshSalt)` by hand is the same shape the GUI would have written,
+and hands the user a passwordless login to replace from Game Settings →
+**User Management**. (felddy's own `/home/node/set_password.js` is NOT this tool
+despite the name: it hashes stdin against the GLOBAL salt for the admin key, not
+a per-user one.)
+
+1. **Borrow the tool before stopping anything**: the pinned image ships
+   `classic-level` (what Foundry writes the world with), but felddy installs the
+   app at RUNTIME — a container started from the image alone has none. So
+   `docker cp foundryvtt-<inst>-app:/home/node/resources/app/node_modules <workdir>/`
+   while the world still runs: no `npm i`, no egress, exact version match.
+2. Confirm `/api/status` reports `users: 0` (nobody mid-session), then
+   `systemctl stop manamesh-pod-foundryvtt-<inst>` — NEVER edit LevelDB under a
+   running world — and tar the world's `data/` to /root (pirates: 11 MB). That
+   tarball is the rollback.
+3. Throwaway container from the same image, **as uid 1000** (the ownership
+   contract — `README.md`), mounting the work dir and
    `/var/lib/foundry/<inst>/Data/worlds/<world>/data/users`: find the doc by
-   `name`, set `password` = the pbkdf2 hex of the new password and
-   `passwordSalt` = the fresh 64-hex salt (exactly createPassword's shape).
-3. `systemctl start …` — performed live 2026-06-12 (pirates/Gamemaster).
+   `name`, set `password` = the pbkdf2 hex and `passwordSalt` = a fresh 64-hex
+   salt (exactly createPassword's shape), then read back through a FRESH handle
+   — the witness is what is on disk, not what the write returned. Refuse on
+   anything unexpected (no match, id mismatch, wrong role), and fire those
+   refusals once against a copy of the store before the real run.
+4. `systemctl start …`, then prove it through the server's own auth path:
+   `POST /join {"action":"join","userId":…,"password":""}` on the pod's bridge
+   IP:30000 must answer `{"status":"success"}` — **with a wrong-password control
+   answering 401**, or a permissive build would read as a pass. Then GET /join on
+   the same cookie jar to log the test session out; otherwise that user stays
+   "active" and the reaper never collects the world.
+
+Performed live 2026-06-12 (a new password) and 2026-09-12 (cleared to empty,
+verified by the login test above) — both pirates/Gamemaster.
 
 ## Gate evidence (the Phase-8 line items — both ✅ PASSED 2026-06-12)
 
