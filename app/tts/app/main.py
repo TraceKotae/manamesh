@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from . import engines
 from .config import Settings
 from .db import Database
 from .targets import build_registry
@@ -45,13 +46,16 @@ async def lifespan(app: FastAPI):
     db = Database(settings.db_path)
     await db.init()
     registry = build_registry(settings)
+    engine_registry = engines.build_registry(settings)
     requeued, failed = await db.reap_stale_processing_jobs(settings.job_max_auto_retries)
     if requeued or failed:
         log.info("reaped stale jobs on startup: %d requeued, %d failed", requeued, failed)
     stop = asyncio.Event()
-    worker_task = asyncio.create_task(worker_loop(db, registry, settings, stop))
+    worker_task = asyncio.create_task(
+        worker_loop(db, registry, engine_registry, settings, stop))
     app.state.db = db
     app.state.registry = registry
+    app.state.engines = engine_registry
     app.state.worker_task = worker_task
     try:
         yield
@@ -76,6 +80,16 @@ async def create_job(body: JobCreate):
             status_code=400,
             detail="filename must be a bare stem: [A-Za-z0-9._ -], no leading dot, max 100 chars",
         )
+    # An unknown `model` is refused HERE, not silently redirected to the default: the two
+    # engines answer in different voices (ADR-0085 §5), so rendering a typo somewhere else
+    # would hide a client bug behind audio that sounds wrong. The list is named in the error
+    # because the caller cannot see the registry.
+    if engines.resolve(app.state.engines, body.model, settings.default_model) is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"unknown model: {body.model!r} — this portal has "
+                   f"{sorted(app.state.engines)}",
+        )
     job_id = await app.state.db.create_job(
         text=body.text, voice=body.voice, target=body.target, fmt=body.format,
         model=body.model, filename=body.filename,
@@ -95,6 +109,12 @@ async def get_job(job_id: str):
         "target": job["target"],
         "artifact_ref": f"/jobs/{job_id}/audio" if done else None,
         "error": job["error"],
+        # Since 2026-09-12 (migration 002): which engine rendered it — set at CLAIM, so a
+        # `processing` row already answers it — and, on a failure, whose fault it was
+        # (engine | caller | portal). A client that sees `fault: engine` knows a resubmit with
+        # `model: kokoro` is the manual lane; one that sees `caller` knows to fix its request.
+        "engine": job["engine"],
+        "fault": job["fault"],
     }
 
 

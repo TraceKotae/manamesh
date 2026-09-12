@@ -482,16 +482,22 @@
         # The old inline version had ONE branch and no suite, and could push green while
         # crashed.
         #
-        # ⚠ The fixture DB is built from the PORTAL'S OWN migration, handed in below, and the
-        # suite fails rather than skips without it (the omada-stats rule): this checker names
-        # four columns of a table app/tts/ owns, and a rename there has to red in the gate
-        # instead of at 05:00 on msa2.
+        # ⚠ TWO CONTRACTS WITH app/tts/ ARE ENFORCED HERE, both by handing the producer in and
+        # failing rather than skipping without it (the omada-stats/hoststats rule):
+        #   * the SCHEMA — the fixture DB applies the portal's own migrations in name order,
+        #     exactly as db.py does, because this checker names six columns of a table that
+        #     tree owns. A rename there reds in the gate instead of at 05:00 on msa2.
+        #   * the FAULT CLASSES — the suite scans handler.py for its `FAULT_* = "…"` literals
+        #     and demands they match the checker's tuple, because the alarm reds on `engine`
+        #     and stays quiet about `caller`. A fourth class added over there would otherwise
+        #     fall outside the rule in silence.
         tts-lane-check-tests =
           let pkgs = nixpkgs.legacyPackages.x86_64-linux;
           in pkgs.runCommand "tts-lane-check-tests"
             {
               env.PYTHONDONTWRITEBYTECODE = "1";
-              env.TTS_MIGRATION_SQL = "${./app/tts/app/migrations/001_initial.sql}";
+              env.TTS_MIGRATIONS_DIR = "${./app/tts/app/migrations}";
+              env.TTS_HANDLER_PY = "${./app/tts/app/handler.py}";
             } ''
             cd ${./hosts/msa2/tts-lane-check}
             ${pkgs.python3}/bin/python3 -m unittest discover -v .
@@ -840,6 +846,13 @@
                 (pkgs.python3.withPackages (ps: [
                   ps.fastapi ps.aiosqlite ps.httpx ps.pydantic-settings
                 ]))
+                # THE SAME ffmpeg THE IMAGE SHIPS ([[tts-card-lane]], ADR-0085 §5). The card
+                # engine answers WAV only and the portal transcodes, so this suite converts a
+                # real WAV and asks ffprobe what came out: a nixpkgs pin that ever loses
+                # libopus reds HERE rather than at 07:00 on a briefing. Not a test-only dep —
+                # it is the production encoder, exercised in the env that ships it, and the
+                # suite FAILS rather than skips if it is missing.
+                pkgs.ffmpeg-headless
               ];
             } ''
             cd ${./app/tts}

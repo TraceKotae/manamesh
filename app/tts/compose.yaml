@@ -47,9 +47,18 @@ services:
     depends_on:
       - sidecar
     environment:
-      TTS_ENGINE_URL: http://127.0.0.1:8880   # loopback to the kokoro engine in the SAME netns
-      TTS_DEFAULT_MODEL: kokoro
-      TTS_DEFAULT_VOICE: af_heart             # the chosen Kokoro voice
+      # ── THE TWO ENGINES on this pod's loopback, each with ITS OWN default voice (ADR-0085
+      # §5; app/tts/app/engines.py). One deploy-wide voice cannot serve both — `boson_mabel`
+      # means nothing to Kokoro and `af_heart` means nothing to Higgs — and that is also what
+      # makes the manual lane one field: `model: kokoro` on a resubmit and the voice follows.
+      TTS_KOKORO_URL: http://127.0.0.1:8880   # the CPU engine, vendor image, ~10x realtime
+      TTS_KOKORO_VOICE: af_heart              # the chosen Kokoro voice (ADR-0043)
+      TTS_HIGGS_URL: http://127.0.0.1:8881    # the card engine, this repo's own (ADR-0085)
+      TTS_HIGGS_VOICE: boson_mabel            # every English text (ADR-0085 §2)
+      # The card is the default from 2026-09-12: the one production client (obsidianai's
+      # morning briefing) changes nothing and the next briefing arrives in the new voice.
+      # A card refusal FAILS the job — there is no automatic fallback (§5 as amended).
+      TTS_DEFAULT_MODEL: higgs
       TTS_DEFAULT_FORMAT: wav                 # lossless output for listen-to audio (per-job overridable)
     # 8 PHYSICAL cores, clear of whisper's 0-7 (msa2 SMT siblings are N/N+16, so 8-15 is one thread
     # on each of 8 distinct cores). The portal is light — it shares the slice with the engine (the

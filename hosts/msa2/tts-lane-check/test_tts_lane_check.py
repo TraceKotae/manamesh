@@ -4,16 +4,22 @@ There is no safe way to manufacture a wedged render, an unreachable card or an h
 queue wait on the live estate, and the one branch that used to exist was never fired at
 all — so every rule is driven here, including the sad paths of the reads themselves.
 
-THE FIXTURE DB IS BUILT FROM THE PORTAL'S OWN MIGRATION, handed in as $TTS_MIGRATION_SQL
-by the flake check, and the suite FAILS rather than skips if it is not there. That is the
-point of doing it this way: this checker names four columns of a table another tree owns
-(`status`, `id`, `picked_up_at`, `created_at`), and a rename over there has to red HERE,
-not at 05:00 on the estate. A hand-written CREATE TABLE in this file would have tested
-the checker against a copy of a schema instead of against the schema.
+THE FIXTURE DB IS BUILT FROM THE PORTAL'S OWN MIGRATIONS, handed in as $TTS_MIGRATIONS_DIR
+by the flake check and applied in name order exactly as db.py applies them — and the suite
+FAILS rather than skips if they are not there. That is the point of doing it this way: this
+checker names six columns of a table another tree owns (`status`, `id`, `picked_up_at`,
+`created_at`, `completed_at`, `fault`), and a rename over there has to red HERE, not at 05:00
+on the estate. A hand-written CREATE TABLE in this file would have tested the checker against
+a copy of a schema instead of against the schema.
+
+THE FAULT CLASSES ARE SCANNED OUT OF THE HANDLER for the same reason ($TTS_HANDLER_PY): the
+alarm reds on `engine` and stays quiet about `caller`, which is a contract between two trees
+that would otherwise live in two places and drift in one.
 """
 
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -34,15 +40,25 @@ class _Fixture(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.db = os.path.join(self.dir, "tts.db")
         self.state = os.path.join(self.dir, "engine.json")
-        sql = os.environ.get("TTS_MIGRATION_SQL", "")
+        self._migrate()
+
+    def _migrate(self, upto=None):
+        """Build the fixture DB by applying the portal's own migrations in name order — the
+        db.py mechanic. `upto` stops early, which is how the pre-migration window is tested:
+        the reporter can fire between a deploy and the portal applying 002."""
+        d = os.environ.get("TTS_MIGRATIONS_DIR", "")
         self.assertTrue(
-            sql and os.path.exists(sql),
-            "TTS_MIGRATION_SQL must point at app/tts/app/migrations/001_initial.sql — "
-            "this suite tests the checker against the PORTAL'S schema, not a copy of it")
-        with open(sql) as fh:
-            schema = fh.read()
+            d and os.path.isdir(d),
+            "TTS_MIGRATIONS_DIR must point at app/tts/app/migrations — this suite tests the "
+            "checker against the PORTAL'S schema, not a copy of it")
+        files = sorted(f for f in os.listdir(d) if f.endswith(".sql"))
+        self.assertTrue(files, f"no migrations found in {d}")
         conn = sqlite3.connect(self.db)
-        conn.executescript(schema)
+        for name in files:
+            with open(os.path.join(d, name)) as fh:
+                conn.executescript(fh.read())
+            if upto and name.startswith(upto):
+                break
         conn.commit()
         conn.close()
 
@@ -55,6 +71,23 @@ class _Fixture(unittest.TestCase):
             "VALUES (?, ?, 'briefing', '{}', ?, ?)",
             (job_id, status, _stamp(created_ago),
              None if picked_ago is None else _stamp(picked_ago)))
+        conn.commit()
+        conn.close()
+
+    def _failed(self, job_id, completed_ago, fault, with_column=True):
+        """A failed job, optionally carrying the handler's fault class. `with_column=False`
+        writes the row on a schema that has no `fault` column — the deploy window."""
+        conn = sqlite3.connect(self.db)
+        if with_column:
+            conn.execute(
+                "INSERT INTO jobs (id, status, target, payload, created_at, completed_at, "
+                "fault) VALUES (?, 'failed', 'briefing', '{}', ?, ?, ?)",
+                (job_id, _stamp(completed_ago + 60), _stamp(completed_ago), fault))
+        else:
+            conn.execute(
+                "INSERT INTO jobs (id, status, target, payload, created_at, completed_at) "
+                "VALUES (?, 'failed', 'briefing', '{}', ?, ?)",
+                (job_id, _stamp(completed_ago + 60), _stamp(completed_ago)))
         conn.commit()
         conn.close()
 
@@ -267,6 +300,123 @@ class TestTheVerdictStringIsSafeForGatus(_Fixture):
             self.assertTrue(v, "expected a verdict, got healthy")
             for bad in (" ", "&", "?", "#", "\n"):
                 self.assertNotIn(bad, v)
+
+
+class TestEngineFaultFailures(_Fixture):
+    """A FAILED job reds this row only when the fault was the ENGINE's (Daniel's scope,
+    2026-09-12). That is what keeps "failing jobs are accepted" from meaning "failing jobs are
+    silent" — now that a card refusal fails the job instead of quietly re-running it on
+    Kokoro (ADR-0085 §5 as amended)."""
+
+    def test_a_recent_engine_fault_reds_and_names_the_job(self):
+        self._state()
+        self._failed("1234abcd-x", completed_ago=300, fault="engine")
+        v = self._verdict()
+        self.assertTrue(v.startswith("failed-1234abcd-engine-"), v)
+        self.assertIn("-5m", v)
+
+    def test_a_callers_own_mistake_is_silent(self):
+        """A bad voice name or an undeclared format is a client bug. It fails the job loudly in
+        the row and must never page anyone."""
+        self._state()
+        self._failed("1234abcd-x", completed_ago=300, fault="caller")
+        self.assertEqual(self._verdict(), "")
+
+    def test_our_own_transcode_failing_is_also_silent(self):
+        self._state()
+        self._failed("1234abcd-x", completed_ago=300, fault="portal")
+        self.assertEqual(self._verdict(), "")
+
+    def test_it_clears_itself_once_the_failure_is_old(self):
+        self._state()
+        self._failed("1234abcd-x", completed_ago=chk.FAILED_WINDOW_S + 120, fault="engine")
+        self.assertEqual(self._verdict(), "")
+
+    def test_only_the_NEWEST_failure_is_judged(self):
+        """The row is a current-state light, not a history: yesterday's engine fault must not
+        keep it red after today's job failed for the caller's own reasons."""
+        self._state()
+        self._failed("old00001-x", completed_ago=600, fault="engine")
+        self._failed("new00002-x", completed_ago=60, fault="caller")
+        self.assertEqual(self._verdict(), "")
+
+    def test_a_recent_failure_nobody_classified_is_LOUD(self):
+        """Unread, never fine: a failure this checker cannot attribute is exactly the case the
+        verdict exists for, so it says so rather than assuming it was benign."""
+        self._state()
+        self._failed("1234abcd-x", completed_ago=120, fault=None)
+        v = self._verdict()
+        self.assertTrue(v.startswith("failed-1234abcd-unclassified-"), v)
+
+    def test_an_engine_fault_and_a_wedged_render_are_BOTH_carried(self):
+        self._job("beef0001-x", "processing", created_ago=900, picked_ago=880)
+        self._state(job={"chunk": 2, "chunks": 9, "waiting_for_card": False},
+                    updated_ago=chk.NO_CHUNK_S + 60)
+        self._failed("1234abcd-x", completed_ago=120, fault="engine")
+        v = self._verdict()
+        self.assertIn("no-progress-beef0001-", v)
+        self.assertIn("failed-1234abcd-engine-", v)
+        self.assertNotIn(" ", v)
+
+
+class TestTheDeployWindow(_Fixture):
+    """`fault` arrives with the portal's migration 002, which runs when the portal starts. The
+    reporter fires every ~5 min and can land between the converge and that startup — so the
+    column is PROBED, never assumed, and its absence is only a verdict when there is
+    something it would have classified."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.db = os.path.join(self.dir, "tts.db")
+        self.state = os.path.join(self.dir, "engine.json")
+        self._migrate(upto="001")      # the schema as it was before this change
+
+    def test_no_fault_column_and_nothing_recent_is_healthy(self):
+        """The converge window must not red on every tick — this is the false alarm that a
+        naive `SELECT fault` would have produced for the whole window."""
+        self._state()
+        self.assertEqual(self._verdict(), "")
+
+    def test_no_fault_column_and_an_old_failure_is_healthy(self):
+        self._state()
+        self._failed("1234abcd-x", completed_ago=chk.FAILED_WINDOW_S + 60, fault=None,
+                     with_column=False)
+        self.assertEqual(self._verdict(), "")
+
+    def test_no_fault_column_but_a_RECENT_failure_is_loud(self):
+        self._state()
+        self._failed("1234abcd-x", completed_ago=120, fault=None, with_column=False)
+        self.assertIn("unclassified", self._verdict())
+
+    def test_the_pre_002_schema_really_has_no_fault_column(self):
+        """Otherwise the three tests above would be testing nothing."""
+        conn = sqlite3.connect(self.db)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+        conn.close()
+        self.assertNotIn("fault", cols)
+        self.assertIn("status", cols)
+
+
+class TestTheFaultContract(unittest.TestCase):
+    """The fault classes are a contract with app/tts/app/handler.py, and it is ENFORCED here
+    rather than remembered: the guard scans the producer instead of a hand-kept list, so a
+    fourth class added over there reds this gate instead of silently falling outside the rule
+    (the hoststats/update-press precedent). Fails rather than skips without the source."""
+
+    def test_the_checker_knows_exactly_the_classes_the_handler_can_assign(self):
+        src = os.environ.get("TTS_HANDLER_PY", "")
+        self.assertTrue(
+            src and os.path.exists(src),
+            "TTS_HANDLER_PY must point at app/tts/app/handler.py — this assertion is the "
+            "whole reason the two trees cannot drift")
+        with open(src) as fh:
+            text = fh.read()
+        declared = set(re.findall(r'FAULT_[A-Z]+\s*=\s*"([a-z]+)"', text))
+        self.assertTrue(declared, "found no FAULT_* literals in the handler — did it move?")
+        self.assertEqual(declared, set(chk.FAULT_CLASSES),
+                         "the handler and hosts/msa2/tts-lane-check disagree about the fault "
+                         "classes; the alarm would silently ignore a new one")
+        self.assertIn(chk.FAULT_RED, declared)
 
 
 if __name__ == "__main__":      # pragma: no cover

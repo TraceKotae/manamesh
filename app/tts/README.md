@@ -35,13 +35,14 @@ serves any "submit work → get an artifact" job:
 | Endpoint | Purpose |
 |---|---|
 | `POST /jobs {text, target, voice?, format?, model?, filename?}` → `{job_id}` | enqueue a synthesis job |
-| `GET /jobs/{id}` → `{status, artifact_ref?, error?}` | poll status (`pending`/`processing`/`done`/`failed`) |
+| `GET /jobs/{id}` → `{status, artifact_ref?, error?, engine?, fault?}` | poll status (`pending`/`processing`/`done`/`failed`); `engine` is set at claim, so a `processing` row already says who is rendering it |
 | `GET /jobs/{id}/audio` | fetch the produced audio (for `ephemeral`-target jobs) |
 | `GET /health` → `{queue_depth, worker_alive}` | liveness + backlog |
 
-Async submit→poll — the right shape for slow CPU batch. **wav** is requested by default (lossless +
-universal for listen-to audio, a native `/v1/audio/speech` output → no transcode); per-job `format`
-overrides (opus/mp3 also native on Kokoro).
+Async submit→poll — the right shape for slow batch, and slower since the card: a render runs at
+about **1× realtime** and can wait its turn for the card behind a transcribe (hours, by
+decision — [[gpu-job-queue]]). **wav** is requested by default; per-job `format` overrides
+(see Formats below).
 
 ## Targets (the registry — `app/targets.py`)
 
@@ -49,7 +50,8 @@ The one place that maps a job's `target` to where the audio lands + how long it 
 voice. v1 entries:
 
 - **`ephemeral`** → `/var/lib/tts/audio` (NVMe), ~7 d, fetched back via `GET /jobs/{id}/audio` — the
-  Kestra "read me this text" case.
+  Kestra "read me this text" case. `app/kestra-flows/tts-smoke.yaml` takes `model` and `format`
+  inputs, which makes it the on-demand prover of either engine and of the transcode.
 - **`audiobook`** → `/tank/media/audiobooks` (NAS bind), permanent — one new producer feeding the
   existing Jellyfin/Nextcloud media tree. The `2775`/gid-33 setgid dir gives produced files group 33.
 - **`briefing`** → `/tank/media/briefings` (NAS bind), ~30 d — the spoken morning report (ADR-0046):
@@ -98,8 +100,11 @@ Pick the **target** by what should happen to the audio:
   (Jellyfin/Nextcloud) *and* stays fetchable via `/jobs/<id>/audio` (the obsidianai morning report
   fetches it back for the Matrix voice message, ADR-0046). Pass a date-stamped `filename`.
 
-Optional job fields (all default sanely): `voice` (a Kokoro voice id; default `af_heart`, ~60 available),
-`format` (`wav` default; `opus`/`mp3` native), `model` (`kokoro`).
+Optional job fields (all default sanely): `model` (`higgs` on the card by default, or `kokoro`;
+anything else is a 400), `voice` (a name the CHOSEN engine knows — `boson_mabel`/
+`pick_de_prose_04` for higgs, `af_heart` and ~59 others for kokoro; empty takes the engine's
+own default), `format` (`wav` default; `opus`/`mp3`/`flac` available on either engine — natively
+on kokoro, by portal transcode on higgs).
 
 **Design around these:**
 - **One job on the card at a time, estate-wide, in arrival order** ([[gpu-job-queue]], ADR-0083 §4
@@ -129,17 +134,50 @@ first thing to copy.
 The pod runs **two** OpenAI-`/v1/audio/speech` engines on loopback: `kokoro` on `:8880` and
 `higgs` on `:8881`. Neither is a mesh surface — the ACL opens only the sidecar's `:8000`.
 
-> **Routing is not live yet.** The portal still sends every job to Kokoro. The `model` → engine
-> map, the per-engine default voices, the portal-side opus transcode and the failed-job signal
-> are [[tts-card-lane]]'s second change (ADR-0085 §5/§7). What follows describes what *runs*;
-> what it is *for* arrives with that change.
->
+### How a job reaches one of them — `model`, and nothing else
+
+The portal maps the job's **`model`** to an engine (`app/tts/app/engines.py`), which is
+ADR-0043's own noted "multi-engine, routed on the job `model` field", built at last:
+
+| `model` | engine | default voice | emits |
+|---|---|---|---|
+| *absent* → **`higgs`** | the card (`:8881`) | `boson_mabel` | **wav only** — the portal transcodes the rest |
+| `kokoro` | the CPU (`:8880`) | `af_heart` | wav, mp3, opus natively |
+
+- **An unknown `model` is a 400 at submit**, never a quiet redirect to the default: the two
+  engines answer in *different voices*, so rendering a typo elsewhere would hide a client bug
+  behind audio that merely sounds wrong.
+- **The voice is per engine, and that is not a convenience.** Higgs clones from a named clip in
+  `/tank/tts/voices` (it ships no voice at all); Kokoro selects one of ~60 baked into its
+  image. Neither recognises the other's names. Resolution order: the job's `voice`, then the
+  target's if it pins one (none does today), then the engine's own.
+- **German text names its voice**: `"voice": "pick_de_prose_04"`. There is no language
+  detection and that is deliberate (ADR-0085 §6) — the briefing translates its German items
+  and is read in English, exactly as before.
+
 > **There is no automatic fallback between the two, and that is a decision** (Daniel,
-> 2026-09-12; ADR-0085 §5 amended back onto ADR-0083 §3's default). A card refusal will **fail
-> the job** with the reason, because Kokoro's answer is a *different voice* — degrading to it
-> silently means a briefing that arrives sounding wrong. Kokoro is reached by an explicit
-> `model: kokoro` on a resubmit: the lane for *"we are wedged and need to reprocess or unwedge
-> right now but explicitly"*.
+> 2026-09-12; ADR-0085 §5 amended back onto ADR-0083 §3's default). A card refusal **fails the
+> job** with the reason in `error` and `fault: engine`, because Kokoro's answer is a *different
+> voice* — degrading to it silently means a briefing that arrives sounding wrong. Kokoro is
+> reached by an explicit `model: kokoro` on a resubmit: the lane for *"we are wedged and need
+> to reprocess or unwedge right now but explicitly"*.
+>
+> **A failure is not silent, though.** `GET /jobs/{id}` carries `engine` and `fault`
+> (`engine` | `caller` | `portal`), and the `services_tts-lane` Gatus row goes **red for 30
+> minutes on an `engine` fault only** — a client's own bad request fails its job and pages
+> nobody (`hosts/msa2/tts-lane-check`).
+
+### Formats — the engine answers wav, the portal converts
+
+The card engine's image carries no ffmpeg [measured 2026-09-12] and installing one would cost
+the property it was chosen for, so it answers **WAV** with the stdlib and `app/tts/app/
+transcode.py` converts with nixpkgs' **ffmpeg-headless** from this repo's own image — where it
+autoupdates with the flake. `opus`, `mp3` and `flac` are declared; anything else is a 400
+rather than a guess. The `.opus` name is load-bearing: libopus in an Ogg container is what a
+Matrix voice message wants (MSC3245) and what Kokoro produced natively before, so nothing
+downstream changed. Kokoro's own formats are passed straight through and never re-encoded.
+`checks.tts-tests` transcodes a real WAV and asks `ffprobe` what came out, so a nixpkgs pin
+that ever loses an encoder reds in the gate rather than at 07:00 on a briefing.
 
 ### `higgs` — Higgs TTS 3 on the R9700 (ADR-0085)
 

@@ -10,8 +10,10 @@
 # precedent). `tts_url` defaults to the NetBird peer name; if the worker netns does not resolve the
 # bare name, set it to the tts peer's mesh IP (http://100.94.x.y:8000) after the pod enrolls.
 #
-# This proves submit + status round-trips. Synthesis is slow on CPU, so `poll` likely shows
-# pending/processing (the wall-clock measurement is the README verify step). To BLOCK until done, wrap
+# This proves submit + status round-trips. `poll` will almost always show pending/processing:
+# the card engine renders at UNDER 1x realtime and, since [[gpu-job-queue]], a job can wait its
+# turn for the card behind a transcribe — hours, by decision. Read the job back again later, or
+# fetch GET /jobs/<id>/audio once it is done. To BLOCK until done, wrap
 # the poll in io.kestra.plugin.core.flow.WaitFor (condition: status == 'done') — confirm its exact
 # syntax against the running Kestra version first (no submit->poll precedent exists in the estate yet).
 id: tts-smoke
@@ -33,6 +35,19 @@ inputs:
     type: STRING
     description: Engine voice id; empty uses the portal/target default.
     defaults: ""
+  # Which engine, and in what format — the two fields that make this flow the estate's
+  # on-demand prover of either speech engine (ADR-0085 §5). Empty `model` takes the portal's
+  # default, which is `higgs` on the card since 2026-09-12; `kokoro` is the fast CPU engine
+  # and the explicit manual lane. Empty `format` takes wav; `opus` exercises the portal's own
+  # ffmpeg transcode, which is the whole chain the morning briefing uses.
+  - id: model
+    type: STRING
+    description: "Engine: empty = the portal default (higgs, on the card), or `kokoro` for the CPU engine."
+    defaults: ""
+  - id: format
+    type: STRING
+    description: "Output format: empty = wav. `opus` goes through the portal's ffmpeg transcode."
+    defaults: ""
   - id: tts_url
     type: STRING
     description: Base URL of the tts portal on the mesh. Peer name by default; set to the mesh IP (http://100.94.x.y:8000) if the bare name doesn't resolve in the worker netns.
@@ -45,7 +60,7 @@ tasks:
     uri: "{{ inputs.tts_url }}/jobs"
     method: POST
     contentType: application/json
-    body: '{"text": {{ inputs.text | json }}, "target": {{ inputs.target | json }}, "voice": {{ inputs.voice | json }}}'
+    body: '{"text": {{ inputs.text | json }}, "target": {{ inputs.target | json }}, "voice": {{ inputs.voice | json }}, "model": {{ inputs.model | json }}, "format": {{ inputs.format | json }}}'
 
   # Read the job back — proves GET /jobs/{id} over the mesh. The HTTP body output is a STRING, so jq
   # parses it (Kestra: `body | jq('.field') | first`).

@@ -85,30 +85,42 @@ class Database:
         )
         return await cur.fetchone()
 
-    async def claim_job(self, job_id: str) -> bool:
-        """Race-safe claim: the guarded UPDATE flips exactly one pending row to processing."""
+    async def claim_job(self, job_id: str, engine: str | None = None) -> bool:
+        """Race-safe claim: the guarded UPDATE flips exactly one pending row to processing.
+
+        `engine` is written HERE rather than at completion (migration 002), so a row that is
+        still `processing` already says which engine is rendering it — which is what the lane
+        alarm and the wall need while the job is in flight, not after."""
         cur = await self._db.execute(
-            "UPDATE jobs SET status='processing', picked_up_at=? "
+            "UPDATE jobs SET status='processing', picked_up_at=?, engine=? "
             "WHERE id=? AND status='pending'",
-            (_now(), job_id),
+            (_now(), engine, job_id),
         )
         await self._db.commit()
         return cur.rowcount == 1
 
-    async def complete_job(self, job_id: str, artifact_path: str) -> bool:
+    async def complete_job(self, job_id: str, artifact_path: str,
+                           engine: str | None = None) -> bool:
+        """`engine` is re-stated on success because the claim wrote the engine the job was
+        ROUTED to, and this writes the one that actually produced the bytes. They are the same
+        today — nothing reroutes mid-job, by decision (ADR-0085 §5: no automatic fallback) —
+        and that is exactly why it is cheap to keep honest here rather than assumed."""
         cur = await self._db.execute(
-            "UPDATE jobs SET status='done', artifact_path=?, completed_at=? "
-            "WHERE id=? AND status='processing'",
-            (artifact_path, _now(), job_id),
+            "UPDATE jobs SET status='done', artifact_path=?, completed_at=?, "
+            "engine=COALESCE(?, engine) WHERE id=? AND status='processing'",
+            (artifact_path, _now(), engine, job_id),
         )
         await self._db.commit()
         return cur.rowcount == 1
 
-    async def fail_job(self, job_id: str, error: str) -> bool:
+    async def fail_job(self, job_id: str, error: str, fault: str | None = None) -> bool:
+        """`fault` is the handler's class — engine | caller | portal (handler.SynthFailed).
+        It is what lets the lane alarm red on an engine fault and stay quiet about a client's
+        typo (hosts/msa2/tts-lane-check); NULL means nobody classified it."""
         cur = await self._db.execute(
-            "UPDATE jobs SET status='failed', error=?, completed_at=? "
+            "UPDATE jobs SET status='failed', error=?, fault=?, completed_at=? "
             "WHERE id=? AND status='processing'",
-            (error, _now(), job_id),
+            (error, fault, _now(), job_id),
         )
         await self._db.commit()
         return cur.rowcount == 1

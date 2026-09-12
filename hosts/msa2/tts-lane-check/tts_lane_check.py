@@ -37,7 +37,8 @@ Verdicts, in the order they are tested:
   waiting-<id>-<N>m-<A>-ahead            waiting for the card past WAITING_S
   wedged-<id>-<N>s                       processing past WEDGED_S with no card render
   worker-stalled-<N>s                    pending jobs and nothing processing at all
-  failed-*                               NOT HERE YET — see the note at the bottom
+  failed-<id>-engine-<N>m                a job failed on an ENGINE fault within FAILED_WINDOW_S
+  failed-<id>-unclassified-<N>m          ...and the column that would classify it is absent
 
 ABSENT IS NOT FAILED. A missing DB is a portal that has never run (a fresh box, a first
 deploy) and is not this alarm's business; a DB that exists and refuses to be read is
@@ -73,6 +74,22 @@ NO_CHUNK_S = 600
 # whose jobs are minutes, and the portal's single lane means a tts job never waits behind
 # another tts job. So a wait this long means the card is not coming back.
 WAITING_S = 7200
+# How long a FAILED job keeps this row red. Six reporter ticks: long enough that Daniel sees
+# it without staring at the wall, short enough that it clears itself once the next job works.
+FAILED_WINDOW_S = 1800
+# The fault classes app/tts/app/handler.py can assign (SynthFailed.FAULT_*). Only `engine`
+# reds this row — Daniel's scope, 2026-09-12: a card refusal or an unreachable engine is the
+# estate's problem, a client's bad voice name or undeclared format is the client's and must
+# not page anyone. `portal` is ours (a transcode that failed) and is deliberately NOT red
+# either: it fails the job loudly in the row, and reddening on it would mean the alarm fires
+# for a class this checker cannot help with.
+#
+# ⚠ THIS TUPLE IS A CONTRACT WITH ANOTHER TREE, and it is enforced rather than remembered:
+# test_tts_lane_check.py SCANS the handler for its FAULT_* literals and fails if they are not
+# exactly these. A fourth class added over there reds the gate here instead of silently
+# falling outside the rule.
+FAULT_CLASSES = ("engine", "caller", "portal")
+FAULT_RED = "engine"
 
 
 def _age(stamp, now):
@@ -115,6 +132,19 @@ def verdict(db_path, state_path, now=None):
             pend = conn.execute(
                 "SELECT id, created_at FROM jobs WHERE status = 'pending' "
                 "ORDER BY created_at ASC LIMIT 1").fetchone()
+            # `fault` arrives with the portal's migration 002, which runs when the portal
+            # starts. Asking for it unconditionally would make every reporter tick in the
+            # converge window a `db-read-error` — so the column is PROBED, and its absence
+            # only becomes a verdict below if there is a recent failure it cannot classify.
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+            if "fault" in cols:
+                failed = conn.execute(
+                    "SELECT id, completed_at, fault FROM jobs WHERE status = 'failed' "
+                    "ORDER BY completed_at DESC LIMIT 1").fetchone()
+            else:
+                failed = conn.execute(
+                    "SELECT id, completed_at, NULL FROM jobs WHERE status = 'failed' "
+                    "ORDER BY completed_at DESC LIMIT 1").fetchone()
         finally:
             conn.close()
     except (sqlite3.Error, OSError):
@@ -164,6 +194,24 @@ def verdict(db_path, state_path, now=None):
         if pend_age > WEDGED_S:
             out.append("worker-stalled-%ds" % pend_age)
 
+    # A FAILED job, recently, whose fault was the engine's. This is what keeps Daniel's
+    # "failing jobs are accepted" from meaning "failing jobs are silent" (ADR-0085 §5 as
+    # amended: a card refusal fails the job, and nothing re-runs it on Kokoro). Structural,
+    # on the column the handler wrote — never a pattern match against its prose.
+    if failed is not None and failed[1]:
+        try:
+            fail_age = _age(failed[1], now)
+        except (TypeError, ValueError):
+            return "db-unstamped"
+        if fail_age <= FAILED_WINDOW_S:
+            if failed[2] == FAULT_RED:
+                out.append("failed-%s-%s-%dm" % (failed[0][:8], FAULT_RED, fail_age // 60))
+            elif failed[2] is None:
+                # Either the column is not there yet, or nothing classified this failure. A
+                # recent failure nobody can classify is exactly "could not look" about the
+                # thing this verdict exists for — so it is loud rather than assumed benign.
+                out.append("failed-%s-unclassified-%dm" % (failed[0][:8], fail_age // 60))
+
     return ",".join(out)
 
 
@@ -178,15 +226,8 @@ def main(argv):
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
 
-# ── WHAT IS DELIBERATELY NOT HERE YET ────────────────────────────────────────────────
-# A FAILED job does not red this row. That is a gap with a date on it: Daniel withdrew
-# the automatic Kokoro fallback on 2026-09-12 (ADR-0085 §5 as amended — a card refusal
-# FAILS the job), and chose "red on engine-class failures only" as the signal that keeps
-# "failing jobs are accepted" from meaning "failing jobs are silent".
-#
-# It lands with the routing rather than here, and the reason is that it can then be
-# STRUCTURAL instead of textual: [[tts-card-lane]]'s second change adds the job row's
-# `engine` column, so the rule becomes "failed recently AND routed to the card" — a
-# question about a column, not a pattern match against whatever prose the handler put in
-# `error`. Building it here would mean pinning that prose in two trees at once and hoping
-# they stay spelled the same. Until then a failed job is in the row and nowhere else.
+# ── WHAT IS DELIBERATELY NOT HERE ───────────────────────────────────────────────────
+# A `caller` or `portal` fault does not red this row, by scope (Daniel, 2026-09-12: "red on
+# engine-class failures only"). Both still fail the job loudly and both are in the row and in
+# `GET /jobs/<id>`; what they are not is a page. The day a client's malformed submits become
+# a real problem, the lever is the client, not this alarm.

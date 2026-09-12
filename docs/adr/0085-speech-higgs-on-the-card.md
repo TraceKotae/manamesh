@@ -179,6 +179,12 @@ The portal maps the job's `model` to an engine URL — `kokoro` → `127.0.0.1:8
 `higgs` → the new container on `127.0.0.1:8881` — which is ADR-0043's own noted "multi-engine,
 routed on the job `model` field", built at last. Defaults move to `higgs` / `boson_mabel`, so
 the one production client changes nothing and the next briefing arrives in the new voice.
+[built 2026-09-12, `app/tts/app/engines.py`. Two things the build added, both forced by the
+sentence above: the default VOICE became **per engine**, because one deploy-wide id cannot
+serve two engines that share no voice names (§8), and an unknown `model` is a **400 at submit**
+rather than a redirect to the default — a typo rendered in the other engine's voice is a client
+bug hidden behind audio that merely sounds wrong. The job row gained `engine` (written at the
+CLAIM, so a `processing` row already says where it went) and `fault`.]
 
 **Format conversion moves to the portal.** The briefing asks for `opus` explicitly — Kokoro-native
 today, and what a Matrix voice message wants (`app/obsidianai/src/worker/handlers/briefing.py`) —
@@ -245,7 +251,10 @@ sized for the first.
   httpx applies a bare float to all four of its timeouts and the engine sends no bytes until the
   render is done, so queue wait + model load + render had to fit in one hour or the **job failed**.
   Daniel's call: `Timeout(connect=10, read=21600, write=60, pool=10)` — a hung engine still fails
-  loudly, an hours-long wait or a long audiobook survives. [[tts-card-lane]]'s second change.
+  loudly, an hours-long wait or a long audiobook survives. [done 2026-09-12.]
+- **And the portal buffered the whole answer in RAM** (`resp.content`) under a 1 GiB ceiling —
+  nothing at briefing scale (~6 MB), ~520 MB for a three-hour audiobook WAV. It streams to a
+  temp file now, which the transcode wanted anyway. [done 2026-09-12, found at the same session.]
 - **The lane alarm calls a job wedged after 45 minutes** (`hosts/msa2/tts-lane-reporter.nix`,
   `THRESHOLD = 2700`). Below 1× realtime, *any* text over ~45 minutes of audio trips it while
   working perfectly — an audiobook is exactly that by construction, so raising the constant only

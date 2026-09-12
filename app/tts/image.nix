@@ -47,6 +47,15 @@ in pkgs.dockerTools.streamLayeredImage {
     python
     pkgs.curl            # healthcheck only (what the Dockerfile's apt-get line bought)
     pkgs.bashInteractive # docker exec debug shell
+    # The transcoder (ADR-0085 §5, app/tts/app/transcode.py). The card engine answers WAV
+    # only — its vendor image carries no ffmpeg and installing one would cost the property
+    # that chose it — so the format conversion happens HERE, where it autoupdates with the
+    # flake. ffmpeg-headless, not pkgs.ffmpeg: the whisper/nextcloud/craig precedent, full
+    # ffmpeg drags gtk4/gstreamer/pipewire for +0.6 GiB a server image never uses.
+    # [verified 2026-09-12 in the copy whisper already runs] it carries libopus and
+    # libmp3lame, and checks.tts-tests transcodes a real WAV so a pin that loses an encoder
+    # reds in the gate rather than at 07:00 on a briefing.
+    pkgs.ffmpeg-headless
     appRoot
   ];
 
